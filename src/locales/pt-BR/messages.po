@@ -21,6 +21,14 @@ msgstr "“{filename}” é muito grande (máx. {maxMegabytes} MB)."
 msgid "\"{filename}\" isn't a supported file type."
 msgstr "“{filename}” não é um tipo de arquivo compatível."
 
+#. placeholder {0}: page.usage.characters
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+character%7D+other+%7B%23+characters%7D%7D&pluralize_on=0
+#: src/settings/memory/memory-document-panel.tsx
+msgid "# character"
+msgid_plural "# characters"
+msgstr[0] ""
+msgstr[1] ""
+
 #. placeholder {0}: leftOut.unsupportedCharts
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+chart+of+a+type+the+preview+does+not+draw%7D+other+%7B%23+charts+of+types+the+preview+does+not+draw%7D%7D&pluralize_on=0
 #: src/components/xlsx-preview/left-out-banner.tsx
@@ -310,6 +318,10 @@ msgstr ""
 msgid "A device wants to sign in to your account as the Thunderbolt CLI. Only approve if you just started this from your own terminal."
 msgstr "Um dispositivo quer entrar na sua conta como a CLI do Thunderbolt. Aprove apenas se você mesmo acabou de iniciar isso no seu terminal."
 
+#: src/components/onboarding/onboarding-memory-step.tsx
+msgid "A little continuity"
+msgstr ""
+
 #: src/settings/encryption/change-recovery-key-section.tsx
 msgid "A new 24-word recovery phrase will be generated and shown to you once. Your current phrase will stop working immediately. Your synced data is unaffected. To continue, we’ll email you a verification code."
 msgstr ""
@@ -448,6 +460,7 @@ msgstr ""
 
 #: src/components/chat/chat-model-setup.tsx
 #: src/settings/connections/connections-list.tsx
+#: src/settings/memory-connections/memory-connections.tsx
 #: src/settings/search/index.tsx
 msgid "Add connection"
 msgstr ""
@@ -490,6 +503,10 @@ msgstr "Adicionar servidor"
 
 #: src/components/context-usage/context-usage-indicator.tsx
 msgid "Add summary instructions (optional)"
+msgstr ""
+
+#: src/settings/memory/memory-document-panel.tsx
+msgid "Add things you want your agent to remember."
 msgstr ""
 
 #: src/components/chat/chat-add-menu.tsx
@@ -571,6 +588,14 @@ msgstr "Todas as habilidades estão fixadas"
 
 #: src/settings/connections/provider-connection-summary.tsx
 msgid "Allow access to your ChatGPT plan to use its models. You can also add an API-key connection."
+msgstr ""
+
+#: src/settings/memory/index.tsx
+msgid "Allow agents to recall and share info across sessions. Not used by private chats."
+msgstr ""
+
+#: src/settings/memory/index.tsx
+msgid "Allow agents to view previous chat sessions."
 msgstr ""
 
 #: src/settings/connections/provider-connection-detail.tsx
@@ -691,6 +716,10 @@ msgstr "Versão do app"
 #: src/projects/project-form.tsx
 #~ msgid "Applied to every chat in this project."
 #~ msgstr "Aplicado a todas as conversas deste projeto."
+
+#: src/settings/memory/index.tsx
+msgid "Apply"
+msgstr ""
 
 #: src/components/sync-setup/approval-waiting-step.tsx
 msgid "Approval code"
@@ -886,6 +915,15 @@ msgstr "Compilar a partir do código-fonte (requer Bun):"
 msgid "Built to protect your data."
 msgstr ""
 
+#: src/settings/memory-connections/built-in-memory-card.tsx
+msgid "Built-in"
+msgstr ""
+
+#: src/components/create-item/context.tsx
+#: src/settings/memory/memory-document-panel.tsx
+msgid "Built-in memory"
+msgstr ""
+
 #: src/settings/models/model-detail.tsx
 msgid "Built-in models can't be edited or removed"
 msgstr "Modelos integrados não podem ser editados nem removidos"
@@ -927,6 +965,8 @@ msgstr "Agenda"
 #: src/settings/connections/mcp-server-form.tsx
 #: src/settings/connections/provider-connection-form.tsx
 #: src/settings/encryption/passkey-section.tsx
+#: src/settings/memory/index.tsx
+#: src/settings/memory/memory-document-panel.tsx
 #: src/settings/models/add-provider-models.tsx
 #: src/settings/models/index.tsx
 #: src/settings/preferences.tsx
@@ -1022,6 +1062,10 @@ msgstr "Verificar atualizações"
 #: src/components/sync-setup/approval-waiting-step.tsx
 msgid "Check now"
 msgstr "Verificar agora"
+
+#: src/settings/memory/index.tsx
+msgid "Check that every fact is preserved. Nothing changes until you apply."
+msgstr ""
 
 #: src/components/sign-in/sign-in-otp-step.tsx
 msgid "Check the backend logs"
@@ -1142,6 +1186,10 @@ msgstr "Escolha uma"
 #: src/projects/project-badge.tsx
 msgid "Choose project"
 msgstr "Escolher projeto"
+
+#: src/components/onboarding/onboarding-memory-step.tsx
+msgid "Choose what your built-in agents can remember. You can change these choices anytime in Settings → Memory."
+msgstr ""
 
 #: src/components/onboarding/onboarding-privacy-step.tsx
 msgid "Choose your agents, models, and tools."
@@ -1311,6 +1359,10 @@ msgstr "Paleta de comandos"
 msgid "Command result"
 msgstr ""
 
+#: src/settings/memory-connections/built-in-memory-card.tsx
+msgid "Compact"
+msgstr ""
+
 #: src/components/context-usage/context-usage-indicator.tsx
 msgid "Compact now"
 msgstr ""
@@ -1319,11 +1371,16 @@ msgstr ""
 msgid "Compacted"
 msgstr ""
 
+#: src/settings/memory/index.tsx
+msgid "Compacted memory"
+msgstr ""
+
 #: src/components/context-usage/context-usage-indicator.tsx
 msgid "Compacting context…"
 msgstr ""
 
 #: src/components/context-usage/compaction-notice.tsx
+#: src/settings/memory-connections/built-in-memory-card.tsx
 msgid "Compacting…"
 msgstr ""
 
@@ -1404,6 +1461,12 @@ msgstr "Confirme que este código é igual ao do seu terminal."
 msgid "Connect"
 msgstr ""
 
+#. placeholder {0}: provider.name
+#: src/settings/memory-connections/memory-connection-status.tsx
+#: src/settings/memory-connections/memory-provider-form.tsx
+msgid "Connect {0}"
+msgstr ""
+
 #: src/settings/connections/provider-connection-form.tsx
 msgid "Connect {name}"
 msgstr ""
@@ -1435,6 +1498,10 @@ msgstr "Conecte um agente remoto que fale o Agent Client Protocol."
 msgid "Connect a search provider to let your agents search the web."
 msgstr ""
 
+#: src/settings/memory-connections/memory-connections.tsx
+msgid "Connect and enable this provider to use memory."
+msgstr ""
+
 #: src/components/otari-connection/otari-connection.tsx
 #~ msgid "Connect another account"
 #~ msgstr ""
@@ -1448,6 +1515,7 @@ msgid "Connect Microsoft"
 msgstr "Conectar Microsoft"
 
 #: src/settings/connections/provider-connection-detail.tsx
+#: src/settings/memory-connections/memory-connection-status.tsx
 msgid "Connect on this device"
 msgstr ""
 
@@ -1542,6 +1610,7 @@ msgstr ""
 #: src/components/search-provider-setup/search-provider-setup.tsx
 #: src/components/sidebar-footer.tsx
 #: src/settings/connections/mcp-server-detail.tsx
+#: src/settings/memory-connections/memory-connections.tsx
 #: src/widgets/connect-integration/widget.tsx
 msgid "Connected"
 msgstr "Conectado"
@@ -1549,6 +1618,11 @@ msgstr "Conectado"
 #: src/voice/engine/openai-compatible-engine.ts
 msgid "Connected — synthesis succeeded."
 msgstr "Conectado — a síntese funcionou."
+
+#. placeholder {0}: provider.name
+#: src/settings/memory-connections/memory-connection-status.tsx
+msgid "Connected to {0}"
+msgstr ""
 
 #: src/widgets/connect-integration/widget.tsx
 msgid "Connected to {connectedProviderName} Calendar"
@@ -1736,6 +1810,7 @@ msgstr "Janela de contexto excedida"
 #: src/components/sync-setup/sync-setup-modal.tsx
 #: src/settings/connections/connection-setup-footer.tsx
 #: src/settings/connections/provider-connection-form.tsx
+#: src/settings/memory-connections/memory-provider-form.tsx
 #: src/waitlist/waitlist-content.tsx
 msgid "Continue"
 msgstr "Continuar"
@@ -1767,10 +1842,12 @@ msgstr ""
 
 #: src/components/sync-setup/approval-waiting-step.tsx
 #: src/components/sync-setup/recovery-key-display-step.tsx
+#: src/settings/memory/memory-document-panel.tsx
 msgid "Copied"
 msgstr "Copiado"
 
 #: src/components/chat/mobile-user-message.tsx
+#: src/settings/memory/memory-document-panel.tsx
 msgid "Copy"
 msgstr "Copiar"
 
@@ -1883,6 +1960,10 @@ msgstr ""
 msgid "Could not connect. Check your API key and connection, then try again."
 msgstr ""
 
+#: src/settings/memory/use-memory-settings-state.ts
+msgid "Could not copy memory. Select the text and copy it manually."
+msgstr ""
+
 #: src/projects/use-project-create-state.ts
 msgid "Could not create the project."
 msgstr "Não foi possível criar o projeto."
@@ -1912,8 +1993,8 @@ msgid "Could not finish connecting or revoke the unused session. You can remove 
 msgstr ""
 
 #: src/components/onboarding/onboarding-dialog.tsx
-msgid "Could not finish setup. Please try again."
-msgstr ""
+#~ msgid "Could not finish setup. Please try again."
+#~ msgstr ""
 
 #: src/components/onboarding/provider-setup-error.ts
 msgid "Could not load the provider's model list. Please try again."
@@ -1948,6 +2029,10 @@ msgstr "Não foi possível exibir o código de emparelhamento."
 msgid "Could not restart the app. Quit Thunderbolt and open it again."
 msgstr ""
 
+#: src/components/onboarding/onboarding-dialog.tsx
+msgid "Could not save setup. Please try again."
+msgstr ""
+
 #: src/settings/connections/use-provider-connection-form.ts
 msgid "Could not save the connection. Try again."
 msgstr ""
@@ -1970,6 +2055,10 @@ msgstr ""
 
 #: src/hooks/use-mcp-server-oauth.ts
 msgid "Could not start authorization. Please try again."
+msgstr ""
+
+#: src/settings/memory/use-memory-settings-state.ts
+msgid "Could not update memory. Please try again."
 msgstr ""
 
 #: src/settings/connections/use-ai-provider-connections.ts
@@ -2232,6 +2321,10 @@ msgstr ""
 #: src/settings/preferences.tsx
 msgid "Currency"
 msgstr "Moeda"
+
+#: src/settings/memory/index.tsx
+msgid "Current memory"
+msgstr ""
 
 #: src/settings/app-version-section.tsx
 msgid "Current version"
@@ -2564,6 +2657,7 @@ msgstr "Desativar a telemetria"
 
 #: src/components/settings/agents/agent-row.tsx
 #: src/settings/connections/mcp-server-detail.tsx
+#: src/settings/memory-connections/memory-connections.tsx
 #: src/skills/skills-list.tsx
 msgid "Disabled"
 msgstr "Desativado"
@@ -2739,6 +2833,8 @@ msgstr "Login de acesso antecipado"
 #: src/projects/project-action-menu-items.tsx
 #: src/projects/project-actions.tsx
 #: src/settings/connections/provider-connection-detail.tsx
+#: src/settings/memory-connections/built-in-memory-card.tsx
+#: src/settings/memory/memory-document-panel.tsx
 msgid "Edit"
 msgstr "Editar"
 
@@ -2819,6 +2915,7 @@ msgid "Enable cloud sync"
 msgstr "Ativar a sincronização na nuvem"
 
 #: src/components/onboarding/onboarding-search-step.tsx
+#: src/settings/memory-connections/memory-connection-status.tsx
 msgid "Enable connection"
 msgstr ""
 
@@ -3015,6 +3112,10 @@ msgstr ""
 msgid "Fahrenheit"
 msgstr "Fahrenheit"
 
+#: src/settings/connections/index.tsx
+msgid "Failed to add MCP server"
+msgstr ""
+
 #: src/settings/encryption/use-change-recovery-key.ts
 msgid "Failed to change the recovery phrase"
 msgstr ""
@@ -3110,6 +3211,7 @@ msgstr "Não foi possível configurar a criptografia"
 msgid "Failed to update integration"
 msgstr "Não foi possível atualizar a integração"
 
+#: src/settings/connections/index.tsx
 #: src/settings/connections/use-mcp-server-form-controller.ts
 msgid "Failed to update MCP server"
 msgstr "Não foi possível atualizar o servidor MCP"
@@ -3548,6 +3650,10 @@ msgstr "Manter a chave de API salva"
 msgid "Keep saved credential"
 msgstr "Manter a credencial salva"
 
+#: src/components/onboarding/onboarding-memory-step.tsx
+msgid "Keep short facts and preferences for future chats. You can review, edit, or clear them. Private chats cannot read or change built-in memory or connected memory services."
+msgstr ""
+
 #: src/components/approve-device/approve-device-dialog.tsx
 msgid "Keep the new device on its approval screen, or tap New code there, then try again."
 msgstr "Deixe o novo dispositivo na tela de aprovação, ou toque em Novo código nele, e tente novamente."
@@ -3593,6 +3699,10 @@ msgstr "Sair sem criar?"
 #: src/skills/skills-view.tsx
 msgid "Leave without saving?"
 msgstr "Sair sem salvar?"
+
+#: src/components/onboarding/onboarding-memory-step.tsx
+msgid "Let agents search and read relevant parts of your other chats when useful. Private chats stay with confidential models."
+msgstr ""
 
 #: src/settings/models/supports-tools-switch.tsx
 msgid "Lets the model call tools like web search and integrations. Turn this off if the model rejects tool requests."
@@ -3645,6 +3755,11 @@ msgstr "Carregando os dispositivos…"
 #: src/projects/emoji-picker.tsx
 msgid "Loading emoji…"
 msgstr "Carregando emojis…"
+
+#: src/settings/memory-connections/built-in-memory-card.tsx
+#: src/settings/memory/memory-document-panel.tsx
+msgid "Loading memory…"
+msgstr ""
 
 #: src/settings/models/connection-test-section.tsx
 msgid "Loading model…"
@@ -3720,6 +3835,14 @@ msgstr ""
 msgid "Mainly clear"
 msgstr "Predominantemente limpo"
 
+#: src/settings/memory-connections/memory-provider-option.tsx
+msgid "Manage"
+msgstr ""
+
+#: src/settings/memory-connections/memory-provider-option.tsx
+msgid "Manage {name}"
+msgstr ""
+
 #: src/settings/connections/provider-connection-detail.tsx
 msgid "Manage account"
 msgstr ""
@@ -3788,6 +3911,33 @@ msgstr "Servidores MCP"
 
 #: src/components/chat/effort-selector/use-effort-selector-state.ts
 msgid "Medium"
+msgstr ""
+
+#: src/layout/sidebar/settings-sidebar.tsx
+#: src/settings/connections/new-connection-picker.tsx
+#: src/settings/memory/index.tsx
+msgid "Memory"
+msgstr ""
+
+#: src/settings/memory-connections/memory-provider-form.tsx
+msgid "Memory bank ID"
+msgstr ""
+
+#: src/settings/memory/use-memory-settings-state.ts
+msgid "Memory changed while you were editing. Copy your changes, cancel, and edit the latest version."
+msgstr ""
+
+#: src/settings/memory/memory-document-panel.tsx
+#: src/settings/memory/use-memory-settings-state.ts
+msgid "Memory is too long. Shorten it before saving."
+msgstr ""
+
+#: src/settings/memory-connections/memory-connections.tsx
+msgid "Memory provider"
+msgstr ""
+
+#: src/settings/memory/memory-document-panel.tsx
+msgid "Memory text"
 msgstr ""
 
 #: src/components/sidebar-footer.tsx
@@ -4109,6 +4259,11 @@ msgstr "Nenhuma habilidade correspondente"
 msgid "No matching skills."
 msgstr "Nenhuma habilidade correspondente."
 
+#: src/settings/memory-connections/built-in-memory-card.tsx
+#: src/settings/memory/memory-document-panel.tsx
+msgid "No memory yet. Click Edit or ask your agent to remember something."
+msgstr ""
+
 #: src/settings/models/add-provider-models.tsx
 msgid "No model providers connected."
 msgstr ""
@@ -4203,6 +4358,10 @@ msgstr "Indisponível neste dispositivo"
 #: src/settings/devices.tsx
 msgid "Not configured"
 msgstr "Não configurado"
+
+#: src/settings/memory-connections/memory-connections.tsx
+msgid "Not connected"
+msgstr ""
 
 #: src/components/not-found.tsx
 msgid "Not Found"
@@ -4768,6 +4927,7 @@ msgid "Radar chart"
 msgstr "Gráfico de radar"
 
 #: src/settings/connections/mcp-server-detail.tsx
+#: src/settings/memory-connections/memory-connection-status.tsx
 msgid "Re-authorize"
 msgstr "Autorizar novamente"
 
@@ -4794,6 +4954,10 @@ msgstr "Lendo {fileName}…"
 #: src/components/sync-setup/recovery-key-entry-step.tsx
 msgid "Ready to submit"
 msgstr "Pronto para enviar"
+
+#: src/settings/memory-connections/memory-connection-status.tsx
+msgid "Ready to use as your memory provider."
+msgstr ""
 
 #: src/content-view/context.tsx
 msgid "Reasoning"
@@ -4856,6 +5020,11 @@ msgstr ""
 
 #: src/components/recovery-continuity/recovery-continuity-banner.tsx
 msgid "Recovery phrase updated."
+msgstr ""
+
+#: src/components/onboarding/onboarding-memory-step.tsx
+#: src/settings/memory/index.tsx
+msgid "Reference earlier chats"
 msgstr ""
 
 #: src/settings/devices.tsx
@@ -5048,6 +5217,7 @@ msgid "Retry"
 msgstr "Tentar novamente"
 
 #: src/settings/connections/mcp-server-detail.tsx
+#: src/settings/memory-connections/memory-connection-status.tsx
 msgid "Retry connection"
 msgstr "Tentar conectar novamente"
 
@@ -5061,6 +5231,10 @@ msgstr "Tentando novamente…"
 
 #: src/components/provider-authorization-result.tsx
 msgid "Return to Thunderbolt"
+msgstr ""
+
+#: src/settings/memory/index.tsx
+msgid "Review compacted memory"
 msgstr ""
 
 #: src/components/recovery-continuity/recovery-continuity-banner.tsx
@@ -5120,6 +5294,7 @@ msgstr "Execute isto na máquina que hospeda o bridge e depois adicione-o — a 
 #: src/components/settings/agents/editable-field.tsx
 #: src/layout/sidebar/rename-chat-dialog.tsx
 #: src/mini-apps/mini-app-download-prompt.tsx
+#: src/settings/memory/memory-document-panel.tsx
 #: src/settings/models/edit-model-form.tsx
 #: src/skills/skill-form.tsx
 msgid "Save"
@@ -5168,6 +5343,11 @@ msgstr "{name} foi salvo em Downloads."
 #: src/components/saved-file-notice/saved-file-notice.tsx
 msgid "Saved {name} to the Files app."
 msgstr "{name} foi salvo no app Arquivos."
+
+#: src/components/onboarding/onboarding-memory-step.tsx
+#: src/settings/memory/index.tsx
+msgid "Saved memories"
+msgstr ""
 
 #: src/lib/download.ts
 msgid "Saving files needs Android 10 or later."
@@ -5380,6 +5560,10 @@ msgstr "Selecione um provedor"
 msgid "Select…"
 msgstr "Selecionar…"
 
+#: src/settings/memory-connections/memory-connections.tsx
+msgid "Selected provider is unavailable. Choose another provider to resume memory."
+msgstr ""
+
 #: src/components/onboarding/onboarding-server-step.tsx
 msgid "Selected server"
 msgstr ""
@@ -5510,6 +5694,11 @@ msgstr "Configurações"
 msgid "Settings, action needed"
 msgstr ""
 
+#: src/settings/memory-connections/memory-connection-status.tsx
+#: src/settings/memory-connections/memory-provider-form.tsx
+msgid "Setup instructions"
+msgstr ""
+
 #: src/components/xlsx-preview/left-out-banner.tsx
 msgid "Shapes and text boxes"
 msgstr "Formas e caixas de texto"
@@ -5611,6 +5800,11 @@ msgstr "Entrar"
 #: src/components/sync-setup/passkey-enroll-step.tsx
 msgid "Sign in faster next time"
 msgstr "Entre mais rápido da próxima vez"
+
+#. placeholder {0}: provider.name
+#: src/settings/memory-connections/memory-provider-form.tsx
+msgid "Sign in to {0} to let your agent use the memories you authorize there. These memories are stored by the provider."
+msgstr ""
 
 #: src/components/sign-in-modal.tsx
 msgid "Sign in to {appName}"
@@ -5928,6 +6122,10 @@ msgstr "Sincronizar este dispositivo com a nuvem"
 msgid "Synced {relative}"
 msgstr "Sincronizado {relative}"
 
+#: src/settings/memory-connections/built-in-memory-card.tsx
+msgid "Synced across your devices"
+msgstr ""
+
 #: src/components/theme-toggle-group.tsx
 msgid "System"
 msgstr "Sistema"
@@ -6152,6 +6350,10 @@ msgstr "Não foi possível carregar o mapa."
 msgid "The model connection test timed out. Please try again."
 msgstr ""
 
+#: src/settings/memory/use-memory-settings-state.ts
+msgid "The model could not make memory shorter. You can edit it directly."
+msgstr ""
+
 #: src/components/chat/error-message.tsx
 msgid "The model ran out of room before it could answer. Try again, or ask for something smaller."
 msgstr "O modelo atingiu o limite de saída antes de conseguir responder. Tente novamente ou peça uma resposta mais curta."
@@ -6294,8 +6496,20 @@ msgstr "Este código expirou."
 msgid "This code has expired. Please request a new one."
 msgstr "Este código expirou. Solicite um novo."
 
+#: src/hooks/use-mcp-server-oauth.ts
+msgid "This connection changed during authorization. Please try again."
+msgstr ""
+
+#: src/settings/connections/index.tsx
+msgid "This connection changed. Please open it again."
+msgstr ""
+
 #: src/lib/otari-browser-auth.ts
 msgid "This connection expired. Please connect to Otari again."
+msgstr ""
+
+#: src/settings/memory-connections/memory-connection-status.tsx
+msgid "This connection is disabled."
 msgstr ""
 
 #: src/components/provider-authorization-result.tsx
@@ -7100,6 +7314,10 @@ msgstr "Usar o do sistema"
 #~ msgid "Use the authorization code option to connect to OpenRouter on this device."
 #~ msgstr ""
 
+#: src/settings/memory-connections/memory-provider-form.tsx
+msgid "Use the bank ID from Hindsight Cloud's Connect page. Only that bank will be connected."
+msgstr ""
+
 #: src/voice/speakable.ts
 msgid "Use the connection prompt on screen to continue."
 msgstr "Use o aviso de conexão na tela para continuar."
@@ -7217,6 +7435,10 @@ msgstr "Ver e gerenciar sua agenda; criar e reagendar eventos."
 
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "View devices"
+msgstr ""
+
+#: src/settings/memory-connections/built-in-memory-card.tsx
+msgid "View full memory"
 msgstr ""
 
 #: src/components/chat/markdown-utils.tsx
@@ -7660,6 +7882,10 @@ msgstr ""
 msgid "Your encryption was upgraded and a new 24-word recovery phrase was generated. Write it down in order and store it somewhere safe. This phrase won't be shown again."
 msgstr ""
 
+#: src/settings/memory-connections/memory-provider-form.tsx
+msgid "Your Hindsight bank ID"
+msgstr ""
+
 #: src/components/onboarding/onboarding-server-step.tsx
 msgid "Your local data stays on this device until you enable sync."
 msgstr ""
@@ -7687,6 +7913,10 @@ msgstr ""
 
 #: src/components/recovery-phrase-change-dialogs.tsx
 msgid "Your old recovery phrase no longer works. Write down these 24 words in order and store them somewhere safe. This phrase won't be shown again."
+msgstr ""
+
+#: src/settings/memory-connections/memory-provider-form.tsx
+msgid "Your organization must enable Zep MCP access before you can connect."
 msgstr ""
 
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx

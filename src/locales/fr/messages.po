@@ -591,8 +591,12 @@ msgid "Allow access to your ChatGPT plan to use its models. You can also add an 
 msgstr ""
 
 #: src/settings/memory/index.tsx
-msgid "Allow agents to recall and share info across sessions. Not used by private chats."
+msgid "Allow agents to recall and share info across sessions."
 msgstr ""
+
+#: src/settings/memory/index.tsx
+#~ msgid "Allow agents to recall and share info across sessions. Not used by private chats."
+#~ msgstr ""
 
 #: src/settings/memory/index.tsx
 msgid "Allow agents to view previous chat sessions."
@@ -717,7 +721,7 @@ msgstr "Version de l'application"
 #~ msgid "Applied to every chat in this project."
 #~ msgstr "Appliqué à toutes les conversations de ce projet."
 
-#: src/settings/memory/index.tsx
+#: src/settings/memory/memory-document-panel.tsx
 msgid "Apply"
 msgstr ""
 
@@ -965,7 +969,6 @@ msgstr "Agenda"
 #: src/settings/connections/mcp-server-form.tsx
 #: src/settings/connections/provider-connection-form.tsx
 #: src/settings/encryption/passkey-section.tsx
-#: src/settings/memory/index.tsx
 #: src/settings/memory/memory-document-panel.tsx
 #: src/settings/models/add-provider-models.tsx
 #: src/settings/models/index.tsx
@@ -1063,7 +1066,7 @@ msgstr "Rechercher des mises à jour"
 msgid "Check now"
 msgstr "Vérifier maintenant"
 
-#: src/settings/memory/index.tsx
+#: src/settings/memory/memory-document-panel.tsx
 msgid "Check that every fact is preserved. Nothing changes until you apply."
 msgstr ""
 
@@ -1359,7 +1362,7 @@ msgstr "Palette de commandes"
 msgid "Command result"
 msgstr ""
 
-#: src/settings/memory-connections/built-in-memory-card.tsx
+#: src/settings/memory/memory-document-panel.tsx
 msgid "Compact"
 msgstr ""
 
@@ -1371,7 +1374,7 @@ msgstr ""
 msgid "Compacted"
 msgstr ""
 
-#: src/settings/memory/index.tsx
+#: src/settings/memory/memory-document-panel.tsx
 msgid "Compacted memory"
 msgstr ""
 
@@ -1380,7 +1383,7 @@ msgid "Compacting context…"
 msgstr ""
 
 #: src/components/context-usage/compaction-notice.tsx
-#: src/settings/memory-connections/built-in-memory-card.tsx
+#: src/settings/memory/memory-document-panel.tsx
 msgid "Compacting…"
 msgstr ""
 
@@ -2322,7 +2325,7 @@ msgstr ""
 msgid "Currency"
 msgstr "Devise"
 
-#: src/settings/memory/index.tsx
+#: src/settings/memory/memory-document-panel.tsx
 msgid "Current memory"
 msgstr ""
 
@@ -4340,16 +4343,16 @@ msgid "None of these match"
 msgstr "Aucun ne correspond"
 
 #: src/components/chat/chat-prompt-input.tsx
-msgid "None of your models can be used in this chat. Choose another agent to send."
-msgstr "Aucun de vos modèles ne peut être utilisé dans cette conversation. Choisissez un autre agent pour envoyer."
+#~ msgid "None of your models can be used in this chat. Choose another agent to send."
+#~ msgstr "Aucun de vos modèles ne peut être utilisé dans cette conversation. Choisissez un autre agent pour envoyer."
 
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Not approved yet"
 msgstr ""
 
 #: src/components/ui/model-selector/model-selector.tsx
-msgid "Not available in private chats."
-msgstr "Non disponible dans les conversations privées."
+#~ msgid "Not available in private chats."
+#~ msgstr "Non disponible dans les conversations privées."
 
 #: src/components/chat/created-file-card.tsx
 msgid "Not available on this device"
@@ -4475,8 +4478,8 @@ msgid "OneDrive Access"
 msgstr "Accès à OneDrive"
 
 #: src/components/ui/model-selector/model-selector.tsx
-msgid "Only available in private chats."
-msgstr "Disponible uniquement dans les conversations privées."
+#~ msgid "Only available in private chats."
+#~ msgstr "Disponible uniquement dans les conversations privées."
 
 #. placeholder {0}: agent.name
 #. placeholder {0}: connection.name
@@ -5233,7 +5236,7 @@ msgstr "Nouvelle tentative…"
 msgid "Return to Thunderbolt"
 msgstr ""
 
-#: src/settings/memory/index.tsx
+#: src/settings/memory/memory-document-panel.tsx
 msgid "Review compacted memory"
 msgstr ""
 
@@ -5583,8 +5586,8 @@ msgid "Send message"
 msgstr "Envoyer le message"
 
 #: src/components/ui/header.tsx
-msgid "Send this private chat to {agentName}?"
-msgstr "Envoyer cette conversation privée à {agentName} ?"
+#~ msgid "Send this private chat to {agentName}?"
+#~ msgstr "Envoyer cette conversation privée à {agentName} ?"
 
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
 msgid "Send to the {recipient} team"
@@ -6103,8 +6106,8 @@ msgid "Surface chart"
 msgstr "Graphique en surface"
 
 #: src/components/ui/header.tsx
-msgid "Switch Agent"
-msgstr "Changer d'agent"
+#~ msgid "Switch Agent"
+#~ msgstr "Changer d'agent"
 
 #: src/settings/preferences.tsx
 msgid "Switch to {suggestedLanguageLabel}"
@@ -6521,8 +6524,8 @@ msgid "This conversation is too large for the model's context window. Start a ne
 msgstr "Cette conversation est trop volumineuse pour la fenêtre de contexte du modèle. Démarrez une nouvelle conversation, supprimez des pièces jointes ou passez à un modèle doté d'une fenêtre de contexte plus grande."
 
 #: src/components/ui/header.tsx
-msgid "This conversation will be sent to {agentName} unencrypted and will no longer be private."
-msgstr "Cette conversation sera envoyée à {agentName} sans chiffrement et ne sera plus privée."
+#~ msgid "This conversation will be sent to {agentName} unencrypted and will no longer be private."
+#~ msgstr "Cette conversation sera envoyée à {agentName} sans chiffrement et ne sera plus privée."
 
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 #: src/settings/devices.tsx
@@ -6642,8 +6645,8 @@ msgid "This model is marked private, but this device cannot verify its provider 
 msgstr ""
 
 #: src/chats/chat-instance.ts
-msgid "This model no longer matches the conversation’s privacy setting."
-msgstr ""
+#~ msgid "This model no longer matches the conversation’s privacy setting."
+#~ msgstr ""
 
 #: src/components/context-usage/context-usage-indicator.tsx
 msgid "This model or agent does not offer context compaction."
@@ -6691,13 +6694,13 @@ msgstr "Cet aperçu n'inclut pas"
 
 #: src/components/chat/chat-prompt-input.tsx
 #: src/voice/ui/use-voice-session.ts
-msgid "This private chat won't run on {agentName}."
-msgstr "Cette conversation privée ne sera pas exécutée avec {agentName}."
+#~ msgid "This private chat won't run on {agentName}."
+#~ msgstr "Cette conversation privée ne sera pas exécutée avec {agentName}."
 
 #: src/components/chat/chat-prompt-input.tsx
 #: src/voice/ui/use-voice-session.ts
-msgid "This private chat won't run on {agentName}. Switch to {builtInAgentName} to run it."
-msgstr "Cette conversation privée ne sera pas exécutée avec {agentName}. Passez à {builtInAgentName} pour l'exécuter."
+#~ msgid "This private chat won't run on {agentName}. Switch to {builtInAgentName} to run it."
+#~ msgstr "Cette conversation privée ne sera pas exécutée avec {agentName}. Passez à {builtInAgentName} pour l'exécuter."
 
 #: src/projects/project-create-form.tsx
 #: src/projects/project-form.tsx

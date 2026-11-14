@@ -25,11 +25,20 @@ type RateLimitTier =
   | 'captcha-challenge'
   | 'debug-transcript'
   | 'debug-transcript-intake'
-/** Tiers with a hardcoded limit; the anonymous sign-in and captcha challenge tiers are configured by the operator. */
-type FixedRateLimitTier = Exclude<RateLimitTier, 'anonymous-sign-in' | 'anonymous-sign-in-global' | 'captcha-challenge'>
+  | 'scim'
+  | 'scim-auth-failure'
+/** Tiers whose limit the caller passes: operator-configured, or sized by the module that owns them. */
+type ConfiguredRateLimitTier =
+  | 'anonymous-sign-in'
+  | 'anonymous-sign-in-global'
+  | 'captcha-challenge'
+  | 'scim'
+  | 'scim-auth-failure'
+/** Tiers with a hardcoded limit. */
+type FixedRateLimitTier = Exclude<RateLimitTier, ConfiguredRateLimitTier>
 export type UserRateLimitTier = Exclude<FixedRateLimitTier, 'auth' | 'device-token'>
 
-type RateLimitTierConfig = {
+export type RateLimitTierConfig = {
   max: number
   durationSecs: number
 }
@@ -179,7 +188,7 @@ const createIpRateLimitMiddleware = (
  */
 type TierArgs =
   | [tier: FixedRateLimitTier]
-  | [tier: 'captcha-challenge' | 'anonymous-sign-in-global', config: RateLimitTierConfig]
+  | [tier: Exclude<ConfiguredRateLimitTier, 'anonymous-sign-in'>, config: RateLimitTierConfig]
 
 /** Create the limiter for a tier, from `tierConfigs` or the caller's operator config. */
 const createTierLimiter = (database: typeof DbType, ...args: TierArgs) =>
@@ -200,6 +209,10 @@ export const createAuthIpRateLimit = (database: typeof DbType, settings: IpRateL
 
 const getSessionMountPath = `${authBasePath}${getSessionPath}`
 
+/** SCIM has its own per-connection budget (createScimRequestHandler), so it skips the auth tiers. */
+const scimMountPath = `${authBasePath}/scim/v2`
+const isScim = (pathname: string) => pathname === scimMountPath || pathname.startsWith(`${scimMountPath}/`)
+
 /**
  * IP rate limit for the Better Auth mount. Anonymous sign-in draws from its own
  * operator-configured 'anonymous-sign-in' bucket so raising it never loosens any other
@@ -209,7 +222,8 @@ const getSessionMountPath = `${authBasePath}${getSessionPath}`
  * polling draws from its own 'device-token' bucket, so a login in progress never starves the
  * browser's sign-in and approval calls from the same IP. Everything else draws from the fixed 'auth' tier.
  * The deployment-wide 'anonymous-sign-in-global' budget is charged later, in the auth
- * before-hook, once the captcha has passed.
+ * before-hook, once the captcha has passed. SCIM is exempt: an IdP's sync would exhaust 'auth'
+ * within seconds, and SCIM has its own budget.
  */
 export const createAuthPluginIpRateLimit = (database: typeof DbType, settings: AuthPluginIpRateLimitSettings) => {
   if (!settings.enabled) {
@@ -224,7 +238,7 @@ export const createAuthPluginIpRateLimit = (database: typeof DbType, settings: A
   return createIpRateLimitMiddleware((request) => {
     const { pathname } = new URL(request.url)
     // Only GET is exempt, the one method the app uses for it.
-    if (request.method === 'GET' && pathname === getSessionMountPath) {
+    if ((request.method === 'GET' && pathname === getSessionMountPath) || isScim(pathname)) {
       return null
     }
     return limiterByPath.get(pathname) ?? authLimiter
@@ -250,4 +264,47 @@ export const createRateLimitConsumer = (
   }
   const limiter = createTierLimiter(database, ...args)
   return (key, set) => consumeOrReject(limiter, key, set)
+}
+
+/** Counts only failures: `check` refuses a key that used its budget, `record` spends one point. */
+export type FailureRateLimit = {
+  check: (key: string, set: RateLimitSet) => Promise<{ error: string } | undefined>
+  record: (key: string) => Promise<void>
+}
+
+/**
+ * A budget charged only by failed attempts (a rejected credential, say), so a client that keeps
+ * succeeding never meets it.
+ */
+export const createFailureRateLimit = (
+  database: typeof DbType,
+  settings: RateLimitSettings,
+  ...args: TierArgs
+): FailureRateLimit | null => {
+  if (!settings.enabled) {
+    return null
+  }
+  const limiter = createTierLimiter(database, ...args)
+  return {
+    check: async (key, set) => {
+      const res = await limiter.get(key)
+      if (!res || res.consumedPoints < limiter.points) {
+        return undefined
+      }
+      const resetSecs = Math.ceil(res.msBeforeNext / 1000)
+      set.status = 429
+      set.headers['Retry-After'] = String(resetSecs)
+      setRateLimitHeaders(set.headers, limiter.points, 0, resetSecs)
+      return { error: 'Too many requests. Please try again later.' }
+    },
+    record: async (key) => {
+      try {
+        await limiter.consume(key)
+      } catch (err) {
+        if (!(err instanceof RateLimiterRes)) {
+          throw err
+        }
+      }
+    },
+  }
 }

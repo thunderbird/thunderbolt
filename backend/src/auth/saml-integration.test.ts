@@ -31,6 +31,7 @@ import { getTestCerts } from '../../../e2e/saml-test-certs'
 import { getSharedIsolatedTestDb, type IsolatedTestDb } from '@/test-utils/db'
 import { account, user } from '@/db/auth-schema'
 import { and, eq } from 'drizzle-orm'
+import { linkIntentHeader } from '@/identity/sso-linking'
 import { createSessionCookie } from '@/test-utils/session-cookie'
 import { auditEvent, ssoProvider } from '@/db/schema'
 import { ensureEnvSsoConnection } from '@/identity/sso-connections'
@@ -187,13 +188,20 @@ describe('SAML Integration', () => {
      * Start a SAML login in a fresh browser and sign the response for `email`. An unsolicited response
      * has no `InResponseTo`, as when the login starts from the IdP dashboard.
      */
-    const startLogin = async (email: string, { unsolicited = false, assertionOnly = false } = {}) => {
+    const startLogin = async (
+      email: string,
+      {
+        unsolicited = false,
+        assertionOnly = false,
+        startHeaders = {},
+      }: { unsolicited?: boolean; assertionOnly?: boolean; startHeaders?: Record<string, string> } = {},
+    ) => {
       const { createAuth } = await import('./auth')
       const app = new Elysia({ prefix: '/v1' }).mount(createAuth(db).handler)
       const start = await app.handle(
         new Request('http://localhost/v1/api/auth/sign-in/sso', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...startHeaders },
           body: JSON.stringify({ providerId: 'sso', callbackURL }),
         }),
       )
@@ -268,6 +276,28 @@ describe('SAML Integration', () => {
     const ssoAccountCount = (userId: string) =>
       db.$count(account, and(eq(account.userId, userId), eq(account.providerId, 'sso')))
 
+    /** Verify the email's domain and claim it for a connection (the env one by default), so its IdP may link that domain's users. */
+    const claimEmailDomain = async (email: string, connectionId = 'sso') =>
+      db
+        .insert(orgDomain)
+        .values({
+          id: crypto.randomUUID(),
+          orgId: getCurrentOrganizationId(),
+          domain: email.split('@')[1],
+          verificationToken: crypto.randomUUID(),
+          verifiedAt: new Date(),
+          claimedByConnectionId: connectionId,
+        })
+        .onConflictDoUpdate({
+          target: [orgDomain.orgId, orgDomain.domain],
+          set: { verifiedAt: new Date(), claimedByConnectionId: connectionId },
+        })
+
+    // A claimed domain refuses email-code sign-in, so a test's claim must not outlive it.
+    afterEach(async () => {
+      await db.delete(orgDomain)
+    })
+
     const existingUser = async () => {
       const { createAuth } = await import('./auth')
       const auth = createAuth(db)
@@ -277,19 +307,20 @@ describe('SAML Integration', () => {
 
     it('signs an existing email-OTP user in and links the IdP identity to them', async () => {
       const existing = await existingUser()
+      await claimEmailDomain(existing.email)
 
       expect(await signInThroughIdp(existing.email)).toBe(callbackURL)
       expect(await ssoAccountCount(existing.id)).toBe(1)
     })
 
-    it('control: leaves an unverified local account with the same email unlinked', async () => {
-      const email = `unverified-${crypto.randomUUID()}@example.com`
+    it('control: sends a local account on an unclaimed domain to review, unlinked', async () => {
+      const email = `unverified-${crypto.randomUUID()}@unclaimed.example`
       const [local] = await db
         .insert(user)
         .values({ id: crypto.randomUUID(), name: 'Unverified', email, emailVerified: false })
         .returning()
 
-      expect(await signInThroughIdp(email)).toContain('error=account_not_linked')
+      expect(await signInThroughIdp(email)).toContain('error=LINK_REVIEW_PENDING')
       expect(await ssoAccountCount(local.id)).toBe(0)
     })
 
@@ -301,6 +332,7 @@ describe('SAML Integration', () => {
 
     it('audits a SAML sign-in, and a refused one by its error code with no user', async () => {
       const existing = await existingUser()
+      await claimEmailDomain(existing.email)
       await signInThroughIdp(existing.email)
 
       const [success] = (await signInEvents(existing.id)).filter((event) => event.outcome === 'success').slice(-1)
@@ -317,6 +349,23 @@ describe('SAML Integration', () => {
       expect(failures.filter((event) => event.occurredAt >= before)).toMatchObject([
         { outcome: 'failure', actorId: null, connectionId: 'sso', metadata: { method: 'saml' } },
       ])
+    })
+
+    it('links the SAML identity to a signed-in user who asks for it, whatever email it carries', async () => {
+      const { createAuth } = await import('./auth')
+      const auth = createAuth(db)
+      const sessionCookie = await createSessionCookie(auth, db)
+      const existing = (await auth.api.getSession({ headers: new Headers({ Cookie: sessionCookie }) }))!.user
+      const idpEmail = `work-${crypto.randomUUID()}@example.com`
+
+      const login = await startLogin(idpEmail, {
+        startHeaders: { Cookie: sessionCookie, [linkIntentHeader]: '1' },
+      })
+      const acs = await postToAcs(login, { cookie: `${sessionCookie}; ${login.cookie}`, relayState: login.relayState })
+
+      expect(acs.headers.get('location')).toBe(callbackURL)
+      expect(await ssoAccountCount(existing.id)).toBe(1)
+      expect(await db.$count(user, eq(user.email, idpEmail))).toBe(0)
     })
 
     const attackerLogin = () => startLogin(`attacker-${crypto.randomUUID()}@example.com`)
@@ -495,6 +544,7 @@ describe('SAML Integration', () => {
 
       it('is accepted when SAML_ALLOW_IDP_INITIATED is on', async () => {
         const existing = await existingUser()
+        await claimEmailDomain(existing.email)
         getSettingsSpy.mockReturnValue({ ...baseSettings, samlCert: idpCert, samlAllowIdpInitiated: true })
 
         expect(await signInThroughIdp(existing.email, { unsolicited: true })).toBe(baseSettings.appUrl)

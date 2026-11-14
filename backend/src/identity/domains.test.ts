@@ -12,12 +12,16 @@ import {
   addOrgDomain,
   emailDomain,
   normalizeDomain,
+  removeOrgDomain,
   type ResolveTxt,
   setDomainEnrollment,
+  unclaimOrgDomain,
   verificationRecordName,
   verificationRecordValue,
   verifyOrgDomain,
 } from './domains'
+
+type Tx = Parameters<Parameters<typeof DbType.transaction>[0]>[0]
 
 describe('normalizeDomain', () => {
   it('lowercases, trims, drops a trailing dot and encodes IDNA', () => {
@@ -154,6 +158,74 @@ describe('org domain service', () => {
     const [stored] = await db.select().from(orgDomain).where(eq(orgDomain.id, row.id))
     expect(stored.verifiedAt).toBeInstanceOf(Date)
     expect(stored.lastCheckError).toBe('TXT_RECORD_NOT_FOUND')
+  })
+
+  it('does not remove a domain a connection claimed after the check', async () => {
+    const row = await addOrgDomain(db, { domain: 'corp.com', actorId })
+    await db.insert(identityConnection).values({ id: 'entra', orgId: getCurrentOrganizationId(), name: 'Entra' })
+    const claimingFirst = Object.create(db, {
+      transaction: {
+        value: async <T>(run: (tx: Tx) => Promise<T>) => {
+          await db.update(orgDomain).set({ claimedByConnectionId: 'entra' }).where(eq(orgDomain.id, row.id))
+          return db.transaction(run)
+        },
+      },
+    }) as typeof db
+
+    await expect(removeOrgDomain(claimingFirst, { domainId: row.id, actorId })).rejects.toMatchObject({
+      code: 'DOMAIN_CLAIMED_BY_IDP',
+    })
+
+    expect(await db.select().from(orgDomain).where(eq(orgDomain.id, row.id))).toHaveLength(1)
+    expect(await auditOf('domain.removed')).toHaveLength(0)
+  })
+
+  it('does not reopen enrollment on a domain a connection claimed after the check', async () => {
+    const row = await addOrgDomain(db, { domain: 'corp.com', actorId })
+    await db.update(orgDomain).set({ verifiedAt: new Date() }).where(eq(orgDomain.id, row.id))
+    await db.insert(identityConnection).values({ id: 'entra', orgId: getCurrentOrganizationId(), name: 'Entra' })
+    const claimingFirst = Object.create(db, {
+      transaction: {
+        value: async <T>(run: (tx: Tx) => Promise<T>) => {
+          await db
+            .update(orgDomain)
+            .set({ claimedByConnectionId: 'entra', enrollmentEnabled: false })
+            .where(eq(orgDomain.id, row.id))
+          return db.transaction(run)
+        },
+      },
+    }) as typeof db
+
+    await expect(
+      setDomainEnrollment(claimingFirst, { domainId: row.id, enabled: true, actorId }),
+    ).rejects.toMatchObject({
+      code: 'DOMAIN_CLAIMED_BY_IDP',
+    })
+
+    const [after] = await db.select().from(orgDomain).where(eq(orgDomain.id, row.id))
+    expect(after.enrollmentEnabled).toBe(false)
+  })
+
+  it('does not release a claim that changed after the read', async () => {
+    const row = await addOrgDomain(db, { domain: 'corp.com', actorId })
+    await db.insert(identityConnection).values([
+      { id: 'entra', orgId: getCurrentOrganizationId(), name: 'Entra' },
+      { id: 'okta', orgId: getCurrentOrganizationId(), name: 'Okta' },
+    ])
+    await db.update(orgDomain).set({ claimedByConnectionId: 'entra' }).where(eq(orgDomain.id, row.id))
+    const reclaimingFirst = Object.create(db, {
+      transaction: {
+        value: async <T>(run: (tx: Tx) => Promise<T>) => {
+          await db.update(orgDomain).set({ claimedByConnectionId: 'okta' }).where(eq(orgDomain.id, row.id))
+          return db.transaction(run)
+        },
+      },
+    }) as typeof db
+
+    const result = await unclaimOrgDomain(reclaimingFirst, { domainId: row.id, actorId })
+
+    expect(result.claimedByConnectionId).toBe('okta')
+    expect(await auditOf('domain.unclaimed')).toHaveLength(0)
   })
 
   it('opens enrollment only on a verified, unclaimed domain, and audits the change', async () => {

@@ -86,6 +86,7 @@ export {
   updateWrappedKey,
   issueChallengeNonce,
   consumeChallengeNonce,
+  deleteEnvelopesOfRevokedDevices,
   deleteExpiredOrConsumedNonces,
 } from './encryption'
 export type { PasskeySlot } from './encryption'

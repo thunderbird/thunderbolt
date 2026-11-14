@@ -25,7 +25,7 @@ import { createSsoRoutes } from '@/identity/sso-routes'
 import { releaseOpenHolds } from '@/inference/managed-request'
 import { createInferenceRoutes } from '@/inference/routes'
 import { createAppVersionMiddleware } from '@/middleware/app-version'
-import { deleteExpiredCaptchaChallenges, deleteExpiredOrConsumedNonces } from '@/dal'
+import { deleteEnvelopesOfRevokedDevices, deleteExpiredCaptchaChallenges, deleteExpiredOrConsumedNonces } from '@/dal'
 import { sweepIdleAnonymousUsers } from '@/auth/idle-anonymous-users'
 import { createErrorHandlingMiddleware } from '@/middleware/error-handling'
 import { createHttpLoggingMiddleware } from '@/middleware/http-logging'
@@ -319,6 +319,11 @@ const startServer = async () => {
         log.error({ err }, 'Failed to sweep expired captcha challenges')
       }
       await sweepIdleAnonymousUsers(sweepDb, settings, log)
+      try {
+        await deleteEnvelopesOfRevokedDevices(sweepDb)
+      } catch (err) {
+        log.error({ err }, 'Failed to sweep envelopes of revoked devices')
+      }
       try {
         await resumeScimRetirements(scimRetirementAuth)
       } catch (err) {

@@ -33,6 +33,7 @@ import { useOnboardingServerState } from './use-onboarding-server-state'
 import { useNeedsOwnModel } from '@/hooks/use-needs-own-model'
 import { preloadInBackground } from '@/lib/after-paint'
 import { getIdentitySignal } from '@/lib/identity-lifetime'
+import { useReportConnectionEvent } from '@/lib/report-connection-event'
 
 /** Share the AI setup bundle between lazy rendering and background preloading. */
 const loadOnboardingModelStep = () => import('./onboarding-model-step')
@@ -76,6 +77,7 @@ const OnboardingWizard = ({ isOpen, isMobile }: { isOpen: boolean; isMobile: boo
   const { hasBuiltInSearch } = useSearchProviderAvailability()
   const db = useDatabase()
   const queryClient = useQueryClient()
+  const reportConnectionEvent = useReportConnectionEvent()
   const { dataCollection } = useSettings({ data_collection: true })
   const { memoryEnabled, sessionHistoryEnabled } = useSettings({ memory_enabled: true, session_history_enabled: true })
   const [recallDraft, setRecallDraft] = useReducer(
@@ -113,6 +115,12 @@ const OnboardingWizard = ({ isOpen, isMobile }: { isOpen: boolean; isMobile: boo
   // Owned here (the connected container) so the auth step stays presentational.
   const handleProviderDisconnect = async (provider: OAuthProvider) => {
     await deleteIntegrationCredentials(db, provider)
+    reportConnectionEvent({
+      action: 'user_connection.removed',
+      target: { type: 'integration', id: provider },
+      provider,
+      authMethod: 'oauth',
+    })
     await queryClient.invalidateQueries({ queryKey: ['integrationStatus'] })
   }
 

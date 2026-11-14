@@ -41,6 +41,7 @@ import { admitsWithoutWaitlist } from '@/identity/admission'
 import { apiKeyOwnerHasAccess } from '@/identity/api-key-access'
 import { recordIdpDeniedEmailVerified } from '@/identity/sign-in'
 import { identity } from '@/identity/plugin'
+import { buildScimPlugins } from '@/identity/scim/plugin'
 import { createCaptchaProvider } from './captcha'
 import {
   anonymousSignInPath,
@@ -340,6 +341,8 @@ export const createAuth = (database: typeof DbType, emailDeps: AuthEmailDeps = {
         // can approve or deny it. Codes are 8 characters from a 32-character alphabet, far too many to
         // guess at the `auth` tier's rate.
         [devicePath]: false,
+        // SCIM has its own per-connection budget in createScimRequestHandler.
+        '/scim/v2/**': false,
       },
     },
     advanced: {
@@ -728,6 +731,7 @@ export const createAuth = (database: typeof DbType, emailDeps: AuthEmailDeps = {
           ]
         : []),
       ...buildSsoPlugins(),
+      ...buildScimPlugins(settings),
     ],
   })
 

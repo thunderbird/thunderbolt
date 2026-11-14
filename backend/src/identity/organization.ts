@@ -2,28 +2,33 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { configuredSsoProviderId } from '@/auth/paths'
 import type { db as DbType } from '@/db/client'
 import { resultRows } from '@/db/result-rows'
 import { organization } from '@/db/schema'
 import { sql } from 'drizzle-orm'
 import { insertAuditEvent } from './audit/write'
 import { implicitOrganizationId } from './current-organization'
+import { envSsoProviderId } from './sso-connections'
 
 /**
  * Create the implicit organization if it doesn't exist yet and, in the same transaction, give
- * every non-anonymous user without one an active membership. Runs at boot, after migrations.
+ * non-anonymous users without one an active membership. Runs at boot, after migrations.
  *
- * Idempotent and set-based, so every boot also admits users an older release created during a
- * rolling deploy or rollback. Each new membership records how the user most likely got in: an SSO
- * account, an approved waitlist row, or neither (accounts that predate the waitlist).
+ * The boot that creates the organization admits every such user. Later boots admit only those with
+ * a session, which an older release created during a rolling deploy or rollback: a sign-in this
+ * release refused also leaves a user row, but never a session. Idempotent and set-based. Each new
+ * membership records how the user most likely got in: an SSO account, an approved waitlist row, or
+ * neither (accounts that predate the waitlist).
  */
 export const ensureImplicitOrganization = async (database: typeof DbType) =>
   database.transaction(async (tx) => {
-    await tx
+    const created = await tx
       .insert(organization)
       .values({ id: implicitOrganizationId, name: 'Default', slug: implicitOrganizationId })
       .onConflictDoNothing()
+      .returning()
+    const admittedByOlderRelease =
+      created.length > 0 ? sql`` : sql`and exists (select 1 from session s where s.user_id = u.id)`
 
     // One statement: the memberships this boot admits feed their sources directly, so the work
     // never travels through bound parameters however many users there are.
@@ -33,7 +38,7 @@ export const ensureImplicitOrganization = async (database: typeof DbType) =>
         insert into org_membership (id, org_id, user_id)
         select gen_random_uuid()::text, ${implicitOrganizationId}, u.id
         from "user" u
-        where u.is_anonymous = false
+        where u.is_anonymous = false ${admittedByOlderRelease}
         on conflict (org_id, user_id) do nothing
         returning id, org_id, user_id
       )
@@ -43,13 +48,13 @@ export const ensureImplicitOrganization = async (database: typeof DbType) =>
         m.org_id,
         m.id,
         case
-          when exists (select 1 from account a where a.user_id = m.user_id and a.provider_id = ${configuredSsoProviderId})
+          when exists (select 1 from account a where a.user_id = m.user_id and a.provider_id = ${envSsoProviderId})
             then 'sso'
           when w.id is not null then 'waitlist'
           else 'open'
         end,
         case
-          when exists (select 1 from account a where a.user_id = m.user_id and a.provider_id = ${configuredSsoProviderId})
+          when exists (select 1 from account a where a.user_id = m.user_id and a.provider_id = ${envSsoProviderId})
             then null
           else w.id
         end

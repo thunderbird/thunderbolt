@@ -2,8 +2,17 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { configuredSsoProviderId } from '@/auth/paths'
-import { account, auditEvent, membershipSource, orgMembership, organization, user, waitlist } from '@/db/schema'
+import { envSsoProviderId } from './sso-connections'
+import {
+  account,
+  auditEvent,
+  membershipSource,
+  orgMembership,
+  organization,
+  session,
+  user,
+  waitlist,
+} from '@/db/schema'
 import { createIsolatedTestDb, type IsolatedTestDb } from '@/test-utils/db'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { eq, sql } from 'drizzle-orm'
@@ -31,6 +40,7 @@ describe('ensureImplicitOrganization', () => {
     await db.delete(auditEvent)
     await db.delete(organization)
     await db.delete(account)
+    await db.delete(session)
     await db.delete(waitlist)
     await db.delete(user)
   })
@@ -54,7 +64,7 @@ describe('ensureImplicitOrganization', () => {
     await db.insert(account).values({
       id: crypto.randomUUID(),
       accountId: 'idp-subject',
-      providerId: configuredSsoProviderId,
+      providerId: envSsoProviderId,
       userId: ssoUser,
       updatedAt: new Date(),
     })
@@ -76,10 +86,20 @@ describe('ensureImplicitOrganization', () => {
     expect(event).toMatchObject({ action: 'member.admitted', actorType: 'system', metadata: { backfilled: 3 } })
   })
 
-  it('admits users created after the organization exists, once, on a later boot', async () => {
+  const insertSession = async (userId: string) =>
+    db.insert(session).values({
+      id: crypto.randomUUID(),
+      token: crypto.randomUUID(),
+      userId,
+      expiresAt: new Date(Date.now() + 60_000),
+      updatedAt: new Date(),
+    })
+
+  it('admits a user an older release signed in after the organization exists, once, on a later boot', async () => {
     const first = await insertUser('first@example.com')
     await ensureImplicitOrganization(db)
     const later = await insertUser('later@example.com')
+    await insertSession(later)
 
     await ensureImplicitOrganization(db)
     await ensureImplicitOrganization(db)
@@ -91,6 +111,16 @@ describe('ensureImplicitOrganization', () => {
     expect(await db.$count(membershipSource)).toBe(2)
     expect(await db.select({ id: organization.id }).from(organization)).toEqual([{ id: implicitOrganizationId }])
     expect(await db.$count(auditEvent)).toBe(2)
+  })
+
+  it('never admits, on a later boot, a user whose sign-in was refused', async () => {
+    await ensureImplicitOrganization(db)
+    // A refused sign-in leaves the user row Better Auth created, but no session.
+    const refused = await insertUser('refused@example.com')
+
+    await ensureImplicitOrganization(db)
+
+    expect(await db.$count(orgMembership, eq(orgMembership.userId, refused))).toBe(0)
   })
 
   it('backfills past the 65535 bound-parameter limit in one statement', async () => {

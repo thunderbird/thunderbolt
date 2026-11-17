@@ -7,7 +7,7 @@ import { I18nProvider } from '@lingui/react'
 import { useLingui } from '@lingui/react/macro'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClient } from '@/lib/query-client'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
+import { createBrowserRouter, Navigate, Route, RouterProvider, Routes } from 'react-router'
 import { PowerSyncContext } from '@powersync/react'
 
 import { i18n } from '@/i18n'
@@ -26,6 +26,9 @@ import NotFound from '@/components/not-found'
 import { WindowControls } from '@/components/window-controls'
 import ChatLayout from '@/layout/main-layout'
 import SettingsLayout from '@/settings/layout'
+import { SectionLayout } from '@/layout/section-layout'
+import { AdminRoute } from '@/layout/admin-route'
+import { loadAdminModule } from '@/lib/admin-module'
 import WaitlistLayout from '@/waitlist/layout'
 import WaitlistPage from '@/waitlist/waitlist-page'
 import { HapticsProvider } from '@/hooks/use-haptics'
@@ -126,6 +129,9 @@ const SkillsPage = lazy(routeChunkLoaders.skills)
 const AgentsSettingsPage = lazy(routeChunkLoaders.agents)
 const DeviceApproval = lazy(routeChunkLoaders.deviceApproval)
 const InviteAcceptPage = lazy(routeChunkLoaders.inviteAccept)
+// The admin screens (UNLICENSED `admin/`) are shown only to org admins: deliberately cold, not in
+// routeChunkLoaders, so the desktop preload never fetches them for everyone else.
+const AdminApp = lazy(loadAdminModule)
 
 // Voice settings is feature-flagged and hidden by default, so it's a
 // deliberately-cold chunk (outside routeChunkLoaders) — lazy but not warmed.
@@ -174,14 +180,23 @@ const AppContent = ({ initData }: { initData: InitData }) => {
     }
   }, [])
 
-  return (
-    <BrowserRouter>
-      <AppRoutes initData={initData} />
-      <UpdateNotification />
-      <SavedFileNotice />
-      <PendingDeviceModal />
-    </BrowserRouter>
+  // A data router, so screens can block a navigation (`useBlocker`) while they hold unsaved edits.
+  const [router] = useState(() =>
+    createBrowserRouter([
+      {
+        path: '*',
+        element: (
+          <>
+            <AppRoutes initData={initData} />
+            <UpdateNotification />
+            <SavedFileNotice />
+            <PendingDeviceModal />
+          </>
+        ),
+      },
+    ]),
   )
+  return <RouterProvider router={router} />
 }
 
 /**
@@ -258,6 +273,13 @@ const AppRoutes = ({ initData }: { initData: InitData }) => {
               <Route path="projects/:projectId" element={<ProjectRedirect />} />
               <Route path="apps/:appId" element={<MiniAppPage />} />
               {import.meta.env.DEV && <Route path="message-simulator" element={<MessageSimulatorPage />} />}
+            </Route>
+
+            {/* Admin keeps its chrome in minimal mode, unlike Settings, so a minimal deployment can be administered. */}
+            <Route element={<AdminRoute />}>
+              <Route path="admin" element={<SectionLayout />}>
+                <Route path="*" element={<AdminApp />} />
+              </Route>
             </Route>
 
             {/* Settings routes with SettingsLayout */}

@@ -8,6 +8,7 @@ import type { Invitation } from '@shared/admin-api'
 import { AdminApiError } from '../../api/client'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
+import { useIsMounted } from '../../api/use-is-mounted'
 
 /**
  * Inviting one address. An address on a domain an identity provider claims is refused; the admin
@@ -17,13 +18,16 @@ export const useInvitePanelState = (onInvited: (invitation: Invitation) => void)
   const api = useAdminApi()
   const queryClient = useQueryClient()
   const [email, setEmail] = useState('')
+  const mounted = useIsMounted()
 
   const invite = useMutation({
     mutationFn: (idpOverride: boolean) =>
       api.invitations.create({ email: email.trim(), ...(idpOverride && { idpOverride }) }),
     onSuccess: async (invitation) => {
       await queryClient.invalidateQueries({ queryKey: adminQueryKeys.invitations.all })
-      onInvited(invitation)
+      if (mounted.current) {
+        onInvited(invitation)
+      }
     },
   })
   const claimedByIdp = invite.error instanceof AdminApiError && invite.error.code === 'DOMAIN_CLAIMED_BY_IDP'

@@ -44,8 +44,13 @@ const messages = new Map<string, (appName: string) => MessageDescriptor>([
       msg`An existing ${appName} account already uses this email. Your administrator needs to approve linking it to this sign-in.`,
   ],
   [
-    'SSO_IDENTITY_LINKED_ELSEWHERE',
-    (appName) => msg`This sign-in is already linked to another ${appName} account. Ask your administrator for help.`,
+    'SSO_EMAIL_UNVERIFIED',
+    () =>
+      msg`Your identity provider hasn't verified your email address. Ask your administrator to mark it verified there.`,
+  ],
+  [
+    'SSO_DOMAIN_CLAIMED_ELSEWHERE',
+    () => msg`Your organization signs in with a different provider. Use that one instead.`,
   ],
   [
     'SSO_CONNECTION_UNAVAILABLE',

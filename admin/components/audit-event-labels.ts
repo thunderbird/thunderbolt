@@ -11,7 +11,6 @@ import type { StatusTone } from './status-badge'
 
 export const actorTypeLabels: Record<AuditActorType, MessageDescriptor> = {
   user: msg`Person`,
-  api_key: msg`API key`,
   scim_connection: msg`SCIM connection`,
   system: msg`System`,
 }
@@ -73,6 +72,10 @@ export const auditTargetTypeName = (i18n: I18n, targetType: string) => {
   return label ? i18n._(label) : targetType
 }
 
-/** A sign-in's target is its own actor; naming the person twice says nothing. */
+/**
+ * An `auth.*` event (a sign-in, say) has the person as its own target; naming them twice says
+ * nothing. Elsewhere the target is the subject of the change, so "Role revoked by Ben" still names
+ * Ben when Ben revoked his own.
+ */
 export const targetIsActor = (event: AuditEvent) =>
-  event.targetType === event.actorType && event.targetId === event.actorId
+  event.action.startsWith('auth.') && event.targetType === event.actorType && event.targetId === event.actorId

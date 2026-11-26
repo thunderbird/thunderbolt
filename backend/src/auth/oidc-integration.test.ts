@@ -7,7 +7,7 @@ import { createTestSettings } from '@/test-utils/settings'
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { Elysia } from 'elysia'
-import { and, eq, inArray, like } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import { exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose'
 import { getSharedIsolatedTestDb, type IsolatedTestDb } from '@/test-utils/db'
 import { account, session as sessionTable, user } from '@/db/auth-schema'
@@ -23,7 +23,6 @@ import {
   scimSubject,
   scimUser,
   ssoProvider,
-  verification,
 } from '@/db/schema'
 import { sso } from '@better-auth/sso'
 import { createSsoConnection, ensureEnvSsoConnection, envSsoConnectionId } from '@/identity/sso-connections'
@@ -32,9 +31,7 @@ import { createScimConnection } from '@/identity/scim/connections'
 import { createBetterAuthPlugin } from '@/auth/elysia-plugin'
 import { createScimClient, keycloakUser, type ScimClient } from '@/test-utils/scim'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
-import { approveLinkReview, rejectLinkReview } from '@/identity/link-reviews'
-import { cliRegistrationPendingDeviceId } from '@/dal/sessions'
-import { linkIntentHeader } from '@/identity/sso-linking'
+import { approveLinkReview } from '@/identity/link-reviews'
 
 const oidcIssuerUrl = 'https://oidc.test'
 
@@ -494,24 +491,31 @@ describe('OIDC Integration', () => {
       },
     )
 
-    it.each([
-      { emailVerified: true, granted: true },
-      { emailVerified: false, granted: false },
-    ])(
-      'grants a bootstrap admin email admin at its first SSO sign-in only when the IdP does not deny email_verified (%p)',
-      async ({ emailVerified, granted }) => {
+    it('grants a bootstrap admin email admin at its first SSO sign-in when the IdP verifies it', async () => {
+      const email = `bootstrap-${crypto.randomUUID()}@example.com`
+      getSettingsSpy.mockReturnValue({ ...baseSettings, oidcIssuer: oidcIssuerUrl, bootstrapAdminEmails: email })
+
+      const { sessionUserId } = await signInThroughIdp(email)
+
+      const grants = await db
+        .select({ role: memberRoleGrant.role })
+        .from(memberRoleGrant)
+        .innerJoin(orgMembership, eq(orgMembership.id, memberRoleGrant.membershipId))
+        .where(eq(orgMembership.userId, sessionUserId!))
+      expect(grants).toEqual([{ role: 'admin' }])
+    })
+
+    it.each([false, 'false'])(
+      'refuses a new identity whose email the IdP says is unverified (%p), creating no user and granting no admin',
+      async (emailVerified) => {
         const email = `bootstrap-${crypto.randomUUID()}@example.com`
         getSettingsSpy.mockReturnValue({ ...baseSettings, oidcIssuer: oidcIssuerUrl, bootstrapAdminEmails: email })
 
-        const { sessionUserId } = await signInThroughIdp(email, { claims: { email_verified: emailVerified } })
+        const { location, sessionUserId } = await signInThroughIdp(email, { claims: { email_verified: emailVerified } })
 
-        expect(sessionUserId).toBeString()
-        const grants = await db
-          .select({ role: memberRoleGrant.role })
-          .from(memberRoleGrant)
-          .innerJoin(orgMembership, eq(orgMembership.id, memberRoleGrant.membershipId))
-          .where(eq(orgMembership.userId, sessionUserId!))
-        expect(grants).toEqual(granted ? [{ role: 'admin' }] : [])
+        expect(location).toContain('error=SSO_EMAIL_UNVERIFIED')
+        expect(sessionUserId).toBeUndefined()
+        expect(await db.$count(user, eq(user.email, email))).toBe(0)
       },
     )
 
@@ -597,7 +601,7 @@ describe('OIDC Integration', () => {
 
     /**
      * Complete an OIDC sign-in through `providerId`, whose IdP vouches for `email`. `sessionCookie`
-     * makes it the browser of a signed-in user; `linkIntent` asks to link the identity to them.
+     * makes it the browser of a signed-in user.
      */
     const signIn = async (
       providerId: string,
@@ -606,14 +610,10 @@ describe('OIDC Integration', () => {
         subject = crypto.randomUUID(),
         claims = { email_verified: true } as Record<string, unknown>,
         sessionCookie,
-        linkIntent = false,
-        startHeaders = {},
       }: {
         subject?: string
         claims?: Record<string, unknown>
         sessionCookie?: string
-        linkIntent?: boolean
-        startHeaders?: Record<string, string>
       } = {},
     ) => {
       const issuer = providerId === secondProviderId ? secondIssuerUrl : oidcIssuerUrl
@@ -656,8 +656,6 @@ describe('OIDC Integration', () => {
               headers: {
                 'Content-Type': 'application/json',
                 ...(sessionCookie ? { Cookie: sessionCookie } : {}),
-                ...(linkIntent ? { [linkIntentHeader]: '1' } : {}),
-                ...startHeaders,
               },
               body: JSON.stringify({ providerId, callbackURL }),
             }),
@@ -930,8 +928,6 @@ describe('OIDC Integration', () => {
           .from(auditEvent)
           .where(and(eq(auditEvent.action, 'link.created'), eq(auditEvent.targetId, userId)))
 
-      const intentCount = () => db.$count(verification, like(verification.identifier, 'sso-link:%'))
-
       /** A user who signed up by email code, with a session cookie for their browser. */
       const signedInUser = async () => {
         const { createAuth } = await import('./auth')
@@ -1010,6 +1006,9 @@ describe('OIDC Integration', () => {
 
       it('links another connection automatically when it claims the verified domain', async () => {
         const domain = `claimed-${crypto.randomUUID().slice(0, 8)}.example`
+        const email = `ada@${domain}`
+        expect((await signIn('sso', email)).location).toBe(callbackURL)
+        const [existing] = await db.select().from(user).where(eq(user.email, email))
         await db.insert(orgDomain).values({
           id: crypto.randomUUID(),
           orgId: getCurrentOrganizationId(),
@@ -1018,9 +1017,6 @@ describe('OIDC Integration', () => {
           verifiedAt: new Date(),
           claimedByConnectionId: secondConnectionId,
         })
-        const email = `ada@${domain}`
-        expect((await signIn('sso', email)).location).toBe(callbackURL)
-        const [existing] = await db.select().from(user).where(eq(user.email, email))
 
         const { sessionUserId } = await signIn(secondProviderId, email)
 
@@ -1034,95 +1030,37 @@ describe('OIDC Integration', () => {
         ])
       })
 
-      it('links a signed-in user who asks for it, whatever email the IdP sends', async () => {
-        const { user: existing, cookie } = await signedInUser()
-        const idpEmail = `work-${crypto.randomUUID()}@example.com`
-        const intentsBefore = await intentCount()
+      it('refuses a new identity on a connection that does not claim the email domain another one does', async () => {
+        const email = `ada@claimed-${crypto.randomUUID().slice(0, 8)}.example`
+        await claimEmailDomain(email, secondConnectionId)
 
-        const { location, sessionUserId } = await signIn(secondProviderId, idpEmail, {
-          sessionCookie: cookie,
-          linkIntent: true,
-        })
+        const { location, sessionUserId } = await signIn('sso', email)
 
-        expect(location).toBe(callbackURL)
-        expect(sessionUserId).toBe(existing.id)
-        expect(await accountsOn(existing.id, secondProviderId)).toBe(1)
-        expect(await db.$count(user, eq(user.email, idpEmail))).toBe(0)
-        expect(await linkEvents(existing.id)).toEqual([
-          expect.objectContaining({ actorType: 'user', actorId: existing.id, metadata: { tier: 'self_service' } }),
-        ])
-        // Taken by the sign-in that used it, so a replay links nothing.
-        expect(await intentCount()).toBe(intentsBefore)
+        expect(location).toContain('error=SSO_DOMAIN_CLAIMED_ELSEWHERE')
+        expect(sessionUserId).toBeUndefined()
+        expect(await userCount(email)).toBe(0)
+        expect((await signIn(secondProviderId, email)).location).toBe(callbackURL)
+        expect(await userCount(email)).toBe(1)
       })
 
-      it('never links a signed-in user who did not ask, as on a shared machine', async () => {
+      it('still creates a new user when no connection claims the domain, or this one does', async () => {
+        const unclaimed = `ada@open-${crypto.randomUUID().slice(0, 8)}.example`
+        const claimed = `bob@own-${crypto.randomUUID().slice(0, 8)}.example`
+        await claimEmailDomain(claimed, secondConnectionId)
+
+        expect((await signIn('sso', unclaimed)).location).toBe(callbackURL)
+        expect((await signIn(secondProviderId, claimed)).location).toBe(callbackURL)
+        expect(await userCount(unclaimed)).toBe(1)
+        expect(await userCount(claimed)).toBe(1)
+      })
+
+      it('never links the user signed in to the browser, as on a shared machine', async () => {
         const { user: existing, cookie } = await signedInUser()
         const idpEmail = `someone-else-${crypto.randomUUID()}@example.com`
-        const intentsBefore = await intentCount()
 
         const { sessionUserId } = await signIn(secondProviderId, idpEmail, { sessionCookie: cookie })
 
         expect(sessionUserId).not.toBe(existing.id)
-        expect(await accountsOn(existing.id, secondProviderId)).toBe(0)
-        expect(await intentCount()).toBe(intentsBefore)
-      })
-
-      it('refuses a link request made with an API key, and records no intent', async () => {
-        const { createAuth } = await import('./auth')
-        const { user: existing } = await signedInUser()
-        const { key } = await createAuth(db).api.createApiKey({ body: { userId: existing.id } })
-        const intentsBefore = await intentCount()
-
-        const { status } = await signIn(secondProviderId, `pat-${crypto.randomUUID()}@example.com`, {
-          linkIntent: true,
-          startHeaders: { 'x-api-key': key },
-        })
-
-        expect(status).toBe(403)
-        expect(await intentCount()).toBe(intentsBefore)
-        expect(await accountsOn(existing.id, secondProviderId)).toBe(0)
-      })
-
-      it('refuses a link request made with a CLI device-grant session, and records no intent', async () => {
-        const { user: existing, cookie } = await signedInUser()
-        await db
-          .update(sessionTable)
-          .set({ deviceId: cliRegistrationPendingDeviceId })
-          .where(eq(sessionTable.userId, existing.id))
-        const intentsBefore = await intentCount()
-
-        const { status } = await signIn(secondProviderId, `cli-${crypto.randomUUID()}@example.com`, {
-          sessionCookie: cookie,
-          linkIntent: true,
-        })
-
-        expect(status).toBe(403)
-        expect(await intentCount()).toBe(intentsBefore)
-        expect(await accountsOn(existing.id, secondProviderId)).toBe(0)
-      })
-
-      it('ignores a link request that carries no session', async () => {
-        const idpEmail = `anonymous-${crypto.randomUUID()}@example.com`
-
-        const { sessionUserId } = await signIn(secondProviderId, idpEmail, { linkIntent: true })
-
-        const [created] = await db.select().from(user).where(eq(user.email, idpEmail))
-        expect(sessionUserId).toBe(created.id)
-      })
-
-      it('refuses to move a subject another user already holds', async () => {
-        const subject = crypto.randomUUID()
-        const holderEmail = `holder-${crypto.randomUUID()}@example.com`
-        expect((await signIn(secondProviderId, holderEmail, { subject })).location).toBe(callbackURL)
-        const { user: existing, cookie } = await signedInUser()
-
-        const { location } = await signIn(secondProviderId, holderEmail, {
-          subject,
-          sessionCookie: cookie,
-          linkIntent: true,
-        })
-
-        expect(location).toContain('error=SSO_IDENTITY_LINKED_ELSEWHERE')
         expect(await accountsOn(existing.id, secondProviderId)).toBe(0)
       })
     })
@@ -1210,65 +1148,6 @@ describe('OIDC Integration', () => {
         expect(links).toEqual([
           expect.objectContaining({ connectionId: secondConnectionId, metadata: { tier: 'scim_record' } }),
         ])
-      })
-
-      it.each(['pending', 'rejected'] as const)(
-        'approves a %s review the SCIM create opened in place when the person links, then attaches the retry',
-        async (status) => {
-          const { createAuth } = await import('./auth')
-          const { user: existing, cookie } = await signInByEmailCode(createAuth(db))
-          const subject = crypto.randomUUID()
-          const body = keycloakUser(existing.email, existing.email, subject)
-          expect((await scim.call('POST', '/Users', { body })).status).toBe(409)
-          const [opened] = await db.select().from(linkReview).where(eq(linkReview.externalId, subject))
-          expect(opened.status).toBe('pending')
-          if (status === 'rejected') {
-            await rejectLinkReview(db, {
-              reviewId: opened.id,
-              actorId: (await signInByEmailCode(createAuth(db))).user.id,
-            })
-          }
-
-          const { sessionUserId } = await signIn(secondProviderId, existing.email, {
-            subject,
-            sessionCookie: cookie,
-            linkIntent: true,
-          })
-
-          expect(sessionUserId).toBe(existing.id)
-          expect(await db.select().from(linkReview).where(eq(linkReview.externalId, subject))).toEqual([
-            expect.objectContaining({ id: opened.id, status: 'approved', candidateUserId: existing.id }),
-          ])
-          const retry = await scim.call('POST', '/Users', { body })
-          expect(retry.status).toBe(201)
-          const [record] = await db.select().from(scimUser).where(eq(scimUser.id, retry.body.id!))
-          expect(record.userId).toBe(existing.id)
-          expect((await db.select().from(linkReview).where(eq(linkReview.id, opened.id)))[0].status).toBe('linked')
-        },
-      )
-
-      it('links a signed-in user who asks for it, and attaches the later SCIM create to them', async () => {
-        const { createAuth } = await import('./auth')
-        const { user: existing, cookie } = await signInByEmailCode(createAuth(db))
-        const subject = crypto.randomUUID()
-
-        const { sessionUserId } = await signIn(secondProviderId, `kc-${crypto.randomUUID()}@example.com`, {
-          subject,
-          sessionCookie: cookie,
-          linkIntent: true,
-        })
-
-        expect(sessionUserId).toBe(existing.id)
-        const [review] = await db.select().from(linkReview).where(eq(linkReview.externalId, subject))
-        expect(review).toMatchObject({ status: 'approved', candidateUserId: existing.id, resolvedBy: existing.id })
-
-        const scimEmail = `provisioned-${crypto.randomUUID()}@example.com`
-        const created = await scim.call('POST', '/Users', { body: keycloakUser(scimEmail, scimEmail, subject) })
-
-        expect(created.status).toBe(201)
-        const [record] = await db.select().from(scimUser).where(eq(scimUser.id, created.body.id!))
-        expect(record.userId).toBe(existing.id)
-        expect((await db.select().from(linkReview).where(eq(linkReview.id, review.id)))[0].status).toBe('linked')
       })
 
       it('refuses a sign-in that carries no match claim', async () => {

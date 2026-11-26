@@ -6,8 +6,8 @@ import { type Auth, createAuthMacro } from '@/auth/elysia-plugin'
 import type { db as DbType } from '@/db/client'
 import { safeErrorHandler } from '@/middleware/error-handling'
 import { createRateLimitConsumer } from '@/middleware/rate-limit'
+import { connectionEventActions, connectionEventTargetTypes } from '@shared/admin-api'
 import { Elysia, t } from 'elysia'
-import { sessionActor } from './actor'
 import { insertAuditEvent } from './write'
 
 /** Client reports one user may send per hour. They are rare user actions, so this bounds storage. */
@@ -18,21 +18,18 @@ const idPattern = '^[A-Za-z0-9._:-]+$'
 
 const clientEventBody = t.Object(
   {
-    action: t.Union([
-      t.Literal('user_connection.added'),
-      t.Literal('user_connection.updated'),
-      t.Literal('user_connection.removed'),
-      t.Literal('user_connection.credential_replaced'),
-    ]),
+    action: t.Union(connectionEventActions.map((action) => t.Literal(action))),
     target: t.Object(
       {
-        type: t.Union([t.Literal('provider_connection'), t.Literal('mcp_server'), t.Literal('integration')]),
+        type: t.Union(connectionEventTargetTypes.map((type) => t.Literal(type))),
         id: t.String({ minLength: 1, maxLength: 128, pattern: idPattern }),
       },
       { additionalProperties: false },
     ),
     provider: t.Optional(t.String({ minLength: 1, maxLength: 64, pattern: idPattern })),
     authMethod: t.Optional(t.Union([t.Literal('oauth'), t.Literal('api_key'), t.Literal('none')])),
+    /** How many targets one report covers (an MCP import); `target` is the first of them. Unbounded above: an import has no server cap, and a real one must still be audited. */
+    count: t.Optional(t.Integer({ minimum: 2 })),
   },
   { additionalProperties: false },
 )
@@ -51,7 +48,7 @@ export const createClientAuditRoutes = (auth: Auth, database: typeof DbType) => 
     .use(createAuthMacro(auth))
     .post(
       '/audit/client-events',
-      async ({ body, request, set, user, session }) => {
+      async ({ body, set, user, session }) => {
         if (user.isAnonymous) {
           set.status = 204
           return
@@ -60,17 +57,16 @@ export const createClientAuditRoutes = (auth: Auth, database: typeof DbType) => 
         if (limited) {
           return limited
         }
-        const { actor, metadata } = sessionActor({ user, session }, request.headers)
         await insertAuditEvent(database, {
           action: body.action,
           outcome: 'success',
-          actor,
+          actor: { type: 'user', id: user.id },
           target: body.target,
           reportSource: 'client',
           metadata: {
-            ...metadata,
             provider: body.provider ?? null,
             authMethod: body.authMethod ?? null,
+            ...(body.count && { count: body.count }),
             deviceId: session.deviceId ?? null,
           },
         })

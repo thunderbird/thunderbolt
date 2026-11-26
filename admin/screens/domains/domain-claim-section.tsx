@@ -5,6 +5,7 @@
 import { Trans, useLingui } from '@lingui/react/macro'
 import { useId, useState } from 'react'
 import { Link } from 'react-router'
+import { useConfigStore } from '@/api/config-store'
 import { DetailField } from '@/components/settings/detail-field'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -13,6 +14,7 @@ import { getConnectionKindLabel } from './domain-rules'
 import { useClaimDomain, useClaimableConnections, useReleaseDomain } from './use-domains'
 import { InlineError } from '../../components/inline-error'
 import { connectionEditId } from '../sign-in-methods/sign-in-method-ids'
+import { adminItemLink } from '../../components/use-resource-page-state'
 
 const hintClass = 'text-[length:var(--font-size-sm)] text-muted-foreground'
 
@@ -24,7 +26,8 @@ const ClaimPicker = ({ domain }: { domain: OrgDomain }) => {
   const connections = useClaimableConnections()
   const claim = useClaimDomain(domain.id)
   const [connectionId, setConnectionId] = useState('')
-  const verified = domain.verifiedAt !== null
+  const ssoMode = useConfigStore((state) => state.config.authMode !== 'consumer')
+  const claimable = domain.verifiedAt !== null && ssoMode
 
   if (connections.data?.length === 0) {
     return (
@@ -42,7 +45,7 @@ const ClaimPicker = ({ domain }: { domain: OrgDomain }) => {
   return (
     <>
       <div className="flex items-center gap-2">
-        <Select value={connectionId} onValueChange={setConnectionId} disabled={!verified || !connections.data}>
+        <Select value={connectionId} onValueChange={setConnectionId} disabled={!claimable || !connections.data}>
           <SelectTrigger aria-label={t`Identity provider`} aria-describedby={hintId} className="min-w-0 flex-1">
             <SelectValue placeholder={t`Choose an identity provider`} />
           </SelectTrigger>
@@ -61,14 +64,18 @@ const ClaimPicker = ({ domain }: { domain: OrgDomain }) => {
         <Button
           type="button"
           variant="outline"
-          disabled={!verified || connectionId === '' || claim.isPending}
+          size="sm"
+          disabled={!claimable || connectionId === ''}
+          isLoading={claim.isPending}
           onClick={() => claim.mutate(connectionId)}
         >
           <Trans>Claim</Trans>
         </Button>
       </div>
       <p id={hintId} className={hintClass}>
-        {verified ? (
+        {!ssoMode ? (
+          <Trans>Claiming a domain needs the server to run in an SSO mode.</Trans>
+        ) : claimable ? (
           <Trans>Claiming turns enrollment off. Releasing the claim doesn't turn it back on.</Trans>
         ) : (
           <Trans>Verify this domain before an identity provider can claim it.</Trans>
@@ -88,15 +95,18 @@ const ClaimHolder = ({ domain, claimedBy }: { domain: OrgDomain; claimedBy: NonN
         <p className="min-w-0 text-[length:var(--font-size-sm)]">
           <Trans>
             Claimed by{' '}
-            <Link
-              to={`/admin/sign-in-methods?edit=${encodeURIComponent(connectionEditId(claimedBy.id))}`}
-              className={linkClass}
-            >
+            <Link {...adminItemLink('/admin/sign-in-methods', connectionEditId(claimedBy.id))} className={linkClass}>
               {name}
             </Link>
           </Trans>
         </p>
-        <Button type="button" variant="outline" disabled={release.isPending} onClick={() => release.mutate()}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          isLoading={release.isPending}
+          onClick={() => release.mutate()}
+        >
           <Trans>Release claim</Trans>
         </Button>
       </div>
@@ -110,26 +120,13 @@ const ClaimHolder = ({ domain, claimedBy }: { domain: OrgDomain; claimedBy: NonN
 
 /** Assign the domain to an identity provider, or release it. A claim covers this exact domain only. */
 export const DomainClaimSection = ({ domain }: { domain: OrgDomain }) => {
-  const name = domain.domain
   return (
     <DetailField label={<Trans>Identity provider claim</Trans>} className="gap-2">
-      <p className={hintClass}>
-        <Trans>
-          A claimed domain is closed to enrollment and to plain invitations: people on it sign in through the identity
-          provider.
-        </Trans>
-      </p>
       {domain.claimedBy ? (
         <ClaimHolder domain={domain} claimedBy={domain.claimedBy} />
       ) : (
         <ClaimPicker domain={domain} />
       )}
-      <p className={hintClass}>
-        <Trans>
-          A claim covers {name} only. Subdomains such as mail.{name} are never trusted automatically: add, verify and
-          claim each one on its own.
-        </Trans>
-      </p>
     </DetailField>
   )
 }

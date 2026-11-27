@@ -39,8 +39,7 @@ import { isOfficeSkillId, isWidgetSkillId } from '@/defaults/skills'
 import { getActiveLocale } from '@/i18n/active-locale'
 import { extractLastUserText, loadSkillTokenInstructions } from '@/skills/resolve-skill-system-messages'
 import { createSkillTool, selectEnabledSkillDefinitions, type RequestSkillDefinition } from '@/skills/skill-tool'
-import { isVoiceModeActive, voiceModeSystemNote } from '@/voice/voice-mode'
-import { collectAskEntriesFromCache, formatAskResponsesNote } from '@/widgets/ask/lib'
+import { loadPerSendNotes } from './per-send-notes'
 import { getDb } from '@/db/database'
 import { getLocalSetting } from '@/stores/local-settings-store'
 import { hydrateAttachmentsAsFileParts } from '@/lib/attachments'
@@ -837,20 +836,14 @@ export const prepareAiRequestConfig = async ({
 /** Order per-send system notes for the trailing half of the system prompt, with date/time first. */
 export const buildVolatileSystemNotes = ({
   volatileSystemPrompt,
-  voiceNotes,
   skillSystemMessages,
-  askResponsesNote,
+  perSendNotes,
 }: {
   volatileSystemPrompt: string
-  voiceNotes: readonly string[]
   skillSystemMessages: readonly string[]
-  askResponsesNote: string | null
-}): string[] => [
-  volatileSystemPrompt,
-  ...voiceNotes,
-  ...skillSystemMessages,
-  ...(askResponsesNote ? [askResponsesNote] : []),
-]
+  /** The notes shared with the agent harness, from `loadPerSendNotes`. */
+  perSendNotes: readonly string[]
+}): string[] => [volatileSystemPrompt, ...skillSystemMessages, ...perSendNotes]
 
 /** Record one legacy empty-response retry in telemetry and transcript vocabularies. */
 export const recordLegacyEmptyResponseRetry = (
@@ -1100,39 +1093,17 @@ export const aiFetchStreamingResponse = async ({
       return kind ? JSON.stringify({ error: message, kind }) : message
     }
 
-    // Surface the user's persisted ask-widget responses (stored in each
-    // assistant message's cache) so the model can refer back to what the user
-    // chose or wrote without asking them to re-enter it. Reading every
-    // assistant message's cache only pays off when an ask widget was actually
-    // rendered, so guard on the tag — conversations without one (the common
-    // case) skip the per-message DB reads entirely.
-    const conversationHasAsk = messages.some(
-      (message) =>
-        message.role === 'assistant' &&
-        message.parts.some((part) => part.type === 'text' && part.text.includes('<widget:ask')),
+    // The notes shared with the agent harness: the voice self-context while
+    // voice is active, and the state of every ask in the thread. Only messages
+    // that render an ask pay for the cache read.
+    const perSendNotes = await loadPerSendNotes(
+      messages,
+      async (messageId) => (await getMessageCache(db, messageId))?.cache,
     )
-    const askEntries = conversationHasAsk
-      ? (
-          await Promise.all(
-            messages
-              .filter((message) => message.role === 'assistant')
-              .map(async (message) => {
-                const stored = await getMessageCache(db, message.id)
-                return stored?.cache ? collectAskEntriesFromCache(stored.cache) : []
-              }),
-          )
-        ).flat()
-      : []
-    const askResponsesNote = formatAskResponsesNote(askEntries)
-    // Voice turns reuse this same send path; when voice is active, include the
-    // voice self-context so the model knows it's speaking aloud, keeps replies
-    // brief, and answers about itself instead of web-searching its own identity.
-    const voiceNotes = isVoiceModeActive() ? [voiceModeSystemNote] : []
     const volatileSystemNotes = buildVolatileSystemNotes({
       volatileSystemPrompt,
-      voiceNotes,
       skillSystemMessages,
-      askResponsesNote,
+      perSendNotes,
     })
 
     const stream = createUIMessageStream({

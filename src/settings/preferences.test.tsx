@@ -467,6 +467,54 @@ describe('PreferencesSettingsPage — Localization layout', () => {
   })
 })
 
+describe('PreferencesSettingsPage — text fields commit on Enter', () => {
+  beforeAll(async () => {
+    await setupTestDatabase()
+  })
+
+  afterAll(async () => {
+    await teardownTestDatabase()
+  })
+
+  beforeEach(async () => {
+    await resetTestDatabase()
+  })
+
+  afterEach(() => {
+    cleanup()
+  })
+
+  // A reload fires no blur, so a field that only saves on blur loses what was
+  // typed unless Enter commits it too.
+  const typeAndPressEnter = async (input: HTMLElement, value: string) => {
+    input.focus()
+    fireEvent.change(input, { target: { value } })
+    await act(async () => {
+      fireEvent.keyDown(input, { key: 'Enter' })
+      await getClock().runAllAsync()
+    })
+  }
+
+  it('saves the preferred name when Enter is pressed', async () => {
+    renderPage(createMockAuthClient({ session: authedSession }))
+
+    await typeAndPressEnter(screen.getByPlaceholderText('Your name'), 'Bobby')
+
+    const [stored] = await getSettingsRecords(getDb(), ['preferred_name'])
+    expect(stored?.value).toBe('Bobby')
+  })
+
+  it('saves the typed location when Enter is pressed', async () => {
+    useLocalSettingsStore.setState({ cloudUrl: '' })
+    renderPage(createMockAuthClient({ session: null }))
+
+    await typeAndPressEnter(screen.getByRole('textbox', { name: 'Location' }), 'Lisbon')
+
+    const [stored] = await getSettingsRecords(getDb(), ['location_name'])
+    expect(stored?.value).toBe('Lisbon')
+  })
+})
+
 describe('preferencesReducer — location-driven suggestions', () => {
   const countryUnits = unitDefaultsForRegion('DE')
 

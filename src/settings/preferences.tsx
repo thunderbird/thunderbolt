@@ -25,7 +25,7 @@ import { trackEvent, useTelemetryAvailable } from '@/lib/posthog'
 import { isTauri } from '@/lib/platform'
 import { computeEffectiveProxyEnabled } from '@/lib/proxy-fetch'
 import { useHttpClient } from '@/contexts'
-import { useMemo, useReducer, useRef, useState, type ChangeEvent } from 'react'
+import { useMemo, useReducer, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 
 import { LocationSearchCombobox } from '@/components/location-search-combobox'
 import { ModificationIndicator } from '@/components/modification-indicator'
@@ -176,6 +176,14 @@ const distanceUnitOptions = ['metric', 'imperial'] as const
 const temperatureUnitOptions = ['c', 'f'] as const
 const timeFormatOptions = ['12h', '24h'] as const
 
+/** Commits a save-on-blur text field on Enter. A reload fires no blur, so without
+ *  this a value typed and confirmed with Enter is lost. */
+const blurOnEnter = (event: KeyboardEvent<HTMLInputElement>) => {
+  if (event.key === 'Enter') {
+    event.currentTarget.blur()
+  }
+}
+
 const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: () => boolean }) => {
   const { t } = useLingui()
   const links = useBrandingLinks()
@@ -293,7 +301,7 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
   const externalLinkBehavior = useLocalSettingsStore((s) => s.externalLinkBehavior)
   const setLocalSetting = useLocalSettingsStore((s) => s.setLocalSetting)
 
-  // Local state for name input (only save on blur to avoid DB writes on every keystroke)
+  // Local state for name input (only save on blur or Enter to avoid DB writes on every keystroke)
   const [nameInput, setNameInput] = useState('')
   const prevPreferredNameRef = useRef(preferredName.value)
 
@@ -715,6 +723,7 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
               className="rounded-lg"
               value={nameInput}
               onChange={(e) => setNameInput(e.target.value)}
+              onKeyDown={blurOnEnter}
               onBlur={async (e) => {
                 const value = e.target.value
                 const wasSet = !!preferredName.value
@@ -769,6 +778,7 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
                 defaultValue={locationName.value}
                 placeholder={t`City or region`}
                 aria-labelledby="localization-location-label"
+                onKeyDown={blurOnEnter}
                 onBlur={async (event) => {
                   await updateSettings(db, {
                     location_name: event.target.value.trim(),

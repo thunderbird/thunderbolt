@@ -287,6 +287,9 @@ export const createHostedAgentRoutes = (options: CreateHostedAgentRoutesOptions)
         return { activeTools: [], messages: [...stepMessages, finalStepMessage] }
       },
       headers: getAgentRequestHeaders(identity, userId),
+      // Anthropic's request-level automatic caching: the API moves this breakpoint to the last cacheable block each
+      // step, so later steps and turns reuse the tools, system prompt and history. Fireworks ignores the option.
+      providerOptions: { anthropic: { cacheControl: { type: 'ephemeral' } } },
       maxOutputTokens: agentMaxOutputTokens,
       // streamText merges the two: whichever fires first aborts the upstream call.
       abortSignal: signal,

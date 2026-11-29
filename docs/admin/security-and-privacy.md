@@ -230,11 +230,11 @@ user's conversations. What follows is about direct access to your own database a
 | Turn sync on or off      | Settings → Preferences → Data | Off keeps everything local to that device                                                                                    |
 | Approve or deny a device | Settings → Devices            | An unapproved device cannot decrypt anything                                                                                 |
 | Revoke a device          | Settings → Devices            | Ends its sessions and replaces the keys it held. Its local data is cleared the next time it connects                         |
-| Export data              | Settings → Preferences → Data | A single JSON file with chats, settings, models, skills, and configuration                                                   |
+| Export data              | Settings → Preferences → Data | One ZIP file with chats, attachments, settings, models, skills, and configuration                                            |
 | Delete account           | Settings → Preferences → Data | Permanently deletes the account record on the server and everything synced with it. Other signed-in devices clear themselves |
 | Delete all local data    | Settings → Preferences → Data | Clears this device only. The account and anything already synced are untouched                                               |
 
-An export file does not include attached file contents.
+An export includes the attached files.
 
 > It does contain the user's provider API keys, tool server credentials and external agent keys in
 > plain text, and it is not encrypted at rest. Treat it as a secret. Google and Microsoft tokens are

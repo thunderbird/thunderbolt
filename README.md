@@ -61,7 +61,7 @@ Features:
 - [ACP Agents](docs/internals/architecture/acp-agents.md) — handing a thread to an external coding agent over WebSocket or iroh
 - [WebView](./docs/features/webview.md) — opening links in the app's side panel (desktop and mobile)
 - [Multi-Device Sync](docs/internals/architecture/multi-device-sync.md) and [End-to-End Encryption](docs/internals/architecture/e2e-encryption.md) — local-first SQLite, opt-in sync, opt-in E2EE
-- [Export Format](docs/internals/architecture/export-format.md) — the JSON snapshot behind Settings → Preferences → Export My Data
+- [Export Format](docs/internals/architecture/export-format.md) — the backup archive (and legacy JSON) behind Settings → Preferences → Export My Data
 
 ### Self-Hosting
 

@@ -138,23 +138,26 @@ both in sync.
 [`platform_utils.rs`](../../../src-tauri/src/platform_utils.rs) declares an inlined plugin exposing
 these commands:
 
-| Command              | Answered by                        | What it does                                                                                                                                                                                                                                   |
-| -------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `get_android_insets` | Kotlin on Android; Rust elsewhere  | Real `WindowInsetsCompat` values on Android; `None` elsewhere                                                                                                                                                                                  |
-| `set_bar_color`      | Kotlin on Android; Rust elsewhere  | Drives `WindowInsetsControllerCompat` on Android; `Ok(())` elsewhere                                                                                                                                                                           |
-| `save_to_downloads`  | Rust on desktop; Kotlin on Android | Saves into Downloads for [`download.ts`](../../../src/lib/download.ts). Desktop marks the file as downloaded first; Android writes through MediaStore off the main thread and needs Android 10. iOS has no handler and saves through plugin-fs |
-| `copied_files`       | Rust on Linux only                 | Lists the regular files in `x-special/gnome-copied-files` (path, name, size). Grants no plugin-fs scope                                                                                                                                        |
-| `read_copied_file`   | Rust on Linux only                 | Returns the raw bytes of one file the last `copied_files` call listed, up to the composer's 25 MB cap. Refuses any other path                                                                                                                  |
+| Command                                                  | Answered by                        | What it does                                                                                                                                                                                                                                                                                                             |
+| -------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `get_android_insets`                                     | Kotlin on Android; Rust elsewhere  | Real `WindowInsetsCompat` values on Android; `None` elsewhere                                                                                                                                                                                                                                                            |
+| `set_bar_color`                                          | Kotlin on Android; Rust elsewhere  | Drives `WindowInsetsControllerCompat` on Android; `Ok(())` elsewhere                                                                                                                                                                                                                                                     |
+| `save_to_downloads`                                      | Rust on desktop; Kotlin on Android | Saves into Downloads for [`download.ts`](../../../src/lib/download.ts). Desktop marks the file as downloaded first; Android writes through MediaStore off the main thread and needs Android 10. iOS has no handler and saves through plugin-fs                                                                           |
+| `begin_save`, `append_save`, `finish_save`, `abort_save` | Rust on desktop; Kotlin on Android | The chunked save behind the backup archive, for [`save-sink.ts`](../../../src/lib/save-sink.ts). Desktop creates and marks the file in Downloads, then takes raw chunks with the save id in `X-Save-Id`; Android writes a pending MediaStore item from base64 chunks and needs Android 10. iOS appends through plugin-fs |
+| `copied_files`                                           | Rust on Linux only                 | Lists the regular files in `x-special/gnome-copied-files` (path, name, size). Grants no plugin-fs scope                                                                                                                                                                                                                  |
+| `read_copied_file`                                       | Rust on Linux only                 | Returns the raw bytes of one file the last `copied_files` call listed, up to the composer's 25 MB cap. Refuses any other path                                                                                                                                                                                            |
 
-- **Android** answers the first three with `PlatformUtilsPlugin.kt`, registered via
+- **Android** answers the first three and the chunked save with `PlatformUtilsPlugin.kt`, registered via
   `register_android_plugin("net.thunderbird.thunderbolt", "PlatformUtilsPlugin")`. A command the Rust
-  `generate_handler!` also lists never reaches Kotlin, so `save_to_downloads` is registered there for
-  desktop only.
+  `generate_handler!` also lists never reaches Kotlin, so `save_to_downloads` and the chunked-save
+  commands are registered there for desktop only.
 - **Desktop and iOS** fall through to the Rust bodies of the first two, deliberate no-ops.
-- **A failed save rejects with `{ code, message }`** on both sides. `saveErrorMessage` in `download.ts`
-  maps the stable `code` (`names_taken`, `mark_failed`, `no_downloads_folder`, `needs_android_10`,
-  `not_a_file_name`, `write_failed`) to the words the user sees; `message` is the OS text, for the
-  console only. A `write_failed` save is explained from its OS text, as plugin-fs errors on iOS are.
+- **A failed save rejects with `{ code, message }`** on both sides; `message` is the OS text, for the
+  console only. `saveErrorMessage` in `download.ts` maps `names_taken`, `mark_failed`,
+  `no_downloads_folder` and `needs_android_10` to their own words, and `no_space` too, which the browser's
+  full-storage error gets in `toSaveError`. A `write_failed` save is explained from its OS text, as plugin-fs
+  errors on iOS are. `not_a_file_name` (names are made safe before any save) and `no_open_save` (a chunked
+  save that already ended, which a cancel treats as discarded) get the generic message.
 
 Callers ([`use-safe-area-inset.ts`](../../../src/hooks/use-safe-area-inset.ts),
 [`set-android-bar-color.ts`](../../../src/lib/set-android-bar-color.ts)) therefore invoke
@@ -163,7 +166,7 @@ unconditionally under Tauri and read `null`/no-op as "use the CSS `env()` defaul
 Command names are declared twice on the Rust side: `generate_handler!` and
 [`build.rs`](../../../src-tauri/build.rs), whose `InlinedPlugin` mints the allow-all-commands
 `platform-utils:default` permission. Kotlin declares the camelCase counterparts (`getAndroidInsets`,
-`setBarColor`, `saveToDownloads`) at exactly the package path `register_android_plugin` names; a mismatch is a runtime
+`setBarColor`, `saveToDownloads`, `beginSave`, `appendSave`, `finishSave`, `abortSave`) at exactly the package path `register_android_plugin` names; a mismatch is a runtime
 `ClassNotFoundException: net.thunderbird.thunderbolt.PlatformUtilsPlugin`, not a build error.
 Android specifics and the `gen/android` re-init trap:
 [development/mobile-setup.md](../development/mobile-setup.md).

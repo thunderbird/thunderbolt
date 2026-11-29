@@ -17,6 +17,15 @@
 const firstMinChars = 20
 /** Hard cap on the first chunk — flush at the last word boundary by here. */
 const firstMaxChars = 48
+/**
+ * Most any chunk may weigh, counted the way Tinfoil's enclave counts TTS input
+ * (Chinese/Japanese/Korean characters as 3). It rejects anything over 2,000, so
+ * this leaves headroom for a reply that never reaches a sentence break.
+ */
+const maxChunkWeight = 1000
+const cjkCharacter = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
+/** A character's weight toward `maxChunkWeight`: 3 for Chinese, Japanese and Korean, 1 otherwise. */
+const charWeight = (ch: string): number => (cjkCharacter.test(ch) ? 3 : 1)
 
 const clausePunct = new Set([',', ';', ':', '—', '–'])
 const sentencePunct = new Set(['.', '!', '?'])
@@ -46,6 +55,21 @@ const abbreviations = new Set([
 
 const isWhitespace = (ch: string): boolean => ch === ' ' || ch === '\n' || ch === '\t' || ch === '\r'
 const isDigit = (ch: string): boolean => ch >= '0' && ch <= '9'
+
+/**
+ * Where to force a cut at `i` once a chunk reaches the weight cap: before an
+ * open aside if one started past the beginning, else after the last word break,
+ * else right at `i` (unspaced scripts such as Japanese have no word breaks).
+ */
+const capCut = (i: number, openAsideStart: number, lastWordBreak: number): number => {
+  if (openAsideStart > 0) {
+    return openAsideStart
+  }
+  if (lastWordBreak > 0) {
+    return lastWordBreak + 1
+  }
+  return i
+}
 
 /** True if the word ending at `dotIndex` (exclusive) is a known abbreviation. */
 const precededByAbbreviation = (buffer: string, dotIndex: number): boolean => {
@@ -111,8 +135,15 @@ export class SentenceAggregator {
     // cutting just before the aside when it can.
     let parenDepth = 0
     let asideStart = -1
+    // Checked before any of the guards above so no code span, aside or
+    // unpunctuated run can grow a chunk past what the TTS accepts.
+    let weight = 0
     for (let i = 0; i < buf.length; i++) {
       const ch = buf[i]
+      weight += charWeight(ch)
+      if (weight > maxChunkWeight) {
+        return capCut(i, parenDepth > 0 ? asideStart : -1, lastWordBreak)
+      }
       if (ch === '`') {
         inCode = !inCode
       }

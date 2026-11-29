@@ -94,6 +94,30 @@ describe('SentenceAggregator', () => {
     expect(chunks.join(' ')).toContain('it ends.')
   })
 
+  test('caps a long unpunctuated later chunk at a word boundary', () => {
+    const words = Array.from({ length: 300 }, (_, i) => `word${i}`).join(' ')
+    const chunks = runStreamed(`First sentence is long enough here. ${words} `)
+    expect(chunks[0]).toBe('First sentence is long enough here.')
+    expect(chunks.slice(1).every((chunk) => chunk.length <= 1000 && !chunk.endsWith(' '))).toBe(true)
+    expect(chunks.slice(1).join(' ')).toBe(words)
+  })
+
+  test('caps unspaced Japanese by weight, counting each character as 3', () => {
+    const japanese = 'これはとても長い日本語の文章です'.repeat(40)
+    const chunks = runStreamed(japanese)
+    expect(chunks.length).toBeGreaterThan(1)
+    expect(chunks.every((chunk) => chunk.length * 3 <= 1000)).toBe(true)
+    expect(chunks.join('')).toBe(japanese)
+  })
+
+  test('caps a chunk stuck inside an unclosed code span or aside', () => {
+    const tail = Array.from({ length: 300 }, (_, i) => `token${i}`).join(' ')
+    for (const opener of ['`', '(']) {
+      const chunks = runStreamed(`First sentence is long enough here. ${opener}${tail} `)
+      expect(chunks.slice(1).every((chunk) => chunk.length <= 1000)).toBe(true)
+    }
+  })
+
   test('flush on empty buffer yields nothing', () => {
     const agg = new SentenceAggregator()
     expect(agg.flush()).toEqual([])

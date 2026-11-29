@@ -4,7 +4,7 @@
 
 import { describe, expect, test } from 'bun:test'
 import { parseContentParts } from '@/ai/widget-parser'
-import { partsToSpeech, toSpeakable } from './speakable'
+import { partsToSpeech, toSpeakable, withoutFencedCode } from './speakable'
 
 describe('toSpeakable', () => {
   test('strips bold/italic emphasis, keeps words', () => {
@@ -126,5 +126,30 @@ describe('partsToSpeech', () => {
     expect(partsToSpeech(parseContentParts(text))).toBe(
       'Weather: Take a look at the weather forecast on screen. Enjoy!',
     )
+  })
+})
+
+describe('withoutFencedCode', () => {
+  test('drops a complete fenced block', () => {
+    expect(withoutFencedCode('Here:\n```js\nconst x = 1\n```\nDone.')).toBe('Here:\n \nDone.')
+  })
+
+  test('holds back an unclosed fence and a trailing run of backticks', () => {
+    expect(withoutFencedCode('Here:\n```js\nconst x = 1')).toBe('Here:\n')
+    expect(withoutFencedCode('Run ``')).toBe('Run ')
+  })
+
+  test('only grows as a reply with a code block streams in', () => {
+    const reply = 'Try this:\n```sh\nls -la\n```\nThat lists files.'
+    const prefixes = Array.from({ length: reply.length }, (_, i) => withoutFencedCode(reply.slice(0, i + 1)))
+    prefixes.forEach((current, i) => {
+      expect(current.startsWith(i === 0 ? '' : prefixes[i - 1])).toBe(true)
+    })
+    expect(prefixes.at(-1)).toBe('Try this:\n \nThat lists files.')
+  })
+
+  test('releases a trailing backtick on the final pass but never an unclosed fence', () => {
+    expect(withoutFencedCode('Run `ls`', true)).toBe('Run `ls`')
+    expect(withoutFencedCode('Run:\n```sh\nls', true)).toBe('Run:\n')
   })
 })

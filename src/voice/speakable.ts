@@ -59,6 +59,23 @@ export const partsToSpeech = (parts: ContentPart[]): string =>
     .filter(Boolean)
     .join(' ')
 
+/**
+ * Drop fenced code blocks from the accumulated reply before it reaches the
+ * sentence aggregator, which may cut a long block before its closing fence (the
+ * TTS chunk cap) and leave `toSpeakable` unable to see both fences. An unclosed
+ * fence, and a trailing run of backticks that may become one, are held back
+ * until they resolve, so the result only grows as the reply streams. On the
+ * final pass a trailing backtick is released, but an unclosed fence stays out.
+ */
+export const withoutFencedCode = (text: string, isFinal = false): string => {
+  const withoutClosed = text.replace(/```[\s\S]*?```/g, ' ')
+  const openFence = withoutClosed.indexOf('```')
+  if (openFence >= 0) {
+    return withoutClosed.slice(0, openFence)
+  }
+  return isFinal ? withoutClosed : withoutClosed.replace(/`+$/, '')
+}
+
 /** A bracketed group with something pronounceable inside, opening at a word start. */
 const parentheticalAside = /(?<=^|\s)\(([^()]*[\p{L}\p{N}][^()]*)\)/gu
 const endsWithPunctuation = /[.!?;:,]$/

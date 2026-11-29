@@ -27,7 +27,7 @@ import { type Earcons, createEarcons } from '@/voice/audio/earcon'
 import { createPlaybackQueue } from '@/voice/audio/playback'
 import { createVadGate } from '@/voice/audio/vad'
 import type { VoiceEngine } from '@/voice/engine/types'
-import { partsToSpeech, toSpeakable } from '@/voice/speakable'
+import { partsToSpeech, toSpeakable, withoutFencedCode } from '@/voice/speakable'
 import { isHallucinatedTranscript } from '@/voice/transcript-filter'
 
 export type SessionState = 'idle' | 'listening' | 'thinking' | 'speaking'
@@ -148,10 +148,10 @@ export const createVoiceSession = (options: VoiceSessionOptions): VoiceSession =
         // Thread the incremental parser's state so each streamed token parses
         // only the appended tail, not the whole growing string (avoids O(n²)).
         let parseState: ContentPartsState | null = null
-        const speechSoFar = (): string => {
+        const speechSoFar = (isFinal = false): string => {
           const { parts, state } = parseContentPartsIncremental(accumulated, parseState)
           parseState = state
-          return partsToSpeech(parts)
+          return withoutFencedCode(partsToSpeech(parts), isFinal)
         }
         const pushClean = function* (full: string) {
           // Content parts only grow at the tail; guard the rare reinterpretation
@@ -181,7 +181,7 @@ export const createVoiceSession = (options: VoiceSessionOptions): VoiceSession =
           accumulated += token
           yield* pushClean(speechSoFar())
         }
-        yield* pushClean(speechSoFar())
+        yield* pushClean(speechSoFar(true))
         for (const chunk of aggregator.flush()) {
           const speakable = toSpeakable(chunk)
           if (speakable) {

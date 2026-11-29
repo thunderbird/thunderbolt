@@ -16,10 +16,13 @@ export type ChatFileSummary = {
 /** The only tables a single-chat file writes. */
 type ChatTables = { chat_threads: unknown[]; chat_messages: unknown[] }
 
-/** The two tables a single chat is made of. */
-export const chatTableNames: ReadonlySet<string> = new Set(['chat_threads', 'chat_messages'] satisfies Array<
-  keyof ChatTables
->)
+/** The two tables a single chat is made of, in the order they're written: the thread before its messages. */
+export const chatTables = ['chat_threads', 'chat_messages'] as const satisfies ReadonlyArray<keyof ChatTables>
+
+export type ChatTableName = (typeof chatTables)[number]
+
+/** Whether `table` is one of {@link chatTables}. */
+export const isChatTable = (table: string): table is ChatTableName => (chatTables as readonly string[]).includes(table)
 
 /** Fixed namespace for the ids an imported chat gets in another account. Changing it would duplicate re-imports. */
 const chatImportNamespace = '067ecc91-ea3c-4250-9862-0630956daf59'
@@ -56,6 +59,52 @@ const rowsOf = (tables: Record<string, unknown>, name: keyof ChatTables): unknow
   return Array.isArray(rows) ? rows : []
 }
 
+type ChatCheckState = {
+  thread: { id: string; title: string | null } | null
+  messageCount: number
+  /** The thread the first message named, which every later one must name too. Read only once a message arrived. */
+  messageThreadId: unknown
+  isValid: boolean
+}
+
+/**
+ * Checks rows one at a time for the one chat a file must hold: exactly one thread with a string id, and every message
+ * a row of that thread. It keeps a few fixed facts, never the rows, and stops collecting once the rows rule the file
+ * out, so a chat of any size is checked in constant memory, whatever order its tables arrive in.
+ */
+export const createChatCheck = () => {
+  const state: ChatCheckState = { thread: null, messageCount: 0, messageThreadId: undefined, isValid: true }
+  return {
+    add: (table: ChatTableName, row: unknown): void => {
+      if (!state.isValid) {
+        return
+      }
+      if (table === 'chat_threads') {
+        if (state.thread || !isRecord(row) || typeof row.id !== 'string') {
+          state.isValid = false
+          return
+        }
+        state.thread = { id: row.id, title: typeof row.title === 'string' ? row.title : null }
+        return
+      }
+      if (!isRecord(row) || (state.messageCount > 0 && row.chatThreadId !== state.messageThreadId)) {
+        state.isValid = false
+        return
+      }
+      state.messageThreadId = row.chatThreadId
+      state.messageCount += 1
+    },
+    /** The chat, or null when the rows don't make exactly one. */
+    result: (): ChatFileSummary | null => {
+      const { thread } = state
+      if (!state.isValid || !thread || (state.messageCount > 0 && state.messageThreadId !== thread.id)) {
+        return null
+      }
+      return { title: thread.title, messageCount: state.messageCount }
+    },
+  }
+}
+
 /**
  * Recognizes a file holding one chat: exactly one thread, and every message belongs to it. A file marked
  * `kind: 'chat'` may carry other tables (a later format may add some), which the import ignores; an unmarked one (an
@@ -63,21 +112,14 @@ const rowsOf = (tables: Record<string, unknown>, name: keyof ChatTables): unknow
  */
 export const detectChatImport = (tables: Record<string, unknown>, kind: unknown): ChatFileSummary | null => {
   const isOnlyChat = Object.entries(tables).every(
-    ([name, rows]) => chatTableNames.has(name) || (Array.isArray(rows) && rows.length === 0),
+    ([name, rows]) => isChatTable(name) || (Array.isArray(rows) && rows.length === 0),
   )
   if (kind !== chatExportKind && !isOnlyChat) {
     return null
   }
-  const threads = rowsOf(tables, 'chat_threads')
-  const [thread] = threads
-  if (threads.length !== 1 || !isRecord(thread) || typeof thread.id !== 'string') {
-    return null
-  }
-  const messages = rowsOf(tables, 'chat_messages')
-  if (!messages.every((message) => isRecord(message) && message.chatThreadId === thread.id)) {
-    return null
-  }
-  return { title: typeof thread.title === 'string' ? thread.title : null, messageCount: messages.length }
+  const check = createChatCheck()
+  chatTables.forEach((table) => rowsOf(tables, table).forEach((row) => check.add(table, row)))
+  return check.result()
 }
 
 /** Just the chat of a file {@link detectChatImport} accepted, without any other table it carries. */
@@ -85,6 +127,30 @@ export const chatTablesOf = (tables: Record<string, unknown>): ChatTables => ({
   chat_threads: rowsOf(tables, 'chat_threads'),
   chat_messages: rowsOf(tables, 'chat_messages'),
 })
+
+/** The rows of a chat under ids of its own, one row at a time. See {@link rekeyChat}. */
+type ChatRekey = {
+  thread: (row: Record<string, unknown>) => Record<string, unknown>
+  message: (row: Record<string, unknown>) => Record<string, unknown>
+}
+
+/**
+ * Maps a chat's rows to ids of their own, one row at a time. Every id is derived from `ownerKey` and that row's own
+ * ids alone, so a chat of any size can be re-keyed as it streams, and the result matches {@link rekeyChat}'s.
+ */
+export const createChatRekey = (ownerKey: string, { renameFiles }: { renameFiles: boolean }): ChatRekey => {
+  const rekey = (id: unknown) => (typeof id === 'string' ? ownedId(ownerKey, id) : id)
+  return {
+    thread: (thread) => ({ ...thread, id: rekey(thread.id), projectId: null, acpSessionId: null }),
+    message: (message) => ({
+      ...message,
+      id: rekey(message.id),
+      chatThreadId: rekey(message.chatThreadId),
+      parentId: rekey(message.parentId),
+      parts: renameFiles ? renameFileRefs(message.parts, (id) => ownedFileId(ownerKey, id)) : message.parts,
+    }),
+  }
+}
 
 /**
  * The chat of a file {@link detectChatImport} accepted, under ids of its own. The backend matches chat rows on `id`
@@ -101,23 +167,12 @@ export const chatTablesOf = (tables: Record<string, unknown>): ChatTables => ({
 export const rekeyChat = (
   tables: Record<string, unknown>,
   ownerKey: string,
-  { renameFiles }: { renameFiles: boolean },
+  options: { renameFiles: boolean },
 ): ChatTables => {
-  const rekey = (id: unknown) => (typeof id === 'string' ? ownedId(ownerKey, id) : id)
+  const rekey = createChatRekey(ownerKey, options)
   const { chat_threads: threads, chat_messages: messages } = chatTablesOf(tables)
   return {
-    chat_threads: threads.filter(isRecord).map((thread) => ({
-      ...thread,
-      id: rekey(thread.id),
-      projectId: null,
-      acpSessionId: null,
-    })),
-    chat_messages: messages.filter(isRecord).map((message) => ({
-      ...message,
-      id: rekey(message.id),
-      chatThreadId: rekey(message.chatThreadId),
-      parentId: rekey(message.parentId),
-      parts: renameFiles ? renameFileRefs(message.parts, (id) => ownedFileId(ownerKey, id)) : message.parts,
-    })),
+    chat_threads: threads.filter(isRecord).map(rekey.thread),
+    chat_messages: messages.filter(isRecord).map(rekey.message),
   }
 }

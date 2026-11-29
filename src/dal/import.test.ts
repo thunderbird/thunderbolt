@@ -773,7 +773,7 @@ describe('Import DAL', () => {
       const full = summarizeExportEnvelope(
         envelope({ mcp_servers: [{ id: 's1', url: 'https://mcp.example.com/sse?token=x' }], agents: [{ id: 'a1' }] }),
       )
-      expect(full?.sensitive?.mcpServers).toEqual({ count: 1, origins: ['https://mcp.example.com'] })
+      expect(full?.sensitive?.mcpServers).toEqual({ count: 1, origins: ['https://mcp.example.com'], otherCount: 0 })
       expect(full?.sensitive?.agents).toBe(1)
       const chat = summarizeExportEnvelope({
         ...(envelope({ chat_threads: [{ id: 'thread-1' }] }) as Record<string, unknown>),

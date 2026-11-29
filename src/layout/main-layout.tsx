@@ -59,8 +59,7 @@ export default function Page() {
           }}
         >
           {/* 360px is the content floor the create-item container query in
-            index.css derives its 840px breakpoint from (480px
-            --create-panel-min-width + this 360px = 840px) — if this changes,
+            index.css derives its 900px breakpoint from — if this changes,
             re-derive that literal. */}
           <ResizablePanel minSize={isMobile ? '0%' : '360px'}>
             <CreateItemLayout>

@@ -28,8 +28,8 @@ const localDateStamp = (date: Date): string => {
   return `${year}-${month}-${day}`
 }
 
-/** Returns the canonical export filename for a given timestamp: `thunderbolt-export-YYYY-MM-DD.json`. */
-export const exportFilenameFor = (date: Date): string => `thunderbolt-export-${localDateStamp(date)}.json`
+/** Returns the canonical backup archive filename for a given timestamp: `thunderbolt-export-YYYY-MM-DD.zip`. */
+export const exportFilenameFor = (date: Date): string => `thunderbolt-export-${localDateStamp(date)}.zip`
 
 /** Longest title kept in a chat's filename, in characters, so the name stays well under filesystem limits. */
 const maxTitleLength = 40
@@ -46,6 +46,6 @@ const fileNameTitle = (title: string | null): string => {
   return [...cleaned].slice(0, maxTitleLength).join('').trim() || 'chat'
 }
 
-/** Returns the filename for one exported chat: `thunderbolt-chat-<title>-YYYY-MM-DD.json`. */
+/** Returns the filename for one exported chat: `thunderbolt-chat-<title>-YYYY-MM-DD.zip`. */
 export const chatExportFilenameFor = (title: string | null, date: Date): string =>
-  `thunderbolt-chat-${fileNameTitle(title)}-${localDateStamp(date)}.json`
+  `thunderbolt-chat-${fileNameTitle(title)}-${localDateStamp(date)}.zip`

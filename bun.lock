@@ -72,6 +72,7 @@
         "@xmldom/xmldom": "0.9.12",
         "@zenfs/core": "^2.6.5",
         "@zenfs/dom": "^1.2.12",
+        "@zip.js/zip.js": "2.25.0",
         "acorn": "^8.17.0",
         "ai": "^6.0.37",
         "altcha-lib": "2.5.0",
@@ -1269,7 +1270,7 @@
 
     "@zenfs/dom": ["@zenfs/dom@1.2.12", "", { "peerDependencies": { "@zenfs/core": "^2.6.0", "kerium": "^1.4.2", "utilium": "^3.0.0" } }, "sha512-3JRRIyi36l0QNcf7mei2gJcdYVo2HsnOvj9goFg5D6N6XmTVc33hkYiCcEvYJlsctH1kS9ssb5Zs6cP117tJbg=="],
 
-    "@zip.js/zip.js": ["@zip.js/zip.js@2.15.0", "", {}, "sha512-hYAuHAaWjt0axbofaDL5XUlmrQPsBDcK3f45ApZuh6N+8UGVk26GoGdtGDvcvzahsHytTQ6DtBVXwG9IcCMjjQ=="],
+    "@zip.js/zip.js": ["@zip.js/zip.js@2.25.0", "", {}, "sha512-oNRqUuU1XFu6G5d7Z0jufJ9dS9WteO0xiU/PNxsUrb4itZCsSbn191jpJzU00Gmc6S680X3DPZeF5EV4zAEMAg=="],
 
     "abort-controller": ["abort-controller@3.0.0", "", { "dependencies": { "event-target-shim": "^5.0.0" } }, "sha512-h8lQ8tacZYnR3vNQTgibj+tODHI5/+l06Au2Pcriv/Gmet0eaj4TwWH41sO9wnHDiQsEj19q0drzdWdeAHtweg=="],
 

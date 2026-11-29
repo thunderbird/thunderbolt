@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { ExportedChat } from './use-export-chat'
 import type { DeleteAllChatsDialogRef } from '@/components/delete-all-chats-dialog'
 import type { DeleteChatDialogRef } from '@/components/delete-chat-dialog'
 import type { UseMutationResult } from '@tanstack/react-query'
@@ -45,8 +46,8 @@ export type ChatListProps = {
   onRename: (threadId: string, title: string) => void
   /** Open the project picker for a chat. The sidebar owns the dialog. */
   onMoveToProject: (threadId: string, currentProjectId: string | null) => void
-  /** Save the chat as a JSON file. */
-  onExport: (threadId: string) => void
+  /** Save the chat to a file that Import Data reads back. */
+  onExport: (chat: ExportedChat) => void
 }
 
 export type ChatListItemProps = {
@@ -59,5 +60,5 @@ export type ChatListItemProps = {
   onChatClick: (threadId: string, miniAppId: string | null) => void
   onRename: (threadId: string, title: string) => void
   onMoveToProject: (threadId: string, currentProjectId: string | null) => void
-  onExport: (threadId: string) => void
+  onExport: (chat: ExportedChat) => void
 }

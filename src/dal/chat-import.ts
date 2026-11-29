@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { isRecord } from '@/lib/utils'
+import { renameFileRefs } from '@/office/file-refs'
 import { v5 as uuidv5 } from 'uuid'
 import { chatExportKind } from './export'
 
@@ -15,7 +16,10 @@ export type ChatFileSummary = {
 /** The only tables a single-chat file writes. */
 type ChatTables = { chat_threads: unknown[]; chat_messages: unknown[] }
 
-const chatTableNames: ReadonlySet<string> = new Set(['chat_threads', 'chat_messages'] satisfies Array<keyof ChatTables>)
+/** The two tables a single chat is made of. */
+export const chatTableNames: ReadonlySet<string> = new Set(['chat_threads', 'chat_messages'] satisfies Array<
+  keyof ChatTables
+>)
 
 /** Fixed namespace for the ids an imported chat gets in another account. Changing it would duplicate re-imports. */
 const chatImportNamespace = '067ecc91-ea3c-4250-9862-0630956daf59'
@@ -38,6 +42,14 @@ const ownedId = (ownerKey: string, id: string): string => {
   const derived = uuidv5(`${ownerKey}:${id}`, chatImportNamespace)
   return uuidV7.test(id) ? `${id.slice(0, orderedPrefixLength)}${derived.slice(orderedPrefixLength)}` : derived
 }
+
+/**
+ * The id an attachment of a copied chat is stored under. The `:file:` infix keeps it from ever equalling a message id
+ * derived from the same source, and the importer writes the file's bytes under the same id, so the copy's references
+ * and its files agree.
+ */
+export const ownedFileId = (ownerKey: string, id: string): string =>
+  uuidv5(`${ownerKey}:file:${id}`, chatImportNamespace)
 
 const rowsOf = (tables: Record<string, unknown>, name: keyof ChatTables): unknown[] => {
   const rows = tables[name]
@@ -78,12 +90,19 @@ export const chatTablesOf = (tables: Record<string, unknown>): ChatTables => ({
  * The chat of a file {@link detectChatImport} accepted, under ids of its own. The backend matches chat rows on `id`
  * alone and only lets the owner update them, so another account's ids would be dropped on upload. Each id is derived
  * from `ownerKey` (the importing user, or this device when signed out) and the original id, keeping the original's
- * sort order (see {@link ownedId}), so importing the same file again under the same key updates the copy. A different key (after signing in, or a new device id after
- * signing out) makes another copy.
+ * sort order (see {@link ownedId}), so importing the same file again under the same key updates the copy. A different
+ * key (after signing in, or a new device id after signing out) makes another copy. Attachment references move to
+ * {@link ownedFileId} too when `renameFiles` is set: an archive stores its files under those ids, so references and
+ * bytes agree. A JSON file carries no files, so its references keep their ids, which still open the files on a device
+ * that has them.
  *
  * The project and ACP session belong to the other account, so the thread drops them.
  */
-export const rekeyChat = (tables: Record<string, unknown>, ownerKey: string): ChatTables => {
+export const rekeyChat = (
+  tables: Record<string, unknown>,
+  ownerKey: string,
+  { renameFiles }: { renameFiles: boolean },
+): ChatTables => {
   const rekey = (id: unknown) => (typeof id === 'string' ? ownedId(ownerKey, id) : id)
   const { chat_threads: threads, chat_messages: messages } = chatTablesOf(tables)
   return {
@@ -98,6 +117,7 @@ export const rekeyChat = (tables: Record<string, unknown>, ownerKey: string): Ch
       id: rekey(message.id),
       chatThreadId: rekey(message.chatThreadId),
       parentId: rekey(message.parentId),
+      parts: renameFiles ? renameFileRefs(message.parts, (id) => ownedFileId(ownerKey, id)) : message.parts,
     })),
   }
 }

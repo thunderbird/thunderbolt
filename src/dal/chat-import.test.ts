@@ -4,7 +4,10 @@
 
 import { describe, expect, it } from 'bun:test'
 import { v7 as uuidv7 } from 'uuid'
-import { detectChatImport, rekeyChat } from './chat-import'
+import { detectChatImport, ownedFileId, rekeyChat } from './chat-import'
+
+/** How an archive copy rekeys: its files are stored under the copy's ids. */
+const archive = { renameFiles: true }
 
 const thread = { id: 'thread-1', title: 'Trip plan', projectId: 'project-1', acpSessionId: 'session-1' }
 const messages = [
@@ -67,11 +70,11 @@ describe('rekeyChat', () => {
 
   it('derives each id from the owner and the original id', () => {
     // Pinned: a different id here means every re-import of an existing file would add a second copy.
-    expect(threadsOf(rekeyChat(tables, 'user-b'))[0].id).toBe('96a10a0a-3e56-5931-8131-31c8e89f0dc7')
+    expect(threadsOf(rekeyChat(tables, 'user-b', archive))[0].id).toBe('96a10a0a-3e56-5931-8131-31c8e89f0dc7')
   })
 
   it('keeps the message tree under the new ids', () => {
-    const rekeyed = rekeyChat(tables, 'user-b')
+    const rekeyed = rekeyChat(tables, 'user-b', archive)
     const [newThread] = threadsOf(rekeyed)
     const [first, second] = messagesOf(rekeyed)
 
@@ -91,7 +94,7 @@ describe('rekeyChat', () => {
     ]
     const v7Messages = v7Ids.map((id) => ({ id, chatThreadId: 'thread-1', parentId: null }))
     const rekeyedIds = () =>
-      messagesOf(rekeyChat({ chat_threads: [thread], chat_messages: v7Messages }, 'user-b')).map((message) =>
+      messagesOf(rekeyChat({ chat_threads: [thread], chat_messages: v7Messages }, 'user-b', archive)).map((message) =>
         String(message.id),
       )
     const newIds = rekeyedIds()
@@ -117,6 +120,7 @@ describe('rekeyChat', () => {
           chat_messages: sameMillisecond.map((id) => ({ id, chatThreadId: 'thread-1', parentId: null })),
         },
         'user-b',
+        archive,
       ),
     ).map((message) => String(message.id))
 
@@ -125,11 +129,63 @@ describe('rekeyChat', () => {
   })
 
   it('derives different ids for different owners', () => {
-    expect(threadsOf(rekeyChat(tables, 'user-b'))[0].id).not.toBe(threadsOf(rekeyChat(tables, 'user-c'))[0].id)
+    expect(threadsOf(rekeyChat(tables, 'user-b', archive))[0].id).not.toBe(
+      threadsOf(rekeyChat(tables, 'user-c', archive))[0].id,
+    )
   })
 
   it("drops the other account's project and ACP session and keeps everything else", () => {
-    const [newThread] = threadsOf(rekeyChat(tables, 'user-b'))
+    const [newThread] = threadsOf(rekeyChat(tables, 'user-b', archive))
     expect(newThread).toEqual({ ...thread, id: newThread.id, projectId: null, acpSessionId: null })
+  })
+})
+
+describe('ownedFileId', () => {
+  const fileId = '0f8fad5b-d9cb-469f-a165-70867728950e'
+
+  it('is stable per owner, differs between owners, and never equals a message id from the same source', () => {
+    expect(ownedFileId('user-1', fileId)).toBe(ownedFileId('user-1', fileId))
+    expect(ownedFileId('user-2', fileId)).not.toBe(ownedFileId('user-1', fileId))
+    const [message] = rekeyChat(
+      { chat_threads: [thread], chat_messages: [{ ...messages[0], id: fileId }] },
+      'user-1',
+      archive,
+    ).chat_messages as Array<{ id: string }>
+    expect(ownedFileId('user-1', fileId)).not.toBe(message.id)
+  })
+
+  it('moves a copied message attachment and office file references to the owned ids', () => {
+    const officeId = '7c9e6679-7425-40de-944b-e07fc1f90ae7'
+    const parts = [
+      { type: 'data-attachment', data: { localFileId: fileId, filename: 'a.txt', mimeType: 'text/plain', size: 1 } },
+      {
+        type: 'tool-run_office_script',
+        state: 'output-available',
+        output: {
+          ok: true,
+          logs: '',
+          files: [{ id: officeId, filename: 'b.docx', mimeType: 'x', size: 1, edited: false, savedAs: 'b.docx' }],
+        },
+      },
+    ]
+    const [message] = rekeyChat(
+      { chat_threads: [thread], chat_messages: [{ ...messages[0], parts }] },
+      'user-1',
+      archive,
+    ).chat_messages as Array<{
+      parts: Array<{ data?: { localFileId: string }; output?: { files: Array<{ id: string }> } }>
+    }>
+    expect(message.parts[0].data?.localFileId).toBe(ownedFileId('user-1', fileId))
+    expect(message.parts[1].output?.files[0].id).toBe(ownedFileId('user-1', officeId))
+  })
+
+  it('keeps the references of a JSON chat, which carries no files to store under new ids', () => {
+    const parts = [
+      { type: 'data-attachment', data: { localFileId: fileId, filename: 'a.txt', mimeType: 'text/plain', size: 1 } },
+    ]
+    const [message] = rekeyChat({ chat_threads: [thread], chat_messages: [{ ...messages[0], parts }] }, 'user-1', {
+      renameFiles: false,
+    }).chat_messages as Array<{ parts: Array<{ data: { localFileId: string } }> }>
+    expect(message.parts[0].data.localFileId).toBe(fileId)
   })
 })

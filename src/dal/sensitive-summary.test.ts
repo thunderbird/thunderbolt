@@ -32,6 +32,20 @@ describe('createSensitiveSummary', () => {
     expect(hasSensitiveRows(summary)).toBe(true)
   })
 
+  it('lists each distinct origin once, and skips a URL that does not parse', () => {
+    const collector = createSensitiveSummary()
+    collector.add('mcp_servers', [
+      { url: 'https://a.example.com/sse' },
+      { url: 'https://a.example.com/other' },
+      { url: 'not a url' },
+      { url: 'https://b.example.com' },
+    ])
+    expect(collector.result().mcpServers).toEqual({
+      count: 4,
+      origins: ['https://a.example.com', 'https://b.example.com'],
+    })
+  })
+
   it('ignores rows that are not records', () => {
     const collector = createSensitiveSummary()
     collector.add('agents', [null, 'x'])

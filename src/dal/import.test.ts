@@ -646,6 +646,29 @@ describe('Import DAL', () => {
       expect(thread.userId).toBeNull()
     })
 
+    it('keeps the attachment references of a copied JSON chat, so a device that has the files still opens them', async () => {
+      const db = getDb()
+      const localFileId = '0f8fad5b-d9cb-469f-a165-70867728950e'
+      const parts = [
+        { type: 'data-attachment', data: { localFileId, filename: 'a.txt', mimeType: 'text/plain', size: 1 } },
+      ]
+      await importUserData(
+        db,
+        envelope(
+          {
+            chat_threads: [{ id: 'thread-1', title: 'Shared' }],
+            chat_messages: [{ id: 'm1', chatThreadId: 'thread-1', role: 'user', parts }],
+          },
+          { id: '', email: null },
+        ),
+        signedOut,
+      )
+
+      const [message] = await db.select().from(chatMessagesTable)
+      expect(message.id).not.toBe('m1')
+      expect(message.parts as unknown).toEqual(parts)
+    })
+
     it('copies a chat from a file that names no exporting account', async () => {
       const db = getDb()
       await importUserData(db, { format: exportFormat, schemaVersion: exportSchemaVersion, tables: chat }, currentUser)

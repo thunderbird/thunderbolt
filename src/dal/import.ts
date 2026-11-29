@@ -458,7 +458,7 @@ export const importUserData = async (
   const fileTables = !chat
     ? payload.tables
     : chat.isCopy
-      ? rekeyChat(payload.tables, ownerKey)
+      ? rekeyChat(payload.tables, ownerKey, { renameFiles: false })
       : chatTablesOf(payload.tables)
   const ignoredTableNames: string[] = chat
     ? Object.entries(payload.tables)

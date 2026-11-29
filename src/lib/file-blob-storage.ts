@@ -124,6 +124,51 @@ export const getAttachment = async (id: string): Promise<StoredFile | null> => {
   })
 }
 
+/** Whether an attachment is on this device, without reading its bytes. */
+export const hasAttachment = async (id: string): Promise<boolean> => {
+  const db = await openDB()
+  return new Promise((resolve, reject) => {
+    const request = db.transaction(storeName, 'readonly').objectStore(storeName).getKey(id)
+    request.onsuccess = () => {
+      db.close()
+      resolve(request.result !== undefined)
+    }
+    request.onerror = () => {
+      db.close()
+      reject(new Error(`Failed to look up attachment: ${id}`, { cause: request.error }))
+    }
+  })
+}
+
+/** Which of `ids` are on this device, in one read-only transaction that never loads the bytes. */
+export const storedAttachmentIds = async (ids: readonly string[]): Promise<Set<string>> => {
+  if (ids.length === 0) {
+    return new Set()
+  }
+  const db = await openDB()
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readonly')
+    const store = tx.objectStore(storeName)
+    const found = new Set<string>()
+    ids.forEach((id) => {
+      const request = store.getKey(id)
+      request.onsuccess = () => {
+        if (request.result !== undefined) {
+          found.add(id)
+        }
+      }
+    })
+    tx.oncomplete = () => {
+      db.close()
+      resolve(found)
+    }
+    tx.onerror = () => {
+      db.close()
+      reject(new Error('Failed to look up attachments', { cause: tx.error }))
+    }
+  })
+}
+
 /** Delete a locally-stored attachment. */
 export const deleteAttachment = async (id: string): Promise<void> => {
   const db = await openDB()

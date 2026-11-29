@@ -20,7 +20,7 @@ import { useQuery } from '@powersync/tanstack-react-query'
 import { Suspense, lazy, useCallback, useMemo, useRef } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { ChatSidebarContent } from './chat-sidebar'
-import { ExportChatErrorNotice } from './export-chat-error-notice'
+import { ExportChatNotice } from './export-chat-notice'
 import { useExportChat } from './use-export-chat'
 import { SettingsSidebarContent } from './settings-sidebar'
 import { useSidebarSection } from './use-sidebar-section'
@@ -209,7 +209,7 @@ export default function Sidebar() {
           />
         )}
       </TooltipProvider>
-      <ExportChatErrorNotice errorMessage={exportErrorMessage} onDismiss={dismissExportError} />
+      <ExportChatNotice errorMessage={exportErrorMessage} onDismiss={dismissExportError} />
     </SidebarRoot>
   )
 }

@@ -4,6 +4,7 @@
 
 import { useConfigCapability } from '@/hooks/use-config-capability'
 import { selectMinimalMode } from '@/api/config-store'
+import { CreateItemLayout } from '@/components/create-item/create-item-layout'
 import { FloatingHeader } from '@/components/floating-header'
 import { RecoveryContinuityColumn } from '@/components/recovery-continuity'
 import { SidebarInset } from '@/components/ui/sidebar'
@@ -28,9 +29,9 @@ const SettingsLayout = () => {
   // page shells own the resting header inset, leaving this viewport edge open
   // so their scrolling content can pass beneath the scrim instead of clipping.
   return (
-    <>
-      <SidebarInset className="h-full overflow-hidden flex flex-col">
-        <RecoveryContinuityColumn>
+    <SidebarInset className="h-full overflow-hidden flex flex-col">
+      <RecoveryContinuityColumn>
+        <CreateItemLayout>
           <div
             className="relative flex flex-col h-full"
             style={
@@ -47,9 +48,9 @@ const SettingsLayout = () => {
               </Suspense>
             </div>
           </div>
-        </RecoveryContinuityColumn>
-      </SidebarInset>
-    </>
+        </CreateItemLayout>
+      </RecoveryContinuityColumn>
+    </SidebarInset>
   )
 }
 

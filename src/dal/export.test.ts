@@ -20,7 +20,8 @@ import {
 } from '@/db/tables'
 import type { UIMessageMetadata } from '@/types'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { exportChatThread, exportFormat, exportSchemaVersion, exportUserData, exportedTableNames } from './export'
+import { exportChatThread, exportFormat, exportSchemaVersion, exportUserData } from './export'
+import { exportedTableNames } from './table-specs'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from './test-utils'
 
 beforeAll(async () => {

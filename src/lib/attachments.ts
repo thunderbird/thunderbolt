@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { defaultDeliveryMode, getTransformer } from '@/files/transformers'
+import { defaultDeliveryMode, docxMime, getTransformer, pptxMime, xlsxMime } from '@/files/transformers'
 import type { AttachmentData, ThunderboltUIMessage } from '@/types'
 import { getAttachment, type StoredFile } from './file-blob-storage'
 import { promptFileName } from './safe-file-name'
@@ -15,6 +15,24 @@ import { promptFileName } from './safe-file-name'
  * IndexedDB.
  */
 export const attachmentPartType = 'data-attachment' as const
+
+/** Mime types accepted as attachments. PDFs and images deliver natively to
+ *  capable models; plain-text types (txt / md / csv / json), xlsx and pptx deliver
+ *  as text; docx (and a native file a model rejects) auto-remediate to text/images. */
+export const acceptedAttachmentMimeTypes: ReadonlySet<string> = new Set([
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  docxMime,
+  xlsxMime,
+  pptxMime,
+  'text/markdown',
+  'text/plain',
+  'text/csv',
+  'application/json',
+])
 
 export type AttachmentPart = {
   type: typeof attachmentPartType

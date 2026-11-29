@@ -2,9 +2,11 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { isRecord } from '@/lib/utils'
+import { renameFileRefs } from '@/office/file-refs'
 import { describe, expect, it } from 'bun:test'
-import { v7 as uuidv7 } from 'uuid'
-import { detectChatImport, ownedFileId, rekeyChat } from './chat-import'
+import { v5 as uuidv5, v7 as uuidv7 } from 'uuid'
+import { createChatCheck, createChatRekey, detectChatImport, ownedFileId, rekeyChat } from './chat-import'
 
 /** How an archive copy rekeys: its files are stored under the copy's ids. */
 const archive = { renameFiles: true }
@@ -85,11 +87,11 @@ describe('rekeyChat', () => {
     expect(second.parentId).toBe(first.id)
   })
 
-  it('keeps uuid v7 ids in their original order, and before messages written later', () => {
+  it('keeps uuid v7 ids in their original order by time, and before messages written later', () => {
     const v7Ids = [
       '019a1b2c-3d4e-7000-8000-000000000001',
-      '019a1b2c-3d4e-7001-9fff-ffffffffffff',
-      '019a1b2c-3d4f-7000-a123-456789abcdef',
+      '019a1b2c-3d4f-7001-9fff-ffffffffffff',
+      '019a1b2c-3d50-7000-a123-456789abcdef',
       '019a1c00-0000-7abc-b000-000000000000',
     ]
     const v7Messages = v7Ids.map((id) => ({ id, chatThreadId: 'thread-1', parentId: null }))
@@ -100,7 +102,7 @@ describe('rekeyChat', () => {
     const newIds = rekeyedIds()
 
     expect(newIds).toEqual([...newIds].sort())
-    expect(newIds.map((id, index) => id.slice(0, 26) === v7Ids[index].slice(0, 26))).toEqual([true, true, true, true])
+    expect(newIds.map((id, index) => id.slice(0, 14) === v7Ids[index].slice(0, 14))).toEqual([true, true, true, true])
     expect(newIds.some((id, index) => id === v7Ids[index])).toBe(false)
     expect(newIds.every((id) => /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id))).toBe(
       true,
@@ -110,22 +112,30 @@ describe('rekeyChat', () => {
     expect(newIds.every((id) => id < '019b0000-0000-7000-8000-000000000000')).toBe(true)
   })
 
-  it('keeps the order of ids made in the same millisecond', () => {
-    // The uuid library orders these by a counter that reaches into byte 10, past the first half of the id.
-    const sameMillisecond = Array.from({ length: 8 }, (_, seq) => uuidv7({ msecs: 1_760_000_000_000, seq }))
-    const rekeyed = messagesOf(
+  it("keeps the order of the app's own uuid v7 ids made in the same millisecond", () => {
+    const generated = Array.from({ length: 200 }, () => uuidv7())
+    // A tight loop makes many ids per millisecond, which only the generator's counter orders.
+    expect(new Set(generated.map((id) => id.slice(0, 13))).size).toBeLessThan(generated.length)
+    const rows = generated.map((id) => ({ id, chatThreadId: 'thread-1', parentId: null }))
+    const ids = messagesOf(rekeyChat({ chat_threads: [thread], chat_messages: rows }, 'user-b', archive)).map(
+      (message) => String(message.id),
+    )
+    expect(ids).toEqual([...ids].sort())
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it("derives at least 48 bits and keeps the generator's counter", () => {
+    const id = '019a1b2c-3d4e-7abc-8def-0123456789ab'
+    const [message] = messagesOf(
       rekeyChat(
-        {
-          chat_threads: [thread],
-          chat_messages: sameMillisecond.map((id) => ({ id, chatThreadId: 'thread-1', parentId: null })),
-        },
+        { chat_threads: [thread], chat_messages: [{ id, chatThreadId: 't', parentId: null }] },
         'user-b',
         archive,
       ),
-    ).map((message) => String(message.id))
-
-    expect([...sameMillisecond].sort()).toEqual(sameMillisecond)
-    expect(rekeyed).toEqual([...rekeyed].sort())
+    )
+    const newId = String(message.id)
+    expect(newId.slice(0, 25)).toBe(id.slice(0, 25))
+    expect(newId.slice(25)).not.toBe(id.slice(25))
   })
 
   it('derives different ids for different owners', () => {
@@ -137,6 +147,113 @@ describe('rekeyChat', () => {
   it("drops the other account's project and ACP session and keeps everything else", () => {
     const [newThread] = threadsOf(rekeyChat(tables, 'user-b', archive))
     expect(newThread).toEqual({ ...thread, id: newThread.id, projectId: null, acpSessionId: null })
+  })
+})
+
+/**
+ * The whole-chat re-key as it was before rows were re-keyed one at a time, frozen here so the per-row mapper is proved
+ * to give the same ids: a different id would make every re-import of an existing file add a second copy.
+ */
+const wholeChatRekey = (
+  tables: { chat_threads: unknown[]; chat_messages: unknown[] },
+  ownerKey: string,
+  { renameFiles }: { renameFiles: boolean },
+) => {
+  const namespace = '067ecc91-ea3c-4250-9862-0630956daf59'
+  const v7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+  const owned = (id: string) => {
+    const derived = uuidv5(`${ownerKey}:${id}`, namespace)
+    if (!v7.test(id)) {
+      return derived
+    }
+    const shared = ((parseInt(id[25], 16) & 0b1100) | (parseInt(derived[25], 16) & 0b11)).toString(16)
+    return `${id.slice(0, 25)}${shared}${derived.slice(26)}`
+  }
+  const rekey = (id: unknown) => (typeof id === 'string' ? owned(id) : id)
+  return {
+    chat_threads: tables.chat_threads
+      .filter(isRecord)
+      .map((thread) => ({ ...thread, id: rekey(thread.id), projectId: null, acpSessionId: null })),
+    chat_messages: tables.chat_messages.filter(isRecord).map((message) => ({
+      ...message,
+      id: rekey(message.id),
+      chatThreadId: rekey(message.chatThreadId),
+      parentId: rekey(message.parentId),
+      parts: renameFiles
+        ? renameFileRefs(message.parts, (id) => uuidv5(`${ownerKey}:file:${id}`, namespace))
+        : message.parts,
+    })),
+  }
+}
+
+describe('createChatRekey', () => {
+  it('re-keys rows one at a time exactly as the whole chat was re-keyed', () => {
+    const fileRef = '0f8fad5b-d9cb-469f-a165-70867728950e'
+    const officeRef = '7c9e6679-7425-40de-944b-e07fc1f90ae7'
+    const ids = Array.from({ length: 6 }, (_, seq) =>
+      seq % 2 === 0 ? uuidv7({ msecs: 1_760_000_000_000, seq: seq + 1 }) : `plain-${seq}`,
+    )
+    const tables = {
+      chat_threads: [{ ...thread, id: uuidv7({ msecs: 1_760_000_000_000, seq: 0 }) }],
+      chat_messages: ids.map((id, seq) => ({
+        id,
+        chatThreadId: 'thread-1',
+        // uuid v7 and plain parents alike.
+        parentId: seq === 0 ? null : ids[seq - 1],
+        role: 'assistant',
+        parts: [
+          { type: 'text', text: 'hi' },
+          {
+            type: 'data-attachment',
+            data: { localFileId: fileRef, filename: 'a.txt', mimeType: 'text/plain', size: 1 },
+          },
+          {
+            type: 'tool-run_office_script',
+            state: 'output-available',
+            output: {
+              ok: true,
+              logs: '',
+              files: [{ id: officeRef, filename: 'b.docx', mimeType: 'x', size: 1, edited: false, savedAs: 'b.docx' }],
+            },
+          },
+        ],
+      })),
+    }
+    for (const options of [{ renameFiles: true }, { renameFiles: false }]) {
+      const rekey = createChatRekey('user-b', options)
+      const streamed = {
+        chat_threads: tables.chat_threads.map(rekey.thread),
+        chat_messages: tables.chat_messages.map(rekey.message),
+      }
+      expect(JSON.stringify(streamed)).toBe(JSON.stringify(wholeChatRekey(tables, 'user-b', options)))
+      expect(JSON.stringify(rekeyChat(tables, 'user-b', options))).toBe(JSON.stringify(streamed))
+    }
+  })
+})
+
+describe('createChatCheck', () => {
+  it('finds the one chat in any table order, holding no rows', () => {
+    const check = createChatCheck()
+    messages.forEach((message) => check.add('chat_messages', message))
+    check.add('chat_threads', thread)
+    expect(check.result()).toEqual({ title: 'Trip plan', messageCount: 2 })
+  })
+
+  it('refuses a second thread, a message of another thread, or a message that is not a row', () => {
+    const twoThreads = createChatCheck()
+    twoThreads.add('chat_threads', thread)
+    twoThreads.add('chat_threads', { id: 'thread-2' })
+    expect(twoThreads.result()).toBeNull()
+
+    const otherThread = createChatCheck()
+    otherThread.add('chat_threads', thread)
+    otherThread.add('chat_messages', { id: 'm3', chatThreadId: 'thread-2' })
+    expect(otherThread.result()).toBeNull()
+
+    const notARow = createChatCheck()
+    notARow.add('chat_threads', thread)
+    notARow.add('chat_messages', 'nope')
+    expect(notARow.result()).toBeNull()
   })
 })
 
@@ -187,5 +304,36 @@ describe('ownedFileId', () => {
       renameFiles: false,
     }).chat_messages as Array<{ parts: Array<{ data: { localFileId: string } }> }>
     expect(message.parts[0].data.localFileId).toBe(fileId)
+  })
+})
+
+describe('id derivation of a copied chat', () => {
+  const owned = (id: string) =>
+    (rekeyChat({ chat_threads: [{ id }], chat_messages: [] }, 'owner', archive).chat_threads[0] as { id: string }).id
+
+  it('keeps only the timestamp of a uuid v7 and stays a valid uuid v7', () => {
+    const source = uuidv7()
+    const id = owned(source)
+    expect(id.slice(0, 14)).toBe(source.slice(0, 14))
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+  })
+
+  it('keeps the timestamp, version and 32 counter bits and derives the rest', () => {
+    const source = uuidv7()
+    const id = owned(source)
+    // Characters 0-24 are kept whole; character 25 keeps its high 2 (counter) bits and takes its low 2 from the derivation.
+    expect(id.slice(0, 25)).toBe(source.slice(0, 25))
+    expect(parseInt(id[25], 16) & 0b1100).toBe(parseInt(source[25], 16) & 0b1100)
+    // 2^-40 odds of a false failure.
+    expect(id.slice(26)).not.toBe(source.slice(26))
+    expect(owned(`${source.slice(0, 26)}0000000000`)).not.toBe(owned(`${source.slice(0, 26)}0000000001`))
+  })
+
+  it('merges the shared char of a fixed id from its own high bits and the derived low bits', () => {
+    const source = '0190a1b2-c3d4-7e5f-9a6b-7fffffffffff'
+    const id = owned(source)
+    expect(id.slice(0, 25)).toBe(source.slice(0, 25))
+    expect(parseInt(id[25], 16) & 0b1100).toBe(0b1100)
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
   })
 })

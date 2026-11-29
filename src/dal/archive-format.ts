@@ -3,14 +3,13 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 /**
- * The backup archive (schema version 2): its entry names, caps and schemas. Pure, with no I/O. See
+ * The backup archive (schema version 2): its entry names, limits and schemas. Pure, with no I/O. See
  * `docs/internals/architecture/export-format.md`.
  */
 
 import { isPlainTextMime, resolveTextMimeType, xlsmMime } from '@/files/transformers'
 import { acceptedAttachmentMimeTypes } from '@/lib/attachments'
-import { safeFileNameString } from '@/lib/safe-file-name'
-import { sandboxLimits } from '@/office/constants'
+import { maxRawLength, safeFileNameString } from '@/lib/safe-file-name'
 import { z } from 'zod'
 import { exportFormat } from './export'
 
@@ -18,24 +17,18 @@ export const archiveSchemaVersion = 2
 
 const mib = 1024 * 1024
 
+/**
+ * The bounds on an archive's contents. The archive as a whole has no size limit, and no row, part or file index is
+ * capped: each is read a line at a time. A single file is read into one Blob, which WebKit can't hold past 2 GiB, so
+ * a file over `fileBytes` isn't restored. The app never creates one that big.
+ */
 export type ArchiveLimits = {
-  /** Largest `manifest.json` the importer reads. */
+  /** Largest `manifest.json` the importer reads into memory. The exporter writes a few hundred bytes. */
   manifestBytes: number
-  /** Largest row part, uncompressed. */
-  partBytes: number
-  /** The exporter starts a new part before a row would take the current one past this. */
+  /** The exporter starts a new part before a row would take the current one past this; a larger row gets its own. */
   partTargetBytes: number
-  /** Longest row line. Equal to the part cap, so any row the exporter writes can be imported. */
-  lineLength: number
-  /** Largest `files.jsonl`. */
-  fileIndexBytes: number
-  /** Largest single file: the largest any part of the app stores (the office tool's per-chat budget). */
+  /** Largest single file the importer restores. */
   fileBytes: number
-  /** Most entries an archive may list. */
-  maxEntries: number
-  /** A single chat is held in memory while it's checked, so its rows are capped in bytes and in count. */
-  chatRowBytes: number
-  chatRows: number
   /** Rows written per import transaction, at most… */
   rowBatchSize: number
   /** …and at most about this much of their text, in UTF-16 code units. */
@@ -44,14 +37,8 @@ export type ArchiveLimits = {
 
 export const archiveLimits: ArchiveLimits = {
   manifestBytes: 1 * mib,
-  partBytes: 64 * mib,
+  fileBytes: 512 * mib,
   partTargetBytes: 16 * mib,
-  lineLength: 64 * mib,
-  fileIndexBytes: 64 * mib,
-  fileBytes: sandboxLimits.threadFileBytes,
-  maxEntries: 1_000_000,
-  chatRowBytes: 256 * mib,
-  chatRows: 100_000,
   rowBatchSize: 1_000,
   batchBytes: 16 * mib,
 }
@@ -101,17 +88,32 @@ export const archiveManifest = z.object({
 
 export type ArchiveManifest = z.infer<typeof archiveManifest>
 
+/**
+ * Longest `filename` a file record may hold, in UTF-16 code units: the most of a raw name the app reads anywhere (see
+ * `safe-file-name.ts`). Every name the app stores is well under it, at most a few hundred: what the operating system
+ * allows a picked file, a few more once an image is re-encoded as WebP, and about 200 for the office tool's. It's a
+ * format rule; what keeps a crafted index from filling memory is that a record keeps only the name it's restored
+ * under.
+ */
+export const maxRecordFileNameLength = maxRawLength
+
+/**
+ * Longest `mimeType` a file record may hold. RFC 6838 allows 127 characters each for the type and the subtype; the
+ * rest is room for parameters. Every type the app stores is one of its own short constants.
+ */
+export const maxRecordMimeTypeLength = 1024
+
 export const archiveFileRecord = z.object({
   id: z.uuid(),
-  filename: z.string(),
-  mimeType: z.string(),
+  filename: z.string().max(maxRecordFileNameLength),
+  mimeType: z.string().max(maxRecordMimeTypeLength),
   size: z.number().int().nonnegative(),
   createdAt: z.number().refine(Number.isFinite),
 })
 
 export type ArchiveFileRecord = z.infer<typeof archiveFileRecord>
 
-export type ArchiveErrorCode = 'incomplete' | 'not_an_export' | 'newer_version' | 'unsafe' | 'no_space' | 'too_large'
+export type ArchiveErrorCode = 'incomplete' | 'not_an_export' | 'newer_version' | 'unsafe' | 'no_space'
 
 /**
  * An archive the importer refuses. The UI maps only `code`; the message is English detail for the console.
@@ -129,32 +131,22 @@ export class ArchiveImportError extends Error {
   }
 }
 
-/** A row too large to import, so the export stops rather than write a backup that can never be restored. */
-export class ArchiveExportError extends Error {
-  readonly code = 'row_too_large'
-  readonly table: string
-
-  constructor(table: string) {
-    super(`A row in ${table} is larger than an archive part may be.`)
-    this.name = 'ArchiveExportError'
-    this.table = table
-  }
-}
-
-/** What the composer accepts, plus the macro-enabled workbooks the office tool can save. */
-const restorableMimeTypes: ReadonlySet<string> = new Set([...acceptedAttachmentMimeTypes, xlsmMime])
+/**
+ * What the composer accepts, plus the macro-enabled workbooks the office tool can save, each mapped to itself so a
+ * lookup returns the app's own string rather than one taken from the file.
+ */
+const restorableMimeTypes: ReadonlyMap<string, string> = new Map(
+  [...acceptedAttachmentMimeTypes, xlsmMime].map((type) => [type, type]),
+)
 
 /**
  * The MIME type a restored file is stored under. It resolves the type as the composer does; an allowlisted result
  * passes, any other text type (text/html included) becomes `text/plain` so nothing renders as markup, and anything
- * else becomes `application/octet-stream`.
+ * else becomes `application/octet-stream`. The result is always one of the app's own constants.
  */
 export const restorableMimeType = (filename: string, mimeType: string): string => {
   const resolved = resolveTextMimeType(filename, mimeType)
-  if (restorableMimeTypes.has(resolved)) {
-    return resolved
-  }
-  return isPlainTextMime(resolved) ? 'text/plain' : 'application/octet-stream'
+  return restorableMimeTypes.get(resolved) ?? (isPlainTextMime(resolved) ? 'text/plain' : 'application/octet-stream')
 }
 
 const maxFileNameLength = 255

@@ -179,7 +179,7 @@ const settingsRow = z.object({ key: z.string(), value: z.string().nullable().opt
  * The importer writes rows in order, so the last memory row that carries a value is the one that lands; a row
  * without one updates only its other columns.
  */
-const importedMemoryContent = z
+export const importedMemoryContent = z
   .array(settingsRow.nullable().catch(null))
   .catch([])
   .transform((rows) => rows.findLast((row) => row?.key === 'memory_content' && row.value !== undefined)?.value ?? null)
@@ -344,8 +344,24 @@ const sanitizeRowForImport = (
 
 export type RowImportContext = {
   currentUserId: string | null
-  /** Leaves a row whose id is already stored untouched, so a copied chat can never overwrite another row. */
-  skipExisting?: boolean
+  /**
+   * The rows are a copied chat's. A stored thread with the same id is never updated, and a stored message only when it
+   * belongs to this copy (see {@link isStoredCopyRow}), so a crafted id can never overwrite another row.
+   */
+  isCopy?: boolean
+}
+
+/**
+ * Whether the stored row `stored`, found under the id the copy `incoming` row was derived to, belongs to that copy. A
+ * message must sit in the copy's thread (the derived thread id, which every message of the file names). A thread has
+ * no marker of its own, so a stored one is never updated.
+ */
+const isStoredCopyRow = (
+  tableName: IncludedTableName,
+  stored: Record<string, unknown>,
+  incoming: Record<string, unknown>,
+): boolean => {
+  return tableName === 'chat_messages' && stored.chatThreadId === incoming.chatThreadId
 }
 
 /**
@@ -402,8 +418,8 @@ export const importRowBatch = async (
     if (sanitized === 'ignored') {
       continue
     }
-    const existing = await tx.select({ pk: pkColumn }).from(table).where(eq(pkColumn, pkValue)).get()
-    if (existing && ctx.skipExisting) {
+    const existing: unknown = await tx.select().from(table).where(eq(pkColumn, pkValue)).get()
+    if (existing && ctx.isCopy && !(isRecord(existing) && isStoredCopyRow(tableName, existing, sanitized))) {
       continue
     }
     if (existing && isSecret) {
@@ -445,8 +461,9 @@ export const importRowBatch = async (
  * - **A single-chat file writes only the chat.** Its other tables are listed in `ignoredTableNames`, so a file shown
  *   as "one chat" can't change settings, models or servers. If {@link isSameAccount} doesn't tie it to the importing
  *   account, the chat gets ids of its own (see {@link rekeyChat}), keyed by the user, or by the device when signed
- *   out, because the backend would drop rows whose ids another account owns. Rows whose derived id is already stored
- *   are left as they are, so re-importing under the same key adds nothing twice and can't overwrite another row.
+ *   out, because the backend would drop rows whose ids another account owns. Re-importing under the same key
+ *   updates the copy's messages, but a stored thread, or a message that isn't part of this copy (see
+ *   {@link isStoredCopyRow}), is left as it is, so a crafted id can't overwrite another row.
  * - **Forward-compatible.** Table keys the importer doesn't recognize (e.g.
  *   tables added in a future schemaVersion) are surfaced in
  *   `ignoredTableNames` but otherwise ignored.
@@ -509,7 +526,7 @@ export const importUserData = async (
       }
       const { upserted, skippedSecrets } = await importRowBatch(tx, tableName, rows, {
         currentUserId: currentUser.id,
-        skipExisting: chat?.isCopy,
+        isCopy: chat?.isCopy,
       })
       skipped.secrets += skippedSecrets
       if (upserted > 0) {

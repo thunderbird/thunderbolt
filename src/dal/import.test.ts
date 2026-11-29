@@ -739,8 +739,8 @@ describe('Import DAL', () => {
       // uuid v7 ids, as the app writes them: the copy must keep their time order.
       const ids = [
         '019a1b2c-3d4e-7000-8000-00000000000a',
-        '019a1b2c-3d4e-7001-8000-000000000001',
-        '019a1b2c-3d4f-7000-8000-000000000005',
+        '019a1b2c-3d4f-7001-8000-000000000001',
+        '019a1b2c-3d50-7000-8000-000000000005',
       ]
       const threadId = '019a1b2c-3d4d-7000-8000-000000000000'
       const ordered = {
@@ -762,13 +762,72 @@ describe('Import DAL', () => {
       expect((await getLastMessage(db, thread.id))?.id).toBe(messages[2].id)
     })
 
-    it('updates the copy when the same foreign chat is imported again', async () => {
+    it('updates the copy messages, but not the thread, when a newer export of the same foreign chat is imported again', async () => {
       const db = getDb()
       await importUserData(db, envelope(chat, otherAccount), currentUser)
-      await importUserData(db, envelope(chat, otherAccount), currentUser)
+      const newer = {
+        chat_threads: [{ ...chat.chat_threads[0], title: 'Renamed upstream' }],
+        chat_messages: chat.chat_messages.map((message, index) =>
+          index ? { ...message, content: 'edited' } : message,
+        ),
+      }
+      await importUserData(db, envelope(newer, otherAccount), currentUser)
 
+      const threads = await db.select().from(chatThreadsTable)
+      expect(threads).toHaveLength(1)
+      expect(threads[0].title).toBe(chat.chat_threads[0].title)
+      const messages = await db.select().from(chatMessagesTable)
+      expect(messages).toHaveLength(2)
+      expect(messages.map((message) => message.content)).toContain('edited')
+    })
+
+    it('finishes an interrupted copy when the chat is imported again', async () => {
+      const db = getDb()
+      await importUserData(db, envelope(chat, otherAccount), currentUser)
+      await db.delete(chatMessagesTable)
+      expect(await db.select().from(chatMessagesTable)).toHaveLength(0)
+
+      await importUserData(db, envelope(chat, otherAccount), currentUser)
       expect(await db.select().from(chatThreadsTable)).toHaveLength(1)
       expect(await db.select().from(chatMessagesTable)).toHaveLength(2)
+    })
+
+    it("leaves a stored row alone when a crafted copy's derived id hits a row that isn't part of that copy", async () => {
+      const db = getDb()
+      await importUserData(db, envelope(chat, otherAccount), currentUser)
+      const [thread] = await db.select().from(chatThreadsTable)
+      const [message] = await db.select().from(chatMessagesTable)
+      // The derived ids now belong to a real thread of someone else's and a real message of another thread.
+      await db
+        .update(chatThreadsTable)
+        .set({ title: 'Real', userId: 'someone-else' })
+        .where(eq(chatThreadsTable.id, thread.id))
+      await db
+        .update(chatMessagesTable)
+        .set({ content: 'Real message', chatThreadId: 'real-thread' })
+        .where(eq(chatMessagesTable.id, message.id))
+
+      await importUserData(db, envelope(chat, otherAccount), currentUser)
+
+      const [storedThread] = await db.select().from(chatThreadsTable)
+      expect(storedThread).toMatchObject({ title: 'Real', userId: 'someone-else' })
+      const storedMessage = await db.select().from(chatMessagesTable).where(eq(chatMessagesTable.id, message.id)).get()
+      expect(storedMessage).toMatchObject({ content: 'Real message', chatThreadId: 'real-thread' })
+    })
+
+    it("never updates an existing thread of the importer's own that holds the copy's derived id", async () => {
+      const db = getDb()
+      await importUserData(db, envelope(chat, otherAccount), currentUser)
+      const [thread] = await db.select().from(chatThreadsTable)
+      await db
+        .update(chatThreadsTable)
+        .set({ title: 'Mine', userId: currentUser.id })
+        .where(eq(chatThreadsTable.id, thread.id))
+
+      await importUserData(db, envelope(chat, otherAccount), currentUser)
+
+      const [stored] = await db.select().from(chatThreadsTable)
+      expect(stored).toMatchObject({ id: thread.id, title: 'Mine', userId: currentUser.id })
     })
 
     it('keeps the ids of a full backup from another account', async () => {

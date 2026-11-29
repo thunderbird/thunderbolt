@@ -175,7 +175,7 @@ export { builtInAgent } from '../defaults/agents'
 export { refreshSystemAgents, type RefreshSystemAgentsResult } from '../db/seeding/seed-agents'
 
 // Export (user-data backup)
-export { exportChatThread, exportFormat, exportSchemaVersion, exportUserData, type UserDataExport } from './export'
+export { exportFormat, exportSchemaVersion, exportUserData, type UserDataExport } from './export'
 export { exportedTableNames } from './table-specs'
 
 // Import (restore exported data)

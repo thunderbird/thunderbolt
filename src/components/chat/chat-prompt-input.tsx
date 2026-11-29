@@ -75,13 +75,13 @@ import { PromptInput } from '../ui/prompt-input'
 import { EffortSelector } from './effort-selector'
 import { ChatModelPicker } from './chat-model-picker'
 import { ChatAttestation } from './attestation'
-import { buildAttachmentPart } from '@/lib/attachments'
+import { acceptedAttachmentMimeTypes, buildAttachmentPart } from '@/lib/attachments'
 import { collapseTextSelectionToEnd } from '@/lib/focus'
 import { hasAssistantContent } from '@/lib/message-utils'
 import { buildQuotePart } from '@/lib/quotes'
 import { QuoteChip } from './quote-chip'
 import { deleteAttachment, putAttachment } from '@/lib/file-blob-storage'
-import { docxMime, pptxMime, resolveTextMimeType, xlsxMime } from '@/files/transformers'
+import { resolveTextMimeType } from '@/files/transformers'
 import { maybeCompressAttachment } from '@/files/compress/compress-attachment'
 import { VoiceModeButton } from '@/voice/ui/voice-mode-button'
 import { VoiceModeComposer } from '@/voice/ui/voice-mode-composer'
@@ -102,24 +102,6 @@ import { useImageSupportCheck as useImageSupportCheck_default } from './use-imag
 /** Max size for a chat attachment stored locally and sent to the agent. */
 const maxAttachmentBytes = 25 * 1024 * 1024
 const maxAttachmentCount = 10
-
-/** Mime types accepted as attachments. PDFs and images deliver natively to
- *  capable models; plain-text types (txt / md / csv / json), xlsx and pptx deliver
- *  as text; docx (and a native file a model rejects) auto-remediate to text/images. */
-const acceptedAttachmentMimeTypes = new Set([
-  'application/pdf',
-  'image/png',
-  'image/jpeg',
-  'image/webp',
-  'image/gif',
-  docxMime,
-  xlsxMime,
-  pptxMime,
-  'text/markdown',
-  'text/plain',
-  'text/csv',
-  'application/json',
-])
 
 /** Extension fallback for when the browser reports an empty/odd mime type
  *  (common for .md). */

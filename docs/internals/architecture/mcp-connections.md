@@ -36,6 +36,10 @@ with the server URL in `X-Proxy-Target-Url`, never a per-server `/mcp-proxy/…`
   `createProxyFetch` promotes to `X-Proxy-Passthrough-Authorization`. Setting the passthrough header
   at the transport loses it: `buildHostedRequest` skips caller headers already beginning with
   `x-proxy-`.
+- An org MCP server with a key ([below](#org-mcp-servers)) is the one exception to "no
+  MCP-specific" routing: its requests carry `X-Proxy-Org-Mcp-Server: <id>` on the outer hop
+  (`orgMcpServerHeader`, [shared/proxy-protocol.ts](../../../shared/proxy-protocol.ts)) and set
+  `alwaysProxy`, so they never go direct, whatever the toggle or the host.
 
 ### Localhost is reachable on Tauri, not on web
 
@@ -97,9 +101,41 @@ Without the shim **every** remote MCP connect fails with
 when upgrading either package. Deletable once `@ai-sdk/mcp` stops assigning (only the AI-SDK-v6
 `2.0.0-beta` line does, which would force a major upgrade of the v5 stack).
 
+## Org MCP servers
+
+An admin adds MCP servers for every member on the admin Connections screen. They live in the
+backend's `org_mcp_server` table, and a key in `org_secret`, bound to the server's URL. Members get
+them from `GET /v1/org/resources` as `{ id, name, type, url, viaProxy }`, which the app copies into
+the local-only `org_mcp_servers` table. The key never reaches a device, with one accepted residual:
+the proxy relays upstream bodies and headers as they are, so an org server or a gateway in front of
+it that echoed `Authorization` back would hand the key to members. That trust in the org's own
+server is accepted.
+
+- `useMcpSync` reconciles the member's own servers and the org's as one list, once both tables have
+  loaded. An org server is always on, and a `viaProxy` change redials it.
+- **With a key** (`viaProxy`), `connectOrgMcpClient` ([src/lib/mcp-client.ts](../../../src/lib/mcp-client.ts))
+  sends no credential and names the server in `X-Proxy-Org-Mcp-Server`. The proxy
+  ([backend/src/org/mcp-proxy.ts](../../../backend/src/org/mcp-proxy.ts)) checks that the caller is a
+  member with access, the server is live and enabled, and the target is the stored URL (`isSameOrgUrl`).
+  It then sends the request to the stored URL, never the caller's string, replaces any passthrough
+  `Authorization` with the key on the first hop, and never follows a redirect. A refusal is a 403,
+  recorded as `org_resource.access_denied` within the denial budget.
+- **Without a key**, the server connects like a member's own, direct where the routing allows it.
+- **SSE servers never take a key**: the SSE transport posts to an endpoint the server advertises,
+  which a key bound to one URL can't follow. The admin API refuses any save or test that would send one.
+- **Freshness.** The app refreshes org resources at start, on focus and every 5 minutes. Turning off a
+  server with a key takes effect on its next request, since the proxy checks it every time. A keyless
+  server keeps working until the member's next refresh.
+- **Local development.** The proxy refuses loopback outside tests, so a loopback server with a key
+  can't be reached in development. Use a tunnel, or a server without a key.
+- On the member's Connections screen, an org server is read-only: an "Organization" label instead of
+  the switch, no menu, and a 401 shows as a connection error with Retry, never Authorize.
+
 ## Servers and secrets are device-local
 
-Both MCP tables are registered in `localOnlyTables`
+A member's own servers stay on the device; org servers ([above](#org-mcp-servers)) come from the
+backend. The member's two MCP tables are registered in `localOnlyTables` (as is
+`org_mcp_servers`, which each refresh refills from the backend)
 ([src/db/powersync/schema.ts](../../../src/db/powersync/schema.ts)) and never leave the device:
 
 | Table         | Holds                                                                         | Why local                                                      |
@@ -269,8 +305,9 @@ into a live client.
 
 The database is the source of truth; live clients are a projection. `useMcpSync`
 ([src/hooks/use-mcp-sync.tsx](../../../src/hooks/use-mcp-sync.tsx)) watches `getRemoteMcpServers` and
-reconciles `MCPProvider` ([src/lib/mcp-provider.tsx](../../../src/lib/mcp-provider.tsx)) against each
-snapshot: add, remove, or patch.
+`getOrgMcpServers`, and reconciles `MCPProvider` ([src/lib/mcp-provider.tsx](../../../src/lib/mcp-provider.tsx))
+against one merged snapshot at a time: add, remove, or patch. A snapshot that arrives while a
+reconcile still awaits a connect waits for it, then runs on the newest snapshot alone.
 
 - The reconcile body sits in `useEffectEvent` so the effect depends on the query result alone; keyed on
   the provider callbacks or on `servers` it would re-fire every provider render and race the async

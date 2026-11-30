@@ -13,7 +13,9 @@ unless you run organizational key escrow. Own-key model and HTTP/SSE MCP traffic
 your Thunderbolt server in the web app and in desktop/mobile with **Use Cloud Proxy** on for
 non-loopback targets. With it off (the default) in desktop and mobile, those requests go directly
 from the device. Provider API keys are stored only on the device that entered them; a relayed request
-forwards the key without storing it. Uploaded files stay on the device too, and are sent only inside
+forwards the key without storing it. Keys an admin enters for org connections and org MCP servers
+are the exception: your server stores them, each bound to one URL. It adds an org MCP server's key to
+that server's relayed requests, and uses a connection's key only to test it. Uploaded files stay on the device too, and are sent only inside
 the request that answers that turn.
 
 A prompt goes to whichever model provider answers it, and to a web search provider if the model
@@ -42,8 +44,8 @@ Every device keeps a full local database and reads and writes there first, so th
 once the user is signed in. Sync is per device and off by default. Signing in through the in-app sign-in modal opens the
 device-setup wizard, and sync turns on once the wizard finishes. With `POWERSYNC_URL`
 unset there is no sync at all and your server never receives conversation data. Even with sync on,
-uploaded file contents, provider API keys, and tool server and external agent credentials never
-leave the device: a file attached on a laptop is not readable from the same account's phone, and a
+uploaded file contents, a user's own provider API keys, and tool server and external agent
+credentials never leave the device (keys an admin enters for the org are stored on your server instead): a file attached on a laptop is not readable from the same account's phone, and a
 tool server has to be added again on each device.
 
 ## End-to-end encryption
@@ -112,7 +114,8 @@ request.
 Own-key model and HTTP/SSE MCP requests pass through your Thunderbolt server in the web app
 and in desktop/mobile with **Use Cloud Proxy** on for non-loopback targets. With it off (the default)
 in desktop and mobile, they go directly from the device. When relaying, your server forwards the
-bytes and the user's credential untouched and stores neither. Access logs record the upstream
+bytes and the user's credential untouched and stores neither; for an org MCP server with a key, it
+drops any credential the user sends and adds the org's stored key instead. Access logs record the upstream
 hostname, not the full URL, so a user's browsing is not written into your logs.
 
 > Tracing is the exception. With `OTEL_EXPORTER_OTLP_ENDPOINT` set, each request's headers are

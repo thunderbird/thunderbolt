@@ -7152,7 +7152,7 @@ msgstr "{usedTokensLabel} sur {maxTokensLabel} de la fenêtre de contexte utilis
 #: src/components/sign-in/sign-in-otp-step.tsx
 #: src/components/step-up-code-dialog.tsx
 msgid "Verification code"
-msgstr ""
+msgstr "Code de vérification"
 
 #: src/components/chat/attestation/attestation-panel.tsx
 msgid "Verification covers model inference. Connected tools and external services have their own privacy boundaries."

@@ -12,8 +12,10 @@ import {
   localGroup,
   memberRoleGrant,
   membershipSource,
+  orgAgent,
   orgDomain,
   orgMembership,
+  orgResourceGrant,
   orgSkill,
   scimIdentityTombstone,
   session,
@@ -764,10 +766,19 @@ describe('admin API', () => {
           await call('POST', '/v1/admin/role-mappings', { localGroupId: group.id, role: 'admin' }),
         )
         await call('POST', `/v1/admin/groups/${group.id}/members`, { userId: member })
+        await harness.db.insert(orgAgent).values({ id: 'agent-1', orgId, name: 'Agent', url: 'wss://agent.test' })
+        await harness.db.insert(orgResourceGrant).values({
+          id: crypto.randomUUID(),
+          orgId,
+          resourceType: 'agent',
+          resourceId: 'agent-1',
+          localGroupId: group.id,
+        })
 
         expect((await call('DELETE', `/v1/admin/groups/${group.id}`)).status).toBe(200)
 
         expect(await harness.db.$count(groupRoleMapping)).toBe(0)
+        expect(await harness.db.$count(orgResourceGrant)).toBe(0)
         expect(await events('group_role_mapping.deleted')).toMatchObject([
           {
             targetId: mapping.id,
@@ -776,7 +787,10 @@ describe('admin API', () => {
           },
         ])
         expect(await events('local_group.deleted')).toMatchObject([
-          { targetId: group.id, metadata: { name: 'Admins', memberCount: 1, roles: ['admin'] } },
+          {
+            targetId: group.id,
+            metadata: { name: 'Admins', memberCount: 1, roles: ['admin'], orgAgentGrants: ['agent-1'] },
+          },
         ])
         expect(await json(await call('GET', `/v1/admin/members/${member}`))).toMatchObject({ roles: [] })
       })

@@ -9,6 +9,7 @@ import {
   localGroup,
   localGroupMember,
   orgMembership,
+  orgResourceGrant,
   scimGroup,
   scimGroupMember,
   user,
@@ -177,16 +178,23 @@ export const updateLocalGroup = async (
   })
 
 /**
- * Delete a local group; its members and role mappings go with it. Each mapping the cascade removes
- * gets its own `group_role_mapping.deleted`, so the log shows the roles its members lost.
+ * Delete a local group; its members, role mappings and org agent grants go with it. Each mapping the
+ * cascade removes gets its own `group_role_mapping.deleted`, so the log shows the roles its members
+ * lost, and the group's event lists the agents it was granted.
  */
 export const deleteLocalGroup = async (
   database: typeof DbType,
   { groupId, actorId }: { groupId: string; actorId: string },
 ) =>
   database.transaction(async (tx) => {
+    // Locked, so a grant added meanwhile waits for the delete instead of being cascaded unrecorded.
+    await tx.select({ id: localGroup.id }).from(localGroup).where(eq(localGroup.id, groupId)).for('update')
     const [group] = await withCountsAndRoles(tx, [await findGroup(tx, groupId)])
     const mappings = await tx.select().from(groupRoleMapping).where(eq(groupRoleMapping.localGroupId, groupId))
+    const agentGrants = await tx
+      .select({ resourceId: orgResourceGrant.resourceId })
+      .from(orgResourceGrant)
+      .where(and(eq(orgResourceGrant.localGroupId, groupId), eq(orgResourceGrant.resourceType, 'agent')))
     await tx.delete(localGroup).where(eq(localGroup.id, groupId))
     const actor = { type: 'user', id: actorId } as const
     for (const mapping of mappings) {
@@ -203,7 +211,12 @@ export const deleteLocalGroup = async (
       outcome: 'success',
       actor,
       target: { type: 'local_group', id: groupId },
-      metadata: { name: group.name, memberCount: group.memberCount, roles: group.roles },
+      metadata: {
+        name: group.name,
+        memberCount: group.memberCount,
+        roles: group.roles,
+        orgAgentGrants: agentGrants.map((grant) => grant.resourceId),
+      },
     })
   })
 

@@ -89,10 +89,14 @@ export const recordFailedAttempt = async (
 
 /**
  * A cap on how many events of one kind a single caller can write, for events any caller can
- * trigger at will (a denied admin request). Returns whether `key` may write one more. It applies
+ * trigger at will (a denied admin request, a member refused an org resource). Returns whether `key` may write one more. It applies
  * whatever `RATE_LIMIT_ENABLED` says: it protects the audit store, not the API.
  */
-export const createAuditBudget = (database: typeof DbType, tier: 'audit-admin-denied', config: RateLimitTierConfig) => {
+export const createAuditBudget = (
+  database: typeof DbType,
+  tier: 'audit-admin-denied' | 'audit-org-resource-denied',
+  config: RateLimitTierConfig,
+) => {
   const consume = createRateLimitConsumer(database, { enabled: true }, tier, config)!
   return async (key: string) => !(await consume(key, { headers: {} }))
 }

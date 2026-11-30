@@ -5,6 +5,7 @@
 import type { MessageDescriptor } from '@lingui/core'
 import { msg } from '@lingui/core/macro'
 import { type AuditAction, auditActions } from '@shared/admin-api'
+import { orgResourceTargetTypes } from '@shared/org-resources'
 
 const actionGroupLabels = {
   auth: msg`Sign-in and sessions`,
@@ -14,6 +15,7 @@ const actionGroupLabels = {
   groups: msg`Groups and role mappings`,
   connections: msg`Connections`,
   provisioning: msg`Provisioning`,
+  orgResources: msg`Organization resources`,
   personal: msg`Personal connections`,
   administration: msg`Administration`,
 } satisfies Record<string, MessageDescriptor>
@@ -35,6 +37,14 @@ const actionGroupByPrefix: Record<string, ActionGroupId> = {
   scim_credential: 'connections',
   admission_policy: 'connections',
   scim: 'provisioning',
+  org_policy: 'orgResources',
+  org_connection: 'orgResources',
+  org_mcp_server: 'orgResources',
+  org_model: 'orgResources',
+  org_skill: 'orgResources',
+  org_agent: 'orgResources',
+  org_resource_grant: 'orgResources',
+  org_resource: 'orgResources',
   user_connection: 'personal',
   audit: 'administration',
   admin: 'administration',
@@ -61,4 +71,5 @@ export const auditTargetTypes = [
   'scim_group',
   'org_domain',
   'organization',
+  ...orgResourceTargetTypes,
 ] as const

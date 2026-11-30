@@ -9,8 +9,13 @@ import {
   identityConnection,
   invitation,
   localGroup,
+  orgAgent,
   orgDomain,
+  orgMcpServer,
   orgMembership,
+  orgModel,
+  orgProviderConnection,
+  orgSkill,
   user,
 } from '@/db/schema'
 import { and, eq, ilike, inArray, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm'
@@ -25,6 +30,11 @@ const labelKinds = [
   'local_group',
   'org_domain',
   'invitation',
+  'org_connection',
+  'org_mcp_server',
+  'org_model',
+  'org_skill',
+  'org_agent',
 ] as const
 
 type LabelKind = (typeof labelKinds)[number]
@@ -82,6 +92,32 @@ const lookups: Record<LabelKind, Lookup> = {
       .select({ id: invitation.id, label: invitation.email })
       .from(invitation)
       .where(and(eq(invitation.orgId, orgId), inArray(invitation.id, ids))),
+  org_connection: (database, orgId, ids) =>
+    database
+      .select({ id: orgProviderConnection.id, label: orgProviderConnection.name })
+      .from(orgProviderConnection)
+      .where(and(eq(orgProviderConnection.orgId, orgId), inArray(orgProviderConnection.id, ids))),
+  org_mcp_server: (database, orgId, ids) =>
+    database
+      .select({ id: orgMcpServer.id, label: orgMcpServer.name })
+      .from(orgMcpServer)
+      .where(and(eq(orgMcpServer.orgId, orgId), inArray(orgMcpServer.id, ids))),
+  // A catalog switch has no name of its own: it is labelled by the catalog model it switches.
+  org_model: (database, orgId, ids) =>
+    database
+      .select({ id: orgModel.id, label: sql<string | null>`coalesce(${orgModel.name}, ${orgModel.catalogModel})` })
+      .from(orgModel)
+      .where(and(eq(orgModel.orgId, orgId), inArray(orgModel.id, ids))),
+  org_skill: (database, orgId, ids) =>
+    database
+      .select({ id: orgSkill.id, label: orgSkill.name })
+      .from(orgSkill)
+      .where(and(eq(orgSkill.orgId, orgId), inArray(orgSkill.id, ids))),
+  org_agent: (database, orgId, ids) =>
+    database
+      .select({ id: orgAgent.id, label: orgAgent.name })
+      .from(orgAgent)
+      .where(and(eq(orgAgent.orgId, orgId), inArray(orgAgent.id, ids))),
 }
 
 type Matches = (database: typeof DbType, orgId: string, pattern: string) => SQLWrapper
@@ -121,6 +157,31 @@ const matches: Record<LabelKind, Matches> = {
       .select({ id: invitation.id })
       .from(invitation)
       .where(and(eq(invitation.orgId, orgId), ilike(invitation.email, pattern))),
+  org_connection: (database, orgId, pattern) =>
+    database
+      .select({ id: orgProviderConnection.id })
+      .from(orgProviderConnection)
+      .where(and(eq(orgProviderConnection.orgId, orgId), ilike(orgProviderConnection.name, pattern))),
+  org_mcp_server: (database, orgId, pattern) =>
+    database
+      .select({ id: orgMcpServer.id })
+      .from(orgMcpServer)
+      .where(and(eq(orgMcpServer.orgId, orgId), ilike(orgMcpServer.name, pattern))),
+  org_model: (database, orgId, pattern) =>
+    database
+      .select({ id: orgModel.id })
+      .from(orgModel)
+      .where(and(eq(orgModel.orgId, orgId), or(ilike(orgModel.name, pattern), ilike(orgModel.catalogModel, pattern)))),
+  org_skill: (database, orgId, pattern) =>
+    database
+      .select({ id: orgSkill.id })
+      .from(orgSkill)
+      .where(and(eq(orgSkill.orgId, orgId), ilike(orgSkill.name, pattern))),
+  org_agent: (database, orgId, pattern) =>
+    database
+      .select({ id: orgAgent.id })
+      .from(orgAgent)
+      .where(and(eq(orgAgent.orgId, orgId), ilike(orgAgent.name, pattern))),
 }
 
 const actorKinds = ['user', 'scim_connection'] as const
@@ -160,8 +221,8 @@ const apiKeyIdOf = (metadata: unknown) => {
 
 /**
  * Readable names for a page of events' actors, targets and the API keys their actors acted through: a
- * person's name (or email), a connection, group, domain or API key's name, an invitation's address. Null
- * where there's none, or the thing is gone.
+ * person's name (or email), a connection, group, domain, API key or org resource's name, an invitation's
+ * address. Null where there's none, or the thing is gone.
  */
 export const labelAuditEvents = async <T extends LabelledEvent>(
   database: typeof DbType,

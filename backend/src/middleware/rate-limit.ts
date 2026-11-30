@@ -28,6 +28,7 @@ type RateLimitTier =
   | 'scim-auth-failure'
   | 'scim-failure-record'
   | 'audit-admin-denied'
+  | 'audit-org-resource-denied'
   | 'audit-client-event'
 /** Tiers whose limit the caller passes: operator-configured, or sized by the module that owns them. */
 type ConfiguredRateLimitTier =
@@ -38,6 +39,7 @@ type ConfiguredRateLimitTier =
   | 'scim-auth-failure'
   | 'scim-failure-record'
   | 'audit-admin-denied'
+  | 'audit-org-resource-denied'
   | 'audit-client-event'
 /** Tiers with a hardcoded limit. */
 type FixedRateLimitTier = Exclude<RateLimitTier, ConfiguredRateLimitTier>

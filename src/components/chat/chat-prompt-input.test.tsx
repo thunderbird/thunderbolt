@@ -42,6 +42,9 @@ import type { ImageSupportCheck } from './use-image-support-check'
 // The fake clock cannot wait for cold module I/O; browser coverage exercises the first lazy load.
 import '@/components/context-usage/compaction-summary-content'
 
+/** The context button is named "Context usage", or "<percent> of context used" once usage shows. */
+const contextUsageName = /^(Context usage|\S+ of context used)$/
+
 // The real blob store uses IndexedDB, which isn't available in the test env.
 // Back it with an in-memory Map so the attach path (put → chip render) works.
 // Spies rather than a module mock, so other test files still get the real store.
@@ -282,7 +285,7 @@ describe('ChatPromptInput', () => {
         expect(screen.queryByLabelText('Add a skill')).toBeNull()
         expect(pinnedQuery).not.toHaveBeenCalled()
         expect(input).toHaveValue('Next')
-        expect(screen.getByRole('button', { name: 'Context usage' })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: contextUsageName })).toBeInTheDocument()
 
         mockChatInstance.messages.length = 0
         fireEvent.change(input, { target: { value: '' } })
@@ -448,7 +451,7 @@ describe('ChatPromptInput', () => {
           <ChatPromptInput useChat={mockUseChat} useIsMobile={createMockUseIsMobile()} useWarmAcpCommands={noWarmUp} />,
           { wrapper: TestWrapper },
         )
-        const trigger = screen.getByRole('button', { name: 'Context usage' })
+        const trigger = screen.getByRole('button', { name: contextUsageName })
         expect(trigger.textContent).toBe('')
         fireEvent.click(trigger)
         expect(screen.queryByLabelText('Compaction instructions (optional)') !== null).toBe(inputHint !== undefined)
@@ -478,7 +481,7 @@ describe('ChatPromptInput', () => {
         />,
         { wrapper: TestWrapper },
       )
-      expect(screen.queryByRole('button', { name: 'Context usage' })).toBeNull()
+      expect(screen.queryByRole('button', { name: contextUsageName })).toBeNull()
     })
 
     it('uses matching persisted usage until live session usage arrives and clears it for a replacement session', () => {
@@ -499,7 +502,7 @@ describe('ChatPromptInput', () => {
         <ChatPromptInput useChat={mockUseChat} useIsMobile={createMockUseIsMobile()} useWarmAcpCommands={noWarmUp} />,
         { wrapper: TestWrapper },
       )
-      expect(screen.getByRole('button', { name: 'Context usage' })).toHaveTextContent('10%')
+      expect(screen.getByRole('button', { name: contextUsageName })).toHaveTextContent('10%')
       const key = sessionConfigKey(remoteAcpAgent.id, 'thread-1')
       act(() =>
         useAcpSessionStore.getState().set(
@@ -512,15 +515,15 @@ describe('ChatPromptInput', () => {
           {},
         ),
       )
-      expect(screen.getByRole('button', { name: 'Context usage' })).toHaveTextContent('30%')
+      expect(screen.getByRole('button', { name: contextUsageName })).toHaveTextContent('30%')
       act(() => useAcpSessionStore.getState().set(key, { sessionId: 'acp-2', commands: [] }, {}))
-      expect(screen.queryByRole('button', { name: 'Context usage' })).toBeNull()
+      expect(screen.queryByRole('button', { name: contextUsageName })).toBeNull()
       act(() => useAcpSessionStore.setState({ sessions: new Map(), owners: new Map() }))
       messages[0].metadata!.acpContextUsage!.agentId = 'another-agent'
       rerender(
         <ChatPromptInput useChat={mockUseChat} useIsMobile={createMockUseIsMobile()} useWarmAcpCommands={noWarmUp} />,
       )
-      expect(screen.queryByRole('button', { name: 'Context usage' })).toBeNull()
+      expect(screen.queryByRole('button', { name: contextUsageName })).toBeNull()
     })
 
     it('leaves token limits to the external agent rather than blocking a normal send', async () => {
@@ -574,7 +577,7 @@ describe('ChatPromptInput', () => {
         { wrapper: TestWrapper },
       )
 
-      const contextTrigger = screen.getByRole('button', { name: 'Context usage' })
+      const contextTrigger = screen.getByRole('button', { name: contextUsageName })
       fireEvent.click(contextTrigger)
       await act(async () => {
         fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'View summary' }))
@@ -635,7 +638,7 @@ describe('ChatPromptInput', () => {
         { wrapper: TestWrapper },
       )
 
-      expect(screen.getByRole('button', { name: 'Context usage' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: contextUsageName })).toBeInTheDocument()
     })
 
     it('should show context usage indicator on desktop', () => {

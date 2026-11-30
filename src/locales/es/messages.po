@@ -233,6 +233,10 @@ msgstr[2] "# gráficos o imágenes que no se muestran completos"
 msgid "{modelName} can't read images. Switch to a model that can, or remove the image."
 msgstr "{modelName} no puede leer imágenes. Cambia a un modelo que pueda o quita la imagen."
 
+#: src/components/context-usage/context-usage-indicator.tsx
+msgid "{percentageText} of context used"
+msgstr "{percentageText} del contexto usado"
+
 #. js-lingui:icu=%7Brows%2C+plural%2C+one+%7BThis+file+contains+%23+row+exported+by+%7BimportSourceEmail%7D+on+%7BimportExportedAt%7D.%7D+other+%7BThis+file+contains+%23+rows+exported+by+%7BimportSourceEmail%7D+on+%7BimportExportedAt%7D.%7D%7D&pluralize_on=rows
 #: src/settings/preferences.tsx
 msgid "This file contains # row exported by {importSourceEmail} on {importExportedAt}."

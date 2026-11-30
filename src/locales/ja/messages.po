@@ -209,6 +209,10 @@ msgstr[0] "全体を表示できないグラフまたは画像 # 個"
 msgid "{modelName} can't read images. Switch to a model that can, or remove the image."
 msgstr "{modelName} は画像を読み取れません。画像に対応したモデルに切り替えるか、画像を削除してください。"
 
+#: src/components/context-usage/context-usage-indicator.tsx
+msgid "{percentageText} of context used"
+msgstr "コンテキストの{percentageText}を使用中"
+
 #. js-lingui:icu=%7Brows%2C+plural%2C+one+%7BThis+file+contains+%23+row+exported+by+%7BimportSourceEmail%7D+on+%7BimportExportedAt%7D.%7D+other+%7BThis+file+contains+%23+rows+exported+by+%7BimportSourceEmail%7D+on+%7BimportExportedAt%7D.%7D%7D&pluralize_on=rows
 #: src/settings/preferences.tsx
 msgid "This file contains # row exported by {importSourceEmail} on {importExportedAt}."

@@ -131,7 +131,7 @@ test('a sent message gets a reply that streams in', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Remove quote', exact: true })).toBeVisible()
   await expect(composer).toHaveValue('A draft to keep while quoting.')
   await page.getByRole('button', { name: 'Remove quote', exact: true }).click()
-  await page.getByRole('button', { name: 'Context usage', exact: true }).click()
+  await page.getByRole('button', { name: /^(Context usage|\S+ of context used)$/ }).click()
   await expect(page.getByRole('textbox', { name: 'Compaction instructions (optional)' })).toBeVisible()
   await page.keyboard.press('Escape')
   await page.goto('/chats/new')

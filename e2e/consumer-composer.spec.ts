@@ -119,7 +119,7 @@ for (const { width, desktopSizing } of [
       await expect(page.getByText('Drop file to attach', { exact: true })).toBeHidden()
       await dataTransfer.dispose()
 
-      const context = page.getByRole('button', { name: 'Context usage', exact: true })
+      const context = page.getByRole('button', { name: /^(Context usage|\S+ of context used)$/ })
       const send = page.getByRole('button', { name: 'Send message', exact: true })
       const add = page.getByRole('button', { name: 'Add to chat', exact: true })
       await expect(send).toBeEnabled()

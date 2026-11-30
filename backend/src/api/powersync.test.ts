@@ -6,7 +6,7 @@ import { insertTestUsers } from '@/test-utils/identity'
 import type { Settings } from '@/config/settings'
 import { createBetterAuthPlugin } from '@/auth/elysia-plugin'
 import { session as sessionTable } from '@/db/auth-schema'
-import { devicesTable, modelsTable, orgMembership, promptsTable, settingsTable } from '@/db/schema'
+import { devicesTable, modelsTable, orgMembership, orgPolicy, promptsTable, settingsTable } from '@/db/schema'
 import { encryptionMetadataTable } from '@/db/encryption-schema'
 import { betterAuthTestSecret, signTestToken as signToken } from '@/test-utils/auth-token'
 import { createTestDb } from '@/test-utils/db'
@@ -1451,6 +1451,42 @@ describe('PowerSync API', () => {
       expect(rows).toHaveLength(1)
       expect(rows[0]?.value).toBe('test_value')
       expect(rows[0]?.userId).toBe(userId)
+    })
+
+    it('returns 400 UPLOAD_OPERATION_FAILED for a write to a server-only org table', async () => {
+      const userId = 'user-upload-org-table'
+      const now = new Date()
+      await insertTestUsers(db, {
+        id: userId,
+        name: 'Org Table User',
+        email: 'upload-org-table@example.com',
+        emailVerified: true,
+        createdAt: now,
+        updatedAt: now,
+      })
+      await db.insert(sessionTable).values({
+        id: 'session-upload-org-table',
+        expiresAt: new Date(now.getTime() + 3600 * 1000),
+        token: 'bearer-upload-org-table',
+        createdAt: now,
+        updatedAt: now,
+        userId,
+        deviceId: 'test-device-id',
+      })
+      await insertTrustedDevice('test-device-id', userId)
+
+      const response = await app.handle(
+        new Request('http://localhost/powersync/upload', {
+          method: 'PUT',
+          headers: uploadHeaders('bearer-upload-org-table'),
+          body: JSON.stringify({
+            operations: [{ op: 'PUT', type: 'org_policy', id: 'personal_models_allowed', data: { value: 'true' } }],
+          }),
+        }),
+      )
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ code: 'UPLOAD_OPERATION_FAILED' })
+      expect(await db.select().from(orgPolicy)).toEqual([])
     })
 
     it('honours ifAbsent on the wire: create-only PUT cannot overwrite (GH #1299)', async () => {

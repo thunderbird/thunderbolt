@@ -2,16 +2,17 @@
 
 ## What runs on a pull request
 
-| Workflow                  | Trigger                                   | Failure mode             | Reproduce locally               |
-| ------------------------- | ----------------------------------------- | ------------------------ | ------------------------------- |
-| `ci.yml`                  | PR (any base branch) + push to `main`     | Red check                | See the job table below         |
-| `e2e.yml`                 | PR + push to `main`                       | Red check                | `bun run e2e`                   |
-| `security.yml`            | PR + push to `main`                       | Red check                | n/a                             |
-| `lint-pr-title.yml`       | PR opened / edited / synchronized         | Red check                | n/a                             |
-| `pr-metrics.yml`          | PR                                        | Advisory comment         | `bun run build && bun run size` |
-| `thunder-deep-review.yml` | PR, same-repo, non-draft, non-Dependabot  | Advisory comment         | n/a                             |
-| `preview-deploy.yml`      | PR against `main` (+ `workflow_dispatch`) | No preview comment       | n/a                             |
-| `preview-destroy.yml`     | PR closed (+ `workflow_dispatch`)         | Cleanup cron picks it up | n/a                             |
+| Workflow                  | Trigger                                                            | Failure mode             | Reproduce locally               |
+| ------------------------- | ------------------------------------------------------------------ | ------------------------ | ------------------------------- |
+| `ci.yml`                  | PR (any base branch) + push to `main`                              | Red check                | See the job table below         |
+| `e2e.yml`                 | PR (path-gated) + push to `main`                                   | Red check                | `bun run e2e`                   |
+| `security.yml`            | PR + push to `main`                                                | Red check                | n/a                             |
+| `codeql.yml`              | PR + push to `main` (Swift only when Swift files change) + weekly  | Code scanning alerts     | n/a                             |
+| `lint-pr-title.yml`       | PR opened / edited / synchronized                                  | Red check                | n/a                             |
+| `pr-metrics.yml`          | PR                                                                 | Advisory comment         | `bun run build && bun run size` |
+| `thunder-deep-review.yml` | PR, same-repo, non-draft, non-Dependabot                           | Advisory comment         | n/a                             |
+| `preview-deploy.yml`      | PR against `main` touching a preview input (+ `workflow_dispatch`) | No preview comment       | n/a                             |
+| `preview-destroy.yml`     | PR closed (+ `workflow_dispatch`)                                  | Cleanup cron picks it up | n/a                             |
 
 Also part of the same machinery:
 
@@ -20,9 +21,15 @@ Also part of the same machinery:
 | `preview-cleanup.yml`         | Hourly cron                                                       |
 | `previews-shared-deploy.yml`  | Manual, plus Mondays 07:00 UTC                                    |
 | `nightly-images.yml`          | 05:00 UTC                                                         |
+| `ghcr-cleanup.yml`            | Daily 06:30 UTC (+ manual dry run)                                |
 | `images-publish.yml`          | Push to `main` under a path filter, or called by `preview-deploy` |
 | `image-scan.yml`              | After `images-publish` or `nightly-images` succeeds, plus manual  |
 | `evals.yml`, `test-build.yml` | Manual only                                                       |
+
+`codeql.yml` is CodeQL's advanced setup, so the repository's CodeQL setting must stay on Advanced
+(default setup and this workflow cannot both upload). It scans Actions, JavaScript/TypeScript, Python
+and Rust on every PR and push to `main`. Swift needs a macOS runner for about 18 minutes, so it runs
+only when a Swift file or the passkey plugin's Swift packages change, and on the Monday schedule.
 
 `image-scan.yml` runs Trivy over the six published `:latest` images and reports HIGH and CRITICAL
 findings that have a fix to code scanning, one category per image. Findings never fail the job. It covers
@@ -34,16 +41,18 @@ Release workflows: [RELEASE.md](../../../RELEASE.md).
 
 | Job             | Runs when                                                                                                                                   | What it does                                                                          |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `typescript`    | Always                                                                                                                                      | `tsc --noEmit`, `bun run lint`, `bun run test:5x`                                     |
-| `office`        | `src/office/**`, the files its suites load eagerly, the build and test config; every push                                                   | `bun run test:office:5x`: the Office script suites, apart from `test:5x`              |
-| `backend`       | Always                                                                                                                                      | Backend type-check, lint, tests (5x), WS suite, `./server` smoke (OTEL off and on)    |
+| `typescript`    | Always                                                                                                                                      | `tsc --noEmit`, `bun run lint`, `bun run test:ci`                                     |
+| `office`        | `src/office/**`, the files its suites load eagerly, the build and test config; every push                                                   | `bun run test:office:ci`: the Office script suites, apart from `test:ci`              |
+| `main-metrics`  | Push to `main` only                                                                                                                         | Source-map build and PostHog upload, then the `pr-metrics.yml` coverage/size baseline |
+| `backend`       | Always                                                                                                                                      | Backend type-check, lint, tests, WS suite, `./server` smoke (OTEL off and on)         |
+| `small-checks`  | `deploy/pulumi/**`, `deploy/k8s/**`, `miniapps/**`, or `ci.yml`                                                                             | Pulumi type-check and tests, `helm lint` + `helm unittest`, miniapps lint/types/tests |
 | `localization`  | `src/**`, `shared/**`, i18n/build config, `backend/src/emails/**`, `bun.lock`                                                               | `bun run i18n:check`, a catalog-compiling build, the macro tripwire                   |
 | `agent-core`    | `shared/agent-core/**`, `shared/reasoning-effort*.ts`, browser-check/Chrome scripts, `vite.config.ts`, `package.json`, `bun.lock`, `ci.yml` | `bun run test:agent-core:5x` plus the Chromium/WebKit browser check                   |
 | `cli`           | `cli/**`, `shared/agent-core/**` and the shared contracts the CLI imports                                                                   | CLI type-check, tests (5x), build, and an artifact smoke test                         |
 | `wasm-artifact` | `src/acp/iroh/pkg/**`, crate inputs, source-manifest tests, or `ci.yml`                                                                     | Staleness gate, source-manifest tests, `SOURCES.txt` and `CHECKSUMS.txt` verification |
 | `rust`          | `src-tauri/**` Rust sources/manifests or `crates/**`                                                                                        | The RUSTSEC tripwire, then `cargo build`/`clippy -D warnings`/`test`                  |
 
-Only `typescript` and `backend` run on every PR; the rest are gated by `detect-changes`
+Only `typescript` and `backend` run on every PR; `main-metrics` never runs on one, and the rest are gated by `detect-changes`
 (`dorny/paths-filter`), so **"CI passed" can mean "your job never ran"**. `agent-core` runs
 on `macos-latest`: WebKit's Linux build lacks the OPFS storage API.
 
@@ -54,21 +63,26 @@ Both run only in the `husky` pre-commit hook via
 `make format`), so `--no-verify` can land unformatted code. `bun run check` runs the full
 local set (type-check, lint, format-check, license-check).
 
-## Every test job runs five times
+## Test jobs repeat runs to catch flakes
 
-| Suite        | CI command                                    | Per-test timeout in CI         |
-| ------------ | --------------------------------------------- | ------------------------------ |
-| Frontend     | `bun run test:5x`                             | Disabled (`--timeout 3600000`) |
-| Office       | `bun run test:office:5x`                      | Disabled (`--timeout 3600000`) |
-| Backend      | `bun test … --randomize --rerun-each 5`       | Disabled (`--timeout 3600000`) |
-| `agent-core` | `bun run test:agent-core:5x`                  | 5s                             |
-| CLI          | `cd cli && bun run test:5x`                   | 5s                             |
-| Backend WS   | `bun run test:backend:ws` (once, ≤5 attempts) | Disabled (`--timeout 3600000`) |
+| Suite        | CI command                                               | Per-test timeout in CI         |
+| ------------ | -------------------------------------------------------- | ------------------------------ |
+| Frontend     | `bun run test:ci` (`RERUN_EACH` = 1 on PRs, 5 on `main`) | Disabled (`--timeout 3600000`) |
+| Docker       | `bun run test:docker` (same)                             | Disabled (`--timeout 3600000`) |
+| Office       | `bun run test:office:ci` (same)                          | Disabled (`--timeout 3600000`) |
+| Backend      | `bun test … --rerun-each ${RERUN_EACH:-1}` (same)        | Disabled (`--timeout 3600000`) |
+| `agent-core` | `bun run test:agent-core:5x`                             | 5s                             |
+| CLI          | `cd cli && bun run test:5x`                              | 5s                             |
+| Backend WS   | `bun run test:backend:ws` (once, ≤5 attempts)            | Disabled (`--timeout 3600000`) |
 
+- On pull requests the frontend, Docker, Office and backend suites run once, then
+  `bun scripts/rerun-changed-tests.ts <frontend|docker|office|backend>` re-runs only the test files the
+  PR changed, 5x. A new flake almost always lives in a changed test, and running everything 5x
+  was most of the critical path. Push to `main` still runs every suite 5x.
 - `bun run test` is not what CI runs: `--randomize` plus the 5x repeat catches
   order-dependent and one-in-fifty failures. Reproduce with the `:5x` script.
 - The disabled timeout (Bun's `--timeout 0` hangs async tests) leans on step and job caps:
-  5 minutes per Backend WS attempt, 10 on the backend test step, 15 on the `backend` job and 20 on
+  5 minutes per Backend WS attempt, 10 on the backend test step, 15 on the `backend` job and 30 on
   `typescript` and `office`. Local `test` and `test:backend` keep the 5-second timeout.
 
 ### Why the WebSocket suite is excluded
@@ -146,7 +160,7 @@ which resolves from the repo root. The `cli` job asserts `@earendil-works/pi-ai`
 
 **CI's own scripts are unit-tested by the frontend suite.**
 `.github/scripts/post-pr-metrics.test.js`, `post-eval-results.test.ts` and
-`review-orchestrator.test.mjs` are listed in the `test` and `test:5x` scripts, so editing a
+`review-orchestrator.test.mjs` are listed in the `test` and `test:ci` scripts, so editing a
 CI script can break `bun run test`.
 
 **PR titles.** `lint-pr-title.yml` accepts the legacy `THU-123: …` form or Conventional
@@ -157,9 +171,26 @@ Commits (`feat`, `fix`, `chore`, `docs`, `refactor`, `perf`, `test`, `ci`, `buil
 report uploads as SARIF. The PR comment is skipped on fork PRs (read-only token, the
 comments API would 403), and the whole job is skipped for Dependabot.
 
-**e2e sharding.** Two Playwright shards each upload a blob report; `e2e-report` merges
+**Previews are path-gated.** `preview-deploy.yml` runs only when a PR changes what the
+preview images or stack are built from: the Dockerfiles and the sources they copy in,
+`deploy/pulumi/`, the preview, image and stack workflows, and the preview smoke spec. Test
+files never count. The
+filter looks at the whole PR diff, not the latest push, so once a PR touches an input every
+later push redeploys. GitHub only checks the first 300 changed files, so a larger PR whose
+inputs fall outside them gets no preview. Dispatch `preview-deploy.yml` with the PR number
+to force a preview. When a PR has no Preview Deploy run and nothing is serving at its URL,
+`pr-metrics.yml` skips Lighthouse instead of waiting for it.
+
+**e2e is path-gated on PRs.** `e2e.yml` skips pull requests that only touch `docs/`, `web/`,
+Markdown, the Helm chart, the Pulumi stacks, Tauri Rust sources, or `.github/` other than
+`e2e.yml` itself. Push to `main` is not gated, so a wrongly excluded path still reds there.
+
+**e2e sharding.** Three Playwright shards each upload a blob report (Playwright splits by test
+count, and two shards left the first one carrying most of the slow `consumer` specs); `e2e-report` merges
 them into one HTML artifact (14-day retention). Failure screenshots upload per shard; a
-shard failure does not cancel its sibling.
+shard failure does not cancel its sibling. Each shard builds the four frontend variants
+into `dist-e2e/` and serves them with `vite preview`, which is what lets it run 3 browser
+workers (see [Testing](testing.md#what-the-config-spins-up)).
 
 ## The two bots that comment
 
@@ -174,8 +205,9 @@ gzipped bundle size, test coverage, Lighthouse scores.
 - Nothing is enforced: neither entry declares a `limit`, so the mechanism is the comment's
   delta colouring (red above +50 KB, yellow above +10 KB) on the entry chunk that
   [AGENTS.md's code-splitting rules](../../../AGENTS.md) protect.
-- The baseline is a cache entry written on every push to `main` (`pr-metrics-main-<sha>`),
-  with a `pr-metrics-main-` prefix fallback, so a base commit with no entry is compared
+- The baseline is a cache entry written on every push to `main` (`pr-metrics-main-<sha>`) by
+  `ci.yml`'s `main-metrics` job, which runs the same `bun test --cwd=src --coverage` command as
+  the PR side. A `pr-metrics-main-` prefix fallback compares a base commit with no entry
   against an earlier `main` build.
 - Lighthouse is advisory: [`lighthouserc.js`](../../../lighthouserc.js) sets every assertion
   to `warn` and reports the median of three runs. It scores the **Pulumi app preview's
@@ -192,7 +224,8 @@ Runs the `thunder-deep-review` skill read-only and posts an inline review.
   reds the job instead of recording a fake clean review.
 - Hard-gated to same-repo, non-draft, non-Dependabot PRs: fork code must never run with
   the API key.
-- Sleeps 60 seconds so rapid pushes cancel at zero model cost, sequences behind the
+- Waits 60 seconds on the `review-debounce` environment's wait timer (before a runner is
+  assigned, `deployment: false`) so rapid pushes cancel at zero model cost, sequences behind the
   external review bots, and skips findings they already reported.
 - Escalates to a deeper fan-out at ≥600 changed lines, ≥40 files, or the `review:deep`
   label.
@@ -201,14 +234,15 @@ Runs the `thunder-deep-review` skill read-only and posts an inline review.
 
 ## Where your PR gets deployed
 
-A PR against `main` gets two previews, and they are not equivalent.
+A PR against `main` gets up to two previews, and they are not equivalent. The Pulumi one
+only deploys for PRs that change a preview input ([Previews are path-gated](#gates-that-surprise-people)).
 
 | Preview                 | URL                                                                           | What it is                                                                                      | Use it for                                                                                                                                               |
 | ----------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Render (auto)           | `https://thunderbolt-pr-<n>.onrender.com`                                     | The web app, deployed by Render                                                                 | Quick UI checks                                                                                                                                          |
 | Pulumi stack on Fargate | `app-pr-<n>.preview.thunderbolt.io` (plus `api-pr-<n>`, `thunderbolt-pr-<n>`) | The PR's own backend, frontend and marketing services, with their own logical Postgres database | Sync, SSO, migrations, cross-device behaviour and signed-out Lighthouse scores; use the [performance harness](performance.md) for signed-in measurements |
 
-Fork PRs get the Pulumi preview only after a maintainer approves the run (see
+Fork PRs get the Pulumi preview only when a maintainer dispatches one (see
 [Preview lifecycle](#preview-lifecycle)).
 
 ### Render preview
@@ -236,6 +270,12 @@ rules and Cloudflare CNAMEs for those, while Keycloak and PowerSync belong to th
 stack on `*.shared.preview.thunderbolt.io`. Sign in to the shared Keycloak realm with
 `demo@thunderbolt.io` / `demo`.
 
+Preview image builds reuse layers from a per-image `:buildcache` tag in GHCR. Only the
+nightly build writes it, after rebuilding every layer from scratch; previews only read it, so
+a fork's build never feeds another build. Production builds (those that publish `:latest`:
+push to `main`, nightly, plain dispatch) never use the cache, so every one of them picks up
+base-image and package upgrades.
+
 ## Preview lifecycle
 
 ### The shared stack must exist first
@@ -249,34 +289,38 @@ Each PR gets its own OIDC client in the shared Keycloak realm, so a PR needing d
 realm config or different PowerSync sync rules must fall back to a monolithic deploy with
 `shared_stack_name` empty ([SHARED.md](../../../deploy/pulumi/SHARED.md)).
 
-### Fork PRs need approval on every push
+### Fork previews: a maintainer dispatches them
 
-They deploy through `pull_request_target` behind the `fork-preview-approval` environment,
-so a maintainer approves **every push**, not every PR; that is why a fork preview sits
-pending. Under that trigger the workflow file and the Pulumi program come from `main`, so
-a fork can change image contents but never the infrastructure code. The approval job's
-name shows the commit SHA the run will build.
-
-The approval job fails unless the environment has required reviewers. GitHub creates a
-missing environment with no rules, and an environment without reviewers would let the job
-start unapproved. Same-repo PRs skip this gate: only collaborators with write access can
-push a branch here, and their previews deploy automatically.
+A fork PR's `pull_request` run gets no secrets, so it deploys nothing. After reading the
+change, a maintainer runs `preview-deploy.yml` with `workflow_dispatch` from `main`, the
+PR's `pr_number`, and the `head_sha` they reviewed; the run fails if the PR has moved past
+it. That commit goes into the images, but `main`'s workflow and Pulumi program deploy them,
+so a fork can change image contents but never the infrastructure code. A new push to the
+fork needs a new review and dispatch. A fork preview's backend gets no Exa, Tinfoil or
+email key, but it still holds the model provider keys, its own database's URL and the
+PowerSync signing secret every preview shares, so read the change as code that will run
+with them. Same-repo PRs deploy automatically: only collaborators
+with write access can push a branch here.
 
 ### Teardown: on close, hourly, and by hand
 
-`preview-destroy.yml` fires on PR close. Every preview destroy, on close, hourly or by
+`preview-destroy.yml` fires when a same-repo PR closes. A fork PR's close event gets no
+secrets, so the hourly cleanup removes a fork's stack instead. Every preview destroy, on close, hourly or by
 hand, goes through `stack-deploy.yml`'s `destroy` job, which runs
 `scripts/drop-preview-db.sh` before `pulumi destroy` because it needs the per-stack
 secrets and backend task definition the stack owns; destroy runs even if the drop fails,
 so a flaky drop cannot orphan an ALB and leak cost. A failed drop then fails the job, and
-the databases and slot it left need dropping by hand. The hourly cleanup sends a failure
+the databases, role and slot it left need dropping by hand. The hourly cleanup sends a failure
 notification; on PR close the failure shows only in that run and in the PR's preview
-comment, because `notify-on-failure.yml` alerts only for runs on `main`.
+comment, because `notify-on-failure.yml` alerts only for runs on `main`. One operation
+runs on a stack at a time, and a newer queued operation replaces one still waiting, so a
+close-time destroy superseded by the hourly cleanup says so in the preview comment and the
+cleanup finishes the teardown. A PR that never had a preview gets no teardown
+comment.
 
-Pulumi does not remove the logical database that `deploy/docker/backend-entrypoint.sh`
-creates per PR at backend startup on the shared Postgres instance (when
-`POSTGRES_ADMIN_URL` is set). Left behind, its `__drizzle_migrations` hashes leak into the
-next deploy of the same PR number and `drizzle-kit` fails once a migration has been
+Pulumi does not remove the Postgres role and logical databases that the backend task's
+`db-init` container creates per PR on the shared Postgres instance. Left behind, the app
+database's `__drizzle_migrations` hashes leak into the next deploy of the same PR number and `drizzle-kit` fails once a migration has been
 re-edited.
 
 `preview-cleanup.yml` is the hourly safety net for a failed teardown, a PR closed out of
@@ -291,6 +335,17 @@ band, or an open PR idle beyond `max_age_days` (default 3).
 Both accept a `pr_number` via `workflow_dispatch`, to redeploy after a failed run or force
 a teardown.
 
+### Image cleanup
+
+`ghcr-cleanup.yml` runs daily on the six `thunderbolt-*` GHCR packages. It deletes `pr-*`
+tags older than 14 days, except those of open PRs and of PRs labelled `preview:persist`,
+then untagged images older than 90 days that no tagged image uses. Release, `latest` and
+`buildcache` tags are never selected. Untagged images wait longer because an ECS service
+pins the digest it deployed, so one not redeployed since its tag moved still needs that
+image to replace its tasks. A `workflow_dispatch` is a dry run unless `dry_run` is
+unticked. Deleting needs the repository to hold the Admin role under each package's
+Manage Actions access.
+
 ## Scripts the pipeline depends on
 
 | Script                                                  | Invoked by                                           | Notes                                                                           |
@@ -300,7 +355,7 @@ a teardown.
 | `crates/thunderbolt-acp-client/build.sh`                | You, by hand                                         | Regenerates `src/acp/iroh/pkg`; `--verify` reproduces the checksums             |
 | `crates/thunderbolt-acp-client/source-manifest.sh`      | `build.sh` and `ci.yml` `wasm-artifact` job          | Hashes current crate inputs for `SOURCES.txt`                                   |
 | `crates/thunderbolt-acp-client/source-manifest.test.sh` | `ci.yml` `wasm-artifact` job                         | Tests source drift and build failures without a wasm toolchain                  |
-| `scripts/drop-preview-db.sh`                            | `stack-deploy.yml` `destroy` job                     | Drops the per-PR logical database before `pulumi destroy`; idempotent           |
+| `scripts/drop-preview-db.sh`                            | `stack-deploy.yml` `destroy` job                     | Drops the per-PR databases and role before `pulumi destroy`; idempotent         |
 | `.github/scripts/review-orchestrator.mjs`               | `thunder-deep-review.yml`                            | All GitHub I/O for the review bot; unit-tested by `bun run test`                |
 | `.github/scripts/post-pr-metrics.cjs`                   | `pr-metrics.yml`                                     | Renders the metrics comment; unit-tested by `bun run test`                      |
 | `.github/scripts/post-eval-results.ts`                  | `evals.yml`                                          | Unit-tested by `bun run test`                                                   |

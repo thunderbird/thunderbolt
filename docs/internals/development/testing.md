@@ -33,6 +33,9 @@ bun run test:backend:watch
 bun run e2e
 bun run e2e:headed   # with a visible browser
 
+# Run the app's nginx test in a container (needs a local Docker, see "Frontend HTTP serving")
+bun run test:docker
+
 # Run the Helm chart tests (needs Helm and the helm-unittest plugin, see "Helm chart tests")
 helm unittest deploy/k8s
 ```
@@ -58,7 +61,8 @@ then runs `bun run test:demo-videos`; see the [editing guide](../../../.agents/s
 All Chrome-based tests use Google’s current **Chrome for Testing Stable**, downloaded separately from
 Playwright with `bun run browsers:install`. Run it after setting up a checkout and regularly before browser
 work. CI refreshes Stable on every run, including after restoring a cache. Installing Playwright alone, or
-running `playwright install chromium`, does not refresh this browser. On Linux, `--with-deps` also installs
+running `playwright install chromium`, does not refresh this browser. `bun run browsers:install` also installs
+Playwright's own FFmpeg, which Playwright needs to record video in Chrome. On Linux, `--with-deps` also installs
 the system libraries Playwright lists for its own Chromium. We install with `@puppeteer/browsers` because
 Playwright's `channel: 'chrome'` launches the system Google Chrome, and `playwright install chrome` replaces
 that installation on macOS and Linux. Its Linux installer also does not support Arm64.
@@ -256,11 +260,11 @@ The Playwright suite in [`e2e/`](../../../e2e) covers what a unit test cannot: b
 
 [`playwright.config.ts`](../../../playwright.config.ts) splits the suite into four projects, and **a spec's filename decides which one it joins**, along with its servers and `baseURL`. Run one with `bunx playwright test --project=oidc`.
 
-| Project            | `testMatch`                             | `baseURL`               | Backing servers                                            |
-| ------------------ | --------------------------------------- | ----------------------- | ---------------------------------------------------------- |
-| `oidc`             | `/(?:oidc\|acp-\|proxy-).*\.spec\.ts$/` | `http://localhost:1421` | OIDC frontend + backend, mock OIDC IdP                     |
-| `saml`             | `/saml.*\.spec\.ts$/`                   | `http://localhost:1422` | SAML frontend + backend, mock SAML IdP                     |
-| `min-version-gate` | `/min-version-gate\.spec\.ts$/`         | `http://localhost:1421` | Both the ungated OIDC pair and the gated pair on 1423/8004 |
+| Project            | `testMatch`                             | `baseURL`               | Backing servers                                                  |
+| ------------------ | --------------------------------------- | ----------------------- | ---------------------------------------------------------------- |
+| `oidc`             | `/(?:oidc\|acp-\|proxy-).*\.spec\.ts$/` | `http://localhost:1421` | OIDC frontend + backend, mock OIDC IdP                           |
+| `saml`             | `/saml.*\.spec\.ts$/`                   | `http://localhost:1422` | SAML frontend + backend, mock SAML IdP                           |
+| `min-version-gate` | `/min-version-gate\.spec\.ts$/`         | `http://localhost:1421` | Both the ungated OIDC pair and the gated pair on 1423/8004       |
 | `artifact`         | `/\/artifact-[^/]*\.spec\.ts$/`         | none                    | Playwright serves the host page at `https://artifact-host.test/` |
 
 Each anchor records a breakage:
@@ -273,22 +277,22 @@ Each anchor records a breakage:
 
 [`e2e/global-setup.ts`](../../../e2e/global-setup.ts) starts two mock identity providers; the config declares six web servers.
 
-| Component                 | Port   | Notes                                                                                                                                                         |
-| ------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Mock OIDC IdP             | `9876` | [`oauth2-mock-server`](https://www.npmjs.com/package/oauth2-mock-server); every issued token is signed for `sub=e2e-test-user` / `email=e2e@thunderbolt.test` |
-| Mock SAML IdP             | `9877` | [`e2e/mock-saml-idp.ts`](../../../e2e/mock-saml-idp.ts), with self-signed certs from [`e2e/saml-test-certs.ts`](../../../e2e/saml-test-certs.ts)              |
-| OIDC frontend             | `1421` | `bun run dev -- --port 1421`, `VITE_AUTH_MODE=sso`, `VITE_SKIP_ONBOARDING=true`                                                                               |
-| OIDC backend              | `8002` | `cd backend && bun run --watch src/index.ts`, `AUTH_MODE=oidc`, rate limiting off, `DATABASE_DRIVER=pglite`                                                   |
-| SAML frontend             | `1422` | as above, pointed at the SAML backend                                                                                                                         |
-| SAML backend              | `8003` | `AUTH_MODE=saml`, `SAML_ENTRY_POINT` at the mock IdP                                                                                                          |
-| Min-version-gate frontend | `1423` | pointed at the gated backend, so its `/config` fetch returns a `minAppVersion`                                                                                |
-| Min-version-gate backend  | `8004` | `MIN_APP_VERSION=99.0.0`, pinned above the build-fixed `VITE_APP_VERSION`                                                                                     |
+| Component                 | Port   | Notes                                                                                                                                                                                                                                                                                                  |
+| ------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Mock OIDC IdP             | `9876` | [`oauth2-mock-server`](https://www.npmjs.com/package/oauth2-mock-server); with one worker every token is signed for `sub=e2e-test-user` / `email=e2e@thunderbolt.test`; with more (CI's 3, or `E2E_EXTENDED_UNIQUE_USERS=true`) each login gets its own user, so parallel specs never share an account |
+| Mock SAML IdP             | `9877` | [`e2e/mock-saml-idp.ts`](../../../e2e/mock-saml-idp.ts), with self-signed certs from [`e2e/saml-test-certs.ts`](../../../e2e/saml-test-certs.ts); same rule as OIDC: one worker shares `e2e-saml@thunderbolt.test`, more give each login its own user                                                  |
+| OIDC frontend             | `1421` | `bun run dev -- --port 1421` locally, a prebuilt bundle in CI (below), `VITE_AUTH_MODE=sso`, `VITE_SKIP_ONBOARDING=true`                                                                                                                                                                               |
+| OIDC backend              | `8002` | `cd backend && bun run --watch src/index.ts` (no `--watch` in CI), `AUTH_MODE=oidc`, rate limiting off, `DATABASE_DRIVER=pglite`                                                                                                                                                                       |
+| SAML frontend             | `1422` | as above, pointed at the SAML backend                                                                                                                                                                                                                                                                  |
+| SAML backend              | `8003` | `AUTH_MODE=saml`, `SAML_ENTRY_POINT` at the mock IdP                                                                                                                                                                                                                                                   |
+| Min-version-gate frontend | `1423` | pointed at the gated backend, so its `/config` fetch returns a `minAppVersion`                                                                                                                                                                                                                         |
+| Min-version-gate backend  | `8004` | `MIN_APP_VERSION=99.0.0`, pinned above the build-fixed `VITE_APP_VERSION`                                                                                                                                                                                                                              |
 
 - **The 800x band is deliberate.** 8002 is off :8000 so e2e doesn't collide with `make dev`. Locally a warm e2e backend is reused across runs (`reuseExistingServer: !isCI`), safe only because :8000 can never be the one reused.
 - **The gate needs its own backend.** Backend env is per-`webServer` and fixed for its life, so an out-of-date client cannot be simulated by flipping a variable mid-run.
 - **No shared state.** Every PR test gets a fresh context and `use.storageState` is `undefined`, so each spec drives the SSO flow itself and no IndexedDB / OPFS data survives. Nightly WebKit is the exception: it needs persistent profiles for OPFS, so it clears OPFS on the test frontend origins before each case, because WebKit can share OPFS across separate profiles. Both mock IdPs stop in [`e2e/global-teardown.ts`](../../../e2e/global-teardown.ts).
-- **`workers: 1` is intentional.** A CI runner already hosts several Vite and backend servers on 4 vCPUs; a second browser worker oversubscribes it and starves the cold first-navigation transpile. The 60s per-test timeout and 10s `expect` floor share that cause.
-- **Parallelism comes from sharding.** [`e2e.yml`](../../../.github/workflows/e2e.yml) runs `--shard=1/2` and `--shard=2/2` as separate jobs with the `blob` reporter, then merges them into an HTML report published as the `e2e-report` artifact.
+- **CI serves prebuilt frontends.** With `E2E_PREBUILT` (default: on in CI) each frontend runs `vite build --mode development --outDir dist-e2e/<name>` with its own `VITE_*` env, then `vite preview`. A dev server transpiles on first request, and on a 4-vCPU runner with 8 app servers a second browser worker starved that transpile, so dev-server runs keep `workers: 1` and prebuilt runs use 3. It is a development build (`NODE_ENV=development`), which keeps the `import.meta.env.DEV` surfaces specs use (Dev Settings, en-XA). Specs that `import('/src/...')` inside the page get those modules from [`scripts/e2e-source-modules.ts`](../../../scripts/e2e-source-modules.ts), which builds each quoted `/src/` or `/node_modules/` path found under `e2e/` as an extra entry and serves it at that URL. Run `E2E_PREBUILT=true bunx playwright test` to reproduce CI locally. The nightly extended suite (WebKit, Firefox) sets `E2E_PREBUILT=false` and keeps the dev servers.
+- **Parallelism comes from sharding.** [`e2e.yml`](../../../.github/workflows/e2e.yml) runs `--shard=1/3` to `--shard=3/3` as separate jobs with the `blob` reporter, then merges them into an HTML report published as the `e2e-report` artifact.
 
 ### Helpers
 
@@ -391,7 +395,9 @@ The fake provider binds to IPv4 loopback (`127.0.0.1`). Binding to `localhost`
 can select `::1` on Linux while the Bun backend connects over IPv4. The scoped
 `fake-provider.test.ts` opens a real socket and consumes the complete Messages
 stream through the Anthropic SDK; `bun run test` runs it without the frontend's
-DOM or timer mocks. A passing native smoke checks runtime compatibility; it does
+DOM or timer mocks. A request the fake cannot answer gets a 404 and a
+`[fake-provider] unsupported` line in the runner output. A passing native smoke
+checks runtime compatibility; it does
 not exercise or fix RUSTSEC-2024-0429.
 
 The Linux glib risk check and its negative fixtures run with:
@@ -430,7 +436,7 @@ These errors in CI while tests pass locally mean a new test file mocked a shared
 
 ## Helm chart tests
 
-The chart in `deploy/k8s/` has [helm-unittest](https://github.com/helm-unittest/helm-unittest) suites in `deploy/k8s/tests/`. They render the templates and assert on the output, so they need Helm but no cluster. CI runs them, plus `helm lint`, in the `helm` job of [`ci.yml`](../../../.github/workflows/ci.yml) whenever `deploy/k8s/**` changes.
+The chart in `deploy/k8s/` has [helm-unittest](https://github.com/helm-unittest/helm-unittest) suites in `deploy/k8s/tests/`. They render the templates and assert on the output, so they need Helm but no cluster. CI runs them, plus `helm lint`, in the `small-checks` job of [`ci.yml`](../../../.github/workflows/ci.yml) whenever `deploy/k8s/**` changes.
 
 ### Install the plugin
 
@@ -459,7 +465,7 @@ Then run `helm unittest deploy/k8s`.
 
 The `Frontend Serving` workflow runs the deployed nginx configurations in isolated containers:
 
-- `nginx.test.ts` covers the app: missing-chunk recovery, immutable asset caching, app-shell revalidation, cross-origin isolation headers, and source-map blocking. It is also part of `bun run test`.
+- `nginx.test.ts` covers the app: missing-chunk recovery, immutable asset caching, app-shell revalidation, cross-origin isolation headers, and source-map blocking. It needs Docker on the same machine, so `bun run test` leaves it out. Run it with `bun run test:docker`, which CI's `typescript` job runs as its own step.
 - `marketing-nginx.test.ts` covers the website's release endpoint against a stand-in for GitHub: starting without DNS, one shared lookup, what reaches GitHub and what comes back, background refresh, and each way a lookup can fail. It takes about half a minute, so it runs only here.
 
 Run both locally with Docker available:

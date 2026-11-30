@@ -330,16 +330,16 @@ helm install thunderbolt . -n thunderbolt --create-namespace \
 
 See `deploy/k8s/values.yaml` for all configurable values. Key ones:
 
-| Value               | Default            | Description                                  |
-| ------------------- | ------------------ | -------------------------------------------- |
-| `appUrl`            | `http://localhost` | Base URL for CORS, auth callbacks, redirects |
-| `imagePullSecrets`  | `[]`               | Registry pull secrets                        |
-| `frontend.replicas` | `1`                | Frontend replica count                       |
-| `backend.replicas`  | `1`                | Backend replica count                        |
-| `postgres.storage`  | `5Gi`              | Postgres PVC size                            |
-| `ingress.enabled`   | `true`             | Create Ingress resource                      |
+| Value               | Default            | Description                                                                                              |
+| ------------------- | ------------------ | -------------------------------------------------------------------------------------------------------- |
+| `appUrl`            | `http://localhost` | Base URL for CORS, auth callbacks, redirects                                                             |
+| `imagePullSecrets`  | `[]`               | Registry pull secrets                                                                                    |
+| `frontend.replicas` | `1`                | Frontend replica count                                                                                   |
+| `backend.replicas`  | `1`                | Backend replica count                                                                                    |
+| `postgres.storage`  | `5Gi`              | Postgres PVC size                                                                                        |
+| `ingress.enabled`   | `true`             | Create Ingress resource                                                                                  |
 | `ingress.className` | `nginx`            | Defaults to `nginx` for existing installations. Set `traefik-nginx` for the supplied Traefik controller. |
-| `ingress.host`      | `""`               | Set for production (empty = default rule)    |
+| `ingress.host`      | `""`               | Set for production (empty = default rule)                                                                |
 
 ### Known caveats
 
@@ -356,7 +356,7 @@ Deploy to AWS using Pulumi. Supports two platforms from the same project:
 | Platform    | Infrastructure                | Persistence    | Best For                          |
 | ----------- | ----------------------------- | -------------- | --------------------------------- |
 | **fargate** | ECS Fargate + ALB + Cloud Map | EFS            | Serverless, no cluster management |
-| **k8s**     | EKS + Traefik           | EBS (gp3 PVCs) | Teams with Kubernetes expertise   |
+| **k8s**     | EKS + Traefik                 | EBS (gp3 PVCs) | Teams with Kubernetes expertise   |
 
 ### Prerequisites
 
@@ -506,6 +506,8 @@ Builds and pushes all Docker images + the Helm chart to GHCR.
 
 A caller can pass `tag_override` to tag the images with something other than the `package.json` version — the preview deploys use `pr-<n>-<sha>`. Setting it also skips the `:latest` tag and the Helm chart push, so a preview build never moves the pointers a real release owns.
 
+Builds that publish `:latest` never use a layer cache. Preview builds (those with `tag_override`) reuse layers from a per-image `:buildcache` tag that only Nightly Images writes, so a preview build never feeds another build.
+
 ### Stack Deploy
 
 **File**: `.github/workflows/stack-deploy.yml`
@@ -576,11 +578,11 @@ The deploy job runs under GitHub's `preview` environment so that env-scoped secr
 
 ### Preview Environments
 
-Four workflows give every pull request a disposable stack on Fargate, reachable at five Cloudflare subdomains under `preview.thunderbolt.io` (marketing, app, api, auth, powersync).
+Four workflows give each pull request that changes a preview input (the image sources, `deploy/pulumi/`, `preview-deploy.yml`, `images-publish.yml` and `stack-deploy.yml`; see `paths` in `preview-deploy.yml`) a disposable stack on Fargate, reachable at five Cloudflare subdomains under `preview.thunderbolt.io` (marketing, app, api, auth, powersync).
 
-**`preview-deploy.yml`** builds the PR's images through `images-publish.yml` with a `pr-<n>-<sha>` tag, then calls `stack-deploy.yml` with `stack_name: preview-pr-<n>` and `shared_stack_name: previews-shared`, and leaves a sticky comment carrying the URL. Same-repo PRs deploy on `pull_request` with no human gate, because only collaborators with write access can push a branch to this repository. Fork PRs go through `pull_request_target` behind the `fork-preview-approval` environment, so a maintainer approves every push: under that trigger the workflow file and the Pulumi program are both read from `main`, meaning a fork can change the images but never the infrastructure code that deploys them. The approval job fails unless that environment has required reviewers, so a fork preview cannot deploy through an unprotected or missing environment.
+**`preview-deploy.yml`** builds the PR's images through `images-publish.yml` with a `pr-<n>-<sha>` tag, then calls `stack-deploy.yml` with `stack_name: preview-pr-<n>` and `shared_stack_name: previews-shared`, and leaves a sticky comment carrying the URL. Same-repo PRs deploy on `pull_request` with no human gate, because only collaborators with write access can push a branch to this repository. A fork PR's `pull_request` run has no secrets and deploys nothing; after reading the change, a maintainer dispatches `preview-deploy.yml` from `main` with the PR's `pr_number` and the `head_sha` they reviewed, and the run fails if the PR has moved past it. That commit goes into the images, but `main`'s workflow and Pulumi program deploy them, so a fork can change the images but never the infrastructure code. Each new fork push needs a new review and dispatch.
 
-**`preview-destroy.yml`** tears the stack down on `pull_request_target: closed`. It uses `pull_request_target` rather than `pull_request` so credentials are available when a fork PR closes; no approval gate is needed because nothing from the fork is checked out.
+**`preview-destroy.yml`** tears the stack down when a same-repo PR closes. A fork PR's close event gets no secrets, so `preview-cleanup.yml` removes a fork's stack within the hour.
 
 **`preview-cleanup.yml`** is the hourly safety net for stacks the destroy path missed — a failed teardown, a PR closed out of band, or an open PR idle past `max_age_days` (default 3). The `preview:persist` label opts a PR's stack out, and `workflow_dispatch` takes a `dry_run` input that lists what would go without destroying it.
 
@@ -590,7 +592,7 @@ Four workflows give every pull request a disposable stack on Fargate, reachable 
 
 **File**: `.github/workflows/nightly-images.yml`
 
-Nightly at 5:00 UTC (midnight EST), rebuilds and publishes the `main`-branch images to GHCR (version tag, `:latest`, and Helm chart) by calling `images-publish.yml`. Since `images-publish.yml` also runs on every push to `main` touching the paths listed above, this scheduled run only adds value on quiet days — refreshing images when the source hasn't changed (e.g. upstream base-image / security updates).
+Nightly at 5:00 UTC (midnight EST), rebuilds and publishes the `main`-branch images to GHCR (version tag, `:latest`, and Helm chart) by calling `images-publish.yml`. Like every build that publishes `:latest`, it ignores the layer cache, and it is the only build that refreshes the `:buildcache` tags preview builds read.
 
 **Triggers**:
 

@@ -44,12 +44,16 @@ jobs:
         options: --restart always
     env:
       E2E_EXTENDED_UNIQUE_USERS: 'true'
+      # The extended suite (WebKit/Firefox) keeps the dev servers; prebuilt bundles are validated on the PR suite.
+      E2E_PREBUILT: 'false'
       EXTENDED_DATABASE_URL: postgresql://postgres:postgres@localhost:15434/postgres
       EXTENDED_POWERSYNC_URL: http://localhost:18081
       DATABASE_DRIVER: postgres
       DATABASE_URL: postgresql://postgres:postgres@localhost:15434/postgres
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -151,8 +155,12 @@ jobs:
     environment: preview
     env:
       E2E_EXTENDED_UNIQUE_USERS: 'true'
+      # The extended suite (WebKit/Firefox) keeps the dev servers; prebuilt bundles are validated on the PR suite.
+      E2E_PREBUILT: 'false'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -209,6 +217,8 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -266,8 +276,14 @@ jobs:
     if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 120
+    env:
+      # 2.13.0 crashed the iOS driver mid-flow. Bump only after a passing nightly on the new version.
+      MAESTRO_VERSION: 2.12.1
+      MAESTRO_SHA256: 54dbb0716425626604973cbb374c585ca30272375d9ce15177a1152765ddd9d7
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -278,7 +294,12 @@ jobs:
           bun install --frozen-lockfile
           cd backend && bun install --frozen-lockfile
           rustup target add aarch64-apple-ios-sim
-          brew install mobile-dev-inc/tap/maestro
+          curl -fsSL -o "$RUNNER_TEMP/maestro.zip" \
+            "https://github.com/mobile-dev-inc/maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
+          # shasum: macOS has no sha256sum.
+          echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
 
       - name: Check native service cleanup
         run: bash e2e/native-smoke/services.test.sh

@@ -103,10 +103,19 @@ missing.
       visible: Cloud \(Waitlist\)
       timeout: 120000
   - tapOn: Cloud \(Waitlist\)
-  - tapOn: Continue
-  - extendedWaitUntil:
-      visible: Want early access?
-      timeout: 120000
+  # The app stops waiting for the server after 5 s and shows "Couldn't reach Thunderbolt Cloud" with Continue to try
+  # again. A slow first request can hit that, so Continue is tapped again only while the waitlist form is missing.
+  - retry:
+      maxRetries: 3
+      commands:
+        - runFlow:
+            when:
+              notVisible: Want early access?
+            commands:
+              - tapOn: Continue
+        - extendedWaitUntil:
+            visible: Want early access?
+            timeout: 30000
   - waitForAnimationToEnd
   # The simulator can drop a focus tap, and inputText types anyway; eraseText stops a partial try doubling up.
   - retry:
@@ -118,7 +127,8 @@ missing.
         - eraseText
         - inputText: ${EMAIL}
         - assertVisible: ${EMAIL}
-  - tapOn: Continue
+  # Enter submits the email. The open keyboard can cover Continue, and a tap there lands on the keyboard.
+  - pressKey: Enter
   - extendedWaitUntil:
       visible: Check your email
       timeout: 120000

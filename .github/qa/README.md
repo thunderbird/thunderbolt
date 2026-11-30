@@ -46,7 +46,7 @@ In the fix job the dev servers reload the agent's edits outside its sandbox, so 
 (`QA_BACKEND_USER` with `stack.sh start dev`). That user cannot write to the checkout: `stack.sh start` makes it
 the owner of `node_modules/.vite` and `public/@powersync`, and every server it runs gets `CACHE_DIR` in its own
 home, where Storybook's Vite plugin keeps its cache. The `qa` job in `ci.yml` starts this dev stack as another user,
-loads both pages, stops it and fails on any `EACCES`, `EPERM` or "permission denied" in the stack log. It also runs
+loads both pages, runs the guard against it, stops it and fails on any `EACCES`, `EPERM` or "permission denied" in the stack log. It also runs
 when `vite.config.ts`, `scripts/copy-powersync-assets.ts`, `package.json` or `bun.lock` change, since a new plugin
 or version can write somewhere new. A step right after the start fails the job if a process of the job's
 user listens on 8005, 1424 or 1425 (`ss` names the owner only of the caller's own sockets), and `stack.sh lock` then
@@ -76,12 +76,14 @@ Code the agent wrote runs in the fix job after the session (the visual check, th
 leaves behind can rewrite or delete any file there before the upload. So no verdict travels in a file. Each check
 that passes uploads an artifact named `qa-pass-<fp>-<check>-<run attempt>`, under an `if:` on the outcome of the step
 that ran the check, which the runner keeps and no process of the job can change. The checks are `session` (the fix
-step succeeded), `replay`, `visual`, `tests`, `real`, one per native platform of the bug (`ios`, `android`), and
+step succeeded), `review` (the independent review approved the patch, see the fix stage), `replay`, `visual`, `tests`, `real`, one per native platform of the bug (`ios`, `android`), and
 `checks` (the PR checks). `unpatched`, a repro that passed before the session, rests on that step's output instead,
 which the runner keeps too (see the fix stage below). The artifact holds a marker file whose content nobody reads.
 `publish` lists the run's artifact names with the GitHub API (`actions: read`, into `qa-out/artifacts.txt`) and
-needs a pass of its own run attempt for every check the task needs: `session` always, `replay` for a fake-AI web
-spec, `visual` for a web visual check, `tests` for every web task, `real` for a real-AI web spec, each platform in
+needs a pass of its own run attempt for every check the task needs: `session` and `review` always, `replay` when the bug has a
+fake-AI web spec (`specs`), `visual` for a web visual check, `tests` when any finding of the bug needs a unit test
+(`unitTest` in the plan, see the fix stage below), `real` when it has a real-AI web spec (`realSpecs`), each
+platform in
 `verifyNative` for the fingerprint, and `checks` for every task. A missing pass is a failure, and the ticket gets
 `Human Required` with the reason, except a native platform's. That one goes to a person only when its patch built no
 app or its run step uploaded the failure marker (`qa-native-failed-<fp>-<platform>-<run attempt>`, see the fix stage
@@ -124,11 +126,13 @@ also needs that stop to succeed.
 What still bounds a forged pass: publish checks the patch itself (`isDenied`, the secret scan, symlinks and
 submodules), the PR is a draft a person reviews, and nothing merges. A forged cache entry can only take a key that
 holds no entry: a key already saved cannot be overwritten. Trusted jobs restore by exact key, so a later run reads it
-only when its key matches, which a forger can arrange for a lockfile change that is public before it merges, or for
-the fixed Android system image key once the cache has evicted that entry. The agent also writes the unit tests that
+only when its key matches, which a forger can arrange for a lockfile change that is public before it merges, for
+the fixed Android system image key once the cache has evicted that entry, or for `build-native`'s Gradle key while
+no run has saved it or after an eviction. The agent also writes the unit tests that
 `verify-tests` runs, and its tests decide what that check sees.
 
-Only `build` and `cache-system-image` save caches, because they run before any untrusted code. Every other job only
+Only `build`, `cache-system-image` and the Android `build-native` job save caches, because they run before any
+untrusted code; `build-native` saves `setup-java`'s Gradle cache, which no other job turns on. Every other job only
 restores them with `actions/cache/restore`, `native-control` included, so no job saves a cache after code a model
 wrote ran (the forged cache entry above is the exception). `setup-bun` runs with `no-cache: true`: its own cache save
 is a post step, after the job's steps, which in most jobs include model-written code.
@@ -266,14 +270,26 @@ code from. The fallback is a checkout the job's user cannot write during replay.
    prompt `explore.sh prompt` builds: `prompt.md`, the same for every session so they share its prompt cache, then
    the platform's driver block (`drivers/playwright.md` or `drivers/maestro.md`; a native c7 gets both), the
    session's own block, and the charter with its functions. Attempts, findings and repro specs are written as they happen, so a cut session
-   keeps its work. `mcp.json` loads `layout-probe.js` into every page (`--init-script`, a path relative to the repo
-   root, where the session runs). The probe writes `[qa-layout] ready` once per page load and one
+   keeps its work. `mcp.json` loads axe-core (`node_modules/axe-core/axe.min.js`) and then `layout-probe.js` into
+   every page (`--init-script`, paths relative to the repo root, where the session runs). Without axe-core the probe
+   throws before its ready line, so the page counts as unmeasured. The probe writes `[qa-layout] ready` once per page load and one
    `[qa-layout] <kind> <target>` line per layout problem (kinds `overflow-page`, `overflow-text`, `offscreen`,
    `covered`, `behind-keyboard`, `focus-covered`, a fixed or sticky box over part of the focused text field,
    `focused-clipped`, a scroll box or the screen edge cutting off the focused field while the keyboard is open, and
    `unnamed-control`, a control a screen reader cannot name),
    all with `console.error`, so they pass the MCP's `--console-level error`. A problem line is a `layout` finding.
-   An `unnamed-control` line has no name to quote, so it quotes which control it is: the control's own `id` as
+   The name check is axe-core's name rules (`button-name`, `link-name`, `label`, `select-name`,
+   `input-button-name` and the `aria-*-name` rules for ARIA buttons, links, menu items, fields, toggles and
+   options). They cover every control a screen reader reaches, whatever its `pointer-events` or opacity (a disabled
+   button, a hover-only action, a placeholder in a wrapper that stops clicks), and leave out a hidden, `aria-hidden`
+   or `inert` one. A control axe cannot settle (an `incomplete` result) is never a line. If axe fails, the probe
+   logs the error once per page load with `console.error`, in a line that does not start with `[qa-layout]`, and
+   still writes the geometry lines. A page where axe keeps failing still counts as measured, and that console
+   line is the only sign that the name check is missing. axe checks no `contenteditable` without a role (the app has
+   none), treats a closed shadow root's text and CSS-generated text as no name, and takes about 5 to 30 ms a run
+   on the app's screens. `axe-core` is a pinned root dev dependency. The
+   name a geometry line quotes still comes from the probe's own approximation. The geometry kinds also skip a control that inherits
+   `pointer-events: none`, as the page behind a modal does. An `unnamed-control` line has no name to quote, so it quotes which control it is: the control's own `id` as
    `#<id>`, its `data-testid` as `[data-testid=<value>]` or its `name` attribute as `[name=<value>]`. React's and
    Radix's generated ids (`:r3:`, `«r3»`, `_r_3_`, `radix-…`) change between renders and do not count. Without
    one, it quotes the lucide icon the control draws and the nearest text a screen reader reads before it
@@ -328,13 +344,51 @@ code from. The fallback is a checkout the job's user cannot write during replay.
    text changes, so its `width` or `below` still holds, and a text the flow itself types is left alone. The fix
    check runs flows through the same rewrite. `verify.ts replay --native` runs it 3 times through `replay-native.ts`,
    each time on a fresh install (the onboarding build for c1, the plain one otherwise), with a video under
-   `<out>/videos/`. `control/stack.yaml` runs 3 times first on the plain build; one failure marks the stack unhealthy
+   `<out>/videos/`. The job log gets a line when each run starts and another when it ends. Both carry the run's
+   number (the one in its video's name) and the name a run gets when adb loses the emulator (below), and the end line
+   says how long the run took, so a slow or cut-short leg shows where it was. simctl writes a video as
+   `<name>.mp4.sb-*` and renames it when the recording stops. The uploads leave those files out, since a rename during
+   an upload fails it. `control/stack.yaml` runs 3 times first on the plain build; one failure marks the stack unhealthy
    and no flow runs. A control run whose iOS driver did not start, even on its retry, is inconclusive and replaced like
    a finding's run, up to 3 extra runs; a control left with fewer than 3 counted runs also marks the stack unhealthy. On
    Android the install also maps the stack's ports into the emulator again and warms the app up (as `native.sh install`
-   does). Each run ends with one `maestro hierarchy` of the screen it stopped on, for the tree's `unnamed-control` lines
-   and, on Android, its `behind-keyboard` line; a screen the run only passed through, like the privacy step the harness
-   clicks through, adds no tree line.
+   does). When a run's install, flow or tree dump fails, the leg asks adb about the emulator (`get-state`). The leg
+   treats the emulator as lost only when adb answers that it is not found or offline, and the run then does not
+   count. A probe that times out or prints nothing makes the run inconclusive, however much time the leg has left,
+   and the leg goes on. An install that fails with adb's `device '…' not found` counts as a loss even if adb sees the
+   emulator again a moment later.
+   The leg first names the run in progress when adb lost the emulator (`control` or `<charter>/#<n>`, with the
+   attempt) and its step (install, flow or tree dump). `n` is the finding's place among the leg's device flows. The
+   file name is left out, since the explorer picks it and even a number in it could come from the app.
+   `native.sh device-lost` then prints what may explain
+   the loss: how the emulator process ended (its exit code or the signal that killed it, which a small watcher
+   process records in `qa-emulator-<boot>.status`) or that it still runs, free memory, OOM kills, and, for each crash
+   signature, the numbers of the lines of the latest boot's log that hold it. Each boot writes its own log,
+   `qa-emulator-<boot>.log`. No line of that log is printed. Three kinds of line that match a signature are left out:
+   the emulator's `Storing crashdata in` line, which every boot logs, its `Created VkInstance` lines, which carry the
+   application and engine names the guest reports, and bash's own report of the signal that ended the emulator
+   (`Segmentation fault (core dumped) "$@"`). The status file says how the emulator ended. Each cold
+   boot also prints the emulator's version and the system image's revision (`Pkg.Revision` from each package's
+   `source.properties`), so an SDK update or a refreshed image cache shows in the job log. The leg then
+   runs `native.sh device android` again, which keeps the emulator only while adb sees it online and its
+   `ro.boot.qemu.avd_name` is `qa-android`. Otherwise it stops ours and cold-boots a new one on the first even console
+   port from 5554 to 5584 where adb lists no emulator, online or offline. adb names an emulator after its console port,
+   so the boot waits for that serial (`emulator-<port>`) and never takes another emulator. The WebView stream
+   starts again and appends to its log; a stream that has exited a second later fails the recovery. A lost control
+   run then starts over, and the control still needs 3 passing runs before any finding runs. A finding does not run
+   its flow again, since that flow may be what brought the emulator down. The lost run counts as inconclusive, the
+   runs it already counted stay, its reason reads `the emulator was lost while this flow ran`, and the leg moves on to
+   the next finding. Such a finding is reported as flaky and never filed, even when its flow brings the emulator down
+   every time. A leg recovers only once, and the diagnostics and the recovery must end before the leg's clock does: a
+   second loss, or a recovery that fails or runs out of time, marks the stack unhealthy. The adb probe gets its 10 s
+   even after the clock has run out, from the wrap-up minutes, so a run that ends that late keeps its own outcome while
+   adb sees the emulator. A fix's native check asks adb the same way but never recovers. A loss ends its runs on both
+   apps and keeps the runs already counted, so the check is inconclusive (exit 3) unless one of them decided the
+   verdict. Each run ends with one `maestro hierarchy` of the screen it
+   stopped on, for the tree's `unnamed-control` lines and, on Android, its `behind-keyboard` line; a screen the run only passed through, like the privacy step the harness
+   clicks through, adds no tree line. Only a `layout` proof reads tree lines, so an iOS run skips the dump for the
+   control and for any other oracle, to save the leg's time. Android always dumps, since a failed dump is one way a
+   lost emulator shows.
    A `layout` run fails when the probe (or a tree rule) logs the quoted `[qa-layout]` line during it, a `console-error`, `page-error` or `http-5xx` run when a new WebView or backend log
    line holds the evidence (cut at the console mark and normalized like the fingerprint), any other run when the flow
    fails. Both sides are compared as the gate showed them to the explorer (`cleanLogLine` in `sanitize.ts`: secrets
@@ -369,17 +423,30 @@ code from. The fallback is a checkout the job's user cannot write during replay.
    A c1 flow that stops at the Connect Google wait or next waits for a text gets `control/consent.yaml` at the end of its
    sign-in step: it skips the optional Google connection, but only while Connect Google shows and that
    text (for a stopping layout flow, the quoted element) does not.
+   The fake AI provider (`e2e/fake-provider.ts`) answers Anthropic Messages, OpenAI-compatible chat completions and
+   the model list, and gives a malformed body a 400. Any other request gets a 404 and a
+   `[fake-provider] unsupported <time> <request>` line in the stack log (`QA_BACKEND_LOG`). Replay gives each finding
+   the lines logged while one of its counted runs ran, as `replay.provider_gaps`: by time for a spec, and from the
+   backend lines of its own runs for a flow. Specs replay in parallel, so a line logged during the counted runs of two
+   specs or more ends with `(also during another spec's run)`. The control spec sends no AI request, so its runs are
+   left out.
+   A spec can write to that log, so the lines are untrusted like the rest, and at most 10 are kept.
 4. **judge** (`verify.ts judge`): one Opus call per confirmed finding with `judge.md` and `known-issues.md`; a
    `visual` finding is judged on its screenshot, a native one on the flow replay ran (the allow list's own
    serialization, read from a path checked like a screenshot's). For a `layout` finding the replayed probe
-   line is the proof and a screenshot only context. The default answer is drop. The judge also proposes the
+   line is the proof and a screenshot only context. The judge sees whether replay ran on the real or the fake AI
+   (`<replay_provider>`) and the finding's `provider_gaps` (`<fake_provider>`), and drops a finding whose failure
+   follows from a gap as an environment artifact. The default answer is drop. The judge also proposes the
    ticket's priority from a four-line rubric in `judge.md`. When the kept findings carry two distinct fingerprints or more, one more
    call with the same model groups them by defect (`groupFindings`), because each platform can word one bug
    differently: Android names an icon button by the text before it where the web and iOS also name the icon, and
-   a field the keyboard hides is `behind-keyboard` on Android but `focused-clipped` on iOS. That call sees each
-   finding's title, area, platform, oracle and screenshot path, fenced as untrusted data, and counts against the
-   judge's spend ceiling and `judge_usage`. Code checks the answer: every confirmed finding in exactly one group,
-   one area per group, and findings that share a fingerprint kept together. Only an answer that passes goes into
+   a field the keyboard hides is `behind-keyboard` on Android but `focused-clipped` on iOS. Findings also overlap on
+   one platform: one can report a panel's Download and Close buttons while two others report one button each, and
+   the prompt gives that example. That call sees each finding's title, area, platform, oracle, steps, expected, actual
+   and screenshot path, fenced as untrusted data, and counts against the judge's spend ceiling and `judge_usage`.
+   Code checks the answer: every confirmed finding in exactly one group, a security finding only with security
+   findings (its ticket and PR hide the finding), and findings that share a fingerprint kept together. Other areas may
+   mix, since two sessions can file one panel under different areas; the ticket takes its most severe finding's. Only an answer that passes goes into
    `verified.json` as `groups`. A malformed answer, a failed check, an API error or too little room under the
    ceiling logs why and leaves the whole run to fingerprint grouping. Writes `verified.json`.
 5. **file** (`file-findings.ts`): grouping and dedupe, severity, secret refusal. A run files as many tickets as it
@@ -404,7 +471,17 @@ code from. The fallback is a checkout the job's user cannot write during replay.
    has swept correct Android screens clean (see "Known limits"). It still replays and is judged, and an iOS finding
    of the same bug is filed as usual. Every other Android layout kind files like any platform.
 6. **fix** (off by default, `fix.ts` and `fix.md`): one fix job per confirmed ticket, from any area, most severe
-   first. A bug found on several platforms is one ticket, so it gets one job. The fix goes on the ticket's Linear
+   first. A bug found on several platforms is one ticket, so it gets one job. That job keeps every finding's check:
+   the task's `specs` and `realSpecs` list the web repro spec of each finding of the ticket, the task's own included,
+   on the fake and the real AI, and the replay after the fix (and the one before it in a fix-only run) runs all of
+   `specs`, while `verify-real` runs all of `realSpecs`. So a finding with its own repro still checks the patch when
+   it reports only part of a grouped bug. Native flows join `verifyNative`, one per platform, since a native pass is
+   named by platform: a ticket with two findings on one native platform is not routed, with a log line, rather than
+   checked on one of them. The fix agent writes a visual check for its own task only, so among findings of equal
+   `leadRank` a web visual one leads. A ticket is not routed, with a log line, when any finding's repro is missing
+   from disk, or when a web visual finding other than the task's own would go unchecked: one outranked by a sync or
+   real-AI web finding, or a second web visual finding. A native visual finding other than the task's own still has
+   no check. The fix goes on the ticket's Linear
    branch name (`branchName`), so merging the PR closes the ticket. `route` takes that name only when it has the
    shape `<prefix>/<identifier>` with an optional `-<slug>`, in lowercase, with at most 100 characters, and
    `git check-ref-format` accepts it; otherwise the branch is `qa-fix/<identifier lowercased>`, which still links
@@ -414,11 +491,13 @@ code from. The fallback is a checkout the job's user cannot write during replay.
    branch counts), and a ticket whose branch exists without an open PR, since the key owner may be working there. A
    ticket Linear does not return gets the identifier-only branch and a log line. `publish` pushes only when the
    branch does not exist yet. Each stage waits for its whole matrix, so with about 20 tickets the time from `file` to the last
-   `publish` is about 70 to 80 minutes, and about two hours when one fix runs to its step timeout.
+   `publish` is about 70 to 80 minutes. It is close to four hours when one fix job runs its fix, its correction pass
+   and both reviews to their step timeouts (60, 60, 20 and 20 minutes, under the job's own cap of 200).
    In a fix-only run, before the session, the fix job replays a fake-AI web task's original spec 3 times on the dev
    stack without any patch, with the same Playwright command as the replay after the fix. It catches a ticket whose
-   twin was fixed after it was filed. A weekly run skips it: its replay has just reproduced the bug on the same
-   commit, so a pass on the dev stack there would only mean the dev stack and the build differ. The spec is
+   twin was fixed after it was filed. A group that also holds a real-AI repro or a native flow skips it too, since a
+   pass of the fake-AI specs says nothing about those. A weekly run skips it: its replay has just reproduced the bug
+   on the same commit, so a pass on the dev stack there would only mean the dev stack and the build differ. The spec is
    model-written and the fix step later holds the key, so the spec runs as `qa-test` (as in `verify-tests`), a user
    that cannot read the job user's processes, with its own output dir, and every process of that user is killed
    before the fix step. A process that survives fails the job there, and the ticket waits for a later run. When all
@@ -433,21 +512,34 @@ code from. The fallback is a checkout the job's user cannot write during replay.
    `bug check` step, keeps the patch unpublished, since a patch that breaks the way to the bug proves no fix.
    A `visual` task has no spec, so the agent first writes `qa-out/fix-<fp>/repro/check.spec.ts` (the depth and
    `repro/` dir of a repro spec, so its imports and the Playwright config work), a check that fails because of the
-   defect. The fix job runs that check three times on the patched dev stack, where every run must pass, then three
-   times on the builds without the patch, with the patch stashed so the backend runs without it too, where every
-   run must fail. A real-AI web
+   defect. Like a repro spec, it asserts the bug inside `test.step('bug check', …)`, and `publish` refuses a check
+   without that step. The fix job runs that check three times on the patched dev stack, where every run must pass,
+   then three times on the builds without the patch, with the patch stashed so the backend runs without it too, where
+   every run must fail inside that step. These runs without the patch (the baseline) read each verdict from
+   Playwright's JSON report, as replay does: a run that fails before the step, in its sign-in for example, shows no
+   bug, and the baseline fails. A real-AI web
    task (`real`) is fixed on the fake AI, and `verify-real` runs its spec three times on the real providers against
    the patched frontend; all three must pass. A real-AI web visual task has no spec for `verify-real` to run, so
    `publish` never opens a PR for it: the ticket gets `Human Required`, like a fix that failed its checks.
-   Every web task (one without a `flow`, real-AI, visual and security tasks included) must also add or change a unit
-   test file, `*.test.ts` or `*.test.tsx` under `src/`, `shared/`, `backend/` or `cli/`, that fails without the fix.
+   For a web task with `unitTest` false, the browser check is the proof. These are the layout and visual tasks whose
+   PR adds that check as its regression spec (see `whyNoSpec` below: a layout problem other than a missing name, or a
+   visual defect). The check failed without the patch and passed with it, and happy-dom, which the unit tests run on,
+   computes no layout. Every other web task (one without a `flow`) must add or change a unit test file, `*.test.ts` or
+   `*.test.tsx` under `src/`, `shared/`, `backend/` or `cli/`, that fails without the fix. They cover a missing name,
+   logic and data lost on a reload (which also gets the spec), plus the c1, real-AI and security tasks, whose check
+   never becomes a spec. `route` marks a task `unitTest` in the plan when any finding of its ticket needs a unit
+   test (`needsUnitTest`), and only those tasks get a `verify-tests` job. When that finding is not the task's own,
+   `unitTestFor` hands it to the fix agent.
    `verify-tests` (keyless, see "Trust zones") checks it on a fresh checkout with `fix.ts tests`: `testRuns` picks
    the test files the patch adds or changes (a deleted one is left out, a renamed one counts under its new name) and
    runs `bun test --timeout 5000` over them from each tree's own directory (`src/`, `backend/`, `cli/`,
    `shared/agent-core/`, and the root for the rest of `shared/`), as the repo's test scripts do. A run must fail
    with only the hunks for those files and for every file the patch adds applied (`git apply --include`), and with
    the whole patch every run must pass, all in one process. The added files keep a test from failing only because a
-   helper, fixture or snapshot it imports is missing. A renamed source file counts as added, so a patch that moves
+   helper, fixture or snapshot it imports is missing. The run without the fix counts only when Bun's output names a
+   failed test (`testFailed`): a file that fails to import or compile, such as a test of an export only the fix adds,
+   names none, and a failed `beforeAll` or `afterAll` hook shows as `(unnamed)`. A failed `beforeEach` still shows as
+   its test's failure, so it counts. A renamed source file counts as added, so a patch that moves
    the buggy file and fixes it on the way has its fix in the run without it, and a person takes the ticket.
    `git apply` runs as the job's user, each `bun test` as `qa-test` (`QA_TEST_USER`, through `sudo --user`, with only `PATH` from the job's environment), so a test cannot
    write the checkout either. Each run gets `CI=true`, as in CI, and after each `git apply` the snapshot files are
@@ -492,8 +584,9 @@ code from. The fallback is a checkout the job's user cannot write during replay.
    app showed the bug, or the unpatched one passed the fix agent's visual check), or else inconclusive. A real-AI
    repro flow that shows nothing on the fake AI without the patch is inconclusive too: it cannot judge the patch.
    `verify.ts fix-native` exits 0, 4 or 3 for these, and `native.sh verify-run` exits 3 as well when the iOS stream
-   never attaches; any other error of `native.sh` exits 2. The run step stops a run still going 52 minutes into the
-   job and counts it as a 3, so the verdict and the logs still go up before the job's 60-minute timeout. It records a
+   never attaches; any other error of `native.sh` exits 2. The job times out after 60 minutes on Android and 90 on
+   iOS, where some macOS runners take about 8 minutes a run. The run step stops a run still going 8 minutes before
+   that (52 or 82 minutes into the job) and counts it as a 3, so the verdict and the logs still go up. It records a
    4 or a 3 in its own output (a crash of Bun exits 1 and is recorded as neither), and on that and the step's failed
    outcome the job uploads `qa-native-failed-<fp>-<platform>-<run attempt>` or
    `qa-inconclusive-<fp>-<platform>-<run attempt>`, straight
@@ -505,14 +598,14 @@ code from. The fallback is a checkout the job's user cannot write during replay.
    the run began and never gave a verdict (the job timed out, the runner died, or `native.sh` failed on its own). A
    stream that died or a flow that cannot reach the screen never earns `Human Required`. The job also keeps the
    WebView log and Maestro's per-step output (`~/.maestro/tests`, a screen tree and screenshot per step) beside the
-   verdict in `qa-verify-<fp>-<platform>`, so a dead stream or a system dialog over the app shows there. The unit
-   test is a web fix's regression guard. A rule in code (`whyNoSpec` in `fix.ts`) adds the repro spec, or a visual
-   task's check, to `e2e/` only for a bug a unit test cannot show. happy-dom computes no layout, so a `visual` finding and a `layout` one
+   verdict in `qa-verify-<fp>-<platform>`, so a dead stream or a system dialog over the app shows there. A web fix's
+   regression guard is its unit test, or the spec below. A rule in code (`whyNoSpec` in `fix.ts`) adds the repro spec,
+   or a visual task's check, to `e2e/` only for a bug a unit test cannot show. happy-dom computes no layout, so a `visual` finding and a `layout` one
    qualify, except an `unnamed-control` line: a missing accessible name shows in a unit test. A `lost-on-reload` finding
    qualifies too, since the testing guide (`docs/internals/development/testing.md`) sends browser storage, redirects and
    Better Auth callbacks to `e2e/`.
    Every other oracle (a page or console error, a 5xx, a stuck control, a failed assertion, an AI-reported failure)
-   gets no spec, and the PR and commit say the unit test in the patch guards the fix. A native fix PR adds no
+   gets no spec, and the PR and commit say the patch's unit tests fail without the fix. A native fix PR adds no
    regression spec. Neither does a fix PR from a c1 session, because the root `playwright.config.ts` does not serve
    the onboarding build, nor a real-AI web fix PR, because that config runs the consumer project on the fake
    provider, nor a security fix PR. `regressionSpec` cleans a spec it adds: TypeScript's organize-imports drops the
@@ -523,9 +616,9 @@ code from. The fallback is a checkout the job's user cannot write during replay.
    same tree, commits it as publish would (so `i18n:check`'s `git status` test sees a committed tree, as in CI), and
    runs the PR checks on it (`prChecks`): `bun run check` (ci.yml's type check and lint, plus the e2e type check, the
    format check and the license check), e2e.yml's `bun run e2e:check-collected`, and, when the tree touches their
-   paths, ci.yml's `bun run i18n:check`, `bun run test:5x`, `bun run test:office:5x`, the agent-core, backend and cli type checks, lints and 5x
-   suites. Each runs with ci.yml's exact command over the whole tree, never only the changed files: a test that
-   passes alone can fail there, when another file's `mock.module` leaks into it in one Bun process. The checks run as
+   paths, ci.yml's `bun run i18n:check`, `bun run test:ci`, `bun run test:office:ci`, the agent-core, backend and cli
+   type checks, lints and suites, and the 5x re-run of the changed test files. Each suite runs with ci.yml's exact
+   command over the whole tree, not only the changed files: a test that passes alone can fail there, when another file's `mock.module` leaks into it in one Bun process. The checks run as
    `qa-test` with `CI=true`, in order, and stop at the first failure. `qa-test` can write only two things in the
    checkout, both opened with `chmod o+w` after the commit: the catalog folders, which `i18n:check` rewrites, and
    every `__snapshots__/*.snap` file, which Bun opens for writing even when every snapshot in it matches. The
@@ -536,17 +629,54 @@ code from. The fallback is a checkout the job's user cannot write during replay.
    that writes into the checkout fails the gate for every task. The full Playwright suite, the builds, the
    browser and native checks, the segregated WebSocket tests (flaky by design; ci.yml retries them) and the Helm,
    miniapps, Rust, wasm and QA jobs are left out: too slow, or on paths a fix seldom touches (`verify-native-build`
-   compiles a native fix's Rust, but nothing lints it). The gate is skipped when the fix job left a diagnosis or no
+   compiles a native fix's Rust, but nothing lints it). The typescript job's Docker-backed steps
+   (`bun run test:docker` and its 5x re-run) are left out too, because `stack.sh lock` removes Docker; the fix's PR
+   still runs them in CI. The gate is skipped when the fix job left a diagnosis or no
    patch, or a visual task has no check: publish hands those tickets to a person anyway. A failed check is the
    pipeline's: the job's summary names the ticket and the check, no PR opens, the ticket gets no write, and
    publish's summary says it was left for a later run. `publish` needs a pass from every platform in `verifyNative`
-   for the fingerprint, web tasks included, from `verify-real` for a real-AI web task, from `verify-tests` for every
-   web task and from `verify-checks` for every task (see "Passes"). Only then does it open a draft PR on the task's
+   for the fingerprint, web tasks included, from `verify-real` for a task with `realSpecs`, from `verify-tests` for every
+   `unitTest` task and from `verify-checks` for every task (see "Passes"). Only then does it open a draft PR on the task's
    branch. Otherwise the ticket gets `Human Required` with the reason (for a native platform, "the patch did not build
    on the native platform, or the flow still fails there"). A fix from a session whose charter has `postgres` in `legs.ts` (today c7), on any
    platform, never gets a PR either: the fix job and `verify-native-run` start no Postgres or PowerSync, so they
    cannot verify it, and its ticket gets `Human Required`. A fix PR gets an automatic preview deploy like any other
-   PR.
+   PR. Its title is the fix agent's `fix/<fp>.title`, a short description of the change, when that is a Conventional
+   Commits title with a type Title Lint accepts (`lint-pr-title.yml`); otherwise it is `fix: <finding title>`. Either
+   is cut at a word to 100 characters, and a security fix keeps its fixed title. The description says what the
+   passed checks showed and that an AI wrote the change, and the commit body wraps that text at 100 columns.
+
+   Before any check runs, a fresh session reviews the patch (`review.md`). It gets the task and tries to show the fix
+   is wrong: the wrong owner or layer, a broken caller, a test off the real path or a proxy, a fake-provider
+   artifact, a missed sibling, or one adjacent case. It reads the patch with `git diff HEAD` and
+   `git status --short --untracked-files=all` (each added file, also inside a new folder), a web visual task's check
+   in `qa-out/fix-<fp>/repro/` (the proof, which becomes the PR's e2e spec), the callers of what the patch changes
+   and the code the finding's steps run. Its tools are `Read`, `Glob`, `Grep` and those two git commands. It has no
+   edit tool and runs no tests, since `verify-tests` and `verify-checks` run them. It answers `approved`, `problems`
+   and `resolved` as structured output. The session sits in the fix job, with Fix's QA Anthropic key and read-only
+   token and nothing else, and before the key scan, since after that scan code the agent wrote runs outside its
+   sandbox. Both prompts are read in "Build the prompt", before Fix, whose commands could rewrite them, and the steps
+   between the sessions run no agent code, with the key scan's cleared variables.
+
+   A rejection runs the fix session once more (`Correct the fix`, with the same tools and caps) on the fix prompt
+   with the problems appended. A second review follows, and its prompt carries the first review's problems,
+   numbered: before it approves, it must find each one fixed, or shown wrong by the code, and say where.
+   `Decide the review` writes `approved=true` only for an approval that lists no problems. An approval that lists
+   some is a rejection and gets the correction pass. A second approval also needs a `resolved` entry for every
+   earlier problem, with the `file:line` that settles it, or it counts as a rejection. A patch still rejected, or a
+   review that never answered, gets a diagnosis with the problems (the first review's when the second lists none),
+   so a person takes the ticket and no PR opens. The `review` pass rests on that output, like every other pass. Each
+   session's metrics go in the report as `fix-<fp>`, `fix-<fp>-review`, `fix-<fp>-correct` and
+   `fix-<fp>-review-again`. A session that ran to its step cap shows as a timeout, and the report notes that a cut
+   review gave no verdict.
+
+   Before each review a step records the hash and executable bit of every file in the checkout, plus the hash of a
+   web visual task's check, which sits in ignored `qa-out/`. `Collect the patch` turns an approval into a rejection
+   when that check, or a file git would publish, changed after the approving review read it. The replay, the visual
+   check and the real-AI build run the agent's code after the review, so none of them can add to the patch
+   unreviewed. The review catches honest mistakes. It cannot stop a patch built to cheat: the reviewer reads code the
+   agent wrote, and a process that outlived the sandbox (see "Passes") could read the key from a review step's
+   environment as it could from the key scan's.
 
    The fix session's tools are `Read`, `Glob`, `Grep`, `Edit`, `Write`, `Bash` and `Skill`, with no `Agent`, `Task`,
    web tool or git. `Skill` is there so the agent can run the bundled `simplify` skill on its own changes before it
@@ -560,7 +690,20 @@ code from. The fallback is a checkout the job's user cannot write during replay.
    session's init message names them) and extend the denies. After the merge, the first fix session's transcript
    should show the `simplify` load, with no other skill.
 
-7. **report** (`report.ts summary`): the job summary.
+   The session's test command is `bun .github/qa/scripts/fix.ts changed-tests`. It runs only the unit test files
+   the working tree changes or adds, grouped by `testRuns` as in `verify-tests`, and the fix job installs the CLI's
+   dependencies for it. The session cannot run `bun run check` or the full suites, which `verify-checks` runs on a
+   fresh runner. In run 45957881824 GitHub lost a fix job's runner about two minutes after the session's 60-minute
+   cap, with the stack still up. That session was allowed to run the full suites (about 11,000 tests) next to the
+   stack on the 4-CPU runner, and that load probably starved the runner, though nothing proves it.
+
+7. **report** (`report.ts summary`): the job summary. `report.ts fix-prs` adds a "Recent QA fix PRs" section, read
+   from GitHub alone (`pull-requests: read`). It covers the fix PRs among the newest 100 PRs of the app
+   `thunderbolt-automation-agent`, this run's included. A PR whose first commit is the bot's is right first time when
+   it merged with only the bot's commits (merge commits aside), needed edits when it merged with any other commit,
+   discarded when it closed unmerged, and waits for a person while open. A merged PR with more than 100 commits is
+   unknown, since the query reads only the first 100. The factory bot opens PRs as the same app, but a person writes
+   their first commit, so they are left out. A failed GitHub call loses only that section.
 
 Output goes to `qa-out*/` (gitignored). `fixtures/` holds the files the charters upload.
 
@@ -601,6 +744,23 @@ the outcome must survive a reload. A function that spans two areas has one owner
 the function ids its steps cover. Integrations are in no list; Google is covered through the fake Google below.
 Every charter runs on desktop and phone. The layout probe covers screen fit, so no function lists it.
 
+Transitions, a change made while something is still in flight, are charter steps with the outcome they must reach.
+c2 covers stop then send and a retry after a reply broke off, on the fake AI, which has two triggers in
+`e2e/fake-provider.ts`, read from the text of the latest user message in any letter case (a phone keyboard
+capitalizes the first letter). With `qa:slow` (`slowReplyTrigger`) the reply streams one word every 3 s, so the
+explorer, and a spec that replays it, has time to press Stop. With `qa:cut`
+(`cutReplyTrigger`) the first request with that exact text loses its connection after three words and a retry gets the
+whole reply, so each run must use a fresh text. Replay rewrites a flow's partial fake reply to the full one, so a c2
+repro flow on a device asserts only the replies that follow. c3 covers a model switch while a reply streams and the
+next turn after a stopped reply on the real providers, where the reply's content shows whether the stopped turn leaked
+into it. c5 stops the weather prompt while its tool runs. The free session's `model-hopper` case stops and switches the
+model mid-reply in one person's style. The steps fit each charter's existing message cap.
+
+Not covered: offline edits, background and resume, an upgrade over existing data and IME composition. The browser tools
+have no offline switch (`--caps network` is off in `mcp.json`), the Maestro allow list keeps the app in the
+foreground, the pipeline builds only the current app, and `drivers/playwright.md` allows `browser_evaluate` only to
+read the page, so no composition event can be sent.
+
 Coverage counts a function only when a `passed` or `failed` attempt quotes text a browser tool returned in that
 attempt's window, after a browser action, and, for a passed `reload` function, after a navigation that follows a
 change.
@@ -608,7 +768,8 @@ Text the explorer typed never counts, and a session without a transcript covers 
 was seen at the right moment, not that it shows the outcome: sample covered functions by hand.
 
 The free session plays one case from `journeys.json` (a person, a goal with no steps, and `facts` the explorer
-uses to judge the AI's answers) on every platform in `platforms.json`, with the real AI.
+uses to judge the AI's answers) on every platform in `platforms.json`, with the real AI. It has no message target:
+it sends at most 15 chat messages and stops once every item of its list, and each risk the list names, was tried.
 
 - `explore.sh journey` picks the case: weeks since 1970 modulo the number of cases, so every case runs once before
   any repeats. A dispatch's `journey` input forces one; `charters: free` runs only the free session.
@@ -653,8 +814,8 @@ QA_BACKEND_PORT to a free port`. So stop any `bun run e2e` first, or move the st
 .github/qa/scripts/stack.sh build qa-dist-onboarding onboarding   # only for c1
 
 # The stack: fake AI, pglite, the normal build on the frontend port and the onboarding build on the onboarding port.
-# Leave it running.
-.github/qa/scripts/stack.sh serve qa-dist qa-dist-onboarding
+# Leave it running. The tee keeps the log replay reads for the fake provider's lines.
+.github/qa/scripts/stack.sh serve qa-dist qa-dist-onboarding 2>&1 | tee /tmp/qa-stack.log
 
 # The guard
 bunx playwright test --config .github/qa/playwright.config.ts --project control
@@ -682,8 +843,9 @@ ANTHROPIC_API_KEY=… .github/qa/scripts/explore.sh run c2-chat-power-user-phone
 Then the rest of the pipeline:
 
 ```sh
-# Replay: no keys in this shell, and the stack running with the fake AI (real providers for c3–c5 and free-*)
-bun .github/qa/scripts/verify.ts replay --out qa-out
+# Replay: no keys in this shell, and the stack running with the fake AI (real providers for c3–c5 and free-*).
+# QA_BACKEND_LOG is the stack's log, where the fake provider writes the requests it cannot answer.
+QA_BACKEND_LOG=/tmp/qa-stack.log bun .github/qa/scripts/verify.ts replay --out qa-out
 ANTHROPIC_API_KEY=… bun .github/qa/scripts/verify.ts judge --out qa-out
 bun .github/qa/scripts/file-findings.ts --out qa-out    # dry run; LINEAR_API_KEY adds dedupe and scorecard.json
 bun .github/qa/scripts/fix.ts route --out qa-out       # lists open PRs, so `gh` must be signed in here
@@ -795,8 +957,9 @@ PowerSync's 18081, to the emulator.
 `config <platform> <out-json> [control]` is the Tauri config `build` uses: `tauri.dev.conf.json` with the
 stack's two extra `connect-src` origins (`http://localhost:8005` and `http://127.0.0.1:9880` by default, read from
 `stack.sh`), and without the dev `identifier` on Android, whose Gradle project has no `.dev` package directory. Its
-`beforeBuildCommand` puts `layout-probe.js` into `dist/index.html` as an inline script, so every native QA build
-logs the probe's `[qa-layout]` lines to the WebView console, where the Maestro gate reads them. The Maestro tree
+`beforeBuildCommand` puts axe-core and `layout-probe.js` into `dist/index.html` as inline scripts, so every native
+QA build logs the probe's `[qa-layout]` lines to the WebView console, where the Maestro gate reads them. axe-core
+runs under the app's `script-src`, which forbids `eval`: the name rules never need it. The Maestro tree
 cannot measure layout itself: it has no stacking order and leaves out unlabelled boxes. `build` takes the
 `VITE_*` settings from `stack.sh` too. The app ids are `net.thunderbird.thunderbolt.dev` (iOS, "Thunderbolt Dev")
 and `net.thunderbird.thunderbolt` (Android). `build` puts back the tracked files under `src-tauri/gen` that Tauri
@@ -913,9 +1076,15 @@ stack depends on its AppArmor sysctl, KVM and emulator libraries, Playwright dep
   leg's setup, and every counted run installs the app again.
   When the replay fails, the job uploads the stack's and the WebView's logs as `qa-logs-replay-<leg>`. On Android
   it does so after every replay and adds the emulator's log (`qa-logcat.log`, read with `logcat -d` once the replay
-  is over, since a reset of adb's connection ends a stream), the adb server's log (`qa-adb.log`) and Maestro's debug
-  output for each session (`qa-maestro/<time>/`, with `maestro.log` and the commands). None of it is uploaded on
-  `android-real`, whose backend held the provider keys.
+  is over, since a reset of adb's connection ends a stream), the emulator program's own output for each boot
+  (`qa-emulator-<boot>.log`), the adb server's log (`qa-adb.log`) and Maestro's debug output for each session
+  (`qa-maestro/<time>/`, with `maestro.log` and the commands). None of it is uploaded on `android-real`, whose
+  backend held the provider keys. That leg uploads `qa-emulator-replay-android-real` instead: each boot's
+  `qa-emulator-<boot>.status` and `qa-emulator-<boot>.filtered.log`, which holds no text of the boot's log. It gives
+  the emulator's version, the renderer it selected (`vulkan_mode_selected` and `gles_mode_selected`) and, for each
+  line that holds a crash signature, `line <n>: <signature>`. It skips the same lines `device-lost` skips. The
+  version and the renderer come only from the emulator's own start-up lines. A boot with no status file, because its
+  emulator still ran or a recovery's deadline stopped its watcher too, says so in its filtered log.
 - The weekly **judge** adds the native legs' candidates to the web ones, like the sync and real legs. A dispatch of
   native sessions only still plans it, so its findings are judged, filed and fixed.
 - **verify-native-build** and **verify-native-run** check a native fix (see "Trust zones"). With no patched app,
@@ -927,6 +1096,35 @@ stack depends on its AppArmor sysctl, KVM and emulator libraries, Playwright dep
   (`qa-logs-control-<platform>`); the WebView log is in the control's own folder.
 - Every Maestro process runs with `MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true`, because Maestro's "Analyze with
   AI" banner filled the error a failed replay run keeps.
+
+## Desktop shell
+
+The `desktop` platform is Chromium at 1280x800, so it never runs the Tauri app. The `desktop-shell` job does, with no
+explorer: `scripts/desktop.ts` drives the Linux debug app through `tauri-driver` and WebKitWebDriver under Xvfb, the
+setup of the nightly `native-linux` smoke, against the backend and fake provider of `e2e/native-smoke/services.sh`. It
+runs every week and in any dispatch whose `charters` is empty or names `desktop-shell`, never in a fix-only run. It
+holds no secret, no environment and only `contents: read`, and runs no model, so it sits outside the zones.
+
+It signs in, then checks, each on its own row of the run summary:
+
+- the reply's Copy button puts the reply on the X clipboard (read with `xclip`);
+- Ctrl+K sent through X (`xdotool`), not WebDriver, opens the search palette;
+- an image attached through the composer's file input shows its preview;
+- Export My Data writes a JSON file to the Downloads folder (the profile's `user-dirs.dirs` points `$DOWNLOAD` at a
+  temp dir);
+- a resize to 400px stops at the window's 500px minimum, `<html>` keeps `force-desktop`, and the layout probe finds
+  nothing on the chat;
+- the app's own quit (`plugin:process|exit`, as the tray's Quit) and a new launch on the same profile keep the
+  account: the app shows the account menu again and holds the same session token. The chat is not checked. WebKitGTK
+  has no OPFS, so the Linux app keeps its database in memory and loses it on relaunch (THU-1365).
+
+A failed check fails the job, which `notify` sees, and leaves a screenshot in `qa-desktop-shell` with the
+driver and stack logs. Nothing is filed. Run it on Linux with the services up and the app built as in the job:
+`xvfb-run -a bun .github/qa/scripts/desktop.ts --out qa-out/desktop`.
+
+What it cannot see: WebKit answers the file chooser itself while a page is under automation, so the GTK dialog never
+opens and the check fills the input instead; Xvfb has no window manager; and only the Linux shell runs (macOS has no
+WKWebView driver, Windows would need its own runner and stack).
 
 ## Fake Google
 
@@ -1038,7 +1236,7 @@ Used by `explore`, `explore-native`, the real-AI `replay` and `replay-native` le
 | `QA_TINFOIL_API_KEY`, `QA_TINFOIL_ENCLAVE_URL` | real-AI stacks: explore, replay, verify-real | QA-only Tinfoil access for the GLM models                                                                                                              |
 | `QA_EXA_API_KEY`                               | real-AI stacks: explore, replay, verify-real | QA-only Exa key for search and link previews                                                                                                           |
 | `QA_APP_CLIENT_ID`, `QA_APP_PRIVATE_KEY`       | publish, the app check                       | the GitHub App below                                                                                                                                   |
-| `QA_HEARTBEAT_URL`                             | report                                       | optional BetterStack heartbeat, sent after a scheduled run on `main` that worked                                                                       |
+| `QA_HEARTBEAT_URL`                             | report                                       | optional BetterStack heartbeat, sent after a scheduled run on `main` whose explore/fix pipeline worked; a failed `desktop-shell` reaches only `notify` |
 
 The `QA_` names differ from nightly's on purpose. Each is a QA-only secret except the GitHub App's two, which belong to
 an app shared with other automation. If an environment secret were missing, a same-named repository secret would be
@@ -1108,12 +1306,16 @@ workspace's spend limit bounds what a leaked key can cost, and auto-fix stays of
 Caps live in one place per step type: the `env` block at the top of `qa-weekly.yml` for explore and fix (budget,
 turns, timeout), `explore.sh` for a native session's turns, and the constants at the top of
 `verify.ts` for replay and the judge. Explore: $4.01 / 552 turns (299 in a native session) / 63 min. Fix: $20 /
-200 turns / 60 min, its first values, since no fix has run on GitHub yet. Per leg, at most 30 findings are
+200 turns / 60 min, its first values, since no fix has run on GitHub yet; a correction pass gets the same. The review
+of a patch (`QA_REVIEW_*`, up to two per fix job): $5 / 100 turns / 20 min, also first values, calibrated apart from
+fix in the report's hint. Per leg, at most 30 findings are
 replayed (24 on a native leg, whose runs are slow) and 84 judged, and a judge leg spends at most $17, its grouping
 call included (a call is admitted only if its worst case fits: prompt bytes, 1,600 tokens per screenshot, plus
 `max_tokens`, at Opus prices). Replay and the judge take findings most severe first (the table in `findings.ts`),
 keeping path order within a severity, so a cap that binds defers the least severe. Findings over a cap are listed
-as deferred and never filed, and so is a finding whose judge call still fails after the SDK's retries. A lost
+as deferred and never filed, and so is a finding whose judge call still fails after the SDK's retries. That call's
+warning in the job log names the finding `<charter>/#<n>`, its place among the leg's judged findings, and leaves out
+the file name, which the explorer picks. A lost
 connection, a timeout, a conflict, a rate limit or a server error only defers. The judge job fails after writing
 `verified.json` when a call failed for a reason a retry cannot fix (a revoked key, a bad request, a drained
 balance), or when every call failed; the file job still files what was confirmed. The app's own provider calls in real-AI sessions are not
@@ -1256,8 +1458,8 @@ Never run on GitHub (only locally, or read in the action's code):
   `verify-native-run` and `publish` with a real patched app and verdict; `verify-real`; c7 on Android with the
   `android-sync` and `android-real` legs; every charter but c1 and the free session on both platforms; and a full
   `replay-native` leg under the `QA_LEG_START` clock;
-- the fix agent's `Edit(**)` rule with its deny list, the two `bun db generate` rules, and the visual check's runs in
-  the fix job;
+- the fix agent's `Edit(**)` rule with its deny list, the two `bun db generate` rules, the `fix.ts changed-tests`
+  rule (its git call inside the sandbox included), and the visual check's runs in the fix job;
 - `verify-tests` and the passes: the `qa-pass-*` uploads under their `if:`, and `publish` listing them through the
   API with `actions: read`, and the run attempt in their names on a re-run. `fix.ts tests` ran locally on a scratch
   repo. The test user ran in an Ubuntu 24.04 container on Docker Desktop, as a user with passwordless sudo: after
@@ -1275,7 +1477,12 @@ Never run on GitHub (only locally, or read in the action's code):
   the gate on the seeds that order it badly, and that ticket waits for a later run;
 - the narrow `sudo` stop of the `qa-backend` backend in the real-AI legs. That copy also proved the `ss` port check, the
   lock and the stop of the fix job's dev stack as `qa-dev`. Its start failed in the first fix jobs on GitHub because
-  Storybook's cache sat under `node_modules/.cache`, so the `qa` job in `ci.yml` now checks the start as `qa-dev`.
+  Storybook's cache sat under `node_modules/.cache`, so the `qa` job in `ci.yml` now checks the start as `qa-dev`;
+- the `desktop-shell` job. `desktop.ts` ran in an Ubuntu 24.04 container on aarch64 with the job's packages and
+  build. On main the preview check and the quit-and-reopen check failed and the other five passed. With `blob:` added
+  to `img-src` and the database kept out of memory, all seven passed. #1486 has since added `blob:` on main. The
+  database is still in memory there, so the quit-and-reopen check no longer looks for the chat. No run so far has gone
+  through the setup wizard, which is how the lane now signs in.
 
 Also:
 
@@ -1292,7 +1499,7 @@ Also:
   them.
 - A scheduled run acts as the user who last edited the cron line. `claude-code-action` refuses bot actors, so
   that must be a person.
-- The fix agent can still run any code (its `bun run test` runs test files it writes), but without the Anthropic
+- The fix agent can still run any code (its `fix.ts changed-tests` runs test files it writes), but without the Anthropic
   key in that code's environment. The boundary is that the fix job holds no write token and a person reviews the
   draft PR.
 - On CLI 2.1.285, `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` forces the permission mode from `dontAsk` to `default`. With

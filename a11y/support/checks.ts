@@ -154,9 +154,12 @@ export const checkKeyboardFocus = async (page: Page, state: string, maxStops = 4
         style.textDecorationLine,
       ].join('|')
     }
+    // Some controls show focus on a wrapper instead (the composer's edge uses `focus-within:`), so its look counts too.
+    const surface = (element: Element) => element.parentElement?.closest('[class*="focus-within:"]')
     document.querySelectorAll(focusable).forEach((element, index) => {
+      const wrapper = surface(element)
       element.setAttribute('data-a11y-id', String(index))
-      element.setAttribute('data-a11y-look', look(element))
+      element.setAttribute('data-a11y-look', [look(element), wrapper ? look(wrapper) : ''].join('#'))
     })
     ;(document.activeElement as HTMLElement | null)?.blur()
   })
@@ -169,16 +172,20 @@ export const checkKeyboardFocus = async (page: Page, state: string, maxStops = 4
       if (!element || element === document.body) {
         return null
       }
-      const style = getComputedStyle(element)
-      const look = [
-        style.outlineStyle,
-        style.outlineWidth,
-        style.outlineColor,
-        style.boxShadow,
-        style.borderColor,
-        style.backgroundColor,
-        style.textDecorationLine,
-      ].join('|')
+      const lookOf = (target: Element) => {
+        const style = getComputedStyle(target)
+        return [
+          style.outlineStyle,
+          style.outlineWidth,
+          style.outlineColor,
+          style.boxShadow,
+          style.borderColor,
+          style.backgroundColor,
+          style.textDecorationLine,
+        ].join('|')
+      }
+      const wrapper = element.parentElement?.closest('[class*="focus-within:"]')
+      const look = [lookOf(element), wrapper ? lookOf(wrapper) : ''].join('#')
       const labelledBy = (element.getAttribute('aria-labelledby') ?? '')
         .split(' ')
         .map((id) => document.getElementById(id)?.textContent ?? '')

@@ -150,6 +150,22 @@ describe('Button', () => {
     expect(button).toHaveAttribute('aria-describedby')
   })
 
+  it('does not reopen its tooltip by itself after being disabled and re-enabled', async () => {
+    const { rerender } = render(<Button title="Save draft">Save</Button>)
+    const button = screen.getByRole('button', { name: 'Save' })
+    fireEvent.focus(button)
+    await screen.findByRole('tooltip')
+
+    rerender(
+      <Button title="Save draft" isLoading>
+        Save
+      </Button>,
+    )
+    rerender(<Button title="Save draft">Save</Button>)
+
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+
   it('keeps the native title on a disabled button, which cannot show a tooltip', () => {
     render(
       <Button size="icon" title="Wait for the response to finish" disabled>

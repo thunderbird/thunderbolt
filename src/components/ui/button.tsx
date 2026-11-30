@@ -132,6 +132,11 @@ const Button = ({
   const { triggerSelection } = useHaptics()
   const isDisabled = disabled || isLoading
   const [tooltipOpen, setTooltipOpen] = useState(false)
+  // A disabled button gets no pointer-leave or blur, so close the tooltip now rather than
+  // letting it pop back open when the button is re-enabled (adjusting state during render).
+  if (isDisabled && tooltipOpen) {
+    setTooltipOpen(false)
+  }
   const ariaLabel = props['aria-label'] ?? (size && iconSizes.has(size) ? title : undefined)
 
   const handleClick = useCallback(

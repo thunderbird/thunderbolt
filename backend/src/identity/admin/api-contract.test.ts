@@ -8,8 +8,12 @@ import type {
   membershipSourceKinds,
   membershipSourceStatuses,
 } from '@/db/schema'
+import type { getOrgPolicies, updateOrgPolicies } from '@/org/policies'
+import type { orgPolicyPatchSchema } from '@/org/policies-routes'
 import type * as Api from '@shared/admin-api'
+import type { OrgPolicyValues } from '@shared/org-policies'
 import { describe, expect, it } from 'bun:test'
+import type { Static } from 'elysia'
 import type { AccessDecision, AccessRefusal } from '../access'
 import type { AuditLabels } from '../audit/labels'
 import type { DomainCheckError } from '../domains'
@@ -86,6 +90,10 @@ describe('admin API contract', () => {
       contract<Same<Resolved<typeof signAdminPass>, Api.AdminPassResponse>>(),
       contract<Same<Wire<Resolved<typeof listAdminApiKeys>>[number], Api.AdminApiKey>>(),
       contract<Same<Wire<Resolved<typeof issueAdminApiKey>>, Api.CreatedAdminApiKey>>(),
+      // Org policies
+      contract<Same<Resolved<typeof getOrgPolicies>, OrgPolicyValues>>(),
+      contract<Same<Resolved<typeof updateOrgPolicies>, OrgPolicyValues>>(),
+      contract<Same<Static<typeof orgPolicyPatchSchema>, Partial<OrgPolicyValues>>>(),
     ]
     expect(checks.every(Boolean)).toBe(true)
   })

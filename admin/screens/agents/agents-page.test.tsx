@@ -7,6 +7,7 @@ import '@testing-library/jest-dom'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test'
 import { createAdminTestHarness, flush } from '../../test-utils'
+import { orgPolicyDefaults } from '@shared/org-policies'
 import { agentBackend, makeOrgAgent } from './agent-fixtures'
 import { AgentsPage } from './agents-page'
 
@@ -38,11 +39,12 @@ describe('AgentsPage', () => {
     expect(screen.getByText('No groups assigned · Extensible')).toBeInTheDocument()
   })
 
-  it('keeps the register action with no agents', async () => {
-    renderPage(agentBackend({ agents: [] }))
+  it('keeps the header actions with nothing to list', async () => {
+    renderPage(agentBackend({ agents: [], policies: { ...orgPolicyDefaults, builtin_agent_allowed: false } }))
     await flush()
     expect(screen.getByText('No agents registered yet.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Register agent' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Agent settings' })).toBeInTheDocument()
   })
 
   it("shows only the capabilities ACP reports, and the probe's check time", async () => {
@@ -57,7 +59,9 @@ describe('AgentsPage', () => {
     expect(screen.getByText('Ask')).toBeInTheDocument()
     expect(screen.getByText('Accepts images')).toBeInTheDocument()
     expect(screen.getByText('Remembers context across a session')).toBeInTheDocument()
-    expect(screen.getByText("Members' library skills are not shared with this agent.")).toBeInTheDocument()
+    expect(
+      screen.getByText("Runs only what it came with. Members' library skills are not shared with it."),
+    ).toBeInTheDocument()
     expect(screen.getByText('Coder · version 2.0.0')).toBeInTheDocument()
     for (const dropped of ['Integrations', 'Connections', 'Tools', 'Status']) {
       expect(screen.queryByText(dropped)).toBeNull()
@@ -75,5 +79,37 @@ describe('AgentsPage', () => {
 
     expect(screen.getByRole('alert')).toHaveTextContent("The agent didn't answer within 30 seconds.")
     expect(screen.getByLabelText('ACP URL')).toHaveValue('wss://slow.example.com')
+  })
+
+  it('lists the built-in agent only while the org allows it, and opens its panel', async () => {
+    renderPage()
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Thunderbolt' }))
+    await flush()
+    expect(screen.getByText('What it uses')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Manage connections' })).toHaveAttribute(
+      'href',
+      '/admin/thunderbolt/connections',
+    )
+    cleanup()
+
+    renderPage(agentBackend({ policies: { ...orgPolicyDefaults, builtin_agent_allowed: false } }))
+    await flush()
+    expect(screen.queryByRole('button', { name: 'Thunderbolt' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Coder' })).toBeInTheDocument()
+  })
+
+  it('changes one policy per switch', async () => {
+    const harness = renderPage()
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Agent settings' }))
+    await flush()
+    fireEvent.click(screen.getByRole('switch', { name: 'Built-in Thunderbolt agent' }))
+    await flush()
+
+    expect(harness.requests.filter((request) => request.method === 'PATCH')).toEqual([
+      expect.objectContaining({ path: 'admin/policies', body: { builtin_agent_allowed: false } }),
+    ])
+    expect(screen.queryByRole('button', { name: 'Thunderbolt' })).toBeNull()
   })
 })

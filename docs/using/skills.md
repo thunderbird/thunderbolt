@@ -79,9 +79,15 @@ The last three, Word documents, Excel workbooks and PowerPoint presentations, te
 
 When you connect an external agent, Thunderbolt hands it the full text of every enabled skill at session setup rather than a catalog it fetches from. An agent that does not support that is given the instructions directly in the session instead. The three Office skills are left out, because they teach a tool only the built-in agent has.
 
+## Skills from your organization
+
+If your organization's admin adds skills, they appear in Settings → Skills under **From your organization**, and in the `/` menu with an **Organization** badge. You can read them and use them, but not edit, turn off, pin or delete them. Only the built-in agent gets them; external agents don't.
+
+If one of your own skills has the same slug or name, yours wins and the organization's is hidden for you. An admin's change reaches you the next time the app loads your organization's resources: at start, when the window regains focus, or within a few minutes. Organization skills aren't part of your account: your admin writes them on your organization's server, so they aren't end-to-end encrypted and aren't in your data export.
+
 ## Privacy and portability
 
-A skill's name, slug, description and instructions are end-to-end encrypted before leaving the device. Skill events sent to usage analytics carry an anonymized identifier, never the name or the text. **Settings → Preferences → Export My Data** includes every skill.
+The name, slug, description and instructions of your own skills are end-to-end encrypted before leaving the device. Skill events sent to usage analytics carry an anonymized identifier, never the name or the text. **Settings → Preferences → Export My Data** includes every skill of your own.
 
 Skills belong to one account. Sharing a skill directly with another user is not supported.
 

@@ -37,13 +37,18 @@ export const SkillDetail = ({
   instruction: string
   /** An Office skill's manual (see `officeSkillManual`), shown in place of its row's stub. */
   officeManual?: Promise<string>
-  readOnly: boolean
+  /** Why the skill can't be changed here, if it can't: it ships with the app, or the organization provides it. */
+  readOnly: false | 'built-in' | 'organization'
   onEdit: () => void
   onDelete: () => void
   /** Close (X) — dismisses the desktop slide-in panel or the mobile overlay. */
   onClose: () => void
 }) => {
   const { t } = useLingui()
+  const readOnlySubtitles = {
+    'built-in': t`Built-in skill · Read-only`,
+    organization: t`From your organization · Read-only`,
+  }
   const actionsMenu = !readOnly && (
     <DetailActionsMenu>
       <DetailEditDeleteMenuItems onEdit={onEdit} onDelete={onDelete} />
@@ -53,7 +58,7 @@ export const SkillDetail = ({
   return (
     <DetailPanel
       title={name}
-      subtitle={readOnly ? t`Built-in skill · Read-only` : undefined}
+      subtitle={readOnly ? readOnlySubtitles[readOnly] : undefined}
       actions={actionsMenu}
       onClose={onClose}
     >

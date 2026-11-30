@@ -56,6 +56,24 @@ describe('createAdminApi', () => {
     expect(await update.json()).toEqual({ personal_models_allowed: false })
   })
 
+  it('lists, creates, changes and removes org skills', async () => {
+    const skill = { id: 's/1', name: 'notes' }
+    const { api, requests } = setup({ body: { items: [skill], ...skill } })
+    expect(await api.orgSkills.list()).toMatchObject([skill])
+    await api.orgSkills.create({ name: 'notes', label: 'Notes', description: 'D.', instruction: 'I.' })
+    await api.orgSkills.update('s/1', { enabled: false })
+    await api.orgSkills.remove('s/1')
+
+    expect(requests.map(({ method, url }) => `${method} ${url}`)).toEqual([
+      'GET http://backend.test/v1/admin/org-skills',
+      'POST http://backend.test/v1/admin/org-skills',
+      'PATCH http://backend.test/v1/admin/org-skills/s%2F1',
+      'DELETE http://backend.test/v1/admin/org-skills/s%2F1',
+    ])
+    expect(await requests[1].json()).toEqual({ name: 'notes', label: 'Notes', description: 'D.', instruction: 'I.' })
+    expect(await requests[2].json()).toEqual({ enabled: false })
+  })
+
   it('sends no q for a cleared member search', async () => {
     const { api, requests } = setup({ body: { items: [], nextCursor: null } })
     await api.members.list({ q: '' })

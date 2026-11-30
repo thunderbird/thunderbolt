@@ -47,9 +47,9 @@ describe('AdminSidebar', () => {
     const onNavigate = mock((_path: string) => {})
     renderSidebar('/admin/members', onNavigate)
 
-    for (const label of ['Members', 'Groups', 'Sign In', 'Audit Log']) {
-      expect(screen.getByRole('button', { name: label })).toBeInTheDocument()
-    }
+    const labels = ['Members', 'Groups', 'Agents', 'Skills', 'Connections', 'Models', 'Sign In', 'Audit Log']
+    const listed = screen.getAllByRole('button').map((button) => button.textContent?.trim() ?? '')
+    expect(listed.filter((name) => labels.includes(name))).toEqual(labels)
     fireEvent.click(screen.getByRole('button', { name: 'Audit Log' }))
     expect(onNavigate).toHaveBeenCalledWith('/admin/audit-log')
   })

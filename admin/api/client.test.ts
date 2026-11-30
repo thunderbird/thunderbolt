@@ -42,6 +42,20 @@ describe('createAdminApi', () => {
     expect(await mapping.json()).toEqual({ localGroupId: 'g1', role: 'admin' })
   })
 
+  it('reads and changes the org policies', async () => {
+    const policies = { personal_models_allowed: false, personal_agents_allowed: true, builtin_agent_allowed: true }
+    const { api, requests } = setup({ body: policies })
+    expect(await api.orgPolicies.get()).toEqual(policies)
+    expect(await api.orgPolicies.update({ personal_models_allowed: false })).toEqual(policies)
+
+    const [get, update] = requests
+    expect(get.method).toBe('GET')
+    expect(get.url).toBe('http://backend.test/v1/admin/policies')
+    expect(update.method).toBe('PATCH')
+    expect(update.url).toBe('http://backend.test/v1/admin/policies')
+    expect(await update.json()).toEqual({ personal_models_allowed: false })
+  })
+
   it('sends no q for a cleared member search', async () => {
     const { api, requests } = setup({ body: { items: [], nextCursor: null } })
     await api.members.list({ q: '' })

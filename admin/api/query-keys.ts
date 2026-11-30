@@ -52,4 +52,38 @@ export const adminQueryKeys = {
     detail: (eventId: string) => ['admin', 'audit-events', 'detail', eventId] as const,
   },
   breakGlass: ['admin', 'break-glass'] as const,
+  orgPolicies: ['admin', 'org-policies'] as const,
+  orgConnections: {
+    all: ['admin', 'org-connections'] as const,
+    list: () => ['admin', 'org-connections', 'list'] as const,
+    detail: (providerConnectionId: string) => ['admin', 'org-connections', 'detail', providerConnectionId] as const,
+  },
+  orgMcpServers: {
+    all: ['admin', 'org-mcp-servers'] as const,
+    list: () => ['admin', 'org-mcp-servers', 'list'] as const,
+    detail: (serverId: string) => ['admin', 'org-mcp-servers', 'detail', serverId] as const,
+  },
+  orgModels: {
+    all: ['admin', 'org-models'] as const,
+    list: () => ['admin', 'org-models', 'list'] as const,
+    detail: (modelId: string) => ['admin', 'org-models', 'detail', modelId] as const,
+  },
+  orgSkills: {
+    all: ['admin', 'org-skills'] as const,
+    list: () => ['admin', 'org-skills', 'list'] as const,
+    detail: (skillId: string) => ['admin', 'org-skills', 'detail', skillId] as const,
+  },
+  orgAgents: {
+    all: ['admin', 'org-agents'] as const,
+    list: () => ['admin', 'org-agents', 'list'] as const,
+    detail: (agentId: string) => ['admin', 'org-agents', 'detail', agentId] as const,
+  },
+  /** Group grants, read per agent and per group. */
+  orgGrants: {
+    all: ['admin', 'org-grants'] as const,
+    forAgent: (agentId: string) => ['admin', 'org-grants', 'agent', agentId] as const,
+    forLocalGroup: (groupId: string) => ['admin', 'org-grants', 'local-group', groupId] as const,
+    forScimGroup: (identityConnectionId: string, scimGroupId: string) =>
+      ['admin', 'org-grants', 'scim-group', identityConnectionId, scimGroupId] as const,
+  },
 }

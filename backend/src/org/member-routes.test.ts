@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { organization, orgMembership, orgSkill, session as sessionTable, user } from '@/db/schema'
+import { organization, orgMcpServer, orgMembership, orgSkill, session as sessionTable, user } from '@/db/schema'
 import { signTestToken } from '@/test-utils/auth-token'
 import { authHeaders, createTestApp, type TestAppHandle } from '@/test-utils/e2e'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
@@ -12,6 +12,7 @@ import type { OrgResourcesResponse } from '@shared/org-resources'
 import type { MemberOrgSkill } from '@shared/org-skills'
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { eq } from 'drizzle-orm'
+import { createOrgMcpServer } from './mcp-servers'
 import * as modelsModule from './models'
 import * as skillsModule from './skills'
 
@@ -194,6 +195,26 @@ describe('GET /v1/org/resources', () => {
       { id: 'zeta', name: 'zeta', label: 'Label zeta', description: null, instruction: 'Instruction zeta.' },
     ])
     expect((await resourcesOf(await anonymousHeaders())).skills).toEqual([])
+  })
+
+  it('lists an enabled org MCP server with no key fields', async () => {
+    const token = 'sk-test-member-mcp-WXYZ'
+    const created = await createOrgMcpServer(
+      harness.db,
+      { name: 'Docs', type: 'http', url: 'https://mcp.example.com/mcp', token, actorId: userId },
+      { dnsLookup: async () => [{ address: '1.2.3.4', family: 4 }] },
+    )
+    const response = await getResources()
+    const text = await response.text()
+    expect((JSON.parse(text) as OrgResourcesResponse).mcpServers).toEqual([
+      { id: created.id, name: 'Docs', type: 'http', url: 'https://mcp.example.com/mcp', viaProxy: true },
+    ])
+    expect(text).not.toContain(token)
+    expect(text).not.toContain('WXYZ')
+    expect(text).not.toContain('secret')
+
+    await harness.db.update(orgMcpServer).set({ enabled: false }).where(eq(orgMcpServer.id, created.id))
+    expect((await resourcesOf()).mcpServers).toEqual([])
   })
 
   it('answers a failed catalog read with a 500, and keeps answering', async () => {

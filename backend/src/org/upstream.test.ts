@@ -2,11 +2,12 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { type FakeMcpServer, startFakeMcpServer } from '@/test-utils/fake-mcp-server'
 import { realFetch } from '@/test-utils/real-fetch'
 import type { DnsLookup } from '@/utils/url-validation'
 import { orgProviderDefaultUrls, type OrgCreatableProviderType } from '@shared/org-connections'
-import { afterEach, describe, expect, it } from 'bun:test'
-import { testOrgProviderUpstream } from './upstream'
+import { afterAll, afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
+import { testOrgMcpUpstream, testOrgProviderUpstream } from './upstream'
 
 const key = 'sk-test-upstream-0123'
 const publicDns: DnsLookup = async () => [{ address: '1.2.3.4', family: 4 }]
@@ -43,10 +44,22 @@ const serve = (respond: (request: Request) => Response) => {
   return { url: `http://127.0.0.1:${server.port}`, requests }
 }
 
+// A failed test logs its reason; keep that out of the output, and let a test read it.
+const warn = spyOn(console, 'warn')
+
+beforeEach(() => {
+  warn.mockReset()
+  warn.mockImplementation(() => {})
+})
+
 afterEach(() => {
   for (const server of servers.splice(0)) {
     server.stop(true)
   }
+})
+
+afterAll(() => {
+  warn.mockRestore()
 })
 
 describe('testOrgProviderUpstream', () => {
@@ -164,5 +177,78 @@ describe('testOrgProviderUpstream', () => {
       ),
     ).toEqual({ ok: false, reason: 'blocked' })
     expect(seen).toHaveLength(1)
+  })
+})
+
+describe('testOrgMcpUpstream', () => {
+  const mcpServers: FakeMcpServer[] = []
+  const startMcp = () => {
+    const server = startFakeMcpServer([{ name: 'echo' }, { name: 'search' }])
+    mcpServers.push(server)
+    return server
+  }
+
+  afterEach(() => {
+    for (const server of mcpServers.splice(0)) {
+      server.stop()
+    }
+  })
+
+  it('lists the tools, sending the key as a bearer', async () => {
+    const server = startMcp()
+    expect(await testOrgMcpUpstream({ type: 'http', url: server.url, key }, loopback)).toEqual({
+      ok: true,
+      tools: ['echo', 'search'],
+    })
+    const posts = server.requests.filter((request) => request.httpMethod === 'POST')
+    expect(posts.length).toBeGreaterThan(0)
+    expect(posts.every((request) => request.headers.get('authorization') === `Bearer ${key}`)).toBe(true)
+  })
+
+  it('reports a 401 as unauthorized, and logs only the reason and error class, never the message', async () => {
+    const server = serve(() => new Response(`no access for ${key} at this url`, { status: 401 }))
+    const result = await testOrgMcpUpstream({ type: 'http', url: `${server.url}/mcp`, key }, loopback)
+    expect(result).toEqual({ ok: false, reason: 'unauthorized' })
+    expect(warn).toHaveBeenCalledTimes(1)
+    const logged = JSON.stringify(warn.mock.calls)
+    expect(logged).toContain('unauthorized')
+    expect(logged).not.toContain(key)
+    expect(logged).not.toContain(server.url)
+  })
+
+  it('reports a refused connection, a private address and a protocol failure', async () => {
+    const closed = serve(() => new Response(null))
+    servers.splice(0).forEach((s) => s.stop(true))
+    expect(await testOrgMcpUpstream({ type: 'http', url: `${closed.url}/mcp`, key: null }, loopback)).toEqual({
+      ok: false,
+      reason: 'connection',
+    })
+
+    const { fetchFn, seen } = fakeFetch(200)
+    expect(
+      await testOrgMcpUpstream(
+        { type: 'http', url: 'https://mcp.example.com/mcp', key },
+        { fetchFn, dnsLookup: privateDns },
+      ),
+    ).toEqual({ ok: false, reason: 'blocked' })
+    expect(seen).toEqual([])
+
+    const notMcp = serve(() => new Response('<html>hello</html>', { headers: { 'content-type': 'text/html' } }))
+    expect(await testOrgMcpUpstream({ type: 'http', url: `${notMcp.url}/mcp`, key: null }, loopback)).toEqual({
+      ok: false,
+      reason: 'protocol',
+    })
+  })
+
+  it('never follows a redirect, so the key never reaches the second origin', async () => {
+    const elsewhere = startMcp()
+    const origin = startMcp()
+    origin.state.redirectTo = elsewhere.url
+    expect(await testOrgMcpUpstream({ type: 'http', url: origin.url, key }, loopback)).toEqual({
+      ok: false,
+      reason: 'blocked',
+    })
+    expect(origin.requests.length).toBeGreaterThan(0)
+    expect(elsewhere.requests).toEqual([])
   })
 })

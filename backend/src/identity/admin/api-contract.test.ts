@@ -23,7 +23,8 @@ import type {
 import type { OrgProviderConnectionView, testOrgProviderConnection } from '@/org/connections'
 import type { createOrgConnectionBody, testOrgConnectionBody, updateOrgConnectionBody } from '@/org/connections-routes'
 import type { listConnectionAgentGrants, listLocalGroupAgentGrants, listMemberAgentAccess } from '@/org/grants'
-import type { listMemberMcpServers } from '@/org/mcp-servers'
+import type { listMemberMcpServers, OrgMcpServerView, testOrgMcpServer } from '@/org/mcp-servers'
+import type { createOrgMcpServerBody, testOrgMcpServerBody, updateOrgMcpServerBody } from '@/org/mcp-servers-routes'
 import type { createOrgMemberRoutes } from '@/org/member-routes'
 import type { listDisabledCatalogModels, listMemberModels } from '@/org/models'
 import type { createOrgSkill, listMemberSkills, listOrgSkills, updateOrgSkill } from '@/org/skills'
@@ -42,13 +43,18 @@ import type {
   UpdateOrgAgentBody,
 } from '@shared/org-agents'
 import type {
+  CreateOrgMcpServerBody,
   CreateOrgProviderConnectionBody,
   MemberOrgMcpServer,
+  OrgMcpServer,
+  OrgMcpServerTestResult,
   OrgConnectionTestResult,
   OrgMcpServerType,
   OrgProviderConnection,
   OrgProviderType,
+  TestOrgMcpServerBody,
   TestOrgProviderConnectionBody,
+  UpdateOrgMcpServerBody,
   UpdateOrgProviderConnectionBody,
 } from '@shared/org-connections'
 import type { MemberOrgModel } from '@shared/org-models'
@@ -177,6 +183,12 @@ describe('admin API contract', () => {
       contract<Same<Static<typeof updateOrgConnectionBody>, UpdateOrgProviderConnectionBody>>(),
       contract<Same<Static<typeof testOrgConnectionBody>, TestOrgProviderConnectionBody>>(),
       contract<Same<Resolved<typeof testOrgProviderConnection>, OrgConnectionTestResult>>(),
+      // Org MCP servers
+      contract<Same<Wire<OrgMcpServerView>, OrgMcpServer>>(),
+      contract<Same<Static<typeof createOrgMcpServerBody>, CreateOrgMcpServerBody>>(),
+      contract<Same<Static<typeof updateOrgMcpServerBody>, UpdateOrgMcpServerBody>>(),
+      contract<Same<Static<typeof testOrgMcpServerBody>, TestOrgMcpServerBody>>(),
+      contract<Same<Resolved<typeof testOrgMcpServer>, OrgMcpServerTestResult>>(),
     ]
     expect(checks.every(Boolean)).toBe(true)
   })

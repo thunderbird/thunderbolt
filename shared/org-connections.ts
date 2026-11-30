@@ -99,3 +99,34 @@ export type TestOrgProviderConnectionBody = {
 export type OrgConnectionTestFailure = 'auth' | 'not_found' | 'rate_limit' | 'connection' | 'blocked' | 'upstream_error'
 
 export type OrgConnectionTestResult = { ok: true } | { ok: false; reason: OrgConnectionTestFailure }
+
+/** An org MCP server as the admin API shows it. Timestamps are ISO 8601 strings. */
+export type OrgMcpServer = {
+  id: string
+  name: string
+  type: OrgMcpServerType
+  url: string
+  enabled: boolean
+  credential: OrgSecretView
+  createdAt: string
+  updatedAt: string
+}
+
+/** `token` is for `http` servers only. */
+export type CreateOrgMcpServerBody = { name: string; type: OrgMcpServerType; url: string; token?: string }
+
+/** At least one field. `token: null` clears the key; a URL change needs a new key or the clear. */
+export type UpdateOrgMcpServerBody = {
+  name?: string
+  type?: OrgMcpServerType
+  url?: string
+  token?: string | null
+  enabled?: boolean
+}
+
+/** A draft with a typed token, or a saved server (`serverId`), whose stored type, URL and key win. */
+export type TestOrgMcpServerBody = { type: OrgMcpServerType; url: string; token?: string; serverId?: string }
+
+export type OrgMcpServerTestFailure = 'unauthorized' | 'connection' | 'blocked' | 'protocol'
+
+export type OrgMcpServerTestResult = { ok: true; tools: string[] } | { ok: false; reason: OrgMcpServerTestFailure }

@@ -2,17 +2,85 @@
  * All rights reserved. See admin/LICENSE.
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
-import { useLingui } from '@lingui/react/macro'
-import { BookOpen } from 'lucide-react'
-import { EmptyState } from '@/components/ui/empty-state'
-import { AdminPage } from '../../components/admin-page'
+import { Trans, useLingui } from '@lingui/react/macro'
+import { Trash2 } from 'lucide-react'
+import { DetailPanel, DetailPanelSurface } from '@/components/detail-panel'
+import { DetailActionsMenu } from '@/components/settings/detail-actions-menu'
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
+import { SkillsList } from '@/skills/skills-list'
+import { InlineError } from '../../components/inline-error'
+import { ListSkeleton } from '../../components/list-skeleton'
+import { ResourcePageDialogs } from '../../components/resource-page-dialogs'
+import { OrgSkillEditor } from './org-skill-editor'
+import { useOrgSkillsPageState } from './use-org-skills-page-state'
 
-/** The skills the built-in agent loads for every member. */
+/** The skills the built-in agent loads for every member, on the member Skills page's own list and form. */
 export const OrgSkillsPage = () => {
   const { t } = useLingui()
+  const { page, list, skills, selected, isEnabled, toggleEnabled, pageError, save, remove, removingName } =
+    useOrgSkillsPageState()
+  const open = page.selectedId === 'new' || !!selected
   return (
-    <AdminPage title={t`Skills`} isEmpty>
-      <EmptyState icon={BookOpen} title={t`Skills are coming soon`} />
-    </AdminPage>
+    <div className="relative flex h-full">
+      <div className="min-w-0 flex-1 overflow-hidden">
+        <SkillsList
+          skills={skills}
+          activeSkillId={selected?.id ?? null}
+          isEnabled={isEnabled}
+          onToggleEnabled={toggleEnabled}
+          onCreate={() => page.requestSelect('new')}
+          onSelectSkill={page.requestSelect}
+          onEditSkill={page.requestSelect}
+          onDeleteSkill={(removeId) => page.patch({ removeId })}
+          isLoaded={list.data !== undefined}
+          intro={
+            <>
+              <p className="text-sm text-muted-foreground">
+                <Trans>Skills for the company's Thunderbolt agent.</Trans>
+              </p>
+              {list.isLoading && <ListSkeleton />}
+              <InlineError error={list.error ?? pageError} />
+            </>
+          }
+        />
+      </div>
+      <DetailPanelSurface open={open} onClose={page.close}>
+        {open && (
+          <DetailPanel
+            title={selected ? t`Edit Skill` : t`Create Skill`}
+            subtitle={t`Thunderbolt agent`}
+            onClose={page.close}
+            actions={
+              selected && (
+                <DetailActionsMenu>
+                  <DropdownMenuItem onClick={() => page.patch({ removeId: selected.id })}>
+                    <Trash2 />
+                    <Trans>Remove skill</Trans>
+                  </DropdownMenuItem>
+                </DetailActionsMenu>
+              )
+            }
+          >
+            <OrgSkillEditor
+              key={page.selectedId}
+              skill={selected}
+              onSave={save}
+              onClose={page.close}
+              onSaved={() => page.select(null)}
+              onDirtyChange={(dirty) => page.patch({ dirty })}
+            />
+          </DetailPanel>
+        )}
+      </DetailPanelSurface>
+      <ResourcePageDialogs
+        page={page}
+        remove={{
+          title: removingName ? t`Remove ${removingName}?` : t`Remove this skill?`,
+          description: t`Members can no longer use it once their app next loads the organization's skills.`,
+          confirmLabel: t`Remove skill`,
+          onConfirm: remove,
+        }}
+      />
+    </div>
   )
 }

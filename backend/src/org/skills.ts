@@ -192,8 +192,16 @@ export const deleteOrgSkill = async (
     })
   })
 
-/** The org skills the member may use. Empty until org skills land; then every enabled, live one. */
-export const listMemberSkills = async (
-  _database: QueryableDatabase,
-  _groups: MemberGroups,
-): Promise<MemberOrgSkill[]> => []
+/** The org skills a member may use: every enabled, live one, by slug. Skills are open to every member. */
+export const listMemberSkills = async (database: QueryableDatabase, _groups: MemberGroups): Promise<MemberOrgSkill[]> =>
+  database
+    .select({
+      id: orgSkill.id,
+      name: orgSkill.name,
+      label: orgSkill.label,
+      description: orgSkill.description,
+      instruction: orgSkill.instruction,
+    })
+    .from(orgSkill)
+    .where(and(liveInOrg(), eq(orgSkill.enabled, true)))
+    .orderBy(asc(orgSkill.name))

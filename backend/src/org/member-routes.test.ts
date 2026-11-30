@@ -2,9 +2,10 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { orgMembership, session as sessionTable, user } from '@/db/schema'
+import { organization, orgMembership, orgSkill, session as sessionTable, user } from '@/db/schema'
 import { signTestToken } from '@/test-utils/auth-token'
 import { authHeaders, createTestApp, type TestAppHandle } from '@/test-utils/e2e'
+import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { grantTestAdminRole } from '@/test-utils/identity'
 import { orgPolicyDefaults } from '@shared/org-policies'
 import type { OrgResourcesResponse } from '@shared/org-resources'
@@ -164,6 +165,35 @@ describe('GET /v1/org/resources', () => {
     } finally {
       lister.mockRestore()
     }
+  })
+
+  it('lists the enabled, live org skills by slug, and none of another org', async () => {
+    const orgId = getCurrentOrganizationId()
+    await harness.db.insert(organization).values({ id: 'other-org', name: 'Other', slug: 'other-org' })
+    const skill = (id: string, fields: Partial<typeof orgSkill.$inferInsert> = {}) => ({
+      id,
+      orgId,
+      name: id,
+      label: `Label ${id}`,
+      description: null,
+      instruction: `Instruction ${id}.`,
+      ...fields,
+    })
+    await harness.db
+      .insert(orgSkill)
+      .values([
+        skill('zeta'),
+        skill('alpha'),
+        skill('off', { enabled: false }),
+        skill('removed', { deletedAt: new Date() }),
+        skill('theirs', { orgId: 'other-org' }),
+      ])
+
+    expect((await resourcesOf()).skills).toEqual([
+      { id: 'alpha', name: 'alpha', label: 'Label alpha', description: null, instruction: 'Instruction alpha.' },
+      { id: 'zeta', name: 'zeta', label: 'Label zeta', description: null, instruction: 'Instruction zeta.' },
+    ])
+    expect((await resourcesOf(await anonymousHeaders())).skills).toEqual([])
   })
 
   it('answers a failed catalog read with a 500, and keeps answering', async () => {

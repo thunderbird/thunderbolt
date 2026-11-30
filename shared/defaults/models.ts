@@ -169,7 +169,9 @@ export const defaultModels: ReadonlyArray<SharedModel> = [
 ] as const
 
 /** Whether a model reads image attachments. */
-export type ImageSupport = 'supported' | 'unsupported'
+export const imageSupportValues = ['supported', 'unsupported'] as const
+
+export type ImageSupport = (typeof imageSupportValues)[number]
 
 /** The model fields that decide image support. The row id is excluded on purpose:
  *  editing a row's URL or model slug points it at a different model. */

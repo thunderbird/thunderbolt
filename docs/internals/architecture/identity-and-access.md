@@ -526,7 +526,8 @@ audit screen labels client-reported: the device's word, not something the server
 
 A caller who can trigger an event at will must not grow the log at will. `admin.access_denied` is
 capped at 10 per user an hour and never recorded for anonymous callers, whose every sign-in is a new
-user; client reports are capped at 60 per user an hour. Both caps ignore `RATE_LIMIT_ENABLED`
+user; `org_resource.access_denied` is capped the same way, at 10 per user an hour and never for anonymous
+callers; client reports are capped at 60 per user an hour. The three caps ignore `RATE_LIMIT_ENABLED`
 ([rate-limiting.md](../../../backend/docs/rate-limiting.md#audit-budgets)). Failed sign-ins are bounded
 by the `auth` IP tier instead, which a distributed attempt can spread across addresses.
 

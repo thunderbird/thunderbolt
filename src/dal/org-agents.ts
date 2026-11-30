@@ -61,3 +61,11 @@ export const getOrgAgentCategory = async (
     .get()
   return row?.category ?? null
 }
+
+/**
+ * Whether the member's own skills reach an org agent: only while it is extensible, read fresh so an
+ * admin's change applies to the next session or turn. A sealed agent, or one the member may no
+ * longer use, gets none. Only an org agent has a category; every other agent takes the skills.
+ */
+export const orgAgentTakesMemberSkills = async (db: AnyDrizzleDatabase, agentId: string) =>
+  (await getOrgAgentCategory(db, agentId)) === 'extensible'

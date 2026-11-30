@@ -399,6 +399,8 @@ export default defineConfig({
           .map((port) => `http://localhost:${port}`)
           .join(','),
         TEST_DNS_SERVERS: `127.0.0.1:${adminDnsPort}`,
+        // The org MCP fake server (`e2e/global-setup.ts`): the proxy refuses loopback otherwise.
+        TEST_PROXY_ALLOWED_HOSTS: '127.0.0.1:9886',
         RATE_LIMIT_ENABLED: 'false',
         DATABASE_DRIVER: 'pglite',
       },

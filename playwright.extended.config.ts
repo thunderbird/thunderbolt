@@ -93,7 +93,9 @@ export default defineConfig({
         EXA_API_KEY: process.env.EXA_API_KEY ?? '',
       }
       if (server.env?.AUTH_MODE === 'oidc') {
-        return { ...server, env: { ...env, NODE_ENV: 'test', TEST_PROXY_ALLOWED_HOSTS: '127.0.0.1:9879' } }
+        // Keeps a host the base config allows (the admin backend's org MCP fake) beside the real-MCP fake.
+        const proxyHosts = [server.env?.TEST_PROXY_ALLOWED_HOSTS, '127.0.0.1:9879'].filter(Boolean).join(',')
+        return { ...server, env: { ...env, NODE_ENV: 'test', TEST_PROXY_ALLOWED_HOSTS: proxyHosts } }
       }
       return {
         ...server,

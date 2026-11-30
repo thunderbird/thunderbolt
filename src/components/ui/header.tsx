@@ -5,6 +5,7 @@
 import { useConfigCapability } from '@/hooks/use-config-capability'
 import { Trans } from '@lingui/react/macro'
 import { type ReactNode } from 'react'
+import { usePersonalAgentsAllowed } from '@/org/agent-policies'
 
 import { AgentSelector } from '@/components/ui/agent-selector'
 import { ProjectBadge } from '@/projects/project-badge'
@@ -24,13 +25,7 @@ import { RecoveryContinuityNavDot } from '@/components/recovery-continuity'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { useChatStore } from '@/chats/chat-store'
 import type { ChatSession } from '@/chats/chat-store'
-import {
-  selectAllowCustomAgents,
-  selectBrandLogo,
-  selectConfigSettled,
-  selectMinimalMode,
-  useConfigStore,
-} from '@/api/config-store'
+import { selectBrandLogo, selectConfigSettled, selectMinimalMode, useConfigStore } from '@/api/config-store'
 import { useShallow } from 'zustand/react/shallow'
 import { useNavigate, useLocation } from 'react-router'
 import { useHistoryCeiling } from '@/hooks/use-history-ceiling'
@@ -217,7 +212,7 @@ export const Header = () => {
   const location = useLocation()
   // Settings still lists a disabled agent so it can be turned back on; the chat picker leaves it out.
   const allAgents = useAllAgents().filter((agent) => agent.enabled === 1)
-  const allowCustomAgents = useConfigCapability(selectAllowCustomAgents)
+  const allowCustomAgents = usePersonalAgentsAllowed()
   const minimalMode = useConfigCapability(selectMinimalMode)
   const configSettled = useConfigStore(selectConfigSettled)
   // Derived outside the store selector: it returns a fresh object, which zustand would see as a changed snapshot every render.

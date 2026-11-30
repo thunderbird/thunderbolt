@@ -18,6 +18,7 @@ import { msg } from '@lingui/core/macro'
 import { useLingui } from '@lingui/react/macro'
 import { Download, LogOut, MessageCirclePlus, PanelLeft, Trash2 } from 'lucide-react'
 import { isMinimalModeHiddenPath } from '../registry'
+import { usePersonalAgentsAllowed } from '@/org/agent-policies'
 import { buildCreateCommands } from './create-commands'
 import { navigationCommands, type NavGate } from './navigation'
 import type { PaletteCommand, UseCommandsOptions } from './types'
@@ -55,6 +56,8 @@ export type BuildCommandsDeps = {
   minimalMode: boolean
   /** True for an anonymous session, which has nothing to sign out of. */
   isAnonymous: boolean
+  /** False when the deployment or the org stops members adding agents: "Create Agent" is dropped. */
+  personalAgentsAllowed: boolean
   showDownloadApp: boolean
   isMac: boolean
   /** False on phones and tablets, where keyboard shortcut hints mean nothing. */
@@ -161,7 +164,9 @@ export const buildCommands = (deps: BuildCommandsDeps): PaletteCommand[] => {
   }
 
   // Every create command opens a Settings page, so they go with it.
-  const createCommands = deps.minimalMode ? [] : buildCreateCommands(deps.i18n)
+  const createCommands = deps.minimalMode
+    ? []
+    : buildCreateCommands(deps.i18n).filter((command) => deps.personalAgentsAllowed || command.id !== 'create-agent')
 
   return [...navCommands, newChatCommand, ...createCommands, ...actionCommands]
 }
@@ -180,11 +185,13 @@ export const useCommands = (opts: UseCommandsOptions): PaletteCommand[] => {
   const { setTheme } = useTheme()
   const { toggleSidebar, closeMobileSidebar } = useSidebar()
   const minimalMode = useConfigCapability(selectMinimalMode)
+  const personalAgentsAllowed = usePersonalAgentsAllowed()
   const { data: session } = useAuth().useSession()
 
   return buildCommands({
     i18n,
     minimalMode,
+    personalAgentsAllowed,
     isAnonymous: session?.user?.isAnonymous === true,
     flags: {
       voice: experimentalFeatureVoice.value,

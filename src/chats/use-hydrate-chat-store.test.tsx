@@ -12,7 +12,14 @@ import { setChatThreadProject } from '@/dal/projects'
 import { useHydrateChatStore } from './use-hydrate-chat-store'
 import { useChatStore } from './chat-store'
 import { getDb } from '@/db/database'
-import { agentsSystemTable, chatThreadsTable, modelsTable, orgAgentsTable, projectsTable } from '@/db/tables'
+import {
+  agentsSystemTable,
+  chatThreadsTable,
+  modelsTable,
+  orgAgentsTable,
+  orgPoliciesTable,
+  projectsTable,
+} from '@/db/tables'
 import { builtInAgent } from '@/defaults/agents'
 import { v7 as uuidv7 } from 'uuid'
 import { createChatThread, getChatThread as getThread } from '@/dal/chat-threads'
@@ -575,6 +582,18 @@ describe('useHydrateChatStore', () => {
       await hydrateNewChat()
 
       expect(getCurrentSession()?.selectedAgent).toMatchObject({ id: orgAgentRow.id, orgCategory: 'sealed' })
+    })
+
+    it('leaves the built-in agent out when the org turns it off', async () => {
+      await getDb().insert(orgAgentsTable).values(orgAgentRow)
+      await hydrateNewChat()
+      expect(getCurrentSession()?.selectedAgent.id).toBe(builtInAgent.id)
+
+      cleanup()
+      resetStore()
+      await getDb().insert(orgPoliciesTable).values({ id: 'builtin_agent_allowed', value: 'false' })
+      await hydrateNewChat()
+      expect(getCurrentSession()?.selectedAgent.id).toBe(orgAgentRow.id)
     })
 
     it('opens on the discovered default when discovery lands while hydration is reading', async () => {

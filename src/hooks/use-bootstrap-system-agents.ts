@@ -6,7 +6,7 @@ import { useChatStore } from '@/chats/chat-store'
 import { useAuth, useDatabase, useHttpClient } from '@/contexts'
 import { getSettings } from '@/dal'
 import { loadAllAgents } from '@/dal/agents'
-import { selectBuiltInAgentEnabled, useConfigStore } from '@/api/config-store'
+import { loadBuiltInAgentIncluded } from '@/org/agent-policies'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { refreshSystemAgents } from '@/db/seeding/seed-agents'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
@@ -24,7 +24,7 @@ type UseBootstrapSystemAgentsOptions = {
  * user's synced choices, so unstarted chats re-resolve against both.
  */
 const syncDiscoveredDefault = async (db: AnyDrizzleDatabase, defaultAgent: Agent | null, signal: AbortSignal) => {
-  const includeBuiltIn = selectBuiltInAgentEnabled(useConfigStore.getState().config)
+  const includeBuiltIn = await loadBuiltInAgentIncluded(db)
   const [settings, agents] = await Promise.all([
     getSettings(db, { selected_agent: String, selected_model: String }),
     loadAllAgents(db, { includeBuiltIn }),

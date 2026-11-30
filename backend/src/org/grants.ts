@@ -3,12 +3,22 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { QueryableDatabase } from '@/db/client'
-import { identityConnection, localGroup, orgResourceGrant, scimGroup } from '@/db/schema'
+import { identityConnection, localGroup, orgAgent, orgResourceGrant, scimGroup } from '@/db/schema'
+import { findGroup } from '@/identity/admin/groups'
 import { insertAuditEvent } from '@/identity/audit/write'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
-import type { OrgAgentGrant, OrgAgentGrantTarget } from '@shared/org-agents'
+import type {
+  ConnectionOrgAgentGrant,
+  ConnectionOrgAgentGrantsQuery,
+  GroupOrgAgentGrant,
+  MemberOrgAgentAccess,
+  OrgAgentGrant,
+  LocalGroupAgentGrantsQuery,
+  OrgAgentGrantTarget,
+} from '@shared/org-agents'
 import { APIError } from 'better-auth'
-import { and, eq, inArray, isNotNull } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNotNull, or, type SQL } from 'drizzle-orm'
+import { liveOrgAgentsWhere, type MemberGroups, memberGrantTargetsWhere } from './access'
 
 /*
  * Group grants of org agents. A grant is hard-deleted and each change writes its own audit event,
@@ -17,6 +27,31 @@ import { and, eq, inArray, isNotNull } from 'drizzle-orm'
  */
 
 type GrantRow = typeof orgResourceGrant.$inferSelect
+
+/** A SCIM group on a connection of the current org whose SCIM side is active, or a 404 `SCIM_GROUP_NOT_FOUND`. */
+const findActiveScimGroup = async (database: QueryableDatabase, identityConnectionId: string, scimGroupId: string) => {
+  const [connection] = await database
+    .select({ scimConnectionId: identityConnection.scimConnectionId })
+    .from(identityConnection)
+    .where(
+      and(
+        eq(identityConnection.id, identityConnectionId),
+        eq(identityConnection.orgId, getCurrentOrganizationId()),
+        eq(identityConnection.status, 'active'),
+        isNotNull(identityConnection.scimConnectionId),
+      ),
+    )
+  const [group] = connection
+    ? await database
+        .select({ id: scimGroup.id })
+        .from(scimGroup)
+        .where(and(eq(scimGroup.id, scimGroupId), eq(scimGroup.connectionId, connection.scimConnectionId!)))
+    : []
+  if (!group) {
+    throw new APIError('NOT_FOUND', { message: 'SCIM group not found', code: 'SCIM_GROUP_NOT_FOUND' })
+  }
+  return group
+}
 
 /** A target's identity, for de-duplicating and diffing sets of targets. */
 const targetKey = (target: OrgAgentGrantTarget) =>
@@ -58,7 +93,7 @@ export const listAgentGrants = async (
     )
     .orderBy(orgResourceGrant.createdAt, localGroup.name, scimGroup.displayName, orgResourceGrant.id)
   for (const row of rows) {
-    grants.get(row.agentId)?.push({ id: row.id, target: toGrantTarget(row) })
+    grants.get(row.agentId)!.push({ id: row.id, target: grantRowTarget(row) })
   }
   return grants
 }
@@ -71,8 +106,8 @@ type GrantTargetRow = {
   displayName: string | null
 }
 
-/** A grant row's target, in the shape role mappings use. */
-export const toGrantTarget = (row: GrantTargetRow): OrgAgentGrant['target'] =>
+/** A grant row's target as the API shows it, in the shape role mappings use. */
+export const grantRowTarget = (row: GrantTargetRow): OrgAgentGrant['target'] =>
   row.localGroupId !== null
     ? { kind: 'local_group', groupId: row.localGroupId, name: row.localGroupName ?? '' }
     : {
@@ -82,41 +117,6 @@ export const toGrantTarget = (row: GrantTargetRow): OrgAgentGrant['target'] =>
         displayName: row.displayName,
       }
 
-/** A local group of the current org, or a 404 `GROUP_NOT_FOUND`. */
-const assertLocalGroup = async (database: QueryableDatabase, groupId: string) => {
-  const [group] = await database
-    .select({ id: localGroup.id })
-    .from(localGroup)
-    .where(and(eq(localGroup.id, groupId), eq(localGroup.orgId, getCurrentOrganizationId())))
-  if (!group) {
-    throw new APIError('NOT_FOUND', { message: 'Group not found', code: 'GROUP_NOT_FOUND' })
-  }
-}
-
-/** A SCIM group on a connection whose SCIM side is active, or a 404 `SCIM_GROUP_NOT_FOUND`. */
-const assertScimGroup = async (database: QueryableDatabase, identityConnectionId: string, scimGroupId: string) => {
-  const [connection] = await database
-    .select({ scimConnectionId: identityConnection.scimConnectionId })
-    .from(identityConnection)
-    .where(
-      and(
-        eq(identityConnection.id, identityConnectionId),
-        eq(identityConnection.orgId, getCurrentOrganizationId()),
-        eq(identityConnection.status, 'active'),
-        isNotNull(identityConnection.scimConnectionId),
-      ),
-    )
-  const [group] = connection
-    ? await database
-        .select({ id: scimGroup.id })
-        .from(scimGroup)
-        .where(and(eq(scimGroup.id, scimGroupId), eq(scimGroup.connectionId, connection.scimConnectionId!)))
-    : []
-  if (!group) {
-    throw new APIError('NOT_FOUND', { message: 'SCIM group not found', code: 'SCIM_GROUP_NOT_FOUND' })
-  }
-}
-
 const grantEventMetadata = (agentId: string, row: Pick<GrantRow, 'localGroupId' | 'scimGroupId'>) => ({
   resourceType: 'agent',
   resourceId: agentId,
@@ -124,17 +124,25 @@ const grantEventMetadata = (agentId: string, row: Pick<GrantRow, 'localGroupId' 
 })
 
 /**
- * Make `targets` the agent's full set of grants, inside the caller's transaction. Only added targets
- * are checked, so a kept grant whose connection was retired since never blocks a save. A removed
- * target is hard-deleted, and only rows the delete returned get a `.deleted` event, so a grant two
- * concurrent saves drop is reported once. A concurrent duplicate insert answers `ORG_GRANT_EXISTS`.
+ * Change an agent's grants by a delta, inside the caller's transaction (which holds the agent's row
+ * lock): insert the `added` targets the agent doesn't have yet and delete the `removed` ones it has,
+ * leaving every other grant alone, so a save never undoes another admin's grant. A target in both
+ * lists is left as it is. Only added targets are checked, so a kept grant whose connection was
+ * retired since never blocks a save. Only rows the delete returned get a `.deleted` event, so a
+ * grant two saves drop is reported once.
  */
-export const replaceAgentGrants = async (
+export const changeAgentGrants = async (
   tx: QueryableDatabase,
-  { agentId, targets, actorId }: { agentId: string; targets: OrgAgentGrantTarget[]; actorId: string },
+  {
+    agentId,
+    added = [],
+    removed = [],
+    actorId,
+  }: { agentId: string; added?: OrgAgentGrantTarget[]; removed?: OrgAgentGrantTarget[]; actorId: string },
 ) => {
   const orgId = getCurrentOrganizationId()
-  const wanted = new Map(targets.map((target) => [targetKey(target), target]))
+  const removedKeys = new Set(removed.map(targetKey))
+  const addedKeys = new Set(added.map(targetKey))
   const current = await tx
     .select()
     .from(orgResourceGrant)
@@ -146,18 +154,22 @@ export const replaceAgentGrants = async (
       ),
     )
   const currentKeys = new Set(current.map(rowKey))
-  const added = [...wanted].filter(([key]) => !currentKeys.has(key)).map(([, target]) => target)
-  const removedIds = current.filter((row) => !wanted.has(rowKey(row))).map((row) => row.id)
+  const toAdd = [...new Map(added.map((target) => [targetKey(target), target]))]
+    .filter(([key]) => !currentKeys.has(key) && !removedKeys.has(key))
+    .map(([, target]) => target)
+  const removedIds = current
+    .filter((row) => removedKeys.has(rowKey(row)) && !addedKeys.has(rowKey(row)))
+    .map((row) => row.id)
   const actor = { type: 'user', id: actorId } as const
 
-  for (const target of added) {
+  for (const target of toAdd) {
     if ('localGroupId' in target) {
-      await assertLocalGroup(tx, target.localGroupId)
+      await findGroup(tx, target.localGroupId)
     } else {
-      await assertScimGroup(tx, target.identityConnectionId, target.scimGroupId)
+      await findActiveScimGroup(tx, target.identityConnectionId, target.scimGroupId)
     }
   }
-  for (const target of added) {
+  for (const target of toAdd) {
     const [row] = await tx
       .insert(orgResourceGrant)
       .values({
@@ -183,8 +195,8 @@ export const replaceAgentGrants = async (
   if (removedIds.length === 0) {
     return
   }
-  const removed = await tx.delete(orgResourceGrant).where(inArray(orgResourceGrant.id, removedIds)).returning()
-  for (const row of removed) {
+  const deleted = await tx.delete(orgResourceGrant).where(inArray(orgResourceGrant.id, removedIds)).returning()
+  for (const row of deleted) {
     await insertAuditEvent(tx, {
       action: 'org_resource_grant.deleted',
       outcome: 'success',
@@ -194,4 +206,108 @@ export const replaceAgentGrants = async (
       metadata: grantEventMetadata(agentId, row),
     })
   }
+}
+
+/** The usable (live, enabled) admin agents a local group is granted, by name, for the group's panel. */
+export const listLocalGroupAgentGrants = async (
+  database: QueryableDatabase,
+  { localGroupId }: LocalGroupAgentGrantsQuery,
+): Promise<GroupOrgAgentGrant[]> => {
+  const rows = await selectUsableAgentGrants(database, eq(orgResourceGrant.localGroupId, localGroupId))
+  return rows.map(({ grantId, id, name }) => ({ grantId, agent: { id, name } }))
+}
+
+/**
+ * The usable admin agents granted to any SCIM group of one connection, each with the SCIM group it
+ * reaches, as role mappings list a connection's. One read serves a page of the connection's groups.
+ */
+export const listConnectionAgentGrants = async (
+  database: QueryableDatabase,
+  { identityConnectionId }: ConnectionOrgAgentGrantsQuery,
+): Promise<ConnectionOrgAgentGrant[]> => {
+  const rows = await selectUsableAgentGrants(database, eq(orgResourceGrant.identityConnectionId, identityConnectionId))
+  return rows.map(({ grantId, id, name, scimGroupId }) => ({ grantId, scimGroupId: scimGroupId!, agent: { id, name } }))
+}
+
+/** Agent grants matching `target` on live, enabled admin agents, by agent name: what members can use. */
+const selectUsableAgentGrants = (database: QueryableDatabase, target: SQL) =>
+  database
+    .select({
+      grantId: orgResourceGrant.id,
+      scimGroupId: orgResourceGrant.scimGroupId,
+      id: orgAgent.id,
+      name: orgAgent.name,
+    })
+    .from(orgResourceGrant)
+    .innerJoin(
+      orgAgent,
+      and(eq(orgAgent.id, orgResourceGrant.resourceId), liveOrgAgentsWhere('admin'), eq(orgAgent.enabled, true)),
+    )
+    .where(
+      and(eq(orgResourceGrant.orgId, getCurrentOrganizationId()), eq(orgResourceGrant.resourceType, 'agent'), target),
+    )
+    .orderBy(asc(orgAgent.name), asc(orgAgent.id), asc(orgResourceGrant.scimGroupId))
+
+/**
+ * The agents a member may use and why, for the member's panel: every enabled deployment agent, as
+ * open to everyone, then each enabled admin agent granted to one of their groups, with the grants
+ * that reach them. `groups` is null for a user without access, who gets none.
+ */
+export const listMemberAgentAccess = async (
+  database: QueryableDatabase,
+  groups: MemberGroups | null,
+): Promise<MemberOrgAgentAccess[]> => {
+  if (!groups) {
+    return []
+  }
+  const deploymentAgents = await database
+    .select({ id: orgAgent.id, name: orgAgent.name })
+    .from(orgAgent)
+    .where(and(liveOrgAgentsWhere('deployment'), eq(orgAgent.enabled, true)))
+    .orderBy(asc(orgAgent.name), asc(orgAgent.id))
+  const targets = memberGrantTargetsWhere(groups)
+  const grantRows =
+    targets.length === 0
+      ? []
+      : await database
+          .select({
+            agentId: orgAgent.id,
+            agentName: orgAgent.name,
+            localGroupId: orgResourceGrant.localGroupId,
+            localGroupName: localGroup.name,
+            connectionId: orgResourceGrant.identityConnectionId,
+            scimGroupId: orgResourceGrant.scimGroupId,
+            displayName: scimGroup.displayName,
+          })
+          .from(orgResourceGrant)
+          .innerJoin(
+            orgAgent,
+            and(eq(orgAgent.id, orgResourceGrant.resourceId), liveOrgAgentsWhere('admin'), eq(orgAgent.enabled, true)),
+          )
+          .leftJoin(localGroup, eq(localGroup.id, orgResourceGrant.localGroupId))
+          .leftJoin(scimGroup, eq(scimGroup.id, orgResourceGrant.scimGroupId))
+          .where(
+            and(
+              eq(orgResourceGrant.orgId, getCurrentOrganizationId()),
+              eq(orgResourceGrant.resourceType, 'agent'),
+              or(...targets),
+            ),
+          )
+          .orderBy(asc(orgAgent.name), asc(orgAgent.id), asc(orgResourceGrant.createdAt))
+  const granted = new Map<string, MemberOrgAgentAccess>()
+  for (const row of grantRows) {
+    const access = granted.get(row.agentId) ?? {
+      agent: { id: row.agentId, name: row.agentName, origin: 'admin' as const },
+      sources: [],
+    }
+    access.sources.push(grantRowTarget(row))
+    granted.set(row.agentId, access)
+  }
+  return [
+    ...deploymentAgents.map(({ id, name }) => ({
+      agent: { id, name, origin: 'deployment' as const },
+      sources: [{ kind: 'everyone' as const }],
+    })),
+    ...granted.values(),
+  ]
 }

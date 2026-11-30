@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { auditEvent, identityConnection, orgAgent, orgResourceGrant, user } from '@/db/schema'
+import { auditEvent, identityConnection, orgAgent, orgMembership, orgResourceGrant, user } from '@/db/schema'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { createAdminTestApp } from '@/test-utils/admin-app'
 import { type ConsoleSpies, setupConsoleSpy } from '@/test-utils/console-spies'
@@ -13,9 +13,14 @@ import {
   fakeAcpNewSessionResult,
   startFakeAcpAgent,
 } from '@/test-utils/fake-acp-agent'
-import { grantTestAdmin } from '@/test-utils/identity'
-import { seedLocalGroup, seedScimConnection, seedScimGroup } from '@/test-utils/org-groups'
-import type { AdminOrgAgent } from '@shared/org-agents'
+import { grantTestAdmin, insertTestUsers } from '@/test-utils/identity'
+import { seedLocalGroup, seedScimConnection, seedScimGroup, seedScimMembership } from '@/test-utils/org-groups'
+import type {
+  AdminOrgAgent,
+  ConnectionOrgAgentGrant,
+  GroupOrgAgentGrant,
+  MemberOrgAgentAccess,
+} from '@shared/org-agents'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { and, eq, like } from 'drizzle-orm'
 
@@ -207,7 +212,7 @@ describe('/v1/admin/org-agents', () => {
     expect(kept.capabilitiesProbedAt?.toISOString()).toBe(checked.capabilitiesProbedAt!)
   })
 
-  it('diffs grants: one added, one removed, one kept', async () => {
+  it('applies a grant delta: one added, one removed, one kept', async () => {
     await makeAdmin()
     await seedLocalGroup(harness.db, 'group-keep')
     await seedLocalGroup(harness.db, 'group-drop')
@@ -223,7 +228,8 @@ describe('/v1/admin/org-agents', () => {
     const createdEvents = (await events('org_resource_grant.created')).length
 
     const response = await call('PATCH', `/${created.id}`, {
-      grants: [{ localGroupId: 'group-keep' }, { localGroupId: 'group-add' }],
+      addedGroups: [{ localGroupId: 'group-add' }, { localGroupId: 'group-keep' }],
+      removedGroups: [{ localGroupId: 'group-drop' }],
     })
     expect(response.status).toBe(200)
     const updated = (await response.json()) as AdminOrgAgent
@@ -260,36 +266,75 @@ describe('/v1/admin/org-agents', () => {
 
     const kept = await call('PATCH', `/${created.id}`, {
       name: 'Renamed',
-      grants: [{ identityConnectionId: 'conn', scimGroupId: 'scim-kept' }],
+      addedGroups: [{ identityConnectionId: 'conn', scimGroupId: 'scim-kept' }],
     })
     expect(kept.status).toBe(200)
 
     const added = await call('PATCH', `/${created.id}`, {
-      grants: [
-        { identityConnectionId: 'conn', scimGroupId: 'scim-kept' },
-        { identityConnectionId: 'conn', scimGroupId: 'scim-new' },
-      ],
+      addedGroups: [{ identityConnectionId: 'conn', scimGroupId: 'scim-new' }],
     })
     expect(added.status).toBe(404)
     expect(await errorCode(added)).toBe('SCIM_GROUP_NOT_FOUND')
 
-    const unknownLocal = await call('PATCH', `/${created.id}`, { grants: [{ localGroupId: 'missing' }] })
+    const unknownLocal = await call('PATCH', `/${created.id}`, { addedGroups: [{ localGroupId: 'missing' }] })
     expect(unknownLocal.status).toBe(404)
     expect(await errorCode(unknownLocal)).toBe('GROUP_NOT_FOUND')
     expect(await harness.db.select().from(orgResourceGrant)).toHaveLength(1)
   })
 
-  it('reports a grant two concurrent saves drop exactly once', async () => {
+  // PGlite runs these one after the other, so this shows `delete … returning` reporting a grant
+  // once, not the row lock; agents-races.test.ts shows the lock on real Postgres.
+  it('reports a grant two saves both drop exactly once', async () => {
     await makeAdmin()
     await seedLocalGroup(harness.db, 'group-a')
     await seedLocalGroup(harness.db, 'group-b')
     const created = await create({ name: 'Agent', grants: [{ localGroupId: 'group-a' }, { localGroupId: 'group-b' }] })
     const responses = await Promise.all([
-      call('PATCH', `/${created.id}`, { grants: [{ localGroupId: 'group-a' }] }),
-      call('PATCH', `/${created.id}`, { grants: [{ localGroupId: 'group-a' }] }),
+      call('PATCH', `/${created.id}`, { removedGroups: [{ localGroupId: 'group-b' }] }),
+      call('PATCH', `/${created.id}`, { removedGroups: [{ localGroupId: 'group-b' }] }),
     ])
     expect(responses.map((response) => response.status)).toEqual([200, 200])
     expect(await events('org_resource_grant.deleted')).toHaveLength(1)
+  })
+
+  it('leaves a grant another admin added since this one opened the agent', async () => {
+    await makeAdmin()
+    await seedLocalGroup(harness.db, 'group-a')
+    await seedLocalGroup(harness.db, 'group-b')
+    await seedLocalGroup(harness.db, 'group-c')
+    const created = await create({ name: 'Agent', grants: [{ localGroupId: 'group-a' }] })
+    // Admin B grants group-b; admin A, whose editor still shows only group-a, adds group-c.
+    await call('PATCH', `/${created.id}`, { addedGroups: [{ localGroupId: 'group-b' }] })
+    const response = await call('PATCH', `/${created.id}`, { addedGroups: [{ localGroupId: 'group-c' }] })
+    const updated = (await response.json()) as AdminOrgAgent
+    expect(updated.grants.map((grant) => (grant.target.kind === 'local_group' ? grant.target.groupId : ''))).toEqual(
+      expect.arrayContaining(['group-a', 'group-b', 'group-c']),
+    )
+    expect(await events('org_resource_grant.deleted')).toEqual([])
+  })
+
+  it('rolls the whole save back when a grant is refused', async () => {
+    await makeAdmin()
+    const created = await create({ name: 'Agent' })
+    const patched = await call('PATCH', `/${created.id}`, {
+      name: 'Renamed',
+      addedGroups: [{ localGroupId: 'missing' }],
+    })
+    expect(patched.status).toBe(404)
+    expect(await errorCode(patched)).toBe('GROUP_NOT_FOUND')
+    expect((await harness.db.select().from(orgAgent).where(eq(orgAgent.id, created.id)))[0].name).toBe('Agent')
+    expect(await events('org_agent.updated')).toEqual([])
+
+    const posted = await call('POST', '', {
+      name: 'Never',
+      url: `${agent.url}/never`,
+      category: 'sealed',
+      grants: [{ localGroupId: 'missing' }],
+    })
+    expect(posted.status).toBe(404)
+    expect(await harness.db.select().from(orgAgent)).toHaveLength(1)
+    expect(await events('org_agent.created')).toHaveLength(1)
+    expect(await events('org_resource_grant.created')).toEqual([])
   })
 
   it('removes softly: the grants stay, and the agent reads as gone', async () => {
@@ -347,5 +392,131 @@ describe('/v1/admin/org-agents', () => {
       .from(auditEvent)
       .where(and(eq(auditEvent.action, 'admin.access_denied'), like(auditEvent.actorId, userId)))
     expect(denials).toHaveLength(1)
+  })
+  describe('grant reads', () => {
+    const seedMember = async () => {
+      const memberId = crypto.randomUUID()
+      await insertTestUsers(harness.db, { id: memberId, name: 'Member', email: `${memberId}@example.com` })
+      const [membership] = await harness.db
+        .select({ id: orgMembership.id })
+        .from(orgMembership)
+        .where(eq(orgMembership.userId, memberId))
+      return { memberId, membershipId: membership.id }
+    }
+
+    const seedAgents = async (grants: { local: string[]; scim: [string, string][] }) => {
+      const created = await create({
+        name: 'Granted',
+        grants: [
+          ...grants.local.map((localGroupId) => ({ localGroupId })),
+          ...grants.scim.map(([identityConnectionId, scimGroupId]) => ({ identityConnectionId, scimGroupId })),
+        ],
+      })
+      await harness.db.insert(orgAgent).values({
+        id: 'haystack-agent',
+        orgId,
+        name: 'Pipeline',
+        url: 'wss://pipeline.test',
+        origin: 'deployment',
+        deploymentKey: 'pipeline',
+      })
+      return created
+    }
+
+    it("lists a local group's live agents", async () => {
+      await makeAdmin()
+      await seedLocalGroup(harness.db, 'group-a')
+      const granted = await seedAgents({ local: ['group-a'], scim: [] })
+      const removed = await create({ name: 'Removed', grants: [{ localGroupId: 'group-a' }] })
+      await call('DELETE', `/${removed.id}`)
+      const off = await create({ name: 'Off', grants: [{ localGroupId: 'group-a' }] })
+      await call('PATCH', `/${off.id}`, { enabled: false })
+
+      const local = (await (await call('GET', '/grants?localGroupId=group-a')).json()) as {
+        items: GroupOrgAgentGrant[]
+      }
+      expect(local.items).toEqual([{ grantId: expect.any(String), agent: { id: granted.id, name: 'Granted' } }])
+      expect((await call('GET', '/grants')).status).toBe(422)
+    })
+
+    it("lists every SCIM group's usable agents on a connection in one read", async () => {
+      await makeAdmin()
+      await seedScimConnection(harness.db, 'conn')
+      await seedScimConnection(harness.db, 'other')
+      for (const [connection, group] of [
+        ['conn', 'scim-a'],
+        ['conn', 'scim-b'],
+        ['other', 'scim-c'],
+      ] as const) {
+        await seedScimGroup(harness.db, connection, group)
+      }
+      const granted = await seedAgents({
+        local: [],
+        scim: [
+          ['conn', 'scim-a'],
+          ['conn', 'scim-b'],
+          ['other', 'scim-c'],
+        ],
+      })
+      const off = await create({ name: 'Off', grants: [{ identityConnectionId: 'conn', scimGroupId: 'scim-a' }] })
+      await call('PATCH', `/${off.id}`, { enabled: false })
+
+      const response = await call('GET', '/grants?identityConnectionId=conn')
+      expect(response.status).toBe(200)
+      const { items } = (await response.json()) as { items: ConnectionOrgAgentGrant[] }
+      expect(items).toEqual([
+        { grantId: expect.any(String), scimGroupId: 'scim-a', agent: { id: granted.id, name: 'Granted' } },
+        { grantId: expect.any(String), scimGroupId: 'scim-b', agent: { id: granted.id, name: 'Granted' } },
+      ])
+    })
+
+    it("lists a member's agents with where each comes from", async () => {
+      await makeAdmin()
+      const { memberId, membershipId } = await seedMember()
+      await seedLocalGroup(harness.db, 'group-a', [membershipId])
+      await seedScimConnection(harness.db, 'conn')
+      await seedScimMembership(harness.db, 'conn', memberId, 'scim-a')
+      const granted = await seedAgents({ local: ['group-a'], scim: [['conn', 'scim-a']] })
+
+      const response = await call('GET', `/member-access/${memberId}`)
+      expect(response.status).toBe(200)
+      const { items } = (await response.json()) as { items: MemberOrgAgentAccess[] }
+      expect(items).toEqual([
+        { agent: { id: 'haystack-agent', name: 'Pipeline', origin: 'deployment' }, sources: [{ kind: 'everyone' }] },
+        {
+          agent: { id: granted.id, name: 'Granted', origin: 'admin' },
+          sources: expect.arrayContaining([
+            { kind: 'local_group', groupId: 'group-a', name: 'group-a' },
+            { kind: 'scim_group', connectionId: 'conn', scimGroupId: 'scim-a', displayName: 'scim-a' },
+          ]),
+        },
+      ])
+    })
+
+    it("leaves turned-off agents out of a member's access, as the lister does", async () => {
+      await makeAdmin()
+      const { memberId, membershipId } = await seedMember()
+      await seedLocalGroup(harness.db, 'group-a', [membershipId])
+      // A granted admin agent and a deployment agent, both turned off, beside one that stays on.
+      await seedAgents({ local: ['group-a'], scim: [] })
+      await harness.db.update(orgAgent).set({ enabled: false })
+      const on = await create({ name: 'Still on', grants: [{ localGroupId: 'group-a' }] })
+      const { items } = (await (await call('GET', `/member-access/${memberId}`)).json()) as {
+        items: MemberOrgAgentAccess[]
+      }
+      expect(items.map((item) => item.agent.id)).toEqual([on.id])
+    })
+
+    it('gives a member without access no agents', async () => {
+      await makeAdmin()
+      const { memberId, membershipId } = await seedMember()
+      await seedLocalGroup(harness.db, 'group-a', [membershipId])
+      await seedAgents({ local: ['group-a'], scim: [] })
+      await harness.db.update(orgMembership).set({ blockedAt: new Date() }).where(eq(orgMembership.id, membershipId))
+      const { items } = (await (await call('GET', `/member-access/${memberId}`)).json()) as {
+        items: MemberOrgAgentAccess[]
+      }
+      expect(items).toEqual([])
+    })
   })
 })

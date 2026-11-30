@@ -50,7 +50,7 @@ const liveScimConnection = () =>
   )
 
 /** The local group, else a 404; a synced group's id is a 409, since only its IdP can change it. */
-const findGroup = async (database: QueryableDatabase, groupId: string) => {
+export const findGroup = async (database: QueryableDatabase, groupId: string) => {
   const [row] = await database
     .select()
     .from(localGroup)

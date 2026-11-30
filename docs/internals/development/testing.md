@@ -274,6 +274,7 @@ The Playwright suite in [`e2e/`](../../../e2e) covers what a unit test cannot: b
 | `min-version-gate` | `/min-version-gate\.spec\.ts$/`         | `http://localhost:1421` | Both the ungated OIDC pair and the gated pair on 1423/8004       |
 | `admin`            | `/\/admin-[^/]*\.spec\.ts$/`            | `http://localhost:1427` | Admin frontend + backend, two login-hint IdPs, fake provider     |
 | `admin-narrow`     | the same                                | `http://localhost:1427` | The same, in a 400 x 860 viewport                                |
+| `admin-policies`   | `/\/admin-[^/]*\.policies\.spec\.ts$/`  | `http://localhost:1427` | The admin stack, run alone after the other admin specs, serially |
 | `artifact`         | `/\/artifact-[^/]*\.spec\.ts$/`         | none                    | Playwright serves the host page at `https://artifact-host.test/` |
 
 Each anchor records a breakage:
@@ -281,11 +282,12 @@ Each anchor records a breakage:
 - `.spec.ts$` stops the non-spec files under `e2e/` (`helpers.ts`, `mock-saml-idp.ts`, `saml-test-certs.ts`) being collected as tests. A bare `/saml/` matched them and broke `playwright test --list` with "test file should not import test file".
 - The `artifact` pattern requires a leading `/` and forbids `/` inside the name, so it matches the _filename_, not a worktree directory containing `artifact-`.
 - Every other project ignores `admin-*.spec.ts` (`testIgnore`), so an admin spec runs only in `admin` and `admin-narrow`: once at desktop width and once at phone width.
+- A spec that changes an org-wide policy is named `admin-<area>.policies.spec.ts`. `admin` and `admin-narrow` ignore it, and only `admin-policies` runs it, one test at a time. The project exists only when asked for, with `E2E_POLICIES=true` or by naming it (`bunx playwright test --project=admin-policies`), so a plain full run leaves it out and turning a policy off never breaks an admin spec running beside it. Run it in its own invocation once the other admin specs are done. CI's last shard runs it once, after the sharded run, with `E2E_POLICIES=true`; `e2e:check-collected` loads the config both ways.
 - `min-version-gate` points `baseURL` at the **ungated** frontend on 1421 so `loginViaOidc` drives the run-normally, runtime-flip and header-coverage scenarios. Hard-block navigates to 1423 by absolute URL; exempt-route probes the gated backend on 8004 directly.
 
 ### What the Config Spins Up
 
-[`e2e/global-setup.ts`](../../../e2e/global-setup.ts) starts four mock identity providers, a mock DNS server and a fake model provider; the config declares ten web servers.
+[`e2e/global-setup.ts`](../../../e2e/global-setup.ts) starts four mock identity providers, a mock DNS server and a fake model provider; the config declares eleven web servers.
 
 | Component                 | Port   | Notes                                                                                                                                                                                                                                                                                                                            |
 | ------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -305,6 +307,7 @@ Each anchor records a breakage:
 | Consumer backend          | `8005` | `AUTH_MODE=consumer`, `NODE_ENV=test` for the fixed sign-in code                                                                                                                                                                                                                                                                 |
 | Admin frontend            | `1427` | `VITE_AUTH_MODE=sso`, pointed at the admin backend                                                                                                                                                                                                                                                                               |
 | Admin backend             | `8008` | `AUTH_MODE=oidc` on the admin env IdP, open sign-up, a bootstrap admin per project and worker, domain checks against the mock DNS (`TEST_DNS_SERVERS`, honoured only with `NODE_ENV=test`); its log is teed to `e2e/admin/backend.log`                                                                                           |
+| Fake ACP agent            | `9887` | [`backend/src/test-utils/fake-acp-agent.ts`](../../../backend/src/test-utils/fake-acp-agent.ts), run with `bun`; the admin Agents spec registers its `ws://127.0.0.1:9887/<name>` URLs, and it names each agent after the path                                                                                                   |
 
 - **The 800x band is deliberate.** 8002 is off :8000 so e2e doesn't collide with `make dev`. Locally a warm e2e backend is reused across runs (`reuseExistingServer: !isCI`), safe only because :8000 can never be the one reused.
 - **The gate needs its own backend.** Backend env is per-`webServer` and fixed for its life, so an out-of-date client cannot be simulated by flipping a variable mid-run.

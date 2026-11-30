@@ -8,7 +8,8 @@
  * - **Naming:** an admin spec is `e2e/admin-<area>.spec.ts`, at the top of `e2e/`. Only the `admin`
  *   (desktop) and `admin-narrow` (400 px) projects run it, against the admin stack in
  *   `playwright.config.ts`: Vite on 1427, an OIDC-mode backend on 8008, and two login-hint IdPs
- *   (`adminIdpUrls`).
+ *   (`adminIdpUrls`). A spec that changes an org-wide policy is `admin-<area>.policies.spec.ts`
+ *   instead, which only `admin-policies` runs, after the other two.
  * - **Shared org:** every admin spec, in every worker, runs against the same organization. Use unique
  *   names and emails (`uniqueEmail`, `uniqueName`), never assert global counts or list positions,
  *   and never remove a bootstrap admin, so break-glass never fires by accident.

@@ -34,6 +34,8 @@ if (import.meta.main) {
     (
       [
         ['playwright.config.ts'],
+        // The org policy specs' project exists only when asked for.
+        ['playwright.config.ts', { E2E_POLICIES: 'true' }],
         ['playwright.preview.config.ts'],
         ['playwright.extended.config.ts'],
         ['playwright.e2ee.config.ts'],

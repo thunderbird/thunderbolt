@@ -18,12 +18,12 @@
 import type { Agent as AcpSdkAgent, ClientSideConnection, Client } from '@agentclientprotocol/sdk'
 import { ClientSideConnection as ClientSideConnectionImpl } from '@agentclientprotocol/sdk'
 import { getClientInfo } from '@/lib/client-identity'
+import { acpProtocolVersion } from '@shared/acp-types'
 import type { AgentCapabilities } from '@/types/acp'
 import { adaptCapabilities } from './acp-adapter'
 import { openWebSocketTransport, type WebSocketFactory } from './transports/websocket'
 import type { AcpTransport } from './types'
 
-const protocolVersion = 1
 const defaultTimeoutMs = 10000
 
 /** Minimal client handler: the probe never drives a session, so session updates
@@ -102,7 +102,7 @@ export const testAcpConnection = async (opts: TestAcpConnectionOptions): Promise
 
     const response = await Promise.race([
       connection.initialize({
-        protocolVersion,
+        protocolVersion: acpProtocolVersion,
         clientInfo: getClientInfo(),
         clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
       }),

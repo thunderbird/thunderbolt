@@ -3,10 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { generateTestCert } from '@/test-utils/tls-cert'
 import {
   BlockedUrlError,
   createSafeFetch,
@@ -437,31 +434,6 @@ describe('createSafeFetch', () => {
   })
 })
 
-/** Generate a throwaway self-signed cert valid only for `hostname`, so no private key is committed
- *  (same approach as e2e/saml-test-certs.ts). */
-const generateCert = (hostname: string) => {
-  const dir = mkdtempSync(join(tmpdir(), 'pinned-tls-'))
-  const keyPath = join(dir, 'key.pem')
-  const certPath = join(dir, 'cert.pem')
-  try {
-    execFileSync(
-      'openssl',
-      ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', `/CN=${hostname}`].concat([
-        '-addext',
-        `subjectAltName=DNS:${hostname}`,
-        '-keyout',
-        keyPath,
-        '-out',
-        certPath,
-      ]),
-      { stdio: 'pipe' },
-    )
-    return { key: readFileSync(keyPath, 'utf-8'), cert: readFileSync(certPath, 'utf-8') }
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-}
-
 // A real TLS handshake, not a fetch stub: the assertions above only prove `tls.serverName`
 // is passed, so this guards against a Bun upgrade that stops honouring it for an IP URL
 // (Bun 1.4.1 already stopped deriving SNI from the Host header).
@@ -473,7 +445,7 @@ describe('createSafeFetch TLS handshake', () => {
 
   // Generated here rather than at collection time, so a missing or old openssl fails only this block.
   beforeAll(() => {
-    const generated = generateCert(hostname)
+    const generated = generateTestCert(hostname)
     cert = generated.cert
     server = Bun.serve({
       hostname: '127.0.0.1',

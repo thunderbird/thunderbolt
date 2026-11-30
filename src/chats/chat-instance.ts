@@ -25,6 +25,7 @@ import { resolveWebToolIntent, webBudgetExhaustedMessage } from '@/ai/turn-web-b
 import { updateChatThread as defaultUpdateChatThread } from '@/dal/chat-threads'
 import { getAllSkills as defaultGetAllSkills, getAvailableModels as defaultGetAvailableModels } from '@/dal'
 import { isAgentActive as defaultIsAgentActive } from '@/dal/agents'
+import { isOrgAgent, orgAgentTakesMemberSkills } from '@/dal/org-agents'
 import { isBuiltInAgent, isHostedAgent } from '@/defaults/agents'
 import { isModelReady } from '@/settings/models/model-policy'
 import { loadProjectContextForThread as defaultLoadProjectContext } from '@/projects/load-project-context'
@@ -483,9 +484,12 @@ export const createAgentRoutingFetch = (
 
     // Built-in re-resolves skill instructions itself (ai/fetch.ts); for ACP
     // agents we resolve here and fold them into the prompt via the adapter.
-    const skillInstructions = isBuiltInAgent(selectedAgent)
-      ? undefined
-      : await resolveAcpSkillInstructions(requestMessages)
+    // A sealed org agent takes no member skill, a forced `/slug` included.
+    const skillInstructions =
+      isBuiltInAgent(selectedAgent) ||
+      (isOrgAgent(selectedAgent) && !(await orgAgentTakesMemberSkills(getDb(), selectedAgent.id)))
+        ? undefined
+        : await resolveAcpSkillInstructions(requestMessages)
     // Same split for project context: built-in builds it in `ai/fetch.ts`, so
     // without this a chat in a project silently lost its instructions and
     // knowledge the moment it was answered by a remote or managed agent.

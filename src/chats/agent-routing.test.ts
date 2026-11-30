@@ -22,7 +22,8 @@ import { defaultSkillOfficeXlsx } from '@/defaults/skills'
 import { createSkill } from '@/dal/skills'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
-import { orgSkillsTable } from '@/db/tables'
+import { orgAgentsTable, orgSkillsTable } from '@/db/tables'
+import type { OrgAgentCategory } from '@shared/org-agents'
 import type { HttpClient } from '@/lib/http'
 import type { FetchFn } from '@/lib/proxy-fetch'
 import type { Agent, AgentAdapter, AgentAdapterContext } from '@/types/acp'
@@ -550,6 +551,49 @@ describe('createAgentRoutingFetch', () => {
     const [, ctx] = adapterFetch.mock.calls[0] as unknown as [unknown, { skillInstructions?: string[] }]
     expect(ctx.skillInstructions).toEqual(['Tell a cat joke.'])
   })
+
+  it.each([
+    ['sealed', undefined],
+    ['extensible', ['Tell a cat joke.']],
+  ] as [OrgAgentCategory, string[] | undefined][])(
+    'gives a %s org agent the forced skill instructions: %p',
+    async (category, expected) => {
+      await setupTestDatabase()
+      try {
+        resetStore()
+        const orgAgent: Agent = { ...remoteAgent, id: 'org-agent', isSystem: 1, orgCategory: 'extensible' }
+        await getDb().insert(orgAgentsTable).values({
+          id: orgAgent.id,
+          name: 'Org',
+          url: orgAgent.url!,
+          category,
+          type: 'remote-acp',
+        })
+        const { adapter, fetch: adapterFetch } = buildFakeAdapter(orgAgent)
+        const getAllSkills = mock(async () => [
+          { id: 's1', name: 'tell-a-joke', description: 'd', instruction: 'Tell a cat joke.', enabled: 1 },
+        ])
+        hydrateSessionWith('t-org-skill', orgAgent)
+
+        const customFetch = createAgentRoutingFetch('t-org-skill', saveMessages, httpClient, getProxyFetch, {
+          getAvailableModels: async () => useChatStore.getState().models,
+          getChatReasoningEffort: async () => undefined,
+          isAgentActive,
+          connectToAgent: mock(async () => adapter) as never,
+          getAllSkills: getAllSkills as never,
+          getDb,
+        })
+
+        const body = JSON.stringify({ messages: [{ role: 'user', parts: [{ type: 'text', text: '/tell-a-joke' }] }] })
+        await customFetch('/chat', { method: 'POST', body })
+
+        const [, ctx] = adapterFetch.mock.calls[0] as unknown as [unknown, { skillInstructions?: string[] }]
+        expect(ctx.skillInstructions).toEqual(expected)
+      } finally {
+        await teardownTestDatabase()
+      }
+    },
+  )
 
   it.each(['remote-acp', 'managed-http'] as const)(
     'keeps an Office skill token from a %s agent, which has no Office tool',

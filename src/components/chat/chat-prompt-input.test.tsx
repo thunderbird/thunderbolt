@@ -20,6 +20,7 @@ import { BrowserRouter } from 'react-router'
 import { useChatStore } from '@/chats/chat-store'
 import { setPendingPrompt, usePendingPromptStore } from '@/chats/pending-prompt-store'
 import { useAcpSessionStore } from '@/acp/session-state-store'
+import { useAgentCommandsStore } from '@/acp/agent-commands-store'
 import { sessionConfigKey } from '@/acp/session-config-store'
 import { useConfigStore } from '@/api/config-store'
 import { CreateItemProvider } from '@/components/create-item/context'
@@ -984,6 +985,89 @@ describe('ChatPromptInput', () => {
       })
       const sent = useChatStore.getState().sessions.get('thread-1')!.chatInstance.sendMessage as ReturnType<typeof mock>
       expect(sent.mock.calls[0][0].parts[0].text).toBe('/my-notes now')
+    })
+  })
+
+  describe('org agent category', () => {
+    const memberSkill = {
+      id: 'skill-1',
+      name: 'daily-brief',
+      label: 'Daily Brief',
+      description: 'Morning summary',
+      instruction: 'You are a daily brief assistant.',
+      enabled: 1,
+      pinnedOrder: null,
+      deletedAt: null,
+      defaultHash: null,
+      userId: null,
+    }
+    const fakeUseLibrarySkills: typeof import('@/skills/use-skills').useLibrarySkills = () => ({
+      skills: [memberSkill],
+      isLoading: false,
+      createSkill: async () => memberSkill,
+      updateSkill: async () => undefined,
+      softDeleteSkill: async () => undefined,
+    })
+    const fakeUseEnabledSkills: typeof import('@/skills/use-skills').useEnabledSkills = () => ({
+      isEnabled: () => true,
+      setEnabled: async () => undefined,
+    })
+
+    afterEach(() => {
+      useAgentCommandsStore.setState({ byAgentId: {} })
+      window.history.replaceState(null, '')
+    })
+
+    it.each([
+      ['sealed', false],
+      ['extensible', true],
+    ] as const)("with a %s org agent, offers the member's skills: %p", async (category, offered) => {
+      const { mockUseChat } = setupStore()
+      const orgAgent: Agent = { ...remoteAcpAgent, id: 'org-agent', isSystem: 1, userId: null, orgCategory: category }
+      useChatStore.getState().updateSession('thread-1', { selectedAgent: orgAgent })
+      useAgentCommandsStore.getState().setCommands('org-agent', [{ name: 'deploy', description: 'Ship it' }])
+      useConfigStore.setState({ config: {}, configLoaded: true })
+      window.history.replaceState({ usr: { runSkill: 'daily-brief' }, key: 'run', idx: 0 }, '')
+      const pinnedQuery = spyOn(skillHooks, 'usePinnedSkills').mockReturnValue({
+        pinned: [memberSkill],
+        pinnedSet: new Set([memberSkill.id]),
+        togglePin: async () => undefined,
+        reorderPins: async () => undefined,
+      })
+      try {
+        const ref = createRef<ChatPromptInputRef>()
+        render(
+          <ChatPromptInput
+            ref={ref}
+            useChat={mockUseChat}
+            useIsMobile={createMockUseIsMobile()}
+            useLibrarySkills={fakeUseLibrarySkills}
+            useEnabledSkills={fakeUseEnabledSkills}
+            useWarmAcpCommands={noWarmUp}
+          />,
+          { wrapper: TestWrapper },
+        )
+        await act(async () => {})
+        const textarea = screen.getByPlaceholderText('Ask me anything…') as HTMLTextAreaElement
+        // The starter chip a `runSkill` link adds lands only where the skills are offered.
+        expect(textarea.value.includes('Daily Brief')).toBe(offered)
+        // The request is consumed either way, so a later agent switch doesn't insert it.
+        expect((window.history.state as { usr?: { runSkill?: string } } | null)?.usr?.runSkill).toBeUndefined()
+        expect(screen.queryByLabelText('Add a skill') !== null).toBe(offered)
+
+        act(() => ref.current?.setInput('/'))
+        textarea.setSelectionRange(1, 1)
+        fireEvent.select(textarea)
+        const menu = screen.getByRole('listbox')
+        expect(within(menu).queryByText('/deploy')).not.toBeNull()
+        expect(within(menu).queryByText('Morning summary') !== null).toBe(offered)
+
+        act(() => ref.current?.setInput('run /daily-brief now'))
+        expect(document.querySelector('.skill-token') !== null).toBe(offered)
+      } finally {
+        cleanup()
+        pinnedQuery.mockRestore()
+      }
     })
   })
 

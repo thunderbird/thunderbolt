@@ -16,6 +16,8 @@ import { getClock } from '@/testing-library'
 import { useConfigStore } from '@/api/config-store'
 import { defaultSkillResearch, defaultSkillWeather } from '@/defaults/skills'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
+import { getDb } from '@/db/database'
+import { orgAgentsTable, orgSkillsTable } from '@/db/tables'
 import { skillsCapabilityMeta } from '@shared/agent-core/skills'
 import type {
   Agent as AcpSdkAgent,
@@ -289,6 +291,66 @@ describe('connectToAgent: skills in session metadata', () => {
       }
     },
   )
+})
+
+describe('connectToAgent: org agent category', () => {
+  const orgAgent: Agent = { ...remoteAgent, id: 'org-agent', isSystem: 1, userId: null, orgCategory: 'extensible' }
+
+  const seedOrgAgent = (category: 'sealed' | 'extensible') =>
+    getDb().insert(orgAgentsTable).values({
+      id: orgAgent.id,
+      name: 'Org',
+      url: orgAgent.url!,
+      category,
+      type: 'remote-acp',
+    })
+
+  const sessionSkills = async () => {
+    const { calls, FakeConnection, openTransport } = buildFakeAcpDeps({ capabilities: { skills: true } })
+    const adapter = await connectToAgent(
+      orgAgent,
+      { httpClient, getProxyFetch },
+      { openTransport, ClientSideConnection: FakeConnection as never, isAgentActive },
+    )
+    await adapter.fetch(promptInit('hi'), baseAdapterContext({ acpSessionId: null }))
+    return JSON.stringify(calls.newSession[0]?._meta ?? {})
+  }
+
+  beforeEach(setupTestDatabase)
+  afterEach(teardownTestDatabase)
+
+  it("gives an extensible org agent the member's skills", async () => {
+    await seedOrgAgent('extensible')
+    expect(await sessionSkills()).toContain(`"name":"${defaultSkillResearch.name}"`)
+  })
+
+  it('gives a sealed org agent none, whatever the agent object it was picked with says', async () => {
+    await seedOrgAgent('sealed')
+    const meta = await sessionSkills()
+    expect(meta).not.toContain(defaultSkillResearch.name)
+    expect(meta).not.toContain(defaultSkillWeather.name)
+  })
+
+  it('reads the category when the session starts, not when the agent was picked', async () => {
+    await seedOrgAgent('extensible')
+    const getSkills = mock(async () => [{ name: 'mine', description: 'd', instruction: 'i' }])
+    const { calls, FakeConnection, openTransport } = buildFakeAcpDeps({ capabilities: { skills: true } })
+    const adapter = await connectToAgent(
+      orgAgent,
+      { httpClient, getProxyFetch },
+      { openTransport, ClientSideConnection: FakeConnection as never, isAgentActive, getEnabledSkills: getSkills },
+    )
+    await getDb().update(orgAgentsTable).set({ category: 'sealed' })
+    await adapter.fetch(promptInit('hi'), baseAdapterContext({ acpSessionId: null }))
+    expect(JSON.stringify(calls.newSession[0]?._meta ?? {})).not.toContain('"name":"mine"')
+    expect(getSkills).not.toHaveBeenCalled()
+  })
+
+  it("reads only the member's own skills table for an extensible agent", async () => {
+    await seedOrgAgent('extensible')
+    await getDb().insert(orgSkillsTable).values({ id: 'org-skill', name: 'org-only-skill', instruction: 'Org.' })
+    expect(await sessionSkills()).not.toContain('org-only-skill')
+  })
 })
 
 describe('connectToAgent — remote-acp dispatch', () => {

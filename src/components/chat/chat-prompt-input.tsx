@@ -333,21 +333,25 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
         ),
       [officeSkillsUsable, storedSkills, orgSkills, selectedAgent],
     )
-    const librarySkillIds = useMemo(() => new Set(library.map(({ id }) => id)), [library])
+    // A sealed org agent takes none of the member's skills, so the composer offers none: no skills bar,
+    // no highlight, no skill rows in the slash menu. The agent's own commands stay.
+    const isSealedAgent = selectedAgent.orgCategory === 'sealed'
+    const offeredLibrary = useMemo(() => (isSealedAgent ? [] : library), [isSealedAgent, library])
+    const librarySkillIds = useMemo(() => new Set(offeredLibrary.map(({ id }) => id)), [offeredLibrary])
     const { isEnabled } = useEnabledSkills()
     // Minimal mode treats `/` as ordinary text: no popup, token resolution,
     // highlighting or token-aware editing (resolution is gated in
     // `resolveSkillTokenInstructions`).
     const minimalMode = useConfigCapability(selectMinimalMode)
     const configSettled = useConfigStore(selectConfigSettled)
-    const skillBySlug = useMemo(() => new Map(library.map((s) => [s.name, s])), [library])
+    const skillBySlug = useMemo(() => new Map(offeredLibrary.map((s) => [s.name, s])), [offeredLibrary])
     // Display-title → slug, for the whole library (disabled skills still
     // highlight as amber chips). The composer shows `/Daily Brief`; the model
     // and stored message get `/daily-brief` via send-time normalization.
-    const displayNameToSlug = useMemo(() => buildDisplayNameToSlug(library), [library])
+    const displayNameToSlug = useMemo(() => buildDisplayNameToSlug(offeredLibrary), [offeredLibrary])
     const enabledSlugs = useMemo(
-      () => new Set(library.filter((s) => isEnabled(s.id)).map((s) => s.name)),
-      [library, isEnabled],
+      () => new Set(offeredLibrary.filter((s) => isEnabled(s.id)).map((s) => s.name)),
+      [offeredLibrary, isEnabled],
     )
     const isValidSkillSlug = useCallback((slug: string) => enabledSlugs.has(slug), [enabledSlugs])
 
@@ -507,7 +511,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
       value: input,
       setValue: setInput,
       inputRef: textareaRef,
-      library,
+      library: offeredLibrary,
       isEnabled: isValidSkillSlug,
       agentCommands,
       enabled: !minimalMode,
@@ -577,6 +581,8 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
     // once during render and clear the state via `navigate(replace)` so
     // back/forward doesn't re-trigger; the ref guard keeps StrictMode's
     // double-render from inserting the token twice.
+    // A sealed agent takes no skill, so its request is consumed and dropped: kept, it would insert
+    // the chip later, once the member switches to another agent.
     const consumedRunSkillRef = useRef<string | null>(null)
     const runSkill = minimalMode ? undefined : (location.state as { runSkill?: string } | null)?.runSkill
     if (!runSkill) {
@@ -585,8 +591,11 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
       consumedRunSkillRef.current = runSkill
       // Defer setState until after render to avoid setState-in-render warnings.
       queueMicrotask(() => {
-        addSkillChip(runSkill)
         navigate(location.pathname, { replace: true, state: {} })
+        if (isSealedAgent) {
+          return
+        }
+        addSkillChip(runSkill)
         const resolved = skillBySlug.get(runSkill)
         if (resolved) {
           trackSkillEvent('skill_used', { via: 'settings-nav' })
@@ -626,7 +635,10 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
     // and the send-time resolver in `ai/fetch.ts` resolve tokens through the
     // same helper (`resolveSkillTokenSkills`), so a future change to
     // resolution semantics moves both surfaces together.
-    const enabledSkills = useMemo(() => library.filter((skill) => isEnabled(skill.id)), [library, isEnabled])
+    const enabledSkills = useMemo(
+      () => offeredLibrary.filter((skill) => isEnabled(skill.id)),
+      [offeredLibrary, isEnabled],
+    )
 
     // Estimate the token cost of resolved skill instructions and pending
     // quote passages so the overflow modal fires correctly when /name tokens
@@ -1081,7 +1093,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
           <div className="pointer-events-none absolute inset-x-0 bottom-full flex flex-col">
             {/* Pinning is a new-chat affordance. Unmount its queries once the
                 thread starts; the composer owns ongoing skill insertion. */}
-            {messages.length === 0 && (
+            {messages.length === 0 && !isSealedAgent && (
               <div className="pointer-events-auto pb-2">
                 <ChatSkillsBar
                   onAddToChat={handleAddChipFromBar}
@@ -1198,9 +1210,9 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
             // Empty + idle composer shows the voice-mode trigger in the send slot (swaps back to Send
             // once there's input); withheld in minimal mode and until config settles.
             emptyStateAction={minimalMode || !configSettled ? undefined : <VoiceModeButton onStart={voice.start} />}
-            // No overlay at all in minimal mode: its presence makes the textarea text transparent.
+            // No overlay in minimal mode or for a sealed agent: its presence makes the textarea text transparent.
             renderOverlay={
-              minimalMode
+              minimalMode || isSealedAgent
                 ? undefined
                 : (value) =>
                     renderHighlightedSkillTokens(value, classifySkill, {

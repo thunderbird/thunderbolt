@@ -455,6 +455,18 @@ longer gives keeps its sessions, as a removed system agent does: `chat_threads` 
 turning an agent off for a minute must not end its chats on every device. Sign-out and a 401 empty
 the local tables and dispose the adapters, and leave the sessions alone too.
 
+### Sealed and extensible
+
+An org agent's `category` decides what of the member's it gets, read fresh from `org_agents` when
+each session starts and on each turn, so an admin's change applies to the next session:
+
+- **Sealed:** none of the member's skills. No wire skills or fallback disclosure at session time
+  (`connect.ts`), no forced `/slug` instructions (`chat-instance.ts`), and the composer offers no
+  skills, skills bar or highlight; the agent's own commands stay in the slash menu.
+- **Extensible:** the member's own enabled skills, as any external ACP agent gets them. Org skills
+  are for the built-in agent only and never reach it.
+- Either way, no MCP servers: `session/new` always sends `mcpServers: []`.
+
 ### The save-time probe
 
 Registering an agent, a save that changes its URL, and "Check again" run `probeOrgAgent`

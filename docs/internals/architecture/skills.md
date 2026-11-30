@@ -258,6 +258,8 @@ A disabled Office skill is gone from all of these, and the tool's error hints do
 | External ACP agent without the capability       | `buildFallbackSkillDisclosure` injected into the session, every body inline |
 | CLI harness                                     | Reads the delivered definitions back off the same wire protocol             |
 | Standalone CLI                                  | No client to send any: empty list, no `## Skills` section at all            |
+| Sealed org agent                                | None: no metadata, no disclosure, no `/slug` instructions, nothing offered  |
+| Extensible org agent                            | As any external ACP agent, from the member's own `skills` table only        |
 
 Both wire paths live on [`shared/agent-core/skills.ts`](../../../shared/agent-core/skills.ts).
 

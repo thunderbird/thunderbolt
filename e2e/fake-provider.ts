@@ -53,6 +53,14 @@ export const slowReplyTrigger = 'qa:slow'
  */
 export const cutReplyTrigger = 'qa:cut'
 
+/**
+ * In an org skill's instruction: the reply is {@link orgSkillReply}, which shows the instruction reached the model,
+ * in the system prompt (the classic path) or in the last user turn (the Pi path).
+ */
+export const orgSkillMarker = 'e2e:org-skill-instruction'
+
+export const orgSkillReply = 'The organization skill reached the model.'
+
 type FakeProviderOptions = { delayMs?: number }
 
 const textPartSchema = z.object({ type: z.string(), text: z.string().optional() })
@@ -74,7 +82,10 @@ const contentSchema = z.union([
       toolResult: parts.find((part) => part.type === 'tool_result')?.content,
     })),
 ])
-const requestSchema = z.object({ messages: z.array(z.object({ role: z.string(), content: contentSchema })) })
+const requestSchema = z.object({
+  system: textSchema.optional(),
+  messages: z.array(z.object({ role: z.string(), content: contentSchema })),
+})
 
 type FakeRequest = z.infer<typeof requestSchema>
 
@@ -86,9 +97,13 @@ type ReplyPlan = { reply: string; chunkSize?: number; delayMs: number; cut: bool
 /**
  * How the reply streams when the last user turn reads `text`. Only that turn can opt into the expensive fixture or a
  * trigger; ordinary replies retain their original timing. The triggers match in any case, since a phone keyboard
- * capitalizes the first letter. `cutTexts` holds the texts already cut, so a retry of one gets the whole reply.
+ * capitalizes the first letter. `cutTexts` holds the texts already cut, so a retry of one gets the whole reply. The
+ * org skill marker answers from that turn or from the request's `system` text.
  */
-export const selectReply = (text: string, cutTexts: Set<string>): ReplyPlan => {
+export const selectReply = (text: string, cutTexts: Set<string>, system = ''): ReplyPlan => {
+  if (text.includes(orgSkillMarker) || system.includes(orgSkillMarker)) {
+    return { reply: orgSkillReply, delayMs: 150, cut: false }
+  }
   if (text === performanceStreamPrompt) {
     return { ...performanceStreamOptions, cut: false }
   }
@@ -289,8 +304,8 @@ const serveOpenAiCompatible = async (
 export const createFakeProvider = async (port: number, options: FakeProviderOptions = {}): Promise<Server> => {
   const cutTexts = new Set<string>()
   // A caller's fixed `delayMs` (a fast test) wins over the pace the fixture or a trigger asks for.
-  const planFor = (text = '') => {
-    const plan = selectReply(text, cutTexts)
+  const planFor = (text = '', system?: string) => {
+    const plan = selectReply(text, cutTexts, system)
     return { ...plan, delayMs: options.delayMs ?? plan.delayMs }
   }
   const server = createServer(async (req, res) => {
@@ -373,7 +388,7 @@ export const createFakeProvider = async (port: number, options: FakeProviderOpti
       return
     }
     writeEvent({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '', citations: [] } })
-    const finished = await streamReply(res, planFor(lastUserContent(request)?.text), (text) =>
+    const finished = await streamReply(res, planFor(lastUserContent(request)?.text, request.system), (text) =>
       writeEvent({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } }),
     )
     if (!finished) {

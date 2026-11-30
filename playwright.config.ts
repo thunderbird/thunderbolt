@@ -337,6 +337,9 @@ export default defineConfig({
         // Every email-code sign-in becomes a member, so specs can seed members without invitations.
         OPEN_SIGNUP_ENABLED: 'true',
         NODE_ENV: 'test',
+        // Members chat with the built-in agent through the fake provider, as on the consumer backend.
+        ANTHROPIC_API_KEY: 'e2e-fake-provider-key',
+        ANTHROPIC_BASE_URL: `http://localhost:${fakeProviderPort}`,
         BETTER_AUTH_URL: `http://localhost:${adminBackendPort}`,
         BETTER_AUTH_SECRET: 'e2e-test-secret-at-least-32-characters-long',
         APP_URL: `http://localhost:${adminVitePort}`,

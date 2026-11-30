@@ -13,6 +13,7 @@ bun.lock
 *.lock
 # Generated wasm-bindgen glue for the iroh ACP client (build artifact).
 src/acp/iroh/pkg
-crates/*/target# Audit harness output (gitignored in a11y/.gitignore).
+crates/*/target
+# Audit harness output (gitignored in a11y/.gitignore).
 a11y/.output
 a11y/report.md

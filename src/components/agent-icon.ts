@@ -20,13 +20,13 @@ const systemAgentIcons = new Map<string, ComponentType<{ className?: string }>>(
   ['sparkles', Sparkles],
 ])
 
+/** The logo beside an agent's name is decorative, like the lucide glyphs (aria-hidden), so it isn't read twice. */
+const DecorativeAppLogo = ({ className }: { className?: string }) => createElement(AppLogo, { className, alt: '' })
+
 /** Visual icon for each agent flavor: built-in (app logo), system/managed
  *  (the icon the deployment named, else server), remote (globe). Shared by the
  *  Settings agent list and the chat header selector so the two stay
  *  perceptually consistent. */
-/** The logo beside an agent's name is decorative, like the lucide glyphs (aria-hidden), so it isn't read twice. */
-const DecorativeAppLogo = ({ className }: { className?: string }) => createElement(AppLogo, { className, alt: '' })
-
 export const iconForAgent = (agent: Agent): ComponentType<{ className?: string }> => {
   if (agent.type === 'built-in') {
     return DecorativeAppLogo

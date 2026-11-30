@@ -19,10 +19,18 @@ import { PageSearch } from '@/components/ui/page-search'
 import { Switch } from '@/components/ui/switch'
 import type { McpServer } from '@/types'
 import { serverDisplayName, serverMatchesQuery } from './display'
-import { ProviderConnectionIcon } from './provider-connection-icon'
-import { getProviderDefinition } from '@/providers/registry'
+import { type ConnectionProviderId, ProviderConnectionIcon } from './provider-connection-icon'
+import { type ProviderDefinition, providerDefinitions } from '@/providers/registry'
 import type { ProviderConnection } from '@/providers/types'
 import type { Integration } from './types'
+
+/** What a provider row reads: a device connection, or one whose data comes from elsewhere (the org's). */
+export type ConnectionsListProvider = Pick<ProviderConnection, 'id' | 'name' | 'enabled' | 'connected'> & {
+  provider: ConnectionProviderId
+}
+
+/** What a server row reads. */
+export type ConnectionsListServer = Pick<McpServer, 'id' | 'name' | 'url' | 'type' | 'enabled'>
 
 /** Shared row shell for both integration and MCP-server rows. */
 const ConnectionRow = ({
@@ -110,7 +118,7 @@ const ServerRow = ({
   onEdit,
   onDelete,
 }: {
-  server: McpServer
+  server: ConnectionsListServer
   status: StatusState
   isActive: boolean
   onSelect: () => void
@@ -152,6 +160,33 @@ const ServerRow = ({
   )
 }
 
+/** A server the org manages: always on for the member, with no switch and no menu. */
+const OrgServerRow = ({
+  server,
+  status,
+  isActive,
+  onSelect,
+}: {
+  server: ConnectionsListServer
+  status: StatusState
+  isActive: boolean
+  onSelect: () => void
+}) => (
+  <li>
+    <ConnectionRow
+      title={serverDisplayName(server)}
+      leading={<StatusIndicator status={status} size="sm" />}
+      isActive={isActive}
+      onSelect={onSelect}
+      trailing={
+        <span className="rounded-full border border-border px-2 py-0.5 text-[length:var(--font-size-xs)] text-muted-foreground">
+          <Trans>Organization</Trans>
+        </span>
+      }
+    />
+  </li>
+)
+
 /**
  * Lists integrations and named provider connections, followed by MCP servers.
  * Selection opens details; the create action offers providers and MCP setup.
@@ -166,11 +201,15 @@ export const ConnectionsList = ({
   onEditProvider,
   onRemoveProvider,
   onRemoveIntegration,
-  integrations,
-  areIntegrationsReady,
+  integrations = [],
+  areIntegrationsReady = true,
   servers,
+  orgServers = [],
+  areOrgServersReady = true,
   areServersReady,
   serverStatus,
+  definitions = providerDefinitions,
+  emptyDescription,
   activeKey,
   onAdd,
   onSelectIntegration,
@@ -180,7 +219,7 @@ export const ConnectionsList = ({
   onEditServer,
   onDeleteServer,
 }: {
-  aiProviders: ProviderConnection[]
+  aiProviders: ConnectionsListProvider[]
   areProvidersReady: boolean
   onToggleProvider: (id: string, enabled: boolean) => void
   isProviderTogglePending: boolean
@@ -188,22 +227,30 @@ export const ConnectionsList = ({
   onSelectProvider: (id: string) => void
   onEditProvider: (id: string) => void
   onRemoveProvider: (id: string) => void
-  onRemoveIntegration: (id: string) => void
-  integrations: Integration[]
+  onRemoveIntegration?: (id: string) => void
+  integrations?: Integration[]
   /** True once the async sources behind the integrations' enabled state have
    *  resolved — used to remount the rows so their switches render directly in
    *  the loaded position instead of animating off→on. */
-  areIntegrationsReady: boolean
-  servers: McpServer[]
+  areIntegrationsReady?: boolean
+  servers: ConnectionsListServer[]
+  /** Servers the org manages, shown read-only with an "Organization" label. Opened like any server. */
+  orgServers?: ConnectionsListServer[]
+  /** Whether `orgServers` has loaded, so the empty state waits for it. */
+  areOrgServersReady?: boolean
   areServersReady: boolean
   /** Live connection state for a server row's status dot. */
-  serverStatus: (server: McpServer) => StatusState
+  serverStatus: (server: ConnectionsListServer) => StatusState
+  /** The providers rows are named after. Defaults to the device's registry. */
+  definitions?: readonly ProviderDefinition<string>[]
+  /** The empty state's description. Defaults to the member copy. */
+  emptyDescription?: string
   /** `integration:<id>` / `server:<id>` of the row whose detail panel is open, or null. */
   activeKey: string | null
   onAdd: () => void
-  onSelectIntegration: (id: string) => void
+  onSelectIntegration?: (id: string) => void
   onSelectServer: (id: string) => void
-  onToggleIntegration: (integration: Integration, next: boolean) => void
+  onToggleIntegration?: (integration: Integration, next: boolean) => void
   onToggleServer: (id: string, next: boolean) => void
   onEditServer: (id: string) => void
   onDeleteServer: (id: string) => void
@@ -212,27 +259,34 @@ export const ConnectionsList = ({
   const [search, setSearch] = useState('')
   const query = search.trim()
 
-  const { filteredIntegrations, filteredServers } = useMemo(() => {
+  const { filteredIntegrations, filteredServers, filteredOrgServers } = useMemo(() => {
     const needle = query.toLowerCase()
     return {
       filteredIntegrations: integrations.filter((i) => !query || i.name.toLowerCase().includes(needle)),
       filteredServers: servers.filter((s) => serverMatchesQuery(s, query)),
+      filteredOrgServers: orgServers.filter((s) => serverMatchesQuery(s, query)),
     }
-  }, [integrations, servers, query])
+  }, [integrations, servers, orgServers, query])
 
+  const providerName = (id: string) => definitions.find((definition) => definition.id === id)?.name ?? id
   const filteredProviders = aiProviders.filter((provider) =>
-    `${provider.name} ${getProviderDefinition(provider.provider).name}`.toLowerCase().includes(query.toLowerCase()),
+    `${provider.name} ${providerName(provider.provider)}`.toLowerCase().includes(query.toLowerCase()),
   )
 
   const nothingMatches =
-    filteredProviders.length === 0 && filteredIntegrations.length === 0 && filteredServers.length === 0
+    filteredProviders.length === 0 &&
+    filteredIntegrations.length === 0 &&
+    filteredServers.length === 0 &&
+    filteredOrgServers.length === 0
   const isEmpty =
     areProvidersReady &&
     areIntegrationsReady &&
     areServersReady &&
+    areOrgServersReady &&
     aiProviders.length === 0 &&
     integrations.length === 0 &&
-    servers.length === 0
+    servers.length === 0 &&
+    orgServers.length === 0
 
   // md:min-w mirrors the skills/agents/models pages: once the detail aside
   // squeezes the list to this floor, the column stops sliding and tucks under
@@ -265,12 +319,12 @@ export const ConnectionsList = ({
                     integration={integration}
                     onRemove={
                       integration.provider !== 'thunderbolt-pro' && integration.isConnected
-                        ? () => onRemoveIntegration(integration.id)
+                        ? () => onRemoveIntegration?.(integration.id)
                         : undefined
                     }
                     isActive={activeKey === `integration:${integration.id}`}
-                    onSelect={() => onSelectIntegration(integration.id)}
-                    onToggleEnabled={(next) => onToggleIntegration(integration, next)}
+                    onSelect={() => onSelectIntegration?.(integration.id)}
+                    onToggleEnabled={(next) => onToggleIntegration?.(integration, next)}
                   />
                 ),
               })),
@@ -315,6 +369,18 @@ export const ConnectionsList = ({
                   />
                 ),
               })),
+              ...filteredOrgServers.map((server) => ({
+                name: serverDisplayName(server),
+                row: (
+                  <OrgServerRow
+                    key={server.id}
+                    server={server}
+                    status={serverStatus(server)}
+                    isActive={activeKey === `server:${server.id}`}
+                    onSelect={() => onSelectServer(server.id)}
+                  />
+                ),
+              })),
             ]
               .sort((a, b) => a.name.localeCompare(b.name, i18n.locale, { sensitivity: 'base' }))
               .map(({ row }) => row)}
@@ -325,7 +391,9 @@ export const ConnectionsList = ({
           <EmptyState
             icon={Plug}
             title={t`No connections yet`}
-            description={t`Connect providers, accounts, or MCP servers to use their models and tools.`}
+            description={
+              emptyDescription ?? t`Connect providers, accounts, or MCP servers to use their models and tools.`
+            }
             action={
               <Button variant="outline" onClick={onAdd}>
                 <Plus />

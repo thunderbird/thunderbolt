@@ -161,3 +161,58 @@ describe('ConnectionsList empty state', () => {
     },
   )
 })
+
+describe('ConnectionsList org servers', () => {
+  const orgServer = {
+    id: 'org-1',
+    name: 'Company docs',
+    type: 'http' as const,
+    url: 'https://docs.example/mcp',
+    enabled: 1,
+  }
+
+  it('shows an org server read-only: its label, no switch and no menu', () => {
+    const { props } = renderList({ servers: [server], orgServers: [orgServer] })
+    const row = screen.getByRole('button', { name: 'Open Company docs' })
+    expect(screen.getByText('Organization')).toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name: 'Disable Company docs' })).not.toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Disable Team tools' })).toBeInTheDocument()
+    fireEvent.contextMenu(row)
+    expect(screen.queryByRole('menuitem')).not.toBeInTheDocument()
+    fireEvent.click(row)
+    expect(props.onSelectServer).toHaveBeenCalledWith('org-1')
+  })
+
+  it('finds an org server by search', async () => {
+    renderList({ servers: [server], orgServers: [orgServer] })
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    fireEvent.change(screen.getByPlaceholderText('Search connections'), { target: { value: 'company' } })
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    expect(screen.getByRole('button', { name: 'Open Company docs' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Open Team tools' })).not.toBeInTheDocument()
+  })
+
+  it('waits for the org servers before showing an empty state', () => {
+    renderList({ areOrgServersReady: false })
+    expect(screen.queryByRole('heading', { name: 'No connections yet' })).not.toBeInTheDocument()
+  })
+
+  it('treats a list with only org servers as populated', () => {
+    renderList({ orgServers: [orgServer] })
+    expect(screen.getByRole('button', { name: 'Open Company docs' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'No connections yet' })).not.toBeInTheDocument()
+  })
+
+  it('names provider rows from the definitions it is given, and shows a given empty description', () => {
+    renderList({ emptyDescription: 'Add a connection for every member.' })
+    expect(screen.getByText('Add a connection for every member.')).toBeInTheDocument()
+    cleanup()
+    renderList({
+      aiProviders: [{ id: 'fw', provider: 'fireworks', name: 'Prod', enabled: 1, connected: true }],
+      definitions: [{ id: 'fireworks', name: 'Fireworks', capabilities: ['models'], oauth: false, requiresUrl: false }],
+    })
+    expect(screen.getByRole('button', { name: 'Open Prod' })).toBeInTheDocument()
+  })
+})

@@ -6,21 +6,30 @@ import { Trans } from '@lingui/react/macro'
 import { Check } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
-import { getProviderDefinition } from '@/providers/registry'
-import type { ProviderConnection } from '@/providers/types'
-import { ProviderConnectionIcon } from './provider-connection-icon'
+import { getProviderDefinition, type ProviderDefinition } from '@/providers/registry'
+import type { ProviderConnection, ProviderType } from '@/providers/types'
+import { type ConnectionProviderId, ProviderConnectionIcon } from './provider-connection-icon'
+
+/** What the summary reads of a connection, whose provider is `Id`. */
+type SummaryConnection<Id extends ConnectionProviderId> = Pick<ProviderConnection, 'url'> &
+  Partial<Pick<ProviderConnection, 'authMethod' | 'connected' | 'needsConsent'>> & { provider: Id }
+
+/** A device connection, named from the registry, or one the registry doesn't hold, with its definition. */
+type SummarySource =
+  | { connection: SummaryConnection<ProviderType>; definition?: undefined }
+  | { connection: SummaryConnection<ConnectionProviderId>; definition: ProviderDefinition<ConnectionProviderId> }
 
 /** Shared saved-connection summary; only OAuth sign-ins carry an authorization check. */
 export const ProviderConnectionSummary = ({
-  connection,
   onAddApiKey,
   children,
-}: {
-  connection: ProviderConnection
+  ...source
+}: SummarySource & {
   onAddApiKey?: () => void
   children?: ReactNode
 }) => {
-  const definition = getProviderDefinition(connection.provider)
+  const { connection } = source
+  const definition = source.definition ? source.definition : getProviderDefinition(source.connection.provider)
   const name = connection.provider === 'openai' && connection.authMethod === 'oauth' ? 'ChatGPT' : definition.name
   const oauth = connection.authMethod === 'oauth'
   const signedIn = oauth && (connection.connected || connection.needsConsent)

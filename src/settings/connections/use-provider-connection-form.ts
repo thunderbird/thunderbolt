@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { useEffect, useReducer, useRef } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 import { useLingui } from '@lingui/react/macro'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useDatabase } from '@/contexts'
@@ -19,12 +19,74 @@ import { canConnectChatGPT } from '@/providers/chatgpt-auth'
 import { useChatStore } from '@/chats/chat-store'
 import { loadOtariSearchStatus } from '@/integrations/otari-search/capabilities'
 import { useSearchProviderStore } from '@/stores/search-provider-store'
-import { getProviderDefinition } from '@/providers/registry'
+import { getProviderDefinition, type ProviderDefinition } from '@/providers/registry'
 import type { ProviderAuthMethod, ProviderConnection, ProviderType, OAuthProviderType } from '@/providers/types'
 import type { useProviderAuthorization } from '@/providers/use-provider-authorization'
+import type { ConnectionProviderId } from './provider-connection-icon'
 
 type FormState = { name: string; authMethod: ProviderAuthMethod; url: string; apiKey: string; customUrl: boolean }
 type FormAction = { [Key in keyof FormState]: { field: Key; value: FormState[Key] } }[keyof FormState]
+
+/** What the fields read of a saved connection: a device one, or one stored elsewhere (the org's). */
+type ProviderConnectionFieldsSource = {
+  name: string
+  url: string | null
+  authMethod?: ProviderAuthMethod | null
+}
+
+/**
+ * The provider form's field state and its validity, with no save: the caller owns where the
+ * connection is stored. A new key is required unless the provider is `custom`, the method is
+ * OAuth, or an edit leaves the credentials alone. Changes are judged against the connection as the
+ * form opened with it, so a refetch mid-edit can't make the form resend another edit's values.
+ */
+export const useProviderConnectionFields = ({
+  definition,
+  connection,
+  initialAuthMethod,
+  mode = 'connect',
+}: {
+  definition: ProviderDefinition<ConnectionProviderId>
+  connection?: ProviderConnectionFieldsSource
+  initialAuthMethod?: ProviderAuthMethod
+  mode?: 'connect' | 'edit'
+}) => {
+  const [opened] = useState(connection)
+  const [state, dispatch] = useReducer(
+    (state: FormState, action: FormAction): FormState => ({ ...state, [action.field]: action.value }),
+    {
+      name: opened?.name ?? definition.name,
+      authMethod:
+        opened?.authMethod ??
+        initialAuthMethod ??
+        (definition.oauth && (definition.id !== 'openai' || canConnectChatGPT()) ? 'oauth' : 'api_key'),
+      url: opened?.url ?? definition.defaultUrl ?? '',
+      apiKey: '',
+      customUrl: Boolean(opened?.url && opened.url !== definition.defaultUrl),
+    },
+  )
+  const editing = mode === 'edit'
+  const oauthLocked = editing && opened?.authMethod === 'oauth'
+  const urlChanged = state.url.trim() !== (opened?.url ?? definition.defaultUrl ?? '')
+  const credentialsChanged = !editing || (!oauthLocked && (Boolean(state.apiKey.trim()) || urlChanged))
+  const valid =
+    Boolean(state.name.trim()) &&
+    (!definition.requiresUrl || Boolean(state.url.trim())) &&
+    (!credentialsChanged ||
+      state.authMethod === 'oauth' ||
+      definition.id === 'custom' ||
+      Boolean(state.apiKey.trim())) &&
+    (!editing || state.name.trim() !== opened?.name || credentialsChanged)
+  return { ...state, dispatch, editing, oauthLocked, urlChanged, credentialsChanged, valid }
+}
+
+/** What the form view renders from: the fields, plus the caller's save state. */
+export type ProviderConnectionFormState = ReturnType<typeof useProviderConnectionFields> & {
+  definition: ProviderDefinition<ConnectionProviderId>
+  busy: boolean
+  submit: () => void
+  error: string | null | undefined
+}
 
 /** Keeps new credentials only in the form until the connection DAL stores them locally. */
 export const useProviderConnectionForm = ({
@@ -51,23 +113,8 @@ export const useProviderConnectionForm = ({
   const definition = getProviderDefinition(provider)
   const pending = useRef<ReturnType<typeof createIdentityController> | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
-  const [state, dispatch] = useReducer(
-    (state: FormState, action: FormAction): FormState => ({ ...state, [action.field]: action.value }),
-    {
-      name: connection?.name ?? definition.name,
-      authMethod:
-        connection?.authMethod ??
-        initialAuthMethod ??
-        (definition.oauth && (provider !== 'openai' || canConnectChatGPT()) ? 'oauth' : 'api_key'),
-      url: connection?.url ?? definition.defaultUrl ?? '',
-      apiKey: '',
-      customUrl: Boolean(connection?.url && connection.url !== definition.defaultUrl),
-    },
-  )
-  const editing = mode === 'edit'
-  const oauthLocked = editing && connection?.authMethod === 'oauth'
-  const urlChanged = state.url.trim() !== (connection?.url ?? definition.defaultUrl ?? '')
-  const credentialsChanged = !editing || (!oauthLocked && (Boolean(state.apiKey.trim()) || urlChanged))
+  const state = useProviderConnectionFields({ definition, connection, initialAuthMethod, mode })
+  const { editing, credentialsChanged } = state
   const mutation = useMutation({
     mutationFn: async (controller: ReturnType<typeof createIdentityController>) => {
       if (editing && !credentialsChanged) {
@@ -142,13 +189,8 @@ export const useProviderConnectionForm = ({
     },
   })
   const busy = mutation.isPending || authorization.isPending
-  const valid =
-    Boolean(state.name.trim()) &&
-    (!definition.requiresUrl || Boolean(state.url.trim())) &&
-    (!credentialsChanged || state.authMethod === 'oauth' || provider === 'custom' || Boolean(state.apiKey.trim())) &&
-    (!editing || state.name.trim() !== connection?.name || credentialsChanged)
   const submit = () => {
-    if (!valid || busy || pending.current) {
+    if (!state.valid || busy || pending.current) {
       return
     }
     if (!editing && state.authMethod === 'oauth' && definition.oauth) {
@@ -167,12 +209,7 @@ export const useProviderConnectionForm = ({
   return {
     ...state,
     definition,
-    editing,
-    oauthLocked,
-    urlChanged,
     busy,
-    valid,
-    dispatch,
     submit,
     error: mutation.isError ? t`Could not save the connection. Try again.` : authorization.error,
   }

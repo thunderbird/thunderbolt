@@ -5,8 +5,9 @@
 import { defaultOtariOrigin, getOtariEndpoints } from '@/lib/otari-auth'
 import type { ProviderCapability, ProviderType } from './types'
 
-export type ProviderDefinition = {
-  id: ProviderType
+/** A provider a connection form or picker offers. `Id` widens for lists the device's registry doesn't hold (the org's). */
+export type ProviderDefinition<Id extends string = ProviderType> = {
+  id: Id
   name: string
   capabilities: readonly ProviderCapability[]
   oauth: boolean

@@ -104,16 +104,21 @@ const testResultPanels: Record<
  * (the `DetailPanel` shell provides the title + close). All state and handlers
  * live in the page (`ConnectionsPage`) — this component is the ported dialog
  * body from the old MCP Servers page, extended with the stored-credential
- * affordances (masked bearer placeholder + "Clear saved credential").
+ * affordances (masked bearer placeholder + "Clear saved credential"). JSON import, Add & Authorize
+ * and the iroh pairing panel render only when their props are passed.
  */
 export const McpServerForm = ({
   form,
-  mode,
+  mode = 'simple',
   onModeChange,
-  jsonText,
+  jsonText = '',
   onJsonTextChange,
   errorPanel,
   appNodeId,
+  allowJsonImport = true,
+  urlHint,
+  transportHint,
+  hideTokenField = false,
   urlValidation,
   isUrlReady,
   isSaveReady,
@@ -130,27 +135,35 @@ export const McpServerForm = ({
   onUrlKeyDown,
 }: {
   form: UseAddServerFormResult
-  mode: AddServerMode
-  onModeChange: (mode: AddServerMode) => void
-  jsonText: string
-  onJsonTextChange: (value: string) => void
+  mode?: AddServerMode
+  onModeChange?: (mode: AddServerMode) => void
+  jsonText?: string
+  onJsonTextChange?: (value: string) => void
   /** The single form-scoped error (import / save / authorization), pre-labeled. */
   errorPanel: { title: string; body: string } | null
-  appNodeId: ComponentProps<typeof IrohPairingPanel>['appNodeId']
+  appNodeId?: ComponentProps<typeof IrohPairingPanel>['appNodeId']
+  /** Offer the Advanced (JSON) import mode. */
+  allowJsonImport?: boolean
+  /** Under the URL field. Defaults to the iroh ticket hint. */
+  urlHint?: ReactNode
+  /** Under the Transport select. */
+  transportHint?: ReactNode
+  /** Hide the credential field, for a server that may not take one. */
+  hideTokenField?: boolean
   urlValidation: ReturnType<typeof validateMcpServerUrl> | null
   isUrlReady: boolean
   isSaveReady: boolean
   /** True when the edit can save without a fresh successful probe. */
   isEditProbeWaived: boolean
-  isAddAuthorizePending: boolean
+  isAddAuthorizePending?: boolean
   isSavePending: boolean
-  isImportPending: boolean
+  isImportPending?: boolean
   onBack?: () => void
   onCancel: () => void
   onAddServer: () => void
   onUpdateServer: () => void
-  onImportConfig: () => void
-  onAddAndAuthorize: () => void
+  onImportConfig?: () => void
+  onAddAndAuthorize?: () => void
   onUrlKeyDown: (e: KeyboardEvent) => void
 }) => {
   const { i18n, t } = useLingui()
@@ -194,7 +207,7 @@ export const McpServerForm = ({
         </Button>
       )
     }
-    if (mode === 'advanced') {
+    if (mode === 'advanced' && onImportConfig) {
       return (
         <Button
           onClick={onImportConfig}
@@ -206,7 +219,7 @@ export const McpServerForm = ({
         </Button>
       )
     }
-    if (!isIroh && testResult.kind === 'needs-oauth') {
+    if (!isIroh && testResult.kind === 'needs-oauth' && onAddAndAuthorize) {
       return (
         <Button
           onClick={onAddAndAuthorize}
@@ -234,7 +247,7 @@ export const McpServerForm = ({
   return (
     <div className="flex flex-1 flex-col">
       {/* Advanced (JSON) is bulk-import only — irrelevant when editing a single server. */}
-      {!form.editingServerId && (
+      {!form.editingServerId && allowJsonImport && onModeChange && (
         <ToggleGroup
           type="single"
           variant="outline"
@@ -257,7 +270,7 @@ export const McpServerForm = ({
       )}
 
       <div className="flex-1">
-        {mode === 'simple' ? (
+        {mode === 'simple' || !onJsonTextChange ? (
           <div className="grid grid-cols-1 gap-4 pt-4 pb-2 md:pb-5">
             <div className="grid grid-cols-1 gap-2">
               <Label htmlFor="name">
@@ -292,17 +305,19 @@ export const McpServerForm = ({
                 <p className="text-[length:var(--font-size-xs)] text-destructive">{i18n._(urlValidation.reason)}</p>
               )}
               <p className="text-[length:var(--font-size-xs)] text-muted-foreground">
-                <Trans>
-                  A URL, or paste an iroh ticket from your bridge for a peer-to-peer connection (a bare NodeId works
-                  only if the peer is discoverable).
-                </Trans>
+                {urlHint ?? (
+                  <Trans>
+                    A URL, or paste an iroh ticket from your bridge for a peer-to-peer connection (a bare NodeId works
+                    only if the peer is discoverable).
+                  </Trans>
+                )}
               </p>
             </div>
 
             {/* iroh dials a peer bridge by NodeId/ticket — no transport
                 Select, credential, or probe (the link is encrypted and
                 allowlist-gated, verified on first use). */}
-            {isIroh ? (
+            {isIroh && appNodeId ? (
               <IrohPairingPanel appNodeId={appNodeId} />
             ) : (
               <>
@@ -322,46 +337,53 @@ export const McpServerForm = ({
                       <SelectItem value="sse">SSE</SelectItem>
                     </SelectContent>
                   </Select>
+                  {transportHint && (
+                    <p className="text-[length:var(--font-size-xs)] text-muted-foreground">{transportHint}</p>
+                  )}
                 </div>
 
-                <div className="grid grid-cols-1 gap-2">
-                  <Label htmlFor="token">
-                    <Trans>Credential (optional)</Trans>
-                  </Label>
-                  <Input
-                    id="token"
-                    type="password"
-                    placeholder={
-                      form.hasStoredBearerToken && !form.isClearingStoredToken
-                        ? '••••••••••••••••'
-                        : t`Bearer token or API key`
-                    }
-                    value={newServerToken}
-                    onChange={(e) => form.changeToken(e.target.value)}
-                  />
-                  {form.hasStoredBearerToken && !newServerToken && (
-                    <Button type="button" variant="ghost" className="mt-1" onClick={form.toggleClearStoredToken}>
-                      {form.isClearingStoredToken ? (
-                        <Trans>Keep saved credential</Trans>
-                      ) : (
-                        <Trans>Clear saved credential</Trans>
-                      )}
-                    </Button>
-                  )}
-                  {form.isStoredCredentialLeftBehind && (
-                    <p className="text-[length:var(--font-size-xs)] text-muted-foreground">
-                      {form.isOAuthEdit ? (
-                        <Trans>
-                          The saved authorization only works with the previous URL. Authorize again after saving.
-                        </Trans>
-                      ) : (
-                        <Trans>
-                          The saved credential is only sent to the URL it was saved for. Enter it again to use this URL.
-                        </Trans>
-                      )}
-                    </p>
-                  )}
-                </div>
+                {!hideTokenField && (
+                  <div className="grid grid-cols-1 gap-2">
+                    <Label htmlFor="token">
+                      <Trans>Credential (optional)</Trans>
+                    </Label>
+                    <Input
+                      id="token"
+                      type="password"
+                      autoComplete="off"
+                      placeholder={
+                        form.hasStoredBearerToken && !form.isClearingStoredToken
+                          ? '••••••••••••••••'
+                          : t`Bearer token or API key`
+                      }
+                      value={newServerToken}
+                      onChange={(e) => form.changeToken(e.target.value)}
+                    />
+                    {form.hasStoredBearerToken && !newServerToken && (
+                      <Button type="button" variant="ghost" className="mt-1" onClick={form.toggleClearStoredToken}>
+                        {form.isClearingStoredToken ? (
+                          <Trans>Keep saved credential</Trans>
+                        ) : (
+                          <Trans>Clear saved credential</Trans>
+                        )}
+                      </Button>
+                    )}
+                    {form.isStoredCredentialLeftBehind && (
+                      <p className="text-[length:var(--font-size-xs)] text-muted-foreground">
+                        {form.isOAuthEdit ? (
+                          <Trans>
+                            The saved authorization only works with the previous URL. Authorize again after saving.
+                          </Trans>
+                        ) : (
+                          <Trans>
+                            The saved credential is only sent to the URL it was saved for. Enter it again to use this
+                            URL.
+                          </Trans>
+                        )}
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 {isUrlReady && (
                   <Button onClick={testConnection} disabled={isTestingConnection} variant="outline" className="w-full">
@@ -441,7 +463,7 @@ export const McpServerForm = ({
 
       <FormFooter className={onBack ? 'items-center justify-between' : undefined}>
         {onBack ? (
-          <BackButton onClick={onBack} />
+          <BackButton onClick={onBack} disabled={isSavePending} />
         ) : (
           <ResponsiveModalCancel onClick={onCancel}>
             <Trans>Cancel</Trans>

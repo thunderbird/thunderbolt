@@ -54,7 +54,7 @@ import { getProviderDefinition } from '@/providers/registry'
 import { ProviderConnectionDetail } from './provider-connection-detail'
 import { ProviderConnectionForm } from './provider-connection-form'
 import { NewConnectionPicker } from './new-connection-picker'
-import { ConnectionsList } from './connections-list'
+import { ConnectionsList, type ConnectionsListServer } from './connections-list'
 import { IntegrationDetail } from './integration-detail'
 import { McpServerDetail } from './mcp-server-detail'
 import { McpServerForm } from './mcp-server-form'
@@ -259,7 +259,7 @@ const ConnectionsPage = ({
   /** The live provider connection for a stored server row, when one exists. */
   const connectionFor = (serverId: string) => mcpServers.find((s) => s.id === serverId)
 
-  const getConnectionStatus = (server: McpServer): 'connected' | 'connecting' | 'disconnected' => {
+  const getConnectionStatus = (server: ConnectionsListServer): 'connected' | 'connecting' | 'disconnected' => {
     if (server.enabled !== 1) {
       return 'disconnected'
     }
@@ -333,7 +333,7 @@ const ConnectionsPage = ({
    * server, `needs-auth` for an oauth/no-cred 401 or a failed refresh, and `null`
    * (generic connection error) for a rejected bearer token.
    */
-  const getOAuthCardState = (server: McpServer): OAuthCardState | { phase: 'authorized' } | null => {
+  const getOAuthCardState = (server: ConnectionsListServer): OAuthCardState | { phase: 'authorized' } | null => {
     const explicit = cardStateFor(server.id)
     if (explicit) {
       return explicit
@@ -356,13 +356,13 @@ const ConnectionsPage = ({
 
   /** A genuine connection failure: enabled, not connected, has an error, and
    *  not an OAuth needs-auth case (those get the Authorize affordance instead). */
-  const getConnectionError = (server: McpServer): Error | null => {
+  const getConnectionError = (server: ConnectionsListServer): Error | null => {
     const conn = connectionFor(server.id)
     const oauthState = getOAuthCardState(server)
     return server.enabled === 1 && !conn?.isConnected && conn?.error && oauthState === null ? conn.error : null
   }
 
-  const rowStatus = (server: McpServer): StatusState =>
+  const rowStatus = (server: ConnectionsListServer): StatusState =>
     getConnectionError(server) ? 'error' : getConnectionStatus(server)
 
   // Completes OAuth when navigated back from `/oauth/callback` with the code,

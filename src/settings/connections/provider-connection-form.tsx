@@ -3,15 +3,18 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { Trans, useLingui } from '@lingui/react/macro'
+import { Check, X } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { BackButton } from '@/components/ui/back-button'
 import { Button } from '@/components/ui/button'
 import { FormFooter } from '@/components/ui/form-footer'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { StatusCard } from '@/components/ui/status-card'
 import { ProviderConnectionButton } from '@/components/provider-connection-button'
 import type { ProviderAuthMethod, ProviderConnection, ProviderType } from '@/providers/types'
 import type { useProviderAuthorization } from '@/providers/use-provider-authorization'
-import { useProviderConnectionForm } from './use-provider-connection-form'
+import { type ProviderConnectionFormState, useProviderConnectionForm } from './use-provider-connection-form'
 import { ProviderConnectionIcon } from './provider-connection-icon'
 import { cn } from '@/lib/utils'
 import { canConnectChatGPT } from '@/providers/chatgpt-auth'
@@ -45,7 +48,6 @@ export const ProviderConnectionForm = ({
   initialAuthMethod?: ProviderAuthMethod
   hideName?: boolean
 }) => {
-  const { t } = useLingui()
   const state = useProviderConnectionForm({
     provider,
     connection,
@@ -55,13 +57,98 @@ export const ProviderConnectionForm = ({
     mode,
     initialAuthMethod,
   })
+  return (
+    <ProviderConnectionFormView
+      state={state}
+      connection={connection}
+      existingOAuth={existingOAuth}
+      authorization={authorization}
+      onSaved={onSaved}
+      onCancel={onCancel}
+      onBack={onBack}
+      onAddApiKey={onAddApiKey}
+      hideName={hideName}
+    />
+  )
+}
+
+/** A connection test the caller runs, and its outcome once it has one. */
+export type ProviderConnectionTest = {
+  run: () => void
+  isTesting: boolean
+  result: { ok: boolean; title: string; description?: string } | null
+}
+
+/** A Test connection button and, once it has run, its outcome. */
+export const ProviderConnectionTestControl = ({ test }: { test: ProviderConnectionTest }) => (
+  <>
+    <Button type="button" variant="outline" className="w-full" onClick={test.run} disabled={test.isTesting}>
+      {test.isTesting ? <Trans>Testing connection…</Trans> : <Trans>Test connection</Trans>}
+    </Button>
+    {test.result && (
+      <StatusCard
+        role="status"
+        icon={
+          test.result.ok ? (
+            <Check className="h-4 w-4 text-success" aria-hidden="true" />
+          ) : (
+            <X className="h-4 w-4 text-destructive" aria-hidden="true" />
+          )
+        }
+        title={test.result.title}
+        description={test.result.description}
+      />
+    )}
+  </>
+)
+
+/**
+ * The provider form's fields and footer, for state the caller owns. Without `authorization`
+ * every sign-in branch is hidden, so only the API-key form shows.
+ */
+export const ProviderConnectionFormView = ({
+  state,
+  connection,
+  existingOAuth,
+  authorization,
+  onSaved,
+  onCancel,
+  onBack,
+  onAddApiKey,
+  hideName = false,
+  credentialHelp,
+  storedKeyLabel,
+  submitLabel,
+  test,
+}: {
+  state: ProviderConnectionFormState
+  connection?: { id: string }
+  existingOAuth?: ProviderConnection
+  authorization?: Omit<ReturnType<typeof useProviderAuthorization>, 'processMcpCallback'>
+  /** Hands over an existing sign-in; only the sign-in branches call it. */
+  onSaved?: (id: string) => void
+  onCancel: () => void
+  onBack?: () => void
+  onAddApiKey?: () => void
+  hideName?: boolean
+  /** Under the API key. Defaults to saying credentials stay on this device. */
+  credentialHelp?: ReactNode
+  /** The API key's placeholder while an edit keeps the stored key. */
+  storedKeyLabel?: string
+  /** The create button's label. Defaults to Continue with `onBack`, Save connection without. */
+  submitLabel?: ReactNode
+  test?: ProviderConnectionTest
+}) => {
+  const { t } = useLingui()
+  const provider = state.definition.id
+  const canSignIn = Boolean(authorization) && state.definition.oauth
   const name = state.definition.name
-  const oauthConnect = state.authMethod === 'oauth' && !state.editing
-  const existingSignIn = !connection && state.authMethod === 'oauth' ? existingOAuth : undefined
+  const oauthConnect = canSignIn && state.authMethod === 'oauth' && !state.editing
+  const existingSignIn = canSignIn && !connection && state.authMethod === 'oauth' ? existingOAuth : undefined
   const toggleAuthMethod = () => {
-    authorization.cancel()
+    authorization?.cancel()
     if (state.authMethod === 'api_key' && existingOAuth) {
-      onSaved(existingOAuth.id)
+      onSaved?.(existingOAuth.id)
       return
     }
     state.dispatch({ field: 'authMethod', value: state.authMethod === 'oauth' ? 'api_key' : 'oauth' })
@@ -70,7 +157,7 @@ export const ProviderConnectionForm = ({
     return (
       <>
         <ProviderConnectionSummary connection={existingSignIn} onAddApiKey={toggleAuthMethod} />
-        {onBack && <ConnectionSetupFooter onBack={onBack} onContinue={() => onSaved(existingSignIn.id)} ready />}
+        {onBack && <ConnectionSetupFooter onBack={onBack} onContinue={() => onSaved?.(existingSignIn.id)} ready />}
       </>
     )
   }
@@ -143,14 +230,15 @@ export const ProviderConnectionForm = ({
             disabled={state.busy || state.oauthLocked}
             autoComplete="off"
             aria-describedby="connection-api-key-help"
-            placeholder={state.editing && !state.urlChanged ? t`********` : undefined}
+            placeholder={state.editing && !state.urlChanged ? (storedKeyLabel ?? t`********`) : undefined}
           />
           <p id="connection-api-key-help" className="text-xs text-muted-foreground">
-            <Trans>Credentials stay on this device.</Trans>
+            {credentialHelp ?? <Trans>Credentials stay on this device.</Trans>}
           </p>
         </div>
       )}
-      {authorization.manual && (
+      {test && <ProviderConnectionTestControl test={test} />}
+      {authorization?.manual && (
         <div className="flex flex-col gap-2">
           <Label htmlFor="connection-code">
             <Trans>Authorization code</Trans>
@@ -171,7 +259,7 @@ export const ProviderConnectionForm = ({
           {state.error}
         </p>
       )}
-      {oauthConnect && (
+      {oauthConnect && authorization && (
         <ProviderConnectionButton
           isConnected={false}
           isProcessing={authorization.isPending}
@@ -181,7 +269,7 @@ export const ProviderConnectionForm = ({
           onCancel={authorization.cancel}
         />
       )}
-      {oauthConnect && provider === 'openai' && canConnectChatGPT() && (
+      {oauthConnect && authorization && provider === 'openai' && canConnectChatGPT() && (
         <ChatGPTAccountPicker
           isPending={false}
           disabled={state.busy}
@@ -211,7 +299,7 @@ export const ProviderConnectionForm = ({
             <Trans>Custom URL</Trans>
           </Button>
         )}
-        {state.definition.oauth &&
+        {canSignIn &&
           !state.editing &&
           (connection ? state.authMethod === 'oauth' && onAddApiKey : provider !== 'openai' || canConnectChatGPT()) && (
             <Button
@@ -232,7 +320,7 @@ export const ProviderConnectionForm = ({
             </Button>
           )}
       </div>
-      {provider === 'openai' && !canConnectChatGPT() && !state.editing && (
+      {state.definition.oauth && provider === 'openai' && !canConnectChatGPT() && !state.editing && (
         <p className="text-xs text-muted-foreground">
           <Trans>ChatGPT sign-in is available in the desktop app. You can use an OpenAI API key here.</Trans>
         </p>
@@ -253,6 +341,8 @@ export const ProviderConnectionForm = ({
           >
             {state.editing ? (
               <Trans>Save Changes</Trans>
+            ) : submitLabel ? (
+              submitLabel
             ) : onBack ? (
               <Trans>Continue</Trans>
             ) : (

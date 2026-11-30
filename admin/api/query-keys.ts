@@ -38,6 +38,8 @@ export const adminQueryKeys = {
     list: () => ['admin', 'connections', 'list'] as const,
     detail: (connectionId: string) => ['admin', 'connections', 'detail', connectionId] as const,
     scimGroups: (connectionId: string) => ['admin', 'connections', 'scim-groups', connectionId] as const,
+    /** Every SCIM group of a connection in one array, for a picker; under `scimGroups` so refreshing it refreshes this. */
+    scimGroupsAll: (connectionId: string) => ['admin', 'connections', 'scim-groups', connectionId, 'all'] as const,
   },
   domains: {
     all: ['admin', 'domains'] as const,
@@ -80,12 +82,13 @@ export const adminQueryKeys = {
     list: () => ['admin', 'org-agents', 'list'] as const,
     detail: (agentId: string) => ['admin', 'org-agents', 'detail', agentId] as const,
   },
-  /** Group grants, read per agent and per group. */
+  /** Group grants, read per group and per member. An agent's own grants come with `orgAgents.list`. */
   orgGrants: {
     all: ['admin', 'org-grants'] as const,
-    forAgent: (agentId: string) => ['admin', 'org-grants', 'agent', agentId] as const,
+    forMember: (userId: string) => ['admin', 'org-grants', 'member', userId] as const,
     forLocalGroup: (groupId: string) => ['admin', 'org-grants', 'local-group', groupId] as const,
-    forScimGroup: (identityConnectionId: string, scimGroupId: string) =>
-      ['admin', 'org-grants', 'scim-group', identityConnectionId, scimGroupId] as const,
+    /** Every SCIM group's grants on one connection, read in one request. */
+    forConnection: (identityConnectionId: string) =>
+      ['admin', 'org-grants', 'connection', identityConnectionId] as const,
   },
 }

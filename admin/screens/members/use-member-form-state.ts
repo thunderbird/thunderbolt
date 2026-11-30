@@ -4,7 +4,8 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useReducer } from 'react'
-import { adminPageMaxSize, adminRole, type AdminMember, type AdminGroup } from '@shared/admin-api'
+import { adminRole, type AdminMember } from '@shared/admin-api'
+import { listAllGroups } from '../../api/fetch-all-pages'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
 import { useIsMounted } from '../../api/use-is-mounted'
@@ -91,16 +92,7 @@ export const useMemberFormState = (
     dispatch({ type: 'follow', saved: followed })
   }
 
-  /** Every local group, following the cursor to the last page. */
-  const fetchAllGroups = async (cursor?: string): Promise<AdminGroup[]> => {
-    const page = await api.groups.list({ source: 'local', cursor, limit: adminPageMaxSize })
-    return page.nextCursor ? [...page.items, ...(await fetchAllGroups(page.nextCursor))] : page.items
-  }
-  const groups = useQuery({
-    queryKey: adminQueryKeys.groups.listAll(),
-    // The picker filters every group locally, so it loads every page.
-    queryFn: () => fetchAllGroups(),
-  })
+  const groups = useQuery({ queryKey: adminQueryKeys.groups.listAll(), queryFn: () => listAllGroups(api) })
 
   const name = draft.name.trim()
   const nameChanged = name !== saved.name

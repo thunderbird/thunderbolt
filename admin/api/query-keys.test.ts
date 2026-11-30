@@ -35,14 +35,14 @@ describe('adminQueryKeys', () => {
       adminQueryKeys.orgModels.detail('m1'),
       adminQueryKeys.orgSkills.list(),
       adminQueryKeys.orgAgents.detail('a1'),
-      adminQueryKeys.orgGrants.forAgent('a1'),
+      adminQueryKeys.orgGrants.forMember('u1'),
       adminQueryKeys.orgGrants.forLocalGroup('g1'),
-      adminQueryKeys.orgGrants.forScimGroup('c1', 's1'),
+      adminQueryKeys.orgGrants.forConnection('c1'),
     ]
     for (const key of keys) {
       expect(startsWith(key, adminQueryKeys.all)).toBe(true)
     }
-    expect(startsWith(adminQueryKeys.orgGrants.forScimGroup('c1', 's1'), adminQueryKeys.orgGrants.all)).toBe(true)
+    expect(startsWith(adminQueryKeys.orgGrants.forConnection('c1'), adminQueryKeys.orgGrants.all)).toBe(true)
   })
 
   it('keys a list on its whole query', () => {

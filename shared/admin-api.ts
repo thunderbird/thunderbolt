@@ -93,6 +93,13 @@ export type AdminErrorCode =
   // Admin API keys
   | 'PASS_REQUIRED'
   | 'API_KEY_NOT_FOUND'
+  // Org resources
+  | 'ORG_URL_INVALID'
+  | 'ORG_SECRET_URL_CHANGED'
+  | 'ORG_INVALID_REQUEST'
+  | 'ORG_SECRET_INVALID'
+  | 'ORG_SKILL_NAME_TAKEN'
+  | 'ORG_GRANT_EXISTS'
 
 /**
  * `POST /v1/admin-pass` on the public server: the admin pass, its expiry, and its lifetime in

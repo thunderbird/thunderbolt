@@ -28,6 +28,9 @@ const uniqueViolationCodes: Record<string, string> = {
   identity_connection_org_id_name_uidx: 'CONNECTION_NAME_TAKEN',
   org_domain_org_id_domain_unique: 'DOMAIN_EXISTS',
   local_group_org_id_name_uidx: 'GROUP_NAME_TAKEN',
+  org_skill_org_id_name_uidx: 'ORG_SKILL_NAME_TAKEN',
+  org_resource_grant_local_unique: 'ORG_GRANT_EXISTS',
+  org_resource_grant_scim_unique: 'ORG_GRANT_EXISTS',
 }
 
 /**
@@ -39,6 +42,8 @@ export const inputConflictCodes = new Set([
   'DOMAIN_EXISTS',
   'CONNECTION_NAME_TAKEN',
   'SSO_PROVIDER_ID_TAKEN',
+  'ORG_SKILL_NAME_TAKEN',
+  'ORG_GRANT_EXISTS',
 ])
 
 /** The violated unique constraint's name: PGlite reports `constraint`, postgres.js `constraint_name`. */

@@ -20,7 +20,7 @@ In `settings` the key column is physically named `id` "for PowerSync compatibili
 
 User-created data keeps a single `id` primary key, since each row already has a globally unique ID: chat_threads, chat_messages, triggers, devices, projects.
 
-Local-only client tables never reach this schema at all: `mcp_servers`, `mcp_secrets`, `models_secrets`, `integrations_secrets`, `agents_system` and `agents_secrets` are declared in `localOnlyTables` (`src/db/powersync/schema.ts`) and have no backend counterpart.
+Local-only client tables never reach this schema at all: `provider_connection_secrets`, `mcp_servers`, `mcp_secrets`, `models_secrets`, `integrations_secrets`, `agents_system`, `agents_secrets` and the six `org_*` tables are declared in `localOnlyTables` (`src/db/powersync/schema.ts`) and have no backend counterpart.
 
 The authoritative lists are `powersyncTableNames` (`shared/powersync-tables.ts`) and the `powersyncPkColumn` / `powersyncConflictTarget` maps (`backend/src/db/powersync-schema.ts`). Both maps are typed as `Record<PowerSyncTableName, …>`, so a table missing from either is a compile error. A table dropped from the synced schema moves to `legacyPowerSyncTableNames` (`modes`, `project_files`) rather than disappearing; see [Removing a Synced Table](powersync-account-devices.md#removing-a-synced-table) for why that entry can never be taken back off the list.
 

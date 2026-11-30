@@ -5,6 +5,7 @@
 import { disposeAllAdapters } from '@/acp/adapter-cache'
 import { clearImageSupportCache } from '@/ai/image-support'
 import { clearIrohClientSecret } from '@/acp/iroh/iroh-transport'
+import { getDb } from '@/db/database'
 import { setSyncEnabled } from '@/db/powersync/sync-state'
 import { supportsKeyStoreLock, withKeyStoreLock, type KeyStoreLock } from '@/crypto/key-store-lock'
 import { invalidateEncryptionOperations } from '@/crypto/key-storage-lifetime'
@@ -13,6 +14,7 @@ import { clearAuthToken, clearDeviceId, clearUserCacheSecret, invalidateAuthRequ
 import { resetAppDir } from '@/lib/fs'
 import { clearIdentityScopedMemory } from '@/lib/identity-memory'
 import { clearCachedSession } from '@/lib/session-cache'
+import { clearOrgResources } from '@/org/org-resources-sync'
 import { handleFullWipe } from '@/services/encryption'
 import { initialLocalSettings, useLocalSettingsStore } from '@/stores/local-settings-store'
 import { useSearchProviderStore } from '@/stores/search-provider-store'
@@ -118,6 +120,16 @@ const clearLocalDataLocked = async (
 
     // Reset local settings to defaults (previously these lived in the DB and were deleted with it)
     useLocalSettingsStore.setState(initialLocalSettings)
+  } else if (!keepSession) {
+    // A sign-out that leaves data on the device. The org rows are this account's and are refetched
+    // on the next start. Each account opens its own database slot (`local-data-owner.ts`), so this
+    // is defence in depth: no later session of this slot shows them before its own first fetch. A
+    // switch (`keepSession`) leaves the previous account's slot untouched.
+    try {
+      await clearOrgResources(getDb())
+    } catch (error) {
+      report(new Error('Failed to clear org resources', { cause: error }))
+    }
   }
 
   // What is tied to the database goes with it. A switch (`keepSession`) keeps the session but opens

@@ -43,6 +43,7 @@ import { useViewportLock } from '@/hooks/use-viewport-lock'
 import { useDeviceSessionBinding } from '@/hooks/use-device-session-binding'
 import { useMcpSync } from '@/hooks/use-mcp-sync'
 import { useBootstrapSystemAgents } from '@/hooks/use-bootstrap-system-agents'
+import { useOrgResourcesSync } from '@/org/use-org-resources-sync'
 import { PostHogProvider } from '@/lib/posthog'
 import { ThemeProvider } from '@/lib/theme-provider'
 import { AppErrorScreen } from './components/app-error-screen'
@@ -163,6 +164,7 @@ const AppContent = ({ initData }: { initData: InitData }) => {
   useDeviceSessionBinding()
   useMcpSync()
   useBootstrapSystemAgents()
+  useOrgResourcesSync()
   useAppLanguage()
   useAnalyticsConsent()
   useUnitDefaults()

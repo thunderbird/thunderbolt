@@ -95,7 +95,8 @@ import { selectOfferedSkillRows, skillInstructionLength } from '@/defaults/skill
 import { composerSkillRows } from '@/skills/composer-skill-rows'
 import { unshadowedOrgSkills } from '@/skills/org-skills'
 import { useAppName } from '@/lib/branding-selectors'
-import { selectBuiltInAgentEnabled, selectConfigSettled, selectMinimalMode, useConfigStore } from '@/api/config-store'
+import { selectConfigSettled, selectMinimalMode, useConfigStore } from '@/api/config-store'
+import { useBuiltInAgentIncluded } from '@/org/agent-policies'
 import { matchesThreadConfidentiality } from '@/settings/models/model-policy'
 import { useModelNeedsSetup } from './use-model-needs-setup'
 import { ComposerAlert } from './composer-alert'
@@ -456,7 +457,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
       lastRole: messages.at(-1)?.role,
     })
     const builtInAgentName = useAppName()
-    const builtInAgentEnabled = useConfigCapability(selectBuiltInAgentEnabled)
+    const builtInAgentEnabled = useBuiltInAgentIncluded()
     const sendBlocked =
       imageSupportBlocksSend ||
       queuedAttachmentsBlockSend ||

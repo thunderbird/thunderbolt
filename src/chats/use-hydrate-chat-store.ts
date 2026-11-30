@@ -25,7 +25,9 @@ import { customRowToAgent, systemRowToAgent } from '@/dal/agents'
 import { getAllOrgAgents, orgRowToAgent } from '@/dal/org-agents'
 import { isHostedAgent } from '@/defaults/agents'
 import { getOrCreateChatThread, updateChatThread } from '@/dal/chat-threads'
-import { selectBuiltInAgentEnabled, useConfigStore } from '@/api/config-store'
+import { useConfigStore } from '@/api/config-store'
+import { getOrgPolicies } from '@/dal/org-policies'
+import { isBuiltInAgentIncluded } from '@/org/agent-policies'
 import { markChatReady } from '@/lib/init-timing'
 import { useMCP } from '@/lib/mcp-provider'
 import { trackEvent } from '@/lib/posthog'
@@ -306,6 +308,7 @@ export const useHydrateChatStore = ({
       customAgentRows,
       systemAgentRows,
       orgAgentRows,
+      orgPolicies,
     ] = await Promise.all([
       getSettings(db, { selected_model: String, selected_agent: String }),
       isNew ? getSelectedModel(db) : getDefaultModelForThread(db, id),
@@ -316,15 +319,16 @@ export const useHydrateChatStore = ({
       getAllAgents(db),
       getAllSystemAgents(db),
       getAllOrgAgents(db),
+      getOrgPolicies(db),
     ])
     if (signal?.aborted) {
       return
     }
 
-    // Built-in is implicit (lives in code); the DB rows are only customs + system.
-    // Respect the deployment's `disableBuiltInAgent` flag so the resolved agent
+    // Built-in is implicit (lives in code); the DB rows are customs, system and org agents.
+    // Respect the deployment's `disableBuiltInAgent` flag and the org's policy so the resolved agent
     // and the dropdown agree on whether the built-in exists.
-    const includeBuiltIn = selectBuiltInAgentEnabled(useConfigStore.getState().config)
+    const includeBuiltIn = isBuiltInAgentIncluded(useConfigStore.getState().config, orgPolicies)
     const allAgents = composeAllAgents(systemAgentRows.map(systemRowToAgent), customAgentRows.map(customRowToAgent), {
       includeBuiltIn,
       orgAgents: orgAgentRows.map(orgRowToAgent),

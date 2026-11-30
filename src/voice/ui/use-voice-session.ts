@@ -7,12 +7,12 @@
  * from the current chat's `Chat` instance so a voice turn is a real chat turn,
  * and exposes the state/transcripts the overlay renders.
  */
-import { selectBuiltInAgentEnabled, useConfigStore } from '@/api/config-store'
 import { useChatStore, useCurrentChatSession } from '@/chats/chat-store'
 import { isPrivateAutoRunBlocked } from '@/chats/private-thread'
 import { useDatabase } from '@/contexts'
 import { builtInAgent } from '@/defaults/agents'
 import { getSettings } from '@/dal'
+import { useBuiltInAgentIncluded } from '@/org/agent-policies'
 import { showSignInModalEvent } from '@/hooks/use-credential-events'
 import { hasServerAuthentication } from '@/lib/provider-mode'
 import { getLocalSetting } from '@/stores/local-settings-store'
@@ -47,13 +47,14 @@ const privateChatHeldMessage = (agentName: string, builtInAgentName: string | nu
 /**
  * The line the voice overlay shows for a session error. A held private chat gets
  * the composer notice's translated copy, resolved now because the overlay stores
- * a string; any other error is shown as thrown.
+ * a string; any other error is shown as thrown. It names the built-in agent only
+ * while the member has it (`builtInAgentIncluded`, from the caller).
  */
-export const toVoiceOverlayError = (error: unknown): string => {
+export const toVoiceOverlayError = (error: unknown, builtInAgentIncluded: boolean): string => {
   if (!(error instanceof PrivateChatHeldError)) {
     return String(error)
   }
-  const builtInAgentName = selectBuiltInAgentEnabled(useConfigStore.getState().config) ? builtInAgent.name : null
+  const builtInAgentName = builtInAgentIncluded ? builtInAgent.name : null
   return i18n._(privateChatHeldMessage(error.agentName, builtInAgentName))
 }
 
@@ -128,6 +129,9 @@ export const useVoiceSession = () => {
   const session = useCurrentChatSession()
   const db = useDatabase()
   const [ui, dispatch] = useReducer(voiceUiReducer, { phase: 'closed' })
+  // The lifecycle below is built once, so it reads the policy through a ref.
+  const builtInAgentIncludedRef = useRef(false)
+  builtInAgentIncludedRef.current = useBuiltInAgentIncluded()
   // Live mic level, updated ~30×/s. A ref (not state) so the waveform can read it
   // in a rAF loop without re-rendering the composer on every frame.
   const levelRef = useRef(0)
@@ -144,7 +148,10 @@ export const useVoiceSession = () => {
           console.error('[voice]', error)
           dispatch({
             type: terminal ? 'START_FAILED' : 'ERROR',
-            error: error instanceof PrivateChatHeldError ? toVoiceOverlayError(error) : toVoiceErrorMessage(error),
+            error:
+              error instanceof PrivateChatHeldError
+                ? toVoiceOverlayError(error, builtInAgentIncludedRef.current)
+                : toVoiceErrorMessage(error),
           })
         },
         onLevel: (level) => {

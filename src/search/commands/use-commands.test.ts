@@ -13,6 +13,7 @@ const makeDeps = (overrides: Partial<BuildCommandsDeps> = {}): BuildCommandsDeps
   flags: { voice: false, tasks: false, dev: false },
   minimalMode: false,
   isAnonymous: false,
+  personalAgentsAllowed: true,
   showDownloadApp: false,
   isMac: true,
   showShortcuts: true,
@@ -85,6 +86,16 @@ describe('buildCommands, minimal mode', () => {
     expect(ids).toEqual(
       expect.arrayContaining(['tasks', 'message-simulator', 'new-chat', 'clear-all-chats', 'toggle-sidebar']),
     )
+  })
+})
+
+describe('buildCommands, personal agents', () => {
+  it('offers Create Agent only while members may add agents', () => {
+    const ids = (personalAgentsAllowed: boolean) =>
+      buildCommands(makeDeps({ personalAgentsAllowed })).map((command) => command.id)
+    expect(ids(true)).toEqual(expect.arrayContaining(['create-agent', 'create-model', 'create-skill']))
+    expect(ids(false)).not.toContain('create-agent')
+    expect(ids(false)).toEqual(expect.arrayContaining(['create-model', 'create-skill']))
   })
 })
 

@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useConfigCapability } from '@/hooks/use-config-capability'
+import { usePersonalAgentsAllowed } from '@/org/agent-policies'
 import { Trans, useLingui } from '@lingui/react/macro'
 import { useState, type ReactNode } from 'react'
 
@@ -26,13 +27,7 @@ import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { useChatStore } from '@/chats/chat-store'
 import type { ChatSession } from '@/chats/chat-store'
 import { exposesPrivateThread } from '@/chats/private-thread'
-import {
-  selectAllowCustomAgents,
-  selectBrandLogo,
-  selectConfigSettled,
-  selectMinimalMode,
-  useConfigStore,
-} from '@/api/config-store'
+import { selectBrandLogo, selectConfigSettled, selectMinimalMode, useConfigStore } from '@/api/config-store'
 import { useShallow } from 'zustand/react/shallow'
 import { useNavigate, useLocation } from 'react-router'
 import { useHistoryCeiling } from '@/hooks/use-history-ceiling'
@@ -220,7 +215,7 @@ export const Header = () => {
   const location = useLocation()
   // Settings still lists a disabled agent so it can be turned back on; the chat picker leaves it out.
   const allAgents = useAllAgents().filter((agent) => agent.enabled === 1)
-  const allowCustomAgents = useConfigCapability(selectAllowCustomAgents)
+  const allowCustomAgents = usePersonalAgentsAllowed()
   const minimalMode = useConfigCapability(selectMinimalMode)
   const configSettled = useConfigStore(selectConfigSettled)
   // Derived outside the store selector: it returns a fresh object, which zustand would see as a changed snapshot every render.

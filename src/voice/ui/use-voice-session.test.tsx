@@ -46,7 +46,7 @@ describe('toReplyChat', () => {
   })
 
   /** The overlay line a held voice turn ends on, rendered the way the session shows it. */
-  const renderHeldTurnOverlay = async () => {
+  const renderHeldTurnOverlay = async (builtInAgentIncluded = true) => {
     const chatInstance = setupPrivateThread(hostedAgent)
     const error = await toReplyChat(chatInstance, 'thread-1')
       .sendMessage({ text: 'Go on' })
@@ -54,7 +54,13 @@ describe('toReplyChat', () => {
         () => null,
         (thrown: unknown) => thrown,
       )
-    render(<VoiceModeComposer state="listening" error={toVoiceOverlayError(error)} onClose={() => {}} />)
+    render(
+      <VoiceModeComposer
+        state="listening"
+        error={toVoiceOverlayError(error, builtInAgentIncluded)}
+        onClose={() => {}}
+      />,
+    )
     return chatInstance
   }
 
@@ -68,9 +74,8 @@ describe('toReplyChat', () => {
     expect(screen.queryByText(/^Error:/)).toBeNull()
   })
 
-  it('drops the switch advice where the deployment has no built-in agent', async () => {
-    useConfigStore.setState({ config: { builtInAgentEnabled: false } })
-    await renderHeldTurnOverlay()
+  it('drops the switch advice where the member has no built-in agent', async () => {
+    await renderHeldTurnOverlay(false)
 
     expect(screen.getByText("This private chat won't run on Assistant.")).toBeInTheDocument()
   })

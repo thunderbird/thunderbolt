@@ -2,14 +2,13 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { useConfigCapability } from '@/hooks/use-config-capability'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { toCompilableQuery } from '@powersync/drizzle-driver'
 import { useQuery } from '@powersync/tanstack-react-query'
 import { useDatabase } from '@/contexts'
-import { selectBuiltInAgentEnabled } from '@/api/config-store'
 import { useAppName } from '@/lib/branding-selectors'
 import { disposeAdapter } from '@/acp/adapter-cache'
+import { useBuiltInAgentIncluded } from '@/org/agent-policies'
 import type { AnyDrizzleDatabase } from '../db/database-interface'
 import { agentsSecretsTable, agentsSystemTable, agentsTable, orgAgentsTable } from '../db/tables'
 import { builtInAgent } from '../defaults/agents'
@@ -131,10 +130,10 @@ export const loadAllAgents = async (
   })
 }
 
-/** Combined list hook: built-in first (unless disabled by deployment), then
+/** Combined list hook: built-in first (unless the deployment or the org leaves it out), then
  *  system (alpha), then the org's (alpha), then customs (alpha). Matches the Settings/Agents visual order. */
 export const useAllAgents = (): Agent[] => {
-  const includeBuiltIn = useConfigCapability(selectBuiltInAgentEnabled)
+  const includeBuiltIn = useBuiltInAgentIncluded()
   // `builtInAgent.name` reads the app name live, so the same object stays current
   // wherever it is held (the chat store keeps the selected agent by reference;
   // a copy with the name baked in would go stale there). The value is unused:

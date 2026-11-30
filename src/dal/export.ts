@@ -27,6 +27,8 @@ type AllTableName = keyof typeof syncedTables | keyof typeof localOnlyTables
  * - `integrations_secrets`: third-party OAuth tokens (Google / Microsoft).
  *   The importing user re-authenticates instead.
  * - `agents_system`: backend-hydrated catalog, not user content.
+ * - `org_*`: what the member's org gives them, refetched from the backend. An import would
+ *   otherwise write another org's rows into the member's database.
  *
  * Typed against {@link AllTableName} so a future schema rename/removal trips
  * the compiler. Anything not in this list is included.
@@ -35,6 +37,12 @@ const excludedFromExport = [
   'devices',
   'integrations_secrets',
   'agents_system',
+  'org_policies',
+  'org_disabled_catalog_models',
+  'org_models',
+  'org_mcp_servers',
+  'org_skills',
+  'org_agents',
 ] as const satisfies readonly AllTableName[]
 type ExcludedTableName = (typeof excludedFromExport)[number]
 export type IncludedTableName = Exclude<AllTableName, ExcludedTableName>

@@ -6,6 +6,9 @@ import type { WidgetCacheData } from '@/widgets'
 import type { UIMessage } from 'ai'
 import type { UIMessageMetadata } from '@/types'
 import { customAgentTypes, systemAgentTypes } from '@shared/acp-types'
+import { imageSupportValues } from '@shared/defaults/models'
+import { orgAgentCategories, type OrgAgentCapabilities, orgAgentTypes } from '@shared/org-agents'
+import { orgMcpServerTypes } from '@shared/org-connections'
 import { sql } from 'drizzle-orm'
 import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
@@ -390,4 +393,66 @@ export const agentsSecretsTable = sqliteTable('agents_secrets', {
   agentId: text('id').primaryKey(),
   apiKey: text('api_key'),
   authMethod: text('auth_method'),
+})
+
+/*
+ * Local-only copies of what the org gives the signed-in member, from `GET /v1/org/resources`. Each
+ * refresh replaces their contents, and none of them holds a key. See `src/org/org-resources-sync.ts`.
+ */
+
+/** The org's policies: `id` is the policy key, `value` its stored text. */
+export const orgPoliciesTable = sqliteTable('org_policies', {
+  id: text('id').primaryKey(),
+  value: text('value').notNull(),
+})
+
+/** The catalog models the admin turned off, by slug. */
+export const orgDisabledCatalogModelsTable = sqliteTable('org_disabled_catalog_models', {
+  id: text('id').primaryKey(),
+})
+
+/** The org models the member may pick. `id` is the pick id, `org:<id>`. */
+export const orgModelsTable = sqliteTable('org_models', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  vendor: text('vendor'),
+  description: text('description'),
+  wire: text('wire', { enum: ['openai', 'anthropic'] }).notNull(),
+  toolUsage: integer('tool_usage').notNull(),
+  isConfidential: integer('is_confidential').notNull(),
+  startWithReasoning: integer('start_with_reasoning').notNull(),
+  reasoningEffort: text('reasoning_effort'),
+  supportsParallelToolCalls: integer('supports_parallel_tool_calls').notNull(),
+  contextWindow: integer('context_window'),
+  imageSupport: text('image_support', { enum: imageSupportValues }),
+})
+
+/** The org's MCP servers. `via_proxy` is 1 when requests go through the backend proxy. */
+export const orgMcpServersTable = sqliteTable('org_mcp_servers', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  type: text('type', { enum: orgMcpServerTypes }).notNull(),
+  url: text('url').notNull(),
+  viaProxy: integer('via_proxy').notNull(),
+})
+
+/** The org's skills. `name` is the slash slug. */
+export const orgSkillsTable = sqliteTable('org_skills', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  label: text('label'),
+  description: text('description'),
+  instruction: text('instruction').notNull(),
+})
+
+/** The org agents the member may use. `capabilities` is the agent's capabilities snapshot. */
+export const orgAgentsTable = sqliteTable('org_agents', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  description: text('description'),
+  icon: text('icon'),
+  url: text('url').notNull(),
+  category: text('category', { enum: orgAgentCategories }).notNull(),
+  capabilities: text('capabilities', { mode: 'json' }).$type<OrgAgentCapabilities | null>(),
+  type: text('type', { enum: orgAgentTypes }).notNull(),
 })

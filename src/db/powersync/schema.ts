@@ -56,6 +56,30 @@ export const localOnlyTables = {
     tableDefinition: tables.agentsSecretsTable,
     options: { localOnly: true },
   } satisfies DrizzleTableWithPowerSyncOptions,
+  org_policies: {
+    tableDefinition: tables.orgPoliciesTable,
+    options: { localOnly: true },
+  } satisfies DrizzleTableWithPowerSyncOptions,
+  org_disabled_catalog_models: {
+    tableDefinition: tables.orgDisabledCatalogModelsTable,
+    options: { localOnly: true },
+  } satisfies DrizzleTableWithPowerSyncOptions,
+  org_models: {
+    tableDefinition: tables.orgModelsTable,
+    options: { localOnly: true },
+  } satisfies DrizzleTableWithPowerSyncOptions,
+  org_mcp_servers: {
+    tableDefinition: tables.orgMcpServersTable,
+    options: { localOnly: true },
+  } satisfies DrizzleTableWithPowerSyncOptions,
+  org_skills: {
+    tableDefinition: tables.orgSkillsTable,
+    options: { localOnly: true },
+  } satisfies DrizzleTableWithPowerSyncOptions,
+  org_agents: {
+    tableDefinition: tables.orgAgentsTable,
+    options: { localOnly: true },
+  } satisfies DrizzleTableWithPowerSyncOptions,
 }
 
 /**

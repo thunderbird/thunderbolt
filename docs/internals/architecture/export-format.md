@@ -73,6 +73,7 @@ The exporter walks the same name → Drizzle table map PowerSync uses (`syncedTa
 - `devices`: per-device trust state. Trust is between specific device keys, so the rows would be misleading on another device.
 - `integrations_secrets`: Google / Microsoft OAuth tokens. The importing user re-authenticates; tokens are usually expired or revoked anyway.
 - `agents_system`: system-provided agents (Haystack's ACP agents, the hosted agent) hydrated from the backend `/agents` discovery endpoint, not user content.
+- `org_policies`, `org_disabled_catalog_models`, `org_models`, `org_mcp_servers`, `org_skills`, `org_agents`: what the member's organization gives them, refetched from `GET /v1/org/resources`. An import would otherwise write one org's rows into another member's database.
 
 ## Encryption
 

@@ -8,6 +8,7 @@ import {
   localGroup,
   localGroupMember,
   orgMembership,
+  orgResourceGrant,
   scimGroup,
   scimGroupMember,
   scimUser,
@@ -264,21 +265,34 @@ export const updateLocalGroup = async (
     return updated
   })
 
-/** Delete a local group; its memberships go with it. */
+/**
+ * Delete a local group; its members and org agent grants go with it, and the group's event lists
+ * the agents it was granted.
+ */
 export const deleteLocalGroup = async (
   database: typeof DbType,
   { groupId, actorId }: { groupId: string; actorId: string },
 ) =>
   database.transaction(async (tx) => {
+    // Locked, so a grant added meanwhile waits for the delete instead of being cascaded unrecorded.
+    await tx.select({ id: localGroup.id }).from(localGroup).where(eq(localGroup.id, groupId)).for('update')
     await findGroup(tx, groupId)
     const group = await getGroup(tx, groupId)
+    const agentGrants = await tx
+      .select({ resourceId: orgResourceGrant.resourceId })
+      .from(orgResourceGrant)
+      .where(and(eq(orgResourceGrant.localGroupId, groupId), eq(orgResourceGrant.resourceType, 'agent')))
     await tx.delete(localGroup).where(eq(localGroup.id, groupId))
     await insertAuditEvent(tx, {
       action: 'local_group.deleted',
       outcome: 'success',
       actor: { type: 'user', id: actorId },
       target: { type: 'local_group', id: groupId },
-      metadata: { name: group.name, memberCount: group.memberCount },
+      metadata: {
+        name: group.name,
+        memberCount: group.memberCount,
+        orgAgentGrants: agentGrants.map((grant) => grant.resourceId),
+      },
     })
   })
 

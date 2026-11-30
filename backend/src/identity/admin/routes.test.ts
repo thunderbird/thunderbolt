@@ -11,8 +11,10 @@ import {
   localGroup,
   memberRoleGrant,
   membershipSource,
+  orgAgent,
   orgDomain,
   orgMembership,
+  orgResourceGrant,
   orgSkill,
   scimIdentityTombstone,
   session,
@@ -803,8 +805,19 @@ describe('admin API', () => {
 
         // A delete records the member count from before its cascade.
         await call('POST', `/v1/admin/groups/${group.id}/members`, { userId: member })
+        await harness.db.insert(orgAgent).values({ id: 'agent-1', orgId, name: 'Agent', url: 'wss://agent.test' })
+        await harness.db.insert(orgResourceGrant).values({
+          id: crypto.randomUUID(),
+          orgId,
+          resourceType: 'agent',
+          resourceId: 'agent-1',
+          localGroupId: group.id,
+        })
         expect((await call('DELETE', `/v1/admin/groups/${group.id}`)).status).toBe(204)
-        expect(await events('local_group.deleted')).toMatchObject([{ metadata: { name: 'Admins', memberCount: 1 } }])
+        expect(await harness.db.$count(orgResourceGrant)).toBe(0)
+        expect(await events('local_group.deleted')).toMatchObject([
+          { metadata: { name: 'Admins', memberCount: 1, orgAgentGrants: ['agent-1'] } },
+        ])
       })
 
       it('has no role-mapping routes, and does not treat a SCIM group id as a local group', async () => {

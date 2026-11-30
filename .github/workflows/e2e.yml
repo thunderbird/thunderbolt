@@ -84,12 +84,28 @@ jobs:
       - name: Run e2e tests (shard ${{ matrix.shard }})
         run: bunx playwright test --shard=${{ matrix.shard }}
 
+      - name: Run the org policy e2e tests
+        # They change org-wide policies, so they run alone, after this shard's tests, in one shard.
+        if: ${{ !cancelled() && matrix.shard == '3/3' }}
+        env:
+          E2E_POLICIES: 'true'
+          PLAYWRIGHT_BLOB_OUTPUT_DIR: blob-report-policies
+        run: bunx playwright test --project=admin-policies
+
       - name: Upload blob report
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: blob-report-${{ strategy.job-index }}
           path: blob-report/
+          retention-days: 7
+
+      - name: Upload the org policy blob report
+        if: ${{ !cancelled() && matrix.shard == '3/3' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: blob-report-policies
+          path: blob-report-policies/
           retention-days: 7
 
       - name: Upload test screenshots

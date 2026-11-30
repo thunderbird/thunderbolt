@@ -4,6 +4,7 @@
 
 import { defineConfig, devices } from '@playwright/test'
 import { getChromeLaunchOptions } from './scripts/chrome'
+import { fakeAcpAgentPort } from './e2e/fake-acp-agent-port'
 import { idpCertSingleLine } from './e2e/saml-test-certs'
 
 const isCI = !!process.env.CI
@@ -47,7 +48,7 @@ const adminDnsPort = process.env.ADMIN_DNS_PORT ?? '9884'
  * the email on `metadata.adminKey`, not the project name, which the extended config's browser
  * fan-out rewrites.
  */
-const adminKeys = { desktop: 'admin', narrow: 'admin-narrow' }
+const adminKeys = { desktop: 'admin', narrow: 'admin-narrow', policies: 'admin-policies' }
 const adminBootstrapEmails = Object.values(adminKeys)
   .flatMap((project) => Array.from({ length: 8 }, (_, index) => `${project}-${index}@thunderbolt.test`))
   .join(',')
@@ -57,6 +58,25 @@ const adminBackendLog = 'e2e/admin/backend.log'
 
 /** Admin specs are `e2e/admin-<area>.spec.ts` and run only in the admin projects. */
 const adminSpecs = /\/admin-[^/]*\.spec\.ts$/
+/**
+ * Admin specs that change org-wide policies, which would break the admin specs running beside them.
+ * Only `admin-policies` runs them, one test at a time, in its own invocation once the other admin
+ * specs are done: `bunx playwright test --project=admin-policies`.
+ */
+const adminPolicySpecs = /\/admin-[^/]*\.policies\.spec\.ts$/
+/**
+ * `admin-policies` exists only when asked for: `E2E_POLICIES=true`, or a run that names the project.
+ * A plain full run leaves it out, so it never runs beside the other admin specs. Naming it sets the
+ * variable here, before the workers start, so they load the same projects.
+ */
+const namesPolicyProject = process.argv.some(
+  (arg, index, args) =>
+    arg === '--project=admin-policies' || (arg === '--project' && args[index + 1] === 'admin-policies'),
+)
+if (namesPolicyProject) {
+  process.env.E2E_POLICIES = 'true'
+}
+const runsAdminPolicies = process.env.E2E_POLICIES === 'true'
 
 const desktopChrome = { ...devices['Desktop Chrome'], launchOptions: getChromeLaunchOptions() }
 
@@ -93,7 +113,7 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: isCI,
   retries: isCI ? 1 : 0,
-  // Each CI runner hosts 10 app servers (5 frontend/backend pairs), a fake provider and 4 mock IdPs on 4 vCPUs. Dev
+  // Each CI runner hosts 10 app servers (5 frontend/backend pairs), a fake provider, a fake ACP agent and 4 mock IdPs on 4 vCPUs. Dev
   // servers transpile on first request, and a second worker starved that cold transpile, so they get one worker.
   // Prebuilt frontends serve static files, leaving the CPU to the browsers and backends.
   workers: prebuilt ? 3 : 1,
@@ -163,6 +183,7 @@ export default defineConfig({
     {
       name: 'admin',
       testMatch: adminSpecs,
+      testIgnore: adminPolicySpecs,
       metadata: { adminKey: adminKeys.desktop },
       use: { ...desktopChrome, baseURL: `http://localhost:${adminVitePort}` },
     },
@@ -170,9 +191,24 @@ export default defineConfig({
       // The phone-width layout: every admin spec runs here too.
       name: 'admin-narrow',
       testMatch: adminSpecs,
+      testIgnore: adminPolicySpecs,
       metadata: { adminKey: adminKeys.narrow },
       use: { ...desktopChrome, viewport: { width: 400, height: 860 }, baseURL: `http://localhost:${adminVitePort}` },
     },
+    ...(!runsAdminPolicies
+      ? []
+      : [
+          {
+            // Org-wide policy changes: run alone, after the other admin specs, and serially.
+            name: 'admin-policies',
+            testMatch: adminPolicySpecs,
+            // One worker, test after test: these change state every other test sees.
+            fullyParallel: false,
+            workers: 1,
+            metadata: { adminKey: adminKeys.policies },
+            use: { ...desktopChrome, baseURL: `http://localhost:${adminVitePort}` },
+          },
+        ]),
     {
       // Playwright serves the artifact host page so the sandboxed iframe has a parent
       // with an HTTPS origin. This project needs no running app or baseURL.
@@ -316,6 +352,13 @@ export default defineConfig({
         // VITE_APP_VERSION so this build is always below-min against this backend.
         MIN_APP_VERSION: gateMinAppVersion,
       },
+    },
+    // --- Fake ACP agent (admin Agents spec) ---
+    {
+      command: `bun backend/src/test-utils/fake-acp-agent.ts --port ${fakeAcpAgentPort}`,
+      url: `http://127.0.0.1:${fakeAcpAgentPort}/health`,
+      reuseExistingServer: !isCI,
+      timeout: 30_000,
     },
     // --- Admin frontend ---
     frontendServer('admin', adminVitePort, {

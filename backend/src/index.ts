@@ -251,7 +251,7 @@ export const createApp = async (deps?: AppDeps) => {
       .use(createAuditRoutes(auth, database))
       .use(createClientAuditRoutes(auth, database))
       .use(createIdentityAdminRoutes(auth, database))
-      .use(createOrgRoutes(auth, database))
+      .use(createOrgRoutes(auth, database, { fetchFn: deps?.fetchFn, dnsLookup: deps?.dnsLookup }))
       .use(createInvitationRoutes({ database, ipRateLimit: createAuthIpRateLimit(database, ipRateLimitSettings) }))
       .use(createAgentsRoutes(auth))
       .use(createHaystackRoutes(settings, auth, { fetchFn }))

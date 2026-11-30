@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { OrgResourceOrigin } from './org-resources'
+
 /** Providers an org connection can point at: AI, search and agent backends. */
 export const orgProviderTypes = [
   'openai',
@@ -36,3 +38,64 @@ export type MemberOrgMcpServer = {
   url: string
   viaProxy: boolean
 }
+
+/** The providers an admin can create a connection for. */
+export const orgCreatableProviderTypes = ['openai', 'anthropic', 'openrouter', 'fireworks', 'custom'] as const
+
+export type OrgCreatableProviderType = (typeof orgCreatableProviderTypes)[number]
+
+/** Whether admins can create a connection for `provider`. */
+export const isOrgCreatableProvider = (provider: string): provider is OrgCreatableProviderType =>
+  (orgCreatableProviderTypes as readonly string[]).includes(provider)
+
+/**
+ * The fixed upstream root of each creatable provider but `custom`, which takes the admin's URL. A key
+ * binds to the exact URL, so inference must use these as they are. Anthropic's is the SDK's API root.
+ */
+export const orgProviderDefaultUrls = {
+  openai: 'https://api.openai.com/v1',
+  anthropic: 'https://api.anthropic.com',
+  openrouter: 'https://openrouter.ai/api/v1',
+  fireworks: 'https://api.fireworks.ai/inference/v1',
+} as const satisfies Record<Exclude<OrgCreatableProviderType, 'custom'>, string>
+
+/** A provider connection as the admin API shows it. Timestamps are ISO 8601 strings. */
+export type OrgProviderConnection = {
+  id: string
+  provider: OrgProviderType
+  name: string
+  url: string
+  origin: OrgResourceOrigin
+  enabled: boolean
+  credential: OrgSecretView
+  createdAt: string
+  updatedAt: string
+}
+
+/** `url` is for `custom` only; every other provider needs `apiKey`. */
+export type CreateOrgProviderConnectionBody = {
+  provider: OrgCreatableProviderType
+  name: string
+  url?: string
+  apiKey?: string
+}
+
+/** At least one field. `apiKey: null` clears the key, for `custom` only; a URL change needs a new key or the clear. */
+export type UpdateOrgProviderConnectionBody = {
+  name?: string
+  url?: string
+  apiKey?: string | null
+  enabled?: boolean
+}
+
+/** A draft with a typed key, or a saved connection (`connectionId`) with its stored key. */
+export type TestOrgProviderConnectionBody = {
+  provider: OrgCreatableProviderType
+  url?: string
+  apiKey?: string
+  connectionId?: string
+}
+
+export type OrgConnectionTestFailure = 'auth' | 'not_found' | 'rate_limit' | 'connection' | 'blocked' | 'upstream_error'
+
+export type OrgConnectionTestResult = { ok: true } | { ok: false; reason: OrgConnectionTestFailure }

@@ -12,15 +12,17 @@ import { createOrgMemberRoutes } from './member-routes'
 import { createOrgModelAdminRoutes } from './models-routes'
 import { createOrgPolicyAdminRoutes } from './policies-routes'
 import { createOrgSkillAdminRoutes } from './skills-routes'
+import type { OrgUpstreamDeps } from './upstream'
 
 /**
  * The org resources API: the admin routes under `/v1/admin`, each group built on `createAdminRoutes`,
  * and the member read at `/v1/org/resources`. Mounted once, beside the identity admin routes.
+ * `deps` reach the upstream calls (connection tests).
  */
-export const createOrgRoutes = (auth: Auth, database: typeof DbType) =>
+export const createOrgRoutes = (auth: Auth, database: typeof DbType, deps: OrgUpstreamDeps = {}) =>
   new Elysia({ name: 'org-routes' })
     .use(createOrgPolicyAdminRoutes(auth, database))
-    .use(createOrgConnectionAdminRoutes(auth, database))
+    .use(createOrgConnectionAdminRoutes(auth, database, deps))
     .use(createOrgMcpServerAdminRoutes(auth, database))
     .use(createOrgModelAdminRoutes(auth, database))
     .use(createOrgSkillAdminRoutes(auth, database))

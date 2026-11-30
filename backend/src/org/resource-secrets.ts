@@ -1,0 +1,86 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+import type { QueryableDatabase } from '@/db/client'
+import { BlockedUrlError, validateAndPin } from '@/utils/url-validation'
+import { APIError } from 'better-auth'
+import { deleteOrgSecret, OrgSecretNotFoundError, putOrgSecret } from './secrets'
+import type { OrgUpstreamDeps } from './upstream'
+import { isLocalDevelopmentUrl } from './url'
+
+/* What the org resources that hold a key (provider connections, MCP servers) share when they save one. */
+
+/** A 422 `ORG_INVALID_REQUEST`: a field this resource doesn't take, or a combination it refuses. */
+export const orgInvalidRequest = () =>
+  new APIError('UNPROCESSABLE_ENTITY', { message: 'Invalid request', code: 'ORG_INVALID_REQUEST' })
+
+/** A 409 `ORG_SECRET_URL_CHANGED`: the URL changed, and the stored key may not follow it. */
+export const orgSecretUrlChanged = () =>
+  new APIError('CONFLICT', {
+    message: 'The URL changed; enter the key again',
+    code: 'ORG_SECRET_URL_CHANGED',
+  })
+
+/**
+ * Refuse a URL whose host resolves to a private address: a 400 `ORG_URL_BLOCKED`. Early feedback
+ * only, since DNS can change: every call checks again. A host that doesn't resolve is let through.
+ */
+export const refuseBlockedOrgUrl = async (url: string, { dnsLookup }: OrgUpstreamDeps) => {
+  if (isLocalDevelopmentUrl(url)) {
+    return
+  }
+  try {
+    await validateAndPin(url, undefined, dnsLookup)
+  } catch (error) {
+    if (error instanceof BlockedUrlError) {
+      throw new APIError('BAD_REQUEST', {
+        message: 'The URL points at a private or internal address',
+        code: 'ORG_URL_BLOCKED',
+      })
+    }
+  }
+}
+
+/** What an audit event records of a key: whether one is set, never its value or last 4. */
+export const credentialState = (secretId: string | null) => (secretId ? 'set' : 'unset')
+
+/** What a save does to the key: leave it, store a new one, or clear it. */
+export type OrgSecretChange = { kind: 'keep' } | { kind: 'set'; value: string } | { kind: 'clear' }
+
+/**
+ * Apply `change` to the owner's key in the caller's transaction, bound to `url`, and return the
+ * owner's new `secret_id`. Keeping a key whose owner moved is the caller's check, not this one's.
+ * A key cleared meanwhile throws `ownerNotFound()`, the owner's own 404.
+ */
+export const writeOrgSecretChange = async (
+  tx: QueryableDatabase,
+  {
+    secretId,
+    change,
+    url,
+    actorId,
+    ownerNotFound,
+  }: {
+    secretId: string | null
+    change: OrgSecretChange
+    url: string
+    actorId: string
+    ownerNotFound: () => Error
+  },
+): Promise<string | null> => {
+  if (change.kind === 'set') {
+    try {
+      return await putOrgSecret(tx, { secretId, value: change.value, url, actorId })
+    } catch (error) {
+      throw error instanceof OrgSecretNotFoundError ? ownerNotFound() : error
+    }
+  }
+  if (change.kind === 'clear') {
+    if (secretId) {
+      await deleteOrgSecret(tx, secretId)
+    }
+    return null
+  }
+  return secretId
+}

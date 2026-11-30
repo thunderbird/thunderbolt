@@ -3,7 +3,8 @@
 One endpoint pair carries relayed requests to user-configured third parties: own-key model
 inference and catalogs, MCP sessions, and ACP agent sockets. Web uses the relay; Tauri HTTP and
 remote ACP WebSockets opt in with Use Cloud Proxy. Loopback models, HTTP/SSE MCP servers and
-external agents always connect directly on Tauri desktop and mobile.
+external agents always connect directly on Tauri desktop and mobile. An org MCP server with a key
+always uses the relay, which adds the key ([mcp-connections.md](mcp-connections.md#org-mcp-servers)).
 
 | Endpoint          | Implementation                                                      |
 | ----------------- | ------------------------------------------------------------------- |
@@ -13,7 +14,8 @@ external agents always connect directly on Tauri desktop and mobile.
 The upstream is named in a header, and there is no MCP-specific route: `e2e/proxy-mcp.spec.ts`
 asserts the browser's URL ends in `/v1/proxy`. The proxy exists because a browser cannot call a
 provider API that sends no `Access-Control-Allow-Origin`; it maps headers and forwards bytes, and
-the caller's credential passes through untouched and is never stored. So it is general-purpose
+the caller's credential passes through untouched and is never stored (except for an org MCP
+server with a key, whose stored key replaces it). So it is general-purpose
 egress for a user-supplied URL (an SSRF surface) serving responses from _our_ origin (upstream
 cookies, content type and framing must be neutralised).
 
@@ -24,6 +26,7 @@ cookies, content type and framing must be neutralised).
 | `X-Proxy-Target-Url`         | request   | The upstream URL. Required; `http://` is auto-upgraded to `https://`                                                                                      |
 | `X-Proxy-Follow-Redirects`   | request   | `true`/`false`, case-insensitive; anything else falls back to the per-method default                                                                      |
 | `X-Proxy-Passthrough-<name>` | request   | A header to present to the upstream, with the prefix stripped                                                                                             |
+| `X-Proxy-Org-Mcp-Server`     | request   | Names an org MCP server. The request goes to its stored URL with its key, never redirected ([mcp-connections.md](mcp-connections.md#org-mcp-servers))     |
 | `X-Proxy-Passthrough-<name>` | response  | An upstream response header, re-prefixed so the browser does not act on it                                                                                |
 | `X-Proxy-Final-Url`          | response  | The URL of the last hop, after any redirect following. Its absence marks a response from the proxy itself, so only that kind of 401 can sign the user out |
 
@@ -45,10 +48,11 @@ is silent breakage.
 
 ### Which credential goes where
 
-| Credential                  | Header                                                                                               | Authenticates        |
-| --------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------- |
-| Thunderbolt session bearer  | `Authorization` (outer hop)                                                                          | You, to `/v1/proxy`  |
-| The upstream provider's key | `X-Proxy-Passthrough-Authorization`, `X-Proxy-Passthrough-X-Api-Key`, or whatever the provider wants | You, to the upstream |
+| Credential                  | Header                                                                                               | Authenticates            |
+| --------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------ |
+| Thunderbolt session bearer  | `Authorization` (outer hop)                                                                          | You, to `/v1/proxy`      |
+| The upstream provider's key | `X-Proxy-Passthrough-Authorization`, `X-Proxy-Passthrough-X-Api-Key`, or whatever the provider wants | You, to the upstream     |
+| An org MCP server's key     | Added by the backend as `Authorization` on the first hop, for `X-Proxy-Org-Mcp-Server`               | The org, to the upstream |
 
 `createProxyFetch` promotes the upstream key, so call sites set a plain `Authorization` header
 ([mcp-connections.md](mcp-connections.md) covers the MCP instance).
@@ -268,9 +272,9 @@ infrastructure, not a product event surface.
 
 Failures carry a categorical `error_type`, so a client mistake, an upstream outage and an
 exfiltration attempt stay distinguishable: `ssrf`, `dns_timeout`, `idle_timeout`, `cap_exceeded`,
-`upstream_4xx`, `upstream_5xx`, `invalid_target` and `auth_reject`, which the WebSocket relay files
-for a 4003 close, normally a target guard refusal (an upstream's own 4003 is relayed and filed the
-same way).
+`upstream_4xx`, `upstream_5xx`, `invalid_target` and `auth_reject`. The HTTP proxy files `auth_reject`
+when it refuses a request for an org MCP server; the WebSocket relay files it for a 4003 close,
+normally a target guard refusal (an upstream's own 4003 is relayed and filed the same way).
 
 ## The client side: which fetch to use
 

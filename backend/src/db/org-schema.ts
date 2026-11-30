@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { orgAgentCategories, orgGrantableResourceTypes } from '@shared/org-agents'
+import { orgAgentCategories, type OrgAgentCapabilities, orgGrantableResourceTypes } from '@shared/org-agents'
 import { imageSupportValues } from '@shared/defaults/models'
 import {
   type OrgConnectionConfig,
@@ -223,7 +223,7 @@ export const orgAgent = pgTable(
     icon: text('icon'),
     url: text('url'),
     category: text('category', { enum: orgAgentCategories }).default('sealed').notNull(),
-    capabilities: jsonb('capabilities'),
+    capabilities: jsonb('capabilities').$type<OrgAgentCapabilities>(),
     capabilitiesProbedAt: timestamp('capabilities_probed_at'),
     providerConnectionId: text('provider_connection_id').references(() => orgProviderConnection.id),
     origin: text('origin', { enum: orgResourceOrigins }).default('admin').notNull(),

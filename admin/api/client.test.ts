@@ -109,6 +109,39 @@ describe('createAdminApi', () => {
     expect(requests[0].url).toBe('http://backend.test/v1/admin/org-agents/a1')
   })
 
+  it('sends the org connection and MCP server calls to their routes', async () => {
+    const { api, requests } = setup({ body: { items: [] } })
+    await api.orgConnections.list()
+    await api.orgConnections.create({ provider: 'openai', name: 'OpenAI', apiKey: 'sk-test-0000' })
+    await api.orgConnections.update('c/1', { enabled: false })
+    await api.orgConnections.test({ provider: 'openai', connectionId: 'c1' })
+    await api.orgMcpServers.list()
+    await api.orgMcpServers.update('s1', { token: null })
+    await api.orgMcpServers.test({ type: 'http', url: 'https://mcp.example.com/mcp', serverId: 's1' })
+
+    expect(requests.map((request) => `${request.method} ${new URL(request.url).pathname}`)).toEqual([
+      'GET /v1/admin/org-connections',
+      'POST /v1/admin/org-connections',
+      'PATCH /v1/admin/org-connections/c%2F1',
+      'POST /v1/admin/org-connections/test',
+      'GET /v1/admin/org-mcp-servers',
+      'PATCH /v1/admin/org-mcp-servers/s1',
+      'POST /v1/admin/org-mcp-servers/test',
+    ])
+    expect(await requests[2].json()).toEqual({ enabled: false })
+    expect(await requests[5].json()).toEqual({ token: null })
+  })
+
+  it('removes an org connection and an MCP server', async () => {
+    const { api, requests } = setup({ status: 204 })
+    await api.orgConnections.remove('c1')
+    await api.orgMcpServers.remove('s1')
+    expect(requests.map((request) => `${request.method} ${new URL(request.url).pathname}`)).toEqual([
+      'DELETE /v1/admin/org-connections/c1',
+      'DELETE /v1/admin/org-mcp-servers/s1',
+    ])
+  })
+
   it('sends no q for a cleared member search', async () => {
     const { api, requests } = setup({ body: { items: [], nextCursor: null } })
     await api.members.list({ q: '' })

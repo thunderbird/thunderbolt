@@ -64,6 +64,8 @@ export const adminQueryKeys = {
     all: ['admin', 'org-mcp-servers'] as const,
     list: () => ['admin', 'org-mcp-servers', 'list'] as const,
     detail: (serverId: string) => ['admin', 'org-mcp-servers', 'detail', serverId] as const,
+    /** A server's live test, per saved version. Outside `all`, so refreshing the list doesn't test again. */
+    test: (serverId: string, updatedAt: string) => ['admin', 'org-mcp-server-tests', serverId, updatedAt] as const,
   },
   orgModels: {
     all: ['admin', 'org-models'] as const,

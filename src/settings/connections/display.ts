@@ -2,8 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import type { McpServer } from '@/types'
-
 /**
  * Strips the protocol and trailing slash from an MCP server URL for display
  * (`https://api.example.com/mcp/` → `api.example.com/mcp`). An iroh NodeId or
@@ -19,7 +17,8 @@ export const cleanServerUrl = (url: string): string => {
 }
 
 /** Display title for an MCP server row/panel: its name, falling back to the cleaned URL. */
-export const serverDisplayName = (server: McpServer): string => server.name || cleanServerUrl(server.url ?? '')
+export const serverDisplayName = (server: { name: string; url: string | null }): string =>
+  server.name || cleanServerUrl(server.url ?? '')
 
 /** Case-insensitive match against a server's name and URL for the page search.
  *  Accepts nullable fields structurally — rows synced from other devices can

@@ -10,9 +10,17 @@ import openAiLogo from '@/assets/openai.svg'
 import { ProviderBrandLogo } from '@/components/provider-brand-logo'
 import { getProviderDefinition } from '@/providers/registry'
 import type { ProviderType } from '@/providers/types'
+import type { OrgProviderType } from '@shared/org-connections'
+
+/** Any provider a connection row can show: the device's, or one only an org connection uses. */
+export type ConnectionProviderId = ProviderType | OrgProviderType
 
 /** Uses provider identity for connection rows, independent of any selected model. */
-export const ProviderConnectionIcon = ({ provider }: { provider: ProviderType }) => {
+export const ProviderConnectionIcon = ({ provider }: { provider: ConnectionProviderId }) => {
+  // Org-only providers have no entry in the device's registry.
+  if (provider === 'fireworks' || provider === 'haystack') {
+    return <Server className="size-5" aria-hidden="true" />
+  }
   if (provider === 'openrouter' || provider === 'tinfoil' || provider === 'otari') {
     return <ProviderBrandLogo provider={provider} className="size-5" />
   }

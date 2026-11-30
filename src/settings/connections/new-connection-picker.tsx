@@ -16,37 +16,60 @@ import {
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
 import { SettingsNoResults } from '@/components/settings/settings-empty-state'
-import { providerDefinitions } from '@/providers/registry'
+import { type ProviderDefinition, providerDefinitions } from '@/providers/registry'
 import type { Integration } from './types'
 import type { ProviderCapability, ProviderType } from '@/providers/types'
-import { ProviderConnectionIcon } from './provider-connection-icon'
+import { type ConnectionProviderId, ProviderConnectionIcon } from './provider-connection-icon'
 
-/** One entry point for AI providers, search providers, and existing MCP setup. */
-export const NewConnectionPicker = ({
-  onProvider,
-  onMcp,
-  integrations = [],
-  onIntegration,
-  capability,
-  otariEnabled = false,
-}: {
-  onProvider: (provider: ProviderType) => void
+/** The connection types the Filter menu offers. */
+type ConnectionFilterType = 'models' | 'search' | 'productivity'
+
+const defaultFilterTypes: readonly ConnectionFilterType[] = ['models', 'search', 'productivity']
+
+/** The providers offered: the device's registry by default, or the caller's, each picked as its own id type. */
+type ProviderChoices<Id extends ConnectionProviderId> =
+  | { definitions?: undefined; onProvider: (provider: ProviderType) => void }
+  | { definitions: readonly ProviderDefinition<Id>[]; onProvider: (provider: Id) => void }
+
+/** Each offered provider with the pick that hands its id to the caller. */
+const providerChoices = <Id extends ConnectionProviderId>(choices: ProviderChoices<Id>) =>
+  choices.definitions
+    ? choices.definitions.map((definition) => ({ definition, select: () => choices.onProvider(definition.id) }))
+    : providerDefinitions.map((definition) => ({ definition, select: () => choices.onProvider(definition.id) }))
+
+type NewConnectionPickerProps<Id extends ConnectionProviderId> = ProviderChoices<Id> & {
   onMcp?: () => void
   integrations?: Integration[]
   onIntegration?: (id: string) => void
   otariEnabled?: boolean
   capability?: ProviderCapability
-}) => {
+  /** The Filter menu's types; with fewer than two there is nothing to filter, so it is hidden. */
+  filterTypes?: readonly ConnectionFilterType[]
+}
+
+/** One entry point for AI providers, search providers, and existing MCP setup. */
+export const NewConnectionPicker = <Id extends ConnectionProviderId>(props: NewConnectionPickerProps<Id>) => {
+  const {
+    onMcp,
+    integrations = [],
+    onIntegration,
+    capability,
+    otariEnabled = false,
+    filterTypes = defaultFilterTypes,
+  } = props
+  const choices = providerChoices(props)
   const { t, i18n } = useLingui()
   const [search, setSearch] = useState('')
   const [types, setTypes] = useState<string[]>([])
   const matchesType = (categories: readonly string[]) =>
     types.length === 0 || categories.some((category) => types.includes(category))
-  const typeOptions = [
-    { id: 'models', label: t`Models` },
-    { id: 'search', label: t`Search` },
-    { id: 'productivity', label: t`Productivity` },
-  ]
+  const typeLabels: Record<ConnectionFilterType, string> = {
+    models: t`Models`,
+    search: t`Search`,
+    productivity: t`Productivity`,
+  }
+  const typeOptions = filterTypes.map((id) => ({ id, label: typeLabels[id] }))
+  const custom = choices.find(({ definition }) => definition.id === 'custom')
   const query = search.trim().toLowerCase()
   /** Match the visible labels without making case or surrounding spaces significant. */
   const matchesSearch = (label: string) => label.toLowerCase().includes(query)
@@ -60,24 +83,29 @@ export const NewConnectionPicker = ({
           icon: <Plug className="size-5" />,
           onSelect: onMcp,
         },
-        {
-          id: 'custom',
-          description: undefined as string | undefined,
-          label: t`OpenAI-compatible model provider`,
-          icon: <ProviderConnectionIcon provider="custom" />,
-          onSelect: () => onProvider('custom'),
-        },
+        ...(custom
+          ? [
+              {
+                id: 'custom',
+                description: undefined as string | undefined,
+                label: t`OpenAI-compatible model provider`,
+                icon: <ProviderConnectionIcon provider="custom" />,
+                onSelect: custom.select,
+              },
+            ]
+          : []),
       ].filter((option) => matchesSearch(option.label) && (option.id === 'mcp' || matchesType(['models'])))
-  const providers = providerDefinitions
+  const providers = choices
     .filter(
-      (provider) =>
+      ({ definition: provider }) =>
         provider.id !== 'custom' &&
         (provider.id !== 'otari' || otariEnabled) &&
         (!capability || provider.capabilities.includes(capability)) &&
         matchesType(provider.capabilities),
     )
-    .map((provider) => ({
+    .map(({ definition: provider, select }) => ({
       ...provider,
+      select,
       description: provider.capabilities.includes('models')
         ? provider.capabilities.includes('search')
           ? t`Models and search`
@@ -91,7 +119,7 @@ export const NewConnectionPicker = ({
       label: provider.name,
       description: provider.description,
       icon: <ProviderConnectionIcon provider={provider.id} />,
-      onSelect: () => onProvider(provider.id),
+      onSelect: provider.select,
     })),
     ...integrations
       .filter((integration) => {
@@ -122,7 +150,7 @@ export const NewConnectionPicker = ({
           className="min-w-0 flex-1"
           autoFocus
         />
-        {!capability && (
+        {!capability && typeOptions.length > 1 && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button

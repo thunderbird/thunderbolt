@@ -170,3 +170,25 @@ test('combines type checkboxes with search and restores all types when cleared',
   expect(screen.getByRole('button', { name: 'OpenAI Models' })).toBeVisible()
   expect(screen.getByRole('button', { name: 'OpenAI-compatible model provider' })).toBeVisible()
 })
+
+test('offers only the definitions it is given, and hides the filter with a single type', () => {
+  const onProvider = mock((_provider: 'fireworks' | 'custom') => {})
+  render(
+    <I18nProvider i18n={i18n}>
+      <NewConnectionPicker
+        definitions={[
+          { id: 'fireworks', name: 'Fireworks', capabilities: ['models'], oauth: false, requiresUrl: false },
+          { id: 'custom', name: 'OpenAI-compatible', capabilities: ['models'], oauth: false, requiresUrl: true },
+        ]}
+        filterTypes={['models']}
+        onProvider={onProvider}
+        onMcp={() => {}}
+      />
+    </I18nProvider>,
+  )
+  expect(screen.queryByRole('button', { name: 'Filter by type' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Tinfoil Models and search' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Fireworks Models' }))
+  fireEvent.click(screen.getByRole('button', { name: 'OpenAI-compatible model provider' }))
+  expect(onProvider.mock.calls).toEqual([['fireworks'], ['custom']])
+})

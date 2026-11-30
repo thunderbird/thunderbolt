@@ -61,8 +61,9 @@ type AddServerFormState = {
   token: string
   /** The stored bearer token loaded at edit-open. Never prefilled into the
    *  token input (the field stays masked/empty); used only when a probe needs
-   *  the kept credential. Null in Add mode or when no bearer is stored. */
-  storedBearerToken: string | null
+   *  the kept credential. `heldByServer` when only the backend holds it, so a
+   *  probe asks it to use the key instead. Null in Add mode or when no bearer is stored. */
+  storedBearerToken: StoredBearerToken | null
   /** True when the user explicitly chose to remove the stored bearer token. */
   isClearingStoredToken: boolean
   isTestingConnection: boolean
@@ -81,9 +82,22 @@ type AddServerFormState = {
   } | null
 }
 
+/** A stored bearer the device holds, or one only the backend does. */
+type StoredBearerToken = string | { heldByServer: true }
+
+/** The fields an edit opens with. */
+type EditedServer = Pick<McpServer, 'id' | 'name' | 'url' | 'type'>
+
+/** What an edit opens with: the server, its stored bearer and the credential type it was saved with. */
+type AddServerFormEdit = {
+  server: EditedServer
+  bearerToken: StoredBearerToken | null
+  credentialType: StoredCredentialType
+}
+
 type AddServerFormAction =
   | { type: 'FORM_OPENED' }
-  | { type: 'EDIT_FORM_OPENED'; server: McpServer; bearerToken: string | null; credentialType: StoredCredentialType }
+  | ({ type: 'EDIT_FORM_OPENED' } & AddServerFormEdit)
   | { type: 'FORM_RESET' }
   | { type: 'NAME_CHANGED'; value: string }
   | { type: 'URL_CHANGED'; value: string; derivedName: string | null }
@@ -166,16 +180,28 @@ const addServerFormReducer = (state: AddServerFormState, action: AddServerFormAc
 const isStoredCredentialUsable = (state: AddServerFormState): boolean =>
   !!state.originalConnection && isSameCredentialDestination(state.originalConnection.url, state.url)
 
-/** The credential a probe should use: a typed replacement wins, else the kept stored bearer. */
-const effectiveProbeToken = (state: AddServerFormState): string | undefined => {
+/** The credential a probe should use: a typed replacement wins, else the kept stored bearer, which
+ *  the backend sends itself when it alone holds it. */
+const probeCredential = (state: AddServerFormState): { token?: string; useStoredCredential: boolean } => {
   if (state.token) {
-    return state.token
+    return { token: state.token, useStoredCredential: false }
   }
-  if (state.isClearingStoredToken || !isStoredCredentialUsable(state)) {
-    return undefined
+  if (state.isClearingStoredToken || !isStoredCredentialUsable(state) || state.storedBearerToken === null) {
+    return { useStoredCredential: false }
   }
-  return state.storedBearerToken ?? undefined
+  return typeof state.storedBearerToken === 'string'
+    ? { token: state.storedBearerToken, useStoredCredential: false }
+    : { useStoredCredential: true }
 }
+
+/** A probe the caller runs, for a server whose key only the backend holds: the tools, or a thrown
+ *  error (a 401 carries `status: 401`). */
+export type ProbeServer = (input: {
+  url: string
+  transport: 'http' | 'sse'
+  token?: string
+  useStoredCredential: boolean
+}) => Promise<string[]>
 
 /** Test-only DI seams for the add-form probe + OAuth-discovery classification,
  *  plus the proxy-routed fetch builder they share with the live transport. */
@@ -185,6 +211,10 @@ export type AddServerFormDeps = {
   buildOAuthFetch: () => FetchFn
 }
 
+/** In place of {@link AddServerFormDeps}: the backend probes, and no device OAuth applies, so an
+ *  unauthenticated 401 asks for a token. */
+export type ServerProbeDeps = { probeServer: ProbeServer }
+
 export type UseAddServerFormResult = {
   isAddFormOpen: boolean
   /** Id of the server being edited, or null when the form is in Add mode. */
@@ -192,7 +222,11 @@ export type UseAddServerFormResult = {
   openAddForm: () => void
   /** Opens the form in Edit mode with the metadata fields prefilled from the existing
    *  server (a stored bearer token is kept for probes but never shown in the input). */
-  openEditForm: (server: McpServer, bearerToken: string | null, credentialType: StoredCredentialType) => void
+  openEditForm: (
+    server: EditedServer,
+    bearerToken: StoredBearerToken | null,
+    credentialType: StoredCredentialType,
+  ) => void
   /** Closes the form and clears all add-form state (Cancel / Escape / panel close). */
   resetAddForm: () => void
   name: string
@@ -261,17 +295,31 @@ export type UseAddServerFormResult = {
  * @param cloudUrl Proxy origin used to build the transport for the probe.
  * @param deps Injectable probe + classification + proxy-fetch seams (tests override them).
  * @param onClearDialogError Clears the OAuth dialog error (owned by `useMcpServerOAuth`).
+ * @param allowIroh Whether an iroh NodeId/ticket in the URL field selects the peer-to-peer transport.
+ * @param initiallyOpen Start with the form open, to add or to edit, for a host that mounts it per panel.
  */
 export const useAddServerForm = ({
-  cloudUrl,
+  cloudUrl = '',
   deps,
-  onClearDialogError,
+  onClearDialogError = () => {},
+  allowIroh = true,
+  initiallyOpen,
 }: {
-  cloudUrl: string
-  deps: AddServerFormDeps
-  onClearDialogError: () => void
+  /** The proxy origin a device probe dials through; unused with `probeServer`. */
+  cloudUrl?: string
+  deps: AddServerFormDeps | ServerProbeDeps
+  onClearDialogError?: () => void
+  allowIroh?: boolean
+  initiallyOpen?: 'add' | AddServerFormEdit
 }): UseAddServerFormResult => {
-  const [state, dispatch] = useReducer(addServerFormReducer, initialState)
+  const [state, dispatch] = useReducer(addServerFormReducer, initiallyOpen, (open) =>
+    open === undefined
+      ? initialState
+      : addServerFormReducer(
+          initialState,
+          open === 'add' ? { type: 'FORM_OPENED' } : { type: 'EDIT_FORM_OPENED', ...open },
+        ),
+  )
   // Auto-detect: monotonic id to ignore a stale in-flight probe once the URL
   // changes mid-flight, plus the last URL value auto-probed so the blur and the
   // debounce don't double-fire for the same value.
@@ -285,7 +333,11 @@ export const useAddServerForm = ({
   // probes but never shown in the input. The auto-detect effect will probe the
   // prefilled URL after the standard 700ms debounce, so the user must still
   // pass Test Connection before saving — same gate as Add.
-  const openEditForm = (server: McpServer, bearerToken: string | null, credentialType: StoredCredentialType) => {
+  const openEditForm = (
+    server: EditedServer,
+    bearerToken: StoredBearerToken | null,
+    credentialType: StoredCredentialType,
+  ) => {
     probeIdRef.current += 1
     lastAutoTestedUrlRef.current = null
     onClearDialogError()
@@ -326,7 +378,8 @@ export const useAddServerForm = ({
     // so the blur + debounce auto-triggers don't double-probe it.
     const probeId = ++probeIdRef.current
     lastAutoTestedUrlRef.current = state.url
-    const probeToken = effectiveProbeToken(state)
+    const credential = probeCredential(state)
+    const hasCredential = Boolean(credential.token) || credential.useStoredCredential
 
     dispatch({ type: 'PROBE_STARTED' })
 
@@ -334,10 +387,16 @@ export const useAddServerForm = ({
       // Build the transport the same way the provider does — through the
       // universal proxy so the test matches the real connection path (web CORS
       // would otherwise fail for remote servers).
-      const headers = buildMcpHeaders(probeToken)
-      const transport = createMcpTransport(state.url, state.transport, cloudUrl, headers)
-
-      const toolNames = await deps.probeMcpServerTools(transport)
+      const toolNames =
+        'probeServer' in deps
+          ? await deps.probeServer({
+              url: state.url,
+              transport: state.transport === 'sse' ? 'sse' : 'http',
+              ...credential,
+            })
+          : await deps.probeMcpServerTools(
+              createMcpTransport(state.url, state.transport, cloudUrl, buildMcpHeaders(credential.token)),
+            )
       if (probeIdRef.current !== probeId) {
         return
       }
@@ -350,15 +409,17 @@ export const useAddServerForm = ({
       // (DCR/CIMD → Add & Authorize), 'token-only' (OAuth advertised but no usable
       // registration, e.g. GitHub → ask for a static token), or 'none'.
       const oauthActionability =
-        !probeToken && isUnauthorizedError(error)
-          ? await deps.classifyMcpServerAuth(state.url, deps.buildOAuthFetch())
-          : 'none'
+        hasCredential || !isUnauthorizedError(error)
+          ? 'none'
+          : 'probeServer' in deps
+            ? 'token-only'
+            : await deps.classifyMcpServerAuth(state.url, deps.buildOAuthFetch())
       if (probeIdRef.current !== probeId) {
         return
       }
       dispatch({
         type: 'PROBE_RESULTED',
-        result: decideTestConnectionResult({ hasCredential: !!probeToken, error, oauthActionability }),
+        result: decideTestConnectionResult({ hasCredential, error, oauthActionability }),
       })
     } finally {
       if (probeIdRef.current === probeId) {
@@ -404,7 +465,7 @@ export const useAddServerForm = ({
   // An iroh NodeId/ticket isn't a URL — route it to the peer-to-peer transport
   // and skip the http/sse probe + credential flow (the bridge is allowlist-gated,
   // verified on first use). When set, this overrides the http/sse Select.
-  const isIroh = isIrohTarget(state.url.trim())
+  const isIroh = allowIroh && isIrohTarget(state.url.trim())
   const transport: MCPTransportType = isIroh ? 'iroh' : state.transport
 
   // Name prefixes the server's tools in the prompt. Use the user's name when

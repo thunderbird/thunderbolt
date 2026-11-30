@@ -67,6 +67,8 @@ export const adminErrorMessages: Record<AdminErrorCode, MessageDescriptor> = {
   ORG_INVALID_REQUEST: msg`Some of these values aren't valid. Check them and try again.`,
   ORG_SECRET_INVALID: msg`Enter a key of at least 8 characters, with no spaces.`,
   ORG_SKILL_NAME_TAKEN: msg`A skill with this name already exists.`,
+  ORG_SKILL_NAME_RESERVED: msg`A built-in skill already uses this slug or name. Choose another one.`,
+  ORG_SKILL_NOT_FOUND: msg`This skill no longer exists.`,
   ORG_GRANT_EXISTS: msg`This group already has access.`,
 }
 

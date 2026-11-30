@@ -17,12 +17,13 @@ import type { listMemberAgents } from '@/org/agents'
 import type { listMemberMcpServers } from '@/org/mcp-servers'
 import type { createOrgMemberRoutes } from '@/org/member-routes'
 import type { listDisabledCatalogModels, listMemberModels } from '@/org/models'
-import type { listMemberSkills } from '@/org/skills'
+import type { createOrgSkill, listMemberSkills, listOrgSkills, updateOrgSkill } from '@/org/skills'
+import type { createOrgSkillBodySchema, updateOrgSkillBodySchema } from '@/org/skills-routes'
 import type { MemberOrgAgent, OrgAgentCategory, OrgGrantableResourceType } from '@shared/org-agents'
 import type { MemberOrgMcpServer, OrgMcpServerType, OrgProviderType } from '@shared/org-connections'
 import type { MemberOrgModel } from '@shared/org-models'
 import type { OrgResourceOrigin, OrgResourcesResponse } from '@shared/org-resources'
-import type { MemberOrgSkill } from '@shared/org-skills'
+import type { CreateOrgSkillBody, MemberOrgSkill, OrgSkill, UpdateOrgSkillBody } from '@shared/org-skills'
 import type { getOrgPolicies, updateOrgPolicies } from '@/org/policies'
 import type { orgPolicyPatchSchema } from '@/org/policies-routes'
 import type * as Api from '@shared/admin-api'
@@ -114,6 +115,12 @@ describe('admin API contract', () => {
       contract<Same<Resolved<typeof listMemberMcpServers>, MemberOrgMcpServer[]>>(),
       contract<Same<Resolved<typeof listMemberSkills>, MemberOrgSkill[]>>(),
       contract<Same<Resolved<typeof listMemberAgents>, MemberOrgAgent[]>>(),
+      // Org skills
+      contract<Same<Wire<Resolved<typeof listOrgSkills>>, OrgSkill[]>>(),
+      contract<Same<Wire<Resolved<typeof createOrgSkill>>, OrgSkill>>(),
+      contract<Same<Wire<Resolved<typeof updateOrgSkill>>, OrgSkill>>(),
+      contract<Same<Static<typeof createOrgSkillBodySchema>, CreateOrgSkillBody>>(),
+      contract<Same<Static<typeof updateOrgSkillBodySchema>, UpdateOrgSkillBody>>(),
       contract<Same<(typeof orgProviderConnection.$inferSelect)['provider'], OrgProviderType>>(),
       contract<Same<(typeof orgProviderConnection.$inferSelect)['origin'], OrgResourceOrigin>>(),
       contract<Same<(typeof orgMcpServer.$inferSelect)['type'], OrgMcpServerType>>(),

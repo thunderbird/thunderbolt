@@ -14,6 +14,7 @@ import {
   membershipSource,
   orgDomain,
   orgMembership,
+  orgSkill,
   scimIdentityTombstone,
   session,
   ssoProvider,
@@ -88,6 +89,14 @@ const adminRoutes: { method: string; path: string; body?: unknown }[] = [
   { method: 'POST', path: '/v1/admin/link-reviews/:reviewId/reject' },
   { method: 'GET', path: '/v1/admin/policies' },
   { method: 'PATCH', path: '/v1/admin/policies', body: { personal_models_allowed: false } },
+  { method: 'GET', path: '/v1/admin/org-skills' },
+  {
+    method: 'POST',
+    path: '/v1/admin/org-skills',
+    body: { name: 'notes', label: 'Notes', description: 'Notes.', instruction: 'Write notes.' },
+  },
+  { method: 'PATCH', path: '/v1/admin/org-skills/:skillId', body: { enabled: false } },
+  { method: 'DELETE', path: '/v1/admin/org-skills/:skillId' },
 ]
 
 /** A route template with each `:param` filled; `:role` gets a role the schema accepts. */
@@ -205,6 +214,7 @@ describe('admin API', () => {
             harness.db.$count(identityConnection),
             harness.db.$count(memberRoleGrant),
             harness.db.$count(linkReview),
+            harness.db.$count(orgSkill),
           ])
         const before = await configRows()
         const earlierEvents = await harness.db.$count(auditEvent)

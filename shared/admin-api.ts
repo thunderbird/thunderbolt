@@ -89,6 +89,8 @@ export type AdminErrorCode =
   | 'ORG_INVALID_REQUEST'
   | 'ORG_SECRET_INVALID'
   | 'ORG_SKILL_NAME_TAKEN'
+  | 'ORG_SKILL_NAME_RESERVED'
+  | 'ORG_SKILL_NOT_FOUND'
   | 'ORG_GRANT_EXISTS'
 
 /** An error answer. `field` names the offending field on the SSO lock and immutable-field errors. */

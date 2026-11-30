@@ -44,6 +44,7 @@ export const inputConflictCodes = new Set([
   'MAPPING_EXISTS',
   'SSO_PROVIDER_ID_TAKEN',
   'ORG_SKILL_NAME_TAKEN',
+  'ORG_SKILL_NAME_RESERVED',
   'ORG_GRANT_EXISTS',
 ])
 

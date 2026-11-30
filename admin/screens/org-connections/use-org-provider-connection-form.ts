@@ -1,0 +1,97 @@
+/* UNLICENSED — license TBD. This file is not licensed under MPL-2.0.
+ * All rights reserved. See admin/LICENSE.
+ * Enterprise support and licensing: contact info@thunderbolt.io. */
+
+import { useLingui } from '@lingui/react/macro'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import type { ProviderDefinition } from '@/providers/registry'
+import type { ProviderConnectionTest } from '@/settings/connections/provider-connection-form'
+import {
+  type ProviderConnectionFormState,
+  useProviderConnectionFields,
+} from '@/settings/connections/use-provider-connection-form'
+import type { OrgCreatableProviderType, OrgProviderConnection } from '@shared/org-connections'
+import { getAdminErrorMessage } from '../../api/error-messages'
+import { adminQueryKeys } from '../../api/query-keys'
+import { useAdminApi } from '../../api/use-admin-api'
+import { providerTestMutationOutcome } from './org-connection-test-copy'
+
+type Options = {
+  definition: ProviderDefinition<OrgCreatableProviderType>
+  /** The connection an edit opens with; none to create one. */
+  connection?: OrgProviderConnection
+  onSaved: (id: string) => void
+  /** Called on every field change, so the page can guard the draft. */
+  onDirty: () => void
+}
+
+/**
+ * The org provider connection form: the shared field state, saved to the admin API. A key goes in
+ * only when typed, and a test runs on the server, with the typed key or, for a saved connection,
+ * its stored one. An edit sends only what changed from the connection as the form opened with it,
+ * so a refetch that brings another admin's edit mid-way never sends that edit back.
+ */
+export const useOrgProviderConnectionForm = ({ definition, connection, onSaved, onDirty }: Options) => {
+  const { i18n } = useLingui()
+  const api = useAdminApi()
+  const queryClient = useQueryClient()
+  const [opened] = useState(connection)
+  const fields = useProviderConnectionFields({
+    definition,
+    connection: opened && { name: opened.name, url: opened.url, authMethod: 'api_key' },
+    mode: opened ? 'edit' : 'connect',
+  })
+  const isCustom = definition.id === 'custom'
+  const name = fields.name.trim()
+  const url = fields.url.trim()
+  const apiKey = fields.apiKey.trim() || undefined
+
+  const save = useMutation({
+    mutationFn: () =>
+      opened
+        ? api.orgConnections.update(opened.id, {
+            name: name === opened.name ? undefined : name,
+            url: isCustom && fields.urlChanged ? url : undefined,
+            apiKey,
+          })
+        : api.orgConnections.create({ provider: definition.id, name, url: isCustom ? url : undefined, apiKey }),
+    onSuccess: async (saved) => {
+      await queryClient.invalidateQueries({ queryKey: adminQueryKeys.orgConnections.all })
+      onSaved(saved.id)
+    },
+  })
+  const test = useMutation({
+    mutationFn: () =>
+      api.orgConnections.test({
+        provider: definition.id,
+        url: isCustom ? url : undefined,
+        apiKey,
+        connectionId: opened && !apiKey ? opened.id : undefined,
+      }),
+  })
+
+  const state: ProviderConnectionFormState = {
+    ...fields,
+    dispatch: (action) => {
+      fields.dispatch(action)
+      test.reset()
+      onDirty()
+    },
+    definition,
+    busy: save.isPending,
+    submit: () => {
+      if (fields.valid && !save.isPending) {
+        save.mutate()
+      }
+    },
+    error: save.error ? i18n._(getAdminErrorMessage(save.error)) : null,
+  }
+  const testOutcome = providerTestMutationOutcome(i18n, test, isCustom)
+  const connectionTest: ProviderConnectionTest = {
+    run: () => test.mutate(),
+    isTesting: test.isPending,
+    result: testOutcome,
+  }
+  return { state, test: connectionTest }
+}

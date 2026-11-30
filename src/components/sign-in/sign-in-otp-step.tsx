@@ -64,6 +64,7 @@ export const SignInOtpStep = ({
       onComplete={onOtpComplete}
       disabled={isBusy}
       autoFocus
+      aria-label={t`Verification code`}
       autoComplete={autoComplete}
       data-1p-ignore
       data-lpignore="true"

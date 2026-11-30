@@ -7111,6 +7111,11 @@ msgstr "ユーザー体験"
 msgid "Using {usedTokensLabel} of {maxTokensLabel} Context Window"
 msgstr "コンテキストウィンドウ {maxTokensLabel} のうち {usedTokensLabel} を使用中"
 
+#: src/components/sign-in/sign-in-otp-step.tsx
+#: src/components/step-up-code-dialog.tsx
+msgid "Verification code"
+msgstr "確認コード"
+
 #: src/components/chat/attestation/attestation-panel.tsx
 msgid "Verification covers model inference. Connected tools and external services have their own privacy boundaries."
 msgstr ""

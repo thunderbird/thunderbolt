@@ -435,6 +435,69 @@ When the built-in takes such a thread over, its model is swapped for one that fi
 Moving an existing private chat onto it, or onto any ACP agent, asks the user first
 ([chat-runtime.md](chat-runtime.md#one-send-end-to-end)).
 
+## Org agents
+
+An org admin registers ACP agents in the admin Agents screen and grants each one to groups
+([backend/src/org/agents.ts](../../../backend/src/org/agents.ts)). A member sees an org agent only
+while a grant reaches one of their groups; a deployment (Haystack) agent is open to every member.
+
+### The save-time probe
+
+Registering an agent, a save that changes its URL, and "Check again" run `probeOrgAgent`
+([backend/src/org/agent-probe.ts](../../../backend/src/org/agent-probe.ts)): connect, `initialize`,
+`session/new`, close. A failed probe refuses the save. The write checks under the row lock that the
+probed URL is still the agent's, and refuses with `ORG_AGENT_CHANGED` when another save changed it,
+so the stored capabilities snapshot is always one the agent's URL gave.
+
+- The URL is resolved with `validateAndPin`, so a host that resolves to a private or internal
+  address is refused (`ORG_URL_BLOCKED`). The socket dials the pinned IP with the real `Host`
+  (port included) and the real name for TLS. Plain `ws://` loopback is dialled as is, in
+  development and tests only.
+- One 30-second deadline covers the DNS lookup through `session/new`. The deadline and every refusal
+  drop the connection at once (`terminate()`), so a peer that ignores a close frame can't keep
+  streaming; only a full handshake ends with `close(1000)`.
+- The agent's frames are checked before the ACP SDK sees them: text JSON-RPC only, at most 64
+  frames and 1 MiB per probe, 256 KiB per frame. The agent's own requests are answered by the probe
+  (cancelled, or method not found).
+- The probe offers no `permessage-deflate`, so those budgets count bytes as they arrive rather than
+  an inflated copy. They still run only once Bun has buffered a whole message, and Bun's client has
+  no maximum payload, so one uncompressed message can reach Bun's own ceiling (about 128 MiB)
+  before the probe refuses it. The 1 MiB is a bound on what the probe keeps, not on what Bun
+  allocates.
+- No error quotes the URL or the agent's text.
+- `session/new` creates a real session on the agent each time. ACP v1 has no call to close it.
+- The pinned `wss` path is tested against a local TLS server with a certificate generated at test
+  time (`agent-probe.test.ts`). If a Bun upgrade breaks dialling an IP with `Host` and
+  `tls.serverName`, the probe fails closed (`ORG_AGENT_UNREACHABLE`). The fallback is then to keep
+  the address check but dial the host name, which reopens the DNS-rebinding gap the relay has.
+
+### The relay check
+
+A member's `remote-acp` dial goes through `/v1/proxy/ws` on web, and on desktop with Use Cloud
+Proxy on. Before it dials, the relay asks a target guard
+([backend/src/org/agent-relay.ts](../../../backend/src/org/agent-relay.ts)): a target that matches a
+live admin agent's URL (`isSameOrgUrl`, after dropping credentials, query and fragment) is refused
+with close code 4003 unless the agent is enabled and granted to one of the member's groups. The
+refusal is recorded as `org_resource.access_denied`, within a per-caller budget. A guard that
+throws closes with 1011 and dials nothing. A personal agent at the same URL is refused too: it is
+the same agent.
+
+### Limits
+
+The relay check is a guard on the default path, not a security boundary. These reach the agent
+without it:
+
+- A different spelling of the URL: an extra path segment, a percent-encoded or recased path, a
+  trailing dot on the host, an IP address, another host name for the same server.
+- Desktop with Use Cloud Proxy off, and loopback, which dial directly.
+- Any other ACP client.
+
+An open relay is not cut when a grant is removed; only the next connect is refused. An agent on a
+private network can't be registered, because the probe refuses private addresses; that holds at save
+time only, since the relay's own dial checks the host name, not what it resolves to. Only the
+agent's own auth can refuse the paths above, and org agents behind a secret are not supported.
+Do not read `org_resource.access_denied` as proof that no member without a grant reached an agent.
+
 ## Where the code lives
 
 | Area                        | Path                                                                                                                                                                                                                             |

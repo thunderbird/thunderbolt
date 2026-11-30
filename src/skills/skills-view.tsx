@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useLingui } from '@lingui/react/macro'
-import { useCallback, useReducer } from 'react'
+import { useCallback, useMemo, useReducer } from 'react'
 
 import { DetailPanel, DetailPanelSurface } from '@/components/detail-panel'
 import { isContractSkillId, officeSkillManual } from '@/defaults/skills'
@@ -21,7 +21,8 @@ import { handleSkillSaveError, skillSaveFailedMessage, useCreateSkillTracked } f
 import { initialSkillsViewState, skillsViewReducer, type LeaveIntent } from './skills-view-state'
 import { SkillsList } from './skills-list'
 import { trackSkillEvent } from './telemetry'
-import { useEnabledSkills, useLibrarySkills, usePinnedSkills } from './use-skills'
+import { unshadowedOrgSkills } from './org-skills'
+import { useEnabledSkills, useLibrarySkills, useOrgSkills, usePinnedSkills } from './use-skills'
 
 export const SkillsView = () => {
   const { t } = useLingui()
@@ -33,6 +34,9 @@ export const SkillsView = () => {
   // one of the 10 available).
   const { pinnedSet, togglePin } = usePinnedSkills()
   const { isEnabled, setEnabled } = useEnabledSkills()
+  // The organization's skills are read-only here. A member's own skill with the same slug or name wins.
+  const { orgSkills: allOrgSkills, orgSkillIds } = useOrgSkills()
+  const orgSkills = useMemo(() => unshadowedOrgSkills(skills, allOrgSkills), [skills, allOrgSkills])
 
   const submission = useAsyncAttempt()
   const [state, dispatch] = useReducer(skillsViewReducer, initialSkillsViewState)
@@ -48,10 +52,16 @@ export const SkillsView = () => {
     slugError,
     submitError,
   } = state
+  // The one place an edit of an org skill becomes its read-only detail, for every path that asks
+  // (a deep link, the palette, a leave). It runs during render, so no form ever mounts for one, and
+  // it also catches a deep link that lands before the org skills have loaded.
+  if (mode === 'edit' && activeId !== null && orgSkillIds.has(activeId)) {
+    dispatch({ type: 'EDIT_TARGET_READ_ONLY' })
+  }
 
   // Route-state deep links retained for settings integrations.
   // `editSkill` selects an existing skill; `startEditSkill` lands directly in
-  // its edit form, except contract skills remain on read-only detail.
+  // its edit form, except contract and org skills remain on read-only detail.
   // Composer create/edit actions use route-preserving CreateItemContext.
   useConsumeNavState('editSkill', (id) => {
     submission.cancel()
@@ -65,7 +75,7 @@ export const SkillsView = () => {
   // No first-skill fallback: the detail panel only opens when the user
   // explicitly selects a skill (or a deep link does), matching the
   // slide-in-from-the-right behavior. `undefined` means "nothing selected".
-  const activeSkill = skills.find((s) => s.id === activeId)
+  const activeSkill = skills.find((s) => s.id === activeId) ?? orgSkills.find((s) => s.id === activeId)
 
   // Disabling a pinned skill auto-unpins it so no inert chip remains.
   const disableSkill = useCallback(
@@ -243,6 +253,14 @@ export const SkillsView = () => {
     </DetailPanel>
   )
 
+  /** Why a skill can't be changed here: the organization provides it, or it ships with the app. */
+  const readOnlyReason = (id: string) => {
+    if (orgSkillIds.has(id)) {
+      return 'organization'
+    }
+    return isContractSkillId(id) ? 'built-in' : false
+  }
+
   const renderPanel = () => {
     if (mode === 'create') {
       return createForm
@@ -257,7 +275,7 @@ export const SkillsView = () => {
           description={activeSkill.description}
           instruction={activeSkill.instruction}
           officeManual={officeSkillManual(activeSkill.id)}
-          readOnly={isContractSkillId(activeSkill.id)}
+          readOnly={readOnlyReason(activeSkill.id)}
           onEdit={() => onEdit(activeSkill.id)}
           onDelete={() => onDelete(activeSkill.id)}
           onClose={() => dispatch({ type: 'BACK_TO_LIST' })}
@@ -298,6 +316,7 @@ export const SkillsView = () => {
       <div className="min-w-0 flex-1 overflow-hidden">
         <SkillsList
           skills={skills}
+          orgSkills={orgSkills}
           activeSkillId={panelOpen && mode === 'detail' && activeSkill ? activeSkill.id : null}
           isEnabled={isEnabled}
           onToggleEnabled={handleToggleEnabled}

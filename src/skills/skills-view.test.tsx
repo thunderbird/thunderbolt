@@ -19,7 +19,7 @@ import { createSkill, getSkill, getSkillByName, setSkillPinned } from '@/dal'
 import '@/test-utils/framer-motion-mock'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
-import { skillsTable } from '@/db/tables'
+import { orgSkillsTable, skillsTable } from '@/db/tables'
 import { defaultSkillOfficeXlsx, defaultSkillWeather } from '@/defaults/skills'
 import { officeXlsxSkill } from '@/office/skills/xlsx'
 import { stubAppServer } from '@/test-utils/app-server'
@@ -115,6 +115,67 @@ describe('SkillsView state machine', () => {
       } finally {
         server.mockRestore()
       }
+    })
+  })
+
+  describe('organization skills', () => {
+    const orgSkill = {
+      id: 'org-skill-1',
+      name: 'release-notes',
+      label: 'Release notes',
+      description: 'Drafts release notes.',
+      instruction: 'Group the changes by area.',
+    }
+
+    it('lists them read-only under their own section, with a badge and no switch or menu', async () => {
+      await getDb().insert(orgSkillsTable).values(orgSkill)
+
+      renderWithReactivity(<SkillsView />, { tables: ['skills', 'org_skills'], wrapper: Wrapper })
+
+      const row = await waitForElement(() => screen.queryByRole('button', { name: 'Open Release notes' }))
+      expect(screen.getByText('From your organization')).toBeInTheDocument()
+      expect(within(row).getByText('Organization')).toBeInTheDocument()
+      expect(screen.queryByRole('switch', { name: /Release notes/ })).not.toBeInTheDocument()
+      expect(screen.queryByText('No skills yet')).not.toBeInTheDocument()
+
+      fireEvent.click(row)
+      await flush()
+      expect(screen.getByText('From your organization · Read-only')).toBeInTheDocument()
+      expect(screen.getByText(orgSkill.instruction)).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'More' })).not.toBeInTheDocument()
+    })
+
+    it("leaves out one whose slug or name the member's own skill has", async () => {
+      const kept = { ...orgSkill, id: 'org-skill-2', name: 'standup', label: 'Standup' }
+      const sameName = { ...orgSkill, id: 'org-skill-3', name: 'team-notes', label: 'My notes' }
+      await getDb().insert(orgSkillsTable).values([orgSkill, kept, sameName])
+      await createSkill(getDb(), { name: orgSkill.name, label: 'My notes', description: 'd', instruction: 'i' })
+
+      renderWithReactivity(<SkillsView />, { tables: ['skills', 'org_skills'], wrapper: Wrapper })
+
+      // Both watches have resolved once the member's row and the org row with no collision show.
+      await waitForElement(() => screen.queryByRole('button', { name: 'Open Standup' }))
+      await waitForElement(() => screen.queryByRole('button', { name: 'Open My notes' }))
+      expect(screen.getAllByRole('button', { name: 'Open My notes' })).toHaveLength(1)
+      expect(screen.queryByRole('button', { name: 'Open Release notes' })).not.toBeInTheDocument()
+    })
+
+    it('falls back to the detail when a startEditSkill deep link names an org skill that loads later', async () => {
+      const { triggerChange } = renderWithReactivity(<SkillsView />, {
+        tables: ['skills', 'org_skills'],
+        wrapper: wrapperWithNavState({ startEditSkill: orgSkill.id }),
+      })
+      await flush()
+      await getDb().insert(orgSkillsTable).values(orgSkill)
+      triggerChange(['org_skills'])
+
+      await waitForElement(() => screen.queryByText('From your organization · Read-only'))
+      expect(screen.queryByRole('textbox', { name: 'Name' })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Open Release notes' })).toHaveAttribute('aria-pressed', 'true')
+
+      fireEvent.click(screen.getAllByRole('button', { name: /^Close/ })[0])
+      await flush()
+      expect(screen.getByRole('button', { name: 'Open Release notes' })).toHaveAttribute('aria-pressed', 'false')
     })
   })
 

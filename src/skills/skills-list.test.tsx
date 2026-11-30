@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import '@testing-library/jest-dom'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'bun:test'
 import { domMax, LazyMotion } from 'framer-motion'
 import type { ComponentProps, ReactNode } from 'react'
@@ -58,5 +58,43 @@ describe('SkillsList', () => {
     expect(screen.getByText('Loading')).toBeInTheDocument()
     expect(screen.queryByText('No skills yet')).toBeNull()
     expect(screen.queryByText('No matching skills.')).toBeNull()
+  })
+
+  describe('organization skills', () => {
+    const mine: SkillListItem = { id: 'mine-1', name: 'drafts', label: 'Drafts', description: 'Mine.' }
+    const org: SkillListItem[] = [
+      { id: 'org-1', name: 'release-notes', label: 'Release notes', description: 'Org.' },
+      { id: 'org-2', name: 'standup', label: 'Standup', description: 'Org.' },
+    ]
+
+    it('lists them after the disabled skills, badged, with no switch', () => {
+      renderList({ skills: [mine], orgSkills: org, isEnabled: () => false })
+
+      const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
+      expect(headings).toEqual(['Disabled', 'From your organization'])
+      const row = screen.getByRole('button', { name: 'Open Release notes' })
+      expect(within(row).getByText('Organization')).toBeInTheDocument()
+      expect(screen.getAllByRole('switch')).toHaveLength(1)
+      expect(screen.getByRole('switch', { name: 'Enable Drafts' })).toBeInTheDocument()
+    })
+
+    it('counts them as the library, so the first-skill empty state stays away', () => {
+      renderList({ orgSkills: org })
+      expect(screen.queryByText('No skills yet')).toBeNull()
+      expect(screen.getByText('From your organization')).toBeInTheDocument()
+    })
+
+    it('narrows them with the search', () => {
+      renderList({ skills: [mine], orgSkills: org })
+      fireEvent.change(screen.getByPlaceholderText('Search skills'), { target: { value: 'stand' } })
+
+      expect(screen.getByRole('button', { name: 'Open Standup' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Open Release notes' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Open Drafts' })).toBeNull()
+
+      fireEvent.change(screen.getByPlaceholderText('Search skills'), { target: { value: 'zzz' } })
+      expect(screen.queryByText('From your organization')).toBeNull()
+      expect(screen.getByText('No matching skills.')).toBeInTheDocument()
+    })
   })
 })

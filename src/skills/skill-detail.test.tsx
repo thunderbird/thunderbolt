@@ -14,7 +14,7 @@ const renderDetail = (officeManual: Promise<string>) =>
       description="Load before using run_office_script"
       instruction="The row's stub"
       officeManual={officeManual}
-      readOnly
+      readOnly="built-in"
       onEdit={mock()}
       onDelete={mock()}
       onClose={mock()}

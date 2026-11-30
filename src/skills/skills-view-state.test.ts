@@ -297,6 +297,19 @@ describe('skillsViewReducer', () => {
     })
   })
 
+  describe('EDIT_TARGET_READ_ONLY', () => {
+    it("turns an open edit into the same skill's detail, panel still open", () => {
+      const editing = run([
+        { type: 'START_EDIT', id: 'org-1' },
+        { type: 'DIRTY_CHANGED', dirty: true },
+      ])
+      expect(editing.mode).toBe('edit')
+
+      const next = skillsViewReducer(editing, { type: 'EDIT_TARGET_READ_ONLY' })
+      expect(next).toMatchObject({ mode: 'detail', activeId: 'org-1', panelView: 'panel', isDirty: false })
+    })
+  })
+
   describe('BACK_TO_LIST', () => {
     it('slides the panel back to the list on mobile', () => {
       const panel: SkillsViewState = { ...initialSkillsViewState, panelView: 'panel' }

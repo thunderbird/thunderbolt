@@ -897,6 +897,96 @@ describe('ChatPromptInput', () => {
     })
   })
 
+  describe('organization skills', () => {
+    const orgSkill = {
+      id: 'org-skill-1',
+      name: 'release-notes',
+      label: 'Release notes',
+      description: 'Drafts release notes.',
+      instruction: 'Group the changes by area.',
+      enabled: 1,
+      pinnedOrder: null,
+      deletedAt: null,
+      defaultHash: null,
+      userId: null,
+    }
+    const fakeUseOrgSkills: typeof import('@/skills/use-skills').useOrgSkills = () => ({
+      orgSkills: [orgSkill],
+      orgSkillIds: new Set([orgSkill.id]),
+    })
+
+    const personalSkill = { ...orgSkill, id: 'mine-1', name: 'release-plan', label: 'Release plan' }
+    const libraryOf =
+      (skills: (typeof orgSkill)[]): typeof import('@/skills/use-skills').useLibrarySkills =>
+      () => ({
+        skills,
+        isLoading: false,
+        createSkill: async () => personalSkill,
+        updateSkill: async () => undefined,
+        softDeleteSkill: async () => undefined,
+      })
+
+    const renderWith = (
+      session: Parameters<ReturnType<typeof useChatStore.getState>['updateSession']>[1],
+      text: string,
+      personal = [personalSkill],
+    ) => {
+      const { mockUseChat } = setupStore()
+      useChatStore.getState().updateSession('thread-1', session)
+      const ref = createRef<ChatPromptInputRef>()
+      render(
+        <ChatPromptInput
+          ref={ref}
+          useChat={mockUseChat}
+          useIsMobile={createMockUseIsMobile()}
+          useLibrarySkills={libraryOf(personal)}
+          useOrgSkills={fakeUseOrgSkills}
+          useWarmAcpCommands={noWarmUp}
+        />,
+        { wrapper: TestWrapper },
+      )
+      act(() => {
+        ref.current?.setInput(text)
+      })
+      const textarea = screen.getByRole('textbox')
+      if (!(textarea instanceof HTMLTextAreaElement)) {
+        throw new Error('Expected the composer textarea')
+      }
+      textarea.setSelectionRange(text.length, text.length)
+      fireEvent.select(textarea)
+    }
+
+    it('offers one, badged, to the built-in agent only', () => {
+      renderWith({}, '/rel')
+      const option = screen.getByRole('option', { name: /Release notes/ })
+      expect(within(option).getByText('Organization')).toBeInTheDocument()
+      expect(within(screen.getByRole('option', { name: /Release plan/ })).queryByText('Organization')).toBeNull()
+      cleanup()
+      resetStore()
+
+      // The member's own match keeps the menu open, so the org row's absence is the agent's doing.
+      renderWith({ selectedAgent: remoteAcpAgent }, '/rel')
+      expect(screen.getByRole('option', { name: /Release plan/ })).toBeInTheDocument()
+      expect(screen.queryByRole('option', { name: /Release notes/ })).toBeNull()
+    })
+
+    // The member's enabled map has no org id, which reads as enabled: never a disabled token that links to an edit.
+    it('highlights its token as enabled', () => {
+      renderWith({}, '/Release notes now')
+      expect(document.querySelector('.skill-token')).toHaveClass('text-muted-foreground')
+    })
+
+    it("keeps the member's own skill when an org skill has its name", async () => {
+      renderWith({}, '/Release notes now', [{ ...personalSkill, name: 'my-notes', label: 'Release notes' }])
+      expect(screen.queryByRole('listbox')).toBeNull()
+      await act(async () => {
+        fireEvent.submit(document.querySelector('form')!)
+      })
+      const sent = useChatStore.getState().sessions.get('thread-1')!.chatInstance.sendMessage as ReturnType<typeof mock>
+      expect(sent.mock.calls[0][0].parts[0].text).toBe('/my-notes now')
+    })
+  })
+
   describe('Office skills in the slash menu', () => {
     const fakeUseLibrarySkills: typeof import('@/skills/use-skills').useLibrarySkills = () => ({
       skills: [defaultSkillOfficeXlsx],

@@ -15,11 +15,13 @@ import {
   type CreateSkillInput,
   type UpdateSkillInput,
 } from '@/dal'
+import { getOrgSkills } from '@/dal/org-skills'
 import type { Skill } from '@/types'
 import { toCompilableQuery } from '@powersync/drizzle-driver'
 import { useQuery } from '@powersync/tanstack-react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
+import { toLibrarySkill } from './org-skills'
 
 // `@powersync/tanstack-react-query` auto-invalidates this query whenever the
 // `skills` table fires a `tablesUpdated` event (Drizzle writes through
@@ -152,4 +154,23 @@ export const useEnabledSkills = () => {
   const setEnabled = (id: string, next: boolean) => set.mutateAsync({ id, next })
 
   return { isEnabled, setEnabled }
+}
+
+const noOrgRows: Awaited<ReturnType<typeof getOrgSkills>> = []
+
+/**
+ * The org's skills, as read-only skill rows, and their ids. The org resources sync rewrites the
+ * local-only `org_skills` table through the same database, so the watch picks its changes up.
+ */
+export const useOrgSkills = () => {
+  const db = useDatabase()
+  const { data = noOrgRows } = useQuery({
+    queryKey: ['org-skills'],
+    query: toCompilableQuery(getOrgSkills(db)),
+  })
+  return useMemo(() => {
+    const orgSkills = data.map(toLibrarySkill)
+    const orgSkillIds: ReadonlySet<string> = new Set(orgSkills.map(({ id }) => id))
+    return { orgSkills, orgSkillIds }
+  }, [data])
 }

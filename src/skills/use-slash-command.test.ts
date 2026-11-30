@@ -619,3 +619,25 @@ describe('useSlashCommand pending sigil', () => {
     expect(textarea.selectionStart).toBe(8)
   })
 })
+
+describe('useSlashCommand organization skills', () => {
+  it("marks the items the member's organization provides", () => {
+    const hook = renderHook(() =>
+      useSlashCommand({
+        value: '/',
+        setValue: () => {},
+        inputRef: createRef<HTMLTextAreaElement>(),
+        library: [fakeSkill('mine'), fakeSkill('org-notes')],
+        isEnabled: () => true,
+        orgSkillIds: new Set(['org-notes']),
+      }),
+    )
+    act(() => hook.result.current.setCursorPos(1))
+    expect(
+      hook.result.current.popupItems.map((item) => [item.name, item.kind === 'skill' && item.fromOrganization]),
+    ).toEqual([
+      ['mine', false],
+      ['org-notes', true],
+    ])
+  })
+})

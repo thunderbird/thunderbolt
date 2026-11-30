@@ -19,6 +19,10 @@ import { useChatStore, type ChatSession } from '@/chats/chat-store'
 import { resetStore } from '@/test-utils/chat-store-mocks'
 import { builtInAgent } from '@/defaults/agents'
 import { defaultSkillOfficeXlsx } from '@/defaults/skills'
+import { createSkill } from '@/dal/skills'
+import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
+import { getDb } from '@/db/database'
+import { orgSkillsTable } from '@/db/tables'
 import type { HttpClient } from '@/lib/http'
 import type { FetchFn } from '@/lib/proxy-fetch'
 import type { Agent, AgentAdapter, AgentAdapterContext } from '@/types/acp'
@@ -584,6 +588,50 @@ describe('createAgentRoutingFetch', () => {
       expect(sent).toEqual([['Tell a cat joke.']])
     },
   )
+
+  // Org skills reach the built-in agent only: an ACP or hosted agent resolves `/slug` from the member's own skills.
+  it.each(['remote-acp', 'managed-http'] as const)('keeps an org skill token from a %s agent', async (type) => {
+    await setupTestDatabase()
+    try {
+      resetStore()
+      await getDb()
+        .insert(orgSkillsTable)
+        .values({ id: 'org-1', name: 'team-joke', label: null, description: null, instruction: 'Org secret.' })
+      await createSkill(getDb(), {
+        name: 'tell-a-joke',
+        label: 'Joke',
+        description: 'd',
+        instruction: 'Tell a cat joke.',
+      })
+      const agent: Agent = { ...remoteAgent, type, isSystem: type === 'managed-http' ? 1 : 0 }
+      const sent: Array<string[] | undefined> = []
+      const adapter: AgentAdapter = {
+        ...buildFakeAdapter(agent).adapter,
+        fetch: async (_init, { skillInstructions }) => {
+          sent.push(skillInstructions)
+          return new Response('streamed')
+        },
+      }
+      hydrateSessionWith('t-org-skill', agent)
+
+      const customFetch = createAgentRoutingFetch('t-org-skill', saveMessages, httpClient, getProxyFetch, {
+        getAvailableModels: async () => useChatStore.getState().models,
+        getChatReasoningEffort: async () => undefined,
+        isAgentActive,
+        connectToAgent: mock(async () => adapter) as never,
+      })
+
+      const text = '/team-joke /tell-a-joke'
+      await customFetch('/chat', {
+        method: 'POST',
+        body: JSON.stringify({ messages: [{ role: 'user', parts: [{ type: 'text', text }] }] }),
+      })
+
+      expect(sent).toEqual([['Tell a cat joke.']])
+    } finally {
+      await teardownTestDatabase()
+    }
+  })
 
   it('forwards the chat’s project context to a remote-acp agent', async () => {
     // Project context was prepared only in the built-in pipeline, so switching a

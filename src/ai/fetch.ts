@@ -34,6 +34,8 @@ import {
   shouldRetry,
 } from '@/ai/step-logic'
 import { getAllSkills, getIntegrationStatus, getModel, getModelProfile, getSettings } from '@/dal'
+import { getOrgSkills } from '@/dal/org-skills'
+import { toLibrarySkill, unshadowedOrgSkills } from '@/skills/org-skills'
 import { getMessageCache } from '@/dal/chat-messages'
 import { isOfficeSkillId, isWidgetSkillId } from '@/defaults/skills'
 import { getActiveLocale } from '@/i18n/active-locale'
@@ -656,7 +658,12 @@ export const prepareAiRequestConfig = async ({
     throw new Error('Model not found')
   }
   const profile = await getModelProfile(db, modelId)
-  const storedSkills = await getAllSkills(db)
+  // The built-in agent also loads the org's skills; a member's own skill keeps its slug and its name.
+  const personalSkills = await getAllSkills(db)
+  const storedSkills = [
+    ...personalSkills,
+    ...unshadowedOrgSkills(personalSkills, (await getOrgSkills(db)).map(toLibrarySkill)),
+  ]
   telemetry?.endPhase('request_config')
   const supportsTools = model.toolUsage !== 0
   // Minimal mode offers no `skill` tool, so the widget contracts it keeps are

@@ -6,6 +6,7 @@ import AxeBuilder from '@axe-core/playwright'
 import type { Locator, Page } from '@playwright/test'
 import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { reached } from './wait'
 
 /** One problem found in one screen state. */
 export type Finding = {
@@ -237,10 +238,7 @@ export const checkFocusReturn = async (page: Page, state: string, trigger: Locat
   await trigger.focus()
   await page.keyboard.press('Enter')
   const opened = page.getByRole('menu').or(page.getByRole('dialog')).first()
-  const didOpen = await opened.waitFor({ timeout: 5_000 }).then(
-    () => true,
-    () => false,
-  )
+  const didOpen = await reached(opened, { timeout: 5_000 })
   if (!didOpen) {
     // Nothing to close, so a focus check would trivially "pass" on the untouched trigger.
     record({
@@ -256,7 +254,7 @@ export const checkFocusReturn = async (page: Page, state: string, trigger: Locat
     return
   }
   await page.keyboard.press('Escape')
-  await opened.waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => undefined)
+  await reached(opened, { state: 'hidden', timeout: 5_000 })
   const returned = await trigger.evaluate((element) => element === document.activeElement)
   if (!returned) {
     const landed = await page.evaluate(() => {

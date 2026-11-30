@@ -3915,8 +3915,8 @@ msgstr ""
 #~ msgstr ""
 
 #: src/settings/models/model-detail.tsx
-msgid "Modified model"
-msgstr ""
+#~ msgid "Modified model"
+#~ msgstr ""
 
 #: src/components/settings/detail-actions-menu.tsx
 msgid "More"

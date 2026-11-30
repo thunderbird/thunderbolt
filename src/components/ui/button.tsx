@@ -154,8 +154,8 @@ const Button = ({
       {...props}
       aria-label={ariaLabel}
       // Radix would describe the trigger with the tooltip while open; when the name already
-      // equals the title that reads twice, so an explicit value overrides Radix's id (Slot merges child props last).
-      {...(title && ariaLabel === title ? { 'aria-describedby': props['aria-describedby'] } : {})}
+      // starts with the title that reads twice, so an explicit value overrides Radix's id (Slot merges child props last).
+      {...(title && ariaLabel?.startsWith(title) ? { 'aria-describedby': props['aria-describedby'] } : {})}
       title={isDisabled ? title : undefined}
       data-slot="button"
       className={cn(buttonVariants({ variant, size, loading: isLoading, className }))}

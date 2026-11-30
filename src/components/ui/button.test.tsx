@@ -128,6 +128,19 @@ describe('Button', () => {
     expect(button).not.toHaveAttribute('aria-describedby')
   })
 
+  it('does not describe a button by its tooltip when its name starts with the title', async () => {
+    render(
+      <Button size="icon" title="Copy message" aria-label="Copy message: Hello world">
+        <svg />
+      </Button>,
+    )
+    const button = screen.getByRole('button', { name: 'Copy message: Hello world' })
+
+    fireEvent.focus(button)
+    await screen.findByRole('tooltip')
+    expect(button).not.toHaveAttribute('aria-describedby')
+  })
+
   it('describes a button by its tooltip when the title adds to its text name', async () => {
     render(<Button title="Save draft">Save</Button>)
     const button = screen.getByRole('button', { name: 'Save' })

@@ -44,15 +44,6 @@ describe('ModificationIndicator', () => {
     expect(document.getElementById('lbl')).toHaveTextContent(/^Language$/)
   })
 
-  it('announces a custom ariaLabel after the visible text', () => {
-    render(
-      <ModificationIndicator hasModifications onReset={mock()} ariaLabel="Modified model">
-        Customized model
-      </ModificationIndicator>,
-    )
-    expect(screen.getByRole('button', { name: /^Customized model\s*, Modified model$/ })).toBeInTheDocument()
-  })
-
   it('renders no button when unmodified', () => {
     renderIndicator(false)
     expect(screen.queryByRole('button')).toBeNull()

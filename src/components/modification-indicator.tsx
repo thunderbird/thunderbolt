@@ -49,11 +49,6 @@ type ModificationIndicatorProps = {
    */
   confirmMessage?: string
   /**
-   * Optional custom text announced after the label, as ", <ariaLabel>"
-   * @default ", modified"
-   */
-  ariaLabel?: string
-  /**
    * Whether to show a confirmation step before resetting
    * When false, clicking "Reset to Default" immediately resets without confirmation
    * @default false
@@ -76,7 +71,6 @@ export const ModificationIndicator = ({
   id,
   customMessage: customMessageProp,
   confirmMessage: confirmMessageProp,
-  ariaLabel: ariaLabelProp,
   requireConfirmation = false,
 }: ModificationIndicatorProps) => {
   const { t } = useLingui()
@@ -87,7 +81,7 @@ export const ModificationIndicator = ({
   const customMessage = customMessageProp ?? t`You've customized this setting.`
   const confirmMessage = confirmMessageProp ?? t`Are you sure? You will lose any changes that you made.`
   // Announced after the visible text so the button's name starts with its label (WCAG 2.5.3)
-  const modifiedSuffix = ariaLabelProp ? `, ${ariaLabelProp}` : t`, modified`
+  const modifiedSuffix = t`, modified`
   const [showConfirmation, setShowConfirmation] = useState(false)
 
   const handleResetClick = () => {

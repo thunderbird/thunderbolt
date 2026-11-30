@@ -3915,8 +3915,8 @@ msgstr "Mäßiger Schneefall"
 #~ msgstr "Geändertes Element"
 
 #: src/settings/models/model-detail.tsx
-msgid "Modified model"
-msgstr "Geändertes Modell"
+#~ msgid "Modified model"
+#~ msgstr "Geändertes Modell"
 
 #: src/components/settings/detail-actions-menu.tsx
 msgid "More"

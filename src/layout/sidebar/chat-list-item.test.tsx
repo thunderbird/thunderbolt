@@ -146,7 +146,7 @@ describe('ChatListItem', () => {
   it('exports the chat from the overflow menu', async () => {
     const onExport = mock()
     renderWithProviders(createProps({ onExport }))
-    fireEvent.keyDown(screen.getByRole('button', { name: 'More' }), { key: 'Enter' })
+    fireEvent.keyDown(screen.getByRole('button', { name: /^More options for/ }), { key: 'Enter' })
     fireEvent.click(await waitForElement(() => screen.queryByText('Export')))
     expect(onExport).toHaveBeenCalledWith('thread-1')
   })

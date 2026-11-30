@@ -6,6 +6,7 @@ import { expect, type Browser, type Page } from '@playwright/test'
 import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { disableTransitions, followSystemTheme } from './theme'
+import { reached } from './wait'
 
 export const notesPath = join(import.meta.dirname, '..', 'notes.jsonl')
 
@@ -52,8 +53,7 @@ const signInWithEmailCode = async (page: Page, code: string) => {
 /** Accept the terms and step through the onboarding wizard, skipping every optional step. */
 export const skipOnboarding = async (page: Page) => {
   const wizard = onboardingWizard(page)
-  await wizard.waitFor({ timeout: 10_000 }).catch(() => undefined)
-  if (!(await wizard.isVisible())) {
+  if (!(await reached(wizard, { timeout: 10_000 }))) {
     return
   }
   await wizard.getByRole('checkbox').check()
@@ -72,21 +72,18 @@ export const skipOnboarding = async (page: Page) => {
       return
     }
     // Wait for the next step to render (or the wizard to close) rather than sleeping.
-    await expect(wizard)
-      .not.toHaveText(before ?? '')
-      .catch(() => undefined)
+    try {
+      await expect(wizard).not.toHaveText(before ?? '')
+    } catch {
+      // The wizard closed, or this step's text didn't change; the loop checks visibility next.
+    }
   }
 }
 
 /** Dismiss the welcome dialog if it appears over the chat. */
 const dismissWelcome = async (page: Page) => {
   const welcome = page.getByRole('dialog', { name: 'Welcome', exact: true })
-  if (
-    await welcome.waitFor({ timeout: 5_000 }).then(
-      () => true,
-      () => false,
-    )
-  ) {
+  if (await reached(welcome, { timeout: 5_000 })) {
     await welcome.getByRole('button', { name: 'Continue', exact: true }).click()
   }
 }
@@ -102,9 +99,16 @@ const detectEntryScreen = async (page: Page): Promise<EntryScreen | null> => {
     ['email', page.getByPlaceholder('Email', { exact: true })],
     ['chat', inAppOrOnboarding(page)],
   ]
-  return Promise.any(
-    screens.map(async ([name, locator]) => (await locator.waitFor({ state: 'attached', timeout: 60_000 }), name)),
-  ).catch(() => null)
+  try {
+    return await Promise.any(
+      screens.map(async ([name, locator]) => {
+        await locator.waitFor({ state: 'attached', timeout: 60_000 })
+        return name
+      }),
+    )
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -146,15 +150,7 @@ export const signedInPage = async (browser: Browser): Promise<Page | null> => {
 
   await skipOnboarding(page)
   await dismissWelcome(page)
-  const reached = await page
-    .getByRole('button', { name: 'Search everything' })
-    .first()
-    .waitFor({ timeout: 60_000 })
-    .then(
-      () => true,
-      () => false,
-    )
-  if (!reached) {
+  if (!(await reached(page.getByRole('button', { name: 'Search everything' }).first(), { timeout: 60_000 }))) {
     addNote('Signed-in screens were not audited: sign-in did not reach the app.')
     await context.close()
     return null

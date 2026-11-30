@@ -3934,8 +3934,8 @@ msgstr "Nevada moderada"
 #~ msgstr "Elemento modificado"
 
 #: src/settings/models/model-detail.tsx
-msgid "Modified model"
-msgstr "Modelo modificado"
+#~ msgid "Modified model"
+#~ msgstr "Modelo modificado"
 
 #: src/components/settings/detail-actions-menu.tsx
 msgid "More"

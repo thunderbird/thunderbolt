@@ -3915,8 +3915,8 @@ msgstr "Moderate snow fall"
 #~ msgstr "Modified item"
 
 #: src/settings/models/model-detail.tsx
-msgid "Modified model"
-msgstr "Modified model"
+#~ msgid "Modified model"
+#~ msgstr "Modified model"
 
 #: src/components/settings/detail-actions-menu.tsx
 msgid "More"

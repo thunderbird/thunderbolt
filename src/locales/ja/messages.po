@@ -3896,8 +3896,8 @@ msgstr "並の雪"
 #~ msgstr "変更された項目"
 
 #: src/settings/models/model-detail.tsx
-msgid "Modified model"
-msgstr "変更されたモデル"
+#~ msgid "Modified model"
+#~ msgstr "変更されたモデル"
 
 #: src/components/settings/detail-actions-menu.tsx
 msgid "More"

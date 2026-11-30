@@ -666,8 +666,9 @@ describe('ChatPromptInput', () => {
       const textarea = screen.getByPlaceholderText('Ask me anything…') as HTMLTextAreaElement
       const focusSpy = mock(() => {})
       const setSelectionRangeSpy = mock(() => {})
-      textarea.focus = focusSpy
-      textarea.setSelectionRange = setSelectionRangeSpy
+      // defineProperty, not assignment: assignment throws when another file leaves `focus` read-only on the prototype.
+      Object.defineProperty(textarea, 'focus', { value: focusSpy, configurable: true })
+      Object.defineProperty(textarea, 'setSelectionRange', { value: setSelectionRangeSpy, configurable: true })
 
       act(() => {
         ref.current?.focus()

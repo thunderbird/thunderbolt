@@ -29,7 +29,7 @@ export const CopyMessageButton = ({ text, className }: CopyMessageButtonProps) =
       size="icon"
       className={cn('size-8 rounded-lg', className)}
       title={t`Copy message`}
-      aria-label={t`Copy message: ${excerpt}`}
+      aria-label={excerpt ? t`Copy message: ${excerpt}` : t`Copy message`}
       onClick={() => copy(text)}
     >
       {isCopied ? (

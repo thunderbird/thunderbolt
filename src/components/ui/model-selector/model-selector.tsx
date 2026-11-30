@@ -163,7 +163,7 @@ export const ModelSelector = ({
       )}
       {/* Muted in both variants — trigger labels are chrome, not content.
           Wraps on phones so the full name stays readable at 400% zoom; truncates elsewhere. */}
-      <span className="min-w-0 font-medium max-sm:break-words sm:truncate text-muted-foreground">
+      <span className="min-w-0 font-medium max-sm:whitespace-normal max-sm:break-words sm:truncate text-muted-foreground">
         {selected?.label ?? t`Select model`}
       </span>
       <ChevronDown

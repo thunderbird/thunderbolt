@@ -3934,8 +3934,8 @@ msgstr "Chutes de neige modérées"
 #~ msgstr "Élément modifié"
 
 #: src/settings/models/model-detail.tsx
-msgid "Modified model"
-msgstr "Modèle modifié"
+#~ msgid "Modified model"
+#~ msgstr "Modèle modifié"
 
 #: src/components/settings/detail-actions-menu.tsx
 msgid "More"

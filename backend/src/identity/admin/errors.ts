@@ -43,6 +43,7 @@ export const inputConflictCodes = new Set([
   'CONNECTION_NAME_TAKEN',
   'SSO_PROVIDER_ID_TAKEN',
   'ORG_SKILL_NAME_TAKEN',
+  'ORG_SKILL_NAME_RESERVED',
   'ORG_GRANT_EXISTS',
 ])
 

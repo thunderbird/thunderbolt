@@ -13,6 +13,7 @@ import {
   membershipSource,
   orgDomain,
   orgMembership,
+  orgSkill,
   scimIdentityTombstone,
   session,
   ssoProvider,
@@ -94,6 +95,14 @@ const adminRoutes: { method: string; path: string; body?: unknown }[] = [
   { method: 'POST', path: '/v1/admin/waitlist/:requestId/approve' },
   { method: 'GET', path: '/v1/admin/policies' },
   { method: 'PATCH', path: '/v1/admin/policies', body: { personal_models_allowed: false } },
+  { method: 'GET', path: '/v1/admin/org-skills' },
+  {
+    method: 'POST',
+    path: '/v1/admin/org-skills',
+    body: { name: 'notes', label: 'Notes', description: 'Notes.', instruction: 'Write notes.' },
+  },
+  { method: 'PATCH', path: '/v1/admin/org-skills/:skillId', body: { enabled: false } },
+  { method: 'DELETE', path: '/v1/admin/org-skills/:skillId' },
 ]
 
 /** A route template with each `:param` filled; `:role` gets a role the schema accepts. */
@@ -212,6 +221,7 @@ describe('admin API', () => {
             harness.db.$count(memberRoleGrant),
             harness.db.$count(linkReview),
             harness.db.$count(waitlist, eq(waitlist.status, 'pending')),
+            harness.db.$count(orgSkill),
           ])
         // The row the waitlist approve route's filled path names: a refused approval leaves it pending.
         await harness.db.insert(waitlist).values({ id: 'requestId-1', email: 'pending@denied.test', status: 'pending' })

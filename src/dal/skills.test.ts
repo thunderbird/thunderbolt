@@ -7,6 +7,7 @@ import { skillsTable } from '@/db/tables'
 import { defaultSkillDailyBrief, defaultSkillOfficeXlsx, defaultSkillWeather } from '@/defaults/skills'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { eq } from 'drizzle-orm'
+import { orgSkillNameMaxLength, orgSkillNamePattern } from '@shared/org-skills'
 import {
   createSkill,
   getAllSkills,
@@ -92,6 +93,15 @@ describe('validateSkillName (AgentSkills spec)', () => {
   it('rejects consecutive hyphens', () => {
     expect(validateSkillName('meeting--notes')).toMatch(/consecutive hyphens/i)
     expect(validateSkillName('a--b')).toMatch(/consecutive hyphens/i)
+  })
+})
+
+describe('orgSkillNamePattern', () => {
+  it('accepts exactly the slugs validateSkillName accepts', () => {
+    const pattern = new RegExp(orgSkillNamePattern)
+    for (const slug of ['', '-', 'a-', '-a', 'a--b', 'A', 'a_b', 'a', 'skill-1', 'a'.repeat(64), 'a'.repeat(65)]) {
+      expect(pattern.test(slug) && slug.length <= orgSkillNameMaxLength).toBe(validateSkillName(slug) === null)
+    }
   })
 })
 

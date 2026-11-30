@@ -5,7 +5,48 @@
 import type { Auth } from '@/auth/auth'
 import type { db as DbType } from '@/db/client'
 import { createAdminRoutes } from '@/identity/admin-macro'
+import { orgSkillNameMaxLength, orgSkillNamePattern } from '@shared/org-skills'
+import { t } from 'elysia'
+import { createOrgSkill, deleteOrgSkill, listOrgSkills, updateOrgSkill } from './skills'
 
-/** The admin routes for org skills; none until the Skills screen lands. */
+const skillParams = t.Object({ skillId: t.String({ maxLength: 255 }) })
+const skillName = t.String({ pattern: orgSkillNamePattern, maxLength: orgSkillNameMaxLength })
+/** At least one character that isn't a space, as the skill form requires. */
+const skillText = t.String({ pattern: '\\S' })
+
+export const createOrgSkillBodySchema = t.Object(
+  { name: skillName, label: skillText, description: skillText, instruction: skillText },
+  { additionalProperties: false },
+)
+
+export const updateOrgSkillBodySchema = t.Object(
+  {
+    name: t.Optional(skillName),
+    label: t.Optional(skillText),
+    description: t.Optional(skillText),
+    instruction: t.Optional(skillText),
+    enabled: t.Optional(t.Boolean()),
+  },
+  { additionalProperties: false, minProperties: 1 },
+)
+
+/** The org's skills, which the built-in agent loads for every member: list, create, change, remove. */
 export const createOrgSkillAdminRoutes = (auth: Auth, database: typeof DbType) =>
   createAdminRoutes('org-skill-admin-routes', auth, database)
+    .get('/admin/org-skills', async () => ({ items: await listOrgSkills(database) }))
+    .post('/admin/org-skills', ({ body, user }) => createOrgSkill(database, { ...body, actorId: user.id }), {
+      body: createOrgSkillBodySchema,
+    })
+    .patch(
+      '/admin/org-skills/:skillId',
+      ({ params, body, user }) => updateOrgSkill(database, { skillId: params.skillId, patch: body, actorId: user.id }),
+      { params: skillParams, body: updateOrgSkillBodySchema },
+    )
+    .delete(
+      '/admin/org-skills/:skillId',
+      async ({ params, user, set }) => {
+        await deleteOrgSkill(database, { skillId: params.skillId, actorId: user.id })
+        set.status = 204
+      },
+      { params: skillParams },
+    )

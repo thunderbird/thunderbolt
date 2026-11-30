@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { getDb } from '@/db/database'
-import { agentsSystemTable, agentsTable, chatThreadsTable } from '@/db/tables'
+import { agentsSystemTable, agentsTable, chatThreadsTable, orgAgentsTable } from '@/db/tables'
 import { builtInAgent } from '@/defaults/agents'
 import { HttpError, type HttpClient, type ResponsePromise } from '@/lib/http'
 import { refreshSystemAgents } from '@/db/seeding/seed-agents'
@@ -338,6 +338,21 @@ describe('agents DAL', () => {
       expect(await isAgentActive(getDb(), builtInAgent)).toBe(true)
     })
 
+    it('accepts an org agent only while the org still gives it to the member', async () => {
+      const orgAgent = { id: 'org-1', type: 'remote-acp', isSystem: 1, orgCategory: 'sealed' } as Agent
+      await getDb().insert(orgAgentsTable).values({
+        id: 'org-1',
+        name: 'Org',
+        url: 'wss://org.test',
+        category: 'sealed',
+        type: 'remote-acp',
+      })
+      expect(await isAgentActive(getDb(), orgAgent)).toBe(true)
+
+      await getDb().delete(orgAgentsTable).where(eq(orgAgentsTable.id, 'org-1'))
+      expect(await isAgentActive(getDb(), orgAgent)).toBe(false)
+    })
+
     it.each([
       ['disabled', (id: string) => updateAgent(getDb(), id, { enabled: 0 })],
       ['deleted', (id: string) => deleteAgent(getDb(), id)],
@@ -420,12 +435,20 @@ describe('agents DAL', () => {
       })
     }
 
-    it('loads the built-in agent, then system rows, then custom rows', async () => {
+    it('loads the built-in agent, then system rows, then org rows, then custom rows', async () => {
       await seedSystemAndCustomRows()
+      await getDb().insert(orgAgentsTable).values({
+        id: 'org-agent',
+        name: 'Org',
+        url: 'wss://org.test',
+        category: 'extensible',
+        type: 'remote-acp',
+      })
 
       const agents = await loadAllAgents(getDb())
 
-      expect(agents.map((agent) => agent.id)).toEqual([builtInAgent.id, 'hosted-agent', 'custom-agent'])
+      expect(agents.map((agent) => agent.id)).toEqual([builtInAgent.id, 'hosted-agent', 'org-agent', 'custom-agent'])
+      expect(agents[2]).toMatchObject({ isSystem: 1, orgCategory: 'extensible', transport: 'websocket' })
     })
 
     it('leaves the built-in agent out when the deployment disables it', async () => {

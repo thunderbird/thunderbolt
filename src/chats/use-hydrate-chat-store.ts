@@ -22,6 +22,7 @@ import {
   saveStreamingAssistantMessage,
 } from '@/dal'
 import { customRowToAgent, systemRowToAgent } from '@/dal/agents'
+import { getAllOrgAgents, orgRowToAgent } from '@/dal/org-agents'
 import { getOrCreateChatThread, updateChatThread } from '@/dal/chat-threads'
 import { selectBuiltInAgentEnabled, useConfigStore } from '@/api/config-store'
 import { markChatReady } from '@/lib/init-timing'
@@ -291,17 +292,27 @@ export const useHydrateChatStore = ({
 
     // New IDs are minted locally and have no history. Read the selected model
     // directly, and start independent reads together instead of gating on settings.
-    const [settings, defaultModel, chatThread, initialMessages, models, triggerData, customAgentRows, systemAgentRows] =
-      await Promise.all([
-        getSettings(db, { selected_model: String, selected_agent: String }),
-        isNew ? getSelectedModel(db) : getDefaultModelForThread(db, id),
-        isNew ? null : getChatThread(db, id),
-        isNew ? [] : getChatMessages(db, id),
-        getAvailableModels(db),
-        isNew ? null : getTriggerPromptForThread(db, id),
-        getAllAgents(db),
-        getAllSystemAgents(db),
-      ])
+    const [
+      settings,
+      defaultModel,
+      chatThread,
+      initialMessages,
+      models,
+      triggerData,
+      customAgentRows,
+      systemAgentRows,
+      orgAgentRows,
+    ] = await Promise.all([
+      getSettings(db, { selected_model: String, selected_agent: String }),
+      isNew ? getSelectedModel(db) : getDefaultModelForThread(db, id),
+      isNew ? null : getChatThread(db, id),
+      isNew ? [] : getChatMessages(db, id),
+      getAvailableModels(db),
+      isNew ? null : getTriggerPromptForThread(db, id),
+      getAllAgents(db),
+      getAllSystemAgents(db),
+      getAllOrgAgents(db),
+    ])
     if (signal?.aborted) {
       return
     }
@@ -312,6 +323,7 @@ export const useHydrateChatStore = ({
     const includeBuiltIn = selectBuiltInAgentEnabled(useConfigStore.getState().config)
     const allAgents = composeAllAgents(systemAgentRows.map(systemRowToAgent), customAgentRows.map(customRowToAgent), {
       includeBuiltIn,
+      orgAgents: orgAgentRows.map(orgRowToAgent),
     })
     // Only a brand-new chat takes the discovered default; a persisted thread with
     // no agent of its own stays on the fallback chain. Read after the last await

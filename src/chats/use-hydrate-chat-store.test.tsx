@@ -12,7 +12,7 @@ import { setChatThreadProject } from '@/dal/projects'
 import { useHydrateChatStore } from './use-hydrate-chat-store'
 import { useChatStore } from './chat-store'
 import { getDb } from '@/db/database'
-import { agentsSystemTable, chatThreadsTable, modelsTable, projectsTable } from '@/db/tables'
+import { agentsSystemTable, chatThreadsTable, modelsTable, orgAgentsTable, projectsTable } from '@/db/tables'
 import { builtInAgent } from '@/defaults/agents'
 import { v7 as uuidv7 } from 'uuid'
 import { createChatThread, getChatThread as getThread } from '@/dal/chat-threads'
@@ -152,6 +152,15 @@ const TestWrapper = ({ children }: { children: ReactNode }) => {
     null,
     createElement(queryWrapper, null, createElement(MCPProvider, null, children)),
   )
+}
+
+/** An org agent the member may use, as the org resources refresh writes it. */
+const orgAgentRow = {
+  id: 'org-agent',
+  name: 'Org Agent',
+  url: 'wss://org.example.test/acp',
+  category: 'sealed' as const,
+  type: 'remote-acp' as const,
 }
 
 /** The hosted agent's row as discovery writes it, named as the default. */
@@ -557,6 +566,15 @@ describe('useHydrateChatStore', () => {
       await hydrateNewChat()
 
       expect(getCurrentSession()?.selectedAgent.id).toBe('custom-last-used')
+    })
+
+    it('opens a new chat on the last-used org agent', async () => {
+      await getDb().insert(orgAgentsTable).values(orgAgentRow)
+      await updateSettings(getDb(), { selected_agent: orgAgentRow.id })
+
+      await hydrateNewChat()
+
+      expect(getCurrentSession()?.selectedAgent).toMatchObject({ id: orgAgentRow.id, orgCategory: 'sealed' })
     })
 
     it('opens on the discovered default when discovery lands while hydration is reading', async () => {

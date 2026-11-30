@@ -53,3 +53,11 @@ describe('agentProvenanceLine', () => {
     expect(agentProvenanceLine(customAgent())).toBe('Connected agent · example.com')
   })
 })
+
+describe('agentProvenanceLine for an org agent', () => {
+  it('names the organization and the host', () => {
+    expect(
+      agentProvenanceLine(customAgent({ isSystem: 1, orgCategory: 'sealed', url: 'wss://agent.corp.test/acp' })),
+    ).toBe('Organization agent · agent.corp.test')
+  })
+})

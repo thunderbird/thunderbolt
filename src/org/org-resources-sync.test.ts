@@ -4,7 +4,9 @@
 
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
+import * as adapterCache from '@/acp/adapter-cache'
 import {
+  chatThreadsTable,
   orgAgentsTable,
   orgDisabledCatalogModelsTable,
   orgMcpServersTable,
@@ -16,6 +18,7 @@ import { createClient } from '@/lib/http'
 import { orgPolicyDefaults } from '@shared/org-policies'
 import type { OrgResourcesResponse } from '@shared/org-resources'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
+import { eq } from 'drizzle-orm'
 import { clearOrgResources, fetchAndStoreOrgResources } from './org-resources-sync'
 
 const reply: OrgResourcesResponse = {
@@ -84,7 +87,7 @@ describe('fetchAndStoreOrgResources', () => {
     fetchAndStoreOrgResources(getDb(), clientAnswering(respond), signal)
 
   it('writes every table from the reply', async () => {
-    expect(await store(json(reply))).toBe('stored')
+    expect((await store(json(reply))).status).toBe('stored')
 
     const db = getDb()
     expect(await db.select().from(orgPoliciesTable)).toEqual([
@@ -126,14 +129,14 @@ describe('fetchAndStoreOrgResources', () => {
       skills: [],
       agents: [{ ...reply.agents[0], id: 'agent-2', name: 'Writer' }],
     }
-    expect(await store(json(empty))).toBe('stored')
+    expect((await store(json(empty))).status).toBe('stored')
     expect(await rowCounts()).toEqual([3, 0, 0, 0, 0, 1])
     expect((await getDb().select().from(orgAgentsTable)).map((agent) => agent.id)).toEqual(['agent-2'])
   })
 
   it('empties every table on a 401', async () => {
     await store(json(reply))
-    expect(await store(json({ code: 'UNAUTHENTICATED' }, 401))).toBe('cleared')
+    expect((await store(json({ code: 'UNAUTHENTICATED' }, 401))).status).toBe('cleared')
     expect(await rowCounts()).toEqual([0, 0, 0, 0, 0, 0])
   })
 
@@ -141,8 +144,8 @@ describe('fetchAndStoreOrgResources', () => {
     const warn = spyOn(console, 'warn').mockImplementation(() => {})
     try {
       await store(json(reply))
-      expect(await store(() => Promise.reject(new TypeError('Failed to fetch')))).toBe('kept')
-      expect(await store(json({}, 503))).toBe('kept')
+      expect((await store(() => Promise.reject(new TypeError('Failed to fetch')))).status).toBe('kept')
+      expect((await store(json({}, 503))).status).toBe('kept')
       expect(await rowCounts()).toEqual([3, 1, 1, 1, 1, 1])
     } finally {
       warn.mockRestore()
@@ -155,8 +158,96 @@ describe('fetchAndStoreOrgResources', () => {
     const storing = store(() => late.promise, controller.signal)
     controller.abort()
     late.resolve(new Response(JSON.stringify(reply), { status: 200 }))
-    expect(await storing).toBe('aborted')
+    expect((await storing).status).toBe('aborted')
     expect(await rowCounts()).toEqual([0, 0, 0, 0, 0, 0])
+  })
+})
+
+describe('org agent wire identity', () => {
+  beforeAll(setupTestDatabase)
+  afterAll(teardownTestDatabase)
+  beforeEach(async () => {
+    await resetTestDatabase()
+  })
+
+  const store = (body: OrgResourcesResponse) =>
+    fetchAndStoreOrgResources(getDb(), clientAnswering(json(body)), new AbortController().signal)
+
+  const seedThread = (id: string, agentId: string) =>
+    getDb()
+      .insert(chatThreadsTable)
+      .values({ id, title: 't', agentId, acpSessionId: `session-${id}` })
+
+  const sessionOf = async (id: string) =>
+    (await getDb().select().from(chatThreadsTable).where(eq(chatThreadsTable.id, id)).get())?.acpSessionId
+
+  const agentBase = reply.agents[0]
+  const twoAgents = {
+    ...reply,
+    agents: [agentBase, { ...agentBase, id: 'agent-2', name: 'Writer', url: 'wss://writer.test' }],
+  }
+
+  it('resets an agent still listed whose URL or category changed, and leaves one that went away', async () => {
+    const dispose = spyOn(adapterCache, 'disposeAdapter')
+    try {
+      await store({
+        ...twoAgents,
+        agents: [...twoAgents.agents, { ...agentBase, id: 'agent-3', name: 'Gone', url: 'wss://gone.test' }],
+      })
+      await seedThread('t1', 'agent-1')
+      await seedThread('t2', 'agent-2')
+      await seedThread('t3', 'agent-3')
+      dispose.mockClear()
+
+      const result = await store({
+        ...twoAgents,
+        agents: [
+          { ...agentBase, url: 'wss://agent.test/moved' },
+          { ...twoAgents.agents[1], category: 'extensible' },
+        ],
+      })
+      expect(result.wireIdentityChangedAgents.map((agent) => [agent.id, agent.url, agent.orgCategory])).toEqual([
+        ['agent-1', 'wss://agent.test/moved', 'sealed'],
+        ['agent-2', 'wss://writer.test', 'extensible'],
+      ])
+      // agent-3 is no longer listed: its row is gone, which refuses a connect, but its sessions stay.
+      expect([await sessionOf('t1'), await sessionOf('t2'), await sessionOf('t3')]).toEqual([null, null, 'session-t3'])
+      expect(dispose.mock.calls.map(([id]) => id).sort()).toEqual(['agent-1', 'agent-2'])
+    } finally {
+      dispose.mockRestore()
+    }
+  })
+
+  it('reports nothing when the agents stay as they were', async () => {
+    await store(twoAgents)
+    await seedThread('t1', 'agent-1')
+    const result = await store({
+      ...twoAgents,
+      agents: twoAgents.agents.map((agent) => ({ ...agent, name: 'Renamed' })),
+    })
+    expect(result.wireIdentityChangedAgents).toEqual([])
+    expect(await sessionOf('t1')).toBe('session-t1')
+  })
+
+  it('leaves the synced threads alone on a 401 and on sign-out, disposing the adapters', async () => {
+    const dispose = spyOn(adapterCache, 'disposeAdapter')
+    await store(twoAgents)
+    await seedThread('t1', 'agent-1')
+    dispose.mockClear()
+    const result = await fetchAndStoreOrgResources(
+      getDb(),
+      clientAnswering(json({ code: 'UNAUTHENTICATED' }, 401)),
+      new AbortController().signal,
+    )
+    expect(result).toEqual({ status: 'cleared', wireIdentityChangedAgents: [] })
+    expect(await sessionOf('t1')).toBe('session-t1')
+    expect(dispose.mock.calls.map(([id]) => id).sort()).toEqual(['agent-1', 'agent-2'])
+    dispose.mockRestore()
+
+    await store(twoAgents)
+    await clearOrgResources(getDb())
+    expect(await rowCounts()).toEqual([0, 0, 0, 0, 0, 0])
+    expect(await sessionOf('t1')).toBe('session-t1')
   })
 })
 

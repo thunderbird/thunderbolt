@@ -1,0 +1,191 @@
+/* UNLICENSED — license TBD. This file is not licensed under MPL-2.0.
+ * All rights reserved. See admin/LICENSE.
+ * Enterprise support and licensing: contact info@thunderbolt.io. */
+
+import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
+import { useQuery } from '@tanstack/react-query'
+import { act, renderHook } from '@testing-library/react'
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
+import type { AdminOrgAgent, OrgAgentGrantTarget } from '@shared/org-agents'
+import { adminQueryKeys } from '../../api/query-keys'
+import { createAdminTestHarness, flush, type FakeRequest } from '../../test-utils'
+import { useResourcePageState } from '../../components/use-resource-page-state'
+import { agentBackend, makeOrgAgent } from './agent-fixtures'
+import { useAgentEditorState, validateOrgAgentUrl } from './use-agent-editor-state'
+
+const targets = new Map<string, OrgAgentGrantTarget>([
+  ['local:g1', { localGroupId: 'g1' }],
+  ['local:g2', { localGroupId: 'g2' }],
+  ['scim:conn-1:scim-1', { identityConnectionId: 'conn-1', scimGroupId: 'scim-1' }],
+])
+
+/** The editor of `agent`, read from the agents list as the page reads it, so a save's answer reaches it. */
+const renderEditor = (agent?: AdminOrgAgent) => {
+  const harness = createAdminTestHarness(agentBackend({ agents: agent ? [agent] : [] }))
+  harness.queryClient.setQueryData(adminQueryKeys.orgAgents.list(), agent ? [agent] : [])
+  const rendered = renderHook(
+    () => {
+      const page = useResourcePageState()
+      const list = useQuery<AdminOrgAgent[]>({ queryKey: adminQueryKeys.orgAgents.list(), enabled: false })
+      const current = agent && list.data?.find((item) => item.id === agent.id)
+      return { page, editor: useAgentEditorState({ agent: current, page, targets }) }
+    },
+    { wrapper: harness.wrapper },
+  )
+  return { harness, ...rendered }
+}
+
+const saves = (requests: FakeRequest[]) => requests.filter((request) => request.method !== 'GET')
+
+describe('useAgentEditorState', () => {
+  beforeAll(setupTestDatabase)
+  afterAll(teardownTestDatabase)
+
+  it('tells the page about unsaved edits, and discard brings the saved values back', () => {
+    const { result } = renderEditor(makeOrgAgent())
+    expect(result.current.editor.isDirty).toBe(false)
+
+    act(() => result.current.editor.patch({ name: 'Renamed' }))
+    expect(result.current.editor.isDirty).toBe(true)
+    expect(result.current.page.dirty).toBe(true)
+
+    act(() => result.current.editor.patch({ name: 'Coder  ' }))
+    expect(result.current.page.dirty).toBe(false)
+
+    act(() => result.current.editor.patch({ groupKeys: [] }))
+    expect(result.current.page.dirty).toBe(true)
+    act(() => result.current.editor.discard())
+    expect(result.current.editor.draft.groupKeys).toEqual(['local:g1'])
+    expect(result.current.page.dirty).toBe(false)
+  })
+
+  it('refuses an iroh target and a non-WebSocket URL on the client', () => {
+    expect(validateOrgAgentUrl('wss://agent.example.com')).toEqual({ transport: 'websocket' })
+    expect('error' in validateOrgAgentUrl('https://agent.example.com')).toBe(true)
+    const ticket = `endpoint${'a'.repeat(60)}`
+    expect(validateOrgAgentUrl(ticket)).toMatchObject({ error: expect.anything() })
+
+    const { result } = renderEditor()
+    act(() => result.current.editor.patch({ url: 'not a url' }))
+    expect(result.current.editor.canSave).toBe(false)
+    act(() => result.current.editor.patch({ url: 'wss://agent.example.com' }))
+    expect(result.current.editor.canSave).toBe(true)
+  })
+
+  it('registers with the picked groups as targets, leaving a blank name to the agent', async () => {
+    const { harness, result } = renderEditor()
+    act(() =>
+      result.current.editor.patch({ url: ' wss://agent.example.com ', groupKeys: ['local:g2', 'scim:conn-1:scim-1'] }),
+    )
+    await act(() => result.current.editor.save.mutateAsync())
+    await flush()
+
+    expect(saves(harness.requests)).toEqual([
+      expect.objectContaining({
+        method: 'POST',
+        path: 'admin/org-agents',
+        body: {
+          url: 'wss://agent.example.com',
+          category: 'sealed',
+          grants: [{ localGroupId: 'g2' }, { identityConnectionId: 'conn-1', scimGroupId: 'scim-1' }],
+        },
+      }),
+    ])
+    expect(result.current.page.selectedId).toBe('agent-new')
+  })
+
+  it('saves only what changed, sending groups only when they changed', async () => {
+    const { harness, result } = renderEditor(makeOrgAgent())
+    act(() => result.current.editor.patch({ category: 'extensible' }))
+    await act(() => result.current.editor.save.mutateAsync())
+    act(() => result.current.editor.patch({ groupKeys: ['local:g1', 'local:g2'] }))
+    await act(() => result.current.editor.save.mutateAsync())
+    await flush()
+
+    expect(saves(harness.requests).map((request) => request.body)).toEqual([
+      { category: 'extensible' },
+      { addedGroups: [{ localGroupId: 'g2' }] },
+    ])
+  })
+
+  it('needs a name to save a saved agent', () => {
+    const { result } = renderEditor(makeOrgAgent())
+    act(() => result.current.editor.patch({ name: '   ' }))
+    expect(result.current.editor.canSave).toBe(false)
+  })
+
+  it("keeps this admin's edit through another admin's save, and sends only their own changes", async () => {
+    const { harness, result } = renderEditor(makeOrgAgent())
+    act(() => result.current.editor.patch({ category: 'extensible' }))
+    // Another admin renames the agent and grants it a second group; the list refetches.
+    act(() =>
+      harness.queryClient.setQueryData(adminQueryKeys.orgAgents.list(), [
+        makeOrgAgent({
+          name: 'Renamed elsewhere',
+          grants: [
+            { id: 'grant-1', target: { kind: 'local_group', groupId: 'g1', name: 'Ops' } },
+            { id: 'grant-2', target: { kind: 'local_group', groupId: 'g2', name: 'Sales' } },
+          ],
+        }),
+      ]),
+    )
+    expect(result.current.editor.draft.category).toBe('extensible')
+    expect(result.current.editor.isDirty).toBe(true)
+    expect(result.current.page.dirty).toBe(true)
+
+    act(() => result.current.editor.patch({ groupKeys: [] }))
+    await act(() => result.current.editor.save.mutateAsync())
+    await flush()
+
+    // Only the category and the removal of g1 are this admin's; the rename and g2 are left alone.
+    expect(saves(harness.requests).map((request) => request.body)).toEqual([
+      { category: 'extensible', removedGroups: [{ localGroupId: 'g1' }] },
+    ])
+  })
+
+  it("never revokes a grant another admin added when this tab hasn't seen it", async () => {
+    // Another admin added g2 on the server; this tab's list never refetched, so it still shows g1 only.
+    const { harness, result } = renderEditor(makeOrgAgent())
+    act(() => result.current.editor.patch({ groupKeys: ['local:g1', 'scim:conn-1:scim-1'] }))
+    await act(() => result.current.editor.save.mutateAsync())
+    await flush()
+
+    expect(saves(harness.requests).map((request) => request.body)).toEqual([
+      { addedGroups: [{ identityConnectionId: 'conn-1', scimGroupId: 'scim-1' }] },
+    ])
+  })
+
+  it("reopens on the other admin's version when the URL changed meanwhile", async () => {
+    const other = makeOrgAgent({ url: 'wss://elsewhere.example.com/acp' })
+    const backend = agentBackend({
+      agents: [makeOrgAgent()],
+      saveReply: { status: 409, body: { code: 'ORG_AGENT_CHANGED' } },
+    })
+    const harness = createAdminTestHarness((request) =>
+      request.method === 'GET' && request.path === 'admin/org-agents' ? { body: { items: [other] } } : backend(request),
+    )
+    harness.queryClient.setQueryData(adminQueryKeys.orgAgents.list(), [makeOrgAgent()])
+    const { result } = renderHook(
+      () => {
+        const page = useResourcePageState()
+        const list = useQuery<AdminOrgAgent[]>({
+          queryKey: adminQueryKeys.orgAgents.list(),
+          queryFn: async () => [other],
+          staleTime: Infinity,
+        })
+        const current = list.data?.find((item) => item.id === 'agent-1')
+        return { page, editor: useAgentEditorState({ agent: current, page, targets }) }
+      },
+      { wrapper: harness.wrapper },
+    )
+    act(() => result.current.editor.patch({ url: 'wss://mine.example.com/acp' }))
+    await act(async () => {
+      await result.current.editor.save.mutateAsync().catch(() => {})
+    })
+    await flush()
+
+    expect(result.current.editor.draft.url).toBe('wss://elsewhere.example.com/acp')
+    expect(result.current.editor.isDirty).toBe(false)
+    expect(result.current.editor.save.error).toMatchObject({ code: 'ORG_AGENT_CHANGED' })
+  })
+})

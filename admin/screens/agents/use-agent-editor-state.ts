@@ -1,0 +1,221 @@
+/* UNLICENSED — license TBD. This file is not licensed under MPL-2.0.
+ * All rights reserved. See admin/LICENSE.
+ * Enterprise support and licensing: contact info@thunderbolt.io. */
+
+import { msg } from '@lingui/core/macro'
+import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useReducer, useState } from 'react'
+import { validateAgentUrl } from '@/components/settings/agents/validate-agent-url'
+import type { AdminOrgAgent, OrgAgentCategory, OrgAgentGrantTarget, UpdateOrgAgentBody } from '@shared/org-agents'
+import { AdminApiError } from '../../api/client'
+import { adminQueryKeys } from '../../api/query-keys'
+import { useAdminApi } from '../../api/use-admin-api'
+import type { ResourcePageState } from '../../components/use-resource-page-state'
+import { grantBodyTarget, grantTargetKey } from './use-grantable-groups'
+
+/** Config and grants, held together until Save, as one request saves them. */
+export type AgentDraft = {
+  name: string
+  description: string
+  category: OrgAgentCategory
+  url: string
+  /** Grant target keys: see `grantTargetKey`. */
+  groupKeys: string[]
+}
+
+/** The draft of a saved agent, or of a new one. */
+export const agentDraft = (agent?: AdminOrgAgent): AgentDraft => ({
+  name: agent?.name ?? '',
+  description: agent?.description ?? '',
+  category: agent?.category ?? 'sealed',
+  url: agent?.url ?? '',
+  groupKeys: agent?.grants.map((grant) => grantTargetKey(grantBodyTarget(grant))) ?? [],
+})
+
+const sameKeys = (a: string[], b: string[]) => a.length === b.length && a.every((key) => b.includes(key))
+
+/** Whether `draft` differs from `opened`, ignoring surrounding spaces and the order of groups. */
+export const isAgentDraftDirty = (draft: AgentDraft, opened: AgentDraft) =>
+  draft.name.trim() !== opened.name ||
+  draft.description.trim() !== opened.description ||
+  draft.category !== opened.category ||
+  draft.url.trim() !== opened.url ||
+  !sameKeys(draft.groupKeys, opened.groupKeys)
+
+const irohRefused = msg`Enter a wss:// URL. Org agents can't use iroh.`
+
+/** The client's check of an org agent URL: a `ws(s)://` URL, never iroh. The server has the last word. */
+export const validateOrgAgentUrl = (url: string) => {
+  const result = validateAgentUrl(url)
+  return 'transport' in result && result.transport === 'iroh' ? { error: irohRefused } : result
+}
+
+/**
+ * What this admin changed since the editor opened, as a PATCH body: a field they left alone is not
+ * sent, and groups go as the ones they ticked and unticked, so the server leaves every other grant
+ * alone and a save never undoes another admin's change.
+ */
+export const updateBody = (
+  draft: AgentDraft,
+  opened: AgentDraft,
+  targets: Map<string, OrgAgentGrantTarget>,
+): UpdateOrgAgentBody => {
+  const toTargets = (keys: string[]) => keys.flatMap((key) => targets.get(key) ?? [])
+  const added = toTargets(draft.groupKeys.filter((key) => !opened.groupKeys.includes(key)))
+  const removed = toTargets(opened.groupKeys.filter((key) => !draft.groupKeys.includes(key)))
+  return {
+    ...(draft.name.trim() !== opened.name && { name: draft.name.trim() }),
+    ...(draft.description.trim() !== opened.description && { description: draft.description.trim() }),
+    ...(draft.category !== opened.category && { category: draft.category }),
+    ...(draft.url.trim() !== opened.url && { url: draft.url.trim() }),
+    ...(added.length > 0 && { addedGroups: added }),
+    ...(removed.length > 0 && { removedGroups: removed }),
+  }
+}
+
+/** Refresh every agent read, and the group and member grant reads beside them. */
+export const invalidateAgentReads = (queryClient: QueryClient) =>
+  Promise.all(
+    [adminQueryKeys.orgAgents.all, adminQueryKeys.orgGrants.all].map((queryKey) =>
+      queryClient.invalidateQueries({ queryKey }),
+    ),
+  )
+
+/** The draft, and the values the editor opened with (or last saved), which it diffs against. */
+type EditorFields = { draft: AgentDraft; opened: AgentDraft }
+
+type EditorAction =
+  | { type: 'edited'; update: Partial<AgentDraft> }
+  | { type: 'discarded' }
+  | { type: 'saved'; agent: AdminOrgAgent }
+
+const editorReducer = (state: EditorFields, action: EditorAction): EditorFields => {
+  switch (action.type) {
+    case 'edited':
+      return { ...state, draft: { ...state.draft, ...action.update } }
+    case 'discarded':
+      return { ...state, draft: state.opened }
+    case 'saved':
+      return { draft: agentDraft(action.agent), opened: agentDraft(action.agent) }
+  }
+}
+
+const openEditor = (agent: AdminOrgAgent | undefined): EditorFields => ({
+  draft: agentDraft(agent),
+  opened: agentDraft(agent),
+})
+
+type UseAgentEditorStateOptions = {
+  agent?: AdminOrgAgent
+  page: ResourcePageState
+  /** Each grant target the draft can hold, by key: the grantable groups and the agent's own grants. */
+  targets: Map<string, OrgAgentGrantTarget>
+}
+
+/**
+ * The register or edit form of an org agent. It diffs the draft against the values it opened with,
+ * not the live row, so another admin's save while it is open neither shows as an edit nor is undone
+ * by this one. Save sends one request, and the server probes the agent when the URL is new; a failed
+ * probe refuses the save and its error shows inline. The page learns about unsaved edits through
+ * `page.patch`.
+ */
+export const useAgentEditorState = ({ agent, page, targets }: UseAgentEditorStateOptions) => {
+  const api = useAdminApi()
+  const queryClient = useQueryClient()
+  const [{ draft, opened }, dispatch] = useReducer(editorReducer, agent, openEditor)
+  const [section, setSection] = useState<'details' | 'capabilities'>('details')
+  const isDirty = isAgentDraftDirty(draft, opened)
+  const url = draft.url.trim()
+  const validation = validateOrgAgentUrl(url)
+
+  const patch = (update: Partial<AgentDraft>) => {
+    dispatch({ type: 'edited', update })
+    page.patch({ dirty: isAgentDraftDirty({ ...draft, ...update }, opened) })
+  }
+
+  /** Show the saved agent at once, so the form compares against it before the list refetches. */
+  const applySaved = async (result: AdminOrgAgent) => {
+    queryClient.setQueryData<AdminOrgAgent[]>(adminQueryKeys.orgAgents.list(), (list) =>
+      list?.some((item) => item.id === result.id)
+        ? list.map((item) => (item.id === result.id ? result : item))
+        : [...(list ?? []), result],
+    )
+    dispatch({ type: 'saved', agent: result })
+    page.patch({ dirty: false })
+    await invalidateAgentReads(queryClient)
+  }
+
+  /**
+   * Another admin changed the agent's URL meanwhile (409 `ORG_AGENT_CHANGED`): read it again and
+   * reopen the form on their version, so a retry can't silently replace their URL. The error stays
+   * shown and says so.
+   */
+  const reopenOnConflict = async (error: unknown) => {
+    if (!(error instanceof AdminApiError) || error.code !== 'ORG_AGENT_CHANGED' || !agent) {
+      return
+    }
+    await queryClient.refetchQueries({ queryKey: adminQueryKeys.orgAgents.list() })
+    const fresh = queryClient
+      .getQueryData<AdminOrgAgent[]>(adminQueryKeys.orgAgents.list())
+      ?.find((item) => item.id === agent.id)
+    if (fresh) {
+      dispatch({ type: 'saved', agent: fresh })
+      page.patch({ dirty: false })
+    }
+  }
+
+  const save = useMutation({
+    mutationFn: () => {
+      if (!agent) {
+        return api.orgAgents.create({
+          ...(draft.name.trim() && { name: draft.name.trim() }),
+          ...(draft.description.trim() && { description: draft.description.trim() }),
+          url,
+          category: draft.category,
+          grants: draft.groupKeys.flatMap((key) => targets.get(key) ?? []),
+        })
+      }
+      return api.orgAgents.update(agent.id, updateBody(draft, opened, targets))
+    },
+    onSuccess: async (result) => {
+      await applySaved(result)
+      if (!agent) {
+        page.select(result.id)
+      }
+    },
+    onError: reopenOnConflict,
+  })
+
+  const setEnabled = useMutation({
+    mutationFn: ({ agentId, enabled }: { agentId: string; enabled: boolean }) =>
+      api.orgAgents.update(agentId, { enabled }),
+    onSuccess: () => invalidateAgentReads(queryClient),
+  })
+
+  const probe = useMutation({
+    mutationFn: (agentId: string) => api.orgAgents.probe(agentId),
+    onSuccess: () => invalidateAgentReads(queryClient),
+    onError: reopenOnConflict,
+  })
+
+  return {
+    draft,
+    patch,
+    isNew: !agent,
+    isDirty,
+    validation,
+    /** A saved agent needs a name; a new one may leave it to the agent's own. */
+    canSave: 'transport' in validation && (!agent || (isDirty && draft.name.trim() !== '')) && !save.isPending,
+    save,
+    discard: () => {
+      dispatch({ type: 'discarded' })
+      page.patch({ dirty: false })
+    },
+    setEnabled,
+    probe,
+    section,
+    setSection,
+  }
+}
+
+export type AgentEditorState = ReturnType<typeof useAgentEditorState>

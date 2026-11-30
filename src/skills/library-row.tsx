@@ -11,6 +11,9 @@ import { isContractSkillId } from '@/defaults/skills'
 import type { Skill } from '@/types'
 import { skillDisplayName } from './display'
 
+/** What a skills list row shows: a member's own skill, or an org skill on the admin screen. */
+export type SkillListItem = Pick<Skill, 'id' | 'name' | 'label' | 'description'>
+
 /**
  * Shared spring transition for the row's own layout shift AND for the
  * surrounding `<m.ul>` / `<m.div>` wrappers in `SkillsList`. They all
@@ -41,7 +44,7 @@ export const LibraryRow = ({
   onEdit,
   onDelete,
 }: {
-  skill: Skill
+  skill: SkillListItem
   enabled: boolean
   isActive: boolean
   onSelect: (id: string) => void

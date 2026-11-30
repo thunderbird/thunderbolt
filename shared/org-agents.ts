@@ -87,13 +87,28 @@ export type CreateOrgAgentBody = {
   grants: OrgAgentGrantTarget[]
 }
 
-/** At least one key. `grants`, when present, replaces the set. */
-export type UpdateOrgAgentBody = Partial<Omit<CreateOrgAgentBody, 'name'> & { name: string; enabled: boolean }>
+/**
+ * At least one key. Groups change by a delta: `addedGroups` are granted, `removedGroups` revoked,
+ * and every other grant is left alone, so a save never undoes another admin's change.
+ */
+export type UpdateOrgAgentBody = Partial<
+  Omit<CreateOrgAgentBody, 'name' | 'grants'> & {
+    name: string
+    enabled: boolean
+    addedGroups: OrgAgentGrantTarget[]
+    removedGroups: OrgAgentGrantTarget[]
+  }
+>
 
-/** The agents a group is granted, for the group's panel. */
-export type OrgAgentGrantsQuery = { localGroupId: string } | { identityConnectionId: string; scimGroupId: string }
+/** The agents a local group is granted, for the group's panel. */
+export type LocalGroupAgentGrantsQuery = { localGroupId: string }
 
 export type GroupOrgAgentGrant = { grantId: string; agent: { id: string; name: string } }
+
+/** The agents granted to any SCIM group of one connection, in one read for a page of its groups. */
+export type ConnectionOrgAgentGrantsQuery = { identityConnectionId: string }
+
+export type ConnectionOrgAgentGrant = GroupOrgAgentGrant & { scimGroupId: string }
 
 /** Why a member may use an agent: every member may use a deployment agent, others come from a group grant. */
 export type OrgAgentAccessSource = { kind: 'everyone' } | OrgAgentGrant['target']

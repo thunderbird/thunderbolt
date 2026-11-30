@@ -14,7 +14,13 @@ import type {
   orgResourceGrant,
 } from '@/db/schema'
 import type { getAdminAgent, listAdminAgents, listMemberAgents, OrgAgentView } from '@/org/agents'
-import type { createOrgAgentSchema, updateOrgAgentSchema } from '@/org/agents-routes'
+import type {
+  connectionAgentGrantsQuerySchema,
+  createOrgAgentSchema,
+  localGroupAgentGrantsQuerySchema,
+  updateOrgAgentSchema,
+} from '@/org/agents-routes'
+import type { listConnectionAgentGrants, listLocalGroupAgentGrants, listMemberAgentAccess } from '@/org/grants'
 import type { listMemberMcpServers } from '@/org/mcp-servers'
 import type { createOrgMemberRoutes } from '@/org/member-routes'
 import type { listDisabledCatalogModels, listMemberModels } from '@/org/models'
@@ -23,6 +29,11 @@ import type { createOrgSkillBodySchema, updateOrgSkillBodySchema } from '@/org/s
 import type {
   AdminOrgAgent,
   CreateOrgAgentBody,
+  ConnectionOrgAgentGrant,
+  ConnectionOrgAgentGrantsQuery,
+  GroupOrgAgentGrant,
+  MemberOrgAgentAccess,
+  LocalGroupAgentGrantsQuery,
   MemberOrgAgent,
   OrgAgentCategory,
   OrgGrantableResourceType,
@@ -144,6 +155,11 @@ describe('admin API contract', () => {
       contract<Same<Wire<Resolved<typeof listAdminAgents>>, AdminOrgAgent[]>>(),
       contract<Same<Static<typeof createOrgAgentSchema>, CreateOrgAgentBody>>(),
       contract<Same<Static<typeof updateOrgAgentSchema>, UpdateOrgAgentBody>>(),
+      contract<Same<Static<typeof localGroupAgentGrantsQuerySchema>, LocalGroupAgentGrantsQuery>>(),
+      contract<Same<Resolved<typeof listLocalGroupAgentGrants>, GroupOrgAgentGrant[]>>(),
+      contract<Same<Static<typeof connectionAgentGrantsQuerySchema>, ConnectionOrgAgentGrantsQuery>>(),
+      contract<Same<Resolved<typeof listConnectionAgentGrants>, ConnectionOrgAgentGrant[]>>(),
+      contract<Same<Resolved<typeof listMemberAgentAccess>, MemberOrgAgentAccess[]>>(),
     ]
     expect(checks.every(Boolean)).toBe(true)
   })

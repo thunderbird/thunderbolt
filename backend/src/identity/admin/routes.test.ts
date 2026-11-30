@@ -40,7 +40,8 @@ const oidcBody = (providerId: string) => ({
  * Every admin route, with a body that passes validation. A test below checks this list against the
  * routes the app registers, so a new admin route can't skip the 403 checks.
  */
-const adminRoutes: { method: string; path: string; body?: unknown }[] = [
+/** `query` is sent with the call, for a route whose query is validated before the admin check. */
+const adminRoutes: { method: string; path: string; body?: unknown; query?: string }[] = [
   { method: 'GET', path: '/v1/admin/audit-events' },
   { method: 'GET', path: '/v1/admin/audit-events/:eventId' },
   { method: 'GET', path: '/v1/admin/members' },
@@ -103,6 +104,8 @@ const adminRoutes: { method: string; path: string; body?: unknown }[] = [
     path: '/v1/admin/org-agents',
     body: { url: 'wss://agent.example.test', category: 'sealed', grants: [] },
   },
+  { method: 'GET', path: '/v1/admin/org-agents/grants', query: '?localGroupId=group-1' },
+  { method: 'GET', path: '/v1/admin/org-agents/member-access/:userId' },
   { method: 'GET', path: '/v1/admin/org-agents/:agentId' },
   { method: 'PATCH', path: '/v1/admin/org-agents/:agentId', body: { name: 'Agent' } },
   { method: 'POST', path: '/v1/admin/org-agents/:agentId/probe' },
@@ -229,7 +232,7 @@ describe('admin API', () => {
         const before = await configRows()
         const earlierEvents = await harness.db.$count(auditEvent)
 
-        const response = await call(route.method, fillPath(route.path), route.body)
+        const response = await call(route.method, `${fillPath(route.path)}${route.query ?? ''}`, route.body)
 
         expect(response.status).toBe(403)
         expect(await response.json()).toEqual({ code: 'ADMIN_REQUIRED' })

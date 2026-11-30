@@ -10,6 +10,7 @@ import type {
   CreateOrgAgentBody,
   MemberOrgAgent,
   OrgAgentCapabilities,
+  OrgAgentGrantTarget,
   OrgAgentGrant,
   UpdateOrgAgentBody,
 } from '@shared/org-agents'
@@ -17,7 +18,7 @@ import { APIError } from 'better-auth'
 import { and, asc, eq } from 'drizzle-orm'
 import { liveOrgAgentsWhere, type MemberGroups } from './access'
 import { probeOrgAgent } from './agent-probe'
-import { listAgentGrants, replaceAgentGrants } from './grants'
+import { changeAgentGrants, listAgentGrants } from './grants'
 import { isSameOrgUrl, validateOrgUrl } from './url'
 
 /*
@@ -149,10 +150,13 @@ export const createAdminAgent = async (database: typeof DbType, body: CreateOrgA
       target: { type: 'org_agent', id },
       metadata: { name, category: body.category, urlOrigin: urlOrigin(url) },
     })
-    await replaceAgentGrants(tx, { agentId: id, targets: body.grants, actorId })
+    await changeAgentGrants(tx, { agentId: id, added: body.grants, actorId })
   })
   return getAdminAgent(database, id)
 }
+
+/** The groups a save adds to and removes from the agent's grants. */
+type GrantChanges = { added?: OrgAgentGrantTarget[]; removed?: OrgAgentGrantTarget[] }
 
 /** What a probe of `url` found, at `probedAt`. */
 type Snapshot = { url: string; capabilities: OrgAgentCapabilities; probedAt: Date }
@@ -201,7 +205,7 @@ const writeAgentUpdate = async (
   id: string,
   actorId: string,
   build: (row: OrgAgentRow) => Partial<OrgAgentRow>,
-  { snapshot = null, grants }: { snapshot?: Snapshot | null; grants?: CreateOrgAgentBody['grants'] } = {},
+  { snapshot = null, grants }: { snapshot?: Snapshot | null; grants?: GrantChanges } = {},
 ) => {
   await database.transaction(async (tx) => {
     const row = await findAdminAgent(tx, id, { lock: true })
@@ -226,7 +230,7 @@ const writeAgentUpdate = async (
       })
     }
     if (grants) {
-      await replaceAgentGrants(tx, { agentId: id, targets: grants, actorId })
+      await changeAgentGrants(tx, { agentId: id, ...grants, actorId })
     }
   })
   return getAdminAgent(database, id)
@@ -264,7 +268,7 @@ export const updateAdminAgent = async (
         ...(isNewUrl ? { url } : {}),
       }
     },
-    { snapshot, grants: body.grants },
+    { snapshot, grants: { added: body.addedGroups, removed: body.removedGroups } },
   )
 }
 

@@ -7,6 +7,7 @@ import type { db as DbType } from '@/db/client'
 import { createAdminRoutes } from '@/identity/admin-macro'
 import { orgAgentCategories } from '@shared/org-agents'
 import { t } from 'elysia'
+import { loadMemberGroups } from './access'
 import {
   createAdminAgent,
   getAdminAgent,
@@ -15,6 +16,7 @@ import {
   reprobeAdminAgent,
   updateAdminAgent,
 } from './agents'
+import { listConnectionAgentGrants, listLocalGroupAgentGrants, listMemberAgentAccess } from './grants'
 
 const id = t.String({ maxLength: 255 })
 const agentParams = t.Object({ agentId: id })
@@ -31,6 +33,12 @@ const agentFields = {
   category: t.Union(orgAgentCategories.map((category) => t.Literal(category))),
   grants: t.Array(grantTargetSchema, { maxItems: 200 }),
 }
+
+/** The local group whose agent grants to list. */
+export const localGroupAgentGrantsQuerySchema = t.Object({ localGroupId: id }, { additionalProperties: false })
+
+/** Every SCIM group of a connection, in one read: SCIM groups are listed a page at a time. */
+export const connectionAgentGrantsQuerySchema = t.Object({ identityConnectionId: id }, { additionalProperties: false })
 
 /** A new agent. A blank or missing name takes the agent's own. */
 export const createOrgAgentSchema = t.Object(
@@ -51,19 +59,39 @@ export const updateOrgAgentSchema = t.Object(
     description: t.Optional(agentFields.description),
     url: t.Optional(agentFields.url),
     category: t.Optional(agentFields.category),
-    grants: t.Optional(agentFields.grants),
+    addedGroups: t.Optional(agentFields.grants),
+    removedGroups: t.Optional(agentFields.grants),
     enabled: t.Optional(t.Boolean()),
   },
   { additionalProperties: false, minProperties: 1 },
 )
 
 /**
- * The admin routes for org agents (`origin = 'admin'`) and their group grants. A save that sets a
- * URL probes the agent and refuses on failure.
+ * The admin routes for org agents (`origin = 'admin'`) and their group grants. Registering,
+ * changing the URL and "Check again" probe the agent and refuse on failure.
  */
 export const createOrgAgentAdminRoutes = (auth: Auth, database: typeof DbType) =>
   createAdminRoutes('org-agent-admin-routes', auth, database)
     .get('/admin/org-agents', async () => ({ items: await listAdminAgents(database) }))
+    .get(
+      '/admin/org-agents/grants',
+      async ({ query }) => ({
+        items:
+          'localGroupId' in query
+            ? await listLocalGroupAgentGrants(database, query)
+            : await listConnectionAgentGrants(database, query),
+      }),
+      { query: t.Union([localGroupAgentGrantsQuerySchema, connectionAgentGrantsQuerySchema]) },
+    )
+    .get(
+      '/admin/org-agents/member-access/:userId',
+      async ({ params }) => {
+        const { adapter } = await auth.$context
+        const groups = await loadMemberGroups({ adapter, database }, params.userId)
+        return { items: await listMemberAgentAccess(database, groups) }
+      },
+      { params: t.Object({ userId: id }) },
+    )
     .post('/admin/org-agents', ({ body, user }) => createAdminAgent(database, body, user.id), {
       body: createOrgAgentSchema,
     })

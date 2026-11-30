@@ -25,9 +25,14 @@ const globalTeardown = async () => {
   if (fakeProvider) {
     await new Promise<void>((resolve) => fakeProvider.close(() => resolve()))
   }
-  const fakeMcpServer = (globalThis as typeof globalThis & { __fakeMcpServer?: Server }).__fakeMcpServer
-  if (fakeMcpServer) {
-    await new Promise<void>((resolve) => fakeMcpServer.close(() => resolve()))
+  const { __fakeMcpServer: fakeMcpServer, __orgMcpServer: orgMcpServer } = globalThis as typeof globalThis & {
+    __fakeMcpServer?: Server
+    __orgMcpServer?: Server
+  }
+  for (const server of [fakeMcpServer, orgMcpServer]) {
+    if (server) {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
   }
 }
 

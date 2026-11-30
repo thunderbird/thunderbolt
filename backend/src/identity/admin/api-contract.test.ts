@@ -13,13 +13,21 @@ import type {
   orgProviderConnection,
   orgResourceGrant,
 } from '@/db/schema'
-import type { listMemberAgents } from '@/org/agents'
+import type { getAdminAgent, listAdminAgents, listMemberAgents, OrgAgentView } from '@/org/agents'
+import type { createOrgAgentSchema, updateOrgAgentSchema } from '@/org/agents-routes'
 import type { listMemberMcpServers } from '@/org/mcp-servers'
 import type { createOrgMemberRoutes } from '@/org/member-routes'
 import type { listDisabledCatalogModels, listMemberModels } from '@/org/models'
 import type { createOrgSkill, listMemberSkills, listOrgSkills, updateOrgSkill } from '@/org/skills'
 import type { createOrgSkillBodySchema, updateOrgSkillBodySchema } from '@/org/skills-routes'
-import type { MemberOrgAgent, OrgAgentCategory, OrgGrantableResourceType } from '@shared/org-agents'
+import type {
+  AdminOrgAgent,
+  CreateOrgAgentBody,
+  MemberOrgAgent,
+  OrgAgentCategory,
+  OrgGrantableResourceType,
+  UpdateOrgAgentBody,
+} from '@shared/org-agents'
 import type { MemberOrgMcpServer, OrgMcpServerType, OrgProviderType } from '@shared/org-connections'
 import type { MemberOrgModel } from '@shared/org-models'
 import type { OrgResourceOrigin, OrgResourcesResponse } from '@shared/org-resources'
@@ -130,6 +138,12 @@ describe('admin API contract', () => {
       contract<Same<(typeof orgAgent.$inferSelect)['category'], OrgAgentCategory>>(),
       contract<Same<(typeof orgAgent.$inferSelect)['origin'], OrgResourceOrigin>>(),
       contract<Same<(typeof orgResourceGrant.$inferSelect)['resourceType'], OrgGrantableResourceType>>(),
+      // Org agents
+      contract<Same<Wire<OrgAgentView>, AdminOrgAgent>>(),
+      contract<Same<Wire<Resolved<typeof getAdminAgent>>, AdminOrgAgent>>(),
+      contract<Same<Wire<Resolved<typeof listAdminAgents>>, AdminOrgAgent[]>>(),
+      contract<Same<Static<typeof createOrgAgentSchema>, CreateOrgAgentBody>>(),
+      contract<Same<Static<typeof updateOrgAgentSchema>, UpdateOrgAgentBody>>(),
     ]
     expect(checks.every(Boolean)).toBe(true)
   })

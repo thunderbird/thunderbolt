@@ -97,6 +97,16 @@ const adminRoutes: { method: string; path: string; body?: unknown }[] = [
   },
   { method: 'PATCH', path: '/v1/admin/org-skills/:skillId', body: { enabled: false } },
   { method: 'DELETE', path: '/v1/admin/org-skills/:skillId' },
+  { method: 'GET', path: '/v1/admin/org-agents' },
+  {
+    method: 'POST',
+    path: '/v1/admin/org-agents',
+    body: { url: 'wss://agent.example.test', category: 'sealed', grants: [] },
+  },
+  { method: 'GET', path: '/v1/admin/org-agents/:agentId' },
+  { method: 'PATCH', path: '/v1/admin/org-agents/:agentId', body: { name: 'Agent' } },
+  { method: 'POST', path: '/v1/admin/org-agents/:agentId/probe' },
+  { method: 'DELETE', path: '/v1/admin/org-agents/:agentId' },
 ]
 
 /** A route template with each `:param` filled; `:role` gets a role the schema accepts. */

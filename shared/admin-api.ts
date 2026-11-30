@@ -92,6 +92,14 @@ export type AdminErrorCode =
   | 'ORG_SKILL_NAME_RESERVED'
   | 'ORG_SKILL_NOT_FOUND'
   | 'ORG_GRANT_EXISTS'
+  | 'ORG_URL_BLOCKED'
+  | 'ORG_AGENT_NOT_FOUND'
+  | 'ORG_AGENT_NAME_REQUIRED'
+  | 'ORG_AGENT_UNREACHABLE'
+  | 'ORG_AGENT_TIMEOUT'
+  | 'ORG_AGENT_NOT_ACP'
+  | 'ORG_AGENT_AUTH_REQUIRED'
+  | 'ORG_AGENT_CHANGED'
 
 /** An error answer. `field` names the offending field on the SSO lock and immutable-field errors. */
 export type AdminErrorBody = { code: string; message?: string; field?: string }

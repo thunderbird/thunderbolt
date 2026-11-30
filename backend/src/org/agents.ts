@@ -2,9 +2,295 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import type { QueryableDatabase } from '@/db/client'
-import type { MemberOrgAgent } from '@shared/org-agents'
-import type { MemberGroups } from './access'
+import type { db as DbType, QueryableDatabase } from '@/db/client'
+import { orgAgent } from '@/db/schema'
+import { insertAuditEvent } from '@/identity/audit/write'
+import { getCurrentOrganizationId } from '@/identity/current-organization'
+import type {
+  CreateOrgAgentBody,
+  MemberOrgAgent,
+  OrgAgentCapabilities,
+  OrgAgentGrant,
+  UpdateOrgAgentBody,
+} from '@shared/org-agents'
+import { APIError } from 'better-auth'
+import { and, asc, eq } from 'drizzle-orm'
+import { liveOrgAgentsWhere, type MemberGroups } from './access'
+import { probeOrgAgent } from './agent-probe'
+import { listAgentGrants, replaceAgentGrants } from './grants'
+import { isSameOrgUrl, validateOrgUrl } from './url'
+
+/*
+ * The agents an admin registers (`origin = 'admin'`). Deployment (Haystack) rows are not touched
+ * here. Registering, changing the URL and "Check again" probe the agent first, outside the
+ * transaction, and a failed probe refuses the save. The write then checks, under the row lock, that
+ * the URL it probed is still the agent's, so a stored snapshot is always one that URL gave.
+ */
+
+const maxNameLength = 100
+
+/** An admin agent as the admin API answers with it. */
+export type OrgAgentView = {
+  id: string
+  name: string
+  description: string | null
+  url: string
+  category: OrgAgentRow['category']
+  enabled: boolean
+  capabilities: OrgAgentCapabilities | null
+  capabilitiesProbedAt: Date | null
+  grants: OrgAgentGrant[]
+  createdAt: Date
+  updatedAt: Date
+}
+
+type OrgAgentRow = typeof orgAgent.$inferSelect
+
+const agentNotFound = () => new APIError('NOT_FOUND', { message: 'Agent not found', code: 'ORG_AGENT_NOT_FOUND' })
+
+/** Another save changed the agent's URL while this one probed it, or since it was read. */
+const agentChanged = () =>
+  new APIError('CONFLICT', { message: 'The agent changed while it was checked', code: 'ORG_AGENT_CHANGED' })
+
+const liveAdminAgentWhere = (id: string) => and(eq(orgAgent.id, id), liveOrgAgentsWhere('admin'))
+
+/** A live admin agent, locked for the rest of the transaction when `lock` is set, or a 404. */
+const findAdminAgent = async (database: QueryableDatabase, id: string, { lock = false } = {}) => {
+  const query = database.select().from(orgAgent).where(liveAdminAgentWhere(id))
+  const [row] = lock ? await query.for('update') : await query
+  if (!row) {
+    throw agentNotFound()
+  }
+  return row
+}
+
+const toView = (row: OrgAgentRow, grants: OrgAgentGrant[]): OrgAgentView => ({
+  id: row.id,
+  name: row.name,
+  description: row.description,
+  // Every admin row has a URL: registering requires one.
+  url: row.url!,
+  category: row.category,
+  enabled: row.enabled,
+  capabilities: row.capabilities,
+  capabilitiesProbedAt: row.capabilitiesProbedAt,
+  grants,
+  createdAt: row.createdAt,
+  updatedAt: row.updatedAt,
+})
+
+/** The org's live admin agents by name, each with its grants. */
+export const listAdminAgents = async (database: QueryableDatabase): Promise<OrgAgentView[]> => {
+  const rows = await database
+    .select()
+    .from(orgAgent)
+    .where(liveOrgAgentsWhere('admin'))
+    .orderBy(asc(orgAgent.name), asc(orgAgent.id))
+  const grants = await listAgentGrants(
+    database,
+    rows.map((row) => row.id),
+  )
+  return rows.map((row) => toView(row, grants.get(row.id)!))
+}
+
+/** One live admin agent with its grants, or a 404 `ORG_AGENT_NOT_FOUND`. */
+export const getAdminAgent = async (database: QueryableDatabase, id: string): Promise<OrgAgentView> => {
+  const row = await findAdminAgent(database, id)
+  const grants = await listAgentGrants(database, [id])
+  return toView(row, grants.get(id)!)
+}
+
+const validateAgentUrl = (raw: string) => validateOrgUrl(raw, { schemes: ['wss'] })
+
+const isAgentUrl = (stored: string | null, url: string) => stored !== null && isSameOrgUrl(stored, url)
+
+/** Only the origin goes in the log: a path can carry a token. */
+const urlOrigin = (url: string) => new URL(url).origin
+
+/** The name to store: the admin's, else the agent's reported title or name. Blank everywhere is a 400. */
+const resolveName = (given: string | undefined, capabilities: OrgAgentCapabilities | null) => {
+  const name = [given, capabilities?.agentInfo?.title, capabilities?.agentInfo?.name]
+    .map((candidate) => candidate?.trim())
+    .find(Boolean)
+  if (!name) {
+    throw new APIError('BAD_REQUEST', { message: 'Enter a name for the agent', code: 'ORG_AGENT_NAME_REQUIRED' })
+  }
+  return name.slice(0, maxNameLength)
+}
+
+const blankToNull = (value: string | undefined) => value?.trim() || null
+
+/**
+ * Register an agent: probe it, then in one transaction insert it and its grants, with an event for
+ * each. A failed probe leaves no row and no event.
+ */
+export const createAdminAgent = async (database: typeof DbType, body: CreateOrgAgentBody, actorId: string) => {
+  const url = validateAgentUrl(body.url)
+  const capabilities = await probeOrgAgent(url)
+  const name = resolveName(body.name, capabilities)
+  const id = crypto.randomUUID()
+  await database.transaction(async (tx) => {
+    await tx.insert(orgAgent).values({
+      id,
+      orgId: getCurrentOrganizationId(),
+      name,
+      description: blankToNull(body.description),
+      url,
+      category: body.category,
+      capabilities,
+      capabilitiesProbedAt: new Date(),
+      origin: 'admin',
+      createdBy: actorId,
+    })
+    await insertAuditEvent(tx, {
+      action: 'org_agent.created',
+      outcome: 'success',
+      actor: { type: 'user', id: actorId },
+      target: { type: 'org_agent', id },
+      metadata: { name, category: body.category, urlOrigin: urlOrigin(url) },
+    })
+    await replaceAgentGrants(tx, { agentId: id, targets: body.grants, actorId })
+  })
+  return getAdminAgent(database, id)
+}
+
+/** What a probe of `url` found, at `probedAt`. */
+type Snapshot = { url: string; capabilities: OrgAgentCapabilities; probedAt: Date }
+
+const takeSnapshot = async (url: string): Promise<Snapshot> => ({
+  url,
+  capabilities: await probeOrgAgent(url),
+  probedAt: new Date(),
+})
+
+/** The `.updated` event's field changes and metadata between the locked row and its new values. */
+const describeChanges = (row: OrgAgentRow, next: Partial<OrgAgentRow>, snapshot: Snapshot | null) => {
+  const changes: Record<string, { from: unknown; to: unknown }> = {}
+  for (const key of ['name', 'category', 'enabled'] as const) {
+    if (next[key] !== undefined && next[key] !== row[key]) {
+      changes[key] = { from: row[key], to: next[key] }
+    }
+  }
+  const urlChanged = next.url !== undefined && next.url !== row.url
+  if (urlChanged && row.url && urlOrigin(row.url) !== urlOrigin(next.url!)) {
+    changes.urlOrigin = { from: urlOrigin(row.url), to: urlOrigin(next.url!) }
+  }
+  if (snapshot) {
+    changes.capabilitiesProbedAt = {
+      from: row.capabilitiesProbedAt?.toISOString() ?? null,
+      to: snapshot.probedAt.toISOString(),
+    }
+  }
+  const descriptionChanged = next.description !== undefined && next.description !== row.description
+  const metadata = {
+    ...(descriptionChanged ? { descriptionChanged: true } : {}),
+    ...(urlChanged ? { urlChanged: true } : {}),
+  }
+  return { changes, metadata, isEmpty: Object.keys(changes).length === 0 && Object.keys(metadata).length === 0 }
+}
+
+/**
+ * Write an admin agent's new values inside a transaction that first locks the row, so two saves of
+ * one agent run one after the other. `build` sees the locked row. A snapshot is written only when
+ * the URL it probed is the URL the row ends up with; otherwise another save changed the URL while
+ * this one probed, and the save is refused with a 409 `ORG_AGENT_CHANGED`. One `.updated` event for
+ * the agent's own fields, none when nothing changed; grants write their own.
+ */
+const writeAgentUpdate = async (
+  database: typeof DbType,
+  id: string,
+  actorId: string,
+  build: (row: OrgAgentRow) => Partial<OrgAgentRow>,
+  { snapshot = null, grants }: { snapshot?: Snapshot | null; grants?: CreateOrgAgentBody['grants'] } = {},
+) => {
+  await database.transaction(async (tx) => {
+    const row = await findAdminAgent(tx, id, { lock: true })
+    const fields = build(row)
+    if (snapshot && !isAgentUrl(fields.url ?? row.url, snapshot.url)) {
+      throw agentChanged()
+    }
+    const next = {
+      ...fields,
+      ...(snapshot ? { capabilities: snapshot.capabilities, capabilitiesProbedAt: snapshot.probedAt } : {}),
+    }
+    const { changes, metadata, isEmpty } = describeChanges(row, next, snapshot)
+    if (!isEmpty) {
+      await tx.update(orgAgent).set(next).where(eq(orgAgent.id, id))
+      await insertAuditEvent(tx, {
+        action: 'org_agent.updated',
+        outcome: 'success',
+        actor: { type: 'user', id: actorId },
+        target: { type: 'org_agent', id },
+        changes,
+        metadata: Object.keys(metadata).length > 0 ? metadata : null,
+      })
+    }
+    if (grants) {
+      await replaceAgentGrants(tx, { agentId: id, targets: grants, actorId })
+    }
+  })
+  return getAdminAgent(database, id)
+}
+
+/**
+ * Change an admin agent. A URL that differs from the stored one is probed first, and a failed probe
+ * keeps the row as it was. Whether the URL is new is decided again under the lock: a URL that became
+ * different since the read wasn't probed, so that save is refused with `ORG_AGENT_CHANGED`.
+ */
+export const updateAdminAgent = async (
+  database: typeof DbType,
+  id: string,
+  body: UpdateOrgAgentBody,
+  actorId: string,
+) => {
+  const current = await findAdminAgent(database, id)
+  const url = body.url === undefined ? undefined : validateAgentUrl(body.url)
+  const snapshot = url !== undefined && !isAgentUrl(current.url, url) ? await takeSnapshot(url) : null
+  const name = body.name === undefined ? undefined : resolveName(body.name, null)
+  return writeAgentUpdate(
+    database,
+    id,
+    actorId,
+    (row) => {
+      const isNewUrl = url !== undefined && !isAgentUrl(row.url, url)
+      if (isNewUrl && !snapshot) {
+        throw agentChanged()
+      }
+      return {
+        ...(name !== undefined ? { name } : {}),
+        ...(body.description !== undefined ? { description: blankToNull(body.description) } : {}),
+        ...(body.category !== undefined ? { category: body.category } : {}),
+        ...(body.enabled !== undefined ? { enabled: body.enabled } : {}),
+        ...(isNewUrl ? { url } : {}),
+      }
+    },
+    { snapshot, grants: body.grants },
+  )
+}
+
+/**
+ * "Check again": probe the agent's URL and store the new snapshot. A failure keeps the old one, and
+ * a URL changed while it probed refuses with `ORG_AGENT_CHANGED`.
+ */
+export const reprobeAdminAgent = async (database: typeof DbType, id: string, actorId: string) => {
+  const current = await findAdminAgent(database, id)
+  const snapshot = await takeSnapshot(current.url!)
+  return writeAgentUpdate(database, id, actorId, () => ({}), { snapshot })
+}
+
+/** Remove an admin agent (soft). Its grants stay and are inert. */
+export const removeAdminAgent = async (database: typeof DbType, id: string, actorId: string) =>
+  database.transaction(async (tx) => {
+    const row = await findAdminAgent(tx, id, { lock: true })
+    await tx.update(orgAgent).set({ deletedAt: new Date() }).where(eq(orgAgent.id, id))
+    await insertAuditEvent(tx, {
+      action: 'org_agent.deleted',
+      outcome: 'success',
+      actor: { type: 'user', id: actorId },
+      target: { type: 'org_agent', id },
+      metadata: { name: row.name },
+    })
+  })
 
 /**
  * The org agents the member may use. Empty until org agents land; then the enabled, live agents the

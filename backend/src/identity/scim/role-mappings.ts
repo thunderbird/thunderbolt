@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { Auth } from '@/auth/auth'
-import type { db as DbType } from '@/db/client'
+import type { db as DbType, QueryableDatabase } from '@/db/client'
 import { groupRoleMapping, identityConnection, scimGroup } from '@/db/schema'
 import { APIError } from 'better-auth'
 import { and, eq, isNotNull } from 'drizzle-orm'
@@ -20,6 +20,38 @@ export const roleNamePattern = '^[a-z][a-z0-9_-]{0,62}$'
  */
 const replayScimRoles = (auth: Auth) =>
   auth.api.reconcileSCIMProjection({ body: { provisioningDomainId: getCurrentOrganizationId() } })
+
+/**
+ * A SCIM group on a connection of the current org whose SCIM side is active, or a 404
+ * `SCIM_GROUP_NOT_FOUND`. Role mappings and org resource grants both target a SCIM group through it.
+ */
+export const findActiveScimGroup = async (
+  database: QueryableDatabase,
+  identityConnectionId: string,
+  scimGroupId: string,
+) => {
+  const [connection] = await database
+    .select({ scimConnectionId: identityConnection.scimConnectionId })
+    .from(identityConnection)
+    .where(
+      and(
+        eq(identityConnection.id, identityConnectionId),
+        eq(identityConnection.orgId, getCurrentOrganizationId()),
+        eq(identityConnection.status, 'active'),
+        isNotNull(identityConnection.scimConnectionId),
+      ),
+    )
+  const [group] = connection
+    ? await database
+        .select({ id: scimGroup.id })
+        .from(scimGroup)
+        .where(and(eq(scimGroup.id, scimGroupId), eq(scimGroup.connectionId, connection.scimConnectionId!)))
+    : []
+  if (!group) {
+    throw new APIError('NOT_FOUND', { message: 'SCIM group not found', code: 'SCIM_GROUP_NOT_FOUND' })
+  }
+  return group
+}
 
 type CreateScimGroupRoleMappingInput = {
   identityConnectionId: string
@@ -44,26 +76,7 @@ export const createScimGroupRoleMapping = async (
   }
   const orgId = getCurrentOrganizationId()
   const id = await database.transaction(async (tx) => {
-    const [connection] = await tx
-      .select({ scimConnectionId: identityConnection.scimConnectionId })
-      .from(identityConnection)
-      .where(
-        and(
-          eq(identityConnection.id, identityConnectionId),
-          eq(identityConnection.orgId, orgId),
-          eq(identityConnection.status, 'active'),
-          isNotNull(identityConnection.scimConnectionId),
-        ),
-      )
-    const [group] = connection
-      ? await tx
-          .select({ id: scimGroup.id })
-          .from(scimGroup)
-          .where(and(eq(scimGroup.id, scimGroupId), eq(scimGroup.connectionId, connection.scimConnectionId!)))
-      : []
-    if (!group) {
-      throw new APIError('NOT_FOUND', { message: 'SCIM group not found', code: 'SCIM_GROUP_NOT_FOUND' })
-    }
+    await findActiveScimGroup(tx, identityConnectionId, scimGroupId)
     const [created] = await tx
       .insert(groupRoleMapping)
       .values({ id: crypto.randomUUID(), orgId, identityConnectionId, scimGroupId, role, createdBy: actorId })

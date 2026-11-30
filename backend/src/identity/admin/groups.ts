@@ -39,7 +39,8 @@ export type LocalGroupView = {
 
 const groupNotFound = () => new APIError('NOT_FOUND', { message: 'Group not found', code: 'GROUP_NOT_FOUND' })
 
-const findGroup = async (database: QueryableDatabase, groupId: string) => {
+/** A local group of the current org, or a 404 `GROUP_NOT_FOUND`. */
+export const findGroup = async (database: QueryableDatabase, groupId: string) => {
   const [row] = await database
     .select()
     .from(localGroup)

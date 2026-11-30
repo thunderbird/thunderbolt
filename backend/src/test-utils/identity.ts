@@ -4,8 +4,9 @@
 
 import type { QueryableDatabase } from '@/db/client'
 import type { membershipSourceKinds } from '@/db/schema'
-import { membershipSource, orgMembership, user } from '@/db/schema'
+import { memberRoleGrant, membershipSource, orgMembership, user } from '@/db/schema'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
+import { and, eq } from 'drizzle-orm'
 
 /**
  * Give a user inserted straight into `user` an active membership, as admission would at sign-in.
@@ -35,4 +36,19 @@ export const insertTestUsers = async (
   for (const row of rows.filter((candidate) => !candidate.isAnonymous)) {
     await addTestMembership(db, row.id)
   }
+}
+
+/** Grant the admin role to a user who already has a membership, as a local grant. */
+export const grantTestAdminRole = async (db: QueryableDatabase, userId: string) => {
+  const [membership] = await db
+    .select({ id: orgMembership.id })
+    .from(orgMembership)
+    .where(and(eq(orgMembership.userId, userId), eq(orgMembership.orgId, getCurrentOrganizationId())))
+  await db.insert(memberRoleGrant).values({
+    id: crypto.randomUUID(),
+    orgId: getCurrentOrganizationId(),
+    membershipId: membership.id,
+    role: 'admin',
+    source: 'local',
+  })
 }

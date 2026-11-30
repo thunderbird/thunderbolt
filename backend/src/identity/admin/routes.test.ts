@@ -86,6 +86,8 @@ const adminRoutes: { method: string; path: string; body?: unknown }[] = [
   { method: 'GET', path: '/v1/admin/link-reviews' },
   { method: 'POST', path: '/v1/admin/link-reviews/:reviewId/approve' },
   { method: 'POST', path: '/v1/admin/link-reviews/:reviewId/reject' },
+  { method: 'GET', path: '/v1/admin/policies' },
+  { method: 'PATCH', path: '/v1/admin/policies', body: { personal_models_allowed: false } },
 ]
 
 /** A route template with each `:param` filled; `:role` gets a role the schema accepts. */

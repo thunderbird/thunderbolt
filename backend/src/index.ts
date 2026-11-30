@@ -39,6 +39,7 @@ import {
   createUserTierRateLimit,
   createRateLimitConsumer,
 } from '@/middleware/rate-limit'
+import { createOrgRoutes } from '@/org/routes'
 import { createUniversalProxyRoutes } from '@/proxy/routes'
 import { createUniversalProxyWsRoutes } from '@/proxy/ws'
 import { createObservabilityRecorder } from '@/proxy/observability'
@@ -248,6 +249,7 @@ export const createApp = async (deps?: AppDeps) => {
       .use(createAuditRoutes(auth, database))
       .use(createClientAuditRoutes(auth, database))
       .use(createIdentityAdminRoutes(auth, database))
+      .use(createOrgRoutes(auth, database))
       .use(createInvitationRoutes({ database, ipRateLimit: createAuthIpRateLimit(database, ipRateLimitSettings) }))
       .use(createAgentsRoutes(auth))
       .use(createHaystackRoutes(settings, auth, { fetchFn }))

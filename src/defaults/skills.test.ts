@@ -13,6 +13,9 @@ import { officeDocxSkill } from '@/office/skills/docx'
 import { officePptxSkill } from '@/office/skills/pptx'
 import { officeXlsxSkill } from '@/office/skills/xlsx'
 import { stubAppServer } from '@/test-utils/app-server'
+import { validateSkillName } from '@/dal/skills'
+import { skillDisplayName } from '@/skills/display'
+import { isReservedSkillLabel, reservedSkillLabels, reservedSkillNames } from '@shared/defaults/skill-names'
 import {
   defaultSkillDailyBrief,
   defaultSkillImportantEmails,
@@ -64,6 +67,21 @@ describe('defaultSkills version snapshot', () => {
       version: defaultSkillsVersion,
       hash: computeSnapshotHash(),
     }).toEqual(expectedSnapshot)
+  })
+})
+
+describe('reserved skill slugs and names', () => {
+  it('holds exactly the shipped default slugs, each a valid slug', () => {
+    expect(reservedSkillNames).toEqual(new Set(defaultSkills.map(({ name }) => name)))
+    for (const name of reservedSkillNames) {
+      expect(validateSkillName(name)).toBeNull()
+    }
+  })
+
+  it('reserves exactly the shipped display names, in any case', () => {
+    expect(reservedSkillLabels).toEqual(new Set(defaultSkills.map((skill) => skillDisplayName(skill).toLowerCase())))
+    expect(isReservedSkillLabel(' Daily BRIEF ')).toBe(true)
+    expect(isReservedSkillLabel('Daily Briefing')).toBe(false)
   })
 })
 

@@ -39,6 +39,7 @@ import {
   createUserTierRateLimit,
   createRateLimitConsumer,
 } from '@/middleware/rate-limit'
+import { createOrgAgentRelayTargetGuard } from '@/org/agent-relay'
 import { createOrgMemberRoutes } from '@/org/member-routes'
 import { createUniversalProxyRoutes } from '@/proxy/routes'
 import { createUniversalProxyWsRoutes } from '@/proxy/ws'
@@ -191,6 +192,7 @@ export const createApp = async (deps?: AppDeps) => {
           rateLimit: proRateLimit,
           wsFactory: deps?.upstreamWsFactory,
           observability: proxyObservability,
+          targetGuard: createOrgAgentRelayTargetGuard(auth, database),
         }),
       )
       .use(createSearchRoutes(auth, proRateLimit, { exaClient: deps?.searchExaClient }))

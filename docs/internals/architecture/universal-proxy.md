@@ -226,14 +226,14 @@ and unchanged.
 
 ### Close codes
 
-| Code   | Meaning                                                               |
-| ------ | --------------------------------------------------------------------- |
-| `4001` | Upgrade accepted, then refused: bearer missing, invalid, or anonymous |
-| `4002` | Target subprotocol unparseable at `open()` time                       |
-| `4003` | Reserved for a non-`wss://` target; classified but not emitted today  |
-| `4008` | Pre-connect queue exceeded its message or byte budget                 |
-| `1011` | Upstream connection failed or errored                                 |
-| `1013` | Bearer check threw (for example, database down); the app may retry    |
+| Code   | Meaning                                                                                         |
+| ------ | ----------------------------------------------------------------------------------------------- |
+| `4001` | Upgrade accepted, then refused: bearer missing, invalid, or anonymous                           |
+| `4002` | Target subprotocol unparseable at `open()` time                                                 |
+| `4003` | The target guard refused the user this target (an org agent they have no grant for); final      |
+| `4008` | Pre-connect queue exceeded its message or byte budget                                           |
+| `1011` | Upstream connection failed or errored, or the target guard threw (both filed as `upstream_5xx`) |
+| `1013` | Bearer check threw (for example, database down); the app may retry                              |
 
 Otherwise a close code and reason are relayed verbatim, upstream to client and client to upstream,
 except codes a close frame may not carry (`relayCloseCode` in `ws.ts`), on which Bun's
@@ -268,8 +268,9 @@ infrastructure, not a product event surface.
 
 Failures carry a categorical `error_type`, so a client mistake, an upstream outage and an
 exfiltration attempt stay distinguishable: `ssrf`, `dns_timeout`, `idle_timeout`, `cap_exceeded`,
-`upstream_4xx`, `upstream_5xx`, `invalid_target`, plus `auth_reject` (declared in the enum, not
-emitted by either proxy path today).
+`upstream_4xx`, `upstream_5xx`, `invalid_target` and `auth_reject`, which the WebSocket relay files
+for a 4003 close, normally a target guard refusal (an upstream's own 4003 is relayed and filed the
+same way).
 
 ## The client side: which fetch to use
 

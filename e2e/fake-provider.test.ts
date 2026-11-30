@@ -12,6 +12,8 @@ import {
   cutReplyTrigger,
   fakeOpenAiModelId,
   fakeProviderReply,
+  orgSkillMarker,
+  orgSkillReply,
   selectReply,
   slowReplyTrigger,
   unsupportedRequestMarker,
@@ -52,6 +54,31 @@ test('the triggers match in any case, as a phone keyboard capitalizes them', () 
   const cutTexts = new Set<string>()
   expect(selectReply('Qa:slow write a story', cutTexts)).toMatchObject({ delayMs: 3000 })
   expect(selectReply('QA:CUT write a story', cutTexts)).toMatchObject({ cut: true })
+})
+
+test('answers an org skill marker in the last user turn or in the system text', () => {
+  const cutTexts = new Set<string>()
+  const orgPlan = { reply: orgSkillReply, delayMs: 150, cut: false }
+  expect(selectReply(`${orgSkillMarker}\n\nWrite the notes`, cutTexts)).toEqual(orgPlan)
+  expect(selectReply('Write the notes', cutTexts, `You are helpful.\n${orgSkillMarker}`)).toEqual(orgPlan)
+  expect(selectReply('Write the notes', cutTexts, 'You are helpful.')).toMatchObject({ reply: fakeProviderReply })
+})
+
+test('reads the system text from its string or block form', async () => {
+  const server = await createFakeProvider(0, { delayMs: 0 })
+  try {
+    const { port } = z.object({ port: z.number() }).parse(server.address())
+    const client = new Anthropic({ apiKey: 'test-key', baseURL: `http://127.0.0.1:${port}`, maxRetries: 0 })
+    for (const system of [orgSkillMarker, [{ type: 'text' as const, text: `Use this: ${orgSkillMarker}` }]]) {
+      const message = await client.messages
+        .stream({ model: 'test-model', max_tokens: 100, system, messages: [{ role: 'user', content: 'Go' }] })
+        .finalMessage()
+      expect(message.content).toMatchObject([{ type: 'text', text: orgSkillReply }])
+    }
+  } finally {
+    server.close()
+    server.closeAllConnections()
+  }
 })
 
 test('streams a complete reply over IPv4 loopback', async () => {

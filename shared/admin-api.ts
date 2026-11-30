@@ -83,6 +83,13 @@ export type AdminErrorCode =
   | 'LINK_REVIEW_RECORD_EXISTS'
   // Audit log
   | 'AUDIT_EVENT_NOT_FOUND'
+  // Org resources
+  | 'ORG_URL_INVALID'
+  | 'ORG_SECRET_URL_CHANGED'
+  | 'ORG_INVALID_REQUEST'
+  | 'ORG_SECRET_INVALID'
+  | 'ORG_SKILL_NAME_TAKEN'
+  | 'ORG_GRANT_EXISTS'
 
 /** An error answer. `field` names the offending field on the SSO lock and immutable-field errors. */
 export type AdminErrorBody = { code: string; message?: string; field?: string }

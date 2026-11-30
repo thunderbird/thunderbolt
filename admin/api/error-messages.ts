@@ -62,6 +62,12 @@ export const adminErrorMessages: Record<AdminErrorCode, MessageDescriptor> = {
   LINK_REVIEW_SELF: msg`You can't decide a review of your own account.`,
   LINK_REVIEW_RECORD_EXISTS: msg`The identity provider has already provisioned this person.`,
   AUDIT_EVENT_NOT_FOUND: msg`This event isn't in your organization's audit log.`,
+  ORG_URL_INVALID: msg`Enter a secure URL with no username, password, query or fragment.`,
+  ORG_SECRET_URL_CHANGED: msg`The URL changed. Enter the key again to send it to the new URL.`,
+  ORG_INVALID_REQUEST: msg`Some of these values aren't valid. Check them and try again.`,
+  ORG_SECRET_INVALID: msg`Enter a key of at least 8 characters, with no spaces.`,
+  ORG_SKILL_NAME_TAKEN: msg`A skill with this name already exists.`,
+  ORG_GRANT_EXISTS: msg`This group already has access.`,
 }
 
 /** Why a domain's last verification check failed. */

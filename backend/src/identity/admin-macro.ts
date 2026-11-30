@@ -6,7 +6,7 @@ import { type Auth, resolveAuthSession } from '@/auth/elysia-plugin'
 import { getSettings, isRequestOriginAllowed } from '@/config/settings'
 import type { db as DbType } from '@/db/client'
 import { safeErrorHandler } from '@/middleware/error-handling'
-import { Elysia } from 'elysia'
+import { Elysia, type ErrorHandler } from 'elysia'
 import { adminErrorHandler } from './admin/route-helpers'
 import { createAuditBudget, recordFailedAttempt } from './audit/write'
 import { adminRole, getMemberAuthorization } from './roles'
@@ -58,10 +58,12 @@ export const createAdminMacro = (auth: Auth, database: typeof DbType) => {
 
 /**
  * The base every admin route group builds on: each route registered on it requires admin, with
- * no per-route opt-in to forget, and admin service errors map to their responses.
+ * no per-route opt-in to forget, and admin service errors map to their responses. `onError` runs
+ * before every other error handler, for a group whose bodies must never be answered or logged (keys).
  */
-export const createAdminRoutes = (name: string, auth: Auth, database: typeof DbType) =>
+export const createAdminRoutes = (name: string, auth: Auth, database: typeof DbType, onError?: ErrorHandler) =>
   new Elysia({ name })
+    .onError(onError ?? (() => undefined))
     .onError(adminErrorHandler)
     .onError(safeErrorHandler)
     .use(createAdminMacro(auth, database))

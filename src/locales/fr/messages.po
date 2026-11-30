@@ -1173,7 +1173,7 @@ msgstr ""
 
 #: src/settings/preferences.tsx
 msgid "City or region"
-msgstr ""
+msgstr "Ville ou région"
 
 #: src/layout/sidebar/chat-actions.tsx
 #: src/layout/sidebar/chat-list.tsx
@@ -4283,7 +4283,7 @@ msgstr ""
 
 #: src/settings/preferences.tsx
 msgid "Off sends own-key model and MCP requests directly from this device. On routes them through {appName}'s backend. Local (loopback) models always connect directly."
-msgstr ""
+msgstr "Désactivé : les requêtes de modèles et MCP avec votre propre clé partent directement de cet appareil. Activé : elles passent par le backend de {appName}. Les modèles locaux (loopback) se connectent toujours directement."
 
 #: src/settings/preferences.tsx
 #~ msgid "Off sends own-key model and MCP requests directly from this device. On routes them through Thunderbolt's backend. Local (loopback) models always connect directly."

@@ -2,9 +2,11 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { Timestamp } from './admin-api'
 import { customAgentTypes } from './acp-types'
+import type { OrgResourceOrigin } from './org-resources'
 
-/** A sealed agent runs as shipped; an extensible one also takes the member's skills and MCP servers. */
+/** A sealed agent runs as shipped; an extensible one also takes the member's own enabled skills. */
 export const orgAgentCategories = ['sealed', 'extensible'] as const
 
 export type OrgAgentCategory = (typeof orgAgentCategories)[number]
@@ -46,4 +48,57 @@ export type MemberOrgAgent = {
   category: OrgAgentCategory
   capabilities: OrgAgentCapabilities | null
   type: OrgAgentType
+}
+
+// Admin API, `/v1/admin/org-agents`
+
+/** A group an agent is granted to, as the admin sends it: a local group, or a SCIM group by its id. */
+export type OrgAgentGrantTarget = { localGroupId: string } | { identityConnectionId: string; scimGroupId: string }
+
+/** One group grant of an agent. A SCIM group is keyed by its id; its name is shown, never used as a key. */
+export type OrgAgentGrant = {
+  id: string
+  target:
+    | { kind: 'local_group'; groupId: string; name: string }
+    | { kind: 'scim_group'; connectionId: string; scimGroupId: string; displayName: string | null }
+}
+
+/** An agent the admin registered, with its capabilities snapshot and its grants. */
+export type AdminOrgAgent = {
+  id: string
+  name: string
+  description: string | null
+  url: string
+  category: OrgAgentCategory
+  enabled: boolean
+  capabilities: OrgAgentCapabilities | null
+  capabilitiesProbedAt: Timestamp | null
+  grants: OrgAgentGrant[]
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
+/** Without a name, the agent's own reported title or name is used. `grants` is the full set. */
+export type CreateOrgAgentBody = {
+  name?: string
+  description?: string
+  url: string
+  category: OrgAgentCategory
+  grants: OrgAgentGrantTarget[]
+}
+
+/** At least one key. `grants`, when present, replaces the set. */
+export type UpdateOrgAgentBody = Partial<Omit<CreateOrgAgentBody, 'name'> & { name: string; enabled: boolean }>
+
+/** The agents a group is granted, for the group's panel. */
+export type OrgAgentGrantsQuery = { localGroupId: string } | { identityConnectionId: string; scimGroupId: string }
+
+export type GroupOrgAgentGrant = { grantId: string; agent: { id: string; name: string } }
+
+/** Why a member may use an agent: every member may use a deployment agent, others come from a group grant. */
+export type OrgAgentAccessSource = { kind: 'everyone' } | OrgAgentGrant['target']
+
+export type MemberOrgAgentAccess = {
+  agent: { id: string; name: string; origin: OrgResourceOrigin }
+  sources: OrgAgentAccessSource[]
 }

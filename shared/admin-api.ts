@@ -102,6 +102,14 @@ export type AdminErrorCode =
   | 'ORG_SKILL_NAME_RESERVED'
   | 'ORG_SKILL_NOT_FOUND'
   | 'ORG_GRANT_EXISTS'
+  | 'ORG_URL_BLOCKED'
+  | 'ORG_AGENT_NOT_FOUND'
+  | 'ORG_AGENT_NAME_REQUIRED'
+  | 'ORG_AGENT_UNREACHABLE'
+  | 'ORG_AGENT_TIMEOUT'
+  | 'ORG_AGENT_NOT_ACP'
+  | 'ORG_AGENT_AUTH_REQUIRED'
+  | 'ORG_AGENT_CHANGED'
 
 /**
  * `POST /v1/admin-pass` on the public server: the admin pass, its expiry, and its lifetime in

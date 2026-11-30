@@ -5,9 +5,13 @@
 import type { MessageDescriptor } from '@lingui/core'
 import { msg } from '@lingui/core/macro'
 import { isFetchNetworkError } from '@/lib/http'
+import { acpHandshakeTimeoutMs } from '@shared/acp-types'
 import type { AdminErrorCode, DomainCheckError } from '@shared/admin-api'
 import { AdminServerUnavailableError, type AdminServerProblem } from './admin-http'
 import { AdminApiError } from './client'
+
+/** The org agent probe's deadline in seconds, as the timeout message names it. */
+const probeSeconds = acpHandshakeTimeoutMs / 1000
 
 /** The message for each admin error code. Descriptors: resolve them with `i18n._()` where they're shown. */
 export const adminErrorMessages: Record<AdminErrorCode, MessageDescriptor> = {
@@ -75,6 +79,14 @@ export const adminErrorMessages: Record<AdminErrorCode, MessageDescriptor> = {
   ORG_SKILL_NAME_RESERVED: msg`A built-in skill already uses this slug or name. Choose another one.`,
   ORG_SKILL_NOT_FOUND: msg`This skill no longer exists.`,
   ORG_GRANT_EXISTS: msg`This group already has access.`,
+  ORG_URL_BLOCKED: msg`This URL points at a private or internal address.`,
+  ORG_AGENT_NOT_FOUND: msg`This agent no longer exists.`,
+  ORG_AGENT_NAME_REQUIRED: msg`Enter a name. The agent didn't report one.`,
+  ORG_AGENT_UNREACHABLE: msg`Couldn't reach the agent. Check the URL and try again.`,
+  ORG_AGENT_TIMEOUT: msg`The agent didn't answer within ${probeSeconds} seconds.`,
+  ORG_AGENT_NOT_ACP: msg`The agent's reply isn't ACP. Check the URL points at an ACP agent.`,
+  ORG_AGENT_AUTH_REQUIRED: msg`This agent asks for a sign-in. Agents that need one aren't supported.`,
+  ORG_AGENT_CHANGED: msg`Another admin changed this agent's URL meanwhile. The form now shows their version. Make your changes again.`,
 }
 
 /** Why a domain's last verification check failed. */

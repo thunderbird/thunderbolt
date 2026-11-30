@@ -1,0 +1,351 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+import { auditEvent, identityConnection, orgAgent, orgResourceGrant, user } from '@/db/schema'
+import { getCurrentOrganizationId } from '@/identity/current-organization'
+import { createAdminTestApp } from '@/test-utils/admin-app'
+import { type ConsoleSpies, setupConsoleSpy } from '@/test-utils/console-spies'
+import { authHeaders, type TestAppHandle } from '@/test-utils/e2e'
+import {
+  type FakeAcpAgent,
+  fakeAcpInitializeResult,
+  fakeAcpNewSessionResult,
+  startFakeAcpAgent,
+} from '@/test-utils/fake-acp-agent'
+import { grantTestAdmin } from '@/test-utils/identity'
+import { seedLocalGroup, seedScimConnection, seedScimGroup } from '@/test-utils/org-groups'
+import type { AdminOrgAgent } from '@shared/org-agents'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
+import { and, eq, like } from 'drizzle-orm'
+
+const orgId = getCurrentOrganizationId()
+
+describe('/v1/admin/org-agents', () => {
+  let harness: TestAppHandle
+  let userId: string
+  let agent: FakeAcpAgent
+  let spies: ConsoleSpies
+
+  beforeAll(() => {
+    spies = setupConsoleSpy()
+  })
+
+  afterAll(() => {
+    spies.restore()
+  })
+
+  beforeEach(async () => {
+    harness = await createAdminTestApp()
+    const [row] = await harness.db.select({ id: user.id }).from(user).where(eq(user.email, harness.email))
+    userId = row.id
+    agent = startFakeAcpAgent()
+  })
+
+  afterEach(async () => {
+    await agent.stop()
+    await harness.cleanup()
+  })
+
+  const makeAdmin = () => grantTestAdmin(harness.db, userId)
+
+  const call = (method: string, path: string, body?: unknown, headers = authHeaders(harness.bearerToken)) =>
+    harness.app.handle(
+      new Request(`http://localhost/v1/admin/org-agents${path}`, {
+        method,
+        headers: body === undefined ? headers : { ...headers, 'content-type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }),
+    )
+
+  const create = async (body: Record<string, unknown> = {}) => {
+    const response = await call('POST', '', { url: `${agent.url}/Helper`, category: 'sealed', grants: [], ...body })
+    expect(response.status).toBe(200)
+    return (await response.json()) as AdminOrgAgent
+  }
+
+  const events = (action: string) =>
+    harness.db
+      .select()
+      .from(auditEvent)
+      .where(eq(auditEvent.action, action as typeof auditEvent.$inferSelect.action))
+
+  const errorCode = async (response: Response) => ((await response.json()) as { code: string }).code
+
+  it('creates an agent from its probe, naming it after the reported title', async () => {
+    await makeAdmin()
+    const created = await create({ name: '' })
+    expect(created).toMatchObject({
+      name: 'Helper',
+      description: null,
+      url: `${agent.url}/Helper`,
+      category: 'sealed',
+      enabled: true,
+      grants: [],
+      capabilities: { protocolVersion: 1, modes: [{ id: 'ask' }, { id: 'code' }] },
+    })
+    expect(created.capabilitiesProbedAt).not.toBeNull()
+    expect(await events('org_agent.created')).toMatchObject([
+      {
+        targetId: created.id,
+        metadata: { name: 'Helper', category: 'sealed', urlOrigin: agent.url },
+      },
+    ])
+    const list = (await (await call('GET', '')).json()) as { items: AdminOrgAgent[] }
+    expect(list.items.map((item) => item.id)).toEqual([created.id])
+  })
+
+  it('trims and cuts a reported title, and refuses one that is only spaces', async () => {
+    await makeAdmin()
+    agent.state.respond = (request, path) =>
+      request.method === 'initialize'
+        ? { result: { ...fakeAcpInitializeResult(path), agentInfo: { name: 'x', title: `  ${'t'.repeat(150)}  ` } } }
+        : { result: fakeAcpNewSessionResult }
+    expect((await create()).name).toBe('t'.repeat(100))
+
+    agent.state.respond = (request, path) =>
+      request.method === 'initialize'
+        ? { result: { ...fakeAcpInitializeResult(path), agentInfo: { name: '   ', title: '   ' } } }
+        : { result: fakeAcpNewSessionResult }
+    const response = await call('POST', '', { url: agent.url, category: 'sealed', grants: [] })
+    expect(response.status).toBe(400)
+    expect(await errorCode(response)).toBe('ORG_AGENT_NAME_REQUIRED')
+  })
+
+  it('leaves no row and no event when the probe fails', async () => {
+    await makeAdmin()
+    agent.state.respond = () => ({ frames: ['not json'] })
+    const response = await call('POST', '', { url: agent.url, category: 'sealed', grants: [] })
+    expect(response.status).toBe(422)
+    expect(await errorCode(response)).toBe('ORG_AGENT_NOT_ACP')
+    expect(await harness.db.select().from(orgAgent)).toEqual([])
+    expect(await events('org_agent.created')).toEqual([])
+  })
+
+  it('renames without probing, and turning it off records the change', async () => {
+    await makeAdmin()
+    const created = await create({ name: 'First' })
+    const probes = agent.requests.length
+
+    const renamed = await call('PATCH', `/${created.id}`, { name: 'Second' })
+    expect(renamed.status).toBe(200)
+    expect(((await renamed.json()) as AdminOrgAgent).name).toBe('Second')
+    await call('PATCH', `/${created.id}`, { enabled: false })
+    expect(agent.requests.length).toBe(probes)
+
+    const updates = await events('org_agent.updated')
+    expect(updates.map((event) => event.changes)).toEqual([
+      { name: { from: 'First', to: 'Second' } },
+      { enabled: { from: true, to: false } },
+    ])
+  })
+
+  it('records nothing for a change that changes nothing', async () => {
+    await makeAdmin()
+    const created = await create({ name: 'Same' })
+    expect((await call('PATCH', `/${created.id}`, { name: 'Same', category: 'sealed' })).status).toBe(200)
+    expect(await events('org_agent.updated')).toEqual([])
+  })
+
+  it('probes a new URL, and keeps the row when that probe fails', async () => {
+    await makeAdmin()
+    const created = await create({ name: 'Agent' })
+    const other = startFakeAcpAgent()
+    try {
+      other.state.respond = () => 'close'
+      const failed = await call('PATCH', `/${created.id}`, { url: `${other.url}/next`, name: 'Changed' })
+      expect(failed.status).toBe(422)
+      expect(await errorCode(failed)).toBe('ORG_AGENT_UNREACHABLE')
+      const [kept] = await harness.db.select().from(orgAgent).where(eq(orgAgent.id, created.id))
+      expect(kept).toMatchObject({ name: 'Agent', url: created.url })
+
+      other.state.respond = (request, path) =>
+        request.method === 'initialize' ? { result: fakeAcpInitializeResult(path) } : { result: { sessionId: 's' } }
+      const moved = await call('PATCH', `/${created.id}`, { url: `${other.url}/next` })
+      expect(moved.status).toBe(200)
+      expect((await moved.json()) as AdminOrgAgent).toMatchObject({
+        url: `${other.url}/next`,
+        capabilities: { modes: [] },
+      })
+      const [event] = await events('org_agent.updated')
+      expect(event.changes).toMatchObject({
+        urlOrigin: { from: agent.url, to: other.url },
+        capabilitiesProbedAt: { to: expect.any(String) },
+      })
+      expect(event.metadata).toEqual({ urlChanged: true })
+    } finally {
+      await other.stop()
+    }
+  })
+
+  it('records a path-only URL change in metadata, with no origin change', async () => {
+    await makeAdmin()
+    const created = await create({ name: 'Agent', description: 'Old' })
+    await call('PATCH', `/${created.id}`, { url: `${agent.url}/other-path`, description: 'New' })
+    const [event] = await events('org_agent.updated')
+    expect(event.changes).not.toHaveProperty('urlOrigin')
+    expect(event.changes).toHaveProperty('capabilitiesProbedAt')
+    expect(event.metadata).toEqual({ urlChanged: true, descriptionChanged: true })
+  })
+
+  it('checks again, updating the probe time with one event', async () => {
+    await makeAdmin()
+    const created = await create({ name: 'Agent' })
+    const response = await call('POST', `/${created.id}/probe`)
+    expect(response.status).toBe(200)
+    const checked = (await response.json()) as AdminOrgAgent
+    expect(new Date(checked.capabilitiesProbedAt!).getTime()).toBeGreaterThanOrEqual(
+      new Date(created.capabilitiesProbedAt!).getTime(),
+    )
+    const updates = await events('org_agent.updated')
+    expect(updates).toHaveLength(1)
+    expect(Object.keys(updates[0].changes ?? {})).toEqual(['capabilitiesProbedAt'])
+
+    agent.state.respond = () => ({ frames: ['nope'] })
+    expect((await call('POST', `/${created.id}/probe`)).status).toBe(422)
+    const [kept] = await harness.db.select().from(orgAgent).where(eq(orgAgent.id, created.id))
+    expect(kept.capabilitiesProbedAt?.toISOString()).toBe(checked.capabilitiesProbedAt!)
+  })
+
+  it('diffs grants: one added, one removed, one kept', async () => {
+    await makeAdmin()
+    await seedLocalGroup(harness.db, 'group-keep')
+    await seedLocalGroup(harness.db, 'group-drop')
+    await seedLocalGroup(harness.db, 'group-add')
+    const created = await create({
+      name: 'Agent',
+      grants: [{ localGroupId: 'group-keep' }, { localGroupId: 'group-drop' }, { localGroupId: 'group-keep' }],
+    })
+    expect(created.grants.map((grant) => grant.target)).toEqual([
+      { kind: 'local_group', groupId: 'group-drop', name: 'group-drop' },
+      { kind: 'local_group', groupId: 'group-keep', name: 'group-keep' },
+    ])
+    const createdEvents = (await events('org_resource_grant.created')).length
+
+    const response = await call('PATCH', `/${created.id}`, {
+      grants: [{ localGroupId: 'group-keep' }, { localGroupId: 'group-add' }],
+    })
+    expect(response.status).toBe(200)
+    const updated = (await response.json()) as AdminOrgAgent
+    expect(
+      updated.grants.map((grant) => grant.target).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+    ).toEqual([
+      { kind: 'local_group', groupId: 'group-add', name: 'group-add' },
+      { kind: 'local_group', groupId: 'group-keep', name: 'group-keep' },
+    ])
+    expect((await events('org_resource_grant.created')).length - createdEvents).toBe(1)
+    const deleted = await events('org_resource_grant.deleted')
+    expect(deleted).toMatchObject([
+      { metadata: { resourceType: 'agent', resourceId: created.id, localGroupId: 'group-drop' } },
+    ])
+    expect(await events('org_agent.updated')).toEqual([])
+  })
+
+  it('checks only added SCIM and local targets', async () => {
+    await makeAdmin()
+    await seedScimConnection(harness.db, 'conn')
+    await seedScimGroup(harness.db, 'conn', 'scim-kept')
+    const created = await create({
+      name: 'Agent',
+      grants: [{ identityConnectionId: 'conn', scimGroupId: 'scim-kept' }],
+    })
+    expect(created.grants[0]).toMatchObject({
+      target: { kind: 'scim_group', connectionId: 'conn', scimGroupId: 'scim-kept', displayName: 'scim-kept' },
+    })
+    const [grantEvent] = await events('org_resource_grant.created')
+    expect(grantEvent).toMatchObject({ connectionId: 'conn', metadata: { scimGroupId: 'scim-kept' } })
+
+    await harness.db.update(identityConnection).set({ status: 'scim_retired' }).where(eq(identityConnection.id, 'conn'))
+    await seedScimGroup(harness.db, 'conn', 'scim-new')
+
+    const kept = await call('PATCH', `/${created.id}`, {
+      name: 'Renamed',
+      grants: [{ identityConnectionId: 'conn', scimGroupId: 'scim-kept' }],
+    })
+    expect(kept.status).toBe(200)
+
+    const added = await call('PATCH', `/${created.id}`, {
+      grants: [
+        { identityConnectionId: 'conn', scimGroupId: 'scim-kept' },
+        { identityConnectionId: 'conn', scimGroupId: 'scim-new' },
+      ],
+    })
+    expect(added.status).toBe(404)
+    expect(await errorCode(added)).toBe('SCIM_GROUP_NOT_FOUND')
+
+    const unknownLocal = await call('PATCH', `/${created.id}`, { grants: [{ localGroupId: 'missing' }] })
+    expect(unknownLocal.status).toBe(404)
+    expect(await errorCode(unknownLocal)).toBe('GROUP_NOT_FOUND')
+    expect(await harness.db.select().from(orgResourceGrant)).toHaveLength(1)
+  })
+
+  it('reports a grant two concurrent saves drop exactly once', async () => {
+    await makeAdmin()
+    await seedLocalGroup(harness.db, 'group-a')
+    await seedLocalGroup(harness.db, 'group-b')
+    const created = await create({ name: 'Agent', grants: [{ localGroupId: 'group-a' }, { localGroupId: 'group-b' }] })
+    const responses = await Promise.all([
+      call('PATCH', `/${created.id}`, { grants: [{ localGroupId: 'group-a' }] }),
+      call('PATCH', `/${created.id}`, { grants: [{ localGroupId: 'group-a' }] }),
+    ])
+    expect(responses.map((response) => response.status)).toEqual([200, 200])
+    expect(await events('org_resource_grant.deleted')).toHaveLength(1)
+  })
+
+  it('removes softly: the grants stay, and the agent reads as gone', async () => {
+    await makeAdmin()
+    await seedLocalGroup(harness.db, 'group-a')
+    const created = await create({ name: 'Agent', grants: [{ localGroupId: 'group-a' }] })
+    expect((await call('DELETE', `/${created.id}`)).status).toBe(204)
+    const [row] = await harness.db.select().from(orgAgent).where(eq(orgAgent.id, created.id))
+    expect(row.deletedAt).not.toBeNull()
+    expect(await harness.db.select().from(orgResourceGrant)).toHaveLength(1)
+    expect(await events('org_agent.deleted')).toMatchObject([{ targetId: created.id, metadata: { name: 'Agent' } }])
+    const gone = await call('GET', `/${created.id}`)
+    expect(gone.status).toBe(404)
+    expect(await errorCode(gone)).toBe('ORG_AGENT_NOT_FOUND')
+    expect(((await (await call('GET', '')).json()) as { items: unknown[] }).items).toEqual([])
+  })
+
+  it('answers 404 for a deployment agent on every route', async () => {
+    await makeAdmin()
+    await harness.db.insert(orgAgent).values({
+      id: 'haystack-agent',
+      orgId,
+      name: 'Pipeline',
+      url: 'wss://pipeline.test',
+      origin: 'deployment',
+      deploymentKey: 'pipeline',
+    })
+    for (const [method, path, body] of [
+      ['GET', '/haystack-agent'],
+      ['PATCH', '/haystack-agent', { name: 'x' }],
+      ['POST', '/haystack-agent/probe'],
+      ['DELETE', '/haystack-agent'],
+    ] as const) {
+      const response = await call(method, path, body)
+      expect(response.status).toBe(404)
+    }
+    expect(((await (await call('GET', '')).json()) as { items: unknown[] }).items).toEqual([])
+  })
+
+  it('refuses a plain or credentialed URL', async () => {
+    await makeAdmin()
+    for (const url of ['http://agent.example.test', 'wss://user:pw@agent.example.test', 'wss://agent.test/?x=1']) {
+      const response = await call('POST', '', { url, category: 'sealed', grants: [] })
+      expect(response.status).toBe(400)
+      expect(await errorCode(response)).toBe('ORG_URL_INVALID')
+    }
+    expect(agent.requests).toEqual([])
+  })
+
+  it('refuses a member who is not an admin, and records the denial', async () => {
+    const response = await call('GET', '')
+    expect(response.status).toBe(403)
+    const denials = await harness.db
+      .select()
+      .from(auditEvent)
+      .where(and(eq(auditEvent.action, 'admin.access_denied'), like(auditEvent.actorId, userId)))
+    expect(denials).toHaveLength(1)
+  })
+})

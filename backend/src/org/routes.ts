@@ -21,7 +21,7 @@ export const createOrgAdminRoutes = (auth: Auth, database: typeof DbType, deps: 
   new Elysia({ name: 'org-admin-routes' })
     .use(createOrgPolicyAdminRoutes(auth, database))
     .use(createOrgConnectionAdminRoutes(auth, database, deps))
-    .use(createOrgMcpServerAdminRoutes(auth, database))
+    .use(createOrgMcpServerAdminRoutes(auth, database, deps))
     .use(createOrgModelAdminRoutes(auth, database))
     .use(createOrgSkillAdminRoutes(auth, database))
     .use(createOrgAgentAdminRoutes(auth, database))

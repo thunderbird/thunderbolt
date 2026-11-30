@@ -2,12 +2,17 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { createMcpFetch } from '@/hosted-agent/mcp-fetch'
 import { withDeadline } from '@/utils/deadline'
+import { createMCPClient } from '@ai-sdk/mcp'
 import { BlockedUrlError, createSafeFetch, type DnsLookup } from '@/utils/url-validation'
 import type {
   OrgConnectionTestFailure,
   OrgConnectionTestResult,
   OrgCreatableProviderType,
+  OrgMcpServerTestFailure,
+  OrgMcpServerTestResult,
+  OrgMcpServerType,
 } from '@shared/org-connections'
 import { redirectStatuses } from '@shared/proxy-protocol'
 import { isLocalDevelopmentUrl } from './url'
@@ -119,6 +124,62 @@ export const testOrgProviderUpstream = async (
   } catch (error) {
     const reason = isOrgUpstreamBlocked(error) ? 'blocked' : 'connection'
     logTestFailure('provider', reason, error)
+    return { ok: false, reason }
+  }
+}
+
+const maxMcpTestResponseBytes = 1_000_000
+const mcpTestCloseTimeoutMs = 3_000
+
+/**
+ * Connect to an MCP server, list its tools and close. An SSE server never gets a key: it posts to
+ * an endpoint it advertises, which the key isn't bound to, so the caller refuses that first. The
+ * reply is a reason code, never the error's message, which can quote the URL or a body.
+ */
+export const testOrgMcpUpstream = async (
+  { type, url, key }: { type: OrgMcpServerType; url: string; key: string | null },
+  deps: OrgUpstreamDeps = {},
+): Promise<OrgMcpServerTestResult> => {
+  // What the transport's requests met, since the client's own error doesn't say.
+  const observed = { unauthorized: false, failure: null as OrgMcpServerTestFailure | null }
+  const orgFetch = createOrgUpstreamFetch(deps)
+  const observedFetch = async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    try {
+      const response = await orgFetch(input, init)
+      observed.unauthorized ||= response.status === 401
+      return response
+    } catch (error) {
+      observed.failure ??= isOrgUpstreamBlocked(error) ? 'blocked' : 'connection'
+      throw error
+    }
+  }
+  const transportFetch = createMcpFetch(Object.assign(observedFetch, { preconnect: orgFetch.preconnect }), {
+    maxResponseBytes: maxMcpTestResponseBytes,
+    closeTimeoutMs: mcpTestCloseTimeoutMs,
+  })
+  try {
+    const tools = await withDeadline(orgUpstreamTimeoutMs, async (signal) => {
+      const client = await createMCPClient({
+        transport: {
+          type,
+          url,
+          headers: key ? { authorization: `Bearer ${key}` } : {},
+          redirect: 'error',
+          fetch: transportFetch,
+        },
+        initializationOptions: { signal },
+        clientName: 'thunderbolt-admin-test',
+      })
+      try {
+        return (await client.listTools({ options: { signal } })).tools.map((tool) => tool.name)
+      } finally {
+        void client.close()
+      }
+    })
+    return { ok: true, tools }
+  } catch (error) {
+    const reason = observed.unauthorized ? 'unauthorized' : (observed.failure ?? 'protocol')
+    logTestFailure('mcp', reason, error)
     return { ok: false, reason }
   }
 }

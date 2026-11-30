@@ -131,6 +131,19 @@ const adminRoutes: { method: string; path: string; body?: unknown; query?: strin
   },
   { method: 'PATCH', path: '/v1/admin/org-connections/:id', body: { enabled: false } },
   { method: 'DELETE', path: '/v1/admin/org-connections/:id' },
+  { method: 'GET', path: '/v1/admin/org-mcp-servers' },
+  {
+    method: 'POST',
+    path: '/v1/admin/org-mcp-servers',
+    body: { name: 'Docs', type: 'http', url: 'https://mcp.example.com/mcp' },
+  },
+  {
+    method: 'POST',
+    path: '/v1/admin/org-mcp-servers/test',
+    body: { type: 'http', url: 'https://mcp.example.com/mcp' },
+  },
+  { method: 'PATCH', path: '/v1/admin/org-mcp-servers/:id', body: { enabled: false } },
+  { method: 'DELETE', path: '/v1/admin/org-mcp-servers/:id' },
 ]
 
 /** A route template with each `:param` filled; `:role` gets a role the schema accepts. */

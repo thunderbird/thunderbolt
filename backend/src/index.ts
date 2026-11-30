@@ -39,6 +39,7 @@ import {
   createUserTierRateLimit,
   createRateLimitConsumer,
 } from '@/middleware/rate-limit'
+import { createOrgMemberRoutes } from '@/org/member-routes'
 import { createUniversalProxyRoutes } from '@/proxy/routes'
 import { createUniversalProxyWsRoutes } from '@/proxy/ws'
 import { createObservabilityRecorder } from '@/proxy/observability'
@@ -248,6 +249,7 @@ export const createApp = async (deps?: AppDeps) => {
       .use(createClientAuditRoutes(auth, database))
       // The admin API itself runs on the admin server (`admin-server.ts`); this only mints its pass.
       .use(settings.adminApiUrl ? createAdminPassRoutes({ auth, database, settings }) : new Elysia())
+      .use(createOrgMemberRoutes(auth, database))
       .use(createInvitationRoutes({ database, ipRateLimit: createAuthIpRateLimit(database, ipRateLimitSettings) }))
       .use(createAgentsRoutes(auth))
       .use(createHaystackRoutes(settings, auth, { fetchFn }))

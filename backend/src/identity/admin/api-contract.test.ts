@@ -7,7 +7,22 @@ import type {
   identityConnectionStatuses,
   membershipSourceKinds,
   membershipSourceStatuses,
+  orgAgent,
+  orgMcpServer,
+  orgModel,
+  orgProviderConnection,
+  orgResourceGrant,
 } from '@/db/schema'
+import type { listMemberAgents } from '@/org/agents'
+import type { listMemberMcpServers } from '@/org/mcp-servers'
+import type { createOrgMemberRoutes } from '@/org/member-routes'
+import type { listDisabledCatalogModels, listMemberModels } from '@/org/models'
+import type { listMemberSkills } from '@/org/skills'
+import type { MemberOrgAgent, OrgAgentCategory, OrgGrantableResourceType } from '@shared/org-agents'
+import type { MemberOrgMcpServer, OrgMcpServerType, OrgProviderType } from '@shared/org-connections'
+import type { MemberOrgModel } from '@shared/org-models'
+import type { OrgResourceOrigin, OrgResourcesResponse } from '@shared/org-resources'
+import type { MemberOrgSkill } from '@shared/org-skills'
 import type { getOrgPolicies, updateOrgPolicies } from '@/org/policies'
 import type { orgPolicyPatchSchema } from '@/org/policies-routes'
 import type * as Api from '@shared/admin-api'
@@ -45,6 +60,11 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 const contract = <T extends true>() => true as T
 
 type Resolved<F extends (...args: never[]) => unknown> = Awaited<ReturnType<F>>
+
+/** What `GET /org/resources` answers with, read from the route's own type. */
+type MemberResourcesReply = ReturnType<
+  typeof createOrgMemberRoutes
+>['~Routes']['org']['resources']['get']['response'][200]
 
 /**
  * The admin services' responses against `shared/admin-api.ts`. The assertions are types: a drift on
@@ -94,6 +114,22 @@ describe('admin API contract', () => {
       contract<Same<Resolved<typeof getOrgPolicies>, OrgPolicyValues>>(),
       contract<Same<Resolved<typeof updateOrgPolicies>, OrgPolicyValues>>(),
       contract<Same<Static<typeof orgPolicyPatchSchema>, Partial<OrgPolicyValues>>>(),
+      // Org resources
+      contract<Same<MemberResourcesReply, OrgResourcesResponse>>(),
+      contract<Same<Resolved<typeof listMemberModels>, MemberOrgModel[]>>(),
+      contract<Same<Resolved<typeof listDisabledCatalogModels>, string[]>>(),
+      contract<Same<Resolved<typeof listMemberMcpServers>, MemberOrgMcpServer[]>>(),
+      contract<Same<Resolved<typeof listMemberSkills>, MemberOrgSkill[]>>(),
+      contract<Same<Resolved<typeof listMemberAgents>, MemberOrgAgent[]>>(),
+      contract<Same<(typeof orgProviderConnection.$inferSelect)['provider'], OrgProviderType>>(),
+      contract<Same<(typeof orgProviderConnection.$inferSelect)['origin'], OrgResourceOrigin>>(),
+      contract<Same<(typeof orgMcpServer.$inferSelect)['type'], OrgMcpServerType>>(),
+      contract<
+        Same<NonNullable<(typeof orgModel.$inferSelect)['imageSupport']>, NonNullable<MemberOrgModel['imageSupport']>>
+      >(),
+      contract<Same<(typeof orgAgent.$inferSelect)['category'], OrgAgentCategory>>(),
+      contract<Same<(typeof orgAgent.$inferSelect)['origin'], OrgResourceOrigin>>(),
+      contract<Same<(typeof orgResourceGrant.$inferSelect)['resourceType'], OrgGrantableResourceType>>(),
     ]
     expect(checks.every(Boolean)).toBe(true)
   })

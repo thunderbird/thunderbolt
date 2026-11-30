@@ -27,3 +27,12 @@ export type OrgMcpServerType = (typeof orgMcpServerTypes)[number]
 
 /** What the admin API shows of a stored key: whether one is set, and its last 4 characters. */
 export type OrgSecretView = { set: false } | { set: true; last4: string }
+
+/** An org MCP server as a member's app sees it. `viaProxy` routes it through the backend proxy. */
+export type MemberOrgMcpServer = {
+  id: string
+  name: string
+  type: OrgMcpServerType
+  url: string
+  viaProxy: boolean
+}

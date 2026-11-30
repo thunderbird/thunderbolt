@@ -209,6 +209,11 @@ export type ProxyFetchOptions = {
   tauriFetch?: typeof tauriFetch
   /** Effective setting getter, read per request. Defaults to computeEffectiveProxyEnabled. */
   getProxyEnabled?: () => boolean
+  /** Never use native HTTP, whatever the toggle or the target: for requests the backend adds a key
+   *  to. Local-provider mode has no backend, so it still goes direct. */
+  alwaysProxy?: boolean
+  /** Headers for the outer hop to our backend only, never promoted to a passthrough header. */
+  outerHeaders?: Record<string, string>
 }
 
 /** Build a fetch implementation that hides Hosted/Standalone mode from callers.
@@ -223,7 +228,8 @@ export const createProxyFetch = (options: ProxyFetchOptions): FetchFn => {
     const proxyEnabled =
       !localProviders && (options.getProxyEnabled?.() ?? computeEffectiveProxyEnabled(options.isStandalone))
     const targetUrl = input instanceof Request ? input.url : input.toString()
-    if (standalone && (!proxyEnabled || isLoopbackHost(new URL(targetUrl).hostname))) {
+    const mayGoNative = !options.alwaysProxy || localProviders
+    if (mayGoNative && standalone && (!proxyEnabled || isLoopbackHost(new URL(targetUrl).hostname))) {
       return nativeFetch(input, init, options.tauriFetch)
     }
 
@@ -244,7 +250,7 @@ export const createProxyFetch = (options: ProxyFetchOptions): FetchFn => {
     // The outer hop targets `${cloudUrl}/proxy` (our backend), so it carries the
     // app-version header directly. `x-app-version` is in `skipHeaders`, so it is
     // never promoted to a passthrough header bound for the external upstream.
-    for (const [key, value] of Object.entries(appVersionHeader())) {
+    for (const [key, value] of Object.entries({ ...appVersionHeader(), ...options.outerHeaders })) {
       proxyRequest.headers.set(key, value)
     }
     const f = options.fetchImpl ?? globalThis.fetch

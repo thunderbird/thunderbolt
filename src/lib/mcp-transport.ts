@@ -12,7 +12,7 @@ import type { HttpClient } from './http'
 import { memoryMcpTransportUrl } from '@/memory/providers'
 import { getAuthToken } from './auth-token'
 import { createMcpIrohTransport } from './mcp-iroh-transport'
-import { createProxyFetch } from './proxy-fetch'
+import { createProxyFetch, type ProxyFetchOptions } from './proxy-fetch'
 
 /** Remote transport kind. `iroh` dials a peer-to-peer CLI bridge by NodeId/ticket;
  *  http/sse use `createProxyFetch`: direct on Tauri with Use Cloud Proxy off or for loopback
@@ -70,6 +70,7 @@ export const buildMcpHeaders = (token?: string): Record<string, string> => {
  * with Use Cloud Proxy off or for loopback targets. Picks SSE for `sse`,
  * otherwise Streamable HTTP — both accept the identical `{ fetch, requestInit }`
  * shape. Keeps the provider and the settings test-connection on one code path.
+ * `routing` reaches `createProxyFetch`: an org server with a key sets `alwaysProxy` and its header.
  */
 export const createMcpTransport = (
   url: string,
@@ -77,6 +78,7 @@ export const createMcpTransport = (
   cloudUrl: string,
   headers: Record<string, string>,
   httpClient?: HttpClient,
+  routing: Pick<ProxyFetchOptions, 'alwaysProxy' | 'outerHeaders'> = {},
 ) => {
   // iroh dials a peer bridge by NodeId/ticket over an encrypted relay — no URL,
   // proxy, or bearer applies (the link is e2e-encrypted and allowlist-gated), so
@@ -93,6 +95,7 @@ export const createMcpTransport = (
   const proxyFetch = createProxyFetch({
     cloudUrl,
     getProxyAuthToken: getAuthToken,
+    ...routing,
   })
   const options = {
     fetch: (input: string | URL, init?: RequestInit) => proxyFetch(input, init),

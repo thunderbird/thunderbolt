@@ -4,13 +4,8 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import {
-  adminPageMaxSize,
-  adminRole,
-  type AdminMember,
-  type BreakGlassWarning,
-  type LocalGroup,
-} from '@shared/admin-api'
+import { adminRole, type AdminMember, type BreakGlassWarning } from '@shared/admin-api'
+import { listAllGroups } from '../../api/fetch-all-pages'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
 import { hasBreakGlassWarning } from '../../components/break-glass-banner'
@@ -60,16 +55,7 @@ export const useMemberFormState = (
     setDraft({ ...draft, ...followed })
   }
 
-  /** Every local group, following the cursor to the last page. */
-  const fetchAllGroups = async (cursor?: string): Promise<LocalGroup[]> => {
-    const page = await api.groups.list({ cursor, limit: adminPageMaxSize })
-    return page.nextCursor ? [...page.items, ...(await fetchAllGroups(page.nextCursor))] : page.items
-  }
-  const groups = useQuery({
-    queryKey: adminQueryKeys.groups.listAll(),
-    // The groups API has no search, so the picker loads every page and filters locally.
-    queryFn: () => fetchAllGroups(),
-  })
+  const groups = useQuery({ queryKey: adminQueryKeys.groups.listAll(), queryFn: () => listAllGroups(api) })
 
   const name = draft.name.trim()
   const nameChanged = name !== saved.name

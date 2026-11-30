@@ -110,6 +110,9 @@ export type AdminErrorCode =
   | 'ORG_AGENT_NOT_ACP'
   | 'ORG_AGENT_AUTH_REQUIRED'
   | 'ORG_AGENT_CHANGED'
+  | 'ORG_CONNECTION_NOT_FOUND'
+  | 'ORG_MCP_SERVER_NOT_FOUND'
+  | 'ORG_SECRET_REQUIRED'
 
 /**
  * `POST /v1/admin-pass` on the public server: the admin pass, its expiry, and its lifetime in

@@ -20,6 +20,8 @@ import type {
   localGroupAgentGrantsQuerySchema,
   updateOrgAgentSchema,
 } from '@/org/agents-routes'
+import type { OrgProviderConnectionView, testOrgProviderConnection } from '@/org/connections'
+import type { createOrgConnectionBody, testOrgConnectionBody, updateOrgConnectionBody } from '@/org/connections-routes'
 import type { listConnectionAgentGrants, listLocalGroupAgentGrants, listMemberAgentAccess } from '@/org/grants'
 import type { listMemberMcpServers } from '@/org/mcp-servers'
 import type { createOrgMemberRoutes } from '@/org/member-routes'
@@ -39,7 +41,16 @@ import type {
   OrgGrantableResourceType,
   UpdateOrgAgentBody,
 } from '@shared/org-agents'
-import type { MemberOrgMcpServer, OrgMcpServerType, OrgProviderType } from '@shared/org-connections'
+import type {
+  CreateOrgProviderConnectionBody,
+  MemberOrgMcpServer,
+  OrgConnectionTestResult,
+  OrgMcpServerType,
+  OrgProviderConnection,
+  OrgProviderType,
+  TestOrgProviderConnectionBody,
+  UpdateOrgProviderConnectionBody,
+} from '@shared/org-connections'
 import type { MemberOrgModel } from '@shared/org-models'
 import type { OrgResourceOrigin, OrgResourcesResponse } from '@shared/org-resources'
 import type { CreateOrgSkillBody, MemberOrgSkill, OrgSkill, UpdateOrgSkillBody } from '@shared/org-skills'
@@ -167,6 +178,12 @@ describe('admin API contract', () => {
       contract<Same<Static<typeof connectionAgentGrantsQuerySchema>, ConnectionOrgAgentGrantsQuery>>(),
       contract<Same<Resolved<typeof listConnectionAgentGrants>, ConnectionOrgAgentGrant[]>>(),
       contract<Same<Resolved<typeof listMemberAgentAccess>, MemberOrgAgentAccess[]>>(),
+      // Org provider connections
+      contract<Same<Wire<OrgProviderConnectionView>, OrgProviderConnection>>(),
+      contract<Same<Static<typeof createOrgConnectionBody>, CreateOrgProviderConnectionBody>>(),
+      contract<Same<Static<typeof updateOrgConnectionBody>, UpdateOrgProviderConnectionBody>>(),
+      contract<Same<Static<typeof testOrgConnectionBody>, TestOrgProviderConnectionBody>>(),
+      contract<Same<Resolved<typeof testOrgProviderConnection>, OrgConnectionTestResult>>(),
     ]
     expect(checks.every(Boolean)).toBe(true)
   })

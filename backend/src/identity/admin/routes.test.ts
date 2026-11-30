@@ -118,6 +118,19 @@ const adminRoutes: { method: string; path: string; body?: unknown; query?: strin
   { method: 'PATCH', path: '/v1/admin/org-agents/:agentId', body: { name: 'Agent' } },
   { method: 'POST', path: '/v1/admin/org-agents/:agentId/probe' },
   { method: 'DELETE', path: '/v1/admin/org-agents/:agentId' },
+  { method: 'GET', path: '/v1/admin/org-connections' },
+  {
+    method: 'POST',
+    path: '/v1/admin/org-connections',
+    body: { provider: 'openai', name: 'OpenAI', apiKey: 'sk-test-routes-0000' },
+  },
+  {
+    method: 'POST',
+    path: '/v1/admin/org-connections/test',
+    body: { provider: 'openai', apiKey: 'sk-test-routes-0000' },
+  },
+  { method: 'PATCH', path: '/v1/admin/org-connections/:id', body: { enabled: false } },
+  { method: 'DELETE', path: '/v1/admin/org-connections/:id' },
 ]
 
 /** A route template with each `:param` filled; `:role` gets a role the schema accepts. */

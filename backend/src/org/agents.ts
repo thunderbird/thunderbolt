@@ -15,8 +15,9 @@ import type {
   UpdateOrgAgentBody,
 } from '@shared/org-agents'
 import { APIError } from 'better-auth'
-import { and, asc, eq } from 'drizzle-orm'
-import { liveOrgAgentsWhere, type MemberGroups } from './access'
+import { haystackPipelineUrl } from '@/haystack/provider'
+import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm'
+import { grantedResourceIds, liveOrgAgentsWhere, type MemberGroups } from './access'
 import { probeOrgAgent } from './agent-probe'
 import { changeAgentGrants, listAgentGrants } from './grants'
 import { isSameOrgUrl, validateOrgUrl } from './url'
@@ -297,12 +298,41 @@ export const removeAdminAgent = async (database: typeof DbType, id: string, acto
   })
 
 /**
- * The org agents the member may use. Empty until org agents land; then the enabled, live agents the
- * deployment ships, plus the admin's ones granted to one of their groups. `request` builds a
- * Haystack agent's URL, which isn't stored.
+ * The org agents the member may use, by name: the enabled, live agents the deployment ships, plus
+ * the admin's ones granted to one of their groups. An admin agent is always `remote-acp`, so the
+ * member's bearer never travels to its URL. Only a deployment agent whose URL is built from
+ * `request` (this backend's Haystack socket) is `managed-acp`.
  */
 export const listMemberAgents = async (
-  _database: QueryableDatabase,
-  _groups: MemberGroups,
-  _request: Request,
-): Promise<MemberOrgAgent[]> => []
+  database: QueryableDatabase,
+  groups: MemberGroups,
+  request: Request,
+): Promise<MemberOrgAgent[]> => {
+  const grantedIds = await grantedResourceIds(database, groups, 'agent')
+  const rows = await database
+    .select()
+    .from(orgAgent)
+    .where(
+      and(
+        eq(orgAgent.orgId, getCurrentOrganizationId()),
+        isNull(orgAgent.deletedAt),
+        eq(orgAgent.enabled, true),
+        or(eq(orgAgent.origin, 'deployment'), grantedIds.length > 0 ? inArray(orgAgent.id, grantedIds) : undefined),
+      ),
+    )
+    .orderBy(asc(orgAgent.name), asc(orgAgent.id))
+  return rows.map((row) => {
+    // Served by this backend: a deployment row with no URL of its own. Every deployment row has a key.
+    const isBackendSocket = row.origin === 'deployment' && row.url === null
+    return {
+      id: row.id,
+      name: row.name,
+      description: row.description,
+      icon: row.icon,
+      url: isBackendSocket ? haystackPipelineUrl(request, row.deploymentKey!) : row.url!,
+      category: row.category,
+      capabilities: row.capabilities,
+      type: isBackendSocket ? 'managed-acp' : 'remote-acp',
+    }
+  })
+}

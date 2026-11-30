@@ -7,6 +7,7 @@ import { setupConsoleSpy } from '@/test-utils/console-spies'
 import { createRejectingRateLimit } from '@/test-utils/rate-limit'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { Elysia } from 'elysia'
+import type { OrgMcpProxyRequest, ResolveOrgMcp } from '@/org/mcp-proxy'
 import { createUniversalProxyRoutes } from './routes'
 
 // Deterministic DNS resolver injected as a `createUniversalProxyRoutes` dep —
@@ -973,6 +974,114 @@ describe('createUniversalProxyRoutes', () => {
       const res = await a.handle(proxyRequest('https://example.com/r', { method: 'GET' }))
       await drain(res)
       expect(events[0].user_id).toBe('user-1')
+    })
+  })
+
+  describe('org MCP servers', () => {
+    const storedUrl = 'https://mcp.example.com/mcp/'
+    const orgKey = 'sk-test-org-proxy-key-1234'
+    const asked: OrgMcpProxyRequest[] = []
+
+    const buildOrgApp = (resolveOrgMcp?: ResolveOrgMcp) =>
+      new Elysia().use(
+        createUniversalProxyRoutes({
+          auth: fakeAuth,
+          fetchFn: mockFetch as unknown as typeof fetch,
+          dnsLookup: mockDnsLookup,
+          resolveOrgMcp,
+        }),
+      )
+
+    const allowing: ResolveOrgMcp = async (request) => {
+      asked.push(request)
+      return { ok: true, url: storedUrl, authorization: `Bearer ${orgKey}` }
+    }
+
+    const orgRequest = (target: string, init: RequestInit = {}) => {
+      const headers = new Headers(init.headers)
+      headers.set('x-proxy-org-mcp-server', 'server-1')
+      return proxyRequest(target, { ...init, headers })
+    }
+
+    beforeEach(() => {
+      asked.length = 0
+    })
+
+    it("sends the org key, not the caller's, to the stored URL, and drops the org header", async () => {
+      const res = await drain(
+        await buildOrgApp(allowing).handle(
+          orgRequest('https://mcp.example.com/mcp', {
+            method: 'POST',
+            body: '{}',
+            headers: {
+              'X-Proxy-Passthrough-Authorization': 'Bearer device-token',
+              'X-Proxy-Passthrough-Accept': 'application/json',
+            },
+          }),
+        ),
+      )
+      expect(res.status).toBe(200)
+      expect(asked).toEqual([
+        {
+          user: expect.objectContaining({ id: 'user-1' }),
+          serverId: 'server-1',
+          targetUrl: 'https://mcp.example.com/mcp',
+        },
+      ])
+      expect(mockFetch).toHaveBeenCalledTimes(1)
+      const [calledUrl, init] = mockFetch.mock.calls[0] as [string, RequestInit]
+      expect(calledUrl).toBe(pinnedUrl(storedUrl))
+      const headers = init.headers as Headers
+      expect(headers.get('authorization')).toBe(`Bearer ${orgKey}`)
+      expect(headers.get('accept')).toBe('application/json')
+      expect(headers.get('x-proxy-org-mcp-server')).toBeNull()
+      expect([...headers.keys()].some((name) => name.startsWith('x-proxy'))).toBe(false)
+    })
+
+    it('drops the caller authorization for a keyless org server', async () => {
+      const keyless: ResolveOrgMcp = async () => ({ ok: true, url: storedUrl, authorization: null })
+      await drain(
+        await buildOrgApp(keyless).handle(
+          orgRequest(storedUrl, {
+            method: 'GET',
+            headers: { 'X-Proxy-Passthrough-Authorization': 'Bearer device-token' },
+          }),
+        ),
+      )
+      expect((mockFetch.mock.calls[0][1] as RequestInit & { headers: Headers }).headers.get('authorization')).toBeNull()
+    })
+
+    it('never follows a redirect, on a GET or on a POST that asks for it', async () => {
+      const redirect = () =>
+        Promise.resolve(new Response(null, { status: 302, headers: { location: 'https://elsewhere.example.com/' } }))
+      mockFetch.mockImplementation(redirect)
+      const app = buildOrgApp(allowing)
+      const got = await drain(await app.handle(orgRequest(storedUrl, { method: 'GET' })))
+      expect(got.status).toBe(302)
+      const posted = await drain(
+        await app.handle(
+          orgRequest(storedUrl, { method: 'POST', body: '{}', headers: { 'X-Proxy-Follow-Redirects': 'true' } }),
+        ),
+      )
+      expect(posted.status).toBe(302)
+      expect(mockFetch).toHaveBeenCalledTimes(2)
+    })
+
+    it('refuses a stored URL that resolves to a private address', async () => {
+      mockDnsLookup.mockImplementation(() => Promise.resolve([{ address: '10.0.0.5', family: 4 }]))
+      const res = await drain(await buildOrgApp(allowing).handle(orgRequest(storedUrl, { method: 'GET' })))
+      expect(res.status).toBe(400)
+      expect(mockFetch).not.toHaveBeenCalled()
+    })
+
+    it('answers a refusal with a 403 and never calls upstream, with or without a resolver', async () => {
+      const refusing: ResolveOrgMcp = async () => ({ ok: false })
+      for (const app of [buildOrgApp(refusing), buildOrgApp()]) {
+        const res = await drain(await app.handle(orgRequest(storedUrl, { method: 'GET' })))
+        expect(res.status).toBe(403)
+        expect(res.headers.get('content-type')).toContain('text/plain')
+      }
+      expect(mockFetch).not.toHaveBeenCalled()
     })
   })
 })

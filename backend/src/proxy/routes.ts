@@ -16,11 +16,13 @@ import {
   droppedResponseHeaders,
   finalUrlHeader,
   followRedirectsHeader,
+  orgMcpServerHeader,
   passthroughPrefix,
   passthroughPrefixCased,
   redirectStatuses,
   targetUrlHeader,
 } from '@shared/proxy-protocol'
+import type { ResolveOrgMcp } from '@/org/mcp-proxy'
 import { Elysia, type AnyElysia } from 'elysia'
 import { capStream } from './streaming'
 import { noopObservability, type ObservabilityRecorder, type ProxyErrorType } from './observability'
@@ -41,6 +43,7 @@ const bodylessMethods = new Set(['GET', 'HEAD', 'OPTIONS'])
 
 const targetUrlHeaderLower = targetUrlHeader.toLowerCase()
 const followRedirectsHeaderLower = followRedirectsHeader.toLowerCase()
+const orgMcpServerHeaderLower = orgMcpServerHeader.toLowerCase()
 
 /** Race a promise against a DNS timeout. Throws `Error('DNS_TIMEOUT')` on expiry.
  *  Note: dns.promises.lookup does not honor an AbortSignal in Node 22, so this only
@@ -66,6 +69,15 @@ const pinHop = async (
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) }
   }
+}
+
+/** The caller's redirect choice, strict literal match: `true`, `false`, or null for the per-method default. */
+const parseFollowOverride = (raw: string | null): boolean | null => {
+  const value = raw?.toLowerCase()
+  if (value === 'true') {
+    return true
+  }
+  return value === 'false' ? false : null
 }
 
 const isPrintableAscii = (value: string) => /^[\x20-\x7E]*$/.test(value)
@@ -166,10 +178,12 @@ export type CreateUniversalProxyRoutesOptions = {
   rateLimit?: AnyElysia
   observability?: ObservabilityRecorder
   dnsLookup?: DnsLookup
+  /** Checks a request naming an org MCP server. Without it, every such request is refused. */
+  resolveOrgMcp?: ResolveOrgMcp
 }
 
 export const createUniversalProxyRoutes = (options: CreateUniversalProxyRoutesOptions) => {
-  const { auth, rateLimit, dnsLookup } = options
+  const { auth, rateLimit, dnsLookup, resolveOrgMcp } = options
   const fetchFn = options.fetchFn ?? globalThis.fetch
   const observability = options.observability ?? noopObservability
 
@@ -191,7 +205,8 @@ export const createUniversalProxyRoutes = (options: CreateUniversalProxyRoutesOp
           '/',
           async (ctx) => {
             const method = ctx.request.method.toUpperCase()
-            const userId = (ctx.user as { id?: string } | undefined)?.id ?? 'unknown'
+            const user = ctx.user as { id: string; isAnonymous?: boolean | null }
+            const userId = user.id
 
             /** Emit a final observability event. `bytesIn`/`bytesOut` default to 0
              *  for paths that never opened an upstream connection. */
@@ -238,7 +253,20 @@ export const createUniversalProxyRoutes = (options: CreateUniversalProxyRoutesOp
               return fail(400, `Invalid ${targetUrlHeader} header`, 'invalid_target')
             }
 
-            const normalised = normaliseTargetUrl(targetHeader)
+            // An org MCP request goes to the server's stored URL, with its key on hop 0 only, and its
+            // redirects come back unfollowed: the key never leaves the URL it was saved for.
+            const orgMcpServerId = ctx.request.headers.get(orgMcpServerHeaderLower)
+            const orgMcp =
+              orgMcpServerId === null
+                ? null
+                : resolveOrgMcp
+                  ? await resolveOrgMcp({ user, serverId: orgMcpServerId, targetUrl: targetHeader })
+                  : ({ ok: false } as const)
+            if (orgMcp && !orgMcp.ok) {
+              return fail(403, 'Forbidden', 'auth_reject')
+            }
+
+            const normalised = normaliseTargetUrl(orgMcp?.url ?? targetHeader)
             if ('error' in normalised) {
               return fail(400, normalised.error, 'invalid_target')
             }
@@ -262,16 +290,22 @@ export const createUniversalProxyRoutes = (options: CreateUniversalProxyRoutesOp
               }
             }
 
-            // Strict literal match — anything other than 'true'/'false' falls back to default.
-            const followRedirectsValue = ctx.request.headers.get(followRedirectsHeaderLower)?.toLowerCase()
-            const followOverride =
-              followRedirectsValue === 'true' ? true : followRedirectsValue === 'false' ? false : null
+            // An org MCP request never follows a redirect, whatever the caller asks.
+            const followOverride = orgMcp
+              ? false
+              : parseFollowOverride(ctx.request.headers.get(followRedirectsHeaderLower))
 
             const initialHeadersResult = buildOutboundHeaders(ctx.request.headers)
             if ('error' in initialHeadersResult) {
               return fail(400, initialHeadersResult.error, 'invalid_target', targetUrl)
             }
             const initialPassthroughHeaders = initialHeadersResult
+            if (orgMcp) {
+              initialPassthroughHeaders.delete('authorization')
+              if (orgMcp.authorization) {
+                initialPassthroughHeaders.set('authorization', orgMcp.authorization)
+              }
+            }
 
             // Decide whether redirect-following will need a buffered body.
             // - GET/HEAD have no body, so we can stream the initial hop and follow

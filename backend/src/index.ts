@@ -40,6 +40,7 @@ import {
   createRateLimitConsumer,
 } from '@/middleware/rate-limit'
 import { createOrgAgentRelayTargetGuard } from '@/org/agent-relay'
+import { createOrgMcpProxyResolver } from '@/org/mcp-proxy'
 import { createOrgMemberRoutes } from '@/org/member-routes'
 import { createUniversalProxyRoutes } from '@/proxy/routes'
 import { createUniversalProxyWsRoutes } from '@/proxy/ws'
@@ -173,6 +174,7 @@ export const createApp = async (deps?: AppDeps) => {
           rateLimit: proRateLimit,
           observability: proxyObservability,
           dnsLookup: deps?.dnsLookup,
+          resolveOrgMcp: createOrgMcpProxyResolver(auth, database),
         }),
       )
       .use(

@@ -69,6 +69,7 @@ import { useConnectionsOAuthCallback } from './use-connections-oauth-callback'
 import { useIntegrationsController } from './use-integrations-controller'
 import { useMcpServersData } from './use-mcp-servers-data'
 import { useMcpServerFormController } from './use-mcp-server-form-controller'
+import { useOrgMcpServers } from './use-org-mcp-servers'
 
 /**
  * True when an MCP connection error is the "token refresh failed, needs a fresh
@@ -234,6 +235,8 @@ const ConnectionsPage = ({
     formErrorSources.find((source): source is { title: string; body: string } => source.body != null) ?? null
 
   const { servers, areServersReady, credentialsById, serverTools } = useMcpServersData(db, mcpServers)
+  const { servers: orgServers, isReady: areOrgServersReady } = useOrgMcpServers()
+  const isOrgServer = (serverId: string) => orgServers.some((server) => server.id === serverId)
 
   const { otariEnabled, isProviderVisible } = useProviderVisibility()
   const providerConnections = useAiProviderConnections()
@@ -334,6 +337,10 @@ const ConnectionsPage = ({
    * (generic connection error) for a rejected bearer token.
    */
   const getOAuthCardState = (server: ConnectionsListServer): OAuthCardState | { phase: 'authorized' } | null => {
+    // The org holds an org server's key, so a 401 is a connection error with Retry, never an Authorize.
+    if (isOrgServer(server.id)) {
+      return null
+    }
     const explicit = cardStateFor(server.id)
     if (explicit) {
       return explicit
@@ -394,6 +401,28 @@ const ConnectionsPage = ({
   const activeIntegration =
     selected?.kind === 'integration' ? integrationsController.integrations.find((i) => i.id === selected.id) : undefined
   const activeServer = selected?.kind === 'server' ? servers.find((s) => s.id === selected.id) : undefined
+  const activeOrgServer =
+    selected?.kind === 'server' && !activeServer ? orgServers.find((s) => s.id === selected.id) : undefined
+
+  /** What a server's detail panel shows of its live connection. */
+  const serverDetailState = (server: ConnectionsListServer) => {
+    // Tools render only for the LIVE connection — after a drop the panel
+    // shows its error state, never the previous connection's cached list.
+    // (During an in-place reconnect, e.g. re-authorize, isConnected stays
+    // true so the list doesn't blink.)
+    const tools = connectionFor(server.id)?.isConnected ? (serverTools[server.id] ?? []) : []
+    return {
+      server,
+      status: getConnectionStatus(server),
+      connectionError: getConnectionError(server),
+      actionError: serverError?.serverId === server.id ? serverError.message : null,
+      oauthState: getOAuthCardState(server),
+      tools,
+      isRetrying: retryingServerId === server.id,
+      onRetry: () => handleRetryConnection(server.id),
+      onClose: closePanel,
+    }
+  }
 
   const renderPanel = () => {
     if (selected?.kind === 'add-memory-provider') {
@@ -566,22 +595,9 @@ const ConnectionsPage = ({
       )
     }
     if (activeServer) {
-      const conn = connectionFor(activeServer.id)
-      // Tools render only for the LIVE connection — after a drop the panel
-      // shows its error state, never the previous connection's cached list.
-      // (During an in-place reconnect, e.g. re-authorize, isConnected stays
-      // true so the list doesn't blink.)
-      const tools = conn?.isConnected ? (serverTools[activeServer.id] ?? []) : []
       return (
         <McpServerDetail
-          server={activeServer}
-          status={getConnectionStatus(activeServer)}
-          connectionError={getConnectionError(activeServer)}
-          actionError={serverError?.serverId === activeServer.id ? serverError.message : null}
-          oauthState={getOAuthCardState(activeServer)}
-          tools={tools}
-          isRetrying={retryingServerId === activeServer.id}
-          onRetry={() => handleRetryConnection(activeServer.id)}
+          {...serverDetailState(activeServer)}
           onAuthorize={() => startAuthorize(activeServer)}
           onCancelAuthorize={cancelMemoryAuthorization}
           onEnable={() => {
@@ -589,8 +605,12 @@ const ConnectionsPage = ({
           }}
           onEdit={() => formController.edit(activeServer)}
           onDelete={() => dispatch({ type: 'DELETE_REQUESTED', server: activeServer })}
-          onClose={closePanel}
         />
+      )
+    }
+    if (activeOrgServer) {
+      return (
+        <McpServerDetail {...serverDetailState(activeOrgServer)} notice={<Trans>Managed by your organization</Trans>} />
       )
     }
     return null
@@ -676,6 +696,8 @@ const ConnectionsPage = ({
             integrations={integrationsController.integrations.filter((integration) => integration.isConnected)}
             areIntegrationsReady={integrationsController.areIntegrationsReady}
             servers={servers}
+            orgServers={orgServers}
+            areOrgServersReady={areOrgServersReady}
             areServersReady={areServersReady}
             serverStatus={rowStatus}
             activeKey={panelOpen && selected && !form.isAddFormOpen ? `${selected.kind}:${selected.id}` : null}

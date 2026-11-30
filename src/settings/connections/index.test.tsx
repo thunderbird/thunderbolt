@@ -48,6 +48,7 @@ import * as openrouterAuth from '@/lib/openrouter-auth'
 import * as opener from '@tauri-apps/plugin-opener'
 import { ChatModelSetup } from '@/components/chat/chat-model-setup'
 import { memoryMcpProviders } from '@/memory/providers'
+import { orgMcpServersTable } from '@/db/tables'
 
 /** A 401 shaped like the real transport error `isUnauthorizedError` recognizes. */
 const unauthorized = () => Object.assign(new Error('Unauthorized'), { code: 401 })
@@ -1518,5 +1519,55 @@ describe('ConnectionsPage add-form error labeling', () => {
     expect(screen.queryByText('Import failed')).not.toBeInTheDocument()
     expect(screen.queryByText('Authorization error')).not.toBeInTheDocument()
     expect(screen.queryByText(importMessage)).not.toBeInTheDocument()
+  })
+})
+
+describe('ConnectionsPage org MCP servers', () => {
+  beforeAll(async () => {
+    spyOn(console, 'error').mockImplementation(() => {})
+    await setupTestDatabase()
+  })
+
+  afterAll(async () => {
+    await teardownTestDatabase()
+  })
+
+  beforeEach(async () => {
+    await resetTestDatabase()
+    mcpContextRef.current = null
+  })
+
+  afterEach(() => {
+    cleanup()
+  })
+
+  it('shows an org server that answers 401 as a connection error with Retry, and no Authorize', async () => {
+    const url = 'https://docs.example.com/mcp'
+    await getDb().insert(orgMcpServersTable).values({ id: 'org-1', name: 'Docs', type: 'http', url, viaProxy: 0 })
+    renderWithReactivity(<ConnectionsPage />, {
+      tables: ['mcp_servers', 'mcp_secrets', 'org_mcp_servers'],
+      wrapper: makeMcpWrapper(async () => Promise.reject(unauthorized())),
+    })
+    await act(async () => {
+      await getMcp().addServer({
+        id: 'org-1',
+        name: 'Docs',
+        url,
+        type: 'http',
+        enabled: true,
+        org: { viaProxy: false },
+      })
+      await getClock().runAllAsync()
+    })
+    expect(await waitForElement(() => screen.queryByText('Organization'))).toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name: 'Disable Docs' })).not.toBeInTheDocument()
+
+    await openServerDetail('Docs')
+    await waitForElement(() => screen.queryByText(/Could not connect to this server/))
+    expect(screen.getByRole('button', { name: 'Retry connection' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Authorize' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Click Authorize to connect/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'More' })).not.toBeInTheDocument()
+    expect(screen.getByText('Managed by your organization')).toBeInTheDocument()
   })
 })

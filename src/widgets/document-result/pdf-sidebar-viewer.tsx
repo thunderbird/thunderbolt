@@ -112,7 +112,8 @@ const DocumentPreview = ({ fileName, fileType, state, initialPage }: DocumentPre
         return (
           <div className="flex-1 overflow-auto p-4">
             {fileType === 'pdf' ? (
-              <Document file={ready.blobUrl} onLoadSuccess={onDocumentLoadSuccess} loading={null}>
+              // The Blob itself, not its object URL: pdf.js would fetch the URL, which the Tauri CSP's connect-src refuses.
+              <Document file={ready.blob} onLoadSuccess={onDocumentLoadSuccess} loading={null}>
                 {numPages &&
                   Array.from({ length: numPages }, (_, i) => (
                     <div key={i + 1} data-page-number={i + 1}>

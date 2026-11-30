@@ -14,6 +14,10 @@ import { createAdminTestHarness, type FakeRequest } from './test-utils'
 const screens = [
   ['/admin/members', 'Members'],
   ['/admin/groups', 'Groups'],
+  ['/admin/agents', 'Agents'],
+  ['/admin/thunderbolt/skills', 'Skills'],
+  ['/admin/thunderbolt/connections', 'Connections'],
+  ['/admin/thunderbolt/models', 'Models'],
   ['/admin/sign-in-methods', 'Sign In'],
   ['/admin/audit-log', 'Audit Log'],
 ]

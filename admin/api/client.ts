@@ -44,6 +44,12 @@ import type {
   UpdateMemberBody,
   UpdateSsoConnectionBody,
 } from '@shared/admin-api'
+import { createOrgAgentsApi } from './org-agents'
+import { createOrgConnectionsApi } from './org-connections'
+import { createOrgMcpServersApi } from './org-mcp-servers'
+import { createOrgModelsApi } from './org-models'
+import { createOrgPoliciesApi } from './org-policies'
+import { createOrgSkillsApi } from './org-skills'
 
 /** A refused admin request, with the API's error code and, on the SSO field errors, the field. */
 export class AdminApiError extends Error {
@@ -71,6 +77,17 @@ export const toAdminApiError = async (error: unknown): Promise<unknown> => {
 }
 
 const segment = encodeURIComponent
+
+/**
+ * The request helpers `createAdminApi` hands to each resource's client file, so a failed request
+ * reports a lost admin role (`onAdminRequired`) the same way everywhere.
+ */
+export type AdminApiHelpers = {
+  read: <T>(request: ResponsePromise) => Promise<T>
+  send: (request: ResponsePromise) => Promise<void>
+  fail: (error: unknown) => Promise<never>
+  page: (query?: PageQuery) => { cursor?: string; limit?: number }
+}
 
 type AdminApiOptions = {
   /** Called when the server says the caller is no longer an admin, so the session can be read again. */
@@ -112,6 +129,8 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
 
   /** Only the paging fields of `query`, as search params for a list route. */
   const page = (query: PageQuery = {}) => ({ cursor: query.cursor, limit: query.limit })
+
+  const helpers: AdminApiHelpers = { read, send, fail, page }
 
   return {
     members: {
@@ -243,6 +262,12 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
       },
       get: (eventId: string) => read<AuditEvent>(http.get(`admin/audit-events/${segment(eventId)}`)),
     },
+    orgPolicies: createOrgPoliciesApi(http, helpers),
+    orgConnections: createOrgConnectionsApi(http, helpers),
+    orgMcpServers: createOrgMcpServersApi(http, helpers),
+    orgModels: createOrgModelsApi(http, helpers),
+    orgSkills: createOrgSkillsApi(http, helpers),
+    orgAgents: createOrgAgentsApi(http, helpers),
   }
 }
 

@@ -24,6 +24,21 @@ export type CustomAgentType = (typeof customAgentTypes)[number]
 
 export type AgentTransport = 'in-process' | 'websocket' | 'http'
 
+/*
+ * The ACP handshake Thunderbolt sends: the member's adapter and the backend's org agent probe share
+ * these, so the probe proves what members send. The two SDKs are pinned apart, so the protocol
+ * version is ours, not either SDK's `PROTOCOL_VERSION`.
+ */
+
+/** How Thunderbolt names itself in an ACP `initialize`. */
+export const acpClientInfo = { name: 'thunderbolt', version: '0.2.0' } as const
+
+/** The ACP protocol version Thunderbolt speaks. */
+export const acpProtocolVersion = 1
+
+/** How long an ACP handshake may take, from connecting to `session/new`. */
+export const acpHandshakeTimeoutMs = 30_000
+
 type AgentDescriptorBase = {
   id: string
   name: string

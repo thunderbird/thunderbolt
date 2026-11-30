@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { isOrgAgent } from '@/dal/org-agents'
 import type { Agent } from '@/types/acp'
 
 /**
@@ -31,6 +32,9 @@ export const acpEndpointLabel = (agent: Pick<Agent, 'transport' | 'url'>): strin
 export const agentProvenanceLine = (agent: Agent): string => {
   if (agent.type === 'built-in') {
     return 'Your agent · built into the app'
+  }
+  if (isOrgAgent(agent)) {
+    return `Organization agent · ${acpEndpointLabel(agent)}`
   }
   if (agent.isSystem === 1) {
     return 'System agent · always available'

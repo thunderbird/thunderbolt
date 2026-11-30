@@ -5,7 +5,7 @@ pipeline. The wire is the [Agent Client Protocol](https://agentclientprotocol.co
 over a bidirectional byte stream. Client library: [`src/acp/`](../../../src/acp); the agent the CLI
 serves (`thunderbolt acp serve`) is in [cli/README.md](../../../cli/README.md).
 
-## Four kinds of agent, three places rows live
+## Four kinds of agent, four places rows live
 
 `AgentType` ([shared/acp-types.ts](../../../shared/acp-types.ts)) has four members.
 
@@ -15,11 +15,15 @@ serves (`thunderbolt acp serve`) is in [cli/README.md](../../../cli/README.md).
 | `remote-acp`   | An agent the user added in Settings → Agents                    | Synced `agents` table; credentials in the local-only `agents_secrets`                                      |
 | `managed-acp`  | An agent the backend itself serves (today: Haystack/Deepset)    | Local-only `agents_system`, re-hydrated from `GET /v1/agents` on every bootstrap                           |
 | `managed-http` | The backend's hosted agent (`POST /v1/agent/chat`), no ACP wire | Local-only `agents_system`, same as `managed-acp`                                                          |
+| org agent      | An ACP agent the org admin granted one of the member's groups   | Local-only `org_agents`, replaced from `GET /v1/org/resources` on start, focus and every five minutes      |
 
-- Both local-only tables sit under `localOnlyTables` in
+- An org agent is a `remote-acp` (or, for a Haystack pipeline, `managed-acp`) agent whose row
+  carries a `category`; it reads as a system agent, read-only to the member. See
+  [Org agents](#org-agents).
+- The local-only tables sit under `localOnlyTables` in
   [src/db/powersync/schema.ts](../../../src/db/powersync/schema.ts) and never leave the device:
-  deliberate for `agents_secrets` (API keys), structural for `agents_system` (the backend is source
-  of truth, so a synced cache would only create conflicts).
+  deliberate for `agents_secrets` (API keys), structural for `agents_system` and `org_agents` (the
+  backend is source of truth, so a synced cache would only create conflicts).
 - The synced `agents` table is **not** in `encryptedColumnsMap`
   ([e2e-encryption.md](e2e-encryption.md)).
 
@@ -440,6 +444,16 @@ Moving an existing private chat onto it, or onto any ACP agent, asks the user fi
 An org admin registers ACP agents in the admin Agents screen and grants each one to groups
 ([backend/src/org/agents.ts](../../../backend/src/org/agents.ts)). A member sees an org agent only
 while a grant reaches one of their groups; a deployment (Haystack) agent is open to every member.
+
+On the device the rows live in `org_agents` ([src/dal/org-agents.ts](../../../src/dal/org-agents.ts))
+and join the agent list between the system agents and the member's own. `isAgentActive` rereads
+the row before every connect and send, so an agent whose grant was removed stops at the next
+refresh, even in an open chat. A refresh that changes the URL or category of an agent still listed
+clears its threads' ACP sessions and disposes its adapter
+([src/org/org-resources-sync.ts](../../../src/org/org-resources-sync.ts)). An agent the reply no
+longer gives keeps its sessions, as a removed system agent does: `chat_threads` is synced, and
+turning an agent off for a minute must not end its chats on every device. Sign-out and a 401 empty
+the local tables and dispose the adapters, and leave the sessions alone too.
 
 ### The save-time probe
 

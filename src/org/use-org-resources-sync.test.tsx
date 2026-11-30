@@ -11,6 +11,8 @@ import { createTestProvider } from '@/test-utils/test-provider'
 import { focusManager } from '@tanstack/react-query'
 import { act, renderHook } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test'
+import { useChatStore } from '@/chats/chat-store'
+import type { Agent } from '@/types/acp'
 import type { OrgResourcesSyncResult } from './org-resources-sync'
 import { useOrgResourcesSync } from './use-org-resources-sync'
 
@@ -21,11 +23,13 @@ const originalCloudUrl = useLocalSettingsStore.getState().cloudUrl
 const settle = () => act(async () => {})
 
 /** A sync seam that records each run's signal and answers `stored`, or waits when asked to. */
-const createSync = (hold = false) => {
+const createSync = (hold = false, wireIdentityChangedAgents: Agent[] = []) => {
   const signals: AbortSignal[] = []
   const sync = mock((_db: unknown, _http: unknown, signal: AbortSignal) => {
     signals.push(signal)
-    return hold ? new Promise<OrgResourcesSyncResult>(() => {}) : Promise.resolve<OrgResourcesSyncResult>('stored')
+    return hold
+      ? new Promise<OrgResourcesSyncResult>(() => {})
+      : Promise.resolve<OrgResourcesSyncResult>({ status: 'stored', wireIdentityChangedAgents })
   })
   return { sync, signals }
 }
@@ -98,5 +102,22 @@ describe('useOrgResourcesSync', () => {
     expect(sync).toHaveBeenCalledTimes(2)
     expect(signals[0].aborted).toBe(true)
     expect(signals[1].aborted).toBe(false)
+  })
+
+  it('applies each org agent whose wire identity changed to the open chats', async () => {
+    const agent = { id: 'org-agent-1', name: 'Coder' } as Agent
+    const apply = mock((_agent: Agent) => {})
+    const original = useChatStore.getState().applyAgentWireIdentityChange
+    useChatStore.setState({ applyAgentWireIdentityChange: apply })
+    try {
+      const { sync } = createSync(false, [agent])
+      renderHook(() => useOrgResourcesSync({ sync }), {
+        wrapper: createTestProvider({ authClient: createMockAuthClient({ session: memberSession }) }),
+      })
+      await settle()
+      expect(apply.mock.calls).toEqual([[agent]])
+    } finally {
+      useChatStore.setState({ applyAgentWireIdentityChange: original })
+    }
   })
 })

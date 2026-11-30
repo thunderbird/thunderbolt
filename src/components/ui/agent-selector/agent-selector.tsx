@@ -56,8 +56,8 @@ const renderAgentItem = (item: SearchableMenuItem<AgentItemData>, isSelected: bo
 )
 
 /** Flatten agents into one unlabeled list. Order mirrors `composeAllAgents`:
- *  Built-in → System → Custom — no section headers, the flavors just read as
- *  one continuous menu. */
+ *  Built-in → System (the org's agents among them) → Custom — no section
+ *  headers, the flavors just read as one continuous menu. */
 export const buildAgentItems = (agents: Agent[]): SearchableMenuItem<AgentItemData>[] => {
   const builtIn: SearchableMenuItem<AgentItemData>[] = []
   const system: SearchableMenuItem<AgentItemData>[] = []

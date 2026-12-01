@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { expect } from '@playwright/test'
+import { adminReadReply, seedOrgAgent } from './admin/agents'
 import {
   adminRouteStatus,
   adminTest as test,
@@ -11,6 +12,14 @@ import {
   openMember,
   uniqueName,
 } from './admin/helpers'
+
+const seededAgents: string[] = []
+
+test.afterEach(async ({ adminApi }) => {
+  for (const agentId of seededAgents.splice(0)) {
+    await adminApi.request('DELETE', `admin/org-agents/${agentId}`)
+  }
+})
 
 test('mapping a group to admin makes its members admins, and unmapping takes it away', async ({
   page,
@@ -71,4 +80,24 @@ test('an admin renames a group, removes a member and deletes the group', async (
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete group' }).click()
   await expect(page).toHaveURL(/\/admin\/groups$/)
   await expect(page.getByRole('button', { name: `Open ${renamed}`, exact: true })).toHaveCount(0)
+})
+
+test('a group lists the agents shared with it, and a disabled agent leaves', async ({ page, adminApi }) => {
+  const group = await adminApi.seedGroup()
+  const agent = await seedOrgAgent(adminApi, [{ localGroupId: group.id }])
+  seededAgents.push(agent.id)
+  const agentLink = page.getByRole('link', { name: agent.name, exact: true })
+  const groupAgents = () => adminReadReply(page, 'admin/org-agents/grants', { localGroupId: group.id })
+
+  const shared = groupAgents()
+  await openAdminRow(page, '/admin/groups', group.name)
+  expect((await shared).ok()).toBe(true)
+  await expect(agentLink).toBeVisible()
+
+  await adminApi.request('PATCH', `admin/org-agents/${agent.id}`, { enabled: false })
+  const disabled = groupAgents()
+  await openAdminRow(page, '/admin/groups', group.name)
+  expect((await disabled).ok()).toBe(true)
+  await expect(page.getByText('No agents shared with this group.')).toBeVisible()
+  await expect(agentLink).toHaveCount(0)
 })

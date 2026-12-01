@@ -71,6 +71,53 @@ describe('SentenceAggregator', () => {
     expect(chunks.join(' ')).toContain('kilo.')
   })
 
+  test('keeps a parenthetical aside in one chunk so it can be spoken as an aside', () => {
+    // The first chunk's length cap lands inside the aside, so it cuts just before it.
+    expect(runStreamed('Sure, the system handles that (as we discussed, in detail) nicely. Next one. ')).toEqual([
+      'Sure, the system handles that',
+      '(as we discussed, in detail) nicely.',
+      'Next one.',
+    ])
+    expect(runStreamed('Sure, it is (as discussed, really) fine. ')).toEqual([
+      'Sure, it is (as discussed, really) fine.',
+    ])
+    expect(runStreamed('First sentence is long enough here. Then (an aside. With a stop) ends. ')).toEqual([
+      'First sentence is long enough here.',
+      'Then (an aside. With a stop) ends.',
+    ])
+  })
+
+  test('still caps a first chunk that opens inside a long aside', () => {
+    const chunks = runStreamed('(Quick note, this whole opening aside runs well past the cap) and then it ends. ')
+    expect(chunks[0].length).toBeLessThanOrEqual(48)
+    expect(chunks[0].startsWith('(')).toBe(true)
+    expect(chunks.join(' ')).toContain('it ends.')
+  })
+
+  test('caps a long unpunctuated later chunk at a word boundary', () => {
+    const words = Array.from({ length: 300 }, (_, i) => `word${i}`).join(' ')
+    const chunks = runStreamed(`First sentence is long enough here. ${words} `)
+    expect(chunks[0]).toBe('First sentence is long enough here.')
+    expect(chunks.slice(1).every((chunk) => chunk.length <= 1000 && !chunk.endsWith(' '))).toBe(true)
+    expect(chunks.slice(1).join(' ')).toBe(words)
+  })
+
+  test('caps unspaced Japanese by weight, counting each character as 3', () => {
+    const japanese = 'これはとても長い日本語の文章です'.repeat(40)
+    const chunks = runStreamed(japanese)
+    expect(chunks.length).toBeGreaterThan(1)
+    expect(chunks.every((chunk) => chunk.length * 3 <= 1000)).toBe(true)
+    expect(chunks.join('')).toBe(japanese)
+  })
+
+  test('caps a chunk stuck inside an unclosed code span or aside', () => {
+    const tail = Array.from({ length: 300 }, (_, i) => `token${i}`).join(' ')
+    for (const opener of ['`', '(']) {
+      const chunks = runStreamed(`First sentence is long enough here. ${opener}${tail} `)
+      expect(chunks.slice(1).every((chunk) => chunk.length <= 1000)).toBe(true)
+    }
+  })
+
   test('flush on empty buffer yields nothing', () => {
     const agg = new SentenceAggregator()
     expect(agg.flush()).toEqual([])

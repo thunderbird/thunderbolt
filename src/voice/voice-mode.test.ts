@@ -21,5 +21,10 @@ describe('voice-mode signal', () => {
     expect(voiceModeSystemNote.toLowerCase()).toContain('short') // brevity
     expect(voiceModeSystemNote.toLowerCase()).toContain('do not search the web') // anti-hallucination
     expect(voiceModeSystemNote.toLowerCase()).toContain('fixed') // voice can't change
+    expect(voiceModeSystemNote.toLowerCase()).toContain('no exclamation marks') // calm delivery for the TTS
+    expect(voiceModeSystemNote).toContain("override the Conversation Style section's length and formatting") // not its citation rule
+    expect(voiceModeSystemNote).toContain('answer first in one or two short sentences, then stop')
+    expect(voiceModeSystemNote).toContain('Never read out a list')
+    expect(voiceModeSystemNote).toContain('give the takeaway')
   })
 })

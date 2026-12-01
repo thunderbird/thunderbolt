@@ -53,11 +53,14 @@ mock.module('@/voice/audio/vad', () => ({
 
 let enqueued: AudioChunk[] = []
 let playbackRunning = false
+let flushCount = 0
 mock.module('@/voice/audio/playback', () => ({
   createPlaybackQueue: (): PlaybackQueue =>
     ({
       enqueue: (chunk: AudioChunk) => enqueued.push(chunk),
-      flush: () => {},
+      flush: () => {
+        flushCount++
+      },
       close: () => {},
       getLevel: () => 0,
       get isPlaying() {
@@ -330,6 +333,52 @@ describe('createVoiceSession', () => {
     await session.start()
     await vadHandlers!.onUtterance(new Float32Array(16000))
     expect(errors).toEqual([error])
+    expect(session.state).toBe('listening')
+    await session.stop()
+  })
+
+  test('never synthesizes a fenced code block, even one longer than a TTS chunk', async () => {
+    const code = Array.from({ length: 200 }, (_, i) => `const value${i} = ${i}`).join('\n')
+    const reply = `Here is the script.\n\`\`\`js\n${code}\n\`\`\`\nRun it with node.`
+    const spoken: string[] = []
+    const session = createVoiceSession({
+      earcons: makeEarcons().earcons,
+      engine: makeEngine('hi', {
+        synthesize: async function* (text: AsyncIterable<string>) {
+          for await (const chunk of text) {
+            spoken.push(chunk)
+            yield { pcm: new Float32Array(1), sampleRate: 24_000 }
+          }
+        },
+      }),
+      reply: makeReply([...reply]),
+    })
+    await session.start()
+    await vadHandlers!.onUtterance(new Float32Array(16000))
+    expect(spoken.join(' ')).not.toContain('const value')
+    expect(spoken.join(' ')).toContain('Run it with node.')
+    await session.stop()
+  })
+
+  test('drops queued audio when synthesis fails mid-reply', async () => {
+    const error = new Error('stream broke')
+    const errors: unknown[] = []
+    const session = createVoiceSession({
+      earcons: makeEarcons().earcons,
+      engine: makeEngine('hi', {
+        synthesize: async function* () {
+          yield { pcm: new Float32Array(1), sampleRate: 24_000 }
+          throw error
+        },
+      }),
+      reply: makeReply(['A reply that fails partway.']),
+      onError: (failure) => errors.push(failure),
+    })
+    await session.start()
+    const flushesBefore = flushCount
+    await vadHandlers!.onUtterance(new Float32Array(16000))
+    expect(errors).toEqual([error])
+    expect(flushCount).toBe(flushesBefore + 1)
     expect(session.state).toBe('listening')
     await session.stop()
   })

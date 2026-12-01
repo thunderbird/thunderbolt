@@ -824,33 +824,31 @@ export const prepareAiRequestConfig = async ({
     skills,
     mcpToolsMetadata: merged.mcpTools,
     stableSystemPrompt: prompt.stablePrompt,
-    // The note rides the volatile prompt rather than a separate field so every
-    // engine that composes stable + volatile (this file and the ACP harness)
-    // carries it without knowing it exists.
-    volatileSystemPrompt: miniAppContextNote
-      ? `${prompt.volatilePrompt}\n\n${miniAppContextNote}`
-      : prompt.volatilePrompt,
+    // The notes ride the volatile prompt rather than separate fields so every
+    // engine that composes stable + volatile (this file and the Pi harness in
+    // the built-in adapter) carries them without knowing they exist.
+    volatileSystemPrompt: composeVolatileSystemPrompt(prompt.volatilePrompt, [
+      miniAppContextNote,
+      isVoiceModeActive() ? voiceModeSystemNote : null,
+    ]),
     embeddedSurface: surface,
   }
 }
 
+/** Append per-send notes that every engine must carry to the volatile half of the system prompt. */
+export const composeVolatileSystemPrompt = (volatilePrompt: string, notes: readonly (string | null)[]): string =>
+  [volatilePrompt, ...notes].filter((note) => note !== null).join('\n\n')
+
 /** Order per-send system notes for the trailing half of the system prompt, with date/time first. */
 export const buildVolatileSystemNotes = ({
   volatileSystemPrompt,
-  voiceNotes,
   skillSystemMessages,
   askResponsesNote,
 }: {
   volatileSystemPrompt: string
-  voiceNotes: readonly string[]
   skillSystemMessages: readonly string[]
   askResponsesNote: string | null
-}): string[] => [
-  volatileSystemPrompt,
-  ...voiceNotes,
-  ...skillSystemMessages,
-  ...(askResponsesNote ? [askResponsesNote] : []),
-]
+}): string[] => [volatileSystemPrompt, ...skillSystemMessages, ...(askResponsesNote ? [askResponsesNote] : [])]
 
 /** Record one legacy empty-response retry in telemetry and transcript vocabularies. */
 export const recordLegacyEmptyResponseRetry = (
@@ -1124,13 +1122,8 @@ export const aiFetchStreamingResponse = async ({
         ).flat()
       : []
     const askResponsesNote = formatAskResponsesNote(askEntries)
-    // Voice turns reuse this same send path; when voice is active, include the
-    // voice self-context so the model knows it's speaking aloud, keeps replies
-    // brief, and answers about itself instead of web-searching its own identity.
-    const voiceNotes = isVoiceModeActive() ? [voiceModeSystemNote] : []
     const volatileSystemNotes = buildVolatileSystemNotes({
       volatileSystemPrompt,
-      voiceNotes,
       skillSystemMessages,
       askResponsesNote,
     })

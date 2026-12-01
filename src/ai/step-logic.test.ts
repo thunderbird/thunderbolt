@@ -5,7 +5,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { ModelProfile } from '@/types'
 import { createWebToolBudget, webToolCaps } from './web-tool-budget'
-import { buildVolatileSystemNotes } from './fetch'
+import { buildVolatileSystemNotes, composeVolatileSystemPrompt } from './fetch'
 import { assembleBuiltInModelInput } from './prompt'
 import {
   buildStepOverrides,
@@ -434,13 +434,12 @@ describe('buildStepOverrides', () => {
   })
 
   test('preserves every volatile note in citation-reinforcement continuation steps', () => {
-    const volatileSystemPrompt = 'Current date/time: Friday, July 31, 2026'
     const voiceNote = 'Voice mode is active.'
+    const volatileSystemPrompt = composeVolatileSystemPrompt('Current date/time: Friday, July 31, 2026', [voiceNote])
     const skillInstructions = '<skill-instructions>Follow project style.</skill-instructions>'
     const askResponsesNote = '<ask-responses>User chose concise.</ask-responses>'
     const volatileSystemNotes = buildVolatileSystemNotes({
       volatileSystemPrompt,
-      voiceNotes: [voiceNote],
       skillSystemMessages: [skillInstructions],
       askResponsesNote,
     })

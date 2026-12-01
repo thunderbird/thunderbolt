@@ -38,6 +38,7 @@ import { createProxyFetch, type FetchFn } from '@/lib/proxy-fetch'
 import { loadSkillTokenInstructions, resolveSkillTokenInstructions } from '@/skills/resolve-skill-system-messages'
 import { selectEnabledSkillDefinitions } from '@/skills/skill-tool'
 import { useConfigStore } from '@/api/config-store'
+import { setVoiceModeActive, voiceModeSystemNote } from '@/voice/voice-mode'
 import type { Model, Skill } from '@/types'
 import type { Tool } from 'ai'
 import { createMCPClient } from '@ai-sdk/mcp'
@@ -56,6 +57,7 @@ import {
   addSkillTool,
   aiFetchStreamingResponse,
   buildVolatileSystemNotes,
+  composeVolatileSystemPrompt,
   createModel,
   mergeMcpTools,
   prepareAiRequestConfig,
@@ -263,6 +265,15 @@ describe('selectPromptSkillDefinitions', () => {
   })
 })
 
+describe('composeVolatileSystemPrompt', () => {
+  it('appends each present note after the volatile prompt and skips absent ones', () => {
+    expect(composeVolatileSystemPrompt('Current date/time: now', [null, 'Voice mode is active.'])).toBe(
+      'Current date/time: now\n\nVoice mode is active.',
+    )
+    expect(composeVolatileSystemPrompt('Current date/time: now', [null, null])).toBe('Current date/time: now')
+  })
+})
+
 describe('buildVolatileSystemNotes', () => {
   it('wires volatile notes into the front system block', () => {
     const volatileSystemPrompt = 'Current date/time: Friday, July 10, 2026 at 9:00 AM GMT-3'
@@ -270,18 +281,12 @@ describe('buildVolatileSystemNotes', () => {
 
     const notes = buildVolatileSystemNotes({
       volatileSystemPrompt,
-      voiceNotes: ['Voice mode is active.'],
       skillSystemMessages: ['Follow project style.'],
       askResponsesNote: 'Ask responses: concise',
     })
 
     expect(notes[0]).toBe(volatileSystemPrompt)
-    expect(notes).toEqual([
-      volatileSystemPrompt,
-      'Voice mode is active.',
-      'Follow project style.',
-      'Ask responses: concise',
-    ])
+    expect(notes).toEqual([volatileSystemPrompt, 'Follow project style.', 'Ask responses: concise'])
     const input = assembleBuiltInModelInput(
       'stable prompt',
       [
@@ -1392,6 +1397,25 @@ describe('prepareAiRequestConfig — web search availability', () => {
       expect(recovered.stableSystemPrompt).toBe(connected.stableSystemPrompt)
     } finally {
       warn.mockRestore()
+    }
+  })
+})
+
+describe('prepareAiRequestConfig voice note', () => {
+  it('adds the voice note to the volatile prompt only while voice mode is active', async () => {
+    await setupTestDatabase()
+    try {
+      await insertModel(getDb(), { id: 'voice-model', provider: 'openai', model: 'gpt-test', name: 'Test' })
+      const httpClient = createClient({ prefixUrl: 'https://backend.test' })
+      const prepare = () =>
+        prepareAiRequestConfig({ modelId: 'voice-model', httpClient, webToolBudget: createWebToolBudget('search') })
+      setVoiceModeActive(true)
+      expect((await prepare()).volatileSystemPrompt).toContain(voiceModeSystemNote)
+      setVoiceModeActive(false)
+      expect((await prepare()).volatileSystemPrompt).not.toContain(voiceModeSystemNote)
+    } finally {
+      setVoiceModeActive(false)
+      await teardownTestDatabase()
     }
   })
 })

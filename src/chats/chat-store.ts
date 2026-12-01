@@ -14,6 +14,7 @@ import { create } from 'zustand'
 import type { Chat } from '@ai-sdk/react'
 import type { PermissionOption, RequestPermissionRequest, RequestPermissionResponse } from '@agentclientprotocol/sdk'
 import type { MiniAppApprovalChoice, MiniAppApprovalOutcome } from '@/mini-apps/approval-outcome'
+import type { PendingSkillChange } from '@/skills/skill-change'
 import type { MiniAppTool } from '@shared/mini-app-protocol'
 import { useShallow } from 'zustand/react/shallow'
 import { resolveSessionAgent, type AgentPreference } from './resolve-session-agent'
@@ -104,6 +105,8 @@ export type ChatSession = {
   /** Mini App write-tool calls this chat is blocked on, oldest first. The head
    *  is the one on screen; the rest wait their turn. */
   miniAppApprovalQueue: PendingMiniAppApproval[]
+  /** Skill edits the agent proposed in this chat and the user has yet to confirm, oldest first. */
+  skillChangeQueue: PendingSkillChange[]
   retryCount: number
   retriesExhausted: boolean
   /** The user pressed Stop. Stays set until the next explicit send/regenerate so
@@ -193,6 +196,8 @@ type ChatStoreActions = {
   enqueueMiniAppApproval(id: string, pending: PendingMiniAppApproval): boolean
   dequeueMiniAppApproval(id: string, pending: PendingMiniAppApproval): void
   cancelMiniAppApprovals(appId: string): void
+  enqueueSkillChange(id: string, pending: PendingSkillChange): boolean
+  dequeueSkillChange(id: string, pending: PendingSkillChange): void
   setSelectedAgent(id: string, agent: Agent): Promise<void>
   setSelectedModel(id: string, modelId: string | null, deps?: SetSelectedModelDeps): Promise<void>
   updateSession(id: string, session: Partial<Omit<ChatSession, 'id'>>): void
@@ -450,6 +455,38 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
     // `unavailable`, not `denied`: the user never saw these, so telling the model
     // they were declined would put a decision in their mouth.
     queuedForApp.forEach((pending) => pending.decide('unavailable'))
+  },
+
+  /** Queue a skill edit on the chat that proposed it. False when that chat has no live session. */
+  enqueueSkillChange: (id, pending) => {
+    const { sessions } = get()
+    const session = sessions.get(id)
+
+    if (!session) {
+      return false
+    }
+
+    const nextSessions = new Map(sessions)
+    nextSessions.set(id, { ...session, skillChangeQueue: [...session.skillChangeQueue, pending] })
+    set({ sessions: nextSessions })
+    return true
+  },
+
+  /** Drop one entry by identity, never by position. */
+  dequeueSkillChange: (id, pending) => {
+    const { sessions } = get()
+    const session = sessions.get(id)
+
+    if (!session) {
+      return
+    }
+
+    const nextSessions = new Map(sessions)
+    nextSessions.set(id, {
+      ...session,
+      skillChangeQueue: session.skillChangeQueue.filter((entry) => entry !== pending),
+    })
+    set({ sessions: nextSessions })
   },
 
   setSelectedAgent: async (id, agent) => {

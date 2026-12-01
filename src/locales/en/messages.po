@@ -682,6 +682,7 @@ msgstr "Approval code"
 #: src/components/pending-device-modal.tsx
 #: src/mini-apps/mini-app-approval-prompt.tsx
 #: src/settings/devices.tsx
+#: src/skills/skill-change-prompt.tsx
 msgid "Approve"
 msgstr "Approve"
 
@@ -2184,6 +2185,11 @@ msgstr "Create Project"
 msgid "Create Skill"
 msgstr "Create Skill"
 
+#. placeholder {0}: change.name
+#: src/skills/skill-change-prompt.tsx
+msgid "Create the skill /{0}?"
+msgstr "Create the skill /{0}?"
+
 #: src/projects/index.tsx
 #~ msgid "Create your first project"
 #~ msgstr "Create your first project"
@@ -2375,6 +2381,11 @@ msgstr "Delete Server"
 msgid "Delete skill"
 msgstr "Delete skill"
 
+#. placeholder {0}: change.name
+#: src/skills/skill-change-prompt.tsx
+msgid "Delete the skill /{0}?"
+msgstr "Delete the skill /{0}?"
+
 #: src/components/ui/chat-nav-button.tsx
 msgid "Delete the thread?"
 msgstr "Delete the thread?"
@@ -2423,6 +2434,7 @@ msgstr "Dense freezing drizzle"
 #: src/components/revoke-device-dialog.tsx
 #: src/mini-apps/mini-app-approval-prompt.tsx
 #: src/settings/devices.tsx
+#: src/skills/skill-change-prompt.tsx
 msgid "Deny"
 msgstr "Deny"
 
@@ -2449,6 +2461,7 @@ msgstr "Depositing rime fog"
 
 #: src/components/settings/agents/add-custom-agent-form.tsx
 #: src/components/settings/agents/agent-detail.tsx
+#: src/skills/skill-change-prompt.tsx
 #: src/skills/skill-detail.tsx
 #: src/skills/skill-form.tsx
 msgid "Description"
@@ -3444,6 +3457,7 @@ msgid "Installing…"
 msgstr "Installing…"
 
 #: src/projects/project-form.tsx
+#: src/skills/skill-change-prompt.tsx
 #: src/skills/skill-detail.tsx
 #: src/skills/skill-form.tsx
 msgid "Instructions"
@@ -3472,6 +3486,10 @@ msgstr "Invalid verification link. Please request a new one."
 #: src/components/settings/agents/validate-agent-url.ts
 msgid "iOS requires a secure URL (wss://)"
 msgstr "iOS requires a secure URL (wss://)"
+
+#: src/skills/skill-change-prompt.tsx
+msgid "It is removed from your library on every device that syncs."
+msgstr "It is removed from your library on every device that syncs."
 
 #: src/components/xlsx-preview/xlsx-preview.tsx
 msgid "It may be damaged or protected with a password. Download the file to open it in a spreadsheet app."
@@ -3917,6 +3935,7 @@ msgstr "My Agent"
 #: src/settings/connections/mcp-server-form.tsx
 #: src/settings/connections/provider-connection-form.tsx
 #: src/settings/models/edit-model-form.tsx
+#: src/skills/skill-change-prompt.tsx
 #: src/skills/skill-form.tsx
 msgid "Name"
 msgstr "Name"
@@ -4935,6 +4954,12 @@ msgstr "Rename"
 msgid "Rename chat"
 msgstr "Rename chat"
 
+#. placeholder {0}: change.name
+#. placeholder {1}: change.rename.to
+#: src/skills/skill-change-prompt.tsx
+msgid "Rename the skill /{0} to /{1}?"
+msgstr "Rename the skill /{0} to /{1}?"
+
 #: src/skills/suggestion-chip.tsx
 msgid "Reorder"
 msgstr "Reorder"
@@ -5752,6 +5777,7 @@ msgstr "Slight snow fall"
 msgid "Slight snow showers"
 msgstr "Slight snow showers"
 
+#: src/skills/skill-change-prompt.tsx
 #: src/skills/skill-form.tsx
 msgid "Slug"
 msgstr "Slug"
@@ -5835,6 +5861,11 @@ msgstr "Starting…"
 #: src/settings/connections/mcp-server-detail.tsx
 msgid "Status"
 msgstr "Status"
+
+#. placeholder {0}: change.dependents.map((name) => `/${name}`).join(', ')
+#: src/skills/skill-change-prompt.tsx
+msgid "Still mentioned by: {0}"
+msgstr "Still mentioned by: {0}"
 
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Stock chart"
@@ -6227,6 +6258,12 @@ msgstr "There is not enough free space on this device."
 #: src/settings/models/add-provider-models.tsx
 msgid "These models do not support tools and cannot use features like web search: {0}."
 msgstr "These models do not support tools and cannot use features like web search: {0}."
+
+#. placeholder {0}: change.name
+#. placeholder {1}: change.rename.dependents.map((name) => `/${name}`).join(', ')
+#: src/skills/skill-change-prompt.tsx
+msgid "These skills mention /{0} and will need updating: {1}"
+msgstr "These skills mention /{0} and will need updating: {1}"
 
 #: src/components/chat/reasoning-group-title.tsx
 #: src/components/chat/reasoning-item.tsx
@@ -6954,6 +6991,11 @@ msgstr "Update recovery phrase"
 #: src/components/upgrade-required.tsx
 msgid "Update required"
 msgstr "Update required"
+
+#. placeholder {0}: change.name
+#: src/skills/skill-change-prompt.tsx
+msgid "Update the skill /{0}?"
+msgstr "Update the skill /{0}?"
 
 #: src/components/server-connection/use-server-connection-state.ts
 msgid "Update Thunderbolt before connecting to this server. You can continue using your local models."

@@ -114,6 +114,37 @@ Verify each material number and quote against its cited source, preserve qualifi
 3. **Conflicts & Gaps** — Explain disagreements, missing evidence and what could not be verified.
 Do not add a Sources or References section; inline citations are sufficient.`
 
+const manageSkillsInstruction = `Use this skill to add, change or remove the user's own skills. Skills are saved instructions the user can run with /name and you can load with the skill tool.
+
+## Tools
+If list_skills, get_skill, create_skill, update_skill and delete_skill are not among your tools, this version of the app cannot edit skills for you. Tell the user to use Settings → Skills instead.
+
+- list_skills(): every skill with its name (the slug), label, description, enabled state and whether it is built in
+- get_skill(name): the saved name, label, description and instruction, plus whether it is enabled
+- create_skill(name, label, description, instruction)
+- update_skill(name, and any of newName, label, description, instruction). newName renames the slug in place; do not delete and recreate. Other skills that mention the old /slug are not rewritten and go stale
+- delete_skill(name)
+
+## Confirmation
+Slug rules, name clashes, missing skills and built-in skills are checked first, and a bad call fails at once without asking the user, so fix it and call again. A valid call shows the user the exact text and waits for them to approve. Nothing is saved before that. A result that says the change was declined, timed out or could not be shown means nothing changed: say so plainly, do not retry unprompted, and do not claim the skill exists.
+
+## Results
+Each write returns the skill as it is now saved (or, for delete, the name and any skills that still mention it). Check it against what you meant and tell the user what changed. A rename's result also lists stillMentionedBy: the skills that mention the old /slug. Those mentions now point nowhere, so tell the user and offer to update each one (the confirmation card shows them the same list).
+
+## Writing a good skill
+- name is the slug the user types, and the name you pass to every skill tool: lowercase letters, digits and hyphens, at most 64 characters, no leading, trailing or doubled hyphen, unique in their library.
+- label is the display name, for example "Weekly Report".
+- description says when to use the skill. It is the only text you see before loading, so make it specific: "Use this skill when the user asks for ...".
+- instruction says what to do once loaded. Write it as direct steps for a future assistant that has not seen this conversation. Skills can mention each other as /other-skill.
+
+## Rules
+- Only act when the user asks to save, change or delete a skill, or agrees to your offer. Never edit skills as a side effect of other work.
+- Before updating or deleting, call get_skill so a change builds on the saved label, description and instruction. The skill tool returns only the instruction, and the skill list in your prompt can be out of date. Pass only the fields that change.
+- Built-in skills (weather, map, link-preview, ask, connect-integration, manage-skills and the office skills) cannot be edited or deleted.
+- Deleting removes the skill on every synced device. If the result lists other skills that mention it, tell the user.
+- Make only the change the user asked for. Start from the text get_skill returned and keep everything else word for word: if they asked for one new section, send the whole existing instruction with just that section added; if they asked to fix one sentence, change only that sentence. Never reword, reorder, tighten or "improve" parts they did not mention, and leave fields they did not mention out of update_skill.
+- Draft from what the user said. Ask only when something essential is missing, such as what the skill should do.`
+
 /**
  * Default skills seeded for new users on first sign-in. UUIDs are stable so
  * the reconciler can recognize them across devices and across app restarts.
@@ -299,6 +330,20 @@ export const defaultSkillOfficePptx: Skill = {
   userId: null,
 }
 
+export const defaultSkillManageSkills: Skill = {
+  id: '01996330-0000-7000-8000-000000000013',
+  name: 'manage-skills',
+  label: 'Manage Skills',
+  description:
+    'Use this skill when the user asks to create, save, edit, or delete a skill, or to turn a workflow they just described into a reusable /command.',
+  instruction: manageSkillsInstruction,
+  enabled: 1,
+  pinnedOrder: null,
+  deletedAt: null,
+  defaultHash: null,
+  userId: null,
+}
+
 const widgetSkillIds = new Set([
   defaultSkillWeather.id,
   defaultSkillLinkPreview.id,
@@ -364,10 +409,11 @@ export const selectOfferedSkillRows = <T extends Pick<Skill, 'id' | 'name'>>(
 }
 
 /**
- * Whether a skill id is a shipped, read-only contract: a widget rendering contract or an Office format skill. Its
- * content is locked and reconciled; the user may only toggle it.
+ * Whether a skill id is a shipped, read-only contract: a widget rendering contract, an Office format skill, or the
+ * `manage-skills` guide for the agent's skill tools. Its content is locked and reconciled; the user may only toggle it.
  */
-export const isContractSkillId = (id: string): boolean => isWidgetSkillId(id) || isOfficeSkillId(id)
+export const isContractSkillId = (id: string): boolean =>
+  isWidgetSkillId(id) || isOfficeSkillId(id) || id === defaultSkillManageSkills.id
 
 export const defaultSkills: ReadonlyArray<Skill> = [
   defaultSkillDailyBrief,
@@ -382,6 +428,7 @@ export const defaultSkills: ReadonlyArray<Skill> = [
   defaultSkillOfficeDocx,
   defaultSkillOfficeXlsx,
   defaultSkillOfficePptx,
+  defaultSkillManageSkills,
 ] as const
 
 /**
@@ -395,4 +442,4 @@ export const defaultSkills: ReadonlyArray<Skill> = [
  * The paired snapshot test in `skills.test.ts` fails on any change to this
  * file's defaults without a matching version bump.
  */
-export const defaultSkillsVersion = 11
+export const defaultSkillsVersion = 12

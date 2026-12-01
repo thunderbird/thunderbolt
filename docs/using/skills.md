@@ -43,9 +43,17 @@ Toggling a skill off keeps it in your library but hides it from the assistant an
 
 Changing a slug does not rewrite tokens you have already typed into a draft, so update those by hand. If another skill mentions the one you are about to disable or delete, Thunderbolt names the skills that reference it before you confirm.
 
+## Letting the assistant manage your skills
+
+Ask the assistant to save a workflow as a skill, to change one, or to delete one, and it proposes the edit instead of making it. A card appears above the composer showing the exact text it would save: the new skill in full, the old and new wording of an edit, or the skill to be deleted and any skills that still mention it. Nothing changes until you press **Approve**. **Deny**, or two minutes without an answer, leaves your library as it was.
+
+The assistant can also rename a skill's slug without recreating it. The card shows the slug change and names any skills that still mention the old one; they are not rewritten.
+
+Approved edits are ordinary skill edits: they sync, follow the slug rules above, and a deletion removes the skill on every device. The assistant cannot touch the built-in display contracts and Office skills. This needs a model with tool support, and the built-in assistant; external agents manage skills in Settings.
+
 ## What ships by default
 
-Every account starts with twelve skills.
+Every account starts with thirteen skills.
 
 | Skill                    | On by default | Pinned | You can edit it |
 | ------------------------ | ------------- | ------ | --------------- |
@@ -54,6 +62,7 @@ Every account starts with twelve skills.
 | Weather                  | Yes           | 3rd    | No              |
 | Daily Brief              | Yes           | No     | Yes             |
 | Important Emails         | No            | No     | Yes             |
+| Manage Skills            | Yes           | No     | No              |
 | Link Preview             | Yes           | No     | No              |
 | Map                      | Yes           | No     | No              |
 | Ask                      | Yes           | No     | No              |
@@ -65,13 +74,14 @@ Every account starts with twelve skills.
 - **Search** returns web results as a list of link previews rather than a written answer.
 - **Research** runs a multi-source investigation and reports findings with citations.
 - **Daily Brief** assembles forecast, headlines, inbox and calendar, skipping any section it has no data or connection for.
+- **Manage Skills** teaches the assistant how to add, change and delete your skills (see below).
 - **Important Emails** ships turned off. Turn it on in Settings → Skills; it needs a connected mail account to return anything.
 
 Search and Research also raise the number of web lookups allowed for the message that uses them.
 
 Editable defaults behave like your own skills once you change them: your edit is kept, and we don't overwrite it in a later release.
 
-The other five, Weather, Link Preview, Map, Ask and Connect Integration, are display contracts: wording that tells the assistant how to render a particular kind of answer such as a weather card or a map. You can turn them off, but not rename, edit or delete them, because that wording is what makes the matching card render correctly.
+Manage Skills is also built in, because the assistant's own rules for editing skills should not be editable by it. The other five, Weather, Link Preview, Map, Ask and Connect Integration, are display contracts: wording that tells the assistant how to render a particular kind of answer such as a weather card or a map. You can turn them off, but not rename, edit or delete them, because that wording is what makes the matching card render correctly.
 
 The last three, Word documents, Excel workbooks and PowerPoint presentations, teach the built-in agent how to make and edit those files. You can turn them off, but not edit or delete them. With one turned off the assistant can still make that kind of file, but without the instructions it makes more mistakes. They are offered only to the built-in agent on a model with tool support.
 

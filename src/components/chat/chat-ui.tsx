@@ -23,6 +23,7 @@ import { AppLogo } from '../app-logo'
 import { getGreeting } from './chat-ui-greeting'
 import { useLingui } from '@lingui/react/macro'
 import { ChatContentReady } from './chat-content-ready'
+import { SkillChangePrompt } from '@/skills/skill-change-prompt'
 
 const MiniAppApprovalHost = lazy(() =>
   import('@/mini-apps/mini-app-approval-host').then((module) => ({ default: module.MiniAppApprovalHost })),
@@ -49,7 +50,7 @@ const EmptyChatGreeting = () => {
 
 export default function ChatUI() {
   const { i18n, t } = useLingui()
-  const { chatInstance, miniAppApprovalQueue, awaitingSyncedMessages } = useCurrentChatSession()
+  const { chatInstance, miniAppApprovalQueue, skillChangeQueue, awaitingSyncedMessages } = useCurrentChatSession()
   const modelNeedsSetup = useModelNeedsSetup()
 
   // ChatUI only needs the structural "are there any messages" signal (to switch
@@ -212,6 +213,8 @@ export default function ChatUI() {
             </AnimatePresence>
             <div className="w-full max-w-[696px] min-w-[268px]">
               <PermissionDialogHost />
+              {/* The head of the queue is on screen; the rest wait their turn. */}
+              {skillChangeQueue[0] && <SkillChangePrompt pending={skillChangeQueue[0]} />}
               {/* Mini App code is kept out of the chat bundle: `ChatUI` is on the
                   landing path, and a static import put the approval prompt —
                   and everything it reaches — into the entry chunk for every

@@ -1,0 +1,45 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+import { useChatStore } from '@/chats/chat-store'
+import type { PendingSkillChange, SkillChange, SkillChangeOutcome } from './skill-change'
+
+/**
+ * How long an unanswered confirmation waits before denying itself. The pending
+ * tool call holds the model's turn open, so a prompt nobody answers must end.
+ */
+export const skillChangeTimeoutMs = 120_000
+
+/**
+ * Block until the user confirms a skill edit, denying on a deadline.
+ *
+ * Always settles, and says how: `denied` when the user refuses, `expired` when
+ * the deadline passes, `unavailable` when the chat has no live session to ask.
+ * Answered exactly once: a second answer to a settled request is dropped, and
+ * the queue entry removed is the one the answer was given for.
+ *
+ * @param chatThreadId - the chat that provoked the edit, also its chat-store session key
+ * @param change - the edit to show the user
+ */
+export const requestSkillChange = (chatThreadId: string, change: SkillChange): Promise<SkillChangeOutcome> =>
+  new Promise<SkillChangeOutcome>((resolve) => {
+    let settled = false
+
+    const settle = (outcome: SkillChangeOutcome) => {
+      if (settled) {
+        return
+      }
+      settled = true
+      clearTimeout(timer)
+      useChatStore.getState().dequeueSkillChange(chatThreadId, pending)
+      resolve(outcome)
+    }
+
+    const timer = setTimeout(() => settle('expired'), skillChangeTimeoutMs)
+    const pending: PendingSkillChange = { change, decide: settle }
+
+    if (!useChatStore.getState().enqueueSkillChange(chatThreadId, pending)) {
+      settle('unavailable')
+    }
+  })

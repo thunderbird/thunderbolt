@@ -302,7 +302,8 @@ afterwards, which is why the locale is part of the cache key.
 **`link-preview`** renders instantly from search-result metadata when the tag carries a `source` index, and
 fetches metadata otherwise. The thumbnail is a separate `POST /v1/preview/image`, and only when that same
 Cloud gate allows the metadata fetch. The card shows those bytes from a `blob:` URL, so the webview's image
-policy never has to allow the publisher. Any other selection keeps the publisher URL on the card.
+policy never has to allow the publisher. Desktop and mobile load any other thumbnail on the device, also
+as a `blob:` URL. The browser keeps the publisher URL, which an image tag can load.
 
 **`map`** takes a GeoJSON `FeatureCollection` as a JSON string, refined in `schema.ts` through
 `parseFeatureCollection` so a malformed collection fails validation instead of rendering an empty map. Points,
@@ -513,8 +514,8 @@ One standing exception:
 Preview thumbnails go through the backend on that same Cloud gate. `POST /v1/preview/image` fetches the
 bytes with the same SSRF-safe client as the metadata route, and the card displays a `blob:` URL. A
 private-search source still skips the request (`allowRemoteImages: false`). A selected connection, a
-signed-out session, or disabled Cloud integrations leaves the publisher URL on the card and does not send
-it to the server.
+signed-out session, or disabled Cloud integrations does not send the address to the server. Desktop and
+mobile then load the bytes themselves; the browser leaves the publisher URL on the card.
 
 ### Other Backend Routes
 

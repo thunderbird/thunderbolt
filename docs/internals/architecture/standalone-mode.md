@@ -139,11 +139,13 @@ before JSON parsing, with a 30-second deadline covering headers and body reads.
 Search results and extracted pages enter
 the normal citation/source collector and tool budget. Standalone link previews
 use collected source metadata or a hostname fallback without an unsolicited page
-request. Collected thumbnails stay on the device: the card uses the publisher URL
-and does not POST it to `/v1/preview/image`. That request runs only for the Cloud
-or auto selection already allowed to fetch preview metadata. Sending the image
-address for a connection the user picked would tell the server which pages the
-search returned.
+request. Collected thumbnails stay off Thunderbolt's servers. Desktop and mobile
+load the image bytes themselves and show a `blob:` URL, because the webview cannot
+put the publisher address in an image tag. The browser leaves that address on the
+card. Neither path POSTs it to `/v1/preview/image`. That request runs only for the
+Cloud or auto selection already allowed to fetch preview metadata. Sending the
+image address for a connection the user picked would tell the server which pages
+the search returned.
 
 New Tinfoil sources also persist a passive-image restriction in their citation
 metadata. Citation cards and previews show local placeholders instead of fetching

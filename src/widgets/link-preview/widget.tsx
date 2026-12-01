@@ -14,8 +14,10 @@ import { useSettings } from '@/hooks/use-settings'
 import { useQuery } from '@tanstack/react-query'
 import { hasProAccess } from '@/integrations/thunderbolt-pro/utils'
 import { findSourceByIndex } from '@/lib/source-utils'
+import { isTauri } from '@/lib/platform'
 import { useSearchProviderStore } from '@/stores/search-provider-store'
 import { useEffect, useState } from 'react'
+import { loadDevicePreviewImage } from './device-image'
 import type { LinkPreviewData } from '@/integrations/thunderbolt-pro/schemas'
 import type { SourceMetadata } from '@/types/source'
 import { LinkPreview } from './display'
@@ -62,39 +64,46 @@ const useCloudLinkPreview = (): boolean => {
 }
 
 /**
- * Load a preview image through the backend and expose it as a blob URL.
- * The request uses the same Cloud gate as preview metadata, so a connection the user
- * picked to stay off Cloud never sends the image address to the server. That card keeps
- * the publisher URL. A missing or unsafe URL, and a failed fetch, leave the placeholder.
- * The object URL is revoked when the bytes change or the card unmounts.
+ * Load a preview image and expose it as a blob URL.
+ * Cloud previews come from the backend, under the same gate as preview metadata.
+ * On desktop and mobile, every other card loads the bytes on the device: the webview
+ * blocks a publisher URL in an image tag, and the address is not sent to Thunderbolt.
+ * The browser keeps the publisher URL, which an image tag can load. A missing or unsafe
+ * URL, and a failed fetch, leave the placeholder. The object URL is revoked when the
+ * bytes change or the card unmounts.
  */
 const useProxiedPreviewImage = (remoteUrl: string | null): string | null => {
   const httpClient = useHttpClient()
   const useCloudPreview = useCloudLinkPreview()
   const safeUrl = publicWebMediaUrl(remoteUrl)
+  const onDevice = !useCloudPreview && isTauri()
   const { data: blob } = useQuery({
-    queryKey: ['link-preview-image', safeUrl],
-    enabled: useCloudPreview && safeUrl !== null,
+    queryKey: ['link-preview-image', onDevice ? 'device' : 'cloud', safeUrl],
+    enabled: safeUrl !== null && (useCloudPreview || onDevice),
     retry: false,
     staleTime: 10 * 60 * 1000,
     queryFn: () => {
       if (!safeUrl) {
         throw new Error('Missing preview image URL')
       }
-      return fetchPreviewImage(safeUrl, httpClient)
+      if (useCloudPreview) {
+        return fetchPreviewImage(safeUrl, httpClient)
+      }
+      return loadDevicePreviewImage(safeUrl)
     },
   })
   const [src, setSrc] = useState<string | null>(null)
+  const showBlob = useCloudPreview || onDevice
   useEffect(() => {
-    if (!useCloudPreview || !blob) {
+    if (!showBlob || !blob) {
       setSrc(null)
       return
     }
     const objectUrl = URL.createObjectURL(blob)
     setSrc(objectUrl)
     return () => URL.revokeObjectURL(objectUrl)
-  }, [blob, useCloudPreview])
-  if (!useCloudPreview) {
+  }, [blob, showBlob])
+  if (!showBlob) {
     return safeUrl
   }
   return src

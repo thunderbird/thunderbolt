@@ -1,0 +1,46 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+import { describe, expect, it } from 'bun:test'
+import { loadDevicePreviewImage } from './device-image'
+
+const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
+describe('loadDevicePreviewImage', () => {
+  it('follows a public redirect and accepts a JPEG labeled image/jpg', async () => {
+    const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xd9])
+    const seen: string[] = []
+    const blob = await loadDevicePreviewImage('https://example.com/photo', async (url) => {
+      seen.push(url)
+      if (url.endsWith('/photo')) {
+        return new Response(null, { status: 302, headers: { location: 'https://cdn.example.com/photo.jpg' } })
+      }
+      return new Response(jpeg, { headers: { 'content-type': 'image/jpg' } })
+    })
+
+    expect(seen).toEqual(['https://example.com/photo', 'https://cdn.example.com/photo.jpg'])
+    expect(blob.type).toBe('image/jpeg')
+  })
+
+  it('refuses an HTML body and a private redirect', async () => {
+    await expect(
+      loadDevicePreviewImage('https://example.com/photo', async () => new Response('<html>', { status: 200 })),
+    ).rejects.toThrow('Preview image unavailable')
+
+    await expect(
+      loadDevicePreviewImage(
+        'https://example.com/photo',
+        async () => new Response(null, { status: 302, headers: { location: 'http://127.0.0.1/secret.png' } }),
+      ),
+    ).rejects.toThrow('Preview image unavailable')
+  })
+
+  it('sniffs a PNG when the server omits a type', async () => {
+    const blob = await loadDevicePreviewImage(
+      'https://example.com/photo',
+      async () => new Response(png, { headers: { 'content-type': 'application/octet-stream' } }),
+    )
+    expect(blob.type).toBe('image/png')
+  })
+})

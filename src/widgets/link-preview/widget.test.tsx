@@ -12,6 +12,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { useSearchProviderStore } from '@/stores/search-provider-store'
 import { clearAuthToken, getAuthToken, setAuthToken } from '@/lib/auth-token'
+import * as nativeFetchModule from '@/lib/native-fetch'
+import * as platform from '@/lib/platform'
 import { createClient, type HttpClient } from '@/lib/http'
 import { createRecordingClient } from '@/test-utils/http-client'
 import { HttpClientProvider } from '@/contexts/http-client-context'
@@ -178,6 +180,34 @@ describe('LinkPreviewWidget', () => {
 
       expect(requests).toEqual([])
       expect(container.querySelector('img')?.getAttribute('src')).toBe('https://example.com/photo.jpg')
+    })
+
+    it('loads a connection image on the device without telling the backend', async () => {
+      useSearchProviderStore.getState().selectSearchConnection('own-connection')
+      const tauri = spyOn(platform, 'isTauri').mockReturnValue(true)
+      const device = spyOn(nativeFetchModule, 'nativeFetch').mockResolvedValue(
+        new Response(previewPng, { headers: { 'content-type': 'image/png' } }),
+      )
+      try {
+        const { client, requests } = createPreviewClient()
+        const { container } = renderWithProviders(
+          <LinkPreviewWidget
+            url="https://example.com/article"
+            source="1"
+            sourceMetadata={[makeSource({ image: 'https://example.com/photo.jpg' })]}
+            messageId="msg-1"
+          />,
+          client,
+        )
+        await settleQueries()
+
+        expect(requests).toEqual([])
+        expect(device.mock.calls[0]?.[0]).toBe('https://example.com/photo.jpg')
+        expect(container.querySelector('img')?.getAttribute('src')?.startsWith('blob:')).toBe(true)
+      } finally {
+        tauri.mockRestore()
+        device.mockRestore()
+      }
     })
 
     it('loads the preview image through the backend and shows the bytes', async () => {

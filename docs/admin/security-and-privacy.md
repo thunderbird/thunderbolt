@@ -130,7 +130,8 @@ Your server also fetches pages itself, with no user credential attached, to buil
 a link a user pastes or a model returns becomes a request from your infrastructure to that site.
 The preview image is fetched the same way, and only when the preview itself is allowed to use the
 server. The app shows those bytes from memory, so the device does not request the publisher. A user's
-own search connection keeps the thumbnail on the device.
+own search connection never sends the image address to your server. Desktop and mobile load that
+thumbnail themselves; the browser loads it directly from the publisher.
 
 > With debug transcript forwarding on, a user can share one thread at a time from the chat view,
 > after an explicit consent check. A shared transcript carries the whole conversation plus the user id

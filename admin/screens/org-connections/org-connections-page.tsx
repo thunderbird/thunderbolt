@@ -56,7 +56,7 @@ const activeListKey = (selectedId: string | null, isEditing: boolean) => {
  */
 export const OrgConnectionsPage = () => {
   const { i18n, t } = useLingui()
-  const { page, providers, servers, panel, removing, remove } = useOrgConnectionsPageState()
+  const { page, providers, servers, serverStatus, panel, removing, remove } = useOrgConnectionsPageState()
   const listError = providers.list.error ?? servers.list.error ?? providers.toggle.error ?? servers.toggle.error
 
   const renderPanel = (open: OrgConnectionsPanel | null) => {
@@ -127,8 +127,7 @@ export const OrgConnectionsPage = () => {
               enabled: server.enabled ? 1 : 0,
             }))}
             areServersReady={servers.list.isSuccess}
-            // Live status comes from the panel's test; the list has no connection of its own.
-            serverStatus={() => 'neutral'}
+            serverStatus={(server) => serverStatus(server.id)}
             definitions={orgProviderDefinitions}
             emptyDescription={t`Add model providers and MCP servers for every member of your organization.`}
             activeKey={activeListKey(page.selectedId, page.isEditing)}

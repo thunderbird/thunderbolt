@@ -122,6 +122,9 @@ describe('ChatModelPicker', () => {
 
   afterEach(async () => {
     cleanup()
+    // The client outlives each test, and fake timers never run its gcTime sweep: without this, one
+    // test's cached `org-policies` (personal models off) hides Add Model in whichever test runs next.
+    QueryWrapper.queryClient.clear()
     resetStore()
     restoreViewport()
     await resetTestDatabase()

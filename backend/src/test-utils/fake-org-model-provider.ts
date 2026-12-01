@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 /** One call an org model made, as the provider saw it. */
-export type FakeOrgModelCall = {
+type FakeOrgModelCall = {
   host: string
   path: string
   method: string
@@ -35,8 +35,11 @@ export type FakeOrgModelMode =
 
 const sse = (lines: string[]) => lines.map((line) => `${line}\n\n`).join('')
 
+/** The model id the fake names in every streamed event, as a provider names its own. */
+export const fakeUpstreamModelName = 'fake-upstream-model-name'
+
 const openAiChunk = (delta: object, finish: string | null) =>
-  `data: ${JSON.stringify({ id: 'c1', object: 'chat.completion.chunk', created: 1, model: 'm', choices: [{ index: 0, delta, finish_reason: finish }] })}`
+  `data: ${JSON.stringify({ id: 'c1', object: 'chat.completion.chunk', created: 1, model: fakeUpstreamModelName, choices: [{ index: 0, delta, finish_reason: finish }] })}`
 
 const anthropicEvent = (data: { type: string } & Record<string, unknown>) =>
   `event: ${data.type}\ndata: ${JSON.stringify(data)}`
@@ -47,7 +50,7 @@ const anthropicStart = anthropicEvent({
     id: 'msg_1',
     type: 'message',
     role: 'assistant',
-    model: 'm',
+    model: fakeUpstreamModelName,
     content: [],
     stop_reason: null,
     stop_sequence: null,

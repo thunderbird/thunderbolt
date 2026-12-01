@@ -5,6 +5,7 @@
 import { maxAgentSteps } from '@/hosted-agent/limits'
 import type { PublicMiniApp } from '@shared/mini-app-registry'
 import { parseBranding, resolveAppName, type Branding } from '@shared/branding'
+import { orgDeploymentUrls, orgProviderDefaultUrls } from '@shared/org-connections'
 import { z } from 'zod'
 import { httpUrlMessage, isHttpUrl, loopbackOrigin } from '@shared/url'
 
@@ -99,13 +100,13 @@ const settingsSchema = z
     // API Keys
     fireworksApiKey: z.string().default(''),
     anthropicApiKey: z.string().default(''),
-    anthropicBaseUrl: z.string().default('https://api.anthropic.com'),
+    anthropicBaseUrl: z.string().default(orgProviderDefaultUrls.anthropic),
     resendMonitoringApiKey: z.string().default(''),
     exaApiKey: z.string().default(''),
     tinfoilApiKey: z.string().default(''),
     // Include the `/v1` API prefix — Tinfoil's OpenAI-compatible endpoints live
     // under `/v1/chat/completions`, `/v1/models`, etc.
-    tinfoilEnclaveUrl: z.string().default('https://inference.tinfoil.sh/v1'),
+    tinfoilEnclaveUrl: z.string().default(orgDeploymentUrls.tinfoil),
 
     // Health Check Configuration
     monitoringToken: z.string().default(''),
@@ -570,11 +571,11 @@ const parseSettings = (): Settings => {
   const env = {
     fireworksApiKey: process.env.FIREWORKS_API_KEY || '',
     anthropicApiKey: process.env.ANTHROPIC_API_KEY || '',
-    anthropicBaseUrl: process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com',
+    anthropicBaseUrl: process.env.ANTHROPIC_BASE_URL || orgProviderDefaultUrls.anthropic,
     resendMonitoringApiKey: process.env.RESEND_MONITORING_API_KEY || '',
     exaApiKey: process.env.EXA_API_KEY || '',
     tinfoilApiKey: process.env.TINFOIL_API_KEY || '',
-    tinfoilEnclaveUrl: process.env.TINFOIL_ENCLAVE_URL || 'https://inference.tinfoil.sh/v1',
+    tinfoilEnclaveUrl: process.env.TINFOIL_ENCLAVE_URL || orgDeploymentUrls.tinfoil,
     monitoringToken: process.env.MONITORING_TOKEN || '',
     integrationOAuthAllowPublic: process.env.INTEGRATION_OAUTH_ALLOW_PUBLIC === 'true',
     googleClientId: process.env.GOOGLE_CLIENT_ID || '',

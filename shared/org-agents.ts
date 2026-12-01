@@ -50,6 +50,13 @@ export type MemberOrgAgent = {
   type: OrgAgentType
 }
 
+/** What a deployment (Haystack pipeline) agent stores in `org_agent.config`. */
+export type OrgDeploymentAgentConfig = {
+  pipelineName: string
+  pipelineId: string
+  supportedContent: { text: boolean; files: boolean }
+}
+
 // Admin API, `/v1/admin/org-agents`
 
 /** A group an agent is granted to, as the admin sends it: a local group, or a SCIM group by its id. */

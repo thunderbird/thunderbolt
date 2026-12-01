@@ -45,16 +45,37 @@ export class OrgSecretNotFoundError extends Error {
 // non-ASCII key's length counts differently in JavaScript and Postgres.
 const keyCharacters = /^[\x21-\x7e]+$/
 
+/** The key rules `value` breaks: too short, or a character outside printable ASCII. Empty when it passes. */
+export const orgSecretRuleViolations = (value: string): ('key_length' | 'key_characters')[] => [
+  ...(value.length < orgSecretMinLength ? (['key_length'] as const) : []),
+  ...(keyCharacters.test(value) ? [] : (['key_characters'] as const)),
+]
+
 /** The trimmed key, or a 422 `ORG_SECRET_INVALID` that never quotes it. */
 const parseOrgSecretValue = (raw: string) => {
   const value = raw.trim()
-  if (value.length < orgSecretMinLength || !keyCharacters.test(value)) {
+  if (orgSecretRuleViolations(value).length > 0) {
     throw new APIError('UNPROCESSABLE_ENTITY', {
       code: 'ORG_SECRET_INVALID',
       message: `The key must be at least ${orgSecretMinLength} printable characters, with no spaces`,
     })
   }
   return value
+}
+
+/** The last 4 characters of a key, counted by code points as Postgres `length()` counts them. */
+export const lastFour = (value: string) => [...value].slice(-4).join('')
+
+/**
+ * Store a key read from the deployment's env, bound to `url` exactly as given, with no key or URL
+ * rules: the deployment already uses both. Runs in the caller's transaction and returns the secret id.
+ */
+export const importOrgSecret = async (tx: SecretWriter, { value, url }: { value: string; url: string }) => {
+  const id = crypto.randomUUID()
+  await tx
+    .insert(orgSecret)
+    .values({ id, orgId: getCurrentOrganizationId(), value, last4: lastFour(value), boundUrl: url, createdBy: null })
+  return id
 }
 
 /**
@@ -67,7 +88,7 @@ export const putOrgSecret = async (
   input: { secretId: string | null; value: string; url: string; actorId: string },
 ): Promise<string> => {
   const value = parseOrgSecretValue(input.value)
-  const fields = { value, last4: value.slice(-4), boundUrl: validateOrgUrl(input.url) }
+  const fields = { value, last4: lastFour(value), boundUrl: validateOrgUrl(input.url) }
   const orgId = getCurrentOrganizationId()
   if (input.secretId) {
     const updated = await tx

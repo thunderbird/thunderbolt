@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { afterEach, describe, expect, it } from 'bun:test'
-import { isLocalDevelopmentUrl, isSameOrgUrl, type OrgUrlScheme, validateOrgUrl } from './url'
+import { isLocalDevelopmentUrl, isSameOrgUrl, isStoredOrgUrl, type OrgUrlScheme, validateOrgUrl } from './url'
 
 /** What `validateOrgUrl` threw, or null. */
 const thrownBy = (raw: string, schemes?: OrgUrlScheme[]) => {
@@ -94,5 +94,19 @@ describe('isLocalDevelopmentUrl', () => {
     expect(isLocalDevelopmentUrl('http://llm.example.com')).toBe(false)
     process.env.NODE_ENV = 'production'
     expect(isLocalDevelopmentUrl('http://localhost:9878')).toBe(false)
+  })
+})
+
+describe('isStoredOrgUrl', () => {
+  it('matches the stored string by its exact parse, a plain-http one included', () => {
+    expect(isStoredOrgUrl('http://llm.internal:8080', 'http://llm.internal:8080/')).toBe(true)
+    expect(isStoredOrgUrl(' http://llm.internal:8080/ ', 'http://llm.internal:8080/')).toBe(true)
+    expect(isStoredOrgUrl('http://llm.internal:9090/', 'http://llm.internal:8080/')).toBe(false)
+  })
+
+  it('falls back to isSameOrgUrl for secure URLs, trailing slashes aside', () => {
+    expect(isStoredOrgUrl('https://api.example.com/v1/', 'https://api.example.com/v1')).toBe(true)
+    expect(isStoredOrgUrl('https://other.example.com/v1', 'https://api.example.com/v1')).toBe(false)
+    expect(isStoredOrgUrl('not a url', 'https://api.example.com/v1')).toBe(false)
   })
 })

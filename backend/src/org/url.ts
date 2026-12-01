@@ -71,3 +71,10 @@ export const isSameOrgUrl = (a: string, b: string) => {
     return false
   }
 }
+
+/**
+ * Whether `url` names the stored URL `storedUrl`: its exact parse first, which also matches a plain-http URL a
+ * deployment connection was imported with (one `isSameOrgUrl` never matches), then `isSameOrgUrl`.
+ */
+export const isStoredOrgUrl = (url: string, storedUrl: string) =>
+  (URL.canParse(url.trim()) && new URL(url.trim()).href === storedUrl) || isSameOrgUrl(url, storedUrl)

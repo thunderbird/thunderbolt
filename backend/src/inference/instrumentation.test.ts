@@ -11,12 +11,8 @@ import { mockAuth } from '@/test-utils/mock-auth'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { Elysia } from 'elysia'
-import {
-  clearInferenceClientCache,
-  type InferenceLogger,
-  type InferenceProxyLatencyLog,
-  type InferenceUpstreamAttemptLog,
-} from './client'
+import { seedDeploymentConnection } from '@/test-utils/deployment-connections'
+import { type InferenceLogger, type InferenceProxyLatencyLog, type InferenceUpstreamAttemptLog } from './client'
 import { createInferenceRoutes } from './routes'
 
 type TestDatabase = Awaited<ReturnType<typeof createTestDb>>['db']
@@ -28,7 +24,6 @@ const successfulStream =
   'data: [DONE]\n\n'
 
 describe('inference attempt instrumentation', () => {
-  let originalAnthropicApiKey: string | undefined
   let originalPostHogApiKey: string | undefined
   let database: TestDatabase
   let cleanup: () => Promise<void>
@@ -44,28 +39,21 @@ describe('inference attempt instrumentation', () => {
       emailVerified: true,
       isAnonymous: false,
     })
-    originalAnthropicApiKey = process.env.ANTHROPIC_API_KEY
+    // Through the default reader: the key is the stored connection's.
+    await seedDeploymentConnection(database, { provider: 'anthropic', key: 'test-anthropic-key' })
     originalPostHogApiKey = process.env.POSTHOG_API_KEY
-    process.env.ANTHROPIC_API_KEY = 'test-anthropic-key'
     delete process.env.POSTHOG_API_KEY
     clearSettingsCache()
-    clearInferenceClientCache()
     clearPostHogClient()
   })
 
   afterEach(async () => {
-    if (originalAnthropicApiKey === undefined) {
-      delete process.env.ANTHROPIC_API_KEY
-    } else {
-      process.env.ANTHROPIC_API_KEY = originalAnthropicApiKey
-    }
     if (originalPostHogApiKey === undefined) {
       delete process.env.POSTHOG_API_KEY
     } else {
       process.env.POSTHOG_API_KEY = originalPostHogApiKey
     }
     clearSettingsCache()
-    clearInferenceClientCache()
     clearPostHogClient()
     await cleanup()
   })

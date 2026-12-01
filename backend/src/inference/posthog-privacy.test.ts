@@ -15,7 +15,8 @@ import { afterEach, beforeEach, describe, expect, it, jest } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { Elysia } from 'elysia'
 import type { PostHog } from 'posthog-node'
-import { clearInferenceClientCache, getAnthropicMessagesClient, getInferenceClient } from './client'
+import { connectionsFrom } from '@/test-utils/deployment-connections'
+import { getAnthropicMessagesClient, getInferenceClient } from './client'
 import { createInferenceRoutes } from './routes'
 
 type PostHogEvent = {
@@ -57,6 +58,11 @@ const parsePostHogRequestBody = (body: string): PostHogRequestBody | null => {
  * Integration tests to verify PostHog privacy mode works correctly
  * with real inference client creation
  */
+const connections = connectionsFrom({
+  anthropic: { key: 'test-anthropic-key' },
+  fireworks: { key: 'test-provider-key' },
+})
+
 describe('Inference Routes - PostHog Privacy Integration', () => {
   let capturedFetches: FetchCall[] = []
   let mockFetch: typeof fetch
@@ -75,8 +81,6 @@ describe('Inference Routes - PostHog Privacy Integration', () => {
     originalEnv = {
       POSTHOG_API_KEY: process.env.POSTHOG_API_KEY,
       POSTHOG_HOST: process.env.POSTHOG_HOST,
-      ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
-      FIREWORKS_API_KEY: process.env.FIREWORKS_API_KEY,
     }
 
     capturedFetches = []
@@ -133,7 +137,6 @@ describe('Inference Routes - PostHog Privacy Integration', () => {
       await Promise.all([...posthogClients].map((client) => client.shutdown(100)))
     } finally {
       posthogClients.clear()
-      clearInferenceClientCache()
       clearPostHogClient()
       for (const [key, value] of Object.entries(originalEnv)) {
         if (value === undefined) {
@@ -170,54 +173,47 @@ describe('Inference Routes - PostHog Privacy Integration', () => {
   })
 
   describe('Inference client with PostHog wrapper', () => {
-    it.each([
-      ['anthropic', 'ANTHROPIC_API_KEY'],
-      ['fireworks', 'FIREWORKS_API_KEY'],
-    ] as const)('keeps an owned PostHog client out of the %s provider cache', (provider, apiKeyName) => {
-      process.env[apiKeyName] = 'test-provider-key'
-      delete process.env.POSTHOG_API_KEY
-      clearSettingsCache()
-      clearInferenceClientCache()
-      const cachedClient = getInferenceClient(provider).client
+    it.each(['anthropic', 'fireworks'] as const)(
+      'builds a %s client per request, wrapped only when PostHog is configured',
+      async (provider) => {
+        delete process.env.POSTHOG_API_KEY
+        clearSettingsCache()
+        const plainClient = (await getInferenceClient(provider, connections)).client
+        expect(plainClient.constructor.name).toBe('OpenAI')
+        expect((await getInferenceClient(provider, connections)).client).not.toBe(plainClient)
 
+        process.env.POSTHOG_API_KEY = 'test-key'
+        clearSettingsCache()
+        const posthogClient = createTestPostHogClient(mockFetch)
+        const injectedClient = (await getInferenceClient(provider, connections, { posthogClient })).client
+        expect(injectedClient.constructor.name).toBe('PostHogOpenAI')
+      },
+    )
+
+    it('should create PostHogOpenAI client when PostHog is configured', async () => {
       process.env.POSTHOG_API_KEY = 'test-key'
-      clearSettingsCache()
-      const posthogClient = createTestPostHogClient(mockFetch)
-      const injectedClient = getInferenceClient(provider, { posthogClient }).client
-
-      expect(injectedClient.constructor.name).toBe('PostHogOpenAI')
-      expect(injectedClient).not.toBe(cachedClient)
-      expect(getInferenceClient(provider).client).toBe(cachedClient)
-    })
-
-    it('should create PostHogOpenAI client when PostHog is configured', () => {
-      process.env.POSTHOG_API_KEY = 'test-key'
-      process.env.ANTHROPIC_API_KEY = 'test-anthropic-key'
 
       // Clear caches so new env vars are picked up
       clearSettingsCache()
-      clearInferenceClientCache()
       clearPostHogClient()
 
       const posthogClient = createTestPostHogClient(mockFetch)
-      const { client } = getInferenceClient('anthropic', { fetchFn: mockFetch, posthogClient })
+      const { client } = await getInferenceClient('anthropic', connections, { fetchFn: mockFetch, posthogClient })
 
       // Verify it's a PostHog-wrapped client
       expect(client.constructor.name).toBe('PostHogOpenAI')
     })
 
-    it('should handle client creation even without PostHog configuration', () => {
+    it('should handle client creation even without PostHog configuration', async () => {
       // Note: In this test environment, PostHog might be cached from previous tests
       // The important thing is that the client is created successfully
       delete process.env.POSTHOG_API_KEY
-      process.env.ANTHROPIC_API_KEY = 'test-anthropic-key'
 
       // Clear caches so new env vars are picked up
       clearSettingsCache()
-      clearInferenceClientCache()
       clearPostHogClient()
 
-      const { client } = getInferenceClient('anthropic', { fetchFn: mockFetch })
+      const { client } = await getInferenceClient('anthropic', connections, { fetchFn: mockFetch })
 
       // Verify client exists and is functional
       expect(client).toBeDefined()
@@ -240,9 +236,7 @@ describe('Inference Routes - PostHog Privacy Integration', () => {
         })
         process.env.POSTHOG_API_KEY = 'test-key'
         process.env.POSTHOG_HOST = 'https://us.i.posthog.com'
-        process.env.ANTHROPIC_API_KEY = 'test-anthropic-key'
         clearSettingsCache()
-        clearInferenceClientCache()
         clearPostHogClient()
 
         const secretPrompt = 'ROUTE_POSTHOG_SECRET_PROMPT'
@@ -325,8 +319,11 @@ describe('Inference Routes - PostHog Privacy Integration', () => {
           { preconnect: () => undefined },
         )
         const posthogClient = createTestPostHogClient(routeFetch)
-        const inferenceClient = getInferenceClient('anthropic', { fetchFn: routeFetch, posthogClient })
-        const messagesClient = getAnthropicMessagesClient({ fetchFn: routeFetch })
+        const inferenceClient = await getInferenceClient('anthropic', connections, {
+          fetchFn: routeFetch,
+          posthogClient,
+        })
+        const messagesClient = await getAnthropicMessagesClient(connections, { fetchFn: routeFetch })
 
         try {
           const app = new Elysia().use(
@@ -442,16 +439,14 @@ describe('Inference Routes - PostHog Privacy Integration', () => {
     it('should not send conversation content to PostHog when making completions', async () => {
       process.env.POSTHOG_API_KEY = 'test-key'
       process.env.POSTHOG_HOST = 'https://us.i.posthog.com'
-      process.env.ANTHROPIC_API_KEY = 'test-anthropic-key'
 
       // Clear caches so new env vars are picked up
       clearSettingsCache()
-      clearInferenceClientCache()
       clearPostHogClient()
 
       // Get the wrapped client with injected mock fetch
       const posthogClient = createTestPostHogClient(mockFetch)
-      const { client } = getInferenceClient('anthropic', { fetchFn: mockFetch, posthogClient })
+      const { client } = await getInferenceClient('anthropic', connections, { fetchFn: mockFetch, posthogClient })
 
       // Make a completion with sensitive data
       const completion = await (client as PostHogOpenAI).chat.completions.create({
@@ -507,15 +502,13 @@ describe('Inference Routes - PostHog Privacy Integration', () => {
 
     it('should verify privacy mode prevents content leakage in batch operations', async () => {
       process.env.POSTHOG_API_KEY = 'test-key'
-      process.env.ANTHROPIC_API_KEY = 'test-anthropic-key'
 
       // Clear caches so new env vars are picked up
       clearSettingsCache()
-      clearInferenceClientCache()
       clearPostHogClient()
 
       const posthogClient = createTestPostHogClient(mockFetch)
-      const { client } = getInferenceClient('anthropic', { fetchFn: mockFetch, posthogClient })
+      const { client } = await getInferenceClient('anthropic', connections, { fetchFn: mockFetch, posthogClient })
 
       // Make multiple completions
       const conversations = [

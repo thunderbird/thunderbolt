@@ -10,6 +10,7 @@ import { session as sessionTable, user, waitlist } from '@/db/schema'
 import { createApp } from '@/index'
 import { eq } from 'drizzle-orm'
 import type { db as DbType } from '@/db/client'
+import type { DeploymentConnectionReader } from '@/org/deployment-connections'
 import type { DnsLookup } from '@/utils/url-validation'
 import { createTestChallenge } from './otp-challenge'
 import { createTestDb } from './db'
@@ -66,6 +67,7 @@ export const createTestApp = async (
      *  provided, the caller owns the instance lifecycle (close in afterAll) and
      *  `cleanup` here is a no-op. */
     database?: typeof DbType
+    deploymentConnections?: DeploymentConnectionReader
   } = {},
 ): Promise<TestAppHandle> => {
   const { db, cleanup: cleanupDb } = options.database
@@ -93,6 +95,7 @@ export const createTestApp = async (
     proxyObservability: options.proxyObservability,
     dnsLookup: options.dnsLookup ?? e2eDnsLookup,
     searchExaClient: options.searchExaClient,
+    deploymentConnections: options.deploymentConnections,
   })
 
   await auth.api.sendVerificationOTP({ body: { email, type: 'sign-in' } })

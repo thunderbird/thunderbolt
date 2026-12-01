@@ -2,7 +2,9 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { getSettings, type Settings } from '@/config/settings'
+import type { DeploymentConnection, DeploymentConnectionReader } from '@/org/deployment-connections'
+import { deploymentProviders } from '@/org/deployment-providers'
+import { anthropicEnvDefaultsOff, openAIEnvDefaultsOff, withWireHeaders } from '@/org/model-upstream'
 import { getPostHogClient, isPostHogConfigured } from '@/posthog/client'
 import { elapsedMs } from '@/utils/timing'
 import Anthropic from '@anthropic-ai/sdk'
@@ -234,131 +236,83 @@ export const createInferenceFetch = ({
  * Derive the `/v1` endpoint from the Anthropic API root. It serves both the OpenAI-compatible API and the
  * native Messages API the AI SDK provider calls.
  */
-export const getAnthropicV1BaseUrl = (root: string): string => `${root.replace(/\/$/, '')}/v1/`
+const getAnthropicV1BaseUrl = (root: string): string => `${root.replace(/\/$/, '')}/v1/`
 
 /** A managed provider called directly with the deployment's own key; tinfoil goes through its enclave instead. */
 export type ManagedDirectProvider = Exclude<InferenceProvider, 'tinfoil'>
-type ManagedProviderSettings = Pick<Settings, 'anthropicApiKey' | 'anthropicBaseUrl' | 'fireworksApiKey'>
 
-const managedProviderEndpoints = {
-  anthropic: (settings) => ({
-    name: 'Anthropic',
-    envVar: 'ANTHROPIC_API_KEY',
-    apiKey: settings.anthropicApiKey,
-    baseURL: getAnthropicV1BaseUrl(settings.anthropicBaseUrl),
-  }),
-  fireworks: (settings) => ({
-    name: 'Fireworks',
-    envVar: 'FIREWORKS_API_KEY',
-    apiKey: settings.fireworksApiKey,
-    baseURL: 'https://api.fireworks.ai/inference/v1',
-  }),
-} satisfies Record<
-  ManagedDirectProvider,
-  (settings: ManagedProviderSettings) => { name: string; envVar: string; apiKey: string; baseURL: string }
->
+/** The OpenAI-compatible API root of a managed provider, from its connection's stored URL. */
+export const managedProviderBaseUrl = (provider: ManagedDirectProvider, url: string) =>
+  provider === 'anthropic' ? getAnthropicV1BaseUrl(url) : url
 
 /**
- * Key, `/v1` API root and instrumented fetch for one managed provider. The OpenAI SDK constructor and
- * `createAnthropic` take this shape as-is, and `createOpenAICompatible` takes it alongside its own provider
- * options (`name`, `includeUsage`, `convertUsage`), so every SDK client of a managed provider shares the per-call telemetry of
- * {@link createInferenceFetch} and the `fetchFn` seam. Throws when the provider's key is unset, so a caller that
- * builds its client at startup fails the boot rather than the first request.
+ * Key, `/v1` API root and instrumented fetch for one managed provider, from its deployment connection. The OpenAI
+ * SDK constructor and `createAnthropic` take this shape as-is, and `createOpenAICompatible` takes it alongside its
+ * own provider options (`name`, `includeUsage`, `convertUsage`), so every SDK client of a managed provider shares
+ * the per-call telemetry of {@link createInferenceFetch} and the `fetchFn` seam.
  */
 export const createManagedProviderConnection = (
   provider: ManagedDirectProvider,
-  settings: ManagedProviderSettings,
+  connection: DeploymentConnection,
   { fetchFn, logger, nowFn, source }: InferenceClientOptions = {},
-) => {
-  const { name, envVar, apiKey, baseURL } = managedProviderEndpoints[provider](settings)
-  if (!apiKey) {
-    throw new Error(`${name} API key not configured: set ${envVar}`)
+) => ({
+  apiKey: connection.key,
+  baseURL: managedProviderBaseUrl(provider, connection.url),
+  fetch: createInferenceFetch({ provider, fetchFn, logger, nowFn, source }),
+})
+
+/** The provider's deployment connection, or a "not configured" error when it is off, removed or has no key. */
+const requireConnection = async (connections: DeploymentConnectionReader, provider: ManagedDirectProvider) => {
+  const connection = await connections(provider)
+  if (!connection) {
+    throw new Error(
+      `${deploymentProviders[provider].name} is not configured: its deployment connection is off or has no key`,
+    )
   }
-  return { apiKey, baseURL, fetch: createInferenceFetch({ provider, fetchFn, logger, nowFn, source }) }
+  return connection
 }
 
-/** Lazily initialized OpenAI-compatible clients, one per provider. */
-const openAICompatibleClients = new Map<ManagedDirectProvider, OpenAI | PostHogOpenAI>()
-let anthropicMessagesClient: Anthropic | null = null
-
 /**
- * Get the OpenAI-compatible client for a managed direct provider. Cached unless the caller injects its own
- * fetch or analytics client.
+ * The OpenAI-compatible client of a managed direct provider, built per request from its stored connection so a
+ * key an admin changes applies at once. OpenAI SDK defaults to 2 retries; changing maxRetries is a follow-up
+ * decision after collecting attempt data.
  */
-const getOpenAICompatibleClient = (
+export const getInferenceClient = async (
   provider: ManagedDirectProvider,
+  connections: DeploymentConnectionReader,
   options: InferenceClientOptions = {},
-): OpenAI | PostHogOpenAI => {
+): Promise<InferenceClient> => {
   const { fetchFn, logger, nowFn, posthogClient } = options
-  const cacheable = !fetchFn && !posthogClient
-  const cached = cacheable ? openAICompatibleClients.get(provider) : undefined
-  if (cached) {
-    return cached
+  const connection = await requireConnection(connections, provider)
+  const managed = createManagedProviderConnection(provider, connection, { fetchFn, logger, nowFn })
+  // Only the wire's headers and the stored key go out, whatever the SDK took from the server's env.
+  const params = {
+    ...managed,
+    ...openAIEnvDefaultsOff,
+    fetch: withWireHeaders(managed.fetch, { wire: 'openai', key: connection.key }),
   }
-
-  // OpenAI SDK defaults to 2 retries; changing maxRetries is a follow-up decision after collecting attempt data.
-  const params = createManagedProviderConnection(provider, getSettings(), { fetchFn, logger, nowFn })
-
   const client = isPostHogConfigured()
-    ? new PostHogOpenAI({
-        ...params,
-        posthog: posthogClient ?? getPostHogClient(fetchFn),
-      })
+    ? new PostHogOpenAI({ ...params, posthog: posthogClient ?? getPostHogClient(fetchFn) })
     : new OpenAI(params)
-
-  if (cacheable) {
-    openAICompatibleClients.set(provider, client)
-  }
-
-  return client
+  return { client, provider }
 }
 
-/**
- * Get the native Anthropic Messages client used by cache-enabled managed models.
- */
-export const getAnthropicMessagesClient = (options: InferenceClientOptions = {}): Anthropic => {
-  const { fetchFn, logger, nowFn } = options
-  if (anthropicMessagesClient && !fetchFn) {
-    return anthropicMessagesClient
-  }
-
-  const settings = getSettings()
-  if (!settings.anthropicApiKey) {
-    throw new Error('Anthropic API key not configured')
-  }
-
-  const client = new Anthropic({
-    apiKey: settings.anthropicApiKey,
-    baseURL: settings.anthropicBaseUrl,
-    fetch: createInferenceFetch({ provider: 'anthropic', fetchFn, logger, nowFn }),
-  })
-
-  if (!fetchFn) {
-    anthropicMessagesClient = client
-  }
-  return client
-}
-
-/**
- * Get the appropriate inference client based on provider
- * Clients are lazily initialized and reused across requests
- */
-export const getInferenceClient = (
-  provider: ManagedDirectProvider,
+/** The native Anthropic Messages client used by cache-enabled managed models, built per request like the above. */
+export const getAnthropicMessagesClient = async (
+  connections: DeploymentConnectionReader,
   options: InferenceClientOptions = {},
-): InferenceClient => ({ client: getOpenAICompatibleClient(provider, options), provider })
-
-/**
- * Clear cached inference clients
- * Used for testing purposes to ensure test isolation
- */
-export const clearInferenceClientCache = () => {
-  openAICompatibleClients.clear()
-  anthropicMessagesClient = null
+): Promise<Anthropic> => {
+  const { fetchFn, logger, nowFn } = options
+  const connection = await requireConnection(connections, 'anthropic')
+  return new Anthropic({
+    apiKey: connection.key,
+    ...anthropicEnvDefaultsOff,
+    // The SDK appends `/v1/messages` to the API root, which is stored with a trailing slash.
+    baseURL: connection.url.replace(/\/+$/, ''),
+    // Only the wire's headers and the stored key go out, whatever the SDK took from the server's env.
+    fetch: withWireHeaders(createInferenceFetch({ provider: 'anthropic', fetchFn, logger, nowFn }), {
+      wire: 'anthropic',
+      key: connection.key,
+    }),
+  })
 }
-
-/**
- * Legacy export for backward compatibility
- * @deprecated Use getInferenceClient instead
- */
-export const getOpenAI = (options?: InferenceClientOptions) => getOpenAICompatibleClient('fireworks', options)

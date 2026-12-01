@@ -6,6 +6,7 @@ import type { BrandingAssets } from '@/branding/assets'
 import type { SearchExaClient } from '@/api/search'
 import type { Auth } from '@/auth/auth'
 import type { db } from '@/db/client'
+import type { DeploymentConnectionReader } from '@/org/deployment-connections'
 import type { ObservabilityRecorder } from '@/proxy/observability'
 import type { DnsLookup } from '@/utils/url-validation'
 import type { WaitlistEmailService } from '@/waitlist/routes'
@@ -40,4 +41,6 @@ export type AppDeps = {
   /** Branding fonts and logos served under `/config`. `startServer` passes the
    *  instance it downloaded with; without one, `createApp` serves none. */
   brandingAssets?: BrandingAssets
+  /** The deployment's provider connections. Default: read from `database` on every request. */
+  deploymentConnections?: DeploymentConnectionReader
 }

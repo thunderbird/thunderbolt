@@ -8,6 +8,7 @@ import { createApp } from '@/index'
 import { resolveManagedDirectRuntime } from '@/inference/managed-models'
 import { emailFrom } from '@/lib/resend'
 import { createTestDb } from '@/test-utils/db'
+import { connectionsFrom } from '@/test-utils/deployment-connections'
 import { createTestSettings } from '@/test-utils/settings'
 import { defaultModels } from '@shared/defaults/models'
 import { createHealthRoutes } from './health'
@@ -19,9 +20,9 @@ const settings = createTestSettings({
   monitoringToken: 'test-monitoring-token-012345678901',
   powersyncUrl: 'https://sync.example.com',
   resendMonitoringApiKey: 'test-resend-monitoring-key',
-  anthropicApiKey: 'anthropic-test-key',
-  tinfoilApiKey: 'tinfoil-test-key',
 })
+const keys = { anthropic: 'anthropic-test-key', tinfoil: 'tinfoil-test-key' }
+const deploymentConnections = connectionsFrom({ anthropic: { key: keys.anthropic }, tinfoil: { key: keys.tinfoil } })
 const headers = { Authorization: `Bearer ${settings.monitoringToken}` }
 /** Builds an authorized request to a deep health route. */
 const request = (route: string) => new Request(`http://localhost/health/${route}`, { headers })
@@ -57,6 +58,7 @@ describe('deep health', () => {
           throw new Error('database must not run')
         })
         const app = createHealthRoutes({
+          deploymentConnections,
           settings: { ...settings, monitoringToken: token },
           database: { execute, select, insert: database.insert.bind(database) },
           fetchFn: Object.assign(fetchFn, { preconnect: globalThis.fetch.preconnect }),
@@ -72,7 +74,7 @@ describe('deep health', () => {
   }
 
   it('queries the database', async () => {
-    const response = await createHealthRoutes({ settings, database }).handle(request('database'))
+    const response = await createHealthRoutes({ settings, database, deploymentConnections }).handle(request('database'))
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ status: 'ok' })
   })
@@ -88,13 +90,16 @@ describe('deep health', () => {
       select: database.select.bind(database),
       insert: database.insert.bind(database),
     }
-    const response = await createHealthRoutes({ settings, database: failingDatabase }).handle(request('database'))
+    const response = await createHealthRoutes({ settings, database: failingDatabase, deploymentConnections }).handle(
+      request('database'),
+    )
     expect(response.status).toBe(503)
     expect(await response.json()).toEqual({ status: 'failed', reason })
   })
 
   it('bounds the database wait when execute never settles', async () => {
     const response = await createHealthRoutes({
+      deploymentConnections,
       settings,
       database: {
         execute: new Proxy(database.execute, { apply: () => new Promise<never>(() => {}) }),
@@ -114,6 +119,7 @@ describe('deep health', () => {
       return new Response(null, { status: 200 })
     }
     const response = await createHealthRoutes({
+      deploymentConnections,
       settings: { ...settings, powersyncInternalUrl: 'http://powersync:8080' },
       database,
       fetchFn: Object.assign(fetchFn, { preconnect: globalThis.fetch.preconnect }),
@@ -129,6 +135,7 @@ describe('deep health', () => {
       return new Response(null, { status: 200 })
     }
     const response = await createHealthRoutes({
+      deploymentConnections,
       settings,
       database,
       fetchFn: Object.assign(fetchFn, { preconnect: globalThis.fetch.preconnect }),
@@ -148,6 +155,7 @@ describe('deep health', () => {
         })
       }
       const response = await createHealthRoutes({
+        deploymentConnections,
         settings,
         database,
         fetchFn: Object.assign(fetchFn, { preconnect: globalThis.fetch.preconnect }),
@@ -172,6 +180,7 @@ describe('deep health', () => {
         return Response.json({ data: [{ name: emailFrom.split('@')[1], status: 'verified' }] })
       })
       const response = await createHealthRoutes({
+        deploymentConnections,
         settings,
         database,
         fetchFn: Object.assign(fetchFn, { preconnect: globalThis.fetch.preconnect }),
@@ -185,6 +194,7 @@ describe('deep health', () => {
       const fetchFn = async () =>
         Response.json({ name: status === 400 ? 'validation_error' : 'restricted_api_key' }, { status })
       const response = await createHealthRoutes({
+        deploymentConnections,
         settings,
         database,
         fetchFn: Object.assign(fetchFn, { preconnect: globalThis.fetch.preconnect }),
@@ -204,6 +214,7 @@ describe('deep health', () => {
         throw error
       }
       const response = await createHealthRoutes({
+        deploymentConnections,
         settings,
         database,
         fetchFn: Object.assign(fetchFn, { preconnect: globalThis.fetch.preconnect }),
@@ -215,6 +226,7 @@ describe('deep health', () => {
     it(`${route} rejects missing configuration without a request`, async () => {
       const fetchFn = mock(async () => new Response())
       const response = await createHealthRoutes({
+        deploymentConnections,
         settings: { ...settings, powersyncUrl: '', resendMonitoringApiKey: '' },
         database,
         fetchFn: Object.assign(fetchFn, { preconnect: globalThis.fetch.preconnect }),
@@ -235,6 +247,7 @@ describe('deep health', () => {
   ])('email requires a verified sending domain (%j)', async (body) => {
     const fetchFn = async () => Response.json(body)
     const response = await createHealthRoutes({
+      deploymentConnections,
       settings,
       database,
       fetchFn: Object.assign(fetchFn, { preconnect: globalThis.fetch.preconnect }),
@@ -246,6 +259,7 @@ describe('deep health', () => {
   it('email treats invalid JSON as an unverified domain', async () => {
     const fetchFn = async () => new Response('invalid JSON')
     const response = await createHealthRoutes({
+      deploymentConnections,
       settings,
       database,
       fetchFn: Object.assign(fetchFn, { preconnect: globalThis.fetch.preconnect }),
@@ -262,6 +276,7 @@ describe('deep health', () => {
       })
       const fetchFn = mock(async () => new Response())
       const response = await createHealthRoutes({
+        deploymentConnections,
         settings,
         database: { execute: database.execute.bind(database), insert: database.insert.bind(database), select },
         fetchFn: Object.assign(fetchFn, { preconnect: globalThis.fetch.preconnect }),
@@ -296,6 +311,7 @@ describe('deep health', () => {
             { preconnect: globalThis.fetch.preconnect },
           )
         const response = await createHealthRoutes({
+          deploymentConnections,
           settings,
           database,
           logger,
@@ -326,7 +342,7 @@ describe('deep health', () => {
           selected
             .map(({ model }) => ({
               model: model === directModel ? directWireModel : model,
-              authorization: `Bearer ${model === directModel ? settings.anthropicApiKey : settings.tinfoilApiKey}`,
+              authorization: `Bearer ${model === directModel ? keys.anthropic : keys.tinfoil}`,
               transport: model === directModel ? 'anthropic' : 'confidential',
             }))
             .sort((a, b) => a.model.localeCompare(b.model)),

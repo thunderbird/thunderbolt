@@ -55,6 +55,14 @@ import {
   type AgentMcpToolsResult,
 } from './mcp'
 import { createAgentModel, getAgentIdentity, getAgentRequestHeaders } from './model'
+import type { QueryableDatabase } from '@/db/client'
+import {
+  createDeploymentConnectionReader,
+  type DeploymentConnection,
+  type DeploymentConnectionReader,
+  hasDeploymentConnection,
+} from '@/org/deployment-connections'
+import { deploymentProviders } from '@/org/deployment-providers'
 import { assertServiceTierPriced, priceForServiceTier } from './pricing'
 import { createHostedAgentProvider } from './provider'
 import { buildAgentSystemPrompt } from './system-prompt'
@@ -90,8 +98,10 @@ export type CreateHostedAgentRoutesOptions = {
   fetchFn?: typeof fetch
   logger?: Pick<Logger, 'error' | 'info'>
   rateLimit?: AnyElysia
-  /** Defaults to `AGENT_MODEL` on the managed key of its provider (see `getAgentIdentity`). */
-  model?: LanguageModel
+  /** Builds the run's model on its provider's connection. Defaults to `AGENT_MODEL` (see `getAgentIdentity`). */
+  createModel?: (connection: DeploymentConnection) => LanguageModel
+  /** The deployment's provider connections; defaults to reading them from `database` per request. */
+  deploymentConnections?: DeploymentConnectionReader
   checkAdmission?: typeof checkManagedInferenceAdmission
   recordUsage?: typeof recordInferenceUsage
   releaseHold?: typeof releaseInferenceHold
@@ -117,6 +127,7 @@ type AgentRunRequest = {
   /** Headers the route has set, sent with the stream. */
   responseHeaders: object
   loaded: AgentMcpToolsResult
+  model: LanguageModel
 }
 
 /** Upstream HTTP status of a failed run. Retried failures arrive wrapped in a `RetryError`. */
@@ -136,11 +147,31 @@ const getStreamErrorText = (error: unknown): string =>
 const createRunInProgressResponse = (): Response =>
   Response.json({ error: { code: 'AGENT_RUN_IN_PROGRESS' } }, { status: 429 })
 
+const createProviderUnavailableResponse = (): Response =>
+  Response.json({ error: { code: 'AGENT_PROVIDER_UNAVAILABLE' } }, { status: 503 })
+
 const createFilesUnsupportedResponse = (): Response =>
   Response.json({ error: { code: 'AGENT_FILES_UNSUPPORTED' } }, { status: 400 })
 
 const createInstructionsTooLargeResponse = (): Response =>
   Response.json({ error: { code: 'AGENT_INSTRUCTIONS_TOO_LARGE' } }, { status: 400 })
+
+/**
+ * Fail the boot when the hosted agent is on and its provider has no deployment connection at all. A connection
+ * that is off or has no key still boots: each run then gets a 503 `AGENT_PROVIDER_UNAVAILABLE`, so an admin's
+ * switch never stops the server from starting.
+ */
+export const assertHostedAgentProvider = async (database: Pick<QueryableDatabase, 'select'>, settings: Settings) => {
+  if (!settings.agentEnabled) {
+    return
+  }
+  const { provider } = getAgentIdentity(settings.agentModel)
+  if (!(await hasDeploymentConnection(database, provider))) {
+    throw new Error(
+      `The hosted agent runs on ${provider}, which has no deployment connection: set ${deploymentProviders[provider].keyVar} and restart, or look above for the deployment_env_invalid warning and the deployment_import_failed error`,
+    )
+  }
+}
 
 /**
  * Hosted agent routes: `POST /agent/chat` takes a `DefaultChatTransport` body and streams a UI message
@@ -163,8 +194,10 @@ export const createHostedAgentRoutes = (options: CreateHostedAgentRoutesOptions)
   const upstreamTimeoutMs = options.upstreamTimeoutMs ?? agentUpstreamTimeoutMs
   const identity = getAgentIdentity(settings.agentModel)
   assertServiceTierPriced(identity, settings)
-  // Built at startup so an unset provider key fails the boot (see `createManagedProviderConnection`).
-  const model = options.model ?? createAgentModel(identity, settings, { fetchFn, logger })
+  const deploymentConnections = options.deploymentConnections ?? createDeploymentConnectionReader(database)
+  // Built per run, so a key or URL an admin changes applies to the next one.
+  const createModel =
+    options.createModel ?? ((connection) => createAgentModel(identity, connection, settings, { fetchFn, logger }))
   // Parsed at startup so a malformed AGENT_MCP_SERVERS fails the boot; the servers connect on first use.
   const mcpClients =
     options.mcpClients ?? createAgentMcpClients(parseAgentMcpServers(settings.agentMcpServers), { logger, fetchFn })
@@ -224,6 +257,7 @@ export const createHostedAgentRoutes = (options: CreateHostedAgentRoutesOptions)
     signal,
     responseHeaders,
     loaded: { tools, toolDefinitions, unavailableServers, isCallBudgetSpent },
+    model,
   }: AgentRunRequest): Response => {
     const logContext = { provider: identity.provider, model: identity.model, eventId }
     // `wasRefusedUpstream`: the provider refused a model call outright. `hasFinishedStep`: a step finished.
@@ -438,6 +472,16 @@ export const createHostedAgentRoutes = (options: CreateHostedAgentRoutesOptions)
         if (usersWithRunInFlight.has(userId)) {
           return createRunInProgressResponse()
         }
+        // Read before admission, so a run on a connection that is off takes no hold and no slot.
+        const connection = await deploymentConnections(identity.provider)
+        if (!connection) {
+          logger?.error(
+            { event: 'agent_provider_unavailable', provider: identity.provider },
+            'Hosted agent provider connection is off or has no key',
+          )
+          ctx.set.status = 503
+          return createProviderUnavailableResponse()
+        }
         const { promptTokens, outputTokens } = maxRunTokens(JSON.stringify(chatRequest.value))
         const admission = await admitManagedRequest({
           database,
@@ -483,6 +527,7 @@ export const createHostedAgentRoutes = (options: CreateHostedAgentRoutesOptions)
             signal: ctx.request.signal,
             responseHeaders: ctx.set.headers,
             loaded,
+            model: createModel(connection),
           })
         } catch (error) {
           usersWithRunInFlight.delete(userId)

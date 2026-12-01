@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { clearSettingsCache, getSettings } from '@/config/settings'
+import { clearSettingsCache } from '@/config/settings'
 import { user } from '@/db/auth-schema'
 import { inferenceUsage } from '@/db/inference-usage-schema'
 import { createTestDb } from '@/test-utils/db'
@@ -12,7 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { Elysia } from 'elysia'
 import type OpenAI from 'openai'
-import { clearInferenceClientCache, getAnthropicMessagesClient, getInferenceClient } from './client'
+import { connectionsFrom, seedDeploymentConnection } from '@/test-utils/deployment-connections'
+import { getAnthropicMessagesClient, getInferenceClient } from './client'
 import { managedDirectRuntimes } from './managed-models'
 import { maxTextTokens } from './managed-request'
 import { createInferenceRoutes } from './routes'
@@ -323,9 +324,6 @@ describe('POST /chat/v1/messages', () => {
   })
 
   it('keeps the hold when an attempt went unanswered before the provider refused the request', async () => {
-    const savedKey = process.env.ANTHROPIC_API_KEY
-    process.env.ANTHROPIC_API_KEY = 'test-key'
-    clearSettingsCache()
     const attempts = { count: 0 }
     const fetchFn: typeof fetch = Object.assign(
       async () => {
@@ -345,37 +343,74 @@ describe('POST /chat/v1/messages', () => {
         auth: mockAuth,
         database,
         captureInferenceErrorFn: () => {},
-        getMessagesClient: () => getAnthropicMessagesClient({ fetchFn }),
+        getMessagesClient: () =>
+          getAnthropicMessagesClient(connectionsFrom({ anthropic: { key: 'test-key' } }), { fetchFn }),
       }),
     )
 
-    try {
-      const response = await app.handle(
-        new Request('http://localhost/chat/v1/messages', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model: 'opus-5-5',
-            max_tokens: 16,
-            messages: [{ role: 'user', content: 'Hello' }],
-            stream: true,
-          }),
+    const response = await app.handle(
+      new Request('http://localhost/chat/v1/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'opus-5-5',
+          max_tokens: 16,
+          messages: [{ role: 'user', content: 'Hello' }],
+          stream: true,
         }),
-      )
+      }),
+    )
 
-      expect(response.status).toBe(429)
-      expect(attempts.count).toBe(3)
-      // The first attempt may have reached the provider, so the request's hold stays charged.
-      expect(await database.select().from(inferenceUsage)).toEqual([expect.objectContaining({ settled: true })])
-    } finally {
-      if (savedKey === undefined) {
-        delete process.env.ANTHROPIC_API_KEY
-      } else {
-        process.env.ANTHROPIC_API_KEY = savedKey
-      }
-      clearSettingsCache()
-    }
+    expect(response.status).toBe(429)
+    expect(attempts.count).toBe(3)
+    // The first attempt may have reached the provider, so the request's hold stays charged.
+    expect(await database.select().from(inferenceUsage)).toEqual([expect.objectContaining({ settled: true })])
   })
+
+  it.each(['completions', 'v1/messages'])(
+    'releases the hold and never falls back to the env key when the stored connection is off (%s)',
+    async (route) => {
+      const savedKey = process.env.ANTHROPIC_API_KEY
+      process.env.ANTHROPIC_API_KEY = 'env-key-must-not-be-sent'
+      clearSettingsCache()
+      await seedDeploymentConnection(database, { provider: 'anthropic', key: 'stored-key', enabled: false })
+      const upstream: Request[] = []
+      const fetchFn: typeof fetch = Object.assign(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          upstream.push(new Request(input, init))
+          return Response.json({})
+        },
+        { preconnect: globalThis.fetch.preconnect },
+      )
+      try {
+        const app = new Elysia().use(
+          createInferenceRoutes({ auth: mockAuth, database, fetchFn, captureInferenceErrorFn: () => {} }),
+        )
+        const response = await app.handle(
+          new Request(`http://localhost/chat/${route}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model: 'opus-5-5',
+              max_tokens: 16,
+              messages: [{ role: 'user', content: 'Hello' }],
+              stream: true,
+            }),
+          }),
+        )
+        expect(response.status).toBe(500)
+        expect(upstream).toEqual([])
+        expect(await database.select().from(inferenceUsage)).toEqual([])
+      } finally {
+        if (savedKey === undefined) {
+          delete process.env.ANTHROPIC_API_KEY
+        } else {
+          process.env.ANTHROPIC_API_KEY = savedKey
+        }
+        clearSettingsCache()
+      }
+    },
+  )
 
   it('releases the hold when the client cannot be built, before any provider call', async () => {
     const app = new Elysia().use(
@@ -465,32 +500,10 @@ describe('POST /chat/v1/messages', () => {
 })
 
 describe('Anthropic client API roots', () => {
-  const savedEnv = {
-    ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
-    ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL,
-  }
-
-  afterEach(() => {
-    for (const [key, value] of Object.entries(savedEnv)) {
-      if (value === undefined) {
-        delete process.env[key]
-      } else {
-        process.env[key] = value
-      }
-    }
-    clearSettingsCache()
-    clearInferenceClientCache()
-  })
-
   it.each(['https://anthropic.test', 'https://anthropic.test/'])(
-    'uses settings root %s for both protocols',
+    'uses the stored root %s for both protocols',
     async (root) => {
-      process.env.ANTHROPIC_API_KEY = 'test-key'
-      process.env.ANTHROPIC_BASE_URL = root
-      clearSettingsCache()
-      getSettings()
-      // The SDK must use the resolved settings, even if the environment later changes.
-      process.env.ANTHROPIC_BASE_URL = 'https://wrong.test'
+      const connections = connectionsFrom({ anthropic: { url: root, key: 'test-key' } })
       const urls: string[] = []
       const fetchFn: typeof fetch = Object.assign(
         async (input: RequestInfo | URL) => {
@@ -499,13 +512,13 @@ describe('Anthropic client API roots', () => {
         },
         { preconnect: globalThis.fetch.preconnect },
       )
-      const messages = getAnthropicMessagesClient({ fetchFn })
+      const messages = await getAnthropicMessagesClient(connections, { fetchFn })
       await messages.messages.create({
         model: 'claude-opus-5-5',
         max_tokens: 16,
         messages: [{ role: 'user', content: 'Hello' }],
       })
-      const { client } = getInferenceClient('anthropic', { fetchFn })
+      const { client } = await getInferenceClient('anthropic', connections, { fetchFn })
       await (client as OpenAI).chat.completions.create({
         model: 'claude-opus-5-5',
         messages: [{ role: 'user', content: 'Hello' }],

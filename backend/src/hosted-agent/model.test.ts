@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it, mock } from 'bun:test'
+import { deploymentDefaultUrls } from '@/test-utils/deployment-connections'
 import { createTestSettings } from '@/test-utils/settings'
 import { generateText } from 'ai'
 import { createAgentModel, getAgentIdentity } from './model'
@@ -30,12 +31,10 @@ describe('createAgentModel service tier', () => {
     const fetchFn = mock(async (_input: RequestInfo | URL, _init?: RequestInit) =>
       Response.json({ error: { message: 'stub' } }, { status: 400 }),
     )
-    const settings = createTestSettings({
-      fireworksApiKey: 'fw-key',
-      anthropicApiKey: 'an-key',
-      agentFireworksServiceTier: tier,
-    })
-    const languageModel = createAgentModel(getAgentIdentity(model), settings, {
+    const settings = createTestSettings({ agentFireworksServiceTier: tier })
+    const identity = getAgentIdentity(model)
+    const connection = { id: 'deployment', url: deploymentDefaultUrls[identity.provider], key: 'provider-key' }
+    const languageModel = createAgentModel(identity, connection, settings, {
       fetchFn: Object.assign(fetchFn, { preconnect: globalThis.fetch.preconnect }),
     })
     await generateText({ model: languageModel, prompt: 'Hi', maxRetries: 0 }).catch(() => undefined)

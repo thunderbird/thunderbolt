@@ -146,8 +146,15 @@ type ChatStoreState = {
   models: Model[]
   /** This device's own models, from the synced `models` table. */
   localModels: Model[]
+  /**
+   * Whether any `setModels` has run since boot (only tests reset it). Hydration then defers to the store's list,
+   * which the live watch keeps current, rather than publish its own, possibly older, read.
+   */
+  localModelsLoaded: boolean
   /** The org's models, from the local-only `org_models` table. */
   orgModels: Model[]
+  /** The same as `localModelsLoaded`, for `setOrgModels`. */
+  orgModelsLoaded: boolean
   sessions: Map<string, ChatSession>
   /** What this session's discovery reported as the default agent, held in memory
    *  so a chat that hydrates while discovery lands resolves against it rather than
@@ -190,8 +197,8 @@ type ChatStoreActions = {
   setReconnectClient(reconnectClient: ReconnectClient): void
   /** Replace this device's own models (the org models stay) and re-run
    *  `resolveSessionModel` for every chat, so one held for want of a usable
-   *  model takes the first that becomes available. Called by hydration
-   *  (including a return to an existing session) and after adding a model. */
+   *  model takes the first that becomes available. Called by the live watch,
+   *  by hydration until the store has a list, and after adding a model. */
   setModels(models: Model[]): void
   /** Replace the org models, listed ahead of the local ones, with the same re-run as `setModels`. */
   setOrgModels(models: Model[]): void
@@ -227,7 +234,9 @@ const initialState: ChatStoreState = {
   reconnectClient: async () => null,
   models: [],
   localModels: [],
+  localModelsLoaded: false,
   orgModels: [],
+  orgModelsLoaded: false,
   sessions: new Map(),
   agentDiscovery: { status: 'pending' },
 }
@@ -365,11 +374,11 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
   },
 
   setModels: (localModels) => {
-    set({ localModels, ...mergeModels(get(), get().orgModels, localModels) })
+    set({ localModels, localModelsLoaded: true, ...mergeModels(get(), get().orgModels, localModels) })
   },
 
   setOrgModels: (orgModels) => {
-    set({ orgModels, ...mergeModels(get(), orgModels, get().localModels) })
+    set({ orgModels, orgModelsLoaded: true, ...mergeModels(get(), orgModels, get().localModels) })
   },
 
   setPendingPermission: (id, permission) => {

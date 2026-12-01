@@ -75,8 +75,9 @@ const viewMemory = async () => {
 const closeMemory = async () => {
   const aside = panel().closest('aside')!
   fireEvent.click(panelButton('Close details'))
-  fireEvent.transitionEnd(aside)
+  fireEvent(aside, Object.assign(new Event('transitionend', { bubbles: true }), { propertyName: 'width' }))
   await flush()
+  expect(aside).not.toBeInTheDocument()
 }
 /** Exercise consent before controls that are intentionally disabled for existing users. */
 const enableMemory = async () => {

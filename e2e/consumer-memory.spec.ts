@@ -114,12 +114,12 @@ test('cold and warm memory asides animate continuously through opening, closing,
   const requested = new Set<string>()
   const hostGate = Promise.withResolvers<void>()
   const panelGate = Promise.withResolvers<void>()
-  await page.route(/\/src\/components\/create-item\/create-item-host\.tsx(?:\?|$)/, async (route) => {
+  await page.route(/\/create-item-host[^/]*\.(?:tsx|js)(?:\?|$)/, async (route) => {
     requested.add('host')
     await hostGate.promise
     await route.continue()
   })
-  await page.route(/\/src\/settings\/memory\/memory-document-panel\.tsx(?:\?|$)/, async (route) => {
+  await page.route(/\/memory-document-panel[^/]*\.(?:tsx|js)(?:\?|$)/, async (route) => {
     requested.add('panel')
     await panelGate.promise
     await route.continue()

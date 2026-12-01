@@ -213,7 +213,7 @@ describe('ensureValidMcpOAuthToken', () => {
         expect(options.metadata?.token_endpoint_auth_methods_supported).toEqual([method])
         return { access_token: 'refreshed', token_type: 'Bearer', refresh_token: 'rotated' }
       }
-      expect(await ensureValidMcpOAuthToken(getDb(), serverId, neverCalledFetch, refresh)).toBe('refreshed')
+      expect(await ensureValidMcpOAuthToken(getDb(), serverId, serverUrl, neverCalledFetch, refresh)).toBe('refreshed')
       expect(await getMcpServerCredentials(getDb(), serverId)).toMatchObject({
         resource,
         clientSecret: 'fixture-secret',
@@ -238,7 +238,7 @@ describe('ensureValidMcpOAuthToken', () => {
         requests.push({ headers: new Headers(init?.headers), body: new URLSearchParams(String(init?.body)) })
         return Response.json({ access_token: 'refreshed', token_type: 'Bearer' })
       }
-      await ensureValidMcpOAuthToken(getDb(), serverId, fetchFn)
+      await ensureValidMcpOAuthToken(getDb(), serverId, serverUrl, fetchFn)
       expect(requests).toHaveLength(1)
       const request = requests[0]
       expect(request.body.get('resource')).toBe('https://mcp.example.com/')

@@ -2,17 +2,108 @@
  * All rights reserved. See admin/LICENSE.
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
-import { useLingui } from '@lingui/react/macro'
-import { Cpu } from 'lucide-react'
-import { EmptyState } from '@/components/ui/empty-state'
+import { Trans, useLingui } from '@lingui/react/macro'
+import { IconTile } from '@/components/settings/icon-tile'
+import { SettingsNoResults } from '@/components/settings/settings-empty-state'
+import { PageCreateAction } from '@/components/ui/page-create-action'
+import { ProviderConnectionIcon } from '@/settings/connections/provider-connection-icon'
+import { ModelsList } from '@/settings/models/models-list'
+import type { OrgModel } from '@shared/org-models'
 import { AdminPage } from '../../components/admin-page'
+import { InlineError } from '../../components/inline-error'
+import { ListSkeleton } from '../../components/list-skeleton'
+import { ResourcePageDialogs } from '../../components/resource-page-dialogs'
+import { OrgAddModelsPanel } from './org-add-models-panel'
+import { OrgModelPanel } from './org-model-panel'
+import { OrgModelPolicy } from './org-model-policy'
+import { toModelsListRow } from './org-model-rows'
+import { newOrgModelsId, useOrgModelsPageState } from './use-org-models-page-state'
 
-/** The org's models, and the switches for the catalog models. */
+/**
+ * The models on the org's connections, on the member Models page's own list, add panel and edit
+ * form. Members chat with them without seeing a key; here an admin adds, tests, edits, turns off
+ * and removes them, and decides whether members may add their own.
+ */
 export const OrgModelsPage = () => {
   const { t } = useLingui()
+  const { page, models, search, setSearch, matches, selected, isAdding, removingName, toggle, remove } =
+    useOrgModelsPageState()
+  const byId = new Map(models.items.map((model) => [model.id, model]))
+  const subtitle = ({ connectionEnabled, connectionName }: OrgModel) =>
+    connectionEnabled ? connectionName : t`${connectionName} · Connection off`
+
+  const panel = isAdding ? (
+    <OrgAddModelsPanel models={models.items} onClose={page.close} />
+  ) : (
+    selected && (
+      <OrgModelPanel
+        // A view remounts with each saved version, so a test result never outlives what it tested.
+        key={`${selected.id}:${page.isEditing ? 'edit' : selected.updatedAt}`}
+        page={page}
+        model={selected}
+      />
+    )
+  )
+
   return (
-    <AdminPage title={t`Models`} isEmpty>
-      <EmptyState icon={Cpu} title={t`Models are coming soon`} />
-    </AdminPage>
+    <>
+      <AdminPage
+        title={t`Models`}
+        actionsClassName="gap-1"
+        search={{ placeholder: t`Search models`, onSearch: setSearch }}
+        action={
+          <>
+            <OrgModelPolicy />
+            <PageCreateAction label={t`New Model`} onClick={() => page.requestSelect(newOrgModelsId)} />
+          </>
+        }
+        onClose={page.close}
+        panel={panel}
+      >
+        {models.list.isPending && <ListSkeleton />}
+        <InlineError error={models.list.error ?? models.update.error} />
+        {search.trim() && matches.length === 0 && models.items.length > 0 ? (
+          <SettingsNoResults>
+            <Trans>No matching models.</Trans>
+          </SettingsNoResults>
+        ) : (
+          <ModelsList
+            models={matches.map(toModelsListRow)}
+            activeModelId={isAdding ? null : page.selectedId}
+            onSelect={(id) => page.requestSelect(page.selectedId === id ? null : id)}
+            onToggle={toggle}
+            onAdd={() => page.requestSelect(newOrgModelsId)}
+            onEdit={page.edit}
+            onRemove={(removeId) => page.patch({ removeId })}
+            renderLeading={(row) => {
+              const model = byId.get(row.id)
+              return (
+                model && (
+                  <IconTile>
+                    <ProviderConnectionIcon provider={model.provider} />
+                  </IconTile>
+                )
+              )
+            }}
+            getSubtitle={(row) => {
+              const model = byId.get(row.id)
+              return model ? subtitle(model) : ''
+            }}
+            showKeyWarning={false}
+            emptyDescription={t`Add models on your organization's connections for every member.`}
+            isLoaded={models.list.data !== undefined}
+          />
+        )}
+      </AdminPage>
+      <ResourcePageDialogs
+        page={page}
+        remove={{
+          title: removingName ? t`Remove ${removingName}?` : t`Remove this model?`,
+          description: t`Members lose it on their next refresh.`,
+          confirmLabel: t`Remove`,
+          onConfirm: remove,
+        }}
+      />
+    </>
   )
 }

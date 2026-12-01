@@ -5,8 +5,9 @@
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import type { OrgProviderConnection } from '@shared/org-connections'
 import { act, cleanup, renderHook } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from 'bun:test'
+import { afterAll, afterEach, beforeAll, describe, expect, it, mock, spyOn } from 'bun:test'
 import { createAdminTestHarness, type FakeReply, type FakeRequest, flush } from '../../test-utils'
+import { adminQueryKeys } from '../../api/query-keys'
 import { orgProviderDefinitions } from './org-provider-definitions'
 import { useOrgProviderConnectionForm } from './use-org-provider-connection-form'
 
@@ -111,6 +112,15 @@ describe('useOrgProviderConnectionForm', () => {
       { provider: 'custom', url: custom.url, connectionId: 'conn-1' },
       { provider: 'custom', url: custom.url, apiKey: 'sk-test-new-key-0000' },
     ])
+  })
+
+  it('drops every cached model catalog when a connection is saved, so none lists the old provider', async () => {
+    const { result, harness } = renderForm('custom', custom)
+    const invalidate = spyOn(harness.queryClient, 'invalidateQueries')
+    type(result, 'apiKey', 'sk-test-new-key-0000')
+    act(() => result.current.state.submit())
+    await flush()
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: adminQueryKeys.orgModels.catalogs })
   })
 
   it('says a custom pass only reached the server', async () => {

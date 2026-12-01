@@ -58,6 +58,8 @@ export const useOrgProviderConnectionForm = ({ definition, connection, onSaved, 
         : api.orgConnections.create({ provider: definition.id, name, url: isCustom ? url : undefined, apiKey }),
     onSuccess: async (saved) => {
       await queryClient.invalidateQueries({ queryKey: adminQueryKeys.orgConnections.all })
+      // A new key or URL lists other models: no catalog read with the old one stays.
+      await queryClient.invalidateQueries({ queryKey: adminQueryKeys.orgModels.catalogs })
       onSaved(saved.id)
     },
   })

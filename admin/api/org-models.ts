@@ -3,7 +3,28 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import type { HttpClient } from '@/lib/http'
+import type {
+  CreateOrgModelsBody,
+  OrgModel,
+  OrgModelCatalogResult,
+  OrgModelTestResult,
+  TestOrgModelBody,
+  UpdateOrgModelBody,
+} from '@shared/org-models'
 import type { AdminApiHelpers } from './client'
 
-/** Calls for the org model routes and the catalog switches; none until the Models screen lands. */
-export const createOrgModelsApi = (_http: HttpClient, _helpers: AdminApiHelpers) => ({})
+const segment = encodeURIComponent
+
+/** Calls for `admin/org-models`: the models on the org's connections. The catalog and test run on the server, with the stored key. */
+export const createOrgModelsApi = (http: HttpClient, { read, send }: AdminApiHelpers) => ({
+  list: () => read<{ items: OrgModel[] }>(http.get('admin/org-models')),
+  /** Add models on one connection; the answer holds them, created or already there. */
+  create: (body: CreateOrgModelsBody) => read<{ items: OrgModel[] }>(http.post('admin/org-models', { json: body })),
+  update: (id: string, body: UpdateOrgModelBody) =>
+    read<OrgModel>(http.patch(`admin/org-models/${segment(id)}`, { json: body })),
+  remove: (id: string) => send(http.delete(`admin/org-models/${segment(id)}`)),
+  catalog: (providerConnectionId: string) =>
+    read<OrgModelCatalogResult>(http.get('admin/org-models/catalog', { searchParams: { providerConnectionId } })),
+  /** Check a model answers on a connection, and whether it takes tools. Changes nothing. */
+  test: (body: TestOrgModelBody) => read<OrgModelTestResult>(http.post('admin/org-models/test', { json: body })),
+})

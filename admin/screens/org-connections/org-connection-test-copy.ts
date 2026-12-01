@@ -46,6 +46,10 @@ export const providerTestOutcome = (
   return { ok: false, title: i18n._(providerFailures[outcome.result.reason]) }
 }
 
+/** Why a provider call made with the stored key failed, in words. */
+export const providerTestFailureMessage = (i18n: I18n, reason: OrgConnectionTestFailure) =>
+  i18n._(providerFailures[reason])
+
 /** Why an MCP server test failed, in words. */
 export const mcpTestFailureMessage = (i18n: I18n, reason: OrgMcpServerTestFailure) => i18n._(mcpFailures[reason])
 

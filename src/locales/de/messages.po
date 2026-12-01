@@ -123,6 +123,10 @@ msgstr[1] "# Tools"
 msgid "{0} is only available on desktop"
 msgstr ""
 
+#: admin/screens/agents/agents-page.tsx
+msgid "{access} · {category}"
+msgstr ""
+
 #: admin/components/audit-event-list.tsx
 msgid "{action} {target} by {actor}"
 msgstr ""
@@ -157,6 +161,10 @@ msgstr "{appName} ist der in die App integrierte Agent – immer da, keine Einri
 #: src/components/settings/agents/agent-detail.tsx
 #~ msgid "{appName} is the agent built into the app — always here, no setup needed. It draws on everything you have enabled in your library (skills, integrations, and MCP servers) to help with whatever you are working on."
 #~ msgstr "{appName} ist der in die App integrierte Agent – immer da, keine Einrichtung nötig. Er greift auf alles zurück, was Sie in Ihrer Bibliothek aktiviert haben (Skills, Integrationen und MCP-Server), um bei Ihrer Arbeit zu helfen."
+
+#: admin/screens/agents/thunderbolt-agent-panel.tsx
+msgid "{appName} is the agent built into the app. Everyone in your organization can use it with the skills, connections, and models enabled by your organization."
+msgstr ""
 
 #: src/components/storage-unavailable-screen.tsx
 msgid "{appName} needs browser storage (IndexedDB) to work, but it's currently disabled."
@@ -193,6 +201,10 @@ msgstr ""
 #: admin/screens/members/pending-link-reviews.tsx
 #~ msgid "{connection}, {lastSeen}"
 #~ msgstr ""
+
+#: admin/screens/org-models/org-models-page.tsx
+msgid "{connectionName} · Connection off"
+msgstr ""
 
 #. js-lingui:icu=%7Bcount%2C+plural%2C+one+%7B%23+chat%7D+other+%7B%23+chats%7D%7D&pluralize_on=count
 #: src/projects/index.tsx
@@ -281,6 +293,10 @@ msgstr[1] "# Diagramme oder Bilder nicht vollständig angezeigt"
 #: src/components/chat/image-support-notice.tsx
 msgid "{modelName} can't read images. Switch to a model that can, or remove the image."
 msgstr "{modelName} kann keine Bilder lesen. Wechseln Sie zu einem Modell, das Bilder lesen kann, oder entfernen Sie das Bild."
+
+#: admin/screens/agents/agent-endpoint.tsx
+msgid "{name} · version {version}"
+msgstr ""
 
 #: admin/screens/domains/domain-enrollment-field.tsx
 #~ msgid "{name} claims this domain, so people on it sign in through that identity provider. Release the claim to open enrollment."
@@ -385,6 +401,10 @@ msgstr "⚠ Dieser Export wurde von einem anderen Konto erstellt ({importSourceE
 msgid "3-D chart"
 msgstr "3D-Diagramm"
 
+#: admin/api/error-messages.ts
+msgid "A built-in skill already uses this slug or name. Choose another one."
+msgstr ""
+
 #: admin/screens/domains/domain-claim-section.tsx
 #~ msgid "A claim covers {name} only. Subdomains such as mail.{name} are never trusted automatically: add, verify and claim each one on its own."
 #~ msgstr ""
@@ -450,6 +470,10 @@ msgstr "Eine neue Version ist verfügbar. Zum Installieren die Update-Aufforderu
 #~ msgid "A sign-in connection already exists for {name}. Open it to manage this account, or use an API key for another connection."
 #~ msgstr ""
 
+#: admin/api/error-messages.ts
+msgid "A skill with this name already exists."
+msgstr ""
+
 #: src/settings/connections/mcp-server-form.tsx
 msgid "A URL, or paste an iroh ticket from your bridge for a peer-to-peer connection (a bare NodeId works only if the peer is discoverable)."
 msgstr "Eine URL – oder fügen Sie ein iroh-Ticket Ihrer Bridge ein, um eine Peer-to-Peer-Verbindung herzustellen (eine reine NodeId funktioniert nur, wenn der Peer auffindbar ist)."
@@ -462,7 +486,9 @@ msgstr ""
 msgid "A WebSocket endpoint, or paste an iroh ticket from your bridge for a peer-to-peer connection (a bare NodeId works only if the peer is discoverable)."
 msgstr "Ein WebSocket-Endpunkt – oder fügen Sie ein iroh-Ticket Ihrer Bridge ein, um eine Peer-to-Peer-Verbindung herzustellen (eine reine NodeId funktioniert nur, wenn der Peer auffindbar ist)."
 
+#: admin/screens/agents/agent-editor.tsx
 #: src/components/settings/agents/agent-detail.tsx
+#: src/components/settings/agents/agent-usage-summary.tsx
 #: src/components/settings/agents/thunderbolt-cli.tsx
 msgid "About"
 msgstr "Info"
@@ -471,9 +497,21 @@ msgstr "Info"
 #~ msgid "Accepted"
 #~ msgstr ""
 
+#: admin/screens/agents/agent-capabilities.tsx
+msgid "Accepts"
+msgstr ""
+
+#: admin/screens/agents/agent-capabilities.tsx
+msgid "Accepts audio"
+msgstr ""
+
 #: src/settings/devices.tsx
 msgid "Accepts connections from your devices"
 msgstr "Akzeptiert Verbindungen von Ihren Geräten"
+
+#: admin/screens/agents/agent-capabilities.tsx
+msgid "Accepts images"
+msgstr ""
 
 #: admin/screens/members/member-access-section.tsx
 msgid "Access"
@@ -498,6 +536,10 @@ msgstr "Konto gelöscht"
 #: src/components/sidebar-footer.tsx
 msgid "Account menu"
 msgstr "Kontomenü"
+
+#: admin/screens/agents/agent-editor.tsx
+msgid "ACP URL"
+msgstr ""
 
 #: admin/screens/audit-log/audit-log-filters.tsx
 #: src/components/chat/permission-dialog.tsx
@@ -630,6 +672,7 @@ msgstr "Hinzufügen fehlgeschlagen"
 msgid "Add instructions to chat"
 msgstr "Anweisungen zum Chat hinzufügen"
 
+#: admin/screens/org-connections/org-mcp-server-panel.tsx
 #: src/settings/connections/index.tsx
 msgid "Add MCP Server"
 msgstr "MCP-Server hinzufügen"
@@ -646,6 +689,7 @@ msgstr ""
 #~ msgid "Add model"
 #~ msgstr ""
 
+#: admin/screens/org-models/org-add-models-panel.tsx
 #: src/components/create-item/context.tsx
 #: src/components/ui/model-selector/model-selector.tsx
 #: src/settings/models/add-model-form.tsx
@@ -654,8 +698,16 @@ msgstr ""
 msgid "Add Model"
 msgstr "Modell hinzufügen"
 
+#: admin/screens/org-connections/org-connections-page.tsx
+msgid "Add model providers and MCP servers for every member of your organization."
+msgstr ""
+
 #: src/settings/models/add-provider-models.tsx
 msgid "Add models"
+msgstr ""
+
+#: admin/screens/org-models/org-models-page.tsx
+msgid "Add models on your organization's connections for every member."
 msgstr ""
 
 #: admin/screens/identity-providers/sso-settings-section.tsx
@@ -788,15 +840,62 @@ msgstr ""
 msgid "Advanced (JSON)"
 msgstr "Erweitert (JSON)"
 
+#: admin/api/audit-action-labels.ts
+msgid "Agent"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Agent access"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Agent access granted"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Agent access removed"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Agent added"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Agent deleted"
+msgstr ""
+
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "Agent privacy"
 msgstr ""
 
+#: admin/screens/agents/agent-editor.tsx
+msgid "Agent sections"
+msgstr ""
+
+#: admin/screens/agents/agent-policy.tsx
+msgid "Agent settings"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Agent updated"
+msgstr ""
+
+#: admin/admin-sidebar.tsx
+#: admin/screens/agents/agents-page.tsx
 #: src/layout/sidebar/settings-sidebar.tsx
 #: src/routes/settings/agents/index.tsx
 #: src/search/palette/entity-meta.ts
 msgid "Agents"
 msgstr "Agenten"
+
+#: admin/screens/groups/group-view-panel.tsx
+#: admin/screens/identity-providers/scim-groups-section.tsx
+msgid "Agents shared with this group"
+msgstr ""
+
+#: admin/screens/members/member-view-panel.tsx
+msgid "Agents with access"
+msgstr ""
 
 #: src/components/onboarding/onboarding-model-step.tsx
 msgid "AI provider"
@@ -830,6 +929,14 @@ msgstr "Alle Skills sind angepinnt"
 
 #: src/settings/connections/provider-connection-summary.tsx
 msgid "Allow access to your ChatGPT plan to use its models. You can also add an API-key connection."
+msgstr ""
+
+#: admin/screens/agents/agent-policy.tsx
+msgid "Allow personal agents"
+msgstr ""
+
+#: admin/screens/org-models/org-model-policy.tsx
+msgid "Allow personal models"
 msgstr ""
 
 #: src/settings/connections/provider-connection-detail.tsx
@@ -892,6 +999,10 @@ msgstr ""
 msgid "An existing {appName} account already uses this email. Your administrator needs to approve linking it to this sign-in."
 msgstr "Ein bestehendes {appName}-Konto verwendet bereits diese E-Mail-Adresse. Ihr Administrator muss die Verknüpfung mit dieser Anmeldung genehmigen."
 
+#: admin/screens/org-connections/org-mcp-server-panel.tsx
+msgid "An HTTPS URL. With a key, members reach it only through Thunderbolt."
+msgstr ""
+
 #: admin/api/error-messages.ts
 msgid "An identity provider claims this domain."
 msgstr ""
@@ -919,6 +1030,10 @@ msgstr "Tiere & Natur"
 #: src/settings/preferences.tsx
 msgid "Anonymous Usage Data"
 msgstr "Anonyme Nutzungsdaten"
+
+#: admin/api/error-messages.ts
+msgid "Another admin changed this agent's URL meanwhile. The form now shows their version. Make your changes again."
+msgstr ""
 
 #: admin/screens/members/link-review-panel.tsx
 msgid "Another admin has to approve your own link."
@@ -968,6 +1083,7 @@ msgstr ""
 msgid "Anything else you'd like to share?"
 msgstr ""
 
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
 #: src/components/search-provider-setup/search-provider-setup.tsx
 #: src/settings/connections/provider-connection-form.tsx
 #: src/settings/voice.tsx
@@ -976,7 +1092,7 @@ msgstr "API-Schlüssel"
 
 #: src/components/onboarding/onboarding-model-step.tsx
 #: src/settings/models/add-model-form.tsx
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 msgid "API Key"
 msgstr "API-Schlüssel"
 
@@ -1101,6 +1217,10 @@ msgstr "Fragen Sie mich etwas…"
 msgid "Assertion consumer service URL"
 msgstr ""
 
+#: admin/screens/agents/agent-access-panel.tsx
+msgid "Assign a group to give its members access to this agent."
+msgstr ""
+
 #: src/components/context-usage/retained-context-message.tsx
 msgid "Assistant"
 msgstr ""
@@ -1180,6 +1300,10 @@ msgstr "Autorisiert. Führen Sie den OAuth-Ablauf erneut aus, wenn der Zugriff w
 #: src/settings/connections/mcp-server-form.tsx
 msgid "Authorizing…"
 msgstr "Wird autorisiert…"
+
+#: admin/screens/agents/agent-capabilities.tsx
+msgid "Available modes"
+msgstr ""
 
 #: src/components/available-tools.tsx
 msgid "Available Tools"
@@ -1293,6 +1417,19 @@ msgstr "Stattdessen aus dem Quellcode bauen (erfordert Bun):"
 msgid "Built to protect your data."
 msgstr ""
 
+#: admin/screens/agents/agents-page.tsx
+#: admin/screens/agents/thunderbolt-agent-panel.tsx
+msgid "Built-in · Everyone"
+msgstr ""
+
+#: admin/screens/agents/agent-policy.tsx
+msgid "Built-in {builtInAgentName} agent"
+msgstr ""
+
+#: admin/screens/org-models/catalog-models-section.tsx
+msgid "Built-in models"
+msgstr ""
+
 #: src/settings/models/model-detail.tsx
 msgid "Built-in models can't be edited or removed"
 msgstr "Integrierte Modelle können nicht bearbeitet oder entfernt werden"
@@ -1334,6 +1471,7 @@ msgstr ""
 #~ msgid "Can't change later."
 #~ msgstr ""
 
+#: admin/screens/agents/agent-editor.tsx
 #: src/components/app-error-screen.tsx
 #: src/components/approve-device/approve-device-dialog.tsx
 #: src/components/approve-device/fingerprint-confirmation.tsx
@@ -1373,6 +1511,14 @@ msgstr ""
 #: src/components/ui/agent-selector/agent-selector.tsx
 msgid "Cannot change agent during reply"
 msgstr "Der Agent kann während einer Antwort nicht gewechselt werden"
+
+#: admin/screens/agents/agent-editor.tsx
+msgid "Capabilities"
+msgstr ""
+
+#: admin/screens/agents/agent-editor.tsx
+msgid "Category"
+msgstr ""
 
 #: src/i18n/unit-labels.ts
 #: src/widgets/weather-forecast/display.tsx
@@ -1449,6 +1595,7 @@ msgstr ""
 msgid "Chats in a project inherit its instructions."
 msgstr "Chats in einem Projekt übernehmen dessen Anweisungen."
 
+#: admin/screens/agents/agent-endpoint.tsx
 #: admin/screens/domains/domain-verification-section.tsx
 msgid "Check again"
 msgstr ""
@@ -1487,6 +1634,11 @@ msgstr "Prüfen Sie Ihre Verbindung und versuchen Sie es erneut."
 msgid "Check your email"
 msgstr "Prüfen Sie Ihre E-Mails"
 
+#. placeholder {0}: formatters.relativeTime(agent.capabilitiesProbedAt)
+#: admin/screens/agents/agent-endpoint.tsx
+msgid "Checked {0}"
+msgstr ""
+
 #: src/components/sync-setup/approval-waiting-step.tsx
 #~ msgid "Checking automatically…"
 #~ msgstr "Wird automatisch geprüft…"
@@ -1504,6 +1656,10 @@ msgstr ""
 msgid "Checking sign-in request…"
 msgstr "Anmeldeanfrage wird geprüft…"
 
+#: admin/screens/agents/agent-editor.tsx
+msgid "Checking the agent…"
+msgstr ""
+
 #: src/components/chat/image-support-notice.tsx
 msgid "Checking whether {modelName} can read images…"
 msgstr "Prüfe, ob {modelName} Bilder lesen kann…"
@@ -1516,6 +1672,7 @@ msgstr "Ihr Browser wird geprüft…"
 msgid "Checking your session."
 msgstr "Ihre Sitzung wird geprüft."
 
+#: admin/screens/agents/agent-endpoint.tsx
 #: admin/screens/domains/domain-verification-section.tsx
 #: src/components/sync-setup/approval-waiting-step.tsx
 #: src/hooks/use-desktop-update.ts
@@ -1689,7 +1846,7 @@ msgstr "Lokale Datenbank löschen"
 msgid "Clear Local Database?"
 msgstr "Lokale Datenbank löschen?"
 
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 msgid "Clear saved API key"
 msgstr "Gespeicherten API-Schlüssel löschen"
 
@@ -2146,6 +2303,7 @@ msgstr "Verbindung wird hergestellt…"
 #: admin/screens/audit-log/audit-event-panel.tsx
 #: admin/screens/audit-log/audit-log-filters.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
+#: admin/screens/org-models/org-model-panel.tsx
 #: src/components/settings/agents/agent-detail.tsx
 #: src/settings/models/add-provider-models.tsx
 #: src/settings/models/model-detail.tsx
@@ -2184,6 +2342,10 @@ msgstr "Verbindung fehlgeschlagen"
 
 #: src/components/provider-authorization-result.tsx
 msgid "Connection not completed"
+msgstr ""
+
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "Connection off"
 msgstr ""
 
 #: src/components/chat/attestation/attestation-modal.tsx
@@ -2239,10 +2401,16 @@ msgstr ""
 msgid "Connection Verified"
 msgstr ""
 
+#: admin/screens/org-connections/org-connection-test-copy.ts
+msgid "Connection works"
+msgstr ""
+
 #: admin/screens/audit-log/audit-log-filters.tsx
 msgid "Connection: {connectionLabel}"
 msgstr ""
 
+#: admin/admin-sidebar.tsx
+#: admin/screens/agents/thunderbolt-agent-panel.tsx
 #: admin/screens/audit-log/audit-filter-options.ts
 #: src/components/chat/chat-add-menu.tsx
 #: src/components/settings/agents/agent-detail.tsx
@@ -2537,6 +2705,10 @@ msgstr "Link konnte nicht geöffnet werden. Bitte versuchen Sie es erneut oder k
 #~ msgid "Could not open the OpenRouter connection. Please try again."
 #~ msgstr ""
 
+#: admin/screens/org-connections/org-connection-test-copy.ts
+msgid "Could not reach the server"
+msgstr ""
+
 #: src/components/set-node-id-dialog.tsx
 msgid "Could not read QR code"
 msgstr "Der QR-Code konnte nicht gelesen werden"
@@ -2569,12 +2741,20 @@ msgstr "Das Projekt konnte nicht gespeichert werden."
 msgid "Could not save the provider connection on this device."
 msgstr ""
 
+#: admin/screens/org-connections/use-org-mcp-server-form.ts
+msgid "Could not save the server"
+msgstr ""
+
 #: src/components/onboarding/onboarding-dialog.tsx
 msgid "Could not save your preference. Please try again."
 msgstr ""
 
 #: src/hooks/use-mcp-server-oauth.ts
 msgid "Could not start authorization. Please try again."
+msgstr ""
+
+#: admin/screens/org-connections/org-connection-test-copy.ts
+msgid "Could not test the connection"
 msgstr ""
 
 #: src/settings/connections/use-ai-provider-connections.ts
@@ -2690,6 +2870,10 @@ msgstr ""
 #: src/components/chat/chat-skills-bar.tsx
 msgid "Couldn't pin {name}."
 msgstr "{name} konnte nicht angepinnt werden."
+
+#: admin/api/error-messages.ts
+msgid "Couldn't reach the agent. Check the URL and try again."
+msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "Couldn't reach the server. Check your connection and try again."
@@ -2826,6 +3010,7 @@ msgstr "Projekt erstellen"
 msgid "Create Project"
 msgstr "Projekt erstellen"
 
+#: admin/screens/org-skills/org-skills-page.tsx
 #: src/components/create-item/context.tsx
 #: src/search/commands/create-commands.ts
 #: src/skills/skills-view.tsx
@@ -2905,6 +3090,10 @@ msgstr "Benutzerdefiniert"
 #: src/settings/voice.tsx
 msgid "Custom — OpenAI-compatible endpoint"
 msgstr "Benutzerdefiniert – OpenAI-kompatibler Endpunkt"
+
+#: admin/screens/agents/agents-page.tsx
+msgid "Custom agents"
+msgstr ""
 
 #: src/components/otari-connection/otari-connection.tsx
 #: src/settings/connections/provider-connection-form.tsx
@@ -3199,6 +3388,7 @@ msgstr ""
 msgid "Detach from {sourceConnectionName}"
 msgstr ""
 
+#: admin/screens/agents/agent-editor.tsx
 #: admin/screens/audit-log/audit-event-panel.tsx
 msgid "Details"
 msgstr ""
@@ -3302,6 +3492,7 @@ msgstr "Deaktiviert"
 msgid "Disabled agents stay out of the chat agent picker."
 msgstr "Deaktivierte Agenten erscheinen nicht in der Agentenauswahl im Chat."
 
+#: admin/screens/agents/agent-editor.tsx
 #: src/components/settings/agents/editable-field.tsx
 #: src/skills/discard-create-dialog.tsx
 msgid "Discard"
@@ -3518,7 +3709,7 @@ msgid "e.g., GPT-4 Turbo"
 msgstr "z. B. GPT-4 Turbo"
 
 #: src/settings/models/add-model-form.tsx
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 msgid "e.g., gpt-4-turbo-preview"
 msgstr "z. B. gpt-4-turbo-preview"
 
@@ -3540,6 +3731,8 @@ msgstr ""
 
 #: admin/screens/groups/group-actions.tsx
 #: admin/screens/members/member-actions.tsx
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
+#: admin/screens/org-models/org-model-panel.tsx
 #: admin/screens/sign-in-methods/sign-in-method-actions.tsx
 #: src/components/settings/detail-actions-menu.tsx
 #: src/components/settings/edit-delete-context-menu.tsx
@@ -3569,6 +3762,7 @@ msgstr "Datei bearbeiten"
 msgid "Edit Group"
 msgstr ""
 
+#: admin/screens/org-connections/org-mcp-server-panel.tsx
 #: src/settings/connections/index.tsx
 msgid "Edit MCP Server"
 msgstr "MCP-Server bearbeiten"
@@ -3581,6 +3775,7 @@ msgstr "MCP-Server bearbeiten"
 msgid "Edit Member"
 msgstr ""
 
+#: admin/screens/org-models/org-model-panel.tsx
 #: src/settings/models/index.tsx
 msgid "Edit Model"
 msgstr "Modell bearbeiten"
@@ -3593,6 +3788,7 @@ msgstr "Modell bearbeiten"
 msgid "Edit skill"
 msgstr "Skill bearbeiten"
 
+#: admin/screens/org-skills/org-skills-page.tsx
 #: src/components/create-item/context.tsx
 #: src/skills/skills-view.tsx
 msgid "Edit Skill"
@@ -3742,8 +3938,20 @@ msgstr ""
 msgid "Enter a different code"
 msgstr "Anderen Code eingeben"
 
+#: admin/api/error-messages.ts
+msgid "Enter a key of at least 8 characters, with no spaces."
+msgstr ""
+
 #: src/settings/models/add-provider-models.tsx
 msgid "Enter a model ID"
+msgstr ""
+
+#: admin/api/error-messages.ts
+msgid "Enter a name. The agent didn't report one."
+msgstr ""
+
+#: admin/api/error-messages.ts
+msgid "Enter a secure URL with no username, password, query or fragment."
 msgstr ""
 
 #: src/components/otari-connection/use-otari-connection-state.ts
@@ -3757,6 +3965,14 @@ msgstr "Geben Sie eine gültige URL ein"
 #: src/components/settings/agents/validate-agent-url.ts
 msgid "Enter a wss:// or ws:// URL, or an iroh ticket"
 msgstr "Geben Sie eine wss://- oder ws://-URL oder ein iroh-Ticket ein"
+
+#: admin/screens/agents/use-agent-editor-state.ts
+msgid "Enter a wss:// URL. Org agents can't use iroh."
+msgstr ""
+
+#: admin/api/error-messages.ts
+msgid "Enter an API key for this provider."
+msgstr ""
 
 #: src/settings/models/connection-test-section.tsx
 msgid "Enter an API key to test the connection before saving."
@@ -3833,6 +4049,10 @@ msgstr ""
 #: admin/components/role-mapping-control.tsx
 #~ msgid "Every member of this group is an admin."
 #~ msgstr ""
+
+#: admin/components/agent-access-summary.tsx
+msgid "Everyone"
+msgstr ""
 
 #: admin/screens/groups/group-form-panel.tsx
 msgid "Everyone in this group is an admin."
@@ -3916,6 +4136,11 @@ msgstr "Daten exportieren"
 #: src/settings/preferences.tsx
 msgid "Exporting…"
 msgstr "Wird exportiert…"
+
+#: admin/screens/agents/agent-editor.tsx
+#: admin/screens/agents/agents-page.tsx
+msgid "Extensible"
+msgstr ""
 
 #: src/settings/preferences.tsx
 msgid "External Links"
@@ -4103,8 +4328,16 @@ msgstr ""
 msgid "From {groupName} in {connectionName}"
 msgstr ""
 
+#: admin/components/agent-access-summary.tsx
+msgid "From {name}"
+msgstr ""
+
 #: admin/screens/members/member-roles-section.tsx
 msgid "From <0>{groupName}</0>"
+msgstr ""
+
+#: admin/screens/agents/agent-endpoint.tsx
+msgid "From ACP server"
 msgstr ""
 
 #: admin/screens/members/member-roles-section.tsx
@@ -4114,6 +4347,14 @@ msgstr ""
 #: admin/screens/members/member-roles-section.tsx
 #~ msgid "From the group <0>{groupName}</0>. Remove them from the group to take it away."
 #~ msgstr ""
+
+#: src/skills/skills-list.tsx
+msgid "From your organization"
+msgstr ""
+
+#: src/skills/skill-detail.tsx
+msgid "From your organization · Read-only"
+msgstr ""
 
 #: admin/screens/audit-log/audit-log-filters.tsx
 msgid "From: {fromDate}"
@@ -4175,6 +4416,10 @@ msgstr "Wetter wird abgerufen…"
 
 #: admin/components/break-glass-banner.tsx
 msgid "Give admin to someone who signs in by email code."
+msgstr ""
+
+#: admin/screens/agents/agent-policy.tsx
+msgid "Give members the built-in assistant."
 msgstr ""
 
 #: src/widgets/connect-integration/widget.tsx
@@ -4276,6 +4521,10 @@ msgstr ""
 msgid "Groups and role mappings"
 msgstr ""
 
+#: admin/screens/agents/agent-access-panel.tsx
+msgid "Groups with access"
+msgstr ""
+
 #: src/settings/preferences.tsx
 msgid "Haptic Feedback"
 msgstr "Haptisches Feedback"
@@ -4320,6 +4569,10 @@ msgstr "Helfen Sie uns, die App zu verbessern, indem Sie anonyme Nutzungsdaten w
 #: src/skills/skill-form.tsx
 msgid "Helps the agent decide when to use this skill. Be specific about when it applies."
 msgstr "Hilft dem Agenten zu entscheiden, wann dieser Skill genutzt wird. Beschreiben Sie genau, wann er zutrifft."
+
+#: admin/screens/org-connections/org-deployment-pipelines.tsx
+msgid "Hidden by the deployment's <0>ENABLED_AGENTS</0>."
+msgstr ""
 
 #: src/settings/devices.tsx
 msgid "Hide QR"
@@ -4784,7 +5037,7 @@ msgstr "Aktuelle Einheiten behalten"
 msgid "Keep editing"
 msgstr "Weiter bearbeiten"
 
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 msgid "Keep saved API key"
 msgstr "Gespeicherten API-Schlüssel behalten"
 
@@ -4807,6 +5060,24 @@ msgstr "Halten Sie Ihre Daten auf allen Geräten synchron. Alles ist Ende-zu-End
 #: src/components/sidebar-footer.tsx
 msgid "Keep your data synced across devices."
 msgstr "Halten Sie Ihre Daten geräteübergreifend synchron."
+
+#. placeholder {0}: credential.last4
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
+msgid "Key ending in ••••{0}"
+msgstr ""
+
+#. placeholder {0}: credential.last4
+#: admin/screens/org-connections/org-mcp-server-panel.tsx
+msgid "Key ending in ••••{0}. Members reach this server through Thunderbolt."
+msgstr ""
+
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
+msgid "Key set"
+msgstr ""
+
+#: admin/screens/org-connections/org-mcp-server-panel.tsx
+msgid "Key set. Members reach this server through Thunderbolt."
+msgstr ""
 
 #: admin/screens/identity-providers/provider-presets.ts
 msgid "Keycloak"
@@ -4873,6 +5144,10 @@ msgstr "Verlassen, ohne zu erstellen?"
 #: src/skills/skills-view.tsx
 msgid "Leave without saving?"
 msgstr "Verlassen, ohne zu speichern?"
+
+#: admin/screens/agents/agent-policy.tsx
+msgid "Let members connect their own ACP agents."
+msgstr ""
 
 #: src/settings/models/supports-tools-switch.tsx
 msgid "Lets the model call tools like web search and integrations. Turn this off if the model rejects tool requests."
@@ -5111,6 +5386,7 @@ msgstr ""
 msgid "Manage connection"
 msgstr ""
 
+#: admin/screens/agents/thunderbolt-agent-panel.tsx
 #: src/components/settings/agents/agent-detail.tsx
 #: src/settings/models/add-provider-models.tsx
 msgid "Manage connections"
@@ -5120,12 +5396,16 @@ msgstr ""
 #~ msgid "Manage integrations"
 #~ msgstr "Integrationen verwalten"
 
-#: src/settings/connections/provider-connection-detail.tsx
-#~ msgid "Manage models"
-#~ msgstr ""
+#: admin/screens/agents/thunderbolt-agent-panel.tsx
+msgid "Manage models"
+msgstr ""
 
 #: src/settings/models/edit-model-form.tsx
 msgid "Manage provider connection"
+msgstr ""
+
+#: admin/screens/agents/thunderbolt-agent-panel.tsx
+msgid "Manage skills"
 msgstr ""
 
 #: src/settings/connections/ai-provider-detail.tsx
@@ -5151,6 +5431,11 @@ msgstr ""
 #: src/components/settings/agents/agent-detail.tsx
 msgid "Managed by your deployment — always available, no setup needed."
 msgstr "Von Ihrer Bereitstellung verwaltet – immer verfügbar, keine Einrichtung nötig."
+
+#: src/settings/connections/index.tsx
+#: src/settings/models/model-detail.tsx
+msgid "Managed by your organization"
+msgstr ""
 
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Map chart"
@@ -5232,6 +5517,36 @@ msgstr ""
 msgid "Members"
 msgstr ""
 
+#: admin/screens/org-models/org-model-policy.tsx
+msgid "Members can add their own models and keys."
+msgstr ""
+
+#: admin/screens/org-skills/org-skills-page.tsx
+msgid "Members can no longer use it once their app next loads the organization's skills."
+msgstr ""
+
+#: admin/screens/org-connections/org-connections-page.tsx
+msgid "Members can't use it from their next request, and its key is deleted."
+msgstr ""
+
+#: admin/screens/org-connections/org-connections-page.tsx
+msgid "Members lose it on their next refresh, and its key is deleted."
+msgstr ""
+
+#: admin/screens/org-connections/org-connections-page.tsx
+#: admin/screens/org-models/org-models-page.tsx
+msgid "Members lose it on their next refresh."
+msgstr ""
+
+#: admin/screens/agents/agents-page.tsx
+msgid "Members of its groups lose access to it. Its group grants are kept, unused."
+msgstr ""
+
+#: admin/screens/agents/agent-capabilities.tsx
+#: admin/screens/agents/agent-editor.tsx
+msgid "Members' enabled library skills are available to this agent."
+msgstr ""
+
 #: admin/api/audit-action-labels.ts
 msgid "Membership source added"
 msgstr ""
@@ -5285,15 +5600,25 @@ msgstr "Minimieren"
 msgid "Missing CSRF state — restart the authorization."
 msgstr "Fehlender CSRF-State — starten Sie die Autorisierung neu."
 
+#: admin/api/audit-action-labels.ts
+#: admin/screens/org-models/org-model-panel.tsx
 #: src/components/ui/model-selector/model-selector.tsx
 #: src/settings/models/add-model-form.tsx
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 #: src/settings/models/model-detail.tsx
 msgid "Model"
 msgstr "Modell"
 
+#: admin/api/audit-action-labels.ts
+msgid "Model added"
+msgstr ""
+
 #: src/components/chat/effort-selector/effort-selector.tsx
 msgid "Model and reasoning effort"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Model deleted"
 msgstr ""
 
 #: src/settings/models/add-provider-models.tsx
@@ -5304,10 +5629,18 @@ msgstr ""
 #~ msgid "Model may not be compatible"
 #~ msgstr "Modell ist möglicherweise nicht kompatibel"
 
+#: src/settings/models/model-form-rules.ts
 #: src/settings/models/use-add-model-form.ts
-#: src/settings/models/use-edit-model-form-state.ts
 msgid "Model name is required."
 msgstr "Ein Modellname ist erforderlich."
+
+#: admin/screens/org-models/org-model-policy.tsx
+msgid "Model settings"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Model updated"
+msgstr ""
 
 #: src/components/chat/effort-selector/effort-selector.tsx
 msgid "Model: {modelName}"
@@ -5317,6 +5650,10 @@ msgstr ""
 msgid "Model: {modelName}. Reasoning effort: {effortName}"
 msgstr ""
 
+#: admin/admin-sidebar.tsx
+#: admin/screens/agents/agent-capabilities.tsx
+#: admin/screens/agents/thunderbolt-agent-panel.tsx
+#: admin/screens/org-models/org-models-page.tsx
 #: src/layout/sidebar/settings-sidebar.tsx
 #: src/search/commands/navigation.ts
 #: src/search/palette/entity-meta.ts
@@ -5394,6 +5731,7 @@ msgstr ""
 msgid "My Agent"
 msgstr "Mein Agent"
 
+#: admin/screens/agents/agent-editor.tsx
 #: admin/screens/domains/domain-record-section.tsx
 #: admin/screens/groups/group-form-panel.tsx
 #: admin/screens/identity-providers/new-scim-connection-form.tsx
@@ -5401,6 +5739,7 @@ msgstr "Mein Agent"
 #: admin/screens/identity-providers/sso-settings-section.tsx
 #: admin/screens/members/link-review-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
 #: src/components/onboarding/onboarding-name-step.tsx
 #: src/components/settings/agents/add-custom-agent-form.tsx
 #: src/components/settings/agents/agent-detail.tsx
@@ -5408,13 +5747,17 @@ msgstr "Mein Agent"
 #: src/projects/project-form.tsx
 #: src/settings/connections/mcp-server-form.tsx
 #: src/settings/connections/provider-connection-form.tsx
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 #: src/skills/skill-form.tsx
 msgid "Name"
 msgstr "Name"
 
+#: admin/screens/agents/agent-editor.tsx
+msgid "Name from the agent's endpoint"
+msgstr ""
+
+#: src/settings/models/model-form-rules.ts
 #: src/settings/models/use-add-model-form.ts
-#: src/settings/models/use-edit-model-form-state.ts
 msgid "Name is required."
 msgstr "Ein Name ist erforderlich."
 
@@ -5433,6 +5776,10 @@ msgstr ""
 #: src/components/ui/mobile-sidebar.tsx
 msgid "Navigation"
 msgstr "Navigation"
+
+#: admin/screens/org-models/catalog-models-section.tsx
+msgid "Needs the {provider} connection."
+msgstr ""
 
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Needs update"
@@ -5487,6 +5834,7 @@ msgstr ""
 #~ msgid "New connection"
 #~ msgstr ""
 
+#: admin/screens/org-connections/org-connections-page.tsx
 #: src/components/create-item/context.tsx
 #: src/settings/connections/connections-list.tsx
 #: src/settings/connections/index.tsx
@@ -5506,6 +5854,7 @@ msgstr "Neues Gerät wartet"
 msgid "New Group"
 msgstr ""
 
+#: admin/screens/org-models/org-models-page.tsx
 #: src/settings/models/index.tsx
 msgid "New Model"
 msgstr "Neues Modell"
@@ -5573,6 +5922,19 @@ msgstr ""
 msgid "No agents found"
 msgstr "Keine Agenten gefunden"
 
+#: admin/screens/agents/agents-page.tsx
+msgid "No agents registered yet."
+msgstr ""
+
+#: admin/screens/groups/group-view-panel.tsx
+#: admin/screens/identity-providers/scim-groups-section.tsx
+msgid "No agents shared with this group."
+msgstr ""
+
+#: admin/screens/members/member-view-panel.tsx
+msgid "No agents with access."
+msgstr ""
+
 #: src/projects/project-detail-panel.tsx
 #~ msgid "No artifacts yet."
 #~ msgstr "Noch keine Artefakte."
@@ -5630,6 +5992,10 @@ msgstr ""
 msgid "No failed SCIM requests."
 msgstr ""
 
+#: admin/screens/agents/agents-page.tsx
+msgid "No groups assigned"
+msgstr ""
+
 #: admin/screens/groups/groups-page.tsx
 msgid "No groups yet"
 msgstr ""
@@ -5666,6 +6032,14 @@ msgstr "Keine Einträge gefunden"
 msgid "No items found."
 msgstr "Keine Einträge gefunden."
 
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
+msgid "No key"
+msgstr ""
+
+#: admin/screens/org-connections/org-mcp-server-panel.tsx
+msgid "No key. Members connect to this server directly."
+msgstr ""
+
 #: admin/screens/link-reviews/link-reviews-page.tsx
 #~ msgid "No links are waiting for review."
 #~ msgstr ""
@@ -5686,6 +6060,10 @@ msgstr "Akzeptiert keine Geräteverbindungen mehr"
 msgid "No matches"
 msgstr "Keine Treffer"
 
+#: admin/screens/agents/agents-page.tsx
+msgid "No matching agents."
+msgstr ""
+
 #: src/settings/connections/connections-list.tsx
 #: src/settings/search/index.tsx
 msgid "No matching connections."
@@ -5695,6 +6073,7 @@ msgstr "Keine passenden Verbindungen."
 msgid "No matching events."
 msgstr ""
 
+#: admin/screens/agents/agent-access-panel.tsx
 #: admin/screens/groups/groups-page.tsx
 msgid "No matching groups."
 msgstr ""
@@ -5717,6 +6096,7 @@ msgstr ""
 msgid "No matching members."
 msgstr ""
 
+#: admin/screens/org-models/org-models-page.tsx
 #: src/settings/models/index.tsx
 msgid "No matching models."
 msgstr ""
@@ -5774,7 +6154,7 @@ msgstr "Keine Modelle gefunden"
 #: src/components/otari-connection/otari-connection.tsx
 #: src/settings/models/add-model-form.tsx
 #: src/settings/models/add-provider-models.tsx
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 msgid "No models found."
 msgstr "Keine Modelle gefunden."
 
@@ -5863,6 +6243,7 @@ msgstr ""
 #~ msgid "Nobody's name or email matches that search."
 #~ msgstr ""
 
+#: admin/screens/agents/agent-tags.tsx
 #: admin/screens/members/member-view-panel.tsx
 msgid "None"
 msgstr ""
@@ -5895,6 +6276,8 @@ msgstr "In privaten Chats nicht verfügbar."
 msgid "Not available on this device"
 msgstr "Auf diesem Gerät nicht verfügbar"
 
+#: admin/screens/agents/agent-capabilities.tsx
+#: admin/screens/agents/agent-endpoint.tsx
 #: admin/screens/domains/domain-verification-section.tsx
 msgid "Not checked yet"
 msgstr ""
@@ -5929,6 +6312,10 @@ msgstr "Nicht getestet"
 #: admin/screens/members/member-labels.ts
 #~ msgid "Nothing admits them any more"
 #~ msgstr ""
+
+#: admin/screens/org-connections/org-connection-test-copy.ts
+msgid "Nothing answered at this address"
+msgstr ""
 
 #. placeholder {0}: app.url
 #: src/mini-apps/mini-app-frame.tsx
@@ -5988,6 +6375,7 @@ msgstr "OAuth-State stimmt nicht überein — möglicher CSRF, Autorisierung abg
 msgid "Objects"
 msgstr "Objekte"
 
+#: admin/screens/org-models/org-model-panel.tsx
 #: src/components/chat/effort-selector/use-effort-selector-state.ts
 msgid "Off"
 msgstr ""
@@ -6024,6 +6412,7 @@ msgstr ""
 #~ msgid "Okta, Entra ID, Keycloak…"
 #~ msgstr ""
 
+#: admin/screens/org-models/org-model-panel.tsx
 #: src/components/chat/effort-selector/use-effort-selector-state.ts
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "On"
@@ -6240,11 +6629,39 @@ msgid "Or enter the 8-digit code"
 msgstr "Oder geben Sie den 8-stelligen Code ein"
 
 #: admin/api/audit-action-labels.ts
+#: src/components/ui/model-selector/model-selector.tsx
+#: src/settings/connections/connections-list.tsx
+#: src/settings/models/models-list.tsx
+#: src/skills/organization-badge.tsx
 msgid "Organization"
+msgstr ""
+
+#: admin/screens/agents/agent-editor.tsx
+msgid "Organization agent"
 msgstr ""
 
 #: admin/screens/members/member-labels.ts
 msgid "Organization domain"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Organization MCP server"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Organization MCP server added"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Organization MCP server deleted"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Organization MCP server updated"
+msgstr ""
+
+#: admin/screens/audit-log/audit-filter-options.ts
+msgid "Organization resources"
 msgstr ""
 
 #: src/layout/sidebar/project-tree-menu.tsx
@@ -6497,6 +6914,10 @@ msgstr "Pin-Limit erreicht ({maxPinnedSkills}). Lösen Sie zuerst einen."
 msgid "Pinned skill {label}"
 msgstr "Angepinnter Skill {label}"
 
+#: admin/screens/org-connections/org-deployment-pipelines.tsx
+msgid "Pipelines"
+msgstr ""
+
 #: src/voice/speakable.ts
 msgid "Please choose one of the options on screen."
 msgstr "Bitte wählen Sie eine der Optionen auf dem Bildschirm."
@@ -6520,6 +6941,14 @@ msgstr "Bitte warten Sie, während wir Ihren Link überprüfen."
 #: src/settings/voice.tsx
 msgid "Point at any server exposing /v1/audio/transcriptions and /v1/audio/speech. Its CORS must allow this app’s origin."
 msgstr "Verweisen Sie auf einen beliebigen Server mit /v1/audio/transcriptions und /v1/audio/speech. Dessen CORS muss den Ursprung dieser App zulassen."
+
+#: admin/api/audit-action-labels.ts
+msgid "Policy"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Policy updated"
+msgstr ""
 
 #: src/layout/sidebar/settings-sidebar.tsx
 #: src/search/commands/navigation.ts
@@ -6598,6 +7027,10 @@ msgstr "Projekte"
 msgid "Protected"
 msgstr ""
 
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
+msgid "Provided by your deployment. Its environment variable is no longer read."
+msgstr ""
+
 #: src/settings/search/index.tsx
 #~ msgid "Provided by your server"
 #~ msgstr ""
@@ -6606,6 +7039,26 @@ msgstr ""
 #: src/settings/voice.tsx
 msgid "Provider"
 msgstr "Anbieter"
+
+#: admin/api/audit-action-labels.ts
+msgid "Provider connection"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Provider connection added"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Provider connection deleted"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Provider connection imported"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Provider connection updated"
+msgstr ""
 
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
@@ -6644,6 +7097,10 @@ msgstr "Erneut autorisieren"
 #: src/components/settings/agents/agent-detail.tsx
 msgid "Reachable {relative}"
 msgstr "Erreichbar {relative}"
+
+#: admin/screens/org-connections/org-connection-test-copy.ts
+msgid "Reached the server"
+msgstr ""
 
 #: src/components/onboarding/onboarding-auth-step.tsx
 msgid "Read your emails and compose drafts."
@@ -6766,6 +7223,11 @@ msgstr ""
 msgid "Refreshing keys…"
 msgstr ""
 
+#: admin/screens/agents/agent-editor.tsx
+#: admin/screens/agents/agents-page.tsx
+msgid "Register agent"
+msgstr ""
+
 #: src/components/sync-setup/sync-setup-modal.tsx
 msgid "Registering this device and detecting your account status."
 msgstr "Dieses Gerät wird registriert und Ihr Kontostatus ermittelt."
@@ -6810,6 +7272,14 @@ msgstr ""
 msgid "Reload"
 msgstr "Neu laden"
 
+#: admin/screens/agents/agent-capabilities.tsx
+msgid "Remembers context across a session"
+msgstr ""
+
+#: admin/screens/org-connections/org-connections-page.tsx
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
+#: admin/screens/org-models/org-model-panel.tsx
+#: admin/screens/org-models/org-models-page.tsx
 #: admin/screens/sign-in-methods/sign-in-method-actions.tsx
 #: src/components/remove-bridge-dialog.tsx
 #: src/components/settings/edit-delete-context-menu.tsx
@@ -6825,6 +7295,8 @@ msgid "Remove {0} from the group"
 msgstr ""
 
 #. placeholder {0}: connection.name
+#. placeholder {0}: removing.name
+#: admin/screens/org-connections/org-connections-page.tsx
 #: src/settings/connections/provider-connection-detail.tsx
 msgid "Remove {0}?"
 msgstr ""
@@ -6845,8 +7317,16 @@ msgstr ""
 #~ msgid "Remove {name}"
 #~ msgstr ""
 
+#: admin/screens/agents/agents-page.tsx
+#: admin/screens/org-models/org-models-page.tsx
+#: admin/screens/org-skills/org-skills-page.tsx
 #: admin/screens/sign-in-methods/sign-in-methods-page.tsx
 msgid "Remove {removingName}?"
+msgstr ""
+
+#: admin/screens/agents/agent-editor.tsx
+#: admin/screens/agents/agents-page.tsx
+msgid "Remove agent"
 msgstr ""
 
 #: src/components/logout-modal.tsx
@@ -6875,6 +7355,10 @@ msgstr "Aus Projekt entfernen"
 msgid "Remove icon"
 msgstr "Symbol entfernen"
 
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
+msgid "Remove key"
+msgstr ""
+
 #: admin/screens/groups/group-panel.tsx
 #~ msgid "Remove me from the group"
 #~ msgstr ""
@@ -6886,6 +7370,10 @@ msgstr "Symbol entfernen"
 #: src/components/chat/quote-chip.tsx
 msgid "Remove quote"
 msgstr "Zitat entfernen"
+
+#: admin/screens/org-skills/org-skills-page.tsx
+msgid "Remove skill"
+msgstr ""
 
 #: admin/screens/audit-log/audit-log-filters.tsx
 msgid "Remove the action filter"
@@ -6901,6 +7389,11 @@ msgstr ""
 
 #: admin/screens/audit-log/audit-log-filters.tsx
 msgid "Remove the end date"
+msgstr ""
+
+#. placeholder {0}: connection.name
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
+msgid "Remove the key from {0}?"
 msgstr ""
 
 #: admin/screens/audit-log/audit-log-filters.tsx
@@ -6919,9 +7412,25 @@ msgstr ""
 msgid "Remove the target type filter"
 msgstr ""
 
+#: admin/screens/agents/agents-page.tsx
+msgid "Remove this agent?"
+msgstr ""
+
 #: src/components/remove-bridge-dialog.tsx
 msgid "Remove this bridge?"
 msgstr "Diese Bridge entfernen?"
+
+#: admin/screens/org-connections/org-connections-page.tsx
+msgid "Remove this connection?"
+msgstr ""
+
+#: admin/screens/org-models/org-models-page.tsx
+msgid "Remove this model?"
+msgstr ""
+
+#: admin/screens/org-skills/org-skills-page.tsx
+msgid "Remove this skill?"
+msgstr ""
 
 #: admin/screens/groups/group-form-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
@@ -6992,6 +7501,10 @@ msgstr ""
 #~ msgid "Requests from your identity provider that {appName} rejected. Requests that never authenticated aren't listed, because they can't be tied to a connection."
 #~ msgstr ""
 
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
+msgid "Requests to this connection go out without a key."
+msgstr ""
+
 #: src/components/chat/file-card.tsx
 msgid "Resend as images"
 msgstr "Als Bilder erneut senden"
@@ -7027,6 +7540,10 @@ msgstr "Auf Standard zurücksetzen"
 #: src/settings/preferences.tsx
 msgid "Resetting…"
 msgstr "Wird zurückgesetzt…"
+
+#: admin/api/audit-action-labels.ts
+msgid "Resource access denied"
+msgstr ""
 
 #: src/components/update-notification.tsx
 msgid "Restart Now"
@@ -7150,6 +7667,10 @@ msgstr "Widerrufen"
 msgid "Revoke {deviceName}"
 msgstr "{deviceName} widerrufen"
 
+#: admin/screens/agents/agent-access-panel.tsx
+msgid "Revoke access for {name}"
+msgstr ""
+
 #: admin/screens/members/member-roles-section.tsx
 #~ msgid "Revoke admin"
 #~ msgstr ""
@@ -7236,6 +7757,11 @@ msgstr "Befehl ausführen"
 msgid "Run this on the machine hosting the bridge, then add it — the connection is verified on first use."
 msgstr "Führen Sie dies auf dem Rechner aus, der die Bridge hostet, und fügen Sie sie dann hinzu – die Verbindung wird bei der ersten Nutzung verifiziert."
 
+#: admin/screens/agents/agent-capabilities.tsx
+#: admin/screens/agents/agent-editor.tsx
+msgid "Runs only what it came with. Members' library skills are not shared with it."
+msgstr ""
+
 #: admin/components/audit-event-labels.ts
 msgid "Safari"
 msgstr ""
@@ -7263,7 +7789,7 @@ msgstr ""
 #: src/components/settings/agents/editable-field.tsx
 #: src/layout/sidebar/rename-chat-dialog.tsx
 #: src/mini-apps/mini-app-download-prompt.tsx
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 #: src/skills/skill-form.tsx
 msgid "Save"
 msgstr "Speichern"
@@ -7277,6 +7803,7 @@ msgstr ""
 msgid "Save and lose admin"
 msgstr ""
 
+#: admin/screens/agents/agent-editor.tsx
 #: src/projects/project-form.tsx
 msgid "Save changes"
 msgstr "Änderungen speichern"
@@ -7286,6 +7813,7 @@ msgstr "Änderungen speichern"
 msgid "Save Changes"
 msgstr "Änderungen speichern"
 
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
 #: src/settings/connections/provider-connection-form.tsx
 msgid "Save connection"
 msgstr ""
@@ -7330,7 +7858,7 @@ msgstr "Zum Speichern von Dateien ist Android 10 oder höher erforderlich."
 #: admin/screens/members/member-form-panel.tsx
 #: src/projects/project-form.tsx
 #: src/settings/connections/mcp-server-form.tsx
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 #: src/skills/skill-form.tsx
 msgid "Saving…"
 msgstr "Wird gespeichert…"
@@ -7402,6 +7930,10 @@ msgstr ""
 msgid "SCIM provisioning"
 msgstr ""
 
+#: admin/screens/identity-providers/scim-groups-section.tsx
+msgid "SCIM provisioning is off, so no one gets the agents shared with these groups."
+msgstr ""
+
 #: admin/screens/identity-providers/scim-section.tsx
 msgid "SCIM provisioning is retired."
 msgstr ""
@@ -7454,6 +7986,11 @@ msgstr ""
 msgid "Scroll to bottom"
 msgstr "Nach unten scrollen"
 
+#: admin/screens/agents/agent-editor.tsx
+#: admin/screens/agents/agents-page.tsx
+msgid "Sealed"
+msgstr ""
+
 #: src/components/ui/page-search.tsx
 #: src/layout/sidebar/settings-sidebar.tsx
 #: src/layout/sidebar/sidebar-header-actions.tsx
@@ -7468,6 +8005,7 @@ msgstr "Suchen"
 msgid "Search across chats, models, skills, agents, and more"
 msgstr "Suchen Sie in Chats, Modellen, Skills, Agenten und mehr"
 
+#: admin/screens/agents/agents-page.tsx
 #: src/components/ui/agent-selector/agent-selector.tsx
 msgid "Search agents"
 msgstr "Agenten suchen"
@@ -7528,6 +8066,7 @@ msgstr ""
 msgid "Search for a command to run…"
 msgstr "Nach einem Befehl suchen…"
 
+#: admin/screens/agents/agent-access-panel.tsx
 #: admin/screens/groups/groups-page.tsx
 #: admin/screens/members/member-form-panel.tsx
 msgid "Search groups"
@@ -7541,6 +8080,7 @@ msgstr "Orte suchen…"
 msgid "Search members"
 msgstr ""
 
+#: admin/screens/org-models/org-models-page.tsx
 #: src/settings/models/add-provider-models.tsx
 #: src/settings/models/index.tsx
 msgid "Search models"
@@ -7553,7 +8093,7 @@ msgstr "Modelle suchen"
 #: src/components/otari-connection/otari-connection.tsx
 #: src/settings/models/add-model-form.tsx
 #: src/settings/models/add-provider-models.tsx
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 msgid "Search models…"
 msgstr "Modelle suchen…"
 
@@ -7646,16 +8186,21 @@ msgstr ""
 msgid "Select all that apply"
 msgstr "Alles Passende auswählen"
 
+#: admin/screens/agents/agent-access-panel.tsx
+msgid "Select groups"
+msgstr ""
+
 #: src/components/location-search-combobox.tsx
 msgid "Select location…"
 msgstr "Ort auswählen…"
 
+#: src/components/chat/effort-selector/effort-selector.tsx
 #: src/components/ui/model-selector/model-selector.tsx
 msgid "Select model"
 msgstr "Modell auswählen"
 
 #: src/settings/models/add-model-form.tsx
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 msgid "Select model…"
 msgstr "Modell auswählen…"
 
@@ -8159,6 +8704,25 @@ msgstr ""
 #~ msgid "Single sign-on with SAML"
 #~ msgstr ""
 
+#: admin/api/audit-action-labels.ts
+msgid "Skill"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Skill added"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Skill deleted"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Skill updated"
+msgstr ""
+
+#: admin/admin-sidebar.tsx
+#: admin/screens/agents/agent-capabilities.tsx
+#: admin/screens/agents/thunderbolt-agent-panel.tsx
 #: src/components/settings/agents/agent-detail.tsx
 #: src/layout/sidebar/settings-sidebar.tsx
 #: src/search/commands/navigation.ts
@@ -8170,6 +8734,10 @@ msgstr "Skills"
 #: src/skills/skills-list.tsx
 msgid "Skills are reusable instruction templates you summon in chat with <0>/name</0>."
 msgstr "Skills sind wiederverwendbare Anweisungsvorlagen, die Sie im Chat mit <0>/name</0> aufrufen."
+
+#: admin/screens/org-skills/org-skills-page.tsx
+msgid "Skills for the company's Thunderbolt agent."
+msgstr ""
 
 #: src/components/onboarding/onboarding-action-buttons.tsx
 msgid "Skip"
@@ -8208,12 +8776,16 @@ msgid "Snow grains"
 msgstr "Schneegriesel"
 
 #: admin/api/error-messages.ts
+msgid "Some of these values aren't valid. Check them and try again."
+msgstr ""
+
+#: admin/api/error-messages.ts
 msgid "Someone has already decided this review."
 msgstr ""
 
 #: src/components/sync-setup/sync-setup-modal.tsx
 #: src/settings/models/add-model-form.tsx
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 #: src/settings/models/index.tsx
 msgid "Something went wrong"
 msgstr "Etwas ist schiefgelaufen"
@@ -8253,6 +8825,14 @@ msgstr "Spreche"
 #: src/settings/voice.tsx
 msgid "Speech-to-text and text-to-speech run in Thunderbolt’s confidential enclave."
 msgstr "Sprache-zu-Text und Text-zu-Sprache laufen in der Confidential Enclave von Thunderbolt."
+
+#: admin/screens/org-connections/use-org-mcp-server-form.ts
+msgid "SSE servers can't use a key."
+msgstr ""
+
+#: admin/screens/org-connections/use-org-mcp-server-form.ts
+msgid "SSE servers can't use a key. Saving removes the stored key."
+msgstr ""
 
 #: admin/screens/domains/domain-rules.ts
 msgid "SSO"
@@ -8319,6 +8899,14 @@ msgstr ""
 #: src/components/storage-unavailable-screen.tsx
 msgid "Storage is disabled"
 msgstr "Speicher ist deaktiviert"
+
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
+msgid "Stored on the server and sent only to this URL. Members never see it."
+msgstr ""
+
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
+msgid "Stored on the server and sent to this URL and to the Tinfoil enclave it assigns. Members never see it."
+msgstr ""
 
 #: src/settings/voice.tsx
 msgid "STT model"
@@ -8475,6 +9063,7 @@ msgstr "Temperatureinheit"
 #: src/components/settings/agents/add-custom-agent-form.tsx
 #: src/components/settings/agents/agent-detail.tsx
 #: src/settings/connections/mcp-server-form.tsx
+#: src/settings/connections/provider-connection-form.tsx
 #: src/settings/voice.tsx
 msgid "Test connection"
 msgstr "Verbindung testen"
@@ -8496,6 +9085,7 @@ msgid "Testing agent…"
 msgstr "Agent wird getestet…"
 
 #: src/settings/connections/mcp-server-form.tsx
+#: src/settings/connections/provider-connection-form.tsx
 msgid "Testing connection…"
 msgstr "Verbindung wird getestet…"
 
@@ -8539,6 +9129,10 @@ msgstr ""
 msgid "The agent connection was lost during the previous turn. Retrying may repeat actions the agent already performed."
 msgstr "Die Verbindung zum Agenten wurde während des vorherigen Schritts unterbrochen. Ein neuer Versuch kann Aktionen wiederholen, die der Agent bereits ausgeführt hat."
 
+#: admin/api/error-messages.ts
+msgid "The agent didn't answer within {probeSeconds} seconds."
+msgstr ""
+
 #: src/components/chat/error-message.tsx
 msgid "The agent is still finishing your previous message. Try again in a minute."
 msgstr "Der Agent beendet noch Ihre vorherige Nachricht. Versuchen Sie es in einer Minute erneut."
@@ -8546,6 +9140,10 @@ msgstr "Der Agent beendet noch Ihre vorherige Nachricht. Versuchen Sie es in ein
 #: src/components/chat/error-message.tsx
 msgid "The agent is still finishing your previous message. Trying again ({retryCount}/{maxRetries})…"
 msgstr "Der Agent beendet noch Ihre vorherige Nachricht. Neuer Versuch ({retryCount}/{maxRetries})…"
+
+#: admin/api/error-messages.ts
+msgid "The agent's reply isn't ACP. Check the URL points at an ACP agent."
+msgstr ""
 
 #: src/components/chat/error-message.tsx
 msgid "The AI provider is having trouble right now. Try again in a moment."
@@ -8679,6 +9277,10 @@ msgstr ""
 msgid "The instructions from your skills or project are too long for this agent. Shorten a long skill or the project's instructions, then try again."
 msgstr "Die Anweisungen aus Ihren Skills oder Ihrem Projekt sind für diesen Agenten zu lang. Kürzen Sie einen langen Skill oder die Anweisungen des Projekts und versuchen Sie es dann erneut."
 
+#: admin/screens/org-connections/org-connection-test-copy.ts
+msgid "The key was refused"
+msgstr ""
+
 #: admin/screens/domains/domain-verification-section.tsx
 msgid "The last check failed"
 msgstr ""
@@ -8721,8 +9323,16 @@ msgstr "Die Vorschau öffnet Arbeitsmappen bis {limit} MB. Laden Sie die Datei h
 msgid "The previous account's data on this device could not be secured. Reload to try again."
 msgstr "Die Daten des vorherigen Kontos auf diesem Gerät konnten nicht geschützt werden. Laden Sie neu, um es erneut zu versuchen."
 
+#: admin/screens/org-connections/org-connection-test-copy.ts
+msgid "The provider answered with an error"
+msgstr ""
+
 #: admin/api/error-messages.ts
 msgid "The provider ID can only use lowercase letters, numbers and hyphens."
+msgstr ""
+
+#: admin/screens/org-connections/org-connection-test-copy.ts
+msgid "The provider is limiting requests. Try again later."
 msgstr ""
 
 #: src/components/onboarding/provider-setup-error.ts
@@ -8733,7 +9343,7 @@ msgstr ""
 msgid "The request was denied. You can safely close this page."
 msgstr "Die Anfrage wurde abgelehnt. Sie können diese Seite schließen."
 
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 msgid "The saved API key is only sent to the URL it was saved for. Enter it again to use this URL."
 msgstr ""
 
@@ -8757,8 +9367,16 @@ msgstr ""
 msgid "The server"
 msgstr ""
 
+#: admin/screens/org-connections/org-connection-test-copy.ts
+msgid "The server didn't answer as an MCP server"
+msgstr ""
+
 #: admin/api/error-messages.ts
 msgid "The server doesn't trust the discovery URL's origin."
+msgstr ""
+
+#: admin/screens/org-connections/org-connection-test-copy.ts
+msgid "The server refused the key"
 msgstr ""
 
 #: src/settings/connections/mcp-server-form.tsx
@@ -8783,6 +9401,10 @@ msgstr "Der Anmeldedienst ist gerade nicht verfügbar. Prüfen Sie Ihre Verbindu
 
 #: src/components/share-debug-transcript/use-share-debug-transcript-state.ts
 msgid "The transcript was rejected by the server."
+msgstr ""
+
+#: admin/api/error-messages.ts
+msgid "The URL changed. Enter the key again to send it to the new URL."
 msgstr ""
 
 #: admin/screens/members/members-page.tsx
@@ -8849,6 +9471,18 @@ msgstr ""
 msgid "This action cannot be undone. This will permanently delete this chat and all its messages."
 msgstr "Diese Aktion kann nicht rückgängig gemacht werden. Dieser Chat und alle seine Nachrichten werden endgültig gelöscht."
 
+#: admin/screens/org-connections/org-connection-test-copy.ts
+msgid "This address isn't allowed"
+msgstr ""
+
+#: admin/api/error-messages.ts
+msgid "This agent asks for a sign-in. Agents that need one aren't supported."
+msgstr ""
+
+#: admin/api/error-messages.ts
+msgid "This agent no longer exists."
+msgstr ""
+
 #: src/components/chat/error-message.tsx
 msgid "This agent was disabled or deleted. Choose another agent to continue."
 msgstr ""
@@ -8878,6 +9512,10 @@ msgid "This code has expired. Please request a new one."
 msgstr "Dieser Code ist abgelaufen. Bitte fordern Sie einen neuen an."
 
 #: admin/api/error-messages.ts
+msgid "This connection already has a model with this ID."
+msgstr ""
+
+#: admin/api/error-messages.ts
 #: admin/screens/identity-providers/scim-section.tsx
 msgid "This connection can't take SCIM provisioning."
 msgstr ""
@@ -8900,6 +9538,10 @@ msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "This connection is configured by the server's settings and can't be changed here."
+msgstr ""
+
+#: admin/api/error-messages.ts
+msgid "This connection is turned off. Turn it on to add models."
 msgstr ""
 
 #: src/components/provider-authorization-result.tsx
@@ -9004,6 +9646,10 @@ msgid "This file doesn't look like a {appName} export."
 msgstr "Diese Datei scheint kein {appName}-Export zu sein."
 
 #: admin/api/error-messages.ts
+msgid "This group already has access."
+msgstr ""
+
+#: admin/api/error-messages.ts
 msgid "This group already has that role."
 msgstr ""
 
@@ -9031,6 +9677,10 @@ msgstr ""
 msgid "This is the first device on your account. We'll create an encryption key to protect your data and give you a recovery key to keep safe."
 msgstr "Das ist das erste Gerät in Ihrem Konto. Wir erstellen einen Verschlüsselungsschlüssel zum Schutz Ihrer Daten und geben Ihnen einen Wiederherstellungsschlüssel zum sicheren Aufbewahren."
 
+#: admin/screens/agents/agent-editor.tsx
+msgid "This is what members read to learn what the agent does."
+msgstr ""
+
 #: admin/screens/members/link-review-panel.tsx
 #~ msgid "This is your own account, so another admin has to approve the link."
 #~ msgstr ""
@@ -9053,6 +9703,10 @@ msgstr "Diese Adresse kann von der App nicht geöffnet werden."
 
 #: admin/api/error-messages.ts
 msgid "This list changed. Reload it and try again."
+msgstr ""
+
+#: admin/api/error-messages.ts
+msgid "This MCP server no longer exists."
 msgstr ""
 
 #: admin/api/error-messages.ts
@@ -9095,12 +9749,25 @@ msgstr ""
 msgid "This model is marked private, but this device cannot verify its provider yet."
 msgstr ""
 
+#: src/components/chat/chat-prompt-input.tsx
+#: src/components/chat/error-message.tsx
+msgid "This model is no longer available. Choose another model to continue."
+msgstr ""
+
+#: admin/api/error-messages.ts
+msgid "This model no longer exists."
+msgstr ""
+
 #: src/chats/chat-instance.ts
 msgid "This model no longer matches the conversation’s privacy setting."
 msgstr ""
 
 #: src/components/context-usage/context-usage-indicator.tsx
 msgid "This model or agent does not offer context compaction."
+msgstr ""
+
+#: src/components/chat/error-message.tsx
+msgid "This organization model isn't working. Ask your admin to check it, or choose another model."
 msgstr ""
 
 #: src/components/sync-setup/passkey-enroll-step.tsx
@@ -9242,8 +9909,16 @@ msgstr "Diese Anmeldeoption ist nicht mehr verfügbar. Versuchen Sie es erneut o
 msgid "This sign-in request has expired. Start a new one from your terminal."
 msgstr "Diese Anmeldeanfrage ist abgelaufen. Starten Sie eine neue in Ihrem Terminal."
 
+#: admin/api/error-messages.ts
+msgid "This skill no longer exists."
+msgstr ""
+
 #: src/components/share-debug-transcript/use-share-debug-transcript-state.ts
 msgid "This transcript is too large to upload."
+msgstr ""
+
+#: admin/api/error-messages.ts
+msgid "This URL points at a private or internal address."
 msgstr ""
 
 #: src/components/upgrade-required.tsx
@@ -9329,6 +10004,11 @@ msgstr "{duration} nachgedacht"
 
 #: admin/screens/audit-log/audit-event-panel.tsx
 msgid "Through API key {apiKeyName}"
+msgstr ""
+
+#: admin/admin-sidebar.tsx
+#: admin/screens/org-skills/org-skills-page.tsx
+msgid "Thunderbolt agent"
 msgstr ""
 
 #: src/components/settings/agents/thunderbolt-cli.tsx
@@ -9517,6 +10197,10 @@ msgstr "Tool-Eingabe"
 msgid "Tool result"
 msgstr ""
 
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "Tools"
+msgstr ""
+
 #: src/components/share-debug-transcript/share-debug-transcript-toast.tsx
 msgid "Transcript sent — thank you."
 msgstr ""
@@ -9579,8 +10263,16 @@ msgstr "TTS-Modell"
 msgid "TTS voice"
 msgstr "TTS-Stimme"
 
+#: admin/screens/agents/agent-editor.tsx
+msgid "Turn off agent"
+msgstr ""
+
 #: src/components/chat/error-message.tsx
 msgid "Turn off tools and retry"
+msgstr ""
+
+#: admin/screens/agents/agent-editor.tsx
+msgid "Turn on agent"
 msgstr ""
 
 #: admin/screens/identity-providers/scim-section.tsx
@@ -9594,6 +10286,10 @@ msgstr "Aktivieren Sie die Synchronisierung auf neuen Geräten einfach mit Ihrem
 #: src/settings/encryption/use-remove-passkey.ts
 msgid "Turn on sync on this device to remove this passkey."
 msgstr "Aktivieren Sie die Synchronisierung auf diesem Gerät, um diesen Passkey zu entfernen."
+
+#: admin/screens/org-models/catalog-models-section.tsx
+msgid "Turned off for everyone, including people who aren't members."
+msgstr ""
 
 #: src/components/telemetry-warning-modal.tsx
 msgid "Turning off telemetry will disable all preview features. Are you sure you want to continue?"
@@ -9642,6 +10338,12 @@ msgstr "Unbekannt (Code {code})"
 #: src/widgets/weather-forecast/widget.tsx
 #~ msgid "Unknown error"
 #~ msgstr "Unbekannter Fehler"
+
+#: admin/components/agent-access-summary.tsx
+#: admin/screens/agents/agent-editor.tsx
+#: admin/screens/agents/agents-page.tsx
+msgid "Unknown group"
+msgstr ""
 
 #: src/components/sync-setup/passkey-enroll-step.tsx
 msgid "Unlock sync with a passkey"
@@ -9765,7 +10467,7 @@ msgid "Upload file"
 msgstr "Datei hochladen"
 
 #: src/settings/models/add-model-form.tsx
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 #: src/settings/models/model-detail.tsx
 msgid "URL"
 msgstr "URL"
@@ -10197,6 +10899,7 @@ msgid "What is this project for?"
 msgstr "Wofür ist dieses Projekt gedacht?"
 
 #: src/components/settings/agents/agent-detail.tsx
+#: src/components/settings/agents/agent-usage-summary.tsx
 msgid "What it uses"
 msgstr "Was er nutzt"
 
@@ -10275,6 +10978,10 @@ msgstr "wort1 wort2 wort3 ..."
 #: src/components/sso-sign-in/sso-email-step.tsx
 msgid "Work email"
 msgstr "Geschäftliche E-Mail-Adresse"
+
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
+msgid "Workspace"
+msgstr ""
 
 #: src/settings/preferences.tsx
 msgid "Would you like to change the language to {suggestedLanguageLabel}?"
@@ -10524,6 +11231,10 @@ msgstr "Ihre Chats und Einstellungen bleiben für das nächste Mal auf diesem Ge
 #~ msgid "Your connection seems to be down. Waiting for it to come back."
 #~ msgstr "Ihre Verbindung scheint unterbrochen zu sein. Warten, bis sie wieder da ist."
 
+#: admin/api/error-messages.ts
+msgid "Your deployment provides this connection. You can turn it off, but not remove it."
+msgstr ""
+
 #: src/components/settings/agents/agent-detail.tsx
 msgid "Your deployment's server"
 msgstr "Server Ihrer Bereitstellung"
@@ -10604,6 +11315,10 @@ msgstr ""
 
 #: src/components/recovery-phrase-change-dialogs.tsx
 msgid "Your old recovery phrase no longer works. Write down these 24 words in order and store them somewhere safe. This phrase won't be shown again."
+msgstr ""
+
+#: src/components/chat/chat-prompt-input.tsx
+msgid "Your organization hasn't given you a model yet. Ask your admin."
 msgstr ""
 
 #: src/lib/sso-error-messages.ts

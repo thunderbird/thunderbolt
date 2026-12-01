@@ -41,6 +41,7 @@ import {
 } from '@/middleware/rate-limit'
 import { createOrgAgentRelayTargetGuard } from '@/org/agent-relay'
 import { createOrgMcpProxyResolver } from '@/org/mcp-proxy'
+import { importDeploymentProviders } from '@/org/deployment-import'
 import { createOrgMemberRoutes } from '@/org/member-routes'
 import { createUniversalProxyRoutes } from '@/proxy/routes'
 import { createUniversalProxyWsRoutes } from '@/proxy/ws'
@@ -292,6 +293,7 @@ const startServer = async () => {
     const { db: bootDb } = await import('@/db/client')
     await ensureImplicitOrganization(bootDb)
     await ensureEnvSsoConnection(bootDb, settings)
+    await importDeploymentProviders(bootDb, settings, log)
 
     // Downloads the operator's fonts and logos before the server takes traffic, so
     // a pod that joins a rolling deploy serves them from its first /config: a

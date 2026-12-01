@@ -59,6 +59,23 @@ export const orgProviderDefaultUrls = {
   fireworks: 'https://api.fireworks.ai/inference/v1',
 } as const satisfies Record<Exclude<OrgCreatableProviderType, 'custom'>, string>
 
+/**
+ * The upstream root of each deployment provider that `orgProviderDefaultUrls` has no entry for: Exa's fixed one, and
+ * Tinfoil's default when `TINFOIL_ENCLAVE_URL` is unset.
+ */
+export const orgDeploymentUrls = { exa: 'https://api.exa.ai', tinfoil: 'https://inference.tinfoil.sh/v1' } as const
+
+/** The deployment providers whose URL comes from the env, so admins may change it. */
+export const orgDeploymentUrlProviders = [
+  'anthropic',
+  'tinfoil',
+  'haystack',
+] as const satisfies readonly OrgProviderType[]
+
+/** Whether admins may change a deployment connection's URL: only where the env gave one. */
+export const isOrgDeploymentUrlProvider = (provider: OrgProviderType) =>
+  (orgDeploymentUrlProviders as readonly OrgProviderType[]).includes(provider)
+
 /** A provider connection as the admin API shows it. Timestamps are ISO 8601 strings. */
 export type OrgProviderConnection = {
   id: string

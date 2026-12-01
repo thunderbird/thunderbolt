@@ -63,4 +63,18 @@ describe('agentProvenanceLine for an org agent', () => {
       agentProvenanceLine(i18n, customAgent({ isSystem: 1, orgCategory: 'sealed', url: 'wss://agent.corp.test/acp' })),
     ).toBe('Organization agent · agent.corp.test')
   })
+
+  it('names the deployment for a pipeline the deployment serves', () => {
+    expect(
+      agentProvenanceLine(
+        i18n,
+        customAgent({
+          isSystem: 1,
+          orgCategory: 'sealed',
+          type: 'managed-acp',
+          url: 'wss://tb.corp.test/v1/haystack/ws',
+        }),
+      ),
+    ).toBe('Deployment agent · tb.corp.test')
+  })
 })

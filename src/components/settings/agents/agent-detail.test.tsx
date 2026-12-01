@@ -67,6 +67,13 @@ describe('AgentDetail — system agents', () => {
     expect(screen.getByText('Managed by your organization')).toBeInTheDocument()
     expect(screen.queryByText(/managed by your deployment/i)).not.toBeInTheDocument()
   })
+
+  it('says a pipeline the deployment serves is managed by the deployment', () => {
+    renderDetail(customAgent({ isSystem: 1, userId: null, orgCategory: 'sealed', type: 'managed-acp' }))
+
+    expect(screen.getByText(/managed by your deployment/i)).toBeInTheDocument()
+    expect(screen.queryByText('Managed by your organization')).not.toBeInTheDocument()
+  })
 })
 
 describe('AgentDetail — custom agents', () => {

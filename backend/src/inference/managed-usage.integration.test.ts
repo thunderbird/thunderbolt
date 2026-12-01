@@ -126,13 +126,11 @@ it('preserves one anonymous web-session quota across direct and confidential tra
     INFERENCE_QUOTA_ANONYMOUS_5H_CENTS: process.env.INFERENCE_QUOTA_ANONYMOUS_5H_CENTS,
     INFERENCE_QUOTA_ANONYMOUS_7D_CENTS: process.env.INFERENCE_QUOTA_ANONYMOUS_7D_CENTS,
     POSTHOG_API_KEY: process.env.POSTHOG_API_KEY,
-    TINFOIL_API_KEY: process.env.TINFOIL_API_KEY,
   }
 
   process.env.BETTER_AUTH_SECRET = betterAuthSecret
   process.env.INFERENCE_QUOTA_ANONYMOUS_5H_CENTS = '10'
   process.env.INFERENCE_QUOTA_ANONYMOUS_7D_CENTS = '60'
-  process.env.TINFOIL_API_KEY = 'managed-usage-tinfoil-fixture-key'
   delete process.env.POSTHOG_API_KEY
   clearSettingsCache()
 

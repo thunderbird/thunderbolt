@@ -2,25 +2,46 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { describe, expect, it } from 'bun:test'
+import { orgProviderConnection, orgSecret } from '@/db/schema'
+import { createTestDb } from '@/test-utils/db'
+import { seedDeploymentConnection } from '@/test-utils/deployment-connections'
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { createTinfoilKeepWarm, type TinfoilKeepWarmLogger } from './keep-warm'
 import { createTinfoilUpstreamOriginStore } from './upstream-origin'
 
-const tinfoilSettings = {
-  tinfoilApiKey: 'test-tinfoil-key',
-  tinfoilEnclaveUrl: 'https://inference.tinfoil.sh/v1',
+const tinfoilKey = 'test-tinfoil-key'
+
+/** Wait until `condition` holds: each tick reads the connection before it fetches. */
+const waitFor = async (condition: () => boolean) => {
+  for (let attempt = 0; attempt < 200 && !condition(); attempt++) {
+    await Bun.sleep(1)
+  }
+  expect(condition()).toBe(true)
 }
 
 const createLogger = () => {
-  const entries: Array<{ context: Record<string, unknown>; message: string }> = []
+  const entries: Array<{ level: 'debug' | 'warn'; context: Record<string, unknown>; message: string }> = []
   const logger: TinfoilKeepWarmLogger = {
-    debug: (context, message) => entries.push({ context, message }),
+    debug: (context, message) => entries.push({ level: 'debug', context, message }),
+    warn: (context, message) => entries.push({ level: 'warn', context, message }),
   }
 
   return { entries, logger }
 }
 
 describe('createTinfoilKeepWarm', () => {
+  let database: Awaited<ReturnType<typeof createTestDb>>['db']
+  let cleanup: () => Promise<void>
+
+  beforeEach(async () => {
+    ;({ db: database, cleanup } = await createTestDb())
+    await seedDeploymentConnection(database, { provider: 'tinfoil', key: tinfoilKey })
+  })
+
+  afterEach(async () => {
+    await cleanup()
+  })
+
   it('probes the configured default before traffic, repeats, and stops cleanly', async () => {
     const requests: Array<{ input: RequestInfo | URL; init?: RequestInit }> = []
     const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -28,18 +49,16 @@ describe('createTinfoilKeepWarm', () => {
       return new Response('{}', { status: 200 })
     }) as unknown as typeof fetch
     const { logger } = createLogger()
-    const keepWarm = createTinfoilKeepWarm(tinfoilSettings, {
+    const keepWarm = createTinfoilKeepWarm(database, {
       fetchFn,
       intervalMs: 5,
       logger,
       upstreamOriginStore: createTinfoilUpstreamOriginStore(),
     })
 
-    keepWarm.start()
+    await keepWarm.start()
     try {
-      expect(requests).toHaveLength(1)
-      await new Promise((resolve) => setTimeout(resolve, 25))
-      expect(requests.length).toBeGreaterThan(1)
+      await waitFor(() => requests.length > 1)
     } finally {
       keepWarm.stop()
     }
@@ -51,10 +70,10 @@ describe('createTinfoilKeepWarm', () => {
     const firstRequest = requests[0]
     expect(firstRequest?.input.toString()).toBe('https://inference.tinfoil.sh/v1/models')
     expect(firstRequest?.init?.method).toBe('GET')
-    expect(new Headers(firstRequest?.init?.headers).get('authorization')).toBe('Bearer test-tinfoil-key')
+    expect(new Headers(firstRequest?.init?.headers).get('authorization')).toBe(`Bearer ${tinfoilKey}`)
   })
 
-  it('probes the latest upstream origin while preserving the configured API prefix', () => {
+  it('probes the latest upstream origin while preserving the configured API prefix', async () => {
     const requests: Array<RequestInfo | URL> = []
     const fetchFn = (async (input: RequestInfo | URL) => {
       requests.push(input)
@@ -63,59 +82,105 @@ describe('createTinfoilKeepWarm', () => {
     const upstreamOriginStore = createTinfoilUpstreamOriginStore()
     upstreamOriginStore.record('https://router.inf6.tinfoil.sh/v1/chat/completions?stream=true')
     const { logger } = createLogger()
-    const keepWarm = createTinfoilKeepWarm(tinfoilSettings, {
+    const keepWarm = createTinfoilKeepWarm(database, {
       fetchFn,
       intervalMs: 100,
       logger,
       upstreamOriginStore,
     })
 
-    keepWarm.start()
+    await keepWarm.start()
+    await waitFor(() => requests.length === 1)
     keepWarm.stop()
 
     expect(upstreamOriginStore.get()).toBe('https://router.inf6.tinfoil.sh')
     expect(requests[0]?.toString()).toBe('https://router.inf6.tinfoil.sh/v1/models')
   })
 
-  it('does not start without an API key', async () => {
+  it('does not start without a Tinfoil connection at boot', async () => {
+    await database.delete(orgProviderConnection)
     const requests: Array<RequestInfo | URL> = []
     const fetchFn = (async (input: RequestInfo | URL) => {
       requests.push(input)
       return new Response('{}', { status: 200 })
     }) as unknown as typeof fetch
     const { logger } = createLogger()
-    const keepWarm = createTinfoilKeepWarm(
-      { ...tinfoilSettings, tinfoilApiKey: '' },
-      { fetchFn, intervalMs: 1, logger },
-    )
+    const keepWarm = createTinfoilKeepWarm(database, { fetchFn, intervalMs: 1, logger })
 
-    keepWarm.start()
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    await keepWarm.start()
+    // A connection that appears now would get ticks from a running timer, so none means the timer never started.
+    await seedDeploymentConnection(database, { provider: 'tinfoil', key: tinfoilKey })
+    await Bun.sleep(10)
     keepWarm.stop()
 
     expect(requests).toHaveLength(0)
   })
 
-  it('resumes probing after start, stop, and start', () => {
+  it('does not start, and does not throw, when the boot read fails', async () => {
+    const { entries, logger } = createLogger()
+    const failing = {
+      select: () => {
+        throw new Error('database down')
+      },
+    } as unknown as typeof database
+    const keepWarm = createTinfoilKeepWarm(failing, {
+      fetchFn: (async () => new Response('{}')) as unknown as typeof fetch,
+      logger,
+    })
+    await keepWarm.start()
+    keepWarm.stop()
+    expect(entries).toEqual([
+      {
+        level: 'warn',
+        context: { errorName: 'Error' },
+        message: 'Tinfoil enclave keep-warm could not read its connection, so it stays off',
+      },
+    ])
+  })
+
+  it('skips a tick while the connection is off, and sends the key stored at the time of each tick', async () => {
+    const keys: (string | null)[] = []
+    const fetchFn = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      keys.push(new Headers(init?.headers).get('authorization'))
+      return new Response('{}', { status: 200 })
+    }) as unknown as typeof fetch
+    await database.update(orgProviderConnection).set({ enabled: false })
+    const { logger } = createLogger()
+    const keepWarm = createTinfoilKeepWarm(database, { fetchFn, intervalMs: 2, logger })
+
+    await keepWarm.start()
+    try {
+      await Bun.sleep(15)
+      expect(keys).toEqual([])
+      await database.update(orgSecret).set({ value: 'rotated-tinfoil-key' })
+      await database.update(orgProviderConnection).set({ enabled: true })
+      await waitFor(() => keys.length > 0)
+      expect(keys[0]).toBe('Bearer rotated-tinfoil-key')
+    } finally {
+      keepWarm.stop()
+    }
+  })
+
+  it('resumes probing after start, stop, and start', async () => {
     const requests: Array<RequestInfo | URL> = []
     const fetchFn = (async (input: RequestInfo | URL) => {
       requests.push(input)
       return new Response('{}', { status: 200 })
     }) as unknown as typeof fetch
     const { logger } = createLogger()
-    const keepWarm = createTinfoilKeepWarm(tinfoilSettings, {
+    const keepWarm = createTinfoilKeepWarm(database, {
       fetchFn,
       intervalMs: 100,
       logger,
     })
 
-    keepWarm.start()
-    expect(requests).toHaveLength(1)
+    await keepWarm.start()
+    await waitFor(() => requests.length === 1)
     keepWarm.stop()
-    keepWarm.start()
+    await keepWarm.start()
 
     try {
-      expect(requests).toHaveLength(2)
+      await waitFor(() => requests.length === 2)
     } finally {
       keepWarm.stop()
     }
@@ -138,14 +203,14 @@ describe('createTinfoilKeepWarm', () => {
       })
     }) as unknown as typeof fetch
     const { entries, logger } = createLogger()
-    const keepWarm = createTinfoilKeepWarm(tinfoilSettings, {
+    const keepWarm = createTinfoilKeepWarm(database, {
       fetchFn,
       intervalMs: 100,
       timeoutMs: 1,
       logger,
     })
 
-    keepWarm.start()
+    await keepWarm.start()
     try {
       expect(await aborted.promise).toBeInstanceOf(DOMException)
       await new Promise((resolve) => setImmediate(resolve))
@@ -155,9 +220,10 @@ describe('createTinfoilKeepWarm', () => {
 
     expect(entries).toHaveLength(1)
     expect(entries[0]).toEqual({
+      level: 'debug',
       context: { errorName: 'TimeoutError' },
       message: 'Tinfoil enclave keep-warm request failed',
     })
-    expect(JSON.stringify(entries)).not.toContain(tinfoilSettings.tinfoilApiKey)
+    expect(JSON.stringify(entries)).not.toContain(tinfoilKey)
   })
 })

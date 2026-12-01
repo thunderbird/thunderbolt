@@ -16,6 +16,8 @@ import {
 } from '@/inference/managed-request'
 import { createMeteredRouteGuard } from '@/inference/metered-route-guard'
 import { calculateMaxInferenceCost, type InferenceLedgerDatabase } from '@/inference/usage-ledger'
+import { createDeploymentConnectionReader, type DeploymentConnectionReader } from '@/org/deployment-connections'
+import { deploymentProviders } from '@/org/deployment-providers'
 import { confidentialContextWindow, resolveConfidentialManagedModel } from '@/inference/managed-models'
 import { safeErrorHandler } from '@/middleware/error-handling'
 import { captureInferenceError } from '@/posthog/client'
@@ -240,7 +242,7 @@ type ProxyToEnclaveOptions = {
   user: ManagedRequestUser
 }
 
-/** Forwards HPKE-encrypted bodies to the Tinfoil enclave; injects the bearer key from env. */
+/** Forwards HPKE-encrypted bodies to the Tinfoil enclave; injects the stored Tinfoil connection's key. */
 export type CreateTinfoilRoutesOptions = {
   auth: Auth
   database: InferenceLedgerDatabase
@@ -251,9 +253,14 @@ export type CreateTinfoilRoutesOptions = {
   /** Monotonic clock used for latency instrumentation. */
   nowFn?: () => number
   rateLimit?: AnyElysia
-  /** Override the enclave bearer key. Defaults to `TINFOIL_API_KEY`. */
+  /** The deployment's provider connections; defaults to reading them from `database` per request. */
+  deploymentConnections?: DeploymentConnectionReader
+  /** Override the enclave bearer key (a test seam). Defaults to the Tinfoil connection's, read per request. */
   apiKey?: string
-  /** Override the upstream enclave URL. Defaults to `TINFOIL_ENCLAVE_URL`. */
+  /**
+   * The enclave URL for the `apiKey` override, and ignored without it: a stored key goes only to its stored URL.
+   * Defaults to Tinfoil's own.
+   */
   enclaveUrl?: string
   /** Time allowed for upstream response headers. Defaults to 30 seconds. */
   upstreamHeadersTimeoutMs?: number
@@ -270,9 +277,20 @@ export const createTinfoilRoutes = (options: CreateTinfoilRoutesOptions) => {
   const usageLogger = options.usageLogger
   const nowFn = options.nowFn ?? (() => performance.now())
   const settings = getSettings()
-  const apiKey = options.apiKey ?? settings.tinfoilApiKey
-  const enclaveUrl = (options.enclaveUrl ?? settings.tinfoilEnclaveUrl).replace(/\/$/, '')
-  const enclaveApiPathPrefix = new URL(enclaveUrl).pathname.replace(/\/$/, '')
+  const deploymentConnections = options.deploymentConnections ?? createDeploymentConnectionReader(database)
+  /** The enclave's key and URL for this request, or null when the Tinfoil connection is off or has no key. */
+  const readEnclave = async () => {
+    const connection =
+      options.apiKey === undefined
+        ? await deploymentConnections('tinfoil')
+        : { key: options.apiKey, url: options.enclaveUrl ?? deploymentProviders.tinfoil.defaultUrl }
+    if (!connection?.key) {
+      return null
+    }
+    // A stored key goes only to its stored URL: the `enclaveUrl` seam applies only beside the `apiKey` one.
+    const url = connection.url.replace(/\/+$/, '')
+    return { apiKey: connection.key, enclaveUrl: url, apiPathPrefix: new URL(url).pathname.replace(/\/$/, '') }
+  }
   const upstreamHeadersTimeoutMs = options.upstreamHeadersTimeoutMs ?? defaultUpstreamHeadersTimeoutMs
   const upstreamIdleTimeoutMs = options.upstreamIdleTimeoutMs ?? defaultUpstreamIdleTimeoutMs
   const upstreamOriginStore = options.upstreamOriginStore ?? tinfoilUpstreamOriginStore
@@ -333,10 +351,16 @@ export const createTinfoilRoutes = (options: CreateTinfoilRoutesOptions) => {
       return textResponse(405, 'Method not allowed')
     }
 
-    if (!apiKey) {
+    const enclave = await readEnclave()
+    if (!enclave) {
+      usageLogger?.error?.(
+        { event: 'deployment_connection_unavailable', provider: 'tinfoil' },
+        'The Tinfoil connection is off or has no key',
+      )
       recordLatency({ status: 503, completedAt: nowFn() })
       return textResponse(503, 'Tinfoil provider not configured')
     }
+    const { apiKey, enclaveUrl, apiPathPrefix: enclaveApiPathPrefix } = enclave
 
     // ATC dynamically assigns the enclave whose HPKE key sealed this body, so forwarding elsewhere guarantees a
     // key-config 422; only HTTPS tinfoil.sh hosts are accepted here as the SSRF guard.

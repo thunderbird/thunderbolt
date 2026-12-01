@@ -184,6 +184,7 @@ export const createApp = async (deps?: AppDeps) => {
         createTinfoilRoutes({
           auth,
           database,
+          deploymentConnections,
           // Keep the route's own transport by default: it reads the HTTP trailers that Bun's `fetch` drops.
           fetchFn: deps?.fetchFn,
           logger: appLogger,
@@ -275,7 +276,6 @@ const brandingStartupWaitMs = 15_000
 const startServer = async () => {
   const settings = getSettings()
   const log = createStandaloneLogger(settings)
-  const tinfoilKeepWarm = createTinfoilKeepWarm(settings, { logger: log })
 
   // Set up logging
   log.info('Starting Thunderbolt Server...')
@@ -299,6 +299,7 @@ const startServer = async () => {
     await ensureEnvSsoConnection(bootDb, settings)
     await importDeploymentProviders(bootDb, settings, log)
     await assertHostedAgentProvider(bootDb, settings)
+    const tinfoilKeepWarm = createTinfoilKeepWarm(bootDb, { logger: log })
 
     // Downloads the operator's fonts and logos before the server takes traffic, so
     // a pod that joins a rolling deploy serves them from its first /config: a
@@ -372,7 +373,7 @@ const startServer = async () => {
           },
           '🦊 Elysia server started',
         )
-        tinfoilKeepWarm.start()
+        void tinfoilKeepWarm.start()
 
         if (settings.swaggerEnabled) {
           log.info(

@@ -80,6 +80,8 @@ type InferenceErrorLog =
   | (ManagedInferenceIdentity & { event: 'inference_price_unavailable' })
   // An org model's stored key is gone or bound to another URL. Names no model, URL or key.
   | { event: 'org_model_key_unusable'; provider: 'org' }
+  // A deployment connection a request needs is off or has no key. Names the provider only.
+  | { event: 'deployment_connection_unavailable'; provider: 'tinfoil' }
   // An org model's stream broke mid-way. A reason code and an error class, never a message or a body.
   | { event: 'org_model_stream_failed'; provider: 'org'; reason: string; errorClass: string }
 

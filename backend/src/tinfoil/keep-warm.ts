@@ -2,7 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import type { Settings } from '@/config/settings'
+import type { QueryableDatabase } from '@/db/client'
+import { createDeploymentConnectionReader, hasDeploymentConnection } from '@/org/deployment-connections'
 import { fetchWithTrailers, type TinfoilFetch } from './trailer-fetch'
 import { tinfoilUpstreamOriginStore, type TinfoilUpstreamOriginStore } from './upstream-origin'
 
@@ -11,6 +12,7 @@ const defaultTimeoutMs = 5_000
 
 export type TinfoilKeepWarmLogger = {
   debug: (context: Record<string, unknown>, message: string) => void
+  warn: (context: Record<string, unknown>, message: string) => void
 }
 
 type TinfoilKeepWarmOptions = {
@@ -23,32 +25,39 @@ type TinfoilKeepWarmOptions = {
 }
 
 type TinfoilKeepWarmController = {
-  start: () => void
+  start: () => Promise<void>
   stop: () => void
 }
 
 /**
- * Create a lifecycle controller that keeps the Tinfoil proxy's connection pool warm.
+ * Create a lifecycle controller that keeps the Tinfoil proxy's connection pool warm. It runs only when the
+ * deployment has a Tinfoil connection at boot, on or off, and each tick reads that connection, skipping while it
+ * is off or has no key.
  */
 export const createTinfoilKeepWarm = (
-  settings: Pick<Settings, 'tinfoilApiKey' | 'tinfoilEnclaveUrl'>,
+  database: Pick<QueryableDatabase, 'select'>,
   options: TinfoilKeepWarmOptions,
 ): TinfoilKeepWarmController => {
   const fetchFn = options.fetchFn ?? fetchWithTrailers
   const intervalMs = options.intervalMs ?? defaultIntervalMs
   const timeoutMs = options.timeoutMs ?? defaultTimeoutMs
   const upstreamOriginStore = options.upstreamOriginStore ?? tinfoilUpstreamOriginStore
-  const defaultEnclaveUrl = settings.tinfoilEnclaveUrl.replace(/\/$/, '')
-  const apiPathPrefix = new URL(defaultEnclaveUrl).pathname.replace(/\/$/, '')
+  const deploymentConnections = createDeploymentConnectionReader(database)
   const state: { intervalId?: ReturnType<typeof setInterval> } = {}
 
   const keepWarm = async () => {
     try {
+      const connection = await deploymentConnections('tinfoil')
+      if (!connection) {
+        return
+      }
+      const defaultEnclaveUrl = connection.url.replace(/\/+$/, '')
+      const apiPathPrefix = new URL(defaultEnclaveUrl).pathname.replace(/\/$/, '')
       const latestOrigin = upstreamOriginStore.get()
       const modelsUrl = `${latestOrigin ? `${latestOrigin}${apiPathPrefix}` : defaultEnclaveUrl}/models`
       const response = await fetchFn(modelsUrl, {
         method: 'GET',
-        headers: { Authorization: `Bearer ${settings.tinfoilApiKey}` },
+        headers: { Authorization: `Bearer ${connection.key}` },
         signal: AbortSignal.timeout(timeoutMs),
       })
       await response.arrayBuffer()
@@ -68,12 +77,30 @@ export const createTinfoilKeepWarm = (
     }
   }
 
-  const start = () => {
+  /**
+   * Whether the deployment has a Tinfoil connection. The read runs once per start, so a failure is a warning: it
+   * leaves keep-warm off for this worker, and must never affect server availability.
+   */
+  const hasTinfoilConnection = async () => {
+    try {
+      return await hasDeploymentConnection(database, 'tinfoil')
+    } catch (error) {
+      options.logger.warn(
+        { errorName: error instanceof Error ? error.name : 'UnknownError' },
+        'Tinfoil enclave keep-warm could not read its connection, so it stays off',
+      )
+      return false
+    }
+  }
+
+  const start = async () => {
     if (state.intervalId) {
       return
     }
-
-    if (!settings.tinfoilApiKey) {
+    // Admins can't create a Tinfoil connection, so a deployment without one at boot never needs the timer.
+    const configured = await hasTinfoilConnection()
+    // A second start may have set the timer while this one read.
+    if (!configured || state.intervalId) {
       return
     }
 

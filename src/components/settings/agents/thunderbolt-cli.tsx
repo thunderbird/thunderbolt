@@ -37,17 +37,30 @@ type InstallState =
   | { status: 'success'; result: CliInstallResult }
   | { status: 'error'; message: string; showManualBuild: boolean }
 
-type ThunderboltCliRowProps = {
-  /** Whether the CLI detail panel is open — brightens the row like the agent rows. */
-  isSelected?: boolean
-  /** Opens the CLI detail panel. */
-  onOpen: () => void
+type CliRuntime = {
   /** Test seam for the runtime platform; production reads `getPlatform()`. */
   platform?: CliInstallPlatform
   /** Test seam for the runtime CPU architecture; production reads Tauri's OS plugin. */
   architecture?: CliInstallArchitecture
   /** Test seam for the Tauri check; production reads `isTauri()`. */
   isTauriEnv?: boolean
+}
+
+type ThunderboltCliRowProps = CliRuntime & {
+  /** Whether the CLI detail panel is open — brightens the row like the agent rows. */
+  isSelected?: boolean
+  /** Opens the CLI detail panel. */
+  onOpen: () => void
+}
+
+/**
+ * Whether the CLI row shows: web builds always show it (the detail links to the guide), and a Tauri
+ * build only for an OS/architecture pair with a published binary.
+ */
+export const isThunderboltCliOffered = ({ platform, architecture, isTauriEnv: isTauriEnvProp }: CliRuntime = {}) => {
+  const isTauriEnv = isTauriEnvProp ?? isTauri()
+  const runtimeArchitecture = architecture ?? (isTauriEnv ? arch() : 'unknown')
+  return !isTauriEnv || canInstallThunderboltCli(platform ?? getPlatform(), runtimeArchitecture)
 }
 
 /**
@@ -62,15 +75,10 @@ export const ThunderboltCliRow = ({
   onOpen,
   platform,
   architecture,
-  isTauriEnv: isTauriEnvProp,
+  isTauriEnv,
 }: ThunderboltCliRowProps) => {
   const { i18n, t } = useLingui()
-  const isTauriEnv = isTauriEnvProp ?? isTauri()
-  const runtimeArchitecture = architecture ?? (isTauriEnv ? arch() : 'unknown')
-
-  // Hide the row only on a Tauri build with no published binary for this
-  // OS/architecture; web builds always show it (the detail links to the guide).
-  if (isTauriEnv && !canInstallThunderboltCli(platform ?? getPlatform(), runtimeArchitecture)) {
+  if (!isThunderboltCliOffered({ platform, architecture, isTauriEnv })) {
     return null
   }
 

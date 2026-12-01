@@ -12,7 +12,11 @@ import { DetailPanelSurface } from '@/components/detail-panel'
 import { AgentDetail } from '@/components/settings/agents/agent-detail'
 import { AgentList } from '@/components/settings/agents/agent-list'
 import { CreateAgentDetailPanel } from '@/components/settings/agents/create-agent-detail-panel'
-import { ThunderboltCliDetail, ThunderboltCliRow } from '@/components/settings/agents/thunderbolt-cli'
+import {
+  isThunderboltCliOffered,
+  ThunderboltCliDetail,
+  ThunderboltCliRow,
+} from '@/components/settings/agents/thunderbolt-cli'
 import { SettingsListBody, settingsListBodyRowsClass, SettingsListPane } from '@/components/settings/settings-list'
 import { PageCreateAction } from '@/components/ui/page-create-action'
 import { PageHeader } from '@/components/ui/page-header'
@@ -138,7 +142,11 @@ const AgentsSettingsPage = ({ loadAppNodeId, enrollIroh }: AgentsSettingsPagePro
               onRemoveAgent={(id) => setActivePanel({ kind: 'agent', id, action: 'remove' })}
               selectedId={activeAgent?.id ?? null}
               onOpenAgent={(agent) => toggleAgentPanel(agent.id)}
-              yourAgentsExtra={<ThunderboltCliRow isSelected={cliOpen} onOpen={toggleCliPanel} />}
+              yourAgentsExtra={
+                isThunderboltCliOffered() ? (
+                  <ThunderboltCliRow isSelected={cliOpen} onOpen={toggleCliPanel} />
+                ) : undefined
+              }
             />
           </SettingsListBody>
         </SettingsListPane>

@@ -187,6 +187,22 @@ describe('AgentDetail — custom agents', () => {
     expect(onDelete).toHaveBeenCalledTimes(1)
     expect(onRemoved).toHaveBeenCalledTimes(1)
   })
+
+  it('keeps the confirm dialog open with an error when the delete fails', async () => {
+    const onDelete = mock(async () => {
+      throw new Error('offline')
+    })
+    const onRemoved = mock(() => {})
+    renderDetail(customAgent(), { onDelete, onRemoved, initialAction: 'remove' })
+
+    const confirmButton = await waitForElement(() => screen.queryByRole('button', { name: 'Delete agent' }))
+    await act(async () => {
+      fireEvent.click(confirmButton)
+    })
+
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't delete the agent. Please try again.")
+    expect(onRemoved).not.toHaveBeenCalled()
+  })
 })
 
 describe('AgentDetail — connection test', () => {

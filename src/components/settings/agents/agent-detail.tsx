@@ -99,16 +99,16 @@ export const AgentDetail = ({
   const flavor = agentFlavor(agent)
   const isEditable = canManageAgent(agent, currentUserId)
   const [confirmOpen, setConfirmOpen] = useState(initialAction === 'remove' && isEditable)
-  const [removeError, setRemoveError] = useState<string | null>(null)
+  const [removeFailed, setRemoveFailed] = useState(false)
 
   const handleRemove = async () => {
-    setRemoveError(null)
+    setRemoveFailed(false)
     try {
       await onDelete()
     } catch (error) {
       // Keep the confirm dialog open so the failure is visible and retryable.
       console.error('Failed to delete agent', error)
-      setRemoveError("Couldn't delete the agent. Please try again.")
+      setRemoveFailed(true)
       return
     }
     setConfirmOpen(false)
@@ -152,7 +152,7 @@ export const AgentDetail = ({
         onOpenChange={(open) => {
           setConfirmOpen(open)
           if (!open) {
-            setRemoveError(null)
+            setRemoveFailed(false)
           }
         }}
       >
@@ -165,9 +165,9 @@ export const AgentDetail = ({
               <Trans>This removes the connection from {appName} only. Nothing on the remote server is changed.</Trans>
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {removeError && (
+          {removeFailed && (
             <p role="alert" className="text-sm text-destructive">
-              {removeError}
+              <Trans>Couldn't delete the agent. Please try again.</Trans>
             </p>
           )}
           <AlertDialogFooter>

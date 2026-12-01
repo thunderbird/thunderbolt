@@ -119,6 +119,19 @@ describe('AgentList', () => {
     expect(system.querySelector(`[data-testid="agent-row-${adminAgent.id}"]`)).toBeNull()
   })
 
+  it('shows the extra rows of your own last under Your agents', () => {
+    render(
+      <AgentList
+        agents={[builtInAgent, systemAgent]}
+        onOpenAgent={noop}
+        yourAgentsExtra={<div data-testid="cli-row" />}
+      />,
+    )
+
+    expect(screen.getByTestId('agent-section-yours').querySelector('[data-testid="cli-row"]')).not.toBeNull()
+    expect(screen.getByTestId('agent-section-system').querySelector('[data-testid="cli-row"]')).toBeNull()
+  })
+
   it('renders a flat list without section labels when there are no system agents', () => {
     render(<AgentList agents={[builtInAgent, customAgent]} onOpenAgent={noop} />)
 

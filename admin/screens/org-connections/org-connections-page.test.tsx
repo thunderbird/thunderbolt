@@ -22,6 +22,7 @@ const openAi: OrgProviderConnection = {
   origin: 'admin',
   enabled: true,
   credential: { set: true, last4: '0123' },
+  config: {},
   createdAt: timestamp,
   updatedAt: timestamp,
 }

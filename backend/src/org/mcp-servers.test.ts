@@ -81,6 +81,17 @@ describe('org MCP servers', () => {
     ])
   })
 
+  it('shows only "set" for a token under 12 characters, and the last 4 from 12', async () => {
+    const short = await createOrgMcpServer(
+      db,
+      { name: 'Short', type: 'http', url, token: 'tok-456789X', actorId },
+      deps,
+    )
+    const long = await createOrgMcpServer(db, { name: 'Long', type: 'http', url, token: 'tok-0123456X', actorId }, deps)
+    expect(short.credential).toEqual({ set: true, last4: null })
+    expect(long.credential).toEqual({ set: true, last4: '456X' })
+  })
+
   it('renames, toggles, replaces and clears the key, recording what changed but never the key', async () => {
     const { id } = await createKeyed()
     await updateOrgMcpServer(db, { id, name: 'Docs 2', enabled: false, actorId }, deps)

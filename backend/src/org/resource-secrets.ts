@@ -59,19 +59,22 @@ export const writeOrgSecretChange = async (
     secretId,
     change,
     url,
+    skipsUrlRules,
     actorId,
     ownerNotFound,
   }: {
     secretId: string | null
     change: OrgSecretChange
     url: string
+    /** Bind the key to `url` as it is stored, skipping the URL rules (see `putOrgSecret`). */
+    skipsUrlRules?: boolean
     actorId: string
     ownerNotFound: () => Error
   },
 ): Promise<string | null> => {
   if (change.kind === 'set') {
     try {
-      return await putOrgSecret(tx, { secretId, value: change.value, url, actorId })
+      return await putOrgSecret(tx, { secretId, value: change.value, url, skipsUrlRules, actorId })
     } catch (error) {
       throw error instanceof OrgSecretNotFoundError ? ownerNotFound() : error
     }

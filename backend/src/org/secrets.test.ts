@@ -10,13 +10,13 @@ import { createTestDb } from '@/test-utils/db'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { t } from 'elysia'
 import {
+  importOrgSecret,
   deleteOrgSecret,
   OrgSecretNotFoundError,
   OrgSecretUrlMismatchError,
   putOrgSecret,
   readOrgSecretForUrl,
   sanitizeOrgSecretRequestError,
-  secretFollowsUrl,
   toOrgSecretView,
 } from './secrets'
 
@@ -116,18 +116,28 @@ describe('org secrets', () => {
     expect(await thrown(() => readOrgSecretForUrl(db, 'missing', url))).toBeInstanceOf(OrgSecretNotFoundError)
   })
 
-  it('lets a key follow its owner only to the same normalized URL', () => {
-    expect(secretFollowsUrl({ boundUrl: url }, ` ${url}/ `)).toBe(true)
-    expect(secretFollowsUrl({ boundUrl: `${url}/` }, url)).toBe(true)
-    expect(secretFollowsUrl({ boundUrl: url }, 'https://api.openai.com/v2')).toBe(false)
-  })
-
   it('shows set and the last 4, never a value', () => {
     expect(toOrgSecretView(null)).toEqual({ set: false })
-    const stored: { last4: string; value: string } = { last4: 'abcd', value: key }
+    const stored: { last4: string; length: number; value: string } = { last4: 'abcd', length: 12, value: key }
     const view = toOrgSecretView(stored)
     expect(view).toEqual({ set: true, last4: 'abcd' })
     expect(Object.keys(view)).not.toContain('value')
+  })
+
+  it('shows only that a key under 12 characters is set', () => {
+    expect(toOrgSecretView({ last4: 'abcd', length: 11 })).toEqual({ set: true, last4: null })
+    expect(toOrgSecretView({ last4: 'abcd', length: 12 })).toEqual({ set: true, last4: 'abcd' })
+  })
+
+  it('reads a key bound to a plain-http URL by its exact parse, and refuses any other URL', async () => {
+    const plainUrl = 'http://llm.internal:8080/'
+    const secretId = await db.transaction((tx) => importOrgSecret(tx, { value: 'short1', url: plainUrl }))
+    expect(await readOrgSecretForUrl(db, secretId, plainUrl)).toBe('short1')
+    // The same URL without its trailing slash parses to the stored string.
+    expect(await readOrgSecretForUrl(db, secretId, 'http://llm.internal:8080')).toBe('short1')
+    expect(await thrown(() => readOrgSecretForUrl(db, secretId, 'http://llm.internal:9090/'))).toBeInstanceOf(
+      OrgSecretUrlMismatchError,
+    )
   })
 })
 

@@ -3,6 +3,7 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import type { AdminMember, LocalGroup, LocalGroupMember } from '@shared/admin-api'
+import type { GroupOrgAgentGrant } from '@shared/org-agents'
 import type { FakeReply, FakeRequest } from '../../test-utils'
 import { makeMember } from '../members/member-fixtures'
 
@@ -24,10 +25,14 @@ export const ada: LocalGroupMember = {
 
 export const bob = makeMember({ userId: 'user-2', email: 'bob@example.com', name: 'Bob' })
 
+/** An agent granted to `ops`. */
+export const reviewerGrant: GroupOrgAgentGrant = { grantId: 'grant-1', agent: { id: 'a1', name: 'Reviewer' } }
+
 /**
- * A backend with the group `ops` holding Ada, members Ada and Bob, and no role mappings. A created
- * group is served back as `g-new`, and a created role mapping as `m-new`. Removals answer with `removeReply`. With `self`, the signed-in
- * admin is in `ops` too, and their detail is `self`.
+ * A backend with the group `ops` holding Ada and granted Reviewer, members Ada and Bob, and no
+ * role mappings. A created group is served back as `g-new`, and a created role mapping as `m-new`.
+ * Removals answer with `removeReply`. With `self`, the signed-in admin is in `ops` too, and their
+ * detail is `self`.
  */
 export const groupBackend = (removeReply: FakeReply = { body: {} }, self?: AdminMember) => {
   let created: LocalGroup | null = null
@@ -73,6 +78,9 @@ export const groupBackend = (removeReply: FakeReply = { body: {} }, self?: Admin
     }
     if (path === 'admin/groups') {
       return { body: { items: [ops], nextCursor: null } }
+    }
+    if (path === 'admin/org-agents/grants') {
+      return { body: { items: [reviewerGrant] } }
     }
     return { body: ops }
   }

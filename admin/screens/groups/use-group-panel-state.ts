@@ -9,8 +9,8 @@ import { useAdminApi } from '../../api/use-admin-api'
 import { cursorListKey, useCursorList } from '../../api/use-cursor-list'
 
 /**
- * What a group's panels read: the group, its members, and its admin role mapping. Nothing loads
- * for a new group (`groupId` null).
+ * What a group's panels read: the group, its members, its admin role mapping and the agents it is
+ * granted. Nothing loads for a new group (`groupId` null).
  */
 export const useGroupPanelState = (groupId: string | null) => {
   const api = useAdminApi()
@@ -38,12 +38,17 @@ export const useGroupPanelState = (groupId: string | null) => {
     queryFn: () => api.roleMappings.list(mappingFilter),
     enabled: groupId !== null,
   })
+  const agents = useQuery({
+    queryKey: adminQueryKeys.orgGrants.forLocalGroup(groupId ?? ''),
+    queryFn: () => api.orgAgents.listForLocalGroup(groupId!),
+    enabled: groupId !== null,
+  })
   const adminMapping = mappings.data?.find(
     (mapping) =>
       mapping.role === adminRole && mapping.target.kind === 'local_group' && mapping.target.groupId === groupId,
   )
 
-  return { group, members, mappings, adminMapping }
+  return { group, members, mappings, agents, adminMapping }
 }
 
 export type GroupPanelState = ReturnType<typeof useGroupPanelState>

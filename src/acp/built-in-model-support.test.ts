@@ -44,4 +44,19 @@ describe('supportsPiCompaction', () => {
     ).toBe(true)
     expect(supportsPiCompaction(createMockModel({ provider: 'anthropic', toolUsage: 0 }))).toBe(false)
   })
+
+  it('supports compaction on an org model of either wire, with tools on', () => {
+    for (const vendor of ['anthropic', null]) {
+      expect(
+        supportsPiCompaction(
+          createMockModel({ id: 'org:m', provider: 'thunderbolt', vendor, model: 'org:m', toolUsage: 1 }),
+        ),
+      ).toBe(true)
+    }
+    expect(
+      supportsPiCompaction(
+        createMockModel({ id: 'org:m', provider: 'thunderbolt', vendor: 'anthropic', model: 'org:m', toolUsage: 0 }),
+      ),
+    ).toBe(false)
+  })
 })

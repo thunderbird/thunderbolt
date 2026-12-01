@@ -12,6 +12,7 @@ import { getModelProviderOptionsQuery } from '@/dal/model-profiles'
 import { resolveProfileReasoningEffort } from './profile-thinking-level'
 import { getDb } from '@/db/database'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
+import { isOrgModelId } from '@shared/org-model-id'
 import {
   noReasoningEffort,
   isReasoningEffort,
@@ -55,6 +56,10 @@ export const createReasoningCapabilitiesLoader = () => {
 
   /** Resolve capabilities from the serving provider, never from the existence of a profile preference. */
   return async (model: Model): Promise<ReasoningCapabilities> => {
+    // An org model has no row here to keep a preference on, and the admin owns its settings.
+    if (isOrgModelId(model.id)) {
+      return noReasoningEffort
+    }
     if (model.provider === 'tinfoil') {
       return (await loadTinfoilCatalog()).get(model.model) ?? noReasoningEffort
     }

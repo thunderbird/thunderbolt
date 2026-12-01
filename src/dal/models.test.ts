@@ -9,6 +9,7 @@ import {
   modelProfilesTable,
   modelsSecretsTable,
   modelsTable,
+  orgModelsTable,
   promptsTable,
   triggersTable,
 } from '@/db/tables'
@@ -1534,5 +1535,81 @@ describe('Models DAL', () => {
         .get()
       expect(profileAfter?.deletedAt).not.toBeNull()
     })
+  })
+})
+
+describe('Models DAL with org models', () => {
+  const cloud = { cloudUrl: 'https://server.example/v1', localMode: false }
+  const orgRow = {
+    id: 'org:model-1',
+    name: 'Team model',
+    vendor: null,
+    description: null,
+    wire: 'openai' as const,
+    toolUsage: 1,
+    isConfidential: 0,
+    startWithReasoning: 0,
+    reasoningEffort: null,
+    supportsParallelToolCalls: 1,
+    contextWindow: null,
+    imageSupport: null,
+  }
+  const saved = useLocalSettingsStore.getState()
+
+  beforeEach(async () => {
+    await resetTestDatabase()
+    useLocalSettingsStore.setState(cloud)
+    await getDb()
+      .insert(modelsTable)
+      .values({ id: uuidv7(), provider: 'thunderbolt', name: 'System', model: 'gpt-oss-120b', isSystem: 1, enabled: 1 })
+  })
+
+  afterAll(() => {
+    useLocalSettingsStore.setState({ cloudUrl: saved.cloudUrl, localMode: saved.localMode })
+  })
+
+  const threadOnModel = async (modelId: string) => {
+    const threadId = uuidv7()
+    await getDb().insert(chatThreadsTable).values({ id: threadId, title: 'Thread', isEncrypted: 0 })
+    await getDb()
+      .insert(chatMessagesTable)
+      .values({ id: uuidv7(), chatThreadId: threadId, role: 'assistant', content: 'Hi', modelId })
+    return threadId
+  }
+
+  it('reads an org pick from the local org table, and nothing for one it lacks', async () => {
+    await getDb().insert(orgModelsTable).values(orgRow)
+    expect(await getModel(getDb(), 'org:model-1')).toMatchObject({
+      id: 'org:model-1',
+      provider: 'thunderbolt',
+      model: 'org:model-1',
+      apiKey: null,
+    })
+    expect(await getModel(getDb(), 'org:missing')).toBeNull()
+  })
+
+  it('starts a new chat on the selected org model', async () => {
+    await getDb().insert(orgModelsTable).values(orgRow)
+    await updateSettings(getDb(), { selected_model: 'org:model-1' })
+    expect((await getSelectedModel(getDb())).id).toBe('org:model-1')
+  })
+
+  it('reopens a chat on its org model', async () => {
+    await getDb().insert(orgModelsTable).values(orgRow)
+    expect((await getDefaultModelForThread(getDb(), await threadOnModel('org:model-1'))).id).toBe('org:model-1')
+  })
+
+  it('reopens a chat on a missing org model with a placeholder the send guard refuses, never another model', async () => {
+    const model = await getDefaultModelForThread(getDb(), await threadOnModel('org:gone'))
+    expect(model).toMatchObject({ id: 'org:gone', enabled: 0 })
+  })
+
+  it('uses no org model in Local mode', async () => {
+    await getDb().insert(orgModelsTable).values(orgRow)
+    await updateSettings(getDb(), { selected_model: 'org:model-1' })
+    const threadId = await threadOnModel('org:model-1')
+    useLocalSettingsStore.setState({ cloudUrl: '' })
+    expect((await getSelectedModel(getDb())).id).not.toBe('org:model-1')
+    expect((await getDefaultModelForThread(getDb(), threadId)).id).not.toBe('org:model-1')
   })
 })

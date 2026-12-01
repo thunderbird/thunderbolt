@@ -746,6 +746,27 @@ describe('ChatMessages', () => {
         expect(screen.getByText('Retry')).toBeInTheDocument()
       })
 
+      it('offers Retry, not turning tools off, for an org model, whose tools its admin sets', () => {
+        const orgModel = createMockModel({ id: 'org:team' })
+        const mockChatInstance = createMockChatInstance([createTestMessage({ metadata: { modelId: orgModel.id } })])
+        hydrateStore({
+          chatInstance: mockChatInstance,
+          chatThread: createMockChatThread(),
+          id: 'thread-1',
+          mcpClients: [],
+          models: [],
+          selectedModel: orgModel,
+          triggerData: null,
+        })
+        useChatStore.getState().updateSession('thread-1', { retriesExhausted: true, selectedAgent: builtInAgent })
+        render(<ChatMessages useChat={createMockUseChat(mockChatInstance, toolsError)} />, {
+          wrapper: createTestWrapper(),
+        })
+
+        expect(screen.queryByText('Turn off tools and retry')).not.toBeInTheDocument()
+        expect(screen.getByText('Retry')).toBeInTheDocument()
+      })
+
       it('offers no fix for an external agent, whose model Settings → Models does not reach', () => {
         renderToolsRejection(hostedAgent)
 

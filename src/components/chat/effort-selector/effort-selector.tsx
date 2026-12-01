@@ -8,7 +8,8 @@ import { NotificationCard } from '@/components/ui/notification-card'
 import { AlertTriangle, ChevronDown } from 'lucide-react'
 import { useLingui } from '@lingui/react/macro'
 import { ResponsivePopover } from '@/components/ui/responsive-popover'
-import { useCurrentChatSession } from '@/chats/chat-store'
+import { useChatStore, useCurrentChatSession } from '@/chats/chat-store'
+import { isOrgModelId } from '@shared/org-model-id'
 import { useEffortSelectorState } from './use-effort-selector-state'
 import { needsApiKey } from '@/settings/models/model-policy'
 import { ModelProviderIcon } from '@/settings/models/model-presentation'
@@ -21,6 +22,11 @@ import './effort-selector.css'
 export const EffortSelector = ({ modelPicker }: { modelPicker?: (onClose: () => void) => ReactNode }) => {
   const { t } = useLingui()
   const { selectedModel, chatThread } = useCurrentChatSession()
+  // An org model the list no longer has (removed, or another org's) reads as no selection, as the
+  // picker's own trigger does: its stand-in has no name of its own.
+  const isListed = useChatStore(
+    (state) => !isOrgModelId(selectedModel.id) || state.models.some((model) => model.id === selectedModel.id),
+  )
   const effort = useEffortSelectorState()
   const attestation = useChatAttestationState()
   const { choices, value, kind, error, dismissError } = effort
@@ -31,7 +37,7 @@ export const EffortSelector = ({ modelPicker }: { modelPicker?: (onClose: () => 
   const current = choices.findIndex((choice) => choice.value === value)
   const effortName = choices[current]?.name ?? t`Choose effort`
   const effortDescription = t`Reasoning effort: ${effortName}`
-  const modelName = selectedModel.name
+  const modelName = isListed ? selectedModel.name : t`Select model`
   const accessibleDescription = modelPicker
     ? choices.length
       ? t`Model: ${modelName}. Reasoning effort: ${effortName}`
@@ -45,15 +51,15 @@ export const EffortSelector = ({ modelPicker }: { modelPicker?: (onClose: () => 
       aria-haspopup="dialog"
       // With the model picker the visible model name is the accessible name, so voice control can say it.
       aria-label={modelPicker ? undefined : t`Reasoning effort`}
-      title={choices.length ? effortDescription : selectedModel.name}
+      title={choices.length ? effortDescription : modelName}
       aria-description={accessibleDescription}
       className="flex min-w-0 cursor-pointer items-center gap-1.5 px-2 h-[var(--touch-height-control)] rounded-[var(--radius-control)] text-[length:var(--font-size-sm)] font-medium text-muted-foreground transition-colors hover:bg-accent/50 data-[state=open]:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-50"
     >
-      {modelPicker && <ModelProviderIcon model={selectedModel} className="size-3.5 shrink-0" />}
-      {modelPicker && needsApiKey(selectedModel) && (
+      {modelPicker && isListed && <ModelProviderIcon model={selectedModel} className="size-3.5 shrink-0" />}
+      {modelPicker && isListed && needsApiKey(selectedModel) && (
         <AlertTriangle aria-label={t`API key not configured`} className="size-3.5 shrink-0 text-warning" />
       )}
-      {modelPicker && <span className="max-w-40 truncate">{selectedModel.name}</span>}
+      {modelPicker && <span className="max-w-40 truncate">{modelName}</span>}
       {current >= 0 && <EffortRing value={value} values={choices.map((choice) => choice.value)} kind={kind} />}
       <ChevronDown aria-hidden="true" className="size-3.5 shrink-0" />
     </button>

@@ -312,6 +312,21 @@ describe('chat-store', () => {
     })
   })
 
+  describe('setOrgModels', () => {
+    it('lists org models first, and keeps them when the local models are replaced', () => {
+      const orgModel = createMockModel({ id: 'org:team', provider: 'thunderbolt' })
+      const local = createMockModel({ id: 'local', provider: 'thunderbolt' })
+      const replaced = createMockModel({ id: 'replaced', provider: 'thunderbolt' })
+      useChatStore.getState().setModels([local])
+      useChatStore.getState().setOrgModels([orgModel])
+      expect(useChatStore.getState().models.map(({ id }) => id)).toEqual(['org:team', 'local'])
+      useChatStore.getState().setModels([replaced])
+      expect(useChatStore.getState().models.map(({ id }) => id)).toEqual(['org:team', 'replaced'])
+      useChatStore.getState().setOrgModels([])
+      expect(useChatStore.getState().models.map(({ id }) => id)).toEqual(['replaced'])
+    })
+  })
+
   describe('setSelectedModel', () => {
     it('should throw error when model is not found', async () => {
       const model1 = createMockModel({ id: 'model-1' })

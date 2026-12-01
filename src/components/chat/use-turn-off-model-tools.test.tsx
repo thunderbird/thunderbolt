@@ -6,7 +6,7 @@ import { useChatStore } from '@/chats/chat-store'
 import { createModel, getModel } from '@/dal'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
-import { createMockChatInstance, hydrateStore, resetStore } from '@/test-utils/chat-store-mocks'
+import { createMockChatInstance, createMockModel, hydrateStore, resetStore } from '@/test-utils/chat-store-mocks'
 import { createTestProvider } from '@/test-utils/test-provider'
 import { getClock } from '@/testing-library'
 import type { Model } from '@/types'
@@ -121,6 +121,31 @@ describe('useTurnOffModelTools', () => {
       })
 
       expect((await getModel(getDb(), modelId))?.toolUsage).toBe(1)
+      expect(regenerate).not.toHaveBeenCalled()
+      expect(consoleError).toHaveBeenCalledWith('Failed to turn off tools for the model.', expect.any(Error))
+    } finally {
+      consoleError.mockRestore()
+    }
+  })
+
+  it('never writes or retries for an org model, whose tools its admin sets', async () => {
+    const orgModel = createMockModel({ id: 'org:team', provider: 'thunderbolt' })
+    hydrateStore({
+      chatInstance: createMockChatInstance(),
+      chatThread: null,
+      id: sessionId,
+      models: [],
+      selectedModel: orgModel,
+      triggerData: null,
+    })
+    const consoleError = spyOn(console, 'error').mockImplementation(() => {})
+    const regenerate = mock(() => {})
+    const { result } = renderHook(() => useTurnOffModelTools({ regenerate }), { wrapper: createTestProvider() })
+    try {
+      await act(async () => {
+        result.current.turnOffTools(sessionId)
+        await getClock().runAllAsync()
+      })
       expect(regenerate).not.toHaveBeenCalled()
       expect(consoleError).toHaveBeenCalledWith('Failed to turn off tools for the model.', expect.any(Error))
     } finally {

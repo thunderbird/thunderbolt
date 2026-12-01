@@ -142,7 +142,12 @@ type ChatStoreState = {
   currentSessionId: string | null
   getMcpClients: () => NamedMCPClient[]
   reconnectClient: ReconnectClient
+  /** Every model a chat may pick: the org's models first, then this device's own. */
   models: Model[]
+  /** This device's own models, from the synced `models` table. */
+  localModels: Model[]
+  /** The org's models, from the local-only `org_models` table. */
+  orgModels: Model[]
   sessions: Map<string, ChatSession>
   /** What this session's discovery reported as the default agent, held in memory
    *  so a chat that hydrates while discovery lands resolves against it rather than
@@ -183,11 +188,13 @@ type ChatStoreActions = {
   setCurrentSessionId(id: string): void
   setGetMcpClients(getMcpClients: () => NamedMCPClient[]): void
   setReconnectClient(reconnectClient: ReconnectClient): void
-  /** Replace the model list and re-run `resolveSessionModel` for every chat,
-   *  so one held for want of a usable model takes the first that becomes
-   *  available. Called by hydration (including a
-   *  return to an existing session) and after adding a model. */
+  /** Replace this device's own models (the org models stay) and re-run
+   *  `resolveSessionModel` for every chat, so one held for want of a usable
+   *  model takes the first that becomes available. Called by hydration
+   *  (including a return to an existing session) and after adding a model. */
   setModels(models: Model[]): void
+  /** Replace the org models, listed ahead of the local ones, with the same re-run as `setModels`. */
+  setOrgModels(models: Model[]): void
   setPendingPermission(id: string, permission: PendingPermission | null): void
   resolvePendingPermission(id: string, response: RequestPermissionResponse): void
   enqueueMiniAppApproval(id: string, pending: PendingMiniAppApproval): boolean
@@ -219,8 +226,24 @@ const initialState: ChatStoreState = {
   // reconnect — correct for the pre-hydration / no-provider case.
   reconnectClient: async () => null,
   models: [],
+  localModels: [],
+  orgModels: [],
   sessions: new Map(),
   agentDiscovery: { status: 'pending' },
+}
+
+/**
+ * The merged model list, and every chat re-run through `resolveSessionModel` against it, so one held
+ * for want of a usable model takes the first that becomes available.
+ */
+const mergeModels = (state: ChatStoreState, orgModels: Model[], localModels: Model[]) => {
+  // Without org models the local list is kept as is, so subscribers see no change.
+  const models = orgModels.length === 0 ? localModels : [...orgModels, ...localModels]
+  const swapped = [...state.sessions].flatMap(([id, session]) => {
+    const selectedModel = resolveSessionModel(session.selectedAgent, session.selectedModel, models)
+    return selectedModel === session.selectedModel ? [] : [[id, { ...session, selectedModel }] as const]
+  })
+  return swapped.length === 0 ? { models } : { models, sessions: new Map([...state.sessions, ...swapped]) }
 }
 
 export const useChatStore = create<ChatStore>()((set, get) => ({
@@ -341,16 +364,12 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
     set({ reconnectClient })
   },
 
-  setModels: (models) => {
-    const swapped = [...get().sessions].flatMap(([id, session]) => {
-      const selectedModel = resolveSessionModel(session.selectedAgent, session.selectedModel, models)
-      return selectedModel === session.selectedModel ? [] : [[id, { ...session, selectedModel }] as const]
-    })
-    if (swapped.length === 0) {
-      set({ models })
-      return
-    }
-    set({ models, sessions: new Map([...get().sessions, ...swapped]) })
+  setModels: (localModels) => {
+    set({ localModels, ...mergeModels(get(), get().orgModels, localModels) })
+  },
+
+  setOrgModels: (orgModels) => {
+    set({ orgModels, ...mergeModels(get(), orgModels, get().localModels) })
   },
 
   setPendingPermission: (id, permission) => {

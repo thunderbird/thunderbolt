@@ -22,7 +22,9 @@ import type { DrizzleQueryWithPromise, Model } from '@/types'
 import { getLastMessage } from './chat-messages'
 import { createDefaultModelProfile, deleteModelProfileForModel } from './model-profiles'
 import { usesLocalProviders } from '@/lib/provider-mode'
-import { isModelReady } from '@/settings/models/model-policy'
+import { isModelAvailable, isModelReady } from '@/settings/models/model-policy'
+import { isOrgModelId } from '@shared/org-model-id'
+import { getOrgModel, orgModelPlaceholder, orgRowToModel } from './org-models'
 
 /** Models whose requests and credentials do not require a Thunderbolt server. */
 const standaloneModelCondition = sql`${modelsTable.provider} != 'thunderbolt' AND (${modelsTable.provider} != 'tinfoil' OR COALESCE(${modelsTable.isSystem}, 0) != 1)`
@@ -177,6 +179,10 @@ export const getSelectedModelQuery = (db: AnyDrizzleDatabase) => {
  * Gets a specific model by ID (excluding soft-deleted)
  */
 export const getModel = async (db: AnyDrizzleDatabase, id: string): Promise<Model | null> => {
+  if (isOrgModelId(id)) {
+    const row = await getOrgModel(db, id)
+    return row ? orgRowToModel(row) : null
+  }
   const model = await getModelQuery(db, id).get()
   return model ? (model as Model) : null
 }
@@ -194,6 +200,16 @@ export const getSystemModel = async (db: AnyDrizzleDatabase): Promise<Model | nu
  * If the selected model is disabled, automatically falls back to system model
  */
 export const getSelectedModel = async (db: AnyDrizzleDatabase): Promise<Model> => {
+  // The selected-model join can't match an org pick, which has no `models` row.
+  const selected = await db
+    .select({ value: settingsTable.value })
+    .from(settingsTable)
+    .where(eq(settingsTable.key, 'selected_model'))
+    .get()
+  const orgModel = selected?.value && isOrgModelId(selected.value) ? await getOrgModel(db, selected.value) : undefined
+  if (orgModel && isModelReady(orgRowToModel(orgModel))) {
+    return orgRowToModel(orgModel)
+  }
   const result = await getSelectedModelQuery(db).all()
   const row = result[0]
   if (!row) {
@@ -203,12 +219,21 @@ export const getSelectedModel = async (db: AnyDrizzleDatabase): Promise<Model> =
 }
 
 /**
- * Uses the last message's enabled model, falling back to the selected or system default model.
+ * Uses the last message's enabled model, falling back to the selected or system default model. A
+ * chat last on an org model this device no longer has gets a placeholder the send guard refuses,
+ * never another model.
  */
 export const getDefaultModelForThread = async (db: AnyDrizzleDatabase, threadId: string): Promise<Model> => {
   const lastMessage = await getLastMessage(db, threadId)
 
-  if (lastMessage?.modelId) {
+  if (lastMessage?.modelId && isOrgModelId(lastMessage.modelId)) {
+    const row = await getOrgModel(db, lastMessage.modelId)
+    const model = row ? orgRowToModel(row) : orgModelPlaceholder(lastMessage.modelId)
+    // In Local mode no org model runs, so the chat takes the selected model, as for any unready one.
+    if (isModelAvailable(model)) {
+      return model
+    }
+  } else if (lastMessage?.modelId) {
     const models = (await getAvailableModels(db)) as Model[]
     const model = models.find((candidate) => candidate.id === lastMessage.modelId)
 

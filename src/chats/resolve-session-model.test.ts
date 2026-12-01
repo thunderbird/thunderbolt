@@ -61,4 +61,35 @@ describe('resolveSessionModel', () => {
   it('retains the available selected model', () => {
     expect(resolveSessionModel(builtInAgent, confidential, models).id).toBe(confidential.id)
   })
+
+  it('keeps a gone org model on its placeholder, never moving it to a local or another org model', () => {
+    const placeholder = createMockModel({ id: 'org:gone', provider: 'thunderbolt', enabled: 0 })
+    const other = createMockModel({ id: 'org:other', provider: 'thunderbolt' })
+    expect(resolveSessionModel(builtInAgent, placeholder, [standard, other])).toBe(placeholder)
+  })
+
+  it('turns an org model removed while the chat is open into its placeholder', () => {
+    const removed = createMockModel({ id: 'org:removed', name: 'Removed', provider: 'thunderbolt' })
+    const resolved = resolveSessionModel(builtInAgent, removed, [standard])
+    expect(resolved).toMatchObject({ id: 'org:removed', enabled: 0 })
+    // Resolved again, the placeholder is kept as it is.
+    expect(resolveSessionModel(builtInAgent, resolved, [standard])).toBe(resolved)
+  })
+
+  it('refreshes an org model that is still there', () => {
+    const team = createMockModel({ id: 'org:team', provider: 'thunderbolt' })
+    const refreshed = { ...team, name: 'Renamed' }
+    expect(resolveSessionModel(builtInAgent, team, [standard, refreshed])).toBe(refreshed)
+  })
+
+  it('falls back from an unready local model only to another local model, never to an org model', () => {
+    const team = createMockModel({ id: 'org:team', provider: 'thunderbolt' })
+    expect(resolveSessionModel(builtInAgent, missingKey, [team, standard])).toBe(standard)
+    expect(resolveSessionModel(builtInAgent, missingKey, [team])).toBe(missingKey)
+  })
+
+  it('keeps a listed org model that is not ready here, named, rather than a placeholder', () => {
+    const team = createMockModel({ id: 'org:team', name: 'Team model', provider: 'thunderbolt' })
+    expect(resolveSessionModel(builtInAgent, team, [{ ...team, enabled: 0 }, confidential])).toBe(team)
+  })
 })

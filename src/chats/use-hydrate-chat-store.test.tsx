@@ -14,9 +14,11 @@ import { useChatStore } from './chat-store'
 import { getDb } from '@/db/database'
 import {
   agentsSystemTable,
+  chatMessagesTable,
   chatThreadsTable,
   modelsTable,
   orgAgentsTable,
+  orgModelsTable,
   orgPoliciesTable,
   projectsTable,
 } from '@/db/tables'
@@ -32,6 +34,8 @@ import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { saveMessagesWithContextUpdate } from '@/dal/chat-messages'
 import type { ThunderboltUIMessage } from '@/types'
 import { createElement, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { orgResourcesQueryKey } from '@/org/org-resources-query-key'
 import { BrowserRouter, MemoryRouter, useLocation } from 'react-router'
 import { MCPProvider } from '@/lib/mcp-provider'
 import { DatabaseProvider } from '@/contexts/database-context'
@@ -1275,6 +1279,133 @@ describe('useHydrateChatStore', () => {
       // The pair that used to be separable: suppressing the navigation without
       // recording the id created a real row nothing knew about.
       expect(recorded).toEqual([threadId])
+    })
+  })
+
+  describe('a chat on an org model', () => {
+    const orgRow = {
+      id: 'org:team',
+      name: 'Team model',
+      vendor: null,
+      description: null,
+      wire: 'openai' as const,
+      toolUsage: 1,
+      isConfidential: 0,
+      startWithReasoning: 0,
+      reasoningEffort: null,
+      supportsParallelToolCalls: 1,
+      contextWindow: null,
+      imageSupport: null,
+    }
+    let previous: ReturnType<typeof useLocalSettingsStore.getState>
+
+    beforeEach(() => {
+      previous = useLocalSettingsStore.getState()
+      useLocalSettingsStore.setState({ cloudUrl: 'https://cloud.example.com/v1', localMode: false })
+    })
+    afterEach(() => useLocalSettingsStore.setState(previous))
+
+    /** A thread whose last message ran on `modelId`. */
+    const threadOn = async (modelId: string) => {
+      const threadId = await createTestThread(await createTestModel())
+      await getDb()
+        .insert(chatMessagesTable)
+        .values({ id: uuidv7(), chatThreadId: threadId, role: 'assistant', content: 'Hi', modelId })
+      return threadId
+    }
+
+    /**
+     * A wrapper with one query client, holding an active org resources query whose fetch writes
+     * `rows` once `release` is called, and counts its runs.
+     */
+    const withOrgRefresh = (rows: (typeof orgRow)[]) => {
+      const runs = { count: 0 }
+      const gate: { release: () => void } = { release: () => {} }
+      const released = new Promise<void>((resolve) => {
+        gate.release = resolve
+      })
+      const queryWrapper = createQueryTestWrapper()
+      const wrapper = ({ children }: { children: ReactNode }) =>
+        createElement(
+          BrowserRouter,
+          null,
+          createElement(queryWrapper, null, createElement(MCPProvider, null, children)),
+        )
+      const useOrgRefresh = () =>
+        useQuery({
+          queryKey: [...orgResourcesQueryKey, 'https://cloud.example.com/v1', 'user-1'],
+          queryFn: async () => {
+            runs.count++
+            await released
+            if (rows.length > 0) {
+              await getDb().insert(orgModelsTable).values(rows)
+            }
+            return 'stored'
+          },
+        })
+      return { runs, release: gate.release, wrapper, useOrgRefresh }
+    }
+
+    it('reopens on its org model from a filled table, with an empty store', async () => {
+      await getDb().insert(orgModelsTable).values(orgRow)
+      const threadId = await threadOn('org:team')
+      const { result } = renderHook(() => useHydrateChatStore({ id: threadId, isNew: false }), { wrapper: TestWrapper })
+      await act(async () => {
+        await result.current.hydrateChatStore()
+      })
+      // The row itself, not the stand-in a missing org model gets (same id, never enabled).
+      expect(getCurrentSession()?.selectedModel).toMatchObject({ id: 'org:team', name: 'Team model', enabled: 1 })
+      expect(useChatStore.getState().models[0].id).toBe('org:team')
+    })
+
+    it('waits for the org refresh when the table is still empty, then reopens on its org model', async () => {
+      const threadId = await threadOn('org:team')
+      const refresh = withOrgRefresh([orgRow])
+      const { result } = renderHook(
+        () => {
+          refresh.useOrgRefresh()
+          return useHydrateChatStore({ id: threadId, isNew: false })
+        },
+        { wrapper: refresh.wrapper },
+      )
+      await act(async () => {
+        const hydrating = result.current.hydrateChatStore()
+        // Hydrate is waiting on the refresh, which hasn't written anything yet.
+        await getClock().runAllAsync()
+        expect(getCurrentSession()).toBeFalsy()
+        expect(await getDb().select().from(orgModelsTable)).toEqual([])
+        refresh.release()
+        await hydrating
+      })
+      // The row itself, not the stand-in a missing org model gets (same id, never enabled).
+      expect(getCurrentSession()?.selectedModel).toMatchObject({ id: 'org:team', name: 'Team model', enabled: 1 })
+      expect(refresh.runs.count).toBe(1)
+    })
+
+    it('refetches nothing for an org model a filled table lacks, and keeps the chat on it', async () => {
+      await getDb()
+        .insert(orgModelsTable)
+        .values({ ...orgRow, id: 'org:other', name: 'Other' })
+      const threadId = await threadOn('org:gone')
+      const refresh = withOrgRefresh([])
+      refresh.release()
+      const { result } = renderHook(
+        () => {
+          refresh.useOrgRefresh()
+          return useHydrateChatStore({ id: threadId, isNew: false })
+        },
+        { wrapper: refresh.wrapper },
+      )
+      await act(async () => {
+        await getClock().runAllAsync()
+      })
+      const runsBeforeHydrate = refresh.runs.count
+      await act(async () => {
+        await result.current.hydrateChatStore()
+      })
+      expect(refresh.runs.count).toBe(runsBeforeHydrate)
+      // The chat stays on the gone model's placeholder, for the member to choose another.
+      expect(getCurrentSession()?.selectedModel).toMatchObject({ id: 'org:gone', enabled: 0 })
     })
   })
 })

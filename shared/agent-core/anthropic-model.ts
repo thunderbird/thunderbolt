@@ -49,6 +49,7 @@ import { adjustMaxTokensForThinking, buildBaseOptions } from '@earendil-works/pi
 import { builtinModels } from '@earendil-works/pi-ai/providers/all'
 import { boundApiKeyAuth } from './bound-api-key-auth.ts'
 import { withThinkingLevelOverrides } from './thinking-level-map.ts'
+import { defaultContextWindow, defaultMaxTokens } from './openai-compat-model.ts'
 
 /** Provider id of the resolved model; matches Pi's built-in anthropic provider. */
 const provider = 'anthropic'
@@ -84,6 +85,46 @@ export type BuildAnthropicModelOptions = {
   readonly modelId: string
   /** Levels that differ from the borrowed catalog entry, e.g. `{ off: null }` where thinking cannot be disabled. */
   readonly thinkingLevelMap?: Model<typeof apiId>['thinkingLevelMap']
+  /**
+   * Build the model from these facts instead of Pi's catalog, for a model the catalog can't know
+   * (an org model, whose wire id is `org:<id>`). It reasons not, and costs nothing here.
+   */
+  readonly synthetic?: { readonly supportsImages: boolean }
+}
+
+/** An anthropic-messages model outside Pi's catalog, built from what the caller knows of it. */
+const synthesizeAnthropicModel = (
+  opts: BuildAnthropicModelOptions & { synthetic: { supportsImages: boolean } },
+): Model<typeof apiId> => ({
+  id: opts.modelId,
+  name: opts.modelId,
+  api: apiId,
+  provider,
+  baseUrl: opts.baseURL ?? 'https://api.anthropic.com',
+  reasoning: false,
+  input: opts.synthetic.supportsImages ? ['text', 'image'] : ['text'],
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  contextWindow: opts.contextWindow ?? defaultContextWindow,
+  maxTokens: defaultMaxTokens,
+})
+
+/** The catalog model for `opts`, with the caller's wire id, base URL and context window. */
+const resolveCatalogModel = (opts: BuildAnthropicModelOptions): Model<typeof apiId> => {
+  const catalogModelId = opts.catalogModelId ?? opts.modelId
+  const catalogModel = builtinModels().getModel(provider, catalogModelId)
+  if (!catalogModel || !hasApi(catalogModel, apiId)) {
+    throw new Error(`Unknown Anthropic model "${catalogModelId}".`)
+  }
+  return withThinkingLevelOverrides(
+    {
+      ...catalogModel,
+      id: opts.modelId,
+      baseUrl: opts.baseURL ?? catalogModel.baseUrl,
+      contextWindow: opts.contextWindow ?? catalogModel.contextWindow,
+      compat: opts.catalogModelId ? { ...catalogModel.compat, supportsToolReferences: true } : catalogModel.compat,
+    },
+    opts.thinkingLevelMap,
+  )
 }
 
 /**
@@ -187,27 +228,14 @@ const createAnthropicClient = (model: Model<typeof apiId>, opts: BuildAnthropicM
  *
  * @param opts - api key, injected fetch, and the model id to resolve
  * @returns the wired provider collection and the resolved model
- * @throws if `opts.modelId` is not in Pi's built-in Anthropic catalog
+ * @throws if `opts.modelId` is not in Pi's built-in Anthropic catalog and `opts.synthetic` is unset
  */
 export const buildAnthropicModel = (
   opts: BuildAnthropicModelOptions,
 ): { models: Models; model: Model<typeof apiId> } => {
-  const catalog = builtinModels()
-  const catalogModelId = opts.catalogModelId ?? opts.modelId
-  const catalogModel = catalog.getModel(provider, catalogModelId)
-  if (!catalogModel || !hasApi(catalogModel, apiId)) {
-    throw new Error(`Unknown Anthropic model "${catalogModelId}".`)
-  }
-  const resolved: Model<typeof apiId> = withThinkingLevelOverrides(
-    {
-      ...catalogModel,
-      id: opts.modelId,
-      baseUrl: opts.baseURL ?? catalogModel.baseUrl,
-      contextWindow: opts.contextWindow ?? catalogModel.contextWindow,
-      compat: opts.catalogModelId ? { ...catalogModel.compat, supportsToolReferences: true } : catalogModel.compat,
-    },
-    opts.thinkingLevelMap,
-  )
+  const resolved = opts.synthetic
+    ? synthesizeAnthropicModel({ ...opts, synthetic: opts.synthetic })
+    : resolveCatalogModel(opts)
 
   const client = createAnthropicClient(resolved, opts)
   const api: ProviderStreams = {

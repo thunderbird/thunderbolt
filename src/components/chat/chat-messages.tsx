@@ -26,6 +26,7 @@ import type { ThunderboltUIMessage } from '@/types'
 import { useShowCompactionSummary } from '@/content-view/context'
 import { CompactionNotice } from '../context-usage'
 import { isAskAnswersMessage } from '@/widgets/ask/lib'
+import { isOrgModelId } from '@shared/org-model-id'
 
 const ShareDebugTranscriptAction = lazy(async () => {
   const module = await import('@/components/share-debug-transcript')
@@ -180,7 +181,11 @@ export const ChatMessages = memo(({ useChat = useChat_default }: ChatMessagesPro
   const compactionInLastMessage = compacting && isStreaming && lastMessage?.role === 'assistant'
   // Turning tools off targets the model the failed prompt was sent with. Once the user
   // picks another model, Retry is the way forward instead.
-  const canTurnOffTools = builtInModel !== undefined && builtInModel.id === lastUserMessage?.metadata?.modelId
+  // An org model's tool use is the admin's to change.
+  const canTurnOffTools =
+    builtInModel !== undefined &&
+    builtInModel.id === lastUserMessage?.metadata?.modelId &&
+    !isOrgModelId(builtInModel.id)
 
   return (
     <div>

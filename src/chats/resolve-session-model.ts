@@ -6,12 +6,18 @@ import { isBuiltInAgent } from '@/defaults/agents'
 import { isModelReady } from '@/settings/models/model-policy'
 import type { Model } from '@/types'
 import type { Agent } from '@/types/acp'
+import { isOrgModelId } from '@shared/org-model-id'
+import { orgModelPlaceholder } from '@/dal/org-models'
 
 /**
  * Resolve built-in inference against the current available-model list so edits,
  * credential changes, and provider disconnects cannot leave a stale selection.
- * Prefer the selected model when still usable, then the first available model. With none, retain a placeholder: the composer
- * and send guard independently reject selections absent from the usable list.
+ * Prefer the selected model when still usable. A model of this device's own
+ * falls back to the first other usable one, never to an org model; with none, it
+ * stays as a placeholder. An org model gone from the list becomes an org
+ * placeholder and is never replaced: the member chooses. One still listed but
+ * unusable here keeps its row. The composer and send guard independently reject
+ * selections absent from the usable list.
  * Other agents manage their own inference and keep their selection untouched.
  */
 export const resolveSessionModel = (agent: Agent, currentModel: Model, models: Model[]): Model => {
@@ -19,5 +25,15 @@ export const resolveSessionModel = (agent: Agent, currentModel: Model, models: M
     return currentModel
   }
   const available = models.filter((model) => isModelReady(model))
-  return available.find((model) => model.id === currentModel.id) ?? available[0] ?? currentModel
+  const same = available.find((model) => model.id === currentModel.id)
+  if (same) {
+    return same
+  }
+  if (isOrgModelId(currentModel.id)) {
+    // Gone from the list: a placeholder, made once (it is never ready, so a re-run keeps it). Still
+    // listed but not ready: the named row stays, and the send guard holds it.
+    const gone = !models.some((model) => model.id === currentModel.id)
+    return gone && isModelReady(currentModel) ? orgModelPlaceholder(currentModel.id) : currentModel
+  }
+  return available.find((model) => !isOrgModelId(model.id)) ?? currentModel
 }

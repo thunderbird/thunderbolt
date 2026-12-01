@@ -186,6 +186,19 @@ describe('ErrorMessage', () => {
     })
   })
 
+  it('sends the member to an administrator when the hosted agent has no model provider', () => {
+    const unavailable = new Error(
+      JSON.stringify({ error: JSON.stringify({ error: { code: 'AGENT_PROVIDER_UNAVAILABLE' } }), status: 503 }),
+    )
+    render(<ErrorMessage retryCount={0} retriesExhausted={true} error={unavailable} />)
+
+    expect(
+      screen.getByText(
+        "This agent's model provider isn't set up. Ask your administrator to check it, or choose another agent.",
+      ),
+    ).toBeTruthy()
+  })
+
   it('names oversized project and skill instructions when the hosted agent refuses them', () => {
     const tooLarge = new Error(
       JSON.stringify({ error: JSON.stringify({ error: { code: 'AGENT_INSTRUCTIONS_TOO_LARGE' } }), status: 400 }),

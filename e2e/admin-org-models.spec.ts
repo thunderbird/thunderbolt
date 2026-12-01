@@ -212,3 +212,9 @@ test('an admin adds a model, a member chats with it, and turning it off fails th
     throw failedRemoval.reason
   }
 })
+
+test('the model settings open at every width, the phone layout included', async ({ page }) => {
+  await page.goto('/admin/thunderbolt/models')
+  await page.getByRole('button', { name: 'Model settings' }).click()
+  await expect(page.getByRole('switch', { name: 'Allow personal models' })).toBeVisible()
+})

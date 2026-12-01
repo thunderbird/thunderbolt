@@ -71,3 +71,10 @@ test('an admin registers an agent for a group, whose members see it and others d
   )
   await expect(granted.page.getByRole('button', { name: `Open ${title}`, exact: true })).toHaveCount(0)
 })
+
+test('the agent settings open at every width, the phone layout included', async ({ page }) => {
+  await page.goto('/admin/agents')
+  await page.getByRole('button', { name: 'Agent settings' }).click()
+  await expect(page.getByRole('switch', { name: 'Allow personal agents' })).toBeVisible()
+  await expect(page.getByRole('switch', { name: 'Built-in Thunderbolt agent' })).toBeVisible()
+})

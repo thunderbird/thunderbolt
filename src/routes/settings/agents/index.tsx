@@ -138,9 +138,8 @@ const AgentsSettingsPage = ({ loadAppNodeId, enrollIroh }: AgentsSettingsPagePro
               onRemoveAgent={(id) => setActivePanel({ kind: 'agent', id, action: 'remove' })}
               selectedId={activeAgent?.id ?? null}
               onOpenAgent={(agent) => toggleAgentPanel(agent.id)}
+              yourAgentsExtra={<ThunderboltCliRow isSelected={cliOpen} onOpen={toggleCliPanel} />}
             />
-
-            <ThunderboltCliRow isSelected={cliOpen} onOpen={toggleCliPanel} />
           </SettingsListBody>
         </SettingsListPane>
       </div>

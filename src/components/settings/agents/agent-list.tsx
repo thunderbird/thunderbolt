@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { Trans } from '@lingui/react/macro'
+import type { ReactNode } from 'react'
 import type { Agent } from '@/types/acp'
 import { SettingsSectionLabel } from '@/components/settings/settings-list'
 import { isDeploymentOrgAgent, isOrgAgent } from '@/dal/org-agents'
@@ -19,6 +20,8 @@ type AgentListProps = {
   selectedId?: string | null
   /** Opens the detail panel for the given agent. */
   onOpenAgent: (agent: Agent) => void
+  /** Rows of the user's own that aren't agents in the list, such as the CLI, shown last under "Your agents". */
+  yourAgentsExtra?: ReactNode
 }
 
 /** Whether `agent` is one an org admin registered, rather than one the deployment provides. */
@@ -39,11 +42,14 @@ export const AgentList = ({
   currentUserId = null,
   onEditAgent,
   onRemoveAgent,
+  yourAgentsExtra,
 }: AgentListProps) => {
   const yourAgents = agents.filter((a) => a.type === 'built-in' || a.isSystem !== 1)
   const organizationAgents = agents.filter((a) => a.type !== 'built-in' && isAdminOrgAgent(a))
   const systemAgents = agents.filter((a) => a.type !== 'built-in' && a.isSystem === 1 && !isAdminOrgAgent(a))
-  const showSections = [yourAgents, organizationAgents, systemAgents].filter((list) => list.length > 0).length > 1
+  const hasYourAgents = yourAgents.length > 0 || Boolean(yourAgentsExtra)
+  const showSections =
+    [hasYourAgents, organizationAgents.length > 0, systemAgents.length > 0].filter(Boolean).length > 1
 
   const rows = (list: Agent[]) =>
     list.map((agent) => (
@@ -68,18 +74,22 @@ export const AgentList = ({
     return (
       <div className="flex flex-col gap-4" data-testid="agent-list">
         {rows(agents)}
+        {yourAgentsExtra}
       </div>
     )
   }
 
   return (
     <div className="flex flex-col gap-6" data-testid="agent-list">
-      {yourAgents.length > 0 && (
+      {hasYourAgents && (
         <section className="flex flex-col gap-2" data-testid="agent-section-yours">
           <SettingsSectionLabel>
             <Trans>Your agents</Trans>
           </SettingsSectionLabel>
-          <div className="flex flex-col gap-4">{rows(yourAgents)}</div>
+          <div className="flex flex-col gap-4">
+            {rows(yourAgents)}
+            {yourAgentsExtra}
+          </div>
         </section>
       )}
       {organizationAgents.length > 0 && (

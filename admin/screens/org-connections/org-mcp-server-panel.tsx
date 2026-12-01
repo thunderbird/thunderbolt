@@ -49,7 +49,7 @@ const OrgMcpServerView = ({ page, server }: { page: ResourcePageState; server: O
     <McpServerDetail
       server={{ id: server.id, name: server.name, url: server.url, type: server.type, enabled: server.enabled ? 1 : 0 }}
       status={orgMcpServerTestStatus(test)}
-      connectionError={!test.isFetching && message ? new Error(message) : null}
+      connectionError={!test.isFetching && message ? { reason: message } : null}
       actionError={null}
       oauthState={null}
       tools={test.data?.ok ? test.data.tools : []}

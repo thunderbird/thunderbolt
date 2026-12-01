@@ -42,7 +42,7 @@ export const isAgentDraftDirty = (draft: AgentDraft, opened: AgentDraft) =>
   draft.url.trim() !== opened.url ||
   !sameKeys(draft.groupKeys, opened.groupKeys)
 
-const irohRefused = msg`Enter a wss:// URL. Org agents can't use iroh.`
+const irohRefused = msg`Enter a wss:// URL. Organization agents can't use iroh.`
 
 /** The client's check of an org agent URL: a `ws(s)://` URL, never iroh. The server has the last word. */
 export const validateOrgAgentUrl = (url: string) => {

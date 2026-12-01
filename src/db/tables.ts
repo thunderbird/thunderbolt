@@ -9,6 +9,7 @@ import { customAgentTypes, systemAgentTypes } from '@shared/acp-types'
 import { imageSupportValues } from '@shared/defaults/models'
 import { orgAgentCategories, type OrgAgentCapabilities, orgAgentTypes } from '@shared/org-agents'
 import { orgCreatableProviderTypes, orgMcpServerTypes } from '@shared/org-connections'
+import { orgResourceOrigins } from '@shared/org-resources'
 import { sql } from 'drizzle-orm'
 import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
@@ -459,4 +460,6 @@ export const orgAgentsTable = sqliteTable('org_agents', {
   category: text('category', { enum: orgAgentCategories }).notNull(),
   capabilities: text('capabilities', { mode: 'json' }).$type<OrgAgentCapabilities | null>(),
   type: text('type', { enum: orgAgentTypes }).notNull(),
+  /** Null on a row stored before the column existed, until the next refresh rewrites it. */
+  origin: text('origin', { enum: orgResourceOrigins }),
 })

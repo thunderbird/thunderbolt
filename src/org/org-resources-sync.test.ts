@@ -53,6 +53,7 @@ const reply: OrgResourcesResponse = {
       category: 'sealed',
       capabilities: null,
       type: 'remote-acp',
+      origin: 'admin',
     },
   ],
 }
@@ -127,6 +128,12 @@ describe('fetchAndStoreOrgResources', () => {
     expect(await getDb().select({ provider: orgModelsTable.provider }).from(orgModelsTable)).toEqual([
       { provider: null },
     ])
+  })
+
+  it("stores no origin for an agent from a backend that doesn't send one", async () => {
+    const { origin: _, ...olderAgent } = reply.agents[0]
+    expect((await store(json({ ...reply, agents: [olderAgent] }))).status).toBe('stored')
+    expect(await getDb().select({ origin: orgAgentsTable.origin }).from(orgAgentsTable)).toEqual([{ origin: null }])
   })
 
   it('replaces the rows a previous reply wrote', async () => {

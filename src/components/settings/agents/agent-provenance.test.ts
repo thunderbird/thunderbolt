@@ -77,4 +77,15 @@ describe('agentProvenanceLine for an org agent', () => {
       ),
     ).toBe('Deployment agent · tb.corp.test')
   })
+
+  it('names the deployment for a deployment agent on a URL of its own, by its origin', () => {
+    const agent = customAgent({
+      isSystem: 1,
+      orgCategory: 'sealed',
+      orgOrigin: 'deployment',
+      url: 'wss://rag.corp.test/acp',
+    })
+    expect(agentProvenanceLine(i18n, agent)).toBe('Deployment agent · rag.corp.test')
+    expect(agentProvenanceLine(i18n, { ...agent, orgOrigin: 'admin' })).toBe('Organization agent · rag.corp.test')
+  })
 })

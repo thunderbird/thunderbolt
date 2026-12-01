@@ -3,8 +3,10 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
+import { partialMatchKey } from '@tanstack/react-query'
 import { act, renderHook } from '@testing-library/react'
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test'
+import { adminQueryKeys } from '../../api/query-keys'
 import { createAdminTestHarness, flush, type FakeRequest } from '../../test-utils'
 import { makeMember } from './member-fixtures'
 import { useMembersPageState } from './use-members-page-state'
@@ -85,5 +87,28 @@ describe('useMembersPageState', () => {
 
     expect(harness.requests.find((request) => request.method === 'DELETE')?.path).toBe('admin/members/user-1')
     expect(harness.requests.filter((request) => request.path === 'admin/members')).toHaveLength(2)
+  })
+
+  it("refreshes a member's agents when they are blocked or unblocked", async () => {
+    const harness = createAdminTestHarness((request) =>
+      request.method === 'POST' && request.path.startsWith('admin/members/user-1/') ? { body: ada } : backend(request),
+    )
+    const invalidated = spyOn(harness.queryClient, 'invalidateQueries')
+    // Whether some refresh since the last check covers the member's agents read.
+    const refreshedAgents = () => {
+      const covered = invalidated.mock.calls.some(([filters]) =>
+        partialMatchKey(adminQueryKeys.orgGrants.forMember('user-1'), filters?.queryKey ?? []),
+      )
+      invalidated.mockClear()
+      return covered
+    }
+    const { result } = renderHook(useMembersPageState, { wrapper: harness.wrapper })
+    await flush()
+    invalidated.mockClear()
+
+    await act(() => result.current.block.mutateAsync({ userId: 'user-1', reason: '' }))
+    expect(refreshedAgents()).toBe(true)
+    await act(() => result.current.unblock.mutateAsync('user-1'))
+    expect(refreshedAgents()).toBe(true)
   })
 })

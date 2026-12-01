@@ -6,6 +6,7 @@ import { Trans, useLingui } from '@lingui/react/macro'
 import { Link } from 'react-router'
 import { DetailDivider, DetailPanel } from '@/components/detail-panel'
 import { DetailField } from '@/components/settings/detail-field'
+import { AgentAccessSummary } from '../../components/agent-access-summary'
 import { ItemActionsMenu, type ItemAction } from '../../components/item-actions'
 import { MemberAccessSection } from './member-access-section'
 import { MemberProfileSection } from './member-profile-section'
@@ -21,7 +22,10 @@ type MemberViewPanelProps = {
   onClose: () => void
 }
 
-/** One member, read-only: who they are, whether they can sign in, their roles, sources and groups. */
+/**
+ * One member, read-only: who they are, whether they can sign in, their roles, sources, groups and
+ * the agents they may use.
+ */
 export const MemberViewPanel = ({ state, actions, onClose }: MemberViewPanelProps) => {
   const { t, i18n } = useLingui()
   const member = state.member.data!
@@ -76,6 +80,14 @@ export const MemberViewPanel = ({ state, actions, onClose }: MemberViewPanelProp
             ))}
           </ul>
         )}
+      </DetailField>
+      <DetailDivider />
+      <DetailField label={<Trans>Agents with access</Trans>}>
+        <AgentAccessSummary
+          items={state.agents.data}
+          error={state.agents.error}
+          empty={<Trans>No agents with access.</Trans>}
+        />
       </DetailField>
     </DetailPanel>
   )

@@ -168,10 +168,14 @@ export const useMembersPageState = () => {
   const applied = async ({ warning, ...updated }: AdminMemberWithWarning) => {
     queryClient.setQueryData<AdminMember>(adminQueryKeys.members.detail(updated.userId), updated)
     dispatch({ type: 'blockApplied', warning: hasBreakGlassWarning({ warning }) })
+    // A blocked member may use no agent.
     await Promise.all(
-      [adminQueryKeys.members.all, adminQueryKeys.groups.all, adminQueryKeys.breakGlass].map((queryKey) =>
-        queryClient.invalidateQueries({ queryKey }),
-      ),
+      [
+        adminQueryKeys.members.all,
+        adminQueryKeys.groups.all,
+        adminQueryKeys.breakGlass,
+        adminQueryKeys.orgGrants.all,
+      ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
     )
   }
   const block = useMutation({

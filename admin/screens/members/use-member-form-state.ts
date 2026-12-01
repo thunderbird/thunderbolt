@@ -113,12 +113,16 @@ export const useMemberFormState = (
       }
       return warnings.some(hasBreakGlassWarning)
     },
-    // A save that fails halfway has still applied its first steps, so refresh either way.
+    // A save that fails halfway has still applied its first steps, so refresh either way. The
+    // panel's agents read stays mounted under the form, and a group change can change it.
     onSettled: () =>
       Promise.all(
-        [adminQueryKeys.members.all, adminQueryKeys.groups.all, adminQueryKeys.breakGlass].map((queryKey) =>
-          queryClient.invalidateQueries({ queryKey }),
-        ),
+        [
+          adminQueryKeys.members.all,
+          adminQueryKeys.groups.all,
+          adminQueryKeys.breakGlass,
+          adminQueryKeys.orgGrants.all,
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       ),
     onSuccess: (warning) => {
       onDirtyChange(false)

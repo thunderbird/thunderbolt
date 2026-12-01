@@ -4,6 +4,7 @@
 
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import type { AdminConnection, AdminMember } from '@shared/admin-api'
+import type { MemberOrgAgentAccess } from '@shared/org-agents'
 import '@testing-library/jest-dom'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from 'bun:test'
@@ -24,9 +25,15 @@ const connection = (status: AdminConnection['status']): AdminConnection => ({
   createdAt: '2026-11-01T00:00:00.000Z',
 })
 
+const reviewerAccess: MemberOrgAgentAccess = {
+  agent: { id: 'a1', name: 'Reviewer', origin: 'admin' },
+  sources: [{ kind: 'local_group', groupId: 'g1', name: 'Ops' }],
+}
+
 /**
- * A backend holding `member`, answering every change with `changeReply` (the member by default). A
- * successful change's member is what later reads return.
+ * A backend holding `member`, granting them the agent Reviewer through Ops, answering every change
+ * with `changeReply` (the member by default). A successful change's member is what later reads
+ * return.
  */
 const backend = (member: AdminMember, changeReply?: FakeReply, connections = [connection('active')]) => {
   let current = member
@@ -39,6 +46,9 @@ const backend = (member: AdminMember, changeReply?: FakeReply, connections = [co
     }
     if (method === 'POST' && path.startsWith('admin/groups/')) {
       return { status: 204 }
+    }
+    if (path.startsWith('admin/org-agents/member-access/')) {
+      return { body: { items: [reviewerAccess] } }
     }
     if (method === 'GET') {
       return { body: current }
@@ -92,6 +102,9 @@ const chooseMenuItem = async (name: string) => {
   fireEvent.click(screen.getByRole('menuitem', { name }))
   await flush()
 }
+
+const memberAccessReads = (harness: ReturnType<typeof createAdminTestHarness>) =>
+  harness.requests.filter((request) => request.path === 'admin/org-agents/member-access/user-1')
 
 const changes = (harness: ReturnType<typeof createAdminTestHarness>) =>
   harness.requests.filter((request) => request.method !== 'GET')
@@ -260,6 +273,39 @@ describe('MemberPanel', () => {
       expect(screen.getByRole('link', { name: 'Design' })).toHaveAttribute('href', '/admin/groups')
     })
 
+    it('lists the agents the member may use, and the group each reaches them through', async () => {
+      const harness = createAdminTestHarness(backend(makeMember()))
+      renderPanel(harness)
+      await flush()
+
+      expect(screen.getByRole('link', { name: 'Reviewer' })).toHaveAttribute('href', '/admin/agents')
+      expect(screen.getByText('From Ops')).toBeInTheDocument()
+    })
+
+    it('says so when the member may use no agent', async () => {
+      const respond = backend(makeMember())
+      const harness = createAdminTestHarness((request) =>
+        request.path === 'admin/org-agents/member-access/user-1' ? { body: { items: [] } } : respond(request),
+      )
+      renderPanel(harness)
+      await flush()
+
+      expect(screen.getByText('No agents with access.')).toBeInTheDocument()
+    })
+
+    it('reads their agents again after a detach, which can drop the groups that reached one', async () => {
+      const harness = createAdminTestHarness(backend(makeScimMember('removed')))
+      renderPanel(harness)
+      await flush()
+      expect(memberAccessReads(harness)).toHaveLength(1)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Detach from Okta' }))
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Detach' }))
+      await flush()
+
+      expect(memberAccessReads(harness)).toHaveLength(2)
+    })
+
     it('offers permanent deletion only without access, and not while the IdP has only suspended them', async () => {
       renderPanel(createAdminTestHarness(backend(makeMember())))
       await flush()
@@ -395,6 +441,19 @@ describe('MemberPanel', () => {
       expect(changes(harness)).toMatchObject([
         { method: 'POST', path: 'admin/groups/g2/members', body: { userId: 'user-1' } },
       ])
+    })
+
+    it('reads their agents again after a group change, since the read stays mounted under the form', async () => {
+      const harness = createAdminTestHarness(backend(makeMember()))
+      renderPanel(harness, { isEditing: true })
+      await flush()
+      expect(memberAccessReads(harness)).toHaveLength(1)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Choose groups' }))
+      fireEvent.click(await screen.findByText('Design'))
+      await save()
+
+      expect(memberAccessReads(harness)).toHaveLength(2)
     })
 
     it('loads every page of groups into the picker', async () => {

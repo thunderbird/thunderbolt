@@ -81,6 +81,9 @@ const backend = ({ method, path, search, body }: FakeRequest): FakeReply => {
   if (method === 'GET' && path === `admin/members/${makeMember().userId}`) {
     return { body: makeMember() }
   }
+  if (method === 'GET' && path.startsWith('admin/org-agents/member-access/')) {
+    return { body: { items: [] } }
+  }
   if (method === 'GET') {
     return { status: 404, body: {} }
   }

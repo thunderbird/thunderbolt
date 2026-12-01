@@ -65,7 +65,7 @@ describe('ErrorMessage', () => {
       ['ORG_MODEL_UNAVAILABLE', 'This model is no longer available. Choose another model to continue.'],
       [
         'ORG_MODEL_UPSTREAM_AUTH',
-        "This organization model isn't working. Ask your admin to check it, or choose another model.",
+        "This organization model isn't working. Ask your administrator to check it, or choose another model.",
       ],
     ] as const) {
       it(`names ${code} from the backend's code`, () => {

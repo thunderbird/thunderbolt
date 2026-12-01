@@ -12,6 +12,7 @@ import {
   type MemberOrgModel,
   type OrgModelCatalogResult,
   type OrgModelTestResult,
+  orgModelWireOf,
   orgModelWires,
   type UpdateOrgModelBody,
 } from '@shared/org-models'
@@ -327,11 +328,39 @@ export const testOrgModel = async (
   return testOrgModelUpstream({ wire: orgModelWires[provider], url, key }, model.trim(), deps)
 }
 
-/** The org models the member may use. Empty until org models land; then every enabled, live one on an enabled connection. */
+/**
+ * The org models the member may use: every enabled, live one on an enabled, live connection whose
+ * provider has a wire, by name. Models are open to every member. Never the upstream model id, the
+ * URL or the connection.
+ */
 export const listMemberModels = async (
-  _database: QueryableDatabase,
+  database: QueryableDatabase,
   _groups: MemberGroups,
-): Promise<MemberOrgModel[]> => []
+): Promise<MemberOrgModel[]> => {
+  const rows = await database
+    .select({
+      id: orgModel.id,
+      name: orgModel.name,
+      vendor: orgModel.vendor,
+      description: orgModel.description,
+      provider: orgProviderConnection.provider,
+      toolUsage: orgModel.toolUsage,
+      isConfidential: orgModel.isConfidential,
+      startWithReasoning: orgModel.startWithReasoning,
+      reasoningEffort: orgModel.reasoningEffort,
+      supportsParallelToolCalls: orgModel.supportsParallelToolCalls,
+      contextWindow: orgModel.contextWindow,
+      imageSupport: orgModel.imageSupport,
+    })
+    .from(orgModel)
+    .innerJoin(orgProviderConnection, eq(orgProviderConnection.id, orgModel.providerConnectionId))
+    .where(and(liveAdminModels(), eq(orgModel.enabled, true), eq(orgProviderConnection.enabled, true)))
+    .orderBy(asc(orgModel.name), asc(orgModel.id))
+  return rows.flatMap(({ provider, name, ...row }) => {
+    const wire = orgModelWireOf(provider)
+    return wire ? [{ ...row, name: name ?? '', wire }] : []
+  })
+}
 
 /** The catalog slugs the admin turned off, for every caller, anonymous ones included. Empty until the catalog switches land. */
 export const listDisabledCatalogModels = async (_database: QueryableDatabase): Promise<string[]> => []

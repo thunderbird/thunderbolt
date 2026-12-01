@@ -2,7 +2,15 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { organization, orgMcpServer, orgMembership, orgSkill, session as sessionTable, user } from '@/db/schema'
+import {
+  organization,
+  orgMcpServer,
+  orgMembership,
+  orgModel,
+  orgSkill,
+  session as sessionTable,
+  user,
+} from '@/db/schema'
 import { signTestToken } from '@/test-utils/auth-token'
 import { createAdminTestApp } from '@/test-utils/admin-app'
 import { authHeaders, type TestAppHandle } from '@/test-utils/e2e'
@@ -13,7 +21,9 @@ import type { OrgResourcesResponse } from '@shared/org-resources'
 import type { MemberOrgSkill } from '@shared/org-skills'
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { eq } from 'drizzle-orm'
+import { createOrgProviderConnection, deleteOrgProviderConnection, updateOrgProviderConnection } from './connections'
 import { createOrgMcpServer } from './mcp-servers'
+import { createOrgModels, updateOrgModel } from './models'
 import * as modelsModule from './models'
 import * as skillsModule from './skills'
 
@@ -216,6 +226,61 @@ describe('GET /v1/org/resources', () => {
 
     await harness.db.update(orgMcpServer).set({ enabled: false }).where(eq(orgMcpServer.id, created.id))
     expect((await resourcesOf()).mcpServers).toEqual([])
+  })
+
+  it('lists an enabled admin model with only the member fields, and none that is off, removed or a catalog switch', async () => {
+    const key = 'sk-test-member-model-QRST'
+    const deps = { dnsLookup: async () => [{ address: '1.2.3.4', family: 4 }] }
+    const connection = await createOrgProviderConnection(
+      harness.db,
+      { provider: 'anthropic', name: 'Anthropic', apiKey: key, actorId: userId },
+      deps,
+    )
+    const [shown, off] = await createOrgModels(harness.db, {
+      providerConnectionId: connection.id,
+      models: [
+        { model: 'claude-upstream-id', name: 'Claude', imageSupport: 'supported' },
+        { model: 'claude-off', name: 'Off' },
+      ],
+      actorId: userId,
+    })
+    await updateOrgModel(harness.db, { id: off.id, patch: { enabled: false }, actorId: userId })
+    await harness.db.insert(orgModel).values({
+      id: 'catalog-switch',
+      orgId: getCurrentOrganizationId(),
+      origin: 'deployment',
+      catalogModel: 'gpt-oss',
+    })
+
+    const text = await (await getResources()).text()
+    const { models } = JSON.parse(text) as OrgResourcesResponse
+    expect(models).toEqual([
+      {
+        id: shown.id,
+        name: 'Claude',
+        vendor: null,
+        description: null,
+        wire: 'anthropic',
+        toolUsage: true,
+        isConfidential: false,
+        startWithReasoning: false,
+        reasoningEffort: null,
+        supportsParallelToolCalls: true,
+        contextWindow: null,
+        imageSupport: 'supported',
+      },
+    ])
+    for (const leaked of [key, 'QRST', 'claude-upstream-id', 'api.anthropic.com', connection.id]) {
+      expect(text).not.toContain(leaked)
+    }
+
+    await updateOrgProviderConnection(harness.db, { id: connection.id, enabled: false, actorId: userId }, deps)
+    expect((await resourcesOf()).models).toEqual([])
+    await updateOrgProviderConnection(harness.db, { id: connection.id, enabled: true, actorId: userId }, deps)
+    expect((await resourcesOf()).models).toHaveLength(1)
+    expect((await resourcesOf(await anonymousHeaders())).models).toEqual([])
+    await deleteOrgProviderConnection(harness.db, { id: connection.id, actorId: userId })
+    expect((await resourcesOf()).models).toEqual([])
   })
 
   it('answers a failed catalog read with a 500, and keeps answering', async () => {

@@ -8,7 +8,7 @@ import { Trans, useLingui } from '@lingui/react/macro'
 import { useQuery } from '@tanstack/react-query'
 import { SlidersHorizontal, X } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { Button, mutedIconButtonClass } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
@@ -30,11 +30,9 @@ import { DateField } from '../../components/date-field'
 import { AuditActorPicker } from './audit-actor-picker'
 import { toDayInput, toRangeEnd, toRangeStart } from './audit-date-range'
 import { auditActionGroups, auditTargetTypes } from './audit-filter-options'
-import { createPortal } from 'react-dom'
-import { useMobileForegroundPortalTarget } from '@/components/ui/mobile-foreground-portal'
-import { mobileHeaderControlFillClass } from '@/components/ui/modal-styles'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { cn } from '@/lib/utils'
+import { HeaderControlPortal, mobileSecondHeaderControl } from '../../components/header-control'
 
 // Radix Select can't hold an empty value, so "no filter" has its own.
 const any = 'any'
@@ -107,150 +105,140 @@ export const AuditLogFiltersButton = ({ filters, onChange }: AuditLogFiltersProp
   const targetTypeName = useTargetTypeName()
   const activeCount = Object.values(filters).filter(Boolean).length
   const { isMobile } = useIsMobile()
-  const portalTarget = useMobileForegroundPortalTarget()
 
   const set = (update: Partial<AuditEventQuery>) => onChange({ ...filters, ...update })
   const fromSelect = (value: string) => (value === any ? undefined : value)
   const { outcome, actorId, targetType, connectionId } = filters
 
-  const popover = (
-    <Popover>
-      <PopoverTrigger asChild>
-        {/* On desktop it holds the header's last slot, so it takes the "+" create action's classes (`PageCreateAction`).
+  return (
+    <HeaderControlPortal>
+      <Popover>
+        <PopoverTrigger asChild>
+          {/* On desktop it holds the header's last slot, so it takes the "+" create action's classes (`PageCreateAction`).
             On phones it is a top-right circle like the search button, one control to its left. */}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className={cn(
-            'relative',
-            isMobile
-              ? [
-                  mutedIconButtonClass,
-                  mobileHeaderControlFillClass,
-                  'fixed right-[calc(1rem+var(--touch-height-lg))] z-30',
-                ]
-              : '-mr-2 border bg-card hover:bg-accent',
-          )}
-          style={isMobile ? { top: 'var(--header-control-top)' } : undefined}
-          aria-label={activeCount > 0 ? t`Filters (${activeCount})` : t`Filters`}
-        >
-          <SlidersHorizontal />
-          {activeCount > 0 && (
-            <span aria-hidden="true" className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-primary" />
-          )}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-3">
-        <Field id="audit-filter-action" label={t`Action`}>
-          <Select value={filters.action ?? any} onValueChange={(value) => set({ action: fromSelect(value) })}>
-            <SelectTrigger id="audit-filter-action" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={any}>{t`Any action`}</SelectItem>
-              {auditActionGroups.map((group) => (
-                <SelectGroup key={group.id}>
-                  <SelectLabel>{i18n._(group.label)}</SelectLabel>
-                  {group.actions.map((action) => (
-                    <SelectItem key={action} value={action}>
-                      {i18n._(auditActionLabels[action])}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-
-        <div className="grid grid-cols-2 gap-2">
-          <Field id="audit-filter-from" label={t`From`}>
-            <DateField
-              id="audit-filter-from"
-              value={toDayInput(filters.from)}
-              placeholder={<Trans>Any date</Trans>}
-              onChange={(day) => set({ from: day ? toRangeStart(day) : undefined })}
-            />
-          </Field>
-          <Field id="audit-filter-to" label={t`To`}>
-            <DateField
-              id="audit-filter-to"
-              value={toDayInput(filters.to)}
-              min={toDayInput(filters.from) || undefined}
-              placeholder={<Trans>Any date</Trans>}
-              onChange={(day) => set({ to: day ? toRangeEnd(day) : undefined })}
-            />
-          </Field>
-        </div>
-
-        <Field id="audit-filter-outcome" label={t`Outcome`}>
-          <Select
-            value={outcome ?? any}
-            onValueChange={(value) => set({ outcome: fromSelect(value) as AuditOutcome | undefined })}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={cn(
+              'relative',
+              isMobile ? mobileSecondHeaderControl.className : '-mr-2 border bg-card hover:bg-accent',
+            )}
+            style={isMobile ? mobileSecondHeaderControl.style : undefined}
+            aria-label={activeCount > 0 ? t`Filters (${activeCount})` : t`Filters`}
           >
-            <SelectTrigger id="audit-filter-outcome" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={any}>{t`Any outcome`}</SelectItem>
-              {(['success', 'failure', 'denied'] as const).map((value) => (
-                <SelectItem key={value} value={value}>
-                  {i18n._(outcomeLabels[value])}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
+            <SlidersHorizontal />
+            {activeCount > 0 && (
+              <span aria-hidden="true" className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-primary" />
+            )}
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="end" className="flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-3">
+          <Field id="audit-filter-action" label={t`Action`}>
+            <Select value={filters.action ?? any} onValueChange={(value) => set({ action: fromSelect(value) })}>
+              <SelectTrigger id="audit-filter-action" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={any}>{t`Any action`}</SelectItem>
+                {auditActionGroups.map((group) => (
+                  <SelectGroup key={group.id}>
+                    <SelectLabel>{i18n._(group.label)}</SelectLabel>
+                    {group.actions.map((action) => (
+                      <SelectItem key={action} value={action}>
+                        {i18n._(auditActionLabels[action])}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
 
-        <Field id="audit-filter-actor" label={t`Actor`}>
-          <AuditActorPicker id="audit-filter-actor" actorId={actorId} onChange={(id) => set({ actorId: id })} />
-        </Field>
+          <div className="grid grid-cols-2 gap-2">
+            <Field id="audit-filter-from" label={t`From`}>
+              <DateField
+                id="audit-filter-from"
+                value={toDayInput(filters.from)}
+                placeholder={<Trans>Any date</Trans>}
+                onChange={(day) => set({ from: day ? toRangeStart(day) : undefined })}
+              />
+            </Field>
+            <Field id="audit-filter-to" label={t`To`}>
+              <DateField
+                id="audit-filter-to"
+                value={toDayInput(filters.to)}
+                min={toDayInput(filters.from) || undefined}
+                placeholder={<Trans>Any date</Trans>}
+                onChange={(day) => set({ to: day ? toRangeEnd(day) : undefined })}
+              />
+            </Field>
+          </div>
 
-        <Field id="audit-filter-target" label={t`Target type`}>
-          <Select value={targetType ?? any} onValueChange={(value) => set({ targetType: fromSelect(value) })}>
-            <SelectTrigger id="audit-filter-target" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={any}>{t`Any target`}</SelectItem>
-              {auditTargetTypes.map((type) => (
-                <SelectItem key={type} value={type}>
-                  {targetTypeName(type)}
-                </SelectItem>
-              ))}
-              {targetType && !getAuditTargetLabel(targetType) && (
-                <SelectItem value={targetType}>{targetType}</SelectItem>
-              )}
-            </SelectContent>
-          </Select>
-        </Field>
+          <Field id="audit-filter-outcome" label={t`Outcome`}>
+            <Select
+              value={outcome ?? any}
+              onValueChange={(value) => set({ outcome: fromSelect(value) as AuditOutcome | undefined })}
+            >
+              <SelectTrigger id="audit-filter-outcome" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={any}>{t`Any outcome`}</SelectItem>
+                {(['success', 'failure', 'denied'] as const).map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {i18n._(outcomeLabels[value])}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
 
-        <Field id="audit-filter-connection" label={t`Connection`}>
-          <Select value={connectionId ?? any} onValueChange={(value) => set({ connectionId: fromSelect(value) })}>
-            <SelectTrigger id="audit-filter-connection" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={any}>{t`Any connection`}</SelectItem>
-              {connections.data?.map((connection) => (
-                <SelectItem key={connection.id} value={connection.id}>
-                  {connection.name}
-                </SelectItem>
-              ))}
-              {connectionId && !connections.data?.some((item) => item.id === connectionId) && (
-                <SelectItem value={connectionId}>{connectionId}</SelectItem>
-              )}
-            </SelectContent>
-          </Select>
-        </Field>
-      </PopoverContent>
-    </Popover>
+          <Field id="audit-filter-actor" label={t`Actor`}>
+            <AuditActorPicker id="audit-filter-actor" actorId={actorId} onChange={(id) => set({ actorId: id })} />
+          </Field>
+
+          <Field id="audit-filter-target" label={t`Target type`}>
+            <Select value={targetType ?? any} onValueChange={(value) => set({ targetType: fromSelect(value) })}>
+              <SelectTrigger id="audit-filter-target" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={any}>{t`Any target`}</SelectItem>
+                {auditTargetTypes.map((type) => (
+                  <SelectItem key={type} value={type}>
+                    {targetTypeName(type)}
+                  </SelectItem>
+                ))}
+                {targetType && !getAuditTargetLabel(targetType) && (
+                  <SelectItem value={targetType}>{targetType}</SelectItem>
+                )}
+              </SelectContent>
+            </Select>
+          </Field>
+
+          <Field id="audit-filter-connection" label={t`Connection`}>
+            <Select value={connectionId ?? any} onValueChange={(value) => set({ connectionId: fromSelect(value) })}>
+              <SelectTrigger id="audit-filter-connection" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={any}>{t`Any connection`}</SelectItem>
+                {connections.data?.map((connection) => (
+                  <SelectItem key={connection.id} value={connection.id}>
+                    {connection.name}
+                  </SelectItem>
+                ))}
+                {connectionId && !connections.data?.some((item) => item.id === connectionId) && (
+                  <SelectItem value={connectionId}>{connectionId}</SelectItem>
+                )}
+              </SelectContent>
+            </Select>
+          </Field>
+        </PopoverContent>
+      </Popover>
+    </HeaderControlPortal>
   )
-  // On phones the floating header has no room for it, so it portals to the top-right corner.
-  if (isMobile) {
-    return portalTarget ? createPortal(popover, portalTarget) : null
-  }
-  return popover
 }
 
 /** Each set filter as a chip that removes it, and a way to clear them all. Renders nothing with no filter set. */

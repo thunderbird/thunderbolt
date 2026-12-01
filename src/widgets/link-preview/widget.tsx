@@ -64,12 +64,13 @@ const useCloudLinkPreview = (): CloudLinkPreview => {
   const proSettledOff = proAccess.isSuccess && !proAccess.data
   const settingsSettledOff = settings.isSuccess && !integrationsProIsEnabled.value
   const gateFailed = proAccess.isError || settings.isError
+  const checksSettled = !proAccess.isPending && !settings.isPending
   useEffect(() => {
-    if (!mayUseCloud || !gateFailed) {
+    if (!mayUseCloud || proSettledOff || settingsSettledOff || !gateFailed || !checksSettled) {
       return
     }
     console.error('Link preview gate failed', proAccess.error ?? settings.error)
-  }, [mayUseCloud, gateFailed, proAccess.error, settings.error])
+  }, [mayUseCloud, proSettledOff, settingsSettledOff, gateFailed, checksSettled, proAccess.error, settings.error])
   if (!mayUseCloud || proSettledOff || settingsSettledOff) {
     return 'off'
   }

@@ -246,13 +246,28 @@ describe('LinkPreviewWidget', () => {
       }
     })
 
-    it('loads on the device when integrations are off even if Pro access fails', async () => {
-      await updateSettings(getDb(), { integrations_pro_is_enabled: false })
+    it.each([
+      [
+        'integrations are off',
+        async () => {
+          await updateSettings(getDb(), { integrations_pro_is_enabled: false })
+          return [spyOn(proUtils, 'hasProAccess').mockRejectedValue(new Error('pro unavailable'))]
+        },
+      ],
+      [
+        'Pro access is off',
+        async () => [
+          spyOn(proUtils, 'hasProAccess').mockResolvedValue(false),
+          spyOn(dal, 'getSettingsRecords').mockRejectedValue(new Error('settings unavailable')),
+        ],
+      ],
+    ] as const)('loads on the device when %s even if the other check fails', async (_label, arrange) => {
+      const stubs = await arrange()
       const tauri = spyOn(platform, 'isTauri').mockReturnValue(true)
       const device = spyOn(nativeFetchModule, 'nativeFetch').mockResolvedValue(
         new Response(previewPng, { headers: { 'content-type': 'image/png' } }),
       )
-      const pro = spyOn(proUtils, 'hasProAccess').mockRejectedValue(new Error('pro unavailable'))
+      const error = spyOn(console, 'error').mockImplementation(() => {})
       try {
         const { client, requests } = createPreviewClient()
         const { container } = renderWithProviders(
@@ -268,10 +283,14 @@ describe('LinkPreviewWidget', () => {
         expect(requests).toEqual([])
         expect(device.mock.calls[0]?.[0]).toBe('https://example.com/photo.jpg')
         expect(container.querySelector('img')?.getAttribute('src')?.startsWith('blob:')).toBe(true)
+        expect(error).not.toHaveBeenCalled()
       } finally {
         tauri.mockRestore()
         device.mockRestore()
-        pro.mockRestore()
+        error.mockRestore()
+        for (const stub of stubs) {
+          stub.mockRestore()
+        }
       }
     })
 

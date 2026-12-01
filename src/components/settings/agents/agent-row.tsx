@@ -28,7 +28,7 @@ type AgentRowProps = {
  * state stays visible without a switch on the row.
  */
 export const AgentRow = ({ agent, isSelected, onOpen, contextMenu }: AgentRowProps) => {
-  const { t } = useLingui()
+  const { i18n, t } = useLingui()
   const Icon = iconForAgent(agent)
   const disabled = agent.enabled !== 1
 
@@ -52,7 +52,7 @@ export const AgentRow = ({ agent, isSelected, onOpen, contextMenu }: AgentRowPro
       subtitleTestId={`agent-provenance-${agent.id}`}
       subtitle={
         <>
-          {agentProvenanceLine(agent)}
+          {agentProvenanceLine(i18n, agent)}
           {disabled && <> · {t`Disabled`}</>}
         </>
       }

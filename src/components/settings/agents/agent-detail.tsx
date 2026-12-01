@@ -92,6 +92,7 @@ export const AgentDetail = ({
   onDelete,
   testAcpConnection = defaultTestAcpConnection,
 }: AgentDetailProps) => {
+  const { i18n } = useLingui()
   const appName = useAppName()
   const agentName = agent.name
   const Icon = iconForAgent(agent)
@@ -136,7 +137,7 @@ export const AgentDetail = ({
         </IconTile>
       }
       title={agent.name}
-      subtitle={agentProvenanceLine(agent)}
+      subtitle={agentProvenanceLine(i18n, agent)}
       actions={managementMenu}
       onClose={onClose}
     >
@@ -252,7 +253,7 @@ const BuiltInBody = () => {
 
 /** Read-only info view for a deployment-provided or organization agent. */
 const SystemBody = ({ agent }: { agent: Agent }) => {
-  const { t } = useLingui()
+  const { i18n, t } = useLingui()
 
   return (
     <>
@@ -274,7 +275,7 @@ const SystemBody = ({ agent }: { agent: Agent }) => {
         <div className="flex flex-col gap-1">
           <FieldLabel>{t`Endpoint`}</FieldLabel>
           <p className="truncate text-base text-foreground">
-            {agent.type === 'managed-http' ? t`Your deployment's server` : acpEndpointLabel(agent)}
+            {agent.type === 'managed-http' ? t`Your deployment's server` : acpEndpointLabel(i18n, agent)}
           </p>
         </div>
         <p className="text-sm text-muted-foreground">

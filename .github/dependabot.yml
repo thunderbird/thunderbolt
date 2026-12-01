@@ -2,24 +2,26 @@
 # pick up patch releases on floating tags; this opens a PR when a new
 # tag line ships (for example Keycloak 26.9).
 #
-# PowerSync's Compose files and Helm values share one PR. The Dockerfile
-# stays on the single /deploy/docker entry: Dependabot rejects a second
-# docker entry for the same directory, and that directory also contains
-# the other base images. The Helm entry only matches powersync-service,
-# so Postgres 17, Keycloak, and the latest tags in values.yaml stay out.
+# Dependabot allows one docker entry per directory, and patterns on that
+# entry are the only images it updates. /deploy/docker therefore includes
+# every image and joins the base-images group with the PowerSync Compose
+# files and Helm values. A PowerSync bump updates the Dockerfile, both
+# Compose files, and values.yaml in one PR. Other base-image bumps share
+# that PR: leaving PowerSync out of this entry's patterns would drop it,
+# and a second entry for the directory is rejected.
+#
+# The Compose and Helm entries match powersync-service only, so Postgres
+# 17 and Keycloak stay out. Compose and Helm run Postgres 17 on purpose
+# (docs/self-hosting/requirements.md). Keycloak's Compose pin and Postgres
+# 18 in powersync-service/docker-compose.yml are left for a team decision.
 # tests/powersync-config_test.yaml and deploy/docker/README.md are not
 # image manifests, so they still need a manual update when PowerSync moves.
-#
-# Postgres 17 in deploy/docker-compose.yml stays out. Compose and Helm run
-# 17 on purpose (docs/self-hosting/requirements.md). Keycloak's Compose pin
-# and Postgres 18 in powersync-service/docker-compose.yml are left for a
-# team decision. npm, cargo, and scripts/thunderbot/Dockerfile.dev are out
-# of scope; that image only pins oven/bun, which these Dockerfiles already
-# cover.
+# npm, cargo, and scripts/thunderbot/Dockerfile.dev are out of scope; that
+# image only pins oven/bun, which these Dockerfiles already cover.
 version: 2
 
 multi-ecosystem-groups:
-  powersync:
+  base-images:
     schedule:
       interval: weekly
     # chore(deps): satisfies the PR title linter and is skipped by git-cliff.
@@ -31,21 +33,18 @@ multi-ecosystem-groups:
 updates:
   - package-ecosystem: docker
     directory: /deploy/docker
-    schedule:
-      interval: weekly
+    patterns:
+      - "*"
+    multi-ecosystem-group: base-images
     # Wait a week before proposing a tag published in the last few days.
     cooldown:
       default-days: 7
-    # chore(deps): satisfies the PR title linter and is skipped by git-cliff.
-    commit-message:
-      prefix: chore
-      include: scope
 
   - package-ecosystem: docker-compose
     directory: /deploy
     patterns:
       - "*powersync-service*"
-    multi-ecosystem-group: powersync
+    multi-ecosystem-group: base-images
     cooldown:
       default-days: 7
 
@@ -53,7 +52,7 @@ updates:
     directory: /powersync-service
     patterns:
       - "*powersync-service*"
-    multi-ecosystem-group: powersync
+    multi-ecosystem-group: base-images
     cooldown:
       default-days: 7
 
@@ -62,6 +61,6 @@ updates:
     directory: /deploy/k8s
     patterns:
       - "*powersync-service*"
-    multi-ecosystem-group: powersync
+    multi-ecosystem-group: base-images
     cooldown:
       default-days: 7

@@ -6643,7 +6643,6 @@ msgstr "Or enter the 8-digit code"
 
 #: admin/api/audit-action-labels.ts
 #: src/components/ui/model-selector/model-selector.tsx
-#: src/settings/connections/connections-list.tsx
 #: src/settings/models/models-list.tsx
 #: src/skills/organization-badge.tsx
 msgid "Organization"

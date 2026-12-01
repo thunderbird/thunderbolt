@@ -45,55 +45,65 @@ export const LinkPreviewSkeleton = () => {
   )
 }
 
+type CloudLinkPreview = 'pending' | 'cloud' | 'off'
+
 /**
  * Whether a passive preview may contact Thunderbolt Cloud.
  * Auto and Cloud selections do, and only for a signed-in Pro user with integrations enabled.
  * A chosen connection never falls through to Cloud.
+ * `pending` means that choice is still loading. Treating it as off would send the image
+ * request to the publisher before a Cloud user is recognized.
  */
-const useCloudLinkPreview = (): boolean => {
+const useCloudLinkPreview = (): CloudLinkPreview => {
   const authenticated = useServerAuthentication()
   const { integrationsProIsEnabled } = useSettings({ integrations_pro_is_enabled: false })
-  const { data: proAccess } = useQuery({ queryKey: ['pro-access'], queryFn: hasProAccess })
+  const proAccess = useQuery({ queryKey: ['pro-access'], queryFn: hasProAccess })
   const selection = useSearchProviderStore((state) => state.selection)
-  return (
-    (selection === 'auto' || selection === 'cloud') &&
-    authenticated &&
-    Boolean(proAccess) &&
-    integrationsProIsEnabled.value
-  )
+  const mayUseCloud = (selection === 'auto' || selection === 'cloud') && authenticated
+  if (!mayUseCloud) {
+    return 'off'
+  }
+  if (proAccess.isPending || integrationsProIsEnabled.query.isPending) {
+    return 'pending'
+  }
+  if (proAccess.data && integrationsProIsEnabled.value) {
+    return 'cloud'
+  }
+  return 'off'
 }
 
 /**
  * Load a preview image and expose it as a blob URL.
  * Cloud previews come from the backend, under the same gate as preview metadata.
- * On desktop and mobile, every other card loads the bytes on the device: the webview
+ * On desktop and mobile, every other settled card loads the bytes on the device: the webview
  * blocks a publisher URL in an image tag, and the address is not sent to Thunderbolt.
- * The browser keeps the publisher URL, which an image tag can load. A missing or unsafe
- * URL, and a failed fetch, leave the placeholder. The object URL is revoked when the
- * bytes change or the card unmounts.
+ * The browser keeps the publisher URL, which an image tag can load. While the gate is still
+ * loading, the card keeps the placeholder so a Cloud user does not hit the publisher first.
+ * A missing or unsafe URL, and a failed fetch, leave the placeholder. The object URL is revoked
+ * when the bytes change or the card unmounts.
  */
 const useProxiedPreviewImage = (remoteUrl: string | null): string | null => {
   const httpClient = useHttpClient()
-  const useCloudPreview = useCloudLinkPreview()
+  const cloudPreview = useCloudLinkPreview()
   const safeUrl = publicWebMediaUrl(remoteUrl)
-  const onDevice = !useCloudPreview && isTauri()
+  const onDevice = cloudPreview === 'off' && isTauri()
   const { data: blob } = useQuery({
     queryKey: ['link-preview-image', onDevice ? 'device' : 'cloud', safeUrl],
-    enabled: safeUrl !== null && (useCloudPreview || onDevice),
+    enabled: safeUrl !== null && (cloudPreview === 'cloud' || onDevice),
     retry: false,
     staleTime: 10 * 60 * 1000,
     queryFn: () => {
       if (!safeUrl) {
         throw new Error('Missing preview image URL')
       }
-      if (useCloudPreview) {
+      if (cloudPreview === 'cloud') {
         return fetchPreviewImage(safeUrl, httpClient)
       }
       return loadDevicePreviewImage(safeUrl)
     },
   })
   const [src, setSrc] = useState<string | null>(null)
-  const showBlob = useCloudPreview || onDevice
+  const showBlob = cloudPreview === 'cloud' || onDevice
   useEffect(() => {
     if (!showBlob || !blob) {
       setSrc(null)
@@ -103,6 +113,9 @@ const useProxiedPreviewImage = (remoteUrl: string | null): string | null => {
     setSrc(objectUrl)
     return () => URL.revokeObjectURL(objectUrl)
   }, [blob, showBlob])
+  if (cloudPreview === 'pending') {
+    return null
+  }
   if (!showBlob) {
     return safeUrl
   }
@@ -160,8 +173,8 @@ export const LinkPreviewWidget = ({
 
 /** Passive previews follow the same provider choice as web tools and never silently use a different server. */
 const ProviderLinkPreview = ({ url, messageId }: Pick<LinkPreviewWidgetProps, 'url' | 'messageId'>) => {
-  const useCloudPreview = useCloudLinkPreview()
-  if (!useCloudPreview) {
+  const cloudPreview = useCloudLinkPreview()
+  if (cloudPreview !== 'cloud') {
     return <LinkPreview title={getHostname(url)} description={null} url={url} image={null} />
   }
   return <FetchLinkPreview url={url} messageId={messageId} />

@@ -43,4 +43,29 @@ describe('loadDevicePreviewImage', () => {
     )
     expect(blob.type).toBe('image/png')
   })
+
+  it('refuses an HTML body labelled as a PNG', async () => {
+    await expect(
+      loadDevicePreviewImage(
+        'https://example.com/photo',
+        async () => new Response('<html>', { headers: { 'content-type': 'image/png' } }),
+      ),
+    ).rejects.toThrow('Preview image unavailable')
+  })
+
+  it('stops reading once the body passes the size limit', async () => {
+    let reads = 0
+    const chunk = new Uint8Array(1024 * 1024)
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        reads += 1
+        controller.enqueue(chunk)
+      },
+    })
+    await expect(loadDevicePreviewImage('https://example.com/photo', async () => new Response(stream))).rejects.toThrow(
+      'Preview image unavailable',
+    )
+    // One extra pull can sit in the stream queue; the reader still stops at the limit.
+    expect(reads).toBeLessThanOrEqual(4)
+  })
 })

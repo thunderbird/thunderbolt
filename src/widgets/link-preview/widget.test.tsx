@@ -182,6 +182,36 @@ describe('LinkPreviewWidget', () => {
       expect(container.querySelector('img')?.getAttribute('src')).toBe('https://example.com/photo.jpg')
     })
 
+    it('does not ask the publisher for a Cloud thumbnail while the gate is still loading', async () => {
+      const tauri = spyOn(platform, 'isTauri').mockReturnValue(true)
+      const device = spyOn(nativeFetchModule, 'nativeFetch').mockResolvedValue(
+        new Response(previewPng, { headers: { 'content-type': 'image/png' } }),
+      )
+      try {
+        const { client, requests } = createPreviewClient()
+        const { container } = renderWithProviders(
+          <LinkPreviewWidget
+            url="https://example.com/article"
+            source="1"
+            sourceMetadata={[makeSource({ image: 'https://example.com/photo.jpg' })]}
+            messageId="msg-1"
+          />,
+          client,
+        )
+        expect(container.querySelector('img')).toBeNull()
+        expect(device).not.toHaveBeenCalled()
+        expect(requests).toEqual([])
+        await settleQueries()
+        expect(device).not.toHaveBeenCalled()
+        expect(requests).toEqual([
+          { path: 'preview/image', body: JSON.stringify({ url: 'https://example.com/photo.jpg' }) },
+        ])
+      } finally {
+        tauri.mockRestore()
+        device.mockRestore()
+      }
+    })
+
     it('loads a connection image on the device without telling the backend', async () => {
       useSearchProviderStore.getState().selectSearchConnection('own-connection')
       const tauri = spyOn(platform, 'isTauri').mockReturnValue(true)
@@ -218,6 +248,8 @@ describe('LinkPreviewWidget', () => {
         <LinkPreviewWidget url="https://example.com" source="1" sourceMetadata={sources} messageId="msg-1" />,
         client,
       )
+      expect(container.querySelector('img')).toBeNull()
+      expect(requests).toEqual([])
       await settleQueries()
 
       expect(requests).toEqual([

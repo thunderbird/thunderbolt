@@ -4,51 +4,67 @@
 
 import { publicWebMediaUrl } from '@/integrations/standalone-search/url-policy'
 import { nativeFetch } from '@/lib/native-fetch'
+import { rasterType } from '@/office/raster-type'
 
 const maxImageBytes = 2 * 1024 * 1024
 const maxRedirects = 5
-const namedImageTypes = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif'])
+const previewImageTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 
 type PreviewFetch = (url: string, init?: RequestInit) => Promise<Response>
 
 /**
  * The bytes are a preview image, or null when the header and the file signature disagree.
+ * A missing or generic type is accepted only when the signature is PNG, JPEG, GIF, or WebP.
  * `image/jpg` is the misspelled JPEG type some publishers send.
  */
 const imageType = (header: string | null, bytes: Uint8Array): string | null => {
   const declared = header?.split(';')[0]?.trim().toLowerCase() ?? ''
-  if (declared === 'image/jpg') {
-    return 'image/jpeg'
-  }
-  if (namedImageTypes.has(declared)) {
-    return declared
+  const named = declared === 'image/jpg' ? 'image/jpeg' : declared
+  const sniffed = rasterType(bytes)
+  const detected = sniffed !== undefined && previewImageTypes.has(sniffed) ? sniffed : null
+  if (previewImageTypes.has(named)) {
+    return named === detected ? named : null
   }
   if (declared && declared !== 'application/octet-stream' && declared !== 'binary/octet-stream') {
     return null
   }
-  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
-    return 'image/png'
+  return detected
+}
+
+/**
+ * Read a preview body, stopping once it passes the size limit.
+ * A publisher that omits Content-Length cannot force the app to buffer the rest.
+ */
+const readPreviewBytes = async (body: ReadableStream<Uint8Array>): Promise<Uint8Array> => {
+  const reader = body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) {
+        break
+      }
+      size += value.byteLength
+      if (size > maxImageBytes) {
+        void reader.cancel().catch(() => {})
+        throw new Error('Preview image unavailable')
+      }
+      chunks.push(value)
+    }
+  } finally {
+    reader.releaseLock()
   }
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-    return 'image/jpeg'
+  if (size === 0) {
+    throw new Error('Preview image unavailable')
   }
-  if (bytes.length >= 6 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) {
-    return 'image/gif'
+  const bytes = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
   }
-  if (
-    bytes.length >= 12 &&
-    bytes[0] === 0x52 &&
-    bytes[1] === 0x49 &&
-    bytes[2] === 0x46 &&
-    bytes[3] === 0x46 &&
-    bytes[8] === 0x57 &&
-    bytes[9] === 0x45 &&
-    bytes[10] === 0x42 &&
-    bytes[11] === 0x50
-  ) {
-    return 'image/webp'
-  }
-  return null
+  return bytes
 }
 
 /**
@@ -84,10 +100,10 @@ export const loadDevicePreviewImage = async (url: string, fetchImpl: PreviewFetc
       await response.body?.cancel()
       throw new Error('Preview image unavailable')
     }
-    const bytes = new Uint8Array(await response.arrayBuffer())
-    if (bytes.byteLength === 0 || bytes.byteLength > maxImageBytes) {
+    if (!response.body) {
       throw new Error('Preview image unavailable')
     }
+    const bytes = await readPreviewBytes(response.body)
     const type = imageType(response.headers.get('content-type'), bytes)
     if (!type) {
       throw new Error('Preview image unavailable')

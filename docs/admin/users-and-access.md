@@ -194,6 +194,8 @@ shows it; **Edit**, in its ⋯ menu or a row's right-click menu, opens a form wh
 | ------------------ | ------------------------------------------------------------------------------------------------- |
 | Members            | Find people, invite people by email, rename them, block or unblock them, grant or revoke admin, detach a provider link, permanently delete a member who has lost access. One list holds everyone: first what waits for an admin, the identities that arrived with the email of an existing account (**Review pending**, approve or reject them) and the pending invitations (**Invited**), then the members, then dimmed the rejected reviews (approving one undoes the rejection) and the expired and revoked invitations. Search narrows all of them. An admin's detail says whether they can still sign in when the identity provider is down, with the email-code sign-in address to keep, and the list warns when no admin can |
 | Groups             | Create local groups, add and remove members, make a group's members admins                        |
+| Agents             | Register ACP agents and grant them to groups, turn the personal-agent and built-in-agent policies on or off. See [Organization resources](./organization-resources.md#agents) |
+| Skills, Connections, Models | Set up the skills, model providers, MCP servers and models every member uses, switch built-in models off, and turn the personal-model policy on or off. See [Organization resources](./organization-resources.md) |
 | Sign In            | One list of identity provider connections and domains. Add and edit SSO connections, add SCIM and issue or revoke its tokens, map provider groups to admin, see rejected SCIM requests, retire a connection; add a domain, verify it with a DNS record, claim it for a connection, turn on domain enrollment |
 | Audit Log          | Read and filter the organization's audit events                                                   |
 
@@ -226,8 +228,10 @@ already have a real account.
 - **One role:** `admin`, granted to a member directly or mapped from a group by its id. Every other
   account can do the same things.
 - **No bulk invite or import**, and no directory sync.
-- **No central model policy:** a user can add their own model provider and key inside the app, so the
-  providers you configure on the API are a default, not a restriction.
+- **No enforced model policy:** a user can add their own model provider and key inside the app, so the
+  providers you configure are a default, not a restriction. Turning **Allow personal models** off hides
+  the ways to add one, but the server refuses nothing by it
+  ([Policies](./organization-resources.md#policies)).
 - **No view into another user's tokens, devices, or conversations:** nothing in the product exposes
   them, and with end-to-end encryption turned on the server cannot read message content or chat titles
   at all.

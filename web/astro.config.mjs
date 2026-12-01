@@ -140,6 +140,7 @@ export default defineConfig({
 					label: 'Administer',
 					items: [
 						{ label: 'Users and access', slug: 'docs/admin/users-and-access' },
+						{ label: 'Organization resources', slug: 'docs/admin/organization-resources' },
 						{ label: 'Devices and accounts', slug: 'docs/admin/devices' },
 						{ label: 'Security and privacy', slug: 'docs/admin/security-and-privacy' },
 					],

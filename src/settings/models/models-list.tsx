@@ -6,12 +6,7 @@ import { Trans, useLingui } from '@lingui/react/macro'
 import { AlertTriangle, Cpu, Plus } from 'lucide-react'
 import type { ReactNode } from 'react'
 
-import {
-  SettingsListBody,
-  settingsListBodyRowsClass,
-  SettingsSectionLabel,
-  SettingsSelectableRow,
-} from '@/components/settings/settings-list'
+import { SettingsSectionLabel, SettingsSelectableRow } from '@/components/settings/settings-list'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { needsApiKey } from './model-policy'
@@ -57,7 +52,7 @@ type ModelsListProps = {
   orgModels?: (ModelsListRow & DeviceModelFields)[]
 }
 
-/** Presentational list of configured models with enable toggles and the add affordance. */
+/** Presentational list of configured models with enable toggles and the add affordance. The caller supplies the scroll body. */
 export const ModelsList = ({
   models,
   activeModelId,
@@ -77,7 +72,7 @@ export const ModelsList = ({
   const appName = useAppName()
 
   return (
-    <SettingsListBody className={settingsListBodyRowsClass}>
+    <div className="flex flex-col gap-4">
       {models.map((model) => {
         const isEnabled = model.enabled === 1
         const modelName = model.name
@@ -164,6 +159,6 @@ export const ModelsList = ({
           }
         />
       )}
-    </SettingsListBody>
+    </div>
   )
 }

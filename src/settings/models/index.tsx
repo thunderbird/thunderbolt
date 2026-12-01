@@ -11,7 +11,7 @@ import { SettingsNoResults } from '@/components/settings/settings-empty-state'
 import { getProviderDisplay } from './model-presentation'
 
 import { DetailPanel, DetailPanelSurface } from '@/components/detail-panel'
-import { SettingsListPane } from '@/components/settings/settings-list'
+import { SettingsListBody, settingsListBodyRowsClass, SettingsListPane } from '@/components/settings/settings-list'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -133,16 +133,18 @@ const ModelsPage = () => {
               <Trans>No matching models.</Trans>
             </SettingsNoResults>
           ) : (
-            <ModelsList
-              models={filteredModels}
-              activeModelId={page.activeModelId}
-              onSelect={page.selectActiveModel}
-              onToggle={page.toggleModel}
-              onAdd={personalModelsAllowed ? page.openAddPanel : undefined}
-              onEdit={page.openEditPanel}
-              onRemove={page.requestDelete}
-              orgModels={filteredOrgModels}
-            />
+            <SettingsListBody className={settingsListBodyRowsClass}>
+              <ModelsList
+                models={filteredModels}
+                activeModelId={page.activeModelId}
+                onSelect={page.selectActiveModel}
+                onToggle={page.toggleModel}
+                onAdd={personalModelsAllowed ? page.openAddPanel : undefined}
+                onEdit={page.openEditPanel}
+                onRemove={page.requestDelete}
+                orgModels={filteredOrgModels}
+              />
+            </SettingsListBody>
           )}
         </SettingsListPane>
       </div>

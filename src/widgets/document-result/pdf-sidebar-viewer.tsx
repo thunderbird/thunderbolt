@@ -71,7 +71,7 @@ type DocumentPreviewProps = {
 /**
  * Presentational document preview for the sideview slot: header + download,
  * react-pdf for PDFs, a DOCX's pages or a PPTX's slides in a sandboxed frame (or
- * a refusal past the preview's limits), and a download fallback otherwise. Source-agnostic: the
+ * a refusal past the preview's limits), an image scaled to fit, and a download fallback otherwise. Source-agnostic: the
  * blob lifecycle is resolved by the caller (Haystack-backed or local IndexedDB)
  * and passed in as `state`.
  */
@@ -107,6 +107,14 @@ const DocumentPreview = ({ fileName, fileType, state, initialPage }: DocumentPre
             <PreviewNotice icon={refusal.icon} title={i18n._(title)}>
               {i18n._(body)}
             </PreviewNotice>
+          )
+        }
+        // Keyed on the blob's type: it carries the stored mime type, the one the chat's card reads for its thumbnail.
+        if (ready.blob.type.startsWith('image/')) {
+          return (
+            <div className="flex flex-1 items-center justify-center overflow-auto p-4">
+              <img src={ready.blobUrl} alt={fileName} className="max-h-full max-w-full object-contain" />
+            </div>
           )
         }
         return (

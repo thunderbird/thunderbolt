@@ -5,6 +5,7 @@
 import { Trans } from '@lingui/react/macro'
 import type { Agent } from '@/types/acp'
 import { SettingsSectionLabel } from '@/components/settings/settings-list'
+import { isDeploymentOrgAgent, isOrgAgent } from '@/dal/org-agents'
 import { canManageAgent } from './agent-permissions'
 import { AgentRow } from './agent-row'
 
@@ -20,12 +21,16 @@ type AgentListProps = {
   onOpenAgent: (agent: Agent) => void
 }
 
+/** Whether `agent` is one an org admin registered, rather than one the deployment provides. */
+const isAdminOrgAgent = (agent: Agent) => isOrgAgent(agent) && !isDeploymentOrgAgent(agent)
+
 /**
  * The agents list: read-only rows that each open a slide-in detail panel.
- * When system agents exist the list splits into two labeled sections —
- * "Your agents" (the built-in Thunderbolt agent + the user's own connected
- * agents) and "System agents" (provided by the deployment). With no system
- * agents the labels are noise, so the rows render as one flat list.
+ * The list splits into labeled sections — "Your agents" (the built-in
+ * Thunderbolt agent + the user's own connected agents), "Organization agents"
+ * (registered by the org's admin) and "System agents" (provided by the
+ * deployment) — whenever more than one has rows. Otherwise the labels are
+ * noise, so the rows render as one flat list.
  */
 export const AgentList = ({
   agents,
@@ -35,9 +40,10 @@ export const AgentList = ({
   onEditAgent,
   onRemoveAgent,
 }: AgentListProps) => {
-  const systemAgents = agents.filter((a) => a.type !== 'built-in' && a.isSystem === 1)
   const yourAgents = agents.filter((a) => a.type === 'built-in' || a.isSystem !== 1)
-  const showSections = systemAgents.length > 0 && yourAgents.length > 0
+  const organizationAgents = agents.filter((a) => a.type !== 'built-in' && isAdminOrgAgent(a))
+  const systemAgents = agents.filter((a) => a.type !== 'built-in' && a.isSystem === 1 && !isAdminOrgAgent(a))
+  const showSections = [yourAgents, organizationAgents, systemAgents].filter((list) => list.length > 0).length > 1
 
   const rows = (list: Agent[]) =>
     list.map((agent) => (
@@ -68,18 +74,30 @@ export const AgentList = ({
 
   return (
     <div className="flex flex-col gap-6" data-testid="agent-list">
-      <section className="flex flex-col gap-2" data-testid="agent-section-yours">
-        <SettingsSectionLabel>
-          <Trans>Your agents</Trans>
-        </SettingsSectionLabel>
-        <div className="flex flex-col gap-4">{rows(yourAgents)}</div>
-      </section>
-      <section className="flex flex-col gap-2" data-testid="agent-section-system">
-        <SettingsSectionLabel>
-          <Trans>System agents</Trans>
-        </SettingsSectionLabel>
-        <div className="flex flex-col gap-4">{rows(systemAgents)}</div>
-      </section>
+      {yourAgents.length > 0 && (
+        <section className="flex flex-col gap-2" data-testid="agent-section-yours">
+          <SettingsSectionLabel>
+            <Trans>Your agents</Trans>
+          </SettingsSectionLabel>
+          <div className="flex flex-col gap-4">{rows(yourAgents)}</div>
+        </section>
+      )}
+      {organizationAgents.length > 0 && (
+        <section className="flex flex-col gap-2" data-testid="agent-section-organization">
+          <SettingsSectionLabel>
+            <Trans>Organization agents</Trans>
+          </SettingsSectionLabel>
+          <div className="flex flex-col gap-4">{rows(organizationAgents)}</div>
+        </section>
+      )}
+      {systemAgents.length > 0 && (
+        <section className="flex flex-col gap-2" data-testid="agent-section-system">
+          <SettingsSectionLabel>
+            <Trans>System agents</Trans>
+          </SettingsSectionLabel>
+          <div className="flex flex-col gap-4">{rows(systemAgents)}</div>
+        </section>
+      )}
     </div>
   )
 }

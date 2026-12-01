@@ -346,6 +346,14 @@ export const isAgentRunInProgressError = (error?: Error | null): boolean =>
 export const isAgentInstructionsTooLargeError = (error?: Error | null): boolean =>
   getAgentErrorCode(error, 400) === 'AGENT_INSTRUCTIONS_TOO_LARGE'
 
+/**
+ * Whether the hosted agent refused the turn because the connection to its model
+ * provider is off or has no key (`503 AGENT_PROVIDER_UNAVAILABLE` from
+ * `POST /v1/agent/chat`). Only an administrator can fix it.
+ */
+export const isAgentProviderUnavailableError = (error?: Error | null): boolean =>
+  getAgentErrorCode(error, 503) === 'AGENT_PROVIDER_UNAVAILABLE'
+
 /** The `error.code` of a hosted agent refusal with the given status, as the managed-http adapter serializes it. */
 const getAgentErrorCode = (error: Error | null | undefined, status: number): string | undefined => {
   if (!error?.message || getErrorStatusCode(error) !== status) {

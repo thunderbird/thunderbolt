@@ -1146,7 +1146,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
               )}
               {modelNeedsSetup && !personalModelsAllowed && !usableModelExists && (
                 <ComposerAlert key="model-needs-admin" tone="info">
-                  <Trans>Your organization hasn&apos;t given you a model yet. Ask your admin.</Trans>
+                  <Trans>Your organization hasn&apos;t given you a model yet. Ask your administrator.</Trans>
                 </ComposerAlert>
               )}
               {modelNeedsSetup && personalModelsAllowed && !heldOnGoneOrgModel && (

@@ -2125,7 +2125,9 @@ describe('ChatPromptInput', () => {
     it('asks the admin, with no add-a-model link, when the org turns personal models off', async () => {
       await getDb().insert(orgPoliciesTable).values({ id: 'personal_models_allowed', value: 'false' })
       await renderWithoutModel()
-      expect(screen.getByText("Your organization hasn't given you a model yet. Ask your admin.")).toBeInTheDocument()
+      expect(
+        screen.getByText("Your organization hasn't given you a model yet. Ask your administrator."),
+      ).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'add a model' })).toBeNull()
     })
 
@@ -2145,7 +2147,7 @@ describe('ChatPromptInput', () => {
       expect(
         screen.getByText('This model is no longer available. Choose another model to continue.'),
       ).toBeInTheDocument()
-      expect(screen.queryByText("Your organization hasn't given you a model yet. Ask your admin.")).toBeNull()
+      expect(screen.queryByText("Your organization hasn't given you a model yet. Ask your administrator.")).toBeNull()
       expect(screen.queryByRole('button', { name: 'add a model' })).toBeNull()
     })
   })

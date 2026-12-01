@@ -10,6 +10,10 @@ import { http } from '@/lib/http'
 import type { FetchFn } from '@/lib/proxy-fetch'
 import type { Model } from '@/types'
 import { defaultModels } from '@shared/defaults/models'
+import {
+  catalogRowSupportsImages as rowSupportsImages,
+  type ModalityCatalogRow as SharedModalityCatalogRow,
+} from '@shared/model-catalog'
 import { catalogRequiresApiKey, providerRequiresUrl } from './model-policy'
 
 export type AvailableModel = {
@@ -24,11 +28,10 @@ export type AvailableModel = {
 }
 
 /** OpenRouter-style catalog rows report accepted inputs under `architecture`. */
-type ModalityCatalogRow = AvailableModel & { architecture?: { input_modalities?: string[] } }
+type ModalityCatalogRow = AvailableModel & SharedModalityCatalogRow
 
 /** Read image support from `architecture.input_modalities`, leaving it unknown when absent. */
-export const catalogRowSupportsImages = (row: ModalityCatalogRow): boolean | undefined =>
-  row.architecture?.input_modalities ? row.architecture.input_modalities.includes('image') : undefined
+export const catalogRowSupportsImages = (row: ModalityCatalogRow): boolean | undefined => rowSupportsImages(row)
 
 export type CatalogRequest = {
   provider: Model['provider']

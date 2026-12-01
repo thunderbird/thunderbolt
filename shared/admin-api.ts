@@ -103,6 +103,9 @@ export type AdminErrorCode =
   | 'ORG_CONNECTION_NOT_FOUND'
   | 'ORG_MCP_SERVER_NOT_FOUND'
   | 'ORG_SECRET_REQUIRED'
+  | 'ORG_MODEL_NOT_FOUND'
+  | 'ORG_CONNECTION_DISABLED'
+  | 'ORG_MODEL_TAKEN'
 
 /** An error answer. `field` names the offending field on the SSO lock and immutable-field errors. */
 export type AdminErrorBody = { code: string; message?: string; field?: string }

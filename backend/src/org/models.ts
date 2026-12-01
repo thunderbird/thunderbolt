@@ -2,9 +2,330 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import type { QueryableDatabase } from '@/db/client'
-import type { MemberOrgModel } from '@shared/org-models'
+import type { db as DbType, QueryableDatabase } from '@/db/client'
+import { orgModel, orgProviderConnection } from '@/db/schema'
+import { insertAuditEvent } from '@/identity/audit/write'
+import { getCurrentOrganizationId } from '@/identity/current-organization'
+import { isOrgCreatableProvider, type OrgProviderType } from '@shared/org-connections'
+import {
+  type CreateOrgModelsBody,
+  type MemberOrgModel,
+  type OrgModelCatalogResult,
+  type OrgModelTestResult,
+  orgModelWires,
+  type UpdateOrgModelBody,
+} from '@shared/org-models'
+import type { ImageSupport } from '@shared/defaults/models'
+import { APIError } from 'better-auth'
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 import type { MemberGroups } from './access'
+import { findConnection } from './connections'
+import { fetchOrgModelCatalog, testOrgModelUpstream } from './model-upstream'
+import { orgInvalidRequest, orgSecretUrlChanged } from './resource-secrets'
+import { OrgSecretNotFoundError, OrgSecretUrlMismatchError, readOrgSecretForUrl } from './secrets'
+import type { OrgUpstreamDeps } from './upstream'
+
+/*
+ * The models an admin adds on the org's connections (`origin = 'admin'`). A model lives only while
+ * its connection does: every read joins a live connection whose provider has a wire, so a removed
+ * connection takes its models out of every list without a write to them. Removal is a soft delete.
+ * The deployment rows (`origin = 'deployment'`) are the catalog switches, which no read here returns.
+ */
+
+export type OrgModelView = {
+  id: string
+  providerConnectionId: string
+  connectionName: string
+  provider: OrgProviderType
+  connectionEnabled: boolean
+  name: string
+  model: string
+  enabled: boolean
+  toolUsage: boolean
+  imageSupport: ImageSupport | null
+  createdAt: Date
+  updatedAt: Date
+}
+
+const modelNotFound = () => new APIError('NOT_FOUND', { message: 'Model not found', code: 'ORG_MODEL_NOT_FOUND' })
+
+const modelTaken = () =>
+  new APIError('CONFLICT', { message: 'The connection already has this model', code: 'ORG_MODEL_TAKEN' })
+
+const connectionDisabled = () =>
+  new APIError('CONFLICT', { message: 'The connection is turned off', code: 'ORG_CONNECTION_DISABLED' })
+
+const wireProviders = Object.keys(orgModelWires) as (keyof typeof orgModelWires)[]
+
+/** The current org's live admin models on a live connection whose provider has a wire. */
+const liveAdminModels = () =>
+  and(
+    eq(orgModel.orgId, getCurrentOrganizationId()),
+    eq(orgModel.origin, 'admin'),
+    isNull(orgModel.deletedAt),
+    isNull(orgProviderConnection.deletedAt),
+    inArray(orgProviderConnection.provider, wireProviders),
+  )
+
+const viewColumns = {
+  id: orgModel.id,
+  providerConnectionId: orgProviderConnection.id,
+  connectionName: orgProviderConnection.name,
+  provider: orgProviderConnection.provider,
+  connectionEnabled: orgProviderConnection.enabled,
+  name: orgModel.name,
+  model: orgModel.model,
+  enabled: orgModel.enabled,
+  toolUsage: orgModel.toolUsage,
+  imageSupport: orgModel.imageSupport,
+  createdAt: orgModel.createdAt,
+  updatedAt: orgModel.updatedAt,
+}
+
+const selectViews = (database: QueryableDatabase) =>
+  database
+    .select(viewColumns)
+    .from(orgModel)
+    .innerJoin(orgProviderConnection, eq(orgProviderConnection.id, orgModel.providerConnectionId))
+
+type ViewRow = Awaited<ReturnType<ReturnType<typeof selectViews>['where']>>[number]
+
+/** An admin row always has a name and a model id (the table's check); a null reads as blank. */
+const toView = ({ name, model, ...row }: ViewRow): OrgModelView => ({ ...row, name: name ?? '', model: model ?? '' })
+
+/** The org's models by name, each with its connection's name and state. */
+export const listOrgModels = async (database: QueryableDatabase): Promise<OrgModelView[]> => {
+  const rows = await selectViews(database).where(liveAdminModels()).orderBy(asc(orgModel.name), asc(orgModel.id))
+  return rows.map(toView)
+}
+
+/** One model, or a 404 `ORG_MODEL_NOT_FOUND`. */
+const getOrgModel = async (database: QueryableDatabase, id: string): Promise<OrgModelView> => {
+  const [row] = await selectViews(database).where(and(eq(orgModel.id, id), liveAdminModels()))
+  if (!row) {
+    throw modelNotFound()
+  }
+  return toView(row)
+}
+
+/**
+ * The live connection `id` in this org, for a model: missing or removed is a 404, and a provider
+ * with no wire a 422. In a transaction, `forUpdate` locks it until the transaction ends.
+ */
+const findModelConnection = async (database: QueryableDatabase, id: string, options: { forUpdate?: boolean } = {}) => {
+  const row = await findConnection(database, id, options)
+  if (!isOrgCreatableProvider(row.provider)) {
+    throw orgInvalidRequest()
+  }
+  return { ...row, provider: row.provider }
+}
+
+/** The first of each model id in the batch, trimmed. */
+const dedupeByModel = (models: CreateOrgModelsBody['models']) => {
+  const seen = new Set<string>()
+  return models
+    .map((entry) => ({ ...entry, model: entry.model.trim() }))
+    .filter((entry) => {
+      if (seen.has(entry.model)) {
+        return false
+      }
+      seen.add(entry.model)
+      return true
+    })
+}
+
+/**
+ * Add models on a live, enabled connection, and answer with them by name, created or already there. A model
+ * id the connection already has live is skipped, as the member's own add does. A turned-off
+ * connection is a 409 `ORG_CONNECTION_DISABLED`; the rows and their audit events are written together.
+ */
+export const createOrgModels = async (
+  database: typeof DbType,
+  { providerConnectionId, models, actorId }: CreateOrgModelsBody & { actorId: string },
+): Promise<OrgModelView[]> => {
+  const batch = dedupeByModel(models)
+  const ids = await database.transaction(async (tx) => {
+    const connection = await findModelConnection(tx, providerConnectionId, { forUpdate: true })
+    if (!connection.enabled) {
+      throw connectionDisabled()
+    }
+    const existing = await tx
+      .select({ id: orgModel.id, model: orgModel.model })
+      .from(orgModel)
+      .where(
+        and(
+          eq(orgModel.orgId, getCurrentOrganizationId()),
+          eq(orgModel.origin, 'admin'),
+          eq(orgModel.providerConnectionId, connection.id),
+          isNull(orgModel.deletedAt),
+          inArray(
+            orgModel.model,
+            batch.map((entry) => entry.model),
+          ),
+        ),
+      )
+    const existingIds = new Map(existing.map((row) => [row.model, row.id]))
+    const created = batch
+      .filter((entry) => !existingIds.has(entry.model))
+      .map((entry) => ({ ...entry, id: crypto.randomUUID() }))
+    for (const { id, name, model, toolUsage, imageSupport } of created) {
+      await tx.insert(orgModel).values({
+        id,
+        orgId: getCurrentOrganizationId(),
+        providerConnectionId: connection.id,
+        origin: 'admin',
+        name,
+        model,
+        toolUsage: toolUsage ?? true,
+        imageSupport: imageSupport ?? null,
+        createdBy: actorId,
+      })
+      await insertAuditEvent(tx, {
+        action: 'org_model.created',
+        outcome: 'success',
+        actor: { type: 'user', id: actorId },
+        target: { type: 'org_model', id },
+        metadata: { name, model, providerConnectionId: connection.id },
+      })
+    }
+    const createdIds = new Map(created.map((entry) => [entry.model, entry.id]))
+    return batch.flatMap((entry) => existingIds.get(entry.model) ?? createdIds.get(entry.model) ?? [])
+  })
+  const rows = await selectViews(database)
+    .where(and(inArray(orgModel.id, ids), liveAdminModels()))
+    .orderBy(asc(orgModel.name), asc(orgModel.id))
+  return rows.map(toView)
+}
+
+/** The live admin model `id` in this org on a live connection, locked for the rest of the transaction. */
+const findLiveModel = async (tx: QueryableDatabase, id: string) => {
+  const [row] = await tx
+    .select({ model: orgModel })
+    .from(orgModel)
+    .innerJoin(orgProviderConnection, eq(orgProviderConnection.id, orgModel.providerConnectionId))
+    .where(and(eq(orgModel.id, id), liveAdminModels()))
+    .for('update', { of: orgModel })
+  if (!row) {
+    throw modelNotFound()
+  }
+  return row.model
+}
+
+const auditedFields = ['name', 'model', 'toolUsage', 'enabled'] as const
+
+/**
+ * Refuse moving `current` onto a model id its connection already has live: a 409 `ORG_MODEL_TAKEN`.
+ * The connection row is locked first, as create locks it, so a concurrent add can't slip in.
+ */
+const refuseTakenModel = async (tx: QueryableDatabase, current: typeof orgModel.$inferSelect, model: string) => {
+  const connectionId = current.providerConnectionId ?? ''
+  await findModelConnection(tx, connectionId, { forUpdate: true })
+  const [taken] = await tx
+    .select({ id: orgModel.id })
+    .from(orgModel)
+    .where(
+      and(
+        eq(orgModel.orgId, getCurrentOrganizationId()),
+        eq(orgModel.origin, 'admin'),
+        eq(orgModel.providerConnectionId, connectionId),
+        eq(orgModel.model, model),
+        isNull(orgModel.deletedAt),
+      ),
+    )
+  if (taken && taken.id !== current.id) {
+    throw modelTaken()
+  }
+}
+
+/** Rename a model, change its model id or tool use, or turn it on or off. A change to nothing writes nothing. */
+export const updateOrgModel = async (
+  database: typeof DbType,
+  { id, patch, actorId }: { id: string; patch: UpdateOrgModelBody; actorId: string },
+): Promise<OrgModelView> => {
+  const next = { ...patch, ...(patch.model !== undefined && { model: patch.model.trim() }) }
+  await database.transaction(async (tx) => {
+    const current = await findLiveModel(tx, id)
+    const changes = Object.fromEntries(
+      auditedFields
+        .filter((field) => next[field] !== undefined && next[field] !== current[field])
+        .map((field) => [field, { from: current[field], to: next[field] }]),
+    )
+    if (Object.keys(changes).length === 0) {
+      return
+    }
+    const repointed = 'model' in changes
+    if (repointed) {
+      await refuseTakenModel(tx, current, next.model ?? '')
+    }
+    await tx
+      .update(orgModel)
+      // A repointed model's image support was the old model's; it reads as unknown until told again.
+      .set(repointed ? { ...next, imageSupport: null } : next)
+      .where(and(eq(orgModel.id, id), eq(orgModel.orgId, getCurrentOrganizationId())))
+    await insertAuditEvent(tx, {
+      action: 'org_model.updated',
+      outcome: 'success',
+      actor: { type: 'user', id: actorId },
+      target: { type: 'org_model', id },
+      changes,
+    })
+  })
+  return getOrgModel(database, id)
+}
+
+/** Remove a model: a soft delete. */
+export const deleteOrgModel = async (database: typeof DbType, { id, actorId }: { id: string; actorId: string }) =>
+  database.transaction(async (tx) => {
+    const current = await findLiveModel(tx, id)
+    await tx
+      .update(orgModel)
+      .set({ deletedAt: new Date() })
+      .where(and(eq(orgModel.id, id), eq(orgModel.orgId, getCurrentOrganizationId())))
+    await insertAuditEvent(tx, {
+      action: 'org_model.deleted',
+      outcome: 'success',
+      actor: { type: 'user', id: actorId },
+      target: { type: 'org_model', id },
+      metadata: { name: current.name },
+    })
+  })
+
+/** The key bound to `url`, or a 409 `ORG_SECRET_URL_CHANGED` when it was rebound or cleared meanwhile. */
+const readKeyForUrl = async (database: QueryableDatabase, secretId: string, url: string) => {
+  try {
+    return await readOrgSecretForUrl(database, secretId, url)
+  } catch (error) {
+    if (error instanceof OrgSecretUrlMismatchError || error instanceof OrgSecretNotFoundError) {
+      throw orgSecretUrlChanged()
+    }
+    throw error
+  }
+}
+
+/** The connection's stored URL and the key bound to it, for a call to its provider. */
+const connectionUpstream = async (database: QueryableDatabase, providerConnectionId: string) => {
+  const connection = await findModelConnection(database, providerConnectionId)
+  const key = connection.secretId ? await readKeyForUrl(database, connection.secretId, connection.url) : null
+  return { provider: connection.provider, url: connection.url, key }
+}
+
+/** The models a connection's provider lists, read on the server with its stored key. Changes nothing. */
+export const listOrgModelCatalog = async (
+  database: QueryableDatabase,
+  providerConnectionId: string,
+  deps: OrgUpstreamDeps = {},
+): Promise<OrgModelCatalogResult> =>
+  fetchOrgModelCatalog(await connectionUpstream(database, providerConnectionId), deps)
+
+/** Check a model answers on a connection, with its stored key, and whether it takes tools. Changes nothing. */
+export const testOrgModel = async (
+  database: QueryableDatabase,
+  { providerConnectionId, model }: { providerConnectionId: string; model: string },
+  deps: OrgUpstreamDeps = {},
+): Promise<OrgModelTestResult> => {
+  const { provider, url, key } = await connectionUpstream(database, providerConnectionId)
+  return testOrgModelUpstream({ wire: orgModelWires[provider], url, key }, model.trim(), deps)
+}
 
 /** The org models the member may use. Empty until org models land; then every enabled, live one on an enabled connection. */
 export const listMemberModels = async (

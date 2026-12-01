@@ -18,6 +18,7 @@ import {
   updateOrgProviderConnection,
 } from '@/org/connections'
 import { createOrgMcpServer, deleteOrgMcpServer, updateOrgMcpServer } from '@/org/mcp-servers'
+import { createOrgModels, deleteOrgModel, updateOrgModel } from '@/org/models'
 import { createScimConnection, retireScimConnection, rotateScimCredential } from '../scim/connections'
 
 /**
@@ -150,6 +151,34 @@ describe('audit events hold no secrets', () => {
     const written = rows.map((row) => JSON.stringify(row))
     for (const secret of [...keys, 'AB12', 'CD34', 'EF56']) {
       expect(written.filter((row) => row.includes(secret))).toEqual([])
+    }
+  })
+  it('keeps no org key, nor the connection URL, on the model events', async () => {
+    const [{ id: actorId }] = await harness.db.select({ id: user.id }).from(user).where(eq(user.email, harness.email))
+    const deps = { dnsLookup: async () => [{ address: '1.2.3.4', family: 4 }] }
+    const secret = 'sk-test-org-model-key-GH78'
+    const url = 'https://models.example.com/tenant-path/v1'
+    const connection = await createOrgProviderConnection(
+      harness.db,
+      { provider: 'custom', name: 'Org models', url, apiKey: secret, actorId },
+      deps,
+    )
+    const [model] = await createOrgModels(harness.db, {
+      providerConnectionId: connection.id,
+      models: [{ model: 'model-a', name: 'Model A' }],
+      actorId,
+    })
+    await updateOrgModel(harness.db, { id: model.id, patch: { name: 'Renamed', enabled: false }, actorId })
+    await deleteOrgModel(harness.db, { id: model.id, actorId })
+
+    const rows = await harness.db.select().from(auditEvent)
+    const recorded = (action: string) => rows.filter((row) => row.action === action && row.outcome === 'success').length
+    expect(recorded('org_model.created')).toBe(1)
+    expect(recorded('org_model.updated')).toBe(1)
+    expect(recorded('org_model.deleted')).toBe(1)
+    const written = rows.filter((row) => row.action.startsWith('org_model.')).map((row) => JSON.stringify(row))
+    for (const value of [secret, 'GH78', url, 'tenant-path']) {
+      expect(written.filter((row) => row.includes(value))).toEqual([])
     }
   })
 })

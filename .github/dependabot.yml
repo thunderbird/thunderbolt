@@ -4,11 +4,13 @@
 #
 # PowerSync is the exception the files call out. powersync.Dockerfile and
 # deploy/k8s/values.yaml say to bump both Compose files in the same change,
-# so those three manifests share one PR. The /deploy/docker entry is listed
-# twice on purpose: the first ignores PowerSync, and the second joins the
-# group. Helm values, tests/powersync-config_test.yaml, and
-# deploy/docker/README.md are not manifests Dependabot can edit, so they
-# still need a manual update on that PR.
+# so the Dockerfile, both Compose files, and the Helm values share one PR.
+# The /deploy/docker entry is listed twice on purpose: the first ignores
+# PowerSync, and the second joins the group. The Helm entry only matches
+# powersync-service, so Postgres 17, Keycloak, and the latest tags in
+# values.yaml stay out. tests/powersync-config_test.yaml and
+# deploy/docker/README.md are not image manifests, so they still need a
+# manual update on that PR.
 #
 # Postgres 17 in deploy/docker-compose.yml stays out. Compose and Helm run
 # 17 on purpose (docs/self-hosting/requirements.md). Keycloak's Compose pin
@@ -61,6 +63,15 @@ updates:
 
   - package-ecosystem: docker-compose
     directory: /powersync-service
+    patterns:
+      - "*powersync-service*"
+    multi-ecosystem-group: powersync
+    cooldown:
+      default-days: 7
+
+  # values.yaml pins PowerSync as image.repository plus image.tag.
+  - package-ecosystem: docker
+    directory: /deploy/k8s
     patterns:
       - "*powersync-service*"
     multi-ecosystem-group: powersync

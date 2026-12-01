@@ -72,9 +72,9 @@ parses back out:
 { "error": "<responseBody or message>", "status": 400, "isRetryable": false, "kind": "provider" }
 ```
 
-`ChatErrorKind` ([`src/lib/error-utils.ts:9`](../../../src/lib/error-utils.ts)) is closed at nine values:
+`ChatErrorKind` ([`src/lib/error-utils.ts:9`](../../../src/lib/error-utils.ts)) is closed at eleven values:
 `attestation`, `timeout`, `rate-limit`, `provider`, `network`, `connection-lost`, `tools-unsupported`,
-`agent-unavailable`, `output-limit`. It needs an
+`agent-unavailable`, `output-limit`, `model-unavailable`, `model-setup`. It needs an
 envelope because the AI SDK's `onError` returns a string, flattening an `APICallError` to a bare
 `"Bad Request"` and losing the status the retry and attachment-remediation layers need.
 
@@ -90,6 +90,14 @@ envelope because the AI SDK's `onError` returns a string, flattening an `APICall
 3. **JSON inside `Error.message`**, the envelope above. `getChatErrorKind` (`:115`) parses it and
    **trusts** a valid `kind` rather than re-deriving; older payloads predate the field, so it falls
    back to re-classifying from the embedded status and message.
+
+**An org model's refusal is read from its code first.** The backend answers a refused `org:<id>`
+call with `{ error: { code } }` and a fixed status, most of them 502 (codes in
+[`shared/org-model-errors.ts`](../../../shared/org-model-errors.ts)). `getChatErrorKind` reads that code
+before any rule above, from either the flattened or the serialized shape, or every 502 would read as a
+retried `provider` error: `ORG_MODEL_UNAVAILABLE` is `model-unavailable`, and the refusals only an admin
+can fix (`orgModelSetupErrorCodes`) are `model-setup`. `ORG_MODEL_CONTEXT_LENGTH` makes
+`isContextOverflowError` true.
 
 That trust is load-bearing: `classifyErrorKind` never produces `connection-lost`, `agent-unavailable` or
 `output-limit`, so their senders mint them pre-serialized. The built-in agent mints `output-limit` in
@@ -117,8 +125,9 @@ OpenRouter 404, llama.cpp 500), so `classifyErrorKind` matches the wording and r
 | `getErrorRetryable`           | The provider's own retry verdict, when it survived the wire |
 
 The retry ladder in `src/chats/chat-instance.ts` consults these one at a time instead of switching on
-the kind; `connection-lost` is the exception, checked as a kind (`chat-instance.ts:915`) because no
-predicate covers it. `getErrorRetryable` exists because "is it a 4xx" buckets a transient 408 with a
+the kind; `connection-lost`, `model-unavailable` and `model-setup` are the exceptions, checked as
+kinds because no predicate covers them. The two org kinds are never retried, and `model-unavailable`
+also reads the org's resources again, so the removed model leaves the picker. `getErrorRetryable` exists because "is it a 4xx" buckets a transient 408 with a
 deterministic 400. Full ladder: [Chat Runtime](../architecture/chat-runtime.md#budgets-and-retries).
 
 ### What must stay in step

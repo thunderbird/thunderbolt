@@ -5,7 +5,78 @@
 import type { Auth } from '@/auth/auth'
 import type { db as DbType } from '@/db/client'
 import { createAdminRoutes } from '@/identity/admin-macro'
+import { imageSupportValues } from '@shared/defaults/models'
+import { t } from 'elysia'
+import {
+  createOrgModels,
+  deleteOrgModel,
+  listOrgModelCatalog,
+  listOrgModels,
+  testOrgModel,
+  updateOrgModel,
+} from './models'
+import type { OrgUpstreamDeps } from './upstream'
 
-/** The admin routes for org models and the catalog switches; none until the Models screen lands. */
-export const createOrgModelAdminRoutes = (auth: Auth, database: typeof DbType) =>
+const id = t.String({ maxLength: 255 })
+const name = t.String({ minLength: 1, maxLength: 100 })
+/** An upstream model id: at least one character that isn't a space. */
+const model = t.String({ minLength: 1, maxLength: 255, pattern: '\\S' })
+const imageSupport = t.Union([...imageSupportValues.map((value) => t.Literal(value)), t.Null()])
+
+export const createOrgModelsBodySchema = t.Object(
+  {
+    providerConnectionId: id,
+    models: t.Array(
+      t.Object(
+        { model, name, toolUsage: t.Optional(t.Boolean()), imageSupport: t.Optional(imageSupport) },
+        { additionalProperties: false },
+      ),
+      { minItems: 1 },
+    ),
+  },
+  { additionalProperties: false },
+)
+
+export const updateOrgModelBodySchema = t.Object(
+  {
+    name: t.Optional(name),
+    model: t.Optional(model),
+    toolUsage: t.Optional(t.Boolean()),
+    enabled: t.Optional(t.Boolean()),
+  },
+  { additionalProperties: false, minProperties: 1 },
+)
+
+export const testOrgModelBodySchema = t.Object({ providerConnectionId: id, model }, { additionalProperties: false })
+
+export const orgModelCatalogQuerySchema = t.Object({ providerConnectionId: id })
+
+/**
+ * The admin routes for org models: list, add, change, remove, and the connection's catalog and a
+ * test, both read on the server with the connection's stored key. No route takes a key.
+ */
+export const createOrgModelAdminRoutes = (auth: Auth, database: typeof DbType, deps: OrgUpstreamDeps = {}) =>
   createAdminRoutes('org-model-admin-routes', auth, database)
+    .get('/admin/org-models', async () => ({ items: await listOrgModels(database) }))
+    .post(
+      '/admin/org-models',
+      async ({ body, user }) => ({ items: await createOrgModels(database, { ...body, actorId: user.id }) }),
+      { body: createOrgModelsBodySchema },
+    )
+    .get('/admin/org-models/catalog', ({ query }) => listOrgModelCatalog(database, query.providerConnectionId, deps), {
+      query: orgModelCatalogQuerySchema,
+    })
+    .post('/admin/org-models/test', ({ body }) => testOrgModel(database, body, deps), { body: testOrgModelBodySchema })
+    .patch(
+      '/admin/org-models/:id',
+      ({ params, body, user }) => updateOrgModel(database, { id: params.id, patch: body, actorId: user.id }),
+      { params: t.Object({ id }), body: updateOrgModelBodySchema },
+    )
+    .delete(
+      '/admin/org-models/:id',
+      async ({ params, user, set }) => {
+        await deleteOrgModel(database, { id: params.id, actorId: user.id })
+        set.status = 204
+      },
+      { params: t.Object({ id }) },
+    )

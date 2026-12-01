@@ -15,13 +15,14 @@ import type { OrgUpstreamDeps } from './upstream'
 
 /**
  * The org resources admin API under `/v1/admin`, each group built on `createAdminRoutes`. Mounted on
- * the admin server, beside the identity admin routes. `deps` reach the upstream calls (connection tests).
+ * the admin server, beside the identity admin routes. `deps` reach the upstream calls (connection
+ * tests, the model catalog and model tests).
  */
 export const createOrgAdminRoutes = (auth: Auth, database: typeof DbType, deps: OrgUpstreamDeps = {}) =>
   new Elysia({ name: 'org-admin-routes' })
     .use(createOrgPolicyAdminRoutes(auth, database))
     .use(createOrgConnectionAdminRoutes(auth, database, deps))
     .use(createOrgMcpServerAdminRoutes(auth, database, deps))
-    .use(createOrgModelAdminRoutes(auth, database))
+    .use(createOrgModelAdminRoutes(auth, database, deps))
     .use(createOrgSkillAdminRoutes(auth, database))
     .use(createOrgAgentAdminRoutes(auth, database))

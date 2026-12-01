@@ -59,38 +59,56 @@ export const createOrgUpstreamFetch = ({ fetchFn = globalThis.fetch, dnsLookup }
 }
 
 /** Whether an upstream call failed on the SSRF guard or a redirect: the server is not one a key may go to. */
-const isOrgUpstreamBlocked = (error: unknown) =>
+export const isOrgUpstreamBlocked = (error: unknown) =>
   error instanceof BlockedUrlError || error instanceof OrgUpstreamRedirectError
-
-type ProviderCheck = { path: string; headers: (key: string) => Record<string, string> }
 
 const bearer = (key: string): Record<string, string> => ({ authorization: `Bearer ${key}` })
 
-/**
- * An authenticated, unbilled read per provider, so a bad key fails. OpenRouter's `/models` is public,
- * so it reads `/key`. Fireworks' `/inference/v1/models` answered 401 both to a made-up key and to no
- * key (checked 2026-11-30), so it is a real key check.
- */
-const providerChecks: Record<OrgCreatableProviderType, ProviderCheck> = {
-  openai: { path: '/models', headers: bearer },
-  anthropic: { path: '/v1/models', headers: (key) => ({ 'x-api-key': key, 'anthropic-version': '2023-06-01' }) },
-  openrouter: { path: '/key', headers: bearer },
-  fireworks: { path: '/models', headers: bearer },
-  custom: { path: '/models', headers: bearer },
+/** The Messages API version every org call to Anthropic names. */
+export const anthropicApiVersion = '2023-06-01'
+
+/** The headers that carry `key` to each provider's API. */
+export const orgProviderCredentialHeaders: Record<OrgCreatableProviderType, (key: string) => Record<string, string>> = {
+  openai: bearer,
+  anthropic: (key) => ({ 'x-api-key': key, 'anthropic-version': anthropicApiVersion }),
+  openrouter: bearer,
+  fireworks: bearer,
+  custom: bearer,
 }
 
 /**
- * Log a failed test by reason and error class only: an error's message can quote the URL or the
- * upstream's body, and with them the key.
+ * The path of an authenticated, unbilled read per provider, so a bad key fails. OpenRouter's
+ * `/models` is public, so it reads `/key`. Fireworks' `/inference/v1/models` answered 401 both to a
+ * made-up key and to no key (checked 2026-11-30), so it is a real key check.
  */
-const logTestFailure = (test: 'provider' | 'mcp', reason: string, error: unknown) =>
-  console.warn('Org upstream test failed', {
+const providerCheckPaths: Record<OrgCreatableProviderType, string> = {
+  openai: '/models',
+  anthropic: '/v1/models',
+  openrouter: '/key',
+  fireworks: '/models',
+  custom: '/models',
+}
+
+/** `path` under a stored base URL, with no doubled slash. */
+export const orgUpstreamUrl = (url: string, path: string) => `${url.replace(/\/+$/, '')}${path}`
+
+/**
+ * Log a failed upstream call by reason and error class only: an error's message can quote the URL
+ * or the upstream's body, and with them the key.
+ */
+export const logTestFailure = (
+  test: 'provider' | 'mcp' | 'model-catalog' | 'model-test',
+  reason: string,
+  error: unknown,
+) =>
+  console.warn('Org upstream call failed', {
     test,
     reason,
     errorClass: error instanceof Error ? error.constructor.name : typeof error,
   })
 
-const statusFailure = (status: number): OrgConnectionTestFailure | null => {
+/** The failure an upstream status means, or null for a success. */
+export const orgUpstreamStatusFailure = (status: number): OrgConnectionTestFailure | null => {
   if (status < 400) {
     return null
   }
@@ -112,14 +130,16 @@ export const testOrgProviderUpstream = async (
   { provider, url, key }: { provider: OrgCreatableProviderType; url: string; key: string | null },
   deps: OrgUpstreamDeps = {},
 ): Promise<OrgConnectionTestResult> => {
-  const check = providerChecks[provider]
   const orgFetch = createOrgUpstreamFetch(deps)
   try {
     const response = await withDeadline(orgUpstreamTimeoutMs, (signal) =>
-      orgFetch(`${url.replace(/\/+$/, '')}${check.path}`, { headers: key ? check.headers(key) : {}, signal }),
+      orgFetch(orgUpstreamUrl(url, providerCheckPaths[provider]), {
+        headers: key ? orgProviderCredentialHeaders[provider](key) : {},
+        signal,
+      }),
     )
     await response.body?.cancel()
-    const reason = statusFailure(response.status)
+    const reason = orgUpstreamStatusFailure(response.status)
     return reason ? { ok: false, reason } : { ok: true }
   } catch (error) {
     const reason = isOrgUpstreamBlocked(error) ? 'blocked' : 'connection'

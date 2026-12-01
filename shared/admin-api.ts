@@ -113,6 +113,9 @@ export type AdminErrorCode =
   | 'ORG_CONNECTION_NOT_FOUND'
   | 'ORG_MCP_SERVER_NOT_FOUND'
   | 'ORG_SECRET_REQUIRED'
+  | 'ORG_MODEL_NOT_FOUND'
+  | 'ORG_CONNECTION_DISABLED'
+  | 'ORG_MODEL_TAKEN'
 
 /**
  * `POST /v1/admin-pass` on the public server: the admin pass, its expiry, and its lifetime in

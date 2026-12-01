@@ -47,7 +47,8 @@ export type OrgProviderConnectionView = {
   updatedAt: Date
 }
 
-const connectionNotFound = () =>
+/** A 404 `ORG_CONNECTION_NOT_FOUND`. */
+export const connectionNotFound = () =>
   new APIError('NOT_FOUND', { message: 'Connection not found', code: 'ORG_CONNECTION_NOT_FOUND' })
 
 const liveConnection = (id: string) =>
@@ -58,7 +59,7 @@ const liveConnection = (id: string) =>
   )
 
 /** A live connection, or a 404. In a transaction, `forUpdate` locks the row until it ends. */
-const findConnection = async (database: QueryableDatabase, id: string, { forUpdate = false } = {}) => {
+export const findConnection = async (database: QueryableDatabase, id: string, { forUpdate = false } = {}) => {
   const query = database.select().from(orgProviderConnection).where(liveConnection(id))
   const [row] = forUpdate ? await query.for('update') : await query
   if (!row) {

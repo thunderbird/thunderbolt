@@ -144,6 +144,16 @@ const adminRoutes: { method: string; path: string; body?: unknown; query?: strin
   },
   { method: 'PATCH', path: '/v1/admin/org-mcp-servers/:id', body: { enabled: false } },
   { method: 'DELETE', path: '/v1/admin/org-mcp-servers/:id' },
+  { method: 'GET', path: '/v1/admin/org-models' },
+  {
+    method: 'POST',
+    path: '/v1/admin/org-models',
+    body: { providerConnectionId: 'connection-1', models: [{ model: 'model-a', name: 'Model A' }] },
+  },
+  { method: 'GET', path: '/v1/admin/org-models/catalog', query: '?providerConnectionId=connection-1' },
+  { method: 'POST', path: '/v1/admin/org-models/test', body: { providerConnectionId: 'connection-1', model: 'm' } },
+  { method: 'PATCH', path: '/v1/admin/org-models/:id', body: { enabled: false } },
+  { method: 'DELETE', path: '/v1/admin/org-models/:id' },
 ]
 
 /** A route template with each `:param` filled; `:role` gets a role the schema accepts. */

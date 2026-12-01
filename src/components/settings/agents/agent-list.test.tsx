@@ -132,6 +132,22 @@ describe('AgentList', () => {
     expect(screen.getByTestId('agent-section-system').querySelector('[data-testid="cli-row"]')).toBeNull()
   })
 
+  it('hides the Your agents heading when it would have no rows', () => {
+    const adminAgent: Agent = {
+      ...systemAgent,
+      id: 'org-coder',
+      type: 'remote-acp',
+      orgCategory: 'sealed',
+      orgOrigin: 'admin',
+    }
+    render(<AgentList agents={[adminAgent, systemAgent]} onOpenAgent={noop} />)
+
+    expect(screen.queryByTestId('agent-section-yours')).not.toBeInTheDocument()
+    expect(screen.queryByText('Your agents')).not.toBeInTheDocument()
+    expect(screen.getByTestId('agent-section-organization')).toBeInTheDocument()
+    expect(screen.getByTestId('agent-section-system')).toBeInTheDocument()
+  })
+
   it('renders a flat list without section labels when there are no system agents', () => {
     render(<AgentList agents={[builtInAgent, customAgent]} onOpenAgent={noop} />)
 

@@ -55,6 +55,9 @@ export const modelBackend = (
     if (path === 'admin/org-connections') {
       return { body: { items: connections } }
     }
+    if (path === 'admin/catalog-models') {
+      return { body: { items: [] } }
+    }
     if (path === 'admin/org-models/catalog') {
       return {
         body: {

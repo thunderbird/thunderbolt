@@ -1,0 +1,214 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+import { type BrowserContext, expect, type Page } from '@playwright/test'
+import type { OrgProviderConnection } from '../shared/org-connections'
+import type { OrgModel } from '../shared/org-models'
+import {
+  adminAppUrl,
+  adminTest as test,
+  type AdminApiRequest,
+  isTooShortToHold,
+  mayGoUnread,
+  recordTraffic,
+  signInByEmailCode,
+  uniqueEmail,
+  uniqueName,
+} from './admin/helpers'
+import { e2eOrgModelKey, fakeOpenAiModelId, fakeProviderReply } from './fake-provider'
+
+const fakeProviderPort = process.env.FAKE_PROVIDER_PORT ?? '9878'
+
+/** The fake's org routes, which answer only with {@link e2eOrgModelKey}. */
+const orgProviderUrl = `http://localhost:${fakeProviderPort}/org/v1`
+
+const pathOf = (url: string) => new URL(url).pathname
+
+/** Every row of every table in the member's local database, as text. */
+const scanLocalDatabase = (page: Page) =>
+  page.evaluate(async () => {
+    const databasePath = '/src/db/database.ts'
+    const { getDb } = (await import(/* @vite-ignore */ databasePath)) as typeof import('../src/db/database')
+    const db = getDb()
+    const tables = await db.all<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table'`)
+    const rows: string[] = []
+    for (const { name: table } of tables) {
+      rows.push(JSON.stringify(await db.all(`SELECT * FROM "${table.replace(/"/g, '""')}"`)))
+    }
+    return rows.join('\n')
+  })
+
+/** Send `text` with the Send button: at phone width, Enter adds a newline. */
+const send = async (page: Page, text: string) => {
+  await page.locator('textarea').fill(text)
+  await page.getByRole('button', { name: 'Send message' }).click()
+}
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** Remove what a test made in the shared org. Gone already (a 404) is fine; any other failure fails the test. */
+const removeQuietly = async (adminApi: AdminApiRequest, path: string) => {
+  try {
+    await adminApi.request('DELETE', path)
+  } catch (error) {
+    if (!String(error).includes('answered 404')) {
+      throw error
+    }
+  }
+}
+
+test('an admin adds a model, a member chats with it, and turning it off fails the next message', async ({
+  page,
+  adminApi,
+  request,
+  browser,
+  viewport,
+}) => {
+  // Two sign-ins, the admin's add and edit, and two chat turns.
+  test.slow()
+  // The fake really needs the org key, so a reply below proves the backend added it.
+  expect((await request.get(`${orgProviderUrl}/models`)).status()).toBe(401)
+  const connection = await adminApi.request<OrgProviderConnection>('POST', 'admin/org-connections', {
+    provider: 'custom',
+    name: uniqueName('Org provider'),
+    url: orgProviderUrl,
+    apiKey: e2eOrgModelKey,
+  })
+  const made: { modelId?: string; context?: BrowserContext } = {}
+  const run = async () => {
+    // The admin adds the provider's model from its catalog, read on the server with the stored key.
+    await page.goto('/admin/thunderbolt/models')
+    await expect(page.getByRole('heading', { name: 'Models', level: 1 })).toBeVisible()
+    await page.getByRole('button', { name: 'New Model' }).first().click()
+    await page.getByRole('combobox', { name: 'Connection' }).click()
+    await page.getByRole('option', { name: connection.name }).click()
+    const created = page.waitForResponse(
+      (response) => pathOf(response.url()) === '/v1/admin/org-models' && response.request().method() === 'POST',
+    )
+    await page.getByRole('checkbox', { name: 'Fake Model' }).click()
+    await page.getByRole('button', { name: 'Add models', exact: true }).click()
+    const [model] = ((await (await created).json()) as { items: OrgModel[] }).items
+    made.modelId = model.id
+    expect(model).toMatchObject({ model: fakeOpenAiModelId, providerConnectionId: connection.id })
+
+    // Every project shares the org, so the model gets a name of its own; the rename covers the edit form.
+    const modelName = uniqueName('Team model')
+    await page.getByRole('button', { name: 'Open Fake Model' }).filter({ hasText: connection.name }).click()
+    await page.getByRole('button', { name: 'More' }).click()
+    await page.getByRole('menuitem', { name: 'Edit' }).click()
+    await page.getByLabel('Name', { exact: true }).fill(modelName)
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByRole('heading', { name: modelName })).toBeVisible()
+    await page.getByRole('button', { name: 'Test model' }).click()
+    await expect(page.getByText('Test successful!')).toBeVisible()
+
+    // A fresh member, recorded from its first request.
+    const context = await browser.newContext({
+      baseURL: adminAppUrl,
+      viewport,
+      storageState: { cookies: [], origins: [] },
+    })
+    made.context = context
+    const member = await context.newPage()
+    const traffic = recordTraffic(member)
+    await signInByEmailCode(member, uniqueEmail())
+
+    // Preferences → Models lists it read-only under Organization. A full navigation abandons a body
+    // still being read, so every one is read first.
+    await traffic.settled()
+    await member.goto('/settings/models')
+    const row = member.getByRole('button', { name: `Open ${modelName}`, exact: true })
+    await expect(row).toBeVisible()
+    await expect(row.getByText('Organization')).toBeVisible()
+    await expect(member.getByRole('switch', { name: new RegExp(escapeRegExp(modelName)) })).toHaveCount(0)
+    await row.click()
+    await expect(member.getByText('Managed by your organization')).toBeVisible()
+    await expect(member.getByRole('button', { name: 'More' })).toHaveCount(0)
+
+    // The picker lists it first, under Organization, and the reply comes from the org's provider.
+    await traffic.settled()
+    await member.goto('/chats/new')
+    await member.getByTestId('model-selector-trigger').click()
+    await expect(member.getByText('Organization', { exact: true })).toBeVisible()
+    await member.getByRole('button', { name: new RegExp(`^${escapeRegExp(modelName)}`) }).click()
+    await member.keyboard.press('Escape')
+    await send(member, 'Hello')
+    await expect(member.getByText(fakeProviderReply)).toBeVisible()
+
+    const orgId = `org:${model.id}`
+    const isChat = (url: string) => pathOf(url) === '/v1/chat/completions'
+    // The chat's request ends once its stream does, which can be just after the reply shows.
+    await expect
+      .poll(async () =>
+        (await traffic.requests()).some(({ url, body }) => isChat(url) && body.includes(`"model":"${orgId}"`)),
+      )
+      .toBe(true)
+    await traffic.settled()
+    const requests = await traffic.requests()
+    const responses = await traffic.responses()
+    // Nothing went unread, so the scans below see every header and body.
+    expect(requests.filter(({ unread }) => unread)).toEqual([])
+    expect(
+      responses.filter(
+        (response) => response.unread && !mayGoUnread(response.url) && !isTooShortToHold(response, [e2eOrgModelKey]),
+      ),
+    ).toEqual([])
+    // The reply was read, and names the pick id, never the provider's own model id.
+    const chats = responses.filter(({ url }) => isChat(url))
+    expect(chats.some(({ body }) => body.includes(fakeProviderReply.split(' ')[0]) && body.includes(orgId))).toBe(true)
+    for (const { body } of chats) {
+      expect(body).not.toContain(`"model":"${fakeOpenAiModelId}"`)
+    }
+    const resources = responses.filter(({ url }) => pathOf(url) === '/v1/org/resources')
+    expect(resources.some(({ body }) => body.includes(modelName))).toBe(true)
+    for (const { body } of resources) {
+      expect(body).not.toContain(e2eOrgModelKey)
+      expect(body).not.toContain(fakeOpenAiModelId)
+      expect(body).not.toContain(orgProviderUrl)
+    }
+    for (const { headers, body } of [...requests, ...responses]) {
+      expect(JSON.stringify(headers)).not.toContain(e2eOrgModelKey)
+      expect(body).not.toContain(e2eOrgModelKey)
+    }
+    const scan = await scanLocalDatabase(member)
+    expect(scan).toContain(modelName)
+    expect(scan).toContain(orgId)
+    expect(scan).not.toContain(e2eOrgModelKey)
+    // PowerSync keeps a row's columns as JSON text, so the id would sit escaped: match it bare.
+    expect(scan).not.toMatch(new RegExp(`${escapeRegExp(fakeOpenAiModelId)}(?![\\w-])`))
+    expect(scan).not.toContain(orgProviderUrl)
+
+    // Turned off, the next message fails at once with a clear error. No refresh runs first: the
+    // page keeps its focus and this all happens well inside the five-minute refresh.
+    await adminApi.request('PATCH', `admin/org-models/${model.id}`, { enabled: false })
+    const refused = member.waitForResponse((response) => isChat(response.url()))
+    await send(member, 'Hello again')
+    const refusal = await refused
+    expect(refusal.request().postData()).toContain(`"model":"${orgId}"`)
+    expect(refusal.status()).toBe(404)
+    expect(await refusal.json()).toEqual({ error: { code: 'ORG_MODEL_UNAVAILABLE' } })
+    // The chat's error says so, and so does the composer once the refresh drops the model.
+    await expect(
+      member.getByText('This model is no longer available. Choose another model to continue.').first(),
+    ).toBeVisible()
+    await expect(member.getByText(/Retrying \(/)).toHaveCount(0)
+  }
+  // The body's own failure wins; every removal still runs, and one that fails fails a passing test.
+  const failure = await run().then(
+    () => undefined,
+    (error: unknown) => ({ error }),
+  )
+  await made.context?.close()
+  const removals = await Promise.allSettled([
+    ...(made.modelId ? [removeQuietly(adminApi, `admin/org-models/${made.modelId}`)] : []),
+    removeQuietly(adminApi, `admin/org-connections/${connection.id}`),
+  ])
+  if (failure) {
+    throw failure.error
+  }
+  const failedRemoval = removals.find((removal) => removal.status === 'rejected')
+  if (failedRemoval) {
+    throw failedRemoval.reason
+  }
+})

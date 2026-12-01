@@ -10,6 +10,7 @@ import { z } from 'zod'
 import {
   createFakeProvider,
   cutReplyTrigger,
+  e2eOrgModelKey,
   fakeOpenAiModelId,
   fakeProviderReply,
   orgSkillMarker,
@@ -444,6 +445,24 @@ test('answers a request it does not implement with a 404 and logs it as unsuppor
     expect(warn.mock.calls).toEqual([[expect.stringMatching(new RegExp(`^${marker} \\S+Z POST /v1/responses$`))]])
   } finally {
     warn.mockRestore()
+    server.close()
+    server.closeAllConnections()
+  }
+})
+
+test('answers the org routes only with the org key', async () => {
+  const server = await createFakeProvider(0, { delayMs: 0 })
+  try {
+    const { port } = z.object({ port: z.number() }).parse(server.address())
+    const models = (authorization?: string) =>
+      fetch(`http://127.0.0.1:${port}/org/v1/models`, { headers: authorization ? { authorization } : {} })
+    expect((await models()).status).toBe(401)
+    expect((await models('Bearer wrong-key')).status).toBe(401)
+    const listed = await models(`Bearer ${e2eOrgModelKey}`)
+    expect(listed.status).toBe(200)
+    expect(await listed.json()).toMatchObject({ data: [{ id: fakeOpenAiModelId }] })
+    expect((await fetch(`http://127.0.0.1:${port}/v1/models`)).status).toBe(200)
+  } finally {
     server.close()
     server.closeAllConnections()
   }

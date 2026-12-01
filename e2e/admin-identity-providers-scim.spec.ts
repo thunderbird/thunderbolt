@@ -16,6 +16,7 @@ import {
   uniqueName,
   choosePanelAction,
 } from './admin/helpers'
+import { seedOrgAgent } from './admin/agents'
 import { adminSpareIdpSecretPrefix } from './admin/mock-idp'
 
 const scimUserSchema = 'urn:ietf:params:scim:schemas:core:2.0:User'
@@ -33,8 +34,12 @@ const listUsersStatus = async (request: APIRequestContext, token: string) =>
   (await scim(request, token, 'GET', '/Users?count=1')).status()
 
 const seeded: string[] = []
+const seededAgents: string[] = []
 
 test.afterEach(async ({ adminApi }) => {
+  for (const agentId of seededAgents.splice(0)) {
+    await adminApi.request('DELETE', `admin/org-agents/${agentId}`)
+  }
   for (const connectionId of seeded.splice(0)) {
     await retireConnection(adminApi, connectionId)
   }
@@ -140,6 +145,39 @@ test('a SCIM group lists read-only and grants no admin', async ({ page, request,
   await expect(row).toContainText('1 member')
   await expect(row.getByRole('switch')).toHaveCount(0)
   expect((await adminApi.findMember(email)).roles).toEqual([])
+})
+
+test('a SCIM group lists the agents shared with it, and says no one gets them once SCIM is retired', async ({
+  page,
+  request,
+  adminApi,
+}) => {
+  const { connection, token } = await adminApi.seedScimConnection()
+  seeded.push(connection.id)
+  const displayName = uniqueName('Engineers')
+  const group = await scim(request, token, 'POST', '/Groups', { schemas: [scimGroupSchema], displayName, members: [] })
+  expect(group.status()).toBe(201)
+  const scimGroupId = ((await group.json()) as { id: string }).id
+  const agent = await seedOrgAgent(adminApi, [{ identityConnectionId: connection.id, scimGroupId }])
+  seededAgents.push(agent.id)
+  const row = page.getByRole('listitem', { name: displayName })
+  const agentLink = row.getByRole('link', { name: agent.name, exact: true })
+
+  await openConnection(page, adminApi, connection.id, 'Groups')
+  await expect(agentLink).toBeVisible()
+
+  // Retiring SCIM keeps the group and its grant, but no one gets the agent through it.
+  await retireConnection(adminApi, connection.id)
+  await expect
+    .poll(
+      async () => (await adminApi.request<AdminConnectionDetail>('GET', `admin/connections/${connection.id}`)).status,
+    )
+    .toBe('scim_retired')
+  await openConnection(page, adminApi, connection.id, 'Groups')
+  await expect(
+    page.getByText('SCIM provisioning is off, so no one gets the agents shared with these groups.'),
+  ).toBeVisible()
+  await expect(agentLink).toBeVisible()
 })
 
 test('an SSO connection takes SCIM, and a SCIM connection takes SSO', async ({ page, adminApi }) => {

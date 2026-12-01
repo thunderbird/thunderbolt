@@ -39,7 +39,7 @@ describe('OrgSkillsPage', () => {
     await flush()
 
     expect(screen.getAllByRole('heading', { name: 'Skills', level: 1 })).toHaveLength(1)
-    expect(screen.getByText("Skills for the company's Thunderbolt agent.")).toBeInTheDocument()
+    expect(screen.getByText("Skills for your organization's Thunderbolt agent.")).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Open Release notes' })).toBeInTheDocument()
   })
 

@@ -55,7 +55,7 @@ describe('AdminRoutes', () => {
   })
 
   it('has a route for every sidebar entry', () => {
-    expect(adminNavGroups.flatMap((group) => group.items.map((item) => item.path))).toEqual(
+    expect(adminNavGroups('Thunderbolt').flatMap((group) => group.items.map((item) => item.path))).toEqual(
       screens.map(([path]) => path),
     )
   })

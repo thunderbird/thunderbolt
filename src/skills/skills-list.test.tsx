@@ -71,7 +71,7 @@ describe('SkillsList', () => {
       renderList({ skills: [mine], orgSkills: org, isEnabled: () => false })
 
       const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
-      expect(headings).toEqual(['Disabled', 'From your organization'])
+      expect(headings).toEqual(['Disabled', 'Organization'])
       const row = screen.getByRole('button', { name: 'Open Release notes' })
       expect(within(row).getByText('Organization')).toBeInTheDocument()
       expect(screen.getAllByRole('switch')).toHaveLength(1)
@@ -81,7 +81,7 @@ describe('SkillsList', () => {
     it('counts them as the library, so the first-skill empty state stays away', () => {
       renderList({ orgSkills: org })
       expect(screen.queryByText('No skills yet')).toBeNull()
-      expect(screen.getByText('From your organization')).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Organization' })).toBeInTheDocument()
     })
 
     it('narrows them with the search', () => {
@@ -93,7 +93,7 @@ describe('SkillsList', () => {
       expect(screen.queryByRole('button', { name: 'Open Drafts' })).toBeNull()
 
       fireEvent.change(screen.getByPlaceholderText('Search skills'), { target: { value: 'zzz' } })
-      expect(screen.queryByText('From your organization')).toBeNull()
+      expect(screen.queryByRole('heading', { name: 'Organization' })).toBeNull()
       expect(screen.getByText('No matching skills.')).toBeInTheDocument()
     })
   })

@@ -123,7 +123,7 @@ deployment's app name in place of "Thunderbolt" when you set one.
 | Settings → Connections                 | Organization MCP servers, marked **Organization**. Members can't edit them or turn them off                                                              |
 | Settings → Models                      | Organization models in an **Organization** section, "Managed by your organization", read-only                                                            |
 | The model picker                       | Organization models in an **Organization** group, above the member's own. Built-in models that are off are gone                                          |
-| Settings → Skills                      | Organization skills under **From your organization**, read-only                                                                                          |
+| Settings → Skills                      | Organization skills under **Organization**, read-only                                                                                                    |
 | The `/` menu                           | Organization skills with an **Organization** badge, for the built-in agent only                                                                          |
 | Settings → Agents and the agent picker | The agents granted to the member's groups, labeled "Organization agent", and your deployment's Haystack pipelines, labeled "Deployment agent". Read-only |
 

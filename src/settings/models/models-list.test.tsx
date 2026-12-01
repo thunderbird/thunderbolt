@@ -70,4 +70,16 @@ describe('ModelsList', () => {
     expect(screen.getByRole('switch', { name: 'Disable Team model' })).toBeTruthy()
     expect(container.querySelector('.text-warning')).toBeNull()
   })
+
+  it('lists org models read-only under Organization, and shows no empty state for them alone', () => {
+    const orgRow = { ...row, id: 'org:team', name: 'Org model', provider: 'thunderbolt' as const }
+    renderList({ orgModels: [orgRow], onAdd: noop })
+    expect(screen.getByRole('button', { name: 'Open Org model' })).toBeTruthy()
+    expect(screen.getAllByText('Organization')).toHaveLength(2)
+    expect(screen.queryByRole('switch')).toBeNull()
+    expect(screen.queryByText('No models configured')).toBeNull()
+    cleanup()
+    renderList({ models: [row] })
+    expect(screen.queryByText('Organization')).toBeNull()
+  })
 })

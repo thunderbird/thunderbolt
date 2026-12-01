@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { eq } from 'drizzle-orm'
-import { modelsTable } from '@/db/tables'
+import { modelsTable, orgModelsTable } from '@/db/tables'
 import { i18n } from '@/i18n'
 import { createModel, getModel } from '@/dal'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
@@ -560,5 +560,91 @@ describe('model card action menu', () => {
 
     expect((await getModel(db, id))?.name).toBe('New Name')
     expect((await getModel(db, id))?.apiKey).toBe('sk-saved')
+  })
+})
+
+describe('ModelsPage with org models', () => {
+  const orgRow = {
+    id: 'org:team-model',
+    name: 'Team model',
+    vendor: null,
+    description: null,
+    wire: 'openai' as const,
+    toolUsage: 1,
+    isConfidential: 0,
+    startWithReasoning: 0,
+    reasoningEffort: null,
+    supportsParallelToolCalls: 1,
+    contextWindow: null,
+    imageSupport: null,
+  }
+  let previous: ReturnType<typeof useLocalSettingsStore.getState>
+
+  beforeAll(async () => {
+    await setupTestDatabase()
+  })
+
+  afterAll(async () => {
+    await teardownTestDatabase()
+  })
+
+  beforeEach(async () => {
+    await resetTestDatabase()
+    previous = useLocalSettingsStore.getState()
+    useLocalSettingsStore.setState({ cloudUrl: 'https://cloud.example/v1', localMode: false })
+    await getDb().insert(orgModelsTable).values(orgRow)
+  })
+
+  afterEach(() => {
+    cleanup()
+    useLocalSettingsStore.setState(previous)
+  })
+
+  const renderPage = () =>
+    renderWithReactivity(
+      <MemoryRouter>
+        <ModelsPage />
+      </MemoryRouter>,
+      { tables: ['models', 'org_models'] },
+    )
+
+  it('lists an org model read-only under Organization, with no switch and no empty state', async () => {
+    renderPage()
+    const row = await waitForElement(() => screen.queryByRole('button', { name: 'Open Team model' }))
+    // The section label, and the badge on the row.
+    expect(screen.getAllByText('Organization')).toHaveLength(2)
+    expect(within(row).getByText('Organization')).toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name: /Team model/ })).toBeNull()
+    expect(screen.queryByText('No models configured')).toBeNull()
+  })
+
+  it('finds an org model by name', async () => {
+    await createModel(getDb(), {
+      id: 'own',
+      name: 'My own model',
+      provider: 'openai',
+      model: 'gpt',
+      apiKey: 'test',
+      enabled: 1,
+      isSystem: 0,
+    })
+    renderPage()
+    await waitForElement(() => screen.queryByRole('button', { name: 'Open Team model' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    fireEvent.change(screen.getByPlaceholderText('Search models'), { target: { value: 'team' } })
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    expect(screen.getByRole('button', { name: 'Open Team model' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Open My own model' })).toBeNull()
+  })
+
+  it('opens an org model with no menu and no org id, as managed by the organization', async () => {
+    renderPage()
+    fireEvent.click(await waitForElement(() => screen.queryByRole('button', { name: 'Open Team model' })))
+    const notice = await waitForElement(() => screen.queryByText('Managed by your organization'))
+    expect(notice).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'More' })).toBeNull()
+    expect(screen.queryByText(/org:team-model/)).toBeNull()
   })
 })

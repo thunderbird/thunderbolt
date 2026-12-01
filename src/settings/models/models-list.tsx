@@ -6,7 +6,12 @@ import { Trans, useLingui } from '@lingui/react/macro'
 import { AlertTriangle, Cpu, Plus } from 'lucide-react'
 import type { ReactNode } from 'react'
 
-import { SettingsListBody, settingsListBodyRowsClass, SettingsSelectableRow } from '@/components/settings/settings-list'
+import {
+  SettingsListBody,
+  settingsListBodyRowsClass,
+  SettingsSectionLabel,
+  SettingsSelectableRow,
+} from '@/components/settings/settings-list'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { needsApiKey } from './model-policy'
@@ -15,6 +20,7 @@ import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import type { Model } from '@/types'
 import { useAppName } from '@/lib/branding-selectors'
+import { OrganizationBadge } from '@/skills/organization-badge'
 import { getProviderDisplay, ModelProviderIconTile } from './model-presentation'
 
 /** The fields of a model on this device, which the default icon, subtitle and key warning read. */
@@ -47,6 +53,8 @@ type ModelsListProps = {
   emptyDescription?: string
   /** False while the rows are loading or failed to load, so no empty state shows. */
   isLoaded?: boolean
+  /** The organization's models, listed read-only after the member's own: no switch and no menu. */
+  orgModels?: (ModelsListRow & DeviceModelFields)[]
 }
 
 /** Presentational list of configured models with enable toggles and the add affordance. */
@@ -63,6 +71,7 @@ export const ModelsList = ({
   showKeyWarning = true,
   emptyDescription,
   isLoaded = true,
+  orgModels = [],
 }: ModelsListProps) => {
   const { i18n, t } = useLingui()
   const appName = useAppName()
@@ -118,7 +127,29 @@ export const ModelsList = ({
           />
         )
       })}
-      {isLoaded && models.length === 0 && (
+      {orgModels.length > 0 && (
+        <div className="mt-4 flex flex-col gap-2">
+          <SettingsSectionLabel>
+            <Trans>Organization</Trans>
+          </SettingsSectionLabel>
+          {orgModels.map((model) => {
+            const modelName = model.name
+            return (
+              <SettingsSelectableRow
+                key={model.id}
+                onSelect={() => onSelect(model.id)}
+                ariaLabel={t`Open ${modelName}`}
+                isSelected={activeModelId === model.id}
+                leading={<ModelProviderIconTile model={model} />}
+                title={<span className="truncate">{model.name}</span>}
+                subtitle={getProviderDisplay(i18n, model, appName)}
+                trailingIcon={<OrganizationBadge />}
+              />
+            )
+          })}
+        </div>
+      )}
+      {isLoaded && models.length === 0 && orgModels.length === 0 && (
         <EmptyState
           icon={Cpu}
           title={t`No models configured`}

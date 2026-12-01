@@ -168,7 +168,9 @@ describe('session history', () => {
     const confidentialHits = parseSearch(await searchSessions(context(), { query: '$400' })).results
     expect(confidentialHits.map((hit) => hit.sessionId).sort()).toEqual(['private', 'public'])
     for (const sessionId of ['deleted-thread', 'current', 'missing']) {
-      expect(await readSession(context(), { session_id: sessionId })).toContain('Session unavailable')
+      expect(JSON.parse(await readSession(context(), { session_id: sessionId }))).toEqual({
+        error: 'Session unavailable. It may be deleted or be the current session.',
+      })
     }
   })
 

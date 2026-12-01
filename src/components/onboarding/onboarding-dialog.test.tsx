@@ -97,6 +97,9 @@ describe('OnboardingDialog', () => {
           'Keep short facts and preferences for future chats. You can review, edit, or clear them in Settings → Memory.',
         ),
       ).toBeVisible()
+      expect(
+        screen.getByText('Let agents search and read relevant parts of your other chats when useful.'),
+      ).toBeVisible()
       expect(await getSettings(getDb(), { memory_enabled: false, session_history_enabled: false })).toEqual({
         memoryEnabled: false,
         sessionHistoryEnabled: false,

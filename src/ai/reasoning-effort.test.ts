@@ -454,3 +454,11 @@ it.each([
 ])('does not infer support for an unknown serving provider or model ($provider/$model)', async (model) => {
   expect((await loadReasoningCapabilities(createMockModel(model))).efforts).toEqual([])
 })
+
+it('reports no reasoning efforts for an org model, whatever its model id matches', async () => {
+  const load = createReasoningCapabilitiesLoader()
+  // The id decides: even an id the catalog knows reads as none on an org model.
+  const orgModel = createMockModel({ id: 'org:team', provider: 'thunderbolt', vendor: 'openai', model: 'gpt-5.5' })
+  expect(await load(orgModel)).toEqual({ efforts: [] })
+  expect(await load({ ...orgModel, id: 'managed' })).not.toEqual({ efforts: [] })
+})

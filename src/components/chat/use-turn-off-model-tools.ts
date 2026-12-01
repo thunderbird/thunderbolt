@@ -7,6 +7,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useChatStore } from '@/chats/chat-store'
 import { useDatabase } from '@/contexts'
 import { getAvailableModels, updateModel } from '@/dal'
+import { isOrgModelId } from '@shared/org-model-id'
 
 type UseTurnOffModelToolsOptions = {
   /** Re-runs the failed turn once the model no longer sends tools. */
@@ -23,6 +24,10 @@ export const useTurnOffModelTools = ({ regenerate }: UseTurnOffModelToolsOptions
       const session = store.sessions.get(sessionId)
       if (!session) {
         throw new Error('No session found')
+      }
+      // An org model has no row on this device: the admin decides whether it takes tools.
+      if (isOrgModelId(session.selectedModel.id)) {
+        throw new Error('An org model takes tools as its admin set them')
       }
       await updateModel(db, session.selectedModel.id, { toolUsage: 0 })
       // Refresh canonical model rows while preserving any newer user selection.

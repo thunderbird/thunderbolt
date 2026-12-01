@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { msg } from '@lingui/core/macro'
+import { isOrgModelId } from '@shared/org-model-id'
 import { useLingui } from '@lingui/react/macro'
 import type { I18n } from '@lingui/core'
 import {
@@ -59,6 +60,7 @@ const toMenuItem = (
   data: { model, disabledByEncryption },
 })
 
+const organizationLabel = msg`Organization`
 const disabledStandardLabel = msg`Not available in private chats.`
 const disabledConfidentialLabel = msg`Only available in private chats.`
 
@@ -70,6 +72,8 @@ export const categorizeModels = (
 ): SearchableMenuGroup<ModelItemData>[] => {
   // Custom and built-in models share one group — the selector only splits by
   // confidentiality (available vs the greyed-out opposite-mode section below).
+  // Org models come first, under their own header.
+  const organization: SearchableMenuItem<ModelItemData>[] = []
   const available: SearchableMenuItem<ModelItemData>[] = []
   const disabledConfidential: SearchableMenuItem<ModelItemData>[] = []
   const disabledStandard: SearchableMenuItem<ModelItemData>[] = []
@@ -88,6 +92,8 @@ export const categorizeModels = (
       } else {
         disabledStandard.push(item)
       }
+    } else if (isOrgModelId(model.id)) {
+      organization.push(item)
     } else {
       available.push(item)
     }
@@ -95,6 +101,9 @@ export const categorizeModels = (
 
   const groups: SearchableMenuGroup<ModelItemData>[] = []
 
+  if (organization.length > 0) {
+    groups.push({ id: 'organization', label: i18n._(organizationLabel), items: organization })
+  }
   if (available.length > 0) {
     groups.push({ id: 'available', items: available })
   }

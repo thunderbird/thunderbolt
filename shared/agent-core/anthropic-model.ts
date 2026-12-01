@@ -48,6 +48,7 @@ import { stream as anthropicStream } from '@earendil-works/pi-ai/api/anthropic-m
 import { adjustMaxTokensForThinking, buildBaseOptions } from '@earendil-works/pi-ai/api/simple-options'
 import { builtinModels } from '@earendil-works/pi-ai/providers/all'
 import { boundApiKeyAuth } from './bound-api-key-auth.ts'
+import { defaultContextWindow, defaultMaxTokens } from './openai-compat-model.ts'
 
 /** Provider id of the resolved model; matches Pi's built-in anthropic provider. */
 const provider = 'anthropic'
@@ -81,6 +82,43 @@ export type BuildAnthropicModelOptions = {
   readonly fetch: AgentFetch
   /** Anthropic model id sent on the wire, e.g. `claude-opus-4-8` or `opus-5`. */
   readonly modelId: string
+  /**
+   * Build the model from these facts instead of Pi's catalog, for a model the catalog can't know
+   * (an org model, whose wire id is `org:<id>`). It reasons not, and costs nothing here.
+   */
+  readonly synthetic?: { readonly supportsImages: boolean }
+}
+
+/** An anthropic-messages model outside Pi's catalog, built from what the caller knows of it. */
+const synthesizeAnthropicModel = (
+  opts: BuildAnthropicModelOptions & { synthetic: { supportsImages: boolean } },
+): Model<typeof apiId> => ({
+  id: opts.modelId,
+  name: opts.modelId,
+  api: apiId,
+  provider,
+  baseUrl: opts.baseURL ?? 'https://api.anthropic.com',
+  reasoning: false,
+  input: opts.synthetic.supportsImages ? ['text', 'image'] : ['text'],
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  contextWindow: opts.contextWindow ?? defaultContextWindow,
+  maxTokens: defaultMaxTokens,
+})
+
+/** The catalog model for `opts`, with the caller's wire id, base URL and context window. */
+const resolveCatalogModel = (opts: BuildAnthropicModelOptions): Model<typeof apiId> => {
+  const catalogModelId = opts.catalogModelId ?? opts.modelId
+  const catalogModel = builtinModels().getModel(provider, catalogModelId)
+  if (!catalogModel || !hasApi(catalogModel, apiId)) {
+    throw new Error(`Unknown Anthropic model "${catalogModelId}".`)
+  }
+  return {
+    ...catalogModel,
+    id: opts.modelId,
+    baseUrl: opts.baseURL ?? catalogModel.baseUrl,
+    contextWindow: opts.contextWindow ?? catalogModel.contextWindow,
+    compat: opts.catalogModelId ? { ...catalogModel.compat, supportsToolReferences: true } : catalogModel.compat,
+  }
 }
 
 /**
@@ -184,24 +222,14 @@ const createAnthropicClient = (model: Model<typeof apiId>, opts: BuildAnthropicM
  *
  * @param opts - api key, injected fetch, and the model id to resolve
  * @returns the wired provider collection and the resolved model
- * @throws if `opts.modelId` is not in Pi's built-in Anthropic catalog
+ * @throws if `opts.modelId` is not in Pi's built-in Anthropic catalog and `opts.synthetic` is unset
  */
 export const buildAnthropicModel = (
   opts: BuildAnthropicModelOptions,
 ): { models: Models; model: Model<typeof apiId> } => {
-  const catalog = builtinModels()
-  const catalogModelId = opts.catalogModelId ?? opts.modelId
-  const catalogModel = catalog.getModel(provider, catalogModelId)
-  if (!catalogModel || !hasApi(catalogModel, apiId)) {
-    throw new Error(`Unknown Anthropic model "${catalogModelId}".`)
-  }
-  const resolved: Model<typeof apiId> = {
-    ...catalogModel,
-    id: opts.modelId,
-    baseUrl: opts.baseURL ?? catalogModel.baseUrl,
-    contextWindow: opts.contextWindow ?? catalogModel.contextWindow,
-    compat: opts.catalogModelId ? { ...catalogModel.compat, supportsToolReferences: true } : catalogModel.compat,
-  }
+  const resolved = opts.synthetic
+    ? synthesizeAnthropicModel({ ...opts, synthetic: opts.synthetic })
+    : resolveCatalogModel(opts)
 
   const client = createAnthropicClient(resolved, opts)
   const api: ProviderStreams = {

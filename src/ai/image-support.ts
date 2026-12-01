@@ -83,12 +83,15 @@ export const pickImageSupportLineup = (
   return picked
 }
 
-/** Image support fixed by rule, judged against the picked lineup. */
+/** A model to judge, with the support its owner declared (an org model's), which wins over every rule. */
+type DeclaredImageSupportModel = ImageSupportModel & { imageSupport?: ImageSupport | null }
+
+/** Image support fixed by declaration or rule, judged against the picked lineup. */
 export const getStaticImageSupport = (
-  model: ImageSupportModel,
+  model: DeclaredImageSupportModel,
   lineup: ModelsDefaults = pickImageSupportLineup(),
-): ImageSupport | undefined => staticImageSupport(model, lineup)
+): ImageSupport | undefined => model.imageSupport ?? staticImageSupport(model, lineup)
 
 /** Image support known right now without a network call, or undefined when it still needs detecting. */
-export const getKnownImageSupport = (model: ImageSupportModel): ImageSupport | undefined =>
+export const getKnownImageSupport = (model: DeclaredImageSupportModel): ImageSupport | undefined =>
   getStaticImageSupport(model) ?? getCachedImageSupport(model)

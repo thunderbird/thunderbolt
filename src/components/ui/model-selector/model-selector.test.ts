@@ -103,6 +103,16 @@ describe('categorizeModels', () => {
   })
 })
 
+describe('categorizeModels with org models', () => {
+  test('puts org models first, under Organization, and leaves the rest as they were', () => {
+    const orgModel = makeModel({ id: 'org:team', name: 'Team model', isSystem: 0 })
+    const groups = categorizeModels([standardModel, orgModel, customModel], null, i18n)
+    expect(groups.map((group) => group.id)).toEqual(['organization', 'available'])
+    expect(groups[0]).toMatchObject({ label: 'Organization', items: [{ id: 'org:team' }] })
+    expect(groups[1].items.map((item) => item.id)).toEqual(['std-1', 'custom-1'])
+  })
+})
+
 describe('needsApiKey', () => {
   test('system tinfoil rows do not need a key (injected by backend proxy)', () => {
     const model = makeModel({

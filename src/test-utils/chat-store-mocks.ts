@@ -229,6 +229,8 @@ export const resetStore = () => {
     currentSessionId: null,
     getMcpClients: () => [],
     models: [],
+    localModels: [],
+    orgModels: [],
     sessions: new Map(),
     agentDiscovery: { status: 'pending' },
   })

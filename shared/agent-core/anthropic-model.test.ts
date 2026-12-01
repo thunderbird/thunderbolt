@@ -222,3 +222,46 @@ describe('buildAnthropicModel — injected-fetch client survives the bridge', ()
     expect(headers?.get('anthropic-dangerous-direct-browser-access')).toBe('true')
   })
 })
+
+describe('buildAnthropicModel — synthetic', () => {
+  it('builds a model the catalog lacks from the caller’s facts, and keeps its wire id', async () => {
+    const captured: { url: string; body: CapturedBody | null } = { url: '', body: null }
+    const injectedFetch: AgentFetch = async (input, init) => {
+      captured.url = input instanceof Request ? input.url : input.toString()
+      captured.body = init?.body ? (JSON.parse(init.body as string) as CapturedBody) : null
+      return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    }
+    const { models, model } = buildAnthropicModel({
+      apiKey: 'backend-token',
+      baseURL: 'https://cloud.example/v1/chat',
+      fetch: injectedFetch,
+      modelId: 'org:model-1',
+      synthetic: { supportsImages: true },
+    })
+    expect(model).toMatchObject({
+      id: 'org:model-1',
+      api: 'anthropic-messages',
+      reasoning: false,
+      input: ['text', 'image'],
+      contextWindow: 128_000,
+      maxTokens: 8_192,
+    })
+    for await (const event of models.streamSimple(model, context, {} as SimpleStreamOptions)) {
+      void event
+    }
+    expect(new URL(captured.url).pathname).toBe('/v1/chat/v1/messages')
+    expect(captured.body?.model).toBe('org:model-1')
+    expect(captured.body?.thinking).toBeUndefined()
+  })
+
+  it('takes the caller’s context window and text-only input', () => {
+    const { model } = buildAnthropicModel({
+      apiKey: 'k',
+      fetch: async () => new Response('', { status: 200 }),
+      modelId: 'org:model-2',
+      contextWindow: 64_000,
+      synthetic: { supportsImages: false },
+    })
+    expect(model).toMatchObject({ contextWindow: 64_000, input: ['text'] })
+  })
+})

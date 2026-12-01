@@ -8,10 +8,11 @@ import { usePowerSync } from '@powersync/react'
 import { useEffect } from 'react'
 import { useDatabase } from '@/contexts'
 import { getAvailableModels } from '@/dal/models'
+import { getOrgModels, orgRowToModel } from '@/dal/org-models'
 import { useLocalProviders } from '@/hooks/use-local-providers'
 import { useChatStore } from './chat-store'
 
-/** Keep the non-React chat sessions current with model and connection changes in any window. */
+/** Keep the non-React chat sessions current with model, org model and connection changes in any window. */
 export const useLiveChatModels = () => {
   const db = useDatabase()
   const powerSync = usePowerSync()
@@ -32,6 +33,24 @@ export const useLiveChatModels = () => {
           if (!controller.signal.aborted) {
             console.error('Failed to refresh available chat models.')
             useChatStore.getState().setModels([])
+          }
+        },
+      },
+      { signal: controller.signal },
+    )
+    compilableQueryWatch(
+      powerSync,
+      toCompilableQuery(getOrgModels(db)),
+      {
+        onResult: (rows) => {
+          if (!controller.signal.aborted) {
+            useChatStore.getState().setOrgModels(rows.map(orgRowToModel))
+          }
+        },
+        onError: () => {
+          if (!controller.signal.aborted) {
+            console.error('Failed to refresh org chat models.')
+            useChatStore.getState().setOrgModels([])
           }
         },
       },

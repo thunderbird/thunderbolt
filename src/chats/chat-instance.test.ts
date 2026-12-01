@@ -31,6 +31,7 @@ import type { ChatInit, ChatOnFinishCallback } from 'ai'
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { useConfigStore } from '@/api/config-store'
 import { useChatStore } from './chat-store'
+import { orgModelPlaceholder } from '@/dal/org-models'
 import {
   createAgentRoutingFetch as createRoutingFetch,
   createChatInstance,
@@ -261,6 +262,20 @@ describe('createAgentRoutingFetch — connection status', () => {
       getOrConnectAdapter: async () => ({ ...makeAdapter(builtInAgent), fetch: fetchModel }),
     })
     await expect(fetch('https://backend.test', { body: '{}' })).rejects.toThrow('privacy setting')
+    expect(fetchModel).not.toHaveBeenCalled()
+  })
+
+  it('refuses a chat held on an org model this device no longer has, sending nothing', async () => {
+    const fetchModel = mock(async () => new Response('ok'))
+    useChatStore.getState().updateSession(sessionId, { selectedModel: orgModelPlaceholder('org:gone') })
+    const fetch = createAgentRoutingFetch(sessionId, async () => {}, httpClient, getProxyFetch, {
+      getAvailableModels: async () => useChatStore.getState().localModels,
+      getOrConnectAdapter: async () => ({ ...makeAdapter(builtInAgent), fetch: fetchModel }),
+    })
+    await expect(fetch('https://backend.test', { body: '{}' })).rejects.toMatchObject({
+      name: 'ModelAccessError',
+      isRetryable: false,
+    })
     expect(fetchModel).not.toHaveBeenCalled()
   })
 

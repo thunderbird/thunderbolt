@@ -6,6 +6,7 @@ import { useAuth, useDatabase, useHttpClient } from '@/contexts'
 import { useChatStore } from '@/chats/chat-store'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { useQuery } from '@tanstack/react-query'
+import { orgResourcesQueryKey } from './org-resources-query-key'
 import { fetchAndStoreOrgResources } from './org-resources-sync'
 
 /** How often the org resources are fetched again while the app is open. */
@@ -32,7 +33,7 @@ export const useOrgResourcesSync = ({ sync = fetchAndStoreOrgResources }: UseOrg
   const userId = session?.user?.id
 
   useQuery({
-    queryKey: ['org', 'resources', cloudUrl, userId],
+    queryKey: [...orgResourcesQueryKey, cloudUrl, userId],
     queryFn: async ({ signal }) => {
       try {
         const result = await sync(db, http, signal)

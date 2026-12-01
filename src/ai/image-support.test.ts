@@ -15,6 +15,7 @@ import {
   clearImageSupportCache,
   getCachedImageSupport,
   getKnownImageSupport,
+  getStaticImageSupport,
   setCachedImageSupport,
 } from './image-support'
 
@@ -126,5 +127,14 @@ describe('getKnownImageSupport', () => {
       })
       expect(getKnownImageSupport(serverOnly)).toBe('supported')
     })
+  })
+})
+
+describe('declared image support', () => {
+  it('takes an org model’s declared support over every rule, so it is never probed', () => {
+    const declared = { provider: 'thunderbolt' as const, model: 'org:team', url: null, vendor: 'anthropic' }
+    expect(getStaticImageSupport({ ...declared, imageSupport: 'unsupported' })).toBe('unsupported')
+    expect(getStaticImageSupport({ ...declared, vendor: null, imageSupport: 'supported' })).toBe('supported')
+    expect(getStaticImageSupport({ ...declared, vendor: null, imageSupport: null })).toBeUndefined()
   })
 })

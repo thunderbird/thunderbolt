@@ -28,7 +28,7 @@ import { officeXlsxSkill } from '@/office/skills/xlsx'
 import * as officeSkills from '@/office/skills'
 import * as officeWorker from '@/office/run-in-worker'
 import * as attachments from '@/lib/attachments'
-import { orgSkillsTable, skillsTable } from '@/db/tables'
+import { orgModelsTable, orgSkillsTable, skillsTable } from '@/db/tables'
 import { createSkill } from '@/dal/skills'
 import { eq } from 'drizzle-orm'
 import { clearAuthToken, getAuthToken, setAuthToken } from '@/lib/auth-token'
@@ -1521,5 +1521,37 @@ describe('logical-turn citation registry', () => {
       clearAuthToken()
       await teardownTestDatabase()
     }
+  })
+})
+
+describe('prepareAiRequestConfig — org models', () => {
+  beforeEach(async () => {
+    await setupTestDatabase()
+  })
+
+  afterEach(async () => {
+    await teardownTestDatabase()
+  })
+
+  it('reads an org model from the local org table, as compaction and every send do', async () => {
+    await getDb().insert(orgModelsTable).values({
+      id: 'org:model-1',
+      name: 'Team model',
+      vendor: null,
+      description: null,
+      wire: 'openai',
+      toolUsage: 1,
+      isConfidential: 0,
+      startWithReasoning: 0,
+      reasoningEffort: null,
+      supportsParallelToolCalls: 1,
+      contextWindow: null,
+      imageSupport: null,
+    })
+    const config = await prepareAiRequestConfig({
+      modelId: 'org:model-1',
+      httpClient: createClient({ prefixUrl: 'https://backend.test' }),
+    })
+    expect(config.model).toMatchObject({ id: 'org:model-1', provider: 'thunderbolt', model: 'org:model-1' })
   })
 })

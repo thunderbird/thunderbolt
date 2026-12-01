@@ -66,13 +66,13 @@ const apiName = 'openai-completions'
 
 /** Context window used when the app model carries none. Pi clamps the output
  *  budget ({@link defaultMaxTokens}) to what is left of it after the prompt. */
-const defaultContextWindow = 128_000
+export const defaultContextWindow = 128_000
 /** Output budget when the caller passes none. Pi sends it on every request
  *  (`max_completion_tokens` on completions, `max_output_tokens` on Responses),
  *  clamped to the room left in the context window, and reasoning counts against
  *  it. Kept modest because user endpoints reject a budget above the model's own
  *  output cap (gpt-4o caps at 16,384). */
-const defaultMaxTokens = 8_192
+export const defaultMaxTokens = 8_192
 
 /** Inputs for {@link buildOpenAiCompatModel}. */
 export type BuildOpenAiCompatModelOptions = {

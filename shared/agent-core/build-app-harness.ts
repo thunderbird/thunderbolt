@@ -98,6 +98,8 @@ export type PiModelDescriptor =
       readonly apiKey: string
       /** Fetch every request is routed through — the app's proxy fetch. */
       readonly fetch: AgentFetch
+      /** Build the model without Pi's catalog, from these facts (an org model). */
+      readonly synthetic?: { readonly supportsImages: boolean }
     }
   | {
       readonly kind: 'openai-compat'
@@ -272,6 +274,7 @@ export const buildAppHarness = async (options: BuildAppHarnessOptions): Promise<
           contextWindow: options.model.contextWindow,
           fetch: options.model.fetch,
           modelId: options.model.modelId,
+          synthetic: options.model.synthetic,
         })
       : options.model.kind === 'confidential'
         ? buildConfidentialModel({ ...options.model, getReasoningEffort })

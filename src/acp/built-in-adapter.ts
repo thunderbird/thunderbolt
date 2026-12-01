@@ -86,7 +86,7 @@ import {
   isTinfoilAttestationFailure,
 } from '@/ai/tinfoil-client'
 import { prepareBuiltInConversation, prepareBuiltInHistory } from './built-in-conversation'
-import { isPiModelCandidate } from './built-in-model-support'
+import { isOrgAnthropicModel, isPiModelCandidate } from './built-in-model-support'
 import { managedAnthropicCatalogId } from '@/ai/managed-model-id'
 
 /** The type of the lazily-imported Pi engine module. A pure type reference — it
@@ -365,6 +365,23 @@ export const resolvePiModel = async (
       providerBinding,
     }
   }
+  // An org model on the Anthropic wire: no catalog entry can know `org:<id>`, so Pi gets its own facts.
+  if (isOrgAnthropicModel(model)) {
+    const connection = resolveManagedAnthropicConnection(model, context.getProxyFetch)
+    return {
+      descriptor: {
+        kind: 'anthropic',
+        modelId: model.model,
+        baseURL: connection.baseURL,
+        contextWindow: model.contextWindow ?? undefined,
+        apiKey: connection.apiKey,
+        fetch: connection.fetch,
+        synthetic: { supportsImages },
+      },
+      thinkingLevel,
+      providerBinding,
+    }
+  }
   if (model.provider === 'thunderbolt' && model.vendor === 'anthropic') {
     const catalogModelId = managedAnthropicCatalogId(model.model)
     if (!agentCore.isKnownAnthropicModel(catalogModelId)) {
@@ -455,7 +472,7 @@ export const harnessSignature = (
   const clientId = resolved.tinfoilClient ? tinfoilClientId(resolved.tinfoilClient) : ''
   const model =
     d.kind === 'anthropic'
-      ? `anthropic|${d.modelId}|${d.catalogModelId ?? ''}|${d.baseURL ?? ''}|${d.contextWindow ?? ''}|${hashSecret(d.apiKey)}`
+      ? `anthropic|${d.modelId}|${d.catalogModelId ?? ''}|${d.baseURL ?? ''}|${d.contextWindow ?? ''}|${hashSecret(d.apiKey)}|${d.synthetic?.supportsImages ?? ''}`
       : `${d.kind}|${d.providerId}|${d.modelId}|${vendor}|${d.baseURL}|${hashSecret(d.apiKey)}|${d.reasoning}|${d.contextWindow ?? ''}|${d.supportsImages}|${clientId}`
   return JSON.stringify([
     model,

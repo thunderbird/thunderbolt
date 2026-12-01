@@ -9,6 +9,7 @@ import { updateSettings } from '@/dal/settings'
 import { saveIntegrationCredentials } from '@/dal/integrations'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
+import { orgModelsTable } from '@/db/tables'
 import { isModelReady } from '@/settings/models/model-policy'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { resetStore } from '@/test-utils/chat-store-mocks'
@@ -141,5 +142,30 @@ describe('live chat model availability', () => {
     await settle()
     expect(modelIds()).toEqual(['byok', 'oauth'])
     expect((await getAllModels(getDb())).find(({ id }) => id === 'otari')?.enabled).toBe(1)
+  })
+
+  it('lists the org models first, live from the local org table', async () => {
+    useLocalSettingsStore.setState({ cloudUrl: 'https://cloud.example/v1', localMode: false })
+    const { triggerChange } = renderWithReactivity(<Harness />, { tables: ['models', 'org_models'] })
+    await settle()
+    expect(useChatStore.getState().orgModels).toEqual([])
+    await getDb().insert(orgModelsTable).values({
+      id: 'org:team',
+      name: 'Team model',
+      vendor: null,
+      description: null,
+      wire: 'openai',
+      toolUsage: 1,
+      isConfidential: 0,
+      startWithReasoning: 0,
+      reasoningEffort: null,
+      supportsParallelToolCalls: 1,
+      contextWindow: null,
+      imageSupport: 'unsupported',
+    })
+    act(() => triggerChange(['org_models']))
+    await settle()
+    expect(useChatStore.getState().orgModels).toMatchObject([{ id: 'org:team', imageSupport: 'unsupported' }])
+    expect(useChatStore.getState().models[0].id).toBe('org:team')
   })
 })

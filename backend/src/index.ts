@@ -169,7 +169,7 @@ export const createApp = async (deps?: AppDeps) => {
       .use(createOidcConfigRoutes())
       .use(createSsoDesktopCallbackRoutes(settings, fetchFn))
       .use(createSsoRoutes({ settings, database, ipRateLimit: createAuthIpRateLimit(database, ipRateLimitSettings) }))
-      .use(createProToolsRoutes(auth, proRateLimit))
+      .use(createProToolsRoutes(auth, proRateLimit, deploymentConnections))
       .use(
         createUniversalProxyRoutes({
           auth,
@@ -201,7 +201,12 @@ export const createApp = async (deps?: AppDeps) => {
           targetGuard: createOrgAgentRelayTargetGuard(auth, database),
         }),
       )
-      .use(createSearchRoutes(auth, proRateLimit, { exaClient: deps?.searchExaClient }))
+      .use(
+        createSearchRoutes(auth, proRateLimit, {
+          exaClient: deps?.searchExaClient,
+          deploymentConnections,
+        }),
+      )
       .use(createPreviewRoutes({ auth, fetchFn, rateLimit: proRateLimit, dnsLookup: deps?.dnsLookup }))
       .use(
         createInferenceRoutes({

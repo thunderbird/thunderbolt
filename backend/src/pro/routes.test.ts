@@ -4,6 +4,7 @@
 
 import type { ConsoleSpies } from '@/test-utils/console-spies'
 import { setupConsoleSpy } from '@/test-utils/console-spies'
+import { connectionsFrom } from '@/test-utils/deployment-connections'
 import { mockAuth, mockAuthUnauthenticated } from '@/test-utils/mock-auth'
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import { createProToolsRoutes } from './routes'
@@ -14,7 +15,7 @@ describe('Pro Tools Routes', () => {
 
   beforeAll(async () => {
     consoleSpies = setupConsoleSpy()
-    app = createProToolsRoutes(mockAuth)
+    app = createProToolsRoutes(mockAuth, undefined, connectionsFrom({}))
   })
 
   afterAll(async () => {
@@ -42,7 +43,7 @@ describe('Pro Tools Routes', () => {
 
   describe('authentication', () => {
     it('should return 401 when session is null', async () => {
-      const unauthenticatedApp = createProToolsRoutes(mockAuthUnauthenticated)
+      const unauthenticatedApp = createProToolsRoutes(mockAuthUnauthenticated, undefined, connectionsFrom({}))
 
       const response = await unauthenticatedApp.handle(
         new Request('http://localhost/pro/fetch-content', {

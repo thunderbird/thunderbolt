@@ -14,6 +14,8 @@ import { ProviderBrandLogo } from '@/components/provider-brand-logo'
 import { IconTile } from '@/components/settings/icon-tile'
 import { cn } from '@/lib/utils'
 import { useAppName } from '@/lib/branding-selectors'
+import { getProviderDefinition } from '@/providers/registry'
+import { providerDisplayName } from '@/settings/connections/display'
 import type { Model } from '@/types'
 
 /** The one provider label that is copy rather than a brand name. */
@@ -121,12 +123,15 @@ export const ModelProviderMark = ({ model }: { model: PresentedModel & Pick<Mode
   )
 }
 
-/** An org model's provider label: its connection's type, or "Organization" while that is unknown. */
-const getOrgProviderLabel = (i18n: I18n, provider: Model['orgProvider'], appName: string): string => {
+/**
+ * An org model's provider label: its connection's provider, named as the connection panels name it,
+ * or "Organization" while that is unknown.
+ */
+const getOrgProviderLabel = (i18n: I18n, provider: Model['orgProvider']): string => {
   if (!provider) {
     return i18n._(organizationProviderLabel)
   }
-  return provider === 'fireworks' ? 'Fireworks' : getProviderLabel(i18n, provider, appName)
+  return provider === 'fireworks' ? 'Fireworks' : providerDisplayName(i18n, getProviderDefinition(provider))
 }
 
 /**
@@ -143,7 +148,7 @@ export const getProviderDisplay = (
   appName: string,
 ): string => {
   if (isOrgModel(model)) {
-    return getOrgProviderLabel(i18n, model.orgProvider, appName)
+    return getOrgProviderLabel(i18n, model.orgProvider)
   }
   const provider = getProviderLabel(i18n, isThunderboltManagedModel(model) ? 'thunderbolt' : model.provider, appName)
   return model.connectionName && model.connectionName !== provider && !isThunderboltManagedModel(model)

@@ -219,8 +219,8 @@ describe('AgentDetail — connection test', () => {
     expect(screen.getByText(/^Reachable/)).toBeInTheDocument()
   })
 
-  it('reports an unreachable endpoint with the probe error', async () => {
-    const probe = mock(async () => ({ success: false as const, error: 'Connection timed out' }))
+  it('reports an unreachable endpoint with the copy for the failure reason', async () => {
+    const probe = mock(async () => ({ success: false as const, reason: 'timeout' as const }))
     renderDetail(customAgent(), { testAcpConnection: probe })
 
     await act(async () => {
@@ -228,7 +228,7 @@ describe('AgentDetail — connection test', () => {
     })
 
     expect(screen.getByText(/^Unreachable/)).toBeInTheDocument()
-    expect(screen.getByText('Connection timed out')).toBeInTheDocument()
+    expect(screen.getByText("The agent didn't answer in time. Try again.")).toBeInTheDocument()
   })
 
   it('skips the probe UI for iroh agents (verified on first chat)', () => {

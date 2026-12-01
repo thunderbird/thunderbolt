@@ -123,7 +123,7 @@ describe('testAcpConnection', () => {
     expect(result).toMatchObject({ success: true, capabilities: { skills: true } })
   })
 
-  it('returns the error message when initialize rejects', async () => {
+  it('reports a refused handshake as failed, keeping its message for logs', async () => {
     const { close, openTransport, FakeConnection } = buildFakeDeps({
       initialize: async () => {
         throw new Error('agent refused handshake')
@@ -136,11 +136,11 @@ describe('testAcpConnection', () => {
       ClientSideConnection: FakeConnection as never,
     })
 
-    expect(result).toEqual({ success: false, error: 'agent refused handshake' })
+    expect(result).toEqual({ success: false, reason: 'failed', detail: 'agent refused handshake' })
     expect(close).toHaveBeenCalledTimes(1)
   })
 
-  it('maps a network TypeError to a friendly "Could not reach agent"', async () => {
+  it('reports a network TypeError as unreachable', async () => {
     const openTransport = mock(async (): Promise<AcpTransport> => {
       throw new TypeError('Failed to fetch')
     })
@@ -151,10 +151,10 @@ describe('testAcpConnection', () => {
       ClientSideConnection: class {} as never,
     })
 
-    expect(result).toEqual({ success: false, error: 'Could not reach agent' })
+    expect(result).toEqual({ success: false, reason: 'unreachable', detail: 'Failed to fetch' })
   })
 
-  it('returns a timeout error when initialize never resolves', async () => {
+  it('reports a timeout when initialize never resolves', async () => {
     const { close, openTransport, FakeConnection } = buildFakeDeps({
       initialize: () => new Promise<InitializeResponse>(() => {}),
     })
@@ -174,7 +174,7 @@ describe('testAcpConnection', () => {
     })
     await promise
 
-    expect(resolved).toEqual({ success: false, error: 'Connection timed out' })
+    expect(resolved).toEqual({ success: false, reason: 'timeout', detail: 'Connection timed out' })
     expect(close).toHaveBeenCalledTimes(1)
   })
 })

@@ -12,6 +12,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 
 import { testAcpConnection as defaultTestAcpConnection } from '@/acp'
+import type { AcpConnectionTestFailure } from '@/acp/connection-test'
 import { useFormatters } from '@/i18n/use-formatters'
 import { iconForAgent } from '@/components/agent-icon'
 import { DetailDivider, DetailPanel, DetailSectionTitle } from '@/components/detail-panel'
@@ -39,12 +40,13 @@ import { cn } from '@/lib/utils'
 import { useLibrarySkills } from '@/skills/use-skills'
 import type { Agent } from '@/types/acp'
 import { acpEndpointLabel, agentProvenanceLine } from './agent-provenance'
+import { acpConnectionTestFailureMessages } from './acp-connection-test-copy'
 import type { TestAcpConnectionFn } from './add-custom-agent-form'
 
 /** On-demand probe result: the panel never polls on open — Status starts at
  *  `idle` and reflects the last explicit "Test connection" run. `error` holds
  *  the probe's user-facing failure reason (absent when reachable). */
-type TestState = 'idle' | 'testing' | { isReachable: boolean; testedAt: string; error?: string }
+type TestState = 'idle' | 'testing' | { isReachable: boolean; testedAt: string; failure?: AcpConnectionTestFailure }
 
 type AgentDetailProps = {
   initialAction?: 'edit' | 'remove'
@@ -328,7 +330,7 @@ const CustomBody = ({
     const probe = await testAcpConnection({ url: agent.url })
     const testedAt = new Date().toISOString()
     setTestResult(
-      probe.success ? { isReachable: true, testedAt } : { isReachable: false, testedAt, error: probe.error },
+      probe.success ? { isReachable: true, testedAt } : { isReachable: false, testedAt, failure: probe.reason },
     )
   }
 
@@ -421,8 +423,10 @@ const CustomBody = ({
                 <Trans>Test connection</Trans>
               </Button>
             </div>
-            {typeof testResult === 'object' && testResult.error && (
-              <p className="text-sm text-muted-foreground">{testResult.error}</p>
+            {typeof testResult === 'object' && testResult.failure && (
+              <p className="text-sm text-muted-foreground">
+                {i18n._(acpConnectionTestFailureMessages[testResult.failure])}
+              </p>
             )}
           </div>
         ) : (

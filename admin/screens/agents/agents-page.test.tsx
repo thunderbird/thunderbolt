@@ -34,7 +34,7 @@ describe('AgentsPage', () => {
       }),
     )
     await flush()
-    expect(screen.getByText('Custom agents')).toBeInTheDocument()
+    expect(screen.getByText('Organization agents')).toBeInTheDocument()
     expect(screen.getByText('Ops · Sealed')).toBeInTheDocument()
     expect(screen.getByText('No groups assigned · Extensible')).toBeInTheDocument()
   })

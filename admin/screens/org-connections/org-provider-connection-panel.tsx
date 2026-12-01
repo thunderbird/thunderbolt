@@ -122,8 +122,8 @@ const OrgProviderConnectionView = ({
 
   return (
     <DetailPanel
+      // No subtitle: the summary under the header names the provider, as on the member's panel.
       title={connection.name}
-      subtitle={definition.name}
       actions={
         <ItemActionsMenu
           actions={orgProviderConnectionActions(page, connection, {

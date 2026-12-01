@@ -413,6 +413,8 @@ describe('OrgConnectionsPage with deployment rows', () => {
     const harness = await renderDeployment()
     fireEvent.click(screen.getByRole('button', { name: 'Open Haystack' }))
     await flush()
+    // The header names the connection once; the summary under it names its provider.
+    expect(screen.getAllByText('Haystack')).toHaveLength(3)
     expect(screen.getByText('Pipelines')).toBeInTheDocument()
     expect(screen.getByText(/Hidden by the deployment's/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('switch', { name: 'HR Docs' }))

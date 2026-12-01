@@ -7,10 +7,11 @@ import { BookOpen, Bot, Boxes, Cpu, KeyRound, Plug, ScrollText, Users } from 'lu
 import type { ReactNode } from 'react'
 import { SectionSidebar, type SectionNavGroup } from '@/layout/sidebar/section-sidebar'
 import type { SidebarSection } from '@/layout/sidebar/types'
+import { useAppName } from '@/lib/branding-selectors'
 import { usePendingLinkReviewCount } from './screens/members/use-pending-link-review-count'
 
-/** The admin sidebar. Each entry matches a route in `admin-routes.tsx`. */
-export const adminNavGroups: SectionNavGroup[] = [
+/** The admin sidebar for a deployment named `appName`. Each entry matches a route in `admin-routes.tsx`. */
+export const adminNavGroups = (appName: string): SectionNavGroup[] => [
   {
     id: 'people',
     label: msg`People`,
@@ -27,7 +28,7 @@ export const adminNavGroups: SectionNavGroup[] = [
   },
   {
     id: 'thunderbolt-agent',
-    label: msg`Thunderbolt agent`,
+    label: msg`${appName} agent`,
     items: [
       { path: '/admin/thunderbolt/skills', label: msg`Skills`, icon: BookOpen },
       { path: '/admin/thunderbolt/connections', label: msg`Connections`, icon: Plug },
@@ -52,6 +53,7 @@ type AdminSidebarProps = {
   footer?: ReactNode
 }
 
-export const AdminSidebar = (props: AdminSidebarProps) => (
-  <SectionSidebar {...props} activeSection="admin" groups={adminNavGroups} />
-)
+export const AdminSidebar = (props: AdminSidebarProps) => {
+  const appName = useAppName()
+  return <SectionSidebar {...props} activeSection="admin" groups={adminNavGroups(appName)} />
+}

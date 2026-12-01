@@ -291,19 +291,14 @@ export const useHydrateChatStore = ({
       return
     }
 
-    // If the session already exists, set the current session id and update the mcp clients and models
+    // If the session already exists, set the current session id and update the mcp clients. Its models are the
+    // live watch's (`useLiveChatModels`), which is mounted with this hook.
     if (sessions.has(id)) {
-      const models = await getAvailableModels(db)
-      if (signal?.aborted) {
-        return
-      }
-
       setCurrentSessionId(id)
       // Store the provider's getter (not a snapshot) so each send reads the
       // current connected clients, including any swapped in by a reconnect.
       setGetMcpClients(getEnabledClients)
       setReconnectClient(reconnectClient)
-      setModels(models)
 
       setIsReady(true)
       trackChatReadyOnce()
@@ -354,8 +349,15 @@ export const useHydrateChatStore = ({
     if (signal?.aborted) {
       return
     }
-    // Before `createSession`: the live watch may land after it, and a re-run without them would swap the pick.
-    useChatStore.getState().setOrgModels(orgModels)
+    // After the last await. A live watch that has delivered is newer than the reads above, so its lists win, both
+    // for the pick and for the store; until it has, this read is published, the org models before `createSession`
+    // (a re-run without them would swap the pick).
+    const { localModelsLoaded, localModels, orgModelsLoaded, orgModels: storedOrgModels } = useChatStore.getState()
+    const currentModels = localModelsLoaded ? localModels : models
+    const currentOrgModels = orgModelsLoaded ? storedOrgModels : orgModels
+    if (!orgModelsLoaded) {
+      useChatStore.getState().setOrgModels(orgModels)
+    }
 
     // Built-in is implicit (lives in code); the DB rows are customs, system and org agents.
     // Respect the deployment's `disableBuiltInAgent` flag and the org's policy so the resolved agent
@@ -388,7 +390,10 @@ export const useHydrateChatStore = ({
       hasModelPick: !!settings.selectedModel,
       discoveredDefaultAgent,
     })
-    const selectedModel = resolveSessionModel(selectedAgent, chatThread, threadModel, [...orgModels, ...models])
+    const selectedModel = resolveSessionModel(selectedAgent, chatThread, threadModel, [
+      ...currentOrgModels,
+      ...currentModels,
+    ])
 
     // A persisted thread owns its project; a brand-new chat started from a
     // project carries it in the URL (`/chats/new?projectId=…`), which is the only
@@ -436,7 +441,9 @@ export const useHydrateChatStore = ({
     // current connected clients, including any swapped in by a reconnect.
     setGetMcpClients(getEnabledClients)
     setReconnectClient(reconnectClient)
-    setModels(models)
+    if (!localModelsLoaded) {
+      setModels(models)
+    }
 
     setIsReady(true)
     trackChatReadyOnce()

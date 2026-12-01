@@ -36,11 +36,14 @@ import type { ThunderboltUIMessage } from '@/types'
 import { createElement, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { orgResourcesQueryKey } from '@/org/org-resources-query-key'
+import * as orgPoliciesModule from '@/dal/org-policies'
 import { BrowserRouter, MemoryRouter, useLocation } from 'react-router'
 import { MCPProvider } from '@/lib/mcp-provider'
 import { DatabaseProvider } from '@/contexts/database-context'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { getClock } from '@/testing-library'
+
+const originalGetOrgPolicies = orgPoliciesModule.getOrgPolicies
 import { defaultChatTitle } from '@/lib/constants'
 
 /**
@@ -391,9 +394,42 @@ describe('useHydrateChatStore', () => {
       await act(async () => {
         await result.current.hydrateChatStore(new AbortController().signal)
       })
-      expect(useChatStore.getState().models).not.toBe(models)
+      // A refresh of an open session leaves the models to the live watch.
+      expect(useChatStore.getState().models).toBe(models)
       expect(getCurrentSession()?.chatInstance).toBe(originalSession?.chatInstance)
       expect(useChatStore.getState().sessions.size).toBe(1)
+    })
+
+    it("keeps the live watch's models, and picks from them, when hydration's earlier read lands after them", async () => {
+      await createSystemModel()
+      const kept = await createTestModel()
+      const watched = await getModel(getDb(), kept)
+      expect(watched).not.toBeNull()
+      // Hold hydration after its reads, so the watch delivers in between.
+      const gate = Promise.withResolvers<void>()
+      const policies = spyOn(orgPoliciesModule, 'getOrgPolicies').mockImplementation(async (...args) => {
+        const value = await originalGetOrgPolicies(...args)
+        await gate.promise
+        return value
+      })
+      try {
+        const { result } = renderHook(() => useHydrateChatStore({ id: uuidv7(), isNew: true }), {
+          wrapper: TestWrapper,
+        })
+        const pending = result.current.hydrateChatStore()
+        await getClock().runAllAsync()
+        expect(result.current.isReady).toBe(false)
+        // The watch delivers a list newer than hydration's read: here, without the system model it read.
+        useChatStore.getState().setModels(watched ? [watched] : [])
+        gate.resolve()
+        await act(async () => {
+          await pending
+        })
+        expect(useChatStore.getState().models.map(({ id }) => id)).toEqual([kept])
+        expect(getCurrentSession()?.selectedModel.id).toBe(kept)
+      } finally {
+        policies.mockRestore()
+      }
     })
 
     it('should hydrate useChatStore with correct state', async () => {

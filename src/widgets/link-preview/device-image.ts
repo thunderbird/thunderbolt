@@ -35,7 +35,7 @@ const imageType = (header: string | null, bytes: Uint8Array): string | null => {
  * Read a preview body, stopping once it passes the size limit.
  * A publisher that omits Content-Length cannot force the app to buffer the rest.
  */
-const readPreviewBytes = async (body: ReadableStream<Uint8Array>): Promise<Uint8Array> => {
+const readPreviewBytes = async (body: ReadableStream<Uint8Array>): Promise<Uint8Array<ArrayBuffer>> => {
   const reader = body.getReader()
   const chunks: Uint8Array[] = []
   let size = 0

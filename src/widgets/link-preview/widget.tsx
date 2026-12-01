@@ -16,7 +16,7 @@ import { hasProAccess } from '@/integrations/thunderbolt-pro/utils'
 import { findSourceByIndex } from '@/lib/source-utils'
 import { isTauri } from '@/lib/platform'
 import { useSearchProviderStore } from '@/stores/search-provider-store'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { loadDevicePreviewImage } from './device-image'
 import type { LinkPreviewData } from '@/integrations/thunderbolt-pro/schemas'
 import type { SourceMetadata } from '@/types/source'
@@ -51,8 +51,8 @@ type CloudLinkPreview = 'pending' | 'cloud' | 'off'
  * Whether a passive preview may contact Thunderbolt Cloud.
  * Auto and Cloud selections do, and only for a signed-in Pro user with integrations enabled.
  * A chosen connection never falls through to Cloud.
- * `pending` means that choice is still loading. Treating it as off would send the image
- * request to the publisher before a Cloud user is recognized.
+ * `pending` means that choice is still loading, or the check failed. Treating either as off
+ * would send the image request to the publisher before a Cloud user is known to be allowed.
  */
 const useCloudLinkPreview = (): CloudLinkPreview => {
   const authenticated = useServerAuthentication()
@@ -60,10 +60,17 @@ const useCloudLinkPreview = (): CloudLinkPreview => {
   const proAccess = useQuery({ queryKey: ['pro-access'], queryFn: hasProAccess })
   const selection = useSearchProviderStore((state) => state.selection)
   const mayUseCloud = (selection === 'auto' || selection === 'cloud') && authenticated
+  const gateFailed = proAccess.isError || integrationsProIsEnabled.query.isError
+  const gateError = proAccess.error ?? integrationsProIsEnabled.query.error
+  const reportedGateError = useRef<unknown>(undefined)
+  if (mayUseCloud && gateFailed && reportedGateError.current !== gateError) {
+    reportedGateError.current = gateError
+    console.error('Link preview gate failed', gateError)
+  }
   if (!mayUseCloud) {
     return 'off'
   }
-  if (proAccess.isPending || integrationsProIsEnabled.query.isPending) {
+  if (proAccess.isPending || integrationsProIsEnabled.query.isPending || gateFailed) {
     return 'pending'
   }
   if (proAccess.data && integrationsProIsEnabled.value) {

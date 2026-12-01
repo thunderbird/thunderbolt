@@ -25,6 +25,7 @@ import {
   updateProviderConnection,
 } from '@/dal/provider-connections'
 import { updateSettings } from '@/dal/settings'
+import * as dal from '@/dal'
 import { clearCachedSession } from '@/lib/session-cache'
 import { createTestProvider } from '@/test-utils/test-provider'
 import { LinkPreviewWidget } from './widget'
@@ -209,6 +210,38 @@ describe('LinkPreviewWidget', () => {
       } finally {
         tauri.mockRestore()
         device.mockRestore()
+      }
+    })
+
+    it('keeps the placeholder when the Cloud gate cannot be read', async () => {
+      const tauri = spyOn(platform, 'isTauri').mockReturnValue(true)
+      const device = spyOn(nativeFetchModule, 'nativeFetch').mockResolvedValue(
+        new Response(previewPng, { headers: { 'content-type': 'image/png' } }),
+      )
+      const settings = spyOn(dal, 'getSettingsRecords').mockRejectedValue(new Error('settings unavailable'))
+      const error = spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        const { client, requests } = createPreviewClient()
+        const { container, getByText } = renderWithProviders(
+          <LinkPreviewWidget
+            url="https://example.com/article"
+            source="1"
+            sourceMetadata={[makeSource({ image: 'https://example.com/photo.jpg' })]}
+            messageId="msg-1"
+          />,
+          client,
+        )
+        await settleQueries()
+        expect(getByText('Example Article')).toBeTruthy()
+        expect(container.querySelector('img')).toBeNull()
+        expect(device).not.toHaveBeenCalled()
+        expect(requests).toEqual([])
+        expect(error).toHaveBeenCalled()
+      } finally {
+        tauri.mockRestore()
+        device.mockRestore()
+        settings.mockRestore()
+        error.mockRestore()
       }
     })
 

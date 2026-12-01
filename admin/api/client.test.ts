@@ -143,6 +143,29 @@ describe('createAdminApi', () => {
     ])
   })
 
+  it('calls the org model routes', async () => {
+    const { api, requests } = setup({ body: { items: [] } })
+    await api.orgModels.list()
+    await api.orgModels.create({ providerConnectionId: 'c1', models: [{ model: 'm', name: 'M' }] })
+    await api.orgModels.update('m/1', { enabled: false })
+    await api.orgModels.catalog('c 1')
+    await api.orgModels.test({ providerConnectionId: 'c1', model: 'm' })
+    expect(requests.map((request) => `${request.method} ${new URL(request.url).pathname}`)).toEqual([
+      'GET /v1/admin/org-models',
+      'POST /v1/admin/org-models',
+      'PATCH /v1/admin/org-models/m%2F1',
+      'GET /v1/admin/org-models/catalog',
+      'POST /v1/admin/org-models/test',
+    ])
+    expect(new URL(requests[3].url).searchParams.get('providerConnectionId')).toBe('c 1')
+    expect(await requests[2].json()).toEqual({ enabled: false })
+    const removed = setup({ status: 204 })
+    await removed.api.orgModels.remove('m1')
+    expect(`${removed.requests[0].method} ${new URL(removed.requests[0].url).pathname}`).toBe(
+      'DELETE /v1/admin/org-models/m1',
+    )
+  })
+
   it('sends no q for a cleared member search', async () => {
     const { api, requests } = setup({ body: { items: [], nextCursor: null } })
     await api.members.list({ q: '' })

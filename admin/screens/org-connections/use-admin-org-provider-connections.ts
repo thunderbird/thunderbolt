@@ -22,6 +22,7 @@ export const useAdminOrgProviderConnections = () => {
   const remove = async (id: string) => {
     await api.orgConnections.remove(id)
     await invalidate()
+    queryClient.removeQueries({ queryKey: adminQueryKeys.orgModels.catalog(id) })
   }
   return { list, items: list.data ?? [], toggle, remove }
 }

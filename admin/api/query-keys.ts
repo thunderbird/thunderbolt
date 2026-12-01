@@ -73,6 +73,9 @@ export const adminQueryKeys = {
     all: ['admin', 'org-models'] as const,
     list: () => ['admin', 'org-models', 'list'] as const,
     detail: (modelId: string) => ['admin', 'org-models', 'detail', modelId] as const,
+    /** Every connection's catalog. Outside `all`, so a change to a model doesn't read the provider again. */
+    catalogs: ['admin', 'org-model-catalogs'] as const,
+    catalog: (providerConnectionId: string) => ['admin', 'org-model-catalogs', providerConnectionId] as const,
   },
   orgSkills: {
     all: ['admin', 'org-skills'] as const,

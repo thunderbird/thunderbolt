@@ -27,7 +27,7 @@ describe('provider labels', () => {
     expect(org('openrouter')).toBe('OpenRouter')
     expect(org('anthropic')).toBe('Anthropic')
     expect(org('fireworks')).toBe('Fireworks')
-    expect(org('custom')).toBe('Custom')
+    expect(org('custom')).toBe('OpenAI-compatible')
     expect(org(null)).toBe('Organization')
     expect(getProviderDisplay(i18n, { provider: 'thunderbolt', isSystem: 0 }, 'Acme AI')).toBe('Acme AI')
   })

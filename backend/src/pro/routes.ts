@@ -6,12 +6,17 @@ import type { Auth } from '@/auth/elysia-plugin'
 import { createAuthMacro } from '@/auth/elysia-plugin'
 import { safeErrorHandler } from '@/middleware/error-handling'
 import { Elysia, type AnyElysia } from 'elysia'
-import { exaPlugin } from './exa'
+import type { DeploymentConnectionReader } from '@/org/deployment-connections'
+import { createExaPlugin, getExaClient } from './exa'
 
 /**
- * Create pro tools routes
+ * Create pro tools routes. `/fetch-content` runs on the stored Exa connection, read per request.
  */
-export const createProToolsRoutes = (auth: Auth, rateLimit?: AnyElysia) => {
+export const createProToolsRoutes = (
+  auth: Auth,
+  rateLimit: AnyElysia | undefined,
+  connections: DeploymentConnectionReader,
+) => {
   const app = new Elysia({ prefix: '/pro' }).onError(safeErrorHandler)
 
   return app.use(createAuthMacro(auth)).guard({ auth: true }, (guardedApp) => {
@@ -19,6 +24,6 @@ export const createProToolsRoutes = (auth: Auth, rateLimit?: AnyElysia) => {
       guardedApp.use(rateLimit)
     }
 
-    return guardedApp.use(exaPlugin)
+    return guardedApp.use(createExaPlugin(() => getExaClient(connections)))
   })
 }

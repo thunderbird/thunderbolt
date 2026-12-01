@@ -36,7 +36,7 @@ export type AppDeps = {
   dnsLookup?: DnsLookup
   /** Stubbed Exa client used by the /search route. Tests inject a fake to
    *  avoid `mock.module('exa-js')`, which leaks across files. Default:
-   *  resolved from EXA_API_KEY at request time. */
+   *  read from the stored Exa connection per request. */
   searchExaClient?: SearchExaClient | null
   /** Branding fonts and logos served under `/config`. `startServer` passes the
    *  instance it downloaded with; without one, `createApp` serves none. */

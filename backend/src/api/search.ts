@@ -5,6 +5,7 @@
 import type { Auth } from '@/auth/elysia-plugin'
 import { createAuthMacro } from '@/auth/elysia-plugin'
 import { safeErrorHandler } from '@/middleware/error-handling'
+import type { DeploymentConnectionReader } from '@/org/deployment-connections'
 import { getExaClient } from '@/pro/exa'
 import { ensureHttps } from '@/utils/url-validation'
 import { deriveFaviconUrl } from '@shared/url'
@@ -28,9 +29,13 @@ export type SearchResponseDto = {
  *  Matches the structural surface we actually call. */
 export type SearchExaClient = { search: Exa['search'] }
 
-type SearchDeps = { exaClient?: SearchExaClient | null }
+type SearchDeps = {
+  exaClient?: SearchExaClient | null
+  /** The stored Exa connection, read per request when no client is injected. */
+  deploymentConnections: DeploymentConnectionReader
+}
 
-export const createSearchRoutes = (auth: Auth, rateLimit?: AnyElysia, deps: SearchDeps = {}) =>
+export const createSearchRoutes = (auth: Auth, rateLimit: AnyElysia | undefined, deps: SearchDeps) =>
   new Elysia({ name: 'search-routes' })
     .onError(safeErrorHandler)
     .use(createAuthMacro(auth))
@@ -41,7 +46,7 @@ export const createSearchRoutes = (auth: Auth, rateLimit?: AnyElysia, deps: Sear
       return g.get(
         '/search',
         async ({ query, set }): Promise<SearchResponseDto | { error: string }> => {
-          const client = deps.exaClient ?? getExaClient()
+          const client = deps.exaClient ?? (await getExaClient(deps.deploymentConnections))
           if (!client) {
             set.status = 503
             return { error: 'Search service is not configured' }

@@ -346,7 +346,7 @@ describe('POST /v1/preview/image — e2e', () => {
   it('rejects a private target and a DNS-rebinding hostname without echoing the address', async () => {
     const fetchFn = (() => {
       throw new Error('upstream should not be called')
-    }) as typeof fetch
+    }) as unknown as typeof fetch
     handle = await createTestApp({ fetchFn })
 
     const literal = await postImage(handle, 'https://127.0.0.1/secret.png')

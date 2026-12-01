@@ -43,8 +43,9 @@ import {
 import { createMeteredRouteGuard } from './metered-route-guard'
 import { calculateMaxInferenceCost, type InferenceTokenCounts } from './usage-ledger'
 import type { db as DbType } from '@/db/client'
+import { isCatalogModelEnabled } from '@/org/catalog-models'
 import { createDeploymentConnectionReader, type DeploymentConnectionReader } from '@/org/deployment-connections'
-import { createOrgInference } from '@/org/inference'
+import { createOrgInference, modelUnavailableResponse } from '@/org/inference'
 import type { DnsLookup } from '@/utils/url-validation'
 import { parseOrgModelId } from '@shared/org-model-id'
 
@@ -92,6 +93,8 @@ export type CreateInferenceRoutesOptions = {
 }
 
 type DirectAdmission = {
+  /** The public slug the request named, whose catalog switch is checked first. */
+  slug: string
   user: ManagedRequestUser
   set: Pick<Context['set'], 'status'>
   runtime: ManagedDirectRuntime
@@ -225,7 +228,19 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
   })
 
   /** Admit a direct request and return the ledger callbacks bound to its hold, or the rejection to send. */
-  const admitDirectRequest = async ({ user, set, runtime, route, promptTokens, outputTokens }: DirectAdmission) => {
+  const admitDirectRequest = async ({
+    slug,
+    user,
+    set,
+    runtime,
+    route,
+    promptTokens,
+    outputTokens,
+  }: DirectAdmission) => {
+    // A built-in model the admin turned off is refused for everyone, before any hold.
+    if (!(await isCatalogModelEnabled(database, slug))) {
+      return modelUnavailableResponse()
+    }
     const { provider, internalName } = runtime
     const admission = await admitManagedRequest({
       database,
@@ -300,7 +315,6 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
       if (!modelConfig) {
         throw new Error('Model not found')
       }
-
       const { provider, internalName, supportsStreamUsage, omitTemperature, maxOutputTokens, contextWindow } =
         modelConfig
       const route = new URL(ctx.request.url).pathname
@@ -317,6 +331,7 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
       })
 
       const usageCallbacks = await admitDirectRequest({
+        slug: body.model,
         user: ctx.user,
         set: ctx.set,
         runtime: modelConfig,
@@ -442,7 +457,6 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
       if (!modelConfig) {
         throw new Error('Model not found')
       }
-
       const { provider, internalName, maxOutputTokens, contextWindow } = modelConfig
       const route = new URL(ctx.request.url).pathname
       const attemptTracker = createInferenceAttemptTracker()
@@ -458,6 +472,7 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
       })
 
       const usageCallbacks = await admitDirectRequest({
+        slug: body.model,
         user: ctx.user,
         set: ctx.set,
         runtime: modelConfig,

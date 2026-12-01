@@ -154,6 +154,8 @@ const adminRoutes: { method: string; path: string; body?: unknown; query?: strin
   { method: 'POST', path: '/v1/admin/org-models/test', body: { providerConnectionId: 'connection-1', model: 'm' } },
   { method: 'PATCH', path: '/v1/admin/org-models/:id', body: { enabled: false } },
   { method: 'DELETE', path: '/v1/admin/org-models/:id' },
+  { method: 'GET', path: '/v1/admin/catalog-models' },
+  { method: 'PATCH', path: '/v1/admin/catalog-models/:slug', body: { enabled: false } },
 ]
 
 /** A route template with each `:param` filled; `:role` gets a role the schema accepts. */

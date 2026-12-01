@@ -24,7 +24,7 @@ import { eq } from 'drizzle-orm'
 import { createOrgProviderConnection, deleteOrgProviderConnection, updateOrgProviderConnection } from './connections'
 import { createOrgMcpServer } from './mcp-servers'
 import { createOrgModels, updateOrgModel } from './models'
-import * as modelsModule from './models'
+import * as catalogModelsModule from './catalog-models'
 import * as skillsModule from './skills'
 
 const responseKeys: (keyof OrgResourcesResponse)[] = [
@@ -126,7 +126,7 @@ describe('GET /v1/org/resources', () => {
   })
 
   it("answers an anonymous user with the catalog switches and the default policies, never the org's", async () => {
-    const disabled = spyOn(modelsModule, 'listDisabledCatalogModels').mockResolvedValue(['opus-5-5'])
+    const disabled = spyOn(catalogModelsModule, 'listDisabledCatalogModels').mockResolvedValue(['opus-5-5'])
     const skills = spyOn(skillsModule, 'listMemberSkills')
     try {
       await makeAdmin()
@@ -285,7 +285,9 @@ describe('GET /v1/org/resources', () => {
 
   it('answers a failed catalog read with a 500, and keeps answering', async () => {
     const quiet = spyOn(console, 'error').mockImplementation(() => {})
-    const disabled = spyOn(modelsModule, 'listDisabledCatalogModels').mockRejectedValue(new Error('database down'))
+    const disabled = spyOn(catalogModelsModule, 'listDisabledCatalogModels').mockRejectedValue(
+      new Error('database down'),
+    )
     try {
       expect((await getResources()).status).toBe(500)
       expect((await getResources(await anonymousHeaders())).status).toBe(500)

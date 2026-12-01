@@ -7,6 +7,8 @@ import { clearSettingsCache } from '@/config/settings'
 import { createApp } from '@/index'
 import { resolveManagedDirectRuntime } from '@/inference/managed-models'
 import { emailFrom } from '@/lib/resend'
+import { orgModel } from '@/db/schema'
+import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { createTestDb } from '@/test-utils/db'
 import { connectionsFrom } from '@/test-utils/deployment-connections'
 import { createTestSettings } from '@/test-utils/settings'
@@ -287,6 +289,35 @@ describe('deep health', () => {
       expect(fetchFn).not.toHaveBeenCalled()
     },
   )
+
+  it('skips a catalog model the admin switched off', async () => {
+    await database.insert(orgModel).values({
+      id: crypto.randomUUID(),
+      orgId: getCurrentOrganizationId(),
+      origin: 'deployment',
+      catalogModel: directModel,
+      enabled: false,
+    })
+    const seen: string[] = []
+    const fake = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        seen.push((await new Request(input, init).json()).model)
+        return Response.json({ choices: [{ message: { content: 'OK' } }] })
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    )
+    const routes = createHealthRoutes({
+      deploymentConnections,
+      settings,
+      database,
+      fetchFn: fake,
+      confidentialTransport: { fetch: fake, baseURL: 'https://attested.test/v1' },
+    })
+    expect((await routes.handle(request('models'))).status).toBe(200)
+    expect(seen).not.toContain(directWireModel)
+    expect((await routes.handle(request(`models?model=${directModel}`))).status).toBe(200)
+    expect(seen).not.toContain(directWireModel)
+  })
 
   for (const selector of [undefined, ...defaultModels.map(({ model }) => model)]) {
     it.each(['OK', '', 'upstream-error'])(

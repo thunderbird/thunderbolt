@@ -16,6 +16,8 @@ import {
 } from '@/inference/managed-request'
 import { createMeteredRouteGuard } from '@/inference/metered-route-guard'
 import { calculateMaxInferenceCost, type InferenceLedgerDatabase } from '@/inference/usage-ledger'
+import { isCatalogModelEnabled } from '@/org/catalog-models'
+import { modelUnavailableResponse } from '@/org/inference'
 import { createDeploymentConnectionReader, type DeploymentConnectionReader } from '@/org/deployment-connections'
 import { deploymentProviders } from '@/org/deployment-providers'
 import { confidentialContextWindow, resolveConfidentialManagedModel } from '@/inference/managed-models'
@@ -387,14 +389,18 @@ export const createTinfoilRoutes = (options: CreateTinfoilRoutesOptions) => {
     let metered: { model: string; usage: UsageCallbacks } | null = null
     const isManagedChat = method === 'POST' && upstreamPath === '/v1/chat/completions'
     // Preserve the default for clients predating the header.
-    const identity = resolveConfidentialManagedModel(
-      request.headers.get(inferenceModelHeader) ?? defaultModelGlm53.model,
-    )
+    const modelSlug = request.headers.get(inferenceModelHeader) ?? defaultModelGlm53.model
+    const identity = resolveConfidentialManagedModel(modelSlug)
     if (isManagedChat && !identity) {
       recordLatency({ status: 400, completedAt: nowFn() })
       return textResponse(400, `Invalid ${inferenceModelHeader}: expected a confidential managed model`)
     }
     if (isManagedChat && identity) {
+      // The switch is checked here, not before: voice runs on the same default identity.
+      if (!(await isCatalogModelEnabled(database, modelSlug))) {
+        recordLatency({ status: 404, completedAt: nowFn() })
+        return modelUnavailableResponse()
+      }
       // The body is sealed for the enclave, so only the model's context window bounds the request's tokens.
       const contextWindow = confidentialContextWindow(identity.model)
       const admission = await admitManagedRequest({

@@ -71,6 +71,31 @@ describe('useChatAutomation', () => {
     expect(mockChatInstance.regenerate).toHaveBeenCalled()
   })
 
+  it('does not run a prompt that arrived through sync, since the device that sent it runs the turn', async () => {
+    const messages: ThunderboltUIMessage[] = [{ id: 'msg-1', role: 'user', parts: [{ type: 'text', text: 'Hello' }] }]
+    const mockChatInstance = createMockChatInstance(messages, 'ready')
+
+    hydrateStore({
+      chatInstance: mockChatInstance,
+      chatThread: null,
+      id: 'thread-1',
+      selectedModel: null,
+      triggerData: null,
+    })
+    act(() => {
+      useChatStore.getState().updateSession('thread-1', { syncedPromptId: 'msg-1' })
+    })
+
+    renderHook(() => useChatAutomation({ useChat: createMockUseChat(mockChatInstance) }), {
+      wrapper: createQueryTestWrapper(),
+    })
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+
+    expect(mockChatInstance.regenerate).not.toHaveBeenCalled()
+  })
+
   // THU-791 regression: Stop drops the aborted turn's empty shell, leaving the
   // user message trailing — the exact shape this hook auto-runs. The session's
   // `stopping` flag (lifted only by the next explicit send) must suppress it,

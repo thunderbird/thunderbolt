@@ -727,20 +727,18 @@ describe('useHydrateChatStore', () => {
       expect(getCurrentSession()?.retriesExhausted).toBe(true)
     })
 
-    it('leaves a chat alone once it no longer matches the start of the saved messages', async () => {
+    it('keeps a message written before the history landed after the synced ones', async () => {
       const threadId = await createTestThread(await createTestModel())
       const finishDownload = await openDuringDownload(threadId)
       // The user wrote in the empty-looking chat before its history landed.
       const typed = createTestMessage()
       getCurrentSession()!.chatInstance.messages = [typed]
 
-      await saveMessagesWithContextUpdate(getDb(), threadId, [
-        createTestMessage(),
-        createTestMessage({ role: 'assistant' }),
-      ])
+      const synced = [createTestMessage(), createTestMessage({ role: 'assistant' })]
+      await saveMessagesWithContextUpdate(getDb(), threadId, synced)
       await finishDownload()
 
-      expect(messageIds()).toEqual([typed.id])
+      expect(messageIds()).toEqual([...synced.map((message) => message.id), typed.id])
       expect(getCurrentSession()?.awaitingSyncedMessages).toBe(false)
     })
 

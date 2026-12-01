@@ -13,7 +13,7 @@ type UseChatAutomationProps = {
 }
 
 export const useChatAutomation = ({ useChat = useChat_default }: UseChatAutomationProps = {}) => {
-  const { chatInstance, stopping, chatThread, selectedAgent } = useCurrentChatSession()
+  const { chatInstance, stopping, chatThread, selectedAgent, syncedPromptId } = useCurrentChatSession()
 
   const { messages } = useChat({ chat: chatInstance, experimental_throttle: messageBookkeepingThrottleMs })
 
@@ -41,7 +41,9 @@ export const useChatAutomation = ({ useChat = useChat_default }: UseChatAutomati
       hasMessages &&
       chatInstance?.messages[chatInstance?.messages.length - 1].role === 'user' &&
       !chatInstance.messages.at(-1)?.metadata?.stoppedByUser &&
-      !chatInstance.messages.at(-1)?.metadata?.acpCommand
+      !chatInstance.messages.at(-1)?.metadata?.acpCommand &&
+      // A prompt that arrived through sync is left to the device that sent it.
+      chatInstance.messages.at(-1)?.id !== syncedPromptId
     ) {
       if (
         isPrivateAutoRunBlocked({
@@ -67,5 +69,5 @@ export const useChatAutomation = ({ useChat = useChat_default }: UseChatAutomati
         console.error('Auto regenerate error', err)
       })
     }
-  }, [chatInstance, hasMessages, stopping, chatThread, selectedAgent])
+  }, [chatInstance, hasMessages, stopping, chatThread, selectedAgent, syncedPromptId])
 }

@@ -2,13 +2,32 @@
 # pick up patch releases on floating tags; this opens a PR when a new
 # tag line ships (for example Keycloak 26.9).
 #
-# Compose files are left out. Their Keycloak, PowerSync, and Postgres 18
-# pins match these Dockerfiles, so a second ecosystem would open a
-# duplicate PR for the same bump. The Compose stack's Postgres 17 pin is
-# a separate choice (docs/self-hosting/requirements.md). npm, cargo, and
-# scripts/thunderbot/Dockerfile.dev are out of scope; that image only
-# pins oven/bun, which these Dockerfiles already cover.
+# PowerSync is the exception the files call out. powersync.Dockerfile and
+# deploy/k8s/values.yaml say to bump both Compose files in the same change,
+# so those three manifests share one PR. The /deploy/docker entry is listed
+# twice on purpose: the first ignores PowerSync, and the second joins the
+# group. Helm values, tests/powersync-config_test.yaml, and
+# deploy/docker/README.md are not manifests Dependabot can edit, so they
+# still need a manual update on that PR.
+#
+# Postgres 17 in deploy/docker-compose.yml stays out. Compose and Helm run
+# 17 on purpose (docs/self-hosting/requirements.md). Keycloak's Compose pin
+# and Postgres 18 in powersync-service/docker-compose.yml are left for a
+# team decision. npm, cargo, and scripts/thunderbot/Dockerfile.dev are out
+# of scope; that image only pins oven/bun, which these Dockerfiles already
+# cover.
 version: 2
+
+multi-ecosystem-groups:
+  powersync:
+    schedule:
+      interval: weekly
+    # chore(deps): satisfies the PR title linter and is skipped by git-cliff.
+    # For entries in this group, commit-message is valid only here.
+    commit-message:
+      prefix: chore
+      include: scope
+
 updates:
   - package-ecosystem: docker
     directory: /deploy/docker
@@ -21,3 +40,29 @@ updates:
     commit-message:
       prefix: chore
       include: scope
+    ignore:
+      - dependency-name: "*powersync-service*"
+
+  - package-ecosystem: docker
+    directory: /deploy/docker
+    patterns:
+      - "*powersync-service*"
+    multi-ecosystem-group: powersync
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    patterns:
+      - "*powersync-service*"
+    multi-ecosystem-group: powersync
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: docker-compose
+    directory: /powersync-service
+    patterns:
+      - "*powersync-service*"
+    multi-ecosystem-group: powersync
+    cooldown:
+      default-days: 7

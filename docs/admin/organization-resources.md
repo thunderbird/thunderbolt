@@ -79,7 +79,7 @@ agents never do. A slug or name a built-in skill already uses is refused.
 
 ## Agents
 
-**Agents** → **Register agent** takes the agent's ACP URL. Your server connects to the agent before
+**Agents** → **Register Agent** takes the agent's ACP URL. Your server connects to the agent before
 it saves, to read its name and what it can do, and refuses the save if the agent can't be reached, if
 it isn't an ACP agent, or if it asks for a sign-in. Agents behind a sign-in aren't supported.
 
@@ -113,19 +113,19 @@ them, and what a member already set up keeps working.
 | Allow personal agents      | Agents, the gear button | **New Agent**, in Settings and in the agent picker. `ALLOW_CUSTOM_AGENTS=false` hides it too |
 | Built-in Thunderbolt agent | Agents, the gear button | The built-in agent from the agent list. `DISABLE_BUILT_IN_AGENT=true` removes it too         |
 
-The built-in agent's switch carries your deployment's app name in place of "Thunderbolt" when you set
-one.
+The built-in agent's switch, and the sidebar section for its skills, connections and models, carry your
+deployment's app name in place of "Thunderbolt" when you set one.
 
 ## What members see
 
-| Where                                  | What appears                                                                                               |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Settings → Connections                 | Organization MCP servers, marked **Organization**. Members can't edit them or turn them off                |
-| Settings → Models                      | Company models in an **Organization** section, "Managed by your organization", read-only                   |
-| The model picker                       | Company models in an **Organization** group, above the member's own. Built-in models that are off are gone |
-| Settings → Skills                      | Organization skills under **From your organization**, read-only                                            |
-| The `/` menu                           | Organization skills with an **Organization** badge, for the built-in agent only                            |
-| Settings → Agents and the agent picker | The agents granted to the member's groups, labeled "Organization agent", read-only                         |
+| Where                                  | What appears                                                                                                                                             |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Settings → Connections                 | Organization MCP servers, marked **Organization**. Members can't edit them or turn them off                                                              |
+| Settings → Models                      | Organization models in an **Organization** section, "Managed by your organization", read-only                                                            |
+| The model picker                       | Organization models in an **Organization** group, above the member's own. Built-in models that are off are gone                                          |
+| Settings → Skills                      | Organization skills under **From your organization**, read-only                                                                                          |
+| The `/` menu                           | Organization skills with an **Organization** badge, for the built-in agent only                                                                          |
+| Settings → Agents and the agent picker | The agents granted to the member's groups, labeled "Organization agent", and your deployment's Haystack pipelines, labeled "Deployment agent". Read-only |
 
 A member's own skill with the same slug or name hides the organization's for that member. Provider
 connections and their keys never reach members' devices: members see only the models on them.

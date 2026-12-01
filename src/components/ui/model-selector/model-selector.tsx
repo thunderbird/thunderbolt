@@ -119,8 +119,6 @@ export const ModelSelector = ({
 
   const renderItem = (item: SearchableMenuItem<ModelItemData>, isSelected: boolean) => {
     const model = item.data?.model
-    // For an encryption-mismatch item the real blocker isn't a missing key, so
-    // suppress the missing-key hint (the item is simply shown greyed out).
     const showMissingKeyHint = model ? needsApiKey(model) : false
 
     const content = (

@@ -76,7 +76,9 @@ Thunderbolt.
 
 Some managed models are **confidential**: the request is encrypted for a hardware enclave that the
 app verifies before sending, so the server relaying it cannot read the conversation in either
-direction. A chat started on a confidential model stays on confidential models.
+direction. The protection covers each request sent to a confidential model. A chat can switch
+between confidential and standard models, and a standard model receives the conversation like any
+other request.
 
 ### Editing the built-in models
 

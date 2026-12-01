@@ -14,7 +14,7 @@ If an external agent is handling the conversation, the picker is hidden and noth
 
 Some models are marked **Private**. These run in a hardware enclave the app verifies before sending, so the server relaying the request cannot read it. The badge belongs to the model: you can switch any chat between private and ordinary models, and only the requests sent to a private model are protected this way. See [Models and providers](../customize.md#models).
 
-Moving a chat to another agent from the chat header needs no confirmation. That agent receives the conversation as it is, unencrypted.
+Moving a chat to another agent from the chat header needs no confirmation. That agent can read the history sent to it with your next message.
 
 Models that show their working display a collapsible **Thought for …** block above the answer. The reasoning is part of the saved message.
 

@@ -54,9 +54,9 @@ Entry is `src/chats/detail.tsx` → `useHydrateChatStore` → `createChatInstanc
    thread row, no messages, and no agent or model the user picked in them
    (`agentChosenByUser`). Once the agent is resolved, `resolveSessionModel`
    (`src/chats/resolve-session-model.ts`) checks the built-in agent's model
-   against the current model list. A model that was edited, lost its
-   credentials or was removed gives way to the first usable model, held in the
-   session only. When no model is usable, the model stays and the composer
+   against the current model list. An edited model that is still usable keeps
+   its id and picks up the edits. One that lost its credentials or was removed
+   gives way to the first usable model, held in the session only. When no model is usable, the model stays and the composer
    holds the send with a notice until the model list changes: `setModels`
    (hydration, including a return to an existing session, and adding a model)
    re-runs `resolveSessionModel` for every chat. Any chat can use any model,

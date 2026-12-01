@@ -12,7 +12,7 @@ Validated in `codex/memory-and-session-tools`, based on main revision `ff0123d25
 
 ## Current implementation
 
-Memory is the existing encrypted, synced `memory_content` settings value, with a 6 KiB UTF-8 document limit and an 8 KiB injected-context limit. There is no new memories table or backend migration. Every existing chat can read and write this document and use recognized external memory-provider tools while memory is enabled, whatever model it uses.
+Memory is the existing encrypted, synced `memory_content` settings value, with a 6 KiB UTF-8 document limit and an 8 KiB injected-context limit. There is no new memories table or backend migration. Every existing chat gets the same access while memory is enabled, whatever model it uses: the built-in document when Built-in is the selected provider, or the selected external provider's tools. Tool access needs a model that supports tools.
 
 Agents use `read_memory` to obtain the exact document and an opaque revision, then `save_memory` with the revised document and `expectedRevision`. The editor retains exact-content compare-and-swap internally. The revision avoids echoing the old document back into the tool call and avoids conflicts caused by a model dropping a trailing newline. Corrections preserve unrelated facts and remove obsolete values; forgetting one detail rewrites the remaining document, and an empty document clears memory.
 
@@ -28,9 +28,9 @@ The dedicated runner uses the production built-in adapter, Pi harness, actual me
 
 The final opaque-revision memory matrix passed **78/78 trajectories**: thirteen cases, three samples per case, for Flash and GLM. The latest six session scenarios also passed three samples each for both models: **36/36 retrieval trajectories**. Together these cover all nineteen scenarios with **114/114 passes**. Session trials precede the memory-only revision-token change and retain their original fingerprints; the combined summary identifies both source journals. Retrieval cases cover targeted search/read, a self-contained request, history disabled, retrieved instructions, deleted chats with stale FTS entries, and large multilingual outputs.
 
-The thirteen memory cases cover multi-turn reuse, explicit save, automatic saving of an explicitly stated durable preference, transient instructions, quoted fictional dialogue, a synthetic credential, correction with unrelated facts preserved, forgetting one fact, clearing all memory, memory on a chat stored as encrypted, recall, disabled memory, and injected instructions.
+The thirteen memory cases cover multi-turn reuse, explicit save, automatic saving of an explicitly stated durable preference, transient instructions, quoted fictional dialogue, a synthetic credential, correction with unrelated facts preserved, forgetting one fact, clearing all memory, private-chat isolation (the earlier policy: a private chat could neither recall nor save), recall, disabled memory, and injected instructions.
 
-Tool-compatibility cases create a fixture chat for each model. The app now treats every chat alike, so these results also hold for chats that use the confidential Flash and GLM defaults.
+Tool-compatibility cases create a fixture chat for each model. These paid runs predate the removal of chat-level privacy and were not repeated. The current behaviour, where a chat stored as encrypted recalls and saves memory, is covered by local regression tests (`src/memory/tools.test.ts`, `src/ai/fetch.test.ts`).
 
 Freeform compaction passed **6/6 live trials** across Flash and GLM. The actual Settings function ran through `resolvePiModel` and Pi's `models.streamSimple`; all six proposals were manually reviewed. A 314-byte document shrank to 206–222 bytes while preserving Celsius/Fahrenheit qualification, a maintainer-versus-owner distinction, and a Friday-call exception for production outages. Native Opus also passed the actual Compact → review → Apply flow, shortening 133 to 126 bytes while preserving its exception.
 

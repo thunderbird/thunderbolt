@@ -130,7 +130,7 @@ export const ExpandedEncrypted: Story = {
   parameters: {
     docs: {
       description: {
-        story: 'Expanded view of an encrypted chat thread (shows lock icon).',
+        story: 'Expanded view of a legacy encrypted chat thread, which renders like any other.',
       },
     },
   },

@@ -158,7 +158,7 @@ const advanceVersionMarker = async (
  *   When updating, the existing row's value is kept for each listed field and
  *   the stored `defaultHash` reflects that post-freeze state. Protects
  *   identity-critical columns whose values establish downstream contracts —
- *   e.g. `isConfidential` on models (encrypted threads bind to it at creation)
+ *   e.g. `isConfidential` on models (it selects the enclave route)
  *   and `provider` (routing). A server-shipped OTA payload cannot flip these
  *   on a bundle-known id; a new value ships under a fresh id. Only applies to
  *   updates — inserts use the default as-is.

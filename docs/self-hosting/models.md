@@ -103,7 +103,7 @@ Prompt tokens served from the provider's cache are priced by the nullable `cache
 
 The confidential models run inside a hardware enclave: an isolated, memory-encrypted part of a server that can prove which software it is running and that nobody, not even whoever operates the machine, can read what is inside. Before sending anything, the app checks that proof and then encrypts the request so that only that enclave can open it. Your server relays sealed bytes it cannot read, in either direction.
 
-In the app these models carry a **Private** badge. The badge describes the model, not the chat: users can switch any chat between confidential and standard models, and only the requests sent to a confidential model take the enclave path. Moving a chat to an agent other than the built-in one sends that agent the conversation unencrypted, with no confirmation.
+In the app these models carry a **Private** badge. The badge describes the model, not the chat: users can switch any chat between confidential and standard models, and only the requests sent to a confidential model take the enclave path. Moving a chat to an agent other than the built-in one needs no confirmation, and that agent can read the history sent to it.
 
 Message content is what the enclave path protects, in both directions, from your server, from the operators of the relay, and from the inference provider's own operators. The metadata around it stays visible: your server records the account, the model name, token counts and timing, which reveals who is talking to the model and the fact that the conversation happened.
 

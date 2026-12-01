@@ -19,6 +19,7 @@ const custom: OrgProviderConnection = {
   origin: 'admin',
   enabled: true,
   credential: { set: true, last4: 'WXYZ' },
+  config: {},
   createdAt: '2026-11-30T12:00:00.000Z',
   updatedAt: '2026-11-30T12:00:00.000Z',
 }

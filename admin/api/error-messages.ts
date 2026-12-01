@@ -83,6 +83,7 @@ export const adminErrorMessages: Record<AdminErrorCode, MessageDescriptor> = {
   ORG_AGENT_AUTH_REQUIRED: msg`This agent asks for a sign-in. Agents that need one aren't supported.`,
   ORG_AGENT_CHANGED: msg`Another admin changed this agent's URL meanwhile. The form now shows their version. Make your changes again.`,
   ORG_CONNECTION_NOT_FOUND: msg`This connection no longer exists.`,
+  ORG_CONNECTION_DEPLOYMENT: msg`Your deployment provides this connection. You can turn it off, but not remove it.`,
   ORG_MCP_SERVER_NOT_FOUND: msg`This MCP server no longer exists.`,
   ORG_SECRET_REQUIRED: msg`Enter an API key for this provider.`,
   ORG_MODEL_NOT_FOUND: msg`This model no longer exists.`,

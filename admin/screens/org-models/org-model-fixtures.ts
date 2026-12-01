@@ -15,6 +15,7 @@ export const teamConnection: OrgProviderConnection = {
   origin: 'admin',
   enabled: true,
   credential: { set: true, last4: 'WXYZ' },
+  config: {},
   createdAt: '2026-11-01T00:00:00.000Z',
   updatedAt: '2026-11-01T00:00:00.000Z',
 }

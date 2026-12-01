@@ -24,7 +24,7 @@ import {
   type OrgSecretChange,
   writeOrgSecretChange,
 } from './resource-secrets'
-import { deleteOrgSecret, readOrgSecretForUrl, toOrgSecretView } from './secrets'
+import { deleteOrgSecret, orgSecretViewColumns, readOrgSecretForUrl, toJoinedOrgSecretView } from './secrets'
 import { type OrgUpstreamDeps, testOrgMcpUpstream } from './upstream'
 import { isSameOrgUrl, validateOrgUrl } from './url'
 
@@ -74,14 +74,18 @@ const selectViews = (database: QueryableDatabase) =>
       enabled: orgMcpServer.enabled,
       createdAt: orgMcpServer.createdAt,
       updatedAt: orgMcpServer.updatedAt,
-      last4: orgSecret.last4,
+      ...orgSecretViewColumns,
     })
     .from(orgMcpServer)
     .leftJoin(orgSecret, eq(orgSecret.id, orgMcpServer.secretId))
 
-const toView = ({ last4, ...row }: { last4: string | null } & Omit<OrgMcpServerView, 'credential'>) => ({
+const toView = ({
+  last4,
+  keyLength,
+  ...row
+}: { last4: string | null; keyLength: number | null } & Omit<OrgMcpServerView, 'credential'>) => ({
   ...row,
-  credential: toOrgSecretView(last4 === null ? null : { last4 }),
+  credential: toJoinedOrgSecretView({ last4, keyLength }),
 })
 
 /** The org's live MCP servers by name. */

@@ -119,8 +119,10 @@ drops any credential the user sends and adds the org's stored key instead. Acces
 hostname, not the full URL, so a user's browsing is not written into your logs.
 
 > Tracing is the exception. With `OTEL_EXPORTER_OTLP_ENDPOINT` set, each request's headers are
-> recorded alongside the trace, and those headers carry the forwarded credential and the full
-> upstream URL. Drop the `http.request.header.*` attributes at your collector, or leave tracing off.
+> recorded alongside the trace. Your server strips request and response bodies, cookies, credential
+> headers (including every forwarded `X-Proxy-Passthrough-*` header but a few harmless ones) and
+> error messages before export, but the full upstream URL is still recorded (`x-proxy-target-url`,
+> `url.full`). Drop those attributes at your collector, or leave tracing off.
 
 A model server on the user's own machine, such as Ollama or LM Studio, is the exception: the app
 calls it directly, so the prompt and reply never cross your infrastructure. The rest of the turn

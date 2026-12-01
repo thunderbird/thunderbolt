@@ -16,9 +16,10 @@ const slideEasing = 'cubic-bezier(0.32, 0.72, 0, 1)'
  * the list smaller while the content slides in from the right. Fills the height
  * of its flex row; the caller styles/scrolls the `children`.
  *
- * `width` must be viewport-relative or fixed (vw/px/clamp), not a percentage —
- * the inner content div reuses it as a stable width while the outer collapses
- * to 0, and a percentage would resolve against the collapsed parent.
+ * `width` must be viewport-, container-relative or fixed (vw/cqw/px/clamp), not
+ * a percentage — the inner content div reuses it as a stable width while the
+ * outer collapses to 0, and a percentage would resolve against the collapsed
+ * parent.
  */
 export const SlideInPanel = ({
   open,

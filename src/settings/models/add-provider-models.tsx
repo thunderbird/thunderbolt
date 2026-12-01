@@ -11,12 +11,60 @@ import { FormFooter } from '@/components/ui/form-footer'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { getProviderDefinition } from '@/providers/registry'
-import { ProviderConnectionIcon } from '@/settings/connections/provider-connection-icon'
+import { providerTypes, type ProviderType } from '@/providers/types'
+import { type ConnectionProviderId, ProviderConnectionIcon } from '@/settings/connections/provider-connection-icon'
+import type { AvailableModel } from './model-catalog'
 import { ProviderModelOption } from './provider-model-option'
-import type { useAddProviderModels } from './use-add-provider-models'
+
+/** What the view reads. The member's `useAddProviderModels` returns it, and so does the admin's org hook. */
+export type AddProviderModelsState = {
+  connections: { id: string; name: string; provider: ConnectionProviderId }[]
+  connectionId: string
+  connection: { provider: ConnectionProviderId; connected: boolean } | undefined
+  isLoading: boolean
+  canLoad: boolean
+  manual: boolean
+  search: string
+  manualId: string
+  selected: string[]
+  visibleModels: AvailableModel[]
+  existingIds: Set<string>
+  modelsWithoutTools: string[]
+  isLoadingCatalog: boolean
+  catalogError: string | null
+  submitError: string | null
+  isPending: boolean
+  canSubmit: boolean
+  changeConnection: (id: string) => void
+  toggleModel: (id: string) => void
+  setSearch: (value: string) => void
+  setManual: (value: boolean) => void
+  setManualId: (value: string) => void
+  refresh: () => void
+  submit: () => void
+  onCancel: () => void
+}
+
+type AddProviderModelsProps = AddProviderModelsState & {
+  /** Where "Manage connections" goes. */
+  manageConnectionsTo?: string
+  /** The provider's name, which the connection search also matches. */
+  getProviderName?: (provider: ConnectionProviderId) => string
+}
+
+const isDeviceProvider = (provider: ConnectionProviderId): provider is ProviderType =>
+  (providerTypes as readonly string[]).includes(provider)
+
+/** The device registry's name for a provider; an org-only provider has none, so its id stands in. */
+const deviceProviderName = (provider: ConnectionProviderId) =>
+  isDeviceProvider(provider) ? getProviderDefinition(provider).name : provider
 
 /** Connection-first, searchable model selection without copying provider credentials. */
-export const AddProviderModels = (state: ReturnType<typeof useAddProviderModels>) => {
+export const AddProviderModels = ({
+  manageConnectionsTo = '/settings/connections',
+  getProviderName = deviceProviderName,
+  ...state
+}: AddProviderModelsProps) => {
   const { t } = useLingui()
   return (
     <form
@@ -35,7 +83,7 @@ export const AddProviderModels = (state: ReturnType<typeof useAddProviderModels>
           items={state.connections.map((connection) => ({
             id: connection.id,
             label: connection.name,
-            filterValue: getProviderDefinition(connection.provider).name,
+            filterValue: getProviderName(connection.provider),
             icon: <ProviderConnectionIcon provider={connection.provider} />,
           }))}
           value={state.connectionId}
@@ -47,7 +95,7 @@ export const AddProviderModels = (state: ReturnType<typeof useAddProviderModels>
           disabled={state.isPending}
         />
         <Link
-          to="/settings/connections"
+          to={manageConnectionsTo}
           onClick={state.onCancel}
           className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
         >

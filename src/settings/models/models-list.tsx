@@ -4,6 +4,7 @@
 
 import { Trans, useLingui } from '@lingui/react/macro'
 import { AlertTriangle, Cpu, Plus } from 'lucide-react'
+import type { ReactNode } from 'react'
 
 import { SettingsListBody, settingsListBodyRowsClass, SettingsSelectableRow } from '@/components/settings/settings-list'
 import { Button } from '@/components/ui/button'
@@ -16,18 +17,53 @@ import type { Model } from '@/types'
 import { useAppName } from '@/lib/branding-selectors'
 import { getProviderDisplay, ModelProviderIconTile } from './model-presentation'
 
+/** The fields of a model on this device, which the default icon, subtitle and key warning read. */
+type DeviceModelFields = Pick<Model, 'provider' | 'connectionName' | 'apiKey' | 'oauthProvider'>
+
+/**
+ * What a row reads. A model on this device carries its device fields; the admin's org models carry
+ * none and pass their own leading icon and subtitle.
+ */
+export type ModelsListRow = Pick<Model, 'id' | 'name' | 'model' | 'enabled' | 'isSystem' | 'isConfidential'> &
+  (DeviceModelFields | { [Field in keyof DeviceModelFields]?: undefined })
+
+const isDeviceRow = (row: ModelsListRow): row is ModelsListRow & DeviceModelFields => row.provider !== undefined
+
 type ModelsListProps = {
-  models: Model[]
+  models: ModelsListRow[]
   activeModelId: string | null
   onSelect: (modelId: string) => void
   onToggle: (modelId: string, enabled: boolean) => void
   onEdit: (modelId: string) => void
   onRemove: (modelId: string) => void
-  onAdd: () => void
+  /** Offers adding a model from the empty state; without it, the empty state has no button. */
+  onAdd?: () => void
+  /** The row's leading icon; the model's provider tile by default. */
+  renderLeading?: (row: ModelsListRow) => ReactNode
+  /** The row's subtitle; the model's provider by default. */
+  getSubtitle?: (row: ModelsListRow) => string
+  /** Whether a row warns that its API key is missing. */
+  showKeyWarning?: boolean
+  emptyDescription?: string
+  /** False while the rows are loading or failed to load, so no empty state shows. */
+  isLoaded?: boolean
 }
 
 /** Presentational list of configured models with enable toggles and the add affordance. */
-export const ModelsList = ({ models, activeModelId, onSelect, onToggle, onAdd, onEdit, onRemove }: ModelsListProps) => {
+export const ModelsList = ({
+  models,
+  activeModelId,
+  onSelect,
+  onToggle,
+  onAdd,
+  onEdit,
+  onRemove,
+  renderLeading,
+  getSubtitle,
+  showKeyWarning = true,
+  emptyDescription,
+  isLoaded = true,
+}: ModelsListProps) => {
   const { i18n, t } = useLingui()
   const appName = useAppName()
 
@@ -45,10 +81,12 @@ export const ModelsList = ({ models, activeModelId, onSelect, onToggle, onAdd, o
             onSelect={() => onSelect(model.id)}
             ariaLabel={t`Open ${modelName}`}
             isSelected={activeModelId === model.id}
-            leading={<ModelProviderIconTile model={model} />}
+            leading={
+              renderLeading ? renderLeading(model) : isDeviceRow(model) && <ModelProviderIconTile model={model} />
+            }
             title={
               <span className="flex min-w-0 items-center gap-2">
-                {needsApiKey(model) && (
+                {showKeyWarning && isDeviceRow(model) && needsApiKey(model) && (
                   <TooltipProvider>
                     <Tooltip>
                       <TooltipTrigger asChild>
@@ -66,7 +104,9 @@ export const ModelsList = ({ models, activeModelId, onSelect, onToggle, onAdd, o
                 {!!model.isConfidential && <PrivateBadge />}
               </span>
             }
-            subtitle={getProviderDisplay(i18n, model, appName)}
+            subtitle={
+              getSubtitle ? getSubtitle(model) : isDeviceRow(model) ? getProviderDisplay(i18n, model, appName) : ''
+            }
             trailing={
               <Switch
                 checked={isEnabled}
@@ -78,16 +118,18 @@ export const ModelsList = ({ models, activeModelId, onSelect, onToggle, onAdd, o
           />
         )
       })}
-      {models.length === 0 && (
+      {isLoaded && models.length === 0 && (
         <EmptyState
           icon={Cpu}
           title={t`No models configured`}
-          description={t`Get started by adding your first AI model.`}
+          description={emptyDescription ?? t`Get started by adding your first AI model.`}
           action={
-            <Button onClick={onAdd} variant="outline">
-              <Plus className="mr-2 size-4" />
-              <Trans>Add Model</Trans>
-            </Button>
+            onAdd && (
+              <Button onClick={onAdd} variant="outline">
+                <Plus className="mr-2 size-4" />
+                <Trans>Add Model</Trans>
+              </Button>
+            )
           }
         />
       )}

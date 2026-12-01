@@ -17,52 +17,14 @@ import { getProviderDefinition } from '@/providers/registry'
 import { createIdentityController } from '@/lib/identity-lifetime'
 import { useProxyFetchGetter } from '@/lib/proxy-fetch-context'
 import type { AvailableModel } from './model-catalog'
+import {
+  canAddProviderModels,
+  existingModelIdsOn,
+  initialPickerState,
+  pickProviderModels,
+  providerModelPickerReducer,
+} from './model-form-rules'
 import { getModelDisplayName } from './model-display-name'
-
-type PickerState = {
-  connectionId: string
-  selected: string[]
-  search: string
-  manualId: string
-  manual: boolean
-}
-const initialState: PickerState = {
-  connectionId: '',
-  selected: [],
-  search: '',
-  manualId: '',
-  manual: false,
-}
-type PickerAction =
-  | { type: 'connection'; id: string }
-  | { type: 'toggle'; id: string }
-  | { type: 'search'; value: string }
-  | { type: 'manual'; value: boolean }
-  | { type: 'manualId'; value: string }
-  | { type: 'reset' }
-
-/** Keeps catalog selections scoped to the connection that supplied them. */
-export const providerModelPickerReducer = (state: PickerState, action: PickerAction): PickerState => {
-  switch (action.type) {
-    case 'connection':
-      return { ...initialState, connectionId: action.id }
-    case 'toggle':
-      return {
-        ...state,
-        selected: state.selected.includes(action.id)
-          ? state.selected.filter((id) => id !== action.id)
-          : [...state.selected, action.id],
-      }
-    case 'search':
-      return { ...state, search: action.value }
-    case 'manual':
-      return { ...state, manual: action.value }
-    case 'manualId':
-      return { ...state, manualId: action.value }
-    case 'reset':
-      return initialState
-  }
-}
 
 /** Loads a connected provider's catalog and saves the selected models together. */
 export const useAddProviderModels = ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) => {
@@ -71,7 +33,7 @@ export const useAddProviderModels = ({ isOpen, onClose }: { isOpen: boolean; onC
   const { isProviderVisible } = useProviderVisibility()
   const getProxyFetch = useProxyFetchGetter()
   const queryClient = useQueryClient()
-  const [state, dispatch] = useReducer(providerModelPickerReducer, initialState)
+  const [state, dispatch] = useReducer(providerModelPickerReducer, initialPickerState)
   const toggleModel = useCallback((id: string) => dispatch({ type: 'toggle', id }), [])
   const pending = useRef<ReturnType<typeof createIdentityController> | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
@@ -97,18 +59,9 @@ export const useAddProviderModels = ({ isOpen, onClose }: { isOpen: boolean; onC
     retry: false,
   })
   const models = catalog.data ?? []
-  const existingIds = new Set(
-    savedModels.filter((model) => model.providerConnectionId === connection?.id).map((model) => model.model),
-  )
+  const existingIds = existingModelIdsOn(savedModels, connection?.id)
   const search = useDeferredValue(state.search.trim().toLocaleLowerCase())
-  const visibleModels = models.filter((model) =>
-    `${getModelDisplayName(model)} ${model.id}`.toLocaleLowerCase().includes(search),
-  )
-  const selectedModels: AvailableModel[] = state.manual
-    ? state.manualId.trim() && !existingIds.has(state.manualId.trim())
-      ? [{ id: state.manualId.trim() }]
-      : []
-    : models.filter((model) => state.selected.includes(model.id) && !existingIds.has(model.id))
+  const { visibleModels, selectedModels } = pickProviderModels({ picker: state, catalog: models, existingIds, search })
   const mutation = useMutation({
     mutationFn: async ({
       id,
@@ -146,11 +99,13 @@ export const useAddProviderModels = ({ isOpen, onClose }: { isOpen: boolean; onC
     dispatch({ type: 'reset' })
     mutation.reset()
   }
-  const canSubmit =
-    canLoad &&
-    selectedModels.length > 0 &&
-    !mutation.isPending &&
-    (state.manual || (!catalog.isFetching && !catalog.isError))
+  const canSubmit = canAddProviderModels({
+    canLoad,
+    selectedCount: selectedModels.length,
+    isPending: mutation.isPending,
+    manual: state.manual,
+    catalog,
+  })
   return {
     ...state,
     connections,

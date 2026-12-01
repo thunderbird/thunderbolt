@@ -8,3 +8,9 @@ export type ModalityCatalogRow = { architecture?: { input_modalities?: string[] 
 /** Read image support from `architecture.input_modalities`, leaving it unknown when absent. */
 export const catalogRowSupportsImages = (row: ModalityCatalogRow): boolean | undefined =>
   row.architecture?.input_modalities ? row.architecture.input_modalities.includes('image') : undefined
+
+/** The image support a catalog's answer means: `supported`, `unsupported`, or undefined when it doesn't say. */
+export const imageSupportFromCatalogRow = (
+  supportsImages: boolean | undefined,
+): 'supported' | 'unsupported' | undefined =>
+  supportsImages === undefined ? undefined : supportsImages ? 'supported' : 'unsupported'

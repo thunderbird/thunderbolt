@@ -14,6 +14,9 @@ updates:
     directory: /deploy/docker
     schedule:
       interval: weekly
+    # Wait a week before proposing a tag published in the last few days.
+    cooldown:
+      default-days: 7
     # chore(deps): satisfies the PR title linter and is skipped by git-cliff.
     commit-message:
       prefix: chore

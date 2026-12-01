@@ -27,6 +27,8 @@ import type { Integration } from './types'
 /** What a provider row reads: a device connection, or one whose data comes from elsewhere (the org's). */
 export type ConnectionsListProvider = Pick<ProviderConnection, 'id' | 'name' | 'enabled' | 'connected'> & {
   provider: ConnectionProviderId
+  /** False for a row that can only be turned off, which gets no Remove. Defaults to true. */
+  removable?: boolean
 }
 
 /** What a server row reads. */
@@ -335,7 +337,7 @@ export const ConnectionsList = ({
                     <ConnectionRow
                       contextMenu={{
                         onEdit: () => onEditProvider(provider.id),
-                        onRemove: () => onRemoveProvider(provider.id),
+                        onRemove: provider.removable === false ? undefined : () => onRemoveProvider(provider.id),
                       }}
                       title={provider.name}
                       leading={<ProviderConnectionIcon provider={provider.provider} />}

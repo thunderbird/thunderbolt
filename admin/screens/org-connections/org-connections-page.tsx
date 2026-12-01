@@ -109,6 +109,8 @@ export const OrgConnectionsPage = () => {
               enabled: connection.enabled ? 1 : 0,
               // No device session: a row dims only when it is off.
               connected: true,
+              // The deployment provides it: it can be turned off, never removed.
+              removable: connection.origin === 'admin',
             }))}
             areProvidersReady={providers.list.isSuccess}
             onToggleProvider={(id, enabled) => providers.toggle.mutate({ id, enabled })}

@@ -8,6 +8,7 @@ import { Elysia } from 'elysia'
 import { createOrgAgentAdminRoutes } from './agents-routes'
 import { createOrgCatalogModelAdminRoutes } from './catalog-models-routes'
 import { createOrgConnectionAdminRoutes } from './connections-routes'
+import { createOrgDeploymentAgentAdminRoutes } from './deployment-agents-routes'
 import { createOrgMcpServerAdminRoutes } from './mcp-servers-routes'
 import { createOrgModelAdminRoutes } from './models-routes'
 import { createOrgPolicyAdminRoutes } from './policies-routes'
@@ -28,3 +29,4 @@ export const createOrgAdminRoutes = (auth: Auth, database: typeof DbType, deps: 
     .use(createOrgCatalogModelAdminRoutes(auth, database))
     .use(createOrgSkillAdminRoutes(auth, database))
     .use(createOrgAgentAdminRoutes(auth, database))
+    .use(createOrgDeploymentAgentAdminRoutes(auth, database))

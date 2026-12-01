@@ -17,6 +17,17 @@ import { mcpServerItemId, newConnectionItemId } from './org-connection-ids'
 import { mcpTestFailureMessage } from './org-connection-test-copy'
 import { useOrgMcpServerForm } from './use-org-mcp-server-form'
 
+/** How members reach a server, by its key: its last 4, only that one is set when it is short, or none. */
+const KeyNotice = ({ credential }: { credential: OrgMcpServer['credential'] }) => {
+  if (!credential.set) {
+    return <Trans>No key. Members connect to this server directly.</Trans>
+  }
+  if (credential.last4 === null) {
+    return <Trans>Key set. Members reach this server through Thunderbolt.</Trans>
+  }
+  return <Trans>Key ending in ••••{credential.last4}. Members reach this server through Thunderbolt.</Trans>
+}
+
 /** A saved server: its status and tools from a test the server runs with the stored key. */
 const OrgMcpServerView = ({ page, server }: { page: ResourcePageState; server: OrgMcpServer }) => {
   const { i18n } = useLingui()
@@ -51,13 +62,7 @@ const OrgMcpServerView = ({ page, server }: { page: ResourcePageState; server: O
       onEdit={() => page.edit(itemId)}
       onDelete={() => page.patch({ removeId: itemId })}
       onClose={page.close}
-      notice={
-        server.credential.set ? (
-          <Trans>Key ending in ••••{server.credential.last4}. Members reach this server through Thunderbolt.</Trans>
-        ) : (
-          <Trans>No key. Members connect to this server directly.</Trans>
-        )
-      }
+      notice={<KeyNotice credential={server.credential} />}
     />
   )
 }

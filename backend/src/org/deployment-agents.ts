@@ -2,11 +2,14 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import type { QueryableDatabase } from '@/db/client'
+import { getSettings, isAgentAllowed } from '@/config/settings'
+import type { db as DbType, QueryableDatabase } from '@/db/client'
 import { orgAgent, orgProviderConnection } from '@/db/schema'
+import { insertAuditEvent } from '@/identity/audit/write'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
-import type { OrgDeploymentAgentConfig } from '@shared/org-agents'
-import { and, eq, isNull } from 'drizzle-orm'
+import type { OrgDeploymentAgent, OrgDeploymentAgentConfig } from '@shared/org-agents'
+import { and, asc, eq, isNull } from 'drizzle-orm'
+import { agentNotFound } from './agents'
 
 /*
  * The agents the deployment ships (Haystack pipelines), imported at startup keyed by their public slug.
@@ -14,7 +17,7 @@ import { and, eq, isNull } from 'drizzle-orm'
  */
 
 /** A deployment agent's row, joined to a live, enabled connection it runs on. */
-export const liveDeploymentAgentsWhere = () =>
+const liveDeploymentAgentsWhere = () =>
   and(
     eq(orgAgent.orgId, getCurrentOrganizationId()),
     eq(orgAgent.origin, 'deployment'),
@@ -36,3 +39,56 @@ export const findUsableDeploymentAgent = async (database: Pick<QueryableDatabase
     .where(and(eq(orgAgent.deploymentKey, slug), liveDeploymentAgentsWhere()))
   return row ? { id: row.id, config: row.config as OrgDeploymentAgentConfig } : null
 }
+
+const deploymentAgentWhere = (id?: string) =>
+  and(
+    eq(orgAgent.orgId, getCurrentOrganizationId()),
+    eq(orgAgent.origin, 'deployment'),
+    isNull(orgAgent.deletedAt),
+    id === undefined ? undefined : eq(orgAgent.id, id),
+  )
+
+const toDeploymentAgent = (row: Pick<typeof orgAgent.$inferSelect, 'id' | 'name' | 'description' | 'enabled'>) => ({
+  id: row.id,
+  name: row.name,
+  description: row.description,
+  enabled: row.enabled,
+  allowedByEnv: isAgentAllowed(getSettings(), row.id),
+})
+
+/** The deployment's live agents by name, each with its switch and whether `ENABLED_AGENTS` lets it through. */
+export const listDeploymentAgents = async (database: QueryableDatabase): Promise<OrgDeploymentAgent[]> => {
+  const rows = await database
+    .select()
+    .from(orgAgent)
+    .where(deploymentAgentWhere())
+    .orderBy(asc(orgAgent.name), asc(orgAgent.id))
+  return rows.map(toDeploymentAgent)
+}
+
+/**
+ * Turn a deployment agent on or off for every member. Any id but a live deployment agent's is a 404
+ * `ORG_AGENT_NOT_FOUND`; a change that changes nothing writes nothing.
+ */
+export const setDeploymentAgentEnabled = (
+  database: typeof DbType,
+  { id, enabled, actorId }: { id: string; enabled: boolean; actorId: string },
+): Promise<OrgDeploymentAgent> =>
+  database.transaction(async (tx) => {
+    const [row] = await tx.select().from(orgAgent).where(deploymentAgentWhere(id)).for('update')
+    if (!row) {
+      throw agentNotFound()
+    }
+    if (row.enabled === enabled) {
+      return toDeploymentAgent(row)
+    }
+    await tx.update(orgAgent).set({ enabled }).where(eq(orgAgent.id, id))
+    await insertAuditEvent(tx, {
+      action: 'org_agent.updated',
+      outcome: 'success',
+      actor: { type: 'user', id: actorId },
+      target: { type: 'org_agent', id },
+      changes: { enabled: { from: row.enabled, to: enabled } },
+    })
+    return toDeploymentAgent({ ...row, enabled })
+  })

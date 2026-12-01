@@ -8,7 +8,7 @@ import { focusManager } from '@tanstack/react-query'
 import '@testing-library/jest-dom'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test'
-import { createAdminTestHarness, type FakeRequest, flush } from '../../test-utils'
+import { createAdminTestHarness, type FakeReply, type FakeRequest, flush } from '../../test-utils'
 import { OrgConnectionsPage } from './org-connections-page'
 
 const timestamp = '2026-11-30T12:00:00.000Z'
@@ -279,5 +279,166 @@ describe('OrgConnectionsPage with keyed rows', () => {
     await flush()
     focusManager.setFocused(undefined)
     expect(harness.requests.filter(({ path }) => path === 'admin/org-mcp-servers/test')).toHaveLength(1)
+  })
+})
+
+describe('OrgConnectionsPage with deployment rows', () => {
+  beforeAll(setupTestDatabase)
+  afterAll(teardownTestDatabase)
+  afterEach(() => {
+    cleanup()
+  })
+
+  const anthropic: OrgProviderConnection = {
+    ...openAi,
+    id: 'conn-anthropic',
+    provider: 'anthropic',
+    name: 'Anthropic',
+    url: 'https://api.anthropic.com/',
+    origin: 'deployment',
+    // Under 12 characters: the API shows no last 4.
+    credential: { set: true, last4: null },
+  }
+  const haystack: OrgProviderConnection = {
+    ...openAi,
+    id: 'conn-haystack',
+    provider: 'haystack',
+    name: 'Haystack',
+    url: 'https://haystack.example.com/',
+    origin: 'deployment',
+    credential: { set: false },
+    config: { workspace: 'docs' },
+  }
+
+  /** A backend holding the two deployment rows and one pipeline; `pipelines` answers the pipelines list. */
+  const renderDeployment = async (
+    pipelines: () => FakeReply | Promise<FakeReply> = () => ({ body: { items: [hr] } }),
+  ) => {
+    const harness = createAdminTestHarness((request) => {
+      if (request.method === 'GET' && request.path === 'admin/org-connections') {
+        return { body: { items: [anthropic, haystack] } }
+      }
+      if (request.method === 'GET' && request.path === 'admin/org-mcp-servers') {
+        return { body: { items: [] } }
+      }
+      if (request.method === 'GET' && request.path === 'admin/deployment-agents') {
+        return pipelines()
+      }
+      if (request.path === 'admin/deployment-agents/hr-docs') {
+        return { body: { ...hr, ...(request.body as object) } }
+      }
+      if (request.path === 'admin/org-connections/conn-anthropic') {
+        return { body: anthropic }
+      }
+      return { body: { ok: true } }
+    })
+    render(<OrgConnectionsPage />, { wrapper: harness.wrapper })
+    await flush()
+    return harness
+  }
+  const hr = { id: 'hr-docs', name: 'HR Docs', description: null, enabled: true, allowedByEnv: false }
+
+  it('shows a deployment row as provided by the deployment, with "Key set" and no Remove to choose', async () => {
+    await renderDeployment()
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Open Anthropic' }))
+    expect(await screen.findByRole('menuitem', { name: 'Edit' })).toBeInTheDocument()
+    // The row menu shows what it can't do as disabled, as every settings row does.
+    expect(screen.getByRole('menuitem', { name: 'Remove' })).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    await flush()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Anthropic' }))
+    await flush()
+    expect(
+      screen.getByText('Provided by your deployment. Its environment variable is no longer read.'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Key set')).toBeInTheDocument()
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'More' }), { button: 0, ctrlKey: false })
+    expect(await screen.findByRole('menuitem', { name: 'Edit' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Remove' })).not.toBeInTheDocument()
+  })
+
+  it('edits a deployment row with a read-only name, sending only the typed key', async () => {
+    const harness = await renderDeployment()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Anthropic' }))
+    await flush()
+    await chooseMenuItem('Edit')
+    const name = screen.getByLabelText('Name')
+    expect(name).toHaveValue('Anthropic')
+    expect(name).toBeDisabled()
+    expect(screen.getByLabelText('Server URL')).toHaveValue('https://api.anthropic.com/')
+    fireEvent.change(screen.getByLabelText('API key'), { target: { value: key } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
+    await flush()
+    expect(writes(harness.requests)).toEqual([
+      expect.objectContaining({ method: 'PATCH', path: 'admin/org-connections/conn-anthropic', body: { apiKey: key } }),
+    ])
+  })
+
+  it("lists Haystack's pipelines with their switches and the workspace in its edit form", async () => {
+    const harness = await renderDeployment()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Haystack' }))
+    await flush()
+    expect(screen.getByText('Pipelines')).toBeInTheDocument()
+    expect(screen.getByText(/Hidden by the deployment's/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('switch', { name: 'HR Docs' }))
+    await flush()
+    expect(writes(harness.requests)).toEqual([
+      expect.objectContaining({ method: 'PATCH', path: 'admin/deployment-agents/hr-docs', body: { enabled: false } }),
+    ])
+    await chooseMenuItem('Edit')
+    expect(screen.getByLabelText('Workspace')).toHaveValue('docs')
+  })
+
+  it('lets a keyless Haystack row move to a new URL, with the key marked optional and not required', async () => {
+    await renderDeployment()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Haystack' }))
+    await flush()
+    await chooseMenuItem('Edit')
+    const keyInput = screen.getByLabelText('API key (optional)')
+    expect(keyInput).toHaveAttribute('placeholder', 'No key')
+    fireEvent.change(screen.getByLabelText('Server URL'), { target: { value: 'https://haystack2.example.com' } })
+    expect(keyInput).not.toHaveAttribute('required')
+    expect(screen.getByRole('button', { name: 'Save Changes' })).not.toHaveAttribute('disabled')
+  })
+
+  it('says where the deployment Tinfoil key goes, and shows no Pipelines for a Haystack row without any', async () => {
+    const tinfoil: OrgProviderConnection = { ...anthropic, id: 'conn-tinfoil', provider: 'tinfoil', name: 'Tinfoil' }
+    const harness = createAdminTestHarness((request) => {
+      if (request.method === 'GET' && request.path === 'admin/org-connections') {
+        return { body: { items: [tinfoil, haystack] } }
+      }
+      if (request.method === 'GET' && request.path === 'admin/deployment-agents') {
+        return { body: { items: [] } }
+      }
+      return { body: { items: [] } }
+    })
+    render(<OrgConnectionsPage />, { wrapper: harness.wrapper })
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Tinfoil' }))
+    await flush()
+    expect(
+      screen.getByText(
+        'Stored on the server and sent to this URL and to the Tinfoil enclave it assigns. Members never see it.',
+      ),
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Haystack' }))
+    await flush()
+    expect(
+      screen.getByText('Provided by your deployment. Its environment variable is no longer read.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Pipelines')).not.toBeInTheDocument()
+  })
+
+  it('renders no pipeline switch before the list arrives', async () => {
+    const pending = Promise.withResolvers<FakeReply>()
+    await renderDeployment(() => pending.promise)
+    fireEvent.click(screen.getByRole('button', { name: 'Open Haystack' }))
+    await flush()
+    expect(screen.queryByText('Pipelines')).not.toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name: 'HR Docs' })).not.toBeInTheDocument()
+    pending.resolve({ body: { items: [hr] } })
+    await flush()
+    expect(screen.getByRole('switch', { name: 'HR Docs' })).toBeChecked()
   })
 })

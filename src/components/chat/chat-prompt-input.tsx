@@ -5,7 +5,7 @@
 import { useConfigCapability } from '@/hooks/use-config-capability'
 import { agentAcceptsAttachments, isAgentAvailable as isAgentAvailable_default } from '@/acp/agent-availability'
 import { preloadAgentConnection } from '@/acp/adapter-cache'
-import { useCurrentChatSession } from '@/chats/chat-store'
+import { useChatStore, useCurrentChatSession } from '@/chats/chat-store'
 import { usePendingQuotes, usePendingQuotesStore } from '@/chats/pending-quotes-store'
 import { mergeIntoDraft, useConsumePendingPrompt } from '@/chats/pending-prompt-store'
 import { useCreateItem } from '@/components/create-item/context'
@@ -97,8 +97,10 @@ import { unshadowedOrgSkills } from '@/skills/org-skills'
 import { useAppName } from '@/lib/branding-selectors'
 import { selectConfigSettled, selectMinimalMode, useConfigStore } from '@/api/config-store'
 import { useBuiltInAgentIncluded } from '@/org/agent-policies'
-import { matchesThreadConfidentiality } from '@/settings/models/model-policy'
+import { isModelReady, matchesThreadConfidentiality } from '@/settings/models/model-policy'
+import { isOrgModelId } from '@shared/org-model-id'
 import { useModelNeedsSetup } from './use-model-needs-setup'
+import { usePersonalModelsAllowed } from '@/org/model-policies'
 import { ComposerAlert } from './composer-alert'
 import { ImageSupportNotice } from './image-support-notice'
 import { useImageSupportCheck as useImageSupportCheck_default } from './use-image-support-check'
@@ -446,6 +448,12 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
     // `resolveSessionModel` already swapped one in for the built-in.
     const noModelForThread = isBuiltInAgent(selectedAgent) && !matchesThreadConfidentiality(selectedModel, chatThread)
     const modelNeedsSetup = useModelNeedsSetup()
+    const personalModelsAllowed = usePersonalModelsAllowed()
+    const usableModelExists = useChatStore((state) =>
+      state.models.some((model) => isModelReady(model) && matchesThreadConfidentiality(model, chatThread)),
+    )
+    // Held on an org model that went away, while others are there: the member chooses one.
+    const heldOnGoneOrgModel = modelNeedsSetup && isOrgModelId(selectedModel.id) && usableModelExists
     // `useChatAutomation` holds back the unanswered last turn of a private chat
     // on a non-built-in agent. Say so, and hold a typed send too: it would carry
     // the private history to that agent unencrypted.
@@ -1131,7 +1139,17 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
                   <Trans>{agentName} can&apos;t take attachments. Remove the attached files to send.</Trans>
                 </ComposerAlert>
               )}
-              {modelNeedsSetup && (
+              {heldOnGoneOrgModel && (
+                <ComposerAlert key="org-model-gone" tone="info">
+                  <Trans>This model is no longer available. Choose another model to continue.</Trans>
+                </ComposerAlert>
+              )}
+              {modelNeedsSetup && !personalModelsAllowed && !usableModelExists && (
+                <ComposerAlert key="model-needs-admin" tone="info">
+                  <Trans>Your organization hasn&apos;t given you a model yet. Ask your admin.</Trans>
+                </ComposerAlert>
+              )}
+              {modelNeedsSetup && personalModelsAllowed && !heldOnGoneOrgModel && (
                 <ComposerAlert key="model-needs-setup" tone="info">
                   <Trans>
                     <button

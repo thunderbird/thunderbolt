@@ -60,6 +60,44 @@ describe('PdfSidebarViewer', () => {
   })
 })
 
+describe('Image preview in the side panel', () => {
+  afterEach(cleanup)
+  afterAll(() => mock.restore())
+
+  const renderAttachment = async (blob: Blob, fileName: string) => {
+    spyOn(attachmentStorage, 'getAttachment').mockResolvedValue({
+      id: 'local-image',
+      filename: fileName,
+      mimeType: blob.type,
+      size: blob.size,
+      createdAt: 0,
+      blob,
+    })
+    render(
+      <ContentViewProvider trackEvent={mock()}>
+        <LocalPdfSidebarViewer localFileId="local-image" fileName={fileName} />
+      </ContentViewProvider>,
+    )
+    for (let i = 0; i < 5; i++) {
+      await tick()
+    }
+  }
+
+  test('shows an attached image, named after the file', async () => {
+    await renderAttachment(new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }), 'sample.png')
+
+    expect(screen.getByRole('img', { name: 'sample.png' }).getAttribute('src')).toStartWith('blob:')
+    expect(screen.queryByText(/Preview not available/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Download' })).toBeEnabled()
+  })
+
+  test('shows an image by its type even when the name has no image extension', async () => {
+    await renderAttachment(new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' }), 'photo')
+
+    expect(screen.getByRole('img', { name: 'photo' })).toBeInTheDocument()
+  })
+})
+
 describe('DOCX preview in the side panel', () => {
   parseXmlWithXmlDom()
   let docx: Blob

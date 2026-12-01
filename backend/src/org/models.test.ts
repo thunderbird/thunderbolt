@@ -5,11 +5,12 @@
 import { auditEvent, orgModel, orgProviderConnection, user } from '@/db/schema'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { createTestDb } from '@/test-utils/db'
+import { seedDeploymentConnection } from '@/test-utils/deployment-connections'
 import type { DnsLookup } from '@/utils/url-validation'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { createOrgProviderConnection, deleteOrgProviderConnection, updateOrgProviderConnection } from './connections'
-import { createOrgModels, deleteOrgModel, listOrgModels, updateOrgModel } from './models'
+import { createOrgModels, deleteOrgModel, findOrgModelForCall, listOrgModels, updateOrgModel } from './models'
 
 const key = 'sk-test-org-models-0123'
 const actorId = 'admin-1'
@@ -181,6 +182,27 @@ describe('org models', () => {
       statusCode: 404,
       body: { code: 'ORG_MODEL_NOT_FOUND' },
     })
+  })
+
+  it('keeps org models off a deployment connection: refused at create, never listed and refused at inference', async () => {
+    const connectionId = await seedDeploymentConnection(db, { provider: 'anthropic', key })
+    expect(await thrown(() => add(connectionId, [{ model: 'claude-x', name: 'X' }]))).toMatchObject({
+      statusCode: 422,
+      body: { code: 'ORG_INVALID_REQUEST' },
+    })
+    // One written before the rule, straight to the table.
+    const [row] = await db
+      .insert(orgModel)
+      .values({
+        id: crypto.randomUUID(),
+        orgId: getCurrentOrganizationId(),
+        providerConnectionId: connectionId,
+        name: 'Ledgerless',
+        model: 'claude-x',
+      })
+      .returning()
+    expect(await listOrgModels(db)).toEqual([])
+    expect(await findOrgModelForCall(db, row.id)).toEqual({ state: 'deleted' })
   })
 
   it('never shows or changes a deployment row', async () => {

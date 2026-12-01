@@ -58,13 +58,17 @@ const connectionDisabled = () =>
 
 const wireProviders = Object.keys(orgModelWires) as (keyof typeof orgModelWires)[]
 
-/** The current org's live admin models on a live connection whose provider has a wire. */
+/**
+ * The current org's live admin models on a live admin connection whose provider has a wire. A deployment
+ * connection runs the built-in models, metered by the ledger, so it never runs an org model.
+ */
 const liveAdminModels = () =>
   and(
     eq(orgModel.orgId, getCurrentOrganizationId()),
     eq(orgModel.origin, 'admin'),
     isNull(orgModel.deletedAt),
     isNull(orgProviderConnection.deletedAt),
+    eq(orgProviderConnection.origin, 'admin'),
     inArray(orgProviderConnection.provider, wireProviders),
   )
 
@@ -111,11 +115,12 @@ const getOrgModel = async (database: QueryableDatabase, id: string): Promise<Org
 
 /**
  * The live connection `id` in this org, for a model: missing or removed is a 404, and a provider
- * with no wire a 422. In a transaction, `forUpdate` locks it until the transaction ends.
+ * with no wire, or a deployment connection, a 422. In a transaction, `forUpdate` locks it until the
+ * transaction ends.
  */
 const findModelConnection = async (database: QueryableDatabase, id: string, options: { forUpdate?: boolean } = {}) => {
   const row = await findConnection(database, id, options)
-  if (!isOrgCreatableProvider(row.provider)) {
+  if (!isOrgCreatableProvider(row.provider) || row.origin !== 'admin') {
     throw orgInvalidRequest()
   }
   return { ...row, provider: row.provider }

@@ -25,11 +25,13 @@ describe('useOrgAddModels', () => {
     cleanup()
   })
 
-  it('offers only live, enabled connections that can hold a model, each connected', async () => {
+  it('offers only live, enabled admin connections that can hold a model, each connected', async () => {
     const connections: OrgProviderConnection[] = [
       teamConnection,
       { ...teamConnection, id: 'off', name: 'Off', enabled: false },
       { ...teamConnection, id: 'exa', name: 'Exa', provider: 'exa', origin: 'deployment' },
+      // The deployment's Anthropic has a wire, but runs only the built-in models.
+      { ...teamConnection, id: 'anthropic', name: 'Anthropic', provider: 'anthropic', origin: 'deployment' },
     ]
     const { result } = renderPicker(modelBackend(undefined, { connections }))
     await flush()

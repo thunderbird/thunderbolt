@@ -17,7 +17,7 @@ type Step = {
 type Workflow = {
   on: { workflow_call: { inputs: object }; workflow_dispatch: { inputs: object } }
   env?: { RELEASE_TAG?: string }
-  jobs: { [name: string]: { needs?: string | string[]; with?: { tag?: string }; steps?: Step[] } }
+  jobs: { [name: string]: { uses?: string; needs?: string | string[]; with?: { tag?: string }; steps?: Step[] } }
 }
 
 /** Parses a workflow file from `.github/workflows/`. */
@@ -71,6 +71,13 @@ describe('release tag wiring', () => {
     expect(publish?.run).toContain('--latest="$LATEST"')
     expect(publish?.env?.LATEST).toBe("${{ inputs.latest && !endsWith(env.RELEASE_TAG, '-rc') }}")
   })
+})
+
+// A green night used to ship to every desktop user; releases are dispatched by hand now (THU-1126).
+it('the nightly pipeline runs E2E without releasing', () => {
+  const callees = Object.values(loadWorkflow('nightly-pipeline.yml').jobs).map((job) => job.uses)
+  expect(callees).toContain('./.github/workflows/nightly.yml')
+  expect(callees.filter((uses) => uses && /release|version-bump/.test(uses))).toEqual([])
 })
 
 it('preview marketing builds never send contact inquiries to the AI backend', () => {

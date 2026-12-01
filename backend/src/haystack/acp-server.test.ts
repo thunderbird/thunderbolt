@@ -20,20 +20,16 @@
  *  - Cancellation aborts both the upstream stream and the prompt response.
  */
 
-import type { Settings } from '@/config/settings'
 import { AGENT_METHODS, PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
 import { describe, expect, it } from 'bun:test'
-import { HaystackAcpServer } from './acp-server'
+import { HaystackAcpServer, type HaystackUpstream } from './acp-server'
 
-const buildSettings = (overrides: Partial<Settings> = {}): Settings =>
-  ({
-    haystackBaseUrl: 'https://haystack.test',
-    haystackApiKey: 'test-key',
-    haystackWorkspace: 'ws-test',
-    haystackPipelines: '',
-    logLevel: 'INFO',
-    ...overrides,
-  }) as Settings
+const buildUpstream = (overrides: Partial<HaystackUpstream> = {}): HaystackUpstream => ({
+  baseUrl: 'https://haystack.test/',
+  apiKey: 'test-key',
+  workspace: 'ws-test',
+  ...overrides,
+})
 
 /** Encode events as Deepset SSE frames and wrap them in a Response body. */
 const sseResponse = (frames: Array<Record<string, unknown> | '[DONE]'>): Response => {
@@ -70,7 +66,7 @@ const buildServer = (opts: {
   pipelineId?: string
   pipelineName?: string
   supportsFiles?: boolean
-  settings?: Partial<Settings>
+  upstreamConnection?: Partial<HaystackUpstream>
   persistentSearchSessions?: Map<string, string>
 }) => {
   const sent: string[] = []
@@ -110,7 +106,7 @@ const buildServer = (opts: {
     pipelineId: opts.pipelineId ?? 'pipe-uuid-1',
     pipelineName: opts.pipelineName ?? 'pipe-slug-1',
     supportsFiles: opts.supportsFiles,
-    settings: buildSettings(opts.settings),
+    upstream: buildUpstream(opts.upstreamConnection),
     deps: {
       fetchFn: wrappedFetch,
       generateSessionId: idQueue.length > 0 ? () => idQueue.shift() ?? crypto.randomUUID() : undefined,

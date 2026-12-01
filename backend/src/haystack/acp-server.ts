@@ -2,7 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import type { Settings } from '@/config/settings'
 import { isBoundedWsJson } from '@/utils/ws-message'
 import {
   AGENT_METHODS,
@@ -167,9 +166,17 @@ export type HaystackAcpServerOptions = {
    * of `search_sessions` + `chat-stream`. Defaults to false.
    */
   supportsFiles?: boolean
-  settings: Settings
+  /** The Haystack connection the socket opened with. A key changed later applies to the next socket. */
+  upstream: HaystackUpstream
   deps?: HaystackAcpDeps
 }
+
+/** Where the deployment's Haystack lives: its stored URL, workspace and optional key. */
+export type HaystackUpstream = { baseUrl: string; workspace: string; apiKey: string | null }
+
+/** The workspace's API root on the upstream, from its stored base URL. */
+export const haystackWorkspaceUrl = ({ baseUrl, workspace }: Pick<HaystackUpstream, 'baseUrl' | 'workspace'>) =>
+  `${baseUrl.replace(/\/+$/, '')}/api/v1/workspaces/${workspace}`
 
 /**
  * Per-connection ACP server. The Elysia ws handler creates one of these on
@@ -204,7 +211,7 @@ export class HaystackAcpServer {
   private readonly pipelineId: string
   private readonly pipelineName: string
   private readonly supportsFiles: boolean
-  private readonly settings: Settings
+  private readonly upstream: HaystackUpstream
   private readonly fetchFn: typeof fetch
   private readonly generateSessionId: () => string
   private readonly retryBaseDelayMs: number
@@ -216,7 +223,7 @@ export class HaystackAcpServer {
     this.pipelineId = opts.pipelineId
     this.pipelineName = opts.pipelineName
     this.supportsFiles = opts.supportsFiles ?? false
-    this.settings = opts.settings
+    this.upstream = opts.upstream
     this.fetchFn = opts.deps?.fetchFn ?? globalThis.fetch
     this.generateSessionId = opts.deps?.generateSessionId ?? (() => crypto.randomUUID())
     this.retryBaseDelayMs = opts.deps?.retryBaseDelayMs ?? defaultRetryBaseDelayMs
@@ -719,12 +726,11 @@ export class HaystackAcpServer {
   }
 
   private workspaceBaseUrl(): string {
-    const base = this.settings.haystackBaseUrl.replace(/\/$/, '')
-    return `${base}/api/v1/workspaces/${this.settings.haystackWorkspace}`
+    return haystackWorkspaceUrl(this.upstream)
   }
 
   private authHeaders(): Record<string, string> {
-    return this.settings.haystackApiKey ? { authorization: `Bearer ${this.settings.haystackApiKey}` } : {}
+    return this.upstream.apiKey ? { authorization: `Bearer ${this.upstream.apiKey}` } : {}
   }
 
   private jsonHeaders(): Record<string, string> {

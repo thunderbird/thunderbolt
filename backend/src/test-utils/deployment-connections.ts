@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { QueryableDatabase } from '@/db/client'
-import { orgProviderConnection, orgSecret } from '@/db/schema'
+import { orgAgent, orgProviderConnection, orgSecret } from '@/db/schema'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import type {
   DeploymentConnection,
@@ -95,4 +95,29 @@ export const seedDeploymentConnection = async (
     enabled,
   })
   return id
+}
+
+/** Seed a Haystack pipeline as the startup import writes one: an `org_agent` keyed and named by its slug. */
+export const seedDeploymentAgent = async (
+  database: QueryableDatabase,
+  {
+    slug,
+    connectionId,
+    name = slug,
+    enabled = true,
+    files = false,
+  }: { slug: string; connectionId: string; name?: string; enabled?: boolean; files?: boolean },
+) => {
+  await database.insert(orgAgent).values({
+    id: slug,
+    orgId: getCurrentOrganizationId(),
+    name,
+    url: null,
+    category: 'extensible',
+    providerConnectionId: connectionId,
+    origin: 'deployment',
+    deploymentKey: slug,
+    config: { pipelineName: `${slug}-pipeline`, pipelineId: `${slug}-uuid`, supportedContent: { text: true, files } },
+    enabled,
+  })
 }

@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { QueryableDatabase } from '@/db/client'
 import { createHaystackRoutes } from '@/haystack/routes'
 import { createUniversalProxyWsRoutes } from '@/proxy/ws'
 import { mockAuth } from '@/test-utils/mock-auth'
@@ -10,6 +11,9 @@ import { describe, expect, it, mock, spyOn } from 'bun:test'
 import { createWSMessageParser } from 'elysia/ws'
 import { encodeWsBearer } from '@shared/ws-bearer'
 import { isBoundedWsJson } from './ws-message'
+
+/** These cases drive the message handler only, which never reads the database. */
+const unusedDatabase = {} as QueryableDatabase
 
 /** A session guard that always passes, as the open handler installs once the bearer check succeeds. */
 const validGuard = { check: async () => true, stop: () => {} }
@@ -24,7 +28,7 @@ describe('WebSocket JSON serialization boundary', () => {
     const plugin =
       kind === 'proxy'
         ? createUniversalProxyWsRoutes({ auth: mockAuth })
-        : createHaystackRoutes(createTestSettings(), mockAuth)
+        : createHaystackRoutes({ settings: createTestSettings(), auth: mockAuth, database: unusedDatabase })
     const forwarded: unknown[] = []
     const state = {
       upstream: ready ? { send: (payload: unknown) => forwarded.push(payload), close: () => {} } : null,
@@ -81,7 +85,7 @@ describe('WebSocket JSON serialization boundary', () => {
     [false, new Uint8Array([0, 1, 255]).buffer],
     [true, new Uint8Array([0, 1, 255]).buffer],
   ] as const)('rejects Haystack binary before serialization (ready: %s, binary: %s)', async (ready, binary) => {
-    const plugin = createHaystackRoutes(createTestSettings(), mockAuth)
+    const plugin = createHaystackRoutes({ settings: createTestSettings(), auth: mockAuth, database: unusedDatabase })
     const forwarded: string[] = []
     const state = {
       server: ready
@@ -125,7 +129,7 @@ describe('WebSocket JSON serialization boundary', () => {
     const plugin =
       kind === 'proxy'
         ? createUniversalProxyWsRoutes({ auth: mockAuth })
-        : createHaystackRoutes(createTestSettings(), mockAuth)
+        : createHaystackRoutes({ settings: createTestSettings(), auth: mockAuth, database: unusedDatabase })
     const state = { upstream: null, upstreamReady: false, server: null, pending: [], pendingBytes: 0, closing: false }
     const ws = { data: { relay: state, __haystack: state }, close: mock((_code?: number, _reason?: string) => {}) }
     const handlers = plugin.routes.find((route) => route.method === 'WS')!.hooks.websocket as unknown as {
@@ -145,7 +149,7 @@ describe('WebSocket JSON serialization boundary', () => {
     const plugin =
       kind === 'proxy'
         ? createUniversalProxyWsRoutes({ auth: mockAuth })
-        : createHaystackRoutes(createTestSettings(), mockAuth)
+        : createHaystackRoutes({ settings: createTestSettings(), auth: mockAuth, database: unusedDatabase })
     const state = { upstream: null, upstreamReady: false, server: null, pending: [], pendingBytes: 0, closing: false }
     const ws = { data: { relay: state, __haystack: state }, close: mock((_code?: number, _reason?: string) => {}) }
     const handlers = plugin.routes.find((route) => route.method === 'WS')!.hooks.websocket as unknown as {
@@ -175,7 +179,7 @@ describe('WebSocket JSON serialization boundary', () => {
     const plugin =
       kind === 'proxy'
         ? createUniversalProxyWsRoutes({ auth: mockAuth })
-        : createHaystackRoutes(createTestSettings(), mockAuth)
+        : createHaystackRoutes({ settings: createTestSettings(), auth: mockAuth, database: unusedDatabase })
     const ws = {
       data: {
         request: new Request('http://localhost/ws', {

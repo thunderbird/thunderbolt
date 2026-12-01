@@ -399,6 +399,3 @@ export const findOrgModelForCall = async (database: QueryableDatabase, id: strin
   }
   return { state: 'ready', wire, model: row.model, url: row.url, secretId: row.secretId }
 }
-
-/** The catalog slugs the admin turned off, for every caller, anonymous ones included. Empty until the catalog switches land. */
-export const listDisabledCatalogModels = async (_database: QueryableDatabase): Promise<string[]> => []

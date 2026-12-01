@@ -15,10 +15,15 @@ import { createInvitation } from '../invitations/invitations'
 import {
   createOrgProviderConnection,
   deleteOrgProviderConnection,
+  listOrgProviderConnections,
   updateOrgProviderConnection,
 } from '@/org/connections'
 import { createOrgMcpServer, deleteOrgMcpServer, updateOrgMcpServer } from '@/org/mcp-servers'
 import { createOrgModels, deleteOrgModel, updateOrgModel } from '@/org/models'
+import { setCatalogModelEnabled } from '@/org/catalog-models'
+import { importDeploymentProviders } from '@/org/deployment-import'
+import { createTestSettings } from '@/test-utils/settings'
+import { defaultModelOpus55 } from '@shared/defaults/models'
 import { createScimConnection, retireScimConnection, rotateScimCredential } from '../scim/connections'
 
 /**
@@ -179,6 +184,29 @@ describe('audit events hold no secrets', () => {
     const written = rows.filter((row) => row.action.startsWith('org_model.')).map((row) => JSON.stringify(row))
     for (const value of [secret, 'GH78', url, 'tenant-path']) {
       expect(written.filter((row) => row.includes(value))).toEqual([])
+    }
+  })
+
+  it('keeps no deployment key, nor its last 4, on the import, connection and catalog switch events', async () => {
+    const [{ id: actorId }] = await harness.db.select({ id: user.id }).from(user).where(eq(user.email, harness.email))
+    const keys = ['sk-test-deployment-env-key-IJ90', 'sk-test-deployment-rotated-KL12']
+    const quiet = { warn: () => {}, error: () => {} }
+    await importDeploymentProviders(harness.db, createTestSettings({ anthropicApiKey: keys[0] }), quiet, {})
+    const [connection] = await listOrgProviderConnections(harness.db)
+    await updateOrgProviderConnection(harness.db, { id: connection.id, apiKey: keys[1], actorId })
+    await deleteOrgProviderConnection(harness.db, { id: connection.id, actorId }).catch(() => undefined)
+    await setCatalogModelEnabled(harness.db, { slug: defaultModelOpus55.model, enabled: false, actorId })
+
+    const rows = await harness.db.select().from(auditEvent)
+    const recorded = (action: string, outcome: string) =>
+      rows.filter((row) => row.action === action && row.outcome === outcome).length
+    expect(recorded('org_connection.imported', 'success')).toBe(1)
+    expect(recorded('org_connection.updated', 'success')).toBe(1)
+    expect(recorded('org_connection.deleted', 'denied')).toBe(1)
+    expect(recorded('org_model.updated', 'success')).toBe(1)
+    const written = rows.map((row) => JSON.stringify(row))
+    for (const secret of [...keys, 'IJ90', 'KL12']) {
+      expect(written.filter((row) => row.includes(secret))).toEqual([])
     }
   })
 })

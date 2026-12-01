@@ -36,6 +36,9 @@ const maxModelIdLength = 255
 
 const errorResponse = (status: number, code: OrgModelErrorCode) => Response.json({ error: { code } }, { status })
 
+/** A 404 `ORG_MODEL_UNAVAILABLE`, which the app reads as a model it can no longer use. */
+export const modelUnavailableResponse = () => errorResponse(404, 'ORG_MODEL_UNAVAILABLE')
+
 /**
  * The response for a failed upstream call. The provider's status never passes through: a 401 would
  * read as the member's own session ending, and a 426 as this app needing an update. A request the
@@ -152,7 +155,7 @@ export const createOrgInference = ({
   ...deps
 }: OrgInferenceOptions) => {
   const recordDenial = createOrgResourceDenialRecorder(database)
-  const unavailable = () => ({ refusal: errorResponse(404, 'ORG_MODEL_UNAVAILABLE') })
+  const unavailable = () => ({ refusal: modelUnavailableResponse() })
 
   const deny = async (user: OrgInferenceUser, modelId: string, reason: OrgResourceDenialReason) => {
     await recordDenial({ actor: user, target: { type: 'org_model', id: modelId }, reason })

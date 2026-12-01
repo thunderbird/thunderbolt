@@ -6,6 +6,7 @@ import type { Auth } from '@/auth/auth'
 import type { db as DbType } from '@/db/client'
 import { Elysia } from 'elysia'
 import { createOrgAgentAdminRoutes } from './agents-routes'
+import { createOrgCatalogModelAdminRoutes } from './catalog-models-routes'
 import { createOrgConnectionAdminRoutes } from './connections-routes'
 import { createOrgMcpServerAdminRoutes } from './mcp-servers-routes'
 import { createOrgMemberRoutes } from './member-routes'
@@ -25,6 +26,7 @@ export const createOrgRoutes = (auth: Auth, database: typeof DbType, deps: OrgUp
     .use(createOrgConnectionAdminRoutes(auth, database, deps))
     .use(createOrgMcpServerAdminRoutes(auth, database, deps))
     .use(createOrgModelAdminRoutes(auth, database, deps))
+    .use(createOrgCatalogModelAdminRoutes(auth, database))
     .use(createOrgSkillAdminRoutes(auth, database))
     .use(createOrgAgentAdminRoutes(auth, database))
     .use(createOrgMemberRoutes(auth, database))

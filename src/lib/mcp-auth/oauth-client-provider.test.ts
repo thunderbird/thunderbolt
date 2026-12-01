@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { getMcpServerCredentials, setMcpServerCredentials } from '@/dal/mcp-secrets'
+import { mcpServersTable } from '@/db/tables'
 import { getDb } from '@/db/database'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
@@ -11,10 +12,12 @@ import { setMcpOAuthState } from './mcp-oauth-state'
 
 const origin = 'https://app.example.com'
 const serverId = 'server-1'
+const serverUrl = 'https://mcp.example.com/mcp/'
 
-const makeProvider = (isBackendConnected: boolean) =>
+const makeProvider = (isBackendConnected: boolean, url = serverUrl) =>
   createMcpOAuthClientProvider({
     serverId,
+    serverUrl: url,
     db: getDb(),
     origin,
     isBackendConnected: () => isBackendConnected,
@@ -31,6 +34,7 @@ afterAll(async () => {
 describe('McpOAuthClientProvider', () => {
   beforeEach(async () => {
     await resetTestDatabase()
+    await getDb().insert(mcpServersTable).values({ id: serverId, name: 'MCP', url: serverUrl })
     localStorage.clear()
   })
 
@@ -50,6 +54,7 @@ describe('McpOAuthClientProvider', () => {
     it('uses an injected redirect URI (e.g. the desktop loopback) for both redirectUrl and redirect_uris', () => {
       const provider = createMcpOAuthClientProvider({
         serverId,
+        serverUrl,
         db: getDb(),
         origin,
         redirectUri: 'http://localhost:17421',
@@ -60,7 +65,7 @@ describe('McpOAuthClientProvider', () => {
     })
   })
 
-  describe('clientMetadataUrl (CIMD disabled in PR 1 — DCR everywhere)', () => {
+  describe('clientMetadataUrl (CIMD disabled)', () => {
     it('returns undefined when backend-connected (CIMD not yet hosted)', () => {
       expect(makeProvider(true).clientMetadataUrl).toBeUndefined()
     })
@@ -90,12 +95,14 @@ describe('McpOAuthClientProvider', () => {
       if (stored?.type !== 'oauth') {
         throw new Error('expected oauth credentials')
       }
+      expect(stored.approvedUrl).toBe(serverUrl)
       expect(stored.access_token).toBe('access-1')
       expect(stored.refresh_token).toBe('refresh-1')
       expect(stored.scope).toBe('read write')
       expect(stored.expires_at).toBeGreaterThan(Date.now())
 
-      const tokens = await provider.tokens()
+      expect(await makeProvider(true, 'https://other.example/mcp').tokens()).toBeUndefined()
+      const tokens = await makeProvider(true).tokens()
       expect(tokens?.access_token).toBe('access-1')
       expect(tokens?.refresh_token).toBe('refresh-1')
       expect(tokens?.scope).toBe('read write')
@@ -119,6 +126,8 @@ describe('McpOAuthClientProvider', () => {
 
     it('enriches a fresh token blob with the AS binding from the in-flight handshake', async () => {
       setMcpOAuthState({
+        serverId,
+        serverUrl,
         issuer: 'https://auth.example.com',
         metadata: JSON.stringify({ token_endpoint: 'https://auth.example.com/token' }),
         clientInfo: JSON.stringify({ client_id: 'handshake-client' }),
@@ -135,20 +144,31 @@ describe('McpOAuthClientProvider', () => {
       expect(stored.clientId).toBe('handshake-client')
     })
 
-    it('fails soft, leaving binding fields undefined when no handshake is present', async () => {
-      await makeProvider(true).saveTokens({ access_token: 'access-1', token_type: 'Bearer' })
+    it.each([null, { serverId: 'other', serverUrl }, { serverId, serverUrl: 'https://other.example/mcp' }])(
+      'omits registration details without a matching handshake (%j)',
+      async (pending) => {
+        if (pending) {
+          setMcpOAuthState({
+            ...pending,
+            issuer: 'https://other.example',
+            clientInfo: JSON.stringify({ client_id: 'other-client', client_secret: 'other-secret' }),
+          })
+        }
+        await makeProvider(true).saveTokens({ access_token: 'access-1', token_type: 'Bearer' })
 
-      const stored = await getMcpServerCredentials(getDb(), serverId)
-      if (stored?.type !== 'oauth') {
-        throw new Error('expected oauth credentials')
-      }
-      expect(stored.issuer).toBeUndefined()
-      expect(stored.tokenEndpoint).toBeUndefined()
-      expect(stored.clientId).toBeUndefined()
-    })
+        const stored = await getMcpServerCredentials(getDb(), serverId)
+        if (stored?.type !== 'oauth') {
+          throw new Error('expected oauth credentials')
+        }
+        expect(stored.issuer).toBeUndefined()
+        expect(stored.tokenEndpoint).toBeUndefined()
+        expect(stored.clientId).toBeUndefined()
+        expect(stored.clientSecret).toBeUndefined()
+      },
+    )
 
     it('tolerates a handshake with null metadata (no token endpoint)', async () => {
-      setMcpOAuthState({ issuer: 'https://auth.example.com', metadata: null })
+      setMcpOAuthState({ serverId, serverUrl, issuer: 'https://auth.example.com', metadata: null })
 
       await makeProvider(true).saveTokens({ access_token: 'access-1', token_type: 'Bearer' })
 
@@ -166,6 +186,7 @@ describe('McpOAuthClientProvider', () => {
       await setMcpServerCredentials(getDb(), serverId, {
         type: 'oauth',
         access_token: 'a1',
+        approvedUrl: serverUrl,
         issuer: 'https://kept.example.com',
         tokenEndpoint: 'https://kept.example.com/token',
         clientId: 'kept-client',
@@ -190,9 +211,15 @@ describe('McpOAuthClientProvider', () => {
     })
 
     it('reads the client_id persisted with a completed authorization', async () => {
-      await setMcpServerCredentials(getDb(), serverId, { type: 'oauth', access_token: 'a1', clientId: 'dcr-client-1' })
+      await setMcpServerCredentials(getDb(), serverId, {
+        type: 'oauth',
+        approvedUrl: serverUrl,
+        access_token: 'a1',
+        clientId: 'dcr-client-1',
+      })
 
       expect((await makeProvider(true).clientInformation())?.client_id).toBe('dcr-client-1')
+      expect(await makeProvider(true, 'https://other.example/mcp').clientInformation()).toBeUndefined()
     })
   })
 

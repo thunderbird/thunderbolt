@@ -175,9 +175,8 @@ const renderOAuth = (overrides: Partial<UseMcpServerOAuthOptions> = {}) => {
 describe('useMcpServerOAuth ownership', () => {
   it('commits desktop credentials before reconnecting the same persisted connection', async () => {
     const credential = { type: 'oauth' as const, access_token: 'test-access', refresh_token: 'test-refresh' }
-    const reconnect = mock(async (id: string) => {
-      expect(await getMcpServerCredentials(getDb(), id)).toEqual(credential)
-    })
+    const serverUrl = 'https://mcp.mem0.ai/mcp/'
+    const reconnect = mock((id: string) => getMcpServerCredentials(getDb(), id))
     const { result } = renderOAuth({
       reconnectServer: reconnect,
       startMcpOAuthFlow: async (args) => {
@@ -190,13 +189,13 @@ describe('useMcpServerOAuth ownership', () => {
       expect(
         await result.current.startAddAndAuthorize({
           serverId: 'memory',
-          serverUrl: 'https://mcp.mem0.ai/mcp/',
-          createRow: () =>
-            createMcpServer(getDb(), { id: 'memory', name: 'Mem0', url: 'https://mcp.mem0.ai/mcp/', type: 'http' }),
+          serverUrl,
+          createRow: () => createMcpServer(getDb(), { id: 'memory', name: 'Mem0', url: serverUrl, type: 'http' }),
         }),
       ).toBe(true)
     })
     expect(reconnect).toHaveBeenCalledWith('memory')
+    expect(await reconnect.mock.results[0].value).toEqual({ ...credential, approvedUrl: serverUrl })
     expect(await getAllMcpServers(getDb())).toHaveLength(1)
   })
 

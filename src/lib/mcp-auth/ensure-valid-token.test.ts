@@ -175,7 +175,7 @@ describe('ensureValidMcpOAuthToken', () => {
     expect(token).toBe('new-token')
     expect(capturedAuthServer).toBe(issuer)
     expect(capturedRefreshToken).toBe('old-refresh')
-    // RFC 8707 resource = canonical MCP server URL.
+    // Older credentials use the server URL as their resource.
     expect(capturedResource).toBe(new URL(serverUrl).href)
 
     const stored = await getMcpServerCredentials(getDb(), serverId)
@@ -199,6 +199,7 @@ describe('ensureValidMcpOAuthToken', () => {
       const credentials = await seedRefreshSession()
       await setMcpServerCredentials(getDb(), serverId, {
         ...credentials,
+        approvedUrl: serverUrl + '#local',
         resource,
         clientSecret: 'fixture-secret',
         tokenEndpointAuthMethod: method,
@@ -215,6 +216,7 @@ describe('ensureValidMcpOAuthToken', () => {
       }
       expect(await ensureValidMcpOAuthToken(getDb(), serverId, serverUrl, neverCalledFetch, refresh)).toBe('refreshed')
       expect(await getMcpServerCredentials(getDb(), serverId)).toMatchObject({
+        approvedUrl: serverUrl,
         resource,
         clientSecret: 'fixture-secret',
         tokenEndpointAuthMethod: method,

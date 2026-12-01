@@ -45,7 +45,7 @@ export class McpOAuthNeedsReauthError extends Error {
  */
 const credentialRejectedCodes = new Set(['invalid_grant', 'invalid_request', 'invalid_client', 'unauthorized_client'])
 
-/** Builds the minimal AS metadata the SDK refresh path reads (token endpoint). */
+/** Supply the token endpoint and registered client authentication method for refresh. */
 const buildMetadata = (
   issuer: string,
   tokenEndpoint: string,
@@ -178,6 +178,7 @@ const resolveValidMcpOAuthToken = async (
 
   const credentials: McpServerCredentials = {
     ...cred,
+    approvedUrl: url,
     access_token: tokens.access_token,
     refresh_token: tokens.refresh_token ?? cred.refresh_token,
     expires_at: tokens.expires_in !== undefined ? Date.now() + tokens.expires_in * 1000 : undefined,

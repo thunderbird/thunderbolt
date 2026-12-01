@@ -61,10 +61,9 @@ export const parseMcpCredentialSummary = (row: McpCredentialSummaryRow): McpCred
 export type McpOAuthClientAuthMethod = 'none' | 'client_secret_post' | 'client_secret_basic'
 
 /**
- * Credential blob stored on-device for an MCP server. Forward-supports OAuth
- * token sets. `approvedUrl` is the server URL the credential was saved or
- * authorized for, and the only place it is sent. A blob without it (saved by
- * an older version) is sent nowhere until {@link bindUnboundMcpCredentials} runs.
+ * Local bearer or OAuth credentials for an MCP server. The client sends them only to
+ * `approvedUrl`. Older credentials become usable after {@link bindUnboundMcpCredentials}
+ * binds them to a destination.
  */
 export type McpServerCredentials = (
   | { type: 'bearer'; token: string }
@@ -205,11 +204,14 @@ export const saveMcpAuthorizationCredentials = async (
       .from(mcpServersTable)
       .where(and(eq(mcpServersTable.id, id), eq(mcpServersTable.url, url), isNull(mcpServersTable.deletedAt)))
       .get()
-    if (!server) {
+    if (
+      !server ||
+      (credentials.approvedUrl !== undefined && !isSameCredentialDestination(credentials.approvedUrl, url))
+    ) {
       throw new McpAuthorizationChangedError()
     }
     signal.throwIfAborted()
-    await setMcpServerCredentials(tx, id, credentials)
+    await setMcpServerCredentials(tx, id, { ...credentials, approvedUrl: url })
     signal.throwIfAborted()
   })
 }

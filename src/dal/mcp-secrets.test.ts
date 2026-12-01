@@ -42,6 +42,16 @@ describe('MCP Secrets DAL', () => {
     await db.insert(mcpServersTable).values({ id, name: 'Memory', url, type: 'http', enabled: 1 })
     await expect(saveMcpAuthorizationCredentials(db, id, url, credential, AbortSignal.abort())).rejects.toThrow()
     expect(await getMcpServerCredentials(db, id)).toBeNull()
+    await expect(
+      saveMcpAuthorizationCredentials(
+        db,
+        id,
+        url,
+        { ...credential, approvedUrl: 'https://other.example/mcp' },
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow('changed during authorization')
+    expect(await getMcpServerCredentials(db, id)).toBeNull()
     await db.update(mcpServersTable).set({ url: 'https://mcp.supermemory.ai/mcp' }).where(eq(mcpServersTable.id, id))
     await expect(
       saveMcpAuthorizationCredentials(db, id, url, credential, new AbortController().signal),

@@ -36,14 +36,7 @@ const mobileRedirectUri = 'https://app.thunderbolt.io/oauth/callback'
 /** Web OAuth callback route registered in `src/app.tsx`. */
 const webCallbackPath = '/oauth/callback'
 
-/**
- * Guards the pre-handshake desktop loopback window. The handshake-based
- * single-flight guard only covers the period after the handshake is written, but
- * the desktop flow starts the loopback server (and discovers/registers) before
- * that — this prevents a second desktop Authorize from starting a competing
- * loopback server in that window. Mirrors `loopbackActiveRef` in
- * `use-oauth-connect.ts`.
- */
+/** Reserve the desktop flow while the loopback server starts and before the handshake is saved. */
 let desktopLoopbackInProgress = false
 
 /** SDK auth helpers, injectable for tests. */
@@ -269,13 +262,13 @@ const prepareAuthorization = async (
   const { authorizationServerUrl, metadata, resourceMetadata, scope } = await discoverServer(serverUrl, fetchFn, deps)
   signal?.throwIfAborted()
 
-  const provider = createMcpOAuthClientProvider({ serverId, db, origin, redirectUri, isBackendConnected })
+  const provider = createMcpOAuthClientProvider({ serverId, serverUrl, db, origin, redirectUri, isBackendConnected })
   const resource = await selectResourceURL(serverUrl, provider, resourceMetadata)
   signal?.throwIfAborted()
 
   // Mode-aware registration: CIMD when the AS advertises it AND a client metadata
   // URL is set (backend-connected); DCR otherwise. The SDK applies the same
-  // precedence in `auth()`; we mirror it here for the surgical flow.
+  // precedence in `auth()`.
   const useCimd = metadata.client_id_metadata_document_supported === true && !!provider.clientMetadataUrl
   if (!useCimd && !metadata.registration_endpoint) {
     // No usable client-registration path (no DCR, no CIMD) — e.g. GitHub. OAuth
@@ -470,15 +463,9 @@ type CompleteArgs = {
 }
 
 /**
- * Completes the web OAuth flow on callback: reads the recorded handshake and
- * clears it immediately (single-use; with localStorage the read+clear is
- * atomic, so a concurrent callback can't double-exchange the code), validates
- * the CSRF nonce + RFC 9207 `iss` (assert-and-reject), reuses the authorization
- * server pinned at the start of the flow (never re-derived from the now-untrusted
- * server URL), exchanges the authorization code (with PKCE verifier + RFC 8707
- * resource, using the REGISTERED redirect URI — never the server URL), and
- * persists the `oauth` credential blob. On any failure the handshake is already
- * cleared, so a retry requires re-authorization.
+ * Consume the pending handshake, validate state and issuer, then exchange the code
+ * with the recorded authorization server, PKCE verifier, redirect URI, and resource.
+ * A failed exchange requires a new authorization.
  */
 export const completeMcpOAuthFlow = async (
   { db, serverId, code, returnedState, returnedIss, fetchFn, saveCredentials, signal }: CompleteArgs,

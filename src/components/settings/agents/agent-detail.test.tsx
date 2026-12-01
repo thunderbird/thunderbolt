@@ -60,6 +60,13 @@ describe('AgentDetail — system agents', () => {
     expect(screen.getByText("Your deployment's server")).toBeInTheDocument()
     expect(screen.queryByText('/v1/agent/chat')).not.toBeInTheDocument()
   })
+
+  it('says an organization agent is managed by the organization, not the deployment', () => {
+    renderDetail(customAgent({ isSystem: 1, userId: null, orgCategory: 'sealed' }))
+
+    expect(screen.getByText('Managed by your organization')).toBeInTheDocument()
+    expect(screen.queryByText(/managed by your deployment/i)).not.toBeInTheDocument()
+  })
 })
 
 describe('AgentDetail — custom agents', () => {

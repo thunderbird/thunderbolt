@@ -34,6 +34,7 @@ import { Switch } from '@/components/ui/switch'
 import { useDatabase } from '@/contexts'
 import { getAllMcpServers } from '@/dal'
 import type { UpdateAgentPatch } from '@/dal/agents'
+import { isOrgAgent } from '@/dal/org-agents'
 import { cn } from '@/lib/utils'
 import { useLibrarySkills } from '@/skills/use-skills'
 import type { Agent } from '@/types/acp'
@@ -249,7 +250,7 @@ const BuiltInBody = () => {
   )
 }
 
-/** Read-only info view for a deployment-provided system agent. */
+/** Read-only info view for a deployment-provided or organization agent. */
 const SystemBody = ({ agent }: { agent: Agent }) => {
   const { t } = useLingui()
 
@@ -277,7 +278,11 @@ const SystemBody = ({ agent }: { agent: Agent }) => {
           </p>
         </div>
         <p className="text-sm text-muted-foreground">
-          <Trans>Managed by your deployment — always available, no setup needed.</Trans>
+          {isOrgAgent(agent) ? (
+            <Trans>Managed by your organization</Trans>
+          ) : (
+            <Trans>Managed by your deployment — always available, no setup needed.</Trans>
+          )}
         </p>
       </div>
     </>

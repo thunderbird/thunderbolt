@@ -5451,6 +5451,7 @@ msgstr ""
 msgid "Managed by your deployment — always available, no setup needed."
 msgstr "Géré par votre déploiement — toujours disponible, aucune configuration nécessaire."
 
+#: src/components/settings/agents/agent-detail.tsx
 #: src/settings/connections/index.tsx
 #: src/settings/models/model-detail.tsx
 msgid "Managed by your organization"

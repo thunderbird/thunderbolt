@@ -73,7 +73,7 @@ export const AgentsPage = () => {
           )}
           {matches.length > 0 && (
             <SettingsSectionLabel className="mt-4">
-              <Trans>Custom agents</Trans>
+              <Trans>Organization agents</Trans>
             </SettingsSectionLabel>
           )}
           {matches.map((agent) => (

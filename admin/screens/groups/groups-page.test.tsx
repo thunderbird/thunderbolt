@@ -100,6 +100,27 @@ describe('GroupsPage', () => {
     expect(screen.queryByRole('button', { name: 'Remove Ada Lovelace from the group' })).not.toBeInTheDocument()
   })
 
+  it('lists the agents shared with the group, each linking to its panel', async () => {
+    const harness = createAdminTestHarness(groupBackend())
+    render(<GroupsPage />, { wrapper: harness.wrapper })
+    await flush()
+    await openOps()
+
+    expect(screen.getByRole('link', { name: 'Reviewer' })).toHaveAttribute('href', '/admin/agents')
+  })
+
+  it('says so when no agent is shared with the group', async () => {
+    const respond = groupBackend()
+    const harness = createAdminTestHarness((request) =>
+      request.path === 'admin/org-agents/grants' ? { body: { items: [] } } : respond(request),
+    )
+    render(<GroupsPage />, { wrapper: harness.wrapper })
+    await flush()
+    await openOps()
+
+    expect(screen.getByText('No agents shared with this group.')).toBeInTheDocument()
+  })
+
   it('creates a group, with no admin switch, then shows it', async () => {
     const harness = createAdminTestHarness(groupBackend())
     render(<GroupsPage />, { wrapper: harness.wrapper })

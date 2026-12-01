@@ -8,7 +8,10 @@ import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
 import { useCursorList } from '../../api/use-cursor-list'
 
-/** What a group's panels read: the group and its members. Nothing loads for a new group (`groupId` null). */
+/**
+ * What a group's panels read: the group, its members, and for a local group the agents it is
+ * granted. Nothing loads for a new group (`groupId` null).
+ */
 export const useGroupPanelState = (groupId: string | null) => {
   const api = useAdminApi()
   const queryClient = useQueryClient()
@@ -29,8 +32,14 @@ export const useGroupPanelState = (groupId: string | null) => {
     fetchPage: (cursor) => api.groups.listMembers(groupId!, { cursor, limit: adminPageSize }),
     enabled: groupId !== null,
   })
+  // Synced groups are granted agents through their connection, which this panel doesn't read.
+  const agents = useQuery({
+    queryKey: adminQueryKeys.orgGrants.forLocalGroup(groupId ?? ''),
+    queryFn: () => api.orgAgents.listForLocalGroup(groupId!),
+    enabled: groupId !== null && group.data?.source.kind === 'local',
+  })
 
-  return { groupId, group, members }
+  return { groupId, group, members, agents }
 }
 
 export type GroupPanelState = ReturnType<typeof useGroupPanelState>

@@ -30,6 +30,8 @@ const causeSpecificErrorMessages: Partial<Record<ChatErrorKind, MessageDescripto
   'tools-unsupported': msg`This model doesn't support tools.`,
   'agent-unavailable': msg`This agent was disabled or deleted. Choose another agent to continue.`,
   'output-limit': msg`The model ran out of room before it could answer. Try again, or ask for something smaller.`,
+  'model-unavailable': msg`This model is no longer available. Choose another model to continue.`,
+  'model-setup': msg`This organization model isn't working. Ask your admin to check it, or choose another model.`,
 }
 const inferenceQuotaMessages = {
   '5h': msg`You've reached your AI usage limit for the current 5-hour window. Try again later.`,

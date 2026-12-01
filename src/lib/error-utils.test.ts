@@ -193,6 +193,42 @@ describe('getChatErrorKind', () => {
   })
 })
 
+describe('getChatErrorKind with org model refusals', () => {
+  const body = (code: string) => JSON.stringify({ error: { code } })
+
+  it('reads the org code before any status rule, flattened or serialized', () => {
+    for (const message of [
+      `502 ${JSON.stringify({ code: 'ORG_MODEL_UPSTREAM_AUTH' })}`,
+      `502 ${body('ORG_MODEL_UPSTREAM_AUTH')}`,
+      JSON.stringify({ error: body('ORG_MODEL_UPSTREAM_AUTH'), status: 502, kind: 'provider' }),
+    ]) {
+      expect(getChatErrorKind(new Error(message))).toBe('model-setup')
+    }
+    expect(
+      getChatErrorKind(
+        new Error(JSON.stringify({ error: body('ORG_MODEL_UNAVAILABLE'), status: 404, kind: 'provider' })),
+      ),
+    ).toBe('model-unavailable')
+  })
+
+  it('names only the refusals an admin must fix as setup', () => {
+    for (const code of ['ORG_MODEL_WRONG_API', 'ORG_MODEL_UPSTREAM_NOT_FOUND', 'ORG_MODEL_UPSTREAM_BLOCKED']) {
+      expect(getChatErrorKind(new Error(`502 ${body(code)}`))).toBe('model-setup')
+    }
+    // A provider that is down is retried, and a rejected request is the member's to change.
+    expect(getChatErrorKind(new Error(JSON.stringify({ error: body('ORG_MODEL_UPSTREAM_ERROR'), status: 502 })))).toBe(
+      'provider',
+    )
+    expect(getChatErrorKind(new Error(`422 ${body('ORG_MODEL_UPSTREAM_REJECTED')}`))).not.toBe('model-setup')
+    expect(getChatErrorKind(new Error(`429 ${body('ORG_MODEL_RATE_LIMITED')}`))).not.toBe('model-setup')
+  })
+
+  it('treats an org context-length refusal as a context overflow', () => {
+    expect(isContextOverflowError(new Error(`422 ${body('ORG_MODEL_CONTEXT_LENGTH')}`))).toBe(true)
+    expect(isContextOverflowError(new Error(`422 ${body('ORG_MODEL_UPSTREAM_REJECTED')}`))).toBe(false)
+  })
+})
+
 describe('getErrorName', () => {
   it('returns string names from error-like values', () => {
     expect(getErrorName(new TypeError('failed'))).toBe('TypeError')

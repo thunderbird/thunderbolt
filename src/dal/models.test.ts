@@ -9,6 +9,7 @@ import {
   modelProfilesTable,
   modelsSecretsTable,
   modelsTable,
+  orgDisabledCatalogModelsTable,
   orgModelsTable,
   promptsTable,
   triggersTable,
@@ -30,6 +31,7 @@ import {
   getSelectedModel,
   getSelectedModelQuery,
   getSystemModel,
+  getVisibleModels,
   resetModelToDefault,
   updateModel,
 } from './models'
@@ -449,6 +451,59 @@ describe('Models DAL', () => {
       const models = await getAvailableModels(getDb())
       expect(models).toHaveLength(1)
       expect(models[0]?.id).toBe(enabledModelId)
+    })
+  })
+
+  describe('built-in models the org turned off', () => {
+    const switchOff = (slug: string) => getDb().insert(orgDisabledCatalogModelsTable).values({ id: slug })
+
+    it('hides a switched-off built-in model from getVisibleModels and getAvailableModels, never from getAllModels', async () => {
+      const db = getDb()
+      await db.insert(modelsTable).values([...defaultModels])
+      const ids = (models: { id: string }[]) => models.map(({ id }) => id)
+      expect(ids(await getVisibleModels(db))).toContain(defaultModelOpus55.id)
+      expect(ids(await getAvailableModels(db))).toContain(defaultModelOpus55.id)
+      await switchOff(defaultModelOpus55.model)
+      expect(ids(await getVisibleModels(db))).not.toContain(defaultModelOpus55.id)
+      expect(ids(await getAvailableModels(db))).not.toContain(defaultModelOpus55.id)
+      expect(ids(await getAllModels(db))).toContain(defaultModelOpus55.id)
+    })
+
+    it('keeps a personal model with the same model string', async () => {
+      const db = getDb()
+      const personalId = uuidv7()
+      await db.insert(modelsTable).values({
+        id: personalId,
+        provider: 'anthropic',
+        name: 'My Opus',
+        model: defaultModelOpus55.model,
+        enabled: 1,
+        isSystem: 0,
+      })
+      await switchOff(defaultModelOpus55.model)
+      expect((await getAvailableModels(db)).map(({ id }) => id)).toContain(personalId)
+      expect((await getVisibleModels(db)).map(({ id }) => id)).toContain(personalId)
+    })
+
+    it('still selects a row, last, when every built-in model is off', async () => {
+      const db = getDb()
+      await db.insert(modelsTable).values([...defaultModels])
+      await updateSettings(db, { selected_model: defaultModelOpus55.id })
+      for (const model of defaultModels) {
+        await switchOff(model.model)
+      }
+      expect(await getAvailableModels(db)).toEqual([])
+      expect((await getSelectedModel(db)).id).toBe(defaultModelOpus55.id)
+    })
+
+    it('orders an allowed model ahead of a switched-off selection', async () => {
+      const db = getDb()
+      await db.insert(modelsTable).values([...defaultModels])
+      await updateSettings(db, { selected_model: defaultModelOpus55.id })
+      expect((await getSelectedModel(db)).id).toBe(defaultModelOpus55.id)
+      await switchOff(defaultModelOpus55.model)
+      // With no selection to honour, the default model (Flash) is chosen.
+      expect((await getSelectedModel(db)).id).toBe(defaultModelDeepSeekV41Flash.id)
     })
   })
 

@@ -4,12 +4,12 @@
 
 import { act, cleanup } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { createModel, getAllModels, updateModel } from '@/dal/models'
+import { createModel, getAllModels, getAvailableModels, updateModel } from '@/dal/models'
 import { updateSettings } from '@/dal/settings'
 import { saveIntegrationCredentials } from '@/dal/integrations'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
-import { orgModelsTable } from '@/db/tables'
+import { orgDisabledCatalogModelsTable, orgModelsTable } from '@/db/tables'
 import { isModelReady } from '@/settings/models/model-policy'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { resetStore } from '@/test-utils/chat-store-mocks'
@@ -104,6 +104,30 @@ describe('live chat model availability', () => {
     const model = useChatStore.getState().models.find(({ id }) => id === 'byok')!
     expect(model.apiKey).toBeNull()
     expect(isModelReady(model)).toBe(false)
+  })
+
+  it('drops a built-in model from an open chat once the org turns it off', async () => {
+    await createModel(getDb(), {
+      id: 'built-in',
+      name: 'Built-in',
+      // A provider Local mode keeps, so only the switch can hide it.
+      provider: 'openai',
+      model: 'glm-5-3',
+      apiKey: 'built-in-key',
+      isSystem: 1,
+      enabled: 1,
+    })
+    // PowerSync watches the tables a query reads, so the switch table must be one of them.
+    expect(getAvailableModels(getDb()).toSQL().sql).toContain('org_disabled_catalog_models')
+    const { triggerChange } = renderWithReactivity(<Harness />, {
+      tables: ['models', 'models_secrets', 'integrations_secrets', 'org_disabled_catalog_models'],
+    })
+    await settle()
+    expect(modelIds()).toEqual(['built-in', 'byok', 'oauth'])
+    await getDb().insert(orgDisabledCatalogModelsTable).values({ id: 'glm-5-3' })
+    triggerChange(['org_disabled_catalog_models'])
+    await settle()
+    expect(modelIds()).toEqual(['byok', 'oauth'])
   })
 
   it('ignores callbacks after the chat surface unmounts', async () => {

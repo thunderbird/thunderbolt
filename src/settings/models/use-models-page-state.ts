@@ -12,7 +12,7 @@ import { useLingui } from '@lingui/react/macro'
 import { useAsyncAttempt } from '@/hooks/use-async-attempt'
 import { useDatabase } from '@/contexts'
 import { useLocalProviders } from '@/hooks/use-local-providers'
-import { deleteModel, getAllModels, getAvailableModels, resetModelToDefault, updateModel } from '@/dal'
+import { deleteModel, getVisibleModels, getAvailableModels, resetModelToDefault, updateModel } from '@/dal'
 import { useChatStore } from '@/chats/chat-store'
 import { getOrgModels, orgRowToModel } from '@/dal/org-models'
 import { isOrgModelId } from '@shared/org-model-id'
@@ -33,8 +33,8 @@ export const useModelsPageState = () => {
   const isAddPanelOpen = panel?.kind === 'add'
   const activeModelId = panel?.kind === 'detail' || panel?.kind === 'edit' ? panel.modelId : null
   const { data: allModels = [] } = useQuery({
-    queryKey: ['models'],
-    query: toCompilableQuery(getAllModels(db)),
+    queryKey: ['models', 'visible'],
+    query: toCompilableQuery(getVisibleModels(db)),
   })
   const models = allModels.filter(
     (model) => isProviderVisible(model.provider) && (!localProviders || !modelRequiresServer(model)),

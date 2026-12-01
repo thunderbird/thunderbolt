@@ -3637,8 +3637,12 @@ msgid "Keep saved credential"
 msgstr ""
 
 #: src/components/onboarding/onboarding-memory-step.tsx
-msgid "Keep short facts and preferences for future chats. You can review, edit, or clear them. Private chats cannot read or change built-in memory or connected memory services."
+msgid "Keep short facts and preferences for future chats. You can review, edit, or clear them in Settings → Memory."
 msgstr ""
+
+#: src/components/onboarding/onboarding-memory-step.tsx
+#~ msgid "Keep short facts and preferences for future chats. You can review, edit, or clear them. Private chats cannot read or change built-in memory or connected memory services."
+#~ msgstr ""
 
 #: src/components/approve-device/approve-device-dialog.tsx
 msgid "Keep the new device on its approval screen, or tap New code there, then try again."
@@ -3687,8 +3691,12 @@ msgid "Leave without saving?"
 msgstr ""
 
 #: src/components/onboarding/onboarding-memory-step.tsx
-msgid "Let agents search and read relevant parts of your other chats when useful. Private chats stay with confidential models."
+msgid "Let agents search and read relevant parts of your other chats when useful."
 msgstr ""
+
+#: src/components/onboarding/onboarding-memory-step.tsx
+#~ msgid "Let agents search and read relevant parts of your other chats when useful. Private chats stay with confidential models."
+#~ msgstr ""
 
 #: src/settings/models/supports-tools-switch.tsx
 msgid "Lets the model call tools like web search and integrations. Turn this off if the model rejects tool requests."

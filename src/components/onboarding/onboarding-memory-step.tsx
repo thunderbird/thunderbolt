@@ -41,8 +41,8 @@ export const OnboardingMemoryStep = ({
             </label>
             <p className="mt-1 text-sm text-muted-foreground">
               <Trans>
-                Keep short facts and preferences for future chats. You can review, edit, or clear them. Private chats
-                cannot read or change built-in memory or connected memory services.
+                Keep short facts and preferences for future chats. You can review, edit, or clear them in Settings →
+                Memory.
               </Trans>
             </p>
           </div>
@@ -60,10 +60,7 @@ export const OnboardingMemoryStep = ({
               <Trans>Reference earlier chats</Trans>
             </label>
             <p className="mt-1 text-sm text-muted-foreground">
-              <Trans>
-                Let agents search and read relevant parts of your other chats when useful. Private chats stay with
-                confidential models.
-              </Trans>
+              <Trans>Let agents search and read relevant parts of your other chats when useful.</Trans>
             </p>
           </div>
           <Switch

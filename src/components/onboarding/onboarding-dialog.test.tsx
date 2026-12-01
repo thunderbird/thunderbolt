@@ -92,7 +92,11 @@ describe('OnboardingDialog', () => {
       await flush()
       expect(screen.getByRole('switch', { name: 'Saved memories' })).toBeChecked()
       expect(screen.getByRole('switch', { name: 'Reference earlier chats' })).toBeChecked()
-      expect(screen.getByText(/Private chats cannot read or change built-in memory/)).toBeVisible()
+      expect(
+        screen.getByText(
+          'Keep short facts and preferences for future chats. You can review, edit, or clear them in Settings → Memory.',
+        ),
+      ).toBeVisible()
       expect(await getSettings(getDb(), { memory_enabled: false, session_history_enabled: false })).toEqual({
         memoryEnabled: false,
         sessionHistoryEnabled: false,

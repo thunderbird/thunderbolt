@@ -129,14 +129,22 @@ const brandingField = z
 const settingsSchema = z
   .object({
     // API Keys
+    /** Imported once at startup into the Fireworks deployment connection, managed under Admin → Connections after. */
     fireworksApiKey: z.string().default(''),
+    /** Imported once at startup into the Anthropic deployment connection, managed under Admin → Connections after. */
     anthropicApiKey: z.string().default(''),
+    /** Imported once at startup as the Anthropic deployment connection's URL, managed under Admin → Connections after. */
     anthropicBaseUrl: z.string().default(orgProviderDefaultUrls.anthropic),
     resendMonitoringApiKey: z.string().default(''),
+    /** Imported once at startup into the Exa deployment connection, managed under Admin → Connections after. */
     exaApiKey: z.string().default(''),
+    /** Imported once at startup into the Tinfoil deployment connection, managed under Admin → Connections after. */
     tinfoilApiKey: z.string().default(''),
-    // Include the `/v1` API prefix — Tinfoil's OpenAI-compatible endpoints live
-    // under `/v1/chat/completions`, `/v1/models`, etc.
+    /**
+     * Imported once at startup as the Tinfoil deployment connection's URL, managed under Admin → Connections after.
+     * Include the `/v1` API prefix — Tinfoil's OpenAI-compatible endpoints live under `/v1/chat/completions`,
+     * `/v1/models`, etc.
+     */
     tinfoilEnclaveUrl: z.string().default(orgDeploymentUrls.tinfoil),
 
     // Health Check Configuration
@@ -398,13 +406,19 @@ const settingsSchema = z
     // Operator branding (app name, theme tokens, fonts, logo, links, transcript recipient). Surfaced
     // to the UI via GET /config as `branding`; see docs/self-hosting/configuration.md#branding.
     branding: brandingField,
-    // Haystack-specific config (consumed by the Haystack provider, defined here for centralized config).
+    // Haystack: imported once at startup into the Haystack deployment connection and its pipeline agents,
+    // managed under Admin → Connections after.
+    /** Imported once at startup as the Haystack deployment connection's URL; setting it imports the connection. */
     haystackBaseUrl: z.string().default(''),
+    /** Imported once at startup as the Haystack deployment connection's optional key. */
     haystackApiKey: z.string().default(''),
-    // Deepset workspace slug. URLs are `${baseUrl}/api/v1/workspaces/${workspace}/...`.
+    /** Deepset workspace slug, imported once at startup into the connection's config. */
     haystackWorkspace: z.string().default(''),
-    // JSON array of pipeline descriptors: [{id, name, pipelineName, pipelineId, description?, icon?}].
-    // `id` is the public slug; `pipelineName` is the Deepset URL slug; `pipelineId` is the Deepset UUID.
+    /**
+     * JSON array of pipeline descriptors: [{id, name, pipelineName, pipelineId, description?, icon?}]. `id` is
+     * the public slug; `pipelineName` is the Deepset URL slug; `pipelineId` is the Deepset UUID. Each entry is
+     * imported once at startup as a deployment org agent keyed by `id`; one added later is imported on the next start.
+     */
     haystackPipelines: z.string().default(''),
 
     // Hosted agent settings (see `@/hosted-agent/routes`). Name, description, icon and anonymous discovery

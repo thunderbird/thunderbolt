@@ -148,6 +148,20 @@ The release that adds the admin server moves the organization admin API (`/v1/ad
 
 The admin API stays public until the API itself runs this release: an old API still serves `/v1/admin/*` to anyone who reaches it. Upgrade the API, not only add the admin server.
 
+## Provider keys move into the database
+
+The release that adds admin-managed connections reads the provider variables once. On its first start, the API imports each one that is set (`ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `TINFOIL_API_KEY`, `TINFOIL_ENCLAVE_URL`, `FIREWORKS_API_KEY`, `EXA_API_KEY`, the `HAYSTACK_*` settings and each `HAYSTACK_PIPELINES` entry) into a deployment connection, and serves from the database from then on. Nothing changes for users, and a deployment that sets none of them changes nothing at all.
+
+What changes for you:
+
+- **Rotating a key through the environment stops working.** A new value in Helm values, a Pulumi secret, Compose's `.env` or `backend/.env` is ignored. Change the key under **Admin → Connections** instead. That needs an admin, so set `BOOTSTRAP_ADMIN_EMAILS` before you upgrade if nobody holds the role (see [Organizations and provisioning](#organizations-and-provisioning)).
+- **Removing a variable doesn't turn the provider off.** Turn its connection off under **Admin → Connections**. A deployment connection can't be removed.
+- **Watch the startup log** for `deployment_env_ignored` (a variable differs from the stored connection), `deployment_env_outside_org_rules` (an imported value an admin couldn't have saved, such as a plain `http` URL; it keeps working) and `deployment_env_invalid` (a value that couldn't be imported). They name the variable, never its value. See [Configuration](./configuration.md#models-and-inference).
+- **Haystack pipelines leave agent discovery.** They reach the app through the organization's resources instead, and only for members. App releases older than that sync no longer show them, so set `MIN_APP_VERSION` if your users rely on them. A pipeline keeps its id, so open chats keep their agent.
+- **The hosted agent's boot check changes.** The API refuses to start only when the agent's provider has no deployment connection at all. One that is turned off lets the API start, and each reply gets `503 AGENT_PROVIDER_UNAVAILABLE`.
+
+Rolling back to an earlier release reads the environment again, so keep the variables set until you no longer need that option.
+
 ## Order of upgrade
 
 Within a single version, apply in this order:

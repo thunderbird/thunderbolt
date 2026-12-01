@@ -153,7 +153,7 @@ edits to a built-in skill are preserved when Thunderbolt updates its own copies.
 
 **Integrations** are ready-made connections we supply. The Thunderbolt one gives the
 assistant web search and page fetching, and is on by default; it does nothing unless the deployment
-sets `EXA_API_KEY`. You can switch it off here. Google covers Gmail (read, search, draft) and Google Calendar; Microsoft
+has its Exa connection on: `EXA_API_KEY` imported at the first start that sees it, managed under **Admin → Connections**. You can switch it off here. Google covers Gmail (read, search, draft) and Google Calendar; Microsoft
 covers Outlook mail and OneDrive files. Both need you to authorize the account first.
 
 Authorizing Google or Microsoft is per device, and so is switching either of them off. Switching the
@@ -221,7 +221,7 @@ from the original conversation can miss. Retry with the words you actually used.
 
 Voice mode needs nothing from the user. It uses Thunderbolt's hosted speech engine, which runs
 transcription and read-aloud inside the same kind of verified enclave as a confidential model, so it
-needs the same `TINFOIL_API_KEY` on the backend.
+needs the same Tinfoil connection on the backend.
 
 Turning on **Custom voice provider** under Preferences adds a **Voice** settings page, where you can
 point transcription and read-aloud at any OpenAI-compatible speech endpoint instead: a base URL
@@ -264,13 +264,13 @@ An operator can restrict what users are allowed to customize. These are environm
 on the backend, not in-app settings, and changing one needs a restart. Full list:
 [Configuration](self-hosting/configuration.md).
 
-| Variable                 | Default | Effect                                                                   |
-| ------------------------ | ------- | ------------------------------------------------------------------------ |
-| `ALLOW_CUSTOM_AGENTS`    | `true`  | `false` hides the add-agent control, leaving only agents you provide     |
-| `DISABLE_BUILT_IN_AGENT` | `false` | `true` removes Thunderbolt's own assistant from the agent list           |
-| `ENABLED_AGENTS`         | empty   | Comma-separated list of the agent ids to offer. Empty means all of them  |
-| `ANTHROPIC_API_KEY`      | unset   | Enables the managed direct model tier                                    |
-| `TINFOIL_API_KEY`        | unset   | Enables the managed confidential model tier, and the hosted voice engine |
+| Variable                 | Default | Effect                                                                                                                                               |
+| ------------------------ | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ALLOW_CUSTOM_AGENTS`    | `true`  | `false` hides the add-agent control, leaving only agents you provide                                                                                 |
+| `DISABLE_BUILT_IN_AGENT` | `false` | `true` removes Thunderbolt's own assistant from the agent list                                                                                       |
+| `ENABLED_AGENTS`         | empty   | Comma-separated list of the agent ids to offer. Empty means all of them                                                                              |
+| `ANTHROPIC_API_KEY`      | unset   | Enables the managed direct model tier when set at the first start that sees it; after that, managed under **Admin → Connections**                                                        |
+| `TINFOIL_API_KEY`        | unset   | Enables the managed confidential model tier, and the hosted voice engine, when set at the first start that sees it; after that, managed under **Admin → Connections**                |
 
 There is no server-side control over which models, skills or MCP servers an individual user adds
 for themselves.

@@ -20,13 +20,15 @@ We recommend server keys if you are willing to fund inference. Users get a worki
 
 Neither provider key is set by default, so a deployment is bring-your-own-key only until you set one.
 
-No setting hides the deployment-provided models, though each user can disable or delete a model in **Settings → Models**. If you do not intend to fund server-side inference, tell your users to add their own key.
+An admin can hide a deployment-provided model for everyone under **Admin → Models → Built-in models** (see [Turning a built-in model off](#turning-a-built-in-model-off)). Each user can also disable or delete a model in **Settings → Models**. If you do not intend to fund server-side inference, tell your users to add their own key.
 
 > Four deployment-provided models are listed in the app regardless of what you configure, because the list ships with the release. Without the matching server key they look selectable and fail when a message is sent.
 
 ## Deployment-provided models
 
-Set these on the API service and restart.
+Set these on the API service and restart. They are read once: on the first start that sees a key, the server imports it into a deployment connection, and from then on the connection is the source of truth. Manage it under **Admin → Connections**, where an admin can turn it off, replace its key, or change its URL where the variable set one. A deployment connection can't be removed.
+
+After the import, the server no longer reads these variables. Changing or removing one has no effect, and each start logs `deployment_env_ignored` with the variable names (never the values) while the variable differs from the stored connection. Setting a variable for a provider that was never imported does import it on the next start. See [Upgrading](./upgrading.md#provider-keys-move-into-the-database).
 
 | Variable              | Default                           | Enables                                                                 |
 | --------------------- | --------------------------------- | ----------------------------------------------------------------------- |
@@ -44,6 +46,19 @@ Those keys cover four models. The catalog is fixed by the release you are runnin
 | Opus 5.5            | Standard     | 1,000,000 tokens | Anthropic's top reasoning model, and the only one of the four where your server sees the full request and response. Accepts image attachments |
 
 Adding a fifth deployment-provided model is a change to the software, not a configuration change. You can still expose any other model to users through their own keys or a custom endpoint.
+
+### Turning a built-in model off
+
+Under **Admin → Models → Built-in models**, each of the four models has a switch. A model that is off is hidden from every model picker and refused by the server, for everyone, people who aren't members of the organization included. The refusal comes before the spend check, so it is never charged. A picker that is already open keeps showing the model until the app next refreshes (on focus, or within 5 minutes), and sending to it shows the model as unavailable.
+
+A model needs its provider's connection too. A switch that is on does nothing while that connection is off or missing, and the row says which connection it needs.
+
+Some limits:
+
+- The switches cover the four models above. Older confidential model names that earlier app releases still send can't be switched off; turn the Tinfoil connection off instead.
+- Voice follows only the Tinfoil connection's switch, not the model switches.
+- The hosted agent's model (`AGENT_MODEL`) is not a catalog model. Turning its provider's connection off stops it.
+- For confidential chats, the server reads which model a request is for from a header the app sends, as spend accounting does. It can't read the sealed body.
 
 ### Spend limits
 
@@ -107,11 +122,11 @@ In the app these models carry a **Private** badge. The badge describes the model
 
 Message content is what the enclave path protects, in both directions, from your server, from the operators of the relay, and from the inference provider's own operators. The metadata around it stays visible: your server records the account, the model name, token counts and timing, which reveals who is talking to the model and the fact that the conversation happened.
 
-Voice input and speech output use the same protected path by default, so they need `TINFOIL_API_KEY` too. Without it the built-in voice engine returns an error. Voice requests are never counted against spend limits.
+Voice input and speech output use the same protected path by default, so they need the Tinfoil connection too. Without it, or with it turned off, the built-in voice engine returns an error. Voice requests are never counted against spend limits.
 
 By default a personal access token cannot reach confidential models: the request is refused and the user is told to sign in through the app. `CONFIDENTIAL_API_KEYS_ENABLED=true` lifts that, so don't set it until you have reviewed what it means for the way you issue tokens.
 
-If the enclave cannot be verified, the message fails with an error saying so. There is no fallback to an unprotected path. Without `TINFOIL_API_KEY`, confidential requests are refused with `503 Tinfoil provider not configured`, while a missing `ANTHROPIC_API_KEY` makes the standard tier fail less cleanly, with a generic server error.
+If the enclave cannot be verified, the message fails with an error saying so. There is no fallback to an unprotected path. Without a Tinfoil connection that is on and has a key, confidential requests are refused with `503 Tinfoil provider not configured`, while a missing or switched-off Anthropic connection makes the standard tier fail less cleanly, with a generic server error.
 
 ## Bring your own key
 
@@ -166,21 +181,22 @@ The deep health check sends one real chat message to every deployment-provided m
 curl -H "Authorization: Bearer $MONITORING_TOKEN" https://your-host/v1/health/models
 ```
 
-`{"status":"ok"}` means every model answered. Otherwise the response is `503` and names each failure:
+`{"status":"ok"}` means every model answered. A model an admin switched off is not probed. Otherwise the response is `503` and names each failure:
 
-| Reason           | Meaning                                                           |
-| ---------------- | ----------------------------------------------------------------- |
-| `not-configured` | No server key for that model's provider                           |
-| `missing-price`  | The model has no price entry, so every request will be refused    |
-| `timeout`        | No answer within 30 seconds                                       |
-| `upstream-error` | The provider rejected the request. Usually a bad or exhausted key |
-| `no-text`        | The provider answered but returned nothing usable                 |
+| Reason           | Meaning                                                                        |
+| ---------------- | ------------------------------------------------------------------------------ |
+| `not-configured` | That model's provider has no deployment connection, or it is off or has no key |
+| `missing-price`  | The model has no price entry, so every request will be refused                 |
+| `timeout`        | No answer within 30 seconds                                                    |
+| `upstream-error` | The provider rejected the request. Usually a bad or exhausted key              |
+| `no-text`        | The provider answered but returned nothing usable                              |
 
 ## Troubleshooting
 
 | Symptom                                                 | Likely cause                                                                                                                        |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| A deployment-provided model fails on every message      | The matching server key is unset. Check `ANTHROPIC_API_KEY` and `TINFOIL_API_KEY`, then restart the API                             |
+| A deployment-provided model fails on every message      | Its connection is missing, off or has no key. Check **Admin → Connections**. A key set in the env after the first import is ignored |
+| A built-in model is missing from every picker           | An admin switched it off under **Admin → Models → Built-in models**                                                                 |
 | "AI usage limit reached"                                | A rolling spend window is exhausted. Raise the `INFERENCE_QUOTA_*` value or wait for the window to roll                             |
 | A model shows "API key not configured"                  | A bring-your-own-key model with no key on this device. Keys do not sync, so this is expected on a second device                     |
 | Test Connection fails with a key set                    | The provider rejected the key, or the address is wrong. Give an OpenAI-compatible server its root address and let the app add `/v1` |

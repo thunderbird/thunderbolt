@@ -59,7 +59,7 @@ End-to-end encryption is in preview. It has not yet had a cryptography audit.
 
 ### Does my data leave my network?
 
-Sync and authentication stay inside your deployment, and prompts go wherever your chosen model lives. Web search reaches an external search provider, and only when the deployment sets `EXA_API_KEY` and the user leaves the **Thunderbolt** connection switched on.
+Sync and authentication stay inside your deployment, and prompts go wherever your chosen model lives. Web search reaches an external search provider, and only when the deployment has its Exa connection on (imported from `EXA_API_KEY`) and the user leaves the **Thunderbolt** connection switched on.
 
 | Model you picked                    | Where the prompt goes                                                                            |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -102,7 +102,7 @@ Tinfoil is a confidential inference provider. Confidential means the model runs 
 
 Four system-managed models: DeepSeek V4.1 Flash (the default on a new install), GLM 5.3, Kimi K3.1 Pro, and Opus 5.5. The first three run in confidential enclaves; Opus 5.5 is routed to Anthropic.
 
-A backend you host serves these only if you give it the matching keys.
+A backend you host serves these only if you give it the matching keys. It imports each one on the first start that sees it, and from then on they are managed under **Admin → Connections**, where an admin can also switch a built-in model off for everyone.
 
 ```ini
 ANTHROPIC_API_KEY=...
@@ -153,7 +153,7 @@ Sign-in, web search, and inference against any model that is not running on your
 Every server component runs inside your network, and with a local model and no web search there is no required outbound call at runtime. Two things to plan for:
 
 - Official desktop builds check a hosted update service for new versions. Build your own or distribute installers internally if that is unacceptable.
-- Web search needs a search provider key on the backend (`EXA_API_KEY`). Leave it unset and no search call is possible. A user can also switch the **Thunderbolt** connection off under _Settings → Connections_.
+- Web search needs a search provider key on the backend (`EXA_API_KEY`, imported at the first start that sees it). Leave it unset, or turn the Exa connection off under **Admin → Connections**, and no search call is possible. A user can also switch the **Thunderbolt** connection off under _Settings → Connections_.
 - Location search, the weather widget and map tiles reach out to Open-Meteo and a map tile host. Turning off the Weather and Map skills under Settings → Skills stops those two. Location search in Settings has no switch, so block it at the network edge if you need to.
 
 We don't test air-gapped operation today, so treat it as a pilot.

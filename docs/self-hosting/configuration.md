@@ -2,13 +2,15 @@
 
 Thunderbolt's API is configured entirely through environment variables, read once at startup, so **restart the API after any change**. A missing or invalid required value stops the process at startup, with a message naming the setting.
 
+The provider keys are the exception: they are imported once into the database, and admins manage them under **Admin → Connections** from then on (see [Models and inference](#models-and-inference)).
+
 ## Start here: the minimum
 
-| Variable               | What it is                                                                                                                           |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `BETTER_AUTH_SECRET`   | Random string used to sign sessions. Generate with `openssl rand -hex 32`.                                                           |
-| `DATABASE_URL`         | PostgreSQL connection string.                                                                                                        |
-| One model provider key | `ANTHROPIC_API_KEY` or `TINFOIL_API_KEY`. Without one the deployment-provided models fail on send, and users must add their own key. |
+| Variable               | What it is                                                                                                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `BETTER_AUTH_SECRET`   | Random string used to sign sessions. Generate with `openssl rand -hex 32`.                                                                                                     |
+| `DATABASE_URL`         | PostgreSQL connection string.                                                                                                                                                  |
+| One model provider key | `ANTHROPIC_API_KEY` or `TINFOIL_API_KEY`, imported at the first start that sees it. Without one the deployment-provided models fail on send, and users must add their own key. |
 
 Add `POWERSYNC_URL` and `POWERSYNC_JWT_SECRET` if you want conversations to sync between a user's devices. Everything else below has a working default.
 
@@ -103,6 +105,8 @@ Open sign-up skips domains an identity provider claims: people there sign in thr
 | ------------------------ | ------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `BOOTSTRAP_ADMIN_EMAILS` | empty   | Comma-separated emails that get the admin role once, at their first verified sign-in by email code or SSO. They also skip the waitlist. |
 
+Set this before the first start if you set provider keys: once imported, a key can only be changed under **Admin → Connections**, so until someone holds the admin role nobody can rotate it.
+
 Each address is granted once. Removing the role later, deleting the account, or removing the email and restarting does not bring it back; adding a new email grants that address at its next sign-in. A listed address that signs in again after its account was deleted joins as a plain member, so remove it from the list when its owner leaves. On SSO, the grant trusts the email your IdP sends, unless an OIDC provider says the address is unverified (`email_verified: false`), in which case that sign-in grants nothing.
 
 On Kubernetes, set these through the chart's `backend.env.openSignupEnabled` and `backend.env.bootstrapAdminEmails`. On Docker Compose, put them in `.env`. The AWS stack doesn't pass them through.
@@ -178,14 +182,29 @@ Lets users sign in with a passkey, and unlock sync on a new device with it inste
 
 Set a key for each provider you want to fund. The shipped models are listed either way: without the matching key they look selectable and fail when a message is sent. See [Models](./models.md).
 
-| Variable              | Default                           | Provider                                                                                                               |
-| --------------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `ANTHROPIC_API_KEY`   | none                              | Anthropic (Claude)                                                                                                     |
-| `ANTHROPIC_BASE_URL`  | `https://api.anthropic.com`       | Anthropic API root, without `/v1`. Leave it alone unless you are pointing the API at a stand-in during testing.        |
-| `FIREWORKS_API_KEY`   | none                              | Fireworks. Only the hosted agent uses it, when `AGENT_MODEL` names a Fireworks model.                                  |
-| `TINFOIL_API_KEY`     | none                              | Tinfoil, a confidential tier that runs models inside verified secure hardware, so the provider cannot read the request |
-| `TINFOIL_ENCLAVE_URL` | `https://inference.tinfoil.sh/v1` | Tinfoil endpoint. Keep the `/v1` suffix.                                                                               |
-| `EXA_API_KEY`         | none                              | Exa, used for web search                                                                                               |
+These variables seed the deployment's connections and are read only until then. On the first start that sees a provider's key, the API imports the key and URL into a deployment connection, once, and every API worker and replica agrees on one copy. After that the connection is the source of truth and the variable is ignored: change the key, change the URL, or turn the provider off under **Admin → Connections**. A deployment connection can be turned off but never removed (`409 ORG_CONNECTION_DEPLOYMENT`), since a removed one would never be imported again. A provider whose variable was never set is imported the first time it is.
+
+Each start compares the variables with what is stored and logs, by name only, never the value:
+
+| Log event                          | Meaning                                                                                                                                                                                      |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deployment_env_ignored`           | A variable differs from the stored connection, or names one that was removed. The stored one stays; change it in the admin app.                                                              |
+| `deployment_env_outside_org_rules` | A value breaks a rule admins must follow (`https`, `url` for credentials, a query or a fragment, `key_length`, `key_characters`). It is used as it is; an admin change must follow the rule. |
+| `deployment_env_invalid`           | A URL that doesn't parse, or a key under 4 characters. That provider is not imported.                                                                                                        |
+| `deployment_import_failed`         | The import of one provider failed. The log names only the provider. The next start tries again.                                                                                              |
+
+An imported value is kept as it is, even where an admin couldn't save it: a plain `http` URL on a private network keeps working, and its key can be rotated. Only a change of URL has to meet the admin rules (`https`, except to `localhost` in development).
+
+| Variable              | Default                           | Provider                                                                                                                                    |
+| --------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ANTHROPIC_API_KEY`   | none                              | Anthropic (Claude)                                                                                                                          |
+| `ANTHROPIC_BASE_URL`  | `https://api.anthropic.com`       | Anthropic API root, without `/v1`. Leave it alone unless you are pointing the API at a stand-in during testing. Admins can change it later. |
+| `FIREWORKS_API_KEY`   | none                              | Fireworks. Only the hosted agent uses it, when `AGENT_MODEL` names a Fireworks model.                                                       |
+| `TINFOIL_API_KEY`     | none                              | Tinfoil, a confidential tier that runs models inside verified secure hardware, so the provider cannot read the request                      |
+| `TINFOIL_ENCLAVE_URL` | `https://inference.tinfoil.sh/v1` | Tinfoil endpoint. Keep the `/v1` suffix. Admins can change it later.                                                                        |
+| `EXA_API_KEY`         | none                              | Exa, used for web search                                                                                                                    |
+
+Turning a connection off stops everything that runs on it: the Anthropic connection stops Opus 5.5, the Tinfoil connection the confidential models and the built-in voice engine, the Exa connection web search and page fetches, and the hosted agent's provider stops the agent. Admins can also switch each built-in model off for everyone under **Admin → Models** (see [Models](./models.md#turning-a-built-in-model-off)).
 
 There is no server setting for a custom OpenAI-compatible endpoint. Users add those themselves in the app, including a local Ollama or llama.cpp server, and those keys stay on the user's device.
 
@@ -249,12 +268,12 @@ Off by default. When on, every encryption setup, key rotation and v1 to v2 upgra
 
 An agent is the assistant behind a conversation. Thunderbolt ships a built-in one and can offer others alongside it, including ones you run yourself.
 
-| Variable                 | Default | What it does                                                                                       |
-| ------------------------ | ------- | -------------------------------------------------------------------------------------------------- |
-| `ENABLED_AGENTS`         | empty   | Comma-separated list of agent identifiers to offer. Empty means offer all of them.                 |
-| `ALLOW_CUSTOM_AGENTS`    | `true`  | `false` hides the option to add a custom agent, so users cannot connect their own.                 |
-| `DISABLE_BUILT_IN_AGENT` | `false` | `true` removes the built-in Thunderbolt agent entirely, for deployments that offer only their own. |
-| `MINIMAL_MODE`           | `false` | `true` shows a chat-only app, for public deployments.                                              |
+| Variable                 | Default | What it does                                                                                                                                                                                 |
+| ------------------------ | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ENABLED_AGENTS`         | empty   | Comma-separated list of agent identifiers to offer. Empty means offer all of them. Not imported, so it keeps filtering every request, Haystack pipelines included; a change needs a restart. |
+| `ALLOW_CUSTOM_AGENTS`    | `true`  | `false` hides the option to add a custom agent, so users cannot connect their own.                                                                                                           |
+| `DISABLE_BUILT_IN_AGENT` | `false` | `true` removes the built-in Thunderbolt agent entirely, for deployments that offer only their own.                                                                                           |
+| `MINIMAL_MODE`           | `false` | `true` shows a chat-only app, for public deployments.                                                                                                                                        |
 
 `MINIMAL_MODE=true` hides the Settings section, the header's agent name (replaced by your logo when one is set, see below), the starter skill chips, Projects, the account control, the add menu's Connections action, the voice mode button and the palette's theme commands, and turns off slash-command skills, so `/` is ordinary text in the composer.
 
@@ -272,9 +291,9 @@ A `data:image/` URL is the form that works everywhere, so it is the recommended 
 
 ### Hosted agent
 
-`AGENT_ENABLED=true` mounts `POST /v1/agent/chat`, a stateless agent that runs inside the API: the client sends the whole conversation each turn and the server keeps nothing between requests. It needs a session (anonymous sessions are allowed), shares the `inference` rate limit and the [spending limits](#spending-limits), runs one reply at a time per user, and calls one model upstream. `AGENT_MODEL` takes one of two shapes: a Fireworks serverless id, `accounts/fireworks/models/<name>`, which runs on Fireworks with `FIREWORKS_API_KEY`, or a bare Anthropic id, which runs on Anthropic with `ANTHROPIC_API_KEY`. The API refuses to start on an id it does not support or when the provider's key is unset; Fireworks models in other accounts are not supported yet. Each supported id also needs a row in the inference price table, otherwise requests fail with `503 INFERENCE_PRICE_UNAVAILABLE`. The supported ids and their seeded prices are listed under [Model prices](./models.md#model-prices). The agent can call read-only tools on the MCP servers in `AGENT_MCP_SERVERS` (see [Tools](#hosted-agent-tools) below).
+`AGENT_ENABLED=true` mounts `POST /v1/agent/chat`, a stateless agent that runs inside the API: the client sends the whole conversation each turn and the server keeps nothing between requests. It needs a session (anonymous sessions are allowed), shares the `inference` rate limit and the [spending limits](#spending-limits), runs one reply at a time per user, and calls one model upstream. `AGENT_MODEL` takes one of two shapes: a Fireworks serverless id, `accounts/fireworks/models/<name>`, which runs on Fireworks with `FIREWORKS_API_KEY`, or a bare Anthropic id, which runs on Anthropic with `ANTHROPIC_API_KEY`. The API refuses to start on an id it does not support, or when the provider has no deployment connection at all; Fireworks models in other accounts are not supported yet. A connection that is off or has no key still lets the API start, and each reply then gets `503 AGENT_PROVIDER_UNAVAILABLE` before it is admitted, so it is never charged. The agent reads its provider's connection for every reply, so a key an admin changes applies to the next one. Each supported id also needs a row in the inference price table, otherwise requests fail with `503 INFERENCE_PRICE_UNAVAILABLE`. The supported ids and their seeded prices are listed under [Model prices](./models.md#model-prices). The agent can call read-only tools on the MCP servers in `AGENT_MCP_SERVERS` (see [Tools](#hosted-agent-tools) below).
 
-The agent is also offered through agent discovery, and the discovery response names it as the default agent unless `ENABLED_AGENTS` excludes it. Excluding `hosted-agent` there hides it from discovery but does not unmount the route, the same as the Haystack route. A brand-new chat opens on it unless the user has already chosen: an agent picked before (the remembered choice syncs across their devices), or a model, which counts as choosing the built-in agent. Existing chats keep their agent, and a user can switch from the chat header at any time.
+The agent is also offered through agent discovery, and the discovery response names it as the default agent unless `ENABLED_AGENTS` excludes it. Excluding `hosted-agent` there hides it from discovery but does not unmount the route. A brand-new chat opens on it unless the user has already chosen: an agent picked before (the remembered choice syncs across their devices), or a model, which counts as choosing the built-in agent. Existing chats keep their agent, and a user can switch from the chat header at any time.
 
 A request may carry at most 2 MB and 200 messages (`413` and `400` beyond that), and at most 50,000 UTF-16 code units (50,000 characters of most text) of project and skill instructions (`400 AGENT_INSTRUCTIONS_TOO_LARGE` beyond that), which the agent appends after `AGENT_SYSTEM_PROMPT`, and after the rules for tool results when the reply has tools, under a header telling the model to follow them unless they conflict with what comes before. Each model step stops at 8,192 output tokens, and the whole reply, its tool calls included, stops after 2 minutes or when the client goes away (the user presses Stop or the connection drops). The last two abort the reply upstream, and the user's next message goes through at once. A reply whose later step fails upstream is billed at what its finished steps reported. An aborted reply usually ends before the provider reports its token usage, so it is billed against the [spending limits](#spending-limits) at what its finished steps reported, plus an estimate for the step it was in, counting the system prompt, the tool definitions (except on the last step, which is sent none), the conversation and earlier tool calls and results sent, plus the text and tool calls streamed so far: one token per Chinese, Japanese or Korean character, one per three characters of any other text, and no cache discount. The estimate errs high on purpose, and the usage row does not mark it as an estimate; the API logs `agent_usage_estimated` with both counts for each one. The agent takes text only, whatever the model: a request carrying a file attachment is refused with `400 AGENT_FILES_UNSUPPORTED`.
 
@@ -324,6 +343,10 @@ With `AGENT_ENABLED=true`, the API refuses to start on a malformed value, an unk
 ### Deepset (Haystack) pipelines
 
 These four settings are optional. They add Deepset Cloud pipelines, which answer from your own document collections, to the agents users can pick.
+
+Like the model keys, they are imported at startup. `HAYSTACK_BASE_URL` imports the Haystack connection once, with `HAYSTACK_API_KEY` (optional) and `HAYSTACK_WORKSPACE`; after that, its key and URL change under **Admin → Connections**, and the workspace stays as imported. Each entry of `HAYSTACK_PIPELINES` is imported on its own, keyed by its `id`, as an organization agent that every member can use, switched on. A pipeline added to the list later is imported on the next start. A changed or removed entry leaves the stored pipeline as it is, with a `deployment_pipeline_ignored` warning for a changed one. Admins turn each pipeline on or off in the Haystack connection's **Pipelines** section, and `ENABLED_AGENTS` still hides any pipeline it leaves out.
+
+Pipelines reach users through their organization's resources, not through agent discovery (`GET /v1/agents`), and only a signed-in member with access can open one. App releases older than the organization resources sync no longer see Haystack pipelines; set `MIN_APP_VERSION` if your users depend on them.
 
 | Variable             | What it is                                                                                                                                |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -465,14 +488,14 @@ The symptom is many users getting `429` at the same moment, most often when a te
 
 Apart from anonymous sign-in, the limits are not configurable:
 
-| Request group                                                                    | Limit          |
-| -------------------------------------------------------------------------------- | -------------- |
-| Standard-tier chat responses                                                     | 60 per minute  |
-| Managed Private models, the bring-your-own-key relay, tools, search, previews    | 100 per minute |
-| Sign-in                                                                          | 10 per minute  |
-| Command-line sign-in checking whether the user has approved it                   | 60 per minute  |
-| Debug transcript upload                                                          | 10 per hour    |
-| Google and Microsoft integration token exchange                                  | 30 per minute  |
+| Request group                                                                 | Limit          |
+| ----------------------------------------------------------------------------- | -------------- |
+| Standard-tier chat responses                                                  | 60 per minute  |
+| Managed Private models, the bring-your-own-key relay, tools, search, previews | 100 per minute |
+| Sign-in                                                                       | 10 per minute  |
+| Command-line sign-in checking whether the user has approved it                | 60 per minute  |
+| Debug transcript upload                                                       | 10 per hour    |
+| Google and Microsoft integration token exchange                               | 30 per minute  |
 
 The second row is one shared bucket per user, not one per group. A Private model on a user's own Tinfoil key goes straight to the enclave and is not counted. Authenticated requests to the chat and upload routes are counted per user, anonymous accounts included, since those have a user record too. Sign-in requests have no session and are counted per IP address, and so are the approval page's code lookup, approve and deny, so two people approving CLI logins behind one address share that budget; when an IP cannot be determined they share a single bucket rather than skipping the limit, so that protection cannot quietly turn itself off.
 

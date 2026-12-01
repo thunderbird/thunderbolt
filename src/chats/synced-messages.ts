@@ -142,7 +142,7 @@ export const applySyncedMessages = (sessionId: string, savedRows: ChatMessage[])
   // Retry and error state describe the trailing turn, so only a new trailing message resets them.
   if (next.at(-1) !== current.at(-1)) {
     chatInstance.clearError()
-    useChatStore.getState().updateSession(sessionId, { retriesExhausted: endsWithEmptyReply(next) })
+    useChatStore.getState().updateSession(sessionId, { retryCount: 0, retriesExhausted: endsWithEmptyReply(next) })
   }
   chatInstance.messages = next
 }

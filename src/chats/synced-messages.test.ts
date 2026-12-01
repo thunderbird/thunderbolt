@@ -197,6 +197,18 @@ describe('applySyncedMessages', () => {
     expect(getCurrentSession()?.retriesExhausted).toBe(true)
   })
 
+  it('keeps following other devices after a synced reply replaces a turn whose retries ran out', () => {
+    openChat([userMessage('a'), { ...assistantMessage('b', ''), parts: [] }])
+    useChatStore.getState().updateSession(threadId, { retryCount: 3, retriesExhausted: true })
+
+    applySyncedMessages(threadId, toRows([userMessage('a'), assistantMessage('c', 'Hello')]))
+    applySyncedMessages(threadId, toRows([userMessage('a'), assistantMessage('c', 'Hello'), userMessage('d')]))
+
+    expect(heldIds()).toEqual(['a', 'c', 'd'])
+    expect(getCurrentSession()?.retryCount).toBe(0)
+    expect(getCurrentSession()?.retriesExhausted).toBe(false)
+  })
+
   it('marks a synced empty reply as a failed turn, and clears it once a reply lands', () => {
     openChat([userMessage('a')])
 

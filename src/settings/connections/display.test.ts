@@ -2,10 +2,11 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { i18n } from '@lingui/core'
 import { describe, expect, it } from 'bun:test'
 
 import type { McpServer } from '@/types'
-import { cleanServerUrl, serverDisplayName, serverMatchesQuery } from './display'
+import { cleanServerUrl, providerDisplayName, serverDisplayName, serverMatchesQuery } from './display'
 
 const server = (overrides: Partial<McpServer>): McpServer => ({ id: 'server-1', ...overrides }) as McpServer
 
@@ -59,5 +60,12 @@ describe('serverMatchesQuery', () => {
 
   it('tolerates null name and url', () => {
     expect(serverMatchesQuery({ name: null, url: null }, 'anything')).toBe(false)
+  })
+})
+
+describe('providerDisplayName', () => {
+  it('keeps a brand name and names the custom provider through the catalog', () => {
+    expect(providerDisplayName(i18n, { id: 'anthropic', name: 'Anthropic' })).toBe('Anthropic')
+    expect(providerDisplayName(i18n, { id: 'custom', name: 'ignored' })).toBe('OpenAI-compatible')
   })
 })

@@ -2,12 +2,13 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { Trans } from '@lingui/react/macro'
+import { Trans, useLingui } from '@lingui/react/macro'
 import { Check } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { getProviderDefinition, type ProviderDefinition } from '@/providers/registry'
 import type { ProviderConnection, ProviderType } from '@/providers/types'
+import { providerDisplayName } from './display'
 import { type ConnectionProviderId, ProviderConnectionIcon } from './provider-connection-icon'
 
 /** What the summary reads of a connection, whose provider is `Id`. */
@@ -28,9 +29,13 @@ export const ProviderConnectionSummary = ({
   onAddApiKey?: () => void
   children?: ReactNode
 }) => {
+  const { i18n } = useLingui()
   const { connection } = source
   const definition = source.definition ? source.definition : getProviderDefinition(source.connection.provider)
-  const name = connection.provider === 'openai' && connection.authMethod === 'oauth' ? 'ChatGPT' : definition.name
+  const name =
+    connection.provider === 'openai' && connection.authMethod === 'oauth'
+      ? 'ChatGPT'
+      : providerDisplayName(i18n, definition)
   const oauth = connection.authMethod === 'oauth'
   const signedIn = oauth && (connection.connected || connection.needsConsent)
   const customUrl = connection.url && connection.url !== definition.defaultUrl ? connection.url : null

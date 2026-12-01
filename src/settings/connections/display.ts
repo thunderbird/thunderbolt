@@ -2,6 +2,10 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { I18n } from '@lingui/core'
+import { msg } from '@lingui/core/macro'
+import type { ProviderDefinition } from '@/providers/registry'
+
 /**
  * Strips the protocol and trailing slash from an MCP server URL for display
  * (`https://api.example.com/mcp/` → `api.example.com/mcp`). An iroh NodeId or
@@ -30,3 +34,9 @@ export const serverMatchesQuery = (server: { name?: string | null; url?: string 
   const needle = query.toLowerCase()
   return (server.name ?? '').toLowerCase().includes(needle) || (server.url ?? '').toLowerCase().includes(needle)
 }
+
+const customProviderName = msg`OpenAI-compatible`
+
+/** A provider's display name: its brand name, or the translated name of the OpenAI-compatible `custom` provider. */
+export const providerDisplayName = (i18n: I18n, definition: Pick<ProviderDefinition<string>, 'id' | 'name'>): string =>
+  definition.id === 'custom' ? i18n._(customProviderName) : definition.name

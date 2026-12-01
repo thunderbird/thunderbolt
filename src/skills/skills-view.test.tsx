@@ -140,7 +140,7 @@ describe('SkillsView state machine', () => {
 
       fireEvent.click(row)
       await flush()
-      expect(screen.getByText('From your organization · Read-only')).toBeInTheDocument()
+      expect(screen.getByText('Managed by your organization')).toBeInTheDocument()
       expect(screen.getByText(orgSkill.instruction)).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'More' })).not.toBeInTheDocument()
     })
@@ -169,7 +169,7 @@ describe('SkillsView state machine', () => {
       await getDb().insert(orgSkillsTable).values(orgSkill)
       triggerChange(['org_skills'])
 
-      await waitForElement(() => screen.queryByText('From your organization · Read-only'))
+      await waitForElement(() => screen.queryByText('Managed by your organization'))
       expect(screen.queryByRole('textbox', { name: 'Name' })).not.toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Open Release notes' })).toHaveAttribute('aria-pressed', 'true')
 

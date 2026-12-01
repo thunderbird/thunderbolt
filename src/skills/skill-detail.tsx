@@ -47,7 +47,7 @@ export const SkillDetail = ({
   const { t } = useLingui()
   const readOnlySubtitles = {
     'built-in': t`Built-in skill · Read-only`,
-    organization: t`From your organization · Read-only`,
+    organization: t`Managed by your organization`,
   }
   const actionsMenu = !readOnly && (
     <DetailActionsMenu>

@@ -30,6 +30,8 @@ Set these on the API service and restart. They are read once: on the first start
 
 After the import, the server no longer reads these variables. Changing or removing one has no effect, and each start logs `deployment_env_ignored` with the variable names (never the values) while the variable differs from the stored connection. Setting a variable for a provider that was never imported does import it on the next start. See [Upgrading](./upgrading.md#provider-keys-move-into-the-database).
 
+Changing an imported key needs an admin, so set [`BOOTSTRAP_ADMIN_EMAILS`](./configuration.md#first-admin) before the first start: a deployment with no admin can't rotate its keys until someone holds the role. The keys are stored unencrypted in the database for now; see [Stored provider keys](../admin/security-and-privacy.md#stored-provider-keys).
+
 | Variable              | Default                           | Enables                                                                 |
 | --------------------- | --------------------------------- | ----------------------------------------------------------------------- |
 | `ANTHROPIC_API_KEY`   | none                              | Opus 5.5, routed to Anthropic through your server                       |
@@ -113,6 +115,15 @@ SET input_nano_usd_per_token = EXCLUDED.input_nano_usd_per_token,
 Migration `0033` seeds `accounts/fireworks/models/glm-5p3` and `accounts/fireworks/models/minimax-m3`. Those two and `claude-opus-5-5` are the ids the [hosted agent](./configuration.md#hosted-agent) accepts as `AGENT_MODEL` (`managedAgentModels` in `backend/src/inference/managed-models.ts`); a new agent model needs an entry there as well as a price row.
 
 Prompt tokens served from the provider's cache are priced by the nullable `cache_read_nano_usd_per_token` column. Migration `0037` sets it from Fireworks' published cached-input prices, 260 for `glm-5p3` and 60 for `minimax-m3`, `0040` sets Tinfoil's, 450 for `glm-5-3` and 10 for `deepseek-v4-1-flash`, and `0047` sets 400 for `kimi-k3-1-pro`. When the column is null, Anthropic rows bill cache reads at a tenth of the input price and every other provider bills them at the full input price, which overstates spend. The upsert above sets it on a running deployment.
+
+## Company models
+
+An admin can also add models for every member of the organization, on provider connections they set
+up under **Admin → Connections**: OpenAI, Anthropic, OpenRouter, Fireworks or any OpenAI-compatible
+server. The key is stored on your server and never reaches a device. Company models have no price and
+no spend limit, only the per-user request rate limit, and anonymous users and people outside the
+organization don't get them. Every request goes through your server, which can read it. See
+[Organization resources](../admin/organization-resources.md#models).
 
 ## Confidential inference
 

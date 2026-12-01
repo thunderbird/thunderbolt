@@ -81,7 +81,7 @@ When you connect an external agent, Thunderbolt hands it the full text of every 
 
 ## Skills from your organization
 
-If your organization's admin adds skills, they appear in Settings → Skills under **From your organization**, and in the `/` menu with an **Organization** badge. You can read them and use them, but not edit, turn off, pin or delete them. Only the built-in agent gets them; external agents don't.
+If your organization's admin adds skills, they appear in Settings → Skills under **Organization**, and in the `/` menu with an **Organization** badge. You can read them and use them, but not edit, turn off, pin or delete them. Only the built-in agent gets them; external agents don't.
 
 If one of your own skills has the same slug or name, yours wins and the organization's is hidden for you. An admin's change reaches you the next time the app loads your organization's resources: at start, when the window regains focus, or within a few minutes. Organization skills aren't part of your account: your admin writes them on your organization's server, so they aren't end-to-end encrypted and aren't in your data export.
 

@@ -150,7 +150,7 @@ export const SkillsList = ({
           {orgRows.length > 0 && (
             <m.div layout="position" transition={skillRowTransition} className="mt-4 flex flex-col gap-2">
               <SettingsSectionLabel>
-                <Trans>From your organization</Trans>
+                <Trans>Organization</Trans>
               </SettingsSectionLabel>
               <m.ul layout="position" transition={skillRowTransition} className="flex flex-col gap-4">
                 {orgRows.map((skill) => (

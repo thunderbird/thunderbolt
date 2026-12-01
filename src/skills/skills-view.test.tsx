@@ -133,7 +133,7 @@ describe('SkillsView state machine', () => {
       renderWithReactivity(<SkillsView />, { tables: ['skills', 'org_skills'], wrapper: Wrapper })
 
       const row = await waitForElement(() => screen.queryByRole('button', { name: 'Open Release notes' }))
-      expect(screen.getByText('From your organization')).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Organization' })).toBeInTheDocument()
       expect(within(row).getByText('Organization')).toBeInTheDocument()
       expect(screen.queryByRole('switch', { name: /Release notes/ })).not.toBeInTheDocument()
       expect(screen.queryByText('No skills yet')).not.toBeInTheDocument()

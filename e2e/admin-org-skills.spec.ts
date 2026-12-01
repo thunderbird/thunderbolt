@@ -98,7 +98,7 @@ test("a skill an admin turns off leaves the member's list and slash menu on the 
 
     const member = await memberPage()
     await member.page.goto('/settings/skills')
-    await expect(member.page.getByText('From your organization')).toBeVisible()
+    await expect(member.page.getByRole('heading', { name: 'Organization', exact: true })).toBeVisible()
     for (const skill of [first, second]) {
       await expect(member.page.getByRole('button', { name: `Open ${skill.label}`, exact: true })).toBeVisible()
     }

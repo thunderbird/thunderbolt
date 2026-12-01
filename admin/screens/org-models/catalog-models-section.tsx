@@ -3,6 +3,7 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { Trans } from '@lingui/react/macro'
+import { SettingsSectionLabel } from '@/components/settings/settings-list'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import type { OrgCatalogModel } from '@shared/org-catalog-models'
@@ -35,9 +36,9 @@ export const CatalogModelsSection = () => {
   return (
     <section aria-labelledby="catalog-models-title" className="mt-8 flex flex-col gap-4">
       <div className="flex flex-col gap-1">
-        <h2 id="catalog-models-title" className="text-[length:var(--font-size-body)] font-medium">
+        <SettingsSectionLabel id="catalog-models-title">
           <Trans>Built-in models</Trans>
-        </h2>
+        </SettingsSectionLabel>
         <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
           <Trans>Turned off for everyone, including people who aren't members.</Trans>
         </p>

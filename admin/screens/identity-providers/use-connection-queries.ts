@@ -36,6 +36,15 @@ export const useScimGroups = (connectionId: string) => {
   })
 }
 
+/** The agents granted to any of a connection's SCIM groups, in one read for every page of its groups. */
+export const useScimGroupAgents = (connectionId: string) => {
+  const api = useAdminApi()
+  return useQuery({
+    queryKey: adminQueryKeys.orgGrants.forConnection(connectionId),
+    queryFn: () => api.orgAgents.listForConnection(connectionId),
+  })
+}
+
 /**
  * Refresh every connection read and the domains that name a connection, and the members too when
  * access may have changed (retiring a side stops counting the sources it admitted).

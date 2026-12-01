@@ -59,8 +59,14 @@ Entry is `src/chats/detail.tsx` → `useHydrateChatStore` → `createChatInstanc
    gives way to the first usable model, held in the session only. When no model is usable, the model stays and the composer
    holds the send with a notice until the model list changes: `setModels`
    (hydration, including a return to an existing session, and adding a model)
-   re-runs `resolveSessionModel` for every chat. Any chat can use any model,
-   whatever its legacy `isEncrypted` value.
+   and `setOrgModels` re-run `resolveSessionModel` for every chat. Any chat can
+   use any model, whatever its legacy `isEncrypted` value. The list is the org's
+   models (`org_models`, from `GET /v1/org/resources`) followed by this device's
+   own. A device model falls back only to another device model, never to an org
+   model; an org model that is gone becomes an `org:<id>` placeholder the send
+   guard refuses, so the member chooses. Hydrate reads the org table before it
+   resolves, and when a chat on an org model opens before the table was ever
+   filled, it waits for the user's org resources refresh first.
 2. **Send.** `createChatInstance` overrides `instance.sendMessage`:
    `startNewTurn()` (cancel any pending auto-retry, mint a turn budget and
    telemetry, clear the Stop suppression), reject a built-in model that is no
@@ -166,6 +172,7 @@ Checked in this order:
 
 | Case                                                                               | Why not                                                                         |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `model-unavailable`, `model-setup` (an org model refused)                          | The org model is gone, or only an admin can fix it; the first reads the org's resources again. |
 | `connection-lost`                                                                  | The agent may already have performed side effects; only the user may resubmit.  |
 | `tools-unsupported`                                                                | The model rejects tools on every retry; the error card offers to turn them off. |
 | Rate limit                                                                         | Retrying makes it worse.                                                        |

@@ -13,6 +13,7 @@ import { AdminPage } from '../../components/admin-page'
 import { InlineError } from '../../components/inline-error'
 import { ListSkeleton } from '../../components/list-skeleton'
 import { ResourcePageDialogs } from '../../components/resource-page-dialogs'
+import { CatalogModelsSection } from './catalog-models-section'
 import { OrgAddModelsPanel } from './org-add-models-panel'
 import { OrgModelPanel } from './org-model-panel'
 import { OrgModelPolicy } from './org-model-policy'
@@ -22,7 +23,8 @@ import { newOrgModelsId, useOrgModelsPageState } from './use-org-models-page-sta
 /**
  * The models on the org's connections, on the member Models page's own list, add panel and edit
  * form. Members chat with them without seeing a key; here an admin adds, tests, edits, turns off
- * and removes them, and decides whether members may add their own.
+ * and removes them, and decides whether members may add their own. Under them, the built-in models,
+ * each with a switch for everyone.
  */
 export const OrgModelsPage = () => {
   const { t } = useLingui()
@@ -94,6 +96,7 @@ export const OrgModelsPage = () => {
             isLoaded={models.list.data !== undefined}
           />
         )}
+        <CatalogModelsSection />
       </AdminPage>
       <ResourcePageDialogs
         page={page}

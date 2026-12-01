@@ -80,6 +80,8 @@ export const adminQueryKeys = {
     list: () => ['admin', 'org-skills', 'list'] as const,
     detail: (skillId: string) => ['admin', 'org-skills', 'detail', skillId] as const,
   },
+  /** The built-in models and their switches, shown under the org models. */
+  catalogModels: ['admin', 'catalog-models'] as const,
   /** The deployment's Haystack pipelines, shown on the Haystack connection's panel. */
   orgDeploymentAgents: ['admin', 'org-deployment-agents'] as const,
   orgAgents: {

@@ -147,12 +147,16 @@ export const useMemberFormState = (
         await api.members.revokeRole(member.userId, adminRole)
       }
     },
-    // A save that fails halfway has still applied its first steps, so refresh either way.
+    // A save that fails halfway has still applied its first steps, so refresh either way. The
+    // panel's agents read stays mounted under the form, and a group change can change it.
     onSettled: () =>
       Promise.all(
-        [adminQueryKeys.members.all, adminQueryKeys.groups.all, adminQueryKeys.breakGlass].map((queryKey) =>
-          queryClient.invalidateQueries({ queryKey }),
-        ),
+        [
+          adminQueryKeys.members.all,
+          adminQueryKeys.groups.all,
+          adminQueryKeys.breakGlass,
+          adminQueryKeys.orgGrants.all,
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       ),
     // Only the form that started the save may reselect the member or clear the page's dirty flag:
     // once the admin moved to another form, that would drop its unsaved edits.

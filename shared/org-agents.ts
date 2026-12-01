@@ -57,6 +57,22 @@ export type OrgDeploymentAgentConfig = {
   supportedContent: { text: boolean; files: boolean }
 }
 
+/**
+ * A deployment (Haystack pipeline) agent as the admin API shows it. `allowedByEnv` is false while the
+ * deployment's `ENABLED_AGENTS` leaves it out, which hides it whatever its switch says.
+ */
+export type OrgDeploymentAgent = {
+  id: string
+  name: string
+  description: string | null
+  enabled: boolean
+  allowedByEnv: boolean
+}
+
+export type OrgDeploymentAgentsResponse = { items: OrgDeploymentAgent[] }
+
+export type UpdateOrgDeploymentAgentBody = { enabled: boolean }
+
 // Admin API, `/v1/admin/org-agents`
 
 /** A group an agent is granted to, as the admin sends it: a local group, or a SCIM group by its id. */

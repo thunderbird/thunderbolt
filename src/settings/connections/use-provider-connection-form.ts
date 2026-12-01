@@ -36,8 +36,8 @@ type ProviderConnectionFieldsSource = {
 
 /**
  * The provider form's field state and its validity, with no save: the caller owns where the
- * connection is stored. A new key is required unless the provider is `custom`, the method is
- * OAuth, or an edit leaves the credentials alone. Changes are judged against the connection as the
+ * connection is stored. A new key is required unless the key is optional (`custom` by default), the
+ * method is OAuth, or an edit leaves the credentials alone. Changes are judged against the connection as the
  * form opened with it, so a refetch mid-edit can't make the form resend another edit's values.
  */
 export const useProviderConnectionFields = ({
@@ -45,11 +45,14 @@ export const useProviderConnectionFields = ({
   connection,
   initialAuthMethod,
   mode = 'connect',
+  keyOptional = definition.id === 'custom',
 }: {
   definition: ProviderDefinition<ConnectionProviderId>
   connection?: ProviderConnectionFieldsSource
   initialAuthMethod?: ProviderAuthMethod
   mode?: 'connect' | 'edit'
+  /** Whether a save may go without a key, a URL change included: a provider whose key is optional. */
+  keyOptional?: boolean
 }) => {
   const [opened] = useState(connection)
   const [state, dispatch] = useReducer(
@@ -72,12 +75,9 @@ export const useProviderConnectionFields = ({
   const valid =
     Boolean(state.name.trim()) &&
     (!definition.requiresUrl || Boolean(state.url.trim())) &&
-    (!credentialsChanged ||
-      state.authMethod === 'oauth' ||
-      definition.id === 'custom' ||
-      Boolean(state.apiKey.trim())) &&
+    (!credentialsChanged || state.authMethod === 'oauth' || keyOptional || Boolean(state.apiKey.trim())) &&
     (!editing || state.name.trim() !== opened?.name || credentialsChanged)
-  return { ...state, dispatch, editing, oauthLocked, urlChanged, credentialsChanged, valid }
+  return { ...state, dispatch, editing, oauthLocked, urlChanged, credentialsChanged, keyOptional, valid }
 }
 
 /** What the form view renders from: the fields, plus the caller's save state. */

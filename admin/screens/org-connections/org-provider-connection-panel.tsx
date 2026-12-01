@@ -8,13 +8,19 @@ import { KeyRound, SquarePen, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { DetailDivider, DetailPanel, DetailSectionTitle } from '@/components/detail-panel'
 import { ConfirmActionDialog } from '@/components/ui/confirm-action-dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import {
   ProviderConnectionFormView,
   ProviderConnectionTestControl,
 } from '@/settings/connections/provider-connection-form'
 import type { ProviderDefinition } from '@/providers/registry'
 import { ProviderConnectionSummary } from '@/settings/connections/provider-connection-summary'
-import type { OrgCreatableProviderType, OrgProviderConnection } from '@shared/org-connections'
+import {
+  orgConnectionTakesNoKey,
+  type OrgCreatableProviderType,
+  type OrgProviderConnection,
+} from '@shared/org-connections'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
 import { InlineError } from '../../components/inline-error'
@@ -22,12 +28,15 @@ import { type ItemAction, ItemActionsMenu } from '../../components/item-actions'
 import type { ResourcePageState } from '../../components/use-resource-page-state'
 import { newConnectionItemId, providerConnectionItemId } from './org-connection-ids'
 import { providerTestMutationOutcome } from './org-connection-test-copy'
+import { OrgDeploymentPipelines } from './org-deployment-pipelines'
 import { getOrgProviderDefinition } from './org-provider-definitions'
+import { useOrgDeploymentConnectionForm } from './use-org-deployment-connection-form'
 import { useOrgProviderConnectionForm } from './use-org-provider-connection-form'
 
 /**
  * What an admin can do to a connection, in its panel's ⋯ menu. Edit needs a provider admins can
- * create, and Remove key a custom connection with a key.
+ * create or a deployment connection, Remove key one that may go without a key, and a deployment
+ * connection is never removed.
  */
 const orgProviderConnectionActions = (
   page: ResourcePageState,
@@ -39,16 +48,47 @@ const orgProviderConnectionActions = (
     ...(isEditable
       ? [{ id: 'edit', label: <Trans>Edit</Trans>, icon: SquarePen, onSelect: () => page.edit(itemId) }]
       : []),
-    ...(connection.provider === 'custom' && connection.credential.set
+    ...(orgConnectionTakesNoKey(connection) && connection.credential.set
       ? [{ id: 'remove-key', label: <Trans>Remove key</Trans>, icon: KeyRound, onSelect: onRemoveKey }]
       : []),
-    { id: 'remove', label: <Trans>Remove</Trans>, icon: Trash2, onSelect: () => page.patch({ removeId: itemId }) },
+    ...(connection.origin === 'admin'
+      ? [{ id: 'remove', label: <Trans>Remove</Trans>, icon: Trash2, onSelect: () => page.patch({ removeId: itemId }) }]
+      : []),
   ]
 }
 
-/** The key's line: its last 4, or that it has none. */
-const KeyStatus = ({ connection }: { connection: OrgProviderConnection }) =>
-  connection.credential.set ? <Trans>Key ending in ••••{connection.credential.last4}</Trans> : <Trans>No key</Trans>
+/** The key's line: its last 4, that one is set when it is too short to show them, or that it has none. */
+const KeyStatus = ({ credential }: { credential: OrgProviderConnection['credential'] }) => {
+  if (!credential.set) {
+    return <Trans>No key</Trans>
+  }
+  return credential.last4 === null ? <Trans>Key set</Trans> : <Trans>Key ending in ••••{credential.last4}</Trans>
+}
+
+/**
+ * Where a connection's key goes. The Tinfoil proxy also sends it to the enclave Tinfoil assigns each request, on a
+ * `tinfoil.sh` host.
+ */
+const KeyHelp = ({ provider }: { provider: OrgProviderConnection['provider'] }) =>
+  provider === 'tinfoil' ? (
+    <Trans>
+      Stored on the server and sent to this URL and to the Tinfoil enclave it assigns. Members never see it.
+    </Trans>
+  ) : (
+    <Trans>Stored on the server and sent only to this URL. Members never see it.</Trans>
+  )
+
+/** The edit form's placeholder for the key it keeps, which matches the panel's line. */
+const useStoredKeyLabel = (credential: OrgProviderConnection['credential'] | undefined) => {
+  const { t } = useLingui()
+  if (!credential) {
+    return undefined
+  }
+  if (!credential.set) {
+    return t`No key`
+  }
+  return credential.last4 === null ? t`Key set` : t`Key ending in ••••${credential.last4}`
+}
 
 /** A saved connection: the provider, its key's last 4, a test with the stored key, and its actions. */
 const OrgProviderConnectionView = ({
@@ -78,6 +118,7 @@ const OrgProviderConnectionView = ({
     },
   })
   const outcome = providerTestMutationOutcome(i18n, test, connection.provider === 'custom')
+  const isDeployment = connection.origin === 'deployment'
 
   return (
     <DetailPanel
@@ -86,7 +127,7 @@ const OrgProviderConnectionView = ({
       actions={
         <ItemActionsMenu
           actions={orgProviderConnectionActions(page, connection, {
-            isEditable: Boolean(creatable),
+            isEditable: Boolean(creatable) || isDeployment,
             onRemoveKey: () => setIsRemovingKey(true),
           })}
         />
@@ -97,16 +138,21 @@ const OrgProviderConnectionView = ({
         connection={{ provider: connection.provider, url: connection.url }}
         definition={definition}
       />
+      {isDeployment && (
+        <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
+          <Trans>Provided by your deployment. Its environment variable is no longer read.</Trans>
+        </p>
+      )}
       <DetailDivider />
       <div className="flex shrink-0 flex-col gap-2">
         <DetailSectionTitle>
           <Trans>API key</Trans>
         </DetailSectionTitle>
         <p className="text-sm text-foreground">
-          <KeyStatus connection={connection} />
+          <KeyStatus credential={connection.credential} />
         </p>
         <p className="text-[length:var(--font-size-xs)] text-muted-foreground">
-          <Trans>Stored on the server and sent only to this URL. Members never see it.</Trans>
+          <KeyHelp provider={connection.provider} />
         </p>
       </div>
       {creatable && (
@@ -116,6 +162,7 @@ const OrgProviderConnectionView = ({
           />
         </div>
       )}
+      {isDeployment && connection.provider === 'haystack' && <OrgDeploymentPipelines />}
       <ConfirmActionDialog
         open={isRemovingKey}
         title={t`Remove the key from ${connection.name}?`}
@@ -147,13 +194,13 @@ const OrgProviderConnectionForm = ({
   definition: ProviderDefinition<OrgCreatableProviderType>
   connection?: OrgProviderConnection
 }) => {
-  const { t } = useLingui()
   const { state, test } = useOrgProviderConnectionForm({
     definition,
     connection,
     onSaved: (id) => page.select(providerConnectionItemId(id)),
     onDirty: () => page.patch({ dirty: true }),
   })
+  const storedKeyLabel = useStoredKeyLabel(connection?.credential)
   return (
     <DetailPanel title={connection?.name ?? definition.name} onClose={page.close}>
       <ProviderConnectionFormView
@@ -162,8 +209,52 @@ const OrgProviderConnectionForm = ({
         onCancel={connection ? page.cancelEdit : page.close}
         onBack={connection ? undefined : () => page.requestSelect(newConnectionItemId)}
         submitLabel={<Trans>Save connection</Trans>}
-        credentialHelp={<Trans>Stored on the server and sent only to this URL. Members never see it.</Trans>}
-        storedKeyLabel={connection?.credential.set ? t`Key ending in ••••${connection.credential.last4}` : undefined}
+        credentialHelp={<KeyHelp provider={definition.id} />}
+        storedKeyLabel={storedKeyLabel}
+        test={test}
+      />
+    </DetailPanel>
+  )
+}
+
+/** The edit form of a deployment connection: a read-only name and workspace, its URL where the env gave one, and its key. */
+const OrgDeploymentConnectionForm = ({
+  page,
+  connection,
+}: {
+  page: ResourcePageState
+  connection: OrgProviderConnection
+}) => {
+  const { state, test } = useOrgDeploymentConnectionForm({
+    connection,
+    onSaved: (id) => page.select(providerConnectionItemId(id)),
+    onDirty: () => page.patch({ dirty: true }),
+  })
+  const storedKeyLabel = useStoredKeyLabel(connection.credential)
+  const workspace = 'workspace' in connection.config ? connection.config.workspace : undefined
+  return (
+    <DetailPanel title={connection.name} onClose={page.close}>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="deployment-connection-name">
+          <Trans>Name</Trans>
+        </Label>
+        <Input id="deployment-connection-name" value={connection.name} readOnly disabled />
+      </div>
+      {workspace !== undefined && (
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="deployment-connection-workspace">
+            <Trans>Workspace</Trans>
+          </Label>
+          <Input id="deployment-connection-workspace" value={workspace} readOnly disabled />
+        </div>
+      )}
+      <ProviderConnectionFormView
+        state={state}
+        connection={connection}
+        onCancel={page.cancelEdit}
+        hideName
+        credentialHelp={<KeyHelp provider={connection.provider} />}
+        storedKeyLabel={storedKeyLabel}
         test={test}
       />
     </DetailPanel>
@@ -186,6 +277,9 @@ export const OrgProviderConnectionPanel = ({
 }) => {
   if (connection && !page.isEditing) {
     return <OrgProviderConnectionView page={page} connection={connection} creatable={definition} />
+  }
+  if (connection?.origin === 'deployment') {
+    return <OrgDeploymentConnectionForm page={page} connection={connection} />
   }
   return definition ? <OrgProviderConnectionForm page={page} definition={definition} connection={connection} /> : null
 }

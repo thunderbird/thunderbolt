@@ -49,7 +49,9 @@ export type OrgAgentView = {
 
 type OrgAgentRow = typeof orgAgent.$inferSelect
 
-const agentNotFound = () => new APIError('NOT_FOUND', { message: 'Agent not found', code: 'ORG_AGENT_NOT_FOUND' })
+/** A 404 `ORG_AGENT_NOT_FOUND`. */
+export const agentNotFound = () =>
+  new APIError('NOT_FOUND', { message: 'Agent not found', code: 'ORG_AGENT_NOT_FOUND' })
 
 /** Another save changed the agent's URL while this one probed it, or since it was read. */
 const agentChanged = () =>

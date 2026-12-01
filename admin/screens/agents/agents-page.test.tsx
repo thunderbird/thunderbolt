@@ -43,7 +43,7 @@ describe('AgentsPage', () => {
     renderPage(agentBackend({ agents: [], policies: { ...orgPolicyDefaults, builtin_agent_allowed: false } }))
     await flush()
     expect(screen.getByText('No agents registered yet.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Register agent' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Register Agent' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Agent settings' })).toBeInTheDocument()
   })
 
@@ -71,7 +71,7 @@ describe('AgentsPage', () => {
   it("shows a refused save's reason inline and keeps the form", async () => {
     renderPage(agentBackend({ saveReply: { status: 422, body: { code: 'ORG_AGENT_TIMEOUT' } } }))
     await flush()
-    fireEvent.click(screen.getByRole('button', { name: 'Register agent' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Register Agent' }))
     await flush()
     fireEvent.change(screen.getByLabelText('ACP URL'), { target: { value: 'wss://slow.example.com' } })
     fireEvent.click(screen.getAllByRole('button', { name: 'Register agent' }).at(-1)!)

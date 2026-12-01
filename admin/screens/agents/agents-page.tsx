@@ -46,7 +46,7 @@ export const AgentsPage = () => {
         action={
           <>
             <AgentPolicy />
-            <PageCreateAction label={t`Register agent`} onClick={() => page.requestSelect('new')} />
+            <PageCreateAction label={t`Register Agent`} onClick={() => page.requestSelect('new')} />
           </>
         }
         onClose={page.close}

@@ -490,6 +490,9 @@ each session starts and on each turn, so an admin's change applies to the next s
 - **Extensible:** the member's own enabled skills, as any external ACP agent gets them. Org skills
   are for the built-in agent only and never reach it.
 - Either way, no MCP servers: `session/new` always sends `mcpServers: []`.
+- Either way, the chat's project context: a chat in a project sends its instructions and knowledge
+  to the agent (`resolveAcpProjectSection` in `chat-instance.ts`), sealed or not. That is context
+  the member chose for the chat, not a skill, so the category doesn't gate it.
 
 ### The save-time probe
 

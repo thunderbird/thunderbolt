@@ -258,6 +258,7 @@ describe('GET /v1/org/resources', () => {
       {
         id: shown.id,
         name: 'Claude',
+        provider: 'anthropic',
         vendor: null,
         description: null,
         wire: 'anthropic',

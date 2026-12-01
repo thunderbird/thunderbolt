@@ -10,10 +10,14 @@ import {
   type OrgProviderType,
 } from './org-connections'
 
-/** An org model as a member's app sees it. The app picks it as `org:<id>`; no upstream id or URL. */
+/**
+ * An org model as a member's app sees it. The app picks it as `org:<id>`; no upstream id, URL or
+ * connection, only the type of provider the connection is, for its label and icon.
+ */
 export type MemberOrgModel = {
   id: string
   name: string
+  provider: OrgCreatableProviderType
   vendor: string | null
   description: string | null
   /** The request format the backend speaks to the model's connection. */

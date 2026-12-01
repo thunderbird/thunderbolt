@@ -336,7 +336,7 @@ export const testOrgModel = async (
 /**
  * The org models the member may use: every enabled, live one on an enabled, live connection whose
  * provider has a wire, by name. Models are open to every member. Never the upstream model id, the
- * URL or the connection.
+ * URL or the connection; only the connection's provider type, for the member's label and icon.
  */
 export const listMemberModels = async (
   database: QueryableDatabase,
@@ -361,10 +361,9 @@ export const listMemberModels = async (
     .innerJoin(orgProviderConnection, eq(orgProviderConnection.id, orgModel.providerConnectionId))
     .where(and(liveAdminModels(), eq(orgModel.enabled, true), eq(orgProviderConnection.enabled, true)))
     .orderBy(asc(orgModel.name), asc(orgModel.id))
-  return rows.flatMap(({ provider, name, ...row }) => {
-    const wire = orgModelWireOf(provider)
-    return wire ? [{ ...row, name: name ?? '', wire }] : []
-  })
+  return rows.flatMap(({ provider, name, ...row }) =>
+    isOrgCreatableProvider(provider) ? [{ ...row, name: name ?? '', provider, wire: orgModelWires[provider] }] : [],
+  )
 }
 
 /** What a chat call finds for an org model: one that can run, or why not. Never the key. */

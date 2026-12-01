@@ -4,13 +4,21 @@
 
 import { getDb } from '@/db/database'
 import { orgModelsTable } from '@/db/tables'
+import type { MemberOrgModel } from '@shared/org-models'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { getOrgModel, getOrgModels, orgModelPlaceholder, orgRowToModel } from './org-models'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from './test-utils'
 
-const row = (id: string, name: string, wire: 'openai' | 'anthropic' = 'openai') => ({
+type Provider = (typeof orgModelsTable.$inferSelect)['provider']
+
+/** Compiles only when the local column holds exactly the provider types the backend sends, or null. */
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
+const providerColumnMatchesWire: Same<Provider, MemberOrgModel['provider'] | null> = true
+
+const row = (id: string, name: string, wire: 'openai' | 'anthropic' = 'openai', provider: Provider = 'openai') => ({
   id,
   name,
+  provider,
   vendor: null,
   description: null,
   wire,
@@ -50,6 +58,17 @@ describe('org models DAL', () => {
       contextWindow: 200_000,
     })
     expect(orgRowToModel(row('org:c', 'Claude', 'anthropic')).vendor).toBe('anthropic')
+  })
+
+  it("names an org model by its connection's provider, never as a device provider", () => {
+    expect(providerColumnMatchesWire).toBe(true)
+    const model = orgRowToModel(row('org:r', 'Router', 'openai', 'openrouter'))
+    expect(model).toMatchObject({ provider: 'thunderbolt', vendor: null, orgProvider: 'openrouter' })
+  })
+
+  it('knows a row fetched before its provider was sent is Anthropic by its wire, and nothing more otherwise', () => {
+    expect(orgRowToModel(row('org:c', 'Claude', 'anthropic', null)).orgProvider).toBe('anthropic')
+    expect(orgRowToModel(row('org:o', 'Other', 'openai', null)).orgProvider).toBeNull()
   })
 
   it('stands in for a missing org model with one that is never ready', () => {

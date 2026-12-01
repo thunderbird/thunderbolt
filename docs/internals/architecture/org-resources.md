@@ -78,7 +78,8 @@ the actions and their labels are in [`admin/api/audit-action-labels.ts`](../../.
 answers what the signed-in member may use, as `OrgResourcesResponse`
 ([`shared/org-resources.ts`](../../../shared/org-resources.ts)): policies, disabled catalog slugs,
 models, MCP servers, skills and agents. It never holds a key, a provider connection's URL or an
-upstream model id.
+upstream model id. A model carries only its connection's provider type (`openrouter`, `custom`, …),
+which the member's app shows as the model's provider.
 
 - An anonymous user gets the default policies (never the org's own), the catalog switches, and empty
   lists. A request without a session, or from a member without access, is a 401.

@@ -28,6 +28,7 @@ const reply: OrgResourcesResponse = {
     {
       id: 'model-1',
       name: 'Team GPT',
+      provider: 'openrouter',
       vendor: 'openai',
       description: null,
       wire: 'openai',
@@ -100,6 +101,7 @@ describe('fetchAndStoreOrgResources', () => {
       {
         id: 'org:model-1',
         name: 'Team GPT',
+        provider: 'openrouter',
         vendor: 'openai',
         description: null,
         wire: 'openai',
@@ -117,6 +119,14 @@ describe('fetchAndStoreOrgResources', () => {
     ])
     expect(await db.select().from(orgSkillsTable)).toEqual(reply.skills)
     expect(await db.select().from(orgAgentsTable)).toEqual(reply.agents)
+  })
+
+  it("stores no provider for a model from a backend that doesn't send one", async () => {
+    const { provider: _, ...olderModel } = reply.models[0]
+    expect((await store(json({ ...reply, models: [olderModel] }))).status).toBe('stored')
+    expect(await getDb().select({ provider: orgModelsTable.provider }).from(orgModelsTable)).toEqual([
+      { provider: null },
+    ])
   })
 
   it('replaces the rows a previous reply wrote', async () => {

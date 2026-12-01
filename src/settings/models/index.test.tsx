@@ -567,6 +567,7 @@ describe('ModelsPage with org models', () => {
   const orgRow = {
     id: 'org:team-model',
     name: 'Team model',
+    provider: 'openrouter' as const,
     vendor: null,
     description: null,
     wire: 'openai' as const,
@@ -614,6 +615,7 @@ describe('ModelsPage with org models', () => {
     // The section label, and the badge on the row.
     expect(screen.getAllByText('Organization')).toHaveLength(2)
     expect(within(row).getByText('Organization')).toBeInTheDocument()
+    expect(within(row).getByText('OpenRouter')).toBeInTheDocument()
     expect(screen.queryByRole('switch', { name: /Team model/ })).toBeNull()
     expect(screen.queryByText('No models configured')).toBeNull()
   })
@@ -644,6 +646,7 @@ describe('ModelsPage with org models', () => {
     fireEvent.click(await waitForElement(() => screen.queryByRole('button', { name: 'Open Team model' })))
     const notice = await waitForElement(() => screen.queryByText('Managed by your organization'))
     expect(notice).toBeInTheDocument()
+    expect(screen.getAllByText('OpenRouter')).toHaveLength(2)
     expect(screen.queryByRole('button', { name: 'More' })).toBeNull()
     expect(screen.queryByText(/org:team-model/)).toBeNull()
   })

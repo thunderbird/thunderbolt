@@ -4,7 +4,7 @@
 
 import { Trans } from '@lingui/react/macro'
 
-/** Marks a skill the member's organization provides, in the style of the slash menu's agent-command badge. */
+/** Marks something the member's organization provides, in the style of the slash menu's agent-command badge. */
 export const OrganizationBadge = () => (
   <span className="shrink-0 rounded-sm border border-border px-1 py-px text-[length:var(--font-size-xs)] text-muted-foreground">
     <Trans>Organization</Trans>

@@ -31,6 +31,7 @@ import { EditModelForm } from './edit-model-form'
 import { ModelDetail } from './model-detail'
 import { ModelsList } from './models-list'
 import { useModelsPageState } from './use-models-page-state'
+import { isOrgModelId } from '@shared/org-model-id'
 
 const ModelsPage = () => {
   const { t, i18n } = useLingui()
@@ -41,6 +42,10 @@ const ModelsPage = () => {
   const query = search.trim().toLowerCase()
   const filteredModels = page.models.filter((model) =>
     `${model.name} ${model.model} ${getProviderDisplay(i18n, model, appName)}`.toLowerCase().includes(query),
+  )
+  // An org model's `model` is its pick id, which says nothing to the member, so it isn't searched.
+  const filteredOrgModels = page.orgModels.filter((model) =>
+    `${model.name} ${getProviderDisplay(i18n, model, appName)}`.toLowerCase().includes(query),
   )
 
   // Palette (Cmd+K) create/edit/remove intents arrive as one-shot router
@@ -88,6 +93,7 @@ const ModelsPage = () => {
           onDelete={() => page.requestDelete(activeModel.id)}
           onReset={() => page.resetModel(activeModel.id)}
           onClose={page.closePanel}
+          readOnly={isOrgModelId(activeModel.id)}
         />
       )
     }
@@ -112,7 +118,7 @@ const ModelsPage = () => {
               description={page.mutationError}
             />
           )}
-          {query && filteredModels.length === 0 ? (
+          {query && filteredModels.length === 0 && filteredOrgModels.length === 0 ? (
             <SettingsNoResults>
               <Trans>No matching models.</Trans>
             </SettingsNoResults>
@@ -125,6 +131,7 @@ const ModelsPage = () => {
               onAdd={page.openAddPanel}
               onEdit={page.openEditPanel}
               onRemove={page.requestDelete}
+              orgModels={filteredOrgModels}
             />
           )}
         </SettingsListPane>

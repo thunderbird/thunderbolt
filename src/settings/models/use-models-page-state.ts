@@ -14,6 +14,8 @@ import { useDatabase } from '@/contexts'
 import { useLocalProviders } from '@/hooks/use-local-providers'
 import { deleteModel, getAllModels, getAvailableModels, resetModelToDefault, updateModel } from '@/dal'
 import { useChatStore } from '@/chats/chat-store'
+import { getOrgModels, orgRowToModel } from '@/dal/org-models'
+import { isOrgModelId } from '@shared/org-model-id'
 import { defaultModels } from '@shared/defaults/models'
 import type { EditModelSubmission } from './edit-model-form'
 import { initialModelsPageState, modelsPageReducer, type ModelPanel, type ModelsPageAction } from './page-state'
@@ -37,8 +39,16 @@ export const useModelsPageState = () => {
   const models = allModels.filter(
     (model) => isProviderVisible(model.provider) && (!localProviders || !modelRequiresServer(model)),
   )
-  const activeModel = models.find((model) => model.id === activeModelId)
-  const editingModel = panel?.kind === 'edit' ? activeModel : undefined
+  const { data: orgRows = [] } = useQuery({
+    queryKey: ['org-models'],
+    query: toCompilableQuery(getOrgModels(db)),
+  })
+  // Org models run on the server, so Local mode lists none.
+  const orgModels = localProviders ? [] : orgRows.map(orgRowToModel)
+  const localActiveModel = models.find((model) => model.id === activeModelId)
+  const activeModel = localActiveModel ?? orgModels.find((model) => model.id === activeModelId)
+  // Edits, switches and removals are keyed to the member's own models, so an org id never reaches a write.
+  const editingModel = panel?.kind === 'edit' ? localActiveModel : undefined
   const clearMutationError = useCallback(() => dispatch({ type: 'MUTATION_STARTED' }), [])
 
   const reportFailure = (action: Extract<ModelsPageAction, { type: 'MUTATION_FAILED' }>) => {
@@ -48,15 +58,26 @@ export const useModelsPageState = () => {
   }
   const failMutation = (message: string) => () => reportFailure({ type: 'MUTATION_FAILED', error: message })
   const refreshModels = async () => useChatStore.getState().setModels(await getAvailableModels(db))
+  /** An org model has no row here: a write keyed to its id would reach the member's synced rows. */
+  const refuseOrgModel = (id: string) => {
+    if (isOrgModelId(id)) {
+      throw new Error('An org model is changed by its admin, not on this device')
+    }
+  }
   const toggleMutation = useMutation({
-    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
-      updateModel(db, id, { enabled: enabled ? 1 : 0 }),
+    mutationFn: async ({ id, enabled }: { id: string; enabled: boolean }) => {
+      refuseOrgModel(id)
+      await updateModel(db, id, { enabled: enabled ? 1 : 0 })
+    },
     onMutate: clearMutationError,
     onSuccess: refreshModels,
     onError: failMutation(t`Failed to update the model.`),
   })
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => deleteModel(db, id),
+    mutationFn: async (id: string) => {
+      refuseOrgModel(id)
+      await deleteModel(db, id)
+    },
     onMutate: clearMutationError,
     onSuccess: async (_result, modelId) => {
       await refreshModels()
@@ -68,12 +89,14 @@ export const useModelsPageState = () => {
   const editMutation = useMutation({
     mutationFn: async (values: EditModelSubmission) => {
       const { id, ...fields } = values
+      refuseOrgModel(id)
       await updateModel(db, id, fields)
     },
     onSuccess: refreshModels,
   })
   const resetMutation = useMutation({
     mutationFn: async (id: string) => {
+      refuseOrgModel(id)
       const defaultModel = defaultModels.find((candidate) => candidate.id === id)
       if (!defaultModel) {
         await deleteModel(db, id)
@@ -126,6 +149,7 @@ export const useModelsPageState = () => {
     panel,
     deleteConfirmId,
     models,
+    orgModels,
     activeModelId,
     activeModel,
     editingModel,

@@ -5,16 +5,15 @@
 import { Trans, useLingui } from '@lingui/react/macro'
 import { useQuery } from '@tanstack/react-query'
 import { DetailPanel } from '@/components/detail-panel'
-import type { StatusState } from '@/components/status-indicator'
 import { McpServerDetail } from '@/settings/connections/mcp-server-detail'
 import { McpServerForm } from '@/settings/connections/mcp-server-form'
 import type { OrgMcpServer } from '@shared/org-connections'
 import { getAdminErrorMessage } from '../../api/error-messages'
-import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
 import type { ResourcePageState } from '../../components/use-resource-page-state'
 import { mcpServerItemId, newConnectionItemId } from './org-connection-ids'
 import { mcpTestFailureMessage } from './org-connection-test-copy'
+import { orgMcpServerTestQuery, orgMcpServerTestStatus } from './org-mcp-server-test'
 import { useOrgMcpServerForm } from './use-org-mcp-server-form'
 
 /** How members reach a server, by its key: its last 4, only that one is set when it is short, or none. */
@@ -33,26 +32,16 @@ const OrgMcpServerView = ({ page, server }: { page: ResourcePageState; server: O
   const { i18n } = useLingui()
   const api = useAdminApi()
   const itemId = mcpServerItemId(server.id)
-  const test = useQuery({
-    queryKey: adminQueryKeys.orgMcpServers.test(server.id, server.updatedAt),
-    queryFn: () => api.orgMcpServers.test({ type: server.type, url: server.url, serverId: server.id }),
-    enabled: server.enabled,
-    gcTime: 0,
-    // One test per saved version: a window focus mustn't dial the server again, and a failure isn't
-    // retried behind the admin's back; Retry is the panel's button. Reopening the panel tests again.
-    staleTime: Infinity,
-    retry: false,
-    refetchOnWindowFocus: false,
-  })
+  // The list row keeps the last result alive, so reopening the panel must still test again.
+  const test = useQuery({ ...orgMcpServerTestQuery(api, server), refetchOnMount: 'always' })
   const failure = test.data && !test.data.ok ? mcpTestFailureMessage(i18n, test.data.reason) : null
   const requestError = test.error ? i18n._(getAdminErrorMessage(test.error)) : null
   const message = failure ?? requestError
-  const status: StatusState = test.isFetching ? 'connecting' : test.data?.ok ? 'connected' : 'disconnected'
 
   return (
     <McpServerDetail
       server={{ id: server.id, name: server.name, url: server.url, type: server.type, enabled: server.enabled ? 1 : 0 }}
-      status={status}
+      status={orgMcpServerTestStatus(test)}
       connectionError={!test.isFetching && message ? new Error(message) : null}
       actionError={null}
       oauthState={null}

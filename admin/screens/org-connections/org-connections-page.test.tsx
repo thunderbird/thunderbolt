@@ -280,6 +280,39 @@ describe('OrgConnectionsPage with keyed rows', () => {
     focusManager.setFocused(undefined)
     expect(harness.requests.filter(({ path }) => path === 'admin/org-mcp-servers/test')).toHaveLength(1)
   })
+
+  const rowDot = (name: string) =>
+    screen
+      .getByRole('button', { name: `Open ${name}` })
+      .closest('li')
+      ?.querySelector('span.rounded-full')
+
+  it("shows the panel's test result on the server's row, and tests again when the panel reopens", async () => {
+    const harness = await renderKeyed()
+    const tests = () => harness.requests.filter(({ path }) => path === 'admin/org-mcp-servers/test')
+    expect(tests()).toHaveLength(0)
+    expect(rowDot('Wiki')).toHaveClass('bg-muted-foreground/30')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Wiki' }))
+    await flush()
+    expect(screen.getByText('Connected')).toBeInTheDocument()
+    expect(rowDot('Wiki')).toHaveClass('bg-success')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close details' }))
+    await flush()
+    expect(rowDot('Wiki')).toHaveClass('bg-success')
+    fireEvent.click(screen.getByRole('button', { name: 'Open Wiki' }))
+    await flush()
+    expect(tests()).toHaveLength(2)
+  })
+
+  it("shows a failed test on the server's row as the panel does", async () => {
+    await renderKeyed(() => ({ body: { ok: false, reason: 'unauthorized' } }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open Wiki' }))
+    await flush()
+    expect(screen.getByText('Connection error')).toBeInTheDocument()
+    expect(rowDot('Wiki')).toHaveClass('bg-destructive')
+  })
 })
 
 describe('OrgConnectionsPage with deployment rows', () => {

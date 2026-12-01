@@ -2,10 +2,14 @@
  * All rights reserved. See admin/LICENSE.
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
+import { useQueries } from '@tanstack/react-query'
+import type { StatusState } from '@/components/status-indicator'
 import type { ProviderDefinition } from '@/providers/registry'
 import type { OrgCreatableProviderType, OrgMcpServer, OrgProviderConnection } from '@shared/org-connections'
+import { useAdminApi } from '../../api/use-admin-api'
 import { useResourcePageState } from '../../components/use-resource-page-state'
 import { type ConnectionItem, parseConnectionItemId } from './org-connection-ids'
+import { orgMcpServerTestQuery, orgMcpServerTestStatus } from './org-mcp-server-test'
 import { findCreatableDefinition } from './org-provider-definitions'
 import { useAdminOrgMcpServers } from './use-admin-org-mcp-servers'
 import { useAdminOrgProviderConnections } from './use-admin-org-provider-connections'
@@ -69,6 +73,15 @@ export const useOrgConnectionsPageState = () => {
   const page = useResourcePageState()
   const providers = useAdminOrgProviderConnections()
   const servers = useAdminOrgMcpServers()
+  const api = useAdminApi()
+  // Each row reads its server's last test without running one: only the panel dials a server.
+  const serverTests = useQueries({
+    queries: servers.items.map((server) => ({ ...orgMcpServerTestQuery(api, server), enabled: false })),
+  })
+  const serverStatus = (id: string): StatusState => {
+    const index = servers.items.findIndex((server) => server.id === id)
+    return index === -1 ? 'neutral' : orgMcpServerTestStatus(serverTests[index])
+  }
 
   const panel = toPanel(page.selectedId ? parseConnectionItemId(page.selectedId) : null, providers.items, servers.items)
 
@@ -89,5 +102,5 @@ export const useOrgConnectionsPageState = () => {
     }
   }
 
-  return { page, providers, servers, panel, removing, remove }
+  return { page, providers, servers, serverStatus, panel, removing, remove }
 }

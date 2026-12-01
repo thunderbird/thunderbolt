@@ -41,7 +41,11 @@ import {
   type ManagedRequestUser,
 } from './managed-request'
 import { createMeteredRouteGuard } from './metered-route-guard'
-import { calculateMaxInferenceCost, type InferenceLedgerDatabase, type InferenceTokenCounts } from './usage-ledger'
+import { calculateMaxInferenceCost, type InferenceTokenCounts } from './usage-ledger'
+import type { db as DbType } from '@/db/client'
+import { createOrgInference } from '@/org/inference'
+import type { DnsLookup } from '@/utils/url-validation'
+import { parseOrgModelId } from '@shared/org-model-id'
 
 type Message = { role: string; content: unknown }
 
@@ -70,7 +74,7 @@ const sanitizeMessageRoles = (messages: Message[]): Message[] =>
 export type CreateInferenceRoutesOptions = {
   auth: Auth
   captureInferenceErrorFn?: typeof captureInferenceError
-  database: InferenceLedgerDatabase
+  database: typeof DbType
   fetchFn?: typeof fetch
   getClient?: (provider: ManagedDirectRuntime['provider']) => InferenceClient
   getMessagesClient?: () => Anthropic
@@ -80,6 +84,8 @@ export type CreateInferenceRoutesOptions = {
   /** Monotonic clock used for route latency and upstream-attempt instrumentation. */
   nowFn?: () => number
   rateLimit?: AnyElysia
+  /** DNS for the SSRF guard on org model calls; tests inject a fixed resolver. */
+  dnsLookup?: DnsLookup
 }
 
 type DirectAdmission = {
@@ -190,6 +196,23 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
     options.getClient ??
     ((provider: ManagedDirectRuntime['provider']) => getInferenceClient(provider, { fetchFn, logger, nowFn }))
   const getMessagesClient = options.getMessagesClient ?? (() => getAnthropicMessagesClient({ fetchFn, logger, nowFn }))
+  const orgInference = createOrgInference({
+    auth,
+    database,
+    fetchFn,
+    dnsLookup: options.dnsLookup,
+    captureInferenceErrorFn,
+    logger,
+  })
+  /**
+   * What an org model call carries: the member's request signal, so stopping or leaving ends the
+   * provider call (there is no usage to record, unlike the managed path), within the same deadline.
+   * Takes the two fields, never the context: Elysia would infer the handler reads the body and parse it early.
+   */
+  const orgCallContext = (memberSignal: AbortSignal, headers: Context['set']['headers']) => ({
+    signal: AbortSignal.any([memberSignal, AbortSignal.timeout(providerCallDeadlineMs)]),
+    headers: streamingResponseHeaders(headers),
+  })
 
   /** Admit a direct request and return the ledger callbacks bound to its hold, or the rejection to send. */
   const admitDirectRequest = async ({ user, set, runtime, route, promptTokens, outputTokens }: DirectAdmission) => {
@@ -246,6 +269,21 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
 
       if (!body.stream) {
         throw new Error('Non-streaming requests are not supported')
+      }
+
+      const orgModelId = parseOrgModelId(body.model)
+      if (orgModelId) {
+        return orgInference.completions(
+          { id: ctx.user.id, isAnonymous: ctx.user.isAnonymous },
+          orgModelId,
+          {
+            messages: sanitizeMessageRoles(body.messages) as ChatCompletionMessageParam[],
+            // No `temperature`: an org model has no per-model setting for it, and reasoning models refuse it.
+            tools: body.tools,
+            tool_choice: body.tool_choice,
+          },
+          orgCallContext(ctx.request.signal, ctx.set.headers),
+        )
       }
 
       const modelConfig = resolveManagedDirectRuntime(body.model)
@@ -379,6 +417,17 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
         return createErrorResponse(getSafeErrorMessage(400))
       }
       const body = parsedBody.data
+      const orgModelId = parseOrgModelId(body.model)
+      if (orgModelId) {
+        const { model: _model, ...request } = body
+        return orgInference.messages(
+          { id: ctx.user.id, isAnonymous: ctx.user.isAnonymous },
+          orgModelId,
+          // The schema passes the Anthropic-shaped fields through as `unknown`; the upstream API validates them.
+          request as Omit<MessageCreateParamsStreaming, 'model'>,
+          orgCallContext(ctx.request.signal, ctx.set.headers),
+        )
+      }
       const modelConfig = resolveManagedDirectRuntime(body.model)
       if (!modelConfig) {
         throw new Error('Model not found')

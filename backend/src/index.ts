@@ -204,6 +204,7 @@ export const createApp = async (deps?: AppDeps) => {
           auth,
           database,
           fetchFn: deps?.fetchFn,
+          dnsLookup: deps?.dnsLookup,
           logger: appLogger,
           rateLimit: inferenceRateLimit,
         }),

@@ -362,5 +362,38 @@ export const listMemberModels = async (
   })
 }
 
+/** What a chat call finds for an org model: one that can run, or why not. Never the key. */
+export type OrgModelForCall =
+  | { state: 'ready'; wire: MemberOrgModel['wire']; model: string; url: string; secretId: string | null }
+  | { state: 'deleted' }
+  | { state: 'disabled' }
+
+/**
+ * The org model `id` as a chat call needs it: by the same rules as every list here (this org, an
+ * admin row, both sides live, a provider with a wire), and then whether it and its connection are on.
+ */
+export const findOrgModelForCall = async (database: QueryableDatabase, id: string): Promise<OrgModelForCall> => {
+  const [row] = await database
+    .select({
+      model: orgModel.model,
+      enabled: orgModel.enabled,
+      provider: orgProviderConnection.provider,
+      connectionEnabled: orgProviderConnection.enabled,
+      url: orgProviderConnection.url,
+      secretId: orgProviderConnection.secretId,
+    })
+    .from(orgModel)
+    .innerJoin(orgProviderConnection, eq(orgProviderConnection.id, orgModel.providerConnectionId))
+    .where(and(eq(orgModel.id, id), liveAdminModels()))
+  const wire = row ? orgModelWireOf(row.provider) : null
+  if (!row || !wire || !row.model) {
+    return { state: 'deleted' }
+  }
+  if (!row.enabled || !row.connectionEnabled) {
+    return { state: 'disabled' }
+  }
+  return { state: 'ready', wire, model: row.model, url: row.url, secretId: row.secretId }
+}
+
 /** The catalog slugs the admin turned off, for every caller, anonymous ones included. Empty until the catalog switches land. */
 export const listDisabledCatalogModels = async (_database: QueryableDatabase): Promise<string[]> => []

@@ -16,7 +16,7 @@ import { hasProAccess } from '@/integrations/thunderbolt-pro/utils'
 import { findSourceByIndex } from '@/lib/source-utils'
 import { isTauri } from '@/lib/platform'
 import { useSearchProviderStore } from '@/stores/search-provider-store'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { loadDevicePreviewImage } from './device-image'
 import type { LinkPreviewData } from '@/integrations/thunderbolt-pro/schemas'
 import type { SourceMetadata } from '@/types/source'
@@ -51,8 +51,8 @@ type CloudLinkPreview = 'pending' | 'cloud' | 'off'
  * Whether a passive preview may contact Thunderbolt Cloud.
  * Auto and Cloud selections do, and only for a signed-in Pro user with integrations enabled.
  * A chosen connection never falls through to Cloud.
- * `pending` means that choice is still loading, or the check failed. Treating either as off
- * would send the image request to the publisher before a Cloud user is known to be allowed.
+ * `pending` means an input that could still allow Cloud has not settled. A known no
+ * (signed out, integrations off, no Pro access) is `off` even if another check failed.
  */
 const useCloudLinkPreview = (): CloudLinkPreview => {
   const authenticated = useServerAuthentication()
@@ -60,23 +60,23 @@ const useCloudLinkPreview = (): CloudLinkPreview => {
   const proAccess = useQuery({ queryKey: ['pro-access'], queryFn: hasProAccess })
   const selection = useSearchProviderStore((state) => state.selection)
   const mayUseCloud = (selection === 'auto' || selection === 'cloud') && authenticated
-  const gateFailed = proAccess.isError || integrationsProIsEnabled.query.isError
-  const gateError = proAccess.error ?? integrationsProIsEnabled.query.error
-  const reportedGateError = useRef<unknown>(undefined)
-  if (mayUseCloud && gateFailed && reportedGateError.current !== gateError) {
-    reportedGateError.current = gateError
-    console.error('Link preview gate failed', gateError)
-  }
-  if (!mayUseCloud) {
+  const settings = integrationsProIsEnabled.query
+  const proSettledOff = proAccess.isSuccess && !proAccess.data
+  const settingsSettledOff = settings.isSuccess && !integrationsProIsEnabled.value
+  const gateFailed = proAccess.isError || settings.isError
+  useEffect(() => {
+    if (!mayUseCloud || !gateFailed) {
+      return
+    }
+    console.error('Link preview gate failed', proAccess.error ?? settings.error)
+  }, [mayUseCloud, gateFailed, proAccess.error, settings.error])
+  if (!mayUseCloud || proSettledOff || settingsSettledOff) {
     return 'off'
   }
-  if (proAccess.isPending || integrationsProIsEnabled.query.isPending || gateFailed) {
+  if (!proAccess.isSuccess || !settings.isSuccess) {
     return 'pending'
   }
-  if (proAccess.data && integrationsProIsEnabled.value) {
-    return 'cloud'
-  }
-  return 'off'
+  return 'cloud'
 }
 
 /**

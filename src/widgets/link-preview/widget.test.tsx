@@ -26,6 +26,7 @@ import {
 } from '@/dal/provider-connections'
 import { updateSettings } from '@/dal/settings'
 import * as dal from '@/dal'
+import * as proUtils from '@/integrations/thunderbolt-pro/utils'
 import { clearCachedSession } from '@/lib/session-cache'
 import { createTestProvider } from '@/test-utils/test-provider'
 import { LinkPreviewWidget } from './widget'
@@ -242,6 +243,35 @@ describe('LinkPreviewWidget', () => {
         device.mockRestore()
         settings.mockRestore()
         error.mockRestore()
+      }
+    })
+
+    it('loads on the device when integrations are off even if Pro access fails', async () => {
+      await updateSettings(getDb(), { integrations_pro_is_enabled: false })
+      const tauri = spyOn(platform, 'isTauri').mockReturnValue(true)
+      const device = spyOn(nativeFetchModule, 'nativeFetch').mockResolvedValue(
+        new Response(previewPng, { headers: { 'content-type': 'image/png' } }),
+      )
+      const pro = spyOn(proUtils, 'hasProAccess').mockRejectedValue(new Error('pro unavailable'))
+      try {
+        const { client, requests } = createPreviewClient()
+        const { container } = renderWithProviders(
+          <LinkPreviewWidget
+            url="https://example.com/article"
+            source="1"
+            sourceMetadata={[makeSource({ image: 'https://example.com/photo.jpg' })]}
+            messageId="msg-1"
+          />,
+          client,
+        )
+        await settleQueries()
+        expect(requests).toEqual([])
+        expect(device.mock.calls[0]?.[0]).toBe('https://example.com/photo.jpg')
+        expect(container.querySelector('img')?.getAttribute('src')?.startsWith('blob:')).toBe(true)
+      } finally {
+        tauri.mockRestore()
+        device.mockRestore()
+        pro.mockRestore()
       }
     })
 

@@ -61,6 +61,12 @@ export const orgSkillMarker = 'e2e:org-skill-instruction'
 
 export const orgSkillReply = 'The organization skill reached the model.'
 
+/** The fixed fake key an org connection to this provider stores. Not a real key. */
+export const e2eOrgModelKey = 'sk-test-org-model-e2e-WXYZ'
+
+/** The path prefix whose routes stand in for an org's provider: each needs {@link e2eOrgModelKey} as its bearer. */
+const orgProviderPathPrefix = '/org/'
+
 type FakeProviderOptions = { delayMs?: number }
 
 const textPartSchema = z.object({ type: z.string(), text: z.string().optional() })
@@ -298,7 +304,8 @@ const serveOpenAiCompatible = async (
 
 /**
  * Start a local provider with a deterministic streamed reply: Anthropic Messages for the backend, plus the
- * OpenAI-compatible routes a Local setup connects to directly. Any other request gets a 404 and an
+ * OpenAI-compatible routes a Local setup connects to directly. The same routes under `/org/` stand in
+ * for an org's provider and need the org key. Any other request gets a 404 and an
  * `unsupportedRequestMarker` line on stderr.
  */
 export const createFakeProvider = async (port: number, options: FakeProviderOptions = {}): Promise<Server> => {
@@ -310,6 +317,12 @@ export const createFakeProvider = async (port: number, options: FakeProviderOpti
   }
   const server = createServer(async (req, res) => {
     const url = new URL(req.url!, `http://localhost:${port}`)
+    // An org provider's routes really need the org key, so a reply proves the backend sent it.
+    if (url.pathname.startsWith(orgProviderPathPrefix) && req.headers.authorization !== `Bearer ${e2eOrgModelKey}`) {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: { message: 'Missing or wrong org key' } }))
+      return
+    }
     if (await serveOpenAiCompatible(req, res, url.pathname, planFor)) {
       return
     }

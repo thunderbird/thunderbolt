@@ -2,12 +2,14 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { expect, type Page, type Request, type Response } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import type { OrgMcpServer } from '../shared/org-connections'
 import {
   adminAppUrl,
-  adminBackendUrl,
   adminTest as test,
+  isTooShortToHold,
+  mayGoUnread,
+  recordTraffic,
   signInByEmailCode,
   uniqueEmail,
   uniqueName,
@@ -15,82 +17,6 @@ import {
 import { orgMcpServerToken, orgMcpServerUrl } from './admin/org-mcp-fake'
 
 const providerKey = 'sk-test-org-provider-e2e-ABCD'
-
-type Unread = 'timed out' | 'failed'
-
-type RecordedResponse = { url: string; headers: Record<string, string>; body: string; unread?: Unread }
-
-type RecordedRequest = { url: string; headers: Record<string, string>; body: string; unread?: Unread }
-
-type Outcome<T> = { value: T } | { unread: Unread }
-
-/** `work`'s result, or why there is none: it ran past `ms`, or threw. */
-const within = async <T>(ms: number, work: () => Promise<T>): Promise<Outcome<T>> => {
-  const timer: { id?: ReturnType<typeof setTimeout> } = {}
-  const timeout = new Promise<Outcome<T>>((resolve) => {
-    timer.id = setTimeout(() => resolve({ unread: 'timed out' }), ms)
-  })
-  const attempt = async (): Promise<Outcome<T>> => {
-    try {
-      return { value: await work() }
-    } catch {
-      return { unread: 'failed' }
-    }
-  }
-  try {
-    return await Promise.race([attempt(), timeout])
-  } finally {
-    clearTimeout(timer.id)
-  }
-}
-
-/**
- * A response with every header and its body, or why the body went unread: it never ended within
- * `ms`, or failed. A CORS preflight has no body to read.
- */
-const readResponse = async (response: Response, ms: number): Promise<RecordedResponse> => {
-  const base = { url: response.url(), headers: await response.allHeaders() }
-  if (response.request().method() === 'OPTIONS') {
-    return { ...base, body: '' }
-  }
-  const body = await within(ms, () => response.text())
-  if (!('unread' in body)) {
-    return { ...base, body: body.value }
-  }
-  // Playwright can't hand over a body a response declared empty (a 202 or a session close); there is nothing in it.
-  return base.headers['content-length'] === '0' ? { ...base, body: '' } : { ...base, body: '', unread: body.unread }
-}
-
-/** A finished or failed request with every header it went out with, raw ones included. */
-const readRequest = async (request: Request, ms: number): Promise<RecordedRequest> => {
-  const base = { url: request.url(), body: request.postData() ?? '' }
-  const headers = await within(ms, () => request.allHeaders())
-  return 'unread' in headers
-    ? { ...base, headers: request.headers(), unread: headers.unread }
-    : { ...base, headers: headers.value }
-}
-
-/** Every request a page makes from now on, and every backend response, with all headers and bodies. */
-const recordTraffic = (page: Page) => {
-  const requests: Promise<RecordedRequest>[] = []
-  const responses: Promise<RecordedResponse>[] = []
-  // Read once a request ends: before that, its raw headers can wait on a response that never comes.
-  const recordRequest = (request: Request) => requests.push(readRequest(request, 5_000))
-  page.on('requestfinished', recordRequest)
-  page.on('requestfailed', recordRequest)
-  page.on('response', (response: Response) => {
-    if (response.url().startsWith(adminBackendUrl)) {
-      responses.push(readResponse(response, 5_000))
-    }
-  })
-  return { requests: () => Promise.all(requests), responses: () => Promise.all(responses) }
-}
-
-/**
- * Responses whose body may go unread: the sign-in page's session reads and sign-in, whose bodies its
- * navigation abandons. Better Auth answers them from the session alone, never from org data.
- */
-const mayGoUnread = (url: string) => new URL(url).pathname.startsWith('/v1/api/auth/')
 
 /** The names in the member's local `org_mcp_servers` table. */
 const storedOrgServerNames = (page: Page) =>
@@ -128,12 +54,19 @@ test('an admin adds an OpenAI-compatible connection, tests it, and sees only its
   await page.getByRole('button', { name: 'Save connection' }).click()
   await expect(page.getByText('Key ending in ••••ABCD')).toBeVisible()
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+  // A full navigation abandons a body still being read, so every one is read first.
+  await traffic.settled()
   await page.goto('/admin/thunderbolt/connections')
   await expect(page.getByRole('button', { name: `Open ${name}`, exact: true })).toBeVisible()
 
+  await traffic.settled()
   const responses = await traffic.responses()
   expect(responses.some(({ url }) => url.endsWith('/v1/admin/org-connections'))).toBe(true)
-  expect(responses.filter(({ url, unread }) => unread && !mayGoUnread(url))).toEqual([])
+  expect(
+    responses.filter(
+      (response) => response.unread && !mayGoUnread(response.url) && !isTooShortToHold(response, [providerKey]),
+    ),
+  ).toEqual([])
   expect(responses.filter(({ headers, body }) => `${JSON.stringify(headers)}${body}`.includes(providerKey))).toEqual([])
 })
 
@@ -175,6 +108,8 @@ test('a member uses an org MCP server through the proxy, never holding its key, 
     const member = await context.newPage()
     const traffic = recordTraffic(member)
     await signInByEmailCode(member, uniqueEmail())
+    // A full navigation abandons a body still being read, so every one is read first.
+    await traffic.settled()
     await member.goto('/settings/connections')
     const row = member.getByRole('button', { name: `Open ${name}`, exact: true })
     await expect(row).toBeVisible()
@@ -187,6 +122,7 @@ test('a member uses an org MCP server through the proxy, never holding its key, 
 
     // The proxied requests name the server and a proxied body was read: checked first, so the
     // scans after them aren't vacuous.
+    await traffic.settled()
     const requests = await traffic.requests()
     const responses = await traffic.responses()
     const isProxy = (url: string) => new URL(url).pathname === '/v1/proxy'
@@ -195,7 +131,11 @@ test('a member uses an org MCP server through the proxy, never holding its key, 
     )
     expect(responses.some(({ url, body, unread }) => isProxy(url) && !unread && body.length > 0)).toBe(true)
     expect(responses.some(({ url }) => new URL(url).pathname === '/v1/org/resources')).toBe(true)
-    expect(responses.filter(({ url, unread }) => unread && !mayGoUnread(url))).toEqual([])
+    expect(
+      responses.filter(
+        (response) => response.unread && !mayGoUnread(response.url) && !isTooShortToHold(response, [orgMcpServerToken]),
+      ),
+    ).toEqual([])
     expect(requests.filter(({ unread }) => unread)).toEqual([])
     for (const { headers, body } of [...requests, ...responses]) {
       expect(JSON.stringify(headers)).not.toContain(orgMcpServerToken)

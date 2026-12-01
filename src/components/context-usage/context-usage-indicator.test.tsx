@@ -9,9 +9,6 @@ import { getClock } from '@/testing-library'
 import { desktopWidth, mobileWidth, restoreViewport, setViewport } from '@/test-utils/viewport'
 import { ContextUsageIndicator } from './context-usage-indicator'
 
-/** The context button is named "Context usage", or "<percent> of context used" once usage shows. */
-const contextUsageName = /^(Context usage|\S+ of context used)$/
-
 afterEach(() => {
   cleanup()
   restoreViewport()
@@ -27,7 +24,7 @@ describe.each([desktopWidth, mobileWidth])('ContextUsageIndicator at %dpx', (wid
   it('disables compaction until a response supplies a checkpoint boundary', () => {
     const compact = mock(async () => {})
     render(<ContextUsageIndicator usedTokens={20} maxTokens={1_000} onCompact={compact} hasHistory={false} />)
-    fireEvent.click(screen.getByRole('button', { name: contextUsageName }))
+    fireEvent.click(screen.getByRole('button', { name: '2% of context used' }))
     const button = screen.getByRole('button', { name: 'Compact now' })
     expect(button).toBeDisabled()
     fireEvent.click(button)
@@ -39,7 +36,7 @@ describe.each([desktopWidth, mobileWidth])('ContextUsageIndicator at %dpx', (wid
   it('opens an accessible context menu with a pointer cursor and compacts immediately', async () => {
     const compact = mock(async () => {})
     render(<ContextUsageIndicator usedTokens={800} maxTokens={1000} onCompact={compact} />)
-    const trigger = screen.getByRole('button', { name: contextUsageName })
+    const trigger = screen.getByRole('button', { name: '80% of context used' })
     expect(trigger).toHaveClass('cursor-pointer')
     expect(trigger).toHaveTextContent('80%')
     fireEvent.focus(trigger)
@@ -65,7 +62,7 @@ describe.each([desktopWidth, mobileWidth])('ContextUsageIndicator at %dpx', (wid
     const pending = Promise.withResolvers<void>()
     const compact = mock(() => pending.promise)
     render(<ContextUsageIndicator usedTokens={20} maxTokens={1000} onCompact={compact} />)
-    const trigger = screen.getByRole('button', { name: contextUsageName })
+    const trigger = screen.getByRole('button', { name: '2% of context used' })
     fireEvent.click(trigger)
     fireEvent.change(screen.getByLabelText('Compaction instructions (optional)'), {
       target: { value: '  Keep decisions  ' },
@@ -80,7 +77,7 @@ describe.each([desktopWidth, mobileWidth])('ContextUsageIndicator at %dpx', (wid
   it('dismisses with Escape and keeps optional instructions when reopened', async () => {
     const compact = mock(async () => {})
     render(<ContextUsageIndicator usedTokens={800} maxTokens={1000} onCompact={compact} />)
-    const trigger = screen.getByRole('button', { name: contextUsageName })
+    const trigger = screen.getByRole('button', { name: '80% of context used' })
     fireEvent.click(trigger)
     fireEvent.change(screen.getByLabelText('Compaction instructions (optional)'), {
       target: { value: 'Keep decisions' },
@@ -99,7 +96,7 @@ describe.each([desktopWidth, mobileWidth])('ContextUsageIndicator at %dpx', (wid
       throw new Error('offline')
     })
     render(<ContextUsageIndicator usedTokens={20} maxTokens={1000} onCompact={compact} />)
-    fireEvent.click(screen.getByRole('button', { name: contextUsageName }))
+    fireEvent.click(screen.getByRole('button', { name: '2% of context used' }))
     fireEvent.change(screen.getByLabelText('Compaction instructions (optional)'), {
       target: { value: 'Keep decisions' },
     })
@@ -113,7 +110,7 @@ describe.each([desktopWidth, mobileWidth])('ContextUsageIndicator at %dpx', (wid
 
   it('explains the disabled action on hover and keyboard focus without adding menu text', async () => {
     render(<ContextUsageIndicator usedTokens={20} maxTokens={1000} onCompact={async () => {}} busy />)
-    fireEvent.click(screen.getByRole('button', { name: contextUsageName }))
+    fireEvent.click(screen.getByRole('button', { name: '2% of context used' }))
     const button = screen.getByRole('button', { name: 'Compact now' })
     expect(button).toBeDisabled()
     expect(screen.queryByText('Wait for the current response to finish before compacting.')).toBeNull()
@@ -131,7 +128,7 @@ describe.each([desktopWidth, mobileWidth])('ContextUsageIndicator at %dpx', (wid
 
   it('explains unsupported agents and handles an unknown context window without NaN', () => {
     render(<ContextUsageIndicator usedTokens={0} maxTokens={0} />)
-    const trigger = screen.getByRole('button', { name: contextUsageName })
+    const trigger = screen.getByRole('button', { name: 'Context usage' })
     expect(trigger.textContent).toBe('')
     fireEvent.click(trigger)
     expect(screen.queryByRole('button', { name: 'Compact now' })).toBeNull()
@@ -141,7 +138,7 @@ describe.each([desktopWidth, mobileWidth])('ContextUsageIndicator at %dpx', (wid
   it('does not offer or send instructions for a command without argument support', async () => {
     const compact = mock(async () => {})
     const { rerender } = render(<ContextUsageIndicator usedTokens={null} maxTokens={null} onCompact={compact} />)
-    const trigger = screen.getByRole('button', { name: contextUsageName })
+    const trigger = screen.getByRole('button', { name: 'Context usage' })
     expect(trigger.textContent).toBe('')
     fireEvent.focus(trigger)
     expect(screen.getByRole('tooltip')).toHaveTextContent('Context usage is not available.')
@@ -163,7 +160,7 @@ describe.each([desktopWidth, mobileWidth])('ContextUsageIndicator at %dpx', (wid
       expect(trigger).toHaveAttribute('aria-expanded', 'false')
     })
     render(<ContextUsageIndicator usedTokens={800} maxTokens={1000} onCompact={compact} onViewSummary={view} busy />)
-    const trigger = screen.getByRole('button', { name: contextUsageName })
+    const trigger = screen.getByRole('button', { name: '80% of context used' })
     fireEvent.click(trigger)
     fireEvent.click(screen.getByRole('button', { name: 'View summary' }))
     expect(view).toHaveBeenCalledTimes(1)
@@ -174,7 +171,7 @@ describe.each([desktopWidth, mobileWidth])('ContextUsageIndicator at %dpx', (wid
 
   it('shows no text for zero usage, even when the context limit is known', () => {
     render(<ContextUsageIndicator usedTokens={0} maxTokens={1000} />)
-    const trigger = screen.getByRole('button', { name: contextUsageName })
+    const trigger = screen.getByRole('button', { name: 'Context usage' })
     expect(trigger.textContent).toBe('')
     fireEvent.focus(trigger)
     expect(screen.getByRole('tooltip')).toHaveTextContent('Using 0 of 1K Context Window')
@@ -188,7 +185,7 @@ describe.each([desktopWidth, mobileWidth])('ContextUsageIndicator at %dpx', (wid
     [-1, 1000],
   ])('treats usage %s / %s as unavailable', (usedTokens, maxTokens) => {
     render(<ContextUsageIndicator usedTokens={usedTokens} maxTokens={maxTokens} />)
-    const trigger = screen.getByRole('button', { name: contextUsageName })
+    const trigger = screen.getByRole('button', { name: 'Context usage' })
     expect(trigger.textContent).toBe('')
     fireEvent.focus(trigger)
     expect(screen.getByRole('tooltip')).toHaveTextContent('Context usage is not available.')
@@ -198,7 +195,7 @@ describe.each([desktopWidth, mobileWidth])('ContextUsageIndicator at %dpx', (wid
 
   it('caps an overflowing ring at 100% while retaining the actual usage in its details', () => {
     render(<ContextUsageIndicator usedTokens={1500} maxTokens={1000} />)
-    const trigger = screen.getByRole('button', { name: contextUsageName })
+    const trigger = screen.getByRole('button', { name: '100% of context used' })
     expect(trigger).toHaveTextContent('100%')
     fireEvent.focus(trigger)
     expect(screen.getByRole('tooltip')).toHaveTextContent('Using 1.5K of 1K Context Window')

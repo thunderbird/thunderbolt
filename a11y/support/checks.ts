@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import AxeBuilder from '@axe-core/playwright'
-import type { Locator, Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { reached } from './wait'
@@ -240,6 +240,16 @@ export const checkKeyboardFocus = async (page: Page, state: string, maxStops = 4
   }
 }
 
+/** Whether focus comes back to `trigger` within 2 seconds. */
+const focusReturns = async (trigger: Locator) => {
+  try {
+    await expect(trigger).toBeFocused({ timeout: 2_000 })
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** 2.4.3 Focus Order: after a dialog or menu closes with Escape, focus goes back to what opened it. */
 export const checkFocusReturn = async (page: Page, state: string, trigger: Locator, label: string) => {
   await trigger.focus()
@@ -262,7 +272,8 @@ export const checkFocusReturn = async (page: Page, state: string, trigger: Locat
   }
   await page.keyboard.press('Escape')
   await reached(opened, { state: 'hidden', timeout: 5_000 })
-  const returned = await trigger.evaluate((element) => element === document.activeElement)
+  // The app hands focus back after the popup unmounts, which can land a moment after it's hidden.
+  const returned = await focusReturns(trigger)
   if (!returned) {
     const landed = await page.evaluate(() => {
       const element = document.activeElement

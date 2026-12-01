@@ -68,6 +68,7 @@ export const createMockChatInstance = (
     status,
     regenerate,
     stop: mock(),
+    clearError: mock(),
     append: mock(),
     reload: mock(),
     setMessages: mock(),

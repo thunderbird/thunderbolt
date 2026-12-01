@@ -253,8 +253,11 @@ A turn runs on one device. The others see it through the rows it saves.
 thread's `chat_messages` and hands each result to `applySyncedMessages`
 (`src/chats/synced-messages.ts`), which merges it into the session:
 
-- **Busy sessions are skipped**: streaming, stopping or compacting. The device
-  running the turn keeps its own copy.
+- **Busy sessions are skipped**: a live request (including one unwinding after
+  Stop), an auto-retry waiting to fire, or a compaction. The device running the
+  turn keeps its own copy. A stopped or failed turn that has settled is not busy;
+  when a synced message replaces its trailing message, the merge clears the
+  chat's error and retry state, since they described the replaced turn.
 - **Three-way merge.** The base is the saved list as of the previous merge,
   recorded at hydration. A saved change replaces, restores or drops a message
   only when this device left it unchanged since the base. The window between

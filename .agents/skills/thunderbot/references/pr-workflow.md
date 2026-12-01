@@ -32,7 +32,7 @@ EOF
 
 ### Title Format
 
-`<type>(<IDENTIFIER>): <concise description>`, for example `feat(THU-303): add email notification preferences`. The `Validate PR title` check requires a Conventional Commits type, so a title without one fails CI. Pick the type with the rules in [commit-conventions.md](../../thunder-push/references/commit-conventions.md).
+`<type>(<IDENTIFIER>): <concise description>`, for example `feat(THU-303): add email notification preferences`. The `Validate PR title` check (`.github/workflows/lint-pr-title.yml`) accepts only `feat`, `fix`, `chore`, `docs`, `refactor`, `perf`, `test`, `ci`, `build` and `style`. `revert` is a valid commit type but fails the title check. Choose between the accepted types with the rules in [commit-conventions.md](../../thunder-push/references/commit-conventions.md).
 
 Save the PR number for all subsequent steps:
 

@@ -87,7 +87,7 @@ describe('applySyncedMessages', () => {
   const toRows = (messages: ThunderboltUIMessage[]) =>
     messages.map((message) => convertUIMessageToDbChatMessage(message, threadId))
 
-  const openChat = (messages: ThunderboltUIMessage[], status: 'ready' | 'streaming' = 'ready') => {
+  const openChat = (messages: ThunderboltUIMessage[], status: 'ready' | 'streaming' | 'error' = 'ready') => {
     hydrateStore({
       chatInstance: createMockChatInstance(messages, status),
       chatThread: null,
@@ -120,6 +120,36 @@ describe('applySyncedMessages', () => {
     applySyncedMessages(threadId, toRows([prompt, assistantMessage('b', 'Hello')]))
 
     expect(heldIds()).toEqual(['a'])
+  })
+
+  it('leaves a chat alone while an auto-retry waits to fire', () => {
+    const prompt = userMessage('a')
+    openChat([prompt])
+    useChatStore.getState().updateSession(threadId, { retryCount: 1 })
+
+    applySyncedMessages(threadId, toRows([prompt, assistantMessage('b', 'Hello')]))
+
+    expect(heldIds()).toEqual(['a'])
+  })
+
+  it('follows another device again once a stopped turn has settled', () => {
+    const prompt = userMessage('a')
+    openChat([prompt])
+    useChatStore.getState().updateSession(threadId, { stopping: true })
+
+    applySyncedMessages(threadId, toRows([prompt, assistantMessage('b', 'Hello')]))
+
+    expect(heldIds()).toEqual(['a', 'b'])
+  })
+
+  it('follows another device after a failed turn and clears the error it replaces', () => {
+    const prompt = userMessage('a')
+    openChat([prompt], 'error')
+
+    applySyncedMessages(threadId, toRows([prompt, assistantMessage('b', 'Hello')]))
+
+    expect(heldIds()).toEqual(['a', 'b'])
+    expect(getCurrentSession()?.chatInstance.clearError).toHaveBeenCalled()
   })
 
   it('does not roll back a reply whose final save has not landed', () => {

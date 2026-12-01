@@ -87,9 +87,17 @@ export const recordSavedMessages = (chatInstance: ChatInstance, messages: Thunde
   savedBases.set(chatInstance, toSavedSnapshot(messages))
 }
 
-/** Busy sessions own their messages until the turn, stop or compaction settles. */
-const isBusy = (session: ChatSession): boolean =>
-  session.stopping || session.compactionStatus === 'compacting' || session.chatInstance.status !== 'ready'
+/**
+ * A session with work in flight on this device owns its messages until that work
+ * settles: a live request (including one unwinding after Stop), an auto-retry
+ * waiting to fire, or a compaction. A stopped or failed turn that has settled is
+ * not busy.
+ */
+const isBusy = (session: ChatSession): boolean => {
+  const { status } = session.chatInstance
+  const isRetrying = session.retryCount > 0 && !session.retriesExhausted
+  return status === 'submitted' || status === 'streaming' || isRetrying || session.compactionStatus === 'compacting'
+}
 
 /** A saved empty reply is a turn that already failed. */
 export const endsWithEmptyReply = (messages: ThunderboltUIMessage[]): boolean => {
@@ -131,8 +139,9 @@ export const applySyncedMessages = (sessionId: string, savedRows: ChatMessage[])
   }
   const held = new Set(current)
   next.filter((message) => !held.has(message)).forEach((message) => syncedMessages.add(message))
-  // Retry state describes the trailing turn, so only a new trailing message resets it.
+  // Retry and error state describe the trailing turn, so only a new trailing message resets them.
   if (next.at(-1) !== current.at(-1)) {
+    chatInstance.clearError()
     useChatStore.getState().updateSession(sessionId, { retriesExhausted: endsWithEmptyReply(next) })
   }
   chatInstance.messages = next

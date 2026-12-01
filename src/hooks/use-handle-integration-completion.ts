@@ -185,10 +185,10 @@ export const useHandleIntegrationCompletion = (): void => {
 
     oauthRetryHandledRef.current.add(widgetMessageId)
 
-    await hideConnectWidget(db, queryClient, widgetMessageId)
-
     try {
       await waitForChatReady(chatInstance)
+      // Hidden once the retry can start, so a chat that never gets ready keeps its widget.
+      await hideConnectWidget(db, queryClient, widgetMessageId)
 
       await chatInstance.sendMessage({
         text: createRetryText(originalUserText),

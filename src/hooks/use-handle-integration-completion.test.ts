@@ -566,6 +566,8 @@ describe('useHandleIntegrationCompletion', () => {
       })
 
       expect(mockSendMessage).not.toHaveBeenCalled()
+      // The chat is not ready, so the connect widget stays visible.
+      expect((await getMessage(getDb(), widgetMessageId))?.cache?.['connectIntegrationWidget']).toBeUndefined()
 
       // Change status to ready before waitForChatReady times out
       Object.assign(mockChatInstance, { status: 'ready' as const })
@@ -576,6 +578,9 @@ describe('useHandleIntegrationCompletion', () => {
       })
 
       expect(mockSendMessage).toHaveBeenCalled()
+      expect((await getMessage(getDb(), widgetMessageId))?.cache?.['connectIntegrationWidget']).toEqual({
+        isHidden: true,
+      })
     },
     // CI VMs have slower async processing overhead
     { timeout: 5000 },

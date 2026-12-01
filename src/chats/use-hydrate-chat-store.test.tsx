@@ -743,7 +743,7 @@ describe('useHydrateChatStore', () => {
     })
 
     it.each([
-      ['the user is stopping a reply', { stopping: true }],
+      ['an auto-retry is waiting to fire', { retryCount: 1 }],
       ['its context is being compacted', { compactionStatus: 'compacting' as const }],
     ])('leaves a chat alone while %s', async (_, busy) => {
       const threadId = await createTestThread(await createTestModel())

@@ -74,7 +74,7 @@ Anthropic model nothing is cached, because the hosted agent sends no cache contr
 | ------------------------------ | ----------------------------------------------------------------------- | ----------------------------------------------------- |
 | `webToolsPrompt`               | `hasWebTools`: **both** `search` and `fetch_content` are in the toolset | `src/ai/fetch.ts:573`, `src/ai/prompts/web-tools.ts`  |
 | `profile.toolsOverride`        | The model's `ModelProfile` sets it                                      | `src/ai/prompt.ts:86`, `:155`                         |
-| `## Connected MCP Servers`     | `mergeMcpTools` merged at least one server's tools                      | `src/ai/fetch.ts:172`, `src/ai/prompt.ts:156`         |
+| `## Connected MCP Servers`     | `mergeMcpTools` merged at least one server's tools; lists their names   | `src/ai/fetch.ts:172`, `src/ai/prompt.ts:156`         |
 | Skill disclosure               | Any enabled skill is disclosed to this model                            | `shared/agent-core/skills.ts`, `src/ai/prompt.ts:114` |
 | `profile.linkPreviewsOverride` | The model's `ModelProfile` sets it                                      | `src/ai/prompt.ts:87`, `:163`                         |
 | `# Project`                    | The project has instructions, or sibling chats to search                | `buildProjectPromptSection` (`src/ai/fetch.ts:588`)   |
@@ -116,6 +116,7 @@ own context.
 | `microsoft_*` (4 tools)               | `integrationStatus.microsoftEnabled`                                    | `src/integrations/microsoft/tools.ts:335`                                         |
 | `skill`                               | The model supports tools (`model.toolUsage !== 0`)                      | `addSkillTool` (`src/ai/fetch.ts:490`)                                            |
 | `search_project_chats`                | The thread belongs to a project that has sibling threads                | `src/projects/project-search-tool.ts`                                             |
+| `load_tools`                          | `mergeMcpTools` merged at least one connection tool                     | [`src/ai/load-tools-tool.ts`](../../../src/ai/load-tools-tool.ts)                 |
 | `<prefix>_<tool>`                     | An enabled MCP server exposes it and discovery succeeded this send      | `mergeMcpTools` (`src/ai/fetch.ts:172`)                                           |
 
 - A `ToolConfig` (`src/types.ts:226`) carries `name`, `description`, `parameters` (Zod), a UI `verb`
@@ -243,6 +244,10 @@ so two servers exposing `list_services` stay distinct. Colliding prefixes probe 
 `render_2`, …); a name that still collides is skipped, first registered winning. Failed discovery
 reconnects and retries once in the same send, skipping the server if that fails or the reconnect and
 retry together take over 3s.
+
+Connection tools start inactive: only their names reach the prompt, and the model activates them with
+`load_tools`. The loaded set is derived from chat history and stays active for the rest of the chat
+([mcp-connections.md](mcp-connections.md#on-demand-loading)).
 
 `mergeMcpTools` alone knows the final name → server mapping, so it returns `mcpTools` metadata on
 the assistant message: chat history resolves a `dynamic-tool` part to its server's name, URL and

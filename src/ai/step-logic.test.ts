@@ -308,18 +308,19 @@ describe('buildStepOverrides', () => {
     maxSteps: 20,
     nudgeThreshold: 6,
     activeNudges: nudgeMessages,
+    activeTools: ['search', 'notion_fetch'],
   }
 
   const toolCallSteps = (n: number) => Array(n).fill({ finishReason: 'tool-calls' })
   const textSteps = (n: number) => Array(n).fill({ finishReason: 'stop' })
 
-  test('returns undefined when no conditions are met', () => {
+  test('returns only the given active tools when no conditions are met', () => {
     const result = buildStepOverrides({
       ...baseParams,
       steps: toolCallSteps(2),
       messages: [{ role: 'user', content: 'hello' }],
     })
-    expect(result).toBeUndefined()
+    expect(result).toEqual({ activeTools: baseParams.activeTools })
   })
 
   test('disables tools and nudges on final step', () => {
@@ -340,7 +341,7 @@ describe('buildStepOverrides', () => {
       messages: [{ role: 'user', content: 'hello' }],
     })
     expect(result?.messages?.[result.messages.length - 1]?.content).toBe(nudgeMessages.preventive)
-    expect(result?.activeTools).toBeUndefined()
+    expect(result?.activeTools).toEqual(baseParams.activeTools)
   })
 
   test('does not nudge below threshold', () => {
@@ -349,7 +350,7 @@ describe('buildStepOverrides', () => {
       steps: toolCallSteps(5),
       messages: [{ role: 'user', content: 'hello' }],
     })
-    expect(result).toBeUndefined()
+    expect(result).toEqual({ activeTools: baseParams.activeTools })
   })
 
   test('final step takes priority over preventive nudge', () => {
@@ -383,7 +384,7 @@ describe('buildStepOverrides', () => {
       webBudgetProbe: { isExhausted: true, exhaustedAttempts: 0 },
     })
 
-    expect(result).toBeUndefined()
+    expect(result).toEqual({ activeTools: baseParams.activeTools })
   })
 
   test('a promoted legacy budget bypasses exhaustion while final synthesis still disables tools', async () => {
@@ -396,7 +397,7 @@ describe('buildStepOverrides', () => {
     budget.promote('research')
     expect(
       buildStepOverrides({ ...baseParams, steps: toolCallSteps(2), messages: [], webBudgetProbe: budget.probe }),
-    ).toBeUndefined()
+    ).toEqual({ activeTools: baseParams.activeTools })
     expect(
       buildStepOverrides({ ...baseParams, steps: toolCallSteps(19), messages: [], webBudgetProbe: budget.probe })
         ?.activeTools,
@@ -477,7 +478,7 @@ describe('buildStepOverrides', () => {
       steps: toolCallSteps(2),
       messages: [{ role: 'user', content: 'hello' }],
     })
-    expect(result).toBeUndefined()
+    expect(result).toEqual({ activeTools: baseParams.activeTools })
   })
 
   test('no citation reinforcement without tool calls', () => {
@@ -487,7 +488,7 @@ describe('buildStepOverrides', () => {
       steps: textSteps(2),
       messages: [{ role: 'user', content: 'hello' }],
     })
-    expect(result).toBeUndefined()
+    expect(result).toEqual({ activeTools: baseParams.activeTools })
   })
 
   test('includes citation system on final step when enabled', () => {

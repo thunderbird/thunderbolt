@@ -27,11 +27,16 @@ import { createApp } from '@/index'
 import { wsCloseCodes } from '@/proxy/ws'
 import { createTestApp, pingRoundTrip } from '@/test-utils/e2e'
 import { getSharedIsolatedTestDb, type IsolatedTestDb } from '@/test-utils/db'
-import { clearSettingsCache } from '@/config/settings'
+import { createAuth } from '@/auth/auth'
+import type { Settings } from '@/config/settings'
+import { orgAgent, orgProviderConnection } from '@/db/schema'
+import { seedDeploymentAgent, seedDeploymentConnection } from '@/test-utils/deployment-connections'
+import { addTestMembership } from '@/test-utils/identity'
+import type { DeploymentConnectionReader } from '@/org/deployment-connections'
 import { createGatedAuth } from '@/test-utils/mock-auth'
 import { createTestSettings } from '@/test-utils/settings'
 import { encodeWsBearer } from '@shared/ws-bearer'
-import { afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
+import { afterAll, afterEach, beforeAll, describe, expect, it, mock, spyOn } from 'bun:test'
 import { createHmac } from 'crypto'
 import { Elysia } from 'elysia'
 import { eq } from 'drizzle-orm'
@@ -103,8 +108,6 @@ const nextMessage = (ws: WebSocket): Promise<string> =>
     ws.addEventListener('close', onClose)
   })
 
-const ragPipelines = JSON.stringify([{ id: 'rag', name: 'RAG', pipelineName: 'rag-pipeline', pipelineId: 'pipe-uuid' }])
-
 const bearerProtocols = (bearerToken: string): string[] => [
   'thunderbolt.v1',
   `thunderbolt.bearer.${encodeWsBearer(bearerToken)}`,
@@ -112,16 +115,26 @@ const bearerProtocols = (bearerToken: string): string[] => [
 
 const initializeFrame = (id: number) => JSON.stringify({ jsonrpc: '2.0', id, method: 'initialize' })
 
-/** Mount only the Haystack routes, with no database. The bearer check waits for `releaseAuth()`, or
+/** The user the gated auth signs in, a member of the org once the suite seeds them. */
+const gatedUserId = 'gated-user'
+
+/** Mount only the Haystack routes on `database`. The bearer check waits for `releaseAuth()`, or
  *  throws on `failAuth()`, so a test can hold `open()` mid-auth. */
-const startGatedHaystack = async (deps?: HaystackAcpDeps) => {
+const startGatedHaystack = async (
+  database: IsolatedTestDb['db'],
+  {
+    deps,
+    settings = {},
+    deploymentConnections,
+  }: { deps?: HaystackAcpDeps; settings?: Partial<Settings>; deploymentConnections?: DeploymentConnectionReader } = {},
+) => {
   const authGate = Promise.withResolvers<void>()
-  const settings = createTestSettings({
-    haystackBaseUrl: 'https://haystack.test',
-    haystackWorkspace: 'ws-test',
-    haystackPipelines: ragPipelines,
-  })
-  const app = new Elysia().use(createHaystackRoutes(settings, createGatedAuth('gated-user', authGate.promise), deps))
+  const auth = createGatedAuth(gatedUserId, authGate.promise)
+  // The member check reads memberships through Better Auth's adapter.
+  Object.defineProperty(auth, '$context', { value: createAuth(database).$context })
+  const app = new Elysia().use(
+    createHaystackRoutes({ settings: createTestSettings(settings), auth, database, deps, deploymentConnections }),
+  )
   await new Promise<void>((resolve) => {
     app.listen({ port: 0, hostname: '127.0.0.1' }, () => resolve())
   })
@@ -161,23 +174,32 @@ describe('WS /v1/haystack/ws — auth gating', () => {
   // singleton (head-of-line blocking under CI starvation; the 5s `initialize`
   // timeout was the canary). Closed once in afterAll to avoid exit-99.
   let iso: IsolatedTestDb
-  // Real settings come from `getSettings()` which reads `process.env`. Inject a
-  // valid pipelines config so the route's slug→descriptor lookup resolves;
-  // otherwise even authenticated upgrades would close 4001 with "unknown
-  // pipeline" before initialize can run.
-  const originalPipelinesEnv = process.env.HAYSTACK_PIPELINES
-  const originalBaseUrlEnv = process.env.HAYSTACK_BASE_URL
-  const originalWorkspaceEnv = process.env.HAYSTACK_WORKSPACE
 
+  // The pipeline `rag`, imported as the startup import writes it, on the stored Haystack connection.
   beforeAll(async () => {
     iso = await getSharedIsolatedTestDb()
+    const connectionId = await seedDeploymentConnection(iso.db, {
+      provider: 'haystack',
+      url: 'https://haystack.test/',
+      workspace: 'ws-test',
+    })
+    await seedDeploymentAgent(iso.db, { slug: 'rag', name: 'RAG', connectionId })
+    const now = new Date()
+    await iso.db.insert(userTable).values({
+      id: gatedUserId,
+      name: 'Gated',
+      email: 'gated@example.test',
+      emailVerified: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+    await addTestMembership(iso.db, gatedUserId)
   })
 
-  beforeEach(() => {
-    process.env.HAYSTACK_BASE_URL = 'https://haystack.test'
-    process.env.HAYSTACK_WORKSPACE = 'ws-test'
-    process.env.HAYSTACK_PIPELINES = ragPipelines
-    clearSettingsCache()
+  afterAll(async () => {
+    await iso.db.delete(orgAgent)
+    await iso.db.delete(orgProviderConnection)
+    await iso.db.delete(userTable).where(eq(userTable.id, gatedUserId))
   })
 
   afterEach(async () => {
@@ -186,22 +208,8 @@ describe('WS /v1/haystack/ws — auth gating', () => {
     for (const cleanup of cleanups.splice(0)) {
       await cleanup()
     }
-    if (originalPipelinesEnv === undefined) {
-      delete process.env.HAYSTACK_PIPELINES
-    } else {
-      process.env.HAYSTACK_PIPELINES = originalPipelinesEnv
-    }
-    if (originalBaseUrlEnv === undefined) {
-      delete process.env.HAYSTACK_BASE_URL
-    } else {
-      process.env.HAYSTACK_BASE_URL = originalBaseUrlEnv
-    }
-    if (originalWorkspaceEnv === undefined) {
-      delete process.env.HAYSTACK_WORKSPACE
-    } else {
-      process.env.HAYSTACK_WORKSPACE = originalWorkspaceEnv
-    }
-    clearSettingsCache()
+    await iso.db.update(orgAgent).set({ enabled: true })
+    await iso.db.update(orgProviderConnection).set({ enabled: true })
   })
 
   it('closes 4001 when no subprotocol (and therefore no bearer) is offered', async () => {
@@ -369,7 +377,7 @@ describe('WS /v1/haystack/ws — auth gating', () => {
   }, 15000)
 
   it('answers an initialize the client sends before the bearer check finishes', async () => {
-    const gated = await startGatedHaystack()
+    const gated = await startGatedHaystack(iso.db)
     cleanups.push(gated.stop)
 
     const client = await openGatedClient(gated.url)
@@ -385,7 +393,7 @@ describe('WS /v1/haystack/ws — auth gating', () => {
   it.each([false, true])(
     'bounds JSON before serialization (authenticated: %s)',
     async (authenticated) => {
-      const gated = await startGatedHaystack()
+      const gated = await startGatedHaystack(iso.db)
       cleanups.push(gated.stop)
       const client = await openGatedClient(gated.url)
       if (authenticated) {
@@ -412,7 +420,7 @@ describe('WS /v1/haystack/ws — auth gating', () => {
   )
 
   it('closes 4008 when the frames sent during the bearer check overflow the queue', async () => {
-    const gated = await startGatedHaystack()
+    const gated = await startGatedHaystack(iso.db)
     cleanups.push(gated.stop)
 
     const client = await openGatedClient(gated.url)
@@ -427,7 +435,7 @@ describe('WS /v1/haystack/ws — auth gating', () => {
 
   it('builds no Haystack server for a client that closes before the bearer check finishes', async () => {
     const servers = countServersBuilt()
-    const gated = await startGatedHaystack(servers.deps)
+    const gated = await startGatedHaystack(iso.db, { deps: servers.deps })
     cleanups.push(gated.stop)
 
     const early = await openGatedClient(gated.url)
@@ -451,7 +459,7 @@ describe('WS /v1/haystack/ws — auth gating', () => {
   it('closes 1013 without sending a frame when the bearer check throws', async () => {
     spyOn(console, 'error').mockImplementation(() => {})
     const servers = countServersBuilt()
-    const gated = await startGatedHaystack(servers.deps)
+    const gated = await startGatedHaystack(iso.db, { deps: servers.deps })
     cleanups.push(gated.stop)
 
     const client = await openGatedClient(gated.url)
@@ -470,7 +478,7 @@ describe('WS /v1/haystack/ws — auth gating', () => {
   it('builds no Haystack server for a client that closes before the bearer check throws', async () => {
     spyOn(console, 'error').mockImplementation(() => {})
     const servers = countServersBuilt()
-    const gated = await startGatedHaystack(servers.deps)
+    const gated = await startGatedHaystack(iso.db, { deps: servers.deps })
     cleanups.push(gated.stop)
 
     const early = await openGatedClient(gated.url)
@@ -488,7 +496,115 @@ describe('WS /v1/haystack/ws — auth gating', () => {
     expect(servers.built()).toBe(0)
   }, 15000)
 
-  it('closes 4001 when the ?pipeline= slug is not in HAYSTACK_PIPELINES', async () => {
+  it.each([
+    ['the pipeline is off', () => iso.db.update(orgAgent).set({ enabled: false }), {}],
+    ['its connection is off', () => iso.db.update(orgProviderConnection).set({ enabled: false }), {}],
+    ['ENABLED_AGENTS leaves it out', async () => {}, { enabledAgents: 'other-agent' }],
+  ] as const)(
+    'closes 4001 as an unknown pipeline when %s',
+    async (_case, change, settings) => {
+      await change()
+      const gated = await startGatedHaystack(iso.db, { settings })
+      cleanups.push(gated.stop)
+      const client = await openGatedClient(gated.url)
+      const term = observeWsTermination(client)
+      gated.releaseAuth()
+      expect(await term).toEqual(expect.objectContaining({ code: 4001, reason: 'unknown pipeline' }))
+    },
+    15000,
+  )
+
+  it('closes 4001 as an unknown pipeline for a signed-in user who is not a member', async () => {
+    const membershipless = 'no-membership-user'
+    const now = new Date()
+    await iso.db.insert(userTable).values({
+      id: membershipless,
+      name: 'Outsider',
+      email: 'outsider@example.test',
+      emailVerified: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+    try {
+      const authGate = Promise.withResolvers<void>()
+      const auth = createGatedAuth(membershipless, authGate.promise)
+      Object.defineProperty(auth, '$context', { value: createAuth(iso.db).$context })
+      const app = new Elysia().use(createHaystackRoutes({ settings: createTestSettings(), auth, database: iso.db }))
+      await new Promise<void>((resolve) => app.listen({ port: 0, hostname: '127.0.0.1' }, () => resolve()))
+      cleanups.push(async () => {
+        await Promise.race([app.stop(true), new Promise((r) => setTimeout(r, 500))])
+      })
+      const client = await openGatedClient(`ws://127.0.0.1:${app.server?.port}/haystack/ws?pipeline=rag`)
+      const term = observeWsTermination(client)
+      authGate.resolve()
+      expect(await term).toEqual(expect.objectContaining({ code: 4001, reason: 'unknown pipeline' }))
+    } finally {
+      await iso.db.delete(userTable).where(eq(userTable.id, membershipless))
+    }
+  }, 15000)
+
+  it('closes 1013 when the pipeline lookup throws, rather than stay open with no server', async () => {
+    const servers = countServersBuilt()
+    const gated = await startGatedHaystack(iso.db, {
+      deps: servers.deps,
+      deploymentConnections: (async () => {
+        throw new Error('database down')
+      }) as DeploymentConnectionReader,
+    })
+    cleanups.push(gated.stop)
+    const client = await openGatedClient(gated.url)
+    const term = observeWsTermination(client)
+    gated.releaseAuth()
+    expect(await term).toEqual(expect.objectContaining({ code: wsCloseAuthUnavailable, reason: 'unavailable' }))
+    expect(servers.built()).toBe(0)
+  }, 15000)
+
+  it("runs a prompt on the stored connection's URL and workspace, with no key when it has none", async () => {
+    const upstream: { url: string; authorization: string | null; body: unknown }[] = []
+    const reached = Promise.withResolvers<void>()
+    const gated = await startGatedHaystack(iso.db, {
+      deps: {
+        generateSessionId: () => 'ses-socket',
+        retryBaseDelayMs: 0,
+        fetchFn: Object.assign(
+          async (input: RequestInfo | URL, init?: RequestInit) => {
+            const request = new Request(input, init)
+            upstream.push({
+              url: request.url,
+              authorization: request.headers.get('authorization'),
+              body: await request.json(),
+            })
+            reached.resolve()
+            return Response.json({ error: 'stub' }, { status: 400 })
+          },
+          { preconnect: () => undefined },
+        ),
+      },
+    })
+    cleanups.push(gated.stop)
+    const client = await openGatedClient(gated.url)
+    gated.releaseAuth()
+    const created = nextMessage(client)
+    client.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'session/new', params: { cwd: '/', mcpServers: [] } }))
+    await created
+    client.send(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'session/prompt',
+        params: { sessionId: 'ses-socket', prompt: [{ type: 'text', text: 'Hi' }] },
+      }),
+    )
+    await reached.promise
+    expect(upstream[0]).toEqual({
+      url: 'https://haystack.test/api/v1/workspaces/ws-test/search_sessions',
+      authorization: null,
+      body: { pipeline_id: 'rag-uuid' },
+    })
+    client.close()
+  }, 15000)
+
+  it('closes 4001 when the ?pipeline= slug names no imported pipeline', async () => {
     const handle = await createTestApp({ database: iso.db })
     const port = await startApp(handle.app as unknown as RunningApp)
     cleanups.push(async () => {
@@ -496,7 +612,7 @@ describe('WS /v1/haystack/ws — auth gating', () => {
       await handle.cleanup()
     })
 
-    // `rag` is configured in beforeEach; `nope` is not — the route should reject
+    // `rag` is imported in beforeAll; `nope` is not — the route should reject
     // even with a valid bearer.
     const client = new WebSocket(
       `ws://127.0.0.1:${port}/v1/haystack/ws?pipeline=nope`,

@@ -7,7 +7,9 @@ import type { db as DbType } from '@/db/client'
 import { orgAgent, orgMembership, orgProviderConnection, orgResourceGrant, scimUser, user } from '@/db/schema'
 import type { AuthAdapter } from '@/identity/access'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
+import { clearSettingsCache } from '@/config/settings'
 import { createTestDb } from '@/test-utils/db'
+import { seedDeploymentAgent, seedDeploymentConnection } from '@/test-utils/deployment-connections'
 import { addTestMembership } from '@/test-utils/identity'
 import { seedLocalGroup, seedScimConnection, seedScimMembership } from '@/test-utils/org-groups'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
@@ -130,6 +132,51 @@ describe('listMemberAgents', () => {
     expect(await agentIdsOf(member.userId)).toEqual([])
     await db.update(orgAgent).set({ enabled: true, deletedAt: new Date() }).where(eq(orgAgent.id, 'pipeline'))
     expect(await agentIdsOf(member.userId)).toEqual([])
+  })
+
+  describe('an imported pipeline', () => {
+    const seedPipeline = async () => {
+      const connectionId = await seedDeploymentConnection(db, { provider: 'haystack' })
+      await seedDeploymentAgent(db, { slug: 'hr-docs', connectionId })
+    }
+
+    it('is listed for every member with no grant, as a managed agent', async () => {
+      await seedPipeline()
+      const first = await seedMember()
+      const second = await seedMember()
+      expect(await agentIdsOf(first.userId)).toEqual(['hr-docs'])
+      expect(await agentIdsOf(second.userId)).toEqual(['hr-docs'])
+    })
+
+    it('is not listed while its connection is off or removed', async () => {
+      await seedPipeline()
+      const member = await seedMember()
+      await db.update(orgProviderConnection).set({ enabled: false })
+      expect(await agentIdsOf(member.userId)).toEqual([])
+      await db.update(orgProviderConnection).set({ enabled: true, deletedAt: new Date() })
+      expect(await agentIdsOf(member.userId)).toEqual([])
+    })
+
+    it('is not listed while ENABLED_AGENTS leaves it out', async () => {
+      await seedPipeline()
+      const member = await seedMember()
+      const saved = process.env.ENABLED_AGENTS
+      process.env.ENABLED_AGENTS = 'another-agent'
+      clearSettingsCache()
+      try {
+        expect(await agentIdsOf(member.userId)).toEqual([])
+        process.env.ENABLED_AGENTS = 'another-agent,hr-docs'
+        clearSettingsCache()
+        expect(await agentIdsOf(member.userId)).toEqual(['hr-docs'])
+      } finally {
+        if (saved === undefined) {
+          delete process.env.ENABLED_AGENTS
+        } else {
+          process.env.ENABLED_AGENTS = saved
+        }
+        clearSettingsCache()
+      }
+    })
   })
 
   it('makes a deployment agent with a stored URL remote, like every admin agent', async () => {

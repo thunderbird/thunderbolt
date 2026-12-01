@@ -182,7 +182,7 @@ export const assertHostedAgentProvider = async (database: Pick<QueryableDatabase
  */
 export const createHostedAgentRoutes = (options: CreateHostedAgentRoutesOptions) => {
   const { auth, database, settings, fetchFn, logger, rateLimit, checkAdmission, recordUsage, releaseHold } = options
-  // Registered even when disabled, like Haystack: the provider itself emits nothing without `AGENT_ENABLED`.
+  // Registered even when disabled: the provider itself emits nothing without `AGENT_ENABLED`.
   registerAgentProvider(createHostedAgentProvider())
   if (!settings.agentEnabled) {
     return new Elysia({ name: 'hosted-agent-routes' })

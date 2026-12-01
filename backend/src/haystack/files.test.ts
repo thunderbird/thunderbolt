@@ -18,7 +18,10 @@
  */
 
 import type { Auth } from '@/auth/elysia-plugin'
-import { resetAgentProvidersForTesting } from '@/agents/discovery'
+import { getRegisteredProviders, resetAgentProvidersForTesting } from '@/agents/discovery'
+import { orgProviderConnection, orgSecret } from '@/db/schema'
+import { createTestDb } from '@/test-utils/db'
+import { seedDeploymentConnection } from '@/test-utils/deployment-connections'
 import { createTestSettings } from '@/test-utils/settings'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { Elysia } from 'elysia'
@@ -62,24 +65,29 @@ const captureFetch = (
   return Object.assign(impl, { preconnect: () => {} }) as unknown as typeof fetch
 }
 
-const haystackSettings = createTestSettings({
-  haystackBaseUrl: 'https://haystack.test',
-  haystackApiKey: 'sekrit',
-  haystackWorkspace: 'ws-test',
-  haystackPipelines: '',
-})
-
-const buildApp = (auth: Auth, fetchFn: typeof fetch) =>
-  new Elysia({ prefix: '/v1' }).use(createHaystackRoutes(haystackSettings, auth, { fetchFn }))
-
 describe('GET /v1/haystack/files/:fileId', () => {
-  beforeEach(() => {
-    resetAgentProvidersForTesting()
+  let database: Awaited<ReturnType<typeof createTestDb>>['db']
+  let cleanup: () => Promise<void>
+
+  // The route reads the stored Haystack connection through its default reader, never the env.
+  beforeEach(async () => {
+    ;({ db: database, cleanup } = await createTestDb())
+    await seedDeploymentConnection(database, {
+      provider: 'haystack',
+      url: 'https://haystack.test/',
+      key: 'sekrit',
+      workspace: 'ws-test',
+    })
   })
 
-  afterEach(() => {
-    resetAgentProvidersForTesting()
+  afterEach(async () => {
+    await cleanup()
   })
+
+  const buildApp = (auth: Auth, fetchFn: typeof fetch) =>
+    new Elysia({ prefix: '/v1' }).use(
+      createHaystackRoutes({ settings: createTestSettings(), auth, database, deps: { fetchFn } }),
+    )
 
   it('returns 401 when no session is present', async () => {
     const fetchFn = captureFetch([], () => new Response('', { status: 500 }))
@@ -187,5 +195,33 @@ describe('GET /v1/haystack/files/:fileId', () => {
       'https://haystack.test/api/v1/workspaces/ws-test/files/file-a',
       'https://haystack.test/api/v1/workspaces/ws-test/files/file-b',
     ])
+  })
+
+  it('sends no Authorization header when the stored connection has no key', async () => {
+    await database.update(orgProviderConnection).set({ secretId: null })
+    await database.delete(orgSecret)
+    const captures: FetchCapture[] = []
+    const fetchFn = captureFetch(captures, () => new Response('ok', { status: 200 }))
+    const app = buildApp(buildAuth({ id: 'user-1', isAnonymous: false }), fetchFn)
+    expect((await app.handle(new Request('http://localhost/v1/haystack/files/file-1'))).status).toBe(200)
+    expect(captures[0].headers.authorization).toBeUndefined()
+  })
+
+  it('answers 503 without an upstream call when the stored connection is off', async () => {
+    await database.update(orgProviderConnection).set({ enabled: false })
+    const captures: FetchCapture[] = []
+    const fetchFn = captureFetch(captures, () => new Response('ok', { status: 200 }))
+    const app = buildApp(buildAuth({ id: 'user-1', isAnonymous: false }), fetchFn)
+    expect((await app.handle(new Request('http://localhost/v1/haystack/files/file-1'))).status).toBe(503)
+    expect(captures).toHaveLength(0)
+  })
+
+  it('registers no agent discovery provider: pipelines reach members as org agents only', () => {
+    resetAgentProvidersForTesting()
+    buildApp(
+      buildAuth(null),
+      captureFetch([], () => new Response('')),
+    )
+    expect(getRegisteredProviders().map(({ id }) => id)).not.toContain('haystack')
   })
 })

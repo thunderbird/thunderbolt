@@ -112,7 +112,7 @@ An external agent brings its own model, so the model picker is hidden while one 
 
 ### Where agents come from
 
-The built-in assistant needs no setup and appears under **Your agents**, marked as built into the app. Agents your deployment serves need no setup either and appear under **System agents**. Anything else that speaks ACP and that you can reach is added by you, alongside the built-in one. The two headings only appear when you have both kinds.
+The built-in assistant needs no setup and appears under **Your agents**, marked as built into the app. Agents your deployment serves need no setup either and appear under **System agents**, and the agents your organization's admin shares with you appear under **Organization agents**. Anything else that speaks ACP and that you can reach is added by you, alongside the built-in one. The headings only appear when you have more than one kind.
 
 ### Adding your own
 

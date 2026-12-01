@@ -100,6 +100,25 @@ describe('AgentList', () => {
     expect(system.querySelector(`[data-testid="agent-row-${systemAgent.id}"]`)).not.toBeNull()
   })
 
+  it("gives an admin's org agents their own section, and leaves the deployment's under System agents", () => {
+    const adminAgent: Agent = {
+      ...systemAgent,
+      id: 'org-coder',
+      type: 'remote-acp',
+      orgCategory: 'sealed',
+      orgOrigin: 'admin',
+    }
+    const pipeline: Agent = { ...systemAgent, orgCategory: 'sealed', orgOrigin: 'deployment' }
+    render(<AgentList agents={[builtInAgent, adminAgent, pipeline]} onOpenAgent={noop} />)
+
+    const organization = screen.getByTestId('agent-section-organization')
+    const system = screen.getByTestId('agent-section-system')
+    expect(organization).toHaveTextContent('Organization agents')
+    expect(organization.querySelector(`[data-testid="agent-row-${adminAgent.id}"]`)).not.toBeNull()
+    expect(system.querySelector(`[data-testid="agent-row-${pipeline.id}"]`)).not.toBeNull()
+    expect(system.querySelector(`[data-testid="agent-row-${adminAgent.id}"]`)).toBeNull()
+  })
+
   it('renders a flat list without section labels when there are no system agents', () => {
     render(<AgentList agents={[builtInAgent, customAgent]} onOpenAgent={noop} />)
 

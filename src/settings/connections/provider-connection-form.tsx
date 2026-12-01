@@ -19,6 +19,7 @@ import { ProviderConnectionIcon } from './provider-connection-icon'
 import { cn } from '@/lib/utils'
 import { canConnectChatGPT } from '@/providers/chatgpt-auth'
 import { ConnectionSetupFooter } from './connection-setup-footer'
+import { providerDisplayName } from './display'
 import { ChatGPTAccountPicker } from './chatgpt-account-picker'
 import { ProviderConnectionSummary } from './provider-connection-summary'
 
@@ -139,10 +140,10 @@ export const ProviderConnectionFormView = ({
   submitLabel?: ReactNode
   test?: ProviderConnectionTest
 }) => {
-  const { t } = useLingui()
+  const { i18n, t } = useLingui()
   const provider = state.definition.id
   const canSignIn = Boolean(authorization) && state.definition.oauth
-  const name = state.definition.name
+  const name = providerDisplayName(i18n, state.definition)
   const oauthConnect = canSignIn && state.authMethod === 'oauth' && !state.editing
   const existingSignIn = canSignIn && !connection && state.authMethod === 'oauth' ? existingOAuth : undefined
   const toggleAuthMethod = () => {

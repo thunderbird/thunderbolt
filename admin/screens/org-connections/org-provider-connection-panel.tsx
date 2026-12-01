@@ -15,6 +15,7 @@ import {
   ProviderConnectionTestControl,
 } from '@/settings/connections/provider-connection-form'
 import type { ProviderDefinition } from '@/providers/registry'
+import { providerDisplayName } from '@/settings/connections/display'
 import { ProviderConnectionSummary } from '@/settings/connections/provider-connection-summary'
 import {
   orgConnectionTakesNoKey,
@@ -194,6 +195,7 @@ const OrgProviderConnectionForm = ({
   definition: ProviderDefinition<OrgCreatableProviderType>
   connection?: OrgProviderConnection
 }) => {
+  const { i18n } = useLingui()
   const { state, test } = useOrgProviderConnectionForm({
     definition,
     connection,
@@ -202,7 +204,7 @@ const OrgProviderConnectionForm = ({
   })
   const storedKeyLabel = useStoredKeyLabel(connection?.credential)
   return (
-    <DetailPanel title={connection?.name ?? definition.name} onClose={page.close}>
+    <DetailPanel title={connection?.name ?? providerDisplayName(i18n, definition)} onClose={page.close}>
       <ProviderConnectionFormView
         state={state}
         connection={connection}

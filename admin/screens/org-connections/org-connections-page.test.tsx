@@ -345,7 +345,7 @@ describe('OrgConnectionsPage with deployment rows', () => {
 
   /** A backend holding the two deployment rows and one pipeline; `pipelines` answers the pipelines list. */
   const renderDeployment = async (
-    pipelines: () => FakeReply | Promise<FakeReply> = () => ({ body: { items: [hr] } }),
+    pipelines: () => FakeReply | Promise<FakeReply> = () => ({ body: { items: [hr, legal] } }),
   ) => {
     const harness = createAdminTestHarness((request) => {
       if (request.method === 'GET' && request.path === 'admin/org-connections') {
@@ -369,7 +369,8 @@ describe('OrgConnectionsPage with deployment rows', () => {
     await flush()
     return harness
   }
-  const hr = { id: 'hr-docs', name: 'HR Docs', description: null, enabled: true, allowedByEnv: false }
+  const hr = { id: 'hr-docs', name: 'HR Docs', description: null, enabled: true, allowedByEnv: true }
+  const legal = { id: 'legal', name: 'Legal', description: null, enabled: true, allowedByEnv: false }
 
   it('shows a deployment row as provided by the deployment, with "Key set" and no Remove to choose', async () => {
     await renderDeployment()

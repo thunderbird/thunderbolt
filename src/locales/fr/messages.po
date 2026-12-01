@@ -6995,7 +6995,6 @@ msgstr "Ou saisissez le code à 8 chiffres"
 
 #: admin/api/audit-action-labels.ts
 #: src/components/ui/model-selector/model-selector.tsx
-#: src/settings/connections/connections-list.tsx
 #: src/settings/models/models-list.tsx
 #: src/skills/organization-badge.tsx
 msgid "Organization"

@@ -22,6 +22,7 @@ import { serverDisplayName, serverMatchesQuery } from './display'
 import { type ConnectionProviderId, ProviderConnectionIcon } from './provider-connection-icon'
 import { type ProviderDefinition, providerDefinitions } from '@/providers/registry'
 import type { ProviderConnection } from '@/providers/types'
+import { OrganizationBadge } from '@/skills/organization-badge'
 import type { Integration } from './types'
 
 /** What a provider row reads: a device connection, or one whose data comes from elsewhere (the org's). */
@@ -180,11 +181,7 @@ const OrgServerRow = ({
       leading={<StatusIndicator status={status} size="sm" />}
       isActive={isActive}
       onSelect={onSelect}
-      trailing={
-        <span className="rounded-full border border-border px-2 py-0.5 text-[length:var(--font-size-xs)] text-muted-foreground">
-          <Trans>Organization</Trans>
-        </span>
-      }
+      trailing={<OrganizationBadge />}
     />
   </li>
 )

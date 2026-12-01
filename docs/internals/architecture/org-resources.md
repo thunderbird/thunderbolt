@@ -56,7 +56,8 @@ All in [`backend/src/db/org-schema.ts`](../../../backend/src/db/org-schema.ts), 
   to the attested enclave on a `tinfoil.sh` host, is in
   [managed-inference.md](managed-inference.md).
 - **Imported keys skip the admin rules.** `importOrgSecret` stores an env key bound to its URL as
-  given; an admin's later change must follow the rules (`https`, no credentials, query or fragment).
+  given; an admin's later change must follow the rules (`https`, no credentials, query or fragment,
+  no private address; `validateOrgUrl` and `refuseBlockedOrgUrl`).
 - **Changing one needs an admin.** Every route under `/v1/admin` needs the admin role, so a deployment
   with no admin can't change an imported key until one exists (`BOOTSTRAP_ADMIN_EMAILS`, see
   [identity-and-access.md](identity-and-access.md)).

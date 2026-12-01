@@ -36,8 +36,10 @@ OpenAI-compatible model provider, and an MCP server.
 - **Keys.** A key is stored on your server and sent only to the URL it was saved with. The screen
   shows only whether one is set and, for keys of 12 characters or more, its last 4. Changing the URL
   needs the key entered again.
-- **Addresses.** URLs must be `https`, and an address that resolves to a private or internal network
-  is refused.
+- **Addresses.** URLs must be `https` (`wss` for agents), with no username, password, query or
+  fragment. An address that resolves to a private or internal network is refused, so a model server
+  or agent on your internal network can't be added. Only a development or test server accepts plain
+  `http` or `ws` on `localhost`.
 
 Removing a connection deletes its key, and members lose it, and any models on it, at their next
 refresh. Removing an MCP server with a key stops it from the next request.

@@ -67,7 +67,7 @@ export const ChatHydrateHandler = ({
   const cloudUrl = useLocalSettingsStore((state) => state.cloudUrl)
   useLiveChatModels()
 
-  const { hydrateChatStore, isReady, saveMessages, saveStreamingMessage } = useHydrateChatStore({
+  const { hydrateChatStore, isReady, saveStreamingMessage } = useHydrateChatStore({
     id,
     isNew,
     projectId,
@@ -75,7 +75,7 @@ export const ChatHydrateHandler = ({
     onCreated,
   })
 
-  useHandleIntegrationCompletion({ saveMessages })
+  useHandleIntegrationCompletion()
   useLiveChatMessages(id, isReady)
 
   useEffect(() => {

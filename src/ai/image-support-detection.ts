@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { imageSupportFromCatalogRow } from '@shared/model-catalog'
 import type { FetchFn } from '@/lib/proxy-fetch'
 import { bindModelProvider } from '@/providers/model-connection'
 import { fetchModelsForProvider } from '@/settings/models/model-catalog'
@@ -62,11 +63,7 @@ const catalogImageSupport = async (
         ),
       signal,
     )
-    const supportsImages = catalog.find((entry) => entry.id === model.model)?.supports_images
-    if (supportsImages === undefined) {
-      return undefined
-    }
-    return supportsImages ? 'supported' : 'unsupported'
+    return imageSupportFromCatalogRow(catalog.find((entry) => entry.id === model.model)?.supports_images)
   } catch {
     // A catalog outage shouldn't block the answer; the probe can still get one.
     console.warn('Image support catalog lookup failed; probing the model instead')

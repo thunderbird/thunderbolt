@@ -2,7 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { act, cleanup, fireEvent, renderHook, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { getDb } from '@/db/database'
 import { modelsSecretsTable } from '@/db/tables'
@@ -14,7 +15,7 @@ import { getClock } from '@/testing-library'
 import { clearIdentityScopedMemory } from '@/lib/identity-memory'
 import { renderWithReactivity, waitForElement } from '@/test-utils/powersync-reactivity-test'
 import { createTestProvider } from '@/test-utils/test-provider'
-import { AddProviderModels } from './add-provider-models'
+import { AddProviderModels, type AddProviderModelsState } from './add-provider-models'
 import { useAddProviderModels } from './use-add-provider-models'
 
 const saved = mock(() => {})
@@ -253,5 +254,54 @@ describe('connection model picker', () => {
     act(() => result.current.submit())
     await settle()
     expect(await getAllModels(getDb())).toEqual([])
+  })
+})
+
+describe('AddProviderModels with its state from outside', () => {
+  afterEach(cleanup)
+
+  const state: AddProviderModelsState = {
+    connections: [{ id: 'org-1', name: 'Team Fireworks', provider: 'fireworks' }],
+    connectionId: '',
+    connection: undefined,
+    isLoading: false,
+    canLoad: false,
+    manual: false,
+    search: '',
+    manualId: '',
+    selected: [],
+    visibleModels: [],
+    existingIds: new Set(),
+    modelsWithoutTools: [],
+    isLoadingCatalog: false,
+    catalogError: null,
+    submitError: null,
+    isPending: false,
+    canSubmit: false,
+    changeConnection: () => {},
+    toggleModel: () => {},
+    setSearch: () => {},
+    setManual: () => {},
+    setManualId: () => {},
+    refresh: () => {},
+    submit: () => {},
+    onCancel: () => {},
+  }
+
+  it('links "Manage connections" where the caller says', async () => {
+    render(
+      <MemoryRouter>
+        <AddProviderModels
+          {...state}
+          manageConnectionsTo="/admin/thunderbolt/connections"
+          getProviderName={(provider) => `Org ${provider}`}
+        />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('link', { name: 'Manage connections' }).getAttribute('href')).toBe(
+      '/admin/thunderbolt/connections',
+    )
+    fireEvent.click(screen.getByRole('combobox', { name: 'Connection' }))
+    expect(await screen.findByRole('option', { name: /Team Fireworks/ })).toBeTruthy()
   })
 })

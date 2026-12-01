@@ -12,6 +12,7 @@ import { PageCreateAction } from '@/components/ui/page-create-action'
 import { builtInAgent } from '@/defaults/agents'
 import type { AdminOrgAgent } from '@shared/org-agents'
 import { AdminPage } from '../../components/admin-page'
+import { grantTargetLabel } from '../../components/grant-target-label'
 import { InlineError } from '../../components/inline-error'
 import { ListSkeleton } from '../../components/list-skeleton'
 import { ResourcePageDialogs } from '../../components/resource-page-dialogs'
@@ -19,7 +20,6 @@ import { AgentEditor } from './agent-editor'
 import { AgentPolicy } from './agent-policy'
 import { ThunderboltAgentPanel } from './thunderbolt-agent-panel'
 import { useAgentsPageState } from './use-agents-page-state'
-import { grantTargetLabel } from './use-grantable-groups'
 
 /** The agents members may use: the built-in one while the org allows it, and the ACP agents registered for groups. */
 export const AgentsPage = () => {
@@ -30,7 +30,7 @@ export const AgentsPage = () => {
   const isOpen = page.selectedId === 'new' || selected !== undefined
 
   const subtitle = (agent: AdminOrgAgent) => {
-    const names = agent.grants.map((grant) => grantTargetLabel(grant, t`Unknown group`))
+    const names = agent.grants.map((grant) => grantTargetLabel(grant.target, t`Unknown group`))
     const access = names.length > 0 ? names.join(', ') : t`No groups assigned`
     const category = agent.category === 'sealed' ? t`Sealed` : t`Extensible`
     return t`${access} · ${category}`

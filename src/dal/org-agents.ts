@@ -34,17 +34,19 @@ export const orgRowToAgent = (row: OrgAgentRow): Agent => ({
   deletedAt: null,
   userId: null,
   orgCategory: row.category,
+  orgOrigin: row.origin,
 })
 
 /** Whether `agent` is one the org gives the member: only those carry a category. */
 export const isOrgAgent = (agent: Pick<Agent, 'orgCategory'>) => agent.orgCategory !== undefined
 
 /**
- * Whether `agent` is an org agent the deployment serves itself: a Haystack pipeline on this backend's socket.
- * An admin's agent, and a deployment agent on a URL of its own, arrive as `remote-acp`.
+ * Whether `agent` is an org agent the deployment ships rather than one an admin registered. A row
+ * stored before `origin` existed falls back to its type: only a pipeline on this backend's socket is
+ * `managed-acp`, so a deployment agent on a URL of its own reads as an admin's until the next refresh.
  */
-export const isDeploymentOrgAgent = (agent: Pick<Agent, 'orgCategory' | 'type'>) =>
-  isOrgAgent(agent) && agent.type === 'managed-acp'
+export const isDeploymentOrgAgent = (agent: Pick<Agent, 'orgCategory' | 'orgOrigin' | 'type'>) =>
+  isOrgAgent(agent) && (agent.orgOrigin ? agent.orgOrigin === 'deployment' : agent.type === 'managed-acp')
 
 /** Live hook for the member's org agents, in visual order. */
 export const useOrgAgents = (): Agent[] => {

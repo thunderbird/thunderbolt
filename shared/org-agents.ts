@@ -48,6 +48,8 @@ export type MemberOrgAgent = {
   category: OrgAgentCategory
   capabilities: OrgAgentCapabilities | null
   type: OrgAgentType
+  /** Who provides it: an admin registered it, or the deployment ships it (a Haystack pipeline). */
+  origin: OrgResourceOrigin
 }
 
 /** What a deployment (Haystack pipeline) agent stores in `org_agent.config`. */

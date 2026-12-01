@@ -69,6 +69,7 @@ describe('listMemberAgents', () => {
         category: 'sealed',
         capabilities: null,
         type: 'remote-acp',
+        origin: 'admin',
       },
     ])
     expect(await agentIdsOf(other.userId)).toEqual([])
@@ -125,7 +126,12 @@ describe('listMemberAgents', () => {
     })
     const groups = await loadMemberGroups({ adapter, database: db }, member.userId)
     expect(await listMemberAgents(db, groups!, request)).toMatchObject([
-      { id: 'pipeline', url: 'wss://app.example.test/v1/haystack/ws?pipeline=research', type: 'managed-acp' },
+      {
+        id: 'pipeline',
+        url: 'wss://app.example.test/v1/haystack/ws?pipeline=research',
+        type: 'managed-acp',
+        origin: 'deployment',
+      },
     ])
 
     await db.update(orgAgent).set({ enabled: false }).where(eq(orgAgent.id, 'pipeline'))
@@ -179,7 +185,7 @@ describe('listMemberAgents', () => {
     })
   })
 
-  it('makes a deployment agent with a stored URL remote, like every admin agent', async () => {
+  it('makes a deployment agent with a stored URL remote, like every admin agent, and keeps its origin', async () => {
     const member = await seedMember()
     await db.insert(orgAgent).values({
       id: 'stored',
@@ -191,7 +197,7 @@ describe('listMemberAgents', () => {
     })
     const groups = await loadMemberGroups({ adapter, database: db }, member.userId)
     expect(await listMemberAgents(db, groups!, request)).toMatchObject([
-      { id: 'stored', url: 'wss://stored.test/acp', type: 'remote-acp' },
+      { id: 'stored', url: 'wss://stored.test/acp', type: 'remote-acp', origin: 'deployment' },
     ])
   })
 

@@ -5,7 +5,7 @@
 import { getDb } from '@/db/database'
 import { orgAgentsTable } from '@/db/tables'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { getAllOrgAgents, getOrgAgentCategory, orgRowToAgent } from './org-agents'
+import { getAllOrgAgents, getOrgAgentCategory, isDeploymentOrgAgent, orgRowToAgent } from './org-agents'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from './test-utils'
 
 const row = {
@@ -17,6 +17,7 @@ const row = {
   category: 'extensible' as const,
   capabilities: null,
   type: 'remote-acp' as const,
+  origin: 'admin' as const,
 }
 
 describe('org agents DAL', () => {
@@ -40,7 +41,16 @@ describe('org agents DAL', () => {
       deletedAt: null,
       userId: null,
       orgCategory: 'extensible',
+      orgOrigin: 'admin',
     })
+  })
+
+  it('tells a deployment agent from an admin one by origin, and by type for a row stored before origin', () => {
+    const agent = (overrides: Partial<typeof orgAgentsTable.$inferSelect>) => orgRowToAgent({ ...row, ...overrides })
+    expect(isDeploymentOrgAgent(agent({ origin: 'deployment', type: 'remote-acp' }))).toBe(true)
+    expect(isDeploymentOrgAgent(agent({ origin: 'admin', type: 'remote-acp' }))).toBe(false)
+    expect(isDeploymentOrgAgent(agent({ origin: null, type: 'managed-acp' }))).toBe(true)
+    expect(isDeploymentOrgAgent(agent({ origin: null, type: 'remote-acp' }))).toBe(false)
   })
 
   it('lists the rows by name', async () => {

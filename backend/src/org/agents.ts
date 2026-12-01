@@ -353,6 +353,7 @@ export const listMemberAgents = async (
           category: row.category,
           capabilities: row.capabilities,
           type: isBackendSocket ? 'managed-acp' : 'remote-acp',
+          origin: row.origin,
         }
       })
   )

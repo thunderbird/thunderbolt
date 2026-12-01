@@ -18,6 +18,7 @@ import { buildMiniAppPromptSection } from '@/mini-apps/mini-app-prompt'
 import { getMiniAppSnapshot, useMiniAppStore } from '@/mini-apps/mini-app-store'
 import { buildMiniAppToolsPromptSection, createMiniAppTools, toToolsetName } from '@/mini-apps/mini-app-tools'
 import { buildProjectPromptSection } from '@/projects/project-prompt'
+import { createProjectSearchTool } from '@/projects/project-search-tool'
 import { createSessionHistoryTools } from '@/session-history/tools'
 import { createMemoryTools } from '@/memory/tools'
 import { getMemoryDocument } from '@/dal/memories'
@@ -751,8 +752,21 @@ export const prepareAiRequestConfig = async ({
   if (supportsTools && memoryAllowed && chatThreadId) {
     Object.assign(appToolset, createMemoryTools({ db, currentThreadId: chatThreadId }))
   }
-  if (supportsTools && settings.sessionHistoryEnabled && chatThreadId) {
-    Object.assign(appToolset, createSessionHistoryTools({ db, currentThreadId: chatThreadId }))
+  const sessionHistoryThreadId = supportsTools && settings.sessionHistoryEnabled ? chatThreadId : undefined
+  if (sessionHistoryThreadId) {
+    Object.assign(appToolset, createSessionHistoryTools({ db, currentThreadId: sessionHistoryThreadId }))
+  }
+  // Session recall already reaches project chats, so the project search only
+  // fills in while Reference earlier chats is off.
+  const hasSearchableChats =
+    !sessionHistoryThreadId && supportsTools && (projectContext?.siblingThreadIds.length ?? 0) > 0
+  if (hasSearchableChats && projectContext) {
+    appToolset.search_project_chats = createProjectSearchTool({
+      db,
+      projectName: projectContext.prompt.name,
+      threadIds: projectContext.siblingThreadIds,
+      titleByThreadId: projectContext.titleByThreadId,
+    })
   }
   // Mini App context is a tool for the same reason cross-chat recall is: the
   // app's state changes on every click, and injecting it would invalidate the
@@ -866,9 +880,8 @@ export const prepareAiRequestConfig = async ({
     memorySection,
     selectedMemoryToolNames,
     projectSection: buildProjectPromptSection(projectContext?.prompt ?? null, {
-      // Global recall is governed by session_history_enabled; the old project
-      // tool must not offer a second path around that consent boundary.
-      hasSearchableChats: false,
+      // Only advertise the tool when it was actually registered above.
+      hasSearchableChats,
     }),
     // Same rule: only describe the app when `get_app_context` actually exists,
     // and only advertise the actions that survived the merge above.

@@ -55,7 +55,9 @@ remain in their source chats.
 `search_project_chats` queries the FTS5 index (`search_index`,
 `unicode61 remove_diacritics 2`, BM25 with titles weighted 10×), scoped to
 `entity_type = 'message'` and the project's sibling threads. The current chat is
-excluded; its history is already in context. Scripts unicode61 cannot tokenize
+excluded; its history is already in context. The tool is registered only while
+Reference earlier chats (`session_history_enabled`) is off: with it on,
+`search_sessions` and `read_session` already reach the project's chats. Scripts unicode61 cannot tokenize
 (Japanese, Thai) fall back to substring matching (`src/search/query-plan.ts`).
 
 **There are no embeddings anywhere in the app**, so a differently-phrased

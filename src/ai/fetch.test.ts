@@ -1326,7 +1326,7 @@ describe('prepareAiRequestConfig — web search availability', () => {
     await teardownTestDatabase()
   })
 
-  it('keeps recall off by default, including the old project search path', async () => {
+  it('keeps recall off by default and searches project chats until recall is enabled', async () => {
     await getDb().insert(projectsTable).values({ id: 'recall-project', name: 'Planning' })
     await getDb()
       .insert(chatThreadsTable)
@@ -1338,10 +1338,17 @@ describe('prepareAiRequestConfig — web search availability', () => {
     const config = await prepareAiRequestConfig({ modelId, httpClient, chatThreadId: 'current' })
     expect(config.toolset.search_sessions).toBeUndefined()
     expect(config.toolset.read_session).toBeUndefined()
-    expect(config.toolset.search_project_chats).toBeUndefined()
+    expect(config.toolset.search_project_chats).toBeDefined()
     expect(config.toolset.save_memory).toBeUndefined()
     expect(config.volatileSystemPrompt).not.toContain('Prefers concise answers.')
-    expect(config.stableSystemPrompt).not.toContain('search_project_chats')
+    expect(config.stableSystemPrompt).toContain('search_project_chats')
+
+    await updateSettings(getDb(), { session_history_enabled: true })
+    const recall = await prepareAiRequestConfig({ modelId, httpClient, chatThreadId: 'current' })
+    expect(recall.toolset.search_sessions).toBeDefined()
+    expect(recall.toolset.read_session).toBeDefined()
+    expect(recall.toolset.search_project_chats).toBeUndefined()
+    expect(recall.stableSystemPrompt).not.toContain('search_project_chats')
   })
 
   it('refreshes memory in the volatile prompt without invalidating Pi’s stable prefix', async () => {

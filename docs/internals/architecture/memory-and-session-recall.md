@@ -156,7 +156,8 @@ Cancellation or account changes invalidate unfinished work.
 
 `search_sessions` uses the existing local FTS index and returns excerpts and canonical `/chats/<id>` links.
 `read_session` pages through user/assistant text and excludes hidden reasoning, tool payloads, and attachments.
-Live joins exclude deleted rows even if an index entry is stale. Every selected model can retrieve the same
+Live joins exclude deleted rows even if an index entry is stale. While history consent is off, a chat in a project
+still gets `search_project_chats` over the project's other chats; turning consent on replaces it with these tools. Every selected model can retrieve the same
 earlier chats when history consent is enabled. Search results fit 6 KiB, read pages fit 12 KiB, and combined retrieval fits
 32 KiB / 12 calls per send. Unicode-safe cursors handle messages larger than one page.
 

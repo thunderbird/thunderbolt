@@ -27,6 +27,9 @@ import { CreateItemProvider } from '@/components/create-item/context'
 import { ContentViewProvider } from '@/content-view/context'
 import { ActiveContentView } from '@/content-view/active-content-view'
 import { getClock } from '@/testing-library'
+import { getDb } from '@/db/database'
+import { orgPoliciesTable } from '@/db/tables'
+import { orgModelPlaceholder } from '@/dal/org-models'
 import { waitForElement } from '@/test-utils/powersync-reactivity-test'
 import { builtInAgent } from '@/defaults/agents'
 import { defaultSkillOfficeXlsx, defaultSkillWeather } from '@/defaults/skills'
@@ -2126,6 +2129,55 @@ describe('ChatPromptInput', () => {
       )
 
       expect(container.querySelector('form')).not.toBeNull()
+    })
+  })
+
+  describe('with no usable model', () => {
+    const renderWithoutModel = async () => {
+      const { mockUseChat, mockModel } = setupStore()
+      useChatStore.getState().setModels([])
+      render(
+        <ChatPromptInput useChat={mockUseChat} useIsMobile={createMockUseIsMobile()} useWarmAcpCommands={noWarmUp} />,
+        {
+          wrapper: TestWrapper,
+        },
+      )
+      await act(async () => {
+        await getClock().runAllAsync()
+      })
+      return mockModel
+    }
+
+    it('offers to add a model while members may add their own', async () => {
+      await renderWithoutModel()
+      expect(screen.getByRole('button', { name: 'add a model' })).toBeInTheDocument()
+    })
+
+    it('asks the admin, with no add-a-model link, when the org turns personal models off', async () => {
+      await getDb().insert(orgPoliciesTable).values({ id: 'personal_models_allowed', value: 'false' })
+      await renderWithoutModel()
+      expect(screen.getByText("Your organization hasn't given you a model yet. Ask your admin.")).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'add a model' })).toBeNull()
+    })
+
+    it('says an org model is gone, and nothing about adding one, while other models are there', async () => {
+      const { mockUseChat } = setupStore()
+      useChatStore.getState().updateSession('thread-1', { selectedModel: orgModelPlaceholder('org:gone') })
+      await getDb().insert(orgPoliciesTable).values({ id: 'personal_models_allowed', value: 'false' })
+      render(
+        <ChatPromptInput useChat={mockUseChat} useIsMobile={createMockUseIsMobile()} useWarmAcpCommands={noWarmUp} />,
+        {
+          wrapper: TestWrapper,
+        },
+      )
+      await act(async () => {
+        await getClock().runAllAsync()
+      })
+      expect(
+        screen.getByText('This model is no longer available. Choose another model to continue.'),
+      ).toBeInTheDocument()
+      expect(screen.queryByText("Your organization hasn't given you a model yet. Ask your admin.")).toBeNull()
+      expect(screen.queryByRole('button', { name: 'add a model' })).toBeNull()
     })
   })
 })

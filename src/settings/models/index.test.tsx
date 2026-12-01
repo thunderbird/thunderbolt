@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { eq } from 'drizzle-orm'
-import { modelsTable, orgModelsTable } from '@/db/tables'
+import { modelsTable, orgModelsTable, orgPoliciesTable } from '@/db/tables'
 import { i18n } from '@/i18n'
 import { createModel, getModel } from '@/dal'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
@@ -646,5 +646,60 @@ describe('ModelsPage with org models', () => {
     expect(notice).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'More' })).toBeNull()
     expect(screen.queryByText(/org:team-model/)).toBeNull()
+  })
+})
+
+describe('ModelsPage when the org turns personal models off', () => {
+  beforeAll(async () => {
+    await setupTestDatabase()
+  })
+
+  afterAll(async () => {
+    await teardownTestDatabase()
+  })
+
+  beforeEach(async () => {
+    await resetTestDatabase()
+    await getDb().insert(orgPoliciesTable).values({ id: 'personal_models_allowed', value: 'false' })
+  })
+
+  afterEach(() => {
+    cleanup()
+  })
+
+  const renderPage = () =>
+    renderWithReactivity(
+      <MemoryRouter>
+        <ModelsPage />
+      </MemoryRouter>,
+      { tables: ['models', 'org_policies'] },
+    )
+
+  it('keeps the member’s own models listed, with no New Model', async () => {
+    await createModel(getDb(), {
+      id: 'own',
+      name: 'My own model',
+      provider: 'openai',
+      model: 'gpt',
+      apiKey: 'test',
+      enabled: 1,
+      isSystem: 0,
+    })
+    renderPage()
+    await waitForElement(() => screen.queryByRole('button', { name: 'Open My own model' }))
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    expect(screen.getByRole('heading', { name: 'Models' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'New Model' })).toBeNull()
+  })
+
+  it('shows the empty state without its Add Model button', async () => {
+    renderPage()
+    await waitForElement(() => screen.queryByText('No models configured'))
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    expect(screen.queryByRole('button', { name: 'Add Model' })).toBeNull()
   })
 })

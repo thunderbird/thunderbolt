@@ -14,6 +14,7 @@ const makeDeps = (overrides: Partial<BuildCommandsDeps> = {}): BuildCommandsDeps
   minimalMode: false,
   isAnonymous: false,
   personalAgentsAllowed: true,
+  personalModelsAllowed: true,
   showDownloadApp: false,
   isMac: true,
   showShortcuts: true,
@@ -182,5 +183,15 @@ describe('buildCommands — action wiring', () => {
   it('shows a platform-aware toggle-sidebar shortcut hint', () => {
     expect(byId(buildCommands(makeDeps({ isMac: true })), 'toggle-sidebar')?.shortcut).toBe('⌘B')
     expect(byId(buildCommands(makeDeps({ isMac: false })), 'toggle-sidebar')?.shortcut).toBe('Ctrl+B')
+  })
+})
+
+describe('buildCommands, personal models', () => {
+  it('offers Create Model only while members may add models', () => {
+    const ids = (personalModelsAllowed: boolean) =>
+      buildCommands(makeDeps({ personalModelsAllowed })).map((command) => command.id)
+    expect(ids(true)).toContain('create-model')
+    expect(ids(false)).not.toContain('create-model')
+    expect(ids(false)).toEqual(expect.arrayContaining(['create-agent', 'create-skill']))
   })
 })

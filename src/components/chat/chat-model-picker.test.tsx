@@ -23,6 +23,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock 
 import { MemoryRouter } from 'react-router'
 import type { ReactNode } from 'react'
 import { ChatModelPicker } from './chat-model-picker'
+import { getDb } from '@/db/database'
+import { orgPoliciesTable } from '@/db/tables'
 
 const remoteAcpAgent: Agent = {
   id: 'remote-1',
@@ -237,6 +239,18 @@ describe('ChatModelPicker', () => {
     expect(screen.getByTestId('create-request')).toHaveTextContent('/|model')
   })
 
+  it('offers no Add Model when the org turns personal models off', async () => {
+    await getDb().insert(orgPoliciesTable).values({ id: 'personal_models_allowed', value: 'false' })
+    setupWithAgent(builtInAgent)
+    render(<ChatModelPicker embedded />, { wrapper: TestWrapper })
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    // The list is mounted, so the missing footer is the policy's doing.
+    expect(screen.getByText('GPT-5')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add Model' })).toBeNull()
+  })
+
   it('closes the mobile model drawer when opening creation', async () => {
     forceMobileViewport()
     setupWithAgent(builtInAgent)
@@ -247,6 +261,10 @@ describe('ChatModelPicker', () => {
       </>,
       { wrapper: TestWrapper },
     )
+    // Let the org policies settle, so Add Model is shown before the drawer opens.
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
 
     const trigger = getModelTrigger()
     fireEvent.click(trigger)

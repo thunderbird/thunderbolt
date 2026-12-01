@@ -19,6 +19,7 @@ import { useLingui } from '@lingui/react/macro'
 import { Download, LogOut, MessageCirclePlus, PanelLeft, Trash2 } from 'lucide-react'
 import { isMinimalModeHiddenPath } from '../registry'
 import { usePersonalAgentsAllowed } from '@/org/agent-policies'
+import { usePersonalModelsAllowed } from '@/org/model-policies'
 import { buildCreateCommands } from './create-commands'
 import { navigationCommands, type NavGate } from './navigation'
 import type { PaletteCommand, UseCommandsOptions } from './types'
@@ -58,6 +59,8 @@ export type BuildCommandsDeps = {
   isAnonymous: boolean
   /** False when the deployment or the org stops members adding agents: "Create Agent" is dropped. */
   personalAgentsAllowed: boolean
+  /** False when the org stops members adding models: "Create Model" is dropped. */
+  personalModelsAllowed: boolean
   showDownloadApp: boolean
   isMac: boolean
   /** False on phones and tablets, where keyboard shortcut hints mean nothing. */
@@ -166,7 +169,11 @@ export const buildCommands = (deps: BuildCommandsDeps): PaletteCommand[] => {
   // Every create command opens a Settings page, so they go with it.
   const createCommands = deps.minimalMode
     ? []
-    : buildCreateCommands(deps.i18n).filter((command) => deps.personalAgentsAllowed || command.id !== 'create-agent')
+    : buildCreateCommands(deps.i18n).filter(
+        (command) =>
+          (deps.personalAgentsAllowed || command.id !== 'create-agent') &&
+          (deps.personalModelsAllowed || command.id !== 'create-model'),
+      )
 
   return [...navCommands, newChatCommand, ...createCommands, ...actionCommands]
 }
@@ -186,12 +193,14 @@ export const useCommands = (opts: UseCommandsOptions): PaletteCommand[] => {
   const { toggleSidebar, closeMobileSidebar } = useSidebar()
   const minimalMode = useConfigCapability(selectMinimalMode)
   const personalAgentsAllowed = usePersonalAgentsAllowed()
+  const personalModelsAllowed = usePersonalModelsAllowed()
   const { data: session } = useAuth().useSession()
 
   return buildCommands({
     i18n,
     minimalMode,
     personalAgentsAllowed,
+    personalModelsAllowed,
     isAnonymous: session?.user?.isAnonymous === true,
     flags: {
       voice: experimentalFeatureVoice.value,

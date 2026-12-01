@@ -8,7 +8,7 @@ import type { UIMessageMetadata } from '@/types'
 import { customAgentTypes, systemAgentTypes } from '@shared/acp-types'
 import { imageSupportValues } from '@shared/defaults/models'
 import { orgAgentCategories, type OrgAgentCapabilities, orgAgentTypes } from '@shared/org-agents'
-import { orgMcpServerTypes } from '@shared/org-connections'
+import { orgCreatableProviderTypes, orgMcpServerTypes } from '@shared/org-connections'
 import { sql } from 'drizzle-orm'
 import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
@@ -411,10 +411,14 @@ export const orgDisabledCatalogModelsTable = sqliteTable('org_disabled_catalog_m
   id: text('id').primaryKey(),
 })
 
-/** The org models the member may pick. `id` is the pick id, `org:<id>`. */
+/**
+ * The org models the member may pick. `id` is the pick id, `org:<id>`. `provider` is the type of the
+ * connection the model runs on, for its label and icon; null on a row fetched before it was sent.
+ */
 export const orgModelsTable = sqliteTable('org_models', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
+  provider: text('provider', { enum: orgCreatableProviderTypes }),
   vendor: text('vendor'),
   description: text('description'),
   wire: text('wire', { enum: ['openai', 'anthropic'] }).notNull(),

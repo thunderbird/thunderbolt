@@ -33,6 +33,16 @@ it.each([false, true])('distinguishes matching model names by provider (embedded
   expect(select).toHaveBeenCalledWith('private')
 })
 
+it("marks an org model with its connection's provider, not the app", () => {
+  const models = [
+    createMockModel({ id: 'org:router', name: 'Team', provider: 'thunderbolt', orgProvider: 'openrouter' }),
+    createMockModel({ id: 'org:older', name: 'Older', provider: 'thunderbolt', orgProvider: null }),
+  ]
+  render(<ModelSelector embedded models={models} selectedModel={null} chatThread={null} onModelChange={() => {}} />)
+  expect(within(screen.getByRole('button', { name: 'Team OpenRouter' })).getByRole('img')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Older Organization' })).toBeInTheDocument()
+})
+
 it('keeps the provider visible when a model is missing its API key', () => {
   const model = createMockModel({ provider: 'openai', apiKey: null })
   render(<ModelSelector embedded models={[model]} selectedModel={null} chatThread={null} onModelChange={() => {}} />)

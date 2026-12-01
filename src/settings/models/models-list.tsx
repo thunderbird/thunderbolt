@@ -19,7 +19,7 @@ import { OrganizationBadge } from '@/skills/organization-badge'
 import { getProviderDisplay, ModelProviderIconTile } from './model-presentation'
 
 /** The fields of a model on this device, which the default icon, subtitle and key warning read. */
-type DeviceModelFields = Pick<Model, 'provider' | 'connectionName' | 'apiKey' | 'oauthProvider'>
+type DeviceModelFields = Pick<Model, 'provider' | 'connectionName' | 'apiKey' | 'oauthProvider' | 'orgProvider'>
 
 /**
  * What a row reads. A model on this device carries its device fields; the admin's org models carry

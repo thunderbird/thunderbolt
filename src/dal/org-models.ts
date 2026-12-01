@@ -26,7 +26,8 @@ export const getOrgModel = async (db: AnyDrizzleDatabase, id: string): Promise<O
 /**
  * An org model as the chat runs it: a backend-routed `thunderbolt` model whose `model` is its pick
  * id, which the backend resolves. Vendor `anthropic` sends it to the Messages route, anything else to
- * completions. It has no key, URL or connection here.
+ * completions. It has no key, URL or connection here; `orgProvider` only names and draws it. A row
+ * fetched before the backend sent its provider still knows an Anthropic wire is an Anthropic connection.
  */
 export const orgRowToModel = (row: OrgModelRow): Model => ({
   id: row.id,
@@ -49,6 +50,7 @@ export const orgRowToModel = (row: OrgModelRow): Model => ({
   description: row.description,
   userId: null,
   imageSupport: row.imageSupport,
+  orgProvider: row.provider ?? (row.wire === 'anthropic' ? 'anthropic' : null),
 })
 
 /**
@@ -60,6 +62,7 @@ export const orgModelPlaceholder = (id: string): Model => ({
   ...orgRowToModel({
     id,
     name: '',
+    provider: null,
     vendor: null,
     description: null,
     wire: 'openai',

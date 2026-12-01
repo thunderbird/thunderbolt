@@ -21,6 +21,17 @@ describe('provider labels', () => {
     expect(getProviderDisplay(i18n, { provider: 'tinfoil', isSystem: 0 }, 'Acme AI')).toBe('Tinfoil')
   })
 
+  it("names an org model by its connection's provider, and by its organization when this device doesn't know it", () => {
+    const org = (orgProvider: Parameters<typeof getProviderDisplay>[1]['orgProvider']) =>
+      getProviderDisplay(i18n, { provider: 'thunderbolt', isSystem: 0, orgProvider }, 'Acme AI')
+    expect(org('openrouter')).toBe('OpenRouter')
+    expect(org('anthropic')).toBe('Anthropic')
+    expect(org('fireworks')).toBe('Fireworks')
+    expect(org('custom')).toBe('Custom')
+    expect(org(null)).toBe('Organization')
+    expect(getProviderDisplay(i18n, { provider: 'thunderbolt', isSystem: 0 }, 'Acme AI')).toBe('Acme AI')
+  })
+
   it('lists every provider in picker order, managed first', () => {
     expect(providerPickerOrder).toEqual([
       'thunderbolt',

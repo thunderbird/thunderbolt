@@ -5,6 +5,7 @@
 import { Trans, useLingui } from '@lingui/react/macro'
 import { useQuery } from '@tanstack/react-query'
 import { DetailPanel } from '@/components/detail-panel'
+import { useAppName } from '@/lib/branding-selectors'
 import { McpServerDetail } from '@/settings/connections/mcp-server-detail'
 import { McpServerForm } from '@/settings/connections/mcp-server-form'
 import type { OrgMcpServer } from '@shared/org-connections'
@@ -18,13 +19,19 @@ import { useOrgMcpServerForm } from './use-org-mcp-server-form'
 
 /** How members reach a server, by its key: its last 4, only that one is set when it is short, or none. */
 const KeyNotice = ({ credential }: { credential: OrgMcpServer['credential'] }) => {
+  const appName = useAppName()
   if (!credential.set) {
     return <Trans>No key. Members connect to this server directly.</Trans>
   }
   if (credential.last4 === null) {
-    return <Trans>Key set. Members reach this server through Thunderbolt.</Trans>
+    return <Trans>Key set. Members reach this server through {appName}.</Trans>
   }
-  return <Trans>Key ending in ••••{credential.last4}. Members reach this server through Thunderbolt.</Trans>
+  const last4 = credential.last4
+  return (
+    <Trans>
+      Key ending in ••••{last4}. Members reach this server through {appName}.
+    </Trans>
+  )
 }
 
 /** A saved server: its status and tools from a test the server runs with the stored key. */
@@ -59,6 +66,7 @@ const OrgMcpServerView = ({ page, server }: { page: ResourcePageState; server: O
 /** The form that adds a server, or edits one. */
 const OrgMcpServerFormPanel = ({ page, server }: { page: ResourcePageState; server?: OrgMcpServer }) => {
   const { t } = useLingui()
+  const appName = useAppName()
   const controller = useOrgMcpServerForm({
     server,
     onSaved: (id) => page.select(mcpServerItemId(id)),
@@ -69,7 +77,7 @@ const OrgMcpServerFormPanel = ({ page, server }: { page: ResourcePageState; serv
       <McpServerForm
         form={controller.form}
         allowJsonImport={false}
-        urlHint={<Trans>An HTTPS URL. With a key, members reach it only through Thunderbolt.</Trans>}
+        urlHint={<Trans>An HTTPS URL. With a key, members reach it only through {appName}.</Trans>}
         transportHint={controller.transportHint}
         hideTokenField={controller.hideTokenField}
         errorPanel={controller.errorPanel}

@@ -25,7 +25,7 @@ test('an admin registers an agent for a group, whose members see it and others d
   const { title, url } = uniqueAgentUrl()
 
   await page.goto('/admin/agents')
-  await page.getByRole('button', { name: 'Register agent' }).click()
+  await page.getByRole('button', { name: 'Register Agent' }).click()
   await page.getByLabel('ACP URL').fill(url)
   await page.getByRole('button', { name: 'Groups with access' }).click()
   await page.getByRole('searchbox', { name: 'Search groups' }).fill(granted.group.name)

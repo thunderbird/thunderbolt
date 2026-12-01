@@ -43,7 +43,7 @@ export const AgentEditor = ({
 
   return (
     <DetailPanel
-      title={agent?.name ?? t`Register agent`}
+      title={agent?.name ?? t`Register Agent`}
       subtitle={t`Organization agent`}
       onClose={onClose}
       actions={

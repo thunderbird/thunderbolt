@@ -116,11 +116,13 @@ const createRetryHarness = (saveMessages: SaveMessagesFunction = async () => {})
     } as never
   }
 
+  const refreshOrgResources = mock(() => {})
   const instance = createChatInstance(sessionId, [], saveMessages, httpClient, getProxyFetch, {
     createChat,
     createTurnBudget: createTrackedTurnBudget,
     wakeAdapterReconnect,
     trackEvent,
+    refreshOrgResources,
   })
   hydrateStore({
     chatInstance: instance,
@@ -190,6 +192,7 @@ const createRetryHarness = (saveMessages: SaveMessagesFunction = async () => {})
   const wouldAutoSend = () => sendAutomaticallyWhen!({ messages: instance.messages })
 
   return {
+    refreshOrgResources,
     finishSuccessfully,
     finishAborted,
     finishAbortedEmpty,
@@ -1329,6 +1332,30 @@ describe('createChatInstance — retry policy', () => {
       errorLog.mockRestore()
     }
   })
+
+  it.each([
+    ['ORG_MODEL_UNAVAILABLE', true],
+    ['ORG_MODEL_UPSTREAM_AUTH', false],
+  ])(
+    'never auto-regenerates an org model refused with %s, and reads the org again when it went away',
+    async (code, refreshes) => {
+      const errorLog = spyOn(console, 'error').mockImplementation(() => {})
+      const { finishWithError, regenerate, refreshOrgResources } = createRetryHarness()
+
+      try {
+        await finishWithError(new Error(`502 ${JSON.stringify({ error: { code } })}`))
+        await getClock().runAllAsync()
+
+        const session = useChatStore.getState().sessions.get(sessionId)!
+        expect(session.retryCount).toBe(0)
+        expect(session.retriesExhausted).toBe(true)
+        expect(regenerate).not.toHaveBeenCalled()
+        expect(refreshOrgResources).toHaveBeenCalledTimes(refreshes ? 1 : 0)
+      } finally {
+        errorLog.mockRestore()
+      }
+    },
+  )
 
   it('never auto-regenerates a pi-ai flattened JSON 429', async () => {
     const errorLog = spyOn(console, 'error').mockImplementation(() => {})

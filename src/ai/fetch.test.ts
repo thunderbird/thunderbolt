@@ -34,7 +34,11 @@ import { eq } from 'drizzle-orm'
 import { clearAuthToken, getAuthToken, setAuthToken } from '@/lib/auth-token'
 import { fetch as baseFetch } from '@/lib/fetch'
 import type { MCPClient, NamedMCPClient } from '@/lib/mcp-provider'
-import { appVersionUnsupported, resetAppVersionBlockedForTesting } from '@/lib/app-version-unsupported'
+import {
+  appVersionUnsupported,
+  isAppVersionBlocked,
+  resetAppVersionBlockedForTesting,
+} from '@/lib/app-version-unsupported'
 import { createProxyFetch, type FetchFn } from '@/lib/proxy-fetch'
 import { loadSkillTokenInstructions, resolveSkillTokenInstructions } from '@/skills/resolve-skill-system-messages'
 import { selectEnabledSkillDefinitions } from '@/skills/skill-tool'
@@ -1113,6 +1117,38 @@ describe('withAppVersionHeader', () => {
     expect(response.status).toBe(426)
     window.removeEventListener(appVersionUnsupported, listener)
     resetAppVersionBlockedForTesting()
+  })
+
+  it('neither raises the blocker nor ends the session on an org model refusal', async () => {
+    const versionEvents: Event[] = []
+    const sessionEvents: Event[] = []
+    const onVersion = (event: Event) => versionEvents.push(event)
+    const onSession = (event: Event) => sessionEvents.push(event)
+    window.addEventListener(appVersionUnsupported, onVersion)
+    window.addEventListener('powersync_credentials_invalid', onSession)
+    setAuthToken('session-token')
+    try {
+      for (const [status, code] of [
+        [502, 'ORG_MODEL_UPSTREAM_AUTH'],
+        [422, 'ORG_MODEL_UPSTREAM_REJECTED'],
+        [404, 'ORG_MODEL_UNAVAILABLE'],
+        [429, 'ORG_MODEL_RATE_LIMITED'],
+      ] as const) {
+        const refused: FetchFn = Object.assign(
+          async () => new Response(JSON.stringify({ error: { code } }), { status }),
+          { preconnect: () => Promise.resolve(false) },
+        )
+        const response = await withAppVersionHeader(refused)('https://cloud.example.com/v1/chat/completions')
+        expect(response.status).toBe(status)
+      }
+      expect(isAppVersionBlocked()).toBe(false)
+      expect(versionEvents).toEqual([])
+      expect(sessionEvents).toEqual([])
+    } finally {
+      clearAuthToken()
+      window.removeEventListener(appVersionUnsupported, onVersion)
+      window.removeEventListener('powersync_credentials_invalid', onSession)
+    }
   })
 
   it('does not raise the blocker on a successful response', async () => {

@@ -60,6 +60,23 @@ describe('ErrorMessage', () => {
     }
   })
 
+  describe('org model refusals', () => {
+    for (const [code, message] of [
+      ['ORG_MODEL_UNAVAILABLE', 'This model is no longer available. Choose another model to continue.'],
+      [
+        'ORG_MODEL_UPSTREAM_AUTH',
+        "This organization model isn't working. Ask your admin to check it, or choose another model.",
+      ],
+    ] as const) {
+      it(`names ${code} from the backend's code`, () => {
+        const status = code === 'ORG_MODEL_UNAVAILABLE' ? 404 : 502
+        const error = new Error(`${status} ${JSON.stringify({ error: { code } })}`)
+        render(<ErrorMessage retryCount={0} retriesExhausted={true} error={error} />)
+        expect(screen.getByText(message)).toBeTruthy()
+      })
+    }
+  })
+
   describe('rate limit errors', () => {
     it('keeps the generic rate-limit copy for an unrelated JSON 429', () => {
       const error = new Error(JSON.stringify({ error: 'Rate limited', status: 429 }))

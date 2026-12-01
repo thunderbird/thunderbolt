@@ -1,0 +1,20 @@
+# Docker base images pinned in deploy/docker. Nightly rebuilds already
+# pick up patch releases on floating tags; this opens a PR when a new
+# tag line ships (for example Keycloak 26.9).
+#
+# Compose files are left out. Their Keycloak, PowerSync, and Postgres 18
+# pins match these Dockerfiles, so a second ecosystem would open a
+# duplicate PR for the same bump. The Compose stack's Postgres 17 pin is
+# a separate choice (docs/self-hosting/requirements.md). npm, cargo, and
+# scripts/thunderbot/Dockerfile.dev are out of scope; that image only
+# pins oven/bun, which these Dockerfiles already cover.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /deploy/docker
+    schedule:
+      interval: weekly
+    # chore(deps): satisfies the PR title linter and is skipped by git-cliff.
+    commit-message:
+      prefix: chore
+      include: scope

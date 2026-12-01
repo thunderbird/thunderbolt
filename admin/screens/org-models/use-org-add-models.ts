@@ -35,7 +35,10 @@ export const useOrgAddModels = ({ models, onClose }: { models: OrgModel[]; onClo
   const queryClient = useQueryClient()
   const [state, dispatch] = useReducer(providerModelPickerReducer, initialPickerState)
   const { list: connectionList, items } = useAdminOrgProviderConnections()
-  const connections = items.filter((connection) => connection.enabled && orgModelWireOf(connection.provider))
+  // A deployment connection runs only the built-in models.
+  const connections = items.filter(
+    (connection) => connection.origin === 'admin' && connection.enabled && orgModelWireOf(connection.provider),
+  )
   const selectedConnection = connections.find(({ id }) => id === state.connectionId)
   const canLoad = Boolean(selectedConnection)
   const catalog = useQuery({ ...orgModelCatalogQuery(api, state.connectionId), enabled: canLoad })

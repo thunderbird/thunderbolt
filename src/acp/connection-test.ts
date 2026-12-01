@@ -55,18 +55,23 @@ export type TestAcpConnectionOptions = {
   ClientSideConnection?: ClientSideConnectionCtor
 }
 
+/** Why a probe failed: nothing answered, the handshake ran past the deadline, or the agent refused it. */
+export type AcpConnectionTestFailure = 'unreachable' | 'timeout' | 'failed'
+
+/** A failure carries its reason for the screen to name, and the raw error text for logs only. */
 export type TestAcpConnectionResult =
   | { success: true; capabilities: AgentCapabilities }
-  | { success: false; error: string }
+  | { success: false; reason: AcpConnectionTestFailure; detail: string }
 
-/** Translate a thrown probe error into a user-facing message. A bare network
- *  `TypeError` (DNS failure, refused socket) carries no useful text, so we swap
- *  in a friendly line; everything else surfaces its raw message. */
-const toUserError = (err: unknown): string => {
+class ProbeTimeoutError extends Error {}
+
+/** Classify a thrown probe error. A bare network `TypeError` (DNS failure, refused socket) means unreachable. */
+const toFailure = (err: unknown): Extract<TestAcpConnectionResult, { success: false }> => {
+  const detail = err instanceof Error ? err.message : String(err)
   if (err instanceof TypeError) {
-    return 'Could not reach agent'
+    return { success: false, reason: 'unreachable', detail }
   }
-  return err instanceof Error ? err.message : String(err)
+  return { success: false, reason: err instanceof ProbeTimeoutError ? 'timeout' : 'failed', detail }
 }
 
 /**
@@ -97,7 +102,7 @@ export const testAcpConnection = async (opts: TestAcpConnectionOptions): Promise
     const connection = new ConnectionCtor(() => probeClient, transport.stream)
 
     const timeoutPromise = new Promise<never>((_, reject) => {
-      timeoutId = setTimeout(() => reject(new Error('Connection timed out')), timeoutMs)
+      timeoutId = setTimeout(() => reject(new ProbeTimeoutError('Connection timed out')), timeoutMs)
     })
 
     const response = await Promise.race([
@@ -111,7 +116,8 @@ export const testAcpConnection = async (opts: TestAcpConnectionOptions): Promise
 
     return { success: true, capabilities: adaptCapabilities(response) }
   } catch (err) {
-    return { success: false, error: toUserError(err) }
+    console.warn('ACP connection test failed', err)
+    return toFailure(err)
   } finally {
     clearTimeout(timeoutId)
     transport?.close()

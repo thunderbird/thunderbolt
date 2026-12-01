@@ -579,6 +579,21 @@ Not findings. Documented trade-offs, listed so review does not relitigate them.
   passkey (from a device with sync on) rotates the slot away and mints a new primary DEK, which
   stops future unlocks; any device that already unlocked through the slot must still be revoked.
   A step-up gate is a follow-up.
+- **The deployment reads chats on company models.** An org model (`org:<id>`, see
+  [org-resources.md](org-resources.md)) is called by the backend with the connection's stored key,
+  so every turn on one crosses the server in plaintext, request and stream, as on the direct managed
+  tier. C1 is about stored rows; a member who picks a company model hands that chat to A1. The org's
+  provider keys, skills, models and agents are plaintext server rows outside `encryptedColumnsMap`
+  by design, keys included (`org_secret.value`).
+- **Sealed org agents still get the chat's project context.** "Sealed" withholds the member's skills
+  and MCP servers, not the project: `resolveAcpProjectSection` (`src/chats/chat-instance.ts`) sends
+  a project chat's instructions and knowledge to any non-built-in agent. That is context the member
+  chose for the chat, not a skill. Only a finding if it reaches an agent outside the chat's project.
+- **The relay's org-agent check is bypassable.** The `/v1/proxy/ws` target guard refuses a member
+  without a grant only when the target URL matches the agent's spelling; another spelling, a direct
+  dial, or another ACP client reaches the agent
+  ([acp-agents.md](acp-agents.md#limits)). A grant is UI scoping, not access control; only the
+  agent's own auth can refuse.
 
 ## Consumers
 

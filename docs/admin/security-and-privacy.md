@@ -101,6 +101,7 @@ request.
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | Model providers the user adds                              | The prompt, conversation history, and attachments, plus the user's own API key. With Use Cloud Proxy off (the desktop/mobile default), providers get requests directly from the device and see its IP address                                                           | Point users at a local model server instead                                                                                                     |
 | Tool servers and external agents the user adds             | An MCP server gets the arguments of each tool call; an external agent gets the conversation it answers. Both get the user's own credential. With Use Cloud Proxy off (the desktop/mobile default), servers get requests directly from the device and see its IP address | `ALLOW_CUSTOM_AGENTS=false` hides the add-agent control; it is not enforced server-side. MCP servers have no equivalent switch                  |
+| Company models and organization tools and agents          | A company model's provider gets the prompt, conversation history and attachments, through your server. An organization MCP server gets the arguments of each tool call; an organization agent gets the conversation it answers. See [Organization resources](#organization-resources) | Remove or turn them off under **Admin**. Agent access is granted per group |
 | Managed models you configure                               | Depends on the tier, see below                                                                                                                                                                                                                                          | Turn the connection off under **Admin → Connections**, or never set the key. Once a key was imported, unsetting it changes nothing             |
 | Exa (web search, page fetch)                               | The search query, and the URL of any page the model reads                                                                                                                                                                                                               | Turn the Exa connection off under **Admin → Connections**, or never set `EXA_API_KEY`. A user can also switch the **Thunderbolt** connection off under Settings → Connections |
 | Open-Meteo                                                 | A place name or coordinates, for location search and weather                                                                                                                                                                                                            | Not separately configurable today                                                                                                               |
@@ -194,6 +195,30 @@ on they live there, beside any key an admin enters for an organization connectio
 - **Admin only.** Changing an imported key needs the admin role. Without `BOOTSTRAP_ADMIN_EMAILS` the
   keys can't be changed until someone is an admin.
 
+## Organization resources
+
+The connections, models, MCP servers, skills and agents an admin sets up for the organization (see
+[Organization resources](./organization-resources.md)) live on your server, outside end-to-end
+encryption.
+
+- **Your server can read chats on company models.** Every request to a company model goes through
+  your server, which adds the connection's key, so the prompt, the conversation history, the
+  attachments and the reply pass through it in plain text, as on the direct managed tier. The
+  provider you connected receives them too. End-to-end encryption protects stored rows, not these
+  requests.
+- **Organization MCP servers with a key** are reached only through your server, which adds the key.
+  It sees each tool call and its result.
+- **Organization agents get the conversation they answer.** A sealed agent gets none of the member's
+  skills and no MCP servers, but it does get the instructions and knowledge of the member's project
+  when the chat is in one: the member chose that project for the chat.
+- **Agent access is not a security boundary.** A group grant decides what members see and what your
+  server relays for them, but a member who knows an agent's URL can reach it another way. See
+  [ACP agents](../internals/architecture/acp-agents.md#limits).
+- **Skills and settings are stored in plain text.** Organization skills, models, connections and
+  policies are server rows readable from your database, and their keys are stored unencrypted (see
+  [Stored provider keys](#stored-provider-keys)). Members' devices hold a copy of what they may use,
+  never a key.
+
 ## Telemetry
 
 Two independent switches, and both must be on before anything is sent. `POSTHOG_API_KEY` on the
@@ -227,9 +252,9 @@ Every event the app can send is listed in the published
 
 ## What an administrator can and cannot see
 
-The admin app manages members, groups, sign-in methods and the audit log, and no screen in the
-product shows one user another user's conversations. What follows is about direct access to your
-own database and logs.
+The admin app manages members, groups, sign-in methods, the organization's resources and the audit
+log, and no screen in the product shows one user another user's conversations. What follows is about
+direct access to your own database and logs.
 
 **You can see**
 
@@ -244,10 +269,13 @@ own database and logs.
   own-key models in the web app or non-loopback models with Use Cloud Proxy on in desktop/mobile,
   and managed models except confidential inference. Direct device requests bypass the relay.
   Encryption covers stored rows.
+- Plaintext prompts, replies and attachments of every chat on a company model, and every provider
+  and MCP server key stored for the organization, imported or entered by an admin, which are stored
+  unencrypted.
 
 **You cannot see**
 
-- Stored provider API keys, tool server credentials, or external agent credentials. They are excluded
+- Users' own stored provider API keys, tool server credentials, or external agent credentials. They are excluded
   from sync, but own-key model and HTTP/SSE MCP credentials pass through your server in relayed requests.
 - Uploaded file contents, which never reach your server for storage.
 - Prompts or responses on the confidential inference tier.

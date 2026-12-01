@@ -7,13 +7,15 @@ import { Card, CardHeader } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useHttpClient } from '@/contexts'
 import { useMessageCache } from '@/hooks/use-message-cache'
-import { fetchLinkPreview } from '@/integrations/thunderbolt-pro/api'
+import { fetchLinkPreview, fetchPreviewImage } from '@/integrations/thunderbolt-pro/api'
+import { publicWebMediaUrl } from '@/integrations/standalone-search/url-policy'
 import { useServerAuthentication } from '@/hooks/use-local-providers'
 import { useSettings } from '@/hooks/use-settings'
 import { useQuery } from '@tanstack/react-query'
 import { hasProAccess } from '@/integrations/thunderbolt-pro/utils'
 import { findSourceByIndex } from '@/lib/source-utils'
 import { useSearchProviderStore } from '@/stores/search-provider-store'
+import { useEffect, useState } from 'react'
 import type { LinkPreviewData } from '@/integrations/thunderbolt-pro/schemas'
 import type { SourceMetadata } from '@/types/source'
 import { LinkPreview } from './display'
@@ -41,15 +43,49 @@ export const LinkPreviewSkeleton = () => {
   )
 }
 
+/**
+ * Load a preview image through the backend and expose it as a blob URL.
+ * A missing or unsafe URL, and a failed fetch, leave the card on its placeholder.
+ * The object URL is revoked when the bytes change or the card unmounts.
+ */
+const useProxiedPreviewImage = (remoteUrl: string | null): string | null => {
+  const httpClient = useHttpClient()
+  const safeUrl = publicWebMediaUrl(remoteUrl)
+  const { data: blob } = useQuery({
+    queryKey: ['link-preview-image', safeUrl],
+    enabled: safeUrl !== null,
+    retry: false,
+    staleTime: 10 * 60 * 1000,
+    queryFn: () => {
+      if (!safeUrl) {
+        throw new Error('Missing preview image URL')
+      }
+      return fetchPreviewImage(safeUrl, httpClient)
+    },
+  })
+  const [src, setSrc] = useState<string | null>(null)
+  useEffect(() => {
+    if (!blob) {
+      setSrc(null)
+      return
+    }
+    const objectUrl = URL.createObjectURL(blob)
+    setSrc(objectUrl)
+    return () => URL.revokeObjectURL(objectUrl)
+  }, [blob])
+  return src
+}
+
 /** Renders collected metadata while preserving the source's passive-image policy. */
 const InstantLinkPreview = ({ sourceData }: { sourceData: SourceMetadata }) => {
   const privateSources = usePrivateSources([sourceData])
+  const image = useProxiedPreviewImage(privateSources ? null : (sourceData.image ?? null))
   return (
     <LinkPreview
       title={sourceData.title || getHostname(sourceData.url)}
       description={sourceData.description ?? null}
       url={sourceData.url}
-      image={privateSources ? null : (sourceData.image ?? null)}
+      image={image}
     />
   )
 }
@@ -127,6 +163,7 @@ const FetchLinkPreview = ({
       return fetchLinkPreview({ url }, httpClient)
     },
   })
+  const image = useProxiedPreviewImage(data?.previewImageUrl ?? null)
 
   if (isLoading) {
     return <LinkPreviewSkeleton />
@@ -146,5 +183,5 @@ const FetchLinkPreview = ({
 
   const displayTitle = data.title || data.siteName || getHostname(url)
 
-  return <LinkPreview title={displayTitle} description={data.summary} url={url} image={data.previewImageUrl} />
+  return <LinkPreview title={displayTitle} description={data.summary} url={url} image={image} />
 }

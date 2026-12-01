@@ -242,3 +242,136 @@ describe('GET /v1/preview — e2e', () => {
     expect(data.previewImageUrl).toBeNull()
   })
 })
+
+const pngBytes = Uint8Array.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00,
+  0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0a, 0x49,
+  0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00,
+  0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+])
+
+const postImage = (handle: TestAppHandle, url: string, headers: Record<string, string> = {}) =>
+  handle.app.handle(
+    new Request('http://localhost/v1/preview/image', {
+      method: 'POST',
+      headers: { ...authHeaders(handle.bearerToken), 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify({ url }),
+    }),
+  )
+
+describe('POST /v1/preview/image — e2e', () => {
+  let handle: TestAppHandle
+
+  afterEach(async () => {
+    if (handle) {
+      await handle.cleanup()
+    }
+  })
+
+  it('returns the image bytes from the API origin and does not forward the session', async () => {
+    const upstream = createTestUpstream(
+      'preview.test',
+      () => new Response(pngBytes, { status: 200, headers: { 'content-type': 'image/png' } }),
+    )
+    handle = await createTestApp({ fetchFn: createUpstreamRouter({ 'preview.test': upstream }) })
+
+    const res = await postImage(handle, 'http://preview.test/cover.png')
+
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toBe('image/png')
+    expect(res.headers.get('cache-control')).toBe('private, max-age=600')
+    expect(res.headers.get('content-security-policy')).toBe('sandbox')
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(res.headers.get('cross-origin-resource-policy')).toBe('cross-origin')
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(pngBytes)
+    expect(upstream.requests).toHaveLength(1)
+    expect(upstream.requests[0]?.url).toBe('https://preview.test/cover.png')
+    expect(upstream.requests[0]?.headers.get('authorization')).toBeNull()
+    expect(upstream.requests[0]?.headers.get('cookie')).toBeNull()
+  })
+
+  it('does not return a non-image body or cache it', async () => {
+    const upstream = createTestUpstream(
+      'preview.test',
+      () => new Response('<html>secret</html>', { status: 200, headers: { 'content-type': 'text/html' } }),
+    )
+    handle = await createTestApp({ fetchFn: createUpstreamRouter({ 'preview.test': upstream }) })
+
+    const res = await postImage(handle, 'https://preview.test/page.html')
+
+    expect(res.status).toBe(404)
+    expect(res.headers.get('cache-control')).toBeNull()
+    expect(await res.text()).toBe('Image unavailable')
+  })
+
+  it('refuses an image larger than 2MB', async () => {
+    const upstream = createTestUpstream(
+      'preview.test',
+      () =>
+        new Response(pngBytes, {
+          status: 200,
+          headers: { 'content-type': 'image/png', 'content-length': String(2 * 1024 * 1024 + 1) },
+        }),
+    )
+    handle = await createTestApp({ fetchFn: createUpstreamRouter({ 'preview.test': upstream }) })
+
+    const res = await postImage(handle, 'https://preview.test/huge.png')
+
+    expect(res.status).toBe(413)
+    expect(await res.text()).toBe('Image too large')
+  })
+
+  it('turns an upstream failure into 404 instead of the upstream status', async () => {
+    const upstream = createTestUpstream('preview.test', () => new Response('no', { status: 401 }))
+    handle = await createTestApp({ fetchFn: createUpstreamRouter({ 'preview.test': upstream }) })
+
+    const res = await postImage(handle, 'https://preview.test/cover.png')
+
+    expect(res.status).toBe(404)
+  })
+
+  it('rejects a redirect onto plain http', async () => {
+    const upstream = createTestUpstream(
+      'preview.test',
+      () => new Response(null, { status: 302, headers: { location: 'http://preview.test/cover.png' } }),
+    )
+    handle = await createTestApp({ fetchFn: createUpstreamRouter({ 'preview.test': upstream }) })
+
+    const res = await postImage(handle, 'https://preview.test/cover.png')
+
+    expect(res.status).toBe(400)
+    expect(await res.text()).toBe('Invalid URL')
+  })
+
+  it('rejects a private target and a DNS-rebinding hostname without echoing the address', async () => {
+    const fetchFn = (() => {
+      throw new Error('upstream should not be called')
+    }) as typeof fetch
+    handle = await createTestApp({ fetchFn })
+
+    const literal = await postImage(handle, 'https://127.0.0.1/secret.png')
+    expect(literal.status).toBe(400)
+    expect(await literal.text()).toBe('Internal URLs are not allowed')
+
+    const rebound = await postImage(handle, 'https://private.test/cover.png')
+    expect(rebound.status).toBe(400)
+    expect(await rebound.text()).toBe('Invalid URL')
+  })
+
+  it('returns 401 for an unauthenticated request and 404 for GET', async () => {
+    handle = await createTestApp({})
+    const unauthenticated = await handle.app.handle(
+      new Request('http://localhost/v1/preview/image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: 'https://preview.test/cover.png' }),
+      }),
+    )
+    expect(unauthenticated.status).toBe(401)
+
+    const get = await handle.app.handle(
+      new Request('http://localhost/v1/preview/image', { headers: authHeaders(handle.bearerToken) }),
+    )
+    expect(get.status).toBe(404)
+  })
+})

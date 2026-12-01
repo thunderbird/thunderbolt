@@ -13,6 +13,7 @@ import type {
 } from './schemas'
 
 const requestTimeout = 10000
+const previewImageTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 
 /**
  * Search the web via the universal /v1/search endpoint.
@@ -72,4 +73,20 @@ export const fetchLinkPreview = async (params: LinkPreviewParams, httpClient: Ht
     console.error('Link preview error:', error)
     throw new Error(error instanceof Error ? error.message : 'Unknown error', { cause: error })
   }
+}
+
+/**
+ * Fetch preview-image bytes through the backend.
+ * The app turns the result into a blob URL so the webview never requests the publisher itself.
+ *
+ * @param url - A public image URL already chosen for the card.
+ * @param httpClient - Authenticated client for the app backend.
+ */
+export const fetchPreviewImage = async (url: string, httpClient: HttpClient): Promise<Blob> => {
+  const response = await httpClient.post('preview/image', { timeout: requestTimeout, json: { url } })
+  const type = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? ''
+  if (!previewImageTypes.has(type)) {
+    throw new Error('Preview image response was not an image')
+  }
+  return response.blob()
 }

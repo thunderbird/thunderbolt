@@ -126,7 +126,7 @@ All groups mount on one Elysia app with `prefix: '/v1'` (`backend/src/index.ts`)
 | `/v1/proxy`, `/v1/proxy/ws`                 | Universal upstream proxy and WebSocket relay: hosted-mode egress for BYOK LLM, MCP, and page fetches                                   |
 | `/v1/pro/fetch-content`                     | Exa page-content extraction                                                                                                            |
 | `/v1/search`                                | Exa web search                                                                                                                         |
-| `/v1/preview`                               | Link-preview metadata (POST, so target URLs stay out of access logs)                                                                   |
+| `/v1/preview`, `/v1/preview/image`          | Link-preview metadata and image bytes (POST, so target URLs stay out of access logs)                                                   |
 | `/v1/locations`                             | Geocoding lookup and lookup by id                                                                                                      |
 | `/v1/agents`, `/v1/haystack/*`              | Remote agent discovery, managed-agent file fetch, and the managed-ACP WebSocket at `/v1/haystack/ws`                                   |
 | `/v1/mini-apps/*`                           | Mini App registry and per-app identity tokens                                                                                          |

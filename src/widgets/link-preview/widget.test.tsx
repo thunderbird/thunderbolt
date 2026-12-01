@@ -12,8 +12,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { useSearchProviderStore } from '@/stores/search-provider-store'
 import { clearAuthToken, getAuthToken, setAuthToken } from '@/lib/auth-token'
-import type { HttpClient } from '@/lib/http'
-import { createMockHttpClient, createRecordingClient } from '@/test-utils/http-client'
+import { createClient, type HttpClient } from '@/lib/http'
+import { createRecordingClient } from '@/test-utils/http-client'
 import { HttpClientProvider } from '@/contexts/http-client-context'
 import { getDb } from '@/db/database'
 import { chatMessagesTable, chatThreadsTable } from '@/db/tables'
@@ -60,7 +60,7 @@ afterAll(async () => {
   await teardownTestDatabase()
 })
 
-const renderWithProviders = (ui: ReactElement, httpClient: HttpClient = createMockHttpClient()) => {
+const renderWithProviders = (ui: ReactElement, httpClient: HttpClient = createPreviewClient().client) => {
   const TestProvider = createTestProvider()
   return render(ui, {
     wrapper: ({ children }) => (
@@ -96,6 +96,32 @@ const previewResponse = JSON.stringify({
   siteName: null,
   previewImageUrl: null,
 })
+
+// Smallest valid PNG. The card shows it from a blob URL after the proxy responds.
+const previewPng = Uint8Array.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00,
+  0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0a, 0x49,
+  0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00,
+  0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+])
+
+/** Records backend calls and answers the image proxy with a PNG. */
+const createPreviewClient = () => {
+  const requests: { path: string; body: string }[] = []
+  const client = createClient({
+    prefixUrl: 'http://backend.test',
+    fetch: async (input) => {
+      const request = input instanceof Request ? input : new Request(input)
+      const path = new URL(request.url).pathname.replace(/^\//, '')
+      requests.push({ path, body: await request.clone().text() })
+      if (path === 'preview/image') {
+        return new Response(previewPng, { headers: { 'content-type': 'image/png' } })
+      }
+      return new Response(previewResponse, { headers: { 'content-type': 'application/json' } })
+    },
+  })
+  return { client, requests }
+}
 const settleQueries = async () =>
   act(async () => {
     await getClock().runAllAsync()
@@ -125,15 +151,20 @@ describe('LinkPreviewWidget', () => {
       expect(getByText('Fifth')).toBeTruthy()
     })
 
-    it('loads preview image directly from upstream (no proxy in the path)', () => {
+    it('loads the preview image through the backend and shows the bytes', async () => {
+      const { client, requests } = createPreviewClient()
       const sources = [makeSource({ image: 'https://example.com/photo.jpg' })]
 
       const { container } = renderWithProviders(
         <LinkPreviewWidget url="https://example.com" source="1" sourceMetadata={sources} messageId="msg-1" />,
+        client,
       )
+      await settleQueries()
 
-      const img = container.querySelector('img')
-      expect(img?.getAttribute('src')).toBe('https://example.com/photo.jpg')
+      expect(requests).toEqual([
+        { path: 'preview/image', body: JSON.stringify({ url: 'https://example.com/photo.jpg' }) },
+      ])
+      expect(container.querySelector('img')?.getAttribute('src')?.startsWith('blob:')).toBe(true)
     })
 
     it('renders private source metadata without loading the remote preview image', () => {
@@ -187,15 +218,19 @@ describe('LinkPreviewWidget', () => {
 
     it.each(['http://localhost:8080/icon', 'http://192.168.1.1/icon', 'http://user:pass@example.com/icon'])(
       'does not load unsafe collected preview media %s',
-      (image) => {
+      async (image) => {
+        const { client, requests } = createPreviewClient()
         const { container } = renderWithProviders(
           <LinkPreviewWidget
             url="https://example.com/article"
             sourceMetadata={[makeSource({ image })]}
             messageId="msg-1"
           />,
+          client,
         )
+        await settleQueries()
         expect(container.querySelector('img')).toBeNull()
+        expect(requests).toEqual([])
       },
     )
 
@@ -254,7 +289,7 @@ describe('LinkPreviewWidget', () => {
       expect(getByText('example.com')).toBeTruthy()
       expect(getByText('A great article about testing')).toBeTruthy()
       await settleQueries()
-      expect(requests).toEqual([])
+      expect(requests).toEqual(['preview/image'])
     })
   })
 })

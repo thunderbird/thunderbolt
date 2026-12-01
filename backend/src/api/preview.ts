@@ -6,7 +6,8 @@ import type { Auth } from '@/auth/elysia-plugin'
 import { createAuthMacro } from '@/auth/elysia-plugin'
 import { safeErrorHandler } from '@/middleware/error-handling'
 import { acceptLanguageFor } from '@/utils/accept-language'
-import { createSafeFetch, ensureHttps, validateSafeUrl, type DnsLookup } from '@/utils/url-validation'
+import { readBoundedBytes } from '@/utils/request-body'
+import { BlockedUrlError, createSafeFetch, ensureHttps, validateSafeUrl, type DnsLookup } from '@/utils/url-validation'
 import { Elysia, t, type AnyElysia } from 'elysia'
 
 export type PreviewDto = {
@@ -17,7 +18,9 @@ export type PreviewDto = {
 }
 
 const maxHtmlBytes = 2 * 1024 * 1024
+const maxImageBytes = 2 * 1024 * 1024
 const fetchTimeoutMs = 10_000
+const previewImageTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 const userAgent =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 
@@ -120,10 +123,82 @@ export type CreatePreviewRoutesOptions = {
   dnsLookup?: DnsLookup
 }
 
+/** A plain-text failure that names no target URL, so access logs and the body stay free of the page address. */
+const imageError = (status: number, message: string): Response =>
+  new Response(message, { status, headers: { 'Content-Type': 'text/plain' } })
+
+/**
+ * Fetch one preview image and return its bytes.
+ * The URL arrives in the JSON body, the same way `/preview` keeps page addresses out of access logs.
+ * `httpsOnly` refuses a redirect onto plain http. Raster types only: an SVG or HTML document served
+ * from this origin could run script if someone opened the response directly.
+ */
+const fetchPreviewImage = async (
+  imageUrl: string,
+  imageFetch: ReturnType<typeof createSafeFetch>,
+): Promise<Response> => {
+  const targetUrl = ensureHttps(imageUrl)
+  if (!targetUrl) {
+    return imageError(400, 'Invalid URL')
+  }
+  const validation = validateSafeUrl(targetUrl)
+  if (!validation.valid) {
+    return imageError(400, validation.error ?? 'Invalid URL')
+  }
+
+  const controller = new AbortController()
+  const timeoutId = setTimeout(() => controller.abort(), fetchTimeoutMs)
+  try {
+    const response = await imageFetch(targetUrl, {
+      method: 'GET',
+      headers: {
+        'User-Agent': userAgent,
+        Accept: [...previewImageTypes].join(','),
+      },
+      signal: controller.signal,
+    })
+    if (!response.ok) {
+      await response.body?.cancel()
+      return imageError(404, 'Image unavailable')
+    }
+    const contentType = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
+    if (!previewImageTypes.has(contentType)) {
+      await response.body?.cancel()
+      return imageError(404, 'Image unavailable')
+    }
+    const bytes = await readBoundedBytes(response, maxImageBytes)
+    if (!bytes) {
+      await response.body?.cancel()
+      return imageError(413, 'Image too large')
+    }
+    if (bytes.byteLength === 0) {
+      return imageError(404, 'Image unavailable')
+    }
+    return new Response(bytes, {
+      status: 200,
+      headers: {
+        'Content-Type': contentType,
+        'Cache-Control': 'private, max-age=600',
+        'Content-Security-Policy': 'sandbox',
+        'X-Content-Type-Options': 'nosniff',
+        'Cross-Origin-Resource-Policy': 'cross-origin',
+      },
+    })
+  } catch (error) {
+    if (error instanceof BlockedUrlError) {
+      return imageError(400, 'Invalid URL')
+    }
+    return imageError(404, 'Image unavailable')
+  } finally {
+    clearTimeout(timeoutId)
+  }
+}
+
 export const createPreviewRoutes = (options: CreatePreviewRoutesOptions) => {
   const { auth, rateLimit, dnsLookup } = options
   const fetchFn = options.fetchFn ?? globalThis.fetch
   const safeFetch = createSafeFetch(fetchFn, dnsLookup)
+  const imageFetch = createSafeFetch(fetchFn, dnsLookup, { httpsOnly: true })
 
   return new Elysia({ name: 'preview-routes' })
     .onError(safeErrorHandler)
@@ -133,61 +208,65 @@ export const createPreviewRoutes = (options: CreatePreviewRoutesOptions) => {
         g.use(rateLimit)
       }
       // POST so target URLs do not appear in access logs.
-      return g.post(
-        '/preview',
-        async ({ body, request, set }): Promise<PreviewDto | { error: string }> => {
-          const targetUrl = body.url
-          const validation = validateSafeUrl(targetUrl)
-          if (!validation.valid) {
-            set.status = 400
-            return { error: validation.error ?? 'Invalid URL' }
-          }
+      return g
+        .post(
+          '/preview',
+          async ({ body, request, set }): Promise<PreviewDto | { error: string }> => {
+            const targetUrl = body.url
+            const validation = validateSafeUrl(targetUrl)
+            if (!validation.valid) {
+              set.status = 400
+              return { error: validation.error ?? 'Invalid URL' }
+            }
 
-          const controller = new AbortController()
-          const timeoutId = setTimeout(() => controller.abort(), fetchTimeoutMs)
-          try {
-            const response = await safeFetch(targetUrl, {
-              method: 'GET',
-              headers: {
-                'User-Agent': userAgent,
-                Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
-                'Accept-Language': acceptLanguageFor(request.headers.get('x-app-language')),
-              },
-              signal: controller.signal,
-            })
+            const controller = new AbortController()
+            const timeoutId = setTimeout(() => controller.abort(), fetchTimeoutMs)
+            try {
+              const response = await safeFetch(targetUrl, {
+                method: 'GET',
+                headers: {
+                  'User-Agent': userAgent,
+                  Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+                  'Accept-Language': acceptLanguageFor(request.headers.get('x-app-language')),
+                },
+                signal: controller.signal,
+              })
 
-            if (!response.ok) {
+              if (!response.ok) {
+                return emptyPreview
+              }
+              const contentLength = response.headers.get('content-length')
+              const parsed = contentLength ? parseInt(contentLength, 10) : null
+              if (parsed !== null && Number.isFinite(parsed) && parsed > maxHtmlBytes) {
+                return emptyPreview
+              }
+              if (!response.body) {
+                return emptyPreview
+              }
+              const buffer = await readCappedBody(response.body, maxHtmlBytes)
+              if (!buffer) {
+                return emptyPreview
+              }
+              const html = new TextDecoder().decode(buffer)
+              // Cache successful OG metadata per-user for 10 minutes. Safe here (unlike
+              // /v1/proxy) because the response is a small, derived JSON DTO — not the
+              // raw upstream body — and the key space is bounded by the request body
+              // plus the caller's app language (no `?token=` style explosion).
+              // `private` keeps shared/CDN caches out.
+              // Only set on the success path so transient upstream failures (empty
+              // fallback) aren't sticky for 10 minutes.
+              set.headers['Cache-Control'] = 'private, max-age=600'
+              return extractMetadata(html, targetUrl)
+            } catch {
               return emptyPreview
+            } finally {
+              clearTimeout(timeoutId)
             }
-            const contentLength = response.headers.get('content-length')
-            const parsed = contentLength ? parseInt(contentLength, 10) : null
-            if (parsed !== null && Number.isFinite(parsed) && parsed > maxHtmlBytes) {
-              return emptyPreview
-            }
-            if (!response.body) {
-              return emptyPreview
-            }
-            const buffer = await readCappedBody(response.body, maxHtmlBytes)
-            if (!buffer) {
-              return emptyPreview
-            }
-            const html = new TextDecoder().decode(buffer)
-            // Cache successful OG metadata per-user for 10 minutes. Safe here (unlike
-            // /v1/proxy) because the response is a small, derived JSON DTO — not the
-            // raw upstream body — and the key space is bounded by the request body
-            // plus the caller's app language (no `?token=` style explosion).
-            // `private` keeps shared/CDN caches out.
-            // Only set on the success path so transient upstream failures (empty
-            // fallback) aren't sticky for 10 minutes.
-            set.headers['Cache-Control'] = 'private, max-age=600'
-            return extractMetadata(html, targetUrl)
-          } catch {
-            return emptyPreview
-          } finally {
-            clearTimeout(timeoutId)
-          }
-        },
-        { body: t.Object({ url: t.String() }) },
-      )
+          },
+          { body: t.Object({ url: t.String() }) },
+        )
+        .post('/preview/image', ({ body }) => fetchPreviewImage(body.url, imageFetch), {
+          body: t.Object({ url: t.String() }),
+        })
     })
 }

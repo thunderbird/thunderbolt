@@ -284,15 +284,15 @@ of the same file.
 Seven widgets are registered in `src/widgets/index.ts`. Five are model-facing: each one's `instructions.ts` is
 seeded as a skill in `src/defaults/skills.ts`, so the model only loads the contract when it needs it.
 
-| Widget                | Tag args                                    | Seeded skill        | Notes                                                |
-| --------------------- | ------------------------------------------- | ------------------- | ---------------------------------------------------- |
-| `weather-forecast`    | `location`, `region`, `country`             | Weather (pinned)    | Fetches Open-Meteo directly from the client          |
-| `link-preview`        | `url`, `source`                             | Link Preview        | Metadata via `POST /v1/preview`                      |
-| `map`                 | `data` (GeoJSON), `title`                   | Map                 | The only widget exporting a streaming `Skeleton`     |
-| `ask`                 | `mode`, `prompt`, `options`, `explanation`  | Ask                 | Writes the user's answer back into the message cache |
-| `connect-integration` | `provider`, `service`, `reason`, `override` | Connect Integration | Caches `isHidden` so it disappears once connected    |
-| `citation`            | `sources`                                   | None                | The prompt forbids the model from emitting the tag   |
-| `document-result`     | `name`, `fileId`, `snippet`, `score`        | None                | Reserved for a future document-search mode           |
+| Widget                | Tag args                                    | Seeded skill        | Notes                                                                     |
+| --------------------- | ------------------------------------------- | ------------------- | ------------------------------------------------------------------------- |
+| `weather-forecast`    | `location`, `region`, `country`             | Weather (pinned)    | Fetches Open-Meteo directly from the client                               |
+| `link-preview`        | `url`, `source`                             | Link Preview        | Metadata via `POST /v1/preview`; image bytes via `POST /v1/preview/image` |
+| `map`                 | `data` (GeoJSON), `title`                   | Map                 | The only widget exporting a streaming `Skeleton`                          |
+| `ask`                 | `mode`, `prompt`, `options`, `explanation`  | Ask                 | Writes the user's answer back into the message cache                      |
+| `connect-integration` | `provider`, `service`, `reason`, `override` | Connect Integration | Caches `isHidden` so it disappears once connected                         |
+| `citation`            | `sources`                                   | None                | The prompt forbids the model from emitting the tag                        |
+| `document-result`     | `name`, `fileId`, `snippet`, `score`        | None                | Reserved for a future document-search mode                                |
 
 **`weather-forecast`** geocodes with Open-Meteo, then fetches the daily forecast, both from the browser
 (`fetch-forecast.ts`). Geocoding always asks in English: the `region`/`country` the model supplies are usually
@@ -300,7 +300,8 @@ English and a localized response would match nothing. The winning place name is 
 afterwards, which is why the locale is part of the cache key.
 
 **`link-preview`** renders instantly from search-result metadata when the tag carries a `source` index, and
-fetches metadata otherwise.
+fetches metadata otherwise. The thumbnail is a separate `POST /v1/preview/image`. The card shows those
+bytes from a `blob:` URL, so the webview's image policy never has to allow the publisher.
 
 **`map`** takes a GeoJSON `FeatureCollection` as a JSON string, refined in `schema.ts` through
 `parseFeatureCollection` so a malformed collection fails validation instead of rendering an empty map. Points,
@@ -504,11 +505,13 @@ Never use bare `fetch` or `ky` from a widget (see the `HttpClient` rule in `CLAU
 
 ### When Going Direct Is Correct
 
-Two standing exceptions, both deliberate:
+One standing exception:
 
-- **Browser sub-resource loads.** The preview card renders `<img src={image}>` straight from the upstream URL
-  (`src/widgets/link-preview/display.tsx`). Proxying thumbnails buys no privacy the page hasn't given away.
 - **Keyless, CORS-enabled, non-sensitive APIs.** The weather widget calls Open-Meteo from the client.
+
+Preview thumbnails are not in that set. `POST /v1/preview/image` fetches the bytes with the same SSRF-safe
+client as the metadata route, and the card displays a `blob:` URL. A private-search source still skips the
+request (`allowRemoteImages: false`).
 
 ### Other Backend Routes
 

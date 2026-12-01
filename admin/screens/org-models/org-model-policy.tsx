@@ -3,13 +3,10 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { Trans, useLingui } from '@lingui/react/macro'
-import { Settings2 } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { Switch } from '@/components/ui/switch'
 import { useAdminOrgPolicies } from '../../api/use-admin-org-policies'
 import { InlineError } from '../../components/inline-error'
+import { PolicyPopover } from '../../components/policy-popover'
+import { PolicySwitch } from '../../components/policy-switch'
 
 /** The org's model policy: whether members may add their own models. It hides member UI only. */
 export const OrgModelPolicy = () => {
@@ -17,32 +14,16 @@ export const OrgModelPolicy = () => {
   const { policies, update } = useAdminOrgPolicies()
 
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        {/* On phones the list body reaches up under the header, over this in-flow button. */}
-        <Button variant="ghost" size="icon" className="relative z-10" aria-label={t`Model settings`}>
-          <Settings2 />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="flex w-80 flex-col gap-5">
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="allow-personal-models">
-              <Trans>Allow personal models</Trans>
-            </Label>
-            <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
-              <Trans>Members can add their own models and keys.</Trans>
-            </p>
-          </div>
-          <Switch
-            id="allow-personal-models"
-            checked={policies.data?.personal_models_allowed ?? false}
-            disabled={!policies.data || update.isPending}
-            onCheckedChange={(checked) => update.mutate({ personal_models_allowed: checked })}
-          />
-        </div>
-        <InlineError error={policies.error ?? update.error} />
-      </PopoverContent>
-    </Popover>
+    <PolicyPopover label={t`Model settings`}>
+      <PolicySwitch
+        id="allow-personal-models"
+        label={<Trans>Allow personal models</Trans>}
+        description={<Trans>Members can add their own models and keys.</Trans>}
+        checked={policies.data?.personal_models_allowed ?? false}
+        disabled={!policies.data || update.isPending}
+        onCheckedChange={(checked) => update.mutate({ personal_models_allowed: checked })}
+      />
+      <InlineError error={policies.error ?? update.error} />
+    </PolicyPopover>
   )
 }

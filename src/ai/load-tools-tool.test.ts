@@ -99,6 +99,24 @@ describe('loadedToolNamesFromHistory', () => {
 
     expect(loadedToolNamesFromHistory(messages, connectionToolNames)).toEqual(['notion_fetch'])
   })
+
+  it('counts connection tools stored as dynamic-tool parts', () => {
+    const message = {
+      id: 'a-dynamic',
+      role: 'assistant',
+      parts: [
+        {
+          type: 'dynamic-tool',
+          toolName: 'linear_list_issues',
+          toolCallId: 'call',
+          state: 'output-available',
+          input: {},
+        },
+      ],
+    } as ThunderboltUIMessage
+
+    expect(loadedToolNamesFromHistory([message], connectionToolNames)).toEqual(['linear_list_issues'])
+  })
 })
 
 describe('loadedToolNamesFromCalls', () => {

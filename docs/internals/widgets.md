@@ -300,8 +300,9 @@ English and a localized response would match nothing. The winning place name is 
 afterwards, which is why the locale is part of the cache key.
 
 **`link-preview`** renders instantly from search-result metadata when the tag carries a `source` index, and
-fetches metadata otherwise. The thumbnail is a separate `POST /v1/preview/image`. The card shows those
-bytes from a `blob:` URL, so the webview's image policy never has to allow the publisher.
+fetches metadata otherwise. The thumbnail is a separate `POST /v1/preview/image`, and only when that same
+Cloud gate allows the metadata fetch. The card shows those bytes from a `blob:` URL, so the webview's image
+policy never has to allow the publisher. Any other selection keeps the publisher URL on the card.
 
 **`map`** takes a GeoJSON `FeatureCollection` as a JSON string, refined in `schema.ts` through
 `parseFeatureCollection` so a malformed collection fails validation instead of rendering an empty map. Points,
@@ -509,9 +510,11 @@ One standing exception:
 
 - **Keyless, CORS-enabled, non-sensitive APIs.** The weather widget calls Open-Meteo from the client.
 
-Preview thumbnails are not in that set. `POST /v1/preview/image` fetches the bytes with the same SSRF-safe
-client as the metadata route, and the card displays a `blob:` URL. A private-search source still skips the
-request (`allowRemoteImages: false`).
+Preview thumbnails go through the backend on that same Cloud gate. `POST /v1/preview/image` fetches the
+bytes with the same SSRF-safe client as the metadata route, and the card displays a `blob:` URL. A
+private-search source still skips the request (`allowRemoteImages: false`). A selected connection, a
+signed-out session, or disabled Cloud integrations leaves the publisher URL on the card and does not send
+it to the server.
 
 ### Other Backend Routes
 

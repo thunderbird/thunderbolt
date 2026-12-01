@@ -151,6 +151,35 @@ describe('LinkPreviewWidget', () => {
       expect(getByText('Fifth')).toBeTruthy()
     })
 
+    it.each([
+      ['a selected connection', () => useSearchProviderStore.getState().selectSearchConnection('own-connection')],
+      ['search off', () => useSearchProviderStore.getState().selectSearchProvider('none')],
+      ['Cloud integrations off', () => updateSettings(getDb(), { integrations_pro_is_enabled: false })],
+      [
+        'signed out',
+        () => {
+          clearAuthToken()
+          clearCachedSession()
+        },
+      ],
+    ])('shows the publisher image without a backend request when %s', async (_label, arrange) => {
+      await arrange()
+      const { client, requests } = createPreviewClient()
+      const { container } = renderWithProviders(
+        <LinkPreviewWidget
+          url="https://example.com/article"
+          source="1"
+          sourceMetadata={[makeSource({ image: 'https://example.com/photo.jpg' })]}
+          messageId="msg-1"
+        />,
+        client,
+      )
+      await settleQueries()
+
+      expect(requests).toEqual([])
+      expect(container.querySelector('img')?.getAttribute('src')).toBe('https://example.com/photo.jpg')
+    })
+
     it('loads the preview image through the backend and shows the bytes', async () => {
       const { client, requests } = createPreviewClient()
       const sources = [makeSource({ image: 'https://example.com/photo.jpg' })]
@@ -311,18 +340,23 @@ describe('standalone preview privacy', () => {
     },
   )
 
-  it('still renders collected source metadata locally', () => {
+  it('still renders collected source metadata locally', async () => {
     useLocalSettingsStore.setState({ cloudUrl: '', localMode: true })
-    const { getByText } = renderWithProviders(
+    const { client, requests } = createPreviewClient()
+    const { container, getByText } = renderWithProviders(
       <LinkPreviewWidget
         url="https://example.com/article"
         source="1"
         sourceMetadata={[makeSource()]}
         messageId="source-preview"
       />,
+      client,
     )
+    await settleQueries()
     expect(getByText('Example Article')).toBeTruthy()
     expect(getByText('A great article about testing')).toBeTruthy()
+    expect(requests).toEqual([])
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('https://example.com/img.png')
   })
 
   it('preserves explicitly injected preview behavior in local mode', () => {

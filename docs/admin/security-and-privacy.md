@@ -128,8 +128,9 @@ Servers elsewhere on the LAN need Use Cloud Proxy off for direct connections.
 
 Your server also fetches pages itself, with no user credential attached, to build link previews:
 a link a user pastes or a model returns becomes a request from your infrastructure to that site.
-The preview image is fetched the same way. The app shows those bytes from memory, so the device does
-not request the publisher.
+The preview image is fetched the same way, and only when the preview itself is allowed to use the
+server. The app shows those bytes from memory, so the device does not request the publisher. A user's
+own search connection keeps the thumbnail on the device.
 
 > With debug transcript forwarding on, a user can share one thread at a time from the chat view,
 > after an explicit consent check. A shared transcript carries the whole conversation plus the user id

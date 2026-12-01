@@ -44,16 +44,37 @@ export const LinkPreviewSkeleton = () => {
 }
 
 /**
+ * Whether a passive preview may contact Thunderbolt Cloud.
+ * Auto and Cloud selections do, and only for a signed-in Pro user with integrations enabled.
+ * A chosen connection never falls through to Cloud.
+ */
+const useCloudLinkPreview = (): boolean => {
+  const authenticated = useServerAuthentication()
+  const { integrationsProIsEnabled } = useSettings({ integrations_pro_is_enabled: false })
+  const { data: proAccess } = useQuery({ queryKey: ['pro-access'], queryFn: hasProAccess })
+  const selection = useSearchProviderStore((state) => state.selection)
+  return (
+    (selection === 'auto' || selection === 'cloud') &&
+    authenticated &&
+    Boolean(proAccess) &&
+    integrationsProIsEnabled.value
+  )
+}
+
+/**
  * Load a preview image through the backend and expose it as a blob URL.
- * A missing or unsafe URL, and a failed fetch, leave the card on its placeholder.
+ * The request uses the same Cloud gate as preview metadata, so a connection the user
+ * picked to stay off Cloud never sends the image address to the server. That card keeps
+ * the publisher URL. A missing or unsafe URL, and a failed fetch, leave the placeholder.
  * The object URL is revoked when the bytes change or the card unmounts.
  */
 const useProxiedPreviewImage = (remoteUrl: string | null): string | null => {
   const httpClient = useHttpClient()
+  const useCloudPreview = useCloudLinkPreview()
   const safeUrl = publicWebMediaUrl(remoteUrl)
   const { data: blob } = useQuery({
     queryKey: ['link-preview-image', safeUrl],
-    enabled: safeUrl !== null,
+    enabled: useCloudPreview && safeUrl !== null,
     retry: false,
     staleTime: 10 * 60 * 1000,
     queryFn: () => {
@@ -65,14 +86,17 @@ const useProxiedPreviewImage = (remoteUrl: string | null): string | null => {
   })
   const [src, setSrc] = useState<string | null>(null)
   useEffect(() => {
-    if (!blob) {
+    if (!useCloudPreview || !blob) {
       setSrc(null)
       return
     }
     const objectUrl = URL.createObjectURL(blob)
     setSrc(objectUrl)
     return () => URL.revokeObjectURL(objectUrl)
-  }, [blob])
+  }, [blob, useCloudPreview])
+  if (!useCloudPreview) {
+    return safeUrl
+  }
   return src
 }
 
@@ -127,15 +151,7 @@ export const LinkPreviewWidget = ({
 
 /** Passive previews follow the same provider choice as web tools and never silently use a different server. */
 const ProviderLinkPreview = ({ url, messageId }: Pick<LinkPreviewWidgetProps, 'url' | 'messageId'>) => {
-  const authenticated = useServerAuthentication()
-  const { integrationsProIsEnabled } = useSettings({ integrations_pro_is_enabled: false })
-  const { data: proAccess } = useQuery({ queryKey: ['pro-access'], queryFn: hasProAccess })
-  const selection = useSearchProviderStore((state) => state.selection)
-  const useCloudPreview =
-    (selection === 'auto' || selection === 'cloud') &&
-    authenticated &&
-    Boolean(proAccess) &&
-    integrationsProIsEnabled.value
+  const useCloudPreview = useCloudLinkPreview()
   if (!useCloudPreview) {
     return <LinkPreview title={getHostname(url)} description={null} url={url} image={null} />
   }

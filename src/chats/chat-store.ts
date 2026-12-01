@@ -96,8 +96,6 @@ export type ChatSession = {
   compactionStatus?: CompactionStatus
   /** Opened with no messages while the device was still syncing; the chat shows a loader, not the empty state. */
   awaitingSyncedMessages?: boolean
-  /** A trailing prompt that arrived through sync. The device that sent it runs its turn, so this one must not. */
-  syncedPromptId?: string
   chatThread: ChatThread | null
   connectionStatus: ConnectionStatus
   connectionError: Error | null

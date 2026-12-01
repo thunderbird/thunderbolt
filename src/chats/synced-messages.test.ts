@@ -7,7 +7,7 @@ import { convertUIMessageToDbChatMessage } from '@/lib/utils'
 import type { ThunderboltUIMessage } from '@/types'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { useChatStore } from './chat-store'
-import { applySyncedMessages, mergeSyncedMessages, toSavedSnapshot } from './synced-messages'
+import { applySyncedMessages, isSyncedMessage, mergeSyncedMessages, toSavedSnapshot } from './synced-messages'
 
 const userMessage = (id: string, text = 'Hi'): ThunderboltUIMessage => ({
   id,
@@ -140,7 +140,8 @@ describe('applySyncedMessages', () => {
     applySyncedMessages(threadId, toRows([userMessage('a'), assistantMessage('b', 'Hello'), userMessage('c')]))
 
     expect(heldIds()).toEqual(['a', 'b', 'c'])
-    expect(getCurrentSession()?.syncedPromptId).toBe('c')
+    expect(isSyncedMessage(getCurrentSession()?.chatInstance.messages[2])).toBe(true)
+    expect(isSyncedMessage(getCurrentSession()?.chatInstance.messages[0])).toBe(false)
   })
 
   it('keeps the synced prompt marked when a later merge changes an earlier message', () => {
@@ -150,7 +151,7 @@ describe('applySyncedMessages', () => {
     applySyncedMessages(threadId, toRows([userMessage('a'), assistantMessage('b', 'Hello, edited'), userMessage('c')]))
 
     expect(getCurrentSession()?.chatInstance.messages[1].parts).toEqual([{ type: 'text', text: 'Hello, edited' }])
-    expect(getCurrentSession()?.syncedPromptId).toBe('c')
+    expect(isSyncedMessage(getCurrentSession()?.chatInstance.messages[2])).toBe(true)
   })
 
   it('keeps a failed turn failed when only an earlier message changes', () => {

@@ -260,9 +260,11 @@ thread's `chat_messages` and hands each result to `applySyncedMessages`
   only when this device left it unchanged since the base. The window between
   `ready` and the `onFinish` save therefore never rolls a reply back to an older
   partial, and a reply removed by regenerate stays removed.
-- **No second run.** A trailing prompt that arrives this way is recorded as
-  `syncedPromptId`, and `useChatAutomation` does not auto-run it. The device
-  that sent it runs the turn.
+- **No second run.** Messages adopted this way are marked (`isSyncedMessage`),
+  and `useChatAutomation` does not auto-run a marked trailing prompt. The device
+  that sent it runs the turn. This holds only while nothing on this device writes
+  a prompt outside the session: a send must go through `sendMessage`, which
+  saves it, or the merge adopts the row as if another device wrote it.
 
 ## Permissions
 

@@ -97,19 +97,19 @@ export const endsWithEmptyReply = (messages: ThunderboltUIMessage[]): boolean =>
   return last?.role === 'assistant' && !last.parts?.length
 }
 
-/** The trailing prompt, when it arrived through sync rather than from this session. */
-const getSyncedPromptId = (next: ThunderboltUIMessage[], current: ThunderboltUIMessage[]): string | undefined => {
-  const last = next.at(-1)
-  if (last?.role !== 'user' || current.some((message) => message.id === last.id)) {
-    return undefined
-  }
-  return last.id
-}
+const syncedMessages = new WeakSet<ThunderboltUIMessage>()
+
+/**
+ * Whether a message reached the session from the saved rows rather than from this
+ * device's own turn. A prompt that did belongs to the device that sent it, so
+ * automation leaves it alone.
+ */
+export const isSyncedMessage = (message: ThunderboltUIMessage | undefined): boolean =>
+  message !== undefined && syncedMessages.has(message)
 
 /**
  * Bring an idle session up to date with its saved messages: turns another device
- * runs, or messages that finished downloading after the chat opened. Without a
- * recorded base, every held message counts as changed here and is kept.
+ * runs, or messages that finished downloading after the chat opened.
  */
 export const applySyncedMessages = (sessionId: string, savedRows: ChatMessage[]): void => {
   const session = useChatStore.getState().sessions.get(sessionId)
@@ -119,20 +119,21 @@ export const applySyncedMessages = (sessionId: string, savedRows: ChatMessage[])
   const { chatInstance } = session
   const current = chatInstance.messages
   const saved = savedRows.map(convertDbChatMessageToUIMessage) as ThunderboltUIMessage[]
-  const base: SavedSnapshot = savedBases.get(chatInstance) ?? new Map()
+  const base = savedBases.get(chatInstance)
+  if (!base) {
+    throw new Error(`Chat session ${sessionId} has no saved base; sessions record one when they hydrate`)
+  }
   recordSavedMessages(chatInstance, saved)
 
   const next = mergeSyncedMessages({ current, base, saved })
   if (!next) {
     return
   }
+  const held = new Set(current)
+  next.filter((message) => !held.has(message)).forEach((message) => syncedMessages.add(message))
   // Retry state describes the trailing turn, so only a new trailing message resets it.
-  const tailChanged = next.at(-1) !== current.at(-1)
-  // Published before the messages, so the auto-run check never sees the prompt without its origin.
-  // Kept once set: the id only matches while that prompt is still the last message.
-  useChatStore.getState().updateSession(sessionId, {
-    retriesExhausted: tailChanged ? endsWithEmptyReply(next) : session.retriesExhausted,
-    syncedPromptId: getSyncedPromptId(next, current) ?? session.syncedPromptId,
-  })
+  if (next.at(-1) !== current.at(-1)) {
+    useChatStore.getState().updateSession(sessionId, { retriesExhausted: endsWithEmptyReply(next) })
+  }
   chatInstance.messages = next
 }

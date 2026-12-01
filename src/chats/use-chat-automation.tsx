@@ -7,13 +7,14 @@ import { useCurrentChatSession } from './chat-store'
 import { useChat as useChat_default } from '@ai-sdk/react'
 import { messageBookkeepingThrottleMs } from './chat-throttle'
 import { isPrivateAutoRunBlocked } from './private-thread'
+import { isSyncedMessage } from './synced-messages'
 
 type UseChatAutomationProps = {
   useChat?: typeof useChat_default
 }
 
 export const useChatAutomation = ({ useChat = useChat_default }: UseChatAutomationProps = {}) => {
-  const { chatInstance, stopping, chatThread, selectedAgent, syncedPromptId } = useCurrentChatSession()
+  const { chatInstance, stopping, chatThread, selectedAgent } = useCurrentChatSession()
 
   const { messages } = useChat({ chat: chatInstance, experimental_throttle: messageBookkeepingThrottleMs })
 
@@ -43,7 +44,7 @@ export const useChatAutomation = ({ useChat = useChat_default }: UseChatAutomati
       !chatInstance.messages.at(-1)?.metadata?.stoppedByUser &&
       !chatInstance.messages.at(-1)?.metadata?.acpCommand &&
       // A prompt that arrived through sync is left to the device that sent it.
-      chatInstance.messages.at(-1)?.id !== syncedPromptId
+      !isSyncedMessage(chatInstance.messages.at(-1))
     ) {
       if (
         isPrivateAutoRunBlocked({
@@ -69,5 +70,5 @@ export const useChatAutomation = ({ useChat = useChat_default }: UseChatAutomati
         console.error('Auto regenerate error', err)
       })
     }
-  }, [chatInstance, hasMessages, stopping, chatThread, selectedAgent, syncedPromptId])
+  }, [chatInstance, hasMessages, stopping, chatThread, selectedAgent])
 }

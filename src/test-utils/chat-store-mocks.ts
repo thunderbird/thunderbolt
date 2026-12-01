@@ -4,6 +4,7 @@
 
 import { clearAdapterCache } from '@/acp/adapter-cache'
 import { useChatStore } from '@/chats/chat-store'
+import { recordSavedMessages } from '@/chats/synced-messages'
 import { builtInAgent, isHostedAgent } from '@/defaults/agents'
 import { matchesThreadConfidentiality } from '@/settings/models/model-policy'
 import type { AutomationRun, ChatThread, Model, ThunderboltUIMessage } from '@/types'
@@ -206,6 +207,9 @@ export const hydrateStore = (state: {
       miniAppId: state.chatThread?.miniAppId ?? null,
       triggerData: state.triggerData,
     }
+
+    // Mirrors hydration: the messages a session opens with are its saved base.
+    recordSavedMessages(state.chatInstance, state.chatInstance.messages)
 
     // If session already exists, update it; otherwise create it
     if (store.sessions.has(state.id)) {

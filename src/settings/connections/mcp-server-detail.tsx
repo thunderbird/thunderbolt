@@ -65,8 +65,8 @@ export const McpServerDetail = ({
 }: {
   server: ConnectionsListServer
   status: StatusState
-  /** A genuine connection failure (enabled, not connected, non-OAuth). */
-  connectionError: Error | null
+  /** A genuine connection failure (enabled, not connected, non-OAuth), with its translated reason when known. */
+  connectionError: { reason: string | null } | null
   /** A failed user action on this server (e.g. a retry that threw). */
   actionError: string | null
   oauthState: OAuthCardState | { phase: 'authorized' } | null
@@ -171,18 +171,23 @@ export const McpServerDetail = ({
                 )}
               </span>
             </div>
-            {connectionError && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <p className="text-sm text-destructive cursor-default">
-                    <Trans>Could not connect to this server. Check the URL and that the server is reachable.</Trans>
-                  </p>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">
-                  <p className="max-w-xs break-words">{connectionError.message}</p>
-                </TooltipContent>
-              </Tooltip>
-            )}
+            {connectionError &&
+              (connectionError.reason ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <p className="text-sm text-destructive cursor-default">
+                      <Trans>Could not connect to this server. Check the URL and that the server is reachable.</Trans>
+                    </p>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">
+                    <p className="max-w-xs break-words">{connectionError.reason}</p>
+                  </TooltipContent>
+                </Tooltip>
+              ) : (
+                <p className="text-sm text-destructive">
+                  <Trans>Could not connect to this server. Check the URL and that the server is reachable.</Trans>
+                </p>
+              ))}
             {actionError && <p className="text-sm text-destructive">{actionError}</p>}
             {notice && <div className="text-sm text-muted-foreground">{notice}</div>}
             {oauthState?.phase === 'needs-auth' && (

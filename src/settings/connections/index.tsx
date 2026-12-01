@@ -56,6 +56,7 @@ import { ProviderConnectionForm } from './provider-connection-form'
 import { NewConnectionPicker } from './new-connection-picker'
 import { ConnectionsList, type ConnectionsListServer } from './connections-list'
 import { IntegrationDetail } from './integration-detail'
+import { mcpConnectionErrorMessage } from './mcp-connection-error-copy'
 import { McpServerDetail } from './mcp-server-detail'
 import { McpServerForm } from './mcp-server-form'
 import { getConnectionsOAuthCallback } from './oauth-callback'
@@ -118,7 +119,7 @@ const ConnectionsPage = ({
   deps = {},
   surface,
 }: { deps?: ConnectionsPageDeps; surface?: ConnectionSurfaceProps } = {}) => {
-  const { t } = useLingui()
+  const { i18n, t } = useLingui()
   const probeTools = deps.probeMcpServerTools ?? probeMcpServerTools
   const classifyAuth = deps.classifyMcpServerAuth ?? classifyMcpServerAuth
   const db = useDatabase()
@@ -369,6 +370,16 @@ const ConnectionsPage = ({
     return server.enabled === 1 && !conn?.isConnected && conn?.error && oauthState === null ? conn.error : null
   }
 
+  /** The detail's view of a connection failure: its translated reason, when the error carries one. */
+  const detailConnectionError = (server: ConnectionsListServer) => {
+    const error = getConnectionError(server)
+    if (!error) {
+      return null
+    }
+    const reason = mcpConnectionErrorMessage(error, isOrgServer(server.id))
+    return { reason: reason ? i18n._(reason) : null }
+  }
+
   const rowStatus = (server: ConnectionsListServer): StatusState =>
     getConnectionError(server) ? 'error' : getConnectionStatus(server)
 
@@ -414,7 +425,7 @@ const ConnectionsPage = ({
     return {
       server,
       status: getConnectionStatus(server),
-      connectionError: getConnectionError(server),
+      connectionError: detailConnectionError(server),
       actionError: serverError?.serverId === server.id ? serverError.message : null,
       oauthState: getOAuthCardState(server),
       tools,

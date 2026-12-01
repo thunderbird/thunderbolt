@@ -51,7 +51,7 @@ describe('McpServerDetail', () => {
     const onRetry = mock(() => {})
     renderDetail({
       oauthState: { phase: 'needs-auth' },
-      connectionError: Object.assign(new Error('Unauthorized'), { code: 401 }),
+      connectionError: { reason: null },
       onRetry,
       notice: 'Managed by your organization',
     })
@@ -60,5 +60,12 @@ describe('McpServerDetail', () => {
     expect(screen.getByText('Managed by your organization')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Retry connection' }))
     expect(onRetry).toHaveBeenCalledTimes(1)
+  })
+  it('names the reason for a failed connection and never shows raw transport text', () => {
+    renderDetail({ connectionError: { reason: 'The server refused the connection.' } })
+    expect(
+      screen.getByText('Could not connect to this server. Check the URL and that the server is reachable.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Streamable HTTP error/)).toBeNull()
   })
 })

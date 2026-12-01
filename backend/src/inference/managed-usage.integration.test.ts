@@ -4,6 +4,7 @@
 
 import { createAuth } from '@/auth/auth'
 import { createApp } from '@/index'
+import { connectionsFrom } from '@/test-utils/deployment-connections'
 import { clearSettingsCache, getSettings } from '@/config/settings'
 import { session as sessionTable, user as userTable } from '@/db/auth-schema'
 import { inferencePrices, inferenceUsage } from '@/db/inference-usage-schema'
@@ -121,7 +122,6 @@ it('preserves one anonymous web-session quota across direct and confidential tra
   const glmRequestBytes = Uint8Array.from([0, 17, 34, 51, 68, 85, 102, 119, 136, 153, 170, 187, 204, 221, 238, 255])
   const glmResponseBytes = Uint8Array.from([255, 238, 221, 204, 187, 170, 153, 136, 119, 102, 85, 68, 51, 34, 17, 0])
   const originalEnvironment = {
-    ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
     BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET,
     INFERENCE_QUOTA_ANONYMOUS_5H_CENTS: process.env.INFERENCE_QUOTA_ANONYMOUS_5H_CENTS,
     INFERENCE_QUOTA_ANONYMOUS_7D_CENTS: process.env.INFERENCE_QUOTA_ANONYMOUS_7D_CENTS,
@@ -129,7 +129,6 @@ it('preserves one anonymous web-session quota across direct and confidential tra
     TINFOIL_API_KEY: process.env.TINFOIL_API_KEY,
   }
 
-  process.env.ANTHROPIC_API_KEY = 'managed-usage-anthropic-fixture-key'
   process.env.BETTER_AUTH_SECRET = betterAuthSecret
   process.env.INFERENCE_QUOTA_ANONYMOUS_5H_CENTS = '10'
   process.env.INFERENCE_QUOTA_ANONYMOUS_7D_CENTS = '60'
@@ -235,6 +234,7 @@ it('preserves one anonymous web-session quota across direct and confidential tra
             database,
             fetchFn: fetchFixture,
             isPostHogConfiguredFn: () => false,
+            deploymentConnections: connectionsFrom({ anthropic: { key: 'managed-usage-anthropic-fixture-key' } }),
           }),
         )
       const authenticatedJsonHeaders = {
@@ -459,14 +459,12 @@ it('refuses, over HTTP through the full app, a concurrent request whose hold wou
   const userId = `quota-race-user-${suffix}`
   const sessionToken = `quota-race-session-${suffix}`
   const environmentKeys = [
-    'ANTHROPIC_API_KEY',
     'INFERENCE_QUOTA_ANONYMOUS_5H_CENTS',
     'INFERENCE_QUOTA_ANONYMOUS_7D_CENTS',
     'POSTHOG_API_KEY',
     'RATE_LIMIT_ENABLED',
   ] as const
   const originalEnvironment = Object.fromEntries(environmentKeys.map((key) => [key, process.env[key]]))
-  process.env.ANTHROPIC_API_KEY = 'quota-race-anthropic-fixture-key'
   process.env.INFERENCE_QUOTA_ANONYMOUS_5H_CENTS = '10'
   process.env.INFERENCE_QUOTA_ANONYMOUS_7D_CENTS = '60'
   process.env.RATE_LIMIT_ENABLED = 'true'
@@ -491,7 +489,11 @@ it('refuses, over HTTP through the full app, a concurrent request whose hold wou
     },
     { preconnect: () => undefined },
   )
-  const app = await createApp({ database, fetchFn })
+  const app = await createApp({
+    database,
+    fetchFn,
+    deploymentConnections: connectionsFrom({ anthropic: { key: 'quota-race-anthropic-fixture-key' } }),
+  })
 
   try {
     const now = new Date()

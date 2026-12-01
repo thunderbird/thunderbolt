@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { Auth } from '@/auth/elysia-plugin'
-import type { Settings } from '@/config/settings'
+import { clearSettingsCache, type Settings } from '@/config/settings'
 import { user } from '@/db/auth-schema'
 import { inferencePrices, inferenceUsage } from '@/db/inference-usage-schema'
 import {
@@ -19,10 +19,20 @@ import { startFakeMcpServer } from '@/test-utils/fake-mcp-server'
 import { realFetch } from '@/test-utils/real-fetch'
 import { cliRegistrationPendingDeviceId } from '@/dal/sessions'
 import { createMockAuth, mockAuth, mockAuthUnauthenticated } from '@/test-utils/mock-auth'
+import { connectionsFrom, seedDeploymentConnection } from '@/test-utils/deployment-connections'
 import { createTestSettings } from '@/test-utils/settings'
 import { getRegisteredProviders, resetAgentProvidersForTesting } from '@/agents/discovery'
 import { currentDateTimeLine } from '@shared/i18n/current-date-time'
-import { APICallError, dynamicTool, jsonSchema, RetryError, simulateReadableStream, type ToolSet } from 'ai'
+import type { DeploymentConnectionReader } from '@/org/deployment-connections'
+import {
+  APICallError,
+  dynamicTool,
+  jsonSchema,
+  type LanguageModel,
+  RetryError,
+  simulateReadableStream,
+  type ToolSet,
+} from 'ai'
 import { MockLanguageModelV3 } from 'ai/test'
 import { afterEach, beforeEach, describe, expect, it, mock, setSystemTime } from 'bun:test'
 import { eq, sql } from 'drizzle-orm'
@@ -32,6 +42,7 @@ import { maxToolCallsPerReply } from './limits'
 import { maxToolResultChars, type AgentMcpClients, type AgentMcpToolsResult } from './mcp'
 import {
   agentMaxOutputTokens,
+  assertHostedAgentProvider,
   agentUpstreamTimeoutMs,
   createHostedAgentRoutes,
   finalStepReserveMs,
@@ -156,7 +167,12 @@ const createOverloadedError = () =>
 const settleRun = () => Bun.sleep(10)
 
 const fireworksModel = 'accounts/fireworks/models/glm-5p3'
-const fireworksSettings = { agentModel: fireworksModel, fireworksApiKey: 'fireworks-test-key' }
+const fireworksSettings = { agentModel: fireworksModel }
+/** Both providers configured, as the deployment rows would hold them. */
+const testConnections = connectionsFrom({
+  anthropic: { url: 'https://anthropic.test', key: 'test-key' },
+  fireworks: { key: 'fireworks-test-key' },
+})
 
 /** A Fireworks chat-completions stream: one reply chunk, then the usage chunk `include_usage` asks for. */
 const createFireworksStream = (usage: { prompt_tokens: number | null; completion_tokens: number | null }) => {
@@ -212,15 +228,23 @@ const sentSystemPrompt = async (app: Elysia, model: MockLanguageModelV3, headers
   return message.role === 'system' ? message.content : undefined
 }
 
-/** Mount the routes with test settings; anything not overridden falls back to an enabled agent. */
-const createApp = (
-  options: Partial<Omit<CreateHostedAgentRoutesOptions, 'settings'>> & { settings?: Partial<Settings> } = {},
-) =>
+/**
+ * Mount the routes with test settings; anything not overridden falls back to an enabled agent. `model` replaces
+ * the model of every run, and `'default'` keeps the default one, built on the run's connection.
+ */
+const createApp = ({
+  model = createModel(),
+  ...options
+}: Partial<Omit<CreateHostedAgentRoutesOptions, 'settings'>> & {
+  settings?: Partial<Settings>
+  model?: LanguageModel | 'default'
+} = {}) =>
   new Elysia().use(
     createHostedAgentRoutes({
       auth: mockAuth,
       database: fakeDatabase,
-      model: createModel(),
+      deploymentConnections: testConnections,
+      createModel: model === 'default' ? undefined : () => model,
       ...options,
       settings: createTestSettings({
         agentEnabled: true,
@@ -242,8 +266,13 @@ describe('createHostedAgentRoutes', () => {
     auth = mockAuth,
     settings = {},
     ...overrides
-  }: { auth?: Auth; settings?: Partial<Settings>; model?: MockLanguageModelV3; mcpClients?: AgentMcpClients } = {}) =>
-    createApp({ auth, settings, model, checkAdmission, recordUsage, releaseHold, logger, ...overrides })
+  }: {
+    auth?: Auth
+    settings?: Partial<Settings>
+    model?: MockLanguageModelV3
+    mcpClients?: AgentMcpClients
+    deploymentConnections?: DeploymentConnectionReader
+  } = {}) => createApp({ auth, settings, model, checkAdmission, recordUsage, releaseHold, logger, ...overrides })
 
   beforeEach(() => {
     model = createModel()
@@ -269,12 +298,23 @@ describe('createHostedAgentRoutes', () => {
     expect(() => createMockedApp({ settings: { agentModel: '' } })).toThrow('AGENT_MODEL')
   })
 
-  it('refuses to start enabled without ANTHROPIC_API_KEY when no model is injected', () => {
-    expect(() => createApp({ model: undefined, settings: { anthropicApiKey: '' } })).toThrow('ANTHROPIC_API_KEY')
-  })
-
-  it('refuses to start enabled with a Fireworks model and no FIREWORKS_API_KEY', () => {
-    expect(() => createApp({ model: undefined, settings: { agentModel: fireworksModel } })).toThrow('FIREWORKS_API_KEY')
+  it('answers 503 before admission when its provider connection is off, and takes no slot', async () => {
+    let connected = false
+    const flipping = (async (provider: Parameters<DeploymentConnectionReader>[0]) =>
+      connected ? testConnections(provider) : null) as DeploymentConnectionReader
+    const app = createMockedApp({ deploymentConnections: flipping })
+    const response = await postChat(app)
+    expect(response.status).toBe(503)
+    expect(await response.json()).toEqual({ error: { code: 'AGENT_PROVIDER_UNAVAILABLE' } })
+    expect(checkAdmission).not.toHaveBeenCalled()
+    expect(model.doStreamCalls).toHaveLength(0)
+    expect(logger.error).toHaveBeenCalledWith(
+      { event: 'agent_provider_unavailable', provider: 'anthropic' },
+      'Hosted agent provider connection is off or has no key',
+    )
+    // No slot was taken: the same app's next run, once the connection is back, is not refused as in progress.
+    connected = true
+    expect((await postChat(app)).status).toBe(200)
   })
 
   it.each([
@@ -419,12 +459,11 @@ describe('createHostedAgentRoutes', () => {
       Response.json({ type: 'error', error: { type: 'invalid_request_error', message: 'stub' } }, { status: 400 }),
     )
     const app = createApp({
-      model: undefined,
+      model: 'default',
       fetchFn: Object.assign(fetchFn, { preconnect: globalThis.fetch.preconnect }),
       checkAdmission,
       recordUsage,
       logger,
-      settings: { anthropicApiKey: 'test-key', anthropicBaseUrl: 'https://anthropic.test' },
     })
     await (await postChat(app)).text()
     await settleRun()
@@ -441,7 +480,7 @@ describe('createHostedAgentRoutes', () => {
   it('sends a Fireworks model to the Fireworks API through fetchFn and admits it as Fireworks', async () => {
     const fetchFn = createRejectingFetch()
     const app = createApp({
-      model: undefined,
+      model: 'default',
       fetchFn: Object.assign(fetchFn, { preconnect: globalThis.fetch.preconnect }),
       checkAdmission,
       recordUsage,
@@ -473,7 +512,7 @@ describe('createHostedAgentRoutes', () => {
       const fetchFn = createRejectingFetch()
       const app = createApp({
         auth: createMockAuth(userId),
-        model: undefined,
+        model: 'default',
         fetchFn: Object.assign(fetchFn, { preconnect: globalThis.fetch.preconnect }),
         checkAdmission,
         settings: fireworksSettings,
@@ -1477,6 +1516,80 @@ describe('createHostedAgentRoutes with the usage ledger', () => {
     await cleanup()
   })
 
+  it('runs the default model on the stored connection, read through the default reader', async () => {
+    await seedDeploymentConnection(database, {
+      provider: 'anthropic',
+      url: 'https://anthropic.test/',
+      key: 'stored-key',
+    })
+    const fetchFn = createRejectingFetch()
+    const app = createApp({
+      database,
+      model: 'default',
+      deploymentConnections: undefined,
+      fetchFn: Object.assign(fetchFn, { preconnect: globalThis.fetch.preconnect }),
+    })
+    await (await postChat(app)).text()
+    await settleRun()
+
+    expect(String(fetchFn.mock.calls[0][0])).toBe('https://anthropic.test/v1/messages')
+    expect(upstreamHeaders(fetchFn).get('x-api-key')).toBe('stored-key')
+  })
+
+  it('answers 503 with no hold when the stored connection is off', async () => {
+    await seedDeploymentConnection(database, { provider: 'anthropic', key: 'stored-key', enabled: false })
+    const response = await postChat(createApp({ database, deploymentConnections: undefined }))
+    expect(response.status).toBe(503)
+    expect(await database.select().from(inferenceUsage)).toEqual([])
+  })
+
+  it('answers 503 with no upstream call, never falling back to FIREWORKS_API_KEY, when the Fireworks row is off', async () => {
+    const savedKey = process.env.FIREWORKS_API_KEY
+    process.env.FIREWORKS_API_KEY = 'env-key-must-not-be-sent'
+    clearSettingsCache()
+    try {
+      await seedDeploymentConnection(database, { provider: 'fireworks', key: 'stored-fireworks-key', enabled: false })
+      const fetchFn = createRejectingFetch()
+      const response = await postChat(
+        createApp({
+          database,
+          model: 'default',
+          deploymentConnections: undefined,
+          fetchFn: Object.assign(fetchFn, { preconnect: globalThis.fetch.preconnect }),
+          settings: fireworksSettings,
+        }),
+      )
+      expect(response.status).toBe(503)
+      expect(fetchFn).not.toHaveBeenCalled()
+      expect(await database.select().from(inferenceUsage)).toEqual([])
+    } finally {
+      if (savedKey === undefined) {
+        delete process.env.FIREWORKS_API_KEY
+      } else {
+        process.env.FIREWORKS_API_KEY = savedKey
+      }
+      clearSettingsCache()
+    }
+  })
+
+  describe('assertHostedAgentProvider', () => {
+    const agentSettings = (overrides: Partial<Settings> = {}) =>
+      createTestSettings({ agentEnabled: true, agentModel: anthropicModel, ...overrides })
+
+    it('fails the boot when the agent has no deployment connection, naming the env variable', async () => {
+      await expect(assertHostedAgentProvider(database, agentSettings())).rejects.toThrow('ANTHROPIC_API_KEY')
+      await expect(assertHostedAgentProvider(database, agentSettings(fireworksSettings))).rejects.toThrow(
+        'FIREWORKS_API_KEY',
+      )
+    })
+
+    it('boots with a connection that is off or has no key, and when the agent is off', async () => {
+      await seedDeploymentConnection(database, { provider: 'anthropic', enabled: false })
+      await assertHostedAgentProvider(database, agentSettings())
+      await assertHostedAgentProvider(database, agentSettings({ agentEnabled: false, agentModel: fireworksModel }))
+    })
+  })
+
   it('admits against the real price table and records usage with cache tokens', async () => {
     const app = createApp({
       database,
@@ -1618,7 +1731,7 @@ describe('createHostedAgentRoutes with the usage ledger', () => {
     const fetchFn = mock(async () => createFireworksStream({ prompt_tokens: 100, completion_tokens: 10 }))
     const app = createApp({
       database,
-      model: undefined,
+      model: 'default',
       fetchFn: Object.assign(fetchFn, { preconnect: globalThis.fetch.preconnect }),
       settings: fireworksSettings,
     })
@@ -1681,7 +1794,7 @@ describe('createHostedAgentRoutes with the usage ledger', () => {
     const fetchFn = mock(async () => createFireworksStream({ prompt_tokens: null, completion_tokens: null }))
     const app = createApp({
       database,
-      model: undefined,
+      model: 'default',
       fetchFn: Object.assign(fetchFn, { preconnect: globalThis.fetch.preconnect }),
       logger,
       settings: fireworksSettings,

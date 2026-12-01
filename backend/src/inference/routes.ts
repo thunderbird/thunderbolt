@@ -43,6 +43,7 @@ import {
 import { createMeteredRouteGuard } from './metered-route-guard'
 import { calculateMaxInferenceCost, type InferenceTokenCounts } from './usage-ledger'
 import type { db as DbType } from '@/db/client'
+import { createDeploymentConnectionReader, type DeploymentConnectionReader } from '@/org/deployment-connections'
 import { createOrgInference } from '@/org/inference'
 import type { DnsLookup } from '@/utils/url-validation'
 import { parseOrgModelId } from '@shared/org-model-id'
@@ -76,8 +77,10 @@ export type CreateInferenceRoutesOptions = {
   captureInferenceErrorFn?: typeof captureInferenceError
   database: typeof DbType
   fetchFn?: typeof fetch
-  getClient?: (provider: ManagedDirectRuntime['provider']) => InferenceClient
-  getMessagesClient?: () => Anthropic
+  getClient?: (provider: ManagedDirectRuntime['provider']) => InferenceClient | Promise<InferenceClient>
+  getMessagesClient?: () => Anthropic | Promise<Anthropic>
+  /** The deployment's provider connections; defaults to reading them from `database` per request. */
+  deploymentConnections?: DeploymentConnectionReader
   isPostHogConfiguredFn?: () => boolean
   posthogClient?: PostHog
   logger?: InferenceLogger
@@ -174,9 +177,13 @@ export const streamingResponseHeaders = (headers: object): Record<string, string
 const providerCallDeadlineMs = 2 * 60 * 60 * 1000
 
 /** Run a step that comes before the provider call. If it throws, release the request's hold: nothing was spent. */
-const prepareOrReleaseHold = async <T>(usage: { release: () => Promise<void> }, prepare: () => T): Promise<T> => {
+const prepareOrReleaseHold = async <T>(
+  usage: { release: () => Promise<void> },
+  prepare: () => T | Promise<T>,
+): Promise<T> => {
   try {
-    return prepare()
+    // Awaited here, so a factory that rejects releases the hold too.
+    return await prepare()
   } catch (error) {
     await usage.release()
     throw error
@@ -192,10 +199,13 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
   const nowFn = options.nowFn ?? (() => performance.now())
   const isPostHogConfiguredFn = options.isPostHogConfiguredFn ?? isPostHogConfigured
   const captureInferenceErrorFn = options.captureInferenceErrorFn ?? captureInferenceError
+  const deploymentConnections = options.deploymentConnections ?? createDeploymentConnectionReader(database)
   const getClient =
     options.getClient ??
-    ((provider: ManagedDirectRuntime['provider']) => getInferenceClient(provider, { fetchFn, logger, nowFn }))
-  const getMessagesClient = options.getMessagesClient ?? (() => getAnthropicMessagesClient({ fetchFn, logger, nowFn }))
+    ((provider: ManagedDirectRuntime['provider']) =>
+      getInferenceClient(provider, deploymentConnections, { fetchFn, logger, nowFn }))
+  const getMessagesClient =
+    options.getMessagesClient ?? (() => getAnthropicMessagesClient(deploymentConnections, { fetchFn, logger, nowFn }))
   const orgInference = createOrgInference({
     auth,
     database,
@@ -319,8 +329,8 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
         recordLatency(usageCallbacks.status, nowFn(), null)
         return usageCallbacks
       }
-      const { client, messages } = await prepareOrReleaseHold(usageCallbacks, () => ({
-        client: getClient(provider).client,
+      const { client, messages } = await prepareOrReleaseHold(usageCallbacks, async () => ({
+        client: (await getClient(provider)).client,
         messages: sanitizeMessageRoles(body.messages) as ChatCompletionMessageParam[],
       }))
 

@@ -64,6 +64,30 @@ export const orgModelHeaders = (upstream: OrgModelUpstream, headers: HeadersInit
 }
 
 /**
+ * `fetchFn` with each call's headers rebuilt by `orgModelHeaders`: the wire's own headers and the one credential
+ * for `key`. Every SDK client that sends a key to a URL an admin chose goes through it.
+ */
+export const withWireHeaders = (fetchFn: typeof fetch, upstream: Omit<OrgModelUpstream, 'url'>): typeof fetch =>
+  Object.assign(
+    (input: RequestInfo | URL, init?: RequestInit) =>
+      fetchFn(input, { ...init, headers: orgModelHeaders({ ...upstream, url: '' }, init?.headers) }),
+    { preconnect: fetchFn.preconnect },
+  )
+
+/**
+ * The OpenAI SDK options it would otherwise read from the server's env: `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID` and
+ * `OPENAI_ADMIN_KEY` (which would replace the key), and `OPENAI_LOG`. `OPENAI_CUSTOM_HEADERS` has no option, so
+ * `withWireHeaders` drops what it adds.
+ */
+export const openAIEnvDefaultsOff = { organization: null, project: null, adminAPIKey: null, logLevel: 'off' } as const
+
+/**
+ * The Anthropic SDK options it would otherwise read from the server's env: `ANTHROPIC_AUTH_TOKEN` and
+ * `ANTHROPIC_LOG`. `ANTHROPIC_CUSTOM_HEADERS` has no option, so `withWireHeaders` drops what it adds.
+ */
+export const anthropicEnvDefaultsOff = { authToken: null, logLevel: 'off' } as const
+
+/**
  * The most of a provider's error body the SDK gets to read. The body is only classified, never
  * passed on, and a few KB carry every error code a provider sends.
  */
@@ -159,13 +183,10 @@ export const createOrgOpenAIClient = (upstream: OrgModelUpstream, deps: OrgUpstr
   new OpenAI({
     // The SDK refuses an empty key; the fetch drops the header it makes from this one.
     apiKey: upstream.key ?? 'no-key',
-    organization: null,
-    project: null,
-    adminAPIKey: null,
+    ...openAIEnvDefaultsOff,
     baseURL: upstream.url,
     fetch: createOrgModelFetch(upstream, deps),
     maxRetries,
-    logLevel: 'off',
   })
 
 /**
@@ -176,11 +197,10 @@ export const createOrgOpenAIClient = (upstream: OrgModelUpstream, deps: OrgUpstr
 export const createOrgAnthropicClient = (upstream: OrgModelUpstream, deps: OrgUpstreamDeps = {}) =>
   new Anthropic({
     apiKey: upstream.key ?? '',
-    authToken: null,
+    ...anthropicEnvDefaultsOff,
     baseURL: upstream.url,
     fetch: createOrgModelFetch(upstream, deps),
     maxRetries,
-    logLevel: 'off',
   })
 
 /** Whether an error is one a provider call can end with, as opposed to a bug in this code. */

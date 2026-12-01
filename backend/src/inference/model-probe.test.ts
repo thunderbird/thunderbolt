@@ -5,10 +5,11 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { SecureClient } from 'tinfoil'
 import { and, eq, sql } from 'drizzle-orm'
-import { inferencePrices } from '@/db/schema'
+import { inferencePrices, orgProviderConnection } from '@/db/schema'
 import { resolveManagedDirectRuntime } from '@/inference/managed-models'
 import { createTestDb } from '@/test-utils/db'
-import { createTestSettings } from '@/test-utils/settings'
+import { createDeploymentConnectionReader, type DeploymentConnectionReader } from '@/org/deployment-connections'
+import { connectionsFrom, seedDeploymentConnection } from '@/test-utils/deployment-connections'
 import { defaultModels } from '@shared/defaults/models'
 import { probeCatalogModels, type ModelProbeFailure } from './model-probe'
 
@@ -18,10 +19,7 @@ const confidentialModels = defaultModels
 const directModel = defaultModels.find(({ provider }) => provider === 'thunderbolt')!.model
 const directWireModel = resolveManagedDirectRuntime(directModel)!.internalName
 
-const settings = createTestSettings({
-  anthropicApiKey: 'anthropic-test-key',
-  tinfoilApiKey: 'tinfoil-test-key',
-})
+const keys = { anthropic: 'anthropic-test-key', tinfoil: 'tinfoil-test-key' }
 /** Build an OpenAI-compatible response without network access. */
 const completion = (content: string | null | { type: string; text?: string }[] = 'OK') =>
   Response.json({ choices: [{ message: { content } }] })
@@ -49,8 +47,12 @@ const failure = (
 
 describe('probeCatalogModels', () => {
   let env: Awaited<ReturnType<typeof createTestDb>>
+  let deploymentConnections: DeploymentConnectionReader
   beforeEach(async () => {
     env = await createTestDb()
+    await seedDeploymentConnection(env.db, { provider: 'anthropic', key: keys.anthropic })
+    await seedDeploymentConnection(env.db, { provider: 'tinfoil', key: keys.tinfoil })
+    deploymentConnections = createDeploymentConnectionReader(env.db)
   })
   afterEach(async () => {
     await env.cleanup()
@@ -60,7 +62,7 @@ describe('probeCatalogModels', () => {
     const seen: string[] = []
     const fake = (key: string, models: string[]) =>
       transport(async (request) => {
-        expect(new URL(request.url).host).toBe(key === settings.tinfoilApiKey ? 'attested.test' : 'api.anthropic.com')
+        expect(new URL(request.url).host).toBe(key === keys.tinfoil ? 'attested.test' : 'api.anthropic.com')
         const body = await request.json()
         expect(models).toContain(body.model)
         expect(request.headers.get('authorization')).toBe(`Bearer ${key}`)
@@ -70,17 +72,17 @@ describe('probeCatalogModels', () => {
           messages: [{ role: 'user', content: 'Reply with the single word OK.' }],
         })
         expect(body.temperature).toBeUndefined()
-        expect(body.thinking).toEqual(key === settings.tinfoilApiKey ? { type: 'disabled' } : undefined)
+        expect(body.thinking).toEqual(key === keys.tinfoil ? { type: 'disabled' } : undefined)
         seen.push(body.model)
         return completion()
       })
     expect(
       await probeCatalogModels({
         database: env.db,
-        settings,
-        fetchFn: fake(settings.anthropicApiKey, [directWireModel]),
+        deploymentConnections,
+        fetchFn: fake(keys.anthropic, [directWireModel]),
         confidentialTransport: {
-          fetch: fake(settings.tinfoilApiKey, confidentialModels),
+          fetch: fake(keys.tinfoil, confidentialModels),
           baseURL: 'https://attested.test/v1',
         },
       }),
@@ -95,7 +97,10 @@ describe('probeCatalogModels', () => {
       expect(
         await probeCatalogModels({
           database: env.db,
-          settings: { ...settings, anthropicBaseUrl: root },
+          deploymentConnections: connectionsFrom({
+            anthropic: { url: root, key: keys.anthropic },
+            tinfoil: { key: keys.tinfoil },
+          }),
           fetchFn: transport(async (request) => {
             urls.push(request.url)
             return completion()
@@ -121,7 +126,9 @@ describe('probeCatalogModels', () => {
       return completion()
     })
     try {
-      expect(await probeCatalogModels({ database: env.db, settings, fetchFn, logger, timeoutMs: 50 })).toEqual(
+      expect(
+        await probeCatalogModels({ database: env.db, deploymentConnections, fetchFn, logger, timeoutMs: 50 }),
+      ).toEqual(
         confidentialModels.map((model) =>
           failure(model, kind === 'failure' ? 'upstream-error' : 'timeout', 'attestation'),
         ),
@@ -154,7 +161,7 @@ describe('probeCatalogModels', () => {
     expect(
       await probeCatalogModels({
         database: env.db,
-        settings,
+        deploymentConnections,
         logger,
         fetchFn,
         confidentialTransport: { fetch: fetchFn, baseURL: 'https://attested.test/v1' },
@@ -179,7 +186,7 @@ describe('probeCatalogModels', () => {
     expect(
       await probeCatalogModels({
         database: env.db,
-        settings,
+        deploymentConnections,
         logger,
         fetchFn,
         confidentialTransport: { fetch: fetchFn, baseURL: 'https://attested.test/v1' },
@@ -196,29 +203,72 @@ describe('probeCatalogModels', () => {
   })
 
   it.each([
-    { key: 'anthropicApiKey', value: '' },
-    { key: 'anthropicApiKey', value: '  ' },
-    { key: 'tinfoilApiKey', value: '' },
-    { key: 'tinfoilApiKey', value: '  ' },
-  ] as const)('skips providers with blank key %j', async ({ key, value }) => {
+    { provider: 'anthropic', state: 'off' },
+    { provider: 'anthropic', state: 'removed' },
+    { provider: 'tinfoil', state: 'off' },
+    { provider: 'tinfoil', state: 'removed' },
+  ] as const)('skips models whose connection is $state ($provider)', async ({ provider, state }) => {
+    await env.db
+      .update(orgProviderConnection)
+      .set(state === 'off' ? { enabled: false } : { deletedAt: new Date() })
+      .where(eq(orgProviderConnection.provider, provider))
     const seen: string[] = []
     const logger = { warn: mock(() => {}) }
     const fetchFn = transport(async (request) => {
       seen.push((await request.json()).model)
       return completion()
     })
-    const missing = key === 'anthropicApiKey' ? [directModel] : confidentialModels
+    const missing = provider === 'anthropic' ? [directModel] : confidentialModels
     expect(
       await probeCatalogModels({
         database: env.db,
-        settings: { ...settings, [key]: value },
+        deploymentConnections,
         logger,
         fetchFn,
         confidentialTransport: { fetch: fetchFn, baseURL: 'https://attested.test/v1' },
       }),
     ).toEqual(missing.map((model) => failure(model, 'not-configured', 'configuration')))
-    expect(seen.sort()).toEqual((key === 'anthropicApiKey' ? [...confidentialModels] : [directWireModel]).sort())
+    expect(seen.sort()).toEqual((provider === 'anthropic' ? [...confidentialModels] : [directWireModel]).sort())
     expect(logger.warn).toHaveBeenCalledTimes(missing.length)
+  })
+
+  it('sends only the stored key, whatever the server env sets for the OpenAI SDK', async () => {
+    const serverEnv = {
+      OPENAI_ORG_ID: 'env-org-must-not-be-sent',
+      OPENAI_PROJECT_ID: 'env-project-must-not-be-sent',
+      OPENAI_ADMIN_KEY: 'env-admin-key-must-not-be-sent',
+      OPENAI_CUSTOM_HEADERS: 'Authorization: Bearer env-custom-must-not-be-sent',
+    }
+    const saved = Object.fromEntries(Object.keys(serverEnv).map((name) => [name, process.env[name]]))
+    Object.assign(process.env, serverEnv)
+    const sent: Headers[] = []
+    const fetchFn = transport(async (request) => {
+      sent.push(request.headers)
+      return completion()
+    })
+    try {
+      await probeCatalogModels({
+        database: env.db,
+        deploymentConnections,
+        fetchFn,
+        confidentialTransport: { fetch: fetchFn, baseURL: 'https://attested.test/v1' },
+      })
+    } finally {
+      for (const [name, value] of Object.entries(saved)) {
+        if (value === undefined) {
+          delete process.env[name]
+        } else {
+          process.env[name] = value
+        }
+      }
+    }
+    expect(sent.length).toBe(defaultModels.length)
+    for (const headers of sent) {
+      expect(JSON.stringify([...headers])).not.toContain('must-not-be-sent')
+    }
+    expect(sent.map((headers) => headers.get('authorization')).sort()).toEqual(
+      [`Bearer ${keys.anthropic}`, ...confidentialModels.map(() => `Bearer ${keys.tinfoil}`)].sort(),
+    )
   })
 
   it.each(['', '  ', null])('rejects empty text %j', async (content) => {
@@ -226,7 +276,7 @@ describe('probeCatalogModels', () => {
     expect(
       await probeCatalogModels({
         database: env.db,
-        settings,
+        deploymentConnections,
         fetchFn,
         confidentialTransport: { fetch: fetchFn, baseURL: 'https://attested.test/v1' },
       }),
@@ -240,7 +290,7 @@ describe('probeCatalogModels', () => {
     expect(
       await probeCatalogModels({
         database: env.db,
-        settings,
+        deploymentConnections,
         fetchFn,
         confidentialTransport: { fetch: fetchFn, baseURL: 'https://attested.test/v1' },
       }),
@@ -257,7 +307,7 @@ describe('probeCatalogModels', () => {
     expect(
       await probeCatalogModels({
         database: env.db,
-        settings,
+        deploymentConnections,
         fetchFn,
         confidentialTransport: { fetch: fetchFn, baseURL: 'https://attested.test/v1' },
       }),
@@ -285,7 +335,7 @@ describe('probeCatalogModels', () => {
     try {
       const result = probeCatalogModels({
         database: env.db,
-        settings,
+        deploymentConnections,
         fetchFn,
         confidentialTransport: { fetch: fetchFn, baseURL: 'https://attested.test/v1' },
       })
@@ -313,7 +363,7 @@ describe('probeCatalogModels', () => {
     expect(
       await probeCatalogModels({
         database: env.db,
-        settings,
+        deploymentConnections,
         fetchFn,
         confidentialTransport: { fetch: fetchFn, baseURL: 'https://attested.test/v1' },
       }),
@@ -332,7 +382,7 @@ describe('probeCatalogModels', () => {
     expect(
       await probeCatalogModels({
         database: env.db,
-        settings,
+        deploymentConnections,
         fetchFn,
         confidentialTransport: { fetch: fetchFn, baseURL: 'https://attested.test/v1' },
       }),
@@ -346,7 +396,7 @@ describe('probeCatalogModels', () => {
     expect(
       await probeCatalogModels({
         database: env.db,
-        settings,
+        deploymentConnections,
         fetchFn,
         confidentialTransport: { fetch: fetchFn, baseURL: 'https://attested.test/v1' },
         timeoutMs: 5,
@@ -366,7 +416,7 @@ describe('probeCatalogModels', () => {
     })
     const results = await probeCatalogModels({
       database: { select, insert: env.db.insert.bind(env.db) },
-      settings,
+      deploymentConnections,
       fetchFn: Object.assign(fetchFn, { preconnect: globalThis.fetch.preconnect }),
       timeoutMs: 5,
     })
@@ -381,7 +431,7 @@ describe('probeCatalogModels', () => {
     try {
       const results = await probeCatalogModels({
         database: env.db,
-        settings,
+        deploymentConnections,
         models: [defaultModels.find(({ model }) => model === directModel)!],
         fetchFn: transport(async () => completion('')),
       })
@@ -405,7 +455,7 @@ describe('probeCatalogModels', () => {
     })
     const result = probeCatalogModels({
       database: env.db,
-      settings,
+      deploymentConnections,
       fetchFn,
       confidentialTransport: { fetch: fetchFn, baseURL: 'https://attested.test/v1' },
       concurrency: 1,

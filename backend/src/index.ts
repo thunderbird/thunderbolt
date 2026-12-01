@@ -41,6 +41,7 @@ import {
 } from '@/middleware/rate-limit'
 import { createOrgAgentRelayTargetGuard } from '@/org/agent-relay'
 import { createOrgMcpProxyResolver } from '@/org/mcp-proxy'
+import { createDeploymentConnectionReader } from '@/org/deployment-connections'
 import { importDeploymentProviders } from '@/org/deployment-import'
 import { createOrgRoutes } from '@/org/routes'
 import { createUniversalProxyRoutes } from '@/proxy/routes'
@@ -56,7 +57,7 @@ import { createWaitlistRoutes } from '@/waitlist/routes'
 import { createAccountRoutes } from '@/api/account'
 import { createAgentsRoutes } from '@/agents'
 import { createHaystackRoutes } from '@/haystack'
-import { createHostedAgentRoutes } from '@/hosted-agent/routes'
+import { assertHostedAgentProvider, createHostedAgentRoutes } from '@/hosted-agent/routes'
 import { createConfigRoutes } from '@/api/config'
 import { createBrandingAssets, noBrandingAssets } from '@/branding/assets'
 import { createSafeFetch } from '@/utils/url-validation'
@@ -85,6 +86,7 @@ export const createApp = async (deps?: AppDeps) => {
   }
 
   await ensureSelfDebugTranscriptClient(database, settings)
+  const deploymentConnections = deps?.deploymentConnections ?? createDeploymentConnectionReader(database)
 
   const app = new Elysia({
     prefix: '/v1',
@@ -161,7 +163,7 @@ export const createApp = async (deps?: AppDeps) => {
       )
       // Mount route groups
       .use(createMainRoutes(auth, fetchFn))
-      .use(createHealthRoutes({ settings, database, fetchFn, logger: appLogger }))
+      .use(createHealthRoutes({ settings, database, deploymentConnections, fetchFn, logger: appLogger }))
       .use(createGoogleAuthRoutes(auth, fetchFn, integrationOAuthRateLimit))
       .use(createMicrosoftAuthRoutes(auth, fetchFn, integrationOAuthRateLimit))
       .use(createOidcConfigRoutes())
@@ -204,6 +206,7 @@ export const createApp = async (deps?: AppDeps) => {
         createInferenceRoutes({
           auth,
           database,
+          deploymentConnections,
           fetchFn: deps?.fetchFn,
           dnsLookup: deps?.dnsLookup,
           logger: appLogger,
@@ -215,6 +218,7 @@ export const createApp = async (deps?: AppDeps) => {
           auth,
           database,
           settings,
+          deploymentConnections,
           fetchFn: deps?.fetchFn,
           logger: appLogger,
           rateLimit: inferenceRateLimit,
@@ -294,6 +298,7 @@ const startServer = async () => {
     await ensureImplicitOrganization(bootDb)
     await ensureEnvSsoConnection(bootDb, settings)
     await importDeploymentProviders(bootDb, settings, log)
+    await assertHostedAgentProvider(bootDb, settings)
 
     // Downloads the operator's fonts and logos before the server takes traffic, so
     // a pod that joins a rolling deploy serves them from its first /config: a

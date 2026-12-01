@@ -8,6 +8,7 @@ import { user } from '@/db/auth-schema'
 import { inferencePrices } from '@/db/inference-usage-schema'
 import { managedDirectRuntimes } from '@/inference/managed-models'
 import { createTestDb } from '@/test-utils/db'
+import { seedDeploymentConnection } from '@/test-utils/deployment-connections'
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { createApp } from './index'
 
@@ -28,8 +29,6 @@ describe('createApp hosted-agent wiring', () => {
   const agentEnv = {
     AGENT_ENABLED: 'true',
     AGENT_MODEL: agentModel,
-    ANTHROPIC_API_KEY: 'test-key',
-    ANTHROPIC_BASE_URL: 'https://anthropic.test',
   }
   let database: TestDatabase
   let cleanup: () => Promise<void>
@@ -65,6 +64,8 @@ describe('createApp hosted-agent wiring', () => {
       emailVerified: true,
       isAnonymous: false,
     })
+    // createApp's default reader reads the stored connection, never the env.
+    await seedDeploymentConnection(database, { provider: 'anthropic', url: 'https://anthropic.test/', key: 'test-key' })
     // A migration may already seed this row; admission only needs one to exist.
     await database
       .insert(inferencePrices)

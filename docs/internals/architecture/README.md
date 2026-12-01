@@ -226,6 +226,7 @@ Both run the transformer in a worker and end with decrypted data in local SQLite
 - [HTML Artifacts](artifacts.md): model-authored HTML, sandboxed and verified.
 - [MCP Connections](mcp-connections.md): data model, three transports, OAuth, silent breakage.
 - [ACP Agents](acp-agents.md): three agent kinds, transport routing, the iroh trust model.
+- [Organization Resources](org-resources.md): admin-set connections, models, skills and agents; server-only tables, one member read, checks at use.
 - [The In-Browser Agent Harness](in-browser-agent-harness.md): the Pi agent, its virtual filesystem, its workspace jail.
 
 ### Backend surface

@@ -19,7 +19,8 @@ export const OrgModelPolicy = () => {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label={t`Model settings`}>
+        {/* On phones the list body reaches up under the header, over this in-flow button. */}
+        <Button variant="ghost" size="icon" className="relative z-10" aria-label={t`Model settings`}>
           <Settings2 />
         </Button>
       </PopoverTrigger>

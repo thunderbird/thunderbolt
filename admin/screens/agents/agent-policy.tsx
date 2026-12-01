@@ -47,7 +47,8 @@ export const AgentPolicy = () => {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label={t`Agent settings`}>
+        {/* On phones the list body reaches up under the header, over this in-flow button. */}
+        <Button variant="ghost" size="icon" className="relative z-10" aria-label={t`Agent settings`}>
           <Settings2 />
         </Button>
       </PopoverTrigger>

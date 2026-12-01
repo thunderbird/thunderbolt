@@ -10,47 +10,52 @@ import { InlineError } from '../../components/inline-error'
 import { useOrgDeploymentPipelines } from './use-org-deployment-pipelines'
 
 /**
- * The Haystack connection's pipelines, one switch each. Nothing renders until the list arrives, so no switch
- * shows on before its state is known, nor for a connection with no pipelines.
+ * The Haystack connection's pipelines, one switch each, laid out as the built-in models' switches are.
+ * Nothing renders until the list arrives, so no switch shows on before its state is known.
  */
 export const OrgDeploymentPipelines = () => {
   const { list, toggle } = useOrgDeploymentPipelines()
   if (!list.data) {
     return <InlineError error={list.error} />
   }
-  if (list.data.length === 0) {
-    return null
-  }
   return (
     <>
       <DetailDivider />
-      <div className="flex shrink-0 flex-col gap-3">
+      <div className="flex shrink-0 flex-col gap-2">
         <DetailSectionTitle>
           <Trans>Pipelines</Trans>
         </DetailSectionTitle>
-        {list.data.map((pipeline) => (
-          <div key={pipeline.id} className="flex items-start justify-between gap-4">
-            <div className="flex min-w-0 flex-col gap-1">
-              <Label htmlFor={`pipeline-${pipeline.id}`}>{pipeline.name}</Label>
-              {pipeline.description && (
-                <p className="text-[length:var(--font-size-sm)] text-muted-foreground">{pipeline.description}</p>
-              )}
-              {!pipeline.allowedByEnv && (
-                <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
-                  <Trans>
-                    Hidden by the deployment's <code>ENABLED_AGENTS</code>.
-                  </Trans>
-                </p>
-              )}
-            </div>
-            <Switch
-              id={`pipeline-${pipeline.id}`}
-              checked={pipeline.enabled}
-              disabled={toggle.isPending}
-              onCheckedChange={(enabled) => toggle.mutate({ id: pipeline.id, enabled })}
-            />
-          </div>
-        ))}
+        {list.data.length === 0 ? (
+          <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
+            <Trans>This deployment has no pipelines.</Trans>
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-4">
+            {list.data.map((pipeline) => (
+              <li key={pipeline.id} className="flex items-start justify-between gap-4">
+                <div className="flex min-w-0 flex-col gap-1">
+                  <Label htmlFor={`pipeline-${pipeline.id}`}>{pipeline.name}</Label>
+                  {pipeline.description && (
+                    <p className="text-[length:var(--font-size-sm)] text-muted-foreground">{pipeline.description}</p>
+                  )}
+                  {!pipeline.allowedByEnv && (
+                    <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
+                      <Trans>
+                        Hidden by the deployment's <code>ENABLED_AGENTS</code>.
+                      </Trans>
+                    </p>
+                  )}
+                </div>
+                <Switch
+                  id={`pipeline-${pipeline.id}`}
+                  checked={pipeline.enabled}
+                  disabled={toggle.isPending}
+                  onCheckedChange={(enabled) => toggle.mutate({ id: pipeline.id, enabled })}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
         <InlineError error={toggle.error} />
       </div>
     </>

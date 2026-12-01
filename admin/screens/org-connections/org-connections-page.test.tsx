@@ -435,7 +435,7 @@ describe('OrgConnectionsPage with deployment rows', () => {
     expect(screen.getByRole('button', { name: 'Save Changes' })).not.toHaveAttribute('disabled')
   })
 
-  it('says where the deployment Tinfoil key goes, and shows no Pipelines for a Haystack row without any', async () => {
+  it('says where the deployment Tinfoil key goes, and that a Haystack row without pipelines has none', async () => {
     const tinfoil: OrgProviderConnection = { ...anthropic, id: 'conn-tinfoil', provider: 'tinfoil', name: 'Tinfoil' }
     const harness = createAdminTestHarness((request) => {
       if (request.method === 'GET' && request.path === 'admin/org-connections') {
@@ -460,7 +460,7 @@ describe('OrgConnectionsPage with deployment rows', () => {
     expect(
       screen.getByText('Provided by your deployment. Its environment variable is no longer read.'),
     ).toBeInTheDocument()
-    expect(screen.queryByText('Pipelines')).not.toBeInTheDocument()
+    expect(await screen.findByText('This deployment has no pipelines.')).toBeInTheDocument()
   })
 
   it('renders no pipeline switch before the list arrives', async () => {

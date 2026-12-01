@@ -86,17 +86,7 @@ export const nudgeMessages: NudgeMessages = {
   webBudget: 'Web tool budget for this turn is spent. Respond now using the results already gathered.',
 }
 
-/** Compute the prepareStep overrides for a single step of the agentic loop */
-export const buildStepOverrides = <TMessage>({
-  steps,
-  messages,
-  currentSystemPrompt,
-  profile,
-  maxSteps,
-  nudgeThreshold,
-  activeNudges,
-  webBudgetProbe,
-}: {
+type StepOverrideParams<TMessage> = {
   steps: Step[]
   messages: TMessage[]
   currentSystemPrompt: string
@@ -105,39 +95,71 @@ export const buildStepOverrides = <TMessage>({
   nudgeThreshold: number
   activeNudges: NudgeMessages
   webBudgetProbe?: WebToolBudgetProbe
-}) => {
-  const hadToolCallSteps = steps.some((s) => s.finishReason === 'tool-calls')
-  const citationSystem =
-    profile?.citationReinforcementEnabled === 1 && hadToolCallSteps
-      ? currentSystemPrompt + (profile.citationReinforcementPrompt ?? '')
-      : undefined
+}
 
-  if (isFinalStep(steps.length, maxSteps)) {
-    return {
-      system: citationSystem,
-      activeTools: [],
-      messages: [...messages, { role: 'user' as const, content: activeNudges.finalStep }],
-    }
+type NudgeOverrides<TMessage> = {
+  system?: string
+  toolChoice?: 'none'
+  messages?: (TMessage | { role: 'user'; content: string })[]
+}
+
+type StepOverrides<TMessage> = NudgeOverrides<TMessage> & { activeTools: string[] }
+
+/** The system prompt with citation reinforcement appended, when the profile enables it and tools ran. */
+const citationSystemFor = ({
+  steps,
+  profile,
+  currentSystemPrompt,
+}: Pick<StepOverrideParams<unknown>, 'steps' | 'profile' | 'currentSystemPrompt'>): string | undefined => {
+  if (profile?.citationReinforcementEnabled !== 1 || !steps.some((s) => s.finishReason === 'tool-calls')) {
+    return undefined
   }
+  return currentSystemPrompt + (profile.citationReinforcementPrompt ?? '')
+}
+
+/** Nudge and system-prompt overrides for a step before the final one, or undefined when none apply. */
+const buildNudgeOverrides = <TMessage>(params: StepOverrideParams<TMessage>): NudgeOverrides<TMessage> | undefined => {
+  const { steps, messages, nudgeThreshold, activeNudges, webBudgetProbe } = params
+  const citationSystem = citationSystemFor(params)
 
   if (webBudgetProbe?.isExhausted && webBudgetProbe.exhaustedAttempts > 0) {
     return {
       system: citationSystem,
-      toolChoice: 'none' as const,
-      messages: [...messages, { role: 'user' as const, content: activeNudges.webBudget }],
+      toolChoice: 'none',
+      messages: [...messages, { role: 'user', content: activeNudges.webBudget }],
     }
   }
 
   if (shouldShowPreventiveNudge(steps, nudgeThreshold)) {
     return {
       system: citationSystem,
-      messages: [...messages, { role: 'user' as const, content: activeNudges.preventive }],
+      messages: [...messages, { role: 'user', content: activeNudges.preventive }],
     }
   }
 
   if (citationSystem) {
     return { system: citationSystem }
   }
+}
+
+/**
+ * Compute the prepareStep result for a single step of the agentic loop.
+ *
+ * Owns `activeTools`: the given set on every step except the final one, which
+ * disables every tool so the model answers instead of ending on a tool call.
+ */
+export const buildStepOverrides = <TMessage>({
+  activeTools,
+  ...params
+}: StepOverrideParams<TMessage> & { activeTools: string[] }): StepOverrides<TMessage> => {
+  if (isFinalStep(params.steps.length, params.maxSteps)) {
+    return {
+      system: citationSystemFor(params),
+      activeTools: [],
+      messages: [...params.messages, { role: 'user', content: params.activeNudges.finalStep }],
+    }
+  }
+  return { activeTools, ...buildNudgeOverrides(params) }
 }
 
 /** Default inference config applied when no profile override exists */

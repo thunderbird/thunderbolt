@@ -11,10 +11,19 @@ import {
   loadedToolNamesFromHistory,
   resolveToolNames,
   selectActiveToolNames,
+  selectStepActiveToolNames,
 } from './load-tools-tool'
 
 const connectionToolNames = new Set(['notion_search', 'notion_fetch', 'linear_list_issues'])
 const toolCallOptions: ToolCallOptions = { toolCallId: 'load-call', messages: [] }
+
+/** An assistant message holding one call to `toolName` in the given state. */
+const toolMessage = (toolName: string, state = 'output-available'): ThunderboltUIMessage =>
+  ({
+    id: `a-${toolName}-${state}`,
+    role: 'assistant',
+    parts: [{ type: `tool-${toolName}`, toolCallId: 'call', state, input: {} }],
+  }) as ThunderboltUIMessage
 
 /** An assistant message holding one `load_tools` part in the given state. */
 const loadMessage = (names: unknown, state = 'output-available'): ThunderboltUIMessage =>
@@ -53,7 +62,9 @@ describe('createLoadToolsTool', () => {
   it('throws when no name matches', async () => {
     const loadTools = createLoadToolsTool(connectionToolNames)
 
-    expect(loadTools.execute?.({ names: ['nope'] }, toolCallOptions)).rejects.toThrow('No connection tools match: nope')
+    await expect(loadTools.execute?.({ names: ['nope'] }, toolCallOptions)).rejects.toThrow(
+      'No connection tools match: nope',
+    )
   })
 })
 
@@ -77,6 +88,17 @@ describe('loadedToolNamesFromHistory', () => {
   it('drops tools whose connection is gone', () => {
     expect(loadedToolNamesFromHistory([loadMessage(['github_search'])], connectionToolNames)).toEqual([])
   })
+
+  it('counts connection tools the chat already called, for chats that predate load_tools', () => {
+    const messages = [
+      toolMessage('notion_fetch'),
+      toolMessage('linear_list_issues', 'output-error'),
+      toolMessage('search'),
+      loadMessage(['notion_fetch']),
+    ]
+
+    expect(loadedToolNamesFromHistory(messages, connectionToolNames)).toEqual(['notion_fetch'])
+  })
 })
 
 describe('loadedToolNamesFromCalls', () => {
@@ -99,5 +121,28 @@ describe('selectActiveToolNames', () => {
       'load_tools',
       'notion_fetch',
     ])
+  })
+})
+
+describe('selectStepActiveToolNames', () => {
+  const all = ['search', 'load_tools', 'notion_search', 'notion_fetch', 'linear_list_issues']
+  const loadStep = (names: string[]) => ({ toolResults: [{ toolName: 'load_tools', input: { names } }] })
+
+  it('starts with connection tools inactive', () => {
+    expect(selectStepActiveToolNames(all, connectionToolNames, [], [])).toEqual(['search', 'load_tools'])
+  })
+
+  it('activates tools after a load_tools step', () => {
+    expect(selectStepActiveToolNames(all, connectionToolNames, [], [loadStep(['notion_fetch'])])).toEqual([
+      'search',
+      'load_tools',
+      'notion_fetch',
+    ])
+  })
+
+  it('keeps tools loaded earlier in the chat', () => {
+    expect(
+      selectStepActiveToolNames(all, connectionToolNames, ['linear_list_issues'], [loadStep(['notion_search'])]),
+    ).toEqual(['search', 'load_tools', 'notion_search', 'linear_list_issues'])
   })
 })

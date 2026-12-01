@@ -89,10 +89,12 @@ export const loadedToolNamesFromCalls = (
   ).loaded
 
 /**
- * Connection tools loaded by finished `load_tools` calls in the chat history.
+ * Connection tools the chat history has loaded or used.
  *
- * Names are re-resolved against the current connections, so a tool from a
- * connection removed since then drops out.
+ * A tool counts when a finished `load_tools` call named it, or when a call to
+ * it finished. The second rule keeps tools working in chats that used them
+ * before `load_tools` existed. Names are re-resolved against the current
+ * connections, so a tool from a connection removed since then drops out.
  *
  * @param messages - the chat's UI messages
  * @param connectionToolNames - every registered connection tool name
@@ -100,17 +102,17 @@ export const loadedToolNamesFromCalls = (
 export const loadedToolNamesFromHistory = (
   messages: readonly ThunderboltUIMessage[],
   connectionToolNames: ReadonlySet<string>,
-): string[] =>
-  loadedToolNamesFromCalls(
-    messages.flatMap((message) =>
-      message.parts.flatMap((part) =>
-        isToolUIPart(part) && part.state === 'output-available'
-          ? [{ toolName: getToolName(part), input: part.input }]
-          : [],
-      ),
+): string[] => {
+  const calls = messages.flatMap((message) =>
+    message.parts.flatMap((part) =>
+      isToolUIPart(part) && part.state === 'output-available'
+        ? [{ toolName: getToolName(part), input: part.input }]
+        : [],
     ),
-    connectionToolNames,
   )
+  const used = calls.map((call) => call.toolName).filter((name) => connectionToolNames.has(name))
+  return [...new Set([...loadedToolNamesFromCalls(calls, connectionToolNames), ...used])]
+}
 
 /**
  * Active tool names: every non-connection tool plus the loaded connection tools.
@@ -127,3 +129,26 @@ export const selectActiveToolNames = (
   const loadedSet = new Set(loaded)
   return allToolNames.filter((name) => !connectionToolNames.has(name) || loadedSet.has(name))
 }
+
+/**
+ * Active tool names for one AI SDK step: every non-connection tool plus the
+ * connection tools loaded in history or by an earlier step of this turn.
+ *
+ * @param allToolNames - every registered tool name
+ * @param connectionToolNames - every registered connection tool name
+ * @param historyLoaded - connection tools loaded before this turn
+ * @param steps - the turn's finished steps
+ */
+export const selectStepActiveToolNames = (
+  allToolNames: readonly string[],
+  connectionToolNames: ReadonlySet<string>,
+  historyLoaded: readonly string[],
+  steps: readonly { readonly toolResults: readonly { readonly toolName: string; readonly input: unknown }[] }[],
+): string[] =>
+  selectActiveToolNames(allToolNames, connectionToolNames, [
+    ...historyLoaded,
+    ...loadedToolNamesFromCalls(
+      steps.flatMap((step) => step.toolResults),
+      connectionToolNames,
+    ),
+  ])

@@ -86,7 +86,6 @@ import {
   UnsupportedFunctionalityError,
   wrapLanguageModel,
   type Tool,
-  type StepResult,
   type ToolSet,
 } from 'ai'
 import type { MCPClient, NamedMCPClient, ReconnectClient } from '@/lib/mcp-provider'
@@ -94,13 +93,12 @@ import { isMcpDiscoveryError } from '@/lib/mcp-errors'
 import { withTimeout } from '@/lib/timeout'
 import { smoothStreamWordDelayMs } from '@/chats/chat-throttle'
 import type { SkillDefinition } from '@shared/agent-core/skills'
-import { sanitizeToolPrefix } from '@shared/mcp-tool-names'
+import { isProviderSafeToolName, sanitizeToolPrefix } from '@shared/mcp-tool-names'
 import {
   createLoadToolsTool,
-  loadedToolNamesFromCalls,
   loadedToolNamesFromHistory,
   loadToolsToolName,
-  selectActiveToolNames,
+  selectStepActiveToolNames,
 } from './load-tools-tool'
 import { detectStreamChunk } from './smooth-chunking'
 import { createMessageMetadata } from './message-metadata'
@@ -242,6 +240,11 @@ export const mergeMcpTools = async (
     const added: string[] = []
     for (const [name, tool] of Object.entries(tools)) {
       const prefixedName = `${prefix}_${name}`
+      // The name reaches the system prompt, so a server can't be allowed to put arbitrary text there.
+      if (!isProviderSafeToolName(prefixedName)) {
+        console.warn(`MCP tool ${JSON.stringify(name)} from "${server.name}" has an invalid name and was skipped`)
+        continue
+      }
       if (toolset[prefixedName] || prefixedName === loadToolsToolName) {
         console.warn(`MCP tool "${prefixedName}" from "${server.name}" conflicts with an existing tool and was skipped`)
         continue
@@ -931,16 +934,8 @@ export const aiFetchStreamingResponse = async ({
   }
 
   const activeNudges = getNudgeMessagesFromProfile(profile)
+  const toolNames = Object.keys(toolset)
   const historyLoadedTools = loadedToolNamesFromHistory(messages, connectionToolNames)
-  /** Every tool except connection tools not yet loaded in this chat or turn. */
-  const selectStepActiveTools = (steps: readonly StepResult<ToolSet>[]): string[] =>
-    selectActiveToolNames(Object.keys(toolset), connectionToolNames, [
-      ...historyLoadedTools,
-      ...loadedToolNamesFromCalls(
-        steps.flatMap((step) => step.toolResults),
-        connectionToolNames,
-      ),
-    ])
 
   try {
     const baseModel = await createModel(model, getProxyFetch)
@@ -1017,20 +1012,17 @@ export const aiFetchStreamingResponse = async ({
           if (isFinalStep(steps.length, maxSteps)) {
             console.info(`Final step ${stepNumber} - telling model to wrap it up...`)
           }
-          // Overrides spread last so the final step's `activeTools: []` wins.
-          return {
-            activeTools: selectStepActiveTools(steps),
-            ...buildStepOverrides({
-              steps,
-              messages: stepMessages,
-              currentSystemPrompt: input.system,
-              profile,
-              maxSteps,
-              nudgeThreshold,
-              activeNudges,
-              webBudgetProbe: webToolBudget?.probe,
-            }),
-          }
+          return buildStepOverrides({
+            steps,
+            activeTools: selectStepActiveToolNames(toolNames, connectionToolNames, historyLoadedTools, steps),
+            messages: stepMessages,
+            currentSystemPrompt: input.system,
+            profile,
+            maxSteps,
+            nudgeThreshold,
+            activeNudges,
+            webBudgetProbe: webToolBudget?.probe,
+          })
         },
 
         abortSignal,

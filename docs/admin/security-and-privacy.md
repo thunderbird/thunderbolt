@@ -101,8 +101,8 @@ request.
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | Model providers the user adds                              | The prompt, conversation history, and attachments, plus the user's own API key. With Use Cloud Proxy off (the desktop/mobile default), providers get requests directly from the device and see its IP address                                                           | Point users at a local model server instead                                                                                                     |
 | Tool servers and external agents the user adds             | An MCP server gets the arguments of each tool call; an external agent gets the conversation it answers. Both get the user's own credential. With Use Cloud Proxy off (the desktop/mobile default), servers get requests directly from the device and see its IP address | `ALLOW_CUSTOM_AGENTS=false` hides the add-agent control; it is not enforced server-side. MCP servers have no equivalent switch                  |
-| Managed models you configure                               | Depends on the tier, see below                                                                                                                                                                                                                                          | Leave the provider keys unset                                                                                                                   |
-| Exa (web search, page fetch)                               | The search query, and the URL of any page the model reads                                                                                                                                                                                                               | Leave `EXA_API_KEY` unset and neither tool can call out. A user can also switch the **Thunderbolt** connection off under Settings → Connections |
+| Managed models you configure                               | Depends on the tier, see below                                                                                                                                                                                                                                          | Turn the connection off under **Admin → Connections**, or never set the key. Once a key was imported, unsetting it changes nothing             |
+| Exa (web search, page fetch)                               | The search query, and the URL of any page the model reads                                                                                                                                                                                                               | Turn the Exa connection off under **Admin → Connections**, or never set `EXA_API_KEY`. A user can also switch the **Thunderbolt** connection off under Settings → Connections |
 | Open-Meteo                                                 | A place name or coordinates, for location search and weather                                                                                                                                                                                                            | Not separately configurable today                                                                                                               |
 | Resend                                                     | The recipient address for sign-in codes                                                                                                                                                                                                                                 | Leave `RESEND_API_KEY` unset, which also disables email sign-in                                                                                 |
 | PostHog                                                    | Product analytics, never prompt or response content                                                                                                                                                                                                                     | Leave `POSTHOG_API_KEY` unset                                                                                                                   |
@@ -145,10 +145,10 @@ a link a user pastes or a model returns becomes a request from your infrastructu
 "Managed" means your deployment holds the provider key and any signed-in user can chat without
 configuring anything. There are two tiers.
 
-| Tier         | Enabled by          | What your server sees                                                                            |
-| ------------ | ------------------- | ------------------------------------------------------------------------------------------------ |
-| Direct       | `ANTHROPIC_API_KEY` | The full request and the response stream                                                         |
-| Confidential | `TINFOIL_API_KEY`   | Neither. The device encrypts the request for a verified enclave and your server relays the bytes |
+| Tier         | Enabled by                                     | What your server sees                                                                            |
+| ------------ | ---------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Direct       | The Anthropic connection (`ANTHROPIC_API_KEY`) | The full request and the response stream                                                         |
+| Confidential | The Tinfoil connection (`TINFOIL_API_KEY`)     | Neither. The device encrypts the request for a verified enclave and your server relays the bytes |
 
 An **enclave** is a hardware-isolated environment the model runs inside. Before sending anything,
 the device checks the enclave's attestation, a signed statement of exactly which software is running
@@ -156,7 +156,8 @@ there, and encrypts the request so that only that enclave can open it. Your serv
 can open the payload.
 
 The default shipped model is a confidential one, so a deployment that sets only `TINFOIL_API_KEY`
-runs entirely on that tier. On the confidential tier your server still records the account, the
+runs entirely on that tier. An admin can turn either connection off under **Admin → Connections**, and
+each built-in model off under **Admin → Models**. On the confidential tier your server still records the account, the
 model, timing, HTTP status, and token counts. Those counts come back from the device, because only
 the device can read the response, so a modified client can under-report its own usage. It cannot
 charge another account or invent a price, because your server fixes the account, the model, and the
@@ -166,6 +167,24 @@ Chat turns on both tiers are metered against rolling per-user spend caps, and a 
 configured price is refused rather than served for free. Voice transcription and speech run over the
 same confidential route but are not metered or charged against those caps. See
 [spending limits](../self-hosting/configuration.md#spending-limits).
+
+### Stored provider keys
+
+The provider keys in the environment are imported once into the database at startup, and from then
+on they live there, beside any key an admin enters for an organization connection or MCP server.
+
+- **Plaintext.** Keys are stored unencrypted in the `org_secret` table, so database backups hold them in
+  plaintext too. Protect backups as you protect the environment that held the keys.
+- **Shown as "set".** The admin API never returns a key. It shows whether one is set and, from 12
+  characters, its last 4; a shorter key shows only that it is set. Audit events record only whether a
+  key changed, never its value or last 4.
+- **Sent only to its URL.** Each key is bound to the URL it was saved with and is sent nowhere else. A
+  URL change needs the key entered again.
+- **The Tinfoil exception.** The Tinfoil key is bound to the stored enclave URL, but the confidential
+  route also sends it to the enclave Tinfoil's router assigns a request, on a `tinfoil.sh` host over
+  HTTPS, as the keep-warm probe and the health check do. That is how the attested enclave is reached.
+- **Admin only.** Changing an imported key needs the admin role. Without `BOOTSTRAP_ADMIN_EMAILS` the
+  keys can't be changed until someone is an admin.
 
 ## Telemetry
 

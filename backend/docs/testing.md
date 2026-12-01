@@ -57,9 +57,10 @@ The shared singleton sits mid-`BEGIN`/`ROLLBACK` and serializes every test file 
 | `upstreamWsFactory`    | `globalThis.WebSocket` for the proxy's WS relay, keeping traffic in-process                       |
 | `proxyObservability`   | the Pino-backed recorder (proxy events deliberately skip PostHog)                                 |
 | `dnsLookup`            | `dns.promises.lookup` in the SSRF validator                                                       |
-| `searchExaClient`      | the Exa client the `/search` route resolves from `EXA_API_KEY`                                    |
+| `searchExaClient`      | the Exa client the `/search` route builds from the stored Exa connection                          |
+| `deploymentConnections` | the deployment connection reader over `database` (see `src/test-utils/deployment-connections.ts`) |
 
-`dnsLookup` and `searchExaClient` are injectable so tests never reach for `mock.module('node:dns')` or `mock.module('exa-js')`, which leak across files.
+`dnsLookup` and `searchExaClient` are injectable so tests never reach for `mock.module('node:dns')` or `mock.module('exa-js')`, which leak across files. Provider keys come from deployment connections, not the env: pass `connectionsFrom({ … })` as `deploymentConnections`, or seed a row with `seedDeploymentConnection` and let the default reader find it.
 
 Route creators take an options object rather than positional dependencies (see `createWaitlistRoutes` in [`src/waitlist/routes.ts`](../src/waitlist/routes.ts)).
 

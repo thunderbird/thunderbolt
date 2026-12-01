@@ -57,9 +57,10 @@ backend route; the pass-through, its SSRF guard and the attestation lifecycle ar
   (`isManagedChat`, [`tinfoil/routes.ts:355`](../../../backend/src/tinfoil/routes.ts)); `/audio/transcriptions` and
   `/audio/speech` are authenticated and rate-limited but consume no inference quota. They are the only other paths a
   `POST` may reach (`allowedPostPaths`), so a new voice endpoint needs adding there.
-- **No `TINFOIL_API_KEY` means no default engine**: the route answers
-  `503 Tinfoil provider not configured`, so a self-hosted deployment needs the experimental flag and
-  an OpenAI-compatible endpoint.
+- **No Tinfoil connection means no default engine**: with the deployment's Tinfoil connection
+  missing, off or keyless (it is read per request, so an admin's switch applies at once), the route
+  answers `503 Tinfoil provider not configured`, so a self-hosted deployment needs the experimental
+  flag and an OpenAI-compatible endpoint. The catalog model switches don't apply to audio.
 
 ### Custom OpenAI-compatible engine
 

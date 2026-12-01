@@ -46,7 +46,7 @@ Other distributions: [Tauri Linux prerequisites](https://v2.tauri.app/start/prer
    make doctor
    ```
 
-   `make doctor` generates `BETTER_AUTH_SECRET` if it's empty or still the placeholder. Add at least one provider key (e.g. `ANTHROPIC_API_KEY`); full list in [Configuration](../../self-hosting/configuration.md). Root `.env` is the Vite/Tauri frontend, `backend/.env` the API server.
+   `make doctor` generates `BETTER_AUTH_SECRET` if it's empty or still the placeholder. Add at least one provider key (e.g. `ANTHROPIC_API_KEY`); full list in [Configuration](../../self-hosting/configuration.md). The API imports provider keys into the database on its first start, so a later change to a key in `backend/.env` is ignored: change it under Admin → Connections, or reset the local database. Root `.env` is the Vite/Tauri frontend, `backend/.env` the API server.
 
 3. **Start Postgres + PowerSync.**
 

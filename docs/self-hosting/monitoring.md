@@ -96,13 +96,13 @@ curl -H "Authorization: Bearer $MONITORING_TOKEN" \
 | `timeout`        | No answer within 30 seconds.                                             |
 | `upstream-error` | The provider returned an error. Usually a bad or exhausted key.          |
 | `missing-price`  | The model has no price on record, so the server refuses requests for it. |
-| `not-configured` | No provider key is set on the server for that model.                     |
+| `not-configured` | The model's provider has no connection, or it is off or has no key.      |
 
 Each failure also reports which provider it went to, how long it took, how far it got, and the status the provider returned. Failure entries never contain the upstream response body or your credentials.
 
-The probe exercises only the models your deployment is configured to serve; models your users add themselves are not covered.
+The probe exercises only the models your deployment is configured to serve; models your users add themselves are not covered. A built-in model an admin switched off under **Admin → Models** is skipped, with or without `?model=`, and reads as healthy.
 
-> Without `?model=`, the probe walks the whole preconfigured catalog, a model with no key reports `not-configured`, and one failure fails the check. A server holding only one of `ANTHROPIC_API_KEY` and `TINFOIL_API_KEY` therefore stays red however healthy it is. Alert per model instead, on the ones you actually serve.
+> Without `?model=`, the probe walks the whole preconfigured catalog, a model whose connection is missing or off reports `not-configured`, and one failure fails the check. A server with only one of the Anthropic and Tinfoil connections therefore stays red however healthy it is, unless an admin switches the other provider's models off. Alert per model instead, on the ones you actually serve.
 
 ## What to alert on
 

@@ -10,6 +10,7 @@ import {
   integrationsSecretsTable,
   modelsSecretsTable,
   modelsTable,
+  orgDisabledCatalogModelsTable,
   settingsTable,
   providerConnectionsTable as connections,
   providerConnectionSecretsTable as secrets,
@@ -94,6 +95,12 @@ const selectModelsWithSecrets = (db: AnyDrizzleDatabase) =>
     .leftJoin(secrets, eq(connections.id, secrets.id))
 
 /**
+ * A model the org admin didn't turn off: every model but a built-in one (`is_system`) whose model is a switched-off
+ * catalog slug. A personal model with the same model string stays.
+ */
+const catalogModelAllowedCondition = sql`NOT (COALESCE(${modelsTable.isSystem}, 0) = 1 AND ${modelsTable.model} IN (SELECT ${orgDisabledCatalogModelsTable.id} FROM ${orgDisabledCatalogModelsTable}))`
+
+/**
  * Gets all models from the database (excluding soft-deleted)
  * Sorted with system models first, then alphabetically by name
  */
@@ -106,8 +113,20 @@ export const getAllModels = (db: AnyDrizzleDatabase) => {
 }
 
 /**
- * Gets all available (enabled) models from the database (excluding soft-deleted)
- * Sorted with system models first, then alphabetically by name
+ * The models the Preferences list shows: every live one but a built-in model the org turned off. Unlike
+ * `getAllModels`, which the add-model dedupe and onboarding read, so a hidden row is never added again.
+ */
+export const getVisibleModels = (db: AnyDrizzleDatabase) => {
+  const query = selectModelsWithSecrets(db)
+    .where(and(isNull(modelsTable.deletedAt), catalogModelAllowedCondition))
+    .orderBy(desc(modelsTable.isSystem), modelsTable.name)
+
+  return query as typeof query & DrizzleQueryWithPromise<Model>
+}
+
+/**
+ * Gets all available (enabled) models from the database (excluding soft-deleted), but a built-in model the org
+ * turned off. Sorted with system models first, then alphabetically by name
  */
 export const getAvailableModels = (db: AnyDrizzleDatabase) => {
   const query = selectModelsWithSecrets(db)
@@ -117,6 +136,7 @@ export const getAvailableModels = (db: AnyDrizzleDatabase) => {
         providerConnectionCondition,
         providerVisibilityCondition,
         isNull(modelsTable.deletedAt),
+        catalogModelAllowedCondition,
         usesLocalProviders() ? standaloneModelCondition : undefined,
       ),
     )
@@ -141,7 +161,9 @@ export const getModelReasoningEffortQuery = (db: AnyDrizzleDatabase, id: string)
 /**
  * Returns a Drizzle query for the currently selected model, falling back to system model.
  * Use with PowerSync's toCompilableQuery, or await the result to execute.
- * Returns the selected model if it exists and is enabled; otherwise the system model.
+ * Returns the selected model if it exists and is enabled; otherwise the system model. A built-in model the org
+ * turned off sorts last rather than being filtered out, so a row always comes back; the server refuses a send to
+ * it with a 404 the chat shows as an unavailable model.
  */
 export const getSelectedModelQuery = (db: AnyDrizzleDatabase) => {
   const standalone = usesLocalProviders()
@@ -163,6 +185,7 @@ export const getSelectedModelQuery = (db: AnyDrizzleDatabase) => {
       ),
     )
     .orderBy(
+      sql`CASE WHEN ${catalogModelAllowedCondition} THEN 0 ELSE 1 END`,
       ...(standalone
         ? [sql`CASE WHEN ${standaloneModelCondition} AND ${modelsTable.enabled} = 1 THEN 0 ELSE 1 END`]
         : []),

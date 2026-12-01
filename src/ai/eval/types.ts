@@ -32,7 +32,7 @@ export type NecessityCategory =
 /** A single evaluation scenario: one prompt tested against one model in one mode */
 export type EvalScenario = {
   id: string
-  /** A fixture-owned thread whose persisted privacy flags must precede harness setup. */
+  /** A fixture-owned thread whose row must be persisted before harness setup. */
   threadId?: string
   modelName: string
   engineName: EvalEngine

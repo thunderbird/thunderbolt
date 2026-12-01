@@ -47,7 +47,7 @@ export type PromptParams = {
    * builder only decides *where* it sits.
    */
   projectSection?: string | null
-  /** Bounded saved facts, included only when this public chat has memory enabled. */
+  /** Bounded saved facts, included only when memory is enabled. */
   memorySection?: string | null
   /**
    * Pre-rendered `# Mini App` section when an embedded app is open (see

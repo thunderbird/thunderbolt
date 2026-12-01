@@ -184,8 +184,8 @@ type ChatStoreActions = {
   setGetMcpClients(getMcpClients: () => NamedMCPClient[]): void
   setReconnectClient(reconnectClient: ReconnectClient): void
   /** Replace the model list and re-run `resolveSessionModel` for every chat,
-   *  so one held for want of a model that fits its private-chat lock takes the
-   *  first that does as soon as it exists. Called by hydration (including a
+   *  so one held for want of a usable model takes the first that becomes
+   *  available. Called by hydration (including a
    *  return to an existing session) and after adding a model. */
   setModels(models: Model[]): void
   setPendingPermission(id: string, permission: PendingPermission | null): void

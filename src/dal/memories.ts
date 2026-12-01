@@ -37,7 +37,7 @@ export class MemoryConflictError extends Error {
   }
 }
 
-/** Recheck consent and chat privacy at the transaction boundary, not just tool registration. */
+/** Recheck consent and the chat's existence at the transaction boundary, not just tool registration. */
 const assertMemoryAccess = async (db: AnyDrizzleDatabase, options: MemoryAccessOptions): Promise<void> => {
   options.signal?.throwIfAborted()
   if (options.requireEnabled || options.currentThreadId !== undefined) {
@@ -48,7 +48,7 @@ const assertMemoryAccess = async (db: AnyDrizzleDatabase, options: MemoryAccessO
   options.signal?.throwIfAborted()
 }
 
-/** Read the single synced document; agent reads require a live, public chat and current consent. */
+/** Read the single synced document; agent reads require a live chat and current consent. */
 export const getMemoryDocument = async (
   db: AnyDrizzleDatabase,
   options: MemoryAccessOptions = {},

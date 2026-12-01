@@ -77,7 +77,7 @@ export const createMemoryMcpAccess = (
     isAllowed,
     protectTool: (provider, tool) => ({
       ...tool,
-      description: `${tool.description ?? ''}\nSaved memory is available only in public chats with memory enabled. Request targeted results: outputs are bounded to 12 KiB each and 32 KiB per turn.`,
+      description: `${tool.description ?? ''}\nSaved memory is available only while memory is enabled. Request targeted results: outputs are bounded to 12 KiB each and 32 KiB per turn.`,
       execute: async (input, options) => {
         const signal = AbortSignal.any([identity, ...(options.abortSignal ? [options.abortSignal] : [])])
         await assertAllowed(provider, signal)

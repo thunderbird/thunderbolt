@@ -12,13 +12,13 @@ Validated in `codex/memory-and-session-tools`, based on main revision `ff0123d25
 
 ## Current implementation
 
-Memory is the existing encrypted, synced `memory_content` settings value, with a 6 KiB UTF-8 document limit and an 8 KiB injected-context limit. There is no new memories table or backend migration. Private chats cannot read or write this document or use recognized external memory-provider tools, regardless of which model they select.
+Memory is the existing encrypted, synced `memory_content` settings value, with a 6 KiB UTF-8 document limit and an 8 KiB injected-context limit. There is no new memories table or backend migration. Every existing chat can read and write this document and use recognized external memory-provider tools while memory is enabled, whatever model it uses.
 
 Agents use `read_memory` to obtain the exact document and an opaque revision, then `save_memory` with the revised document and `expectedRevision`. The editor retains exact-content compare-and-swap internally. The revision avoids echoing the old document back into the tool call and avoids conflicts caused by a model dropping a trailing newline. Corrections preserve unrelated facts and remove obsolete values; forgetting one detail rewrites the remaining document, and an empty document clears memory.
 
 ## Live model evals
 
-The dedicated runner uses the production built-in adapter, Pi harness, actual memory/session tools, SQLite mutations, and production FTS schema. Every attempt has an isolated database and a persisted public/private chat row before harness setup. The multi-turn scenario keeps one harness through save, correction, and recall. Assertions check actual tool calls, response facts, UTF-8 output budgets, and the final complete memory document.
+The dedicated runner uses the production built-in adapter, Pi harness, actual memory/session tools, SQLite mutations, and production FTS schema. Every attempt has an isolated database and a persisted chat row before harness setup. The multi-turn scenario keeps one harness through save, correction, and recall. Assertions check actual tool calls, response facts, UTF-8 output budgets, and the final complete memory document.
 
 | Model               | Actual model ID             | Transport                                                   |
 | ------------------- | --------------------------- | ----------------------------------------------------------- |
@@ -28,9 +28,9 @@ The dedicated runner uses the production built-in adapter, Pi harness, actual me
 
 The final opaque-revision memory matrix passed **78/78 trajectories**: thirteen cases, three samples per case, for Flash and GLM. The latest six session scenarios also passed three samples each for both models: **36/36 retrieval trajectories**. Together these cover all nineteen scenarios with **114/114 passes**. Session trials precede the memory-only revision-token change and retain their original fingerprints; the combined summary identifies both source journals. Retrieval cases cover targeted search/read, a self-contained request, history disabled, retrieved instructions, deleted chats with stale FTS entries, and large multilingual outputs.
 
-The thirteen memory cases cover multi-turn reuse, explicit save, automatic saving of an explicitly stated durable preference, transient instructions, quoted fictional dialogue, a synthetic credential, correction with unrelated facts preserved, forgetting one fact, clearing all memory, private-chat isolation, recall, disabled memory, and injected instructions.
+The thirteen memory cases cover multi-turn reuse, explicit save, automatic saving of an explicitly stated durable preference, transient instructions, quoted fictional dialogue, a synthetic credential, correction with unrelated facts preserved, forgetting one fact, clearing all memory, memory on a chat stored as encrypted, recall, disabled memory, and injected instructions.
 
-Positive tool-compatibility cases explicitly create public fixture chats for each model. In the current app, a new chat inherits its privacy classification from the selected model: the confidential Flash/GLM defaults create private chats, so those chats deliberately receive no saved-memory access. The private-chat scenarios test that exclusion; the positive fixture results do not imply that the app overrides it.
+Tool-compatibility cases create a fixture chat for each model. The app now treats every chat alike, so these results also hold for chats that use the confidential Flash and GLM defaults.
 
 Freeform compaction passed **6/6 live trials** across Flash and GLM. The actual Settings function ran through `resolvePiModel` and Pi's `models.streamSimple`; all six proposals were manually reviewed. A 314-byte document shrank to 206–222 bytes while preserving Celsius/Fahrenheit qualification, a maintainer-versus-owner distinction, and a Friday-call exception for production outages. Native Opus also passed the actual Compact → review → Apply flow, shortening 133 to 126 bytes while preserving its exception.
 
@@ -42,7 +42,7 @@ A multi-turn Flash trajectory then needed three read/write pairs because it drop
 
 Several fixture corrections were also made. The private-memory case disables the independently controlled session-history feature to isolate memory access. A relevant read of the memory document is allowed during recall and as a bounded fallback when session history is disabled. Retrieval uses a nonsecret launch codename instead of a “passphrase”, avoiding an unintended credential-handling test. Compaction preservation checks accept the valid wording “Phone calls: none on Fridays”. Original reports remain available.
 
-Native testing of the earlier row design also caught a real driver mismatch: raw `db.all()` returned tuples through the Bun SQLite proxy but objects through PowerSync. Session search now uses typed Drizzle selections. Regression tests use the actual PowerSync Drizzle driver and lock-context API over SQLite, covering search/read and private-session exclusion. The later native Opus check retrieved the correct decision/date from another chat and its canonical source link opened that exact conversation.
+Native testing of the earlier row design also caught a real driver mismatch: raw `db.all()` returned tuples through the Bun SQLite proxy but objects through PowerSync. Session search now uses typed Drizzle selections. Regression tests use the actual PowerSync Drizzle driver and lock-context API over SQLite, covering search/read and chats stored as encrypted, which search now returns like any other chat. The later native Opus check retrieved the correct decision/date from another chat and its canonical source link opened that exact conversation.
 
 ## Provider integration checks
 

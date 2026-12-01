@@ -61,10 +61,14 @@ describe('OrgDeploymentPipelines', () => {
     expect(screen.queryByText('This deployment has no pipelines.')).not.toBeInTheDocument()
   })
 
-  it('marks only the pipeline ENABLED_AGENTS hides', async () => {
-    await renderPipelines(() => ({ body: { items: [hr, legal] } }))
+  it('marks only the pipeline ENABLED_AGENTS hides, with its switch off and locked even when turned on', async () => {
+    const hiddenOn = { ...legal, enabled: true }
+    await renderPipelines(() => ({ body: { items: [hr, hiddenOn] } }))
     const notes = screen.getAllByText(/Hidden by the deployment's/)
     expect(notes).toHaveLength(1)
     expect(notes[0].closest('li')).toHaveTextContent('Legal')
+    expect(screen.getByRole('switch', { name: 'Legal' })).not.toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Legal' })).toBeDisabled()
+    expect(screen.getByRole('switch', { name: 'HR Docs' })).toBeEnabled()
   })
 })

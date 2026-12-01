@@ -11,7 +11,8 @@ import { useOrgDeploymentPipelines } from './use-org-deployment-pipelines'
 
 /**
  * The Haystack connection's pipelines, one switch each, laid out as the built-in models' switches are.
- * Nothing renders until the list arrives, so no switch shows on before its state is known.
+ * Nothing renders until the list arrives, so no switch shows on before its state is known. A pipeline
+ * `ENABLED_AGENTS` hides has its switch off and locked.
  */
 export const OrgDeploymentPipelines = () => {
   const { list, toggle } = useOrgDeploymentPipelines()
@@ -46,10 +47,11 @@ export const OrgDeploymentPipelines = () => {
                     </p>
                   )}
                 </div>
+                {/* Members can't reach one ENABLED_AGENTS hides, whatever its switch says, so it reads off. */}
                 <Switch
                   id={`pipeline-${pipeline.id}`}
-                  checked={pipeline.enabled}
-                  disabled={toggle.isPending}
+                  checked={pipeline.enabled && pipeline.allowedByEnv}
+                  disabled={!pipeline.allowedByEnv || toggle.isPending}
                   onCheckedChange={(enabled) => toggle.mutate({ id: pipeline.id, enabled })}
                 />
               </li>

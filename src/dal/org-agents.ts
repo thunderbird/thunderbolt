@@ -39,6 +39,13 @@ export const orgRowToAgent = (row: OrgAgentRow): Agent => ({
 /** Whether `agent` is one the org gives the member: only those carry a category. */
 export const isOrgAgent = (agent: Pick<Agent, 'orgCategory'>) => agent.orgCategory !== undefined
 
+/**
+ * Whether `agent` is an org agent the deployment serves itself: a Haystack pipeline on this backend's socket.
+ * An admin's agent, and a deployment agent on a URL of its own, arrive as `remote-acp`.
+ */
+export const isDeploymentOrgAgent = (agent: Pick<Agent, 'orgCategory' | 'type'>) =>
+  isOrgAgent(agent) && agent.type === 'managed-acp'
+
 /** Live hook for the member's org agents, in visual order. */
 export const useOrgAgents = (): Agent[] => {
   const db = useDatabase()

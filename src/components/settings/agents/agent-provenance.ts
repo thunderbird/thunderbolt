@@ -4,7 +4,7 @@
 
 import type { I18n } from '@lingui/core'
 import { msg } from '@lingui/core/macro'
-import { isOrgAgent } from '@/dal/org-agents'
+import { isDeploymentOrgAgent, isOrgAgent } from '@/dal/org-agents'
 import type { Agent } from '@/types/acp'
 
 /**
@@ -36,6 +36,9 @@ export const agentProvenanceLine = (i18n: I18n, agent: Agent): string => {
     return i18n._(msg`Your agent · built into the app`)
   }
   const host = acpEndpointLabel(i18n, agent)
+  if (isDeploymentOrgAgent(agent)) {
+    return i18n._(msg`Deployment agent · ${host}`)
+  }
   if (isOrgAgent(agent)) {
     return i18n._(msg`Organization agent · ${host}`)
   }

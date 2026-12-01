@@ -34,7 +34,7 @@ import { Switch } from '@/components/ui/switch'
 import { useDatabase } from '@/contexts'
 import { getAllMcpServers } from '@/dal'
 import type { UpdateAgentPatch } from '@/dal/agents'
-import { isOrgAgent } from '@/dal/org-agents'
+import { isDeploymentOrgAgent, isOrgAgent } from '@/dal/org-agents'
 import { cn } from '@/lib/utils'
 import { useLibrarySkills } from '@/skills/use-skills'
 import type { Agent } from '@/types/acp'
@@ -279,7 +279,7 @@ const SystemBody = ({ agent }: { agent: Agent }) => {
           </p>
         </div>
         <p className="text-sm text-muted-foreground">
-          {isOrgAgent(agent) ? (
+          {isOrgAgent(agent) && !isDeploymentOrgAgent(agent) ? (
             <Trans>Managed by your organization</Trans>
           ) : (
             <Trans>Managed by your deployment — always available, no setup needed.</Trans>

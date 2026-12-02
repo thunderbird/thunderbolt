@@ -67,7 +67,8 @@ export const MemberFormPanel = ({ member, selfId, agents, onCancel, onDirtyChang
   const roleId = useId()
   const groupsId = useId()
   const form = useMemberFormState(member, selfId, { onDirtyChange, onSaved })
-  const agentsPreview = useAgentAccessPreview(agents, form.selectedGroups)
+  // Without access a member reaches no agent, whatever their groups.
+  const agentsPreview = useAgentAccessPreview(agents, member.access.allowed ? form.selectedGroups : [])
   const [confirmingSelfDemotion, setConfirmingSelfDemotion] = useState(false)
   const save = () => form.save.mutate(undefined, { onSettled: () => setConfirmingSelfDemotion(false) })
 

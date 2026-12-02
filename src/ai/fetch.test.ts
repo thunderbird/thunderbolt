@@ -38,6 +38,7 @@ import { eq } from 'drizzle-orm'
 import { clearAuthToken, getAuthToken, setAuthToken } from '@/lib/auth-token'
 import { fetch as baseFetch } from '@/lib/fetch'
 import type { MCPClient, NamedMCPClient } from '@/lib/mcp-provider'
+import { bindMcpClientEndpoint } from '@/lib/mcp-client-identity'
 import { appVersionUnsupported, resetAppVersionBlockedForTesting } from '@/lib/app-version-unsupported'
 import { createProxyFetch, type FetchFn } from '@/lib/proxy-fetch'
 import { loadSkillTokenInstructions, resolveSkillTokenInstructions } from '@/skills/resolve-skill-system-messages'
@@ -1437,6 +1438,30 @@ describe('prepareAiRequestConfig — web search availability', () => {
     expect(Object.keys((await prepare([newer, older])).mcpToolsMetadata ?? {})).toEqual(['older_recall'])
     // The older connection has no live client on this device, so the connected one serves the address.
     expect(Object.keys((await prepare([newer])).mcpToolsMetadata ?? {})).toEqual(['newer_recall'])
+  })
+
+  it('picks the connection by the address its client dials, not by its edited row URL', async () => {
+    await getDb().insert(chatThreadsTable).values({ id: 'current', isEncrypted: 0 })
+    const [selectedProvider, editedFrom] = memoryMcpProviders
+    const older = { ...named('older', async () => ({ recall: tool('older') })), url: selectedProvider.url }
+    const newer = { ...named('newer', async () => ({ recall: tool('newer') })), url: selectedProvider.url }
+    // The older row was edited to the selected address, but its live client still dials the previous one.
+    bindMcpClientEndpoint(older.client!, editedFrom.url)
+    bindMcpClientEndpoint(newer.client!, selectedProvider.url)
+    await getDb()
+      .insert(mcpServersTable)
+      .values([
+        { id: older.id, name: older.name, url: older.url, enabled: 1, createdAt: '2026-12-01 10:00:00' },
+        { id: newer.id, name: newer.name, url: newer.url, enabled: 1, createdAt: '2026-12-01 11:00:00' },
+      ])
+    await updateSettings(getDb(), { memory_enabled: true, memory_provider: memoryProviderForUrl(selectedProvider.url) })
+    const config = await prepareAiRequestConfig({
+      modelId,
+      httpClient,
+      chatThreadId: 'current',
+      mcpClients: [older, newer],
+    })
+    expect(Object.keys(config.mcpToolsMetadata ?? {})).toEqual(['newer_recall'])
   })
 
   it('discards a selected provider that changes while tool discovery is pending', async () => {

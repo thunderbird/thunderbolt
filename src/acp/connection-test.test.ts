@@ -136,7 +136,7 @@ describe('testAcpConnection', () => {
       ClientSideConnection: FakeConnection as never,
     })
 
-    expect(result).toEqual({ success: false, reason: 'failed', detail: 'agent refused handshake' })
+    expect(result).toEqual({ success: false, reason: 'failed' })
     expect(close).toHaveBeenCalledTimes(1)
   })
 
@@ -151,7 +151,7 @@ describe('testAcpConnection', () => {
       ClientSideConnection: class {} as never,
     })
 
-    expect(result).toEqual({ success: false, reason: 'unreachable', detail: 'Failed to fetch' })
+    expect(result).toEqual({ success: false, reason: 'unreachable' })
   })
 
   it('reports a timeout when initialize never resolves', async () => {
@@ -174,7 +174,7 @@ describe('testAcpConnection', () => {
     })
     await promise
 
-    expect(resolved).toEqual({ success: false, reason: 'timeout', detail: 'Connection timed out' })
+    expect(resolved).toEqual({ success: false, reason: 'timeout' })
     expect(close).toHaveBeenCalledTimes(1)
   })
 })

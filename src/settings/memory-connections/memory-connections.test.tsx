@@ -100,7 +100,14 @@ test('shows one card per address with the status of the connection it uses', asy
   await getDb()
     .insert(mcpServersTable)
     .values([
-      { id: 'older', name: 'Older notes', url, type: 'http', enabled: 1, createdAt: '2026-12-01 10:00:00' },
+      {
+        id: 'older',
+        name: 'Older notes',
+        url: url.replace(/\/$/, ''),
+        type: 'http',
+        enabled: 1,
+        createdAt: '2026-12-01 10:00:00',
+      },
       { id: 'newer', name: 'Newer notes', url, type: 'http', enabled: 1, createdAt: '2026-12-01 11:00:00' },
     ])
   const connected: MCPClient = { tools: async () => ({}), close: () => {} }
@@ -151,4 +158,19 @@ test('reports a provider chosen on another device that has no connection here', 
   expect(screen.getByRole('status')).toHaveTextContent(
     'The selected provider is not connected on this device. Add it with + to use memory here.',
   )
+})
+
+test('shows a connection saved without the trailing slash as the selected provider', async () => {
+  await createMcpServer(getDb(), { id: 'mem0', name: 'Mem0', url: 'https://mcp.mem0.ai/mcp', type: 'http', enabled: 1 })
+  renderWithReactivity(
+    <MemoryConnections
+      selectedProvider="mcp:https://mcp.mem0.ai/mcp/"
+      onSelect={() => {}}
+      builtinMemory={builtinMemory}
+    />,
+    { tables: ['mcp_servers'], wrapper: Wrapper },
+  )
+  await waitForElement(() => screen.queryByText('Mem0'))
+  expect(screen.getByRole('radio', { name: 'Mem0' })).toBeChecked()
+  expect(screen.queryByText(/not connected on this device/)).toBeNull()
 })

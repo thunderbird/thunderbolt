@@ -8,6 +8,19 @@
  */
 export const memoryProviderForUrl = (url: string): string => `mcp:${url}`
 
+// One slash at the end of the path goes; a slash inside a query or fragment is part of the address.
+const withoutPathSlash = (address: string) => address.replace(/^([^?#]*?)\/?([?#]|$)/, '$1$2')
+
+/**
+ * Whether two saved addresses name the same connection: equal once one trailing slash on the path is dropped,
+ * the rule the add-connection form uses to reuse a connection.
+ */
+export const sameMemoryAddress = (a: string, b: string): boolean => withoutPathSlash(a) === withoutPathSlash(b)
+
+/** Whether the synced choice picks Built-in (no `url`) or the provider saved at `url`. */
+export const isSelectedMemoryProvider = (selection: string, url?: string): boolean =>
+  url === undefined ? selection === 'builtin' : sameMemoryAddress(selection, memoryProviderForUrl(url))
+
 type MemoryConnection = { id: string; createdAt: string | null; enabled: boolean; connected: boolean }
 
 /**

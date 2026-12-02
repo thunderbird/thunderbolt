@@ -7,7 +7,7 @@ import { getSettings } from '@/dal/settings'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { chatThreadsTable, mcpServersTable } from '@/db/tables'
 import { getMemoryMcpProvider } from './providers'
-import { memoryProviderForUrl, pickMemoryConnection } from './selection'
+import { isSelectedMemoryProvider, pickMemoryConnection, sameMemoryAddress } from './selection'
 
 export type MemoryProviderTarget = { id: string; url: string }
 
@@ -25,13 +25,28 @@ export const getSelectedMemoryConnectionId = async (
     return undefined
   }
   const url = selection.slice('mcp:'.length)
-  const rows = await db
-    .select({ id: mcpServersTable.id, enabled: mcpServersTable.enabled, createdAt: mcpServersTable.createdAt })
+  const servers = await db
+    .select({
+      id: mcpServersTable.id,
+      url: mcpServersTable.url,
+      enabled: mcpServersTable.enabled,
+      createdAt: mcpServersTable.createdAt,
+    })
     .from(mcpServersTable)
-    .where(and(eq(mcpServersTable.url, url), isNull(mcpServersTable.deletedAt)))
-  const connected = (id: string) => liveClients.some((live) => live.id === id && live.url === url)
-  return pickMemoryConnection(rows.map((row) => ({ ...row, enabled: row.enabled === 1, connected: connected(row.id) })))
-    ?.id
+    .where(isNull(mcpServersTable.deletedAt))
+  const rows = servers.flatMap(({ url: rowUrl, ...row }) =>
+    rowUrl && sameMemoryAddress(rowUrl, url)
+      ? [
+          {
+            ...row,
+            enabled: row.enabled === 1,
+            // Exact: the execution recheck rejects a client dialed at any other spelling of the address.
+            connected: liveClients.some((live) => live.id === row.id && live.url === rowUrl),
+          },
+        ]
+      : [],
+  )
+  return pickMemoryConnection(rows)?.id
 }
 
 /** Saved memory belongs to existing chats with current user consent. */
@@ -47,7 +62,7 @@ export const canUseSavedMemory = async (
     memory_enabled: false,
     memory_provider: 'builtin',
   })
-  if (!memoryEnabled || memoryProvider !== (provider ? memoryProviderForUrl(provider.url) : 'builtin')) {
+  if (!memoryEnabled || !isSelectedMemoryProvider(memoryProvider, provider?.url)) {
     return false
   }
   if (provider) {

@@ -9,7 +9,7 @@ import { useDatabase } from '@/contexts'
 import { getRemoteMcpServers } from '@/dal'
 import { useMCP } from '@/lib/mcp-provider'
 import { getMemoryMcpProvider } from '@/memory/providers'
-import { pickMemoryConnection } from '@/memory/selection'
+import { pickMemoryConnection, sameMemoryAddress } from '@/memory/selection'
 
 /** Read shared connection records without creating a second MCP sync owner. */
 export const useMemoryConnectionsState = () => {
@@ -38,7 +38,9 @@ export const useMemoryConnectionsState = () => {
     ]
   })
   // One card per address, showing the connection the chat uses for it.
-  const connections = rows.filter((row) => row === pickMemoryConnection(rows.filter(({ url }) => url === row.url)))
+  const connections = rows.filter(
+    (row) => row === pickMemoryConnection(rows.filter(({ url }) => sameMemoryAddress(url, row.url))),
+  )
   return {
     connections,
     isLoading,

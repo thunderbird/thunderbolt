@@ -7,7 +7,7 @@ import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { getIdentitySignal } from '@/lib/identity-lifetime'
 import { createSessionHistoryBudget, sessionHistoryLimits, utf8Bytes } from '@/session-history/limits'
 import { canUseSavedMemory, type MemoryProviderTarget } from './access'
-import { memoryProviderForUrl } from './selection'
+import { isSelectedMemoryProvider } from './selection'
 
 export type MemoryMcpAccess = {
   isAllowed: (provider?: MemoryProviderTarget) => Promise<boolean>
@@ -39,7 +39,7 @@ export const createMemoryMcpAccess = (
   }
   const isAllowed = async (provider?: MemoryProviderTarget) =>
     // A live selection change can narrow this request, never mix two providers in one context.
-    providerSelection === (provider ? memoryProviderForUrl(provider.url) : 'builtin') &&
+    isSelectedMemoryProvider(providerSelection, provider?.url) &&
     (!provider || provider.id === connectionId) &&
     !identity.aborted &&
     (await canUseSavedMemory(db, currentThreadId, provider))

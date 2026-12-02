@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it } from 'bun:test'
-import { memoryProviderForUrl, pickMemoryConnection } from './selection'
+import { isSelectedMemoryProvider, memoryProviderForUrl, pickMemoryConnection, sameMemoryAddress } from './selection'
 
 const connection = (id: string, createdAt: string, enabled = true, connected = false) => ({
   id,
@@ -17,6 +17,28 @@ describe('memory provider selection', () => {
     expect(memoryProviderForUrl('https://api.hindsight.vectorize.io/mcp/bank/')).toBe(
       'mcp:https://api.hindsight.vectorize.io/mcp/bank/',
     )
+  })
+
+  it('treats addresses that differ by one trailing slash as the same', () => {
+    expect(sameMemoryAddress('https://mcp.mem0.ai/mcp', 'https://mcp.mem0.ai/mcp/')).toBe(true)
+    expect(sameMemoryAddress('mcp:https://mcp.mem0.ai/mcp/', memoryProviderForUrl('https://mcp.mem0.ai/mcp'))).toBe(
+      true,
+    )
+    expect(sameMemoryAddress('https://mcp.mem0.ai/mcp', 'https://mcp.mem0.ai/other')).toBe(false)
+    expect(
+      sameMemoryAddress('https://api.hindsight.vectorize.io/mcp/a/', 'https://api.hindsight.vectorize.io/mcp/b/'),
+    ).toBe(false)
+    expect(sameMemoryAddress('builtin', 'mcp:https://mcp.mem0.ai/mcp/')).toBe(false)
+    // Only the path slash is dropped; a slash inside a query is part of the address.
+    expect(sameMemoryAddress('https://x.example/mcp/?a=1', 'https://x.example/mcp?a=1')).toBe(true)
+    expect(sameMemoryAddress('https://x.example/mcp?scope=work', 'https://x.example/mcp?scope=work/')).toBe(false)
+  })
+
+  it('reads only the exact `builtin` value as Built-in', () => {
+    expect(isSelectedMemoryProvider('builtin')).toBe(true)
+    expect(isSelectedMemoryProvider('builtin/')).toBe(false)
+    expect(isSelectedMemoryProvider('mcp:https://mcp.mem0.ai/mcp/', 'https://mcp.mem0.ai/mcp')).toBe(true)
+    expect(isSelectedMemoryProvider('builtin', 'https://mcp.mem0.ai/mcp')).toBe(false)
   })
 
   it('picks the oldest enabled and connected connection, else the oldest', () => {

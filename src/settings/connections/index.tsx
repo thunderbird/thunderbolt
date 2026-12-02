@@ -9,6 +9,7 @@ import { Navigate, useLocation } from 'react-router'
 import { v7 as uuidv7 } from 'uuid'
 import { createMcpServer, getRemoteMcpServers, enableMcpServerIfCurrent } from '@/dal/mcp-servers'
 import { memoryMcpProviders } from '@/memory/providers'
+import { sameMemoryAddress } from '@/memory/selection'
 import { MemoryProviderLogo } from '@/components/memory-provider-logo'
 import { MemoryProviderForm } from '@/settings/memory-connections/memory-provider-form'
 import { useAsyncAttempt } from '@/hooks/use-async-attempt'
@@ -419,9 +420,7 @@ const ConnectionsPage = ({
                 if (!attempt.isCurrent() || identity.aborted) {
                   return
                 }
-                const existing = currentServers.find(
-                  (server) => server.url?.replace(/\/$/, '') === url.replace(/\/$/, ''),
-                )
+                const existing = currentServers.find((server) => server.url && sameMemoryAddress(server.url, url))
                 if (existing) {
                   dispatch({ type: 'SELECTION_CHANGED', selection: { kind: 'server', id: existing.id } })
                   if (existing.enabled !== 1 && !(await handleEnableConnection(existing))) {

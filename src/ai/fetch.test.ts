@@ -1422,13 +1422,14 @@ describe('prepareAiRequestConfig — web search availability', () => {
   it('gives the model one toolset when this device holds two connections with the selected address', async () => {
     await getDb().insert(chatThreadsTable).values({ id: 'current', isEncrypted: 0 })
     const url = memoryMcpProviders[0].url
-    const older = { ...named('older', async () => ({ recall: tool('older') })), url }
+    // The two rows spell the same address with and without the trailing slash.
+    const older = { ...named('older', async () => ({ recall: tool('older') })), url: `${url}/` }
     const newer = { ...named('newer', async () => ({ recall: tool('newer') })), url }
     await getDb()
       .insert(mcpServersTable)
       .values([
-        { id: older.id, name: older.name, url, enabled: 1, createdAt: '2026-12-01 10:00:00' },
-        { id: newer.id, name: newer.name, url, enabled: 1, createdAt: '2026-12-01 11:00:00' },
+        { id: older.id, name: older.name, url: older.url, enabled: 1, createdAt: '2026-12-01 10:00:00' },
+        { id: newer.id, name: newer.name, url: newer.url, enabled: 1, createdAt: '2026-12-01 11:00:00' },
       ])
     await updateSettings(getDb(), { memory_enabled: true, memory_provider: memoryProviderForUrl(url) })
     const prepare = (mcpClients: NamedMCPClient[]) =>

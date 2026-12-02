@@ -4,7 +4,7 @@
 
 import { Trans, useLingui } from '@lingui/react/macro'
 import { Plus } from 'lucide-react'
-import { memoryProviderForUrl } from '@/memory/selection'
+import { isSelectedMemoryProvider, memoryProviderForUrl } from '@/memory/selection'
 import { MemoryProviderLogo } from '@/components/memory-provider-logo'
 import { Button } from '@/components/ui/button'
 import { MemoryProviderOption } from './memory-provider-option'
@@ -27,7 +27,7 @@ export const MemoryConnections = ({
 }: MemoryConnectionsProps) => {
   const { t } = useLingui()
   const state = useMemoryConnectionsState()
-  const selectedConnection = state.connections.find(({ url }) => memoryProviderForUrl(url) === selectedProvider)
+  const selectedConnection = state.connections.find(({ url }) => isSelectedMemoryProvider(selectedProvider, url))
   return (
     <section className="flex flex-col gap-4" aria-labelledby="memory-provider-heading">
       <div className="flex items-center justify-between gap-3">
@@ -65,7 +65,7 @@ export const MemoryConnections = ({
             name={server.name}
             subtitle={!server.enabled ? t`Disabled` : server.connected ? t`Connected` : t`Not connected`}
             icon={<MemoryProviderLogo provider={server.providerId} />}
-            selected={selectedProvider === memoryProviderForUrl(server.url)}
+            selected={isSelectedMemoryProvider(selectedProvider, server.url)}
             disabled={disabled}
             onSelect={onSelect}
             onManage={() => state.manage(server.id)}

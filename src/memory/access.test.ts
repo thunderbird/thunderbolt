@@ -130,4 +130,34 @@ describe('saved memory access', () => {
     expect(await pick(memoryProviderForUrl('https://mcp.mem0.ai/mcp/'), ['newer'])).toBeUndefined()
     expect(await pick('builtin', ['newer'])).toBeUndefined()
   })
+
+  it('matches a connection saved with or without the trailing slash of the selected address', async () => {
+    const db = getDb()
+    await db.insert(mcpServersTable).values({ id: 'mem0', name: 'Mem0', url: 'https://mcp.mem0.ai/mcp', enabled: 1 })
+    const live = [{ id: 'mem0', url: 'https://mcp.mem0.ai/mcp' }]
+    expect(await getSelectedMemoryConnectionId(db, 'mcp:https://mcp.mem0.ai/mcp/', live)).toBe('mem0')
+    expect(await getSelectedMemoryConnectionId(db, 'mcp:https://mcp.mem0.ai/other/', live)).toBeUndefined()
+
+    await updateSettings(db, { memory_enabled: true, memory_provider: 'mcp:https://mcp.mem0.ai/mcp/' })
+    await db.insert(chatThreadsTable).values({ id: 'slash-thread', isEncrypted: 0 })
+    expect(await canUseSavedMemory(db, 'slash-thread', live[0])).toBe(true)
+    await updateSettings(db, { memory_provider: 'mcp:https://mcp.mem0.ai/other/' })
+    expect(await canUseSavedMemory(db, 'slash-thread', live[0])).toBe(false)
+    await updateSettings(db, { memory_provider: 'builtin/' })
+    expect(await canUseSavedMemory(db, 'slash-thread')).toBe(false)
+  })
+
+  it('does not count a client dialed at another spelling of the address as connected', async () => {
+    const db = getDb()
+    await db.insert(mcpServersTable).values([
+      { id: 'older', name: 'Older', url: 'https://mcp.mem0.ai/mcp/', enabled: 1, createdAt: '2026-12-01 10:00:00' },
+      { id: 'newer', name: 'Newer', url: 'https://mcp.mem0.ai/mcp/', enabled: 1, createdAt: '2026-12-01 11:00:00' },
+    ])
+    // The older client was opened before its row gained the slash.
+    const live = [
+      { id: 'older', url: 'https://mcp.mem0.ai/mcp' },
+      { id: 'newer', url: 'https://mcp.mem0.ai/mcp/' },
+    ]
+    expect(await getSelectedMemoryConnectionId(db, 'mcp:https://mcp.mem0.ai/mcp/', live)).toBe('newer')
+  })
 })

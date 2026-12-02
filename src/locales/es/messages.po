@@ -214,8 +214,6 @@ msgstr[1] ""
 msgid "{chosen}, and Other (in your message)"
 msgstr "{chosen} y Otro (en tu mensaje)"
 
-#: admin/screens/link-reviews/link-reviews-page.tsx
-
 #: admin/components/audit-event-list.tsx
 
 #: admin/components/audit-event-labels.ts
@@ -4041,6 +4039,7 @@ msgstr "Expandir la barra lateral"
 
 #: src/layout/sidebar/chat-list-item.tsx
 msgid "Export"
+msgstr ""
 
 #: admin/screens/identity-providers/scim-credential-list.tsx
 #: admin/screens/members/member-badges.tsx
@@ -4562,6 +4561,7 @@ msgstr "He guardado mi frase de recuperación"
 
 #: src/settings/preferences.tsx
 msgid "If this chat is already here, it's updated with the file's version and synced to your other devices."
+msgstr ""
 
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #~ msgid "Identifies the provider and can't change later."
@@ -6611,6 +6611,7 @@ msgstr "Otro…"
 
 #: admin/screens/audit-log/audit-event-panel.tsx
 
+#: admin/screens/audit-log/audit-event-panel.tsx
 #: admin/screens/audit-log/audit-log-filters.tsx
 msgid "Outcome"
 msgstr ""

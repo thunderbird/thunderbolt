@@ -146,23 +146,13 @@ export const McpServerDetail = ({
             )}
           </span>
         </div>
-        {connectionError &&
-          (connectionError.reason ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <p className="text-sm text-destructive cursor-default">
-                  <Trans>Could not connect to this server. Check the URL and that the server is reachable.</Trans>
-                </p>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">
-                <p className="max-w-xs break-words">{connectionError.reason}</p>
-              </TooltipContent>
-            </Tooltip>
-          ) : (
-            <p className="text-sm text-destructive">
+        {connectionError && (
+          <p className="text-sm text-destructive">
+            {connectionError.reason ?? (
               <Trans>Could not connect to this server. Check the URL and that the server is reachable.</Trans>
-            </p>
-          ))}
+            )}
+          </p>
+        )}
         {actionError && <p className="text-sm text-destructive">{actionError}</p>}
         {notice && <div className="text-sm text-muted-foreground">{notice}</div>}
         {oauthState?.phase === 'needs-auth' && (

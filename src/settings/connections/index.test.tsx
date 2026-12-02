@@ -1450,7 +1450,7 @@ describe('ConnectionsPage org MCP servers', () => {
     expect(screen.queryByRole('switch', { name: 'Disable Docs' })).not.toBeInTheDocument()
 
     await openServerDetail('Docs')
-    await waitForElement(() => screen.queryByText(/Could not connect to this server/))
+    await waitForElement(() => screen.queryByText('The server rejected the credential.'))
     expect(screen.getByRole('button', { name: 'Retry connection' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Authorize' })).not.toBeInTheDocument()
     expect(screen.queryByText(/Click Authorize to connect/)).not.toBeInTheDocument()

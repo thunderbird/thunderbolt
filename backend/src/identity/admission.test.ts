@@ -26,7 +26,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { and, eq } from 'drizzle-orm'
 import { admitsWithoutWaitlist } from './admission'
 import { getCurrentOrganizationId } from './current-organization'
-import { consumeInvitation, createInvitation, type InvitationRow } from './invitations/invitations'
+import {
+  applyReviewedInvitation,
+  consumeInvitation,
+  createInvitation,
+  type InvitationRow,
+} from './invitations/invitations'
 import { getMemberAuthorization } from './roles'
 
 describe('native admission', () => {
@@ -283,6 +288,42 @@ describe('native admission', () => {
 
       expect((await db.select({ name: user.name }).from(user).where(eq(user.id, 'named')))[0].name).toBe('Own Name')
       expect(await sourcesOf('named@gmail.com')).toMatchObject([{ kind: 'invitation' }])
+    })
+
+    it('grants the same through review as through the email code, by one grant step', async () => {
+      await db.insert(localGroup).values({ id: 'eng', orgId, name: 'Engineering' })
+      const carried = { name: 'Ada', localGroupIds: ['eng'] }
+      await invite('code@gmail.com', false, carried)
+      const reviewed = await invite('review@gmail.com', false, carried)
+      expect((await signIn('code@gmail.com')).status).toBe(200)
+      // The other one joined another way, with no name, and waits in review.
+      await db.insert(user).values({ id: 'reviewed', name: '', email: 'review@gmail.com', emailVerified: true })
+      await addTestMembership(db, 'reviewed')
+      await db
+        .update(invitation)
+        .set({ status: 'in_review', joinedUserId: 'reviewed', joinedVia: 'sso', heldReason: 'email_unverified' })
+        .where(eq(invitation.id, reviewed.id))
+
+      await applyReviewedInvitation(
+        { adapter: (await auth.$context).adapter, database: db },
+        { invitationId: reviewed.id, actorId: adminId },
+      )
+
+      const grantsOf = async (userId: string) => {
+        const [membership] = await db.select().from(orgMembership).where(eq(orgMembership.userId, userId))
+        return {
+          groups: (
+            await db.select().from(localGroupMember).where(eq(localGroupMember.membershipId, membership.id))
+          ).map((row) => row.localGroupId),
+          name: (await db.select({ name: user.name }).from(user).where(eq(user.id, userId)))[0].name,
+        }
+      }
+      const byCode = await grantsOf((await userIdOf('code@gmail.com'))!)
+      expect(byCode).toEqual({
+        groups: ['eng'],
+        name: 'Ada',
+      })
+      expect(await grantsOf('reviewed')).toEqual(byCode)
     })
 
     it('grants nothing more when the invitation carries nothing', async () => {

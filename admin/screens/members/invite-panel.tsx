@@ -12,9 +12,12 @@ import { FormFooter } from '@/components/ui/form-footer'
 import { Input } from '@/components/ui/input'
 import { ResponsiveModalCancel } from '@/components/ui/responsive-modal'
 import type { Invitation } from '@shared/admin-api'
+import { AgentAccessSummary } from '../../components/agent-access-summary'
 import { InlineError } from '../../components/inline-error'
+import { MembershipList } from '../../components/membership-list'
+import { Combobox } from '@/components/ui/combobox'
 import { useInvitePanelState } from './use-invite-panel-state'
-import { FormField } from '../../components/form-field'
+import { FormField, FormGroup } from '../../components/form-field'
 import { useAutofocusOnMount } from '@/hooks/use-autofocus-on-mount'
 
 type InvitePanelProps = {
@@ -23,12 +26,17 @@ type InvitePanelProps = {
   onDirtyChange: (dirty: boolean) => void
 }
 
-/** Invite one address by email. The link in the email signs them in and makes them a member. */
+/**
+ * Invite one address by email. The link in the email signs them in and makes them a member, in
+ * the groups chosen here, and the name when they have none.
+ */
 export const InvitePanel = ({ onClose, onInvited, onDirtyChange }: InvitePanelProps) => {
   const { t } = useLingui()
+  const nameId = useId()
   const emailId = useId()
-  const emailRef = useAutofocusOnMount<HTMLInputElement>(true)
-  const state = useInvitePanelState(onInvited)
+  const groupsId = useId()
+  const nameRef = useAutofocusOnMount<HTMLInputElement>(true)
+  const state = useInvitePanelState({ onInvited, onDirtyChange })
 
   return (
     <DetailPanel title={t`Invite Member`} onClose={onClose}>
@@ -39,22 +47,58 @@ export const InvitePanel = ({ onClose, onInvited, onDirtyChange }: InvitePanelPr
           state.invite()
         }}
       >
+        <FormField id={nameId} label={<Trans>Name</Trans>}>
+          <Input
+            id={nameId}
+            ref={nameRef}
+            value={state.draft.name}
+            maxLength={200}
+            className="md:h-9"
+            onChange={(event) => state.setName(event.target.value)}
+          />
+        </FormField>
         <FormField id={emailId} label={<Trans>Email</Trans>}>
           <Input
             id={emailId}
-            ref={emailRef}
             type="email"
-            value={state.email}
+            value={state.draft.email}
             required
             maxLength={320}
             placeholder={t`name@example.com`}
             className="md:h-9"
-            onChange={(event) => {
-              state.setEmail(event.target.value)
-              onDirtyChange(event.target.value.trim() !== '')
-            }}
+            onChange={(event) => state.setEmail(event.target.value)}
           />
         </FormField>
+        {/* No `<label htmlFor>`: it would rename the picker's trigger "Groups" instead of "Add group". */}
+        <FormGroup title={<Trans>Groups</Trans>}>
+          <div className="flex flex-col gap-3">
+            {/* One pick adds one group to the list below; the picker itself stays empty. */}
+            <Combobox
+              id={groupsId}
+              aria-label={t`Add group`}
+              items={state.groupCandidates.map((group) => ({ id: group.id, label: group.name }))}
+              value={undefined}
+              onValueChange={state.addGroup}
+              loading={state.isLoadingGroups}
+              placeholder={t`Add group`}
+              searchPlaceholder={t`Search groups`}
+              emptyMessage={t`No groups.`}
+            />
+            <InlineError error={state.groupsError} />
+            <MembershipList
+              items={state.selectedGroups.map((group) => ({ id: group.id, label: group.name }))}
+              onRemove={state.removeGroup}
+              removeLabel={({ label: name }) => t`Remove from ${name}`}
+            />
+          </div>
+        </FormGroup>
+        <FormGroup title={<Trans>Agents with access</Trans>}>
+          <AgentAccessSummary
+            items={state.agents.items}
+            error={state.agents.error}
+            empty={<Trans>No agents with access.</Trans>}
+          />
+        </FormGroup>
         {state.claimedByIdp && (
           <Alert>
             <TriangleAlert />
@@ -83,7 +127,7 @@ export const InvitePanel = ({ onClose, onInvited, onDirtyChange }: InvitePanelPr
           <ResponsiveModalCancel onClick={onClose} className="dark:hover:bg-accent" />
           <Button
             type="submit"
-            disabled={!state.email.trim() || state.claimedByIdp}
+            disabled={!state.draft.email.trim() || state.claimedByIdp}
             isLoading={state.isPending && !state.claimedByIdp}
             loadingLabel={t`Inviting…`}
           >

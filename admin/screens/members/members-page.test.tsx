@@ -22,14 +22,19 @@ const invitation = (
   status: InvitationStatus,
   idpOverride = false,
   expiresAt = '2026-11-24T00:00:00.000Z',
+  overrides: Partial<Invitation> = {},
 ): Invitation => ({
   id: `inv-${email.split('@')[0]}`,
   email,
+  name: null,
+  role: 'member',
+  groups: [],
   status,
   expiresAt,
   idpOverride,
   invitedBy: 'admin-1',
   createdAt: '2026-11-17T00:00:00.000Z',
+  ...overrides,
 })
 
 /** The link reviews the backend holds; a test sets them before rendering. */
@@ -84,6 +89,15 @@ const backend = ({ method, path, search, body }: FakeRequest): FakeReply => {
   if (method === 'GET' && path.startsWith('admin/org-agents/member-access/')) {
     return { body: { items: [] } }
   }
+  if (method === 'GET' && path === 'admin/groups') {
+    return { body: { items: [{ id: 'g1', name: 'Engineering', roles: [] }], nextCursor: null } }
+  }
+  if (method === 'GET' && path === 'admin/deployment-agents') {
+    return { body: { items: [{ id: 'p1', name: 'Pipeline', description: null, enabled: true, allowedByEnv: true }] } }
+  }
+  if (method === 'GET' && path === 'admin/org-agents/grants') {
+    return { body: { items: [{ grantId: 'grant-1', agent: { id: 'a1', name: 'Reviewer' } }] } }
+  }
   if (method === 'GET') {
     return { status: 404, body: {} }
   }
@@ -105,7 +119,14 @@ const backend = ({ method, path, search, body }: FakeRequest): FakeReply => {
   if (email.endsWith('@corp.example') && !idpOverride) {
     return { status: 409, body: { code: 'DOMAIN_CLAIMED_BY_IDP' } }
   }
-  return { body: invitation(email, 'pending', Boolean(idpOverride)) }
+  const { name, role, groupIds = [] } = body as { name?: string; role?: 'admin'; groupIds?: string[] }
+  return {
+    body: invitation(email, 'pending', Boolean(idpOverride), undefined, {
+      name: name ?? null,
+      role: role ?? 'member',
+      groups: groupIds.map((id) => ({ id, name: 'Engineering' })),
+    }),
+  }
 }
 
 /** A list row: its button, plus the badges beside it. */
@@ -324,6 +345,61 @@ describe('MembersPage', () => {
 
     expect(creates(harness)).toMatchObject([{ body: { email: 'new@example.com' } }])
     expect(screen.queryByLabelText('Email')).not.toBeInTheDocument()
+  })
+
+  it('invites with a name, a role and groups, previewing the agents the groups reach', async () => {
+    const harness = await renderPage()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Invite Member' }))
+    await flush()
+    expect(screen.getByText('Pipeline')).toBeInTheDocument()
+    expect(screen.queryByText('Reviewer')).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: ' Grace Hopper ' } })
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'grace@example.com' } })
+    const role = screen.getByRole('combobox', { name: 'Role' })
+    fireEvent.pointerDown(role, { button: 0, pointerId: 1 })
+    fireEvent.click(role)
+    const admin = screen.getByRole('option', { name: 'Admin' })
+    fireEvent.pointerUp(admin, { button: 0, pointerId: 1 })
+    fireEvent.click(admin)
+    fireEvent.click(screen.getByRole('button', { name: 'Choose groups' }))
+    fireEvent.click(await screen.findByText('Engineering'))
+    await flush()
+    expect(screen.getByText('Reviewer')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Invite' }))
+    await flush()
+
+    expect(creates(harness)[0].body).toEqual({
+      email: 'grace@example.com',
+      name: 'Grace Hopper',
+      role: 'admin',
+      groupIds: ['g1'],
+    })
+  })
+
+  it('titles a named invitation by its name, with its address and an Admin badge, and opens its role and groups', async () => {
+    invitations.push(
+      invitation('ada@example.com', 'pending', false, undefined, {
+        id: 'inv-named',
+        name: 'Ada King',
+        role: 'admin',
+        groups: [{ id: 'g1', name: 'Engineering' }],
+      }),
+    )
+    await renderPage()
+
+    expect(within(row('Ada King')).getByText(/^ada@example.com · Expires /)).toBeInTheDocument()
+    expect(within(row('Ada King')).getByText('Admin')).toBeInTheDocument()
+    expect(within(row('Ada King')).getByText('Invited')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Ada King' }))
+    await flush()
+    invitations.pop()
+    expect(screen.getByRole('heading', { name: 'Ada King' })).toBeInTheDocument()
+    expect(screen.getByText('ada@example.com · Invitation')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Engineering' })).toBeInTheDocument()
   })
 
   it('refuses an address on a domain an IdP claims, unless the admin invites it anyway', async () => {

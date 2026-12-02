@@ -11,6 +11,9 @@ import { chainSegments, invitationRows, memberRows, reviewRows, withoutIds, type
 const invitation = (id: string): Invitation => ({
   id,
   email: `${id}@example.com`,
+  name: null,
+  role: 'member',
+  groups: [],
   status: 'pending',
   expiresAt: '2026-12-01T00:00:00.000Z',
   idpOverride: false,

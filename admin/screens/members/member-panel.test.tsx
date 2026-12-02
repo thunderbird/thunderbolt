@@ -4,7 +4,7 @@
 
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import type { AdminConnection, AdminMember } from '@shared/admin-api'
-import type { MemberOrgAgentAccess } from '@shared/org-agents'
+import type { GroupOrgAgentGrant, MemberOrgAgentAccess } from '@shared/org-agents'
 import '@testing-library/jest-dom'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from 'bun:test'
@@ -30,25 +30,31 @@ const reviewerAccess: MemberOrgAgentAccess = {
   sources: [{ kind: 'local_group', groupId: 'g1', name: 'Ops' }],
 }
 
+/** Design's one agent grant. */
+const designerGrant: GroupOrgAgentGrant = { grantId: 'grant-2', agent: { id: 'a2', name: 'Designer' } }
+
 /**
- * A backend holding `member`, granting them the agent Reviewer through Ops, answering every change
+ * A backend holding `member`, granting them the agent Reviewer through Ops, and Designer to Design, answering every change
  * with `changeReply` (the member by default). A successful change's member is what later reads
  * return.
  */
 const backend = (member: AdminMember, changeReply?: FakeReply, connections = [connection('active')]) => {
   let current = member
-  return ({ method, path }: FakeRequest): FakeReply => {
+  return ({ method, path, search }: FakeRequest): FakeReply => {
     if (path === 'admin/connections') {
       return { body: { items: connections } }
     }
     if (path === 'admin/groups') {
-      return { body: { items: [{ id: 'g2', name: 'Design' }], nextCursor: null } }
+      return { body: { items: [{ id: 'g2', name: 'Design', roles: [] }], nextCursor: null } }
     }
     if (method === 'POST' && path.startsWith('admin/groups/')) {
       return { status: 204 }
     }
     if (path.startsWith('admin/org-agents/member-access/')) {
       return { body: { items: [reviewerAccess] } }
+    }
+    if (path === 'admin/org-agents/grants') {
+      return { body: { items: search.get('localGroupId') === 'g2' ? [designerGrant] : [] } }
     }
     if (method === 'GET') {
       return { body: current }
@@ -108,6 +114,16 @@ const memberAccessReads = (harness: ReturnType<typeof createAdminTestHarness>) =
 
 const changes = (harness: ReturnType<typeof createAdminTestHarness>) =>
   harness.requests.filter((request) => request.method !== 'GET')
+
+const roleSelect = () => screen.getByRole('combobox', { name: 'Role' })
+
+const chooseRole = (name: 'Member' | 'Admin') => {
+  fireEvent.pointerDown(roleSelect(), { button: 0, pointerId: 1 })
+  fireEvent.click(roleSelect())
+  const option = screen.getByRole('option', { name })
+  fireEvent.pointerUp(option, { button: 0, pointerId: 1 })
+  fireEvent.click(option)
+}
 
 const save = async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -353,7 +369,7 @@ describe('MemberPanel', () => {
       renderPanel(harness, { isEditing: true })
       await flush()
 
-      fireEvent.click(screen.getByRole('switch', { name: 'Admin' }))
+      chooseRole('Admin')
       await save()
 
       expect(changes(harness)).toMatchObject([{ method: 'POST', path: 'admin/members/user-1/roles' }])
@@ -400,7 +416,7 @@ describe('MemberPanel', () => {
       renderPanel(harness, { isEditing: true })
       await flush()
 
-      fireEvent.click(screen.getByRole('switch', { name: 'Admin' }))
+      chooseRole('Admin')
       expect(changes(harness)).toEqual([])
       await save()
 
@@ -414,19 +430,105 @@ describe('MemberPanel', () => {
       renderPanel(harness, { isEditing: true })
       await flush()
 
-      fireEvent.click(screen.getByRole('switch', { name: 'Admin' }))
+      chooseRole('Member')
       await save()
 
       expect(changes(harness)).toMatchObject([{ method: 'DELETE', path: 'admin/members/user-1/roles/admin' }])
     })
 
-    it('leaves the switch off when admin comes only from a group', async () => {
-      const member = makeMember({ roles: [{ role: 'admin', from: 'local_group', groupId: 'g1', groupName: 'Ops' }] })
+    it('shows admin from a local group as Admin, locked, naming the group', async () => {
+      const ops = { id: 'g1', name: 'Ops' }
+      const member = makeMember({
+        groups: [ops],
+        roles: [{ role: 'admin', from: 'local_group', groupId: 'g1', groupName: 'Ops' }],
+      })
       const harness = createAdminTestHarness(backend(member))
       renderPanel(harness, { isEditing: true })
       await flush()
 
-      expect(screen.getByRole('switch', { name: 'Admin' })).not.toBeChecked()
+      expect(roleSelect()).toHaveTextContent('Admin')
+      expect(roleSelect()).toBeDisabled()
+      expect(roleSelect()).toHaveAccessibleDescription('Admin through the Ops group')
+    })
+
+    it('shows admin from a SCIM group as Admin, locked, naming the group and the connection', async () => {
+      const member = makeScimMember('active', {
+        roles: [{ role: 'admin', from: 'scim', groupId: 'sg1', groupName: 'Engineering', connectionId: okta.id }],
+      })
+      const harness = createAdminTestHarness(backend(member))
+      renderPanel(harness, { isEditing: true })
+      await flush()
+
+      expect(roleSelect()).toBeDisabled()
+      expect(screen.getByText('Admin through the Engineering group in Okta')).toBeInTheDocument()
+    })
+
+    it('unlocks the picker once the edit leaves the group that makes them admin', async () => {
+      const ops = { id: 'g1', name: 'Ops' }
+      const member = makeMember({
+        groups: [ops],
+        roles: [{ role: 'admin', from: 'local_group', groupId: 'g1', groupName: 'Ops' }],
+      })
+      const harness = createAdminTestHarness(backend(member))
+      renderPanel(harness, { isEditing: true })
+      await flush()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Remove from Ops' }))
+
+      expect(roleSelect()).toBeEnabled()
+      expect(roleSelect()).toHaveTextContent('Member')
+      expect(screen.queryByText('Admin through the Ops group')).not.toBeInTheDocument()
+    })
+
+    it('removes only the own grant of an admin a group also makes admin', async () => {
+      const ops = { id: 'g1', name: 'Ops' }
+      const member = makeMember({
+        groups: [ops],
+        roles: [
+          { role: 'admin', from: 'local' },
+          { role: 'admin', from: 'local_group', groupId: 'g1', groupName: 'Ops' },
+        ],
+      })
+      const harness = createAdminTestHarness(backend(member))
+      renderPanel(harness, { isEditing: true })
+      await flush()
+
+      expect(roleSelect()).toBeEnabled()
+      expect(screen.getByText('Admin through the Ops group')).toBeInTheDocument()
+      chooseRole('Member')
+      await save()
+
+      expect(changes(harness)).toMatchObject([{ method: 'DELETE', path: 'admin/members/user-1/roles/admin' }])
+      expect(changes(harness)).toHaveLength(1)
+    })
+
+    it('lets the bootstrap admin grant go, saying where it came from', async () => {
+      const harness = createAdminTestHarness(backend(makeMember({ roles: [{ role: 'admin', from: 'bootstrap' }] })))
+      renderPanel(harness, { isEditing: true })
+      await flush()
+
+      expect(roleSelect()).toBeEnabled()
+      expect(screen.getByText("Admin from the deployment's bootstrap admin list")).toBeInTheDocument()
+      chooseRole('Member')
+
+      expect(screen.queryByText("Admin from the deployment's bootstrap admin list")).not.toBeInTheDocument()
+    })
+
+    it('previews the agents the edited groups reach', async () => {
+      const ops = { id: 'g1', name: 'Ops' }
+      const harness = createAdminTestHarness(backend(makeMember({ groups: [ops] })))
+      renderPanel(harness, { isEditing: true })
+      await flush()
+      expect(screen.getByText('Reviewer')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: '1 selected' }))
+      fireEvent.click(await screen.findByText('Design'))
+      await flush()
+      expect(screen.getByText('Designer')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Remove from Ops' }))
+      expect(screen.queryByText('Reviewer')).not.toBeInTheDocument()
+      expect(changes(harness)).toEqual([])
     })
 
     it('adds the member to a group on Save', async () => {
@@ -500,7 +602,7 @@ describe('MemberPanel', () => {
       renderPanel(harness, { isEditing: true })
       await flush()
 
-      fireEvent.click(screen.getByRole('switch', { name: 'Admin' }))
+      chooseRole('Member')
       fireEvent.click(screen.getByRole('button', { name: 'Choose groups' }))
       fireEvent.click(await screen.findByText('Design'))
       await save()
@@ -527,7 +629,7 @@ describe('MemberPanel', () => {
       await save()
 
       expect(screen.getByLabelText('Name')).toBeDisabled()
-      expect(screen.getByRole('switch', { name: 'Admin' })).toBeDisabled()
+      expect(roleSelect()).toBeDisabled()
       expect(screen.getByRole('button', { name: 'Choose groups' })).toBeDisabled()
       held.resolve()
       await flush()
@@ -540,7 +642,7 @@ describe('MemberPanel', () => {
       renderPanel(harness, { userId: 'admin-1', isEditing: true })
       await flush()
 
-      fireEvent.click(screen.getByRole('switch', { name: 'Admin' }))
+      chooseRole('Member')
       await save()
       expect(changes(harness)).toEqual([])
 

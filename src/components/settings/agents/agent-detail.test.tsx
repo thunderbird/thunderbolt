@@ -68,11 +68,18 @@ describe('AgentDetail — system agents', () => {
     expect(screen.queryByText(/managed by your deployment/i)).not.toBeInTheDocument()
   })
 
-  it('says a pipeline the deployment serves is managed by the deployment', () => {
+  it('says a pipeline the deployment serves is managed by the deployment, never that it is always available', () => {
     renderDetail(customAgent({ isSystem: 1, userId: null, orgCategory: 'sealed', type: 'managed-acp' }))
 
-    expect(screen.getByText(/managed by your deployment/i)).toBeInTheDocument()
+    expect(screen.getByText('Managed by your deployment')).toBeInTheDocument()
+    expect(screen.queryByText(/always available/)).not.toBeInTheDocument()
     expect(screen.queryByText('Managed by your organization')).not.toBeInTheDocument()
+  })
+
+  it("calls the deployment's own agents always available", () => {
+    renderDetail(customAgent({ isSystem: 1, userId: null, type: 'managed-acp' }))
+
+    expect(screen.getByText('Managed by your deployment — always available, no setup needed.')).toBeInTheDocument()
   })
 })
 

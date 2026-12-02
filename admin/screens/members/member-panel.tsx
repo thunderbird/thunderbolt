@@ -50,6 +50,7 @@ export const MemberPanel = ({
       <MemberFormPanel
         member={member}
         selfId={state.selfId}
+        agents={state.agents}
         onCancel={onCancelEdit}
         onDirtyChange={onDirtyChange}
         onSaved={onSaved}

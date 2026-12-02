@@ -12,10 +12,13 @@ import { Input } from '@/components/ui/input'
 import { ResponsiveModalCancel } from '@/components/ui/responsive-modal'
 import { Switch } from '@/components/ui/switch'
 import type { AdminMember } from '@shared/admin-api'
+import type { MemberOrgAgentAccess } from '@shared/org-agents'
+import { AgentAccessSummary } from '../../components/agent-access-summary'
 import { InlineError } from '../../components/inline-error'
 import { Combobox } from '@/components/ui/combobox'
 import { MembershipList } from '../../components/membership-list'
 import { RemoveMembershipDialog } from '../../components/remove-membership-dialog'
+import { useAgentAccessPreview } from './use-agent-access-preview'
 import { useMemberFormState } from './use-member-form-state'
 import { FormField, FormGroup, FormLabel } from '../../components/form-field'
 import { GroupSourceBadge } from '../groups/group-source-badge'
@@ -23,19 +26,22 @@ import { GroupSourceBadge } from '../groups/group-source-badge'
 type MemberFormPanelProps = {
   member: AdminMember
   selfId: string | null
+  /** The agents the member reaches now, from the view's read, which the preview adjusts for the draft's groups. */
+  agents: { data: MemberOrgAgentAccess[] | undefined; error: Error | null }
   onCancel: () => void
   onDirtyChange: (dirty: boolean) => void
   onSaved: () => void
 }
 
 /** Edit a member: their name, their own admin grant and their local groups, saved together. */
-export const MemberFormPanel = ({ member, selfId, onCancel, onDirtyChange, onSaved }: MemberFormPanelProps) => {
+export const MemberFormPanel = ({ member, selfId, agents, onCancel, onDirtyChange, onSaved }: MemberFormPanelProps) => {
   const { t } = useLingui()
   const nameId = useId()
   const adminId = useId()
   const groupsId = useId()
   const form = useMemberFormState(member, selfId, { onDirtyChange, onSaved })
   const hasSyncedGroup = form.listedGroups.some((group) => group.source.kind === 'scim')
+  const agentsPreview = useAgentAccessPreview(agents, form.selectedGroups)
   const [confirmingSelfDemotion, setConfirmingSelfDemotion] = useState(false)
   const save = () => form.save.mutate(undefined, { onSettled: () => setConfirmingSelfDemotion(false) })
 
@@ -104,6 +110,13 @@ export const MemberFormPanel = ({ member, selfId, onCancel, onDirtyChange, onSav
                 removeLabel={({ label: name }) => t`Remove from ${name}`}
               />
             </div>
+          </FormGroup>
+          <FormGroup title={<Trans>Agents with access</Trans>}>
+            <AgentAccessSummary
+              items={agentsPreview.items}
+              error={agentsPreview.error}
+              empty={<Trans>No agents with access.</Trans>}
+            />
           </FormGroup>
         </fieldset>
         <FormFooter>

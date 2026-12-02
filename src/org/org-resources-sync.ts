@@ -16,6 +16,7 @@ import { clearAcpSessionIdsForAgent } from '@/dal/chat-threads'
 import { orgRowToAgent } from '@/dal/org-agents'
 import { HttpError, type HttpClient } from '@/lib/http'
 import type { Agent } from '@/types/acp'
+import { isOrgCreatableProvider } from '@shared/org-connections'
 import { orgPolicyKeys, serializeOrgPolicy } from '@shared/org-policies'
 import type { OrgResourcesResponse } from '@shared/org-resources'
 
@@ -165,9 +166,11 @@ export const fetchAndStoreOrgResources = async (
     disabledCatalogModels: disabledCatalogModels.map((slug) => ({ id: slug })),
     // The member picks an org model as `org:<id>`.
     models: models.map(
-      ({ id, toolUsage, isConfidential, startWithReasoning, supportsParallelToolCalls, ...model }) => ({
+      ({ id, provider, toolUsage, isConfidential, startWithReasoning, supportsParallelToolCalls, ...model }) => ({
         ...model,
         id: `org:${id}`,
+        // A newer backend may send a provider this build doesn't know; it is stored as unknown.
+        provider: provider && isOrgCreatableProvider(provider) ? provider : null,
         toolUsage: toBit(toolUsage),
         isConfidential: toBit(isConfidential),
         startWithReasoning: toBit(startWithReasoning),

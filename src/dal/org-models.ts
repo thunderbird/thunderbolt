@@ -6,6 +6,7 @@ import { asc, eq } from 'drizzle-orm'
 import type { AnyDrizzleDatabase } from '../db/database-interface'
 import { orgModelsTable } from '../db/tables'
 import type { Model } from '@/types'
+import { isOrgCreatableProvider, type OrgCreatableProviderType } from '@shared/org-connections'
 
 /*
  * The org models the member may pick, from the local-only `org_models` table the org resources sync
@@ -24,10 +25,20 @@ export const getOrgModel = async (db: AnyDrizzleDatabase, id: string): Promise<O
   db.select().from(orgModelsTable).where(eq(orgModelsTable.id, id)).get()
 
 /**
+ * The provider an org model's row names, if this build knows it. A row fetched before the backend sent
+ * a provider still knows an Anthropic wire is an Anthropic connection; one this build doesn't know is null.
+ */
+const orgProviderOf = (row: OrgModelRow): OrgCreatableProviderType | null => {
+  if (row.provider === null) {
+    return row.wire === 'anthropic' ? 'anthropic' : null
+  }
+  return isOrgCreatableProvider(row.provider) ? row.provider : null
+}
+
+/**
  * An org model as the chat runs it: a backend-routed `thunderbolt` model whose `model` is its pick
  * id, which the backend resolves. Vendor `anthropic` sends it to the Messages route, anything else to
- * completions. It has no key, URL or connection here; `orgProvider` only names and draws it. A row
- * fetched before the backend sent its provider still knows an Anthropic wire is an Anthropic connection.
+ * completions. It has no key, URL or connection here; `orgProvider` only names and draws it.
  */
 export const orgRowToModel = (row: OrgModelRow): Model => ({
   id: row.id,
@@ -50,7 +61,7 @@ export const orgRowToModel = (row: OrgModelRow): Model => ({
   description: row.description,
   userId: null,
   imageSupport: row.imageSupport,
-  orgProvider: row.provider ?? (row.wire === 'anthropic' ? 'anthropic' : null),
+  orgProvider: orgProviderOf(row),
 })
 
 /**

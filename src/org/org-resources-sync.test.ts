@@ -130,6 +130,14 @@ describe('fetchAndStoreOrgResources', () => {
     ])
   })
 
+  it('stores no provider for a model whose provider this build does not know', async () => {
+    const newerModel = { ...reply.models[0], provider: 'newprovider' } as unknown as OrgResourcesResponse['models'][0]
+    expect((await store(json({ ...reply, models: [newerModel] }))).status).toBe('stored')
+    expect(await getDb().select({ provider: orgModelsTable.provider }).from(orgModelsTable)).toEqual([
+      { provider: null },
+    ])
+  })
+
   it("stores no origin for an agent from a backend that doesn't send one", async () => {
     const { origin: _, ...olderAgent } = reply.agents[0]
     expect((await store(json({ ...reply, agents: [olderAgent] }))).status).toBe('stored')

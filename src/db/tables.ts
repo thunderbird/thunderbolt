@@ -414,7 +414,8 @@ export const orgDisabledCatalogModelsTable = sqliteTable('org_disabled_catalog_m
 
 /**
  * The org models the member may pick. `id` is the pick id, `org:<id>`. `provider` is the type of the
- * connection the model runs on, for its label and icon; null on a row fetched before it was sent.
+ * connection the model runs on, for its label and icon; null on a row fetched before it was sent, or for a
+ * type this build doesn't know.
  */
 export const orgModelsTable = sqliteTable('org_models', {
   id: text('id').primaryKey(),

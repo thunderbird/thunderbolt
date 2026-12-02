@@ -89,6 +89,7 @@ export const identityPluginSchema = {
       joinedUserId: ref('user', false),
       joinedVia: text(false),
       joinedConnectionId: ref('identityConnection', false),
+      heldReason: text(false),
       acceptedAt: date(false),
       revokedAt: date(false),
       revokedBy: ref('user', false),

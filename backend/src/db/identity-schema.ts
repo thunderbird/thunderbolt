@@ -189,7 +189,9 @@ export const invitation = pgTable(
       .references(() => organization.id),
     email: text('email').notNull(),
     tokenHash: text('token_hash').notNull().unique(),
-    status: text('status', { enum: ['pending', 'accepted', 'revoked'] })
+    // `in_review`: the person joined another way that can't vouch for the address; an admin applies
+    // or dismisses it, whatever `expires_at` says.
+    status: text('status', { enum: ['pending', 'in_review', 'accepted', 'revoked'] })
       .default('pending')
       .notNull(),
     expiresAt: timestamp('expires_at').notNull(),
@@ -199,6 +201,12 @@ export const invitation = pgTable(
     idpOverride: boolean('idp_override').default(false).notNull(),
     invitedBy: text('invited_by').references(() => user.id, { onDelete: 'set null' }),
     acceptedByUserId: text('accepted_by_user_id').references(() => user.id, { onDelete: 'set null' }),
+    // Who joined while it was pending, and how: set when it goes to review.
+    joinedUserId: text('joined_user_id').references(() => user.id, { onDelete: 'set null' }),
+    joinedVia: text('joined_via', { enum: membershipSourceKinds }),
+    joinedConnectionId: text('joined_connection_id').references(() => identityConnection.id, {
+      onDelete: 'set null',
+    }),
     acceptedAt: timestamp('accepted_at'),
     revokedAt: timestamp('revoked_at'),
     revokedBy: text('revoked_by').references(() => user.id, { onDelete: 'set null' }),

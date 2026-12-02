@@ -82,6 +82,7 @@ export type AdminErrorCode =
   | 'SSO_MODE_REQUIRED'
   | 'ALREADY_MEMBER'
   | 'INVITATION_NOT_FOUND'
+  | 'INVITATION_MEMBER_UNAVAILABLE'
   | 'LINK_REVIEW_NOT_FOUND'
   | 'LINK_REVIEW_RESOLVED'
   | 'LINK_REVIEW_SELF'
@@ -368,11 +369,20 @@ export const scimBasePath = '/api/auth/scim/v2'
 
 // Invitations and domains
 
-export type InvitationStatus = 'pending' | 'accepted' | 'revoked'
+/** `in_review`: the person joined another way that can't vouch for the address, and an admin decides. */
+export type InvitationStatus = 'pending' | 'in_review' | 'accepted' | 'revoked'
 
 export type Invitation = {
   id: string
   email: string
+  /** Who joined while it was pending, and how: set while it waits in review. */
+  joined: {
+    userId: string
+    name: string
+    email: string
+    via: MembershipSourceKind
+    connection: { id: string; name: string } | null
+  } | null
   /** The name the person gets on acceptance when they have none. */
   name: string | null
   /** The local groups accepting adds them to. A group deleted since is gone from the list. */
@@ -505,6 +515,7 @@ export const auditActions = [
   'invitation.revoked',
   'invitation.override_used',
   'waitlist.approved',
+  'invitation.held_for_review',
   'domain.added',
   'domain.verified',
   'domain.removed',

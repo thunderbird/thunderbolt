@@ -25,6 +25,7 @@ import {
   type LinkTier,
   linkProfile,
 } from '../linking'
+import { settlePendingInvitation } from '../invitations/invitations'
 import { addMembershipSource, createMembership } from '../membership'
 import { getScimActor, type ScimActor, scimAuditEvent } from './actor'
 
@@ -98,6 +99,26 @@ const takeScimLink = async () => ((await hasRequestState()) ? scimLinkState.get(
 const isUserProfileWrite = () => {
   const endpoint = tryGetCurrentAuthEndpointContext()
   return endpoint?.path === '/scim/v2/Users/:userId' && (endpoint.method === 'PUT' || endpoint.method === 'PATCH')
+}
+
+/**
+ * Settle the pending invitation of someone SCIM just made a member, by the SCIM link rule: email
+ * never vouches on its own, so it applies only when this connection claims the email's domain, and
+ * waits for an admin's review otherwise.
+ */
+const settleScimInvitation = async (
+  adapter: AuthAdapter,
+  { userId, membershipId, connectionId }: { userId: string; membershipId: string; connectionId: string },
+) => {
+  const created = await adapter.findOne<{ email: string }>({ model: 'user', where: [{ field: 'id', value: userId }] })
+  const email = created!.email
+  await settlePendingInvitation(adapter, {
+    userId,
+    email,
+    membershipId,
+    via: { kind: 'scim', identityConnectionId: connectionId },
+    trusted: await isDomainClaimedByConnection(adapter, email, connectionId),
+  })
 }
 
 /**
@@ -289,6 +310,7 @@ export const createScimLifecycle = (database: typeof DbType) => {
           })
         } else {
           membership = await createMembership(adapter, userId, admission, scimConnectionActor(connection.id))
+          await settleScimInvitation(adapter, { userId, membershipId: membership.id, connectionId: connection.id })
         }
         await recordScimLifecycleEvent(adapter, actor, 'scim.user_created', {
           connection,

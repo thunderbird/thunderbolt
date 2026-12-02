@@ -14,9 +14,12 @@ import { InlineError } from './inline-error'
 import { ListSkeleton } from './list-skeleton'
 import { adminItemLink } from './use-resource-page-state'
 
-/** One agent row: a member's access and a group's grants both map to it. A group grant has no sources. */
+/**
+ * One agent row: a member's access and a group's grants both map to it. A group grant has no
+ * sources. `built-in` is the app's own agent, which has its own panel on Agents.
+ */
 export type AgentAccessItem = {
-  agent: { id: string; name: string; origin: OrgResourceOrigin }
+  agent: { id: string; name: string; origin: OrgResourceOrigin | 'built-in' }
   sources?: OrgAgentAccessSource[]
 }
 
@@ -51,8 +54,8 @@ const sourceKey = (source: OrgAgentAccessSource) => {
 }
 
 /**
- * The agents a member may use or a group is granted, as cards. An admin agent's name links to its
- * panel on Agents; a deployment agent has no panel there.
+ * The agents a member may use or a group is granted, as cards. An admin agent's and the built-in
+ * agent's names link to their panels on Agents; a deployment agent has no panel there.
  */
 export const AgentAccessSummary = ({ items, error, empty }: AgentAccessSummaryProps) => {
   const { t } = useLingui()
@@ -81,7 +84,7 @@ export const AgentAccessSummary = ({ items, error, empty }: AgentAccessSummaryPr
                 <Server className="size-4" aria-hidden="true" />
               </IconTile>
               <span className="min-w-0 break-words text-[length:var(--font-size-sm)] font-medium">
-                {agent.origin === 'admin' ? (
+                {agent.origin !== 'deployment' ? (
                   <Link {...adminItemLink('/admin/agents', agent.id)} className="underline">
                     {agent.name}
                   </Link>

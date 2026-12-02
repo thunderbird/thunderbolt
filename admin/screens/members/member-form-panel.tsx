@@ -17,6 +17,7 @@ import { InlineError } from '../../components/inline-error'
 import { MembershipMultiSelect } from '../../components/membership-multi-select'
 import { RolePicker } from './role-picker'
 import { useAgentAccessPreview } from './use-agent-access-preview'
+import { useWithBuiltInAgent } from './use-built-in-agent-access'
 import { useMemberFormState } from './use-member-form-state'
 import { FormField, FormGroup } from '../../components/form-field'
 
@@ -39,6 +40,7 @@ export const MemberFormPanel = ({ member, selfId, agents, onCancel, onDirtyChang
   const form = useMemberFormState(member, selfId, { onDirtyChange, onSaved })
   // Without access a member reaches no agent, whatever their groups.
   const agentsPreview = useAgentAccessPreview(agents, member.access.allowed ? form.selectedGroups : [])
+  const agentItems = useWithBuiltInAgent(agentsPreview.items, member.access.allowed)
   const [confirmingSelfDemotion, setConfirmingSelfDemotion] = useState(false)
   const save = () => form.save.mutate(undefined, { onSettled: () => setConfirmingSelfDemotion(false) })
 
@@ -88,7 +90,7 @@ export const MemberFormPanel = ({ member, selfId, agents, onCancel, onDirtyChang
           </FormGroup>
           <FormGroup title={<Trans>Agents with access</Trans>}>
             <AgentAccessSummary
-              items={agentsPreview.items}
+              items={agentItems}
               error={agentsPreview.error}
               empty={<Trans>No agents with access.</Trans>}
             />

@@ -19,6 +19,7 @@ import { RolePicker } from './role-picker'
 import { useInvitePanelState } from './use-invite-panel-state'
 import { describedBy, FormField, FormGroup } from '../../components/form-field'
 import { useAutofocusOnMount } from '@/hooks/use-autofocus-on-mount'
+import { useWithBuiltInAgent } from './use-built-in-agent-access'
 
 type InvitePanelProps = {
   onClose: () => void
@@ -38,6 +39,7 @@ export const InvitePanel = ({ onClose, onInvited, onDirtyChange }: InvitePanelPr
   const groupsId = useId()
   const nameRef = useAutofocusOnMount<HTMLInputElement>(true)
   const state = useInvitePanelState({ onInvited, onDirtyChange })
+  const agentItems = useWithBuiltInAgent(state.agents.items, true)
 
   return (
     <DetailPanel title={t`Invite Member`} onClose={onClose}>
@@ -88,7 +90,7 @@ export const InvitePanel = ({ onClose, onInvited, onDirtyChange }: InvitePanelPr
         </FormGroup>
         <FormGroup title={<Trans>Agents with access</Trans>}>
           <AgentAccessSummary
-            items={state.agents.items}
+            items={agentItems}
             error={state.agents.error}
             empty={<Trans>No agents with access.</Trans>}
           />

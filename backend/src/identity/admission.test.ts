@@ -269,6 +269,16 @@ describe('native admission', () => {
       expect((await db.select({ name: user.name }).from(user).where(eq(user.id, userId)))[0].name).toBe('Ada')
     })
 
+    it('keeps the name a user already has', async () => {
+      await db.insert(user).values({ id: 'named', name: 'Own Name', email: 'named@gmail.com', emailVerified: true })
+      await invite('named@gmail.com', false, { name: 'Invited Name' })
+
+      expect((await signIn('named@gmail.com')).status).toBe(200)
+
+      expect((await db.select({ name: user.name }).from(user).where(eq(user.id, 'named')))[0].name).toBe('Own Name')
+      expect(await sourcesOf('named@gmail.com')).toMatchObject([{ kind: 'invitation' }])
+    })
+
     it('grants nothing more when the invitation carries nothing', async () => {
       await invite('plain@gmail.com')
 

@@ -227,6 +227,12 @@ test('a member in a granted group lists the agent, and a removed grant drops it'
   const revoked = memberAccess()
   await openMember(page, member.email)
   expect((await revoked).ok()).toBe(true)
-  await expect(page.getByText('No agents with access.')).toBeVisible()
+  // The built-in agent stays, open to everyone while its policy is on (the default).
+  const builtInLink = page
+    .getByRole('complementary')
+    .or(page.getByRole('dialog'))
+    .getByRole('link', { name: 'Thunderbolt', exact: true })
+  await expect(builtInLink).toBeVisible()
+  await expect(page.getByText('Everyone', { exact: true })).toBeVisible()
   await expect(agentLink).toHaveCount(0)
 })

@@ -1,5 +1,5 @@
 {
-  "id": "d73cef1e-75ca-4383-88a5-a46375ddd5f9",
+  "id": "eb981a1d-52c0-4464-9913-2186dd5ce37b",
   "prevId": "4109a1ca-90e6-4106-9b4b-60d6866212c2",
   "version": "7",
   "dialect": "postgresql",
@@ -4383,6 +4383,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "joined_user_id": {
+          "name": "joined_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "joined_via": {
+          "name": "joined_via",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "joined_connection_id": {
+          "name": "joined_connection_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "accepted_at": {
           "name": "accepted_at",
           "type": "timestamp",
@@ -4473,6 +4491,32 @@
           "tableTo": "user",
           "columnsFrom": [
             "accepted_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "invitation_joined_user_id_user_id_fk": {
+          "name": "invitation_joined_user_id_user_id_fk",
+          "tableFrom": "invitation",
+          "tableTo": "user",
+          "columnsFrom": [
+            "joined_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "invitation_joined_connection_id_identity_connection_id_fk": {
+          "name": "invitation_joined_connection_id_identity_connection_id_fk",
+          "tableFrom": "invitation",
+          "tableTo": "identity_connection",
+          "columnsFrom": [
+            "joined_connection_id"
           ],
           "columnsTo": [
             "id"

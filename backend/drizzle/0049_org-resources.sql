@@ -146,6 +146,9 @@ CREATE TABLE "org_skill" (
 );
 --> statement-breakpoint
 ALTER TABLE "invitation" ADD COLUMN "name" text;--> statement-breakpoint
+ALTER TABLE "invitation" ADD COLUMN "joined_user_id" text;--> statement-breakpoint
+ALTER TABLE "invitation" ADD COLUMN "joined_via" text;--> statement-breakpoint
+ALTER TABLE "invitation" ADD COLUMN "joined_connection_id" text;--> statement-breakpoint
 ALTER TABLE "invitation_local_group" ADD CONSTRAINT "invitation_local_group_org_id_organization_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organization"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "invitation_local_group" ADD CONSTRAINT "invitation_local_group_invitation_id_invitation_id_fk" FOREIGN KEY ("invitation_id") REFERENCES "public"."invitation"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "invitation_local_group" ADD CONSTRAINT "invitation_local_group_local_group_id_local_group_id_fk" FOREIGN KEY ("local_group_id") REFERENCES "public"."local_group"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -181,4 +184,6 @@ CREATE UNIQUE INDEX "org_provider_connection_deployment_uidx" ON "org_provider_c
 CREATE INDEX "org_resource_grant_resource_idx" ON "org_resource_grant" USING btree ("org_id","resource_type","resource_id");--> statement-breakpoint
 CREATE INDEX "org_resource_grant_local_group_idx" ON "org_resource_grant" USING btree ("local_group_id");--> statement-breakpoint
 CREATE INDEX "org_resource_grant_scim_group_idx" ON "org_resource_grant" USING btree ("identity_connection_id","scim_group_id");--> statement-breakpoint
-CREATE UNIQUE INDEX "org_skill_org_id_name_uidx" ON "org_skill" USING btree ("org_id","name") WHERE "org_skill"."deleted_at" is null;
+CREATE UNIQUE INDEX "org_skill_org_id_name_uidx" ON "org_skill" USING btree ("org_id","name") WHERE "org_skill"."deleted_at" is null;--> statement-breakpoint
+ALTER TABLE "invitation" ADD CONSTRAINT "invitation_joined_user_id_user_id_fk" FOREIGN KEY ("joined_user_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "invitation" ADD CONSTRAINT "invitation_joined_connection_id_identity_connection_id_fk" FOREIGN KEY ("joined_connection_id") REFERENCES "public"."identity_connection"("id") ON DELETE set null ON UPDATE no action;

@@ -124,6 +124,14 @@ update, so a second sign-in, or one racing it, finds nothing to consume.
   pending invitation.
 - The email goes out from the inviting admin's request, so its language is the admin's, passed in as
   `locale`.
+- An invitation can carry a name and local groups (`invitation_local_group`, refused with
+  `GROUP_NOT_FOUND` unless each is the org's). Right after the sign-in creates the membership,
+  `applyInvitation` adds the person to each group and sets the name only on a user with none (an
+  email-code sign-up starts with an empty one). Each group add is audited (`local_group.member_added`)
+  with the invitation's id in its metadata. A group deleted since takes its row with it, so it is
+  skipped. The app's onboarding offers the account's name as the name it asks for, and saves it only
+  when the person goes on.
+
 
 ### Approved domains
 

@@ -16,7 +16,12 @@ import {
   reprobeAdminAgent,
   updateAdminAgent,
 } from './agents'
-import { listConnectionAgentGrants, listLocalGroupAgentGrants, listMemberAgentAccess } from './grants'
+import {
+  listConnectionAgentGrants,
+  listLocalGroupAgentGrants,
+  listMemberAgentAccess,
+  listOpenAgentAccess,
+} from './grants'
 
 const id = t.String({ maxLength: 255 })
 const agentParams = t.Object({ agentId: id })
@@ -83,6 +88,8 @@ export const createOrgAgentAdminRoutes = (auth: Auth, database: typeof DbType) =
       }),
       { query: t.Union([localGroupAgentGrantsQuerySchema, connectionAgentGrantsQuerySchema]) },
     )
+    // What someone new reaches before any group, so the invite form previews the server's rule.
+    .get('/admin/org-agents/open-access', async () => ({ items: await listOpenAgentAccess(database) }))
     .get(
       '/admin/org-agents/member-access/:userId',
       async ({ params }) => {

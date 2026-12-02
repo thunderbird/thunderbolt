@@ -3,7 +3,14 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { QueryableDatabase } from '@/db/client'
-import { identityConnection, localGroup, orgAgent, orgResourceGrant, scimGroup } from '@/db/schema'
+import {
+  identityConnection,
+  localGroup,
+  orgAgent,
+  orgProviderConnection,
+  orgResourceGrant,
+  scimGroup,
+} from '@/db/schema'
 import { findGroup } from '@/identity/admin/groups'
 import { insertAuditEvent } from '@/identity/audit/write'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
@@ -18,7 +25,13 @@ import type {
 } from '@shared/org-agents'
 import { APIError } from 'better-auth'
 import { and, asc, eq, inArray, isNotNull, or, type SQL } from 'drizzle-orm'
-import { liveOrgAgentsWhere, type MemberGroups, memberGrantTargetsWhere } from './access'
+import {
+  isUsableDeploymentAgent,
+  liveOrgAgentsWhere,
+  liveProviderConnectionJoin,
+  type MemberGroups,
+  memberGrantTargetsWhere,
+} from './access'
 
 /*
  * Group grants of org agents. A grant is hard-deleted and each change writes its own audit event,
@@ -249,6 +262,27 @@ const selectUsableAgentGrants = (database: QueryableDatabase, target: SQL) =>
     .orderBy(asc(orgAgent.name), asc(orgAgent.id), asc(orgResourceGrant.scimGroupId))
 
 /**
+ * The agents every member with access may use, by name: the usable deployment agents, open to
+ * everyone. What someone new reaches before any group, for the invite form.
+ */
+export const listOpenAgentAccess = async (database: QueryableDatabase): Promise<MemberOrgAgentAccess[]> => {
+  const rows = await database
+    .select({
+      id: orgAgent.id,
+      name: orgAgent.name,
+      providerConnectionId: orgAgent.providerConnectionId,
+      liveConnectionId: orgProviderConnection.id,
+    })
+    .from(orgAgent)
+    .leftJoin(orgProviderConnection, liveProviderConnectionJoin())
+    .where(and(liveOrgAgentsWhere('deployment'), eq(orgAgent.enabled, true)))
+    .orderBy(asc(orgAgent.name), asc(orgAgent.id))
+  return rows
+    .filter((row) => isUsableDeploymentAgent(row, row.liveConnectionId !== null))
+    .map(({ id, name }) => ({ agent: { id, name, origin: 'deployment' }, sources: [{ kind: 'everyone' }] }))
+}
+
+/**
  * The agents a member may use and why, for the member's panel: every enabled deployment agent, as
  * open to everyone, then each enabled admin agent granted to one of their groups, with the grants
  * that reach them. `groups` is null for a user without access, who gets none.
@@ -260,11 +294,6 @@ export const listMemberAgentAccess = async (
   if (!groups) {
     return []
   }
-  const deploymentAgents = await database
-    .select({ id: orgAgent.id, name: orgAgent.name })
-    .from(orgAgent)
-    .where(and(liveOrgAgentsWhere('deployment'), eq(orgAgent.enabled, true)))
-    .orderBy(asc(orgAgent.name), asc(orgAgent.id))
   const targets = memberGrantTargetsWhere(groups)
   const grantRows =
     targets.length === 0
@@ -303,11 +332,5 @@ export const listMemberAgentAccess = async (
     access.sources.push(grantRowTarget(row))
     granted.set(row.agentId, access)
   }
-  return [
-    ...deploymentAgents.map(({ id, name }) => ({
-      agent: { id, name, origin: 'deployment' as const },
-      sources: [{ kind: 'everyone' as const }],
-    })),
-    ...granted.values(),
-  ]
+  return [...(await listOpenAgentAccess(database)), ...granted.values()]
 }

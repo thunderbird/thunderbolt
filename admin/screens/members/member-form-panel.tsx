@@ -19,6 +19,7 @@ import { Combobox } from '@/components/ui/combobox'
 import { MembershipList } from '../../components/membership-list'
 import { RemoveMembershipDialog } from '../../components/remove-membership-dialog'
 import { useAgentAccessPreview } from './use-agent-access-preview'
+import { useWithBuiltInAgent } from './use-built-in-agent-access'
 import { useMemberFormState } from './use-member-form-state'
 import { FormField, FormGroup, FormLabel } from '../../components/form-field'
 import { GroupSourceBadge } from '../groups/group-source-badge'
@@ -43,6 +44,7 @@ export const MemberFormPanel = ({ member, selfId, agents, onCancel, onDirtyChang
   const hasSyncedGroup = form.listedGroups.some((group) => group.source.kind === 'scim')
   // Without access a member reaches no agent, whatever their groups.
   const agentsPreview = useAgentAccessPreview(agents, member.access.allowed ? form.selectedGroups : [])
+  const agentItems = useWithBuiltInAgent(agentsPreview.items, member.access.allowed)
   const [confirmingSelfDemotion, setConfirmingSelfDemotion] = useState(false)
   const save = () => form.save.mutate(undefined, { onSettled: () => setConfirmingSelfDemotion(false) })
 
@@ -114,7 +116,7 @@ export const MemberFormPanel = ({ member, selfId, agents, onCancel, onDirtyChang
           </FormGroup>
           <FormGroup title={<Trans>Agents with access</Trans>}>
             <AgentAccessSummary
-              items={agentsPreview.items}
+              items={agentItems}
               error={agentsPreview.error}
               empty={<Trans>No agents with access.</Trans>}
             />

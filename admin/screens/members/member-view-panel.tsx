@@ -14,6 +14,7 @@ import { MemberRolesSection } from './member-roles-section'
 import { getPurgeState } from './member-rules'
 import { MemberSourcesSection } from './member-sources-section'
 import type { MemberPanelState } from './use-member-panel-state'
+import { useWithBuiltInAgent } from './use-built-in-agent-access'
 
 type MemberViewPanelProps = {
   state: MemberPanelState
@@ -29,6 +30,7 @@ export const MemberViewPanel = ({ state, actions, onClose }: MemberViewPanelProp
   const { t, i18n } = useLingui()
   const member = state.member.data!
   const memberName = member.name || member.email
+  const agents = useWithBuiltInAgent(state.agents.data, member.access.allowed)
   const purgeState = getPurgeState(member, state.connectionStatusById)
   const managedBy = member.idpManaged?.connections.map((connection) => connection.name).join(', ')
   // What the identity provider controls says so in the subtitle, as a built-in skill says it's read-only.
@@ -74,11 +76,7 @@ export const MemberViewPanel = ({ state, actions, onClose }: MemberViewPanelProp
       </DetailField>
       <DetailDivider />
       <DetailField label={<Trans>Agents with access</Trans>}>
-        <AgentAccessSummary
-          items={state.agents.data}
-          error={state.agents.error}
-          empty={<Trans>No agents with access.</Trans>}
-        />
+        <AgentAccessSummary items={agents} error={state.agents.error} empty={<Trans>No agents with access.</Trans>} />
       </DetailField>
     </DetailPanel>
   )

@@ -250,6 +250,10 @@ msgstr[1] "# skills reference this. If you disable it, they may no longer resolv
 msgid "{day}, selected"
 msgstr "{day}, selected"
 
+#: admin/screens/members/members-page.tsx
+msgid "{email} · <0/>"
+msgstr "{email} · <0/>"
+
 #: admin/screens/members/invitation-panel.tsx
 msgid "{email} · Invitation"
 msgstr "{email} · Invitation"
@@ -828,7 +832,7 @@ msgstr "Admin access denied"
 msgid "Admin comes from a group. Change the group to take it away."
 msgstr "Admin comes from a group. Change the group to take it away."
 
-#: admin/screens/members/member-form-panel.tsx
+#: admin/screens/members/role-picker.tsx
 msgid "Admin from the deployment's bootstrap admin list"
 msgstr "Admin from the deployment's bootstrap admin list"
 
@@ -842,11 +846,12 @@ msgstr "Admin group"
 #~ msgid "Admin role"
 #~ msgstr "Admin role"
 
-#: admin/screens/members/member-form-panel.tsx
+#: admin/screens/members/invitation-panel.tsx
+#: admin/screens/members/role-picker.tsx
 msgid "Admin through the {groupName} group"
 msgstr "Admin through the {groupName} group"
 
-#: admin/screens/members/member-form-panel.tsx
+#: admin/screens/members/role-picker.tsx
 msgid "Admin through the {groupName} group in {connectionName}"
 msgstr "Admin through the {groupName} group in {connectionName}"
 
@@ -6537,7 +6542,6 @@ msgstr "Only available in private chats."
 #. placeholder {0}: domain.domain
 #: admin/components/audit-event-list.tsx
 #: admin/screens/groups/groups-page.tsx
-#: admin/screens/members/members-page.tsx
 #: admin/screens/sign-in-methods/sign-in-methods-page.tsx
 #: src/components/settings/agents/agent-row.tsx
 #: src/settings/search/index.tsx

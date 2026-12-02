@@ -472,6 +472,24 @@ describe('MemberPanel', () => {
       expect(changes(harness)).toEqual([])
     })
 
+    it('previews no agents for a member without access, whatever groups the edit picks', async () => {
+      const blocked = makeMember({
+        access: { allowed: false, reason: 'blocked' },
+        blocked: { at: '2026-11-02T00:00:00.000Z', by: 'admin-1', reason: null },
+      })
+      const respond = backend(blocked)
+      const harness = createAdminTestHarness((request) =>
+        request.path.startsWith('admin/org-agents/member-access/') ? { body: { items: [] } } : respond(request),
+      )
+      renderPanel(harness, { isEditing: true })
+      await flush()
+
+      await pickGroup('Design')
+
+      expect(screen.queryByText('Designer')).not.toBeInTheDocument()
+      expect(screen.getByText('No agents with access.')).toBeInTheDocument()
+    })
+
     it('adds the member to a group on Save', async () => {
       const harness = createAdminTestHarness(backend(makeMember()))
       renderPanel(harness, { isEditing: true })

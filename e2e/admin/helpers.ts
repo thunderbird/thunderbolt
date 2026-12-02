@@ -390,6 +390,12 @@ export const closePanel = async (page: Page) => {
     .click()
 }
 
+/** Pick Member or Admin in the open form's Role picker. */
+export const chooseRole = async (page: Page, role: 'Member' | 'Admin') => {
+  await page.getByRole('combobox', { name: 'Role', exact: true }).click()
+  await page.getByRole('option', { name: role, exact: true }).click()
+}
+
 /** Pick `item` from the open panel's ⋯ menu. */
 export const choosePanelAction = async (page: Page, item: string) => {
   await panelMenu(page).click()

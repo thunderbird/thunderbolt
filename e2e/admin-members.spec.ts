@@ -13,6 +13,7 @@ import {
   canaryStatus,
   canSignIn,
   choosePanelAction,
+  chooseRole,
   openMember,
   panelMenu,
   retireConnection,
@@ -100,20 +101,39 @@ test('an admin grants and revokes admin', async ({ page, adminApi, request }) =>
   const member = await adminApi.seedMember()
   const adminStatus = () => adminRouteStatus(request, member.token)
 
-  const adminSwitch = page.getByRole('switch', { name: 'Admin', exact: true })
   await openMember(page, member.email)
   await choosePanelAction(page, 'Edit')
-  await adminSwitch.click()
+  await chooseRole(page, 'Admin')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('Granted by an admin')).toBeVisible()
   expect(await adminStatus()).toBe(200)
 
   await choosePanelAction(page, 'Edit')
-  await adminSwitch.click()
+  await chooseRole(page, 'Member')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Edit Member' })).toHaveCount(0)
   await expect(page.getByText('Granted by an admin')).toHaveCount(0)
   expect(await adminStatus()).toBe(403)
+})
+
+test('admin through a group shows as Admin, locked, naming the group, until the edit leaves it', async ({
+  page,
+  adminApi,
+}) => {
+  const member = await adminApi.seedMember()
+  const group = await adminApi.seedGroup({ memberIds: [member.userId] })
+  await adminApi.request('POST', 'admin/role-mappings', { localGroupId: group.id, role: 'admin' })
+  const role = page.getByRole('combobox', { name: 'Role', exact: true })
+
+  await openMember(page, member.email)
+  await choosePanelAction(page, 'Edit')
+  await expect(role).toHaveText('Admin')
+  await expect(role).toBeDisabled()
+  await expect(page.getByText(`Admin through the ${group.name} group`, { exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: `Remove from ${group.name}`, exact: true }).click()
+  await expect(role).toBeEnabled()
+  await expect(role).toHaveText('Member')
 })
 
 test('after a SCIM DELETE, detaching the link lets a local member sign in by email code again', async ({
@@ -188,6 +208,15 @@ test('a member in a granted group lists the agent, and a removed grant drops it'
   expect((await granted).ok()).toBe(true)
   await expect(agentLink).toBeVisible()
   await expect(page.getByText(`From ${group.name}`, { exact: true })).toBeVisible()
+
+  // The edit form previews the agents as its groups change, before anything is saved.
+  await choosePanelAction(page, 'Edit')
+  await expect(agentLink).toBeVisible()
+  await page.getByRole('button', { name: `Remove from ${group.name}`, exact: true }).click()
+  await expect(agentLink).toHaveCount(0)
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Discard', exact: true }).click()
+  await expect(agentLink).toBeVisible()
 
   // The agent's name opens its panel on Agents.
   await agentLink.click()

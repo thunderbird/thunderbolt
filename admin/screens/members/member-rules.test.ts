@@ -335,6 +335,7 @@ describe('invitationGrantsAdmin', () => {
     name: null,
     role: 'member',
     groups: [],
+    joined: null,
     status: 'pending',
     expiresAt: '2026-12-01T00:00:00.000Z',
     idpOverride: false,

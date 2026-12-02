@@ -29,6 +29,7 @@ const invitation = (
   name: null,
   role: 'member',
   groups: [],
+  joined: null,
   status,
   expiresAt,
   idpOverride,
@@ -119,7 +120,7 @@ const backend = ({ method, path, search, body }: FakeRequest): FakeReply => {
     )
     return { body: reviews.find((review) => review.id === id) }
   }
-  if (path.endsWith('/revoke')) {
+  if (path.endsWith('/revoke') || path.endsWith('/apply')) {
     return { status: 204 }
   }
   if (path.endsWith('/block') || path.endsWith('/unblock')) {
@@ -261,6 +262,7 @@ describe('MembersPage', () => {
 
     const searched = harness.requests.filter((request) => request.search.get('q') === 'pend')
     expect(searched.map((request) => request.path).sort()).toEqual([
+      'admin/invitations',
       'admin/invitations',
       'admin/invitations',
       'admin/invitations',
@@ -482,6 +484,74 @@ describe('MembersPage', () => {
     const plain = screen.getByRole('complementary')
     expect(within(plain).getByText('Member')).toBeInTheDocument()
     expect(within(plain).getByText('None')).toBeInTheDocument()
+  })
+
+  describe('an invitation held for review', () => {
+    const held = () =>
+      invitation('jane@example.com', 'in_review', false, undefined, {
+        id: 'inv-held',
+        role: 'admin',
+        groups: [orgGroups[0]],
+        joined: {
+          userId: 'jane',
+          name: 'Jane Doe',
+          email: 'jane@example.com',
+          via: 'sso',
+          connection: { id: 'okta', name: 'Okta' },
+        },
+      })
+
+    it('waits for an admin first, saying who joined and how', async () => {
+      invitations.push(held())
+      reviews = [linkReview({ id: 'r1', incomingEmail: 'ada@gmail.com' })]
+      await renderPage()
+      invitations.pop()
+
+      const order = screen.getAllByRole('button', { name: /^Open / }).map((button) => button.getAttribute('aria-label'))
+      expect(order.slice(0, 3)).toEqual([
+        'Open link review for ada@gmail.com',
+        'Open jane@example.com',
+        'Open pending@example.com',
+      ])
+      expect(within(row('jane@example.com')).getByText('Review pending')).toBeInTheDocument()
+      expect(within(row('jane@example.com')).getByText('Jane Doe joined through Okta.')).toBeInTheDocument()
+    })
+
+    it('applies after a confirm that says what the invitation gives', async () => {
+      invitations.push(held())
+      const harness = await renderPage()
+      invitations.pop()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open jane@example.com' }))
+      await flush()
+      expect(within(screen.getByRole('complementary')).getByText('Jane Doe joined through Okta.')).toBeInTheDocument()
+      await choosePanelItem('Apply')
+      const dialog = screen.getByRole('alertdialog')
+      expect(within(dialog).getByText('The invitation makes them an admin.')).toBeInTheDocument()
+      expect(within(dialog).getByText('Engineering')).toBeInTheDocument()
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }))
+      await flush()
+
+      expect(harness.requests.find((request) => request.method === 'POST')?.path).toBe(
+        'admin/invitations/inv-held/apply',
+      )
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    })
+
+    it('dismisses through the revoke route after a confirm', async () => {
+      invitations.push(held())
+      const harness = await renderPage()
+      invitations.pop()
+
+      fireEvent.contextMenu(screen.getByRole('button', { name: 'Open jane@example.com' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Dismiss' }))
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Dismiss' }))
+      await flush()
+
+      expect(harness.requests.find((request) => request.method === 'POST')?.path).toBe(
+        'admin/invitations/inv-held/revoke',
+      )
+    })
   })
 
   it('refuses an address on a domain an IdP claims, unless the admin invites it anyway', async () => {

@@ -61,6 +61,7 @@ export const adminErrorMessages: Record<AdminErrorCode, MessageDescriptor> = {
   DOMAIN_EXISTS: msg`This domain has already been added.`,
   ALREADY_MEMBER: msg`This person is already a member.`,
   INVITATION_NOT_FOUND: msg`This invitation no longer exists.`,
+  INVITATION_MEMBER_UNAVAILABLE: msg`The person who joined is no longer a member with access.`,
   LINK_REVIEW_NOT_FOUND: msg`This review no longer exists.`,
   LINK_REVIEW_RESOLVED: msg`Someone has already decided this review.`,
   LINK_REVIEW_SELF: msg`You can't decide a review of your own account.`,

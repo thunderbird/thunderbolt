@@ -30,8 +30,15 @@ export const MemberBadges = ({ member }: { member: AdminMember }) => (
   </span>
 )
 
-/** An invitation's status badge: Invited, Expired or Revoked. Accepted ones aren't listed. */
+/** An invitation's status badge: Review pending, Invited, Expired or Revoked. Accepted ones aren't listed. */
 const InvitationStatusBadge = ({ invitation }: { invitation: Invitation }) => {
+  if (invitation.status === 'in_review') {
+    return (
+      <StatusBadge tone="warning">
+        <Trans>Review pending</Trans>
+      </StatusBadge>
+    )
+  }
   if (invitation.status === 'revoked') {
     return (
       <StatusBadge tone="neutral">

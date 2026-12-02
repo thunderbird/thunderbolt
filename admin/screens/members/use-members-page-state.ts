@@ -49,6 +49,8 @@ type PageUiState = {
   search: string
   /** The link review an approve or reject waits on a confirm for. */
   deciding: { review: LinkReview; decision: LinkReviewDecision } | null
+  /** The invitation in review an Apply waits on a confirm for. */
+  applying: Invitation | null
   /** The member the block dialog is open for. */
   blocking: AdminMember | null
   /** Whether the last block or unblock left no admin who signs in without the identity provider. */
@@ -58,6 +60,7 @@ type PageUiState = {
 type PageUiAction =
   | { type: 'search'; search: string }
   | { type: 'decide'; deciding: PageUiState['deciding'] }
+  | { type: 'apply'; applying: Invitation | null }
   | { type: 'block'; blocking: AdminMember | null }
   | { type: 'blockApplied'; warning: boolean }
 
@@ -68,6 +71,8 @@ const pageUiReducer = (state: PageUiState, action: PageUiAction): PageUiState =>
       return { ...state, search: action.search }
     case 'decide':
       return { ...state, deciding: action.deciding }
+    case 'apply':
+      return { ...state, applying: action.applying }
     case 'block':
       return { ...state, blocking: action.blocking }
     case 'blockApplied':
@@ -75,11 +80,17 @@ const pageUiReducer = (state: PageUiState, action: PageUiAction): PageUiState =>
   }
 }
 
-const initialPageUi: PageUiState = { search: '', deciding: null, blocking: null, blockWarning: false }
+const initialPageUi: PageUiState = {
+  search: '',
+  deciding: null,
+  applying: null,
+  blocking: null,
+  blockWarning: false,
+}
 
 /**
  * Members as one list, searched on the server: first what waits for an admin (pending link reviews,
- * then live invitations), then the members, then dimmed what's closed (rejected reviews, since
+ * invitations held for review, then live invitations), then the members, then dimmed what's closed (rejected reviews, since
  * approving is how a rejection is undone, then expired and revoked invitations). Also the selected
  * member, invitation (`invite:<id>`), link review (`link:<id>`) or invite form (`new`); the decision
  * on a review; and whether any admin can sign in without the IdP.
@@ -89,7 +100,7 @@ export const useMembersPageState = () => {
   const queryClient = useQueryClient()
   const page = useResourcePageState()
   const [ui, dispatch] = useReducer(pageUiReducer, initialPageUi)
-  const { deciding, blocking, blockWarning } = ui
+  const { deciding, applying, blocking, blockWarning } = ui
   const q = useDebounce(ui.search.trim(), searchDebounceMs) || undefined
 
   const list = useCursorList<AdminMember>({
@@ -97,11 +108,20 @@ export const useMembersPageState = () => {
     fetchPage: (cursor) => api.members.list({ q, cursor, limit: adminPageMaxSize }),
   })
   const pendingReviews = useLinkReviewList('pending', q)
+  const inReviewInvitations = useInvitationList({ status: 'in_review', q })
   const liveInvitations = useInvitationList({ status: 'pending', expired: false, q })
   const rejectedReviews = useLinkReviewList('rejected', q)
   const expiredInvitations = useInvitationList({ status: 'pending', expired: true, q })
   const revokedInvitations = useInvitationList({ status: 'revoked', q })
-  const lists = [list, pendingReviews, liveInvitations, rejectedReviews, expiredInvitations, revokedInvitations]
+  const lists = [
+    list,
+    pendingReviews,
+    inReviewInvitations,
+    liveInvitations,
+    rejectedReviews,
+    expiredInvitations,
+    revokedInvitations,
+  ]
   const breakGlass = useQuery({ queryKey: adminQueryKeys.breakGlass, queryFn: api.breakGlass.get })
   const noLocalAdmin = breakGlass.data?.allAdminsIdpManaged === true
   const listError = lists.find((each) => each.error)?.error ?? breakGlass.error
@@ -110,9 +130,12 @@ export const useMembersPageState = () => {
   const live = withoutIds(liveInvitations.items, expiredInvitations.items, revokedInvitations.items)
   const expired = withoutIds(expiredInvitations.items, revokedInvitations.items)
   const reviews = [...openReviews, ...rejectedReviews.items]
-  const invitations = [...live, ...expired, ...revokedInvitations.items]
+  // An applied or dismissed one moves out of review while the lists refetch.
+  const inReview = withoutIds(inReviewInvitations.items, revokedInvitations.items)
+  const invitations = [...inReview, ...live, ...expired, ...revokedInvitations.items]
   const rows = chainSegments([
     { list: pendingReviews, rows: reviewRows(openReviews) },
+    { list: inReviewInvitations, rows: invitationRows(inReview) },
     { list: liveInvitations, rows: invitationRows(live) },
     { list, rows: memberRows(list.items) },
     { list: rejectedReviews, rows: reviewRows(rejectedReviews.items) },
@@ -156,6 +179,27 @@ export const useMembersPageState = () => {
         page.select(null)
       }
       dispatch({ type: 'decide', deciding: null })
+    },
+  })
+
+  // Applying an invitation in review grants its role and groups, so the member and the agents refetch.
+  const apply = useMutation({
+    mutationFn: (invitationId: string) => api.invitations.apply(invitationId),
+    onSettled: () =>
+      Promise.all(
+        [
+          adminQueryKeys.invitations.all,
+          adminQueryKeys.members.all,
+          adminQueryKeys.groups.all,
+          adminQueryKeys.breakGlass,
+          adminQueryKeys.orgGrants.all,
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      ),
+    onSuccess: () => {
+      if (applying && page.selectedId === invitationEditId(applying.id)) {
+        page.select(null)
+      }
+      dispatch({ type: 'apply', applying: null })
     },
   })
 
@@ -204,6 +248,13 @@ export const useMembersPageState = () => {
     },
     cancelDecision: () => dispatch({ type: 'decide', deciding: null }),
     decision,
+    applying,
+    startApplying: (invitation: Invitation) => {
+      apply.reset()
+      dispatch({ type: 'apply', applying: invitation })
+    },
+    cancelApplying: () => dispatch({ type: 'apply', applying: null }),
+    apply,
     noLocalAdmin: noLocalAdmin || blockWarning,
     selfId,
     connectionStatusById,

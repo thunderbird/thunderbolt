@@ -11,6 +11,7 @@ import { adminRole, type Invitation } from '@shared/admin-api'
 import { ItemActionsMenu, type ItemAction } from '../../components/item-actions'
 import { adminItemLink } from '../../components/use-resource-page-state'
 import { isExpiredInvitation } from './invitation-rules'
+import { InvitationJoined } from './invitation-joined'
 import { invitationGrantsAdmin } from './member-rules'
 
 type InvitationPanelProps = {
@@ -32,6 +33,9 @@ export const InvitationPanel = ({ invitation, onClose, actions }: InvitationPane
   const { email } = invitation
 
   const status = () => {
+    if (invitation.status === 'in_review') {
+      return <Trans>Review pending</Trans>
+    }
     if (invitation.status === 'revoked') {
       return <Trans>Revoked</Trans>
     }
@@ -47,7 +51,19 @@ export const InvitationPanel = ({ invitation, onClose, actions }: InvitationPane
     >
       <DetailField label={<Trans>Status</Trans>}>
         <p className="text-base leading-snug text-foreground">{status()}</p>
+        {invitation.status === 'in_review' && (
+          <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
+            <Trans>They joined another way, which doesn't vouch for this address. Apply or dismiss it.</Trans>
+          </p>
+        )}
       </DetailField>
+      {invitation.joined && (
+        <DetailField label={<Trans>Joined</Trans>}>
+          <p className="text-base leading-snug text-foreground">
+            <InvitationJoined joined={invitation.joined} />
+          </p>
+        </DetailField>
+      )}
       <DetailField label={<Trans>Invited</Trans>}>
         <p className="text-base leading-snug text-foreground">{invitedOn}</p>
         {invitation.idpOverride && (

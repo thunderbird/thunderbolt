@@ -3,7 +3,16 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { db as DbType } from '@/db/client'
-import { auditEvent, identityConnection, invitation, orgDomain, user } from '@/db/schema'
+import {
+  auditEvent,
+  identityConnection,
+  invitation,
+  invitationLocalGroup,
+  localGroup,
+  orgDomain,
+  organization,
+  user,
+} from '@/db/schema'
 import { createTestDb } from '@/test-utils/db'
 import { addTestMembership } from '@/test-utils/identity'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
@@ -41,7 +50,7 @@ describe('invitations', () => {
     sent.push(params)
   }
 
-  const invite = (email: string, options: { idpOverride?: boolean } = {}) =>
+  const invite = (email: string, options: Partial<Parameters<typeof createInvitation>[1]> = {}) =>
     createInvitation(db, { email, invitedBy: adminId, locale: 'de', ...options }, captureEmail)
 
   /** The token from the last email's link. */
@@ -78,6 +87,46 @@ describe('invitations', () => {
     expect(await auditOf('invitation.created')).toMatchObject([
       { outcome: 'success', actorId: adminId, targetType: 'invitation', targetId: row.id },
     ])
+  })
+
+  it('carries no role, name or groups unless given', async () => {
+    const row = await invite('a@gmail.com')
+
+    expect(row).toMatchObject({ proposedRole: null, name: null })
+    expect(await db.$count(invitationLocalGroup)).toBe(0)
+    expect((await auditOf('invitation.created'))[0].metadata).toBeNull()
+  })
+
+  it('stores the role, the trimmed name and the groups, and audits the role and groups', async () => {
+    const groupIds = ['eng', 'design']
+    await db.insert(localGroup).values(groupIds.map((id) => ({ id, orgId, name: id })))
+
+    const row = await invite('a@gmail.com', {
+      role: 'admin',
+      name: '  Ada Lovelace ',
+      localGroupIds: [...groupIds, 'eng'],
+    })
+
+    expect(row).toMatchObject({ proposedRole: 'admin', name: 'Ada Lovelace' })
+    const stored = await db
+      .select({ localGroupId: invitationLocalGroup.localGroupId })
+      .from(invitationLocalGroup)
+      .where(eq(invitationLocalGroup.invitationId, row.id))
+    expect(stored.map((group) => group.localGroupId).sort()).toEqual(['design', 'eng'])
+    expect((await auditOf('invitation.created'))[0].metadata).toEqual({ role: 'admin', localGroupIds: groupIds })
+  })
+
+  it("refuses a group that isn't the org's, and creates nothing", async () => {
+    await db.insert(organization).values({ id: 'other-org', name: 'Other', slug: 'other-org' })
+    await db.insert(localGroup).values({ id: 'foreign', orgId: 'other-org', name: 'Foreign' })
+
+    for (const localGroupIds of [['foreign'], ['missing']]) {
+      await expect(invite('a@gmail.com', { localGroupIds })).rejects.toMatchObject({
+        body: { code: 'GROUP_NOT_FOUND' },
+      })
+    }
+    expect(await db.$count(invitation)).toBe(0)
+    expect(sent).toEqual([])
   })
 
   it('refuses an address on a domain an IdP claims, and audits the refusal', async () => {

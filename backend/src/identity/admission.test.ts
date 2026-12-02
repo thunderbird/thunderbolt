@@ -10,6 +10,9 @@ import {
   auditEvent,
   identityConnection,
   invitation,
+  localGroup,
+  localGroupMember,
+  memberRoleGrant,
   membershipSource,
   orgDomain,
   orgMembership,
@@ -209,10 +212,16 @@ describe('native admission', () => {
       await db.insert(user).values({ id: adminId, name: 'Admin', email: 'admin@example.com', emailVerified: true })
     })
 
-    const invite = (email: string, idpOverride = false) =>
-      createInvitation(db, { email, invitedBy: adminId, idpOverride, locale: 'en' }, async () => {})
+    const invite = (
+      email: string,
+      idpOverride = false,
+      carried: Partial<Parameters<typeof createInvitation>[1]> = {},
+    ) => createInvitation(db, { email, invitedBy: adminId, idpOverride, locale: 'en', ...carried }, async () => {})
 
     const invitationOf = async (id: string) => (await db.select().from(invitation).where(eq(invitation.id, id)))[0]
+
+    const rolesOf = async (userId: string) =>
+      (await getMemberAuthorization({ adapter: (await auth.$context).adapter, database: db }, userId)).roles
 
     it('admits an invited contractor off any approved domain, and consumes the invitation', async () => {
       const row = await invite('contractor@gmail.com')
@@ -228,6 +237,55 @@ describe('native admission', () => {
         expect(await db.$count(auditEvent, and(eq(auditEvent.action, action), eq(auditEvent.actorId, userId!)))).toBe(1)
       }
       expect(await admitsWithoutWaitlist(db, 'contractor@gmail.com')).toBe(false)
+    })
+
+    it('grants the role and groups it carries, each audited as from the invitation, and the name', async () => {
+      await db.insert(localGroup).values([
+        { id: 'eng', orgId, name: 'Engineering' },
+        { id: 'gone', orgId, name: 'Deleted since' },
+      ])
+      const row = await invite('ada@gmail.com', false, { role: 'admin', name: 'Ada', localGroupIds: ['eng', 'gone'] })
+      // A group deleted after the invitation was sent is skipped, not an error.
+      await db.delete(localGroup).where(eq(localGroup.id, 'gone'))
+
+      expect((await signIn('ada@gmail.com')).status).toBe(200)
+
+      const userId = (await userIdOf('ada@gmail.com'))!
+      const [membership] = await db.select().from(orgMembership).where(eq(orgMembership.userId, userId))
+      expect(
+        await db.select().from(memberRoleGrant).where(eq(memberRoleGrant.membershipId, membership.id)),
+      ).toMatchObject([{ role: 'admin', source: 'local', grantedBy: adminId }])
+      expect(
+        await db
+          .select({ localGroupId: localGroupMember.localGroupId, addedBy: localGroupMember.addedBy })
+          .from(localGroupMember)
+          .where(eq(localGroupMember.membershipId, membership.id)),
+      ).toEqual([{ localGroupId: 'eng', addedBy: adminId }])
+      expect([...(await rolesOf(userId))]).toEqual(['member', 'admin'])
+      const eventsOf = (action: string) =>
+        db
+          .select({ actorId: auditEvent.actorId, targetId: auditEvent.targetId, metadata: auditEvent.metadata })
+          .from(auditEvent)
+          .where(eq(auditEvent.action, action))
+      expect(await eventsOf('member.role_granted')).toEqual([
+        { actorId: userId, targetId: userId, metadata: { role: 'admin', invitationId: row.id } },
+      ])
+      expect(await eventsOf('local_group.member_added')).toEqual([
+        { actorId: userId, targetId: 'eng', metadata: { userId, invitationId: row.id } },
+      ])
+      expect((await db.select({ name: user.name }).from(user).where(eq(user.id, userId)))[0].name).toBe('Ada')
+    })
+
+    it('grants nothing more when the invitation carries nothing', async () => {
+      await invite('plain@gmail.com')
+
+      expect((await signIn('plain@gmail.com')).status).toBe(200)
+
+      const userId = (await userIdOf('plain@gmail.com'))!
+      expect(await db.$count(memberRoleGrant)).toBe(0)
+      expect(await db.$count(localGroupMember)).toBe(0)
+      expect([...(await rolesOf(userId))]).toEqual(['member'])
+      expect((await db.select({ name: user.name }).from(user).where(eq(user.id, userId)))[0].name).toBe('')
     })
 
     it('admits an overridden invitation on a domain an IdP claims', async () => {

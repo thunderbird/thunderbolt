@@ -1021,6 +1021,44 @@ describe('admin API', () => {
         expect(existing.status).toBe(409)
         expect(await existing.json()).toEqual({ code: 'ALREADY_MEMBER' })
       })
+
+      it('invites with a name, a role and groups, and lists them with the groups by name', async () => {
+        await harness.db.insert(localGroup).values([
+          { id: 'eng', orgId, name: 'Engineering' },
+          { id: 'design', orgId, name: 'Design' },
+        ])
+        const response = await call('POST', '/v1/admin/invitations', {
+          email: 'ada@example.org',
+          name: 'Ada Lovelace',
+          role: 'admin',
+          groupIds: ['eng', 'design'],
+        })
+        expect(response.status).toBe(200)
+        const carried = {
+          name: 'Ada Lovelace',
+          role: 'admin',
+          groups: [
+            { id: 'design', name: 'Design' },
+            { id: 'eng', name: 'Engineering' },
+          ],
+        }
+        expect(await response.json()).toMatchObject({ email: 'ada@example.org', ...carried })
+        await call('POST', '/v1/admin/invitations', { email: 'grace@example.org', role: 'member' })
+
+        const page = await json<{ items: { email: string }[] }>(await call('GET', '/v1/admin/invitations'))
+        const listed = (email: string) => page.items.find((item) => item.email === email)
+        expect(listed('ada@example.org')).toMatchObject(carried)
+        expect(listed('grace@example.org')).toMatchObject({ name: null, role: 'member', groups: [] })
+        const byName = await json<{ items: { email: string }[] }>(await call('GET', '/v1/admin/invitations?q=lovelace'))
+        expect(byName.items.map((item) => item.email)).toEqual(['ada@example.org'])
+
+        const foreign = await call('POST', '/v1/admin/invitations', { email: 'x@example.org', groupIds: ['nope'] })
+        expect(foreign.status).toBe(404)
+        expect(await foreign.json()).toMatchObject({ code: 'GROUP_NOT_FOUND' })
+        expect((await call('POST', '/v1/admin/invitations', { email: 'x@example.org', role: 'owner' })).status).toBe(
+          422,
+        )
+      })
     })
 
     describe('link reviews', () => {

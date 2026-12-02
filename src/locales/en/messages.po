@@ -283,6 +283,10 @@ msgstr[1] "# skills reference this. If you disable it, they may no longer resolv
 msgid "{day}, selected"
 msgstr "{day}, selected"
 
+#: admin/screens/members/members-page.tsx
+msgid "{email} · <0/>"
+msgstr "{email} · <0/>"
+
 #: admin/screens/members/invitation-panel.tsx
 msgid "{email} · Invitation"
 msgstr "{email} · Invitation"

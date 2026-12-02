@@ -283,6 +283,10 @@ msgstr[1] "# Skills verweisen darauf. Wenn Sie es deaktivieren, können sie mög
 msgid "{day}, selected"
 msgstr ""
 
+#: admin/screens/members/members-page.tsx
+msgid "{email} · <0/>"
+msgstr ""
+
 #: admin/screens/members/invitation-panel.tsx
 msgid "{email} · Invitation"
 msgstr ""

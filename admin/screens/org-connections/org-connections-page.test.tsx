@@ -289,8 +289,8 @@ describe('OrgConnectionsPage with keyed rows', () => {
 
   it("shows the panel's test result on the server's row, and tests again when the panel reopens", async () => {
     const harness = await renderKeyed()
-    const tests = () => harness.requests.filter(({ path }) => path === 'admin/org-mcp-servers/test')
-    expect(tests()).toHaveLength(0)
+    const testRequests = () => harness.requests.filter(({ path }) => path === 'admin/org-mcp-servers/test')
+    expect(testRequests()).toHaveLength(0)
     expect(rowDot('Wiki')).toHaveClass('bg-muted-foreground/30')
 
     fireEvent.click(screen.getByRole('button', { name: 'Open Wiki' }))
@@ -303,7 +303,7 @@ describe('OrgConnectionsPage with keyed rows', () => {
     expect(rowDot('Wiki')).toHaveClass('bg-success')
     fireEvent.click(screen.getByRole('button', { name: 'Open Wiki' }))
     await flush()
-    expect(tests()).toHaveLength(2)
+    expect(testRequests()).toHaveLength(2)
   })
 
   it("shows a failed test on the server's row as the panel does", async () => {
@@ -413,7 +413,7 @@ describe('OrgConnectionsPage with deployment rows', () => {
     const harness = await renderDeployment()
     fireEvent.click(screen.getByRole('button', { name: 'Open Haystack' }))
     await flush()
-    // The header names the connection once; the summary under it names its provider.
+    // The list row and the panel header name the connection; the summary under the header names its provider.
     expect(screen.getAllByText('Haystack')).toHaveLength(3)
     expect(screen.getByText('Pipelines')).toBeInTheDocument()
     expect(screen.getByText(/Hidden by the deployment's/)).toBeInTheDocument()

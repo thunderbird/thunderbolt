@@ -26,7 +26,7 @@ import { LinkReviewConfirmDialog } from './link-review-confirm-dialog'
 import { LinkReviewPanel } from './link-review-panel'
 import { linkReviewEditId } from './link-review-rules'
 import { invitationActions, linkReviewActions, memberActions } from './member-actions'
-import { InvitationBadge, LinkReviewBadge, MemberBadges } from './member-badges'
+import { InvitationBadges, LinkReviewBadge, MemberBadges } from './member-badges'
 import type { MemberListRow } from './member-list-rows'
 import { MemberPanel } from './member-panel'
 import { useMembersPageState } from './use-members-page-state'
@@ -43,14 +43,16 @@ const InvitationDate = ({ invitation }: { invitation: Invitation }) => {
 }
 
 /** What an invitation's row says under its title: the address when a name is the title, then the date. */
-const InvitationSubtitle = ({ invitation }: { invitation: Invitation }) =>
-  invitation.name ? (
-    <>
-      {invitation.email} · <InvitationDate invitation={invitation} />
-    </>
+const InvitationSubtitle = ({ invitation }: { invitation: Invitation }) => {
+  const { email } = invitation
+  return invitation.name ? (
+    <Trans>
+      {email} · <InvitationDate invitation={invitation} />
+    </Trans>
   ) : (
     <InvitationDate invitation={invitation} />
   )
+}
 
 /**
  * Members as one list: the link reviews and invitations waiting for an admin first, then the members,
@@ -131,18 +133,21 @@ export const MembersPage = () => {
     return null
   }
 
-  const memberRow = (member: AdminMember) => (
-    <SettingsSelectableRow
-      ariaLabel={t`Open ${member.name || member.email}`}
-      isSelected={isOpen(member.userId)}
-      isDimmed={member.blocked !== null}
-      onSelect={() => page.requestSelect(member.userId)}
-      contextMenuItems={itemContextMenuItems(actionsOf(member))}
-      title={member.name || member.email}
-      subtitle={member.name ? member.email : undefined}
-      trailingIcon={<MemberBadges member={member} />}
-    />
-  )
+  const memberRow = (member: AdminMember) => {
+    const title = member.name || member.email
+    return (
+      <SettingsSelectableRow
+        ariaLabel={t`Open ${title}`}
+        isSelected={isOpen(member.userId)}
+        isDimmed={member.blocked !== null}
+        onSelect={() => page.requestSelect(member.userId)}
+        contextMenuItems={itemContextMenuItems(actionsOf(member))}
+        title={title}
+        subtitle={member.name ? member.email : undefined}
+        trailingIcon={<MemberBadges member={member} />}
+      />
+    )
+  }
 
   const reviewRow = (review: LinkReview) => {
     const editId = linkReviewEditId(review.id)
@@ -175,7 +180,7 @@ export const MembersPage = () => {
         contextMenuItems={itemContextMenuItems(invitationActions(invitation, page))}
         title={title}
         subtitle={<InvitationSubtitle invitation={invitation} />}
-        trailingIcon={<InvitationBadge invitation={invitation} />}
+        trailingIcon={<InvitationBadges invitation={invitation} />}
       />
     )
   }

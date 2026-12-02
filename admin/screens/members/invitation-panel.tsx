@@ -11,6 +11,7 @@ import { adminRole, type Invitation } from '@shared/admin-api'
 import { ItemActionsMenu, type ItemAction } from '../../components/item-actions'
 import { adminItemLink } from '../../components/use-resource-page-state'
 import { isExpiredInvitation } from './invitation-rules'
+import { invitationGrantsAdmin } from './member-rules'
 
 type InvitationPanelProps = {
   invitation: Invitation
@@ -57,8 +58,16 @@ export const InvitationPanel = ({ invitation, onClose, actions }: InvitationPane
       </DetailField>
       <DetailField label={<Trans>Role</Trans>}>
         <p className="text-base leading-snug text-foreground">
-          {invitation.role === adminRole ? <Trans>Admin</Trans> : <Trans>Member</Trans>}
+          {invitationGrantsAdmin(invitation) ? <Trans>Admin</Trans> : <Trans>Member</Trans>}
         </p>
+        {invitation.role !== adminRole &&
+          invitation.groups
+            .filter((group) => group.roles.includes(adminRole))
+            .map(({ id, name: groupName }) => (
+              <p key={id} className="text-[length:var(--font-size-sm)] text-muted-foreground">
+                <Trans>Admin through the {groupName} group</Trans>
+              </p>
+            ))}
       </DetailField>
       <DetailField label={<Trans>Groups</Trans>}>
         {invitation.groups.length === 0 ? (

@@ -3,10 +3,10 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { Trans } from '@lingui/react/macro'
-import { adminRole, type AdminMember, type Invitation, type LinkReview } from '@shared/admin-api'
+import type { AdminMember, Invitation, LinkReview } from '@shared/admin-api'
 import { StatusBadge } from '../../components/status-badge'
 import { isExpiredInvitation } from './invitation-rules'
-import { isAdmin } from './member-rules'
+import { invitationGrantsAdmin, isAdmin } from './member-rules'
 
 /** A member row's badges: Admin, and Blocked or No access. */
 export const MemberBadges = ({ member }: { member: AdminMember }) => (
@@ -50,10 +50,10 @@ const InvitationStatusBadge = ({ invitation }: { invitation: Invitation }) => {
   )
 }
 
-/** An invitation row's badges: Admin when accepting it grants admin, then its status. */
-export const InvitationBadge = ({ invitation }: { invitation: Invitation }) => (
+/** An invitation row's badges: Admin when accepting it grants admin (the role or a group's), then its status. */
+export const InvitationBadges = ({ invitation }: { invitation: Invitation }) => (
   <span className="flex flex-wrap items-center gap-1.5">
-    {invitation.role === adminRole && (
+    {invitationGrantsAdmin(invitation) && (
       <StatusBadge tone="info">
         <Trans>Admin</Trans>
       </StatusBadge>

@@ -5,7 +5,14 @@
 import { msg } from '@lingui/core/macro'
 import type { MessageDescriptor } from '@lingui/core'
 import type { Availability } from '../../components/guarded-action'
-import { adminRole, type AdminMember, type ConnectionStatus, type MemberRoleSource } from '@shared/admin-api'
+import {
+  adminRole,
+  type AdminMember,
+  type ConnectionStatus,
+  type Invitation,
+  type InvitationRole,
+  type MemberRoleSource,
+} from '@shared/admin-api'
 
 type MemberSource = AdminMember['sources'][number]
 
@@ -46,88 +53,139 @@ const holdsAdminOnlyThrough = (member: AdminMember, isSource: (source: MemberRol
 export const isSelfDemotingGroupRemoval = (self: AdminMember, groupId: string) =>
   holdsAdminOnlyThrough(self, (source) => source.from === 'local_group' && source.groupId === groupId)
 
-/**
- * Whether a save takes admin away from the signed-in admin editing themselves: revoking their own
- * grant and leaving local groups strips every admin source they have.
- */
-export const isSelfDemotingEdit = (
-  member: AdminMember,
-  selfId: string | null,
-  { revokesGrant, leftGroupIds }: { revokesGrant: boolean; leftGroupIds: string[] },
-) =>
-  member.userId === selfId &&
-  (revokesGrant || leftGroupIds.length > 0) &&
-  holdsAdminOnlyThrough(
-    member,
-    (source) =>
-      (revokesGrant && isAdminGrant(source)) ||
-      (source.from === 'local_group' && source.groupId !== undefined && leftGroupIds.includes(source.groupId)),
-  )
-
 /** The name of the connection a SCIM role source came through, or its id when the member has no link to it. */
 export const roleSourceConnectionName = (member: AdminMember, source: MemberRoleSource) =>
   member.sources.find((item) => item.connection?.id === source.connectionId)?.connection?.name ?? source.connectionId
 
-/** Where admin comes from besides the member's own grant: a local group, or a SCIM group of a connection. */
+/** Where admin comes from besides a direct grant: a local group, or a SCIM group of a connection. */
 export type GroupAdminSource =
-  | { from: 'local_group'; groupName: string }
-  | { from: 'scim'; groupName: string; connectionName: string }
+  | { from: 'local_group'; groupId: string; groupName: string }
+  | { from: 'scim'; groupId: string; groupName: string; connectionId: string; connectionName: string }
+
+/** A local group with the roles it maps to, as Groups lists it. */
+type GroupWithRoles = { id: string; name: string; roles: string[] }
+
+type ScimAdminSource = MemberRoleSource & { from: 'scim'; groupId: string; connectionId: string }
+
+const isScimAdminSource = (source: MemberRoleSource): source is ScimAdminSource =>
+  source.role === adminRole &&
+  source.from === 'scim' &&
+  source.groupId !== undefined &&
+  source.connectionId !== undefined
 
 /**
- * The groups that would make the member admin with the edit's `groupIds`: their SCIM groups mapped
- * to admin, and each local group in `groupIds` that maps to admin. `groups` is the org's groups
- * with their roles; until it loads, the member's own local-group sources stand in.
+ * The local groups among `groupIds` that map to admin. A group `member` is in now reads from the
+ * member's own roles, the fresher answer; any other from `groups`, which adds nothing until it loads.
+ */
+export const getLocalGroupAdminSources = (
+  groupIds: string[],
+  groups: GroupWithRoles[] | undefined,
+  member?: AdminMember,
+): GroupAdminSource[] =>
+  groupIds.flatMap((groupId) => {
+    const group = groups?.find((item) => item.id === groupId)
+    if (member?.groups.some((own) => own.id === groupId)) {
+      const own = member.roles.find(
+        (source) => source.role === adminRole && source.from === 'local_group' && source.groupId === groupId,
+      )
+      return own ? [{ from: 'local_group' as const, groupId, groupName: own.groupName ?? group?.name ?? groupId }] : []
+    }
+    return group?.roles.includes(adminRole) ? [{ from: 'local_group' as const, groupId, groupName: group.name }] : []
+  })
+
+/**
+ * The groups that would make the member admin with the edit's `groupIds`: each local group in it
+ * that maps to admin, and their SCIM groups mapped to admin. `groups` is the org's groups with
+ * their roles.
  */
 export const getGroupAdminSources = (
   member: AdminMember,
   groupIds: string[],
-  groups: { id: string; name: string; roles: string[] }[] | undefined,
-): GroupAdminSource[] => {
-  const adminSources = member.roles.filter((source) => source.role === adminRole)
-  const scim = adminSources
-    .filter((source) => source.from === 'scim')
-    .map((source) => ({
-      from: 'scim' as const,
-      groupName: source.groupName ?? source.groupId ?? '',
-      connectionName: roleSourceConnectionName(member, source) ?? '',
-    }))
-  const local = groupIds.flatMap((groupId) => {
-    const group = groups?.find((item) => item.id === groupId)
-    const own = adminSources.find((source) => source.from === 'local_group' && source.groupId === groupId)
-    const mapsToAdmin = group ? group.roles.includes(adminRole) : own !== undefined
-    return mapsToAdmin ? [{ from: 'local_group' as const, groupName: group?.name ?? own?.groupName ?? groupId }] : []
-  })
-  return [...local, ...scim]
-}
+  groups: GroupWithRoles[] | undefined,
+): GroupAdminSource[] => [
+  ...getLocalGroupAdminSources(groupIds, groups, member),
+  ...member.roles.filter(isScimAdminSource).map((source) => ({
+    from: 'scim' as const,
+    groupId: source.groupId,
+    groupName: source.groupName ?? source.groupId,
+    connectionId: source.connectionId,
+    connectionName: roleSourceConnectionName(member, source) ?? source.connectionId,
+  })),
+]
 
 export type RolePickerState = {
-  value: 'member' | typeof adminRole
-  /** Admin held only through a group: the picker shows it but can't take it away. */
-  locked: boolean
+  value: InvitationRole
+  /** Admin that only a group gives: the picker shows it but can't take it away. */
+  isLocked: boolean
   groupSources: GroupAdminSource[]
-  /** The member's own grant is the bootstrap admin's, and the edit keeps it. */
-  bootstrap: boolean
+  /** The direct grant is the bootstrap admin's, and the draft keeps it. */
+  hasBootstrapGrant: boolean
 }
 
 /**
- * The edit form's Role picker. It changes only the member's own admin grant (`isAdmin` in the
- * draft). Admin that only a group gives shows as Admin, locked, until the edit leaves that group.
- * With both, picking Member removes just the grant; the group keeps them admin.
+ * The Role picker. It changes only the direct admin grant (`isAdmin`). Admin that only a group
+ * gives shows as Admin, locked, until the draft leaves that group. With both, picking Member
+ * removes just the grant (`hasSavedGrant`); the group keeps them admin.
  */
+const rolePickerState = ({
+  groupSources,
+  hasSavedGrant,
+  isAdmin: draftIsAdmin,
+  hasBootstrapGrant,
+}: {
+  groupSources: GroupAdminSource[]
+  hasSavedGrant: boolean
+  isAdmin: boolean
+  hasBootstrapGrant: boolean
+}): RolePickerState => {
+  const isLocked = groupSources.length > 0 && !hasSavedGrant && !draftIsAdmin
+  return { value: isLocked || draftIsAdmin ? adminRole : 'member', isLocked, groupSources, hasBootstrapGrant }
+}
+
+/** The edit form's Role picker, for `member` with the draft's direct grant and groups. */
 export const getRolePickerState = (
   member: AdminMember,
   draft: { isAdmin: boolean; groupIds: string[] },
-  groups: { id: string; name: string; roles: string[] }[] | undefined,
-): RolePickerState => {
-  const groupSources = getGroupAdminSources(member, draft.groupIds, groups)
-  const locked = groupSources.length > 0 && !hasAdminGrant(member) && !draft.isAdmin
-  return {
-    value: locked || draft.isAdmin ? adminRole : 'member',
-    locked,
-    groupSources,
-    bootstrap: draft.isAdmin && member.roles.some((source) => source.role === adminRole && source.from === 'bootstrap'),
-  }
-}
+  groups: GroupWithRoles[] | undefined,
+): RolePickerState =>
+  rolePickerState({
+    groupSources: getGroupAdminSources(member, draft.groupIds, groups),
+    hasSavedGrant: hasAdminGrant(member),
+    isAdmin: draft.isAdmin,
+    hasBootstrapGrant:
+      draft.isAdmin && member.roles.some((source) => source.role === adminRole && source.from === 'bootstrap'),
+  })
+
+/** The invite form's Role picker: the chosen role, locked on Admin while a chosen group maps to it. */
+export const getInviteRolePickerState = (
+  draft: { role: InvitationRole; groupIds: string[] },
+  groups: GroupWithRoles[] | undefined,
+): RolePickerState =>
+  rolePickerState({
+    groupSources: getLocalGroupAdminSources(draft.groupIds, groups),
+    hasSavedGrant: false,
+    isAdmin: draft.role === adminRole,
+    hasBootstrapGrant: false,
+  })
+
+/**
+ * Whether a save takes admin away from the signed-in admin editing themselves: they are admin now,
+ * and the draft keeps neither a direct grant nor a group that makes them one, as the picker reads it.
+ */
+export const isSelfDemotingEdit = (
+  member: AdminMember,
+  selfId: string | null,
+  draft: { isAdmin: boolean; groupIds: string[] },
+  groups: GroupWithRoles[] | undefined,
+) =>
+  member.userId === selfId &&
+  isAdmin(member) &&
+  !draft.isAdmin &&
+  getGroupAdminSources(member, draft.groupIds, groups).length === 0
+
+/** Whether an invitation makes the person admin: its role, or a group it carries that maps to admin. */
+export const invitationGrantsAdmin = (invitation: Invitation) =>
+  invitation.role === adminRole || invitation.groups.some((group) => group.roles.includes(adminRole))
 
 /** Whether an IdP mirrors the member's name, so it would overwrite an edit. */
 export const isNameIdpManaged = (member: AdminMember) => member.idpManaged?.fields.includes('name') ?? false

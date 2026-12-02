@@ -9,7 +9,8 @@ import { AdminApiError } from '../../api/client'
 import { listAllGroups } from '../../api/fetch-all-pages'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
-import { useAgentAccessPreview, useDeploymentAgentAccess } from './use-agent-access-preview'
+import { getInviteRolePickerState } from './member-rules'
+import { useAgentAccessPreview, useOpenAgentAccess } from './use-agent-access-preview'
 
 type InviteDraft = { name: string; email: string; role: InvitationRole; groupIds: string[] }
 
@@ -36,7 +37,8 @@ export const useInvitePanelState = ({
   const [draft, setDraft] = useState(emptyDraft)
   const groups = useQuery({ queryKey: adminQueryKeys.groups.listAll(), queryFn: () => listAllGroups(api) })
   const selectedGroups = (groups.data ?? []).filter((group) => draft.groupIds.includes(group.id))
-  const agents = useAgentAccessPreview(useDeploymentAgentAccess(), selectedGroups)
+  const openAccess = useOpenAgentAccess()
+  const agents = useAgentAccessPreview(openAccess, selectedGroups)
 
   const invite = useMutation({
     mutationFn: (idpOverride: boolean) =>
@@ -68,6 +70,8 @@ export const useInvitePanelState = ({
       update({ email })
       invite.reset()
     },
+    /** Admin, locked, while a chosen group maps to it, naming the group, as the edit form shows it. */
+    rolePicker: getInviteRolePickerState(draft, groups.data),
     setRole: (role: InvitationRole) => update({ role }),
     setGroupIds: (groupIds: string[]) => update({ groupIds }),
     groupOptions: (groups.data ?? []).map((group) => ({ id: group.id, label: group.name })),

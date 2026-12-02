@@ -2,18 +2,9 @@
  * All rights reserved. See admin/LICENSE.
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
-import type { GroupOrgAgentGrant, MemberOrgAgentAccess, OrgDeploymentAgent } from '@shared/org-agents'
+import type { GroupOrgAgentGrant, MemberOrgAgentAccess } from '@shared/org-agents'
 
 type Group = { id: string; name: string }
-
-/**
- * The deployment agents someone new may use: every one that is on and that `ENABLED_AGENTS` lets
- * through, open to everyone.
- */
-export const deploymentAgentAccess = (agents: OrgDeploymentAgent[]): MemberOrgAgentAccess[] =>
-  agents
-    .filter((agent) => agent.enabled && agent.allowedByEnv)
-    .map(({ id, name }) => ({ agent: { id, name, origin: 'deployment' }, sources: [{ kind: 'everyone' }] }))
 
 /**
  * The agents someone would reach in `groups`: what they reach now (`base`), less what came from a

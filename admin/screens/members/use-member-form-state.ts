@@ -147,10 +147,7 @@ export const useMemberFormState = (
     // A member can have no name; only a rename has to give one.
     canSave: isDirty && (!nameChanged || name !== '') && !save.isPending,
     /** Whether saving takes the signed-in admin's own admin away, so the form confirms first. */
-    isSelfDemoting: isSelfDemotingEdit(member, selfId, {
-      revokesGrant: adminChanged && !draft.isAdmin,
-      leftGroupIds,
-    }),
+    isSelfDemoting: isSelfDemotingEdit(member, selfId, draft, groups.data),
     save,
     setName: (value: string) => update({ name: value }, { name: true }),
     setIsAdmin: (value: boolean) => update({ isAdmin: value }, { isAdmin: true }),

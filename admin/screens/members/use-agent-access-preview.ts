@@ -6,7 +6,7 @@ import { useQueries, useQuery } from '@tanstack/react-query'
 import type { MemberOrgAgentAccess } from '@shared/org-agents'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
-import { deploymentAgentAccess, previewAgentAccess } from './agent-access-preview'
+import { previewAgentAccess } from './agent-access-preview'
 
 type Read<T> = { data: T | undefined; error: Error | null }
 
@@ -24,7 +24,7 @@ export const useAgentAccessPreview = (base: Read<MemberOrgAgentAccess[]>, groups
   })
   const grantsByGroup = new Map(
     groups.flatMap((group, index) => {
-      const data = grants[index]?.data
+      const data = grants[index].data
       return data ? [[group.id, data] as const] : []
     }),
   )
@@ -34,12 +34,12 @@ export const useAgentAccessPreview = (base: Read<MemberOrgAgentAccess[]>, groups
   }
 }
 
-/** What someone new reaches before any group: the deployment agents open to everyone. */
-export const useDeploymentAgentAccess = (): Read<MemberOrgAgentAccess[]> => {
+/** What someone new reaches before any group, as the server decides it. */
+export const useOpenAgentAccess = (): Read<MemberOrgAgentAccess[]> => {
   const api = useAdminApi()
   const agents = useQuery({
-    queryKey: adminQueryKeys.orgDeploymentAgents,
-    queryFn: async () => (await api.orgDeploymentAgents.list()).items,
+    queryKey: adminQueryKeys.orgGrants.openAccess,
+    queryFn: () => api.orgAgents.listOpenAccess(),
   })
-  return { data: agents.data && deploymentAgentAccess(agents.data), error: agents.error }
+  return { data: agents.data, error: agents.error }
 }

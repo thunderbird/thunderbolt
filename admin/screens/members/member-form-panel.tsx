@@ -15,7 +15,6 @@ import type { MemberOrgAgentAccess } from '@shared/org-agents'
 import { AgentAccessSummary } from '../../components/agent-access-summary'
 import { InlineError } from '../../components/inline-error'
 import { MembershipMultiSelect } from '../../components/membership-multi-select'
-import type { RolePickerState } from './member-rules'
 import { RolePicker } from './role-picker'
 import { useAgentAccessPreview } from './use-agent-access-preview'
 import { useMemberFormState } from './use-member-form-state'
@@ -30,35 +29,6 @@ type MemberFormPanelProps = {
   onDirtyChange: (dirty: boolean) => void
   onSaved: () => void
 }
-
-/** Where the member's admin comes from besides the picker, one line each. */
-const RoleSourceHint = ({ rolePicker }: { rolePicker: RolePickerState }) => (
-  <>
-    {rolePicker.bootstrap && (
-      <span className="block">
-        <Trans>Admin from the deployment's bootstrap admin list</Trans>
-      </span>
-    )}
-    {rolePicker.groupSources.map((source) => {
-      const { groupName } = source
-      if (source.from === 'local_group') {
-        return (
-          <span key={`local:${groupName}`} className="block">
-            <Trans>Admin through the {groupName} group</Trans>
-          </span>
-        )
-      }
-      const { connectionName } = source
-      return (
-        <span key={`scim:${connectionName}:${groupName}`} className="block">
-          <Trans>
-            Admin through the {groupName} group in {connectionName}
-          </Trans>
-        </span>
-      )
-    })}
-  </>
-)
 
 /** Edit a member: their name, their own admin grant and their local groups, saved together. */
 export const MemberFormPanel = ({ member, selfId, agents, onCancel, onDirtyChange, onSaved }: MemberFormPanelProps) => {
@@ -101,17 +71,7 @@ export const MemberFormPanel = ({ member, selfId, agents, onCancel, onDirtyChang
               className="md:h-9"
             />
           </FormField>
-          <RolePicker
-            id={roleId}
-            value={form.rolePicker.value}
-            disabled={form.rolePicker.locked}
-            onChange={(role) => form.setIsAdmin(role === adminRole)}
-            hint={
-              (form.rolePicker.groupSources.length > 0 || form.rolePicker.bootstrap) && (
-                <RoleSourceHint rolePicker={form.rolePicker} />
-              )
-            }
-          />
+          <RolePicker id={roleId} state={form.rolePicker} onChange={(role) => form.setIsAdmin(role === adminRole)} />
           {/* No `<label htmlFor>`: it would rename the picker's trigger "Groups" instead of "Choose groups". */}
           <FormGroup title={<Trans>Groups</Trans>}>
             <MembershipMultiSelect

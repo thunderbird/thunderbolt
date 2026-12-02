@@ -17,7 +17,7 @@ import { InlineError } from '../../components/inline-error'
 import { MembershipMultiSelect } from '../../components/membership-multi-select'
 import { RolePicker } from './role-picker'
 import { useInvitePanelState } from './use-invite-panel-state'
-import { FormField, FormGroup } from '../../components/form-field'
+import { describedBy, FormField, FormGroup } from '../../components/form-field'
 import { useAutofocusOnMount } from '@/hooks/use-autofocus-on-mount'
 
 type InvitePanelProps = {
@@ -54,7 +54,7 @@ export const InvitePanel = ({ onClose, onInvited, onDirtyChange }: InvitePanelPr
             ref={nameRef}
             value={state.draft.name}
             maxLength={200}
-            aria-describedby={`${nameId}-hint`}
+            aria-describedby={describedBy(nameId, { hint: true })}
             className="md:h-9"
             onChange={(event) => state.setName(event.target.value)}
           />
@@ -71,7 +71,7 @@ export const InvitePanel = ({ onClose, onInvited, onDirtyChange }: InvitePanelPr
             onChange={(event) => state.setEmail(event.target.value)}
           />
         </FormField>
-        <RolePicker id={roleId} value={state.draft.role} onChange={state.setRole} />
+        <RolePicker id={roleId} state={state.rolePicker} onChange={state.setRole} />
         {/* No `<label htmlFor>`: it would rename the picker's trigger "Groups" instead of "Choose groups". */}
         <FormGroup title={<Trans>Groups</Trans>}>
           <MembershipMultiSelect

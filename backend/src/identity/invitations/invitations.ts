@@ -9,15 +9,13 @@ import {
   invitation,
   invitationLocalGroup,
   localGroup,
-  localGroupMember,
-  memberRoleGrant,
   type membershipSourceKinds,
   orgMembership,
   user,
 } from '@/db/schema'
 import { normalizeEmail } from '@/lib/email'
 import type { AppLocale } from '@shared/i18n/locales'
-import { and, eq, inArray, isNull } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import { createHash } from 'node:crypto'
 import type { AuthAdapter } from '../access'
 import { AdmissionError } from '../admission-error'
@@ -287,19 +285,25 @@ export const settleInvitationAtSignIn = async (
 }
 
 /**
- * Give a member an accepted invitation admitted what it grants: its role, its local groups (a
- * group deleted since is gone from the list), and its name when the user has none yet. Each grant
- * is audited as `audit` acting (the person, or the SCIM connection that provisioned them), naming
- * the invitation and the inviter. Runs in the sign-in or SCIM transaction, right after the
- * membership is created.
+ * Give a member what an accepted invitation grants: its role, its local groups (a group deleted
+ * since is gone from the list), and its name when the user has none yet. A role or group they
+ * already hold is skipped, and not audited again. Each grant is audited as `audit` acting (the
+ * person, the SCIM connection that provisioned them, or the admin applying a reviewed one), naming
+ * the invitation and the inviter; `grantedBy` is recorded as the grantor, the inviter unless an
+ * admin applied it. The one grant step of every path, run in that path's transaction.
  */
 export const applyInvitation = async (
   adapter: AuthAdapter,
   { id: invitationId, name, invitedBy, role, localGroupIds }: AcceptedInvitation,
-  { membershipId, userId, audit }: { membershipId: string; userId: string; audit: InvitationEventActor },
+  {
+    membershipId,
+    userId,
+    audit,
+    grantedBy = invitedBy,
+  }: { membershipId: string; userId: string; audit: InvitationEventActor; grantedBy?: string | null },
 ) => {
   const orgId = getCurrentOrganizationId()
-  // The bootstrap admin grant may have given it already.
+  // The bootstrap admin grant, or an admin since, may have given it already.
   const existingGrant =
     role &&
     (await adapter.findOne({
@@ -312,7 +316,7 @@ export const applyInvitation = async (
   if (role && !existingGrant) {
     await adapter.create({
       model: 'memberRoleGrant',
-      data: { orgId, membershipId, role, source: 'local', grantedBy: invitedBy },
+      data: { orgId, membershipId, role, source: 'local', grantedBy },
     })
     await createAuditEvent(adapter, {
       action: 'member.role_granted',
@@ -323,9 +327,19 @@ export const applyInvitation = async (
     })
   }
   for (const localGroupId of localGroupIds) {
+    const alreadyIn = await adapter.findOne({
+      model: 'localGroupMember',
+      where: [
+        { field: 'localGroupId', value: localGroupId },
+        { field: 'membershipId', value: membershipId },
+      ],
+    })
+    if (alreadyIn) {
+      continue
+    }
     await adapter.create({
       model: 'localGroupMember',
-      data: { orgId, localGroupId, membershipId, addedBy: invitedBy },
+      data: { orgId, localGroupId, membershipId, addedBy: grantedBy },
     })
     await createAuditEvent(adapter, {
       action: 'local_group.member_added',
@@ -545,99 +559,87 @@ export const revokeInvitation = async (
     await revokePending(tx, row.email, revokedBy)
   })
 
+/** An auth adapter outside any transaction, which can open one. */
+type TransactionalAdapter = AuthAdapter & {
+  transaction: <R>(callback: (tx: AuthAdapter) => Promise<R>) => Promise<R>
+}
+
 /**
  * Apply an invitation waiting in review to the member who joined: its role, its groups (one
- * deleted since is gone) and its name when they have none. The applying admin grants it, so the
- * inviter isn't checked again, and every grant is audited as theirs. Works whatever `expires_at`
- * says; refused with `INVITATION_MEMBER_UNAVAILABLE` once that member is gone or has no access.
+ * deleted since is gone) and its name when they have none, through the same `applyInvitation` as
+ * every other path. The applying admin grants it, so the inviter isn't checked again, and every
+ * grant is audited as theirs. Works whatever `expires_at` says; refused with
+ * `INVITATION_MEMBER_UNAVAILABLE` once that member is gone, blocked or without access.
  */
 export const applyReviewedInvitation = async (
-  { adapter, database }: { adapter: AuthAdapter; database: typeof DbType },
+  { adapter, database }: { adapter: TransactionalAdapter; database: QueryableDatabase },
   { invitationId, actorId }: { invitationId: string; actorId: string },
 ) => {
   const orgId = getCurrentOrganizationId()
-  const inReview = and(eq(invitation.orgId, orgId), eq(invitation.id, invitationId), eq(invitation.status, 'in_review'))
-  const [row] = await database.select().from(invitation).where(inReview)
+  const inReview = [
+    { field: 'orgId', value: orgId },
+    { field: 'id', value: invitationId },
+    { field: 'status', value: 'in_review' },
+  ]
+  const row = await adapter.findOne<
+    InvitationRow & { joinedUserId: string | null; joinedVia: string | null; joinedConnectionId: string | null }
+  >({
+    model: 'invitation',
+    where: inReview,
+  })
   if (!row) {
     throw new AdmissionError('INVITATION_NOT_FOUND')
   }
-  // Read before the transaction: the adapter's reads would wait on it under PGlite.
+  // Read before the transaction: a Drizzle read inside it would wait on it under PGlite.
   const joined = row.joinedUserId ? await getMemberAuthorization({ adapter, database }, row.joinedUserId) : null
   if (!row.joinedUserId || !joined?.access.allowed) {
     throw new AdmissionError('INVITATION_MEMBER_UNAVAILABLE')
   }
   const userId = row.joinedUserId
-  await database.transaction(async (tx) => {
-    const [accepted] = await tx
-      .update(invitation)
-      .set({ status: 'accepted', acceptedByUserId: userId, acceptedAt: new Date() })
-      .where(inReview)
-      .returning()
+  await adapter.transaction(async (tx) => {
+    const accepted = await tx.update({
+      model: 'invitation',
+      where: inReview,
+      update: { status: 'accepted', acceptedByUserId: userId, acceptedAt: new Date() },
+    })
     if (!accepted) {
       throw new AdmissionError('INVITATION_NOT_FOUND')
     }
     // A block that landed since the access check stops it too.
-    const [membership] = await tx
-      .select({ id: orgMembership.id })
-      .from(orgMembership)
-      .where(and(eq(orgMembership.orgId, orgId), eq(orgMembership.userId, userId), isNull(orgMembership.blockedAt)))
+    const membership = await tx.findOne<{ id: string }>({
+      model: 'orgMembership',
+      where: [
+        { field: 'orgId', value: orgId },
+        { field: 'userId', value: userId },
+        { field: 'blockedAt', value: null },
+      ],
+    })
     if (!membership) {
       throw new AdmissionError('INVITATION_MEMBER_UNAVAILABLE')
     }
-    const actor = { type: 'user', id: actorId } as const
-    if (isAssignableRole(row.proposedRole)) {
-      const [granted] = await tx
-        .insert(memberRoleGrant)
-        .values({
-          id: crypto.randomUUID(),
-          orgId,
-          membershipId: membership.id,
-          role: row.proposedRole,
-          source: 'local',
-          grantedBy: actorId,
-        })
-        .onConflictDoNothing()
-        .returning()
-      if (granted) {
-        await insertAuditEvent(tx, {
-          action: 'member.role_granted',
-          outcome: 'success',
-          actor,
-          target: { type: 'user', id: userId },
-          metadata: { role: row.proposedRole, invitationId },
-        })
-      }
-    }
-    const groups = await tx
-      .select({ localGroupId: invitationLocalGroup.localGroupId })
-      .from(invitationLocalGroup)
-      .where(eq(invitationLocalGroup.invitationId, invitationId))
-    for (const { localGroupId } of groups) {
-      const [added] = await tx
-        .insert(localGroupMember)
-        .values({ id: crypto.randomUUID(), orgId, localGroupId, membershipId: membership.id, addedBy: actorId })
-        .onConflictDoNothing()
-        .returning()
-      if (added) {
-        await insertAuditEvent(tx, {
-          action: 'local_group.member_added',
-          outcome: 'success',
-          actor,
-          target: { type: 'local_group', id: localGroupId },
-          metadata: { userId, invitationId },
-        })
-      }
-    }
-    if (row.name) {
-      await tx
-        .update(user)
-        .set({ name: row.name })
-        .where(and(eq(user.id, userId), eq(user.name, '')))
-    }
-    await insertAuditEvent(tx, {
+    const localGroupIds = (
+      await tx.findMany<{ localGroupId: string }>({
+        model: 'invitationLocalGroup',
+        where: [{ field: 'invitationId', value: invitationId }],
+        limit: maxInvitationGroups,
+      })
+    ).map((group) => group.localGroupId)
+    const audit = { actor: { type: 'user', id: actorId } } as const
+    await applyInvitation(
+      tx,
+      {
+        id: invitationId,
+        name: row.name,
+        invitedBy: row.invitedBy,
+        role: isAssignableRole(row.proposedRole) ? row.proposedRole : null,
+        localGroupIds,
+      },
+      { membershipId: membership.id, userId, audit, grantedBy: actorId },
+    )
+    await createAuditEvent(tx, {
       action: 'invitation.accepted',
       outcome: 'success',
-      actor,
+      ...audit,
       target: { type: 'invitation', id: invitationId },
       connectionId: row.joinedConnectionId,
       metadata: { via: row.joinedVia, userId, reviewed: true },

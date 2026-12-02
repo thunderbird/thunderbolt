@@ -95,7 +95,9 @@ The list also shows the built-in **Thunderbolt agent**, open to everyone, with l
 connections and models.
 
 The same access shows from the other side: a member's detail lists **Agents with access**, and a
-group's detail lists **Agents shared with this group**.
+group's detail lists **Agents shared with this group**. A member's list, and the previews in the
+invite and edit forms, start with the built-in agent, marked **Everyone**, while **Built-in
+Thunderbolt agent** is on. A member who can't sign in has none.
 
 > Granting an agent to a group controls what members see in the app and what your server relays for
 > them. It does not stop someone who knows the agent's URL from reaching it another way. Protect an

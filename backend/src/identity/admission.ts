@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { getSettings } from '@/config/settings'
-import type { db as DbType, QueryableDatabase } from '@/db/client'
+import type { db as DbType } from '@/db/client'
 import { type AuthAdapter, findMembership, type MembershipRow } from './access'
 import { createAuditEvent } from './audit/write'
 import { applyBootstrapAdmin, isBootstrapAdminEmail } from './bootstrap-admin'
@@ -15,22 +15,18 @@ import { otpSignInPath, type SignIn } from './sign-in'
 /** An admission, and what to do once its membership exists. */
 type AdmissionMatch = Admission & { afterAdmit?: (membershipId: string) => Promise<void> }
 
-type AdmissionRule = (
-  adapter: AuthAdapter,
-  signIn: SignIn,
-  database: QueryableDatabase,
-) => Promise<AdmissionMatch | null>
+type AdmissionRule = (adapter: AuthAdapter, signIn: SignIn) => Promise<AdmissionMatch | null>
 
 /**
  * An email-code sign-up whose address holds a usable invitation, which the sign-in consumes. The
  * code proves the address; the invitation link's token only opens the accept screen. Once the
  * membership exists, it gets what the invitation grants.
  */
-const invitationRule: AdmissionRule = async (adapter, { user, path }, database) => {
+const invitationRule: AdmissionRule = async (adapter, { user, path }) => {
   if (path !== otpSignInPath) {
     return null
   }
-  const accepted = await consumeInvitation(adapter, database, user)
+  const accepted = await consumeInvitation(adapter, user)
   return accepted
     ? {
         kind: 'invitation',
@@ -92,14 +88,14 @@ const admissionRules: AdmissionRule[] = [invitationRule, domainRule, waitlistRul
  * The membership of a user who is signing in: the existing one, or a new one from the first
  * admission rule that matches, then the one-time bootstrap admin grant (which also admits a listed
  * address no rule matched). Null when nothing admits them. Pass the adapter of the running
- * transaction; `database` reads roles, which the adapter can't (see `loadRoleSources`).
+ * transaction.
  */
-export const admitAtSignIn = async (adapter: AuthAdapter, signIn: SignIn, database: QueryableDatabase) => {
+export const admitAtSignIn = async (adapter: AuthAdapter, signIn: SignIn) => {
   const existing = await findMembership(adapter, signIn.user.id)
   if (existing) {
     await addSsoSource(adapter, existing, signIn)
   }
-  return applyBootstrapAdmin(adapter, signIn, existing ?? (await admitByRule(adapter, signIn, database)))
+  return applyBootstrapAdmin(adapter, signIn, existing ?? (await admitByRule(adapter, signIn)))
 }
 
 /**
@@ -134,9 +130,9 @@ const addSsoSource = async (adapter: AuthAdapter, membership: MembershipRow, { u
   })
 }
 
-const admitByRule = async (adapter: AuthAdapter, signIn: SignIn, database: QueryableDatabase) => {
+const admitByRule = async (adapter: AuthAdapter, signIn: SignIn) => {
   for (const rule of admissionRules) {
-    const admission = await rule(adapter, signIn, database)
+    const admission = await rule(adapter, signIn)
     if (admission) {
       const membership = await createMembership(adapter, signIn.user.id, admission)
       await admission.afterAdmit?.(membership.id)

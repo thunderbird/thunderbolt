@@ -92,6 +92,83 @@ export const loadRoleSources = async (
   }
 }
 
+/** Every row a `findMany` may return: the adapter's default is 100. */
+const allRows = 2147483647
+
+/**
+ * Whether a user is an admin with access now, from the same sources as `loadRoleSources`, read
+ * only through the auth adapter. A sign-in hook asks this inside its transaction, where a Drizzle
+ * read on another connection would wait for that transaction under PGlite.
+ */
+export const holdsAdminThroughAdapter = async (adapter: AuthAdapter, userId: string) => {
+  const state = await loadAccessState(adapter, userId)
+  if (!state.membership || !computeAccess(state).allowed) {
+    return false
+  }
+  const orgId = getCurrentOrganizationId()
+  const membershipId = state.membership.id
+  const asAdmin = { field: 'role', value: adminRole }
+  const grant = await adapter.findOne({
+    model: 'memberRoleGrant',
+    where: [{ field: 'orgId', value: orgId }, { field: 'membershipId', value: membershipId }, asAdmin],
+  })
+  if (grant) {
+    return true
+  }
+  const localGroups = await adapter.findMany<{ localGroupId: string }>({
+    model: 'localGroupMember',
+    where: [
+      { field: 'orgId', value: orgId },
+      { field: 'membershipId', value: membershipId },
+    ],
+    limit: allRows,
+  })
+  const localMapping =
+    localGroups.length > 0 &&
+    (await adapter.findOne({
+      model: 'groupRoleMapping',
+      where: [
+        { field: 'orgId', value: orgId },
+        { field: 'localGroupId', operator: 'in', value: localGroups.map((group) => group.localGroupId) },
+        asAdmin,
+      ],
+    }))
+  if (localMapping) {
+    return true
+  }
+  // A SCIM grant counts only while its connection's SCIM side is active and its mapping still exists.
+  const scimGrants = await adapter.findMany<{ connectionId: string; sourceId: string }>({
+    model: 'scimProjectionGrant',
+    where: [{ field: 'userId', value: userId }, { field: 'provisioningDomainId', value: orgId }, asAdmin],
+    limit: allRows,
+  })
+  for (const scimGrant of scimGrants) {
+    const connection = await adapter.findOne<{ id: string }>({
+      model: 'identityConnection',
+      where: [
+        { field: 'orgId', value: orgId },
+        { field: 'scimConnectionId', value: scimGrant.connectionId },
+        { field: 'status', value: 'active' },
+      ],
+    })
+    const mapping =
+      connection &&
+      (await adapter.findOne({
+        model: 'groupRoleMapping',
+        where: [
+          { field: 'orgId', value: orgId },
+          { field: 'identityConnectionId', value: connection.id },
+          { field: 'scimGroupId', value: scimGrant.sourceId },
+          asAdmin,
+        ],
+      }))
+    if (mapping) {
+      return true
+    }
+  }
+  return false
+}
+
 export type MemberAuthorization = { access: AccessDecision; roles: Set<string> }
 
 /**

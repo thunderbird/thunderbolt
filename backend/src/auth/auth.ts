@@ -456,7 +456,7 @@ export const createAuth = (database: typeof DbType, emailDeps: AuthEmailDeps = {
       }),
     },
     plugins: [
-      identity(database),
+      identity(),
       bearer({ requireSignature: true }), // Enables Authorization: Bearer <token> for mobile apps where cookies don't work
       emailOTP({
         ...signInOtpOptions({ generateSignInOtp: emailDeps.generateSignInOtp, nodeEnv: process.env.NODE_ENV }),

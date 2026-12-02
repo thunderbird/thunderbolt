@@ -16,7 +16,6 @@ import {
   loadAccessState,
   requiresSso,
 } from './access'
-import type { QueryableDatabase } from '@/db/client'
 import { admitAtSignIn } from './admission'
 import { createAuditEvent } from './audit/write'
 import { identityPluginSchema } from './plugin-schema'
@@ -57,7 +56,7 @@ type SessionResult = { user?: { id: string; isAnonymous?: boolean | null } } | n
  * Anonymous users are not members and pass through untouched. API keys skip the `getSession`
  * hooks, so `apiKeyOwnerHasAccess` guards them in the api-key plugin.
  */
-export const identity = (database: QueryableDatabase) => {
+export const identity = () => {
   let rootAdapter: DBAdapter
   // The refusal behind a failed sign-in, keyed on the request's auth context, so the endpoint's
   // after-hook can record it once the sign-in transaction has rolled back.
@@ -89,16 +88,12 @@ export const identity = (database: QueryableDatabase) => {
                   // or rolls back with the user and session; opens one otherwise.
                   const access = await runWithTransaction(adapter, async () => {
                     const tx = await getCurrentAdapter(adapter)
-                    await admitAtSignIn(
-                      tx,
-                      {
-                        user,
-                        path: context?.path,
-                        idpDeniedEmailVerified: await didIdpDenyEmailVerified(),
-                        ssoConnection: await getSsoConnection(),
-                      },
-                      database,
-                    )
+                    await admitAtSignIn(tx, {
+                      user,
+                      path: context?.path,
+                      idpDeniedEmailVerified: await didIdpDenyEmailVerified(),
+                      ssoConnection: await getSsoConnection(),
+                    })
                     return decideSignIn(await loadAccessState(tx, user.id), context?.path)
                   })
                   if (access.allowed) {

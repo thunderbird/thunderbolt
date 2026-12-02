@@ -15,7 +15,7 @@ import { createAuditEvent, insertAuditEvent, recordFailedAttempt } from '../audi
 import { getCurrentOrganizationId } from '../current-organization'
 import { groupNotFound } from '../admin/groups'
 import { findOrgDomainForEmail, getOrgDomainForEmail, isClaimedDomain } from '../domains'
-import { adminRole, type AssignableRole, assignableRoles, getMemberAuthorization } from '../roles'
+import { adminRole, type AssignableRole, assignableRoles, holdsAdminThroughAdapter } from '../roles'
 import { sendInvitationEmail as defaultSendInvitationEmail } from './email'
 
 /** How long an invitation stays usable. The email says "one week", so change both together. */
@@ -69,21 +69,16 @@ export const hasUsableInvitation = async (database: QueryableDatabase, email: st
   return Boolean(row && isUsableInvitation(row, isClaimedDomain(await getOrgDomainForEmail(database, recipient))))
 }
 
-/** Whether `userId` (null once the inviter's account is deleted) is an admin with access now. */
-const holdsAdmin = async (adapter: AuthAdapter, database: QueryableDatabase, userId: string | null) =>
-  userId !== null && (await getMemberAuthorization({ adapter, database }, userId)).roles.has(adminRole)
-
 /**
  * Accept the usable invitation for a signing-in user's address, inside the sign-in transaction.
  * The status-guarded update makes it single use: when no pending row matches any more, the
  * invitation was consumed elsewhere and this returns null. Otherwise it returns what accepting
  * grants. Admin, whether as the role or through a group that maps to it, is granted only while
- * the inviter still holds admin with access; otherwise it is dropped and `invitation.accepted`
- * says so. `database` reads the inviter's roles, as the admin guard does.
+ * the inviter still holds admin with access (a deleted inviter is null); otherwise it is dropped
+ * and `invitation.accepted` says so.
  */
 export const consumeInvitation = async (
   adapter: AuthAdapter,
-  database: QueryableDatabase,
   { id: userId, email }: { id: string; email: string },
 ): Promise<AcceptedInvitation | null> => {
   const orgId = getCurrentOrganizationId()
@@ -132,7 +127,7 @@ export const consumeInvitation = async (
         ).map((mapping) => mapping.localGroupId)
   const role = isAssignableRole(row.proposedRole) ? row.proposedRole : null
   const grantsAdmin = role !== null || adminGroupIds.length > 0
-  const skipsAdmin = grantsAdmin && !(await holdsAdmin(adapter, database, row.invitedBy))
+  const skipsAdmin = grantsAdmin && !(row.invitedBy && (await holdsAdminThroughAdapter(adapter, row.invitedBy)))
   await createAuditEvent(adapter, {
     action: 'invitation.accepted',
     outcome: 'success',

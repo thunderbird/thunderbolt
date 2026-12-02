@@ -11,6 +11,7 @@ import { adminRole, type Invitation } from '@shared/admin-api'
 import { ItemActionsMenu, type ItemAction } from '../../components/item-actions'
 import { adminItemLink } from '../../components/use-resource-page-state'
 import { isExpiredInvitation } from './invitation-rules'
+import { invitationHoldReasonLabels } from './invitation-hold-labels'
 import { InvitationJoined } from './invitation-joined'
 import { invitationGrantsAdmin } from './member-rules'
 
@@ -26,7 +27,7 @@ type InvitationPanelProps = {
  * groups accepting it grants.
  */
 export const InvitationPanel = ({ invitation, onClose, actions }: InvitationPanelProps) => {
-  const { t } = useLingui()
+  const { t, i18n } = useLingui()
   const formatters = useFormatters()
   const invitedOn = formatters.date(invitation.createdAt)
   const expiresOn = formatters.date(invitation.expiresAt)
@@ -53,7 +54,8 @@ export const InvitationPanel = ({ invitation, onClose, actions }: InvitationPane
         <p className="text-base leading-snug text-foreground">{status()}</p>
         {invitation.status === 'in_review' && (
           <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
-            <Trans>They joined another way, which doesn't vouch for this address. Apply or dismiss it.</Trans>
+            {invitation.heldReason && <>{i18n._(invitationHoldReasonLabels[invitation.heldReason])} </>}
+            <Trans>Apply or dismiss it.</Trans>
           </p>
         )}
       </DetailField>

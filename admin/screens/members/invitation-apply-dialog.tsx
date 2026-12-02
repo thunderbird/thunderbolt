@@ -6,6 +6,7 @@ import { Plural, Trans, useLingui } from '@lingui/react/macro'
 import { ConfirmActionDialog } from '@/components/ui/confirm-action-dialog'
 import type { Invitation } from '@shared/admin-api'
 import { InlineError } from '../../components/inline-error'
+import { invitationHoldReasonLabels } from './invitation-hold-labels'
 import { InvitationJoined } from './invitation-joined'
 import { invitationGrantsAdmin } from './member-rules'
 
@@ -28,7 +29,7 @@ export const InvitationApplyDialog = ({
   onConfirm,
   onCancel,
 }: InvitationApplyDialogProps) => {
-  const { t } = useLingui()
+  const { t, i18n } = useLingui()
   const title = invitation.name || invitation.email
   const groupCount = invitation.groups.length
 
@@ -43,6 +44,7 @@ export const InvitationApplyDialog = ({
               <InvitationJoined joined={invitation.joined} />
             </p>
           )}
+          {invitation.heldReason && <p>{i18n._(invitationHoldReasonLabels[invitation.heldReason])}</p>}
           <p>
             {invitationGrantsAdmin(invitation) ? (
               <Trans>The invitation makes them an admin.</Trans>

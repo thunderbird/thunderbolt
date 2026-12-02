@@ -734,6 +734,7 @@ msgstr "Add Domain"
 msgid "Add failed"
 msgstr "Add failed"
 
+#: admin/screens/agents/agent-access-panel.tsx
 #: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 msgid "Add group"
@@ -1143,6 +1144,10 @@ msgstr "Another admin has to approve your own link."
 msgid "Another device changed the account keys. Refreshing fetches the current key, then the revoke runs again."
 msgstr "Another device changed the account keys. Refreshing fetches the current key, then the revoke runs again."
 
+#: admin/screens/members/invitation-hold-labels.ts
+msgid "Another sign-in connection claims this address's domain."
+msgstr "Another sign-in connection claims this address's domain."
+
 #: src/widgets/ask/display.tsx
 msgid "Answer"
 msgstr "Answer"
@@ -1229,6 +1234,10 @@ msgstr "App Version"
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Apply"
 msgstr "Apply"
+
+#: admin/screens/members/invitation-panel.tsx
+msgid "Apply or dismiss it."
+msgstr "Apply or dismiss it."
 
 #: admin/screens/members/invitation-apply-dialog.tsx
 msgid "Apply the invitation to {title}?"
@@ -3775,8 +3784,6 @@ msgstr "Discovery URL"
 #~ msgid "Discovery URL (optional)"
 #~ msgstr "Discovery URL (optional)"
 
-#: admin/screens/members/member-actions.tsx
-#: admin/screens/members/members-page.tsx
 #: src/components/chat/composer-alert.tsx
 #: src/components/download-app-banner-mobile.tsx
 #: src/components/recovery-continuity/recovery-continuity-banner.tsx
@@ -3784,6 +3791,11 @@ msgstr "Discovery URL"
 #: src/components/update-notification.tsx
 msgid "Dismiss"
 msgstr "Dismiss"
+
+#: admin/screens/members/member-actions.tsx
+#: admin/screens/members/members-page.tsx
+msgid "Dismiss invitation"
+msgstr "Dismiss invitation"
 
 #: src/components/ui/notification-card.tsx
 msgid "Dismiss notification"
@@ -8728,8 +8740,8 @@ msgid "Select all that apply"
 msgstr "Select all that apply"
 
 #: admin/screens/agents/agent-access-panel.tsx
-msgid "Select groups"
-msgstr "Select groups"
+#~ msgid "Select groups"
+#~ msgstr "Select groups"
 
 #: src/components/location-search-combobox.tsx
 msgid "Select location…"
@@ -9804,6 +9816,10 @@ msgstr "The compacted memory was still over the limit, so memory was not changed
 msgid "The connection could not be verified. A verified connection is required before sending to this provider."
 msgstr "The connection could not be verified. A verified connection is required before sending to this provider."
 
+#: admin/screens/members/invitation-hold-labels.ts
+msgid "The connection they came through doesn't claim this address's domain."
+msgstr "The connection they came through doesn't claim this address's domain."
+
 #: src/settings/connections/mcp-connection-error-copy.ts
 msgid "The connection wasn't authorized. If this keeps happening, ask your administrator."
 msgstr "The connection wasn't authorized. If this keeps happening, ask your administrator."
@@ -10070,6 +10086,10 @@ msgstr "The URL changed. Enter the key again to send it to the new URL."
 msgid "Their account and all their data are deleted. This can't be undone."
 msgstr "Their account and all their data are deleted. This can't be undone."
 
+#: admin/screens/members/invitation-hold-labels.ts
+msgid "Their identity provider didn't confirm they own this address."
+msgstr "Their identity provider didn't confirm they own this address."
+
 #: admin/screens/members/link-review-confirm-dialog.tsx
 msgid "Their next sign-in from {connection} uses {existing}'s account."
 msgstr "Their next sign-in from {connection} uses {existing}'s account."
@@ -10108,8 +10128,8 @@ msgstr "They can't sign in from {connection} until an admin approves the link."
 #~ msgstr "They get an email with a link that signs them in. Inviting the same address again replaces the earlier link."
 
 #: admin/screens/members/invitation-panel.tsx
-msgid "They joined another way, which doesn't vouch for this address. Apply or dismiss it."
-msgstr "They joined another way, which doesn't vouch for this address. Apply or dismiss it."
+#~ msgid "They joined another way, which doesn't vouch for this address. Apply or dismiss it."
+#~ msgstr "They joined another way, which doesn't vouch for this address. Apply or dismiss it."
 
 #: admin/components/remove-membership-dialog.tsx
 msgid "They leave the group when you save."

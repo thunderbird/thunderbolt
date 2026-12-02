@@ -4,7 +4,7 @@
 
 import { useId } from 'react'
 import { msg } from '@lingui/core/macro'
-import { Trans, useLingui } from '@lingui/react/macro'
+import { Plural, Trans, useLingui } from '@lingui/react/macro'
 import { ShieldAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { diffWords } from './diff-words'
@@ -31,7 +31,7 @@ const segmentClasses = {
 const Field = ({ name, value, before }: FieldProps) => (
   <div className="space-y-1">
     <p className="text-[length:var(--font-size-xs)] text-muted-foreground">{name}</p>
-    <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-2 text-[length:var(--font-size-sm)]">
+    <pre className="whitespace-pre-wrap rounded-md bg-muted p-2 text-[length:var(--font-size-sm)]">
       {before === undefined
         ? value
         : diffWords(before, value).map(({ type, text }, index) => (
@@ -89,52 +89,60 @@ export const SkillChangePrompt = ({ pending }: SkillChangePromptProps) => {
   const { t } = useLingui()
   const { change, decide } = pending
   const headingId = useId()
+  const renameDependents = change.kind === 'update' ? (change.rename?.dependents ?? []) : []
+  const dependentList = renameDependents.map((name) => `/${name}`).join(', ')
 
   return (
-    <div className="rounded-xl border border-border bg-card p-4 my-2" role="dialog" aria-labelledby={headingId}>
+    <div
+      className="flex max-h-[60dvh] flex-col rounded-xl border border-border bg-card p-4 my-2"
+      role="dialog"
+      aria-labelledby={headingId}
+    >
       <div className="flex items-start gap-3">
         <ShieldAlert className="size-[var(--icon-size-sm)] text-warning mt-0.5 shrink-0" />
-        <div className="flex-1 min-w-0 space-y-2">
-          <p id={headingId} className="text-[length:var(--font-size-body)] font-medium">
-            <ChangeHeading change={change} />
+        <p id={headingId} className="text-[length:var(--font-size-body)] font-medium">
+          <ChangeHeading change={change} />
+        </p>
+      </div>
+
+      {/* The whole text being approved stays reachable on a short screen: this region scrolls, the buttons below do not. */}
+      <div className="mt-2 min-h-0 flex-1 space-y-2 overflow-y-auto">
+        {change.kind === 'create' && <FieldList content={change} />}
+        {change.kind === 'update' && change.rename && renameDependents.length > 0 && (
+          <p className="text-[length:var(--font-size-sm)]">
+            <Plural
+              value={renameDependents.length}
+              one={`Another skill mentions /${change.name} and will need updating: ${dependentList}`}
+              other={`These skills mention /${change.name} and will need updating: ${dependentList}`}
+            />
           </p>
-
-          {change.kind === 'create' && <FieldList content={change} />}
-          {change.kind === 'update' && change.rename && change.rename.dependents.length > 0 && (
-            <p className="text-[length:var(--font-size-sm)]">
-              <Trans>
-                These skills mention /{change.name} and will need updating:{' '}
-                {change.rename.dependents.map((name) => `/${name}`).join(', ')}
-              </Trans>
+        )}
+        {change.kind === 'update' && change.rename && (
+          <Field name={t`Slug`} value={`/${change.rename.to}`} before={`/${change.name}`} />
+        )}
+        {change.kind === 'update' && <FieldList content={change.after} before={change.before} />}
+        {change.kind === 'delete' && (
+          <>
+            <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
+              <Trans>It is removed from your library on every device that syncs.</Trans>
             </p>
-          )}
-          {change.kind === 'update' && change.rename && (
-            <Field name={t`Slug`} value={`/${change.rename.to}`} before={`/${change.name}`} />
-          )}
-          {change.kind === 'update' && <FieldList content={change.after} before={change.before} />}
-          {change.kind === 'delete' && (
-            <>
-              <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
-                <Trans>It is removed from your library on every device that syncs.</Trans>
+            {change.dependents.length > 0 && (
+              <p className="text-[length:var(--font-size-sm)]">
+                <Trans>Still mentioned by: {change.dependents.map((name) => `/${name}`).join(', ')}</Trans>
               </p>
-              {change.dependents.length > 0 && (
-                <p className="text-[length:var(--font-size-sm)]">
-                  <Trans>Still mentioned by: {change.dependents.map((name) => `/${name}`).join(', ')}</Trans>
-                </p>
-              )}
-              <FieldList content={change} />
-            </>
-          )}
-        </div>
+            )}
+            <FieldList content={change} />
+          </>
+        )}
+      </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <Button size="sm" variant="outline" onClick={() => decide('denied')}>
-            <Trans>Deny</Trans>
-          </Button>
-          <Button size="sm" onClick={() => decide('approved')}>
-            <Trans>Approve</Trans>
-          </Button>
-        </div>
+      <div className="mt-3 flex shrink-0 items-center justify-end gap-2">
+        <Button size="sm" variant="outline" onClick={() => decide('denied')}>
+          <Trans>Deny</Trans>
+        </Button>
+        <Button size="sm" onClick={() => decide('approved')}>
+          <Trans>Approve</Trans>
+        </Button>
       </div>
     </div>
   )

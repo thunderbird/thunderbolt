@@ -61,4 +61,37 @@ describe('requestSkillChange', () => {
     expect(await outcome).toBe('expired')
     expect(queueOf('chat-a')).toHaveLength(0)
   })
+
+  it('settles as unavailable and removes the card when the turn aborts', async () => {
+    const controller = new AbortController()
+    const outcome = requestSkillChange('chat-a', change, controller.signal)
+    expect(queueOf('chat-a')).toHaveLength(1)
+
+    controller.abort()
+
+    expect(await outcome).toBe('unavailable')
+    expect(queueOf('chat-a')).toHaveLength(0)
+  })
+
+  it('never queues for a turn that is already aborted', async () => {
+    const controller = new AbortController()
+    controller.abort()
+
+    expect(await requestSkillChange('chat-a', change, controller.signal)).toBe('unavailable')
+    expect(queueOf('chat-a')).toHaveLength(0)
+  })
+
+  it('cancels every queued request for a chat, and no other chat', async () => {
+    const first = requestSkillChange('chat-a', change)
+    const second = requestSkillChange('chat-a', { ...change, name: 'b' })
+    const other = requestSkillChange('chat-b', change)
+
+    useChatStore.getState().cancelSkillChanges('chat-a')
+
+    expect(await Promise.all([first, second])).toEqual(['unavailable', 'unavailable'])
+    expect(queueOf('chat-a')).toHaveLength(0)
+    expect(queueOf('chat-b')).toHaveLength(1)
+    queueOf('chat-b')[0]!.decide('denied')
+    expect(await other).toBe('denied')
+  })
 })

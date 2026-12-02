@@ -92,6 +92,17 @@ msgstr[0] "# outil"
 msgstr[1] "# outils"
 msgstr[2] "# outils"
 
+#. placeholder {0}: renameDependents.length
+#. placeholder {1}: change.name
+#. placeholder {2}: change.name
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7BAnother+skill+mentions+%2F%7B1%7D+and+will+need+updating%3A+%7BdependentList%7D%7D+other+%7BThese+skills+mention+%2F%7B2%7D+and+will+need+updating%3A+%7BdependentList%7D%7D%7D&pluralize_on=0
+#: src/skills/skill-change-prompt.tsx
+msgid "Another skill mentions /{1} and will need updating: {dependentList}"
+msgid_plural "These skills mention /{2} and will need updating: {dependentList}"
+msgstr[0] "Une autre skill mentionne /{1} et devra être mise à jour : {dependentList}"
+msgstr[1] "Ces skills mentionnent /{2} et devront être mises à jour : {dependentList}"
+msgstr[2] "Ces skills mentionnent /{2} et devront être mises à jour : {dependentList}"
+
 #. placeholder {0}: items.length
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7BAsk+about+it%7D+other+%7BAsk+about+them%7D%7D&pluralize_on=0
 #: src/components/embedded/surface-selection-bar.tsx
@@ -6281,8 +6292,8 @@ msgstr ""
 #. placeholder {0}: change.name
 #. placeholder {1}: change.rename.dependents.map((name) => `/${name}`).join(', ')
 #: src/skills/skill-change-prompt.tsx
-msgid "These skills mention /{0} and will need updating: {1}"
-msgstr "Ces skills mentionnent /{0} et devront être mises à jour : {1}"
+#~ msgid "These skills mention /{0} and will need updating: {1}"
+#~ msgstr "Ces skills mentionnent /{0} et devront être mises à jour : {1}"
 
 #: src/components/chat/reasoning-group-title.tsx
 #: src/components/chat/reasoning-item.tsx

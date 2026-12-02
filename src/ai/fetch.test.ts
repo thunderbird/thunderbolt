@@ -1284,6 +1284,46 @@ describe('aiFetchStreamingResponse — an Office skill token', () => {
   })
 })
 
+describe('prepareAiRequestConfig — skill management tools', () => {
+  const httpClient = createClient({ prefixUrl: 'https://backend.test' })
+  const skillTools = ['list_skills', 'get_skill', 'create_skill', 'update_skill', 'delete_skill']
+
+  const toolNames = async (modelId: string, chatThreadId?: string) =>
+    Object.keys((await prepareAiRequestConfig({ modelId, httpClient, chatThreadId })).toolset).filter((name) =>
+      skillTools.includes(name),
+    )
+
+  beforeEach(async () => {
+    await setupTestDatabase()
+    await insertModel(getDb(), { id: 'tools-model', provider: 'openai', model: 'gpt-test', name: 'T', toolUsage: 1 })
+    await insertModel(getDb(), { id: 'plain-model', provider: 'openai', model: 'gpt-test', name: 'P', toolUsage: 0 })
+  })
+
+  afterEach(async () => {
+    mock.restore()
+    useConfigStore.setState({ config: {} })
+    await teardownTestDatabase()
+  })
+
+  it('registers all five for a model that uses tools, in a chat that can show the confirmation', async () => {
+    expect((await toolNames('tools-model', 'thread-1')).sort()).toEqual([...skillTools].sort())
+  })
+
+  it('registers none without a chat to ask in', async () => {
+    expect(await toolNames('tools-model')).toEqual([])
+  })
+
+  it('registers none for a model without tool support', async () => {
+    expect(await toolNames('plain-model', 'thread-1')).toEqual([])
+  })
+
+  it('registers none in minimal mode, where the skill tool is withheld as well', async () => {
+    useConfigStore.setState({ config: { minimalMode: true } })
+
+    expect(await toolNames('tools-model', 'thread-1')).toEqual([])
+  })
+})
+
 describe('prepareAiRequestConfig — web search availability', () => {
   const modelId = 'search-availability-model'
   const httpClient = createClient({

@@ -7,6 +7,7 @@ import { z } from 'zod'
 import {
   createSkill,
   getAllSkills,
+  getSkill,
   getSkillByName,
   softDeleteSkill,
   updateSkill,
@@ -64,6 +65,22 @@ const toContent = ({ name, label, description, instruction }: Skill): SkillConte
   instruction,
 })
 
+const changedWhileWaitingMessage =
+  'The skill changed or was deleted while waiting for approval, so nothing was saved. Call get_skill and propose the change again.'
+
+/**
+ * Whether a skill differs from the snapshot the user approved. The approval wait can last minutes, in which time
+ * another chat or device may have edited or deleted it, and writing by id would then overwrite or revive that row.
+ */
+const hasChangedSince = async (db: AnyDrizzleDatabase, snapshot: Skill): Promise<boolean> => {
+  const current = await getSkill(db, snapshot.id)
+  return (
+    !current ||
+    current.name !== snapshot.name ||
+    JSON.stringify(toContent(current)) !== JSON.stringify(toContent(snapshot))
+  )
+}
+
 /** A skill as the model sees it after reading or writing: the saved state, not the request. */
 const describeSkill = (skill: Skill) => ({ name: skill.name, ...toContent(skill), enabled: skill.enabled === 1 })
 
@@ -82,7 +99,7 @@ const echoSkill = async (
 }
 
 /**
- * Create the tools the agent uses to list, list, read, add, update, rename and delete skills in the
+ * Create the tools the agent uses to list, read, add, update, rename and delete skills in the
  * user's library.
  *
  * Every tool validates first, so the user is never asked about an edit that
@@ -95,9 +112,13 @@ const echoSkill = async (
  * @returns tools keyed by name, ready to merge into a request's toolset
  */
 export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagementToolsOptions): Record<string, Tool> => {
-  /** Ask the user; returns a message for the model when the change must not proceed, else null. */
-  const confirm = async (change: SkillChange): Promise<string | null> => {
-    const outcome = await requestSkillChange(chatThreadId, change)
+  /**
+   * Ask the user; returns a message for the model when the change must not proceed, else null. A turn stopped while
+   * the card was up settles it as unavailable, and one stopped just as the user approved must not write either.
+   */
+  const confirm = async (change: SkillChange, abortSignal?: AbortSignal): Promise<string | null> => {
+    const outcome = await requestSkillChange(chatThreadId, change, abortSignal)
+    abortSignal?.throwIfAborted()
     return outcome === 'approved' ? null : outcomeMessages[outcome]
   }
 
@@ -114,7 +135,7 @@ export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagement
           .describe('When to use this skill. This is all the model sees before loading it, so be specific'),
         instruction: z.string().min(1).describe('What to do once the skill is loaded'),
       }),
-      execute: async ({ name, label, description, instruction }) => {
+      execute: async ({ name, label, description, instruction }, { abortSignal }) => {
         const slugError = validateSkillName(name)
         if (slugError) {
           throw new Error(slugError)
@@ -122,7 +143,7 @@ export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagement
         if (await getSkillByName(db, name)) {
           throw new Error(`A skill named "${name}" already exists. Use update_skill to change it.`)
         }
-        const declined = await confirm({ kind: 'create', name, label, description, instruction })
+        const declined = await confirm({ kind: 'create', name, label, description, instruction }, abortSignal)
         if (declined) {
           return declined
         }
@@ -168,7 +189,7 @@ export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagement
         description: z.string().min(1).optional(),
         instruction: z.string().min(1).optional(),
       }),
-      execute: async ({ name, newName, ...patch }) => {
+      execute: async ({ name, newName, ...patch }, { abortSignal }) => {
         const skill = await getEditableSkill(db, name)
         const before = toContent(skill)
         const renamed = newName !== undefined && newName !== name
@@ -192,9 +213,15 @@ export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagement
         const rename = renamed
           ? { to: newName, dependents: findDependents(name, await getAllSkills(db)).map(({ name: other }) => other) }
           : undefined
-        const declined = await confirm({ kind: 'update', name, rename, before, after: { ...before, ...changes } })
+        const declined = await confirm(
+          { kind: 'update', name, rename, before, after: { ...before, ...changes } },
+          abortSignal,
+        )
         if (declined) {
           return declined
+        }
+        if (await hasChangedSince(db, skill)) {
+          return changedWhileWaitingMessage
         }
         await updateSkill(db, skill.id, renamed ? { ...changes, name: newName } : changes)
         trackSkillEvent('skill_edited', { renamed })
@@ -211,12 +238,15 @@ export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagement
       description:
         "Propose deleting one of the user's skills. The user must approve; it is then removed on every device. Built-in skills cannot be deleted.",
       inputSchema: z.object({ name: slugSchema }),
-      execute: async ({ name }) => {
+      execute: async ({ name }, { abortSignal }) => {
         const skill = await getEditableSkill(db, name)
         const dependents = findDependents(name, await getAllSkills(db)).map((dependent) => dependent.name)
-        const declined = await confirm({ kind: 'delete', name, dependents, ...toContent(skill) })
+        const declined = await confirm({ kind: 'delete', name, dependents, ...toContent(skill) }, abortSignal)
         if (declined) {
           return declined
+        }
+        if (await hasChangedSince(db, skill)) {
+          return changedWhileWaitingMessage
         }
         await softDeleteSkill(db, skill.id)
         trackSkillEvent('skill_deleted', {})

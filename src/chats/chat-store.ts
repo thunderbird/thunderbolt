@@ -198,6 +198,7 @@ type ChatStoreActions = {
   cancelMiniAppApprovals(appId: string): void
   enqueueSkillChange(id: string, pending: PendingSkillChange): boolean
   dequeueSkillChange(id: string, pending: PendingSkillChange): void
+  cancelSkillChanges(id: string): void
   setSelectedAgent(id: string, agent: Agent): Promise<void>
   setSelectedModel(id: string, modelId: string | null, deps?: SetSelectedModelDeps): Promise<void>
   updateSession(id: string, session: Partial<Omit<ChatSession, 'id'>>): void
@@ -487,6 +488,16 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
       skillChangeQueue: session.skillChangeQueue.filter((entry) => entry !== pending),
     })
     set({ sessions: nextSessions })
+  },
+
+  /**
+   * Settle every skill edit awaiting an answer on one chat, as the user never being asked. Called when the turn is
+   * stopped: the card would otherwise wait on an answer the cancelled turn will never use.
+   */
+  cancelSkillChanges: (id) => {
+    // Snapshotted first: each `decide` writes back through the store.
+    const queued = [...(get().sessions.get(id)?.skillChangeQueue ?? [])]
+    queued.forEach((pending) => pending.decide('unavailable'))
   },
 
   setSelectedAgent: async (id, agent) => {

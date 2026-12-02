@@ -21,8 +21,14 @@ export const skillChangeTimeoutMs = 120_000
  *
  * @param chatThreadId - the chat that provoked the edit, also its chat-store session key
  * @param change - the edit to show the user
+ * @param signal - the turn's abort signal; aborting settles the request as `unavailable` and takes the card down, so
+ *   Stop never leaves a card whose approval would write after the reply has ended
  */
-export const requestSkillChange = (chatThreadId: string, change: SkillChange): Promise<SkillChangeOutcome> =>
+export const requestSkillChange = (
+  chatThreadId: string,
+  change: SkillChange,
+  signal?: AbortSignal,
+): Promise<SkillChangeOutcome> =>
   new Promise<SkillChangeOutcome>((resolve) => {
     let settled = false
 
@@ -32,14 +38,18 @@ export const requestSkillChange = (chatThreadId: string, change: SkillChange): P
       }
       settled = true
       clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
       useChatStore.getState().dequeueSkillChange(chatThreadId, pending)
       resolve(outcome)
     }
 
+    const onAbort = () => settle('unavailable')
     const timer = setTimeout(() => settle('expired'), skillChangeTimeoutMs)
     const pending: PendingSkillChange = { change, decide: settle }
 
-    if (!useChatStore.getState().enqueueSkillChange(chatThreadId, pending)) {
+    if (signal?.aborted || !useChatStore.getState().enqueueSkillChange(chatThreadId, pending)) {
       settle('unavailable')
+      return
     }
+    signal?.addEventListener('abort', onAbort, { once: true })
   })

@@ -77,7 +77,7 @@ const isScimAdminSource = (source: MemberRoleSource): source is ScimAdminSource 
  * The local groups among `groupIds` that map to admin. A group `member` is in now reads from the
  * member's own roles, the fresher answer; any other from `groups`, which adds nothing until it loads.
  */
-export const getLocalGroupAdminSources = (
+const getLocalGroupAdminSources = (
   groupIds: string[],
   groups: GroupWithRoles[] | undefined,
   member?: AdminMember,
@@ -109,6 +109,7 @@ export const getGroupAdminSources = (
     groupId: source.groupId,
     groupName: source.groupName ?? source.groupId,
     connectionId: source.connectionId,
+    // Typed optional, so the id stands in; `isScimAdminSource` makes sure there is one.
     connectionName: roleSourceConnectionName(member, source) ?? source.connectionId,
   })),
 ]

@@ -61,7 +61,7 @@ export const invitationActions = (
   if (invitation.status === 'in_review') {
     return [
       { id: 'apply', label: <Trans>Apply</Trans>, icon: Check, onSelect: () => onApply(invitation) },
-      { id: 'dismiss', label: <Trans>Dismiss</Trans>, icon: X, onSelect: revoke },
+      { id: 'dismiss', label: <Trans>Dismiss invitation</Trans>, icon: X, onSelect: revoke },
     ]
   }
   return invitation.status === 'pending'

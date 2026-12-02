@@ -70,7 +70,7 @@ export const MembersPage = () => {
   const { t } = useLingui()
   const formatters = useFormatters()
   const state = useMembersPageState()
-  const { page, rows, invitations } = state
+  const { page, rows, invitations, applying } = state
   /** A row is highlighted while its view is open, not its edit form, as in Skills. */
   const isOpen = (id: string) => page.selectedId === id && !page.isEditing
 
@@ -84,6 +84,37 @@ export const MembersPage = () => {
       : removingMember
         ? removingMember.name || removingMember.email
         : ''
+
+  /**
+   * The one remove confirm, worded for what it removes: dismissing an invitation in review, revoking
+   * a pending one, or deleting a member. A dismissed or revoked invitation stays listed, dimmed.
+   */
+  const removeConfirm = () => {
+    if (removingInvitation?.status === 'in_review') {
+      return {
+        title: t`Dismiss the invitation to ${removingName}?`,
+        description: t`Its role and groups never apply. The person who joined stays a member.`,
+        confirmLabel: t`Dismiss invitation`,
+        closesPanel: false,
+        onConfirm: state.revokeInvitation,
+      }
+    }
+    if (removingInvitationId !== null) {
+      return {
+        title: t`Revoke the invitation to ${removingName}?`,
+        description: t`Its link stops working.`,
+        confirmLabel: t`Revoke invitation`,
+        closesPanel: false,
+        onConfirm: state.revokeInvitation,
+      }
+    }
+    return {
+      title: t`Delete ${removingName} permanently?`,
+      description: t`Their account and all their data are deleted. This can't be undone.`,
+      confirmLabel: t`Delete member`,
+      onConfirm: state.purge,
+    }
+  }
 
   /** A member's actions, the same in their row's right-click menu and their panel's ⋯ menu. */
   const actionsOf = (member: AdminMember) =>
@@ -254,13 +285,13 @@ export const MembersPage = () => {
         {body()}
       </AdminPage>
       {state.blocking && <BlockMemberDialog member={state.blocking} block={state.block} onClose={state.stopBlocking} />}
-      {state.applying && (
+      {applying && (
         <InvitationApplyDialog
-          invitation={state.applying}
+          invitation={applying}
           isPending={state.apply.isPending}
           error={state.apply.error}
-          onConfirm={() => state.apply.mutate(state.applying!.id)}
-          onCancel={state.cancelApplying}
+          onConfirm={() => state.confirmApply(applying)}
+          onCancel={() => state.cancelApplying(applying)}
         />
       )}
       {state.deciding && (
@@ -276,31 +307,7 @@ export const MembersPage = () => {
       <ResourcePageDialogs
         page={page}
         // The one confirm serves both kinds of removal: revoking an invitation, or deleting a member.
-        remove={
-          removingInvitation?.status === 'in_review'
-            ? {
-                title: t`Dismiss the invitation to ${removingName}?`,
-                description: t`Its role and groups never apply. The person who joined stays a member.`,
-                confirmLabel: t`Dismiss`,
-                closesPanel: true,
-                onConfirm: state.revokeInvitation,
-              }
-            : removingInvitationId !== null
-              ? {
-                  title: t`Revoke the invitation to ${removingName}?`,
-                  description: t`Its link stops working.`,
-                  confirmLabel: t`Revoke invitation`,
-                  // A revoked invitation stays listed, dimmed, at the end.
-                  closesPanel: false,
-                  onConfirm: state.revokeInvitation,
-                }
-              : {
-                  title: t`Delete ${removingName} permanently?`,
-                  description: t`Their account and all their data are deleted. This can't be undone.`,
-                  confirmLabel: t`Delete member`,
-                  onConfirm: state.purge,
-                }
-        }
+        remove={removeConfirm()}
       />
     </>
   )

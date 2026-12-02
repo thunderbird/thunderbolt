@@ -60,7 +60,8 @@ type PageUiState = {
 type PageUiAction =
   | { type: 'search'; search: string }
   | { type: 'decide'; deciding: PageUiState['deciding'] }
-  | { type: 'apply'; applying: Invitation | null }
+  | { type: 'applyOpened'; invitation: Invitation }
+  | { type: 'applyClosed'; invitationId: string }
   | { type: 'block'; blocking: AdminMember | null }
   | { type: 'blockApplied'; warning: boolean }
 
@@ -71,8 +72,11 @@ const pageUiReducer = (state: PageUiState, action: PageUiAction): PageUiState =>
       return { ...state, search: action.search }
     case 'decide':
       return { ...state, deciding: action.deciding }
-    case 'apply':
-      return { ...state, applying: action.applying }
+    case 'applyOpened':
+      return { ...state, applying: action.invitation }
+    // Only the confirm still open for that invitation closes: a late answer leaves another one alone.
+    case 'applyClosed':
+      return state.applying?.id === action.invitationId ? { ...state, applying: null } : state
     case 'block':
       return { ...state, blocking: action.blocking }
     case 'blockApplied':
@@ -130,7 +134,7 @@ export const useMembersPageState = () => {
   const live = withoutIds(liveInvitations.items, expiredInvitations.items, revokedInvitations.items)
   const expired = withoutIds(expiredInvitations.items, revokedInvitations.items)
   const reviews = [...openReviews, ...rejectedReviews.items]
-  // An applied or dismissed one moves out of review while the lists refetch.
+  // A dismissed one leaves review as soon as the revoked list has it; an applied one, once the lists refetch.
   const inReview = withoutIds(inReviewInvitations.items, revokedInvitations.items)
   const invitations = [...inReview, ...live, ...expired, ...revokedInvitations.items]
   const rows = chainSegments([
@@ -195,13 +199,17 @@ export const useMembersPageState = () => {
           adminQueryKeys.orgGrants.all,
         ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       ),
-    onSuccess: () => {
-      if (applying && page.selectedId === invitationEditId(applying.id)) {
-        page.select(null)
-      }
-      dispatch({ type: 'apply', applying: null })
-    },
   })
+  /** Apply `invitation`; on success, close its confirm and its panel, never another's. */
+  const confirmApply = (invitation: Invitation) =>
+    apply.mutate(invitation.id, {
+      onSuccess: () => {
+        if (page.selectedId === invitationEditId(invitation.id)) {
+          page.select(null)
+        }
+        dispatch({ type: 'applyClosed', invitationId: invitation.id })
+      },
+    })
 
   // Blocking and unblocking run from a member's row and from their panel alike.
   const selfId = useAuth().useSession().data?.user.id ?? null
@@ -251,10 +259,11 @@ export const useMembersPageState = () => {
     applying,
     startApplying: (invitation: Invitation) => {
       apply.reset()
-      dispatch({ type: 'apply', applying: invitation })
+      dispatch({ type: 'applyOpened', invitation })
     },
-    cancelApplying: () => dispatch({ type: 'apply', applying: null }),
+    cancelApplying: (invitation: Invitation) => dispatch({ type: 'applyClosed', invitationId: invitation.id }),
     apply,
+    confirmApply,
     noLocalAdmin: noLocalAdmin || blockWarning,
     selfId,
     connectionStatusById,

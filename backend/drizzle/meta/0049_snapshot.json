@@ -1,5 +1,5 @@
 {
-  "id": "eb981a1d-52c0-4464-9913-2186dd5ce37b",
+  "id": "feea7cef-2f27-4078-99c3-957092fd673c",
   "prevId": "4109a1ca-90e6-4106-9b4b-60d6866212c2",
   "version": "7",
   "dialect": "postgresql",
@@ -4397,6 +4397,12 @@
         },
         "joined_connection_id": {
           "name": "joined_connection_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "held_reason": {
+          "name": "held_reason",
           "type": "text",
           "primaryKey": false,
           "notNull": false

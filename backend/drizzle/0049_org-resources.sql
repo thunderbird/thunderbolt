@@ -149,6 +149,7 @@ ALTER TABLE "invitation" ADD COLUMN "name" text;--> statement-breakpoint
 ALTER TABLE "invitation" ADD COLUMN "joined_user_id" text;--> statement-breakpoint
 ALTER TABLE "invitation" ADD COLUMN "joined_via" text;--> statement-breakpoint
 ALTER TABLE "invitation" ADD COLUMN "joined_connection_id" text;--> statement-breakpoint
+ALTER TABLE "invitation" ADD COLUMN "held_reason" text;--> statement-breakpoint
 ALTER TABLE "invitation_local_group" ADD CONSTRAINT "invitation_local_group_org_id_organization_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organization"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "invitation_local_group" ADD CONSTRAINT "invitation_local_group_invitation_id_invitation_id_fk" FOREIGN KEY ("invitation_id") REFERENCES "public"."invitation"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "invitation_local_group" ADD CONSTRAINT "invitation_local_group_local_group_id_local_group_id_fk" FOREIGN KEY ("local_group_id") REFERENCES "public"."local_group"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

@@ -26,6 +26,12 @@ import { ssoProvider, user } from './auth-schema'
  * declares the same columns so its hooks can reach these tables through the auth adapter.
  */
 
+/**
+ * Why an invitation waits in review rather than applying: the provider denied the email was
+ * verified, another connection claims its domain, or a connection with SCIM doesn't claim it.
+ */
+export const invitationHoldReasons = ['email_unverified', 'domain_claimed_elsewhere', 'domain_unclaimed'] as const
+
 export const membershipSourceKinds = [
   'scim',
   'sso',
@@ -203,6 +209,7 @@ export const invitation = pgTable(
     joinedConnectionId: text('joined_connection_id').references(() => identityConnection.id, {
       onDelete: 'set null',
     }),
+    heldReason: text('held_reason', { enum: invitationHoldReasons }),
     acceptedAt: timestamp('accepted_at'),
     revokedAt: timestamp('revoked_at'),
     revokedBy: text('revoked_by').references(() => user.id, { onDelete: 'set null' }),

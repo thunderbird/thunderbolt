@@ -10,28 +10,64 @@ import { ConfirmActionDialog } from '@/components/ui/confirm-action-dialog'
 import { FormFooter } from '@/components/ui/form-footer'
 import { Input } from '@/components/ui/input'
 import { ResponsiveModalCancel } from '@/components/ui/responsive-modal'
-import { Switch } from '@/components/ui/switch'
-import type { AdminMember } from '@shared/admin-api'
+import { adminRole, type AdminMember } from '@shared/admin-api'
+import type { MemberOrgAgentAccess } from '@shared/org-agents'
+import { AgentAccessSummary } from '../../components/agent-access-summary'
 import { InlineError } from '../../components/inline-error'
 import { MembershipMultiSelect } from '../../components/membership-multi-select'
+import type { RolePickerState } from './member-rules'
+import { RolePicker } from './role-picker'
+import { useAgentAccessPreview } from './use-agent-access-preview'
 import { useMemberFormState } from './use-member-form-state'
-import { FormField, FormGroup, FormLabel } from '../../components/form-field'
+import { FormField, FormGroup } from '../../components/form-field'
 
 type MemberFormPanelProps = {
   member: AdminMember
   selfId: string | null
+  /** The agents the member reaches now, from the view's read, which the preview adjusts for the draft's groups. */
+  agents: { data: MemberOrgAgentAccess[] | undefined; error: Error | null }
   onCancel: () => void
   onDirtyChange: (dirty: boolean) => void
   onSaved: () => void
 }
 
+/** Where the member's admin comes from besides the picker, one line each. */
+const RoleSourceHint = ({ rolePicker }: { rolePicker: RolePickerState }) => (
+  <>
+    {rolePicker.bootstrap && (
+      <span className="block">
+        <Trans>Admin from the deployment's bootstrap admin list</Trans>
+      </span>
+    )}
+    {rolePicker.groupSources.map((source) => {
+      const { groupName } = source
+      if (source.from === 'local_group') {
+        return (
+          <span key={`local:${groupName}`} className="block">
+            <Trans>Admin through the {groupName} group</Trans>
+          </span>
+        )
+      }
+      const { connectionName } = source
+      return (
+        <span key={`scim:${connectionName}:${groupName}`} className="block">
+          <Trans>
+            Admin through the {groupName} group in {connectionName}
+          </Trans>
+        </span>
+      )
+    })}
+  </>
+)
+
 /** Edit a member: their name, their own admin grant and their local groups, saved together. */
-export const MemberFormPanel = ({ member, selfId, onCancel, onDirtyChange, onSaved }: MemberFormPanelProps) => {
+export const MemberFormPanel = ({ member, selfId, agents, onCancel, onDirtyChange, onSaved }: MemberFormPanelProps) => {
   const { t } = useLingui()
   const nameId = useId()
-  const adminId = useId()
+  const roleId = useId()
   const groupsId = useId()
   const form = useMemberFormState(member, selfId, { onDirtyChange, onSaved })
+  const agentsPreview = useAgentAccessPreview(agents, form.selectedGroups)
   const [confirmingSelfDemotion, setConfirmingSelfDemotion] = useState(false)
   const save = () => form.save.mutate(undefined, { onSettled: () => setConfirmingSelfDemotion(false) })
 
@@ -64,12 +100,17 @@ export const MemberFormPanel = ({ member, selfId, onCancel, onDirtyChange, onSav
               className="md:h-9"
             />
           </FormField>
-          <div className="flex items-center justify-between gap-4">
-            <FormLabel htmlFor={adminId}>
-              <Trans>Admin</Trans>
-            </FormLabel>
-            <Switch id={adminId} checked={form.draft.isAdmin} onCheckedChange={form.setIsAdmin} />
-          </div>
+          <RolePicker
+            id={roleId}
+            value={form.rolePicker.value}
+            disabled={form.rolePicker.locked}
+            onChange={(role) => form.setIsAdmin(role === adminRole)}
+            hint={
+              (form.rolePicker.groupSources.length > 0 || form.rolePicker.bootstrap) && (
+                <RoleSourceHint rolePicker={form.rolePicker} />
+              )
+            }
+          />
           {/* No `<label htmlFor>`: it would rename the picker's trigger "Groups" instead of "Choose groups". */}
           <FormGroup title={<Trans>Groups</Trans>}>
             <MembershipMultiSelect
@@ -83,6 +124,13 @@ export const MemberFormPanel = ({ member, selfId, onCancel, onDirtyChange, onSav
               removeLabel={(name) => t`Remove from ${name}`}
             />
             <InlineError error={form.groupsError} />
+          </FormGroup>
+          <FormGroup title={<Trans>Agents with access</Trans>}>
+            <AgentAccessSummary
+              items={agentsPreview.items}
+              error={agentsPreview.error}
+              empty={<Trans>No agents with access.</Trans>}
+            />
           </FormGroup>
         </fieldset>
         <FormFooter>

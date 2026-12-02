@@ -7,7 +7,7 @@ import { Link } from 'react-router'
 import { DetailField } from '@/components/settings/detail-field'
 import { adminRole, type AdminMember, type MemberRoleSource } from '@shared/admin-api'
 import { MemberAdminSignIn } from './member-admin-sign-in'
-import { isAdmin } from './member-rules'
+import { isAdmin, roleSourceConnectionName } from './member-rules'
 import { adminItemLink } from '../../components/use-resource-page-state'
 
 /** Where one role comes from. A group's name is a label only; its id is what links. */
@@ -29,8 +29,7 @@ const RoleOrigin = ({ source, member }: { source: MemberRoleSource; member: Admi
       </Trans>
     )
   }
-  const connectionName =
-    member.sources.find((item) => item.connection?.id === source.connectionId)?.connection?.name ?? source.connectionId
+  const connectionName = roleSourceConnectionName(member, source)
   return (
     <Trans>
       From {groupName} in {connectionName}

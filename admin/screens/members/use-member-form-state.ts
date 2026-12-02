@@ -9,7 +9,7 @@ import { listAllGroups } from '../../api/fetch-all-pages'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
 import { hasBreakGlassWarning } from '../../components/break-glass-banner'
-import { hasAdminGrant, isNameIdpManaged, isSelfDemotingEdit } from './member-rules'
+import { getRolePickerState, hasAdminGrant, isNameIdpManaged, isSelfDemotingEdit } from './member-rules'
 
 type MemberDraft = { name: string; isAdmin: boolean; groupIds: string[] }
 
@@ -130,14 +130,19 @@ export const useMemberFormState = (
     },
   })
 
+  // The member's own groups too, so their chips show before the groups load.
+  const knownGroups = [
+    ...member.groups,
+    ...(groups.data ?? []).filter((group) => !member.groups.some((own) => own.id === group.id)),
+  ]
+
   return {
     draft,
     isNameIdpManaged: isNameIdpManaged(member),
-    // The member's own groups too, so their chips show before the groups load.
-    groupOptions: [
-      ...member.groups,
-      ...(groups.data ?? []).filter((group) => !member.groups.some((own) => own.id === group.id)),
-    ].map((group) => ({ id: group.id, label: group.name })),
+    rolePicker: getRolePickerState(member, draft, groups.data),
+    groupOptions: knownGroups.map((group) => ({ id: group.id, label: group.name })),
+    /** The draft's groups by name, for the agents they'd reach. */
+    selectedGroups: knownGroups.filter((group) => draft.groupIds.includes(group.id)),
     groupsError: groups.error,
     // A member can have no name; only a rename has to give one.
     canSave: isDirty && (!nameChanged || name !== '') && !save.isPending,

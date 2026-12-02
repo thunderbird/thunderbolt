@@ -471,8 +471,8 @@ describe('MembersPage', () => {
       invitations.pop()
 
       fireEvent.contextMenu(screen.getByRole('button', { name: 'Open jane@example.com' }))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'Dismiss' }))
-      fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Dismiss' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Dismiss invitation' }))
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Dismiss invitation' }))
       await flush()
 
       expect(harness.requests.find((request) => request.method === 'POST')?.path).toBe(

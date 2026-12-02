@@ -250,6 +250,10 @@ msgstr[1] "# skills reference this. If you disable it, they may no longer resolv
 msgid "{day}, selected"
 msgstr "{day}, selected"
 
+#: admin/screens/members/invitation-panel.tsx
+msgid "{email} · Invitation"
+msgstr "{email} · Invitation"
+
 #. js-lingui:icu=%7BenabledSkills%2C+plural%2C+one+%7B%23+skill%7D+other+%7B%23+skills%7D%7D&pluralize_on=enabledSkills
 #: src/components/settings/agents/agent-detail.tsx
 msgid "# skill"
@@ -808,9 +812,10 @@ msgid "Adding…"
 msgstr "Adding…"
 
 #: admin/screens/groups/groups-page.tsx
+#: admin/screens/members/invitation-panel.tsx
 #: admin/screens/members/member-badges.tsx
-#: admin/screens/members/member-form-panel.tsx
 #: admin/screens/members/member-roles-section.tsx
+#: admin/screens/members/role-picker.tsx
 #: src/layout/sidebar/nav-toggle.tsx
 msgid "Admin"
 msgstr "Admin"
@@ -823,6 +828,10 @@ msgstr "Admin access denied"
 msgid "Admin comes from a group. Change the group to take it away."
 msgstr "Admin comes from a group. Change the group to take it away."
 
+#: admin/screens/members/member-form-panel.tsx
+msgid "Admin from the deployment's bootstrap admin list"
+msgstr "Admin from the deployment's bootstrap admin list"
+
 #: admin/components/role-mapping-control.tsx
 #: admin/screens/groups/group-form-panel.tsx
 #: admin/screens/groups/group-view-panel.tsx
@@ -832,6 +841,14 @@ msgstr "Admin group"
 #: admin/components/role-mapping-control.tsx
 #~ msgid "Admin role"
 #~ msgstr "Admin role"
+
+#: admin/screens/members/member-form-panel.tsx
+msgid "Admin through the {groupName} group"
+msgstr "Admin through the {groupName} group"
+
+#: admin/screens/members/member-form-panel.tsx
+msgid "Admin through the {groupName} group in {connectionName}"
+msgstr "Admin through the {groupName} group in {connectionName}"
 
 #: admin/screens/audit-log/audit-filter-options.ts
 msgid "Administration"
@@ -898,6 +915,8 @@ msgstr "Agents"
 msgid "Agents shared with this group"
 msgstr "Agents shared with this group"
 
+#: admin/screens/members/invite-panel.tsx
+#: admin/screens/members/member-form-panel.tsx
 #: admin/screens/members/member-view-panel.tsx
 msgid "Agents with access"
 msgstr "Agents with access"
@@ -1749,6 +1768,7 @@ msgstr "Choose effort"
 msgid "Choose from available models"
 msgstr "Choose from available models"
 
+#: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 msgid "Choose groups"
 msgstr "Choose groups"
@@ -4542,6 +4562,8 @@ msgstr "Group updated"
 #: admin/admin-sidebar.tsx
 #: admin/screens/groups/groups-page.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
+#: admin/screens/members/invitation-panel.tsx
+#: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 #: admin/screens/members/member-view-panel.tsx
 msgid "Groups"
@@ -5528,8 +5550,10 @@ msgstr "MCP servers"
 msgid "Medium"
 msgstr "Medium"
 
+#: admin/screens/members/invitation-panel.tsx
 #: admin/screens/members/member-panel.tsx
 #: admin/screens/members/member-roles-section.tsx
+#: admin/screens/members/role-picker.tsx
 msgid "Member"
 msgstr "Member"
 
@@ -5793,6 +5817,7 @@ msgstr "My Agent"
 #: admin/screens/identity-providers/new-scim-connection-form.tsx
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
+#: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/link-review-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 #: admin/screens/org-connections/org-provider-connection-panel.tsx
@@ -5987,6 +6012,8 @@ msgstr "No agents registered yet."
 msgid "No agents shared with this group."
 msgstr "No agents shared with this group."
 
+#: admin/screens/members/invite-panel.tsx
+#: admin/screens/members/member-form-panel.tsx
 #: admin/screens/members/member-view-panel.tsx
 msgid "No agents with access."
 msgstr "No agents with access."
@@ -6060,6 +6087,7 @@ msgstr "No groups yet"
 msgid "No groups yet."
 msgstr "No groups yet."
 
+#: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 msgid "No groups."
 msgstr "No groups."
@@ -6300,6 +6328,7 @@ msgstr "Nobody can sign in through it any more, and members only it admitted los
 #~ msgstr "Nobody's name or email matches that search."
 
 #: admin/screens/agents/agent-tags.tsx
+#: admin/screens/members/invitation-panel.tsx
 #: admin/screens/members/member-view-panel.tsx
 msgid "None"
 msgstr "None"
@@ -6527,6 +6556,10 @@ msgstr "Open {appName} on a trusted device and approve this one in Settings → 
 msgid "Open {cliName}"
 msgstr "Open {cliName}"
 
+#: admin/screens/members/members-page.tsx
+#~ msgid "Open {invitationTitle}"
+#~ msgstr "Open {invitationTitle}"
+
 #: src/settings/models/models-list.tsx
 msgid "Open {modelName}"
 msgstr "Open {modelName}"
@@ -6539,6 +6572,7 @@ msgstr "Open {modelName}"
 msgid "Open {skillName}"
 msgstr "Open {skillName}"
 
+#: admin/screens/members/members-page.tsx
 #: src/settings/connections/connections-list.tsx
 msgid "Open {title}"
 msgstr "Open {title}"
@@ -6674,6 +6708,10 @@ msgstr "Optional — leave blank for local servers that don’t require auth."
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #~ msgid "Optional. Leave blank to use the issuer's."
 #~ msgstr "Optional. Leave blank to use the issuer's."
+
+#: admin/screens/members/invite-panel.tsx
+msgid "Optional. They can change it."
+msgstr "Optional. They can change it."
 
 #: src/components/onboarding/onboarding-search-step.tsx
 msgid "Optionally let your agent search the web"
@@ -7419,6 +7457,7 @@ msgstr "Remove connection"
 msgid "Remove domain"
 msgstr "Remove domain"
 
+#: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 msgid "Remove from {name}"
 msgstr "Remove from {name}"
@@ -7805,6 +7844,11 @@ msgstr "Revoked"
 msgid "Revoking…"
 msgstr "Revoking…"
 
+#: admin/screens/members/invitation-panel.tsx
+#: admin/screens/members/role-picker.tsx
+msgid "Role"
+msgstr "Role"
+
 #: admin/api/audit-action-labels.ts
 msgid "Role granted"
 msgstr "Role granted"
@@ -8146,6 +8190,7 @@ msgstr "Search for a command to run…"
 
 #: admin/screens/agents/agent-access-panel.tsx
 #: admin/screens/groups/groups-page.tsx
+#: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 msgid "Search groups"
 msgstr "Search groups"

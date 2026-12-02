@@ -250,6 +250,10 @@ msgstr[1] ""
 msgid "{day}, selected"
 msgstr ""
 
+#: admin/screens/members/invitation-panel.tsx
+msgid "{email} · Invitation"
+msgstr ""
+
 #. js-lingui:icu=%7BenabledSkills%2C+plural%2C+one+%7B%23+skill%7D+other+%7B%23+skills%7D%7D&pluralize_on=enabledSkills
 #: src/components/settings/agents/agent-detail.tsx
 msgid "# skill"
@@ -808,9 +812,10 @@ msgid "Adding…"
 msgstr ""
 
 #: admin/screens/groups/groups-page.tsx
+#: admin/screens/members/invitation-panel.tsx
 #: admin/screens/members/member-badges.tsx
-#: admin/screens/members/member-form-panel.tsx
 #: admin/screens/members/member-roles-section.tsx
+#: admin/screens/members/role-picker.tsx
 #: src/layout/sidebar/nav-toggle.tsx
 msgid "Admin"
 msgstr ""
@@ -823,6 +828,10 @@ msgstr ""
 msgid "Admin comes from a group. Change the group to take it away."
 msgstr ""
 
+#: admin/screens/members/member-form-panel.tsx
+msgid "Admin from the deployment's bootstrap admin list"
+msgstr ""
+
 #: admin/components/role-mapping-control.tsx
 #: admin/screens/groups/group-form-panel.tsx
 #: admin/screens/groups/group-view-panel.tsx
@@ -832,6 +841,14 @@ msgstr ""
 #: admin/components/role-mapping-control.tsx
 #~ msgid "Admin role"
 #~ msgstr ""
+
+#: admin/screens/members/member-form-panel.tsx
+msgid "Admin through the {groupName} group"
+msgstr ""
+
+#: admin/screens/members/member-form-panel.tsx
+msgid "Admin through the {groupName} group in {connectionName}"
+msgstr ""
 
 #: admin/screens/audit-log/audit-filter-options.ts
 msgid "Administration"
@@ -898,6 +915,8 @@ msgstr ""
 msgid "Agents shared with this group"
 msgstr ""
 
+#: admin/screens/members/invite-panel.tsx
+#: admin/screens/members/member-form-panel.tsx
 #: admin/screens/members/member-view-panel.tsx
 msgid "Agents with access"
 msgstr ""
@@ -1745,6 +1764,7 @@ msgstr ""
 msgid "Choose from available models"
 msgstr ""
 
+#: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 msgid "Choose groups"
 msgstr ""
@@ -4538,6 +4558,8 @@ msgstr ""
 #: admin/admin-sidebar.tsx
 #: admin/screens/groups/groups-page.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
+#: admin/screens/members/invitation-panel.tsx
+#: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 #: admin/screens/members/member-view-panel.tsx
 msgid "Groups"
@@ -5524,8 +5546,10 @@ msgstr ""
 msgid "Medium"
 msgstr ""
 
+#: admin/screens/members/invitation-panel.tsx
 #: admin/screens/members/member-panel.tsx
 #: admin/screens/members/member-roles-section.tsx
+#: admin/screens/members/role-picker.tsx
 msgid "Member"
 msgstr ""
 
@@ -5781,6 +5805,7 @@ msgstr ""
 #: admin/screens/identity-providers/new-scim-connection-form.tsx
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
+#: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/link-review-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 #: admin/screens/org-connections/org-provider-connection-panel.tsx
@@ -5975,6 +6000,8 @@ msgstr ""
 msgid "No agents shared with this group."
 msgstr ""
 
+#: admin/screens/members/invite-panel.tsx
+#: admin/screens/members/member-form-panel.tsx
 #: admin/screens/members/member-view-panel.tsx
 msgid "No agents with access."
 msgstr ""
@@ -6048,6 +6075,7 @@ msgstr ""
 msgid "No groups yet."
 msgstr ""
 
+#: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 msgid "No groups."
 msgstr ""
@@ -6288,6 +6316,7 @@ msgstr ""
 #~ msgstr ""
 
 #: admin/screens/agents/agent-tags.tsx
+#: admin/screens/members/invitation-panel.tsx
 #: admin/screens/members/member-view-panel.tsx
 msgid "None"
 msgstr ""
@@ -6515,6 +6544,10 @@ msgstr ""
 msgid "Open {cliName}"
 msgstr ""
 
+#: admin/screens/members/members-page.tsx
+#~ msgid "Open {invitationTitle}"
+#~ msgstr ""
+
 #: src/settings/models/models-list.tsx
 msgid "Open {modelName}"
 msgstr ""
@@ -6527,6 +6560,7 @@ msgstr ""
 msgid "Open {skillName}"
 msgstr ""
 
+#: admin/screens/members/members-page.tsx
 #: src/settings/connections/connections-list.tsx
 msgid "Open {title}"
 msgstr ""
@@ -6662,6 +6696,10 @@ msgstr ""
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #~ msgid "Optional. Leave blank to use the issuer's."
 #~ msgstr ""
+
+#: admin/screens/members/invite-panel.tsx
+msgid "Optional. They can change it."
+msgstr ""
 
 #: src/components/onboarding/onboarding-search-step.tsx
 msgid "Optionally let your agent search the web"
@@ -7407,6 +7445,7 @@ msgstr ""
 msgid "Remove domain"
 msgstr ""
 
+#: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 msgid "Remove from {name}"
 msgstr ""
@@ -7793,6 +7832,11 @@ msgstr ""
 msgid "Revoking…"
 msgstr ""
 
+#: admin/screens/members/invitation-panel.tsx
+#: admin/screens/members/role-picker.tsx
+msgid "Role"
+msgstr ""
+
 #: admin/api/audit-action-labels.ts
 msgid "Role granted"
 msgstr ""
@@ -8134,6 +8178,7 @@ msgstr ""
 
 #: admin/screens/agents/agent-access-panel.tsx
 #: admin/screens/groups/groups-page.tsx
+#: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 msgid "Search groups"
 msgstr ""

@@ -274,7 +274,9 @@ describe('Memory settings document', () => {
     await flush()
     expect(screen.getByRole('radio', { name: 'Built-in' })).not.toBeChecked()
     expect(screen.queryByRole('document')).toBeNull()
-    expect(screen.getByRole('status')).toHaveTextContent('Selected provider is unavailable')
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'The selected provider is not connected on this device. Add it with + to use memory here.',
+    )
     expect((await getSettings(getDb(), { memory_provider: 'builtin' })).memoryProvider).toBe('removed-provider')
   })
 

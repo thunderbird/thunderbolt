@@ -148,5 +148,7 @@ test('reports a provider chosen on another device that has no connection here', 
   await waitForElement(() => screen.queryByText('Other bank'))
   expect(screen.getByRole('radio', { name: 'Other bank' })).not.toBeChecked()
   expect(screen.getByRole('radio', { name: 'Built-in' })).not.toBeChecked()
-  expect(screen.getByRole('status')).toHaveTextContent('Selected provider is unavailable')
+  expect(screen.getByRole('status')).toHaveTextContent(
+    'The selected provider is not connected on this device. Add it with + to use memory here.',
+  )
 })

@@ -5559,8 +5559,8 @@ msgid "Select…"
 msgstr "Auswählen…"
 
 #: src/settings/memory-connections/memory-connections.tsx
-msgid "Selected provider is unavailable. Choose another provider to resume memory."
-msgstr ""
+#~ msgid "Selected provider is unavailable. Choose another provider to resume memory."
+#~ msgstr ""
 
 #: src/components/onboarding/onboarding-server-step.tsx
 msgid "Selected server"
@@ -6409,6 +6409,10 @@ msgstr ""
 #: src/integrations/standalone-search/content.ts
 #~ msgid "The search provider returned too much content. Try another page."
 #~ msgstr ""
+
+#: src/settings/memory-connections/memory-connections.tsx
+msgid "The selected provider is not connected on this device. Add it with + to use memory here."
+msgstr ""
 
 #: src/settings/connections/mcp-server-form.tsx
 msgid "The server rejected the credential. Check your bearer token or API key."

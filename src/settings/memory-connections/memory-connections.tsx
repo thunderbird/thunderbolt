@@ -74,7 +74,7 @@ export const MemoryConnections = ({
       </div>
       {!state.isLoading && selectedProvider !== 'builtin' && !selectedConnection && (
         <p role="status" className="text-sm text-muted-foreground">
-          <Trans>Selected provider is unavailable. Choose another provider to resume memory.</Trans>
+          <Trans>The selected provider is not connected on this device. Add it with + to use memory here.</Trans>
         </p>
       )}
       {selectedConnection && (!selectedConnection.enabled || !selectedConnection.connected) && (

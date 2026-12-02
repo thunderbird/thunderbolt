@@ -273,6 +273,10 @@ msgstr[0] "# 件のスキルがこれを参照しています。無効にする�
 msgid "{day}, selected"
 msgstr ""
 
+#: admin/screens/members/invitation-panel.tsx
+msgid "{email} · Invitation"
+msgstr ""
+
 #. js-lingui:icu=%7BenabledSkills%2C+plural%2C+one+%7B%23+skill%7D+other+%7B%23+skills%7D%7D&pluralize_on=enabledSkills
 #: src/components/settings/agents/agent-detail.tsx
 msgid "# skill"
@@ -692,6 +696,7 @@ msgstr ""
 msgid "Add failed"
 msgstr "追加できませんでした"
 
+#: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 msgid "Add group"
 msgstr ""
@@ -932,6 +937,8 @@ msgstr "エージェント"
 msgid "Agents shared with this group"
 msgstr ""
 
+#: admin/screens/members/invite-panel.tsx
+#: admin/screens/members/member-form-panel.tsx
 #: admin/screens/members/member-view-panel.tsx
 msgid "Agents with access"
 msgstr ""
@@ -4713,6 +4720,8 @@ msgstr ""
 #: admin/screens/audit-log/audit-filter-options.ts
 #: admin/screens/groups/groups-page.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
+#: admin/screens/members/invitation-panel.tsx
+#: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 #: admin/screens/members/member-view-panel.tsx
 msgid "Groups"
@@ -6085,6 +6094,7 @@ msgstr "マイエージェント"
 #: admin/screens/identity-providers/new-scim-connection-form.tsx
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
+#: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/link-review-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 #: admin/screens/org-connections/org-provider-connection-panel.tsx
@@ -6287,6 +6297,8 @@ msgstr ""
 msgid "No agents shared with this group."
 msgstr ""
 
+#: admin/screens/members/invite-panel.tsx
+#: admin/screens/members/member-form-panel.tsx
 #: admin/screens/members/member-view-panel.tsx
 msgid "No agents with access."
 msgstr ""
@@ -6360,6 +6372,7 @@ msgstr ""
 msgid "No groups yet."
 msgstr ""
 
+#: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 msgid "No groups."
 msgstr ""
@@ -6605,6 +6618,7 @@ msgstr ""
 #~ msgstr ""
 
 #: admin/screens/agents/agent-tags.tsx
+#: admin/screens/members/invitation-panel.tsx
 #: admin/screens/members/member-view-panel.tsx
 msgid "None"
 msgstr ""
@@ -6848,6 +6862,7 @@ msgstr "{modelName} を開く"
 msgid "Open {skillName}"
 msgstr "{skillName} を開く"
 
+#: admin/screens/members/members-page.tsx
 #: src/settings/connections/connections-list.tsx
 msgid "Open {title}"
 msgstr "{title} を開く"
@@ -6988,6 +7003,10 @@ msgstr "任意 — 認証が不要なローカルサーバーの場合は空欄�
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #~ msgid "Optional. Leave blank to use the issuer's."
 #~ msgstr ""
+
+#: admin/screens/members/invite-panel.tsx
+msgid "Optional. They can change it."
+msgstr ""
 
 #: src/components/onboarding/onboarding-search-step.tsx
 msgid "Optionally let your agent search the web"
@@ -7772,6 +7791,7 @@ msgstr ""
 msgid "Remove domain"
 msgstr ""
 
+#: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 msgid "Remove from {name}"
 msgstr ""
@@ -8508,6 +8528,7 @@ msgstr "実行するコマンドを検索…"
 
 #: admin/screens/agents/agent-access-panel.tsx
 #: admin/screens/groups/groups-page.tsx
+#: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 msgid "Search groups"
 msgstr ""

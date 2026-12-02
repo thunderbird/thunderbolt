@@ -23,6 +23,7 @@ import {
   serializeMemoryEvalArtifact,
 } from './memory-runtime'
 import { checkMemoryState, getMemoryScenarios, type MemoryEvalScenario } from './memory-scenarios'
+import { runMemorySamples } from './memory-trials'
 import { runScenario, runTrial } from './runner'
 import { getSystemPromptVersion, positiveFinite, trialVerdict } from './stats'
 import type { EvalTrial } from './types'
@@ -105,7 +106,7 @@ const renderReport = (trials: EvalTrial[], planned: number, samples: number): st
     '# Memory and session tool evals',
     '',
     `Production built-in adapter; isolated SQLite fixtures; ${samples} sample(s) per model/scenario.`,
-    `${trials.length}/${planned} planned trials completed. Tool calls, retrieved facts, output sizes, and persisted memory outcomes are scored deterministically.`,
+    `${trials.filter((trial) => trialVerdict(trial) !== 'error').length}/${planned} planned trials finished.`,
     '',
     '| Model | Pass | Fail | Error |',
     '| --- | ---: | ---: | ---: |',
@@ -157,7 +158,7 @@ const main = async (): Promise<number> => {
   writeFileSync(journalPath, serializeMemoryEvalArtifact(manifest) + '\n')
   const trials: EvalTrial[] = []
   for (const scenario of scenarios) {
-    for (const index of Array.from({ length: samples }, (_, index) => index)) {
+    await runMemorySamples(samples, async (index) => {
       process.stdout.write(`Running ${scenario.id} sample ${index + 1}/${samples}\n`)
       silenceConsole()
       const trial = await runTrial(scenario, index, () => executeIsolated(scenario)).finally(restoreConsole)
@@ -165,10 +166,11 @@ const main = async (): Promise<number> => {
       appendFileSync(journalPath, serializeMemoryEvalArtifact({ type: 'trial', trial }) + '\n')
       writeFileSync(outputPath, renderReport(trials, manifest.planned, samples))
       process.stdout.write(`${trialVerdict(trial)}: ${scenario.id}\n`)
-    }
+      return trial
+    })
   }
   process.stdout.write(`Report: ${outputPath}\n`)
-  return trials.every((trial) => trialVerdict(trial) === 'pass') ? 0 : 1
+  return trials.filter((trial) => trialVerdict(trial) === 'pass').length === manifest.planned ? 0 : 1
 }
 
 try {

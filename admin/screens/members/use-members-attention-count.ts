@@ -13,9 +13,10 @@ const inReviewQuery: ListInvitationsQuery = { status: 'in_review', limit: adminP
 
 /**
  * What waits for an admin on Members, for the sidebar badge: the pending link reviews and the
- * invitations held for review. Null until both answer.
+ * invitations held for review. A side that hasn't answered, or failed, counts as 0, so the other
+ * still shows; null only while neither has an answer.
  */
-export const usePendingLinkReviewCount = (): number | null => {
+export const useMembersAttentionCount = (): number | null => {
   const api = useAdminApi()
   const reviews = useQuery({
     queryKey: adminQueryKeys.linkReviews.list(pendingQuery),
@@ -25,5 +26,8 @@ export const usePendingLinkReviewCount = (): number | null => {
     queryKey: adminQueryKeys.invitations.list(inReviewQuery),
     queryFn: () => api.invitations.list(inReviewQuery),
   })
-  return reviews.data && invitations.data ? reviews.data.items.length + invitations.data.items.length : null
+  if (!reviews.data && !invitations.data) {
+    return null
+  }
+  return (reviews.data?.items.length ?? 0) + (invitations.data?.items.length ?? 0)
 }

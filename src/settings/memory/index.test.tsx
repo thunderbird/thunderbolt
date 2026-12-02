@@ -22,6 +22,7 @@ import { MCPProvider } from '@/lib/mcp-provider'
 import { invalidateIdentityLifetime } from '@/lib/identity-lifetime'
 import { renderWithReactivity, waitForElement } from '@/test-utils/powersync-reactivity-test'
 import * as compaction from '@/memory/compact'
+import { maxMemoryBytes } from '@/memory/limits'
 import MemorySettingsPage from './index'
 
 beforeAll(setupTestDatabase)
@@ -208,6 +209,20 @@ describe('Memory settings document', () => {
     expect(within(panel()).queryByRole('button', { name: 'Save' })).toBeNull()
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(screen.getByText('28 bytes of 6 KiB')).toBeVisible()
+  })
+
+  it('blocks saving when escaping a draft takes too much space', async () => {
+    mount()
+    await flush()
+    await enableMemory()
+    await startEditing()
+    const length = maxMemoryBytes / 2
+    fireEvent.change(editor(), { target: { value: '<'.repeat(length) } })
+    expect(screen.getByText(`${length.toLocaleString('en-US')} bytes of 6 KiB`)).toHaveClass('text-destructive')
+    expect(panelButton('Save')).toBeDisabled()
+    expect(within(panel()).getByRole('status')).toHaveTextContent('Characters like angle brackets take extra space.')
+    fireEvent.change(editor(), { target: { value: 'a'.repeat(length) } })
+    expect(panelButton('Save')).toBeEnabled()
   })
 
   it('selects only one provider, preserves built-in text, and retains the choice while disabled', async () => {

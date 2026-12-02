@@ -987,6 +987,10 @@ msgstr ""
 msgid "Changes were saved, but reconnecting failed. Please retry."
 msgstr "変更は保存されましたが、再接続に失敗しました。もう一度お試しください。"
 
+#: src/settings/memory/memory-document-panel.tsx
+msgid "Characters like angle brackets take extra space."
+msgstr ""
+
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Chart"
 msgstr "グラフ"

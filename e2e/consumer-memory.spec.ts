@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { Locator, Page } from '@playwright/test'
+import { maxMemoryBytes } from '../src/memory/limits'
 import { expect, test } from './test'
 import { collectPageErrors, loginViaEmailCode } from './helpers'
 import { fakeProviderReply } from './fake-provider'
@@ -424,6 +425,9 @@ test('built-in preview opens a full memory aside for Markdown, editing, copy, ca
   await text.fill('🧠'.repeat(1_600))
   await expect(mobilePanel.getByText('6,400 bytes of 6 KiB', { exact: true })).toBeVisible()
   await expect(mobilePanel.getByText('Memory is too long. Shorten it before saving.', { exact: true })).toBeVisible()
+  await expect(mobilePanel.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await text.fill('<'.repeat(maxMemoryBytes / 2))
+  await expect(mobilePanel.getByRole('status')).toContainText('Characters like angle brackets take extra space.')
   await expect(mobilePanel.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   await mobilePanel.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(mobilePanel.getByText('0 bytes of 6 KiB', { exact: true })).toBeVisible()

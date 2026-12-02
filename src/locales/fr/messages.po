@@ -1025,6 +1025,10 @@ msgstr ""
 msgid "Changes were saved, but reconnecting failed. Please retry."
 msgstr "Les modifications ont été enregistrées, mais la reconnexion a échoué. Veuillez réessayer."
 
+#: src/settings/memory/memory-document-panel.tsx
+msgid "Characters like angle brackets take extra space."
+msgstr ""
+
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Chart"
 msgstr "Graphique"

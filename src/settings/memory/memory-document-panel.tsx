@@ -13,6 +13,7 @@ import { DetailActionsMenu } from '@/components/settings/detail-actions-menu'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { canCompactMemories } from '@/memory/compact'
+import { fitsMemoryContext } from '@/memory/context'
 import { maxMemoryBytes, memoryByteLength } from '@/memory/limits'
 import { useFormatters } from '@/i18n/use-formatters'
 import { MemoryDocument } from './memory-document'
@@ -41,7 +42,7 @@ export const MemoryDocumentPanel = ({
   const { t } = useLingui()
   const page = useMemorySettingsState({ initialEditContent })
   const disabled = !page.memoryEnabled.value || page.memoryEnabled.isLoading
-  const full = page.usage.bytes > maxMemoryBytes
+  const full = !fitsMemoryContext(page.text)
   const close = () => {
     if (!page.pending) {
       onClose()
@@ -118,6 +119,12 @@ export const MemoryDocumentPanel = ({
             {full && (
               <p role="status" className="text-sm text-destructive">
                 <Trans>Memory is too long. Shorten it before saving.</Trans>
+                {page.usage.bytes <= maxMemoryBytes && (
+                  <>
+                    {' '}
+                    <Trans>Characters like angle brackets take extra space.</Trans>
+                  </>
+                )}
               </p>
             )}
             {page.error && (

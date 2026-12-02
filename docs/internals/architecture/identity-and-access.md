@@ -131,6 +131,15 @@ update, so a second sign-in, or one racing it, finds nothing to consume.
   with the invitation's id in its metadata. A group deleted since takes its row with it, so it is
   skipped, and its `local_group.deleted` event lists the pending invitations that carried it. The app's onboarding offers the account's name as the name it asks for, and saves it only
   when the person goes on.
+- Someone who joins another way while their invitation is pending (the SSO rule, SCIM provisioning or
+  the bootstrap admin grant) has it settled in the same transaction by `settlePendingInvitation`,
+  through the adapter only. The link rules decide: on a connection without SCIM, `ssoEmailMayLink` and
+  no other connection's domain claim; with SCIM, `isDomainClaimedByConnection`. A trusted one is
+  accepted and applied as above, with `via` and `connectionId` in `invitation.accepted`. Anything else
+  becomes `in_review` (with `joined_user_id`, `joined_via` and `joined_connection_id`, audited as
+  `invitation.held_for_review`) for `POST /v1/admin/invitations/:id/apply`, which grants as the admin
+  and refuses with `INVITATION_MEMBER_UNAVAILABLE` once the member has no access, or the revoke route,
+  which dismisses it.
 
 ### Approved domains
 

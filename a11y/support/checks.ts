@@ -134,13 +134,19 @@ export const checkReflow = async (page: Page, state: string, width: 320 | 640) =
 }
 
 /**
+ * Wrappers that draw a descendant's focus indicator: `focus-within:` (the composer's edge) and
+ * `has-[...:focus-visible]:` (the settings row card, which rings its row button).
+ */
+const focusSurfaceSelector = '[class*="focus-within:"],[class*=":focus-visible]:"]'
+
+/**
  * 2.4.7 Focus Visible and 2.4.3 Focus Order: Tab through the page and flag
  * stops whose look doesn't change when focused, or that land on something
  * with no name (focus "on blank space").
  */
 export const checkKeyboardFocus = async (page: Page, state: string, maxStops = 40) => {
   // Snapshot every focusable's unfocused look, keyed by a temporary id.
-  await page.evaluate(() => {
+  await page.evaluate((surfaceSelector) => {
     const focusable = 'a[href],button,input,select,textarea,[tabindex]:not([tabindex="-1"]),[contenteditable="true"]'
     const look = (element: Element) => {
       const style = getComputedStyle(element)
@@ -154,20 +160,20 @@ export const checkKeyboardFocus = async (page: Page, state: string, maxStops = 4
         style.textDecorationLine,
       ].join('|')
     }
-    // Some controls show focus on a wrapper instead (the composer's edge uses `focus-within:`), so its look counts too.
-    const surface = (element: Element) => element.parentElement?.closest('[class*="focus-within:"]')
+    // Some controls show focus on a wrapper instead, so its look counts too.
+    const surface = (element: Element) => element.parentElement?.closest(surfaceSelector)
     document.querySelectorAll(focusable).forEach((element, index) => {
       const wrapper = surface(element)
       element.setAttribute('data-a11y-id', String(index))
       element.setAttribute('data-a11y-look', [look(element), wrapper ? look(wrapper) : ''].join('#'))
     })
     ;(document.activeElement as HTMLElement | null)?.blur()
-  })
+  }, focusSurfaceSelector)
   const invisible: string[] = []
   const unnamed: string[] = []
   for (let stop = 0; stop < maxStops; stop++) {
     await page.keyboard.press('Tab')
-    const info = await page.evaluate(() => {
+    const info = await page.evaluate((surfaceSelector) => {
       const element = document.activeElement as HTMLElement | null
       if (!element || element === document.body) {
         return null
@@ -184,7 +190,7 @@ export const checkKeyboardFocus = async (page: Page, state: string, maxStops = 4
           style.textDecorationLine,
         ].join('|')
       }
-      const wrapper = element.parentElement?.closest('[class*="focus-within:"]')
+      const wrapper = element.parentElement?.closest(surfaceSelector)
       const look = [lookOf(element), wrapper ? lookOf(wrapper) : ''].join('#')
       const labelledBy = (element.getAttribute('aria-labelledby') ?? '')
         .split(' ')
@@ -203,7 +209,7 @@ export const checkKeyboardFocus = async (page: Page, state: string, maxStops = 4
         changed: element.getAttribute('data-a11y-look') !== look,
         named: name.length > 0 || element.tagName === 'INPUT' || element.tagName === 'TEXTAREA',
       }
-    })
+    }, focusSurfaceSelector)
     if (!info) {
       break
     }

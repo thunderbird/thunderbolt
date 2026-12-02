@@ -9,6 +9,7 @@ import type { db as DbType } from '@/db/client'
 import {
   auditEvent,
   identityConnection,
+  groupRoleMapping,
   invitation,
   localGroup,
   localGroupMember,
@@ -19,7 +20,7 @@ import {
   user,
   waitlist,
 } from '@/db/schema'
-import { addTestMembership } from '@/test-utils/identity'
+import { addTestMembership, grantTestAdminRole } from '@/test-utils/identity'
 import { createTestDb } from '@/test-utils/db'
 import { createTestChallenge } from '@/test-utils/otp-challenge'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
@@ -210,6 +211,8 @@ describe('native admission', () => {
 
     beforeEach(async () => {
       await db.insert(user).values({ id: adminId, name: 'Admin', email: 'admin@example.com', emailVerified: true })
+      await addTestMembership(db, adminId)
+      await grantTestAdminRole(db, adminId)
     })
 
     const invite = (
@@ -267,13 +270,76 @@ describe('native admission', () => {
           .select({ actorId: auditEvent.actorId, targetId: auditEvent.targetId, metadata: auditEvent.metadata })
           .from(auditEvent)
           .where(eq(auditEvent.action, action))
-      expect(await eventsOf('member.role_granted')).toEqual([
-        { actorId: userId, targetId: userId, metadata: { role: 'admin', invitationId: row.id } },
-      ])
+      expect(await eventsOf('member.role_granted')).toContainEqual({
+        actorId: userId,
+        targetId: userId,
+        metadata: { role: 'admin', invitationId: row.id, invitedBy: adminId },
+      })
       expect(await eventsOf('local_group.member_added')).toEqual([
-        { actorId: userId, targetId: 'eng', metadata: { userId, invitationId: row.id } },
+        { actorId: userId, targetId: 'eng', metadata: { userId, invitationId: row.id, invitedBy: adminId } },
       ])
+      expect((await eventsOf('invitation.accepted'))[0].metadata).toBeNull()
       expect((await db.select({ name: user.name }).from(user).where(eq(user.id, userId)))[0].name).toBe('Ada')
+    })
+
+    describe('when the inviter is no longer an admin', () => {
+      const inviteAdmin = async () => {
+        await db.insert(localGroup).values([
+          { id: 'admins', orgId, name: 'Admins' },
+          { id: 'eng', orgId, name: 'Engineering' },
+        ])
+        await db.insert(groupRoleMapping).values({ id: 'm1', orgId, localGroupId: 'admins', role: 'admin' })
+        return invite('ada@gmail.com', false, { role: 'admin', localGroupIds: ['admins', 'eng'] })
+      }
+
+      const expectAdmittedAsMember = async (invitationId: string, invitedBy: string | null) => {
+        expect((await signIn('ada@gmail.com')).status).toBe(200)
+        const userId = (await userIdOf('ada@gmail.com'))!
+        expect([...(await rolesOf(userId))]).toEqual(['member'])
+        const [membership] = await db.select().from(orgMembership).where(eq(orgMembership.userId, userId))
+        expect(
+          await db
+            .select({ localGroupId: localGroupMember.localGroupId })
+            .from(localGroupMember)
+            .where(eq(localGroupMember.membershipId, membership.id)),
+        ).toEqual([{ localGroupId: 'eng' }])
+        const [accepted] = await db.select().from(auditEvent).where(eq(auditEvent.action, 'invitation.accepted'))
+        expect(accepted.metadata).toEqual({
+          invitedBy,
+          roleSkipped: 'inviter_not_admin',
+          skippedLocalGroupIds: ['admins'],
+        })
+        expect(await db.$count(auditEvent, eq(auditEvent.action, 'member.role_granted'))).toBe(0)
+        expect(accepted.targetId).toBe(invitationId)
+      }
+
+      it('admits as a member, without the role or the group that maps to admin, once they are demoted', async () => {
+        const row = await inviteAdmin()
+        await db.delete(memberRoleGrant)
+        await expectAdmittedAsMember(row.id, adminId)
+      })
+
+      it('admits as a member once they are blocked', async () => {
+        const row = await inviteAdmin()
+        await db.update(orgMembership).set({ blockedAt: new Date() }).where(eq(orgMembership.userId, adminId))
+        await expectAdmittedAsMember(row.id, adminId)
+      })
+
+      it('admits as a member once their account is deleted', async () => {
+        const row = await inviteAdmin()
+        await db.delete(user).where(eq(user.id, adminId))
+        await expectAdmittedAsMember(row.id, null)
+      })
+    })
+
+    it('keeps the name a user already has', async () => {
+      await db.insert(user).values({ id: 'named', name: 'Own Name', email: 'named@gmail.com', emailVerified: true })
+      await invite('named@gmail.com', false, { name: 'Invited Name' })
+
+      expect((await signIn('named@gmail.com')).status).toBe(200)
+
+      expect((await db.select({ name: user.name }).from(user).where(eq(user.id, 'named')))[0].name).toBe('Own Name')
+      expect(await sourcesOf('named@gmail.com')).toMatchObject([{ kind: 'invitation' }])
     })
 
     it('grants nothing more when the invitation carries nothing', async () => {
@@ -282,7 +348,8 @@ describe('native admission', () => {
       expect((await signIn('plain@gmail.com')).status).toBe(200)
 
       const userId = (await userIdOf('plain@gmail.com'))!
-      expect(await db.$count(memberRoleGrant)).toBe(0)
+      // The inviter's own admin grant is the only one.
+      expect(await db.$count(memberRoleGrant)).toBe(1)
       expect(await db.$count(localGroupMember)).toBe(0)
       expect([...(await rolesOf(userId))]).toEqual(['member'])
       expect((await db.select({ name: user.name }).from(user).where(eq(user.id, userId)))[0].name).toBe('')
@@ -324,7 +391,7 @@ describe('native admission', () => {
           query.model === 'invitation' ? stale : adapter.findOne(query)) as typeof adapter.findOne,
       }
 
-      expect(await consumeInvitation(staleAdapter, { id: 'someone', email: 'a@gmail.com' })).toBeNull()
+      expect(await consumeInvitation(staleAdapter, db, { id: 'someone', email: 'a@gmail.com' })).toBeNull()
       expect(await invitationOf(row.id)).toMatchObject({ status: 'accepted', acceptedByUserId: null })
       expect(await db.$count(auditEvent, eq(auditEvent.action, 'invitation.accepted'))).toBe(0)
     })

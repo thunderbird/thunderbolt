@@ -9,6 +9,7 @@ import {
   invitation,
   invitationLocalGroup,
   localGroup,
+  groupRoleMapping,
   orgDomain,
   organization,
   user,
@@ -113,7 +114,27 @@ describe('invitations', () => {
       .from(invitationLocalGroup)
       .where(eq(invitationLocalGroup.invitationId, row.id))
     expect(stored.map((group) => group.localGroupId).sort()).toEqual(['design', 'eng'])
-    expect((await auditOf('invitation.created'))[0].metadata).toEqual({ role: 'admin', localGroupIds: groupIds })
+    expect((await auditOf('invitation.created'))[0].metadata).toEqual({
+      role: 'admin',
+      localGroupIds: groupIds,
+      adminLocalGroupIds: [],
+    })
+  })
+
+  it('names in the audit event the groups that map to admin, since they grant it as the role does', async () => {
+    await db.insert(localGroup).values([
+      { id: 'admins', orgId, name: 'Admins' },
+      { id: 'eng', orgId, name: 'Engineering' },
+    ])
+    await db.insert(groupRoleMapping).values({ id: 'm1', orgId, localGroupId: 'admins', role: 'admin' })
+
+    await invite('a@gmail.com', { localGroupIds: ['admins', 'eng'] })
+
+    expect((await auditOf('invitation.created'))[0].metadata).toEqual({
+      role: null,
+      localGroupIds: ['admins', 'eng'],
+      adminLocalGroupIds: ['admins'],
+    })
   })
 
   it("refuses a group that isn't the org's, and creates nothing", async () => {

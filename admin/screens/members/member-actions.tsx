@@ -48,18 +48,26 @@ export const memberActions = (member: AdminMember, context: MemberActionContext)
   ]
 }
 
-/** What an admin can do to an invitation: revoke it while it's pending. */
-export const invitationActions = (invitation: Invitation, page: ResourcePageState): ItemAction[] =>
-  invitation.status === 'pending'
-    ? [
-        {
-          id: 'revoke',
-          label: <Trans>Revoke</Trans>,
-          icon: Ban,
-          onSelect: () => page.patch({ removeId: invitationEditId(invitation.id) }),
-        },
-      ]
+/**
+ * What an admin can do to an invitation: revoke it while it's pending; apply or dismiss it while
+ * it waits in review. Dismissing is revoking: its grants never apply.
+ */
+export const invitationActions = (
+  invitation: Invitation,
+  page: ResourcePageState,
+  onApply: (invitation: Invitation) => void,
+): ItemAction[] => {
+  const revoke = () => page.patch({ removeId: invitationEditId(invitation.id) })
+  if (invitation.status === 'in_review') {
+    return [
+      { id: 'apply', label: <Trans>Apply</Trans>, icon: Check, onSelect: () => onApply(invitation) },
+      { id: 'dismiss', label: <Trans>Dismiss</Trans>, icon: X, onSelect: revoke },
+    ]
+  }
+  return invitation.status === 'pending'
+    ? [{ id: 'revoke', label: <Trans>Revoke</Trans>, icon: Ban, onSelect: revoke }]
     : []
+}
 
 /**
  * What an admin can do to a link review: approve it while it's pending or rejected (approving undoes a

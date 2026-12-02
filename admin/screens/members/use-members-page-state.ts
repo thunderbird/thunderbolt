@@ -65,6 +65,8 @@ type PageUiState = {
   search: string
   /** The link review an approve or reject waits on a confirm for. */
   deciding: { review: LinkReview; decision: LinkReviewDecision } | null
+  /** The invitation in review an Apply waits on a confirm for. */
+  applying: Invitation | null
   /** The member the block dialog is open for. */
   blocking: AdminMember | null
   /** Which kinds of row the filter shows. */
@@ -80,6 +82,7 @@ type PageUiState = {
 type PageUiAction =
   | { type: 'search'; search: string }
   | { type: 'decide'; deciding: PageUiState['deciding'] }
+  | { type: 'apply'; applying: Invitation | null }
   | { type: 'block'; blocking: AdminMember | null }
   | { type: 'blockApplied'; warning: boolean }
   | { type: 'toggleKind'; kind: MemberRowKind; on: boolean }
@@ -93,6 +96,8 @@ const pageUiReducer = (state: PageUiState, action: PageUiAction): PageUiState =>
       return { ...state, search: action.search }
     case 'decide':
       return { ...state, deciding: action.deciding }
+    case 'apply':
+      return { ...state, applying: action.applying }
     case 'block':
       return { ...state, blocking: action.blocking }
     case 'blockApplied':
@@ -111,6 +116,7 @@ const defaultKinds: Record<MemberRowKind, boolean> = { review: true, invitation:
 const initialPageUi: PageUiState = {
   search: '',
   deciding: null,
+  applying: null,
   blocking: null,
   blockWarning: false,
   kinds: defaultKinds,
@@ -120,7 +126,7 @@ const initialPageUi: PageUiState = {
 
 /**
  * Members as one list, searched on the server: first what waits for an admin (pending link reviews,
- * then live invitations), then the members, then dimmed what's closed (rejected reviews, since
+ * invitations held for review, then live invitations), then the members, then dimmed what's closed (rejected reviews, since
  * approving is how a rejection is undone, then expired and revoked invitations). Also the selected
  * member, invitation (`invite:<id>`), link review (`link:<id>`) or invite form (`new`); the decision
  * on a review; the waitlist requests an admin can approve, shown when the filter switches them on;
@@ -131,7 +137,7 @@ export const useMembersPageState = () => {
   const queryClient = useQueryClient()
   const page = useResourcePageState()
   const [ui, dispatch] = useReducer(pageUiReducer, initialPageUi)
-  const { deciding, blocking, blockWarning, kinds, approving } = ui
+  const { deciding, applying, blocking, blockWarning, kinds, approving } = ui
   const q = useDebounce(ui.search.trim(), searchDebounceMs) || undefined
 
   const list = useCursorList<AdminMember>({
@@ -140,6 +146,7 @@ export const useMembersPageState = () => {
     enabled: kinds.member,
   })
   const pendingReviews = useLinkReviewList('pending', q, kinds.review)
+  const inReviewInvitations = useInvitationList({ status: 'in_review', q }, kinds.invitation)
   const liveInvitations = useInvitationList({ status: 'pending', expired: false, q }, kinds.invitation)
   const rejectedReviews = useLinkReviewList('rejected', q, kinds.review)
   const expiredInvitations = useInvitationList({ status: 'pending', expired: true, q }, kinds.invitation)
@@ -159,10 +166,13 @@ export const useMembersPageState = () => {
   const live = withoutIds(liveInvitations.items, expiredInvitations.items, revokedInvitations.items)
   const expired = withoutIds(expiredInvitations.items, revokedInvitations.items)
   const reviews = [...openReviews, ...rejectedReviews.items]
-  const invitations = [...live, ...expired, ...revokedInvitations.items]
+  // An applied or dismissed one moves out of review while the lists refetch.
+  const inReview = withoutIds(inReviewInvitations.items, revokedInvitations.items)
+  const invitations = [...inReview, ...live, ...expired, ...revokedInvitations.items]
   // Segments that are off are dropped: a disabled query keeps its cached pages.
   const allSegments: KindSegment[] = [
     { kind: 'review', list: pendingReviews, rows: reviewRows(openReviews) },
+    { kind: 'invitation', list: inReviewInvitations, rows: invitationRows(inReview) },
     { kind: 'invitation', list: liveInvitations, rows: invitationRows(live) },
     { kind: 'member', list, rows: memberRows(list.items) },
     { kind: 'review', list: rejectedReviews, rows: reviewRows(rejectedReviews.items) },
@@ -239,6 +249,26 @@ export const useMembersPageState = () => {
         page.select(null)
       }
       dispatch({ type: 'decide', deciding: null })
+    },
+  })
+
+  // Applying an invitation in review grants its groups, so the member and the agents refetch.
+  const apply = useMutation({
+    mutationFn: (invitationId: string) => api.invitations.apply(invitationId),
+    onSettled: () =>
+      Promise.all(
+        [
+          adminQueryKeys.invitations.all,
+          adminQueryKeys.members.all,
+          adminQueryKeys.groups.all,
+          adminQueryKeys.orgGrants.all,
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      ),
+    onSuccess: () => {
+      if (applying && page.selectedId === invitationEditId(applying.id)) {
+        page.select(null)
+      }
+      dispatch({ type: 'apply', applying: null })
     },
   })
 
@@ -328,6 +358,13 @@ export const useMembersPageState = () => {
     },
     cancelDecision: () => dispatch({ type: 'decide', deciding: null }),
     decision,
+    applying,
+    startApplying: (invitation: Invitation) => {
+      apply.reset()
+      dispatch({ type: 'apply', applying: invitation })
+    },
+    cancelApplying: () => dispatch({ type: 'apply', applying: null }),
+    apply,
     noLocalAdmin: noLocalAdmin || blockWarning,
     selfId,
     connectionStatusById,

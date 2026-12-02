@@ -215,7 +215,10 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
           }),
         ),
       create: (body: CreateInvitationBody) => read<Invitation>(http.post('admin/invitations', { json: body })),
+      /** Revoke a pending invitation, or dismiss one waiting in review. */
       revoke: (invitationId: string) => send(http.post(`admin/invitations/${segment(invitationId)}/revoke`)),
+      /** Apply an invitation waiting in review to the member who joined. */
+      apply: (invitationId: string) => send(http.post(`admin/invitations/${segment(invitationId)}/apply`)),
     },
     waitlist: {
       list: (query: ListWaitlistQuery = {}) =>

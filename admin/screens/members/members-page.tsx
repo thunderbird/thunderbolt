@@ -20,6 +20,8 @@ import { LoadMoreFooter } from '../../components/load-more-footer'
 import { ResourcePageDialogs } from '../../components/resource-page-dialogs'
 import { ApproveWaitlistDialog } from './approve-waitlist-dialog'
 import { BlockMemberDialog } from './block-member-dialog'
+import { InvitationApplyDialog } from './invitation-apply-dialog'
+import { InvitationJoined } from './invitation-joined'
 import { InvitationPanel } from './invitation-panel'
 import { invitationEditId, isExpiredInvitation, parseInvitationEditId } from './invitation-rules'
 import { InvitePanel } from './invite-panel'
@@ -46,9 +48,15 @@ const InvitationDate = ({ invitation }: { invitation: Invitation }) => {
   return isExpiredInvitation(invitation) ? <Trans>Expired {expiresOn}</Trans> : <Trans>Expires {expiresOn}</Trans>
 }
 
-/** What an invitation's row says under its title: the address when a name is the title, then the date. */
+/**
+ * What an invitation's row says under its title: who joined and how while it waits in review;
+ * otherwise the address when a name is the title, then the date.
+ */
 const InvitationSubtitle = ({ invitation }: { invitation: Invitation }) => {
   const { email } = invitation
+  if (invitation.status === 'in_review' && invitation.joined) {
+    return <InvitationJoined joined={invitation.joined} />
+  }
   return invitation.name ? (
     <Trans>
       {email} · <InvitationDate invitation={invitation} />
@@ -74,10 +82,11 @@ export const MembersPage = () => {
 
   // The confirm names what it removes: an invitation's address, or the member.
   const removingInvitationId = parseInvitationEditId(page.removeId)
+  const removingInvitation = invitations.find((item) => item.id === removingInvitationId)
   const removingMember = page.removeId ? state.findMember(page.removeId) : undefined
   const removingName =
     removingInvitationId !== null
-      ? (invitations.find((item) => item.id === removingInvitationId)?.email ?? '')
+      ? (removingInvitation?.email ?? '')
       : removingMember
         ? removingMember.name || removingMember.email
         : ''
@@ -108,7 +117,7 @@ export const MembersPage = () => {
           key={state.selectedInvitation.id}
           invitation={state.selectedInvitation}
           onClose={page.close}
-          actions={invitationActions(state.selectedInvitation, page)}
+          actions={invitationActions(state.selectedInvitation, page, state.startApplying)}
         />
       )
     }
@@ -192,7 +201,7 @@ export const MembersPage = () => {
         isSelected={isOpen(editId)}
         isDimmed={invitation.status === 'revoked' || isExpiredInvitation(invitation)}
         onSelect={() => page.requestSelect(editId)}
-        contextMenuItems={itemContextMenuItems(invitationActions(invitation, page))}
+        contextMenuItems={itemContextMenuItems(invitationActions(invitation, page, state.startApplying))}
         title={title}
         subtitle={<InvitationSubtitle invitation={invitation} />}
         trailingIcon={<InvitationBadge invitation={invitation} />}
@@ -289,6 +298,15 @@ export const MembersPage = () => {
         {body()}
       </AdminPage>
       {state.blocking && <BlockMemberDialog member={state.blocking} block={state.block} onClose={state.stopBlocking} />}
+      {state.applying && (
+        <InvitationApplyDialog
+          invitation={state.applying}
+          isPending={state.apply.isPending}
+          error={state.apply.error}
+          onConfirm={() => state.apply.mutate(state.applying!.id)}
+          onCancel={state.cancelApplying}
+        />
+      )}
       {state.deciding && (
         <LinkReviewConfirmDialog
           review={state.deciding.review}
@@ -312,21 +330,29 @@ export const MembersPage = () => {
         page={page}
         // The one confirm serves both kinds of removal: revoking an invitation, or deleting a member.
         remove={
-          removingInvitationId !== null
+          removingInvitation?.status === 'in_review'
             ? {
-                title: t`Revoke the invitation to ${removingName}?`,
-                description: t`Its link stops working.`,
-                confirmLabel: t`Revoke invitation`,
-                // A revoked invitation stays listed, dimmed, at the end.
-                closesPanel: false,
+                title: t`Dismiss the invitation to ${removingName}?`,
+                description: t`Its name and groups never apply. The person who joined stays a member.`,
+                confirmLabel: t`Dismiss`,
+                closesPanel: true,
                 onConfirm: state.revokeInvitation,
               }
-            : {
-                title: t`Delete ${removingName} permanently?`,
-                description: t`Their account and all their data are deleted. This can't be undone.`,
-                confirmLabel: t`Delete member`,
-                onConfirm: state.purge,
-              }
+            : removingInvitationId !== null
+              ? {
+                  title: t`Revoke the invitation to ${removingName}?`,
+                  description: t`Its link stops working.`,
+                  confirmLabel: t`Revoke invitation`,
+                  // A revoked invitation stays listed, dimmed, at the end.
+                  closesPanel: false,
+                  onConfirm: state.revokeInvitation,
+                }
+              : {
+                  title: t`Delete ${removingName} permanently?`,
+                  description: t`Their account and all their data are deleted. This can't be undone.`,
+                  confirmLabel: t`Delete member`,
+                  onConfirm: state.purge,
+                }
         }
       />
     </>

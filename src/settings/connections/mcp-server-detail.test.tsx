@@ -61,11 +61,16 @@ describe('McpServerDetail', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry connection' }))
     expect(onRetry).toHaveBeenCalledTimes(1)
   })
-  it('names the reason for a failed connection and never shows raw transport text', () => {
+  it('names the reason for a failed connection in place of the generic line', () => {
     renderDetail({ connectionError: { reason: 'The server refused the connection.' } })
+    expect(screen.getByText('The server refused the connection.')).toBeInTheDocument()
+    expect(screen.queryByText(/Could not connect to this server/)).not.toBeInTheDocument()
+  })
+
+  it('falls back to the generic line when the failure has no reason', () => {
+    renderDetail({ connectionError: { reason: null } })
     expect(
       screen.getByText('Could not connect to this server. Check the URL and that the server is reachable.'),
     ).toBeInTheDocument()
-    expect(screen.queryByText(/Streamable HTTP error/)).toBeNull()
   })
 })

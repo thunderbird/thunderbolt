@@ -81,11 +81,6 @@ export const ModelSelector = ({
   const { t, i18n } = useLingui()
   const cloudUrl = useLocalSettingsStore((state) => state.cloudUrl)
   const needsOwnModel = useLocalProviders()
-  // Computed during render rather than memoized: `useLingui` returns the same
-  // `i18n` singleton across a language switch, so an `i18n` dependency never
-  // invalidates and the disabled-group labels would stay in the outgoing
-  // locale until `models`/`chatThread` happened to change. Partitioning the
-  // model list is cheap; see the Localization section in AGENTS.md.
   const groupedItems = categorizeModels(models, chatThread, i18n, needsOwnModel ? '' : cloudUrl)
 
   const renderTrigger = (selected: SearchableMenuItem<ModelItemData> | undefined, isOpen: boolean) => (

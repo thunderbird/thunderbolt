@@ -62,7 +62,7 @@ Windows roll continuously, with no monthly reset and no top-up. A user over the 
 
 While a request runs, the server holds the most it could cost, capped at what is left of the limit. This hold counts against the limit. Requests that start at the same time, on one API instance or several, cannot spend past the limit together: a request starts beside others only if its whole maximum cost fits. When a request finishes, its real cost replaces the hold. Nothing is charged for a request that never reaches the provider or that the provider refuses. If usage never arrives, the hold stays charged and the server logs `inference_usage_missing`. A restart or deploy charges nothing for the requests it cuts off. Maximum costs are large, so a small limit like the anonymous default allows one request at a time. That request can go past the limit by up to its own cost, and the next is refused. Pressing Stop still charges the whole answer, because the server reads the response to the end.
 
-Your server cannot read confidential chats, so it asks the Tinfoil enclave for each chat's token counts and charges them at the stored price. Two kinds of usage are not counted: Tinfoil fees beyond tokens, such as built-in web search, and audio requests.
+Your server cannot read requests sent to confidential models, so it asks the Tinfoil enclave for their token counts and charges them at the stored price. Two kinds of usage are not counted: Tinfoil fees beyond tokens, such as built-in web search, and audio requests.
 
 Bring-your-own-key and custom-endpoint traffic is never counted.
 

@@ -1439,7 +1439,7 @@ export const createChatInstance = (
 
   const originalSendMessage = instance.sendMessage.bind(instance)
 
-  // Override the sendMessage method to check if the model is available for the chat thread
+  // Override sendMessage to start a fresh turn and check that the selected model can still run
   instance.sendMessage = async function (message, options) {
     assertNotCompacting()
     await waitForSessionUpdates()

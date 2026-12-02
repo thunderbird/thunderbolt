@@ -783,11 +783,17 @@ describe('useHydrateChatStore', () => {
       const confidentialModelId = await createConfidentialModel()
       await updateSettings(getDb(), { selected_model: confidentialModelId })
       const threadId = uuidv7()
-      await createChatThread(
-        getDb(),
-        { id: threadId, title: 'Synced', contextSize: null, triggeredBy: null, wasTriggeredByAutomation: 0, ...thread },
-        (await getModel(getDb(), confidentialModelId))!,
-      )
+      // createChatThread always stores isEncrypted 0, so insert the row directly to seed a legacy one.
+      await getDb()
+        .insert(chatThreadsTable)
+        .values({
+          id: threadId,
+          title: 'Synced',
+          contextSize: null,
+          triggeredBy: null,
+          wasTriggeredByAutomation: 0,
+          ...thread,
+        })
       const { result } = renderHook(() => useHydrateChatStore({ id: threadId, isNew: false }), {
         wrapper: TestWrapper,
       })
@@ -797,7 +803,7 @@ describe('useHydrateChatStore', () => {
       return getCurrentSession()
     }
 
-    it('swaps in a non-confidential model when a hosted thread opens before discovery seeds its agent', async () => {
+    it('keeps the confidential default model when a hosted thread opens before discovery seeds its agent', async () => {
       // Fresh device: the thread synced, `agents_system` has no hosted row yet.
       const session = await hydrateThread({ agentId: 'hosted-agent', isEncrypted: 0 })
 
@@ -805,7 +811,7 @@ describe('useHydrateChatStore', () => {
       expect(session?.selectedModel).toMatchObject({ name: 'Confidential Model', isConfidential: 1 })
     })
 
-    it('keeps the model of a thread whose confidentiality already matches it', async () => {
+    it('keeps the confidential model of a thread stored as encrypted', async () => {
       const session = await hydrateThread({ isEncrypted: 1 })
 
       expect(session?.selectedModel).toMatchObject({ name: 'Confidential Model', isConfidential: 1 })
@@ -914,7 +920,7 @@ describe('useHydrateChatStore', () => {
     })
 
     it.each([
-      ['the hosted agent, never private, since its content reaches the backend', true, 0],
+      ['the hosted agent', true, 0],
       ['the built-in agent on a confidential connection', false, 0],
     ])('creates a new thread on %s', async (_label, onHostedAgent, isEncrypted) => {
       const confidentialModelId = uuidv7()

@@ -13,7 +13,7 @@ const confidential = createMockModel({ id: 'confidential', provider: 'tinfoil', 
 const missingKey = createMockModel({ id: 'missing-key', provider: 'openai', apiKey: null })
 const standard = createMockModel({ id: 'standard', provider: 'thunderbolt' })
 const models = [confidential, missingKey, standard]
-const nonPrivateThread = { isEncrypted: 0 }
+const unencryptedThread = { isEncrypted: 0 }
 
 describe('resolveSessionModel', () => {
   let previous: ReturnType<typeof useLocalSettingsStore.getState>
@@ -55,12 +55,12 @@ describe('resolveSessionModel', () => {
   })
 
   it('retains the available selected model regardless of legacy thread privacy', () => {
-    expect(resolveSessionModel(builtInAgent, nonPrivateThread, confidential, models).id).toBe(confidential.id)
+    expect(resolveSessionModel(builtInAgent, unencryptedThread, confidential, models).id).toBe(confidential.id)
   })
 
   it('leaves the model alone for an agent that does not use it', () => {
     const hostedAgent: Agent = { ...builtInAgent, id: 'hosted-agent', type: 'managed-http', transport: 'http' }
-    expect(resolveSessionModel(hostedAgent, nonPrivateThread, confidential, models).id).toBe(confidential.id)
+    expect(resolveSessionModel(hostedAgent, unencryptedThread, confidential, models).id).toBe(confidential.id)
   })
 
   it('leaves the model alone for a chat with no thread row yet', () => {

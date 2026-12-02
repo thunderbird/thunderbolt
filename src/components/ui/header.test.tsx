@@ -402,7 +402,7 @@ describe('Header', () => {
     })
   })
 
-  describe('switching a private chat off the built-in agent', () => {
+  describe('switching a chat off the built-in agent', () => {
     const seedHostedAgent = () =>
       getDb().insert(agentsSystemTable).values({
         id: hostedAgent.id,
@@ -422,7 +422,7 @@ describe('Header', () => {
 
     const currentAgentId = () => useChatStore.getState().sessions.get('thread-1')?.selectedAgent.id
 
-    it('switches a legacy private chat immediately without a privacy dialog', async () => {
+    it('switches a chat stored as encrypted immediately without a privacy dialog', async () => {
       await seedHostedAgent()
       setupWithAgent(builtInAgent, { isEncrypted: 1 })
       await pickHostedAgent()
@@ -431,7 +431,7 @@ describe('Header', () => {
       expect(currentAgentId()).toBe(hostedAgent.id)
     })
 
-    it('switches a chat that is not private without asking', async () => {
+    it('switches a chat stored unencrypted without asking', async () => {
       await seedHostedAgent()
       setupWithAgent(builtInAgent)
       await pickHostedAgent()

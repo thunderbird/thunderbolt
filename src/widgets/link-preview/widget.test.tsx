@@ -12,9 +12,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { useSearchProviderStore } from '@/stores/search-provider-store'
 import { clearAuthToken, getAuthToken, setAuthToken } from '@/lib/auth-token'
-import * as nativeFetchModule from '@/lib/native-fetch'
 import * as platform from '@/lib/platform'
 import { createClient, type HttpClient } from '@/lib/http'
+import type { FetchFn } from '@/lib/proxy-fetch'
 import { createRecordingClient } from '@/test-utils/http-client'
 import { HttpClientProvider } from '@/contexts/http-client-context'
 import { getDb } from '@/db/database'
@@ -44,6 +44,7 @@ beforeEach(async () => {
   setAuthToken('cloud-account-token')
   await updateSettings(getDb(), { integrations_pro_is_enabled: true })
   useSearchProviderStore.getState().clearSearchProvider()
+  imageFetches.length = 0
 })
 afterEach(() => {
   cleanup()
@@ -64,8 +65,19 @@ afterAll(async () => {
   await teardownTestDatabase()
 })
 
+const imageFetches: string[] = []
+
+/** Records universal-proxy image loads and answers them with a PNG. */
+const imageProxyFetch: FetchFn = Object.assign(
+  async (input: RequestInfo | URL) => {
+    imageFetches.push(input instanceof Request ? input.url : input.toString())
+    return new Response(previewPng, { headers: { 'content-type': 'image/png' } })
+  },
+  { preconnect: async () => false },
+)
+
 const renderWithProviders = (ui: ReactElement, httpClient: HttpClient = createPreviewClient().client) => {
-  const TestProvider = createTestProvider()
+  const TestProvider = createTestProvider({ proxyFetch: imageProxyFetch })
   return render(ui, {
     wrapper: ({ children }) => (
       <TestProvider>
@@ -109,7 +121,7 @@ const previewPng = Uint8Array.from([
   0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ])
 
-/** Records backend calls and answers the image proxy with a PNG. */
+/** Records backend calls. Image bytes go through the universal proxy, not this client. */
 const createPreviewClient = () => {
   const requests: { path: string; body: string }[] = []
   const client = createClient({
@@ -118,9 +130,6 @@ const createPreviewClient = () => {
       const request = input instanceof Request ? input : new Request(input)
       const path = new URL(request.url).pathname.replace(/^\//, '')
       requests.push({ path, body: await request.clone().text() })
-      if (path === 'preview/image') {
-        return new Response(previewPng, { headers: { 'content-type': 'image/png' } })
-      }
       return new Response(previewResponse, { headers: { 'content-type': 'application/json' } })
     },
   })
@@ -159,14 +168,7 @@ describe('LinkPreviewWidget', () => {
       ['a selected connection', () => useSearchProviderStore.getState().selectSearchConnection('own-connection')],
       ['search off', () => useSearchProviderStore.getState().selectSearchProvider('none')],
       ['Cloud integrations off', () => updateSettings(getDb(), { integrations_pro_is_enabled: false })],
-      [
-        'signed out',
-        () => {
-          clearAuthToken()
-          clearCachedSession()
-        },
-      ],
-    ])('shows the publisher image without a backend request when %s', async (_label, arrange) => {
+    ])('loads the thumbnail through the proxy when %s', async (_label, arrange) => {
       await arrange()
       const { client, requests } = createPreviewClient()
       const { container } = renderWithProviders(
@@ -181,69 +183,28 @@ describe('LinkPreviewWidget', () => {
       await settleQueries()
 
       expect(requests).toEqual([])
+      expect(imageFetches).toEqual(['https://example.com/photo.jpg'])
+      expect(container.querySelector('img')?.getAttribute('src')?.startsWith('blob:')).toBe(true)
+    })
+
+    it('shows the publisher image without a request when signed out', async () => {
+      clearAuthToken()
+      clearCachedSession()
+      const { client, requests } = createPreviewClient()
+      const { container } = renderWithProviders(
+        <LinkPreviewWidget
+          url="https://example.com/article"
+          source="1"
+          sourceMetadata={[makeSource({ image: 'https://example.com/photo.jpg' })]}
+          messageId="msg-1"
+        />,
+        client,
+      )
+      await settleQueries()
+
+      expect(requests).toEqual([])
+      expect(imageFetches).toEqual([])
       expect(container.querySelector('img')?.getAttribute('src')).toBe('https://example.com/photo.jpg')
-    })
-
-    it('does not ask the publisher for a Cloud thumbnail while the gate is still loading', async () => {
-      const tauri = spyOn(platform, 'isTauri').mockReturnValue(true)
-      const device = spyOn(nativeFetchModule, 'nativeFetch').mockResolvedValue(
-        new Response(previewPng, { headers: { 'content-type': 'image/png' } }),
-      )
-      try {
-        const { client, requests } = createPreviewClient()
-        const { container } = renderWithProviders(
-          <LinkPreviewWidget
-            url="https://example.com/article"
-            source="1"
-            sourceMetadata={[makeSource({ image: 'https://example.com/photo.jpg' })]}
-            messageId="msg-1"
-          />,
-          client,
-        )
-        expect(container.querySelector('img')).toBeNull()
-        expect(device).not.toHaveBeenCalled()
-        expect(requests).toEqual([])
-        await settleQueries()
-        expect(device).not.toHaveBeenCalled()
-        expect(requests).toEqual([
-          { path: 'preview/image', body: JSON.stringify({ url: 'https://example.com/photo.jpg' }) },
-        ])
-      } finally {
-        tauri.mockRestore()
-        device.mockRestore()
-      }
-    })
-
-    it('keeps the placeholder when the Cloud gate cannot be read', async () => {
-      const tauri = spyOn(platform, 'isTauri').mockReturnValue(true)
-      const device = spyOn(nativeFetchModule, 'nativeFetch').mockResolvedValue(
-        new Response(previewPng, { headers: { 'content-type': 'image/png' } }),
-      )
-      const settings = spyOn(dal, 'getSettingsRecords').mockRejectedValue(new Error('settings unavailable'))
-      const error = spyOn(console, 'error').mockImplementation(() => {})
-      try {
-        const { client, requests } = createPreviewClient()
-        const { container, getByText } = renderWithProviders(
-          <LinkPreviewWidget
-            url="https://example.com/article"
-            source="1"
-            sourceMetadata={[makeSource({ image: 'https://example.com/photo.jpg' })]}
-            messageId="msg-1"
-          />,
-          client,
-        )
-        await settleQueries()
-        expect(getByText('Example Article')).toBeTruthy()
-        expect(container.querySelector('img')).toBeNull()
-        expect(device).not.toHaveBeenCalled()
-        expect(requests).toEqual([])
-        expect(error).toHaveBeenCalled()
-      } finally {
-        tauri.mockRestore()
-        device.mockRestore()
-        settings.mockRestore()
-        error.mockRestore()
-      }
     })
 
     it.each([
@@ -261,12 +222,8 @@ describe('LinkPreviewWidget', () => {
           spyOn(dal, 'getSettingsRecords').mockRejectedValue(new Error('settings unavailable')),
         ],
       ],
-    ] as const)('loads on the device when %s even if the other check fails', async (_label, arrange) => {
+    ] as const)('loads the thumbnail when %s even if the other check fails', async (_label, arrange) => {
       const stubs = await arrange()
-      const tauri = spyOn(platform, 'isTauri').mockReturnValue(true)
-      const device = spyOn(nativeFetchModule, 'nativeFetch').mockResolvedValue(
-        new Response(previewPng, { headers: { 'content-type': 'image/png' } }),
-      )
       const error = spyOn(console, 'error').mockImplementation(() => {})
       try {
         const { client, requests } = createPreviewClient()
@@ -281,12 +238,10 @@ describe('LinkPreviewWidget', () => {
         )
         await settleQueries()
         expect(requests).toEqual([])
-        expect(device.mock.calls[0]?.[0]).toBe('https://example.com/photo.jpg')
+        expect(imageFetches).toEqual(['https://example.com/photo.jpg'])
         expect(container.querySelector('img')?.getAttribute('src')?.startsWith('blob:')).toBe(true)
         expect(error).not.toHaveBeenCalled()
       } finally {
-        tauri.mockRestore()
-        device.mockRestore()
         error.mockRestore()
         for (const stub of stubs) {
           stub.mockRestore()
@@ -294,35 +249,26 @@ describe('LinkPreviewWidget', () => {
       }
     })
 
-    it('loads a connection image on the device without telling the backend', async () => {
+    it('loads a connection image through the proxy without posting it to the preview API', async () => {
       useSearchProviderStore.getState().selectSearchConnection('own-connection')
-      const tauri = spyOn(platform, 'isTauri').mockReturnValue(true)
-      const device = spyOn(nativeFetchModule, 'nativeFetch').mockResolvedValue(
-        new Response(previewPng, { headers: { 'content-type': 'image/png' } }),
+      const { client, requests } = createPreviewClient()
+      const { container } = renderWithProviders(
+        <LinkPreviewWidget
+          url="https://example.com/article"
+          source="1"
+          sourceMetadata={[makeSource({ image: 'https://example.com/photo.jpg' })]}
+          messageId="msg-1"
+        />,
+        client,
       )
-      try {
-        const { client, requests } = createPreviewClient()
-        const { container } = renderWithProviders(
-          <LinkPreviewWidget
-            url="https://example.com/article"
-            source="1"
-            sourceMetadata={[makeSource({ image: 'https://example.com/photo.jpg' })]}
-            messageId="msg-1"
-          />,
-          client,
-        )
-        await settleQueries()
+      await settleQueries()
 
-        expect(requests).toEqual([])
-        expect(device.mock.calls[0]?.[0]).toBe('https://example.com/photo.jpg')
-        expect(container.querySelector('img')?.getAttribute('src')?.startsWith('blob:')).toBe(true)
-      } finally {
-        tauri.mockRestore()
-        device.mockRestore()
-      }
+      expect(requests).toEqual([])
+      expect(imageFetches).toEqual(['https://example.com/photo.jpg'])
+      expect(container.querySelector('img')?.getAttribute('src')?.startsWith('blob:')).toBe(true)
     })
 
-    it('loads the preview image through the backend and shows the bytes', async () => {
+    it('loads the preview image through the universal proxy and shows the bytes', async () => {
       const { client, requests } = createPreviewClient()
       const sources = [makeSource({ image: 'https://example.com/photo.jpg' })]
 
@@ -334,9 +280,8 @@ describe('LinkPreviewWidget', () => {
       expect(requests).toEqual([])
       await settleQueries()
 
-      expect(requests).toEqual([
-        { path: 'preview/image', body: JSON.stringify({ url: 'https://example.com/photo.jpg' }) },
-      ])
+      expect(requests).toEqual([])
+      expect(imageFetches).toEqual(['https://example.com/photo.jpg'])
       expect(container.querySelector('img')?.getAttribute('src')?.startsWith('blob:')).toBe(true)
     })
 
@@ -451,6 +396,25 @@ describe('LinkPreviewWidget', () => {
       expect(getByText('Server preview')).toBeTruthy()
     })
 
+    it('fetches metadata on the device only when Use Cloud Proxy is on', async () => {
+      const tauri = spyOn(platform, 'isTauri').mockReturnValue(true)
+      localStorage.setItem('proxy_enabled', 'true')
+      try {
+        const { client, requests } = createRecordingClient(() => previewResponse)
+        renderWithProviders(<LinkPreviewWidget url="https://example.com" messageId="msg-1" />, client)
+        await settleQueries()
+        expect(requests).toEqual(['preview'])
+        localStorage.setItem('proxy_enabled', 'false')
+        const off = createRecordingClient(() => previewResponse)
+        renderWithProviders(<LinkPreviewWidget url="https://example.com/other" messageId="msg-1" />, off.client)
+        await settleQueries()
+        expect(off.requests).toEqual([])
+      } finally {
+        localStorage.removeItem('proxy_enabled')
+        tauri.mockRestore()
+      }
+    })
+
     it('uses known metadata even when the page has no title', async () => {
       const sources = [{ ...makeSource(), title: '' }]
       const { client, requests } = createRecordingClient(() => previewResponse)
@@ -462,7 +426,8 @@ describe('LinkPreviewWidget', () => {
       expect(getByText('example.com')).toBeTruthy()
       expect(getByText('A great article about testing')).toBeTruthy()
       await settleQueries()
-      expect(requests).toEqual(['preview/image'])
+      expect(requests).toEqual([])
+      expect(imageFetches).toEqual(['https://example.com/img.png'])
     })
   })
 })
@@ -539,7 +504,7 @@ describe('cloud-account private-search preview routing', () => {
         renderWithProviders(<LinkPreviewWidget url="https://example.com/article" messageId="msg-1" />, client)
         await settleQueries()
         expect(discover).not.toHaveBeenCalled()
-        expect(requests).toEqual(selection === 'auto' || selection === 'cloud' ? ['preview'] : [])
+        expect(requests).toEqual(['preview'])
       } finally {
         discover.mockRestore()
       }
@@ -580,7 +545,7 @@ describe('cloud-account private-search preview routing', () => {
     useLocalSettingsStore.setState({ cloudUrl: 'https://cloud.example/v1', localMode: true })
   })
 
-  it.each(['connection', 'none'] as const)('never sends previews to Cloud when %s is selected', async (selection) => {
+  it.each(['connection', 'none'] as const)('fetches preview metadata when %s is selected', async (selection) => {
     if (selection === 'connection') {
       useSearchProviderStore.getState().selectSearchConnection('missing-private-connection')
     } else {
@@ -589,10 +554,10 @@ describe('cloud-account private-search preview routing', () => {
     const { client, requests } = createRecordingClient(() => previewResponse)
     renderWithProviders(<LinkPreviewWidget url="https://example.com/private-research" messageId="msg-1" />, client)
     await settleQueries()
-    expect(requests).toEqual([])
+    expect(requests).toEqual(['preview'])
   })
   it.each(['exa', 'tinfoil', 'otari'] as const)(
-    'keeps selected %s connection previews off Cloud without any model',
+    'fetches preview metadata for a selected %s connection',
     async (provider) => {
       const id = await saveProviderConnection(getDb(), {
         provider,
@@ -605,11 +570,11 @@ describe('cloud-account private-search preview routing', () => {
       const { client, requests } = createRecordingClient(() => previewResponse)
       renderWithProviders(<LinkPreviewWidget url="https://example.com/private-research" messageId="msg-1" />, client)
       await settleQueries()
-      expect(requests).toEqual([])
+      expect(requests).toEqual(['preview'])
     },
   )
   it.each(['disabled', 'disconnected'] as const)(
-    'does not fall back to Cloud after a selected connection is %s',
+    'fetches preview metadata after a selected connection is %s',
     async (change) => {
       const id = await saveProviderConnection(getDb(), {
         provider: 'tinfoil',
@@ -626,7 +591,7 @@ describe('cloud-account private-search preview routing', () => {
       const { client, requests } = createRecordingClient(() => previewResponse)
       renderWithProviders(<LinkPreviewWidget url="https://example.com/private-research" messageId="msg-1" />, client)
       await settleQueries()
-      expect(requests).toEqual([])
+      expect(requests).toEqual(['preview'])
     },
   )
   it('allows an explicit Cloud choice despite an unused private connection', async () => {

@@ -7,15 +7,16 @@ import { Card, CardHeader } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useHttpClient } from '@/contexts'
 import { useMessageCache } from '@/hooks/use-message-cache'
-import { fetchLinkPreview, fetchPreviewImage } from '@/integrations/thunderbolt-pro/api'
+import { fetchLinkPreview } from '@/integrations/thunderbolt-pro/api'
 import { publicWebMediaUrl } from '@/integrations/standalone-search/url-policy'
-import { useServerAuthentication } from '@/hooks/use-local-providers'
+import { useLocalProviders, useServerAuthentication } from '@/hooks/use-local-providers'
+import { useLocalStorage } from '@/hooks/use-local-storage'
 import { useSettings } from '@/hooks/use-settings'
 import { useQuery } from '@tanstack/react-query'
 import { hasProAccess } from '@/integrations/thunderbolt-pro/utils'
 import { findSourceByIndex } from '@/lib/source-utils'
 import { isTauri } from '@/lib/platform'
-import { useSearchProviderStore } from '@/stores/search-provider-store'
+import { useFetch } from '@/lib/proxy-fetch-context'
 import { useEffect, useState } from 'react'
 import { loadDevicePreviewImage } from './device-image'
 import type { LinkPreviewData } from '@/integrations/thunderbolt-pro/schemas'
@@ -48,18 +49,19 @@ export const LinkPreviewSkeleton = () => {
 type CloudLinkPreview = 'pending' | 'cloud' | 'off'
 
 /**
- * Whether a passive preview may contact Thunderbolt Cloud.
- * Auto and Cloud selections do, and only for a signed-in Pro user with integrations enabled.
- * A chosen connection never falls through to Cloud.
- * `pending` means an input that could still allow Cloud has not settled. A known no
- * (signed out, integrations off, no Pro access) is `off` even if another check failed.
+ * Whether a passive preview may ask Thunderbolt for page metadata.
+ * The hop is the universal proxy, not the search provider that found the link. Web sessions
+ * proxy. Desktop and mobile do only when Use Cloud Proxy is on. A signed-out session,
+ * integrations off, or no Pro access is `off`. `pending` means a check that could still
+ * allow the proxy has not settled.
  */
 const useCloudLinkPreview = (): CloudLinkPreview => {
   const authenticated = useServerAuthentication()
+  const [storedProxy] = useLocalStorage('proxy_enabled', 'false')
   const { integrationsProIsEnabled } = useSettings({ integrations_pro_is_enabled: false })
   const proAccess = useQuery({ queryKey: ['pro-access'], queryFn: hasProAccess })
-  const selection = useSearchProviderStore((state) => state.selection)
-  const mayUseCloud = (selection === 'auto' || selection === 'cloud') && authenticated
+  const proxyHop = isTauri() ? storedProxy === 'true' : true
+  const mayUseCloud = authenticated && proxyHop
   const settings = integrationsProIsEnabled.query
   const proSettledOff = proAccess.isSuccess && !proAccess.data
   const settingsSettledOff = settings.isSuccess && !integrationsProIsEnabled.value
@@ -82,49 +84,42 @@ const useCloudLinkPreview = (): CloudLinkPreview => {
 
 /**
  * Load a preview image and expose it as a blob URL.
- * Cloud previews come from the backend, under the same gate as preview metadata.
- * On desktop and mobile, every other settled card loads the bytes on the device: the webview
- * blocks a publisher URL in an image tag, and the address is not sent to Thunderbolt.
- * The browser keeps the publisher URL, which an image tag can load. While the gate is still
- * loading, the card keeps the placeholder so a Cloud user does not hit the publisher first.
- * A missing or unsafe URL, and a failed fetch, leave the placeholder. The object URL is revoked
- * when the bytes change or the card unmounts.
+ * The universal fetch chooses the hop: the backend proxy when this session uses it, native HTTP
+ * on desktop and mobile when Use Cloud Proxy is off. That choice does not depend on which search
+ * provider found the link. The card shows the bytes from a blob URL, so the webview never has to
+ * allow the publisher. A browser with no cloud session cannot read those bytes across origins, so
+ * it keeps the publisher URL, which an image tag can load. A missing or unsafe URL, and a failed
+ * fetch, leave the placeholder. The object URL is revoked when the bytes change or the card unmounts.
  */
 const useProxiedPreviewImage = (remoteUrl: string | null): string | null => {
-  const httpClient = useHttpClient()
-  const cloudPreview = useCloudLinkPreview()
+  const fetchImage = useFetch()
+  const localProviders = useLocalProviders()
+  const authenticated = useServerAuthentication()
   const safeUrl = publicWebMediaUrl(remoteUrl)
-  const onDevice = cloudPreview === 'off' && isTauri()
+  const directPublisher = !isTauri() && (localProviders || !authenticated)
   const { data: blob } = useQuery({
-    queryKey: ['link-preview-image', onDevice ? 'device' : 'cloud', safeUrl],
-    enabled: safeUrl !== null && (cloudPreview === 'cloud' || onDevice),
+    queryKey: ['link-preview-image', safeUrl],
+    enabled: safeUrl !== null && !directPublisher,
     retry: false,
     staleTime: 10 * 60 * 1000,
     queryFn: () => {
       if (!safeUrl) {
         throw new Error('Missing preview image URL')
       }
-      if (cloudPreview === 'cloud') {
-        return fetchPreviewImage(safeUrl, httpClient)
-      }
-      return loadDevicePreviewImage(safeUrl)
+      return loadDevicePreviewImage(safeUrl, fetchImage)
     },
   })
   const [src, setSrc] = useState<string | null>(null)
-  const showBlob = cloudPreview === 'cloud' || onDevice
   useEffect(() => {
-    if (!showBlob || !blob) {
+    if (directPublisher || !blob) {
       setSrc(null)
       return
     }
     const objectUrl = URL.createObjectURL(blob)
     setSrc(objectUrl)
     return () => URL.revokeObjectURL(objectUrl)
-  }, [blob, showBlob])
-  if (cloudPreview === 'pending') {
-    return null
-  }
-  if (!showBlob) {
+  }, [blob, directPublisher])
+  if (directPublisher) {
     return safeUrl
   }
   return src
@@ -179,7 +174,7 @@ export const LinkPreviewWidget = ({
   return <ProviderLinkPreview url={url} messageId={messageId} />
 }
 
-/** Passive previews follow the same provider choice as web tools and never silently use a different server. */
+/** Passive metadata uses the signed-in cloud session, not the search provider that found the link. */
 const ProviderLinkPreview = ({ url, messageId }: Pick<LinkPreviewWidgetProps, 'url' | 'messageId'>) => {
   const cloudPreview = useCloudLinkPreview()
   if (cloudPreview !== 'cloud') {

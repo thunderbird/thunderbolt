@@ -68,12 +68,12 @@ const readPreviewBytes = async (body: ReadableStream<Uint8Array>): Promise<Uint8
 }
 
 /**
- * Load a preview image from the device.
- * Desktop and mobile cannot put a publisher URL in an image tag, and a browser fetch cannot read
- * those bytes across origins. The native HTTP client can. The address stays on the device.
+ * Load preview-image bytes and keep only a small raster image.
+ * The caller chooses the hop. The universal proxy fetch uses the backend when this session proxies,
+ * and native HTTP on desktop and mobile when Use Cloud Proxy is off. Either way the card shows a blob.
  *
  * @param url - A public image URL already chosen for the card.
- * @param fetchImpl - Native fetch, replaceable in tests.
+ * @param fetchImpl - Proxy or native fetch. Tests pass a stub.
  */
 export const loadDevicePreviewImage = async (url: string, fetchImpl: PreviewFetch = nativeFetch): Promise<Blob> => {
   let current = url

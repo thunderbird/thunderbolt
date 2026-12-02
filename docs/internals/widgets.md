@@ -284,15 +284,15 @@ of the same file.
 Seven widgets are registered in `src/widgets/index.ts`. Five are model-facing: each one's `instructions.ts` is
 seeded as a skill in `src/defaults/skills.ts`, so the model only loads the contract when it needs it.
 
-| Widget                | Tag args                                               | Seeded skill        | Notes                                                                     |
-| --------------------- | ------------------------------------------------------ | ------------------- | ------------------------------------------------------------------------- |
-| `weather-forecast`    | `location`, `region`, `country`                        | Weather (pinned)    | Fetches Open-Meteo directly from the client                               |
-| `link-preview`        | `url`, `source`                                        | Link Preview        | Metadata via `POST /v1/preview`; image bytes via `POST /v1/preview/image` |
-| `map`                 | `data` (GeoJSON), `title`                              | Map                 | Exports a streaming `Skeleton` (so does `ask`)                            |
-| `ask`                 | `mode`, `prompt`, `options`, `explanation`, `optional` | Ask                 | Writes the user's answer back into the message cache                      |
-| `connect-integration` | `provider`, `service`, `reason`, `override`            | Connect Integration | Caches `isHidden` so it disappears once connected                         |
-| `citation`            | `sources`                                              | None                | The prompt forbids the model from emitting the tag                        |
-| `document-result`     | `name`, `fileId`, `snippet`, `score`                   | None                | Reserved for a future document-search mode                                |
+| Widget                | Tag args                                               | Seeded skill        | Notes                                                                |
+| --------------------- | ------------------------------------------------------ | ------------------- | -------------------------------------------------------------------- |
+| `weather-forecast`    | `location`, `region`, `country`                        | Weather (pinned)    | Fetches Open-Meteo directly from the client                          |
+| `link-preview`        | `url`, `source`                                        | Link Preview        | Metadata via `POST /v1/preview`; image bytes via the universal proxy |
+| `map`                 | `data` (GeoJSON), `title`                              | Map                 | Exports a streaming `Skeleton` (so does `ask`)                       |
+| `ask`                 | `mode`, `prompt`, `options`, `explanation`, `optional` | Ask                 | Writes the user's answer back into the message cache                 |
+| `connect-integration` | `provider`, `service`, `reason`, `override`            | Connect Integration | Caches `isHidden` so it disappears once connected                    |
+| `citation`            | `sources`                                              | None                | The prompt forbids the model from emitting the tag                   |
+| `document-result`     | `name`, `fileId`, `snippet`, `score`                   | None                | Reserved for a future document-search mode                           |
 
 **`weather-forecast`** geocodes with Open-Meteo, then fetches the daily forecast, both from the browser
 (`fetch-forecast.ts`). Geocoding always asks in English: the `region`/`country` the model supplies are usually
@@ -300,10 +300,12 @@ English and a localized response would match nothing. The winning place name is 
 afterwards, which is why the locale is part of the cache key.
 
 **`link-preview`** renders instantly from search-result metadata when the tag carries a `source` index, and
-fetches metadata otherwise. The thumbnail is a separate `POST /v1/preview/image`, and only when that same
-Cloud gate allows the metadata fetch. The card shows those bytes from a `blob:` URL, so the webview's image
-policy never has to allow the publisher. Desktop and mobile load any other thumbnail on the device, also
-as a `blob:` URL. The browser keeps the publisher URL, which an image tag can load.
+fetches metadata otherwise. Metadata uses `POST /v1/preview` for a signed-in Pro user with integrations on,
+whichever search provider found the link. Web always uses that hop. Desktop and mobile use it only when
+Use Cloud Proxy is on; otherwise a card without stored metadata shows the hostname. The thumbnail is a separate request through the universal proxy
+(`GET` the image URL via `/v1/proxy`). The card shows those bytes from a `blob:` URL, so the webview's image
+policy never has to allow the publisher. Desktop and mobile with Use Cloud Proxy off load the bytes on the
+device, also as a `blob:` URL. A browser with no cloud session keeps the publisher URL, which an image tag can load.
 
 **`map`** takes a GeoJSON `FeatureCollection` as a JSON string, refined in `schema.ts` through
 `parseFeatureCollection` so a malformed collection fails validation instead of rendering an empty map. Points,
@@ -658,11 +660,12 @@ One standing exception:
 
 - **Keyless, CORS-enabled, non-sensitive APIs.** The weather widget calls Open-Meteo from the client.
 
-Preview thumbnails go through the backend on that same Cloud gate. `POST /v1/preview/image` fetches the
-bytes with the same SSRF-safe client as the metadata route, and the card displays a `blob:` URL. A
-private-search source still skips the request (`allowRemoteImages: false`). A selected connection, a
-signed-out session, or disabled Cloud integrations does not send the address to the server. Desktop and
-mobile then load the bytes themselves; the browser leaves the publisher URL on the card.
+Preview thumbnails go through the universal proxy (`/v1/proxy`), not a preview-specific image route. The
+target stays in `X-Proxy-Target-Url`, and the card displays a `blob:` URL. The proxy hop is the same one
+the rest of the app uses: web sessions proxy, and desktop and mobile proxy only when Use Cloud Proxy is on.
+A private-search source still skips the request (`allowRemoteImages: false`). A signed-out browser leaves
+the publisher URL on the card, because it cannot read those bytes across origins. Desktop and mobile load
+them with native HTTP instead.
 
 ### Other Backend Routes
 

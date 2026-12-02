@@ -11,7 +11,15 @@ The Memory settings page and the main Connections page share the existing `mcp_s
 | Hindsight Cloud | `https://api.hindsight.vectorize.io/mcp/{bank_id}/` | Browser OAuth with an explicit memory-bank ID. The UI requires a bank to avoid silently creating or selecting the provider's default bank. [Official setup](https://docs.hindsight.vectorize.io/cloud/mcp/)                                                    |
 | Zep             | `https://api.getzep.com/mcp`                        | Organization OAuth; the organization must configure MCP access and available seats. The provider selects the permitted project after sign-in. [Official setup](https://help.getzep.com/v4/context-mcp-server/connect)                                          |
 
-These are remote Streamable HTTP connections. Authorization, PKCE, client registration, token refresh, callback routing, connection retry, and local credential storage reuse the app's [MCP connection architecture](mcp-connections.md). A user can configure a connection from the main Connections page before enabling memory; configuration does not turn memory on or replace the selected provider. The Memory page dims and disables its provider controls while Saved memories is off. The synced `memory_provider` setting stores `builtin` or `mcp:<server-id>`; namespacing prevents imported server IDs from colliding with Built-in. Missing selection defaults to Built-in. An unavailable, disabled, or removed selected connection never silently falls back to another provider.
+These are remote Streamable HTTP connections. Authorization, PKCE, client registration, token refresh, callback routing, connection retry, and local credential storage reuse the app's [MCP connection architecture](mcp-connections.md). A user can configure a connection from the main Connections page before enabling memory; configuration does not turn memory on or replace the selected provider. The Memory page dims and disables its provider controls while Saved memories is off.
+
+## Choosing a provider across devices
+
+The synced `memory_provider` setting holds `builtin`, or `mcp:` followed by the connection's saved URL exactly as stored. Connections and their credentials stay on the device that made them, so every device recognizes the chosen provider by its URL. A missing setting means Built-in.
+
+Only picking a provider on the Memory page changes the setting. Adding, enabling, disabling, reconnecting, or removing a connection never does, because another device may still use that provider. When a device has no connection with the chosen URL, its chats get no memory tools and do not fall back to Built-in. The Memory page then says the provider is not connected on this device and tells the user to add it with +.
+
+A device can hold two connections with the same URL. The app then uses the oldest one that is enabled and connected, or the oldest one when none is. The picker shows a single card for that URL with that connection's status, and only that connection's tools reach the model. The picker and the chat both make this choice with `pickMemoryConnection` in `src/memory/selection.ts`.
 
 ## Discovery verification
 

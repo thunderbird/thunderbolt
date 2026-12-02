@@ -40,6 +40,26 @@ export const isDomainClaimedByConnection = async (
   return Boolean(domain?.verifiedAt) && domain?.claimedByConnectionId === identityConnectionId
 }
 
+/** Whether the email's domain is verified and claimed by some connection other than this one. */
+export const isDomainClaimedByAnotherConnection = async (
+  adapter: Pick<AuthAdapter, 'findOne'>,
+  email: string,
+  identityConnectionId: string,
+) => {
+  const domain = await findOrgDomainForEmail(adapter, email)
+  return (
+    Boolean(domain?.verifiedAt && domain.claimedByConnectionId) &&
+    domain?.claimedByConnectionId !== identityConnectionId
+  )
+}
+
+/**
+ * Whether an SSO sign-in's email may link by email, on a connection without SCIM: only unless the
+ * provider denied it was verified. A missing `email_verified`, and every SAML assertion, count as
+ * verified.
+ */
+export const ssoEmailMayLink = (idpDeniedEmailVerified: boolean) => !idpDeniedEmailVerified
+
 /**
  * Whether the user has, or had, a SCIM record on this SCIM connection. The same IdP sending a new
  * `externalId` for that user's email (Keycloak recreating a user with a new UUID) says this is a

@@ -7,6 +7,7 @@ import { normalizeEmail } from '@/lib/email'
 import type { AuthAdapter, MembershipRow } from './access'
 import { createAuditEvent } from './audit/write'
 import { getCurrentOrganizationId } from './current-organization'
+import { settleInvitationAtSignIn } from './invitations/invitations'
 import { addMembershipSource, createMembership } from './membership'
 import { adminRole } from './roles'
 import { otpSignInPath, type SignIn, ssoSignInPaths } from './sign-in'
@@ -76,5 +77,9 @@ export const applyBootstrapAdmin = async (
     actor: { type: 'system' },
     target: { type: 'user', id: signIn.user.id },
   })
+  // A membership only this grant created skipped the admission rules, and so their invitation.
+  if (!membership) {
+    await settleInvitationAtSignIn(adapter, signIn, target.id, 'bootstrap')
+  }
   return target
 }

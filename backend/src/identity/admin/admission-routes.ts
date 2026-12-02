@@ -15,7 +15,12 @@ import {
   unclaimOrgDomain,
   verifyOrgDomain,
 } from '../domains'
-import { createInvitation, maxInvitationGroups, revokeInvitation } from '../invitations/invitations'
+import {
+  applyReviewedInvitation,
+  createInvitation,
+  maxInvitationGroups,
+  revokeInvitation,
+} from '../invitations/invitations'
 import { memberRole } from '../roles'
 import { getDomain, listDomains, listInvitations, toInvitationViews } from './admission'
 import { defaultAdminPageSize, pageQuery } from './pagination'
@@ -43,7 +48,9 @@ export const createAdmissionAdminRoutes = (auth: Auth, database: typeof DbType) 
       {
         query: t.Object({
           ...pageQuery,
-          status: t.Optional(t.Union([t.Literal('pending'), t.Literal('accepted'), t.Literal('revoked')])),
+          status: t.Optional(
+            t.Union([t.Literal('pending'), t.Literal('in_review'), t.Literal('accepted'), t.Literal('revoked')]),
+          ),
           q: t.Optional(t.String({ minLength: 1, maxLength: 200 })),
           expired: t.Optional(t.Boolean()),
         }),
@@ -75,6 +82,18 @@ export const createAdmissionAdminRoutes = (auth: Auth, database: typeof DbType) 
         }),
       },
     )
+    .post(
+      '/admin/invitations/:invitationId/apply',
+      async ({ params, user, set }) => {
+        await applyReviewedInvitation(
+          { adapter: (await auth.$context).adapter, database },
+          { invitationId: params.invitationId, actorId: user.id },
+        )
+        set.status = 204
+      },
+      { params: t.Object({ invitationId: id }) },
+    )
+    // Revokes a pending invitation, and dismisses one waiting in review.
     .post(
       '/admin/invitations/:invitationId/revoke',
       async ({ params, user, set }) => {

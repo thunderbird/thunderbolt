@@ -10,6 +10,7 @@ import {
   invitationLocalGroup,
   localGroup,
   orgDomain,
+  user,
 } from '@/db/schema'
 import { and, asc, desc, eq, gt, ilike, inArray, lte, or } from 'drizzle-orm'
 import { getCurrentOrganizationId } from '../current-organization'
@@ -32,6 +33,14 @@ export type InvitationView = {
   idpOverride: boolean
   invitedBy: string | null
   createdAt: Date
+  /** Who joined while it was pending, and how: set while it waits in review. Null once they're gone. */
+  joined: {
+    userId: string
+    name: string
+    email: string
+    via: NonNullable<(typeof invitation.$inferSelect)['joinedVia']>
+    connection: { id: string; name: string } | null
+  } | null
 }
 
 /** Invitation rows as an admin sees them, never with their token hash, with their groups by name. */
@@ -65,6 +74,35 @@ export const toInvitationViews = async (
               groups.map((group) => group.id),
             ),
           )
+  const joinedIds = rows.flatMap((row) => (row.joinedUserId ? [row.joinedUserId] : []))
+  const connectionIds = rows.flatMap((row) => (row.joinedConnectionId ? [row.joinedConnectionId] : []))
+  const [joinedUsers, joinedConnections] = await Promise.all([
+    joinedIds.length === 0
+      ? []
+      : database
+          .select({ id: user.id, name: user.name, email: user.email })
+          .from(user)
+          .where(inArray(user.id, joinedIds)),
+    connectionIds.length === 0
+      ? []
+      : database
+          .select({ id: identityConnection.id, name: identityConnection.name })
+          .from(identityConnection)
+          .where(inArray(identityConnection.id, connectionIds)),
+  ])
+  const joinedOf = (row: typeof invitation.$inferSelect): InvitationView['joined'] => {
+    const joinedUser = joinedUsers.find((candidate) => candidate.id === row.joinedUserId)
+    if (!joinedUser || !row.joinedVia) {
+      return null
+    }
+    return {
+      userId: joinedUser.id,
+      name: joinedUser.name,
+      email: joinedUser.email,
+      via: row.joinedVia,
+      connection: joinedConnections.find((connection) => connection.id === row.joinedConnectionId) ?? null,
+    }
+  }
   return rows.map((row) => ({
     id: row.id,
     email: row.email,
@@ -82,6 +120,7 @@ export const toInvitationViews = async (
     idpOverride: row.idpOverride,
     invitedBy: row.invitedBy,
     createdAt: row.createdAt,
+    joined: joinedOf(row),
   }))
 }
 

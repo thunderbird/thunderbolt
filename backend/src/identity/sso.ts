@@ -9,7 +9,7 @@ import { sso, type SSOOptions } from '@better-auth/sso'
 import { type AuthAdapter, findMembership } from './access'
 import { createAuditEvent } from './audit/write'
 import { findApprovedLinkReview, markLinkReviewLinked } from './link-reviews'
-import { findLinkCandidate, isDomainClaimedByConnection, type LinkTier } from './linking'
+import { findLinkCandidate, isDomainClaimedByConnection, type LinkTier, ssoEmailMayLink } from './linking'
 import { recordIdpDeniedEmailVerified, recordSsoConnection } from './sign-in'
 import { requestSsoLinkReview, ssoLinking } from './sso-linking'
 import {
@@ -231,7 +231,7 @@ const resolveSsoUser: NonNullable<SSOOptions['resolveUser']> = async (input, { d
   }
   const reviewKey = matchClaimValue(input, connection.matchClaim) ?? input.accountKey.accountId
   const approved = await resolveThroughApprovedReview(adapter, connection.id, reviewKey)
-  if (approved.action !== 'continue' || emailUnverified) {
+  if (approved.action !== 'continue' || !ssoEmailMayLink(emailUnverified)) {
     return approved
   }
   const existing = await findLinkCandidate(adapter, input.providerUser.email)

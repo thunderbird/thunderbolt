@@ -37,7 +37,8 @@ export const useMemorySettingsState = ({ initialEditContent }: { initialEditCont
     ...initialState,
     edit: initialEditContent === undefined ? null : { before: initialEditContent, draft: initialEditContent },
   })
-  const [pending, startTransition] = useTransition()
+  const [saving, startTransition] = useTransition()
+  const pending = saving || state.compacting
   const compaction = useRef<Pick<AbortController, 'abort'> | null>(null)
   // Leaving stops a model rewrite nobody will review. Saves keep running so an edit is not lost.
   useEffect(() => () => compaction.current?.abort(), [])
@@ -66,7 +67,7 @@ export const useMemorySettingsState = ({ initialEditContent }: { initialEditCont
     }
     const signal = controller?.signal ?? getIdentitySignal()
     patch({ error: null, compacting })
-    startTransition(async () => {
+    const task = async () => {
       try {
         signal.throwIfAborted()
         await action(signal)
@@ -94,7 +95,14 @@ export const useMemorySettingsState = ({ initialEditContent }: { initialEditCont
       } finally {
         patch({ compacting: false })
       }
-    })
+    }
+    // React batches pending transitions with the router's navigation, so a model call inside one
+    // would keep the user on this page until it finished, and the abort on unmount would come too late.
+    if (compacting) {
+      void task()
+    } else {
+      startTransition(task)
+    }
   }
   return {
     ...state,

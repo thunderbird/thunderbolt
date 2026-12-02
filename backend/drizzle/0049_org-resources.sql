@@ -2,6 +2,14 @@
 -- License, v. 2.0. If a copy of the MPL was not distributed with this
 -- file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
+CREATE TABLE "invitation_local_group" (
+	"id" text PRIMARY KEY NOT NULL,
+	"org_id" text NOT NULL,
+	"invitation_id" text NOT NULL,
+	"local_group_id" text NOT NULL,
+	CONSTRAINT "invitation_local_group_unique" UNIQUE("invitation_id","local_group_id")
+);
+--> statement-breakpoint
 CREATE TABLE "org_agent" (
 	"id" text PRIMARY KEY NOT NULL,
 	"org_id" text NOT NULL,
@@ -137,6 +145,10 @@ CREATE TABLE "org_skill" (
 	"deleted_at" timestamp
 );
 --> statement-breakpoint
+ALTER TABLE "invitation" ADD COLUMN "name" text;--> statement-breakpoint
+ALTER TABLE "invitation_local_group" ADD CONSTRAINT "invitation_local_group_org_id_organization_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organization"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "invitation_local_group" ADD CONSTRAINT "invitation_local_group_invitation_id_invitation_id_fk" FOREIGN KEY ("invitation_id") REFERENCES "public"."invitation"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "invitation_local_group" ADD CONSTRAINT "invitation_local_group_local_group_id_local_group_id_fk" FOREIGN KEY ("local_group_id") REFERENCES "public"."local_group"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "org_agent" ADD CONSTRAINT "org_agent_org_id_organization_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organization"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "org_agent" ADD CONSTRAINT "org_agent_provider_connection_id_org_provider_connection_id_fk" FOREIGN KEY ("provider_connection_id") REFERENCES "public"."org_provider_connection"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "org_agent" ADD CONSTRAINT "org_agent_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
@@ -159,6 +171,7 @@ ALTER TABLE "org_secret" ADD CONSTRAINT "org_secret_org_id_organization_id_fk" F
 ALTER TABLE "org_secret" ADD CONSTRAINT "org_secret_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "org_skill" ADD CONSTRAINT "org_skill_org_id_organization_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organization"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "org_skill" ADD CONSTRAINT "org_skill_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "invitation_local_group_local_group_id_idx" ON "invitation_local_group" USING btree ("local_group_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "org_agent_deployment_key_uidx" ON "org_agent" USING btree ("org_id","deployment_key") WHERE "org_agent"."deployment_key" is not null;--> statement-breakpoint
 CREATE INDEX "org_mcp_server_org_id_idx" ON "org_mcp_server" USING btree ("org_id") WHERE "org_mcp_server"."deleted_at" is null;--> statement-breakpoint
 CREATE UNIQUE INDEX "org_model_catalog_model_uidx" ON "org_model" USING btree ("org_id","catalog_model") WHERE "org_model"."catalog_model" is not null;--> statement-breakpoint

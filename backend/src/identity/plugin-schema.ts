@@ -82,6 +82,7 @@ export const identityPluginSchema = {
       status: text(false),
       expiresAt: date(),
       proposedRole: text(false),
+      name: text(false),
       idpOverride: flag(false),
       invitedBy: ref('user', false),
       acceptedByUserId: ref('user', false),
@@ -139,6 +140,13 @@ export const identityPluginSchema = {
       membershipId: ref('orgMembership'),
       addedBy: ref('user', false),
       ...created,
+    },
+  },
+  invitationLocalGroup: {
+    fields: {
+      orgId: ref('organization'),
+      invitationId: ref('invitation'),
+      localGroupId: ref('localGroup'),
     },
   },
   groupRoleMapping: {

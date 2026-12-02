@@ -1,5 +1,5 @@
 {
-  "id": "f0faa764-66b5-4891-8331-3c26b499889d",
+  "id": "d73cef1e-75ca-4383-88a5-a46375ddd5f9",
   "prevId": "4109a1ca-90e6-4106-9b4b-60d6866212c2",
   "version": "7",
   "dialect": "postgresql",
@@ -4358,6 +4358,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "idp_override": {
           "name": "idp_override",
           "type": "boolean",
@@ -4495,6 +4501,108 @@
           "nullsNotDistinct": false,
           "columns": [
             "token_hash"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.invitation_local_group": {
+      "name": "invitation_local_group",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "invitation_id": {
+          "name": "invitation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "local_group_id": {
+          "name": "local_group_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "invitation_local_group_local_group_id_idx": {
+          "name": "invitation_local_group_local_group_id_idx",
+          "columns": [
+            {
+              "expression": "local_group_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "invitation_local_group_org_id_organization_id_fk": {
+          "name": "invitation_local_group_org_id_organization_id_fk",
+          "tableFrom": "invitation_local_group",
+          "tableTo": "organization",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "invitation_local_group_invitation_id_invitation_id_fk": {
+          "name": "invitation_local_group_invitation_id_invitation_id_fk",
+          "tableFrom": "invitation_local_group",
+          "tableTo": "invitation",
+          "columnsFrom": [
+            "invitation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "invitation_local_group_local_group_id_local_group_id_fk": {
+          "name": "invitation_local_group_local_group_id_local_group_id_fk",
+          "tableFrom": "invitation_local_group",
+          "tableTo": "local_group",
+          "columnsFrom": [
+            "local_group_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "invitation_local_group_unique": {
+          "name": "invitation_local_group_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "invitation_id",
+            "local_group_id"
           ]
         }
       },

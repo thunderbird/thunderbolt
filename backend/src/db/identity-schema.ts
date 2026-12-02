@@ -187,7 +187,10 @@ export const invitation = pgTable(
       .default('pending')
       .notNull(),
     expiresAt: timestamp('expires_at').notNull(),
+    // What acceptance grants besides membership: a role (null for none) and a name for a user
+    // without one. The groups are in `invitation_local_group`.
     proposedRole: text('proposed_role'),
+    name: text('name'),
     // An admin's audited override for an address on an IdP-claimed domain.
     idpOverride: boolean('idp_override').default(false).notNull(),
     invitedBy: text('invited_by').references(() => user.id, { onDelete: 'set null' }),
@@ -320,6 +323,27 @@ export const localGroupMember = pgTable(
   (table) => [
     unique('local_group_member_unique').on(table.orgId, table.localGroupId, table.membershipId),
     index('local_group_member_membership_id_idx').on(table.membershipId),
+  ],
+)
+
+/** The local groups accepting an invitation adds the person to. A deleted group drops out with it. */
+export const invitationLocalGroup = pgTable(
+  'invitation_local_group',
+  {
+    id: text('id').primaryKey(),
+    orgId: text('org_id')
+      .notNull()
+      .references(() => organization.id),
+    invitationId: text('invitation_id')
+      .notNull()
+      .references(() => invitation.id, { onDelete: 'cascade' }),
+    localGroupId: text('local_group_id')
+      .notNull()
+      .references(() => localGroup.id, { onDelete: 'cascade' }),
+  },
+  (table) => [
+    unique('invitation_local_group_unique').on(table.invitationId, table.localGroupId),
+    index('invitation_local_group_local_group_id_idx').on(table.localGroupId),
   ],
 )
 

@@ -302,6 +302,13 @@ msgstr[1] "# skills"
 msgid "{fileName} will be saved to your Downloads folder."
 msgstr "{fileName} will be saved to your Downloads folder."
 
+#. js-lingui:icu=%7BgroupCount%2C+plural%2C+one+%7BIt+adds+them+to+this+group%3A%7D+other+%7BIt+adds+them+to+these+groups%3A%7D%7D&pluralize_on=groupCount
+#: admin/screens/members/invitation-apply-dialog.tsx
+msgid "It adds them to this group:"
+msgid_plural "It adds them to these groups:"
+msgstr[0] "It adds them to this group:"
+msgstr[1] "It adds them to these groups:"
+
 #: admin/screens/members/link-review-confirm-dialog.tsx
 #~ msgid "{incoming} (subject <0>{subject}</0>) from {connection} stays unlinked from {existing}, and is refused until an admin approves the link."
 #~ msgstr "{incoming} (subject <0>{subject}</0>) from {connection} stays unlinked from {existing}, and is refused until an admin approves the link."
@@ -426,6 +433,14 @@ msgstr[1] "# pictures the preview does not draw"
 #: src/lib/tool-metadata.ts
 msgid "{verbPhrase}…"
 msgstr "{verbPhrase}…"
+
+#: admin/screens/members/invitation-joined.tsx
+msgid "{who} joined through {connection}."
+msgstr "{who} joined through {connection}."
+
+#: admin/screens/members/invitation-joined.tsx
+msgid "{who} joined."
+msgstr "{who} joined."
 
 #: src/components/sync-setup/recovery-key-entry-step.tsx
 msgid "{wordCount}/24 words"
@@ -1209,9 +1224,15 @@ msgstr "App Version"
 #~ msgid "Applied to every chat in this project."
 #~ msgstr "Applied to every chat in this project."
 
+#: admin/screens/members/invitation-apply-dialog.tsx
+#: admin/screens/members/member-actions.tsx
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Apply"
 msgstr "Apply"
+
+#: admin/screens/members/invitation-apply-dialog.tsx
+msgid "Apply the invitation to {title}?"
+msgstr "Apply the invitation to {title}?"
 
 #: src/components/sync-setup/approval-waiting-step.tsx
 msgid "Approval code"
@@ -3754,6 +3775,8 @@ msgstr "Discovery URL"
 #~ msgid "Discovery URL (optional)"
 #~ msgstr "Discovery URL (optional)"
 
+#: admin/screens/members/member-actions.tsx
+#: admin/screens/members/members-page.tsx
 #: src/components/chat/composer-alert.tsx
 #: src/components/download-app-banner-mobile.tsx
 #: src/components/recovery-continuity/recovery-continuity-banner.tsx
@@ -3765,6 +3788,10 @@ msgstr "Dismiss"
 #: src/components/ui/notification-card.tsx
 msgid "Dismiss notification"
 msgstr "Dismiss notification"
+
+#: admin/screens/members/members-page.tsx
+msgid "Dismiss the invitation to {removingName}?"
+msgstr "Dismiss the invitation to {removingName}?"
 
 #: src/settings/models/add-model-form.tsx
 msgid "Display Name"
@@ -5096,6 +5123,10 @@ msgstr "Invitation accepted"
 #~ msgstr "Invitation expires {expiresOn}"
 
 #: admin/api/audit-action-labels.ts
+msgid "Invitation held for review"
+msgstr "Invitation held for review"
+
+#: admin/api/audit-action-labels.ts
 msgid "Invitation revoked"
 msgstr "Invitation revoked"
 
@@ -5262,6 +5293,10 @@ msgstr "Its members keep their access."
 #~ msgid "Its members lose any role this group gives them."
 #~ msgstr "Its members lose any role this group gives them."
 
+#: admin/screens/members/members-page.tsx
+msgid "Its name and groups never apply. The person who joined stays a member."
+msgstr "Its name and groups never apply. The person who joined stays a member."
+
 #: admin/screens/identity-providers/scim-section.tsx
 msgid "Its token stops working at once."
 msgstr "Its token stops working at once."
@@ -5286,6 +5321,7 @@ msgstr "Its tokens stop working at once, and people lose the access it gave them
 msgid "Join the waitlist or sign in if you already have access."
 msgstr "Join the waitlist or sign in if you already have access."
 
+#: admin/screens/members/invitation-panel.tsx
 #: admin/screens/members/member-profile-section.tsx
 msgid "Joined"
 msgstr "Joined"
@@ -8138,6 +8174,7 @@ msgstr "Review compacted memory"
 msgid "Review devices"
 msgstr "Review devices"
 
+#: admin/screens/members/invitation-panel.tsx
 #: admin/screens/members/member-badges.tsx
 msgid "Review pending"
 msgstr "Review pending"
@@ -9907,6 +9944,10 @@ msgstr "The new device isn't showing a code"
 msgid "The passkey check was cancelled. Try again when you're ready."
 msgstr "The passkey check was cancelled. Try again when you're ready."
 
+#: admin/api/error-messages.ts
+msgid "The person who joined is no longer a member with access."
+msgstr "The person who joined is no longer a member with access."
+
 #: src/components/xlsx-preview/xlsx-preview.tsx
 #: src/content-view/viewer-load-failure.tsx
 #: src/widgets/document-result/pdf-sidebar-viewer.tsx
@@ -10065,6 +10106,10 @@ msgstr "They can't sign in from {connection} until an admin approves the link."
 #: admin/screens/members/invite-panel.tsx
 #~ msgid "They get an email with a link that signs them in. Inviting the same address again replaces the earlier link."
 #~ msgstr "They get an email with a link that signs them in. Inviting the same address again replaces the earlier link."
+
+#: admin/screens/members/invitation-panel.tsx
+msgid "They joined another way, which doesn't vouch for this address. Apply or dismiss it."
+msgstr "They joined another way, which doesn't vouch for this address. Apply or dismiss it."
 
 #: admin/components/remove-membership-dialog.tsx
 msgid "They leave the group when you save."

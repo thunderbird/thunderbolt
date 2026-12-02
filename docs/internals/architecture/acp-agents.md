@@ -475,11 +475,11 @@ the row before every connect and send, so an agent whose grant was removed stops
 refresh, even in an open chat. A refresh that changes the URL or category of an agent still listed
 clears its threads' ACP sessions and disposes its adapter
 ([src/org/org-resources-sync.ts](../../../src/org/org-resources-sync.ts)). Each row carries its
-`origin`, `admin` or `deployment`, which labels it an organization or a deployment agent. A row stored
-before that column existed reads null and falls back to its type until the next refresh. An agent the reply no
-longer gives keeps its sessions, as a removed system agent does: `chat_threads` is synced, and
-turning an agent off for a minute must not end its chats on every device. Sign-out and a 401 empty
-the local tables and dispose the adapters, and leave the sessions alone too.
+`origin`, `admin` or `deployment`, which labels it an organization or a deployment agent. A row
+stored before that column existed reads null and falls back to its type until the next refresh. An
+agent the reply no longer gives keeps its sessions, as a removed system agent does: `chat_threads`
+is synced, and turning an agent off for a minute must not end its chats on every device. Sign-out
+and a 401 empty the local tables and dispose the adapters, and leave the sessions alone too.
 
 ### Sealed and extensible
 

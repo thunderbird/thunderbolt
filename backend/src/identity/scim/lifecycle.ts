@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { deleteEnvelope } from '@/dal/encryption'
+import { maxPostgresInteger } from '@/db/limits'
 import type { db as DbType } from '@/db/client'
 import type { membershipSourceStatuses } from '@/db/schema'
 import {
@@ -21,6 +22,7 @@ import { findApprovedLinkReview, markLinkReviewLinked, recordLinkReview } from '
 import {
   findLinkCandidate,
   hasRecordOnScimConnection,
+  invitationHoldReason,
   isDomainClaimedByConnection,
   type LinkTier,
   linkProfile,
@@ -40,7 +42,7 @@ type ScimSideConnection = { id: string; scimConnectionId: string | null; status:
 type SourceStatus = (typeof membershipSourceStatuses)[number]
 
 /** Better Auth's `findMany` returns 100 rows unless told otherwise; revocation must see them all. */
-const allRows = 2147483647
+const allRows = maxPostgresInteger
 
 const scimConnectionActor = (connectionId: string) => ({ type: 'scim_connection', id: connectionId }) as const
 
@@ -103,22 +105,38 @@ const isUserProfileWrite = () => {
 }
 
 /**
- * Settle the pending invitation of someone SCIM just made a member, by the SCIM link rule: email
- * never vouches on its own, so it applies only when this connection claims the email's domain, and
- * waits for an admin's review otherwise.
+ * Settle the pending invitation of someone SCIM just made a member, by the SCIM link rule
+ * (`invitationHoldReason`): email never vouches on its own, so it applies only when this connection
+ * claims the email's domain, and waits for an admin's review otherwise. Its events name the
+ * connection as acting, as the admission does. A member provisioned suspended gets it all the
+ * same; their roles count only once they have access.
  */
 const settleScimInvitation = async (
   adapter: AuthAdapter,
+  actor: ScimActor | null,
   { userId, membershipId, connectionId }: { userId: string; membershipId: string; connectionId: string },
 ) => {
-  const created = await adapter.findOne<{ email: string }>({ model: 'user', where: [{ field: 'id', value: userId }] })
-  const email = created!.email
+  const provisioned = await adapter.findOne<{ email: string }>({
+    model: 'user',
+    where: [{ field: 'id', value: userId }],
+  })
+  if (!provisioned) {
+    throw new Error(`SCIM made user ${userId} a member, but the user doesn't exist`)
+  }
   await settlePendingInvitation(adapter, {
     userId,
-    email,
+    email: provisioned.email,
     membershipId,
     via: { kind: 'scim', identityConnectionId: connectionId },
-    trusted: await isDomainClaimedByConnection(adapter, email, connectionId),
+    holdReason: await invitationHoldReason(adapter, {
+      email: provisioned.email,
+      identityConnectionId: connectionId,
+      scim: true,
+    }),
+    audit: {
+      actor: scimConnectionActor(connectionId),
+      credentialId: actor?.identityConnectionId === connectionId ? actor.credentialId : null,
+    },
   })
 }
 
@@ -311,7 +329,11 @@ export const createScimLifecycle = (database: typeof DbType) => {
           })
         } else {
           membership = await createMembership(adapter, userId, admission, scimConnectionActor(connection.id))
-          await settleScimInvitation(adapter, { userId, membershipId: membership.id, connectionId: connection.id })
+          await settleScimInvitation(adapter, actor, {
+            userId,
+            membershipId: membership.id,
+            connectionId: connection.id,
+          })
         }
         await recordScimLifecycleEvent(adapter, actor, 'scim.user_created', {
           connection,

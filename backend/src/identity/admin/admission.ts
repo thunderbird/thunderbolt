@@ -33,6 +33,8 @@ export type InvitationView = {
   idpOverride: boolean
   invitedBy: string | null
   createdAt: Date
+  /** Why it waits in review, while it does. */
+  heldReason: (typeof invitation.$inferSelect)['heldReason']
   /** Who joined while it was pending, and how: set while it waits in review. Null once they're gone. */
   joined: {
     userId: string
@@ -120,6 +122,7 @@ export const toInvitationViews = async (
     idpOverride: row.idpOverride,
     invitedBy: row.invitedBy,
     createdAt: row.createdAt,
+    heldReason: row.heldReason,
     joined: joinedOf(row),
   }))
 }

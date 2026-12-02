@@ -36,7 +36,12 @@ const invitationRule: AdmissionRule = async (adapter, { user, path }) => {
     ? {
         kind: 'invitation',
         ref: accepted.id,
-        afterAdmit: (membershipId) => applyInvitation(adapter, accepted, { membershipId, userId: user.id }),
+        afterAdmit: (membershipId) =>
+          applyInvitation(adapter, accepted, {
+            membershipId,
+            userId: user.id,
+            audit: { actor: { type: 'user', id: user.id } },
+          }),
       }
     : null
 }

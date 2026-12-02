@@ -338,12 +338,20 @@ export const scimBasePath = '/api/auth/scim/v2'
 /** `in_review`: the person joined another way that can't vouch for the address, and an admin decides. */
 export type InvitationStatus = 'pending' | 'in_review' | 'accepted' | 'revoked'
 
+export type InvitationHoldReason = 'email_unverified' | 'domain_claimed_elsewhere' | 'domain_unclaimed'
+
 /** The role an invitation grants on acceptance. `member` is the implicit one: no grant. */
 export type InvitationRole = 'member' | AssignableRole
 
 export type Invitation = {
   id: string
   email: string
+  /**
+   * Why it waits in review: the provider didn't confirm the address (`email_unverified`), another
+   * connection claims its domain (`domain_claimed_elsewhere`), or the connection, which has SCIM,
+   * doesn't claim it (`domain_unclaimed`). Null unless it was held.
+   */
+  heldReason: InvitationHoldReason | null
   /** Who joined while it was pending, and how: set while it waits in review. */
   joined: {
     userId: string

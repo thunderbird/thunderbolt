@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { invitationHoldReasons } from '@/db/schema'
 import { normalizeEmail } from '@/lib/email'
 import type { AuthAdapter } from './access'
 import { findOrgDomainForEmail } from './domains'
@@ -51,6 +52,35 @@ export const isDomainClaimedByAnotherConnection = async (
     Boolean(domain?.verifiedAt && domain.claimedByConnectionId) &&
     domain?.claimedByConnectionId !== identityConnectionId
   )
+}
+
+export type InvitationHoldReason = (typeof invitationHoldReasons)[number]
+
+/**
+ * Why an address's pending invitation must wait for an admin's review when someone arrives with it
+ * through `identityConnectionId`, or null when the arrival vouches for the address. It follows the
+ * link rules: on a connection with SCIM (`scim`), only a domain this connection claims vouches, the
+ * `domain` tier; without SCIM, an email the provider didn't deny was verified (`ssoEmailMayLink`).
+ * It is stricter in one way: a domain another connection claims also holds the invitation.
+ */
+export const invitationHoldReason = async (
+  adapter: Pick<AuthAdapter, 'findOne'>,
+  {
+    email,
+    identityConnectionId,
+    scim,
+    idpDeniedEmailVerified = false,
+  }: { email: string; identityConnectionId: string; scim: boolean; idpDeniedEmailVerified?: boolean },
+): Promise<InvitationHoldReason | null> => {
+  if (scim) {
+    return (await isDomainClaimedByConnection(adapter, email, identityConnectionId)) ? null : 'domain_unclaimed'
+  }
+  if (!ssoEmailMayLink(idpDeniedEmailVerified)) {
+    return 'email_unverified'
+  }
+  return (await isDomainClaimedByAnotherConnection(adapter, email, identityConnectionId))
+    ? 'domain_claimed_elsewhere'
+    : null
 }
 
 /**

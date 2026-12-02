@@ -7,9 +7,32 @@ import { getSettings } from '@/dal/settings'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { chatThreadsTable, mcpServersTable } from '@/db/tables'
 import { getMemoryMcpProvider } from './providers'
-import { memoryProviderForServer } from './selection'
+import { memoryProviderForUrl, pickMemoryConnection } from './selection'
 
 export type MemoryProviderTarget = { id: string; url: string }
+
+/**
+ * The id of the local connection that serves the selected provider address in this request, or undefined when the
+ * selection is Built-in or this device has no connection with that address. `liveClients` pairs each connection that
+ * has a live client with the address that client dialed, so a client opened before a URL edit does not count.
+ */
+export const getSelectedMemoryConnectionId = async (
+  db: AnyDrizzleDatabase,
+  selection: string,
+  liveClients: readonly MemoryProviderTarget[],
+): Promise<string | undefined> => {
+  if (!selection.startsWith('mcp:')) {
+    return undefined
+  }
+  const url = selection.slice('mcp:'.length)
+  const rows = await db
+    .select({ id: mcpServersTable.id, enabled: mcpServersTable.enabled, createdAt: mcpServersTable.createdAt })
+    .from(mcpServersTable)
+    .where(and(eq(mcpServersTable.url, url), isNull(mcpServersTable.deletedAt)))
+  const connected = (id: string) => liveClients.some((live) => live.id === id && live.url === url)
+  return pickMemoryConnection(rows.map((row) => ({ ...row, enabled: row.enabled === 1, connected: connected(row.id) })))
+    ?.id
+}
 
 /** Saved memory belongs to existing chats with current user consent. */
 export const canUseSavedMemory = async (
@@ -24,7 +47,7 @@ export const canUseSavedMemory = async (
     memory_enabled: false,
     memory_provider: 'builtin',
   })
-  if (!memoryEnabled || memoryProvider !== (provider ? memoryProviderForServer(provider.id) : 'builtin')) {
+  if (!memoryEnabled || memoryProvider !== (provider ? memoryProviderForUrl(provider.url) : 'builtin')) {
     return false
   }
   if (provider) {

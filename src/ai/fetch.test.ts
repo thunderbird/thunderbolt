@@ -5,7 +5,7 @@
 import { createWebToolBudget } from '@/ai/web-tool-budget'
 import { createModel as insertModel, updateModel } from '@/dal/models'
 import { updateSettings } from '@/dal/settings'
-import { memoryProviderForServer } from '@/memory/selection'
+import { memoryProviderForUrl } from '@/memory/selection'
 import { saveMemoryDocument } from '@/dal/memories'
 import { memoryMcpProviders } from '@/memory/providers'
 import { chatThreadsTable, mcpServersTable, projectsTable } from '@/db/tables'
@@ -1394,7 +1394,7 @@ describe('prepareAiRequestConfig — web search availability', () => {
       expect(discover).not.toHaveBeenCalled()
     }
     const selectedClient = clients.find((client) => client.name === selected.id)!
-    await updateSettings(getDb(), { memory_provider: memoryProviderForServer(selectedClient.id) })
+    await updateSettings(getDb(), { memory_provider: memoryProviderForUrl(selectedClient.url) })
     const external = await prepare()
     expect(external.toolset.read_memory).toBeUndefined()
     expect(external.toolset.save_memory).toBeUndefined()
@@ -1411,11 +1411,31 @@ describe('prepareAiRequestConfig — web search availability', () => {
     expect(deletedChat.volatileSystemPrompt).not.toContain('Built-in information must stay local.')
     expect(discoveries[memoryMcpProviders.indexOf(selected)]).toHaveBeenCalledTimes(1)
     await getDb().update(chatThreadsTable).set({ deletedAt: null }).where(eq(chatThreadsTable.id, 'current'))
-    await updateSettings(getDb(), { memory_provider: 'mcp:unavailable-id' })
+    // Picked on another device, not connected on this one: no tools and no fallback to built-in memory.
+    await updateSettings(getDb(), { memory_provider: memoryProviderForUrl(`${selected.url}/elsewhere`) })
     const unavailable = await prepare()
     expect(unavailable.mcpToolsMetadata).toBeUndefined()
     expect(unavailable.toolset.read_memory).toBeUndefined()
     expect(unavailable.volatileSystemPrompt).not.toContain('Built-in information must stay local.')
+  })
+
+  it('gives the model one toolset when this device holds two connections with the selected address', async () => {
+    await getDb().insert(chatThreadsTable).values({ id: 'current', isEncrypted: 0 })
+    const url = memoryMcpProviders[0].url
+    const older = { ...named('older', async () => ({ recall: tool('older') })), url }
+    const newer = { ...named('newer', async () => ({ recall: tool('newer') })), url }
+    await getDb()
+      .insert(mcpServersTable)
+      .values([
+        { id: older.id, name: older.name, url, enabled: 1, createdAt: '2026-12-01 10:00:00' },
+        { id: newer.id, name: newer.name, url, enabled: 1, createdAt: '2026-12-01 11:00:00' },
+      ])
+    await updateSettings(getDb(), { memory_enabled: true, memory_provider: memoryProviderForUrl(url) })
+    const prepare = (mcpClients: NamedMCPClient[]) =>
+      prepareAiRequestConfig({ modelId, httpClient, chatThreadId: 'current', mcpClients })
+    expect(Object.keys((await prepare([newer, older])).mcpToolsMetadata ?? {})).toEqual(['older_recall'])
+    // The older connection has no live client on this device, so the connected one serves the address.
+    expect(Object.keys((await prepare([newer])).mcpToolsMetadata ?? {})).toEqual(['newer_recall'])
   })
 
   it('discards a selected provider that changes while tool discovery is pending', async () => {
@@ -1431,7 +1451,7 @@ describe('prepareAiRequestConfig — web search availability', () => {
       url: memoryMcpProviders[0].url,
     }
     await getDb().insert(mcpServersTable).values({ id: client.id, name: client.name, url: client.url, enabled: 1 })
-    await updateSettings(getDb(), { memory_enabled: true, memory_provider: memoryProviderForServer(client.id) })
+    await updateSettings(getDb(), { memory_enabled: true, memory_provider: memoryProviderForUrl(client.url) })
     const preparing = prepareAiRequestConfig({ modelId, httpClient, chatThreadId: 'current', mcpClients: [client] })
     await called.promise
     await updateSettings(getDb(), { memory_provider: 'builtin' })
@@ -1488,7 +1508,7 @@ describe('prepareAiRequestConfig — web search availability', () => {
       url: memoryMcpProviders[0].url,
     }
     await getDb().insert(mcpServersTable).values({ id: client.id, name: client.name, url: client.url, enabled: 1 })
-    await updateSettings(getDb(), { memory_provider: memoryProviderForServer(client.id) })
+    await updateSettings(getDb(), { memory_provider: memoryProviderForUrl(client.url) })
     const preparing = prepareAiRequestConfig({ modelId, httpClient, chatThreadId: 'current', mcpClients: [client] })
     await called.promise
     await getDb().update(chatThreadsTable).set({ deletedAt: '2026-11-12' }).where(eq(chatThreadsTable.id, 'current'))
@@ -1510,7 +1530,7 @@ describe('prepareAiRequestConfig — web search availability', () => {
       url: memoryMcpProviders[0].url,
     }
     await getDb().insert(mcpServersTable).values({ id: client.id, name: client.name, url: client.url, enabled: 1 })
-    await updateSettings(getDb(), { memory_provider: memoryProviderForServer(client.id) })
+    await updateSettings(getDb(), { memory_provider: memoryProviderForUrl(client.url) })
     const config = await prepareAiRequestConfig({ modelId, httpClient, chatThreadId: 'current', mcpClients: [client] })
     expect(config.toolset.memory_get_prompt).toBeDefined()
     await getDb().update(chatThreadsTable).set({ deletedAt: '2026-11-12' }).where(eq(chatThreadsTable.id, 'current'))

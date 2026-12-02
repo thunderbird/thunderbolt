@@ -4,7 +4,7 @@
 
 import { Trans, useLingui } from '@lingui/react/macro'
 import { Plus } from 'lucide-react'
-import { memoryProviderForServer } from '@/memory/selection'
+import { memoryProviderForUrl } from '@/memory/selection'
 import { MemoryProviderLogo } from '@/components/memory-provider-logo'
 import { Button } from '@/components/ui/button'
 import { MemoryProviderOption } from './memory-provider-option'
@@ -27,7 +27,7 @@ export const MemoryConnections = ({
 }: MemoryConnectionsProps) => {
   const { t } = useLingui()
   const state = useMemoryConnectionsState()
-  const selectedConnection = state.connections.find(({ id }) => memoryProviderForServer(id) === selectedProvider)
+  const selectedConnection = state.connections.find(({ url }) => memoryProviderForUrl(url) === selectedProvider)
   return (
     <section className="flex flex-col gap-4" aria-labelledby="memory-provider-heading">
       <div className="flex items-center justify-between gap-3">
@@ -61,11 +61,11 @@ export const MemoryConnections = ({
         {state.connections.map((server) => (
           <MemoryProviderOption
             key={server.id}
-            id={memoryProviderForServer(server.id)}
+            id={memoryProviderForUrl(server.url)}
             name={server.name}
-            subtitle={server.disabled ? t`Disabled` : server.connected ? t`Connected` : t`Not connected`}
+            subtitle={!server.enabled ? t`Disabled` : server.connected ? t`Connected` : t`Not connected`}
             icon={<MemoryProviderLogo provider={server.providerId} />}
-            selected={selectedProvider === memoryProviderForServer(server.id)}
+            selected={selectedProvider === memoryProviderForUrl(server.url)}
             disabled={disabled}
             onSelect={onSelect}
             onManage={() => state.manage(server.id)}
@@ -77,7 +77,7 @@ export const MemoryConnections = ({
           <Trans>Selected provider is unavailable. Choose another provider to resume memory.</Trans>
         </p>
       )}
-      {selectedConnection && (selectedConnection.disabled || !selectedConnection.connected) && (
+      {selectedConnection && (!selectedConnection.enabled || !selectedConnection.connected) && (
         <p role="status" className="text-sm text-muted-foreground">
           <Trans>Connect and enable this provider to use memory.</Trans>
         </p>

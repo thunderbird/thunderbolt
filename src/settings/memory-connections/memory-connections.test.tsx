@@ -3,12 +3,14 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { cleanup, fireEvent, screen } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll, expect, mock, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, test } from 'bun:test'
 import type { ReactNode } from 'react'
 import { CreateItemProvider, useCreateItem } from '@/components/create-item/context'
 import { createMcpServer } from '@/dal'
-import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
+import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
+import { mcpServersTable } from '@/db/tables'
+import { useMcpSync } from '@/hooks/use-mcp-sync'
 import { MCPProvider, type MCPClient } from '@/lib/mcp-provider'
 import { renderWithReactivity, waitForElement } from '@/test-utils/powersync-reactivity-test'
 import { MemoryConnections } from './memory-connections'
@@ -16,17 +18,26 @@ import { HttpClientProvider } from '@/contexts'
 import { createMockHttpClient } from '@/test-utils/http-client'
 
 beforeAll(setupTestDatabase)
+beforeEach(resetTestDatabase)
 afterAll(teardownTestDatabase)
 afterEach(cleanup)
 
 const noConnection = (): Promise<MCPClient> => new Promise(() => {})
-const Wrapper = ({ children }: { children: ReactNode }) => (
-  <CreateItemProvider>
-    <HttpClientProvider httpClient={createMockHttpClient()}>
-      <MCPProvider createClient={noConnection}>{children}</MCPProvider>
-    </HttpClientProvider>
-  </CreateItemProvider>
-)
+const wrapperFor =
+  (createClient: (serverId: string) => Promise<MCPClient>) =>
+  ({ children }: { children: ReactNode }) => (
+    <CreateItemProvider>
+      <HttpClientProvider httpClient={createMockHttpClient()}>
+        <MCPProvider createClient={createClient}>{children}</MCPProvider>
+      </HttpClientProvider>
+    </CreateItemProvider>
+  )
+const Wrapper = wrapperFor(noConnection)
+const builtinMemory = { content: '', isLoading: false, onView: () => {}, onEdit: () => {} }
+const McpSync = () => {
+  useMcpSync()
+  return null
+}
 const Selection = () => {
   const { request } = useCreateItem()
   return <output aria-label="Selected connection">{JSON.stringify(request)}</output>
@@ -68,7 +79,7 @@ test('lists shared MCP records alongside built-in and allows choosing or managin
   expect(screen.getByText('Not connected')).toBeVisible()
   expect(screen.getByRole('radio', { name: 'Built-in' })).toBeChecked()
   fireEvent.click(screen.getByRole('radio', { name: 'Shared work notes' }))
-  expect(select).toHaveBeenCalledWith('mcp:memory-one')
+  expect(select).toHaveBeenCalledWith('mcp:https://mcp.supermemory.ai/mcp')
   expect(screen.queryByRole('button', { name: 'Manage Mem0' })).toBeNull()
   expect(screen.getByText('Shared work notes').closest('label')?.querySelector('img')?.getAttribute('src')).toContain(
     'supermemory',
@@ -82,4 +93,60 @@ test('lists shared MCP records alongside built-in and allows choosing or managin
   expect(add).toHaveAttribute('title', 'Add connection')
   fireEvent.click(add)
   expect(screen.getByLabelText('Selected connection')).toHaveTextContent('"memoryOnly":true')
+})
+
+test('shows one card per address with the status of the connection it uses', async () => {
+  const url = 'https://api.hindsight.vectorize.io/mcp/work-notes/'
+  await getDb()
+    .insert(mcpServersTable)
+    .values([
+      { id: 'older', name: 'Older notes', url, type: 'http', enabled: 1, createdAt: '2026-12-01 10:00:00' },
+      { id: 'newer', name: 'Newer notes', url, type: 'http', enabled: 1, createdAt: '2026-12-01 11:00:00' },
+    ])
+  const connected: MCPClient = { tools: async () => ({}), close: () => {} }
+  renderWithReactivity(
+    <>
+      <McpSync />
+      <MemoryConnections selectedProvider={`mcp:${url}`} onSelect={() => {}} builtinMemory={builtinMemory} />
+      <Selection />
+    </>,
+    {
+      tables: ['mcp_servers'],
+      wrapper: wrapperFor(async (serverId) => {
+        if (serverId !== 'newer') {
+          throw new Error('offline')
+        }
+        return connected
+      }),
+    },
+  )
+  await waitForElement(() => screen.queryByText('Connected'))
+  expect(screen.getAllByRole('radio')).toHaveLength(2)
+  expect(screen.getByRole('radio', { name: 'Newer notes' })).toBeChecked()
+  expect(screen.queryByText('Older notes')).toBeNull()
+  expect(screen.getAllByRole('status')).toEqual([screen.getByLabelText('Selected connection')])
+  fireEvent.click(screen.getByRole('button', { name: 'Manage Newer notes' }))
+  expect(screen.getByLabelText('Selected connection')).toHaveTextContent('"mcpServerId":"newer"')
+})
+
+test('reports a provider chosen on another device that has no connection here', async () => {
+  await createMcpServer(getDb(), {
+    id: 'other-bank',
+    name: 'Other bank',
+    url: 'https://api.hindsight.vectorize.io/mcp/other-bank/',
+    type: 'http',
+    enabled: 1,
+  })
+  renderWithReactivity(
+    <MemoryConnections
+      selectedProvider="mcp:https://api.hindsight.vectorize.io/mcp/work-notes/"
+      onSelect={() => {}}
+      builtinMemory={builtinMemory}
+    />,
+    { tables: ['mcp_servers'], wrapper: Wrapper },
+  )
+  await waitForElement(() => screen.queryByText('Other bank'))
+  expect(screen.getByRole('radio', { name: 'Other bank' })).not.toBeChecked()
+  expect(screen.getByRole('radio', { name: 'Built-in' })).not.toBeChecked()
+  expect(screen.getByRole('status')).toHaveTextContent('Selected provider is unavailable')
 })

@@ -25,7 +25,7 @@ import { getMemoryDocument } from '@/dal/memories'
 import { buildMemoryContext } from '@/memory/context'
 import { createMemoryMcpAccess, type MemoryMcpAccess } from '@/memory/mcp-access'
 import { getMemoryMcpProvider } from '@/memory/providers'
-import type { MemoryProviderTarget } from '@/memory/access'
+import { getSelectedMemoryConnectionId, type MemoryProviderTarget } from '@/memory/access'
 import { createTurnBudget, createTurnBudgetExhaustedError, type TurnBudgetConsumer } from '@/ai/retry-budget'
 import type { TurnTelemetry } from '@/ai/turn-telemetry'
 import { selectMinimalMode, useConfigStore } from '@/api/config-store'
@@ -747,7 +747,16 @@ export const prepareAiRequestConfig = async ({
     webToolBudget,
     loadedSkills,
   )
-  const memoryAccess = createMemoryMcpAccess(db, chatThreadId, settings.memoryProvider)
+  const memoryAccess = createMemoryMcpAccess(
+    db,
+    chatThreadId,
+    settings.memoryProvider,
+    await getSelectedMemoryConnectionId(
+      db,
+      settings.memoryProvider,
+      mcpClients.flatMap(({ id, url, client }) => (client ? [{ id, url: getMcpClientEndpoint(client) ?? url }] : [])),
+    ),
+  )
   const memoryAllowed = await memoryAccess.isAllowed()
   if (supportsTools && memoryAllowed && chatThreadId) {
     Object.assign(appToolset, createMemoryTools({ db, currentThreadId: chatThreadId }))

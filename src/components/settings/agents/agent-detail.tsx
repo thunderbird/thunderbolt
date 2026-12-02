@@ -44,8 +44,8 @@ import { acpConnectionTestFailureMessages } from './acp-connection-test-copy'
 import type { TestAcpConnectionFn } from './add-custom-agent-form'
 
 /** On-demand probe result: the panel never polls on open — Status starts at
- *  `idle` and reflects the last explicit "Test connection" run. `error` holds
- *  the probe's user-facing failure reason (absent when reachable). */
+ *  `idle` and reflects the last explicit "Test connection" run. `failure` holds
+ *  why the probe failed (absent when reachable). */
 type TestState = 'idle' | 'testing' | { isReachable: boolean; testedAt: string; failure?: AcpConnectionTestFailure }
 
 type AgentDetailProps = {

@@ -14,15 +14,15 @@ import {
 } from '@/db/schema'
 import { normalizeEmail } from '@/lib/email'
 import type { AppLocale } from '@shared/i18n/locales'
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { createHash } from 'node:crypto'
 import type { AuthAdapter } from '../access'
 import { AdmissionError } from '../admission-error'
-import { createAuditEvent, insertAuditEvent, recordFailedAttempt } from '../audit/write'
+import { type AuditEventInput, createAuditEvent, insertAuditEvent, recordFailedAttempt } from '../audit/write'
 import { getCurrentOrganizationId } from '../current-organization'
 import { findGroup } from '../admin/groups'
 import { findOrgDomainForEmail, getOrgDomainForEmail, isClaimedDomain } from '../domains'
-import { isDomainClaimedByAnotherConnection, isDomainClaimedByConnection, ssoEmailMayLink } from '../linking'
+import { type InvitationHoldReason, invitationHoldReason } from '../linking'
 import { getMemberAuthorization } from '../roles'
 import type { SignIn } from '../sign-in'
 import { sendInvitationEmail as defaultSendInvitationEmail } from './email'
@@ -60,11 +60,14 @@ export const hasUsableInvitation = async (database: QueryableDatabase, email: st
   return Boolean(row && isUsableInvitation(row, isClaimedDomain(await getOrgDomainForEmail(database, recipient))))
 }
 
-/** How someone joined while their invitation was pending, when it wasn't by its email code. */
+/** How someone joined while their invitation was pending: by its email code (`invitation`), or another way. */
 export type JoinedVia = {
   kind: (typeof membershipSourceKinds)[number]
   identityConnectionId: string | null
 }
+
+/** Who the invitation's events name as acting: the person signing in, or the SCIM connection that provisioned them. */
+export type InvitationEventActor = Pick<AuditEventInput, 'actor' | 'credentialId'>
 
 const findPendingInvitation = (adapter: AuthAdapter, email: string) =>
   adapter.findOne<InvitationRow>({
@@ -79,14 +82,14 @@ const findPendingInvitation = (adapter: AuthAdapter, email: string) =>
 /**
  * Accept a pending invitation for `userId`, inside the sign-in or SCIM transaction. The
  * status-guarded update makes it single use: when the row is no longer pending, it was consumed
- * elsewhere and this returns null. Returns the invitation id otherwise. `metadata` adds to the
- * `invitation.accepted` event, such as the way the person joined.
+ * elsewhere and this returns null. Returns the invitation id otherwise. Every path writes
+ * `invitation.accepted` in one shape: `via`, `userId` and `reviewed` in its metadata, and the
+ * connection the person came through, if any, in its `connectionId`.
  */
 const acceptPendingInvitation = async (
   adapter: AuthAdapter,
   row: InvitationRow,
-  userId: string,
-  metadata?: Record<string, unknown>,
+  { userId, via, audit }: { userId: string; via: JoinedVia; audit: InvitationEventActor },
 ): Promise<string | null> => {
   const accepted = await adapter.update<InvitationRow>({
     model: 'invitation',
@@ -102,9 +105,10 @@ const acceptPendingInvitation = async (
   await createAuditEvent(adapter, {
     action: 'invitation.accepted',
     outcome: 'success',
-    actor: { type: 'user', id: userId },
+    ...audit,
     target: { type: 'invitation', id: row.id },
-    ...(metadata && { metadata }),
+    connectionId: via.identityConnectionId,
+    metadata: { via: via.kind, userId, reviewed: false },
   })
   return row.id
 }
@@ -121,15 +125,19 @@ export const consumeInvitation = async (
   if (!row || !isUsableInvitation(row, isClaimedDomain(await findOrgDomainForEmail(adapter, normalizeEmail(email))))) {
     return null
   }
-  return acceptPendingInvitation(adapter, row, userId)
+  return acceptPendingInvitation(adapter, row, {
+    userId,
+    via: { kind: 'invitation', identityConnectionId: null },
+    audit: { actor: { type: 'user', id: userId } },
+  })
 }
 
 /**
  * Settle the pending, unexpired invitation of someone who just joined another way (SSO, SCIM or
- * the bootstrap admin grant), in the same transaction. When that way vouches for the address as
- * the link rules would (`trusted`), the invitation applies at once, as an email-code sign-in would
- * apply it. Otherwise it waits in the review queue as `in_review`, naming who joined and how, until
- * an admin applies or dismisses it.
+ * the bootstrap admin grant), in the same transaction. When the way they came vouches for the
+ * address (`holdReason` is null, see `invitationHoldReason`), the invitation applies at once, as an
+ * email-code sign-in would apply it. Otherwise it waits in the review queue as `in_review`, naming
+ * who joined, how, and why it waits, until an admin applies or dismisses it.
  */
 export const settlePendingInvitation = async (
   adapter: AuthAdapter,
@@ -138,18 +146,25 @@ export const settlePendingInvitation = async (
     email,
     membershipId,
     via,
-    trusted,
-  }: { userId: string; email: string; membershipId: string; via: JoinedVia; trusted: boolean },
+    holdReason,
+    audit,
+  }: {
+    userId: string
+    email: string
+    membershipId: string
+    via: JoinedVia
+    holdReason: InvitationHoldReason | null
+    audit: InvitationEventActor
+  },
 ) => {
   const row = await findPendingInvitation(adapter, email)
   if (!row || row.expiresAt <= new Date()) {
     return
   }
-  const joined = { via: via.kind, connectionId: via.identityConnectionId }
-  if (trusted) {
-    const accepted = await acceptPendingInvitation(adapter, row, userId, joined)
+  if (!holdReason) {
+    const accepted = await acceptPendingInvitation(adapter, row, { userId, via, audit })
     if (accepted) {
-      await applyInvitation(adapter, accepted, { membershipId, userId })
+      await applyInvitation(adapter, accepted, { membershipId, userId, audit })
     }
     return
   }
@@ -164,25 +179,25 @@ export const settlePendingInvitation = async (
       joinedUserId: userId,
       joinedVia: via.kind,
       joinedConnectionId: via.identityConnectionId,
+      heldReason: holdReason,
     },
   })
   if (held) {
     await createAuditEvent(adapter, {
       action: 'invitation.held_for_review',
       outcome: 'success',
-      actor: { type: 'user', id: userId },
+      ...audit,
       target: { type: 'invitation', id: row.id },
       connectionId: via.identityConnectionId,
-      metadata: { ...joined, userId },
+      metadata: { via: via.kind, userId, heldReason: holdReason },
     })
   }
 }
 
 /**
  * Settle a pending invitation for someone an SSO sign-in just admitted, by the link rules of its
- * connection. Without SCIM, the email links unless the provider denied it was verified
- * (`ssoEmailMayLink`) or another connection claims its domain. With SCIM, email never links: only
- * a domain this connection claims vouches for it. An email-code sign-in has its own rule.
+ * connection (`invitationHoldReason`). Only an SSO sign-in settles here: an email-code sign-in has
+ * its own rule, so a bootstrap admin who signs in by email code leaves their invitation pending.
  */
 export const settleInvitationAtSignIn = async (
   adapter: AuthAdapter,
@@ -193,29 +208,31 @@ export const settleInvitationAtSignIn = async (
   if (!ssoConnection) {
     return
   }
-  const trusted = ssoConnection.requiresScimRecord
-    ? await isDomainClaimedByConnection(adapter, user.email, ssoConnection.id)
-    : ssoEmailMayLink(idpDeniedEmailVerified) &&
-      !(await isDomainClaimedByAnotherConnection(adapter, user.email, ssoConnection.id))
   await settlePendingInvitation(adapter, {
     userId: user.id,
     email: user.email,
     membershipId,
     via: { kind, identityConnectionId: ssoConnection.id },
-    trusted,
+    holdReason: await invitationHoldReason(adapter, {
+      email: user.email,
+      identityConnectionId: ssoConnection.id,
+      scim: ssoConnection.requiresScimRecord,
+      idpDeniedEmailVerified,
+    }),
+    audit: { actor: { type: 'user', id: user.id } },
   })
 }
 
 /**
  * Give a member admitted by an invitation what it carried: its local groups (a group
  * deleted since is gone from the list), and its name when the user has none yet. Each grant is
- * audited as the member's own, naming the invitation. Runs in the sign-in transaction, right after
- * the membership is created.
+ * audited as `audit` acting (the person, or the SCIM connection that provisioned them), naming the
+ * invitation. Runs in the sign-in or SCIM transaction, right after the membership is created.
  */
 export const applyInvitation = async (
   adapter: AuthAdapter,
   invitationId: string,
-  { membershipId, userId }: { membershipId: string; userId: string },
+  { membershipId, userId, audit }: { membershipId: string; userId: string; audit: InvitationEventActor },
 ) => {
   const orgId = getCurrentOrganizationId()
   const row = await adapter.findOne<{ name: string | null; invitedBy: string | null }>({
@@ -225,7 +242,6 @@ export const applyInvitation = async (
   if (!row) {
     return
   }
-  const actor = { type: 'user', id: userId } as const
   const groups = await adapter.findMany<{ localGroupId: string }>({
     model: 'invitationLocalGroup',
     where: [{ field: 'invitationId', value: invitationId }],
@@ -238,7 +254,7 @@ export const applyInvitation = async (
     await createAuditEvent(adapter, {
       action: 'local_group.member_added',
       outcome: 'success',
-      actor,
+      ...audit,
       target: { type: 'local_group', id: localGroupId },
       metadata: { userId, invitationId },
     })
@@ -394,7 +410,8 @@ export const createInvitation = async (
 
 /**
  * Revoke a pending invitation, or dismiss one waiting in review: its grants never apply, and the
- * member who joined stays as they are. One route serves both, so Dismiss is a revoke.
+ * member who joined stays as they are. One route serves both, so Dismiss is a revoke. It is one
+ * status-guarded update, so it never wins over an Apply that got there first.
  */
 export const revokeInvitation = async (
   database: typeof DbType,
@@ -420,7 +437,7 @@ export const revokeInvitation = async (
       outcome: 'success',
       actor: { type: 'user', id: revokedBy },
       target: { type: 'invitation', id: row.id },
-      ...(row.joinedUserId && { metadata: { reason: 'dismissed_review' } }),
+      ...(row.joinedUserId && { connectionId: row.joinedConnectionId, metadata: { reason: 'dismissed_review' } }),
     })
   })
 
@@ -441,8 +458,8 @@ export const applyReviewedInvitation = async (
     throw new AdmissionError('INVITATION_NOT_FOUND')
   }
   // Read before the transaction: the adapter's reads would wait on it under PGlite.
-  const joined = row.joinedUserId && (await getMemberAuthorization({ adapter, database }, row.joinedUserId))
-  if (!row.joinedUserId || !joined || !joined.access.allowed) {
+  const joined = row.joinedUserId ? await getMemberAuthorization({ adapter, database }, row.joinedUserId) : null
+  if (!row.joinedUserId || !joined?.access.allowed) {
     throw new AdmissionError('INVITATION_MEMBER_UNAVAILABLE')
   }
   const userId = row.joinedUserId
@@ -455,10 +472,11 @@ export const applyReviewedInvitation = async (
     if (!accepted) {
       throw new AdmissionError('INVITATION_NOT_FOUND')
     }
+    // A block that landed since the access check stops it too.
     const [membership] = await tx
       .select({ id: orgMembership.id })
       .from(orgMembership)
-      .where(and(eq(orgMembership.orgId, orgId), eq(orgMembership.userId, userId)))
+      .where(and(eq(orgMembership.orgId, orgId), eq(orgMembership.userId, userId), isNull(orgMembership.blockedAt)))
     if (!membership) {
       throw new AdmissionError('INVITATION_MEMBER_UNAVAILABLE')
     }

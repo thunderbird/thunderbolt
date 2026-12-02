@@ -131,7 +131,11 @@ const admitByRule = async (adapter: AuthAdapter, signIn: SignIn) => {
     if (admission) {
       const membership = await createMembership(adapter, signIn.user.id, admission)
       await (admission.kind === 'invitation' && admission.ref
-        ? applyInvitation(adapter, admission.ref, { membershipId: membership.id, userId: signIn.user.id })
+        ? applyInvitation(adapter, admission.ref, {
+            membershipId: membership.id,
+            userId: signIn.user.id,
+            audit: { actor: { type: 'user', id: signIn.user.id } },
+          })
         : settleInvitationAtSignIn(adapter, signIn, membership.id, admission.kind))
       return membership
     }

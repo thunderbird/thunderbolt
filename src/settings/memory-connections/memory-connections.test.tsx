@@ -3,30 +3,47 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { cleanup, fireEvent, screen } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll, expect, mock, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, test } from 'bun:test'
 import type { ReactNode } from 'react'
 import { CreateItemProvider, useCreateItem } from '@/components/create-item/context'
 import { createMcpServer } from '@/dal'
-import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
+import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
-import { MCPProvider, type MCPClient } from '@/lib/mcp-provider'
+import { mcpServersTable } from '@/db/tables'
+import { useMcpSync } from '@/hooks/use-mcp-sync'
+import { bindMcpClientEndpoint, getDialedMcpClients } from '@/lib/mcp-client-identity'
+import { MCPProvider, useMCP, type MCPClient } from '@/lib/mcp-provider'
+import { getSelectedMemoryConnectionId } from '@/memory/access'
 import { renderWithReactivity, waitForElement } from '@/test-utils/powersync-reactivity-test'
 import { MemoryConnections } from './memory-connections'
 import { HttpClientProvider } from '@/contexts'
 import { createMockHttpClient } from '@/test-utils/http-client'
 
 beforeAll(setupTestDatabase)
+beforeEach(resetTestDatabase)
 afterAll(teardownTestDatabase)
 afterEach(cleanup)
 
 const noConnection = (): Promise<MCPClient> => new Promise(() => {})
-const Wrapper = ({ children }: { children: ReactNode }) => (
-  <CreateItemProvider>
-    <HttpClientProvider httpClient={createMockHttpClient()}>
-      <MCPProvider createClient={noConnection}>{children}</MCPProvider>
-    </HttpClientProvider>
-  </CreateItemProvider>
-)
+const wrapperFor =
+  (createClient: (serverId: string) => Promise<MCPClient>) =>
+  ({ children }: { children: ReactNode }) => (
+    <CreateItemProvider>
+      <HttpClientProvider httpClient={createMockHttpClient()}>
+        <MCPProvider createClient={createClient}>{children}</MCPProvider>
+      </HttpClientProvider>
+    </CreateItemProvider>
+  )
+const Wrapper = wrapperFor(noConnection)
+const builtinMemory = { content: '', isLoading: false, onView: () => {}, onEdit: () => {} }
+const McpSync = () => {
+  useMcpSync()
+  return null
+}
+const LiveCount = () => {
+  const { servers } = useMCP()
+  return <p>{servers.filter((server) => server.isConnected).length} live clients</p>
+}
 const Selection = () => {
   const { request } = useCreateItem()
   return <output aria-label="Selected connection">{JSON.stringify(request)}</output>
@@ -68,7 +85,7 @@ test('lists shared MCP records alongside built-in and allows choosing or managin
   expect(screen.getByText('Not connected')).toBeVisible()
   expect(screen.getByRole('radio', { name: 'Built-in' })).toBeChecked()
   fireEvent.click(screen.getByRole('radio', { name: 'Shared work notes' }))
-  expect(select).toHaveBeenCalledWith('mcp:memory-one')
+  expect(select).toHaveBeenCalledWith('mcp:https://mcp.supermemory.ai/mcp')
   expect(screen.queryByRole('button', { name: 'Manage Mem0' })).toBeNull()
   expect(screen.getByText('Shared work notes').closest('label')?.querySelector('img')?.getAttribute('src')).toContain(
     'supermemory',
@@ -82,4 +99,92 @@ test('lists shared MCP records alongside built-in and allows choosing or managin
   expect(add).toHaveAttribute('title', 'Add connection')
   fireEvent.click(add)
   expect(screen.getByLabelText('Selected connection')).toHaveTextContent('"memoryOnly":true')
+})
+
+test('shows one card per address with the connection the chat uses for it', async () => {
+  const url = 'https://api.hindsight.vectorize.io/mcp/work-notes/'
+  const unsetUrl = 'https://api.hindsight.vectorize.io/mcp/unset/'
+  await getDb()
+    .insert(mcpServersTable)
+    .values([
+      {
+        id: 'older',
+        name: 'Older notes',
+        url: url.replace(/\/$/, ''),
+        type: 'http',
+        enabled: 1,
+        createdAt: '2026-12-01 10:00:00',
+      },
+      { id: 'newer', name: 'Newer notes', url, type: 'http', enabled: 1, createdAt: '2026-12-01 11:00:00' },
+      { id: 'unset', name: 'Unset notes', url: unsetUrl, type: 'http', enabled: null },
+    ])
+  // The older client still talks to the address it had before an edit; the provider keeps the first binding.
+  const older: MCPClient = { tools: async () => ({}), close: () => {} }
+  bindMcpClientEndpoint(older, 'https://api.hindsight.vectorize.io/mcp/pre-edit/')
+  const newer: MCPClient = { tools: async () => ({}), close: () => {} }
+  renderWithReactivity(
+    <>
+      <McpSync />
+      <LiveCount />
+      <MemoryConnections selectedProvider={`mcp:${url}`} onSelect={() => {}} builtinMemory={builtinMemory} />
+      <Selection />
+    </>,
+    {
+      tables: ['mcp_servers'],
+      wrapper: wrapperFor(async (serverId) => (serverId === 'older' ? older : newer)),
+    },
+  )
+  // Both clients are live, so the card no longer depends on which one connected first.
+  expect(await waitForElement(() => screen.queryByText('2 live clients'))).not.toBeNull()
+  expect(screen.getAllByRole('radio')).toHaveLength(3)
+  expect(screen.getByRole('radio', { name: 'Newer notes' })).toBeChecked()
+  expect(screen.queryByText('Older notes')).toBeNull()
+  expect(screen.getByText('Unset notes').closest('label')).toHaveTextContent('Disabled')
+  expect(screen.getAllByRole('status')).toEqual([screen.getByLabelText('Selected connection')])
+  fireEvent.click(screen.getByRole('button', { name: 'Manage Newer notes' }))
+  expect(screen.getByLabelText('Selected connection')).toHaveTextContent('"mcpServerId":"newer"')
+  const live = getDialedMcpClients([
+    { id: 'older', url: url.replace(/\/$/, ''), client: older },
+    { id: 'newer', url, client: newer },
+  ])
+  expect(await getSelectedMemoryConnectionId(getDb(), `mcp:${url}`, live)).toBe('newer')
+})
+
+test('reports a provider chosen on another device that has no connection here', async () => {
+  await createMcpServer(getDb(), {
+    id: 'other-bank',
+    name: 'Other bank',
+    url: 'https://api.hindsight.vectorize.io/mcp/other-bank/',
+    type: 'http',
+    enabled: 1,
+  })
+  renderWithReactivity(
+    <MemoryConnections
+      selectedProvider="mcp:https://api.hindsight.vectorize.io/mcp/work-notes/"
+      onSelect={() => {}}
+      builtinMemory={builtinMemory}
+    />,
+    { tables: ['mcp_servers'], wrapper: Wrapper },
+  )
+  await waitForElement(() => screen.queryByText('Other bank'))
+  expect(screen.getByRole('radio', { name: 'Other bank' })).not.toBeChecked()
+  expect(screen.getByRole('radio', { name: 'Built-in' })).not.toBeChecked()
+  expect(screen.getByRole('status')).toHaveTextContent(
+    'The selected provider is not connected on this device. Add it with + to use memory here.',
+  )
+})
+
+test('shows a connection saved without the trailing slash as the selected provider', async () => {
+  await createMcpServer(getDb(), { id: 'mem0', name: 'Mem0', url: 'https://mcp.mem0.ai/mcp', type: 'http', enabled: 1 })
+  renderWithReactivity(
+    <MemoryConnections
+      selectedProvider="mcp:https://mcp.mem0.ai/mcp/"
+      onSelect={() => {}}
+      builtinMemory={builtinMemory}
+    />,
+    { tables: ['mcp_servers'], wrapper: Wrapper },
+  )
+  await waitForElement(() => screen.queryByText('Mem0'))
+  expect(screen.getByRole('radio', { name: 'Mem0' })).toBeChecked()
+  expect(screen.queryByText(/not connected on this device/)).toBeNull()
 })

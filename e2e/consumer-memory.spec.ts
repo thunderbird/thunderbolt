@@ -496,6 +496,34 @@ test('one memory provider stays selected across reloads while its built-in previ
   await expect(builtIn).toBeChecked()
   await expect(external).not.toBeChecked()
   await expect(memoryDocument).toHaveCount(0)
+  // Another device picked Supermemory, and this one also holds Mem0 under the trailing-slash spelling.
+  await importBackup(page, {
+    format: 'thunderbolt-export',
+    schemaVersion: 1,
+    exportedAt: new Date().toISOString(),
+    user: { id: 'memory-provider-fixture', email: null },
+    tables: {
+      mcp_servers: [
+        {
+          id: crypto.randomUUID(),
+          name: 'QA Mem0 duplicate',
+          type: 'http',
+          url: 'https://mcp.mem0.ai/mcp/',
+          enabled: 0,
+          // Older than the Mem0 row imported above, so its card replaces that one.
+          createdAt: '2000-01-01 00:00:00',
+        },
+      ],
+      settings: [{ key: 'memory_provider', value: 'mcp:https://mcp.supermemory.ai/mcp' }],
+    },
+  })
+  await page.goto('/settings/memory')
+  await expect(page.getByRole('region', { name: 'Memory provider', exact: true }).getByRole('status')).toHaveText(
+    'The selected provider is not connected on this device. Add it with + to use memory here.',
+  )
+  await expect(group.getByRole('radio', { checked: true })).toHaveCount(0)
+  await expect(group.getByRole('radio')).toHaveCount(2)
+  await expect(group.getByRole('radio', { name: 'QA Mem0 duplicate', exact: true })).toBeVisible()
   expect(errors).toEqual([])
 })
 

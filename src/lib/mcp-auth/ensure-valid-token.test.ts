@@ -15,7 +15,8 @@ import type { OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js'
 import { eq } from 'drizzle-orm'
 import type { RemoteCallback } from 'drizzle-orm/sqlite-proxy'
-import { getMcpServerCredentials, setMcpServerCredentials } from '@/dal/mcp-secrets'
+import { getMcpServerCredentials, getMcpServerCredentialsFor, setMcpServerCredentials } from '@/dal/mcp-secrets'
+import { memoryMcpProviders, memoryMcpServerUrl } from '@/memory/providers'
 import { getDb } from '@/db/database'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { mcpServersTable } from '@/db/tables'
@@ -255,6 +256,45 @@ describe('ensureValidMcpOAuthToken', () => {
       }
     },
   )
+
+  const mem0Url = memoryMcpServerUrl(memoryMcpProviders.find(({ id }) => id === 'mem0')!)
+  const bankUrl = memoryMcpServerUrl(memoryMcpProviders.find(({ id }) => id === 'hindsight')!, 'work-notes')
+  it.each([
+    [mem0Url, 'https://mcp.mem0.ai/', 'https://mcp.mem0.ai/'],
+    [bankUrl, 'https://api.hindsight.vectorize.io/mcp', 'https://api.hindsight.vectorize.io/mcp'],
+    [bankUrl, undefined, 'https://api.hindsight.vectorize.io/mcp/work-notes/'],
+  ])('refreshes and stores a token for the memory address %s (pinned audience %s)', async (url, resource, sent) => {
+    await getDb().insert(mcpServersTable).values({ id: serverId, name: 'Memory', type: 'http', url, enabled: 1 })
+    await setMcpServerCredentials(getDb(), serverId, {
+      type: 'oauth',
+      approvedUrl: url,
+      access_token: 'stale',
+      refresh_token: 'old-refresh',
+      expires_at: 1,
+      issuer,
+      tokenEndpoint,
+      clientId: 'client-1',
+      resource,
+    })
+    const bodies: URLSearchParams[] = []
+    const fetchFn: FetchLike = async (_url, init) => {
+      bodies.push(new URLSearchParams(String(init?.body)))
+      return Response.json({
+        access_token: 'refreshed',
+        token_type: 'Bearer',
+        refresh_token: 'rotated',
+        expires_in: 3600,
+      })
+    }
+    expect(await ensureValidMcpOAuthToken(getDb(), serverId, url, fetchFn)).toBe('refreshed')
+    expect(bodies.map((body) => body.get('resource'))).toEqual([sent])
+    expect(await getMcpServerCredentialsFor(getDb(), serverId, url)).toMatchObject({
+      approvedUrl: url,
+      access_token: 'refreshed',
+      refresh_token: 'rotated',
+    })
+    expect(await ensureValidMcpOAuthToken(getDb(), serverId, url, neverCalledFetch)).toBe('refreshed')
+  })
 
   it('stores a refresh response without expires_in as non-expiring (no refresh storm)', async () => {
     await seedServer()

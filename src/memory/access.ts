@@ -3,13 +3,34 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { and, eq, isNull } from 'drizzle-orm'
+import { getRemoteMcpServers } from '@/dal/mcp-servers'
 import { getSettings } from '@/dal/settings'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { chatThreadsTable, mcpServersTable } from '@/db/tables'
 import { getMemoryMcpProvider } from './providers'
-import { memoryProviderForServer } from './selection'
+import { isSelectedMemoryProvider, pickMemoryConnection, sameMemoryAddress, toMemoryConnections } from './selection'
 
 export type MemoryProviderTarget = { id: string; url: string }
+
+/**
+ * The id of the local connection that serves the selected provider address in this request, or undefined when the
+ * selection is Built-in or this device has no connection with that address. `liveClients` pairs each connection that
+ * has a live client with the address that client dialed, so a client opened before a URL edit does not count.
+ */
+export const getSelectedMemoryConnectionId = async (
+  db: AnyDrizzleDatabase,
+  selection: string,
+  liveClients: readonly MemoryProviderTarget[],
+): Promise<string | undefined> => {
+  if (!selection.startsWith('mcp:')) {
+    return undefined
+  }
+  const url = selection.slice('mcp:'.length)
+  // The same rows the picker lists, so both rank the same duplicates.
+  const servers = await getRemoteMcpServers(db)
+  const rows = servers.flatMap((row) => (row.url && sameMemoryAddress(row.url, url) ? [{ ...row, url: row.url }] : []))
+  return pickMemoryConnection(toMemoryConnections(rows, liveClients))?.id
+}
 
 /** Saved memory belongs to existing chats with current user consent. */
 export const canUseSavedMemory = async (
@@ -24,7 +45,7 @@ export const canUseSavedMemory = async (
     memory_enabled: false,
     memory_provider: 'builtin',
   })
-  if (!memoryEnabled || memoryProvider !== (provider ? memoryProviderForServer(provider.id) : 'builtin')) {
+  if (!memoryEnabled || !isSelectedMemoryProvider(memoryProvider, provider?.url)) {
     return false
   }
   if (provider) {

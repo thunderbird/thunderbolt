@@ -7,7 +7,7 @@ import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { getIdentitySignal } from '@/lib/identity-lifetime'
 import { createSessionHistoryBudget, sessionHistoryLimits, utf8Bytes } from '@/session-history/limits'
 import { canUseSavedMemory, type MemoryProviderTarget } from './access'
-import { memoryProviderForServer } from './selection'
+import { isSelectedMemoryProvider } from './selection'
 
 export type MemoryMcpAccess = {
   isAllowed: (provider?: MemoryProviderTarget) => Promise<boolean>
@@ -17,11 +17,15 @@ export type MemoryMcpAccess = {
 const isAsyncIterable = (value: unknown): value is AsyncIterable<unknown> =>
   typeof value === 'object' && value !== null && Symbol.asyncIterator in value
 
-/** Apply one thread's live memory policy to every capability of a memory MCP server. */
+/**
+ * Apply one thread's live memory policy to every capability of a memory MCP server. `connectionId` is the one
+ * connection picked for the selected address (see `getSelectedMemoryConnectionId`), so a duplicate never adds tools.
+ */
 export const createMemoryMcpAccess = (
   db: AnyDrizzleDatabase,
   currentThreadId: string | undefined,
   providerSelection: string,
+  connectionId?: string,
 ): MemoryMcpAccess => {
   const identity = getIdentitySignal()
   const withinBudget = createSessionHistoryBudget()
@@ -35,7 +39,8 @@ export const createMemoryMcpAccess = (
   }
   const isAllowed = async (provider?: MemoryProviderTarget) =>
     // A live selection change can narrow this request, never mix two providers in one context.
-    providerSelection === (provider ? memoryProviderForServer(provider.id) : 'builtin') &&
+    isSelectedMemoryProvider(providerSelection, provider?.url) &&
+    (!provider || provider.id === connectionId) &&
     !identity.aborted &&
     (await canUseSavedMemory(db, currentThreadId, provider))
   const assertAllowed = async (provider: MemoryProviderTarget, signal?: AbortSignal) => {

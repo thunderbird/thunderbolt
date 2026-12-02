@@ -6,10 +6,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { setupTestDatabase, resetTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { updateSettings } from '@/dal/settings'
-import { memoryProviderForServer } from '@/memory/selection'
+import { memoryProviderForUrl } from '@/memory/selection'
 import { getDb } from '@/db/database'
 import { chatThreadsTable, mcpServersTable } from '@/db/tables'
-import { canUseSavedMemory } from './access'
+import { canUseSavedMemory, getSelectedMemoryConnectionId } from './access'
 
 beforeAll(setupTestDatabase)
 beforeEach(resetTestDatabase)
@@ -56,7 +56,7 @@ describe('saved memory access', () => {
     await updateSettings(db, { memory_enabled: true })
     expect(await canUseSavedMemory(db, 'public')).toBe(true)
     expect(await canUseSavedMemory(db, 'public', provider)).toBe(false)
-    await updateSettings(db, { memory_provider: memoryProviderForServer(provider.id) })
+    await updateSettings(db, { memory_provider: memoryProviderForUrl(provider.url) })
     expect(await canUseSavedMemory(db, 'public')).toBe(false)
     expect(await canUseSavedMemory(db, 'public', provider)).toBe(true)
     for (const patch of [{ enabled: 0 }, { enabled: 1, deletedAt: '2026-11-11' }]) {
@@ -64,7 +64,7 @@ describe('saved memory access', () => {
       expect(await canUseSavedMemory(db, 'public', provider)).toBe(false)
       expect(await canUseSavedMemory(db, 'public')).toBe(false)
     }
-    for (const selection of ['missing-id', '']) {
+    for (const selection of ['missing-id', '', `mcp:${provider.id}`]) {
       await updateSettings(db, { memory_provider: selection })
       expect(await canUseSavedMemory(db, 'public')).toBe(false)
       expect(await canUseSavedMemory(db, 'public', provider)).toBe(false)
@@ -76,7 +76,7 @@ describe('saved memory access', () => {
     const provider = { id: 'memory-connection', url: 'https://mcp.mem0.ai/mcp' }
     await db.insert(chatThreadsTable).values({ id: 'public', isEncrypted: 0 })
     await db.insert(mcpServersTable).values({ ...provider, name: 'Memory', enabled: 1 })
-    await updateSettings(db, { memory_enabled: true, memory_provider: memoryProviderForServer(provider.id) })
+    await updateSettings(db, { memory_enabled: true, memory_provider: memoryProviderForUrl(provider.url) })
     await db
       .update(mcpServersTable)
       .set({ url: 'https://mcp.supermemory.ai/mcp' })
@@ -95,11 +95,71 @@ describe('saved memory access', () => {
     await updateSettings(db, { memory_enabled: true, memory_provider: 'builtin' })
     expect(await canUseSavedMemory(db, 'public')).toBe(true)
     expect(await canUseSavedMemory(db, 'public', provider)).toBe(false)
-    await updateSettings(db, { memory_provider: memoryProviderForServer(provider.id) })
+    await updateSettings(db, { memory_provider: memoryProviderForUrl(provider.url) })
     expect(await canUseSavedMemory(db, 'public')).toBe(false)
     expect(await canUseSavedMemory(db, 'public', provider)).toBe(true)
     await updateSettings(db, { memory_provider: 'raw-connection-id' })
     expect(await canUseSavedMemory(db, 'public')).toBe(false)
     expect(await canUseSavedMemory(db, 'public', { ...provider, id: 'raw-connection-id' })).toBe(false)
+  })
+
+  it('picks one local connection for the selected address and none when this device lacks it', async () => {
+    const db = getDb()
+    const url = 'https://api.hindsight.vectorize.io/mcp/work-notes/'
+    await db.insert(mcpServersTable).values([
+      { id: 'newer', name: 'Newer', url, enabled: 1, createdAt: '2026-12-01 11:00:00' },
+      { id: 'oldest', name: 'Oldest', url, enabled: 1, createdAt: '2026-12-01 10:00:00' },
+      { id: 'removed', name: 'Removed', url, enabled: 1, createdAt: '2026-12-01 09:00:00', deletedAt: '2026-12-01' },
+      // The picker lists only remote transports, so the chat must not rank this row either.
+      { id: 'local', name: 'Local', url, type: 'stdio', enabled: 1, createdAt: '2026-12-01 07:00:00' },
+      { id: 'other-bank', name: 'Other', url: `${url}x/`, enabled: 1, createdAt: '2026-12-01 08:00:00' },
+    ])
+    const pick = (selection: string, live: string[] = []) =>
+      getSelectedMemoryConnectionId(
+        db,
+        selection,
+        live.map((id) => ({ id, url })),
+      )
+    expect(await pick(memoryProviderForUrl(url))).toBe('oldest')
+    expect(await pick(memoryProviderForUrl(url), ['newer', 'removed', 'local'])).toBe('newer')
+    expect(await pick(memoryProviderForUrl(url), ['newer', 'oldest'])).toBe('oldest')
+    // A client still bound to the address it dialed before an edit is not live for the new one.
+    const live = [
+      { id: 'oldest', url: `${url}x/` },
+      { id: 'newer', url },
+    ]
+    expect(await getSelectedMemoryConnectionId(db, memoryProviderForUrl(url), live)).toBe('newer')
+    expect(await pick(memoryProviderForUrl('https://mcp.mem0.ai/mcp/'), ['newer'])).toBeUndefined()
+    expect(await pick('builtin', ['newer'])).toBeUndefined()
+  })
+
+  it('matches a connection saved with or without the trailing slash of the selected address', async () => {
+    const db = getDb()
+    await db.insert(mcpServersTable).values({ id: 'mem0', name: 'Mem0', url: 'https://mcp.mem0.ai/mcp', enabled: 1 })
+    const live = [{ id: 'mem0', url: 'https://mcp.mem0.ai/mcp' }]
+    expect(await getSelectedMemoryConnectionId(db, 'mcp:https://mcp.mem0.ai/mcp/', live)).toBe('mem0')
+    expect(await getSelectedMemoryConnectionId(db, 'mcp:https://mcp.mem0.ai/other/', live)).toBeUndefined()
+
+    await updateSettings(db, { memory_enabled: true, memory_provider: 'mcp:https://mcp.mem0.ai/mcp/' })
+    await db.insert(chatThreadsTable).values({ id: 'slash-thread', isEncrypted: 0 })
+    expect(await canUseSavedMemory(db, 'slash-thread', live[0])).toBe(true)
+    await updateSettings(db, { memory_provider: 'mcp:https://mcp.mem0.ai/other/' })
+    expect(await canUseSavedMemory(db, 'slash-thread', live[0])).toBe(false)
+    await updateSettings(db, { memory_provider: 'builtin/' })
+    expect(await canUseSavedMemory(db, 'slash-thread')).toBe(false)
+  })
+
+  it('does not count a client dialed at another spelling of the address as connected', async () => {
+    const db = getDb()
+    await db.insert(mcpServersTable).values([
+      { id: 'older', name: 'Older', url: 'https://mcp.mem0.ai/mcp/', enabled: 1, createdAt: '2026-12-01 10:00:00' },
+      { id: 'newer', name: 'Newer', url: 'https://mcp.mem0.ai/mcp/', enabled: 1, createdAt: '2026-12-01 11:00:00' },
+    ])
+    // The older client was opened before its row gained the slash.
+    const live = [
+      { id: 'older', url: 'https://mcp.mem0.ai/mcp' },
+      { id: 'newer', url: 'https://mcp.mem0.ai/mcp/' },
+    ]
+    expect(await getSelectedMemoryConnectionId(db, 'mcp:https://mcp.mem0.ai/mcp/', live)).toBe('newer')
   })
 })

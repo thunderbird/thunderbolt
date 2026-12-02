@@ -228,7 +228,9 @@ describe('Memory settings document', () => {
     expect(screen.queryByRole('document')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Compact' })).toBeNull()
     expect(screen.getByRole('status')).toHaveTextContent('Connect and enable this provider')
-    expect((await getSettings(getDb(), { memory_provider: 'builtin' })).memoryProvider).toBe('mcp:external-memory')
+    expect((await getSettings(getDb(), { memory_provider: 'builtin' })).memoryProvider).toBe(
+      'mcp:https://mcp.mem0.ai/mcp',
+    )
     fireEvent.click(screen.getByRole('switch', { name: 'Saved memories' }))
     await flush()
     expect(screen.getByRole('radio', { name: 'My Mem0' })).toBeDisabled()
@@ -251,7 +253,7 @@ describe('Memory settings document', () => {
     await enableMemory()
     await startEditing()
     fireEvent.change(editor(), { target: { value: 'Unsaved local draft' } })
-    await updateSettings(getDb(), { memory_provider: 'mcp:external-selected-on-another-device' })
+    await updateSettings(getDb(), { memory_provider: 'mcp:https://api.getzep.com/mcp' })
     triggerChange(['settings'])
     await flush()
     expect(editor()).toHaveValue('Unsaved local draft')
@@ -272,7 +274,9 @@ describe('Memory settings document', () => {
     await flush()
     expect(screen.getByRole('radio', { name: 'Built-in' })).not.toBeChecked()
     expect(screen.queryByRole('document')).toBeNull()
-    expect(screen.getByRole('status')).toHaveTextContent('Selected provider is unavailable')
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'The selected provider is not connected on this device. Add it with + to use memory here.',
+    )
     expect((await getSettings(getDb(), { memory_provider: 'builtin' })).memoryProvider).toBe('removed-provider')
   })
 

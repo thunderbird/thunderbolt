@@ -1,0 +1,393 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+import { type Auth, createAuth } from '@/auth/auth'
+import { createBetterAuthPlugin } from '@/auth/elysia-plugin'
+import * as settingsModule from '@/config/settings'
+import type { db as DbType } from '@/db/client'
+import {
+  auditEvent,
+  groupRoleMapping,
+  invitation,
+  localGroup,
+  localGroupMember,
+  memberRoleGrant,
+  orgDomain,
+  orgMembership,
+  user,
+} from '@/db/schema'
+import { getSharedIsolatedTestDb } from '@/test-utils/db'
+import { createFakeOidcIdps, type FakeOidcIdps, fakeOidcClientId } from '@/test-utils/fake-oidc'
+import { grantTestAdminRole, insertTestUsers } from '@/test-utils/identity'
+import { createPostgresTestDb, postgresTestUrl } from '@/test-utils/postgres'
+import { createScimClient, keycloakUser, type ScimClient, uniqueSuffix } from '@/test-utils/scim'
+import { createTestSettings } from '@/test-utils/settings'
+import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test'
+import { and, eq } from 'drizzle-orm'
+import { Elysia } from 'elysia'
+import { getCurrentOrganizationId } from '../current-organization'
+import { getMemberAuthorization } from '../roles'
+import { createScimConnection } from '../scim/connections'
+import { createSsoConnection } from '../sso-connections'
+import { applyReviewedInvitation, createInvitation, revokeInvitation } from './invitations'
+
+/*
+ * A pending invitation for someone who joins another way than its email code: by SSO, by SCIM or
+ * by the bootstrap admin grant. It applies at once when that way vouches for the address as the
+ * link rules would, and waits for an admin's review otherwise.
+ */
+
+const databases = [
+  {
+    name: 'PGlite',
+    skip: false,
+    open: async () => ({ db: (await getSharedIsolatedTestDb()).db, close: async () => {} }),
+  },
+  { name: 'Postgres', skip: !postgresTestUrl, open: createPostgresTestDb },
+]
+
+describe.each(databases)('a pending invitation when its person joins another way, on $name', ({ skip, open }) => {
+  if (skip) {
+    it.skip('needs TEST_POSTGRES_URL', () => {})
+    return
+  }
+  const orgId = getCurrentOrganizationId()
+  const runSuffix = uniqueSuffix()
+  const realms = ['plain', 'other', 'scimmed']
+  const issuerOf = (realm: string) => `https://${realm}-${runSuffix}.idp.test`
+  const bootstrapDomain = `boot-${runSuffix}.test`
+  const bootstrapHeld = `boot-held-${runSuffix}@elsewhere.test`
+  const bootstrapClaimed = `boot@${bootstrapDomain}`
+  let db: typeof DbType
+  let close: () => Promise<void>
+  let auth: Auth
+  let app: { handle: (request: Request) => Promise<Response> }
+  let idps: FakeOidcIdps
+  let settingsSpy: ReturnType<typeof spyOn>
+  let adminId: string
+  type Connection = { id: string; providerId: string; issuer: string }
+  let plain: Connection
+  let other: Connection
+  let scimmed: Connection & { scim: ScimClient }
+
+  const newConnection = async (realm: string): Promise<Connection> => {
+    const providerId = `${realm}-${runSuffix}`
+    const issuer = issuerOf(realm)
+    const id = await createSsoConnection(db, {
+      name: `${realm} ${runSuffix}`,
+      providerId,
+      protocol: { oidc: { issuer, clientId: fakeOidcClientId, clientSecret: `${realm}-secret` } },
+      matchClaim: 'sub',
+    })
+    return { id, providerId, issuer }
+  }
+
+  beforeAll(async () => {
+    ;({ db, close } = await open())
+    settingsSpy = spyOn(settingsModule, 'getSettings').mockReturnValue(
+      createTestSettings({
+        logLevel: 'ERROR',
+        posthogHost: '',
+        authMode: 'oidc',
+        oidcIssuer: 'https://env.idp.test',
+        oidcClientId: fakeOidcClientId,
+        oidcClientSecret: 'env-secret',
+        bootstrapAdminEmails: `${bootstrapHeld},${bootstrapClaimed}`,
+      }),
+    )
+    idps = await createFakeOidcIdps(realms.map(issuerOf))
+    await idps.withIdps(async () => {
+      auth = createAuth(db)
+      const elysia = new Elysia({ prefix: '/v1' }).use(createBetterAuthPlugin(db).plugin)
+      app = { handle: (request) => elysia.handle(request) }
+    })
+    adminId = `settle-admin-${runSuffix}`
+    await insertTestUsers(db, { id: adminId, name: 'Admin', email: `${adminId}@example.com`, emailVerified: true })
+    await grantTestAdminRole(db, adminId)
+    plain = await newConnection('plain')
+    other = await newConnection('other')
+    const scimSide = await newConnection('scimmed')
+    const { token } = await createScimConnection(auth, { actorId: adminId, identityConnectionId: scimSide.id })
+    scimmed = { ...scimSide, scim: createScimClient(app.handle, token) }
+  })
+
+  afterAll(async () => {
+    settingsSpy.mockRestore()
+    await close()
+  })
+
+  /** An invitation giving admin and a group, from the admin; overridden, so a claimed domain takes it too. */
+  const inviteAdmin = async (email: string) => {
+    const groupId = `group-${uniqueSuffix()}`
+    await db.insert(localGroup).values({ id: groupId, orgId, name: `Engineering ${groupId}` })
+    const row = await createInvitation(
+      db,
+      {
+        email,
+        invitedBy: adminId,
+        locale: 'en',
+        role: 'admin',
+        name: 'Invited Name',
+        localGroupIds: [groupId],
+        idpOverride: true,
+      },
+      async () => {},
+    )
+    return { invitationId: row.id, groupId }
+  }
+
+  const claimDomain = async (domain: string, connectionId: string) => {
+    await db.insert(orgDomain).values({
+      id: crypto.randomUUID(),
+      orgId,
+      domain,
+      verificationToken: 't',
+      verifiedAt: new Date(),
+      claimedByConnectionId: connectionId,
+    })
+  }
+
+  const signIn = (connection: Connection, email: string, claims?: Record<string, unknown>) =>
+    idps.signIn(app, { providerId: connection.providerId, issuer: connection.issuer, subject: email, email, claims })
+
+  const provision = (email: string) =>
+    scimmed.scim.call('POST', '/Users', { body: keycloakUser(email, email, crypto.randomUUID()) })
+
+  const userIdOf = async (email: string) =>
+    (await db.select({ id: user.id }).from(user).where(eq(user.email, email)))[0]!.id
+
+  const invitationOf = async (invitationId: string) =>
+    (await db.select().from(invitation).where(eq(invitation.id, invitationId)))[0]
+
+  const rolesOf = async (userId: string) =>
+    [...(await getMemberAuthorization({ adapter: (await auth.$context).adapter, database: db }, userId)).roles].sort()
+
+  const groupIdsOf = async (userId: string) =>
+    (
+      await db
+        .select({ id: localGroupMember.localGroupId })
+        .from(localGroupMember)
+        .innerJoin(orgMembership, eq(orgMembership.id, localGroupMember.membershipId))
+        .where(eq(orgMembership.userId, userId))
+    ).map((row) => row.id)
+
+  const eventOf = async (action: string, invitationId: string) =>
+    (
+      await db
+        .select()
+        .from(auditEvent)
+        .where(
+          and(
+            eq(auditEvent.action, action as typeof auditEvent.$inferSelect.action),
+            eq(auditEvent.targetId, invitationId),
+          ),
+        )
+    )[0]
+
+  it('applies at once on an SSO sign-in through a connection without SCIM, with a verified email', async () => {
+    const email = `ada-${uniqueSuffix()}@plain.test`
+    const { invitationId, groupId } = await inviteAdmin(email)
+
+    expect((await signIn(plain, email)).status).toBe(302)
+
+    const userId = await userIdOf(email)
+    expect(await rolesOf(userId)).toEqual(['admin', 'member'])
+    expect(await groupIdsOf(userId)).toEqual([groupId])
+    expect(await invitationOf(invitationId)).toMatchObject({ status: 'accepted', acceptedByUserId: userId })
+    expect((await eventOf('invitation.accepted', invitationId))?.metadata).toEqual({
+      via: 'sso',
+      connectionId: plain.id,
+    })
+  })
+
+  it('treats a missing email_verified as verified, as linking does', async () => {
+    const email = `grace-${uniqueSuffix()}@plain.test`
+    const { invitationId } = await inviteAdmin(email)
+
+    expect((await signIn(plain, email, {})).status).toBe(302)
+
+    expect((await invitationOf(invitationId)).status).toBe('accepted')
+  })
+
+  it('holds for review when the provider says the email is unverified, and an admin applies it', async () => {
+    const email = `ken-${uniqueSuffix()}@plain.test`
+    const { invitationId, groupId } = await inviteAdmin(email)
+
+    expect((await signIn(plain, email, { email_verified: false })).status).toBe(302)
+
+    const userId = await userIdOf(email)
+    expect(await rolesOf(userId)).toEqual(['member'])
+    expect(await invitationOf(invitationId)).toMatchObject({
+      status: 'in_review',
+      acceptedByUserId: null,
+      joinedUserId: userId,
+      joinedVia: 'sso',
+      joinedConnectionId: plain.id,
+    })
+    expect(await eventOf('invitation.held_for_review', invitationId)).toMatchObject({
+      actorId: userId,
+      connectionId: plain.id,
+      metadata: { via: 'sso', connectionId: plain.id, userId },
+    })
+    // Review doesn't expire: the person has already joined.
+    await db
+      .update(invitation)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(invitation.id, invitationId))
+
+    await applyReviewedInvitation(
+      { adapter: (await auth.$context).adapter, database: db },
+      { invitationId, actorId: adminId },
+    )
+
+    expect(await rolesOf(userId)).toEqual(['admin', 'member'])
+    expect(await groupIdsOf(userId)).toEqual([groupId])
+    expect(await invitationOf(invitationId)).toMatchObject({ status: 'accepted', acceptedByUserId: userId })
+    expect(await eventOf('invitation.accepted', invitationId)).toMatchObject({
+      actorId: adminId,
+      metadata: { via: 'sso', userId, reviewed: true },
+    })
+    const [grant] = await db
+      .select()
+      .from(memberRoleGrant)
+      .innerJoin(orgMembership, eq(orgMembership.id, memberRoleGrant.membershipId))
+      .where(eq(orgMembership.userId, userId))
+    expect(grant.member_role_grant.grantedBy).toBe(adminId)
+    await expect(
+      applyReviewedInvitation(
+        { adapter: (await auth.$context).adapter, database: db },
+        { invitationId, actorId: adminId },
+      ),
+    ).rejects.toMatchObject({ code: 'INVITATION_NOT_FOUND' })
+  })
+
+  it('holds for review when another connection claims the domain', async () => {
+    const domain = `claimed-${uniqueSuffix()}.test`
+    await claimDomain(domain, other.id)
+    const email = `lin@${domain}`
+    const { invitationId } = await inviteAdmin(email)
+
+    expect((await signIn(plain, email)).status).toBe(302)
+
+    expect((await invitationOf(invitationId)).status).toBe('in_review')
+  })
+
+  it('applies at once on a SCIM create when the connection claims the domain, and holds it otherwise', async () => {
+    const domain = `scim-${uniqueSuffix()}.test`
+    await claimDomain(domain, scimmed.id)
+    const claimed = `ada@${domain}`
+    const unclaimed = `ada-${uniqueSuffix()}@elsewhere.test`
+    const claimedInvitation = await inviteAdmin(claimed)
+    const unclaimedInvitation = await inviteAdmin(unclaimed)
+
+    expect((await provision(claimed)).status).toBe(201)
+    expect((await provision(unclaimed)).status).toBe(201)
+
+    expect(await rolesOf(await userIdOf(claimed))).toEqual(['admin', 'member'])
+    expect((await eventOf('invitation.accepted', claimedInvitation.invitationId))?.metadata).toEqual({
+      via: 'scim',
+      connectionId: scimmed.id,
+    })
+    expect(await invitationOf(unclaimedInvitation.invitationId)).toMatchObject({
+      status: 'in_review',
+      joinedUserId: await userIdOf(unclaimed),
+      joinedVia: 'scim',
+      joinedConnectionId: scimmed.id,
+    })
+    expect(await rolesOf(await userIdOf(unclaimed))).toEqual(['member'])
+  })
+
+  it('checks the inviter on the automatic path too', async () => {
+    const email = `nina-${uniqueSuffix()}@plain.test`
+    const formerAdmin = `former-${uniqueSuffix()}`
+    await insertTestUsers(db, { id: formerAdmin, name: 'Former', email: `${formerAdmin}@example.com` })
+    await grantTestAdminRole(db, formerAdmin)
+    const row = await createInvitation(
+      db,
+      { email, invitedBy: formerAdmin, locale: 'en', role: 'admin' },
+      async () => {},
+    )
+    const [membership] = await db.select().from(orgMembership).where(eq(orgMembership.userId, formerAdmin))
+    await db.delete(memberRoleGrant).where(eq(memberRoleGrant.membershipId, membership.id))
+
+    expect((await signIn(plain, email)).status).toBe(302)
+
+    expect(await rolesOf(await userIdOf(email))).toEqual(['member'])
+    expect((await eventOf('invitation.accepted', row.id))?.metadata).toEqual({
+      via: 'sso',
+      connectionId: plain.id,
+      invitedBy: formerAdmin,
+      roleSkipped: 'inviter_not_admin',
+      skippedLocalGroupIds: [],
+    })
+  })
+
+  it('leaves an expired invitation alone', async () => {
+    const email = `old-${uniqueSuffix()}@plain.test`
+    const { invitationId } = await inviteAdmin(email)
+    await db
+      .update(invitation)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(invitation.id, invitationId))
+
+    expect((await signIn(plain, email)).status).toBe(302)
+
+    expect((await invitationOf(invitationId)).status).toBe('pending')
+    expect(await rolesOf(await userIdOf(email))).toEqual(['member'])
+  })
+
+  it('refuses to apply once the member has no access, and dismisses it as a revoke', async () => {
+    const email = `ida-${uniqueSuffix()}@plain.test`
+    const { invitationId } = await inviteAdmin(email)
+    await signIn(plain, email, { email_verified: false })
+    const userId = await userIdOf(email)
+    await db.update(orgMembership).set({ blockedAt: new Date() }).where(eq(orgMembership.userId, userId))
+
+    await expect(
+      applyReviewedInvitation(
+        { adapter: (await auth.$context).adapter, database: db },
+        { invitationId, actorId: adminId },
+      ),
+    ).rejects.toMatchObject({ code: 'INVITATION_MEMBER_UNAVAILABLE' })
+    expect((await invitationOf(invitationId)).status).toBe('in_review')
+
+    await revokeInvitation(db, { invitationId, revokedBy: adminId })
+
+    expect(await invitationOf(invitationId)).toMatchObject({ status: 'revoked', revokedBy: adminId })
+    expect(await eventOf('invitation.revoked', invitationId)).toMatchObject({
+      actorId: adminId,
+      metadata: { reason: 'dismissed_review' },
+    })
+  })
+
+  it("follows the sign-in's own path for a member only the bootstrap admin grant admitted", async () => {
+    // A connection with SCIM admits nobody by SSO alone, so the bootstrap grant is what admits them.
+    await claimDomain(bootstrapDomain, scimmed.id)
+    const held = await inviteAdmin(bootstrapHeld)
+    const applied = await inviteAdmin(bootstrapClaimed)
+
+    expect((await signIn(scimmed, bootstrapHeld)).status).toBe(302)
+    expect((await signIn(scimmed, bootstrapClaimed)).status).toBe(302)
+
+    expect(await invitationOf(held.invitationId)).toMatchObject({ status: 'in_review', joinedVia: 'bootstrap' })
+    expect(await invitationOf(applied.invitationId)).toMatchObject({ status: 'accepted' })
+    expect(await groupIdsOf(await userIdOf(bootstrapClaimed))).toEqual([applied.groupId])
+    expect((await eventOf('invitation.accepted', applied.invitationId))?.metadata).toEqual({
+      via: 'bootstrap',
+      connectionId: scimmed.id,
+    })
+  })
+
+  it('applies a group mapped to admin as the role does, by the same rule', async () => {
+    const email = `omar-${uniqueSuffix()}@plain.test`
+    const groupId = `admins-${uniqueSuffix()}`
+    await db.insert(localGroup).values({ id: groupId, orgId, name: `Admins ${groupId}` })
+    await db.insert(groupRoleMapping).values({ id: crypto.randomUUID(), orgId, localGroupId: groupId, role: 'admin' })
+    await createInvitation(db, { email, invitedBy: adminId, locale: 'en', localGroupIds: [groupId] }, async () => {})
+
+    expect((await signIn(plain, email)).status).toBe(302)
+
+    expect(await rolesOf(await userIdOf(email))).toEqual(['admin', 'member'])
+  })
+})

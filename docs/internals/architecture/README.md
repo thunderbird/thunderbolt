@@ -220,6 +220,8 @@ Both run the transformer in a worker and end with decrypted data in local SQLite
 ### Agents, models and tools
 
 - [System Prompt, Tools and Citations](prompt-and-tools.md): what a model sees, and the `[N]` citation contract.
+- [Memory and Session Recall](memory-and-session-recall.md): the account-wide memory document, its tools and limits, and search over earlier chats.
+- [External Memory Providers](memory-providers.md): MCP memory services in place of the built-in document, and how devices agree on one.
 - [Skills](skills.md): instruction rows, `/slug` tokens, catalog vs body.
 - [HTML Artifacts](artifacts.md): model-authored HTML, sandboxed and verified.
 - [MCP Connections](mcp-connections.md): data model, three transports, OAuth, silent breakage.

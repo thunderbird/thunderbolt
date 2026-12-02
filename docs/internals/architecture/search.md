@@ -47,8 +47,8 @@ One table rather than one per entity lets the palette rank a chat against a skil
 in a single `ORDER BY`. Weights are positional over _every_ column, so the leading no-op `1.0`s in
 `bm25(search_index, 1.0, 1.0, 1.0, 10.0, 1.0)` are the `UNINDEXED` ones. That expression and the
 zero-based `body` index are pinned together in
-[`src/search/search-sql.ts`](../../../src/search/search-sql.ts) for two independent callers: change the
-schema without moving both and search silently misranks.
+[`src/search/search-sql.ts`](../../../src/search/search-sql.ts) for three independent callers (the palette, `search_project_chats` and session recall): change
+the schema without moving all three and search silently misranks.
 
 ### How rows get in
 
@@ -159,8 +159,8 @@ hence the empty SQL `snippet()` markers.
 is mounted app-wide inside the `SidebarProvider`
 ([`src/layout.tsx:57`](../../../src/layout.tsx#L57)) so the "Toggle sidebar" command can call the real
 `useSidebar()`. The chat sidebar's search button
-([`src/layout/sidebar/chat-actions.tsx:27`](../../../src/layout/sidebar/chat-actions.tsx#L27), wired in
-[`src/layout/sidebar/index.tsx:35`](../../../src/layout/sidebar/index.tsx#L35)) is the only other
+([`src/layout/sidebar/sidebar-header-actions.tsx`](../../../src/layout/sidebar/sidebar-header-actions.tsx), wired in
+[`src/layout/sidebar/index.tsx:170`](../../../src/layout/sidebar/index.tsx#L170)) is the only other
 opener. There is no feature flag.
 
 ### Why the chunk is preloaded by hand
@@ -169,7 +169,7 @@ The chunk is loaded imperatively and held in state rather than through `React.la
 with the root starting the same import at boot
 ([`src/app.tsx:309`](../../../src/app.tsx#L309)). `lazy` starts its factory on first render, so it
 suspends even when the module is already in memory, and the boundary's reveal throttle withheld the
-dialog for ~300ms after the promise had resolved (THU-846). Resolving it ourselves makes the first
+dialog for ~300ms after the promise had resolved. Resolving it ourselves makes the first
 `Cmd+K` a state toggle. The preload lives in the root because the provider sits behind the
 `sidebar_state` settings gate.
 
@@ -208,7 +208,19 @@ threads (see [projects.md](projects.md#cross-chat-search-is-keyword-only)). It s
 since PowerSync's `useQuery` binds positionally while this path uses Drizzle `sql` templates. Its
 snippets skip the truncation ellipses, which the model has no use for.
 
-**Anything that changes the FTS schema has to be checked against both call sites.**
+## The third consumer: session recall
+
+`searchSessions`
+([`src/session-history/tools.ts`](../../../src/session-history/tools.ts)) backs the `search_sessions`
+tool, registered while Reference earlier chats is on in place of `search_project_chats`. It queries
+the same index over every chat except the current one, matching both `chat` (title) and `message`
+rows, and joins `chat_threads` and `chat_messages` so a stale entry for a deleted chat or message
+never comes back. It reuses `planSearchQuery`, `toLikePattern` and `bm25Sql`, and builds its own typed
+Drizzle select, because a raw `db.all()` returns objects through PowerSync but tuples through the sqlite-proxy driver. `read_session` then reads the chat's
+messages from their tables, not from the index. See
+[memory and session recall](memory-and-session-recall.md#session-retrieval-and-evaluation).
+
+**Anything that changes the FTS schema has to be checked against all three call sites.**
 
 ## Tests
 

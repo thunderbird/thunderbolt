@@ -23,6 +23,12 @@ describe('mcpConnectionErrorMessage', () => {
     expect(reasonFor(transportError(403), false)).toBe('The server refused the connection.')
   })
 
+  it('never names a credential on a proxied 401, where the member holds none', () => {
+    expect(reasonFor(transportError(401), true)).toBe(
+      "The connection wasn't authorized. If this keeps happening, ask your administrator.",
+    )
+  })
+
   it('reads the status from a numeric status property', () => {
     expect(reasonFor(Object.assign(new Error('SSE error'), { status: 404 }), false)).toBe(
       'Nothing answered at this URL. Check the address.',

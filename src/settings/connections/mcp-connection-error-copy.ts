@@ -25,8 +25,9 @@ const httpStatusOf = (error: Error): number | null => {
  * Why an MCP server connection failed, in translated copy, or null when the error doesn't say.
  * The raw transport text stays in the console. An org server with a key goes through the backend
  * proxy (`viaProxy`), which answers 403 when the organization turned the server off, removed it, or
- * took the member's access. The proxy also passes the server's own statuses through, so a proxied 403
- * may come from the server. A keyless org server connects directly, so its statuses are the server's.
+ * took the member's access, and 401 when the session is gone. The proxy also passes the server's own
+ * statuses through, so a proxied 401 or 403 may come from the server; the member holds no key there
+ * either way. A keyless org server connects directly, so its statuses are the server's.
  */
 export const mcpConnectionErrorMessage = (error: Error, viaOrgProxy: boolean): MessageDescriptor | null => {
   const status = httpStatusOf(error)
@@ -36,7 +37,9 @@ export const mcpConnectionErrorMessage = (error: Error, viaOrgProxy: boolean): M
       : msg`The server refused the connection.`
   }
   if (status === 401) {
-    return msg`The server rejected the credential.`
+    return viaOrgProxy
+      ? msg`The connection wasn't authorized. If this keeps happening, ask your administrator.`
+      : msg`The server rejected the credential.`
   }
   if (status === 404) {
     return msg`Nothing answered at this URL. Check the address.`

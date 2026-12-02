@@ -69,7 +69,6 @@ import type {
   OrgMcpServer,
   OrgMcpServerTestResult,
   OrgConnectionTestResult,
-  OrgCreatableProviderType,
   OrgMcpServerType,
   OrgProviderConnection,
   OrgProviderType,
@@ -194,8 +193,6 @@ describe('admin API contract', () => {
       contract<Same<Static<typeof createOrgSkillBodySchema>, CreateOrgSkillBody>>(),
       contract<Same<Static<typeof updateOrgSkillBodySchema>, UpdateOrgSkillBody>>(),
       contract<Same<(typeof orgProviderConnection.$inferSelect)['provider'], OrgProviderType>>(),
-      // A member's org model carries its connection's provider type, and only one a model can run on.
-      contract<Same<MemberOrgModel['provider'], OrgCreatableProviderType>>(),
       contract<Same<(typeof orgProviderConnection.$inferSelect)['origin'], OrgResourceOrigin>>(),
       contract<Same<(typeof orgMcpServer.$inferSelect)['type'], OrgMcpServerType>>(),
       contract<

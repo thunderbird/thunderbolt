@@ -345,8 +345,11 @@ export type Invitation = {
   /** The name the person gets on acceptance when they have none. */
   name: string | null
   role: InvitationRole
-  /** The local groups accepting adds them to. A group deleted since is gone from the list. */
-  groups: { id: string; name: string }[]
+  /**
+   * The local groups accepting adds them to, with the roles each maps to: one mapped to admin
+   * makes them admin as `role` does. A group deleted since is gone from the list.
+   */
+  groups: { id: string; name: string; roles: string[] }[]
   status: InvitationStatus
   expiresAt: Timestamp
   idpOverride: boolean

@@ -807,6 +807,9 @@ describe('admin API', () => {
           await call('POST', '/v1/admin/role-mappings', { localGroupId: group.id, role: 'admin' }),
         )
         await call('POST', `/v1/admin/groups/${group.id}/members`, { userId: member })
+        const invited = await json<{ id: string }>(
+          await call('POST', '/v1/admin/invitations', { email: 'invitee@example.org', groupIds: [group.id] }),
+        )
         await harness.db.insert(orgAgent).values({ id: 'agent-1', orgId, name: 'Agent', url: 'wss://agent.test' })
         await harness.db.insert(orgResourceGrant).values({
           id: crypto.randomUUID(),
@@ -830,7 +833,13 @@ describe('admin API', () => {
         expect(await events('local_group.deleted')).toMatchObject([
           {
             targetId: group.id,
-            metadata: { name: 'Admins', memberCount: 1, roles: ['admin'], orgAgentGrants: ['agent-1'] },
+            metadata: {
+              name: 'Admins',
+              memberCount: 1,
+              roles: ['admin'],
+              orgAgentGrants: ['agent-1'],
+              pendingInvitationIds: [invited.id],
+            },
           },
         ])
         expect(await json(await call('GET', `/v1/admin/members/${member}`))).toMatchObject({ roles: [] })
@@ -1039,8 +1048,8 @@ describe('admin API', () => {
           name: 'Ada Lovelace',
           role: 'admin',
           groups: [
-            { id: 'design', name: 'Design' },
-            { id: 'eng', name: 'Engineering' },
+            { id: 'design', name: 'Design', roles: [] },
+            { id: 'eng', name: 'Engineering', roles: [] },
           ],
         }
         expect(await response.json()).toMatchObject({ email: 'ada@example.org', ...carried })

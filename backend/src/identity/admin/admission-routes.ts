@@ -15,10 +15,11 @@ import {
   unclaimOrgDomain,
   verifyOrgDomain,
 } from '../domains'
-import { createInvitation, revokeInvitation } from '../invitations/invitations'
+import { createInvitation, maxInvitationGroups, revokeInvitation } from '../invitations/invitations'
+import { memberRole } from '../roles'
 import { getDomain, listDomains, listInvitations, toInvitationViews } from './admission'
 import { defaultAdminPageSize, pageQuery } from './pagination'
-import { auditRefusals, timestampCursor } from './route-helpers'
+import { assignableRoleSchema, auditRefusals, timestampCursor } from './route-helpers'
 
 const id = t.String({ maxLength: 255 })
 const domainParams = t.Object({ domainId: id })
@@ -58,7 +59,7 @@ export const createAdmissionAdminRoutes = (auth: Auth, database: typeof DbType) 
           // The email goes out in the inviting admin's language.
           locale: resolveEmailLocale(request.headers.get('X-App-Language')),
           name: body.name,
-          role: body.role === 'admin' ? body.role : undefined,
+          role: body.role === memberRole ? undefined : body.role,
           localGroupIds: body.groupIds,
         })
         const [view] = await toInvitationViews(database, [created])
@@ -69,8 +70,8 @@ export const createAdmissionAdminRoutes = (auth: Auth, database: typeof DbType) 
           email: t.String({ format: 'email', maxLength: 320 }),
           idpOverride: t.Optional(t.Boolean()),
           name: t.Optional(t.String({ maxLength: 200 })),
-          role: t.Optional(t.Union([t.Literal('member'), t.Literal('admin')])),
-          groupIds: t.Optional(t.Array(id, { maxItems: 100 })),
+          role: t.Optional(t.Union([t.Literal(memberRole), assignableRoleSchema])),
+          groupIds: t.Optional(t.Array(id, { maxItems: maxInvitationGroups })),
         }),
       },
     )

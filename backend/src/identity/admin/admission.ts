@@ -3,7 +3,14 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { QueryableDatabase } from '@/db/client'
-import { identityConnection, invitation, invitationLocalGroup, localGroup, orgDomain } from '@/db/schema'
+import {
+  groupRoleMapping,
+  identityConnection,
+  invitation,
+  invitationLocalGroup,
+  localGroup,
+  orgDomain,
+} from '@/db/schema'
 import { and, asc, desc, eq, gt, ilike, inArray, lte, or } from 'drizzle-orm'
 import { getCurrentOrganizationId } from '../current-organization'
 import { type DomainCheckError, verificationRecordName, verificationRecordValue } from '../domains'
@@ -18,7 +25,8 @@ export type InvitationView = {
   email: string
   name: string | null
   role: typeof memberRole | typeof adminRole
-  groups: { id: string; name: string }[]
+  /** With the roles each maps to: a group mapped to admin grants it as the role does. */
+  groups: { id: string; name: string; roles: string[] }[]
   status: InvitationStatus
   expiresAt: Date
   idpOverride: boolean
@@ -45,12 +53,30 @@ export const toInvitationViews = async (
             ),
           )
           .orderBy(asc(localGroup.name), asc(localGroup.id))
+  const mappings =
+    groups.length === 0
+      ? []
+      : await database
+          .select({ groupId: groupRoleMapping.localGroupId, role: groupRoleMapping.role })
+          .from(groupRoleMapping)
+          .where(
+            inArray(
+              groupRoleMapping.localGroupId,
+              groups.map((group) => group.id),
+            ),
+          )
   return rows.map((row) => ({
     id: row.id,
     email: row.email,
     name: row.name,
     role: row.proposedRole === adminRole ? adminRole : memberRole,
-    groups: groups.filter((group) => group.invitationId === row.id).map(({ id, name }) => ({ id, name })),
+    groups: groups
+      .filter((group) => group.invitationId === row.id)
+      .map(({ id, name }) => ({
+        id,
+        name,
+        roles: mappings.filter((mapping) => mapping.groupId === id).map((mapping) => mapping.role),
+      })),
     status: row.status,
     expiresAt: row.expiresAt,
     idpOverride: row.idpOverride,

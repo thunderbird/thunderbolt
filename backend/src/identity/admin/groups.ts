@@ -6,6 +6,8 @@ import type { db as DbType, QueryableDatabase } from '@/db/client'
 import {
   groupRoleMapping,
   identityConnection,
+  invitation,
+  invitationLocalGroup,
   localGroup,
   localGroupMember,
   orgMembership,
@@ -36,7 +38,7 @@ export type LocalGroupView = {
   createdAt: Date
 }
 
-const groupNotFound = () => new APIError('NOT_FOUND', { message: 'Group not found', code: 'GROUP_NOT_FOUND' })
+export const groupNotFound = () => new APIError('NOT_FOUND', { message: 'Group not found', code: 'GROUP_NOT_FOUND' })
 
 /** A local group of the current org, or a 404 `GROUP_NOT_FOUND`. */
 export const findGroup = async (database: QueryableDatabase, groupId: string) => {
@@ -176,9 +178,10 @@ export const updateLocalGroup = async (
   })
 
 /**
- * Delete a local group; its members, role mappings and org agent grants go with it. Each mapping the
- * cascade removes gets its own `group_role_mapping.deleted`, so the log shows the roles its members
- * lost, and the group's event lists the agents it was granted.
+ * Delete a local group; its members, role mappings, org agent grants and place in pending
+ * invitations go with it. Each mapping the cascade removes gets its own `group_role_mapping.deleted`,
+ * so the log shows the roles its members lost, and the group's event lists the agents it was
+ * granted and the pending invitations that carried it.
  */
 export const deleteLocalGroup = async (
   database: typeof DbType,
@@ -193,6 +196,11 @@ export const deleteLocalGroup = async (
       .select({ resourceId: orgResourceGrant.resourceId })
       .from(orgResourceGrant)
       .where(and(eq(orgResourceGrant.localGroupId, groupId), eq(orgResourceGrant.resourceType, 'agent')))
+    const pendingInvitations = await tx
+      .select({ id: invitation.id })
+      .from(invitationLocalGroup)
+      .innerJoin(invitation, eq(invitation.id, invitationLocalGroup.invitationId))
+      .where(and(eq(invitationLocalGroup.localGroupId, groupId), eq(invitation.status, 'pending')))
     await tx.delete(localGroup).where(eq(localGroup.id, groupId))
     const actor = { type: 'user', id: actorId } as const
     for (const mapping of mappings) {
@@ -214,6 +222,7 @@ export const deleteLocalGroup = async (
         memberCount: group.memberCount,
         roles: group.roles,
         orgAgentGrants: agentGrants.map((grant) => grant.resourceId),
+        pendingInvitationIds: pendingInvitations.map((row) => row.id),
       },
     })
   })

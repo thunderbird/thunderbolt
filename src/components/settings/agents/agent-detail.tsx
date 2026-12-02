@@ -35,7 +35,7 @@ import { Switch } from '@/components/ui/switch'
 import { useDatabase } from '@/contexts'
 import { getAllMcpServers } from '@/dal'
 import type { UpdateAgentPatch } from '@/dal/agents'
-import { isDeploymentOrgAgent, isOrgAgent } from '@/dal/org-agents'
+import { isAdminOrgAgent, isDeploymentOrgAgent } from '@/dal/org-agents'
 import { cn } from '@/lib/utils'
 import { useLibrarySkills } from '@/skills/use-skills'
 import type { Agent } from '@/types/acp'
@@ -255,13 +255,13 @@ const BuiltInBody = () => {
 
 /** Who manages a read-only agent. An admin can switch a deployment pipeline off, so it isn't "always available". */
 const ManagedByLine = ({ agent }: { agent: Agent }) => {
-  if (!isOrgAgent(agent)) {
-    return <Trans>Managed by your deployment — always available, no setup needed.</Trans>
+  if (isAdminOrgAgent(agent)) {
+    return <Trans>Managed by your organization</Trans>
   }
   return isDeploymentOrgAgent(agent) ? (
     <Trans>Managed by your deployment</Trans>
   ) : (
-    <Trans>Managed by your organization</Trans>
+    <Trans>Managed by your deployment — always available, no setup needed.</Trans>
   )
 }
 

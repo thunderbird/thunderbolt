@@ -6,7 +6,7 @@ import { Trans } from '@lingui/react/macro'
 import type { ReactNode } from 'react'
 import type { Agent } from '@/types/acp'
 import { SettingsSectionLabel } from '@/components/settings/settings-list'
-import { isDeploymentOrgAgent, isOrgAgent } from '@/dal/org-agents'
+import { isAdminOrgAgent } from '@/dal/org-agents'
 import { canManageAgent } from './agent-permissions'
 import { AgentRow } from './agent-row'
 
@@ -24,8 +24,13 @@ type AgentListProps = {
   yourAgentsExtra?: ReactNode
 }
 
-/** Whether `agent` is one an org admin registered, rather than one the deployment provides. */
-const isAdminOrgAgent = (agent: Agent) => isOrgAgent(agent) && !isDeploymentOrgAgent(agent)
+/** One labeled group of agent rows. */
+const AgentSection = ({ testId, label, children }: { testId: string; label: ReactNode; children: ReactNode }) => (
+  <section className="flex flex-col gap-2" data-testid={testId}>
+    <SettingsSectionLabel>{label}</SettingsSectionLabel>
+    <div className="flex flex-col gap-4">{children}</div>
+  </section>
+)
 
 /**
  * The agents list: read-only rows that each open a slide-in detail panel.
@@ -45,7 +50,7 @@ export const AgentList = ({
   yourAgentsExtra,
 }: AgentListProps) => {
   const yourAgents = agents.filter((a) => a.type === 'built-in' || a.isSystem !== 1)
-  const organizationAgents = agents.filter((a) => a.type !== 'built-in' && isAdminOrgAgent(a))
+  const organizationAgents = agents.filter(isAdminOrgAgent)
   const systemAgents = agents.filter((a) => a.type !== 'built-in' && a.isSystem === 1 && !isAdminOrgAgent(a))
   const hasYourAgents = yourAgents.length > 0 || Boolean(yourAgentsExtra)
   const showSections =
@@ -82,31 +87,20 @@ export const AgentList = ({
   return (
     <div className="flex flex-col gap-6" data-testid="agent-list">
       {hasYourAgents && (
-        <section className="flex flex-col gap-2" data-testid="agent-section-yours">
-          <SettingsSectionLabel>
-            <Trans>Your agents</Trans>
-          </SettingsSectionLabel>
-          <div className="flex flex-col gap-4">
-            {rows(yourAgents)}
-            {yourAgentsExtra}
-          </div>
-        </section>
+        <AgentSection testId="agent-section-yours" label={<Trans>Your agents</Trans>}>
+          {rows(yourAgents)}
+          {yourAgentsExtra}
+        </AgentSection>
       )}
       {organizationAgents.length > 0 && (
-        <section className="flex flex-col gap-2" data-testid="agent-section-organization">
-          <SettingsSectionLabel>
-            <Trans>Organization agents</Trans>
-          </SettingsSectionLabel>
-          <div className="flex flex-col gap-4">{rows(organizationAgents)}</div>
-        </section>
+        <AgentSection testId="agent-section-organization" label={<Trans>Organization agents</Trans>}>
+          {rows(organizationAgents)}
+        </AgentSection>
       )}
       {systemAgents.length > 0 && (
-        <section className="flex flex-col gap-2" data-testid="agent-section-system">
-          <SettingsSectionLabel>
-            <Trans>System agents</Trans>
-          </SettingsSectionLabel>
-          <div className="flex flex-col gap-4">{rows(systemAgents)}</div>
-        </section>
+        <AgentSection testId="agent-section-system" label={<Trans>System agents</Trans>}>
+          {rows(systemAgents)}
+        </AgentSection>
       )}
     </div>
   )

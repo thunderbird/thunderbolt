@@ -48,6 +48,10 @@ export const isOrgAgent = (agent: Pick<Agent, 'orgCategory'>) => agent.orgCatego
 export const isDeploymentOrgAgent = (agent: Pick<Agent, 'orgCategory' | 'orgOrigin' | 'type'>) =>
   isOrgAgent(agent) && (agent.orgOrigin ? agent.orgOrigin === 'deployment' : agent.type === 'managed-acp')
 
+/** Whether `agent` is an org agent an admin registered, rather than one the deployment ships. */
+export const isAdminOrgAgent = (agent: Pick<Agent, 'orgCategory' | 'orgOrigin' | 'type'>) =>
+  isOrgAgent(agent) && !isDeploymentOrgAgent(agent)
+
 /** Live hook for the member's org agents, in visual order. */
 export const useOrgAgents = (): Agent[] => {
   const db = useDatabase()

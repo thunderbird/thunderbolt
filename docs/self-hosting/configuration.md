@@ -326,7 +326,7 @@ Every key is optional; anything you leave out keeps the default look. The API re
 - `border-strong` is the firmer border on focused inputs.
 - `success` and `warning`, each with a `-foreground` partner.
 
-Setting `background` or `foreground` in a mode also derives the surfaces you don't set from them — cards, menus, the sidebar, hover fills, borders and secondary text — so a three-color theme stays coherent. Any token you set explicitly wins. Text on `brand` and `primary` switches between light and dark automatically for contrast unless you set its `-foreground`.
+When you set `background` or `foreground`, Thunderbolt uses those colors for cards, menus, the sidebar, hover fills, borders and secondary text unless you set their tokens explicitly. In that mode, detail panels use the derived card color, even if you override `card`. Text on `brand` and `primary` switches between light and dark automatically for contrast unless you set its `-foreground`.
 
 **Lengths** (`shadow-blur`, `shadow-spread`, `shadow-offset-x`, `shadow-offset-y`, `letter-spacing`) need a `px`, `rem` or `em` unit; only `0` may omit it.
 

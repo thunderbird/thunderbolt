@@ -157,17 +157,17 @@ hence the empty SQL `snippet()` markers.
 `SearchPaletteProvider` owns the `Cmd/Ctrl+K` listener
 ([`src/search/search-palette-context.tsx:44`](../../../src/search/search-palette-context.tsx#L44)) and
 is mounted app-wide inside the `SidebarProvider`
-([`src/layout.tsx:57`](../../../src/layout.tsx#L57)) so the "Toggle sidebar" command can call the real
-`useSidebar()`. The chat sidebar's search button
-([`src/layout/sidebar/sidebar-header-actions.tsx`](../../../src/layout/sidebar/sidebar-header-actions.tsx), wired in
-[`src/layout/sidebar/index.tsx:170`](../../../src/layout/sidebar/index.tsx#L170)) is the only other
-opener. There is no feature flag.
+([`src/layout.tsx:51`](../../../src/layout.tsx#L51)) so the "Toggle sidebar" command can call the real
+`useSidebar()`. The only other opener is the search button in both the chat and the Settings sidebar
+([`src/layout/sidebar/sidebar-header-actions.tsx`](../../../src/layout/sidebar/sidebar-header-actions.tsx)).
+[`src/layout/sidebar/index.tsx`](../../../src/layout/sidebar/index.tsx) passes `openSearchPalette` to
+both as `onSearchClick`. There is no feature flag.
 
 ### Why the chunk is preloaded by hand
 
 The chunk is loaded imperatively and held in state rather than through `React.lazy` + `Suspense`,
 with the root starting the same import at boot
-([`src/app.tsx:309`](../../../src/app.tsx#L309)). `lazy` starts its factory on first render, so it
+([`src/app.tsx:340`](../../../src/app.tsx#L340)). `lazy` starts its factory on first render, so it
 suspends even when the module is already in memory, and the boundary's reveal throttle withheld the
 dialog for ~300ms after the promise had resolved. Resolving it ourselves makes the first
 `Cmd+K` a state toggle. The preload lives in the root because the provider sits behind the

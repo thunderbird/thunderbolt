@@ -18,9 +18,9 @@ change on any send, so it stays out of the cacheable prefix; the fuller memory a
 guidance depends only on which tools exist and sits in the stable `# Tools` section. See
 [memory and session recall](memory-and-session-recall.md). Two engines consume the same `PromptParts`:
 
-| Engine                                     | Assembled by                                        | Shape                                                                                                                 |
-| ------------------------------------------ | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Legacy (`aiFetchStreamingResponse`)        | `assembleBuiltInModelInput` (`src/ai/prompt.ts:73`) | `system` = stable prompt + per-send notes, joined by blank lines                                                      |
+| Engine                                     | Assembled by                                        | Shape                                                                                                                                |
+| ------------------------------------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Legacy (`aiFetchStreamingResponse`)        | `assembleBuiltInModelInput` (`src/ai/prompt.ts:73`) | `system` = stable prompt + per-send notes, joined by blank lines                                                                     |
 | Pi harness (`src/acp/built-in-adapter.ts`) | `composeAppHarnessSystemPrompt` (`:473`)            | one string: stable prompt + client identity + environment block (tool-capable models only) + volatile date, memory and Mini App note |
 
 Why the split:
@@ -79,22 +79,22 @@ Anthropic model nothing is cached, because the hosted agent sends no cache contr
 
 ## Conditional fragments
 
-| Fragment                       | Included when                                                           | Source                                                |
-| ------------------------------ | ----------------------------------------------------------------------- | ----------------------------------------------------- |
-| `webToolsPrompt`               | `hasWebTools`: **both** `search` and `fetch_content` are in the toolset | `src/ai/fetch.ts:573`, `src/ai/prompts/web-tools.ts`  |
-| `profile.toolsOverride`        | The model's `ModelProfile` sets it                                      | `src/ai/prompt.ts:86`, `:155`                         |
-| `## Connected MCP Servers`     | `mergeMcpTools` merged at least one server's tools                      | `src/ai/fetch.ts:172`, `src/ai/prompt.ts:156`         |
-| Skill disclosure               | Any enabled skill is disclosed to this model                            | `shared/agent-core/skills.ts`, `src/ai/prompt.ts:114` |
-| `profile.linkPreviewsOverride` | The model's `ModelProfile` sets it                                      | `src/ai/prompt.ts:87`, `:163`                         |
-| `# Project`                    | The project has instructions, or `search_project_chats` was registered  | `buildProjectPromptSection` (`src/ai/fetch.ts:888`)   |
+| Fragment                       | Included when                                                                          | Source                                                                        |
+| ------------------------------ | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Web-tools guidance             | Always. The wording depends on whether `search` and `fetch_content` are in the toolset | `buildWebToolsPrompt` (`src/ai/prompts/web-tools.ts`), `src/ai/prompt.ts:146` |
+| `profile.toolsOverride`        | The model's `ModelProfile` sets it                                                     | `src/ai/prompt.ts:103`, `:166`                                                |
+| `## Connected MCP Servers`     | At least one MCP tool survives `mergeMcpTools` and the memory-provider check           | `mergeMcpTools` (`src/ai/fetch.ts`), `src/ai/prompt.ts:167`                   |
+| Skill disclosure               | Any enabled skill is disclosed to this model                                           | `shared/agent-core/skills.ts`, `src/ai/prompt.ts:122`, `:168`                 |
+| `profile.linkPreviewsOverride` | The model's `ModelProfile` sets it                                                     | `src/ai/prompt.ts:104`, `:174`                                                |
+| `# Project`                    | The project has instructions, or `search_project_chats` was registered                 | `buildProjectPromptSection` (`src/ai/fetch.ts:888`)                           |
 
-`hasWebTools` comes from the toolset, not a setting, so a session without the web tools is never
-told it has them. Skill disclosure has two shapes:
+`buildWebToolsPrompt` reads the toolset, not a setting. A session without `search` is told that
+built-in web search is unavailable and not to invent current facts or sources. Skill disclosure has two shapes:
 
 - **Tool-capable models:** `buildSkillListing` gives names, descriptions and a pointer to load full
   text via the `skill` tool.
 - **`toolUsage === 0` models:** `buildFallbackSkillDisclosure` inlines full instructions, since no
-  tool call can fetch them. `selectPromptSkillDefinitions` (`src/ai/fetch.ts:510`) narrows that to
+  tool call can fetch them. `selectPromptSkillDefinitions` (`src/ai/fetch.ts:672`) narrows that to
   widget-rendering skills so the prompt does not balloon.
 
 ## Per-send notes
@@ -115,18 +115,18 @@ or it silently disappears from one.
 status; `prepareAiRequestConfig` (`src/ai/fetch.ts:683`) adds the ones that depend on the send's
 own context, memory and session recall among them.
 
-| Tool(s)                               | Available when                                                                                         | Source                                                                            |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
-| `render_html`                         | Always (a core capability, not an integration)                                                         | [`src/artifacts/render-html-tool.ts`](../../../src/artifacts/render-html-tool.ts) |
-| `run_office_script`                   | Always, like `render_html`                                                                             | [`src/office/office-script-tool.ts`](../../../src/office/office-script-tool.ts)   |
-| `addTasks`, `getTasks`, `deleteTasks` | `experimental_feature_tasks` (default `false`)                                                         | `src/extensions/tasks/tools.ts`                                                   |
-| `search`, `fetch_content`             | `hasProAccess()` **and** `integrations_pro_is_enabled` (default `true`)                                | `src/integrations/thunderbolt-pro/tools.ts`                                       |
-| `google_*` (5 tools)                  | `integrationStatus.googleEnabled` (connected _and_ not switched off)                                   | `src/integrations/google/tools.ts:546`                                            |
-| `microsoft_*` (4 tools)               | `integrationStatus.microsoftEnabled`                                                                   | `src/integrations/microsoft/tools.ts:335`                                         |
-| `skill`                               | The model supports tools (`model.toolUsage !== 0`)                                                     | `addSkillTool` (`src/ai/fetch.ts:646`)                                            |
-| `read_memory`, `save_memory`          | The model supports tools, Saved memories (`memory_enabled`) is on, and Built-in is the memory provider | [`src/memory/tools.ts`](../../../src/memory/tools.ts)                             |
-| `search_sessions`, `read_session`     | The model supports tools and Reference earlier chats (`session_history_enabled`) is on                 | [`src/session-history/tools.ts`](../../../src/session-history/tools.ts)           |
-| `search_project_chats`                | The model supports tools, the project has sibling threads, and Reference earlier chats is off          | `src/projects/project-search-tool.ts`                                             |
+| Tool(s)                               | Available when                                                                                                                                       | Source                                                                            |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `render_html`                         | Always (a core capability, not an integration)                                                                                                       | [`src/artifacts/render-html-tool.ts`](../../../src/artifacts/render-html-tool.ts) |
+| `run_office_script`                   | Always, like `render_html`                                                                                                                           | [`src/office/office-script-tool.ts`](../../../src/office/office-script-tool.ts)   |
+| `addTasks`, `getTasks`, `deleteTasks` | `experimental_feature_tasks` (default `false`)                                                                                                       | `src/extensions/tasks/tools.ts`                                                   |
+| `search`, `fetch_content`             | `hasProAccess()` **and** `integrations_pro_is_enabled` (default `true`)                                                                              | `src/integrations/thunderbolt-pro/tools.ts`                                       |
+| `google_*` (5 tools)                  | `integrationStatus.googleEnabled` (connected _and_ not switched off)                                                                                 | `src/integrations/google/tools.ts:546`                                            |
+| `microsoft_*` (4 tools)               | `integrationStatus.microsoftEnabled`                                                                                                                 | `src/integrations/microsoft/tools.ts:335`                                         |
+| `skill`                               | The model supports tools (`model.toolUsage !== 0`)                                                                                                   | `addSkillTool` (`src/ai/fetch.ts:646`)                                            |
+| `read_memory`, `save_memory`          | The model supports tools, Saved memories (`memory_enabled`) is on, and Built-in is the memory provider                                               | [`src/memory/tools.ts`](../../../src/memory/tools.ts)                             |
+| `search_sessions`, `read_session`     | The model supports tools and Reference earlier chats (`session_history_enabled`) is on                                                               | [`src/session-history/tools.ts`](../../../src/session-history/tools.ts)           |
+| `search_project_chats`                | The model supports tools, the project has sibling threads, and Reference earlier chats is off                                                        | `src/projects/project-search-tool.ts`                                             |
 | `<prefix>_<tool>`                     | An enabled MCP server exposes it and discovery succeeded this send. A memory provider's tools also need Saved memories on and that provider selected | `mergeMcpTools` (`src/ai/fetch.ts:218`)                                           |
 
 - A `ToolConfig` (`src/types.ts:226`) carries `name`, `description`, `parameters` (Zod), a UI `verb`
@@ -306,8 +306,8 @@ link requires changing the others.
    source gets no number and the model is told to cite it by URL instead.
 2. **Disclosure.** Every numbered result carries `[Source N] (cite as [N])` (`withSourceReference`, `:26`).
    `# Output Format` fixes placement: inline, same line, once per source, never a footnote or
-   trailing list, never the model-native `【1】` (`src/ai/prompt.ts:165`). `webToolsPrompt` adds
-   that a selected subset must never be renumbered.
+   trailing list, never the model-native `【1】` (`src/ai/prompt.ts:176`). When `search` is
+   available, `buildWebToolsPrompt` adds that a selected subset must never be renumbered.
 3. **Persistence.** `createMessageMetadata` (`src/ai/message-metadata.ts:31`) snapshots the
    collector onto the message's `metadata.sources` each `finish-step`, so a reloaded conversation
    still resolves its citations. Each message stores only its own turn's sources.

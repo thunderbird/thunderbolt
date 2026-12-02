@@ -3,11 +3,12 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { and, eq, isNull } from 'drizzle-orm'
+import { getRemoteMcpServers } from '@/dal/mcp-servers'
 import { getSettings } from '@/dal/settings'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { chatThreadsTable, mcpServersTable } from '@/db/tables'
 import { getMemoryMcpProvider } from './providers'
-import { isSelectedMemoryProvider, pickMemoryConnection, sameMemoryAddress } from './selection'
+import { isSelectedMemoryProvider, pickMemoryConnection, sameMemoryAddress, toMemoryConnections } from './selection'
 
 export type MemoryProviderTarget = { id: string; url: string }
 
@@ -25,28 +26,10 @@ export const getSelectedMemoryConnectionId = async (
     return undefined
   }
   const url = selection.slice('mcp:'.length)
-  const servers = await db
-    .select({
-      id: mcpServersTable.id,
-      url: mcpServersTable.url,
-      enabled: mcpServersTable.enabled,
-      createdAt: mcpServersTable.createdAt,
-    })
-    .from(mcpServersTable)
-    .where(isNull(mcpServersTable.deletedAt))
-  const rows = servers.flatMap(({ url: rowUrl, ...row }) =>
-    rowUrl && sameMemoryAddress(rowUrl, url)
-      ? [
-          {
-            ...row,
-            enabled: row.enabled === 1,
-            // Exact: the execution recheck rejects a client dialed at any other spelling of the address.
-            connected: liveClients.some((live) => live.id === row.id && live.url === rowUrl),
-          },
-        ]
-      : [],
-  )
-  return pickMemoryConnection(rows)?.id
+  // The same rows the picker lists, so both rank the same duplicates.
+  const servers = await getRemoteMcpServers(db)
+  const rows = servers.flatMap((row) => (row.url && sameMemoryAddress(row.url, url) ? [{ ...row, url: row.url }] : []))
+  return pickMemoryConnection(toMemoryConnections(rows, liveClients))?.id
 }
 
 /** Saved memory belongs to existing chats with current user consent. */

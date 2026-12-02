@@ -110,6 +110,8 @@ describe('saved memory access', () => {
       { id: 'newer', name: 'Newer', url, enabled: 1, createdAt: '2026-12-01 11:00:00' },
       { id: 'oldest', name: 'Oldest', url, enabled: 1, createdAt: '2026-12-01 10:00:00' },
       { id: 'removed', name: 'Removed', url, enabled: 1, createdAt: '2026-12-01 09:00:00', deletedAt: '2026-12-01' },
+      // The picker lists only remote transports, so the chat must not rank this row either.
+      { id: 'local', name: 'Local', url, type: 'stdio', enabled: 1, createdAt: '2026-12-01 07:00:00' },
       { id: 'other-bank', name: 'Other', url: `${url}x/`, enabled: 1, createdAt: '2026-12-01 08:00:00' },
     ])
     const pick = (selection: string, live: string[] = []) =>
@@ -119,7 +121,7 @@ describe('saved memory access', () => {
         live.map((id) => ({ id, url })),
       )
     expect(await pick(memoryProviderForUrl(url))).toBe('oldest')
-    expect(await pick(memoryProviderForUrl(url), ['newer', 'removed'])).toBe('newer')
+    expect(await pick(memoryProviderForUrl(url), ['newer', 'removed', 'local'])).toBe('newer')
     expect(await pick(memoryProviderForUrl(url), ['newer', 'oldest'])).toBe('oldest')
     // A client still bound to the address it dialed before an edit is not live for the new one.
     const live = [

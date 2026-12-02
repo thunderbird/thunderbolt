@@ -3,7 +3,13 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it } from 'bun:test'
-import { isSelectedMemoryProvider, memoryProviderForUrl, pickMemoryConnection, sameMemoryAddress } from './selection'
+import {
+  isSelectedMemoryProvider,
+  memoryProviderForUrl,
+  pickMemoryConnection,
+  sameMemoryAddress,
+  toMemoryConnections,
+} from './selection'
 
 const connection = (id: string, createdAt: string, enabled = true, connected = false) => ({
   id,
@@ -53,5 +59,21 @@ describe('memory provider selection', () => {
       pickMemoryConnection([connection('z', '2026-12-01 10:00:00'), connection('y', '2026-12-01 10:00:00')])?.id,
     ).toBe('y')
     expect(pickMemoryConnection([])).toBeUndefined()
+  })
+
+  it('counts only enabled = 1 as enabled and only a client dialed at the saved URL as connected', () => {
+    const url = 'https://mcp.mem0.ai/mcp/'
+    const row = (id: string, enabled: number | null) => ({ id, url, createdAt: null, enabled })
+    const live = [
+      { id: 'one', url },
+      { id: 'unset', url },
+      { id: 'edited', url: 'https://mcp.mem0.ai/mcp' },
+    ]
+    expect(toMemoryConnections([row('one', 1), row('unset', null), row('off', 0), row('edited', 1)], live)).toEqual([
+      { ...row('one', 1), enabled: true, connected: true },
+      { ...row('unset', null), enabled: false, connected: true },
+      { ...row('off', 0), enabled: false, connected: false },
+      { ...row('edited', 1), enabled: true, connected: false },
+    ])
   })
 })

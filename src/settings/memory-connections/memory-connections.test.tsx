@@ -11,7 +11,9 @@ import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/da
 import { getDb } from '@/db/database'
 import { mcpServersTable } from '@/db/tables'
 import { useMcpSync } from '@/hooks/use-mcp-sync'
-import { MCPProvider, type MCPClient } from '@/lib/mcp-provider'
+import { bindMcpClientEndpoint, getDialedMcpClients } from '@/lib/mcp-client-identity'
+import { MCPProvider, useMCP, type MCPClient } from '@/lib/mcp-provider'
+import { getSelectedMemoryConnectionId } from '@/memory/access'
 import { renderWithReactivity, waitForElement } from '@/test-utils/powersync-reactivity-test'
 import { MemoryConnections } from './memory-connections'
 import { HttpClientProvider } from '@/contexts'
@@ -37,6 +39,10 @@ const builtinMemory = { content: '', isLoading: false, onView: () => {}, onEdit:
 const McpSync = () => {
   useMcpSync()
   return null
+}
+const LiveCount = () => {
+  const { servers } = useMCP()
+  return <p>{servers.filter((server) => server.isConnected).length} live clients</p>
 }
 const Selection = () => {
   const { request } = useCreateItem()
@@ -95,8 +101,9 @@ test('lists shared MCP records alongside built-in and allows choosing or managin
   expect(screen.getByLabelText('Selected connection')).toHaveTextContent('"memoryOnly":true')
 })
 
-test('shows one card per address with the status of the connection it uses', async () => {
+test('shows one card per address with the connection the chat uses for it', async () => {
   const url = 'https://api.hindsight.vectorize.io/mcp/work-notes/'
+  const unsetUrl = 'https://api.hindsight.vectorize.io/mcp/unset/'
   await getDb()
     .insert(mcpServersTable)
     .values([
@@ -109,31 +116,38 @@ test('shows one card per address with the status of the connection it uses', asy
         createdAt: '2026-12-01 10:00:00',
       },
       { id: 'newer', name: 'Newer notes', url, type: 'http', enabled: 1, createdAt: '2026-12-01 11:00:00' },
+      { id: 'unset', name: 'Unset notes', url: unsetUrl, type: 'http', enabled: null },
     ])
-  const connected: MCPClient = { tools: async () => ({}), close: () => {} }
+  // The older client still talks to the address it had before an edit; the provider keeps the first binding.
+  const older: MCPClient = { tools: async () => ({}), close: () => {} }
+  bindMcpClientEndpoint(older, 'https://api.hindsight.vectorize.io/mcp/pre-edit/')
+  const newer: MCPClient = { tools: async () => ({}), close: () => {} }
   renderWithReactivity(
     <>
       <McpSync />
+      <LiveCount />
       <MemoryConnections selectedProvider={`mcp:${url}`} onSelect={() => {}} builtinMemory={builtinMemory} />
       <Selection />
     </>,
     {
       tables: ['mcp_servers'],
-      wrapper: wrapperFor(async (serverId) => {
-        if (serverId !== 'newer') {
-          throw new Error('offline')
-        }
-        return connected
-      }),
+      wrapper: wrapperFor(async (serverId) => (serverId === 'older' ? older : newer)),
     },
   )
-  await waitForElement(() => screen.queryByText('Connected'))
-  expect(screen.getAllByRole('radio')).toHaveLength(2)
+  // Both clients are live, so the card no longer depends on which one connected first.
+  expect(await waitForElement(() => screen.queryByText('2 live clients'))).not.toBeNull()
+  expect(screen.getAllByRole('radio')).toHaveLength(3)
   expect(screen.getByRole('radio', { name: 'Newer notes' })).toBeChecked()
   expect(screen.queryByText('Older notes')).toBeNull()
+  expect(screen.getByText('Unset notes').closest('label')).toHaveTextContent('Disabled')
   expect(screen.getAllByRole('status')).toEqual([screen.getByLabelText('Selected connection')])
   fireEvent.click(screen.getByRole('button', { name: 'Manage Newer notes' }))
   expect(screen.getByLabelText('Selected connection')).toHaveTextContent('"mcpServerId":"newer"')
+  const live = getDialedMcpClients([
+    { id: 'older', url: url.replace(/\/$/, ''), client: older },
+    { id: 'newer', url, client: newer },
+  ])
+  expect(await getSelectedMemoryConnectionId(getDb(), `mcp:${url}`, live)).toBe('newer')
 })
 
 test('reports a provider chosen on another device that has no connection here', async () => {

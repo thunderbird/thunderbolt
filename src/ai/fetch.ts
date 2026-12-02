@@ -97,7 +97,7 @@ import {
   type ToolSet,
 } from 'ai'
 import type { MCPClient, NamedMCPClient, ReconnectClient } from '@/lib/mcp-provider'
-import { getMcpClientEndpoint } from '@/lib/mcp-client-identity'
+import { getDialedMcpClients, getMcpClientEndpoint } from '@/lib/mcp-client-identity'
 import { isMcpDiscoveryError } from '@/lib/mcp-errors'
 import { withTimeout } from '@/lib/timeout'
 import { smoothStreamWordDelayMs } from '@/chats/chat-throttle'
@@ -751,11 +751,7 @@ export const prepareAiRequestConfig = async ({
     db,
     chatThreadId,
     settings.memoryProvider,
-    await getSelectedMemoryConnectionId(
-      db,
-      settings.memoryProvider,
-      mcpClients.flatMap(({ id, url, client }) => (client ? [{ id, url: getMcpClientEndpoint(client) ?? url }] : [])),
-    ),
+    await getSelectedMemoryConnectionId(db, settings.memoryProvider, getDialedMcpClients(mcpClients)),
   )
   const memoryAllowed = await memoryAccess.isAllowed()
   if (supportsTools && memoryAllowed && chatThreadId) {

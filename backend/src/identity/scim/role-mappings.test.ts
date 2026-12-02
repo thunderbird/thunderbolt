@@ -12,7 +12,7 @@ import { beforeAll, describe, expect, it } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { Elysia } from 'elysia'
 import { listAdmins } from '../admin/members'
-import { getMemberAuthorization, loadRoleSources } from '../roles'
+import { getMemberAuthorization, holdsAdminThroughAdapter, loadRoleSources } from '../roles'
 import { createScimConnection } from './connections'
 import { createScimGroupRoleMapping, deleteScimGroupRoleMapping } from './role-mappings'
 
@@ -49,8 +49,13 @@ describe('SCIM group role mappings', () => {
     return created.body.id!
   }
 
-  const rolesOf = async (userId: string) =>
-    [...(await getMemberAuthorization({ adapter: (await auth.$context).adapter, database: db }, userId)).roles].sort()
+  /** The member's roles, checking the adapter-only admin read agrees with them. */
+  const rolesOf = async (userId: string) => {
+    const { adapter } = await auth.$context
+    const roles = [...(await getMemberAuthorization({ adapter, database: db }, userId)).roles].sort()
+    expect(await holdsAdminThroughAdapter(adapter, userId)).toBe(roles.includes('admin'))
+    return roles
+  }
 
   it('grants a mapped group role to its members at once, and takes it away when the mapping goes', async () => {
     const { connection, scim, scimUserId, userId } = await setUp()

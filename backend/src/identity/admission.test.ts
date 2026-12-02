@@ -282,7 +282,7 @@ describe('native admission', () => {
       expect((await db.select({ name: user.name }).from(user).where(eq(user.id, userId)))[0].name).toBe('Ada')
     })
 
-    describe('when the inviter is no longer an admin', () => {
+    describe('the inviter re-check', () => {
       const inviteAdmin = async () => {
         await db.insert(localGroup).values([
           { id: 'admins', orgId, name: 'Admins' },
@@ -317,6 +317,20 @@ describe('native admission', () => {
         const row = await inviteAdmin()
         await db.delete(memberRoleGrant)
         await expectAdmittedAsMember(row.id, adminId)
+      })
+
+      it('still grants admin when the inviter is admin through a group instead of a grant', async () => {
+        const row = await inviteAdmin()
+        await db.delete(memberRoleGrant)
+        const [inviter] = await db.select().from(orgMembership).where(eq(orgMembership.userId, adminId))
+        await db
+          .insert(localGroupMember)
+          .values({ id: crypto.randomUUID(), orgId, localGroupId: 'admins', membershipId: inviter.id })
+
+        expect((await signIn('ada@gmail.com')).status).toBe(200)
+        expect([...(await rolesOf((await userIdOf('ada@gmail.com'))!))]).toEqual(['member', 'admin'])
+        const [accepted] = await db.select().from(auditEvent).where(eq(auditEvent.action, 'invitation.accepted'))
+        expect(accepted).toMatchObject({ targetId: row.id, metadata: null })
       })
 
       it('admits as a member once they are blocked', async () => {
@@ -391,7 +405,7 @@ describe('native admission', () => {
           query.model === 'invitation' ? stale : adapter.findOne(query)) as typeof adapter.findOne,
       }
 
-      expect(await consumeInvitation(staleAdapter, db, { id: 'someone', email: 'a@gmail.com' })).toBeNull()
+      expect(await consumeInvitation(staleAdapter, { id: 'someone', email: 'a@gmail.com' })).toBeNull()
       expect(await invitationOf(row.id)).toMatchObject({ status: 'accepted', acceptedByUserId: null })
       expect(await db.$count(auditEvent, eq(auditEvent.action, 'invitation.accepted'))).toBe(0)
     })

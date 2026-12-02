@@ -19,7 +19,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import type { AuthAdapter } from './access'
 import { getCurrentOrganizationId } from './current-organization'
-import { adminRole, computeRoles, getMemberAuthorization, memberRole } from './roles'
+import { adminRole, computeRoles, getMemberAuthorization, holdsAdminThroughAdapter, memberRole } from './roles'
 
 describe('computeRoles', () => {
   it('unions every source and always includes member', () => {
@@ -54,7 +54,12 @@ describe('getMemberAuthorization', () => {
     return { userId, membershipId }
   }
 
-  const authorize = (userId: string) => getMemberAuthorization({ adapter, database: db }, userId)
+  /** The member's authorization, checking the adapter-only admin read agrees with it. */
+  const authorize = async (userId: string) => {
+    const authorization = await getMemberAuthorization({ adapter, database: db }, userId)
+    expect(await holdsAdminThroughAdapter(adapter, userId)).toBe(authorization.roles.has(adminRole))
+    return authorization
+  }
 
   it('keeps a bootstrap admin while an IdP keeps them active, and drops every role when it deactivates them', async () => {
     const { userId, membershipId } = await seedMember('bootstrap')

@@ -9,12 +9,23 @@ import {
   adminTest as test,
   choosePanelAction,
   chooseRole,
+  createScimClient,
   e2eSignInCode,
   readInviteUrl,
+  retireConnection,
   searchMembers,
+  signInThroughConnection,
   uniqueEmail,
   closePanel,
 } from './admin/helpers'
+
+const seededConnections: string[] = []
+
+test.afterEach(async ({ adminApi }) => {
+  for (const connectionId of seededConnections.splice(0)) {
+    await retireConnection(adminApi, connectionId)
+  }
+})
 
 /** Invite `email` from the Members screen. */
 const invite = async (page: Page, email: string) => {
@@ -160,4 +171,53 @@ test('Members opens the invite form in place', async ({ page }) => {
 
   await expect(page).toHaveURL(/\/admin\/members$/)
   await expect(page.getByRole('button', { name: 'Invite', exact: true })).toBeVisible()
+})
+
+test('an invitation applies by itself when its person signs in through SSO with a verified email', async ({
+  browser,
+  viewport,
+  adminApi,
+}) => {
+  const email = uniqueEmail('sso-invitee')
+  await adminApi.request('POST', 'admin/invitations', { email, role: 'admin' })
+  const connection = await adminApi.seedOidcConnection()
+  seededConnections.push(connection.id)
+
+  const signIn = await signInThroughConnection(browser, viewport, connection.name, {
+    sub: `e2e-sub-${crypto.randomUUID()}`,
+    email,
+  })
+  await expect(signIn.page).toHaveURL(/\/chats\//)
+  await signIn.close()
+
+  expect((await adminApi.findMember(email)).roles).toContainEqual({ role: 'admin', from: 'local' })
+})
+
+test('an invitation waits for review when SCIM provisions its person, and an admin applies it', async ({
+  page,
+  adminApi,
+  request,
+}) => {
+  const email = uniqueEmail('scim-invitee')
+  await adminApi.request('POST', 'admin/invitations', { email, role: 'admin' })
+  const { connection, token } = await adminApi.seedScimConnection()
+  seededConnections.push(connection.id)
+
+  await createScimClient(request, token).createUser(email)
+  expect((await adminApi.findMember(email)).roles).toEqual([])
+
+  await searchMembers(page, email)
+  const held = row(page, email).filter({ hasText: 'Review pending' })
+  await expect(held).toContainText(`joined through ${connection.name}.`)
+  await held.getByRole('button', { name: `Open ${email}`, exact: true }).click()
+  await choosePanelAction(page, 'Apply')
+  const dialog = page.getByRole('alertdialog')
+  await expect(dialog).toContainText('The invitation makes them an admin.')
+  await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+
+  await expect
+    .poll(async () => (await adminApi.findMember(email)).roles)
+    .toContainEqual({ role: 'admin', from: 'local' })
+  await expect(row(page, email).filter({ hasText: 'Review pending' })).toHaveCount(0)
 })

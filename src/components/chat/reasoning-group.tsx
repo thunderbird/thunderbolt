@@ -4,6 +4,7 @@
 
 import { useObjectView } from '@/content-view/context'
 import { useAutoScroll } from '@/hooks/use-auto-scroll'
+import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { type ReasoningGroupItem, type ToolOrDynamicToolUIPart } from '@/lib/assistant-message'
 import { computeWallClockTime } from '@/lib/utils'
 import type { UIMessageMetadata } from '@/types'
@@ -34,6 +35,7 @@ export const ReasoningGroup = ({
   mcpTools,
 }: ReasoningGroupProps) => {
   const { openObjectSidebar } = useObjectView()
+  const showReasoning = useLocalSettingsStore((s) => s.showReasoning)
 
   const tools = parts.filter((part) => part.type === 'tool').map((part) => part.content) as ToolOrDynamicToolUIPart[]
 
@@ -74,7 +76,7 @@ export const ReasoningGroup = ({
   })
 
   return (
-    <div className="mt-6">
+    <div className="mt-4 -mb-1">
       <Expandable
         className="shadow-none tool-invocation-card rounded-xl overflow-hidden transition-colors"
         icon={
@@ -111,7 +113,7 @@ export const ReasoningGroup = ({
           <div ref={scrollTargetRef} />
         </div>
       </Expandable>
-      {!hasTextPart && (
+      {!hasTextPart && showReasoning && (
         <ReasoningDisplay
           key={reasoningInstanceKey}
           text={currentReasoningPart?.content.text}

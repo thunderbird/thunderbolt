@@ -71,7 +71,7 @@ describe('DetailPanelSurface', () => {
     )
 
     const surface = container.querySelector('[data-slot="slide-in-panel"]')
-    expect(surface).toHaveClass('relative', 'shrink-0', 'overflow-hidden', 'transition-[width]', 'duration-300')
+    expect(surface).toHaveClass('relative', 'shrink-0', 'overflow-hidden', 'transition-[width]', 'duration-200')
     expect(surface).not.toHaveClass('absolute')
     expect(surface?.firstElementChild?.firstElementChild).toHaveClass('pt-12', 'pb-12')
     expect(screen.getByText('Current screen')).toBeInTheDocument()

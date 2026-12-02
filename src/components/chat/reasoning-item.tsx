@@ -104,7 +104,7 @@ export const ReasoningItem = ({ part, onClick, reasoningTime, isGroupReasoning, 
           // color="currentColor" keeps simple-icons brand glyphs monochrome (their default), matching lucide.
           <Icon className="h-4 w-4 text-muted-foreground flex-shrink-0" color="currentColor" />
         )}
-        <span className="text-sm font-medium truncate text-foreground">
+        <span className="text-[length:var(--font-size-chat)] font-medium truncate text-foreground">
           {serverName ? (
             <>
               <span className="text-muted-foreground">{serverName}</span> · {displayName}

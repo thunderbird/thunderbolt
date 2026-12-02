@@ -5626,6 +5626,10 @@ msgstr "Mostrar el QR"
 msgid "Show QR code for {deviceName}"
 msgstr "Mostrar el código QR de {deviceName}"
 
+#: src/settings/preferences.tsx
+msgid "Show Thinking"
+msgstr ""
+
 #: src/tasks/index.tsx
 msgid "Showing 50 of {totalCount} tasks"
 msgstr "Mostrando 50 de {totalCount} tareas"
@@ -5926,6 +5930,10 @@ msgstr ""
 #: src/components/storage-unavailable-screen.tsx
 msgid "Storage is disabled"
 msgstr "El almacenamiento está desactivado"
+
+#: src/settings/preferences.tsx
+msgid "Stream the model's reasoning text while it works"
+msgstr ""
 
 #: src/settings/voice.tsx
 msgid "STT model"

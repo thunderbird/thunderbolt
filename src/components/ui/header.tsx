@@ -104,7 +104,7 @@ const HeaderAgentSelector = ({
         <div
           aria-hidden="true"
           className={cn(
-            'pointer-events-none absolute top-2 right-2 h-[var(--touch-height-lg)] w-[calc(var(--touch-height-lg)*2)] overflow-hidden rounded-full transition-[clip-path] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
+            'pointer-events-none absolute top-2 right-2 h-[var(--touch-height-lg)] w-[calc(var(--touch-height-lg)*2)] overflow-hidden rounded-full transition-[clip-path] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
             mobileHeaderControlFillClass,
             // Clip a fixed-size surface; animating width would cause layout on every frame.
             collapsed
@@ -114,7 +114,7 @@ const HeaderAgentSelector = ({
         >
           <div
             className={cn(
-              'absolute right-[var(--touch-height-lg)] inset-y-3 border-l border-border/50 transition-opacity duration-300 motion-reduce:transition-none',
+              'absolute right-[var(--touch-height-lg)] inset-y-3 border-l border-border/50 transition-opacity duration-200 motion-reduce:transition-none',
               collapsed ? 'opacity-100' : 'opacity-0',
             )}
           />
@@ -132,14 +132,14 @@ const HeaderAgentSelector = ({
       <div
         {...mobile.dragProps}
         className={cn(
-          'pointer-events-none absolute top-2 left-1/2 z-20 flex justify-end transition-[translate] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
+          'pointer-events-none absolute top-2 left-1/2 z-20 flex justify-end transition-[translate] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
           projectControl ? 'right-[calc(0.5rem+var(--touch-height-lg))]' : 'right-2',
           collapsed ? 'translate-x-0' : '-translate-x-full',
         )}
       >
         <div
           className={cn(
-            'flex w-max shrink-0 items-center transition-[translate] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
+            'flex w-max shrink-0 items-center transition-[translate] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
             collapsed ? 'translate-x-0' : 'translate-x-1/2',
           )}
         >

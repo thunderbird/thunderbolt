@@ -45,7 +45,6 @@ export const ContextUsageIndicator = ({
   const formatters = useFormatters()
   const hasUsage = usedTokens !== null && usedTokens >= 0 && maxTokens !== null && maxTokens > 0
   const percentage = hasUsage ? Math.min((usedTokens / maxTokens) * 100, 100) : 0
-  const roundedPercentage = Math.round(percentage)
   const usedTokensLabel = formatters.compactNumber(usedTokens ?? 0)
   const maxTokensLabel = formatters.compactNumber(maxTokens ?? 0)
 
@@ -58,8 +57,6 @@ export const ContextUsageIndicator = ({
   const circumference = 2 * Math.PI * radius
   const strokeDasharray = circumference
   const strokeDashoffset = circumference - (percentage / 100) * circumference
-
-  const percentageText = hasUsage && usedTokens > 0 ? formatters.percent(roundedPercentage / 100) : null
 
   return (
     <div className={cn('flex shrink-0 items-center', className)}>
@@ -74,7 +71,7 @@ export const ContextUsageIndicator = ({
                 type="button"
                 aria-label={t`Context usage`}
                 aria-busy={pending}
-                className="flex h-[var(--touch-height-control)] min-w-[var(--touch-height-control)] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[var(--radius-control)] px-2 text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                className="flex h-[var(--touch-height-control)] min-w-[var(--touch-height-control)] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-control)] px-2 text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
               >
                 {pending ? (
                   <Loader2 className="size-[var(--icon-size-default)] shrink-0 animate-spin" aria-hidden="true" />
@@ -107,11 +104,6 @@ export const ContextUsageIndicator = ({
                       className="transition-all duration-300 ease-in-out"
                     />
                   </svg>
-                )}
-                {percentageText && (
-                  <span className="text-xs text-muted-foreground whitespace-nowrap max-md:sr-only">
-                    {percentageText}
-                  </span>
                 )}
               </button>
             </TooltipTrigger>

@@ -36,7 +36,7 @@ const skillsQueryKey = ['skills']
  * don't register duplicate `useMutation`s for create/update/remove they won't
  * use — React Query already deduplicates the underlying query by key.
  */
-const useSkillsQuery = () => {
+export const useSkillsQuery = () => {
   const db = useDatabase()
   const { data: skills = [], isLoading } = useQuery({
     queryKey: skillsQueryKey,

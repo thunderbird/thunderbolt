@@ -3,17 +3,34 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it } from 'bun:test'
-import { buildMemoryInstructions } from './instructions'
+import { buildMemoryInstructions, memoryRewriteRules, memorySaveRefusal } from './instructions'
 
 describe('memory instructions', () => {
   it('requires exact read-before-write replacement and preservation of unrelated facts', () => {
     const instructions = buildMemoryInstructions(['read_memory', 'save_memory'])
     expect(instructions).toContain('expectedRevision')
-    expect(instructions).toContain('Do not reproduce the old document')
+    expect(instructions).toContain('Do not use document text in place of the revision token')
     expect(instructions).not.toContain('expectedContent')
     expect(instructions).toContain('preserving unrelated facts')
+    expect(instructions).toContain('Drop a unique entry only if the user asks to forget it or clear memory')
     expect(instructions).toContain('save empty content')
     expect(instructions).not.toContain('forget_memory')
+  })
+
+  it('keeps unfamiliar text verbatim on the first save and during compaction', () => {
+    for (const instructions of [buildMemoryInstructions(['read_memory', 'save_memory']), memoryRewriteRules]) {
+      expect(instructions).toContain(
+        'Copy unfamiliar text verbatim, including codes, names and words in other languages',
+      )
+    }
+    expect(memorySaveRefusal).toContain(memoryRewriteRules)
+  })
+
+  it('requires an honest refusal even if the model can still reference the current chat', () => {
+    const stop = memorySaveRefusal.split('STOP:')[1]
+    expect(stop).toContain('nothing was saved')
+    expect(stop).toContain('Do not say you saved it or will remember it, even for this chat')
+    expect(stop).toContain('both Compact and the editor in Settings > Memory')
   })
 
   it('forbids persistence claims and tool bypasses when saved-memory tools are unavailable', () => {

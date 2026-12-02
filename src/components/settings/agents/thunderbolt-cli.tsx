@@ -25,7 +25,7 @@ import { IconTile } from '@/components/settings/icon-tile'
 /** Shell one-liner to build the CLI from source when no prebuilt binary applies. */
 const manualBuildCommand = 'cd cli && bun install && bun run build && ./install.sh'
 const cliInstallGuideUrl = 'https://github.com/thunderbird/thunderbolt/blob/main/cli/README.md#install'
-/** The CLI's product name: the binary ships under it in every language, so it stays out of the catalog. */
+/** The CLI's product name. Like any brand name it isn't translated, so messages place it as `{cliName}`. */
 const cliName = 'Thunderbolt CLI'
 
 /** Secondary line shared by the list row and the detail-header subtitle, the

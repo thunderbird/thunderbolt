@@ -177,13 +177,13 @@ describe('Memory settings document', () => {
     expect(document()).toHaveTextContent('A concurrent edit')
   })
 
-  it('edits through the More menu, counts characters, and restores the read-only menu after Cancel', async () => {
+  it('edits through the More menu, counts bytes, and restores the read-only menu after Cancel', async () => {
     await seed('e\u0301👨‍👩‍👧‍👦')
     mount()
     await flush()
     await enableMemory()
     await viewMemory()
-    expect(screen.getByText('2 characters')).toBeVisible()
+    expect(screen.getByText('28 bytes of 6 KiB')).toBeVisible()
     expect(within(panel()).queryByRole('button', { name: 'Edit' })).toBeNull()
     expect(within(panel()).queryByRole('button', { name: 'Save' })).toBeNull()
     fireEvent.pointerDown(panelButton('More'), { button: 0 })
@@ -197,15 +197,15 @@ describe('Memory settings document', () => {
     expect(footer).toContainElement(panelButton('Cancel'))
     expect(panelButton('More')).toBeVisible()
     expect(within(panel()).queryByRole('button', { name: 'Compact' })).toBeNull()
-    fireEvent.change(editor(), { target: { value: '👨‍👩‍👧‍👦' } })
-    expect(screen.getByText('1 character')).toBeVisible()
+    fireEvent.change(editor(), { target: { value: 'a' } })
+    expect(screen.getByText('1 byte of 6 KiB')).toBeVisible()
     fireEvent.click(panelButton('Cancel'))
     await flush()
     expect(document()).toHaveTextContent('e\u0301👨‍👩‍👧‍👦')
     expect(panelButton('More')).toBeVisible()
     expect(within(panel()).queryByRole('button', { name: 'Save' })).toBeNull()
     expect(screen.queryByRole('textbox')).toBeNull()
-    expect(screen.getByText('2 characters')).toBeVisible()
+    expect(screen.getByText('28 bytes of 6 KiB')).toBeVisible()
   })
 
   it('selects only one provider, preserves built-in text, and retains the choice while disabled', async () => {

@@ -13,7 +13,8 @@ import { DetailActionsMenu } from '@/components/settings/detail-actions-menu'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { canCompactMemories } from '@/memory/compact'
-import { maxMemoryBytes, memoryCharacterLength } from '@/memory/limits'
+import { maxMemoryBytes, memoryByteLength } from '@/memory/limits'
+import { useFormatters } from '@/i18n/use-formatters'
 import { MemoryDocument } from './memory-document'
 import { useMemorySettingsState } from './use-memory-settings-state'
 
@@ -22,6 +23,12 @@ type MemoryDocumentPanelProps = {
   onClose: () => void
   onCloseComplete: () => void
   initialEditContent?: string
+}
+
+/** Show a document's UTF-8 size in bytes, the unit the 6 KiB limit is measured in. */
+const MemoryByteCount = ({ bytes }: { bytes: number }) => {
+  const formatted = useFormatters().number(bytes)
+  return <Plural value={bytes} one={`${formatted} byte of 6 KiB`} other={`${formatted} bytes of 6 KiB`} />
 }
 
 /** View and edit built-in memory in the same route-preserving surface as connected providers. */
@@ -120,7 +127,7 @@ export const MemoryDocumentPanel = ({
             )}
             <div className="flex shrink-0 items-center justify-between gap-3 pb-2">
               <p id="memory-size" className={full ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
-                <Plural value={page.usage.characters} one="# character" other="# characters" />
+                <MemoryByteCount bytes={page.usage.bytes} />
               </p>
               <Button
                 variant="ghost"
@@ -172,11 +179,7 @@ export const MemoryDocumentPanel = ({
                   <Trans>Current memory</Trans>
                 </h3>
                 <span className="text-xs text-muted-foreground">
-                  <Plural
-                    value={memoryCharacterLength(page.preview?.before ?? '')}
-                    one="# character"
-                    other="# characters"
-                  />
+                  <MemoryByteCount bytes={memoryByteLength(page.preview?.before ?? '')} />
                 </span>
               </div>
               <div className="min-h-48 break-words p-4 leading-relaxed text-muted-foreground">
@@ -195,11 +198,7 @@ export const MemoryDocumentPanel = ({
                   <Trans>Proposed memory</Trans>
                 </h3>
                 <span className="text-xs text-muted-foreground">
-                  <Plural
-                    value={memoryCharacterLength(page.preview?.after ?? '')}
-                    one="# character"
-                    other="# characters"
-                  />
+                  <MemoryByteCount bytes={memoryByteLength(page.preview?.after ?? '')} />
                 </span>
               </div>
               <div className="min-h-48 break-words p-4 leading-relaxed text-foreground/80">

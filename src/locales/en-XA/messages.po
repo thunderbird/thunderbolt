@@ -26,10 +26,10 @@ msgstr ""
 #. placeholder {0}: page.usage.characters
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+character%7D+other+%7B%23+characters%7D%7D&pluralize_on=0
 #: src/settings/memory/memory-document-panel.tsx
-msgid "# character"
-msgid_plural "# characters"
-msgstr[0] ""
-msgstr[1] ""
+#~ msgid "# character"
+#~ msgid_plural "# characters"
+#~ msgstr[0] ""
+#~ msgstr[1] ""
 
 #. placeholder {0}: leftOut.unsupportedCharts
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+chart+of+a+type+the+preview+does+not+draw%7D+other+%7B%23+charts+of+types+the+preview+does+not+draw%7D%7D&pluralize_on=0
@@ -155,6 +155,13 @@ msgstr ""
 #: src/components/onboarding/onboarding-language-step.tsx
 msgid "{appName} will use it across the app. You can change it later in Preferences."
 msgstr ""
+
+#. js-lingui:icu=%7Bbytes%2C+plural%2C+one+%7B%7Bformatted%7D+byte+of+6+KiB%7D+other+%7B%7Bformatted%7D+bytes+of+6+KiB%7D%7D&pluralize_on=bytes
+#: src/settings/memory/memory-document-panel.tsx
+msgid "{formatted} byte of 6 KiB"
+msgid_plural "{formatted} bytes of 6 KiB"
+msgstr[0] ""
+msgstr[1] ""
 
 #. js-lingui:icu=%7Bcount%2C+plural%2C+one+%7B%23+chat%7D+other+%7B%23+chats%7D%7D&pluralize_on=count
 #: src/projects/index.tsx

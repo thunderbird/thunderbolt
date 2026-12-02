@@ -13,6 +13,7 @@ import { invalidateIdentityLifetime } from '@/lib/identity-lifetime'
 import { toPiAgentTools } from '@shared/agent-core/mcp-tools'
 import { createMemoryTools } from './tools'
 import { getMemoryRevision } from './revision'
+import { memorySaveRefusal } from './instructions'
 import { maxMemoryBytes, maxMemoryReadResultBytes, memoryByteLength } from './limits'
 
 const replacement = async (content: string, before = '') => ({
@@ -126,10 +127,25 @@ describe('memory document tools', () => {
     ).rejects.toThrow('unavailable')
   })
 
-  it('enforces size limits even when callers bypass JSON-schema validation', async () => {
-    await expect(
-      tools().save_memory.execute!(await replacement('x'.repeat(maxMemoryBytes + 1)), options),
-    ).rejects.toThrow('6 KiB')
+  it('returns the full save refusal to Pi and accepts a smaller retry at the original revision', async () => {
+    const before = 'Prefers tea.'
+    await saveMemoryDocument(database.db, before, { expectedContent: '' })
+    const toolset = tools()
+    const snapshot = { content: before, revision: await getMemoryRevision(before) }
+    expect(await toolset.read_memory.execute!({}, options)).toEqual(snapshot)
+    const [save] = await toPiAgentTools({ save_memory: toolset.save_memory })
+    const signal = new AbortController().signal
+    const saveText = (content: string) => save.execute('save', { content, expectedRevision: snapshot.revision }, signal)
+    for (const oversized of ['x'.repeat(maxMemoryBytes + 1), '<'.repeat(maxMemoryBytes)]) {
+      await expect(saveText(oversized)).rejects.toEqual(new Error(memorySaveRefusal))
+      expect(await toolset.read_memory.execute!({}, options)).toEqual(snapshot)
+    }
+    const shorter = 'Prefers tea and coffee.'
+    await saveText(shorter)
+    expect(await getMemoryDocument(database.db)).toEqual({ content: shorter })
+  })
+
+  it('rejects reads of documents larger than the raw limit', async () => {
     await updateSettings(database.db, { memory_content: 'x'.repeat(maxMemoryBytes + 1) })
     await expect(tools().read_memory.execute!({}, options)).rejects.toThrow('6 KiB')
   })

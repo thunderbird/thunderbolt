@@ -5,6 +5,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
+import { Link, Route, Routes } from 'react-router'
+import { defaultModels } from '@shared/defaults/models'
 import { getClock } from '@/testing-library'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
@@ -38,18 +40,18 @@ const ConnectionsWrapper = ({ children }: { children: ReactNode }) => (
     </MCPProvider>
   </HttpClientProvider>
 )
-const mount = () =>
-  renderWithReactivity(
-    <>
-      <MemorySettingsPage />
-      <CreateItemHost />
-    </>,
-    {
-      route: '/settings/memory',
-      tables: ['settings', 'models', 'mcp_servers', 'mcp_secrets'],
-      wrapper: ConnectionsWrapper,
-    },
-  )
+const memoryScreen = (
+  <>
+    <MemorySettingsPage />
+    <CreateItemHost />
+  </>
+)
+const mount = (screen = memoryScreen) =>
+  renderWithReactivity(screen, {
+    route: '/settings/memory',
+    tables: ['settings', 'models', 'mcp_servers', 'mcp_secrets'],
+    wrapper: ConnectionsWrapper,
+  })
 const seed = (content: string) => saveMemoryDocument(getDb(), content, { expectedContent: '' })
 const editor = () => screen.getByRole('textbox', { name: 'Memory text' })
 const document = () => screen.getByRole('document', { name: 'Memory text' })
@@ -417,6 +419,41 @@ describe('Memory settings document', () => {
       expect(screen.getByRole('dialog')).toBeVisible()
     } finally {
       pending.resolve('Prefers concise answers.')
+      rewrite.mockRestore()
+    }
+  })
+
+  it('leaves the page and cancels an unfinished Compact request', async () => {
+    const before = 'Prefers short answers. Prefers brief answers.'
+    await seed(before)
+    await createModel(getDb(), { ...defaultModels[0], provider: 'openai', enabled: 1 })
+    await updateSettings(getDb(), { memory_enabled: true, selected_model: defaultModels[0].id })
+    const pending = Promise.withResolvers<string>()
+    const rewrite = spyOn(compaction, 'compactMemories').mockReturnValue(pending.promise)
+    try {
+      mount(
+        <>
+          <Link to="/">Leave memory</Link>
+          <Routes>
+            <Route path="/settings/memory" element={memoryScreen} />
+            <Route path="/" element={<h1>Chat</h1>} />
+          </Routes>
+        </>,
+      )
+      await flush()
+      await viewMemory()
+      fireEvent.pointerDown(panelButton('More'), { button: 0 })
+      fireEvent.click(await waitForElement(() => screen.queryByRole('menuitem', { name: 'Compact' })))
+      await flush()
+      const signal = rewrite.mock.calls[0][0].signal
+      expect(signal?.aborted).toBe(false)
+      fireEvent.click(screen.getByRole('link', { name: 'Leave memory' }))
+      await flush()
+      expect(screen.getByRole('heading', { name: 'Chat' })).toBeVisible()
+      expect(signal?.aborted).toBe(true)
+      expect(await getMemoryDocument(getDb())).toEqual({ content: before })
+    } finally {
+      pending.resolve('Prefers brief answers.')
       rewrite.mockRestore()
     }
   })

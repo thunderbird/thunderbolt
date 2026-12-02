@@ -8,8 +8,11 @@ import { setupTestDatabase, resetTestDatabase, teardownTestDatabase } from '@/da
 import { updateSettings } from '@/dal/settings'
 import { memoryProviderForUrl } from '@/memory/selection'
 import { getDb } from '@/db/database'
+import { applySchema } from '@/db/apply-schema'
+import { BunSQLiteDatabase } from '@/db/bun-sqlite-database'
 import { chatThreadsTable, mcpServersTable } from '@/db/tables'
 import { canUseSavedMemory, getSelectedMemoryConnectionId } from './access'
+import { memoryMcpProviders } from './providers'
 
 beforeAll(setupTestDatabase)
 beforeEach(resetTestDatabase)
@@ -131,6 +134,31 @@ describe('saved memory access', () => {
     expect(await getSelectedMemoryConnectionId(db, memoryProviderForUrl(url), live)).toBe('newer')
     expect(await pick(memoryProviderForUrl('https://mcp.mem0.ai/mcp/'), ['newer'])).toBeUndefined()
     expect(await pick('builtin', ['newer'])).toBeUndefined()
+  })
+
+  it('uses each device’s local connection for the same synced Supermemory address', async () => {
+    const { url } = memoryMcpProviders.find(({ id }) => id === 'supermemory')!
+    const selection = memoryProviderForUrl(url)
+    const desktop = new BunSQLiteDatabase()
+    await desktop.initialize(':memory:')
+    try {
+      await applySchema(desktop.db)
+      const webConnection = { id: 'web-connection', url }
+      const desktopConnection = { id: 'desktop-connection', url }
+      for (const [db, local, remote] of [
+        [getDb(), webConnection, desktopConnection],
+        [desktop.db, desktopConnection, webConnection],
+      ] as const) {
+        await updateSettings(db, { memory_enabled: true, memory_provider: selection })
+        await db.insert(chatThreadsTable).values({ id: 'chat' })
+        await db.insert(mcpServersTable).values({ ...local, name: 'Supermemory', enabled: 1 })
+        expect(await getSelectedMemoryConnectionId(db, selection, [local])).toBe(local.id)
+        expect(await canUseSavedMemory(db, 'chat', local)).toBe(true)
+        expect(await canUseSavedMemory(db, 'chat', remote)).toBe(false)
+      }
+    } finally {
+      await desktop.close()
+    }
   })
 
   it('matches a connection saved with or without the trailing slash of the selected address', async () => {

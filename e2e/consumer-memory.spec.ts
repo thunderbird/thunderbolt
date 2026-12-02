@@ -84,8 +84,14 @@ for (const width of [1280, 390]) {
       const proposed = review.getByRole('region', { name: 'Proposed memory', exact: true })
       await expect(current.getByRole('heading', { name: 'Preferences', exact: true })).toBeVisible()
       await expect(proposed).toContainText(fakeProviderReply)
-      const left = (await current.boundingBox())!
-      const right = (await proposed.boundingBox())!
+      const [left, right] = await proposed.evaluate(
+        (after, before) =>
+          [before, after].map((element) => {
+            const { x, y, width, height } = element.getBoundingClientRect()
+            return { x, y, width, height }
+          }),
+        await current.elementHandle(),
+      )
       if (width === 1280) {
         expect(right.x).toBeGreaterThan(left.x + left.width)
         expect(Math.abs(right.y - left.y)).toBeLessThan(1)
@@ -468,6 +474,9 @@ test('one memory provider stays selected across reloads while its built-in previ
   const external = group.getByRole('radio', { name: 'QA Mem0 memory', exact: true })
   await external.click()
   await expect(external).toBeChecked()
+  await expect(page.getByRole('region', { name: 'Memory provider', exact: true }).getByRole('status')).toHaveText(
+    'Connect and enable this provider to use memory.',
+  )
   await expect(builtIn).not.toBeChecked()
   await expect(group.getByRole('radio', { checked: true })).toHaveCount(1)
   await expect(group).toContainText('Keep this local document when switching providers.')

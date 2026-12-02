@@ -4,22 +4,25 @@
 
 import { getSettings } from '@/config/settings'
 import type { db as DbType, QueryableDatabase } from '@/db/client'
-import { invitation, invitationLocalGroup, orgMembership, user } from '@/db/schema'
+import { groupRoleMapping, invitation, invitationLocalGroup, localGroup, orgMembership, user } from '@/db/schema'
 import { normalizeEmail } from '@/lib/email'
 import type { AppLocale } from '@shared/i18n/locales'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import { createHash } from 'node:crypto'
 import type { AuthAdapter } from '../access'
 import { AdmissionError } from '../admission-error'
 import { createAuditEvent, insertAuditEvent, recordFailedAttempt } from '../audit/write'
 import { getCurrentOrganizationId } from '../current-organization'
-import { findGroup } from '../admin/groups'
+import { groupNotFound } from '../admin/groups'
 import { findOrgDomainForEmail, getOrgDomainForEmail, isClaimedDomain } from '../domains'
-import { assignableRoles } from '../roles'
+import { adminRole, type AssignableRole, assignableRoles, getMemberAuthorization } from '../roles'
 import { sendInvitationEmail as defaultSendInvitationEmail } from './email'
 
 /** How long an invitation stays usable. The email says "one week", so change both together. */
 export const invitationTtlMs = 7 * 24 * 60 * 60 * 1000
+
+/** The most local groups one invitation can carry: the route's limit, and what acceptance reads. */
+export const maxInvitationGroups = 100
 
 /** What admission reads from an `invitation` row. */
 export type InvitationRow = {
@@ -28,7 +31,22 @@ export type InvitationRow = {
   status: 'pending' | 'accepted' | 'revoked'
   expiresAt: Date
   idpOverride: boolean
+  proposedRole: string | null
+  name: string | null
+  invitedBy: string | null
 }
+
+/** What accepting an invitation grants, once the inviter's admin is checked (see `consumeInvitation`). */
+export type AcceptedInvitation = {
+  id: string
+  name: string | null
+  invitedBy: string | null
+  role: AssignableRole | null
+  localGroupIds: string[]
+}
+
+const isAssignableRole = (role: string | null): role is AssignableRole =>
+  assignableRoles.some((assignable) => assignable === role)
 
 /** Only this hash is stored; the token itself exists only in the invitation email's link. */
 export const hashInvitationToken = (token: string) => createHash('sha256').update(token).digest('hex')
@@ -51,12 +69,23 @@ export const hasUsableInvitation = async (database: QueryableDatabase, email: st
   return Boolean(row && isUsableInvitation(row, isClaimedDomain(await getOrgDomainForEmail(database, recipient))))
 }
 
+/** Whether `userId` (null once the inviter's account is deleted) is an admin with access now. */
+const holdsAdmin = async (adapter: AuthAdapter, database: QueryableDatabase, userId: string | null) =>
+  userId !== null && (await getMemberAuthorization({ adapter, database }, userId)).roles.has(adminRole)
+
 /**
  * Accept the usable invitation for a signing-in user's address, inside the sign-in transaction.
  * The status-guarded update makes it single use: when no pending row matches any more, the
- * invitation was consumed elsewhere and this returns null. Returns the invitation id otherwise.
+ * invitation was consumed elsewhere and this returns null. Otherwise it returns what accepting
+ * grants. Admin, whether as the role or through a group that maps to it, is granted only while
+ * the inviter still holds admin with access; otherwise it is dropped and `invitation.accepted`
+ * says so. `database` reads the inviter's roles, as the admin guard does.
  */
-export const consumeInvitation = async (adapter: AuthAdapter, { id: userId, email }: { id: string; email: string }) => {
+export const consumeInvitation = async (
+  adapter: AuthAdapter,
+  database: QueryableDatabase,
+  { id: userId, email }: { id: string; email: string },
+): Promise<AcceptedInvitation | null> => {
   const orgId = getCurrentOrganizationId()
   const recipient = normalizeEmail(email)
   const row = await adapter.findOne<InvitationRow>({
@@ -81,79 +110,99 @@ export const consumeInvitation = async (adapter: AuthAdapter, { id: userId, emai
   if (!accepted) {
     return null
   }
+  const localGroupIds = (
+    await adapter.findMany<{ localGroupId: string }>({
+      model: 'invitationLocalGroup',
+      where: [{ field: 'invitationId', value: row.id }],
+      limit: maxInvitationGroups,
+    })
+  ).map((group) => group.localGroupId)
+  const adminGroupIds =
+    localGroupIds.length === 0
+      ? []
+      : (
+          await adapter.findMany<{ localGroupId: string }>({
+            model: 'groupRoleMapping',
+            where: [
+              { field: 'localGroupId', operator: 'in', value: localGroupIds },
+              { field: 'role', value: adminRole },
+            ],
+            limit: maxInvitationGroups,
+          })
+        ).map((mapping) => mapping.localGroupId)
+  const role = isAssignableRole(row.proposedRole) ? row.proposedRole : null
+  const grantsAdmin = role !== null || adminGroupIds.length > 0
+  const skipsAdmin = grantsAdmin && !(await holdsAdmin(adapter, database, row.invitedBy))
   await createAuditEvent(adapter, {
     action: 'invitation.accepted',
     outcome: 'success',
     actor: { type: 'user', id: userId },
     target: { type: 'invitation', id: row.id },
+    ...(skipsAdmin && {
+      metadata: {
+        invitedBy: row.invitedBy,
+        roleSkipped: 'inviter_not_admin',
+        skippedLocalGroupIds: adminGroupIds,
+      },
+    }),
   })
-  return row.id
+  return {
+    id: row.id,
+    name: row.name,
+    invitedBy: row.invitedBy,
+    role: skipsAdmin ? null : role,
+    localGroupIds: skipsAdmin ? localGroupIds.filter((id) => !adminGroupIds.includes(id)) : localGroupIds,
+  }
 }
 
-type AssignableRole = (typeof assignableRoles)[number]
-
-const isAssignableRole = (role: string | null): role is AssignableRole =>
-  assignableRoles.some((assignable) => assignable === role)
-
 /**
- * Give a member admitted by an invitation what it carried: its role, its local groups (a group
- * deleted since is gone from the list), and its name when the user has none yet. Each grant is
- * audited as the member's own, naming the invitation. Runs in the sign-in transaction, right after
- * the membership is created.
+ * Give a member an accepted invitation admitted what it grants: its role, its local groups (a
+ * group deleted since is gone from the list), and its name when the user has none yet. Each grant
+ * is audited as the member's own, naming the invitation and the inviter. Runs in the sign-in
+ * transaction, right after the membership is created.
  */
 export const applyInvitation = async (
   adapter: AuthAdapter,
-  invitationId: string,
+  { id: invitationId, name, invitedBy, role, localGroupIds }: AcceptedInvitation,
   { membershipId, userId }: { membershipId: string; userId: string },
 ) => {
   const orgId = getCurrentOrganizationId()
-  const row = await adapter.findOne<{ proposedRole: string | null; name: string | null; invitedBy: string | null }>({
-    model: 'invitation',
-    where: [{ field: 'id', value: invitationId }],
-  })
-  if (!row) {
-    return
-  }
   const actor = { type: 'user', id: userId } as const
-  if (isAssignableRole(row.proposedRole)) {
+  if (role) {
     await adapter.create({
       model: 'memberRoleGrant',
-      data: { orgId, membershipId, role: row.proposedRole, source: 'local', grantedBy: row.invitedBy },
+      data: { orgId, membershipId, role, source: 'local', grantedBy: invitedBy },
     })
     await createAuditEvent(adapter, {
       action: 'member.role_granted',
       outcome: 'success',
       actor,
       target: { type: 'user', id: userId },
-      metadata: { role: row.proposedRole, invitationId },
+      metadata: { role, invitationId, invitedBy },
     })
   }
-  const groups = await adapter.findMany<{ localGroupId: string }>({
-    model: 'invitationLocalGroup',
-    where: [{ field: 'invitationId', value: invitationId }],
-  })
-  for (const { localGroupId } of groups) {
+  for (const localGroupId of localGroupIds) {
     await adapter.create({
       model: 'localGroupMember',
-      data: { orgId, localGroupId, membershipId, addedBy: row.invitedBy },
+      data: { orgId, localGroupId, membershipId, addedBy: invitedBy },
     })
     await createAuditEvent(adapter, {
       action: 'local_group.member_added',
       outcome: 'success',
       actor,
       target: { type: 'local_group', id: localGroupId },
-      metadata: { userId, invitationId },
+      metadata: { userId, invitationId, invitedBy },
     })
   }
   // Only into an empty name: an email-code sign-up starts with none, and the person can change it.
-  if (row.name) {
+  if (name) {
     await adapter.update({
       model: 'user',
       where: [
         { field: 'id', value: userId },
         { field: 'name', value: '' },
       ],
-      update: { name: row.name },
+      update: { name },
     })
   }
 }
@@ -197,11 +246,31 @@ const revokePending = async (tx: QueryableDatabase, email: string, revokedBy: st
 }
 
 /**
+ * Of `groupIds`, the ones that map to admin. Refuses with `GROUP_NOT_FOUND` unless every id is a
+ * local group of the org.
+ */
+const adminMappedGroupIds = async (tx: QueryableDatabase, orgId: string, groupIds: string[]) => {
+  const groups = await tx
+    .select({ id: localGroup.id })
+    .from(localGroup)
+    .where(and(eq(localGroup.orgId, orgId), inArray(localGroup.id, groupIds)))
+  if (groups.length !== groupIds.length) {
+    throw groupNotFound()
+  }
+  const mappings = await tx
+    .select({ localGroupId: groupRoleMapping.localGroupId })
+    .from(groupRoleMapping)
+    .where(and(inArray(groupRoleMapping.localGroupId, groupIds), eq(groupRoleMapping.role, adminRole)))
+  return mappings.flatMap((mapping) => (mapping.localGroupId ? [mapping.localGroupId] : []))
+}
+
+/**
  * Invite one address to the current org and email it a single-use link. An address on a domain an
  * IdP connection claims is refused, and the refusal audited, unless `idpOverride` is set; using
  * the override is audited too. Inviting an address again revokes its pending invitation, because
  * a hashed token can't be resent. `locale` is the language of the email. `role`, `localGroupIds`
- * and `name` are what accepting it grants (see `applyInvitation`); each group must be the org's.
+ * and `name` are what accepting it grants (see `consumeInvitation`); each group must be the org's.
+ * The audit event names the groups that map to admin, since they grant it as the role does.
  */
 export const createInvitation = async (
   database: typeof DbType,
@@ -244,16 +313,15 @@ export const createInvitation = async (
 
   const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url')
   const groupIds = [...new Set(localGroupIds)]
+  const orgId = getCurrentOrganizationId()
   const created = await database.transaction(async (tx) => {
-    for (const groupId of groupIds) {
-      await findGroup(tx, groupId)
-    }
+    const adminLocalGroupIds = groupIds.length === 0 ? [] : await adminMappedGroupIds(tx, orgId, groupIds)
     await revokePending(tx, recipient, invitedBy)
     const [row] = await tx
       .insert(invitation)
       .values({
         id: crypto.randomUUID(),
-        orgId: getCurrentOrganizationId(),
+        orgId,
         email: recipient,
         tokenHash: hashInvitationToken(token),
         expiresAt: new Date(Date.now() + invitationTtlMs),
@@ -279,7 +347,9 @@ export const createInvitation = async (
       action: 'invitation.created',
       outcome: 'success',
       ...event,
-      ...((role || groupIds.length > 0) && { metadata: { role: role ?? null, localGroupIds: groupIds } }),
+      ...((role || groupIds.length > 0) && {
+        metadata: { role: role ?? null, localGroupIds: groupIds, adminLocalGroupIds },
+      }),
     })
     if (claimed) {
       await insertAuditEvent(tx, {

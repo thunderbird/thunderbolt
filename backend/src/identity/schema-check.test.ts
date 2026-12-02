@@ -33,7 +33,7 @@ describe('identity and SCIM schema', () => {
       secret: 'better-auth-secret-12345678901234567890',
       baseURL: 'http://localhost:8000',
       database: drizzleAdapter(db, { provider: 'pg', schema: drizzleSchema, transaction: true }),
-      plugins: [identity(), scim({ connections: [], managedConnections: { credentialHashSecret: 'x'.repeat(48) } })],
+      plugins: [identity(db), scim({ connections: [], managedConnections: { credentialHashSecret: 'x'.repeat(48) } })],
     })
 
   it('matches what the identity and SCIM plugins write', async () => {

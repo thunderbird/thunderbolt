@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { getSettings } from '@/config/settings'
-import type { db as DbType } from '@/db/client'
+import type { db as DbType, QueryableDatabase } from '@/db/client'
 import { type AuthAdapter, findMembership, type MembershipRow } from './access'
 import { createAuditEvent } from './audit/write'
 import { applyBootstrapAdmin, isBootstrapAdminEmail } from './bootstrap-admin'
@@ -12,18 +12,32 @@ import { applyInvitation, consumeInvitation, hasUsableInvitation } from './invit
 import { type Admission, addMembershipSource, createMembership } from './membership'
 import { otpSignInPath, type SignIn } from './sign-in'
 
-type AdmissionRule = (adapter: AuthAdapter, signIn: SignIn) => Promise<Admission | null>
+/** An admission, and what to do once its membership exists. */
+type AdmissionMatch = Admission & { afterAdmit?: (membershipId: string) => Promise<void> }
+
+type AdmissionRule = (
+  adapter: AuthAdapter,
+  signIn: SignIn,
+  database: QueryableDatabase,
+) => Promise<AdmissionMatch | null>
 
 /**
  * An email-code sign-up whose address holds a usable invitation, which the sign-in consumes. The
- * code proves the address; the invitation link's token only opens the accept screen.
+ * code proves the address; the invitation link's token only opens the accept screen. Once the
+ * membership exists, it gets what the invitation grants.
  */
-const invitationRule: AdmissionRule = async (adapter, { user, path }) => {
+const invitationRule: AdmissionRule = async (adapter, { user, path }, database) => {
   if (path !== otpSignInPath) {
     return null
   }
-  const invitationId = await consumeInvitation(adapter, user)
-  return invitationId ? { kind: 'invitation', ref: invitationId } : null
+  const accepted = await consumeInvitation(adapter, database, user)
+  return accepted
+    ? {
+        kind: 'invitation',
+        ref: accepted.id,
+        afterAdmit: (membershipId) => applyInvitation(adapter, accepted, { membershipId, userId: user.id }),
+      }
+    : null
 }
 
 /**
@@ -78,14 +92,14 @@ const admissionRules: AdmissionRule[] = [invitationRule, domainRule, waitlistRul
  * The membership of a user who is signing in: the existing one, or a new one from the first
  * admission rule that matches, then the one-time bootstrap admin grant (which also admits a listed
  * address no rule matched). Null when nothing admits them. Pass the adapter of the running
- * transaction.
+ * transaction; `database` reads roles, which the adapter can't (see `loadRoleSources`).
  */
-export const admitAtSignIn = async (adapter: AuthAdapter, signIn: SignIn) => {
+export const admitAtSignIn = async (adapter: AuthAdapter, signIn: SignIn, database: QueryableDatabase) => {
   const existing = await findMembership(adapter, signIn.user.id)
   if (existing) {
     await addSsoSource(adapter, existing, signIn)
   }
-  return applyBootstrapAdmin(adapter, signIn, existing ?? (await admitByRule(adapter, signIn)))
+  return applyBootstrapAdmin(adapter, signIn, existing ?? (await admitByRule(adapter, signIn, database)))
 }
 
 /**
@@ -120,14 +134,12 @@ const addSsoSource = async (adapter: AuthAdapter, membership: MembershipRow, { u
   })
 }
 
-const admitByRule = async (adapter: AuthAdapter, signIn: SignIn) => {
+const admitByRule = async (adapter: AuthAdapter, signIn: SignIn, database: QueryableDatabase) => {
   for (const rule of admissionRules) {
-    const admission = await rule(adapter, signIn)
+    const admission = await rule(adapter, signIn, database)
     if (admission) {
       const membership = await createMembership(adapter, signIn.user.id, admission)
-      if (admission.kind === 'invitation' && admission.ref) {
-        await applyInvitation(adapter, admission.ref, { membershipId: membership.id, userId: signIn.user.id })
-      }
+      await admission.afterAdmit?.(membership.id)
       return membership
     }
   }

@@ -46,9 +46,9 @@ Native testing of the earlier row design also caught a real driver mismatch: raw
 
 ## Provider integration checks
 
-Supermemory, Mem0, Hindsight Cloud, and Zep use the existing generic MCP connection/OAuth path and shared records. Tests cover trusted origin classification, encoded/alternate paths, lookalike origins, explicit Hindsight bank scoping, picker filtering, setup delegation, shared-record management, and disabling Memory-page controls while memory consent is off. The main Connections page remains available for independent account setup. Connection creation reads current database records before matching the endpoint, so a connection synced after the picker loaded is reused even before its reactive list refreshes. The runtime gates all tools from recognized memory-service origins. The current MCP client has no separate resource/prompt API; no such nonexistent path is claimed as tested.
+Supermemory, Mem0, Hindsight Cloud, and Zep use the existing generic MCP connection/OAuth path and shared records. Tests cover trusted origin classification, encoded/alternate paths, lookalike origins, explicit Hindsight bank scoping, picker filtering, setup delegation, shared-record management, and disabling Memory-page controls while memory consent is off. The main Connections page remains available for independent account setup. Connection creation reads current database records before matching the endpoint, so a connection added after the picker loaded is reused even before its reactive list refreshes. The runtime gates all tools from recognized memory-service origins. The current MCP client has no separate resource/prompt API; no such nonexistent path is claimed as tested.
 
-Public OAuth discovery was verified without signing in, registering a client, or writing memories. A follow-up on November 12 reached all four providers' resource and authorization metadata, including Zep after an earlier HTTP 403. All four advertised dynamic registration and PKCE S256. No successful external-memory grant is claimed; the user has no provider accounts and deferred those sign-ins. See [the provider research and architecture notes](../architecture/memory-providers.md).
+Public OAuth discovery was verified without signing in, registering a client, or writing memories. A follow-up on November 12 reached all four providers' resource and authorization metadata, including Zep after an earlier HTTP 403. All four advertised dynamic registration and PKCE S256. That check made no grant. A later run with a real Supermemory account did ([below](#real-account-and-two-device-run-december-2)); Mem0, Hindsight Cloud, and Zep still have no successful grant. See [the provider research and architecture notes](../architecture/memory-providers.md).
 
 ## Automated and browser checks
 
@@ -89,6 +89,53 @@ The follow-up keeps the aside’s More menu visible during editing, with Edit di
 
 Final motion validation passed 30 shared aside tests (112 assertions) and 54 connection tests (256 assertions). Nine Chromium scenarios passed across the final runs: four Memory flows, four model-aside flows, and the shared surface-motion flow. The Memory cold/warm motion case also passed in WebKit. Frame sampling confirmed intermediate widths during opening and closing, monotonic motion, and one stable DOM surface per phase. TypeScript, scoped lint, formatting, and the final production build passed. These focused suites overlap earlier checks and do not replace the limitations on live provider grants and Opus matrix coverage below.
 
+## Real-account and two-device run: December 2
+
+One account ran on four devices against a local backend, with Postgres and PowerSync in Docker: the web app in Safari, the macOS desktop app, an iOS simulator (iPhone 17, iOS 26.5), and an Android emulator (API 36). End-to-end encryption was on. The desktop app set it up as the first device; Safari and iOS joined with a code, and Android with a fingerprint. The run used the revision that names the provider by its saved server URL.
+
+### Supermemory
+
+Every step passed on web and on desktop.
+
+| Step                                                | Result                                                                                                               |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Connect with + in Settings > Memory (OAuth)         | Connected. On desktop the browser opened for consent and the app returned to Connected.                              |
+| Model saves a fact                                  | The model called `search_memory`, then `add_memory`, on web; desktop saved a second fact.                            |
+| Recall in a new chat                                | Web recalled the fact saved on desktop, and desktop recalled the one saved on web, once the provider had indexed it. |
+| Forced token refresh (`expires_at` set to the past) | The token changed and its expiry moved forward. No new authorization was asked and recall kept working.              |
+| Disconnect (More > Delete), done last               | The connection was removed.                                                                                          |
+
+**Indexing delay.** Supermemory accepts a write at once and extracts the memory in the background. The first recalls in new chats came back empty for the query `favorite test fruit`. Once the console showed the document as Done, the same query found the fact. The run did not pin down the moment the fact became searchable. A recall right after a save can come back empty without any error. Writes and searches used the default project; the model never passed a scope.
+
+**Tools.** Settings > Connections listed 22: `search_memory`, `add_memory`, `get_profile`, `list_memories`, `list_documents`, `listDocuments`, `get_document`, `getDocument`, `listMemories`, `list_spaces`, `listSpaces`, `who_am_i`, `whoAmI`, `select-space`, `set-active-tag`, `memory-graph`, `fetch-graph-data`, `forget_memory`, `guided-save`, `save-memory`, `upload-file`, and `prepare-file-upload`. Only four were called.
+
+**Result sizes.** Sizes are the UTF-8 length of the result text, measured over 12 results. None came near 12 KiB, and no result hit a size budget error. The other 18 tools were listed but not called, so their sizes are unknown.
+
+| Tool            | Results | Size range     |
+| --------------- | ------- | -------------- |
+| `add_memory`    | 1       | 924 B          |
+| `search_memory` | 6       | 700 to 1,569 B |
+| `get_profile`   | 3       | 723 to 1,042 B |
+| `list_memories` | 2       | 680 to 1,947 B |
+
+### Two devices, one account
+
+All of these passed:
+
+- **Same provider on two devices.** With Supermemory connected on web and desktop, both showed it selected and Connected, and memory worked on both. Switching between Built-in and Supermemory on one device reached the other within about 20 seconds. In that window one desktop chat still recalled the Built-in fact while the screen showed Built-in selected. Chats started after the screen showed the new choice used it.
+- **A device without the connection.** The desktop app before it added Supermemory, the iOS simulator, and the Android emulator all showed "The selected provider is not connected on this device. Add it with + to use memory here." Built-in was not selected. A new chat made no memory tool call and knew neither the Supermemory fact nor the Built-in fact, so there was no fallback.
+- **A disabled connection.** With the desktop connection disabled and Supermemory showing as selected, the desktop showed the prompt to connect and enable it. A new chat there made no memory call and recalled neither test fact, so it did not fall back. Web kept working. Re-enabling it restored memory.
+- **Disconnecting.** After the connection was deleted on desktop and then on web, the synced choice stayed on Supermemory. Both devices showed the not-connected message and chats had no memory.
+- **Duplicates.** A second connection to `https://mcp.supermemory.ai/mcp/` (with a trailing slash), with its OAuth denied, produced one Supermemory card. It was selected and Connected, and one new chat that asked for one search made one `search_memory` call. That shows one call, not that the duplicate's tools never reached the model. Deleting the duplicate left the original Connected.
+
+**What mobile could test.** Adding Supermemory on iOS and Android showed the card selected as "Not connected" with "Connect and enable this provider to use memory." Web and desktop stayed on Supermemory and Connected. Both mobile devices reached the Supermemory sign-in, and neither completed a grant, a refresh, or a recall. The grant cannot finish against a local backend because the redirect goes to the production app URL, and the browsers on both devices had no Supermemory session. So mobile was tested only as a device without a working connection. A working connection on mobile is not validated.
+
+**Blocked.** Editing the duplicate to an unreachable endpoint (`https://mcp.supermemory.ai/other`) could not be checked. The edit form tests the endpoint before saving and keeps Save disabled for an unreachable one, so the state after such an edit never appeared.
+
+### Not validated
+
+Mem0, Hindsight Cloud, and Zep have no accounts yet. Nothing was tested with them beyond the public discovery checks above, so the path-carrying Mem0 and Hindsight URLs have not met a real token refresh.
+
 ## Reproduction and artifacts
 
 Run `bun run eval:memory` or `bun run eval:memory:compact` with an authorized backend. These make real provider requests. See [the eval README](../../../src/ai/eval/README.md) for filters and credential configuration. Every journal records implementation and prompt fingerprints, fixture input, the actual tool trace, and the resulting document. The local artifacts are gitignored and remain in the implementation worktree.
@@ -104,4 +151,4 @@ The old automated Opus matrix used the exact 5.5 model through OpenRouter. Its t
 
 ## Limits
 
-Three model samples per case do not establish perfect future behavior. Actual external-memory account grants were not completed, and no real two-device replication test was performed. The current design uses the existing settings sync/encryption path and does not require the two-PR deployment procedure for a new synced table.
+Three model samples per case do not establish perfect future behavior. Only Supermemory has a completed account grant, and it was tested on web and desktop. Mem0, Hindsight Cloud, and Zep have none, and no provider connection was tested on mobile. The current design uses the existing settings sync/encryption path and does not require the two-PR deployment procedure for a new synced table.

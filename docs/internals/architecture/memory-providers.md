@@ -23,7 +23,7 @@ A device can hold two connections with the same URL. The app then uses the oldes
 
 ## Discovery verification
 
-On November 12, 2026, unauthenticated public endpoint checks and the installed MCP SDK's discovery functions reached all four providers' protected-resource and authorization-server metadata. All four advertised dynamic client registration, PKCE S256, authorization-code grants, and refresh grants. No registration request, account login, grant, or memory operation was performed. The user has no provider accounts yet and deferred account testing; these checks establish protocol compatibility, not successful account authorization.
+On November 12, 2026, unauthenticated public endpoint checks and the installed MCP SDK's discovery functions reached all four providers' protected-resource and authorization-server metadata. All four advertised dynamic client registration, PKCE S256, authorization-code grants, and refresh grants. No registration request, account login, grant, or memory operation was performed. These checks establish protocol compatibility, not successful account authorization. A later run did complete Supermemory's grant, refresh, and recall; Mem0, Hindsight Cloud, and Zep remain unvalidated. See [the validation record](../development/memory-validation.md#real-account-and-two-device-run-december-2).
 
 | Provider    | Advertised resource audience             | Advertised token authentication                        |
 | ----------- | ---------------------------------------- | ------------------------------------------------------ |

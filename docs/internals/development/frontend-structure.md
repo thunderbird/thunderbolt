@@ -111,7 +111,7 @@ Two consumers read slots, and neither errors in TypeScript when one is renamed:
   `src/layout/sidebar/rename-chat-dialog.test.tsx`, which asserts `drawer-content` vs
   `dialog-content` to pin which half of a responsive overlay rendered.
 
-Feature code adds slots too: `data-slot="create-item-layout"` in `src/layout.tsx`,
+Feature code adds slots too: `data-slot="create-item-layout"` in `src/components/create-item/create-item-layout.tsx`,
 `data-slot="new-task-input"` in `src/tasks/index.tsx`.
 
 ## Mobile or desktop?

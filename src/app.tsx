@@ -235,6 +235,8 @@ const AppRoutes = ({ initData }: { initData: InitData }) => {
         {/* Main app routes - authenticated only. The gate decides redirect
             targets internally from VITE_AUTH_MODE + VITE_AUTH_ENABLE_ANONYMOUS. */}
         <Route element={<AuthGate require="authenticated" />}>
+          {/* Each child layout wraps its main column in `CreateItemLayout`;
+              without it, quick-create panels can't open on its routes. */}
           <Route path="/" element={<HomeShell sidebarOpen={initData.sidebarOpen} />}>
             {/* Home routes with HomeLayout */}
             <Route element={<ChatLayout />}>

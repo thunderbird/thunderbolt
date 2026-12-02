@@ -138,6 +138,15 @@ update, so a second sign-in, or one racing it, finds nothing to consume.
   admitted as a member: the role and the groups that map to admin are dropped, the other groups still
   apply, and `invitation.accepted` records `roleSkipped: 'inviter_not_admin'` with the inviter and the
   dropped groups.
+- Someone who joins another way while their invitation is pending (the SSO rule, SCIM provisioning or
+  the bootstrap admin grant) has it settled in the same transaction by `settlePendingInvitation`,
+  through the adapter only. The link rules decide: on a connection without SCIM, `ssoEmailMayLink` and
+  no other connection's domain claim; with SCIM, `isDomainClaimedByConnection`. A trusted one is
+  accepted and applied as above, with `via` and `connectionId` in `invitation.accepted`. Anything else
+  becomes `in_review` (with `joined_user_id`, `joined_via` and `joined_connection_id`, audited as
+  `invitation.held_for_review`) for `POST /v1/admin/invitations/:id/apply`, which grants as the admin
+  and refuses with `INVITATION_MEMBER_UNAVAILABLE` once the member has no access, or the revoke route,
+  which dismisses it.
 
 ### Approved domains
 

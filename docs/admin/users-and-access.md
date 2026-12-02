@@ -163,6 +163,25 @@ deletes them, too, until an admin detaches the link from the member's page under
 Members of a SCIM-only
 connection keep email codes.
 
+### Invitations for people who join another way
+
+An invitation is meant for its email code, but someone may join through SSO, SCIM or
+`BOOTSTRAP_ADMIN_EMAILS` first. Their pending invitation then follows the same rules as linking an
+identity to an existing account:
+
+| They joined through                                          | The invitation                                                                |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| SSO on a provider without SCIM, with a verified email        | Applies at once, unless another connection claims the email's domain          |
+| SSO with an unverified email, or on a domain another connection claims | Waits for review                                                     |
+| SCIM, or SSO on a provider with SCIM                         | Applies at once only on a domain that connection claims; waits for review otherwise |
+
+Applying gives the role, the groups and, when the person has none, the name, as the email code would.
+Admin, as the role or through a group mapped to it, applies only while the admin who sent the
+invitation still is one. An invitation waiting for review shows under **Admin → Members** with a
+**Review pending** badge, beside the identities waiting to be linked, and stays until an admin
+decides, whatever its expiry. **Apply** grants it as that admin. **Dismiss** revokes it; the person
+stays a member. An expired invitation is left alone.
+
 ## Removing access
 
 | Goal                             | How                                                                                                                           |

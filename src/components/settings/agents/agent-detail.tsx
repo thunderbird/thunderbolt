@@ -253,6 +253,18 @@ const BuiltInBody = () => {
   )
 }
 
+/** Who manages a read-only agent. An admin can switch a deployment pipeline off, so it isn't "always available". */
+const ManagedByLine = ({ agent }: { agent: Agent }) => {
+  if (!isOrgAgent(agent)) {
+    return <Trans>Managed by your deployment — always available, no setup needed.</Trans>
+  }
+  return isDeploymentOrgAgent(agent) ? (
+    <Trans>Managed by your deployment</Trans>
+  ) : (
+    <Trans>Managed by your organization</Trans>
+  )
+}
+
 /** Read-only info view for a deployment-provided or organization agent. */
 const SystemBody = ({ agent }: { agent: Agent }) => {
   const { i18n, t } = useLingui()
@@ -281,11 +293,7 @@ const SystemBody = ({ agent }: { agent: Agent }) => {
           </p>
         </div>
         <p className="text-sm text-muted-foreground">
-          {isOrgAgent(agent) && !isDeploymentOrgAgent(agent) ? (
-            <Trans>Managed by your organization</Trans>
-          ) : (
-            <Trans>Managed by your deployment — always available, no setup needed.</Trans>
-          )}
+          <ManagedByLine agent={agent} />
         </p>
       </div>
     </>

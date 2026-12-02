@@ -172,6 +172,21 @@ describe.each(databases)('a pending invitation when its person joins another way
         .where(eq(orgMembership.userId, userId))
     ).map((row) => row.id)
 
+  const nameOf = async (userId: string) =>
+    (await db.select({ name: user.name }).from(user).where(eq(user.id, userId)))[0].name
+
+  const apply = async (invitationId: string) =>
+    applyReviewedInvitation(
+      { adapter: (await auth.$context).adapter, database: db },
+      { invitationId, actorId: adminId },
+    )
+
+  const countOf = (action: string, userId: string) =>
+    db.$count(
+      auditEvent,
+      and(eq(auditEvent.action, action as typeof auditEvent.$inferSelect.action), eq(auditEvent.targetId, userId)),
+    )
+
   const eventOf = async (action: string, invitationId: string) =>
     (
       await db
@@ -195,10 +210,22 @@ describe.each(databases)('a pending invitation when its person joins another way
     expect(await rolesOf(userId)).toEqual(['admin', 'member'])
     expect(await groupIdsOf(userId)).toEqual([groupId])
     expect(await invitationOf(invitationId)).toMatchObject({ status: 'accepted', acceptedByUserId: userId })
-    expect((await eventOf('invitation.accepted', invitationId))?.metadata).toEqual({
-      via: 'sso',
+    expect(await eventOf('invitation.accepted', invitationId)).toMatchObject({
+      actorId: userId,
       connectionId: plain.id,
+      metadata: { via: 'sso', userId, reviewed: false },
     })
+    // The provider's name stands: the invited one only fills a name the person has none of.
+    expect(await nameOf(userId)).toBe('SSO User')
+  })
+
+  it('matches the invitation whatever case the provider writes the address in', async () => {
+    const local = `case-${uniqueSuffix()}`
+    const { invitationId } = await inviteAdmin(`${local}@plain.test`)
+
+    expect((await signIn(plain, `${local.toUpperCase()}@Plain.Test`)).status).toBe(302)
+
+    expect((await invitationOf(invitationId)).status).toBe('accepted')
   })
 
   it('treats a missing email_verified as verified, as linking does', async () => {
@@ -224,11 +251,12 @@ describe.each(databases)('a pending invitation when its person joins another way
       joinedUserId: userId,
       joinedVia: 'sso',
       joinedConnectionId: plain.id,
+      heldReason: 'email_unverified',
     })
     expect(await eventOf('invitation.held_for_review', invitationId)).toMatchObject({
       actorId: userId,
       connectionId: plain.id,
-      metadata: { via: 'sso', connectionId: plain.id, userId },
+      metadata: { via: 'sso', userId, heldReason: 'email_unverified' },
     })
     // Review doesn't expire: the person has already joined.
     await db
@@ -236,16 +264,14 @@ describe.each(databases)('a pending invitation when its person joins another way
       .set({ expiresAt: new Date(Date.now() - 1000) })
       .where(eq(invitation.id, invitationId))
 
-    await applyReviewedInvitation(
-      { adapter: (await auth.$context).adapter, database: db },
-      { invitationId, actorId: adminId },
-    )
+    await apply(invitationId)
 
     expect(await rolesOf(userId)).toEqual(['admin', 'member'])
     expect(await groupIdsOf(userId)).toEqual([groupId])
     expect(await invitationOf(invitationId)).toMatchObject({ status: 'accepted', acceptedByUserId: userId })
     expect(await eventOf('invitation.accepted', invitationId)).toMatchObject({
       actorId: adminId,
+      connectionId: plain.id,
       metadata: { via: 'sso', userId, reviewed: true },
     })
     const [grant] = await db
@@ -254,12 +280,41 @@ describe.each(databases)('a pending invitation when its person joins another way
       .innerJoin(orgMembership, eq(orgMembership.id, memberRoleGrant.membershipId))
       .where(eq(orgMembership.userId, userId))
     expect(grant.member_role_grant.grantedBy).toBe(adminId)
-    await expect(
-      applyReviewedInvitation(
-        { adapter: (await auth.$context).adapter, database: db },
-        { invitationId, actorId: adminId },
-      ),
-    ).rejects.toMatchObject({ code: 'INVITATION_NOT_FOUND' })
+    await expect(apply(invitationId)).rejects.toMatchObject({ code: 'INVITATION_NOT_FOUND' })
+    // Dismiss loses to the Apply that got there first: no revoke, and no event.
+    await expect(revokeInvitation(db, { invitationId, revokedBy: adminId })).rejects.toMatchObject({
+      code: 'INVITATION_NOT_FOUND',
+    })
+    expect(await invitationOf(invitationId)).toMatchObject({ status: 'accepted' })
+    expect(await eventOf('invitation.revoked', invitationId)).toBeUndefined()
+  })
+
+  it('applies the same grants on review as an email code would, the invited name included', async () => {
+    const reviewed = `rev-${uniqueSuffix()}@plain.test`
+    const { invitationId, groupId } = await inviteAdmin(reviewed)
+    await signIn(plain, reviewed, { email_verified: false })
+    const userId = await userIdOf(reviewed)
+    // A person with no name yet takes the invited one, as an email-code sign-up does.
+    await db.update(user).set({ name: '' }).where(eq(user.id, userId))
+
+    await apply(invitationId)
+
+    expect(await rolesOf(userId)).toEqual(['admin', 'member'])
+    expect(await groupIdsOf(userId)).toEqual([groupId])
+    expect(await nameOf(userId)).toBe('Invited Name')
+  })
+
+  it('skips a group deleted before Apply, and still grants the role', async () => {
+    const email = `del-${uniqueSuffix()}@plain.test`
+    const { invitationId, groupId } = await inviteAdmin(email)
+    await signIn(plain, email, { email_verified: false })
+    await db.delete(localGroup).where(eq(localGroup.id, groupId))
+
+    await apply(invitationId)
+
+    const userId = await userIdOf(email)
+    expect(await rolesOf(userId)).toEqual(['admin', 'member'])
+    expect(await groupIdsOf(userId)).toEqual([])
   })
 
   it('holds for review when another connection claims the domain', async () => {
@@ -270,7 +325,10 @@ describe.each(databases)('a pending invitation when its person joins another way
 
     expect((await signIn(plain, email)).status).toBe(302)
 
-    expect((await invitationOf(invitationId)).status).toBe('in_review')
+    expect(await invitationOf(invitationId)).toMatchObject({
+      status: 'in_review',
+      heldReason: 'domain_claimed_elsewhere',
+    })
   })
 
   it('applies at once on a SCIM create when the connection claims the domain, and holds it otherwise', async () => {
@@ -281,20 +339,32 @@ describe.each(databases)('a pending invitation when its person joins another way
     const claimedInvitation = await inviteAdmin(claimed)
     const unclaimedInvitation = await inviteAdmin(unclaimed)
 
-    expect((await provision(claimed)).status).toBe(201)
+    // The provider writes the claimed address in another case.
+    expect((await provision(claimed.toUpperCase())).status).toBe(201)
     expect((await provision(unclaimed)).status).toBe(201)
 
-    expect(await rolesOf(await userIdOf(claimed))).toEqual(['admin', 'member'])
-    expect((await eventOf('invitation.accepted', claimedInvitation.invitationId))?.metadata).toEqual({
-      via: 'scim',
-      connectionId: scimmed.id,
+    const claimedUserId = await userIdOf(claimed)
+    expect(await rolesOf(claimedUserId)).toEqual(['admin', 'member'])
+    // The connection provisioned them, so it is what acts.
+    const scimActor = { actorType: 'scim_connection', actorId: scimmed.id, connectionId: scimmed.id }
+    expect(await eventOf('invitation.accepted', claimedInvitation.invitationId)).toMatchObject({
+      ...scimActor,
+      metadata: { via: 'scim', userId: claimedUserId, reviewed: false },
     })
+    expect(await countOf('member.role_granted', claimedUserId)).toBe(1)
+    const [granted] = await db
+      .select()
+      .from(auditEvent)
+      .where(and(eq(auditEvent.action, 'member.role_granted'), eq(auditEvent.targetId, claimedUserId)))
+    expect(granted).toMatchObject({ actorType: 'scim_connection', actorId: scimmed.id })
     expect(await invitationOf(unclaimedInvitation.invitationId)).toMatchObject({
       status: 'in_review',
       joinedUserId: await userIdOf(unclaimed),
       joinedVia: 'scim',
       joinedConnectionId: scimmed.id,
+      heldReason: 'domain_unclaimed',
     })
+    expect(await eventOf('invitation.held_for_review', unclaimedInvitation.invitationId)).toMatchObject(scimActor)
     expect(await rolesOf(await userIdOf(unclaimed))).toEqual(['member'])
   })
 
@@ -313,10 +383,12 @@ describe.each(databases)('a pending invitation when its person joins another way
 
     expect((await signIn(plain, email)).status).toBe(302)
 
-    expect(await rolesOf(await userIdOf(email))).toEqual(['member'])
+    const userId = await userIdOf(email)
+    expect(await rolesOf(userId)).toEqual(['member'])
     expect((await eventOf('invitation.accepted', row.id))?.metadata).toEqual({
       via: 'sso',
-      connectionId: plain.id,
+      userId,
+      reviewed: false,
       invitedBy: formerAdmin,
       roleSkipped: 'inviter_not_admin',
       skippedLocalGroupIds: [],
@@ -344,12 +416,7 @@ describe.each(databases)('a pending invitation when its person joins another way
     const userId = await userIdOf(email)
     await db.update(orgMembership).set({ blockedAt: new Date() }).where(eq(orgMembership.userId, userId))
 
-    await expect(
-      applyReviewedInvitation(
-        { adapter: (await auth.$context).adapter, database: db },
-        { invitationId, actorId: adminId },
-      ),
-    ).rejects.toMatchObject({ code: 'INVITATION_MEMBER_UNAVAILABLE' })
+    await expect(apply(invitationId)).rejects.toMatchObject({ code: 'INVITATION_MEMBER_UNAVAILABLE' })
     expect((await invitationOf(invitationId)).status).toBe('in_review')
 
     await revokeInvitation(db, { invitationId, revokedBy: adminId })
@@ -357,6 +424,7 @@ describe.each(databases)('a pending invitation when its person joins another way
     expect(await invitationOf(invitationId)).toMatchObject({ status: 'revoked', revokedBy: adminId })
     expect(await eventOf('invitation.revoked', invitationId)).toMatchObject({
       actorId: adminId,
+      connectionId: plain.id,
       metadata: { reason: 'dismissed_review' },
     })
   })
@@ -370,13 +438,35 @@ describe.each(databases)('a pending invitation when its person joins another way
     expect((await signIn(scimmed, bootstrapHeld)).status).toBe(302)
     expect((await signIn(scimmed, bootstrapClaimed)).status).toBe(302)
 
-    expect(await invitationOf(held.invitationId)).toMatchObject({ status: 'in_review', joinedVia: 'bootstrap' })
-    expect(await invitationOf(applied.invitationId)).toMatchObject({ status: 'accepted' })
-    expect(await groupIdsOf(await userIdOf(bootstrapClaimed))).toEqual([applied.groupId])
-    expect((await eventOf('invitation.accepted', applied.invitationId))?.metadata).toEqual({
-      via: 'bootstrap',
-      connectionId: scimmed.id,
+    expect(await invitationOf(held.invitationId)).toMatchObject({
+      status: 'in_review',
+      joinedVia: 'bootstrap',
+      heldReason: 'domain_unclaimed',
     })
+    expect(await invitationOf(applied.invitationId)).toMatchObject({ status: 'accepted' })
+    const appliedUserId = await userIdOf(bootstrapClaimed)
+    expect(await groupIdsOf(appliedUserId)).toEqual([applied.groupId])
+    expect(await eventOf('invitation.accepted', applied.invitationId)).toMatchObject({
+      connectionId: scimmed.id,
+      metadata: { via: 'bootstrap', userId: appliedUserId, reviewed: false },
+    })
+
+    // Applying the held one finds the bootstrap admin grant already there, and the group added:
+    // nothing is granted, or audited, twice.
+    const heldUserId = await userIdOf(bootstrapHeld)
+    const [membership] = await db.select().from(orgMembership).where(eq(orgMembership.userId, heldUserId))
+    await db
+      .insert(localGroupMember)
+      .values({ id: crypto.randomUUID(), orgId, localGroupId: held.groupId, membershipId: membership.id })
+    await apply(held.invitationId)
+    expect(await countOf('member.role_granted', heldUserId)).toBe(0)
+    expect(
+      await db.$count(
+        auditEvent,
+        and(eq(auditEvent.action, 'local_group.member_added'), eq(auditEvent.targetId, held.groupId)),
+      ),
+    ).toBe(0)
+    expect(await rolesOf(heldUserId)).toEqual(['admin', 'member'])
   })
 
   it('applies a group mapped to admin as the role does, by the same rule', async () => {

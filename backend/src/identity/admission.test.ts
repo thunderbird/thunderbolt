@@ -278,7 +278,12 @@ describe('native admission', () => {
       expect(await eventsOf('local_group.member_added')).toEqual([
         { actorId: userId, targetId: 'eng', metadata: { userId, invitationId: row.id, invitedBy: adminId } },
       ])
-      expect((await eventsOf('invitation.accepted'))[0].metadata).toBeNull()
+      // The one shape every path writes; an email code comes through no connection.
+      expect((await eventsOf('invitation.accepted'))[0].metadata).toEqual({
+        via: 'invitation',
+        userId,
+        reviewed: false,
+      })
       expect((await db.select({ name: user.name }).from(user).where(eq(user.id, userId)))[0].name).toBe('Ada')
     })
 
@@ -305,6 +310,9 @@ describe('native admission', () => {
         ).toEqual([{ localGroupId: 'eng' }])
         const [accepted] = await db.select().from(auditEvent).where(eq(auditEvent.action, 'invitation.accepted'))
         expect(accepted.metadata).toEqual({
+          via: 'invitation',
+          userId,
+          reviewed: false,
           invitedBy,
           roleSkipped: 'inviter_not_admin',
           skippedLocalGroupIds: ['admins'],
@@ -330,7 +338,8 @@ describe('native admission', () => {
         expect((await signIn('ada@gmail.com')).status).toBe(200)
         expect([...(await rolesOf((await userIdOf('ada@gmail.com'))!))]).toEqual(['member', 'admin'])
         const [accepted] = await db.select().from(auditEvent).where(eq(auditEvent.action, 'invitation.accepted'))
-        expect(accepted).toMatchObject({ targetId: row.id, metadata: null })
+        expect(accepted).toMatchObject({ targetId: row.id, metadata: { via: 'invitation', reviewed: false } })
+        expect(accepted.metadata).not.toHaveProperty('roleSkipped')
       })
 
       it('admits as a member once they are blocked', async () => {

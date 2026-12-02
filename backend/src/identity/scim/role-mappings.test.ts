@@ -157,6 +157,8 @@ describe('SCIM group role mappings', () => {
     await db.update(identityConnection).set({ status: 'scim_retiring' }).where(eq(identityConnection.id, connection.id))
 
     expect((await loadRoleSources(db, membership)).scimRoles).toEqual([])
+    // `rolesOf` also checks the adapter-only admin read agrees.
+    expect(await rolesOf(userId)).not.toContain('admin')
   })
 
   it("refuses a group that is not the connection's own, and an invalid role", async () => {

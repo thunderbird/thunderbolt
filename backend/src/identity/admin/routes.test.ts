@@ -811,6 +811,10 @@ describe('admin API', () => {
         const invited = await json<{ id: string }>(
           await call('POST', '/v1/admin/invitations', { email: 'invitee@example.org', groupIds: [group.id] }),
         )
+        const held = await json<{ id: string }>(
+          await call('POST', '/v1/admin/invitations', { email: 'held@example.org', groupIds: [group.id] }),
+        )
+        await harness.db.update(invitation).set({ status: 'in_review' }).where(eq(invitation.id, held.id))
         await harness.db.insert(orgAgent).values({ id: 'agent-1', orgId, name: 'Agent', url: 'wss://agent.test' })
         await harness.db.insert(orgResourceGrant).values({
           id: crypto.randomUUID(),
@@ -839,7 +843,7 @@ describe('admin API', () => {
               memberCount: 1,
               roles: ['admin'],
               orgAgentGrants: ['agent-1'],
-              pendingInvitationIds: [invited.id],
+              pendingInvitationIds: expect.arrayContaining([invited.id, held.id]),
             },
           },
         ])
@@ -1031,6 +1035,40 @@ describe('admin API', () => {
         const existing = await call('POST', '/v1/admin/invitations', { email: harness.email })
         expect(existing.status).toBe(409)
         expect(await existing.json()).toEqual({ code: 'ALREADY_MEMBER' })
+      })
+
+      it('applies or dismisses an invitation in review through the routes, refusing one whose member has no access', async () => {
+        const joinedId = await addMember()
+        const inReview = async (email: string) => {
+          const { id } = await json<{ id: string }>(
+            await call('POST', '/v1/admin/invitations', { email, role: 'admin' }),
+          )
+          await harness.db
+            .update(invitation)
+            .set({ status: 'in_review', joinedUserId: joinedId, joinedVia: 'sso', heldReason: 'email_unverified' })
+            .where(eq(invitation.id, id))
+          return id
+        }
+        const dismissed = await inReview('dismissed@example.org')
+        const refused = await inReview('refused@example.org')
+
+        const listed = await json<{ items: { id: string; heldReason: string; joined: { userId: string } }[] }>(
+          await call('GET', '/v1/admin/invitations?status=in_review'),
+        )
+        expect(listed.items.find((item) => item.id === dismissed)).toMatchObject({
+          heldReason: 'email_unverified',
+          joined: { userId: joinedId },
+        })
+
+        expect((await call('POST', `/v1/admin/invitations/${dismissed}/revoke`)).status).toBe(204)
+        const [row] = await harness.db.select().from(invitation).where(eq(invitation.id, dismissed))
+        expect(row.status).toBe('revoked')
+        expect((await call('POST', `/v1/admin/invitations/${dismissed}/apply`)).status).toBe(404)
+
+        await harness.db.update(orgMembership).set({ blockedAt: new Date() }).where(eq(orgMembership.userId, joinedId))
+        const response = await call('POST', `/v1/admin/invitations/${refused}/apply`)
+        expect(response.status).toBe(409)
+        expect(await response.json()).toMatchObject({ code: 'INVITATION_MEMBER_UNAVAILABLE' })
       })
 
       it('invites with a name, a role and groups, and lists them with the groups by name', async () => {

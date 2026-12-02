@@ -50,6 +50,21 @@ export const orgCreatableProviderTypes = ['openai', 'anthropic', 'openrouter', '
 
 export type OrgCreatableProviderType = (typeof orgCreatableProviderTypes)[number]
 
+/**
+ * Each creatable provider's name, and the brand mark a member's app draws for it (null draws a generic server).
+ * `custom` names a protocol rather than a brand, so apps translate its name.
+ */
+export const orgCreatableProviders = {
+  openai: { name: 'OpenAI', iconBrand: 'openai' },
+  anthropic: { name: 'Anthropic', iconBrand: 'anthropic' },
+  openrouter: { name: 'OpenRouter', iconBrand: 'openrouter' },
+  fireworks: { name: 'Fireworks', iconBrand: null },
+  custom: { name: 'OpenAI-compatible', iconBrand: null },
+} as const satisfies Record<
+  OrgCreatableProviderType,
+  { name: string; iconBrand: 'openai' | 'anthropic' | 'openrouter' | null }
+>
+
 /** Whether admins can create a connection for `provider`. */
 export const isOrgCreatableProvider = (provider: string): provider is OrgCreatableProviderType =>
   (orgCreatableProviderTypes as readonly string[]).includes(provider)

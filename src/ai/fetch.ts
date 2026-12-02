@@ -877,6 +877,7 @@ export const prepareAiRequestConfig = async ({
     chatThreadId && memoryStillAllowed
       ? buildMemoryContext(
           (await getMemoryDocument(db, { currentThreadId: chatThreadId, requireEnabled: true })).content,
+          supportsTools,
         )
       : null
   const prompt = createPromptParts({

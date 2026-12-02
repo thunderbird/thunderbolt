@@ -82,6 +82,7 @@ export const identityPluginSchema = {
       tokenHash: text(),
       status: text(false),
       expiresAt: date(),
+      name: text(false),
       idpOverride: flag(false),
       invitedBy: ref('user', false),
       acceptedByUserId: ref('user', false),
@@ -138,6 +139,13 @@ export const identityPluginSchema = {
       membershipId: ref('orgMembership'),
       addedBy: ref('user', false),
       ...created,
+    },
+  },
+  invitationLocalGroup: {
+    fields: {
+      orgId: ref('organization'),
+      invitationId: ref('invitation'),
+      localGroupId: ref('localGroup'),
     },
   },
   auditEvent: {

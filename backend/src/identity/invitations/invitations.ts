@@ -4,17 +4,10 @@
 
 import { getSettings } from '@/config/settings'
 import type { db as DbType, QueryableDatabase } from '@/db/client'
-import {
-  invitation,
-  invitationLocalGroup,
-  localGroupMember,
-  type membershipSourceKinds,
-  orgMembership,
-  user,
-} from '@/db/schema'
+import { invitation, invitationLocalGroup, type membershipSourceKinds, orgMembership, user } from '@/db/schema'
 import { normalizeEmail } from '@/lib/email'
 import type { AppLocale } from '@shared/i18n/locales'
-import { and, eq, inArray, isNull } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import { createHash } from 'node:crypto'
 import type { AuthAdapter } from '../access'
 import { AdmissionError } from '../admission-error'
@@ -224,15 +217,23 @@ export const settleInvitationAtSignIn = async (
 }
 
 /**
- * Give a member admitted by an invitation what it carried: its local groups (a group
- * deleted since is gone from the list), and its name when the user has none yet. Each grant is
- * audited as `audit` acting (the person, or the SCIM connection that provisioned them), naming the
- * invitation. Runs in the sign-in or SCIM transaction, right after the membership is created.
+ * Give a member what an accepted invitation grants: its local groups (a group deleted since is gone
+ * from the list), and its name when the user has none yet. A group they are already in is skipped,
+ * and not audited again. Each grant is audited as `audit` acting (the person, the SCIM connection
+ * that provisioned them, or the admin applying a reviewed one), naming the invitation; `grantedBy`
+ * is recorded as the grantor, the inviter unless an admin applied it. The one grant step of every
+ * path, run in that path's transaction.
+
  */
 export const applyInvitation = async (
   adapter: AuthAdapter,
   invitationId: string,
-  { membershipId, userId, audit }: { membershipId: string; userId: string; audit: InvitationEventActor },
+  {
+    membershipId,
+    userId,
+    audit,
+    grantedBy,
+  }: { membershipId: string; userId: string; audit: InvitationEventActor; grantedBy?: string },
 ) => {
   const orgId = getCurrentOrganizationId()
   const row = await adapter.findOne<{ name: string | null; invitedBy: string | null }>({
@@ -247,9 +248,20 @@ export const applyInvitation = async (
     where: [{ field: 'invitationId', value: invitationId }],
   })
   for (const { localGroupId } of groups) {
+    const alreadyIn = await adapter.findOne({
+      model: 'localGroupMember',
+      where: [
+        { field: 'localGroupId', value: localGroupId },
+        { field: 'membershipId', value: membershipId },
+      ],
+    })
+    if (alreadyIn) {
+      continue
+    }
+
     await adapter.create({
       model: 'localGroupMember',
-      data: { orgId, localGroupId, membershipId, addedBy: row.invitedBy },
+      data: { orgId, localGroupId, membershipId, addedBy: grantedBy ?? row.invitedBy },
     })
     await createAuditEvent(adapter, {
       action: 'local_group.member_added',
@@ -441,76 +453,71 @@ export const revokeInvitation = async (
     })
   })
 
+/** An auth adapter outside any transaction, which can open one. */
+type TransactionalAdapter = AuthAdapter & {
+  transaction: <R>(callback: (tx: AuthAdapter) => Promise<R>) => Promise<R>
+}
+
 /**
- * Apply an invitation waiting in review to the member who joined: its groups (one deleted since
- * is gone) and its name when they have none. The applying admin grants it, and every grant is
- * audited as theirs. Works whatever `expires_at`
- * says; refused with `INVITATION_MEMBER_UNAVAILABLE` once that member is gone or has no access.
+ * Apply an invitation waiting in review to the member who joined: its groups (one deleted since is
+ * gone) and its name when they have none, through the same `applyInvitation` as every other path.
+ * The applying admin grants it, and every grant is audited as theirs. Works whatever `expires_at`
+ * says; refused with `INVITATION_MEMBER_UNAVAILABLE` once that member is gone, blocked or without
+ * access.
+
  */
 export const applyReviewedInvitation = async (
-  { adapter, database }: { adapter: AuthAdapter; database: typeof DbType },
+  { adapter, database }: { adapter: TransactionalAdapter; database: QueryableDatabase },
   { invitationId, actorId }: { invitationId: string; actorId: string },
 ) => {
   const orgId = getCurrentOrganizationId()
-  const inReview = and(eq(invitation.orgId, orgId), eq(invitation.id, invitationId), eq(invitation.status, 'in_review'))
-  const [row] = await database.select().from(invitation).where(inReview)
+  const inReview = [
+    { field: 'orgId', value: orgId },
+    { field: 'id', value: invitationId },
+    { field: 'status', value: 'in_review' },
+  ]
+  const row = await adapter.findOne<
+    InvitationRow & { joinedUserId: string | null; joinedVia: string | null; joinedConnectionId: string | null }
+  >({
+    model: 'invitation',
+    where: inReview,
+  })
   if (!row) {
     throw new AdmissionError('INVITATION_NOT_FOUND')
   }
-  // Read before the transaction: the adapter's reads would wait on it under PGlite.
+  // Read before the transaction: a Drizzle read inside it would wait on it under PGlite.
   const joined = row.joinedUserId ? await getMemberAuthorization({ adapter, database }, row.joinedUserId) : null
   if (!row.joinedUserId || !joined?.access.allowed) {
     throw new AdmissionError('INVITATION_MEMBER_UNAVAILABLE')
   }
   const userId = row.joinedUserId
-  await database.transaction(async (tx) => {
-    const [accepted] = await tx
-      .update(invitation)
-      .set({ status: 'accepted', acceptedByUserId: userId, acceptedAt: new Date() })
-      .where(inReview)
-      .returning()
+  await adapter.transaction(async (tx) => {
+    const accepted = await tx.update({
+      model: 'invitation',
+      where: inReview,
+      update: { status: 'accepted', acceptedByUserId: userId, acceptedAt: new Date() },
+    })
     if (!accepted) {
       throw new AdmissionError('INVITATION_NOT_FOUND')
     }
     // A block that landed since the access check stops it too.
-    const [membership] = await tx
-      .select({ id: orgMembership.id })
-      .from(orgMembership)
-      .where(and(eq(orgMembership.orgId, orgId), eq(orgMembership.userId, userId), isNull(orgMembership.blockedAt)))
+    const membership = await tx.findOne<{ id: string }>({
+      model: 'orgMembership',
+      where: [
+        { field: 'orgId', value: orgId },
+        { field: 'userId', value: userId },
+        { field: 'blockedAt', value: null },
+      ],
+    })
     if (!membership) {
       throw new AdmissionError('INVITATION_MEMBER_UNAVAILABLE')
     }
-    const actor = { type: 'user', id: actorId } as const
-    const groups = await tx
-      .select({ localGroupId: invitationLocalGroup.localGroupId })
-      .from(invitationLocalGroup)
-      .where(eq(invitationLocalGroup.invitationId, invitationId))
-    for (const { localGroupId } of groups) {
-      const [added] = await tx
-        .insert(localGroupMember)
-        .values({ id: crypto.randomUUID(), orgId, localGroupId, membershipId: membership.id, addedBy: actorId })
-        .onConflictDoNothing()
-        .returning()
-      if (added) {
-        await insertAuditEvent(tx, {
-          action: 'local_group.member_added',
-          outcome: 'success',
-          actor,
-          target: { type: 'local_group', id: localGroupId },
-          metadata: { userId, invitationId },
-        })
-      }
-    }
-    if (row.name) {
-      await tx
-        .update(user)
-        .set({ name: row.name })
-        .where(and(eq(user.id, userId), eq(user.name, '')))
-    }
-    await insertAuditEvent(tx, {
+    const audit = { actor: { type: 'user', id: actorId } } as const
+    await applyInvitation(tx, invitationId, { membershipId: membership.id, userId, audit, grantedBy: actorId })
+    await createAuditEvent(tx, {
       action: 'invitation.accepted',
       outcome: 'success',
-      actor,
+      ...audit,
       target: { type: 'invitation', id: invitationId },
       connectionId: row.joinedConnectionId,
       metadata: { via: row.joinedVia, userId, reviewed: true },

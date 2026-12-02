@@ -179,6 +179,54 @@ test('the reasoning panel restores mouse and keyboard resize widths after closin
   expect(errors).toEqual([])
 })
 
+test.describe('quick-create beside an open content view', () => {
+  // Narrow enough that the chat column, sharing the window with the aside, is
+  // thinner than the panel's 480px floor — the panel must fit it, not clip.
+  test.use({ viewport: { width: 1100, height: 900 } })
+
+  test('the panel opens left of the content view and fits the chat column', async ({ page }) => {
+    test.setTimeout(120_000)
+    const errors = collectPageErrors(page)
+    await prepare(page, { uniqueIds: true })
+    await openLongChat(page)
+    const answer = page.locator('[data-quotable-message-id]').last()
+    await answer.getByRole('button', { name: /^Thought for / }).click()
+    await answer.getByRole('button', { name: /^Thinking/ }).click()
+    const contentView = page.getByTestId('content-view')
+    await expect(contentView.getByRole('heading', { name: 'Reasoning', exact: true })).toBeVisible()
+
+    await page.getByTestId('model-selector-trigger').click()
+    await page.getByRole('button', { name: 'Add Model', exact: true }).click()
+    const heading = page.getByRole('heading', { name: 'Add Model', exact: true })
+    await expect(heading).toBeVisible()
+
+    const createPanel = page.locator('[data-slot="slide-in-panel"]').filter({ has: heading })
+    const panelContent = createPanel.locator('> div')
+    const createItemLayout = page.locator('[data-slot="create-item-layout"]')
+    // The content div holds the final width from the start; the panel's own
+    // width animates up to it, so only measure once the two match.
+    await expect
+      .poll(async () => {
+        const [panel, content, layout, aside] = await Promise.all([
+          createPanel.boundingBox(),
+          panelContent.boundingBox(),
+          createItemLayout.boundingBox(),
+          contentView.boundingBox(),
+        ])
+        if (!panel || !content || !layout || !aside || Math.abs(panel.width - content.width) > 1) {
+          return 'settling'
+        }
+        return {
+          endsBeforeContentView: panel.x + panel.width <= aside.x + 1,
+          startsInsideChatColumn: panel.x >= layout.x - 1,
+        }
+      })
+      .toEqual({ endsBeforeContentView: true, startsInsideChatColumn: true })
+    await expect(contentView.getByRole('heading', { name: 'Reasoning', exact: true })).toBeVisible()
+    expect(errors).toEqual([])
+  })
+})
+
 test('returning chat skips the closed onboarding passkey lookup while preferences still loads it', async ({ page }) => {
   const errors = collectPageErrors(page)
   const passkeyPath = '/v1/api/auth/passkey/list-user-passkeys'

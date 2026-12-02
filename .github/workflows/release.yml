@@ -1,17 +1,6 @@
 name: Release
 
 on:
-  workflow_call:
-    inputs:
-      platform:
-        description: 'Platform for the release (all, ios, android, desktop)'
-        required: false
-        type: string
-        default: 'all'
-      version:
-        description: 'Explicit version to set (e.g., 1.2.3). Leave empty for a patch bump.'
-        required: false
-        type: string
   workflow_dispatch:
     inputs:
       platform:
@@ -93,7 +82,7 @@ jobs:
   notify:
     needs: [version_bump, desktop, ios, android, cli]
     if: >-
-      always() && !cancelled() && github.workflow == 'Release' && (
+      always() && !cancelled() && (
         contains(needs.*.result, 'failure') ||
         needs.version_bump.result == 'success' && (
           inputs.platform == 'all' &&

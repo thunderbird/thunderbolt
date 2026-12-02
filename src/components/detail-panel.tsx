@@ -122,9 +122,10 @@ export const DetailPanel = ({
           absolutely positioned action row; the generated keyboard-height
           spacer provides real scroll runway even when a short form otherwise
           fits and iOS has panned its focused field awkwardly. */}
+      {/* -mx-1 px-1 gives focus rings on edge-aligned controls room inside the scrollport, which clips them otherwise. */}
       <div
         className={cn(
-          'flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto md:pt-4 max-md:pt-[calc(var(--modal-top-inset)+1rem)] max-md:pb-[calc(var(--touch-height-default)+var(--modal-footer-inset))]',
+          '-mx-1 flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-1 md:pt-4 max-md:pt-[calc(var(--modal-top-inset)+1rem)] max-md:pb-[calc(var(--touch-height-default)+var(--modal-footer-inset))]',
           bodyLayout === 'scroll' && "max-md:after:h-[var(--kb,0px)] max-md:after:shrink-0 max-md:after:content-['']",
           floatingFormFooterClass,
         )}

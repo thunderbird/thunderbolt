@@ -90,7 +90,9 @@ export const SettingsSelectableRow = ({
   const row = (
     <Card
       className={cn(
-        'flex-row items-stretch gap-0 border-border p-0 transition-colors',
+        // The row button's focus ring is drawn on the card so it wraps the trailing lane too, and inset so the
+        // list's scroll body cannot clip it.
+        'flex-row items-stretch gap-0 border-border p-0 transition-colors has-[>button:focus-visible]:ring-2 has-[>button:focus-visible]:ring-inset has-[>button:focus-visible]:ring-ring',
         isSelected ? 'bg-accent' : 'hover:bg-secondary/50',
         className,
       )}
@@ -101,7 +103,7 @@ export const SettingsSelectableRow = ({
         aria-pressed={isSelected}
         onClick={onSelect}
         className={cn(
-          'flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-l-[inherit] px-4 py-3 text-left',
+          'flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-l-[inherit] px-4 py-3 text-left outline-none',
           !trailing && 'rounded-r-[inherit] pr-4',
         )}
       >

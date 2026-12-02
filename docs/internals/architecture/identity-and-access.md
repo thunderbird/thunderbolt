@@ -129,9 +129,8 @@ update, so a second sign-in, or one racing it, finds nothing to consume.
   `applyInvitation` adds the person to each group and sets the name only on a user with none (an
   email-code sign-up starts with an empty one). Each group add is audited (`local_group.member_added`)
   with the invitation's id in its metadata. A group deleted since takes its row with it, so it is
-  skipped. The app's onboarding offers the account's name as the name it asks for, and saves it only
+  skipped, and its `local_group.deleted` event lists the pending invitations that carried it. The app's onboarding offers the account's name as the name it asks for, and saves it only
   when the person goes on.
-
 
 ### Approved domains
 

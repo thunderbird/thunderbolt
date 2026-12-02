@@ -586,6 +586,21 @@ describe('OnboardingDialog', () => {
     }
   })
 
+  it.each([
+    ['a signed-in account', { id: 'u1', email: 'ada@example.com', name: 'Ada' }, 'Ada'],
+    ['an anonymous account', { id: 'u2', email: '', name: 'Anonymous', isAnonymous: true }, ''],
+  ])("offers %s's name in the name step", async (_label, user, expected) => {
+    await reconcileDefaults(getDb())
+    await updateSettings(getDb(), { onboarding_current_step: '3' })
+    render(<OnboardingDialog />, {
+      wrapper: createRouterWrapper(undefined, createMockAuthClient({ session: { user } })),
+    })
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    expect(screen.getByRole('textbox')).toHaveValue(expected)
+  })
+
   it('does not navigate after a name save finishes on an unmounted wizard', async () => {
     await reconcileDefaults(getDb())
     await updateSettings(getDb(), { onboarding_current_step: '3' })

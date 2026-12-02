@@ -238,6 +238,8 @@ const ConnectionsPage = ({
   const { servers, areServersReady, credentialsById, serverTools } = useMcpServersData(db, mcpServers)
   const { servers: orgServers, isReady: areOrgServersReady } = useOrgMcpServers()
   const isOrgServer = (serverId: string) => orgServers.some((server) => server.id === serverId)
+  const isProxiedOrgServer = (serverId: string) =>
+    orgServers.some((server) => server.id === serverId && server.viaProxy)
 
   const { otariEnabled, isProviderVisible } = useProviderVisibility()
   const providerConnections = useAiProviderConnections()
@@ -376,7 +378,7 @@ const ConnectionsPage = ({
     if (!error) {
       return null
     }
-    const reason = mcpConnectionErrorMessage(error, isOrgServer(server.id))
+    const reason = mcpConnectionErrorMessage(error, isProxiedOrgServer(server.id))
     return { reason: reason ? i18n._(reason) : null }
   }
 

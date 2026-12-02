@@ -7,8 +7,8 @@ import { describe, expect, it } from 'bun:test'
 import { mcpConnectionErrorMessage } from './mcp-connection-error-copy'
 
 /** The copy a failure resolves to, or null. */
-const reasonFor = (error: Error, isOrgServer: boolean) => {
-  const message = mcpConnectionErrorMessage(error, isOrgServer)
+const reasonFor = (error: Error, viaOrgProxy: boolean) => {
+  const message = mcpConnectionErrorMessage(error, viaOrgProxy)
   return message && i18n._(message)
 }
 
@@ -16,11 +16,21 @@ const transportError = (code: number) =>
   Object.assign(new Error(`Streamable HTTP error: Error POSTing to endpoint: Forbidden`), { code })
 
 describe('mcpConnectionErrorMessage', () => {
-  it("says the organization took an org server away on the proxy's 403", () => {
+  it("says the organization took an org server away on the proxy's 403, and the server refused on any other", () => {
     expect(reasonFor(transportError(403), true)).toBe(
       'Your organization turned this server off or removed your access to it.',
     )
     expect(reasonFor(transportError(403), false)).toBe('The server refused the connection.')
+  })
+
+  it('reads the status from a numeric status property', () => {
+    expect(reasonFor(Object.assign(new Error('SSE error'), { status: 404 }), false)).toBe(
+      'Nothing answered at this URL. Check the address.',
+    )
+  })
+
+  it('has no reason for a status it does not map', () => {
+    expect(reasonFor(transportError(429), false)).toBeNull()
   })
 
   it('reads the status from an SSE fallback message', () => {

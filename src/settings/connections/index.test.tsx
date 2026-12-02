@@ -1570,4 +1570,48 @@ describe('ConnectionsPage org MCP servers', () => {
     expect(screen.queryByRole('button', { name: 'More' })).not.toBeInTheDocument()
     expect(screen.getByText('Managed by your organization')).toBeInTheDocument()
   })
+
+  it("blames the organization for a proxied org server's 403, and the server for a keyless one's", async () => {
+    const forbidden = () => Object.assign(new Error('Forbidden'), { code: 403 })
+    await getDb()
+      .insert(orgMcpServersTable)
+      .values([
+        { id: 'org-keyed', name: 'Keyed', type: 'http', url: 'https://keyed.example.com/mcp', viaProxy: 1 },
+        { id: 'org-open', name: 'Open', type: 'http', url: 'https://open.example.com/mcp', viaProxy: 0 },
+      ])
+    renderWithReactivity(<ConnectionsPage />, {
+      tables: ['mcp_servers', 'mcp_secrets', 'org_mcp_servers'],
+      wrapper: makeMcpWrapper(async () => Promise.reject(forbidden())),
+    })
+    await act(async () => {
+      for (const [id, name, viaProxy] of [
+        ['org-keyed', 'Keyed', true],
+        ['org-open', 'Open', false],
+      ] as const) {
+        await getMcp().addServer({
+          id,
+          name,
+          url: `https://${name.toLowerCase()}.example.com/mcp`,
+          type: 'http',
+          enabled: true,
+          org: { viaProxy },
+        })
+      }
+      await getClock().runAllAsync()
+    })
+
+    await openServerDetail('Keyed')
+    expect(
+      await waitForElement(() =>
+        screen.queryByText('Your organization turned this server off or removed your access to it.'),
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('The server refused the connection.')).not.toBeInTheDocument()
+
+    await openServerDetail('Open')
+    expect(await waitForElement(() => screen.queryByText('The server refused the connection.'))).toBeInTheDocument()
+    expect(
+      screen.queryByText('Your organization turned this server off or removed your access to it.'),
+    ).not.toBeInTheDocument()
+  })
 })

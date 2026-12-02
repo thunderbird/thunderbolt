@@ -57,20 +57,19 @@ export type TestAcpConnectionOptions = {
 /** Why a probe failed: nothing answered, the handshake ran past the deadline, or the agent refused it. */
 export type AcpConnectionTestFailure = 'unreachable' | 'timeout' | 'failed'
 
-/** A failure carries its reason for the screen to name, and the raw error text for logs only. */
+/** A failure carries only its reason for the screen to name; the raw error goes to the console. */
 export type TestAcpConnectionResult =
   | { success: true; capabilities: AgentCapabilities }
-  | { success: false; reason: AcpConnectionTestFailure; detail: string }
+  | { success: false; reason: AcpConnectionTestFailure }
 
 class ProbeTimeoutError extends Error {}
 
 /** Classify a thrown probe error. A bare network `TypeError` (DNS failure, refused socket) means unreachable. */
 const toFailure = (err: unknown): Extract<TestAcpConnectionResult, { success: false }> => {
-  const detail = err instanceof Error ? err.message : String(err)
   if (err instanceof TypeError) {
-    return { success: false, reason: 'unreachable', detail }
+    return { success: false, reason: 'unreachable' }
   }
-  return { success: false, reason: err instanceof ProbeTimeoutError ? 'timeout' : 'failed', detail }
+  return { success: false, reason: err instanceof ProbeTimeoutError ? 'timeout' : 'failed' }
 }
 
 /**

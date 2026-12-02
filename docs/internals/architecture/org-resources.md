@@ -69,7 +69,9 @@ Nothing in the module logs, and no error carries a key or its URL.
 Every route is in `backend/src/org/*-routes.ts`, under `/v1/admin`, behind a session with the admin
 role: `org-connections` (with `/test`), `org-mcp-servers` (with `/test`), `org-models` (with
 `/catalog` and `/test`), `catalog-models`, `org-skills`, `org-agents` (with `/:agentId/probe`,
-`/grants` and `/member-access/:userId`), `deployment-agents` and `policies`. Each write is audited;
+`/grants`, `/member-access/:userId` and `/open-access`), `deployment-agents` and `policies`. The
+member-access and open-access reads apply the same deployment-agent rule as the member's own list
+(`isUsableDeploymentAgent` in `backend/src/org/access.ts`), so the admin previews match it. Each write is audited;
 the actions and their labels are in [`admin/api/audit-action-labels.ts`](../../../admin/api/audit-action-labels.ts).
 
 ## Distribution

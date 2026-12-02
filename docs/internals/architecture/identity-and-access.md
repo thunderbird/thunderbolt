@@ -125,13 +125,19 @@ update, so a second sign-in, or one racing it, finds nothing to consume.
 - The email goes out from the inviting admin's request, so its language is the admin's, passed in as
   `locale`.
 - An invitation can carry a role (`proposed_role`, `admin` or none), a name, and local groups
-  (`invitation_local_group`, refused with `GROUP_NOT_FOUND` unless each is the org's). Right after the
-  sign-in creates the membership, `applyInvitation` grants the role as a `local` grant, adds the person
-  to each group, and sets the name only on a user with none (an email-code sign-up starts with an empty
-  one). Each grant is audited (`member.role_granted`, `local_group.member_added`) with the invitation's
-  id in its metadata. A group deleted since takes its row with it, so it is skipped. The app's
-  onboarding offers the account's name as the name it asks for, and saves it only when the person goes
-  on.
+  (`invitation_local_group`, refused with `GROUP_NOT_FOUND` unless each is the org's). A group that
+  maps to admin grants it as the role does, so the admin screens show such an invitation as Admin and
+  `invitation.created` lists those groups. Right after the sign-in creates the membership,
+  `applyInvitation` grants the role as a `local` grant, adds the person to each group, and sets the name
+  only on a user with none (an email-code sign-up starts with an empty one). Each grant is audited
+  (`member.role_granted`, `local_group.member_added`) with the invitation's id and inviter in its
+  metadata. A group deleted since takes its row with it, so it is skipped, and its
+  `local_group.deleted` event lists the pending invitations that carried it. The app's onboarding
+  offers the account's name as the name it asks for, and saves it only when the person goes on.
+- Admin is granted only while the inviter still holds admin with access. Otherwise the person is
+  admitted as a member: the role and the groups that map to admin are dropped, the other groups still
+  apply, and `invitation.accepted` records `roleSkipped: 'inviter_not_admin'` with the inviter and the
+  dropped groups.
 
 ### Approved domains
 

@@ -14,11 +14,14 @@ import { ProviderBrandLogo } from '@/components/provider-brand-logo'
 import { IconTile } from '@/components/settings/icon-tile'
 import { cn } from '@/lib/utils'
 import { useAppName } from '@/lib/branding-selectors'
-import { getProviderDefinition } from '@/providers/registry'
 import { providerDisplayName } from '@/settings/connections/display'
 import type { Model } from '@/types'
+import { orgCreatableProviders } from '@shared/org-connections'
 
-/** The one provider label that is copy rather than a brand name. */
+/**
+ * The one provider label that is copy rather than a brand name. An org model on a `custom` connection reads
+ * "OpenAI-compatible" instead, as the connection panels name it.
+ */
 export const customProviderLabel = msg`Custom`
 
 /** An org model's provider while this device doesn't know its connection's type yet. */
@@ -72,8 +75,9 @@ const isThunderboltManagedModel = (model: PresentedModel): boolean =>
 
 /** An org model's mark: the brand the device draws for its connection's type, else a server. */
 const OrgProviderIcon = ({ provider, className }: { provider: Model['orgProvider']; className?: string }) => {
-  if (provider === 'openai' || provider === 'anthropic' || provider === 'openrouter') {
-    return <ModelProviderIcon model={{ provider, isSystem: 0 }} className={className} />
+  const iconBrand = provider ? orgCreatableProviders[provider].iconBrand : null
+  if (iconBrand) {
+    return <ModelProviderIcon model={{ provider: iconBrand, isSystem: 0 }} className={className} />
   }
   return <Server className={cn('size-5 text-muted-foreground', className)} aria-hidden="true" />
 }
@@ -131,7 +135,7 @@ const getOrgProviderLabel = (i18n: I18n, provider: Model['orgProvider']): string
   if (!provider) {
     return i18n._(organizationProviderLabel)
   }
-  return provider === 'fireworks' ? 'Fireworks' : providerDisplayName(i18n, getProviderDefinition(provider))
+  return providerDisplayName(i18n, { id: provider, name: orgCreatableProviders[provider].name })
 }
 
 /**

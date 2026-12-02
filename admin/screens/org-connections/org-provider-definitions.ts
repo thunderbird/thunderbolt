@@ -5,6 +5,7 @@
 import type { ProviderDefinition } from '@/providers/registry'
 import {
   isOrgCreatableProvider,
+  orgCreatableProviders,
   orgProviderDefaultUrls,
   type OrgCreatableProviderType,
   type OrgProviderType,
@@ -12,13 +13,20 @@ import {
 
 const modelProvider = { capabilities: ['models'], oauth: false, requiresUrl: false } as const
 
+/** A creatable model provider, under the name members' apps also give it. */
+const modelDefinition = <Id extends OrgCreatableProviderType>(id: Id) => ({
+  id,
+  name: orgCreatableProviders[id].name,
+  ...modelProvider,
+})
+
 /** Each provider an admin can create a connection for, by id. Keys are API keys; only `custom` takes a URL. */
 const creatableDefinitions: { [Id in OrgCreatableProviderType]: ProviderDefinition<Id> } = {
-  openai: { id: 'openai', name: 'OpenAI', ...modelProvider, defaultUrl: orgProviderDefaultUrls.openai },
-  anthropic: { id: 'anthropic', name: 'Anthropic', ...modelProvider, defaultUrl: orgProviderDefaultUrls.anthropic },
-  openrouter: { id: 'openrouter', name: 'OpenRouter', ...modelProvider, defaultUrl: orgProviderDefaultUrls.openrouter },
-  fireworks: { id: 'fireworks', name: 'Fireworks', ...modelProvider, defaultUrl: orgProviderDefaultUrls.fireworks },
-  custom: { id: 'custom', name: 'OpenAI-compatible', ...modelProvider, requiresUrl: true },
+  openai: { ...modelDefinition('openai'), defaultUrl: orgProviderDefaultUrls.openai },
+  anthropic: { ...modelDefinition('anthropic'), defaultUrl: orgProviderDefaultUrls.anthropic },
+  openrouter: { ...modelDefinition('openrouter'), defaultUrl: orgProviderDefaultUrls.openrouter },
+  fireworks: { ...modelDefinition('fireworks'), defaultUrl: orgProviderDefaultUrls.fireworks },
+  custom: { ...modelDefinition('custom'), requiresUrl: true },
 }
 
 /** The providers an admin can create a connection for, in the picker's order. */

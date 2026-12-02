@@ -71,6 +71,12 @@ describe('org models DAL', () => {
     expect(orgRowToModel(row('org:o', 'Other', 'openai', null)).orgProvider).toBeNull()
   })
 
+  it("knows nothing of a provider this build doesn't know, whatever its wire", () => {
+    const unknown = 'newprovider' as Provider
+    expect(orgRowToModel(row('org:n', 'New', 'openai', unknown)).orgProvider).toBeNull()
+    expect(orgRowToModel(row('org:n', 'New', 'anthropic', unknown)).orgProvider).toBeNull()
+  })
+
   it('stands in for a missing org model with one that is never ready', () => {
     expect(orgModelPlaceholder('org:gone')).toMatchObject({ id: 'org:gone', model: 'org:gone', enabled: 0 })
   })

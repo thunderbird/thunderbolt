@@ -15,6 +15,7 @@ const invitation = (id: string): Invitation => ({
   role: 'member',
   groups: [],
   joined: null,
+  heldReason: null,
   status: 'pending',
   expiresAt: '2026-12-01T00:00:00.000Z',
   idpOverride: false,

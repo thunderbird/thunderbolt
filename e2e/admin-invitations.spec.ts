@@ -220,4 +220,8 @@ test('an invitation waits for review when SCIM provisions its person, and an adm
     .poll(async () => (await adminApi.findMember(email)).roles)
     .toContainEqual({ role: 'admin', from: 'local' })
   await expect(row(page, email).filter({ hasText: 'Review pending' })).toHaveCount(0)
+  // The member's own row now shows them as an admin.
+  await expect(
+    page.locator('[data-slot="card"]', { hasText: email, hasNotText: 'Review pending' }).filter({ hasText: 'Admin' }),
+  ).toHaveCount(1)
 })

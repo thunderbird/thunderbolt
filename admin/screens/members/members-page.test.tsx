@@ -30,6 +30,7 @@ const invitation = (
   role: 'member',
   groups: [],
   joined: null,
+  heldReason: null,
   status,
   expiresAt,
   idpOverride,
@@ -48,6 +49,8 @@ const orgGroups = [
 let reviews: LinkReview[] = []
 /** Whether the backend pages pending reviews one at a time. */
 let pagesReviews = false
+/** What Apply answers; a test sets a refusal before rendering. */
+let applyReply: FakeReply = { status: 204 }
 
 const invitations = [
   invitation('pending@example.com', 'pending'),
@@ -120,7 +123,10 @@ const backend = ({ method, path, search, body }: FakeRequest): FakeReply => {
     )
     return { body: reviews.find((review) => review.id === id) }
   }
-  if (path.endsWith('/revoke') || path.endsWith('/apply')) {
+  if (path.endsWith('/apply')) {
+    return applyReply
+  }
+  if (path.endsWith('/revoke')) {
     return { status: 204 }
   }
   if (path.endsWith('/block') || path.endsWith('/unblock')) {
@@ -184,6 +190,7 @@ describe('MembersPage', () => {
     cleanup()
     reviews = []
     pagesReviews = false
+    applyReply = { status: 204 }
   })
 
   /** A panel's ⋯ menu item; the panel's menu is the only ⋯ on the page. */
@@ -487,11 +494,12 @@ describe('MembersPage', () => {
   })
 
   describe('an invitation held for review', () => {
-    const held = () =>
+    const held = (overrides: Partial<Invitation> = {}) =>
       invitation('jane@example.com', 'in_review', false, undefined, {
         id: 'inv-held',
         role: 'admin',
         groups: [orgGroups[0]],
+        heldReason: 'email_unverified',
         joined: {
           userId: 'jane',
           name: 'Jane Doe',
@@ -499,7 +507,16 @@ describe('MembersPage', () => {
           via: 'sso',
           connection: { id: 'okta', name: 'Okta' },
         },
+        ...overrides,
       })
+
+    /** Open the held invitation's panel and its Apply confirm. */
+    const openApply = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Open jane@example.com' }))
+      await flush()
+      await choosePanelItem('Apply')
+      return screen.getByRole('alertdialog')
+    }
 
     it('waits for an admin first, saying who joined and how', async () => {
       invitations.push(held())
@@ -524,10 +541,18 @@ describe('MembersPage', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Open jane@example.com' }))
       await flush()
-      expect(within(screen.getByRole('complementary')).getByText('Jane Doe joined through Okta.')).toBeInTheDocument()
+      const panel = screen.getByRole('complementary')
+      expect(within(panel).getByText('Jane Doe joined through Okta.')).toBeInTheDocument()
+      expect(
+        within(panel).getByText(/^Their identity provider didn't confirm they own this address\./),
+      ).toBeInTheDocument()
       await choosePanelItem('Apply')
       const dialog = screen.getByRole('alertdialog')
+      expect(
+        within(dialog).getByText("Their identity provider didn't confirm they own this address."),
+      ).toBeInTheDocument()
       expect(within(dialog).getByText('The invitation makes them an admin.')).toBeInTheDocument()
+      expect(within(dialog).getByText('It adds them to this group:')).toBeInTheDocument()
       expect(within(dialog).getByText('Engineering')).toBeInTheDocument()
       fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }))
       await flush()
@@ -536,6 +561,39 @@ describe('MembersPage', () => {
         'admin/invitations/inv-held/apply',
       )
       expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+      expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+    })
+
+    it('keeps the confirm open with the reason when Apply is refused', async () => {
+      applyReply = { status: 409, body: { code: 'INVITATION_MEMBER_UNAVAILABLE' } }
+      invitations.push(held())
+      await renderPage()
+      invitations.pop()
+
+      const dialog = await openApply()
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }))
+      await flush()
+
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+      expect(
+        within(screen.getByRole('alertdialog')).getByText('The person who joined is no longer a member with access.'),
+      ).toBeInTheDocument()
+    })
+
+    it('says who joined without a connection, and lists several groups', async () => {
+      invitations.push(
+        held({
+          groups: orgGroups,
+          joined: { userId: 'jane', name: '', email: 'jane@example.com', via: 'sso', connection: null },
+        }),
+      )
+      await renderPage()
+      invitations.pop()
+
+      const dialog = await openApply()
+      expect(within(dialog).getByText('jane@example.com joined.')).toBeInTheDocument()
+      expect(within(dialog).getByText('It adds them to these groups:')).toBeInTheDocument()
+      expect(within(dialog).getByText('Admins')).toBeInTheDocument()
     })
 
     it('dismisses through the revoke route after a confirm', async () => {
@@ -544,8 +602,8 @@ describe('MembersPage', () => {
       invitations.pop()
 
       fireEvent.contextMenu(screen.getByRole('button', { name: 'Open jane@example.com' }))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'Dismiss' }))
-      fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Dismiss' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Dismiss invitation' }))
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Dismiss invitation' }))
       await flush()
 
       expect(harness.requests.find((request) => request.method === 'POST')?.path).toBe(

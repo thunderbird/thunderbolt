@@ -10,7 +10,7 @@ import { useCursorList } from '../../api/use-cursor-list'
 import { useAdminApi } from '../../api/use-admin-api'
 import { createAdminTestHarness, flush, type FakeReply, type FakeRequest } from '../../test-utils'
 import { linkReview } from './link-review-fixtures'
-import { usePendingLinkReviewCount } from './use-pending-link-review-count'
+import { useMembersAttentionCount } from './use-members-attention-count'
 
 const page = (count: number, nextCursor: string | null = null): FakeReply => ({
   body: { reviews: Array.from({ length: count }, () => linkReview()), nextCursor },
@@ -26,11 +26,11 @@ const respondWith =
 
 const renderCount = async (reply: FakeReply, held = 0) => {
   const harness = createAdminTestHarness(respondWith(reply, held))
-  const { result } = renderHook(usePendingLinkReviewCount, { wrapper: harness.wrapper })
+  const { result } = renderHook(useMembersAttentionCount, { wrapper: harness.wrapper })
   return { result, harness }
 }
 
-describe('usePendingLinkReviewCount', () => {
+describe('useMembersAttentionCount', () => {
   beforeAll(setupTestDatabase)
   afterAll(teardownTestDatabase)
 
@@ -66,8 +66,22 @@ describe('usePendingLinkReviewCount', () => {
     expect(result.current).toBe(100)
   })
 
-  it('stays null when the queue fails', async () => {
-    const { result } = await renderCount({ status: 500, body: {} })
+  it('counts a side that failed as 0, so the other still shows', async () => {
+    const reviewsFailed = await renderCount({ status: 500, body: {} }, 2)
+    await flush()
+    expect(reviewsFailed.result.current).toBe(2)
+
+    const harness = createAdminTestHarness(({ path }) =>
+      path === 'admin/invitations' ? { status: 500, body: {} } : page(3),
+    )
+    const { result } = renderHook(useMembersAttentionCount, { wrapper: harness.wrapper })
+    await flush()
+    expect(result.current).toBe(3)
+  })
+
+  it('stays null when both sides fail', async () => {
+    const harness = createAdminTestHarness(() => ({ status: 500, body: {} }))
+    const { result } = renderHook(useMembersAttentionCount, { wrapper: harness.wrapper })
     await flush()
     expect(result.current).toBeNull()
   })
@@ -82,7 +96,7 @@ describe('usePendingLinkReviewCount', () => {
           queryKey: adminQueryKeys.linkReviews.list(query),
           fetchPage: (cursor) => api.linkReviews.list({ ...query, cursor }),
         })
-        return { badge: usePendingLinkReviewCount(), queue: queue.items.length }
+        return { badge: useMembersAttentionCount(), queue: queue.items.length }
       },
       { wrapper: harness.wrapper },
     )

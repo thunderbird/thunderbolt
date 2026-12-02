@@ -8,7 +8,7 @@ import type { ReactNode } from 'react'
 import { SectionSidebar, type SectionNavGroup } from '@/layout/sidebar/section-sidebar'
 import type { SidebarSection } from '@/layout/sidebar/types'
 import { useAppName } from '@/lib/branding-selectors'
-import { usePendingLinkReviewCount } from './screens/members/use-pending-link-review-count'
+import { useMembersAttentionCount } from './screens/members/use-members-attention-count'
 
 /** The admin sidebar for a deployment named `appName`. Each entry matches a route in `admin-routes.tsx`. */
 export const adminNavGroups = (appName: string): SectionNavGroup[] => [
@@ -17,7 +17,7 @@ export const adminNavGroups = (appName: string): SectionNavGroup[] => [
     label: msg`People`,
     items: [
       // The badge counts the identities waiting on Members for an admin to link them.
-      { path: '/admin/members', label: msg`Members`, icon: Users, useBadge: usePendingLinkReviewCount },
+      { path: '/admin/members', label: msg`Members`, icon: Users, useBadge: useMembersAttentionCount },
       { path: '/admin/groups', label: msg`Groups`, icon: Boxes },
     ],
   },

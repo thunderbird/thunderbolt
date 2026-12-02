@@ -326,6 +326,18 @@ describe('isSelfDemotingEdit', () => {
     expect(getRolePickerState(self, draft, [ops, design]).value).toBe('member')
     expect(isSelfDemotingEdit(self, 'someone-else', draft, [ops, design])).toBe(false)
   })
+
+  it('never confirms dropping your own grant while a SCIM group still makes you admin', () => {
+    const scimSelf = makeScimMember('active', {
+      userId: 'admin-1',
+      roles: [
+        { role: 'admin', from: 'local' },
+        { role: 'admin', from: 'scim', groupId: 'sg1', groupName: 'Engineering', connectionId: okta.id },
+      ],
+    })
+
+    expect(isSelfDemotingEdit(scimSelf, 'admin-1', { isAdmin: false, groupIds: [] }, [])).toBe(false)
+  })
 })
 
 describe('invitationGrantsAdmin', () => {
@@ -336,6 +348,7 @@ describe('invitationGrantsAdmin', () => {
     role: 'member',
     groups: [],
     joined: null,
+    heldReason: null,
     status: 'pending',
     expiresAt: '2026-12-01T00:00:00.000Z',
     idpOverride: false,

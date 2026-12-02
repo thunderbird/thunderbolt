@@ -28,8 +28,8 @@ const flush = () =>
   act(async () => {
     await getClock().runAllAsync()
   })
-const mount = () =>
-  renderHook(() => ({ ...useOnboardingState(), queryClient: useQueryClient() }), {
+const mount = (options: Parameters<typeof useOnboardingState>[0] = {}) =>
+  renderHook(() => ({ ...useOnboardingState(options), queryClient: useQueryClient() }), {
     wrapper: createTestProvider(),
   })
 const stored = async (key: string) => {
@@ -301,6 +301,25 @@ describe('onboarding persistence', () => {
     expect(result.current.state.currentStep).toBe(3)
     await act(() => result.current.actions.nextStep())
     expect(result.current.state.currentStep).toBe(4)
+  })
+
+  it("fills the name step with the account's name without saving it, until the person saves their own", async () => {
+    const { result } = mount({ accountName: 'Ada' })
+    await flush()
+    expect(result.current.state).toMatchObject({ nameValue: 'Ada', isNameValid: true })
+    expect(await stored('preferred_name')).toBeUndefined()
+
+    await dal.updateSettings(getDb(), { preferred_name: 'Countess' })
+    await act(() => result.current.queryClient.invalidateQueries())
+    await flush()
+    expect(result.current.state.nameValue).toBe('Countess')
+  })
+
+  it("doesn't bring the account's name back once the name step was skipped", async () => {
+    await dal.updateSettings(getDb(), { onboarding_current_step: '4', preferred_name: '' })
+    const { result } = mount({ accountName: 'Ada' })
+    await flush()
+    expect(result.current.state.nameValue).toBe('')
   })
 
   it('skips the name and persists the destination in one write', async () => {

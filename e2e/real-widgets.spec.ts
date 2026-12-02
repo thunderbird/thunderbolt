@@ -37,7 +37,7 @@ type Requests = { failures: string[]; outages: string[] }
 const skipOnOutage = (id: string, { failures, outages }: Requests) =>
   test.skip(outages.length > 0 && failures.length === 0, `${id}: third-party outage: ${outages.join('; ')}`)
 
-/** The backend fetches link previews itself, so the browser never sees the page fail; ask the page directly. */
+/** A hostname card means the page fetch failed. Ask the page directly, since the failure may be upstream of the proxy. */
 const probeOutage = async (api: APIRequestContext, url: string): Promise<string[]> => {
   try {
     const status = (await api.get(url, { timeout: 10_000, failOnStatusCode: false })).status()

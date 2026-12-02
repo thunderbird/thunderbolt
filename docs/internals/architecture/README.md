@@ -110,29 +110,29 @@ Assistant responses embed interactive components (weather, link previews, maps, 
 
 All groups mount on one Elysia app with `prefix: '/v1'` (`backend/src/index.ts`), so `/v1` comes from the mount, not the plugin; groups with no prefix of their own (encryption, preview, search, locations) sit at the top of `/v1`. Full per-route inventory: [backend-api-surface.md](backend-api-surface.md).
 
-| Prefix                                      | Purpose                                                                                                                                |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `/v1/api/auth/*`                            | Better Auth flows (OAuth, OIDC/SAML SSO, email-OTP, session, CLI device grant, API keys, opt-in anonymous sessions)                    |
-| `/v1/auth/google/*`, `/v1/auth/microsoft/*` | Confidential-client OAuth token exchange and refresh for the Google and Microsoft integrations, so the client secret stays server-side |
-| `/v1/auth/oidc/config`                      | Expected OIDC issuer origin for redirect validation (mounted only in `oidc` mode)                                                      |
-| `/v1/config`                                | Unauthenticated bootstrap config: feature flags the client needs before sign-in, plus the OTA default-models payload                   |
-| `/v1/health`, `/v1/health/*`                | Liveness, plus token-gated deep probes for database, PowerSync, email, and models                                                      |
-| `/v1/waitlist/*`                            | Waitlist join; issues the OTP challenge token                                                                                          |
-| `/v1/account/*`                             | Account deletion, CLI device registration/logout, device revocation                                                                    |
-| `/v1/devices/*`, `/v1/encryption`           | E2EE device registration, approval/deny, envelope exchange, node-id attestation, allowlist, canary                                     |
-| `/v1/powersync/*`                           | Sync JWT issuance (`/token`) and client write upload (`/upload`)                                                                       |
-| `/v1/chat/*`                                | Managed inference: `/completions` (OpenAI-shaped) and `/v1/messages` (Anthropic Messages-shaped)                                       |
-| `/v1/tinfoil/*`                             | Confidential-compute inference pass-through                                                                                            |
-| `/v1/proxy`, `/v1/proxy/ws`                 | Universal upstream proxy and WebSocket relay: hosted-mode egress for BYOK LLM, MCP, and page fetches                                   |
-| `/v1/pro/fetch-content`                     | Exa page-content extraction                                                                                                            |
-| `/v1/search`                                | Exa web search                                                                                                                         |
-| `/v1/preview`                               | Link-preview metadata (POST, so target URLs stay out of access logs). Thumbnails use `/v1/proxy`.                                      |
-| `/v1/locations`                             | Geocoding lookup and lookup by id                                                                                                      |
-| `/v1/agents`, `/v1/haystack/*`              | Remote agent discovery, managed-agent file fetch, and the managed-ACP WebSocket at `/v1/haystack/ws`                                   |
-| `/v1/mini-apps/*`                           | Mini App registry and per-app identity tokens                                                                                          |
-| `/v1/debug-transcripts/*`                   | Debug transcript upload, plus the server-to-server `/intake` endpoint                                                                  |
-| `/v1/posthog/*`                             | Analytics event relay                                                                                                                  |
-| `/v1/swagger`                               | OpenAPI spec (gated by `SWAGGER_ENABLED`)                                                                                              |
+| Prefix                                      | Purpose                                                                                                                                    |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/v1/api/auth/*`                            | Better Auth flows (OAuth, OIDC/SAML SSO, email-OTP, session, CLI device grant, API keys, opt-in anonymous sessions)                        |
+| `/v1/auth/google/*`, `/v1/auth/microsoft/*` | Confidential-client OAuth token exchange and refresh for the Google and Microsoft integrations, so the client secret stays server-side     |
+| `/v1/auth/oidc/config`                      | Expected OIDC issuer origin for redirect validation (mounted only in `oidc` mode)                                                          |
+| `/v1/config`                                | Unauthenticated bootstrap config: feature flags the client needs before sign-in, plus the OTA default-models payload                       |
+| `/v1/health`, `/v1/health/*`                | Liveness, plus token-gated deep probes for database, PowerSync, email, and models                                                          |
+| `/v1/waitlist/*`                            | Waitlist join; issues the OTP challenge token                                                                                              |
+| `/v1/account/*`                             | Account deletion, CLI device registration/logout, device revocation                                                                        |
+| `/v1/devices/*`, `/v1/encryption`           | E2EE device registration, approval/deny, envelope exchange, node-id attestation, allowlist, canary                                         |
+| `/v1/powersync/*`                           | Sync JWT issuance (`/token`) and client write upload (`/upload`)                                                                           |
+| `/v1/chat/*`                                | Managed inference: `/completions` (OpenAI-shaped) and `/v1/messages` (Anthropic Messages-shaped)                                           |
+| `/v1/tinfoil/*`                             | Confidential-compute inference pass-through                                                                                                |
+| `/v1/proxy`, `/v1/proxy/ws`                 | Universal upstream proxy and WebSocket relay: hosted-mode egress for BYOK LLM, MCP, and page fetches                                       |
+| `/v1/pro/fetch-content`                     | Exa page-content extraction                                                                                                                |
+| `/v1/search`                                | Exa web search                                                                                                                             |
+| `/v1/preview`                               | Content-tool link metadata (POST, so target URLs stay out of access logs). The card fetches the page through `/v1/proxy` or on the device. |
+| `/v1/locations`                             | Geocoding lookup and lookup by id                                                                                                          |
+| `/v1/agents`, `/v1/haystack/*`              | Remote agent discovery, managed-agent file fetch, and the managed-ACP WebSocket at `/v1/haystack/ws`                                       |
+| `/v1/mini-apps/*`                           | Mini App registry and per-app identity tokens                                                                                              |
+| `/v1/debug-transcripts/*`                   | Debug transcript upload, plus the server-to-server `/intake` endpoint                                                                      |
+| `/v1/posthog/*`                             | Analytics event relay                                                                                                                      |
+| `/v1/swagger`                               | OpenAPI spec (gated by `SWAGGER_ENABLED`)                                                                                                  |
 
 There is no `/v1/inference` and no `/v1/mcp-proxy`: managed inference is `/v1/chat`, and HTTP/SSE MCP uses the universal proxy in the web app and for non-loopback targets with Use Cloud Proxy on in desktop/mobile; with it off (the default), desktop/mobile sends it directly from the device (`e2e/proxy-mcp.spec.ts` asserts no MCP-specific path exists). Loopback HTTP/SSE MCP servers always connect directly in desktop and mobile. The one MCP client on the server is the hosted agent's, which calls the operator's `AGENT_MCP_SERVERS` directly ([acp-agents.md](acp-agents.md#hosted-agent)).
 

@@ -133,13 +133,15 @@ needed. Browser-only standalone installs remain subject to the provider's CORS p
 Search selects a reusable provider connection by ID. Connection metadata syncs; its
 credentials live only in the device-local `provider_connection_secrets` table. Search
 selection contains no keys. Existing Brave configurations remain compatible. Exa and Tavily retrieve page text through
-`/contents` and `/extract` respectively; Brave exposes search only. There is no
+`/contents` and `/extract` respectively; Brave exposes search only. Search extraction has no
 arbitrary device-side page downloader. Extraction responses are capped at 1 MiB
 before JSON parsing, with a 30-second deadline covering headers and body reads.
 Search results and extracted pages enter
 the normal citation/source collector and tool budget. Standalone link previews
-use collected source metadata or a hostname fallback without an unsolicited page
-request. Collected thumbnails are loaded by the same hop as other proxied fetches.
+use collected source metadata when the message already has it. Otherwise desktop and mobile fetch the
+page on the device when Use Cloud Proxy is off, and through the universal proxy when it is on. A browser
+with no cloud session keeps the hostname and does not request the page. Collected thumbnails are loaded
+by the same hop as other proxied fetches.
 With Use Cloud Proxy off, desktop and mobile load the image bytes themselves and
 show a `blob:` URL, because the webview cannot put the publisher address in an
 image tag. With the proxy on, those bytes come back through `/v1/proxy` and the

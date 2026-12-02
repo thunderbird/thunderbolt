@@ -45,6 +45,7 @@ beforeEach(async () => {
   await updateSettings(getDb(), { integrations_pro_is_enabled: true })
   useSearchProviderStore.getState().clearSearchProvider()
   imageFetches.length = 0
+  pageFetches.length = 0
 })
 afterEach(() => {
   cleanup()
@@ -66,11 +67,20 @@ afterAll(async () => {
 })
 
 const imageFetches: string[] = []
+const pageFetches: string[] = []
 
-/** Records universal-proxy image loads and answers them with a PNG. */
+const pageHtml = '<!doctype html><meta property="og:title" content="Server preview" />'
+
+/** Records universal-fetch calls. Page loads return HTML; image loads return a PNG. */
 const imageProxyFetch: FetchFn = Object.assign(
-  async (input: RequestInfo | URL) => {
-    imageFetches.push(input instanceof Request ? input.url : input.toString())
+  async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : input.toString()
+    const accept = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined)).get('accept')
+    if (accept?.includes('text/html')) {
+      pageFetches.push(url)
+      return new Response(pageHtml, { headers: { 'content-type': 'text/html' } })
+    }
+    imageFetches.push(url)
     return new Response(previewPng, { headers: { 'content-type': 'image/png' } })
   },
   { preconnect: async () => false },
@@ -379,7 +389,7 @@ describe('LinkPreviewWidget', () => {
       { name: 'source is missing', source: undefined, sources: undefined },
       { name: 'sources array is missing', source: '1', sources: undefined },
       { name: 'source index is out of bounds', source: '99', sources: [makeSource()] },
-    ])('uses the backend for ordinary cloud users when $name', async ({ source, sources }) => {
+    ])('fetches the page through the universal fetch when $name', async ({ source, sources }) => {
       const { client, requests } = createRecordingClient(() => previewResponse)
       const { getByText } = renderWithProviders(
         <LinkPreviewWidget
@@ -391,24 +401,63 @@ describe('LinkPreviewWidget', () => {
         client,
       )
       expect(requests).toEqual([])
+      expect(pageFetches).toEqual([])
       await settleQueries()
-      expect(requests).toEqual(['preview'])
+      expect(requests).toEqual([])
+      expect(pageFetches).toEqual(['https://example.com'])
       expect(getByText('Server preview')).toBeTruthy()
     })
 
-    it('fetches metadata on the device only when Use Cloud Proxy is on', async () => {
+    it('fetches metadata on the device when Use Cloud Proxy is off, and through the universal fetch when it is on', async () => {
       const tauri = spyOn(platform, 'isTauri').mockReturnValue(true)
       localStorage.setItem('proxy_enabled', 'true')
       try {
         const { client, requests } = createRecordingClient(() => previewResponse)
         renderWithProviders(<LinkPreviewWidget url="https://example.com" messageId="msg-1" />, client)
         await settleQueries()
-        expect(requests).toEqual(['preview'])
+        expect(requests).toEqual([])
+        expect(pageFetches).toEqual(['https://example.com'])
         localStorage.setItem('proxy_enabled', 'false')
         const off = createRecordingClient(() => previewResponse)
         renderWithProviders(<LinkPreviewWidget url="https://example.com/other" messageId="msg-1" />, off.client)
         await settleQueries()
         expect(off.requests).toEqual([])
+        expect(pageFetches).toEqual(['https://example.com', 'https://example.com/other'])
+      } finally {
+        localStorage.removeItem('proxy_enabled')
+        tauri.mockRestore()
+      }
+    })
+
+    it('fetches on the device when Use Cloud Proxy is off even if Cloud integrations are off', async () => {
+      const tauri = spyOn(platform, 'isTauri').mockReturnValue(true)
+      localStorage.setItem('proxy_enabled', 'false')
+      await updateSettings(getDb(), { integrations_pro_is_enabled: false })
+      try {
+        const { client, requests } = createRecordingClient(() => previewResponse)
+        const { getByText } = renderWithProviders(
+          <LinkPreviewWidget url="https://example.com/local" messageId="msg-1" />,
+          client,
+        )
+        await settleQueries()
+        expect(requests).toEqual([])
+        expect(pageFetches).toEqual(['https://example.com/local'])
+        expect(getByText('Server preview')).toBeTruthy()
+      } finally {
+        localStorage.removeItem('proxy_enabled')
+        tauri.mockRestore()
+      }
+    })
+
+    it('does not fetch on the device when Use Cloud Proxy is on and Cloud integrations are off', async () => {
+      const tauri = spyOn(platform, 'isTauri').mockReturnValue(true)
+      localStorage.setItem('proxy_enabled', 'true')
+      await updateSettings(getDb(), { integrations_pro_is_enabled: false })
+      try {
+        const { getByText } = renderWithProviders(<LinkPreviewWidget url="https://example.com" messageId="msg-1" />)
+        await settleQueries()
+        expect(pageFetches).toEqual([])
+        expect(getByText('example.com')).toBeTruthy()
       } finally {
         localStorage.removeItem('proxy_enabled')
         tauri.mockRestore()
@@ -504,7 +553,8 @@ describe('cloud-account private-search preview routing', () => {
         renderWithProviders(<LinkPreviewWidget url="https://example.com/article" messageId="msg-1" />, client)
         await settleQueries()
         expect(discover).not.toHaveBeenCalled()
-        expect(requests).toEqual(['preview'])
+        expect(requests).toEqual([])
+        expect(pageFetches).toEqual(['https://example.com/article'])
       } finally {
         discover.mockRestore()
       }
@@ -523,6 +573,7 @@ describe('cloud-account private-search preview routing', () => {
       )
       await settleQueries()
       expect(requests).toEqual([])
+      expect(pageFetches).toEqual([])
       expect(getByText('example.com')).toBeTruthy()
     },
   )
@@ -537,6 +588,7 @@ describe('cloud-account private-search preview routing', () => {
       renderWithProviders(<LinkPreviewWidget url="https://example.com/article" messageId="msg-1" />, client)
       await settleQueries()
       expect(requests).toEqual([])
+      expect(pageFetches).toEqual([])
     },
   )
 
@@ -554,7 +606,8 @@ describe('cloud-account private-search preview routing', () => {
     const { client, requests } = createRecordingClient(() => previewResponse)
     renderWithProviders(<LinkPreviewWidget url="https://example.com/private-research" messageId="msg-1" />, client)
     await settleQueries()
-    expect(requests).toEqual(['preview'])
+    expect(requests).toEqual([])
+    expect(pageFetches).toEqual(['https://example.com/private-research'])
   })
   it.each(['exa', 'tinfoil', 'otari'] as const)(
     'fetches preview metadata for a selected %s connection',
@@ -570,7 +623,8 @@ describe('cloud-account private-search preview routing', () => {
       const { client, requests } = createRecordingClient(() => previewResponse)
       renderWithProviders(<LinkPreviewWidget url="https://example.com/private-research" messageId="msg-1" />, client)
       await settleQueries()
-      expect(requests).toEqual(['preview'])
+      expect(requests).toEqual([])
+      expect(pageFetches).toEqual(['https://example.com/private-research'])
     },
   )
   it.each(['disabled', 'disconnected'] as const)(
@@ -591,7 +645,8 @@ describe('cloud-account private-search preview routing', () => {
       const { client, requests } = createRecordingClient(() => previewResponse)
       renderWithProviders(<LinkPreviewWidget url="https://example.com/private-research" messageId="msg-1" />, client)
       await settleQueries()
-      expect(requests).toEqual(['preview'])
+      expect(requests).toEqual([])
+      expect(pageFetches).toEqual(['https://example.com/private-research'])
     },
   )
   it('allows an explicit Cloud choice despite an unused private connection', async () => {
@@ -605,7 +660,8 @@ describe('cloud-account private-search preview routing', () => {
     const { client, requests } = createRecordingClient(() => previewResponse)
     renderWithProviders(<LinkPreviewWidget url="https://example.com/article" messageId="msg-1" />, client)
     await settleQueries()
-    expect(requests).toEqual(['preview'])
+    expect(requests).toEqual([])
+    expect(pageFetches).toEqual(['https://example.com/article'])
   })
 })
 

@@ -5,10 +5,11 @@
 import { usePrivateSources } from '@/components/chat/private-sources-context'
 import { Card, CardHeader } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useHttpClient } from '@/contexts'
 import { useMessageCache } from '@/hooks/use-message-cache'
-import { fetchLinkPreview } from '@/integrations/thunderbolt-pro/api'
 import { publicWebMediaUrl } from '@/integrations/standalone-search/url-policy'
+import { getActiveLocale } from '@/i18n/active-locale'
+import { acceptLanguageFor } from '@shared/i18n/accept-language'
+import { loadPreviewMetadata } from './metadata'
 import { useLocalProviders, useServerAuthentication } from '@/hooks/use-local-providers'
 import { useLocalStorage } from '@/hooks/use-local-storage'
 import { useSettings } from '@/hooks/use-settings'
@@ -49,11 +50,11 @@ export const LinkPreviewSkeleton = () => {
 type CloudLinkPreview = 'pending' | 'cloud' | 'off'
 
 /**
- * Whether a passive preview may ask Thunderbolt for page metadata.
- * The hop is the universal proxy, not the search provider that found the link. Web sessions
- * proxy. Desktop and mobile do only when Use Cloud Proxy is on. A signed-out session,
- * integrations off, or no Pro access is `off`. `pending` means a check that could still
- * allow the proxy has not settled.
+ * Whether a passive preview may ask Thunderbolt to fetch the page.
+ * The hop is the universal proxy, not the search provider that found the link, and not
+ * `POST /v1/preview`. Web sessions proxy. Desktop and mobile do only when Use Cloud Proxy
+ * is on. A signed-out session, integrations off, or no Pro access is `off`. `pending` means
+ * a check that could still allow the proxy has not settled.
  */
 const useCloudLinkPreview = (): CloudLinkPreview => {
   const authenticated = useServerAuthentication()
@@ -80,6 +81,30 @@ const useCloudLinkPreview = (): CloudLinkPreview => {
     return 'pending'
   }
   return 'cloud'
+}
+
+type PreviewFetchMode = 'pending' | 'cloud' | 'local' | 'off'
+
+/**
+ * Where a card with no stored metadata reads the page.
+ * `cloud` fetches through the universal proxy. `local` is desktop and mobile with Use Cloud
+ * Proxy off: the same fetch runs on the device, and it does not wait on Pro or integrations.
+ * Proxy on without permission to use it stays `off`, so the device does not contact the
+ * publisher directly. `pending` has not settled that permission yet.
+ */
+const usePreviewFetchMode = (): PreviewFetchMode => {
+  const cloudPreview = useCloudLinkPreview()
+  const [storedProxy] = useLocalStorage('proxy_enabled', 'false')
+  if (cloudPreview === 'pending') {
+    return 'pending'
+  }
+  if (cloudPreview === 'cloud') {
+    return 'cloud'
+  }
+  if (isTauri() && storedProxy !== 'true') {
+    return 'local'
+  }
+  return 'off'
 }
 
 /**
@@ -174,10 +199,10 @@ export const LinkPreviewWidget = ({
   return <ProviderLinkPreview url={url} messageId={messageId} />
 }
 
-/** Passive metadata uses the signed-in cloud session, not the search provider that found the link. */
+/** Passive metadata uses the preview fetch, not the search provider that found the link. */
 const ProviderLinkPreview = ({ url, messageId }: Pick<LinkPreviewWidgetProps, 'url' | 'messageId'>) => {
-  const cloudPreview = useCloudLinkPreview()
-  if (cloudPreview !== 'cloud') {
+  const mode = usePreviewFetchMode()
+  if (mode !== 'cloud' && mode !== 'local') {
     return <LinkPreview title={getHostname(url)} description={null} url={url} image={null} />
   }
   return <FetchLinkPreview url={url} messageId={messageId} />
@@ -193,7 +218,7 @@ const FetchLinkPreview = ({
   messageId: string
   fetchPreviewFn?: (params: { url: string }) => Promise<LinkPreviewData>
 }) => {
-  const httpClient = useHttpClient()
+  const fetchPage = useFetch()
   const { data, isLoading, error } = useMessageCache<LinkPreviewData>({
     messageId,
     cacheKey: ['linkPreview', url],
@@ -201,7 +226,7 @@ const FetchLinkPreview = ({
       if (fetchPreviewFn) {
         return fetchPreviewFn({ url })
       }
-      return fetchLinkPreview({ url }, httpClient)
+      return loadPreviewMetadata(url, fetchPage, acceptLanguageFor(getActiveLocale()))
     },
   })
   const image = useProxiedPreviewImage(data?.previewImageUrl ?? null)

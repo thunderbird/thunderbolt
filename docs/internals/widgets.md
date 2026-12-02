@@ -284,15 +284,15 @@ of the same file.
 Seven widgets are registered in `src/widgets/index.ts`. Five are model-facing: each one's `instructions.ts` is
 seeded as a skill in `src/defaults/skills.ts`, so the model only loads the contract when it needs it.
 
-| Widget                | Tag args                                               | Seeded skill        | Notes                                                                |
-| --------------------- | ------------------------------------------------------ | ------------------- | -------------------------------------------------------------------- |
-| `weather-forecast`    | `location`, `region`, `country`                        | Weather (pinned)    | Fetches Open-Meteo directly from the client                          |
-| `link-preview`        | `url`, `source`                                        | Link Preview        | Metadata via `POST /v1/preview`; image bytes via the universal proxy |
-| `map`                 | `data` (GeoJSON), `title`                              | Map                 | Exports a streaming `Skeleton` (so does `ask`)                       |
-| `ask`                 | `mode`, `prompt`, `options`, `explanation`, `optional` | Ask                 | Writes the user's answer back into the message cache                 |
-| `connect-integration` | `provider`, `service`, `reason`, `override`            | Connect Integration | Caches `isHidden` so it disappears once connected                    |
-| `citation`            | `sources`                                              | None                | The prompt forbids the model from emitting the tag                   |
-| `document-result`     | `name`, `fileId`, `snippet`, `score`                   | None                | Reserved for a future document-search mode                           |
+| Widget                | Tag args                                               | Seeded skill        | Notes                                                          |
+| --------------------- | ------------------------------------------------------ | ------------------- | -------------------------------------------------------------- |
+| `weather-forecast`    | `location`, `region`, `country`                        | Weather (pinned)    | Fetches Open-Meteo directly from the client                    |
+| `link-preview`        | `url`, `source`                                        | Link Preview        | Page and image bytes via the universal fetch (proxy or device) |
+| `map`                 | `data` (GeoJSON), `title`                              | Map                 | Exports a streaming `Skeleton` (so does `ask`)                 |
+| `ask`                 | `mode`, `prompt`, `options`, `explanation`, `optional` | Ask                 | Writes the user's answer back into the message cache           |
+| `connect-integration` | `provider`, `service`, `reason`, `override`            | Connect Integration | Caches `isHidden` so it disappears once connected              |
+| `citation`            | `sources`                                              | None                | The prompt forbids the model from emitting the tag             |
+| `document-result`     | `name`, `fileId`, `snippet`, `score`                   | None                | Reserved for a future document-search mode                     |
 
 **`weather-forecast`** geocodes with Open-Meteo, then fetches the daily forecast, both from the browser
 (`fetch-forecast.ts`). Geocoding always asks in English: the `region`/`country` the model supplies are usually
@@ -300,10 +300,12 @@ English and a localized response would match nothing. The winning place name is 
 afterwards, which is why the locale is part of the cache key.
 
 **`link-preview`** renders instantly from search-result metadata when the tag carries a `source` index, and
-fetches metadata otherwise. Metadata uses `POST /v1/preview` for a signed-in Pro user with integrations on,
-whichever search provider found the link. Web always uses that hop. Desktop and mobile use it only when
-Use Cloud Proxy is on; otherwise a card without stored metadata shows the hostname. The thumbnail is a separate request through the universal proxy
-(`GET` the image URL via `/v1/proxy`). The card shows those bytes from a `blob:` URL, so the webview's image
+fetches the page otherwise. The loader chooses the hop, independent of which search provider found the link.
+A signed-in Pro user with integrations on fetches through the universal proxy: web always, and desktop and
+mobile only when Use Cloud Proxy is on. Desktop and mobile with that switch off fetch the page on the device.
+A session that may not use the proxy shows the hostname instead of contacting the publisher directly. The
+loader parses the title, summary, and site name from the HTML. The thumbnail is a separate request through
+the same fetch (`GET` the image URL). The card shows those bytes from a `blob:` URL, so the webview's image
 policy never has to allow the publisher. Desktop and mobile with Use Cloud Proxy off load the bytes on the
 device, also as a `blob:` URL. A browser with no cloud session keeps the publisher URL, which an image tag can load.
 
@@ -622,35 +624,31 @@ dedicated backend endpoint. Canonical pattern: `src/widgets/weather-forecast/fet
 
 ```text
 Frontend Widget
-    ↓ HttpClient (src/lib/http.ts)
-    → Backend route (POST /v1/preview, /v1/proxy, /v1/pro/*)
+    ↓ universal fetch (src/lib/proxy-fetch.ts) or HttpClient (src/lib/http.ts)
+    → Backend route (/v1/proxy, POST /v1/preview, /v1/pro/*)
         ↓
         → External API / Website
 ```
 
 ### Example: Link Preview
 
-**❌ WRONG, direct fetch from frontend** (exposes user IP, creates CORS issues):
+**❌ WRONG, bare fetch from a widget** (exposes user IP, creates CORS issues, and skips the proxy decision):
 
 ```typescript
-const fetchFn = async () => {
-  const response = await fetch(url)
-  return parseMetadata(await response.text())
-}
+const response = await fetch(url)
+return parseMetadata(await response.text())
 ```
 
-**✅ CORRECT, through the backend:**
+**✅ CORRECT, through the universal fetch.** The link card calls `loadPreviewMetadata` with `useFetch()`.
+That fetch uses the backend proxy when this session proxies, and native HTTP on desktop and mobile when
+Use Cloud Proxy is off. The card parses the HTML itself. The same choice does not depend on which search
+provider found the link.
 
-```typescript
-// Frontend: src/integrations/thunderbolt-pro/api.ts (error wrapping elided)
-export const fetchLinkPreview = async (params: LinkPreviewParams, httpClient: HttpClient) =>
-  httpClient.post('preview', { timeout: requestTimeout, json: { url: params.url } }).json<LinkPreviewData>()
-```
-
-The widget takes its client from `useHttpClient()` rather than importing one. `backend/src/api/preview.ts`
-validates the target with `validateSafeUrl`, fetches through `createSafeFetch` (DNS-checked, blocking SSRF
-against internal addresses), and extracts the metadata. It is a **POST**, not a GET, so target URLs never
-appear in access logs.
+`POST /v1/preview` remains the content tool's metadata request (`fetchLinkPreview` in
+`src/integrations/thunderbolt-pro/api.ts`). `backend/src/api/preview.ts` validates the target with
+`validateSafeUrl`, fetches through `createSafeFetch` (DNS-checked, blocking SSRF against internal
+addresses), and extracts the metadata. It is a **POST**, not a GET, so target URLs never appear in access
+logs. The card does not call it.
 
 Never use bare `fetch` or `ky` from a widget (see the `HttpClient` rule in `CLAUDE.md`).
 

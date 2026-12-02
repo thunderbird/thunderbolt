@@ -126,12 +126,12 @@ custom loopback models on every platform. On desktop and mobile, loopback models
 servers and external agents always connect directly, even with Use Cloud Proxy on.
 Servers elsewhere on the LAN need Use Cloud Proxy off for direct connections.
 
-Your server also fetches pages itself, with no user credential attached, to build link previews:
-a link a user pastes or a model returns becomes a request from your infrastructure to that site.
-The preview image is fetched the same way, and only when the preview itself is allowed to use the
-server. The app shows those bytes from memory, so the device does not request the publisher. A user's
-own search connection never sends the image address to your server. Desktop and mobile load that
-thumbnail themselves; the browser loads it directly from the publisher.
+Your server fetches a preview page when the card is allowed to use the universal proxy: a link a
+user pastes or a model returns becomes a request from your infrastructure to that site, with no user
+credential attached to the upstream call. Desktop and mobile with Use Cloud Proxy off fetch that page
+on the device instead. The preview image uses the same hop. The app shows those bytes from memory, so
+the webview does not request the publisher. A user's own search connection never sends the image
+address to your server. A browser with no cloud session loads the thumbnail directly from the publisher.
 
 > With debug transcript forwarding on, a user can share one thread at a time from the chat view,
 > after an explicit consent check. A shared transcript carries the whole conversation plus the user id

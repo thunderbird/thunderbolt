@@ -632,11 +632,13 @@ Frontend Widget
 
 ### Example: Link Preview
 
-**❌ WRONG, bare fetch from a widget** (exposes user IP, creates CORS issues, and skips the proxy decision):
+**❌ WRONG, direct fetch from frontend** (exposes user IP, creates CORS issues):
 
 ```typescript
-const response = await fetch(url)
-return parseMetadata(await response.text())
+const fetchFn = async () => {
+  const response = await fetch(url)
+  return parseMetadata(await response.text())
+}
 ```
 
 **✅ CORRECT, through the universal fetch.** The link card calls `loadPreviewMetadata` with `useFetch()`.

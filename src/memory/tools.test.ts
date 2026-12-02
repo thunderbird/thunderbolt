@@ -169,7 +169,8 @@ describe('memory document tools', () => {
 
   it('counts metadata and raw control characters in per-result and repeated-read budgets', async () => {
     const content = '\u0000'.repeat(maxMemoryBytes)
-    await saveMemoryDocument(database.db, content, { expectedContent: '' })
+    // Saving refuses text this escape-heavy, but a document stored before that check must stay readable.
+    await updateSettings(database.db, { memory_content: content })
     const piTools = await toPiAgentTools(tools())
     const read = piTools.find((tool) => tool.name === 'read_memory')!
     const signal = new AbortController().signal

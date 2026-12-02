@@ -5,13 +5,13 @@
 import { tool } from 'ai'
 import { z } from 'zod'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
-import { getMemoryDocument, saveMemoryDocument } from '@/dal/memories'
+import { getMemoryDocument, MemoryDisabledError, saveMemoryDocument } from '@/dal/memories'
 import { getIdentitySignal } from '@/lib/identity-lifetime'
 import { canUseSavedMemory } from './access'
-import { memoryCorrectionInstructions } from './instructions'
+import { fitsMemoryContext } from './context'
+import { memoryCorrectionInstructions, memorySaveRefusal } from './instructions'
 import { getMemoryRevision } from './revision'
 import {
-  maxMemoryBytes,
   maxMemoryReadBytesPerTurn,
   maxMemoryReadResultBytes,
   maxMemoryToolCalls,
@@ -78,7 +78,6 @@ export const createMemoryTools = ({ db, currentThreadId }: { db: AnyDrizzleDatab
       inputSchema: z.object({
         content: z
           .string()
-          .refine((value) => memoryByteLength(value) <= maxMemoryBytes, 'At most 6 KiB of UTF-8 text')
           .describe('The entire revised freeform document, preserving unrelated details. Empty clears all memory.'),
         expectedRevision: z
           .string()
@@ -87,6 +86,14 @@ export const createMemoryTools = ({ db, currentThreadId }: { db: AnyDrizzleDatab
       }),
       execute: async ({ content, expectedRevision }, options) => {
         consumeCall()
+        if (!(await canUseSavedMemory(db, currentThreadId))) {
+          throw new MemoryDisabledError()
+        }
+        access(options.abortSignal).signal.throwIfAborted()
+        // The agent runtime never runs the zod schema, so a size rule there would reach only the fallback path.
+        if (!fitsMemoryContext(content)) {
+          throw new Error(memorySaveRefusal)
+        }
         await saveMemoryDocument(db, content, { ...access(options.abortSignal), expectedRevision })
         return { status: content ? 'saved' : 'cleared' }
       },

@@ -35,9 +35,11 @@ export const getMemoryUsage = (content: string) => ({
   characters: memoryCharacterLength(content),
 })
 
+export const memoryTooLongMessage = 'Memory can contain at most 6 KiB. Shorten or compact it first.'
+
 /** Validate the complete replacement; an empty document intentionally clears memory. */
 export const validateMemoryContent = (content: string): void => {
   if (memoryByteLength(content) > maxMemoryBytes) {
-    throw new MemoryValidationError('Memory can contain at most 6 KiB. Shorten or compact it first.')
+    throw new MemoryValidationError(memoryTooLongMessage)
   }
 }

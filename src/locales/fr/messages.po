@@ -5486,6 +5486,10 @@ msgid "Managed by {managedBy}"
 msgstr ""
 
 #: src/components/settings/agents/agent-detail.tsx
+msgid "Managed by your deployment"
+msgstr ""
+
+#: src/components/settings/agents/agent-detail.tsx
 msgid "Managed by your deployment — always available, no setup needed."
 msgstr "Géré par votre déploiement — toujours disponible, aucune configuration nécessaire."
 
@@ -6528,7 +6532,7 @@ msgstr "Ouvrez {appName} sur un appareil de confiance et approuvez celui-ci dans
 
 #: src/components/settings/agents/thunderbolt-cli.tsx
 msgid "Open {cliName}"
-msgstr ""
+msgstr "Ouvrir la {cliName}"
 
 #: src/settings/models/models-list.tsx
 msgid "Open {modelName}"
@@ -9280,6 +9284,10 @@ msgstr "Les codes ne correspondaient pas, l'appareil n'a donc pas été approuv�
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "The connection could not be verified. A verified connection is required before sending to this provider."
+msgstr ""
+
+#: src/settings/connections/mcp-connection-error-copy.ts
+msgid "The connection wasn't authorized. If this keeps happening, ask your administrator."
 msgstr ""
 
 #: src/services/revoke-failure.ts

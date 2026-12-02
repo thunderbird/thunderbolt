@@ -4,7 +4,7 @@
 
 import { getSettings } from '@/config/settings'
 import type { db as DbType, QueryableDatabase } from '@/db/client'
-import { invitation, orgMembership, user } from '@/db/schema'
+import { invitation, invitationLocalGroup, orgMembership, user } from '@/db/schema'
 import { normalizeEmail } from '@/lib/email'
 import type { AppLocale } from '@shared/i18n/locales'
 import { and, eq } from 'drizzle-orm'
@@ -13,7 +13,9 @@ import type { AuthAdapter } from '../access'
 import { AdmissionError } from '../admission-error'
 import { createAuditEvent, insertAuditEvent, recordFailedAttempt } from '../audit/write'
 import { getCurrentOrganizationId } from '../current-organization'
+import { findGroup } from '../admin/groups'
 import { findOrgDomainForEmail, getOrgDomainForEmail, isClaimedDomain } from '../domains'
+import { assignableRoles } from '../roles'
 import { sendInvitationEmail as defaultSendInvitationEmail } from './email'
 
 /** How long an invitation stays usable. The email says "one week", so change both together. */
@@ -88,6 +90,74 @@ export const consumeInvitation = async (adapter: AuthAdapter, { id: userId, emai
   return row.id
 }
 
+type AssignableRole = (typeof assignableRoles)[number]
+
+const isAssignableRole = (role: string | null): role is AssignableRole =>
+  assignableRoles.some((assignable) => assignable === role)
+
+/**
+ * Give a member admitted by an invitation what it carried: its role, its local groups (a group
+ * deleted since is gone from the list), and its name when the user has none yet. Each grant is
+ * audited as the member's own, naming the invitation. Runs in the sign-in transaction, right after
+ * the membership is created.
+ */
+export const applyInvitation = async (
+  adapter: AuthAdapter,
+  invitationId: string,
+  { membershipId, userId }: { membershipId: string; userId: string },
+) => {
+  const orgId = getCurrentOrganizationId()
+  const row = await adapter.findOne<{ proposedRole: string | null; name: string | null; invitedBy: string | null }>({
+    model: 'invitation',
+    where: [{ field: 'id', value: invitationId }],
+  })
+  if (!row) {
+    return
+  }
+  const actor = { type: 'user', id: userId } as const
+  if (isAssignableRole(row.proposedRole)) {
+    await adapter.create({
+      model: 'memberRoleGrant',
+      data: { orgId, membershipId, role: row.proposedRole, source: 'local', grantedBy: row.invitedBy },
+    })
+    await createAuditEvent(adapter, {
+      action: 'member.role_granted',
+      outcome: 'success',
+      actor,
+      target: { type: 'user', id: userId },
+      metadata: { role: row.proposedRole, invitationId },
+    })
+  }
+  const groups = await adapter.findMany<{ localGroupId: string }>({
+    model: 'invitationLocalGroup',
+    where: [{ field: 'invitationId', value: invitationId }],
+  })
+  for (const { localGroupId } of groups) {
+    await adapter.create({
+      model: 'localGroupMember',
+      data: { orgId, localGroupId, membershipId, addedBy: row.invitedBy },
+    })
+    await createAuditEvent(adapter, {
+      action: 'local_group.member_added',
+      outcome: 'success',
+      actor,
+      target: { type: 'local_group', id: localGroupId },
+      metadata: { userId, invitationId },
+    })
+  }
+  // Only into an empty name: an email-code sign-up starts with none, and the person can change it.
+  if (row.name) {
+    await adapter.update({
+      model: 'user',
+      where: [
+        { field: 'id', value: userId },
+        { field: 'name', value: '' },
+      ],
+      update: { name: row.name },
+    })
+  }
+}
+
 /** The invitation a token opens, for the accept screen. Null unless it is still usable. */
 export const getInvitationByToken = async (database: QueryableDatabase, token: string) => {
   const [row] = await database
@@ -130,7 +200,8 @@ const revokePending = async (tx: QueryableDatabase, email: string, revokedBy: st
  * Invite one address to the current org and email it a single-use link. An address on a domain an
  * IdP connection claims is refused, and the refusal audited, unless `idpOverride` is set; using
  * the override is audited too. Inviting an address again revokes its pending invitation, because
- * a hashed token can't be resent. `locale` is the language of the email.
+ * a hashed token can't be resent. `locale` is the language of the email. `role`, `localGroupIds`
+ * and `name` are what accepting it grants (see `applyInvitation`); each group must be the org's.
  */
 export const createInvitation = async (
   database: typeof DbType,
@@ -139,7 +210,18 @@ export const createInvitation = async (
     invitedBy,
     idpOverride = false,
     locale,
-  }: { email: string; invitedBy: string; idpOverride?: boolean; locale: AppLocale },
+    name,
+    role,
+    localGroupIds = [],
+  }: {
+    email: string
+    invitedBy: string
+    idpOverride?: boolean
+    locale: AppLocale
+    name?: string
+    role?: AssignableRole
+    localGroupIds?: string[]
+  },
   sendInvitationEmail = defaultSendInvitationEmail,
 ) => {
   const recipient = normalizeEmail(email)
@@ -161,7 +243,11 @@ export const createInvitation = async (
   }
 
   const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url')
+  const groupIds = [...new Set(localGroupIds)]
   const created = await database.transaction(async (tx) => {
+    for (const groupId of groupIds) {
+      await findGroup(tx, groupId)
+    }
     await revokePending(tx, recipient, invitedBy)
     const [row] = await tx
       .insert(invitation)
@@ -174,10 +260,27 @@ export const createInvitation = async (
         // Recorded only when the domain is claimed, the one case the override changes anything.
         idpOverride: claimed,
         invitedBy,
+        proposedRole: role ?? null,
+        name: name?.trim() || null,
       })
       .returning()
+    if (groupIds.length > 0) {
+      await tx.insert(invitationLocalGroup).values(
+        groupIds.map((localGroupId) => ({
+          id: crypto.randomUUID(),
+          orgId: row.orgId,
+          invitationId: row.id,
+          localGroupId,
+        })),
+      )
+    }
     const event = { actor: { type: 'user', id: invitedBy }, target: { type: 'invitation', id: row.id } } as const
-    await insertAuditEvent(tx, { action: 'invitation.created', outcome: 'success', ...event })
+    await insertAuditEvent(tx, {
+      action: 'invitation.created',
+      outcome: 'success',
+      ...event,
+      ...((role || groupIds.length > 0) && { metadata: { role: role ?? null, localGroupIds: groupIds } }),
+    })
     if (claimed) {
       await insertAuditEvent(tx, {
         action: 'invitation.override_used',

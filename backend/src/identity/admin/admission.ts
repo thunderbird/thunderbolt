@@ -3,10 +3,11 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { QueryableDatabase } from '@/db/client'
-import { identityConnection, invitation, orgDomain } from '@/db/schema'
-import { and, asc, desc, eq, gt, ilike, lte } from 'drizzle-orm'
+import { identityConnection, invitation, invitationLocalGroup, localGroup, orgDomain } from '@/db/schema'
+import { and, asc, desc, eq, gt, ilike, inArray, lte, or } from 'drizzle-orm'
 import { getCurrentOrganizationId } from '../current-organization'
 import { type DomainCheckError, verificationRecordName, verificationRecordValue } from '../domains'
+import { adminRole, memberRole } from '../roles'
 import { escapeLike } from './members'
 import { beforeTimestampCursor, exactTimestamp, type Page, toPage } from './pagination'
 
@@ -15,6 +16,9 @@ export type InvitationStatus = (typeof invitation.$inferSelect)['status']
 export type InvitationView = {
   id: string
   email: string
+  name: string | null
+  role: typeof memberRole | typeof adminRole
+  groups: { id: string; name: string }[]
   status: InvitationStatus
   expiresAt: Date
   idpOverride: boolean
@@ -22,16 +26,38 @@ export type InvitationView = {
   createdAt: Date
 }
 
-/** An invitation row as an admin sees it: never its token hash. */
-export const toInvitationView = (row: typeof invitation.$inferSelect): InvitationView => ({
-  id: row.id,
-  email: row.email,
-  status: row.status,
-  expiresAt: row.expiresAt,
-  idpOverride: row.idpOverride,
-  invitedBy: row.invitedBy,
-  createdAt: row.createdAt,
-})
+/** Invitation rows as an admin sees them, never with their token hash, with their groups by name. */
+export const toInvitationViews = async (
+  database: QueryableDatabase,
+  rows: (typeof invitation.$inferSelect)[],
+): Promise<InvitationView[]> => {
+  const groups =
+    rows.length === 0
+      ? []
+      : await database
+          .select({ invitationId: invitationLocalGroup.invitationId, id: localGroup.id, name: localGroup.name })
+          .from(invitationLocalGroup)
+          .innerJoin(localGroup, eq(localGroup.id, invitationLocalGroup.localGroupId))
+          .where(
+            inArray(
+              invitationLocalGroup.invitationId,
+              rows.map((row) => row.id),
+            ),
+          )
+          .orderBy(asc(localGroup.name), asc(localGroup.id))
+  return rows.map((row) => ({
+    id: row.id,
+    email: row.email,
+    name: row.name,
+    role: row.proposedRole === adminRole ? adminRole : memberRole,
+    groups: groups.filter((group) => group.invitationId === row.id).map(({ id, name }) => ({ id, name })),
+    status: row.status,
+    expiresAt: row.expiresAt,
+    idpOverride: row.idpOverride,
+    invitedBy: row.invitedBy,
+    createdAt: row.createdAt,
+  }))
+}
 
 /** Invitations past their expiry (`true`), before it (`false`), or either (`undefined`). */
 const expiryFilter = (expired: boolean | undefined) => {
@@ -44,7 +70,7 @@ const expiryFilter = (expired: boolean | undefined) => {
 
 /**
  * The org's invitations in one status, newest first, one page at a time. `q` matches part of the
- * email; `expired` keeps only the ones past (`true`) or before (`false`) their expiry.
+ * email or the name; `expired` keeps only the ones past (`true`) or before (`false`) their expiry.
  */
 export const listInvitations = async (
   database: QueryableDatabase,
@@ -63,7 +89,7 @@ export const listInvitations = async (
       and(
         eq(invitation.orgId, getCurrentOrganizationId()),
         eq(invitation.status, status),
-        q ? ilike(invitation.email, `%${escapeLike(q)}%`) : undefined,
+        q ? or(ilike(invitation.email, `%${escapeLike(q)}%`), ilike(invitation.name, `%${escapeLike(q)}%`)) : undefined,
         expiryFilter(expired),
         after ? beforeTimestampCursor(invitation.createdAt, invitation.id, after) : undefined,
       ),
@@ -71,7 +97,13 @@ export const listInvitations = async (
     .orderBy(desc(invitation.createdAt), desc(invitation.id))
     .limit(limit + 1)
   const page = toPage(rows, limit, (row) => [row.cursorAt, row.invitation.id])
-  return { items: page.items.map((row) => toInvitationView(row.invitation)), nextCursor: page.nextCursor }
+  return {
+    items: await toInvitationViews(
+      database,
+      page.items.map((row) => row.invitation),
+    ),
+    nextCursor: page.nextCursor,
+  }
 }
 
 export type DomainView = {

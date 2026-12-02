@@ -16,7 +16,7 @@ import {
   verifyOrgDomain,
 } from '../domains'
 import { createInvitation, revokeInvitation } from '../invitations/invitations'
-import { getDomain, listDomains, listInvitations, toInvitationView } from './admission'
+import { getDomain, listDomains, listInvitations, toInvitationViews } from './admission'
 import { defaultAdminPageSize, pageQuery } from './pagination'
 import { auditRefusals, timestampCursor } from './route-helpers'
 
@@ -50,18 +50,28 @@ export const createAdmissionAdminRoutes = (auth: Auth, database: typeof DbType) 
     )
     .post(
       '/admin/invitations',
-      async ({ body, user, request }) =>
-        toInvitationView(
-          await createInvitation(database, {
-            email: body.email,
-            idpOverride: body.idpOverride,
-            invitedBy: user.id,
-            // The email goes out in the inviting admin's language.
-            locale: resolveEmailLocale(request.headers.get('X-App-Language')),
-          }),
-        ),
+      async ({ body, user, request }) => {
+        const created = await createInvitation(database, {
+          email: body.email,
+          idpOverride: body.idpOverride,
+          invitedBy: user.id,
+          // The email goes out in the inviting admin's language.
+          locale: resolveEmailLocale(request.headers.get('X-App-Language')),
+          name: body.name,
+          role: body.role === 'admin' ? body.role : undefined,
+          localGroupIds: body.groupIds,
+        })
+        const [view] = await toInvitationViews(database, [created])
+        return view
+      },
       {
-        body: t.Object({ email: t.String({ format: 'email', maxLength: 320 }), idpOverride: t.Optional(t.Boolean()) }),
+        body: t.Object({
+          email: t.String({ format: 'email', maxLength: 320 }),
+          idpOverride: t.Optional(t.Boolean()),
+          name: t.Optional(t.String({ maxLength: 200 })),
+          role: t.Optional(t.Union([t.Literal('member'), t.Literal('admin')])),
+          groupIds: t.Optional(t.Array(id, { maxItems: 100 })),
+        }),
       },
     )
     .post(

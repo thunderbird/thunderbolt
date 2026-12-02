@@ -8,7 +8,7 @@ import { type AuthAdapter, findMembership, type MembershipRow } from './access'
 import { createAuditEvent } from './audit/write'
 import { applyBootstrapAdmin, isBootstrapAdminEmail } from './bootstrap-admin'
 import { findOrgDomainForEmail, getOrgDomainForEmail, isClaimedDomain, isEnrollableDomain } from './domains'
-import { consumeInvitation, hasUsableInvitation } from './invitations/invitations'
+import { applyInvitation, consumeInvitation, hasUsableInvitation } from './invitations/invitations'
 import { type Admission, addMembershipSource, createMembership } from './membership'
 import { otpSignInPath, type SignIn } from './sign-in'
 
@@ -124,7 +124,11 @@ const admitByRule = async (adapter: AuthAdapter, signIn: SignIn) => {
   for (const rule of admissionRules) {
     const admission = await rule(adapter, signIn)
     if (admission) {
-      return createMembership(adapter, signIn.user.id, admission)
+      const membership = await createMembership(adapter, signIn.user.id, admission)
+      if (admission.kind === 'invitation' && admission.ref) {
+        await applyInvitation(adapter, admission.ref, { membershipId: membership.id, userId: signIn.user.id })
+      }
+      return membership
     }
   }
   return null

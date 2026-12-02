@@ -1091,6 +1091,10 @@ msgstr ""
 msgid "Another device changed the account keys. Refreshing fetches the current key, then the revoke runs again."
 msgstr ""
 
+#: admin/screens/members/invitation-hold-labels.ts
+msgid "Another sign-in connection claims this address's domain."
+msgstr ""
+
 #: src/widgets/ask/display.tsx
 msgid "Answer"
 msgstr "Antwort"
@@ -1174,6 +1178,10 @@ msgstr "App-Version"
 #: admin/screens/members/invitation-apply-dialog.tsx
 #: admin/screens/members/member-actions.tsx
 msgid "Apply"
+msgstr ""
+
+#: admin/screens/members/invitation-panel.tsx
+msgid "Apply or dismiss it."
 msgstr ""
 
 #: admin/screens/members/invitation-apply-dialog.tsx
@@ -3618,8 +3626,6 @@ msgstr ""
 #~ msgid "Discovery URL (optional)"
 #~ msgstr ""
 
-#: admin/screens/members/member-actions.tsx
-#: admin/screens/members/members-page.tsx
 #: src/components/chat/composer-alert.tsx
 #: src/components/download-app-banner-mobile.tsx
 #: src/components/recovery-continuity/recovery-continuity-banner.tsx
@@ -3627,6 +3633,11 @@ msgstr ""
 #: src/components/update-notification.tsx
 msgid "Dismiss"
 msgstr "Ausblenden"
+
+#: admin/screens/members/member-actions.tsx
+#: admin/screens/members/members-page.tsx
+msgid "Dismiss invitation"
+msgstr ""
 
 #: src/components/ui/notification-card.tsx
 msgid "Dismiss notification"
@@ -9356,6 +9367,10 @@ msgstr "Die Codes stimmten nicht überein, daher wurde das Gerät nicht genehmig
 msgid "The connection could not be verified. A verified connection is required before sending to this provider."
 msgstr ""
 
+#: admin/screens/members/invitation-hold-labels.ts
+msgid "The connection they came through doesn't claim this address's domain."
+msgstr ""
+
 #: src/settings/connections/mcp-connection-error-copy.ts
 msgid "The connection wasn't authorized. If this keeps happening, ask your administrator."
 msgstr ""
@@ -9606,6 +9621,10 @@ msgstr ""
 msgid "Their account and all their data are deleted. This can't be undone."
 msgstr ""
 
+#: admin/screens/members/invitation-hold-labels.ts
+msgid "Their identity provider didn't confirm they own this address."
+msgstr ""
+
 #: admin/screens/members/link-review-confirm-dialog.tsx
 msgid "Their next sign-in from {connection} uses {existing}'s account."
 msgstr ""
@@ -9644,8 +9663,8 @@ msgstr ""
 #~ msgstr ""
 
 #: admin/screens/members/invitation-panel.tsx
-msgid "They joined another way, which doesn't vouch for this address. Apply or dismiss it."
-msgstr ""
+#~ msgid "They joined another way, which doesn't vouch for this address. Apply or dismiss it."
+#~ msgstr ""
 
 #: admin/screens/members/block-member-dialog.tsx
 msgid "They're signed out everywhere and can't sign in until you unblock them."

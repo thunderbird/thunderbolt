@@ -268,8 +268,9 @@ export const updateLocalGroup = async (
   })
 
 /**
- * Delete a local group; its members, org agent grants and place in pending invitations go with it,
- * and the group's event lists the agents it was granted and the pending invitations that carried it.
+ * Delete a local group; its members, org agent grants and place in invitations go with it, and the
+ * group's event lists the agents it was granted and the invitations, pending or waiting in review,
+ * that carried it.
  */
 export const deleteLocalGroup = async (
   database: typeof DbType,
@@ -288,7 +289,7 @@ export const deleteLocalGroup = async (
       .select({ id: invitation.id })
       .from(invitationLocalGroup)
       .innerJoin(invitation, eq(invitation.id, invitationLocalGroup.invitationId))
-      .where(and(eq(invitationLocalGroup.localGroupId, groupId), eq(invitation.status, 'pending')))
+      .where(and(eq(invitationLocalGroup.localGroupId, groupId), inArray(invitation.status, ['pending', 'in_review'])))
     await tx.delete(localGroup).where(eq(localGroup.id, groupId))
     await insertAuditEvent(tx, {
       action: 'local_group.deleted',

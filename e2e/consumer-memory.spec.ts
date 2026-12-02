@@ -281,7 +281,7 @@ test('built-in preview opens a full memory aside for Markdown, editing, copy, ca
   await expect(aside.getByRole('heading', { name: 'Built-in memory', exact: true })).toBeVisible()
   await expect(memoryDocument).toBeVisible()
   await expect(text).toHaveCount(0)
-  await expect(aside.getByText('0 characters', { exact: true })).toBeVisible()
+  await expect(aside.getByText('0 bytes of 6 KiB', { exact: true })).toBeVisible()
   await expect(aside.getByRole('button', { name: 'Compact', exact: true })).toHaveCount(0)
   await aside.getByRole('button', { name: 'More', exact: true }).click()
   await expect(page.getByRole('menuitem', { name: 'Compact', exact: true })).toBeDisabled()
@@ -301,9 +301,9 @@ test('built-in preview opens a full memory aside for Markdown, editing, copy, ca
   expect(saveBounds.x).toBeGreaterThan(cancelBounds.x)
   expect(await save.evaluate((element) => element.nextElementSibling)).toBeNull()
   const preferences = '# QA preferences\n\n- Use **Celsius** unless I request Fahrenheit.\n- Keep answers concise.'
-  // A family emoji and a combining accent each count as one visible character.
+  // The counter shows UTF-8 bytes: the family emoji and the combining accent take more than one byte each.
   const content = `${preferences}\n\n👩‍👩‍👧‍👦 e\u0301`
-  const count = `${preferences.length + 5} characters`
+  const count = `${Buffer.byteLength(content)} bytes of 6 KiB`
   await text.fill(content)
   const editingMore = aside.getByRole('button', { name: 'More', exact: true })
   await expect(editingMore).toBeVisible()
@@ -402,7 +402,7 @@ test('built-in preview opens a full memory aside for Markdown, editing, copy, ca
   await save.click()
   await expect(text).toHaveCount(0)
   await expect(memoryDocument).toBeVisible()
-  await expect(aside.getByText('0 characters', { exact: true })).toBeVisible()
+  await expect(aside.getByText('0 bytes of 6 KiB', { exact: true })).toBeVisible()
   await aside.getByRole('button', { name: 'Close details', exact: true }).click()
   await expect(aside).toHaveCount(0)
   await page.reload()
@@ -416,11 +416,11 @@ test('built-in preview opens a full memory aside for Markdown, editing, copy, ca
   await expect(text).toHaveValue('')
   expect(await text.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(380)
   await text.fill('🧠'.repeat(1_600))
-  await expect(mobilePanel.getByText('1,600 characters', { exact: true })).toBeVisible()
+  await expect(mobilePanel.getByText('6,400 bytes of 6 KiB', { exact: true })).toBeVisible()
   await expect(mobilePanel.getByText('Memory is too long. Shorten it before saving.', { exact: true })).toBeVisible()
   await expect(mobilePanel.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   await mobilePanel.getByRole('button', { name: 'Cancel', exact: true }).click()
-  await expect(mobilePanel.getByText('0 characters', { exact: true })).toBeVisible()
+  await expect(mobilePanel.getByText('0 bytes of 6 KiB', { exact: true })).toBeVisible()
   await expect(memoryDocument).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   expect(errors).toEqual([])

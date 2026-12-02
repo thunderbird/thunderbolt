@@ -12,9 +12,9 @@ describe('memory document budget', () => {
     }
   })
 
-  it('counts Unicode characters separately from UTF-8 bytes', () => {
-    expect(getMemoryUsage('🙂\n中')).toEqual({ characters: 3, bytes: 8 })
-    expect(getMemoryUsage('e\u0301👨‍👩‍👧‍👦')).toEqual({ characters: 2, bytes: 28 })
+  it('counts UTF-8 bytes of Unicode text', () => {
+    expect(getMemoryUsage('🙂\n中')).toEqual({ bytes: 8 })
+    expect(getMemoryUsage('e\u0301👨‍👩‍👧‍👦')).toEqual({ bytes: 28 })
     expect(maxMemoryBytes).toBe(6144)
     expect(() => validateMemoryContent('🙂'.repeat(1536))).not.toThrow()
     expect(() => validateMemoryContent('🙂'.repeat(1537))).toThrow(MemoryValidationError)

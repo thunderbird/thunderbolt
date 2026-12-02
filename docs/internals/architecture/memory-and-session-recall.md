@@ -122,7 +122,7 @@ changes selection independently of viewing or editing the retained document.
 Turning Saved memories off dims and disables provider controls, the preview, and any open editor, including
 compaction and copying. The saved document and open draft are retained; enabling memory restores the controls.
 Reference earlier chats remains independent. Clearing the document is a separate explicit update.
-The reading view renders safe Markdown, with selectable text and an icon-only Copy control that copies the original Markdown. Edit opens a tall source editor with Save and Cancel in the footer. The More menu stays visible while editing, with its Edit item disabled to preserve the draft. Character counts use grapheme clusters (combined accents and emoji count as one); the storage bound remains UTF-8 bytes.
+The reading view renders safe Markdown, with selectable text and an icon-only Copy control that copies the original Markdown. Edit opens a tall source editor with Save and Cancel in the footer. The More menu stays visible while editing, with its Edit item disabled to preserve the draft. The counter shows UTF-8 bytes out of the 6 KiB storage limit, so non-Latin text and emoji fill it faster than a character count would suggest.
 Manual compaction follows the selected chat model, with the available default model or first available model
 as a fallback. It has no separate model selector. Every chat shares this one document; the feature
 does not maintain per-chat saved-memory rows.

@@ -266,6 +266,12 @@ describe('native admission', () => {
       expect(await eventsOf('local_group.member_added')).toEqual([
         { actorId: userId, targetId: 'eng', metadata: { userId, invitationId: row.id } },
       ])
+      // The one shape every path writes; an email code comes through no connection.
+      expect((await eventsOf('invitation.accepted'))[0].metadata).toEqual({
+        via: 'invitation',
+        userId,
+        reviewed: false,
+      })
       expect((await db.select({ name: user.name }).from(user).where(eq(user.id, userId)))[0].name).toBe('Ada')
     })
 

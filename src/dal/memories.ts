@@ -7,7 +7,7 @@ import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { settingsTable } from '@/db/tables'
 import { nowIso } from '@/lib/utils'
 import { canUseSavedMemory } from '@/memory/access'
-import { validateMemoryContent } from '@/memory/limits'
+import { validateSavedMemoryContent } from '@/memory/context'
 import { getMemoryRevision } from '@/memory/revision'
 import { getSettings } from './settings'
 
@@ -65,7 +65,7 @@ export const saveMemoryDocument = async (
   content: string,
   options: MemoryAccessOptions & MemorySnapshot,
 ): Promise<MemoryDocument> => {
-  validateMemoryContent(content)
+  validateSavedMemoryContent(content)
   return db.transaction(async (tx) => {
     await assertMemoryAccess(tx, options)
     const current = await tx.select().from(settingsTable).where(eq(settingsTable.key, 'memory_content')).get()

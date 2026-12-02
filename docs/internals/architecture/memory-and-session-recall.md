@@ -80,7 +80,7 @@ backup/export, and account deletion behavior apply.
 
 | Boundary                               | Limit                                                    |
 | -------------------------------------- | -------------------------------------------------------- |
-| Stored document                        | 6 KiB of UTF-8 text                                      |
+| Stored document                        | 6 KiB of UTF-8 text that fits the injected section whole |
 | Complete injected memory section       | 8 KiB including JSON escaping and delimiters             |
 | One `read_memory` result               | 7 KiB including revision, delimiters, and 6 KiB document |
 | Document reads in one send             | 24 KiB                                                   |

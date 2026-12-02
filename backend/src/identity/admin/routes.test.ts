@@ -108,6 +108,7 @@ const adminRoutes: { method: string; path: string; body?: unknown; query?: strin
   },
   { method: 'GET', path: '/v1/admin/org-agents/grants', query: '?localGroupId=group-1' },
   { method: 'GET', path: '/v1/admin/org-agents/member-access/:userId' },
+  { method: 'GET', path: '/v1/admin/org-agents/open-access' },
   { method: 'GET', path: '/v1/admin/org-agents/:agentId' },
   { method: 'PATCH', path: '/v1/admin/org-agents/:agentId', body: { name: 'Agent' } },
   { method: 'POST', path: '/v1/admin/org-agents/:agentId/probe' },

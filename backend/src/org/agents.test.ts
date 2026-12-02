@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { loadMemberGroups } from './access'
 import { listMemberAgents } from './agents'
+import { listMemberAgentAccess, listOpenAgentAccess } from './grants'
 
 const orgId = getCurrentOrganizationId()
 const request = new Request('https://app.example.test/v1/org/resources')
@@ -146,6 +147,19 @@ describe('listMemberAgents', () => {
       await seedDeploymentAgent(db, { slug: 'hr-docs', connectionId })
     }
 
+    /** The agent ids of the three lists that must agree: what the member gets, their admin view, and the invite preview's. */
+    const listedEverywhere = async (userId: string) => {
+      const groups = await loadMemberGroups({ adapter, database: db }, userId)
+      const ids = (items: { agent: { id: string } }[]) => items.map((item) => item.agent.id)
+      return {
+        member: await agentIdsOf(userId),
+        memberAccess: ids(await listMemberAgentAccess(db, groups)),
+        openAccess: ids(await listOpenAgentAccess(db)),
+      }
+    }
+    const nowhere = { member: [], memberAccess: [], openAccess: [] }
+    const everywhere = { member: ['hr-docs'], memberAccess: ['hr-docs'], openAccess: ['hr-docs'] }
+
     it('is listed for every member with no grant, as a managed agent', async () => {
       await seedPipeline()
       const first = await seedMember()
@@ -154,26 +168,27 @@ describe('listMemberAgents', () => {
       expect(await agentIdsOf(second.userId)).toEqual(['hr-docs'])
     })
 
-    it('is not listed while its connection is off or removed', async () => {
+    it('is listed nowhere while its connection is off or removed', async () => {
       await seedPipeline()
       const member = await seedMember()
+      expect(await listedEverywhere(member.userId)).toEqual(everywhere)
       await db.update(orgProviderConnection).set({ enabled: false })
-      expect(await agentIdsOf(member.userId)).toEqual([])
+      expect(await listedEverywhere(member.userId)).toEqual(nowhere)
       await db.update(orgProviderConnection).set({ enabled: true, deletedAt: new Date() })
-      expect(await agentIdsOf(member.userId)).toEqual([])
+      expect(await listedEverywhere(member.userId)).toEqual(nowhere)
     })
 
-    it('is not listed while ENABLED_AGENTS leaves it out', async () => {
+    it('is listed nowhere while ENABLED_AGENTS leaves it out', async () => {
       await seedPipeline()
       const member = await seedMember()
       const saved = process.env.ENABLED_AGENTS
       process.env.ENABLED_AGENTS = 'another-agent'
       clearSettingsCache()
       try {
-        expect(await agentIdsOf(member.userId)).toEqual([])
+        expect(await listedEverywhere(member.userId)).toEqual(nowhere)
         process.env.ENABLED_AGENTS = 'another-agent,hr-docs'
         clearSettingsCache()
-        expect(await agentIdsOf(member.userId)).toEqual(['hr-docs'])
+        expect(await listedEverywhere(member.userId)).toEqual(everywhere)
       } finally {
         if (saved === undefined) {
           delete process.env.ENABLED_AGENTS

@@ -32,7 +32,7 @@ import {
 } from '../access'
 import { insertAuditEvent } from '../audit/write'
 import { getCurrentOrganizationId } from '../current-organization'
-import { adminRole, type assignableRoles, liveScimGrantJoins } from '../roles'
+import { adminRole, type AssignableRole, liveScimGrantJoins } from '../roles'
 import { type Page, toPage } from './pagination'
 
 /** What the IdP owns on a member it manages: an admin can't edit these here. */
@@ -413,8 +413,6 @@ export const unblockMember = async (
     }
   })
 }
-
-type AssignableRole = (typeof assignableRoles)[number]
 
 /** Grant a member a role locally. It stays until an admin revokes it, whatever an IdP does. */
 export const grantMemberRole = async (

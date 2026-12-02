@@ -18,7 +18,7 @@ import { APIError } from 'better-auth'
 import { and, asc, count, eq, gt, inArray, isNotNull, isNull, or, type SQL } from 'drizzle-orm'
 import { insertAuditEvent } from '../audit/write'
 import { getCurrentOrganizationId } from '../current-organization'
-import type { assignableRoles } from '../roles'
+import type { AssignableRole } from '../roles'
 import { type Page, toPage } from './pagination'
 
 /*
@@ -26,8 +26,6 @@ import { type Page, toPage } from './pagination'
  * rows with no `deleted_at`, and each change's audit event keeps the history. Roles are computed on
  * every request, so a change here applies at once without a replay.
  */
-
-type AssignableRole = (typeof assignableRoles)[number]
 
 export type LocalGroupView = {
   id: string

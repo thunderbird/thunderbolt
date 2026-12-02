@@ -492,6 +492,20 @@ describe('/v1/admin/org-agents', () => {
       ])
     })
 
+    it('lists what every member reaches before any group: the deployment agents, open to everyone', async () => {
+      await makeAdmin()
+      await seedLocalGroup(harness.db, 'group-a')
+      await seedAgents({ local: ['group-a'], scim: [] })
+
+      const response = await call('GET', '/open-access')
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({
+        items: [
+          { agent: { id: 'haystack-agent', name: 'Pipeline', origin: 'deployment' }, sources: [{ kind: 'everyone' }] },
+        ],
+      })
+    })
+
     it("leaves turned-off agents out of a member's access, as the lister does", async () => {
       await makeAdmin()
       const { memberId, membershipId } = await seedMember()

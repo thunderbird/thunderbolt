@@ -251,8 +251,8 @@ export const listOpenAgentAccess = async (database: QueryableDatabase): Promise<
 }
 
 /**
- * The agents a member may use and why, for the member's panel: every enabled deployment agent, as
- * open to everyone, then each enabled admin agent granted to one of their groups, with the grants
+ * The agents a member may use and why, for the member's panel: every usable deployment agent
+ * (`listOpenAgentAccess`), as open to everyone, then each enabled admin agent granted to one of their groups, with the grants
  * that reach them. `groups` is null for a user without access, who gets none.
  */
 export const listMemberAgentAccess = async (

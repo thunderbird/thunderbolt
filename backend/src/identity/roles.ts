@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { QueryableDatabase } from '@/db/client'
+import { maxPostgresInteger } from '@/db/limits'
 import {
   groupRoleMapping,
   identityConnection,
@@ -57,8 +58,8 @@ export const liveScimGrantJoins = (orgId = getCurrentOrganizationId()) => ({
 })
 
 /**
- * Read a membership's role sources. Through Drizzle, not the auth adapter: the adapter only knows
- * the SCIM tables once the SCIM plugin is installed, and roles are never needed inside a hook.
+ * Read a membership's role sources, through Drizzle. Inside a sign-in or SCIM transaction, read
+ * them with `holdsAdminThroughAdapter` instead: a Drizzle read there waits on it under PGlite.
  */
 export const loadRoleSources = async (
   database: QueryableDatabase,
@@ -93,7 +94,7 @@ export const loadRoleSources = async (
 }
 
 /** Every row a `findMany` may return: the adapter's default is 100. */
-const allRows = 2147483647
+const allRows = maxPostgresInteger
 
 /**
  * Whether a user is an admin with access now, from the same sources as `loadRoleSources`, read

@@ -166,21 +166,26 @@ connection keep email codes.
 ### Invitations for people who join another way
 
 An invitation is meant for its email code, but someone may join through SSO, SCIM or
-`BOOTSTRAP_ADMIN_EMAILS` first. Their pending invitation then follows the same rules as linking an
-identity to an existing account:
+`BOOTSTRAP_ADMIN_EMAILS` first. Their pending invitation then follows the rules for linking an
+identity to an existing account, with one stricter rule: it also waits when another connection
+claims the email's domain.
 
-| They joined through                                          | The invitation                                                                |
-| ------------------------------------------------------------ | ----------------------------------------------------------------------------- |
-| SSO on a provider without SCIM, with a verified email        | Applies at once, unless another connection claims the email's domain          |
-| SSO with an unverified email, or on a domain another connection claims | Waits for review                                                     |
-| SCIM, or SSO on a provider with SCIM                         | Applies at once only on a domain that connection claims; waits for review otherwise |
+| They joined through                                         | The invitation                                                     |
+| ----------------------------------------------------------- | ------------------------------------------------------------------ |
+| SSO on a provider without SCIM, with a verified email       | Applies at once, unless another connection claims the domain       |
+| SSO on a provider without SCIM, with an unverified email    | Waits for review                                                   |
+| SCIM, or SSO on a provider with SCIM                        | Applies at once on a domain that connection claims; else waits     |
+| `BOOTSTRAP_ADMIN_EMAILS`, signing in through SSO            | Follows the SSO row for that provider                              |
+| `BOOTSTRAP_ADMIN_EMAILS`, signing in by email code          | Stays pending: their email code accepts it like anyone else's      |
 
 Applying gives the role, the groups and, when the person has none, the name, as the email code would.
 Admin, as the role or through a group mapped to it, applies only while the admin who sent the
 invitation still is one. An invitation waiting for review shows under **Admin → Members** with a
-**Review pending** badge, beside the identities waiting to be linked, and stays until an admin
-decides, whatever its expiry. **Apply** grants it as that admin. **Dismiss** revokes it; the person
-stays a member. An expired invitation is left alone.
+**Review pending** badge, beside the identities waiting to be linked, saying why it waits. It stays
+until an admin decides, whatever its expiry. **Apply** grants it as that admin, and is refused once
+the person has no access; **Dismiss invitation** revokes it, and the person stays a member. If the
+person's account is deleted, Apply is refused until the invitation is dismissed. An expired
+invitation is left alone.
 
 ## Removing access
 
@@ -211,7 +216,7 @@ shows it; **Edit**, in its ⋯ menu or a row's right-click menu, opens a form wh
 
 | Screen             | What an admin does there                                                                          |
 | ------------------ | ------------------------------------------------------------------------------------------------- |
-| Members            | Find people, invite people by email (optionally with a name, the admin role and local groups, which accepting the invitation grants, admin only while the admin who sent it still is one; a group mapped to admin counts as the admin role, and the form previews the agents those groups reach), rename them, block or unblock them, grant or revoke admin, detach a provider link, permanently delete a member who has lost access. One list holds everyone: first what waits for an admin, the identities that arrived with the email of an existing account (**Review pending**, approve or reject them) and the pending invitations (**Invited**), then the members, then dimmed the rejected reviews (approving one undoes the rejection) and the expired and revoked invitations. Search narrows all of them. A member's **Role** is Member or Admin: it sets their own admin grant, and shows Admin, locked, when only a group makes them one, naming the group. An admin's detail says whether they can still sign in when the identity provider is down, with the email-code sign-in address to keep, and the list warns when no admin can |
+| Members            | Find people, invite people by email (optionally with a name, the admin role and local groups, which accepting the invitation grants, admin only while the admin who sent it still is one; a group mapped to admin counts as the admin role, and the form previews the agents those groups reach), rename them, block or unblock them, grant or revoke admin, detach a provider link, permanently delete a member who has lost access. One list holds everyone: first what waits for an admin, the identities that arrived with the email of an existing account (**Review pending**, approve or reject them), the invitations held for review (**Review pending**, apply or dismiss them) and the pending invitations (**Invited**), then the members, then dimmed the rejected reviews (approving one undoes the rejection) and the expired and revoked invitations. Search narrows all of them. A member's **Role** is Member or Admin: it sets their own admin grant, and shows Admin, locked, when only a group makes them one, naming the group. An admin's detail says whether they can still sign in when the identity provider is down, with the email-code sign-in address to keep, and the list warns when no admin can |
 | Groups             | Create local groups, add and remove members, make a group's members admins                        |
 | Agents             | Register ACP agents and grant them to groups, turn the personal-agent and built-in-agent policies on or off. See [Organization resources](./organization-resources.md#agents) |
 | Skills, Connections, Models | Set up the skills, model providers, MCP servers and models every member uses, switch built-in models off, and turn the personal-model policy on or off. See [Organization resources](./organization-resources.md) |

@@ -158,11 +158,16 @@ const parseOnboardingStep = (value: string): OnboardingStep => {
   return Number.isInteger(step) && step >= 1 && step <= 10 ? (step as OnboardingStep) : 1
 }
 
-/** Own draft fields and serialized writes; persisted values are defaults until the user edits them. */
+/**
+ * Own draft fields and serialized writes; persisted values are defaults until the user edits them.
+ * `accountName` (the account's name: an invitation's, or the IdP's) fills the name step until the
+ * person saves or skips a name of their own; it is never saved for them.
+ */
 export const useOnboardingState = ({
   isStandalone = false,
   hasBuiltInSearch = false,
-}: { isStandalone?: boolean; hasBuiltInSearch?: boolean } = {}) => {
+  accountName = '',
+}: { isStandalone?: boolean; hasBuiltInSearch?: boolean; accountName?: string } = {}) => {
   const [draft, dispatch] = useReducer(onboardingReducer, initialState)
   const navigation = useAsyncAttempt()
   const nameSave = useAsyncAttempt()
@@ -173,14 +178,15 @@ export const useOnboardingState = ({
   const { onboardingCurrentStep, preferredName, locationName, locationNameDisplay, locationLat, locationLng } =
     useSettings({
       onboarding_current_step: '1',
-      preferred_name: '',
+      // No default: unset (null) is told apart from a skipped name ('').
+      preferred_name: String,
       location_name: '',
       location_name_display: '',
       location_lat: '',
       location_lng: '',
     })
   const { data: integrationStatusData } = useIntegrationStatus()
-  const nameValue = draft.nameValue ?? preferredName.value
+  const nameValue = draft.nameValue ?? preferredName.value ?? accountName
   const savedLocation = locationNameDisplay.value || locationName.value
   const hasSavedLocation = savedLocation.length > 0 && locationLat.value !== '' && locationLng.value !== ''
   const steps = getOnboardingSteps(isStandalone, hasBuiltInSearch)

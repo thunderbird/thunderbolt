@@ -7,7 +7,7 @@ import { Trans, useLingui } from '@lingui/react/macro'
 import { lazy, Suspense, useEffect, useEffectEvent, useState, useTransition } from 'react'
 import { Dialog, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { ResponsiveModalContentComposable } from '@/components/ui/responsive-modal'
-import { useDatabase, useSignInModal } from '@/contexts'
+import { useAuth, useDatabase, useSignInModal } from '@/contexts'
 import { deleteIntegrationCredentials } from '@/dal'
 import type { OAuthProvider } from '@/lib/auth'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -77,7 +77,10 @@ const OnboardingWizard = ({ isOpen, isMobile }: { isOpen: boolean; isMobile: boo
   const queryClient = useQueryClient()
   const reportConnectionEvent = useReportConnectionEvent()
   const { dataCollection } = useSettings({ data_collection: true })
-  const { state, actions, stepIndex, totalSteps } = useOnboardingState({ isStandalone, hasBuiltInSearch })
+  const sessionUser = useAuth().useSession().data?.user
+  // An anonymous user's name is Better Auth's "Anonymous" placeholder, not theirs.
+  const accountName = sessionUser && !sessionUser.isAnonymous ? sessionUser.name : ''
+  const { state, actions, stepIndex, totalSteps } = useOnboardingState({ isStandalone, hasBuiltInSearch, accountName })
   const accountPasskey = useAccountPasskey()
   const shouldOfferPasskeyStep = accountPasskey.isSettled && !accountPasskey.isUnavailable && !accountPasskey.passkey
 

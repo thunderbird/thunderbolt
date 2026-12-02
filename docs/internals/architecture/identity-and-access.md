@@ -129,17 +129,24 @@ update, so a second sign-in, or one racing it, finds nothing to consume.
   `applyInvitation` adds the person to each group and sets the name only on a user with none (an
   email-code sign-up starts with an empty one). Each group add is audited (`local_group.member_added`)
   with the invitation's id in its metadata. A group deleted since takes its row with it, so it is
-  skipped, and its `local_group.deleted` event lists the pending invitations that carried it. The app's onboarding offers the account's name as the name it asks for, and saves it only
-  when the person goes on.
-- Someone who joins another way while their invitation is pending (the SSO rule, SCIM provisioning or
-  the bootstrap admin grant) has it settled in the same transaction by `settlePendingInvitation`,
-  through the adapter only. The link rules decide: on a connection without SCIM, `ssoEmailMayLink` and
-  no other connection's domain claim; with SCIM, `isDomainClaimedByConnection`. A trusted one is
-  accepted and applied as above, with `via` and `connectionId` in `invitation.accepted`. Anything else
-  becomes `in_review` (with `joined_user_id`, `joined_via` and `joined_connection_id`, audited as
-  `invitation.held_for_review`) for `POST /v1/admin/invitations/:id/apply`, which grants as the admin
-  and refuses with `INVITATION_MEMBER_UNAVAILABLE` once the member has no access, or the revoke route,
-  which dismisses it.
+  skipped, and its `local_group.deleted` event lists the invitations, pending or in review, that
+  carried it. The app's onboarding offers the account's name as the name it asks for, and saves it
+  only when the person goes on.
+
+- Someone who joins another way while their invitation is pending has it settled in the same
+  transaction by `settlePendingInvitation`, through the adapter only. The SSO rule and SCIM provisioning
+  settle it; the bootstrap admin grant settles it only on an SSO sign-in, since an email-code sign-in
+  has its own rule. One check decides, `invitationHoldReason` in `linking.ts`: the link rules (without
+  SCIM, an email the provider didn't deny was verified; with SCIM, a domain the connection claims), plus
+  one stricter rule, a domain another connection claims. When it vouches, the invitation is accepted and
+  applied as above. Otherwise it becomes `in_review`, with `joined_user_id`, `joined_via`,
+  `joined_connection_id` and `held_reason` (`email_unverified`, `domain_claimed_elsewhere` or
+  `domain_unclaimed`), audited as `invitation.held_for_review`. `POST /v1/admin/invitations/:id/apply`
+  grants it as the admin and refuses with `INVITATION_MEMBER_UNAVAILABLE` once the member has no access;
+  the revoke route dismisses it, in one status-guarded update that loses to an Apply that came first.
+- Every path writes `invitation.accepted` in one shape: `via`, `userId` and `reviewed` in its metadata,
+  and the connection, if any, in its `connectionId`. The person acting is the one signing in, the SCIM
+  connection that provisioned them, or the admin who applied it.
 
 ### Approved domains
 

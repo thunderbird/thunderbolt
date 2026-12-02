@@ -8,6 +8,7 @@ import { createTestDb } from '@/test-utils/db'
 import { and, eq, sql } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { resolve } from 'path'
+import { maxPostgresInteger } from '@/db/limits'
 import {
   calculateInferenceCost,
   checkManagedInferenceAdmission,
@@ -16,7 +17,6 @@ import {
   InferenceCostOverflowError,
   InferenceTokenCountOutOfRangeError,
   loadInferencePrice,
-  maxPostgresInteger,
   recordInferenceUsage,
   releaseInferenceHold,
   releaseInferenceHolds,

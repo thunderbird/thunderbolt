@@ -5,6 +5,7 @@
 import type { Settings } from '@/config/settings'
 import type { db } from '@/db/client'
 import { inferencePrices, inferenceUsage } from '@/db/inference-usage-schema'
+import { maxPostgresInteger } from '@/db/limits'
 import { and, eq, gte, inArray, sql } from 'drizzle-orm'
 
 export type ManagedInferenceIdentity = Readonly<{ provider: 'anthropic' | 'fireworks' | 'tinfoil'; model: string }>
@@ -64,8 +65,6 @@ export type RecordInferenceUsageInput = Readonly<{
 
 const postgresBigintMax = 9_223_372_036_854_775_807n
 const nanoUsdPerCent = 10_000_000n
-
-export const maxPostgresInteger = 2_147_483_647
 
 export class InferenceTokenCountOutOfRangeError extends Error {}
 export class InferenceCostOverflowError extends Error {}

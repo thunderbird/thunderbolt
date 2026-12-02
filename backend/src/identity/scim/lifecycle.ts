@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { deleteEnvelope } from '@/dal/encryption'
+import { maxPostgresInteger } from '@/db/limits'
 import type { db as DbType } from '@/db/client'
 import type { membershipSourceStatuses } from '@/db/schema'
 import {
@@ -41,7 +42,7 @@ type ScimSideConnection = { id: string; scimConnectionId: string | null; status:
 type SourceStatus = (typeof membershipSourceStatuses)[number]
 
 /** Better Auth's `findMany` returns 100 rows unless told otherwise; revocation must see them all. */
-const allRows = 2147483647
+const allRows = maxPostgresInteger
 
 const scimConnectionActor = (connectionId: string) => ({ type: 'scim_connection', id: connectionId }) as const
 

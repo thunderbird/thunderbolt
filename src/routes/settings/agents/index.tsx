@@ -142,6 +142,7 @@ const AgentsSettingsPage = ({ loadAppNodeId, enrollIroh }: AgentsSettingsPagePro
               onRemoveAgent={(id) => setActivePanel({ kind: 'agent', id, action: 'remove' })}
               selectedId={activeAgent?.id ?? null}
               onOpenAgent={(agent) => toggleAgentPanel(agent.id)}
+              // Gated here, not only inside the row: a row that renders nothing would still show "Your agents".
               yourAgentsExtra={
                 isThunderboltCliOffered() ? (
                   <ThunderboltCliRow isSelected={cliOpen} onOpen={toggleCliPanel} />

@@ -38,6 +38,7 @@ export type LocalGroupView = {
   createdAt: Date
 }
 
+/** The 404 `GROUP_NOT_FOUND` for a group id that isn't one of the current org's local groups. */
 export const groupNotFound = () => new APIError('NOT_FOUND', { message: 'Group not found', code: 'GROUP_NOT_FOUND' })
 
 /** A local group of the current org, or a 404 `GROUP_NOT_FOUND`. */
@@ -181,7 +182,7 @@ export const updateLocalGroup = async (
  * Delete a local group; its members, role mappings, org agent grants and place in pending
  * invitations go with it. Each mapping the cascade removes gets its own `group_role_mapping.deleted`,
  * so the log shows the roles its members lost, and the group's event lists the agents it was
- * granted and the pending invitations that carried it.
+ * granted and the invitations, pending or waiting in review, that carried it.
  */
 export const deleteLocalGroup = async (
   database: typeof DbType,
@@ -200,7 +201,7 @@ export const deleteLocalGroup = async (
       .select({ id: invitation.id })
       .from(invitationLocalGroup)
       .innerJoin(invitation, eq(invitation.id, invitationLocalGroup.invitationId))
-      .where(and(eq(invitationLocalGroup.localGroupId, groupId), eq(invitation.status, 'pending')))
+      .where(and(eq(invitationLocalGroup.localGroupId, groupId), inArray(invitation.status, ['pending', 'in_review'])))
     await tx.delete(localGroup).where(eq(localGroup.id, groupId))
     const actor = { type: 'user', id: actorId } as const
     for (const mapping of mappings) {

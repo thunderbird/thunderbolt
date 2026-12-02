@@ -37,6 +37,12 @@ const invitation = (
   ...overrides,
 })
 
+/** The org's local groups: Admins maps to admin. */
+const orgGroups = [
+  { id: 'g1', name: 'Engineering', roles: [] },
+  { id: 'g2', name: 'Admins', roles: ['admin'] },
+]
+
 /** The link reviews the backend holds; a test sets them before rendering. */
 let reviews: LinkReview[] = []
 /** Whether the backend pages pending reviews one at a time. */
@@ -90,10 +96,14 @@ const backend = ({ method, path, search, body }: FakeRequest): FakeReply => {
     return { body: { items: [] } }
   }
   if (method === 'GET' && path === 'admin/groups') {
-    return { body: { items: [{ id: 'g1', name: 'Engineering', roles: [] }], nextCursor: null } }
+    return { body: { items: orgGroups, nextCursor: null } }
   }
-  if (method === 'GET' && path === 'admin/deployment-agents') {
-    return { body: { items: [{ id: 'p1', name: 'Pipeline', description: null, enabled: true, allowedByEnv: true }] } }
+  if (method === 'GET' && path === 'admin/org-agents/open-access') {
+    return {
+      body: {
+        items: [{ agent: { id: 'p1', name: 'Pipeline', origin: 'deployment' }, sources: [{ kind: 'everyone' }] }],
+      },
+    }
   }
   if (method === 'GET' && path === 'admin/org-agents/grants') {
     return { body: { items: [{ grantId: 'grant-1', agent: { id: 'a1', name: 'Reviewer' } }] } }
@@ -124,7 +134,7 @@ const backend = ({ method, path, search, body }: FakeRequest): FakeReply => {
     body: invitation(email, 'pending', Boolean(idpOverride), undefined, {
       name: name ?? null,
       role: role ?? 'member',
-      groups: groupIds.map((id) => ({ id, name: 'Engineering' })),
+      groups: orgGroups.filter((group) => groupIds.includes(group.id)),
     }),
   }
 }
@@ -147,6 +157,16 @@ const invite = async (email: string) => {
   fireEvent.change(screen.getByLabelText('Email'), { target: { value: email } })
   fireEvent.click(screen.getByRole('button', { name: 'Invite' }))
   await flush()
+}
+
+/** Pick `name` in the open form's Role picker. */
+const chooseRole = (name: 'Member' | 'Admin') => {
+  const role = screen.getByRole('combobox', { name: 'Role' })
+  fireEvent.pointerDown(role, { button: 0, pointerId: 1 })
+  fireEvent.click(role)
+  const option = screen.getByRole('option', { name })
+  fireEvent.pointerUp(option, { button: 0, pointerId: 1 })
+  fireEvent.click(option)
 }
 
 const creates = (harness: Awaited<ReturnType<typeof renderPage>>) =>
@@ -357,12 +377,7 @@ describe('MembersPage', () => {
 
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: ' Grace Hopper ' } })
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'grace@example.com' } })
-    const role = screen.getByRole('combobox', { name: 'Role' })
-    fireEvent.pointerDown(role, { button: 0, pointerId: 1 })
-    fireEvent.click(role)
-    const admin = screen.getByRole('option', { name: 'Admin' })
-    fireEvent.pointerUp(admin, { button: 0, pointerId: 1 })
-    fireEvent.click(admin)
+    chooseRole('Admin')
     fireEvent.click(screen.getByRole('button', { name: 'Choose groups' }))
     fireEvent.click(await screen.findByText('Engineering'))
     await flush()
@@ -379,16 +394,61 @@ describe('MembersPage', () => {
     })
   })
 
+  it('shows Admin, locked, naming the group, once a chosen group maps to admin', async () => {
+    const harness = await renderPage()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Invite Member' }))
+    await flush()
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'grace@example.com' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Choose groups' }))
+    fireEvent.click(await screen.findByText('Admins'))
+    await flush()
+
+    const role = screen.getByRole('combobox', { name: 'Role' })
+    expect(role).toHaveTextContent('Admin')
+    expect(role).toBeDisabled()
+    expect(role).toHaveAccessibleDescription('Admin through the Admins group')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Invite' }))
+    await flush()
+    expect(creates(harness)[0].body).toEqual({ email: 'grace@example.com', groupIds: ['g2'] })
+  })
+
+  it('keeps the name, role and groups when the admin invites anyway', async () => {
+    const harness = await renderPage()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Invite Member' }))
+    await flush()
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ada' } })
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'ada@corp.example' } })
+    chooseRole('Admin')
+    fireEvent.click(screen.getByRole('button', { name: 'Choose groups' }))
+    fireEvent.click(await screen.findByText('Engineering'))
+    fireEvent.click(screen.getByRole('button', { name: 'Invite' }))
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Invite anyway' }))
+    await flush()
+
+    expect(creates(harness)[1].body).toEqual({
+      email: 'ada@corp.example',
+      name: 'Ada',
+      role: 'admin',
+      groupIds: ['g1'],
+      idpOverride: true,
+    })
+  })
+
   it('titles a named invitation by its name, with its address and an Admin badge, and opens its role and groups', async () => {
     invitations.push(
       invitation('ada@example.com', 'pending', false, undefined, {
         id: 'inv-named',
         name: 'Ada King',
         role: 'admin',
-        groups: [{ id: 'g1', name: 'Engineering' }],
+        groups: [orgGroups[0]],
       }),
     )
     await renderPage()
+    invitations.pop()
 
     expect(within(row('Ada King')).getByText(/^ada@example.com · Expires /)).toBeInTheDocument()
     expect(within(row('Ada King')).getByText('Admin')).toBeInTheDocument()
@@ -396,10 +456,32 @@ describe('MembersPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Open Ada King' }))
     await flush()
+    const panel = screen.getByRole('complementary')
+    expect(within(panel).getByRole('heading', { name: 'Ada King' })).toBeInTheDocument()
+    expect(within(panel).getByText('ada@example.com · Invitation')).toBeInTheDocument()
+    expect(within(panel).getByText('Admin')).toBeInTheDocument()
+    expect(within(panel).getByRole('link', { name: 'Engineering' })).toBeInTheDocument()
+  })
+
+  it('shows an invitation whose group maps to admin as Admin, naming the group, and Member with no groups as None', async () => {
+    invitations.push(
+      invitation('grace@example.com', 'pending', false, undefined, { id: 'inv-group', groups: [orgGroups[1]] }),
+    )
+    await renderPage()
     invitations.pop()
-    expect(screen.getByRole('heading', { name: 'Ada King' })).toBeInTheDocument()
-    expect(screen.getByText('ada@example.com · Invitation')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Engineering' })).toBeInTheDocument()
+
+    expect(within(row('grace@example.com')).getByText('Admin')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Open grace@example.com' }))
+    await flush()
+    const panel = screen.getByRole('complementary')
+    expect(within(panel).getByText('Admin')).toBeInTheDocument()
+    expect(within(panel).getByText('Admin through the Admins group')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open pending@example.com' }))
+    await flush()
+    const plain = screen.getByRole('complementary')
+    expect(within(plain).getByText('Member')).toBeInTheDocument()
+    expect(within(plain).getByText('None')).toBeInTheDocument()
   })
 
   it('refuses an address on a domain an IdP claims, unless the admin invites it anyway', async () => {

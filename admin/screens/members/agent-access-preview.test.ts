@@ -3,8 +3,8 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { describe, expect, it } from 'bun:test'
-import type { GroupOrgAgentGrant, MemberOrgAgentAccess, OrgDeploymentAgent } from '@shared/org-agents'
-import { deploymentAgentAccess, previewAgentAccess } from './agent-access-preview'
+import type { GroupOrgAgentGrant, MemberOrgAgentAccess } from '@shared/org-agents'
+import { previewAgentAccess } from './agent-access-preview'
 
 const ops = { id: 'g1', name: 'Ops' }
 const design = { id: 'g2', name: 'Design' }
@@ -60,21 +60,5 @@ describe('previewAgentAccess', () => {
 
   it('adds nothing for a group whose grants have not loaded', () => {
     expect(previewAgentAccess([pipeline], [design], new Map())).toEqual([pipeline])
-  })
-})
-
-describe('deploymentAgentAccess', () => {
-  const agent = (id: string, enabled: boolean, allowedByEnv: boolean): OrgDeploymentAgent => ({
-    id,
-    name: id,
-    description: null,
-    enabled,
-    allowedByEnv,
-  })
-
-  it('opens to everyone each deployment agent that is on and allowed by the deployment', () => {
-    expect(
-      deploymentAgentAccess([agent('on', true, true), agent('off', false, true), agent('env', true, false)]),
-    ).toEqual([{ agent: { id: 'on', name: 'on', origin: 'deployment' }, sources: [{ kind: 'everyone' }] }])
   })
 })

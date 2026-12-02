@@ -4,15 +4,19 @@
 
 import { i18n } from '@lingui/core'
 import { describe, expect, it } from 'bun:test'
+import type { Invitation } from '@shared/admin-api'
 import { makeMember, makeScimMember, okta } from './member-fixtures'
 import {
   getBlockState,
   getDetachState,
   getPurgeState,
   getRevokeAdminState,
+  getInviteRolePickerState,
   getRolePickerState,
+  invitationGrantsAdmin,
   isAdmin,
   isNameIdpManaged,
+  isSelfDemotingEdit,
   isSelfDemotingGroupRemoval,
   type ConnectionStatusById,
 } from './member-rules'
@@ -164,15 +168,23 @@ describe('getRolePickerState', () => {
   const ops = { id: 'g1', name: 'Ops', roles: ['admin'] }
   const design = { id: 'g2', name: 'Design', roles: [] }
   const opsAdmin = { role: 'admin', from: 'local_group', groupId: 'g1', groupName: 'Ops' } as const
+  const opsSource = { from: 'local_group', groupId: 'g1', groupName: 'Ops' } as const
+  const oktaAdmin = {
+    role: 'admin',
+    from: 'scim',
+    groupId: 'sg1',
+    groupName: 'Engineering',
+    connectionId: okta.id,
+  } as const
 
   it('follows the draft for a member whose admin comes only from their own grant', () => {
     const member = makeMember({ roles: [{ role: 'admin', from: 'local' }] })
 
     expect(getRolePickerState(member, { isAdmin: true, groupIds: [] }, [])).toEqual({
       value: 'admin',
-      locked: false,
+      isLocked: false,
       groupSources: [],
-      bootstrap: false,
+      hasBootstrapGrant: false,
     })
     expect(getRolePickerState(member, { isAdmin: false, groupIds: [] }, []).value).toBe('member')
   })
@@ -182,9 +194,9 @@ describe('getRolePickerState', () => {
 
     expect(getRolePickerState(member, { isAdmin: false, groupIds: ['g1'] }, [ops, design])).toEqual({
       value: 'admin',
-      locked: true,
-      groupSources: [{ from: 'local_group', groupName: 'Ops' }],
-      bootstrap: false,
+      isLocked: true,
+      groupSources: [opsSource],
+      hasBootstrapGrant: false,
     })
   })
 
@@ -192,20 +204,35 @@ describe('getRolePickerState', () => {
     const member = makeMember({ groups: [ops], roles: [opsAdmin] })
 
     expect(getRolePickerState(member, { isAdmin: false, groupIds: ['g1'] }, undefined)).toMatchObject({
-      locked: true,
-      groupSources: [{ from: 'local_group', groupName: 'Ops' }],
+      isLocked: true,
+      groupSources: [opsSource],
     })
   })
 
+  it("trusts the member's own roles over a stale group list for a group they are in", () => {
+    const member = makeMember({ groups: [ops], roles: [] })
+
+    expect(getRolePickerState(member, { isAdmin: false, groupIds: ['g1'] }, [ops]).isLocked).toBe(false)
+  })
+
   it('locks Admin on for a SCIM group, naming the group and its connection', () => {
-    const member = makeScimMember('active', {
-      roles: [{ role: 'admin', from: 'scim', groupId: 'sg1', groupName: 'Engineering', connectionId: okta.id }],
-    })
+    const member = makeScimMember('active', { roles: [oktaAdmin] })
 
     expect(getRolePickerState(member, { isAdmin: false, groupIds: [] }, [])).toMatchObject({
       value: 'admin',
-      locked: true,
-      groupSources: [{ from: 'scim', groupName: 'Engineering', connectionName: 'Okta' }],
+      isLocked: true,
+      groupSources: [
+        { from: 'scim', groupId: 'sg1', groupName: 'Engineering', connectionId: okta.id, connectionName: 'Okta' },
+      ],
+    })
+  })
+
+  it('keeps the picker open for a SCIM admin with their own grant too', () => {
+    const member = makeScimMember('active', { roles: [{ role: 'admin', from: 'local' }, oktaAdmin] })
+
+    expect(getRolePickerState(member, { isAdmin: false, groupIds: [] }, [])).toMatchObject({
+      value: 'member',
+      isLocked: false,
     })
   })
 
@@ -214,12 +241,22 @@ describe('getRolePickerState', () => {
 
     expect(getRolePickerState(member, { isAdmin: false, groupIds: [] }, [ops, design])).toMatchObject({
       value: 'member',
-      locked: false,
+      isLocked: false,
       groupSources: [],
     })
     expect(getRolePickerState(makeMember(), { isAdmin: false, groupIds: ['g1'] }, [ops, design])).toMatchObject({
       value: 'admin',
-      locked: true,
+      isLocked: true,
+    })
+  })
+
+  it('locks once Admin, picked and then joined with an admin group, is picked back to Member', () => {
+    const member = makeMember()
+
+    expect(getRolePickerState(member, { isAdmin: true, groupIds: ['g1'] }, [ops]).isLocked).toBe(false)
+    expect(getRolePickerState(member, { isAdmin: false, groupIds: ['g1'] }, [ops])).toMatchObject({
+      value: 'admin',
+      isLocked: true,
     })
   })
 
@@ -228,16 +265,88 @@ describe('getRolePickerState', () => {
 
     expect(getRolePickerState(member, { isAdmin: false, groupIds: ['g1'] }, [ops])).toEqual({
       value: 'member',
-      locked: false,
-      groupSources: [{ from: 'local_group', groupName: 'Ops' }],
-      bootstrap: false,
+      isLocked: false,
+      groupSources: [opsSource],
+      hasBootstrapGrant: false,
     })
   })
 
-  it('says the grant is the bootstrap admin’s while the draft keeps it', () => {
-    const member = makeMember({ roles: [{ role: 'admin', from: 'bootstrap' }] })
+  it('says the grant is the bootstrap admin’s while the draft keeps it, beside an admin group', () => {
+    const member = makeMember({ groups: [ops], roles: [{ role: 'admin', from: 'bootstrap' }, opsAdmin] })
 
-    expect(getRolePickerState(member, { isAdmin: true, groupIds: [] }, []).bootstrap).toBe(true)
-    expect(getRolePickerState(member, { isAdmin: false, groupIds: [] }, []).bootstrap).toBe(false)
+    expect(getRolePickerState(member, { isAdmin: true, groupIds: ['g1'] }, [ops])).toEqual({
+      value: 'admin',
+      isLocked: false,
+      groupSources: [opsSource],
+      hasBootstrapGrant: true,
+    })
+    expect(getRolePickerState(member, { isAdmin: false, groupIds: ['g1'] }, [ops]).hasBootstrapGrant).toBe(false)
+  })
+})
+
+describe('getInviteRolePickerState', () => {
+  const admins = { id: 'g1', name: 'Admins', roles: ['admin'] }
+  const design = { id: 'g2', name: 'Design', roles: [] }
+
+  it('follows the chosen role, and locks Admin on while a chosen group maps to admin', () => {
+    expect(getInviteRolePickerState({ role: 'member', groupIds: ['g2'] }, [admins, design])).toMatchObject({
+      value: 'member',
+      isLocked: false,
+    })
+    expect(getInviteRolePickerState({ role: 'member', groupIds: ['g1', 'g2'] }, [admins, design])).toEqual({
+      value: 'admin',
+      isLocked: true,
+      groupSources: [{ from: 'local_group', groupId: 'g1', groupName: 'Admins' }],
+      hasBootstrapGrant: false,
+    })
+    expect(getInviteRolePickerState({ role: 'admin', groupIds: ['g1'] }, [admins]).isLocked).toBe(false)
+  })
+})
+
+describe('isSelfDemotingEdit', () => {
+  const ops = { id: 'g1', name: 'Ops', roles: ['admin'] }
+  const design = { id: 'g2', name: 'Design', roles: ['admin'] }
+  const self = makeMember({
+    userId: 'admin-1',
+    groups: [ops],
+    roles: [{ role: 'admin', from: 'local_group', groupId: 'g1', groupName: 'Ops' }],
+  })
+
+  it('agrees with the picker: leaving one admin group for another keeps you admin', () => {
+    const draft = { isAdmin: false, groupIds: ['g2'] }
+
+    expect(isSelfDemotingEdit(self, 'admin-1', draft, [ops, design])).toBe(false)
+    expect(getRolePickerState(self, draft, [ops, design]).value).toBe('admin')
+  })
+
+  it('confirms when the draft keeps no source of admin, and never for someone else', () => {
+    const draft = { isAdmin: false, groupIds: [] }
+
+    expect(isSelfDemotingEdit(self, 'admin-1', draft, [ops, design])).toBe(true)
+    expect(getRolePickerState(self, draft, [ops, design]).value).toBe('member')
+    expect(isSelfDemotingEdit(self, 'someone-else', draft, [ops, design])).toBe(false)
+  })
+})
+
+describe('invitationGrantsAdmin', () => {
+  const invitation = (overrides: Partial<Invitation>): Invitation => ({
+    id: 'i1',
+    email: 'a@example.com',
+    name: null,
+    role: 'member',
+    groups: [],
+    status: 'pending',
+    expiresAt: '2026-12-01T00:00:00.000Z',
+    idpOverride: false,
+    invitedBy: null,
+    createdAt: '2026-11-24T00:00:00.000Z',
+    ...overrides,
+  })
+
+  it('is true for the admin role or a group that maps to admin', () => {
+    expect(invitationGrantsAdmin(invitation({}))).toBe(false)
+    expect(invitationGrantsAdmin(invitation({ role: 'admin' }))).toBe(true)
+    expect(invitationGrantsAdmin(invitation({ groups: [{ id: 'g1', name: 'Admins', roles: ['admin'] }] }))).toBe(true)
+    expect(invitationGrantsAdmin(invitation({ groups: [{ id: 'g2', name: 'Design', roles: [] }] }))).toBe(false)
   })
 })

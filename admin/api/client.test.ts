@@ -83,8 +83,9 @@ describe('createAdminApi', () => {
     await api.orgAgents.listForLocalGroup('g1')
     await api.orgAgents.listForMember('u1')
     await api.orgAgents.listForConnection('c1')
+    await api.orgAgents.listOpenAccess()
 
-    const [list, create, update, probe, forGroup, forMember, forConnection] = requests
+    const [list, create, update, probe, forGroup, forMember, forConnection, openAccess] = requests
     expect(list.url).toBe('http://backend.test/v1/admin/org-agents')
     expect(create.method).toBe('POST')
     expect(await create.json()).toEqual({
@@ -100,6 +101,7 @@ describe('createAdminApi', () => {
     expect(forGroup.url).toBe('http://backend.test/v1/admin/org-agents/grants?localGroupId=g1')
     expect(forMember.url).toBe('http://backend.test/v1/admin/org-agents/member-access/u1')
     expect(forConnection.url).toBe('http://backend.test/v1/admin/org-agents/grants?identityConnectionId=c1')
+    expect(openAccess.url).toBe('http://backend.test/v1/admin/org-agents/open-access')
   })
 
   it('removes an org agent with a DELETE', async () => {

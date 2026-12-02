@@ -12,7 +12,7 @@ const respond = ({ method, path }: FakeRequest): FakeReply => {
   if (path === 'admin/groups') {
     return { body: { items: [{ id: 'g1', name: 'Ops', roles: [] }], nextCursor: null } }
   }
-  if (path === 'admin/deployment-agents') {
+  if (path === 'admin/org-agents/open-access') {
     return { body: { items: [] } }
   }
   if (path === 'admin/org-agents/grants') {
@@ -38,6 +38,8 @@ describe('useInvitePanelState', () => {
     const { result, onDirtyChange } = renderState()
     await flush()
 
+    act(() => result.current.setEmail('ada@example.com'))
+    act(() => result.current.setEmail(''))
     act(() => result.current.setName('Ada'))
     act(() => result.current.setName(' '))
     act(() => result.current.setRole('admin'))
@@ -45,7 +47,16 @@ describe('useInvitePanelState', () => {
     act(() => result.current.setGroupIds(['g1']))
     act(() => result.current.setGroupIds([]))
 
-    expect(onDirtyChange.mock.calls.map(([dirty]) => dirty)).toEqual([true, false, true, false, true, false])
+    expect(onDirtyChange.mock.calls.map(([dirty]) => dirty)).toEqual([
+      true,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      false,
+    ])
   })
 
   it('sends only the address when nothing else was chosen', async () => {
@@ -57,9 +68,8 @@ describe('useInvitePanelState', () => {
     act(() => result.current.invite())
     await flush()
 
-    expect(harness.requests.filter((request) => request.method === 'POST')).toMatchObject([
-      { path: 'admin/invitations', body: { email: 'ada@example.com' } },
+    expect(harness.requests.filter((request) => request.method === 'POST')).toEqual([
+      expect.objectContaining({ path: 'admin/invitations', body: { email: 'ada@example.com' } }),
     ])
-    expect(harness.requests.find((request) => request.method === 'POST')?.body).toEqual({ email: 'ada@example.com' })
   })
 })

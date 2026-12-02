@@ -31,8 +31,8 @@ import type { MemberListRow } from './member-list-rows'
 import { MemberPanel } from './member-panel'
 import { useMembersPageState } from './use-members-page-state'
 
-/** What an invitation's row says under the address: when it expires, or when it was sent once revoked. */
-const InvitationSubtitle = ({ invitation }: { invitation: Invitation }) => {
+/** When an invitation's link expires, or when it was sent once revoked. */
+const InvitationDate = ({ invitation }: { invitation: Invitation }) => {
   const formatters = useFormatters()
   if (invitation.status === 'revoked') {
     const invitedOn = formatters.date(invitation.createdAt)
@@ -41,6 +41,16 @@ const InvitationSubtitle = ({ invitation }: { invitation: Invitation }) => {
   const expiresOn = formatters.date(invitation.expiresAt)
   return isExpiredInvitation(invitation) ? <Trans>Expired {expiresOn}</Trans> : <Trans>Expires {expiresOn}</Trans>
 }
+
+/** What an invitation's row says under its title: the address when a name is the title, then the date. */
+const InvitationSubtitle = ({ invitation }: { invitation: Invitation }) =>
+  invitation.name ? (
+    <>
+      {invitation.email} · <InvitationDate invitation={invitation} />
+    </>
+  ) : (
+    <InvitationDate invitation={invitation} />
+  )
 
 /**
  * Members as one list: the link reviews and invitations waiting for an admin first, then the members,
@@ -155,14 +165,15 @@ export const MembersPage = () => {
 
   const invitationRow = (invitation: Invitation) => {
     const editId = invitationEditId(invitation.id)
+    const title = invitation.name || invitation.email
     return (
       <SettingsSelectableRow
-        ariaLabel={t`Open ${invitation.email}`}
+        ariaLabel={t`Open ${title}`}
         isSelected={isOpen(editId)}
         isDimmed={invitation.status === 'revoked' || isExpiredInvitation(invitation)}
         onSelect={() => page.requestSelect(editId)}
         contextMenuItems={itemContextMenuItems(invitationActions(invitation, page))}
-        title={invitation.email}
+        title={title}
         subtitle={<InvitationSubtitle invitation={invitation} />}
         trailingIcon={<InvitationBadge invitation={invitation} />}
       />

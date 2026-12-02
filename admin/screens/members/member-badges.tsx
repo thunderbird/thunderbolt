@@ -3,7 +3,7 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { Trans } from '@lingui/react/macro'
-import type { AdminMember, Invitation, LinkReview } from '@shared/admin-api'
+import { adminRole, type AdminMember, type Invitation, type LinkReview } from '@shared/admin-api'
 import { StatusBadge } from '../../components/status-badge'
 import { isExpiredInvitation } from './invitation-rules'
 import { isAdmin } from './member-rules'
@@ -30,8 +30,8 @@ export const MemberBadges = ({ member }: { member: AdminMember }) => (
   </span>
 )
 
-/** An invitation row's badge: Invited, Expired or Revoked. Accepted ones aren't listed. */
-export const InvitationBadge = ({ invitation }: { invitation: Invitation }) => {
+/** An invitation's status badge: Invited, Expired or Revoked. Accepted ones aren't listed. */
+const InvitationStatusBadge = ({ invitation }: { invitation: Invitation }) => {
   if (invitation.status === 'revoked') {
     return (
       <StatusBadge tone="neutral">
@@ -49,6 +49,18 @@ export const InvitationBadge = ({ invitation }: { invitation: Invitation }) => {
     </StatusBadge>
   )
 }
+
+/** An invitation row's badges: Admin when accepting it grants admin, then its status. */
+export const InvitationBadge = ({ invitation }: { invitation: Invitation }) => (
+  <span className="flex flex-wrap items-center gap-1.5">
+    {invitation.role === adminRole && (
+      <StatusBadge tone="info">
+        <Trans>Admin</Trans>
+      </StatusBadge>
+    )}
+    <InvitationStatusBadge invitation={invitation} />
+  </span>
+)
 
 /** A link review row's badge: Review pending, or Rejected. Decided ones leave the list. */
 export const LinkReviewBadge = ({ review }: { review: LinkReview }) =>

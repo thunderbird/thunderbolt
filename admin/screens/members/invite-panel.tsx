@@ -12,9 +12,12 @@ import { FormFooter } from '@/components/ui/form-footer'
 import { Input } from '@/components/ui/input'
 import { ResponsiveModalCancel } from '@/components/ui/responsive-modal'
 import type { Invitation } from '@shared/admin-api'
+import { AgentAccessSummary } from '../../components/agent-access-summary'
 import { InlineError } from '../../components/inline-error'
+import { MembershipMultiSelect } from '../../components/membership-multi-select'
+import { RolePicker } from './role-picker'
 import { useInvitePanelState } from './use-invite-panel-state'
-import { FormField } from '../../components/form-field'
+import { FormField, FormGroup } from '../../components/form-field'
 import { useAutofocusOnMount } from '@/hooks/use-autofocus-on-mount'
 
 type InvitePanelProps = {
@@ -23,12 +26,18 @@ type InvitePanelProps = {
   onDirtyChange: (dirty: boolean) => void
 }
 
-/** Invite one address by email. The link in the email signs them in and makes them a member. */
+/**
+ * Invite one address by email. The link in the email signs them in and makes them a member, with
+ * the role and groups chosen here, and the name when they have none.
+ */
 export const InvitePanel = ({ onClose, onInvited, onDirtyChange }: InvitePanelProps) => {
   const { t } = useLingui()
+  const nameId = useId()
   const emailId = useId()
-  const emailRef = useAutofocusOnMount<HTMLInputElement>(true)
-  const state = useInvitePanelState(onInvited)
+  const roleId = useId()
+  const groupsId = useId()
+  const nameRef = useAutofocusOnMount<HTMLInputElement>(true)
+  const state = useInvitePanelState({ onInvited, onDirtyChange })
 
   return (
     <DetailPanel title={t`Invite Member`} onClose={onClose}>
@@ -39,22 +48,51 @@ export const InvitePanel = ({ onClose, onInvited, onDirtyChange }: InvitePanelPr
           state.invite()
         }}
       >
+        <FormField id={nameId} label={<Trans>Name</Trans>} hint={<Trans>Optional. They can change it.</Trans>}>
+          <Input
+            id={nameId}
+            ref={nameRef}
+            value={state.draft.name}
+            maxLength={200}
+            aria-describedby={`${nameId}-hint`}
+            className="md:h-9"
+            onChange={(event) => state.setName(event.target.value)}
+          />
+        </FormField>
         <FormField id={emailId} label={<Trans>Email</Trans>}>
           <Input
             id={emailId}
-            ref={emailRef}
             type="email"
-            value={state.email}
+            value={state.draft.email}
             required
             maxLength={320}
             placeholder={t`name@example.com`}
             className="md:h-9"
-            onChange={(event) => {
-              state.setEmail(event.target.value)
-              onDirtyChange(event.target.value.trim() !== '')
-            }}
+            onChange={(event) => state.setEmail(event.target.value)}
           />
         </FormField>
+        <RolePicker id={roleId} value={state.draft.role} onChange={state.setRole} />
+        {/* No `<label htmlFor>`: it would rename the picker's trigger "Groups" instead of "Choose groups". */}
+        <FormGroup title={<Trans>Groups</Trans>}>
+          <MembershipMultiSelect
+            id={groupsId}
+            items={state.groupOptions}
+            selectedIds={state.draft.groupIds}
+            onChange={state.setGroupIds}
+            placeholder={t`Choose groups`}
+            searchPlaceholder={t`Search groups`}
+            emptyMessage={t`No groups.`}
+            removeLabel={(name) => t`Remove from ${name}`}
+          />
+          <InlineError error={state.groupsError} />
+        </FormGroup>
+        <FormGroup title={<Trans>Agents with access</Trans>}>
+          <AgentAccessSummary
+            items={state.agents.items}
+            error={state.agents.error}
+            empty={<Trans>No agents with access.</Trans>}
+          />
+        </FormGroup>
         {state.claimedByIdp && (
           <Alert>
             <TriangleAlert />
@@ -83,7 +121,7 @@ export const InvitePanel = ({ onClose, onInvited, onDirtyChange }: InvitePanelPr
           <ResponsiveModalCancel onClick={onClose} className="dark:hover:bg-accent" />
           <Button
             type="submit"
-            disabled={!state.email.trim() || state.claimedByIdp}
+            disabled={!state.draft.email.trim() || state.claimedByIdp}
             isLoading={state.isPending && !state.claimedByIdp}
             loadingLabel={t`Inviting…`}
           >

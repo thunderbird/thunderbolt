@@ -3,11 +3,13 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { Trans, useLingui } from '@lingui/react/macro'
+import { Link } from 'react-router'
 import { DetailPanel } from '@/components/detail-panel'
 import { DetailField } from '@/components/settings/detail-field'
 import { useFormatters } from '@/i18n/use-formatters'
-import type { Invitation } from '@shared/admin-api'
+import { adminRole, type Invitation } from '@shared/admin-api'
 import { ItemActionsMenu, type ItemAction } from '../../components/item-actions'
+import { adminItemLink } from '../../components/use-resource-page-state'
 import { isExpiredInvitation } from './invitation-rules'
 
 type InvitationPanelProps = {
@@ -17,12 +19,16 @@ type InvitationPanelProps = {
   actions: ItemAction[]
 }
 
-/** A pending or revoked invitation: when it was sent and when its link stops working. */
+/**
+ * A pending or revoked invitation: when it was sent, when its link stops working, and the role and
+ * groups accepting it grants.
+ */
 export const InvitationPanel = ({ invitation, onClose, actions }: InvitationPanelProps) => {
   const { t } = useLingui()
   const formatters = useFormatters()
   const invitedOn = formatters.date(invitation.createdAt)
   const expiresOn = formatters.date(invitation.expiresAt)
+  const { email } = invitation
 
   const status = () => {
     if (invitation.status === 'revoked') {
@@ -33,8 +39,8 @@ export const InvitationPanel = ({ invitation, onClose, actions }: InvitationPane
 
   return (
     <DetailPanel
-      title={invitation.email}
-      subtitle={t`Invitation`}
+      title={invitation.name || invitation.email}
+      subtitle={invitation.name ? t`${email} · Invitation` : t`Invitation`}
       onClose={onClose}
       actions={<ItemActionsMenu actions={actions} />}
     >
@@ -47,6 +53,28 @@ export const InvitationPanel = ({ invitation, onClose, actions }: InvitationPane
           <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
             <Trans>Identity provider override</Trans>
           </p>
+        )}
+      </DetailField>
+      <DetailField label={<Trans>Role</Trans>}>
+        <p className="text-base leading-snug text-foreground">
+          {invitation.role === adminRole ? <Trans>Admin</Trans> : <Trans>Member</Trans>}
+        </p>
+      </DetailField>
+      <DetailField label={<Trans>Groups</Trans>}>
+        {invitation.groups.length === 0 ? (
+          <p className="text-base leading-snug text-muted-foreground">
+            <Trans>None</Trans>
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-1">
+            {invitation.groups.map((group) => (
+              <li key={group.id}>
+                <Link {...adminItemLink('/admin/groups', group.id)} className="underline">
+                  {group.name}
+                </Link>
+              </li>
+            ))}
+          </ul>
         )}
       </DetailField>
     </DetailPanel>

@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+type ReadResult = Awaited<ReturnType<ReadableStreamDefaultReader<Uint8Array>['read']>>
+
 /**
  * Read the next body chunk, rejecting when `signal` aborts.
  * Cancelling the reader unblocks a publisher that stops sending bytes.
@@ -12,7 +14,7 @@
 export const readBodyChunk = (
   reader: ReadableStreamDefaultReader<Uint8Array>,
   signal: AbortSignal,
-): Promise<ReadableStreamReadResult<Uint8Array>> => {
+): Promise<ReadResult> => {
   if (signal.aborted) {
     return Promise.reject(signal.reason)
   }

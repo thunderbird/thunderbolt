@@ -217,6 +217,20 @@ test('a member in a granted group lists the agent, and a removed grant drops it'
   await expect(agentLink).toBeVisible()
   await expect(page.getByText(`From ${group.name}`, { exact: true })).toBeVisible()
 
+  // The edit form previews the agents as its groups change, before anything is saved.
+  await choosePanelAction(page, 'Edit')
+  await expect(agentLink).toBeVisible()
+  await page.getByRole('button', { name: `Remove from ${group.name}`, exact: true }).click()
+  await page
+    .getByRole('alertdialog', { name: `from ${group.name}?` })
+    .getByRole('button', { name: 'Remove', exact: true })
+    .click()
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await expect(agentLink).toHaveCount(0)
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Discard', exact: true }).click()
+  await expect(agentLink).toBeVisible()
+
   // The agent's name opens its panel on Agents.
   await agentLink.click()
   await expect(page).toHaveURL(/\/admin\/agents$/)

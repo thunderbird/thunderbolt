@@ -83,6 +83,7 @@ const adminRoutes: { method: string; path: string; body?: unknown; query?: strin
   { method: 'POST', path: '/v1/admin/connections/:connectionId/scim/retire' },
   { method: 'GET', path: '/v1/admin/invitations' },
   { method: 'POST', path: '/v1/admin/invitations', body: { email: 'contractor@example.org' } },
+  { method: 'POST', path: '/v1/admin/invitations/:invitationId/apply' },
   { method: 'POST', path: '/v1/admin/invitations/:invitationId/revoke' },
   { method: 'GET', path: '/v1/admin/domains' },
   { method: 'POST', path: '/v1/admin/domains', body: { domain: 'corp.test' } },
@@ -1101,13 +1102,19 @@ describe('admin API', () => {
         expect(await response.json()).toMatchObject({ email: 'ada@example.org', ...carried })
         await call('POST', '/v1/admin/invitations', { email: 'grace@example.org' })
 
-        const page = await json<{ items: { email: string }[] }>(await call('GET', '/v1/admin/invitations'))
+        const page = await json<{ items: { email: string; joined: unknown }[] }>(
+          await call('GET', '/v1/admin/invitations'),
+        )
         const listed = (email: string) => page.items.find((item) => item.email === email)
         expect(listed('ada@example.org')).toMatchObject(carried)
         expect(listed('grace@example.org')).toMatchObject({ name: null, groups: [] })
         const byName = await json<{ items: { email: string }[] }>(await call('GET', '/v1/admin/invitations?q=lovelace'))
         expect(byName.items.map((item) => item.email)).toEqual(['ada@example.org'])
 
+        expect(await json(await call('POST', '/v1/admin/invitations/nope/apply'))).toEqual({
+          code: 'INVITATION_NOT_FOUND',
+        })
+        expect(page.items.every((item) => item.joined === null)).toBe(true)
         const foreign = await call('POST', '/v1/admin/invitations', { email: 'x@example.org', groupIds: ['nope'] })
         expect(foreign.status).toBe(404)
         expect(await foreign.json()).toMatchObject({ code: 'GROUP_NOT_FOUND' })

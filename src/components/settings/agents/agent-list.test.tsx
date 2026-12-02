@@ -132,6 +132,30 @@ describe('AgentList', () => {
     expect(screen.getByTestId('agent-section-system').querySelector('[data-testid="cli-row"]')).toBeNull()
   })
 
+  it('keeps the flat list when the extra is the only other row of your own', () => {
+    render(<AgentList agents={[builtInAgent]} onOpenAgent={noop} yourAgentsExtra={<div data-testid="cli-row" />} />)
+
+    expect(screen.getByTestId('agent-list').querySelector('[data-testid="cli-row"]')).not.toBeNull()
+    expect(screen.queryByTestId('agent-section-yours')).not.toBeInTheDocument()
+    expect(screen.queryByText('Your agents')).not.toBeInTheDocument()
+  })
+
+  it('shows Your agents for the extra alone, beside the organization agents', () => {
+    const adminAgent: Agent = {
+      ...systemAgent,
+      id: 'org-coder',
+      type: 'remote-acp',
+      orgCategory: 'sealed',
+      orgOrigin: 'admin',
+    }
+    render(<AgentList agents={[adminAgent]} onOpenAgent={noop} yourAgentsExtra={<div data-testid="cli-row" />} />)
+
+    const yours = screen.getByTestId('agent-section-yours')
+    expect(yours).toHaveTextContent('Your agents')
+    expect(yours.querySelector('[data-testid="cli-row"]')).not.toBeNull()
+    expect(screen.getByTestId('agent-section-organization')).toBeInTheDocument()
+  })
+
   it('hides the Your agents heading when it would have no rows', () => {
     const adminAgent: Agent = {
       ...systemAgent,

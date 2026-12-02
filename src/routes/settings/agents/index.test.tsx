@@ -7,6 +7,7 @@ import { useConfigStore } from '@/api/config-store'
 import { createAgent, getAllAgents } from '@/dal'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
+import { orgAgentsTable } from '@/db/tables'
 import { createMockAuthClient } from '@/test-utils/auth-client'
 import { waitForElement } from '@/test-utils/powersync-reactivity-test'
 import { createTestProvider } from '@/test-utils/test-provider'
@@ -114,6 +115,26 @@ describe('AgentsSettingsPage — availability', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Close details' }))
     expect(screen.queryByRole('button', { name: 'Close details' })).not.toBeInTheDocument()
+  })
+  it('lists the CLI under Your agents when the organization has agents too', async () => {
+    await getDb().insert(orgAgentsTable).values({
+      id: 'org-coder',
+      name: 'Org Coder',
+      description: null,
+      icon: null,
+      url: 'wss://org.example/acp',
+      category: 'sealed',
+      capabilities: null,
+      type: 'remote-acp',
+      origin: 'admin',
+    })
+    renderPage(createMockAuthClient({ session: authedSession }))
+
+    const organization = await waitForElement(() => screen.queryByTestId('agent-section-organization'))
+    expect(organization.querySelector('[data-testid="agent-row-thunderbolt-cli"]')).toBeNull()
+    expect(
+      screen.getByTestId('agent-section-yours').querySelector('[data-testid="agent-row-thunderbolt-cli"]'),
+    ).not.toBeNull()
   })
 })
 

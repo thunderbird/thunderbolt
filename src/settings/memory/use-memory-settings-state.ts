@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { useReducer, useTransition } from 'react'
+import { useEffect, useReducer, useRef, useTransition } from 'react'
 import { useQuery } from '@powersync/tanstack-react-query'
 import { toCompilableQuery } from '@powersync/drizzle-driver'
 import { useQueryClient } from '@tanstack/react-query'
@@ -15,7 +15,7 @@ import { saveMemoryDocument, MemoryConflictError } from '@/dal/memories'
 import { compactMemories, MemoryNotShorterError } from '@/memory/compact'
 import { getMemoryUsage, MemoryValidationError } from '@/memory/limits'
 import { useProxyFetchGetter } from '@/lib/proxy-fetch-context'
-import { getIdentitySignal } from '@/lib/identity-lifetime'
+import { createIdentityController, getIdentitySignal } from '@/lib/identity-lifetime'
 import { defaultModelId } from '@shared/defaults/models'
 
 type State = {
@@ -38,6 +38,9 @@ export const useMemorySettingsState = ({ initialEditContent }: { initialEditCont
     edit: initialEditContent === undefined ? null : { before: initialEditContent, draft: initialEditContent },
   })
   const [pending, startTransition] = useTransition()
+  const compaction = useRef<Pick<AbortController, 'abort'> | null>(null)
+  // Leaving stops a model rewrite nobody will review. Saves keep running so an edit is not lost.
+  useEffect(() => () => compaction.current?.abort(), [])
   const { memoryContent, memoryEnabled, memoryProvider, sessionHistoryEnabled, selectedModel } = useSettings({
     memory_content: '',
     memory_provider: 'builtin',
@@ -57,19 +60,23 @@ export const useMemorySettingsState = ({ initialEditContent }: { initialEditCont
     if (pending) {
       return
     }
-    const identity = getIdentitySignal()
+    const controller = compacting ? createIdentityController() : undefined
+    if (controller) {
+      compaction.current = controller
+    }
+    const signal = controller?.signal ?? getIdentitySignal()
     patch({ error: null, compacting })
     startTransition(async () => {
       try {
-        identity.throwIfAborted()
-        await action(identity)
-        identity.throwIfAborted()
+        signal.throwIfAborted()
+        await action(signal)
+        signal.throwIfAborted()
         await queryClient.invalidateQueries({ queryKey: ['settings'] })
       } catch (error) {
-        if (!identity.aborted) {
+        if (!signal.aborted) {
           if (error instanceof MemoryConflictError) {
             await queryClient.invalidateQueries({ queryKey: ['settings'] })
-            if (identity.aborted) {
+            if (signal.aborted) {
               return
             }
           }

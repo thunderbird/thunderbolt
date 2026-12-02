@@ -161,6 +161,11 @@ msgstr ""
 msgid "{appName} (hosted, private)"
 msgstr "{appName} (alojado, privado)"
 
+#: admin/admin-sidebar.tsx
+#: admin/screens/org-skills/org-skills-page.tsx
+msgid "{appName} agent"
+msgstr ""
+
 #: src/components/settings/agents/agent-detail.tsx
 msgid "{appName} is the agent built into the app — always here, no setup needed. It draws on everything you have enabled in your library (skills, connections, and MCP servers) to help with whatever you are working on."
 msgstr "{appName} es el agente integrado en la app: siempre está aquí y no necesita configuración. Se apoya en todo lo que tengas activado en tu biblioteca (habilidades, conexiones y servidores MCP) para ayudarte con lo que estés haciendo."
@@ -1019,8 +1024,12 @@ msgid "An existing {appName} account already uses this email. Your administrator
 msgstr "Ya existe una cuenta de {appName} con este correo. Tu administrador debe aprobar que se vincule a este inicio de sesión."
 
 #: admin/screens/org-connections/org-mcp-server-panel.tsx
-msgid "An HTTPS URL. With a key, members reach it only through Thunderbolt."
+msgid "An HTTPS URL. With a key, members reach it only through {appName}."
 msgstr ""
+
+#: admin/screens/org-connections/org-mcp-server-panel.tsx
+#~ msgid "An HTTPS URL. With a key, members reach it only through Thunderbolt."
+#~ msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "An identity provider claims this domain."
@@ -2255,6 +2264,10 @@ msgstr "Conectado"
 msgid "Connected — synthesis succeeded."
 msgstr "Conectado: la síntesis funcionó."
 
+#: src/components/settings/agents/agent-provenance.ts
+msgid "Connected agent · {host}"
+msgstr ""
+
 #: src/widgets/connect-integration/widget.tsx
 msgid "Connected to {connectedProviderName} Calendar"
 msgstr "Conectado a {connectedProviderName} Calendario"
@@ -2651,7 +2664,7 @@ msgstr ""
 msgid "Could not connect to Otari. Please try again."
 msgstr ""
 
-#: src/components/settings/agents/add-custom-agent-form.tsx
+#: src/components/settings/agents/acp-connection-test-copy.ts
 msgid "Could not connect to the agent."
 msgstr "No se pudo conectar con el agente."
 
@@ -2850,6 +2863,10 @@ msgstr ""
 msgid "Couldn't copy. Select the fingerprint to copy it manually."
 msgstr "No se pudo copiar. Selecciona la huella digital para copiarla manualmente."
 
+#: src/components/settings/agents/agent-detail.tsx
+msgid "Couldn't delete the agent. Please try again."
+msgstr ""
+
 #: src/settings/app-version-section.tsx
 #~ msgid "Couldn't download the update"
 #~ msgstr "No se pudo descargar la actualización"
@@ -2891,6 +2908,7 @@ msgid "Couldn't pin {name}."
 msgstr "No se pudo fijar {name}."
 
 #: admin/api/error-messages.ts
+#: src/components/settings/agents/acp-connection-test-copy.ts
 msgid "Couldn't reach the agent. Check the URL and try again."
 msgstr ""
 
@@ -3111,8 +3129,8 @@ msgid "Custom — OpenAI-compatible endpoint"
 msgstr "Personalizado: endpoint compatible con OpenAI"
 
 #: admin/screens/agents/agents-page.tsx
-msgid "Custom agents"
-msgstr ""
+#~ msgid "Custom agents"
+#~ msgstr ""
 
 #: src/components/otari-connection/otari-connection.tsx
 #: src/settings/connections/provider-connection-form.tsx
@@ -3377,6 +3395,10 @@ msgstr "¿Denegar este dispositivo?"
 #: src/settings/devices.tsx
 msgid "Denying…"
 msgstr "Denegando…"
+
+#: src/components/settings/agents/agent-provenance.ts
+msgid "Deployment agent · {host}"
+msgstr ""
 
 #: src/widgets/weather-forecast/lib.ts
 msgid "Depositing rime fog"
@@ -3986,7 +4008,11 @@ msgid "Enter a wss:// or ws:// URL, or an iroh ticket"
 msgstr "Introduce una URL wss:// o ws://, o un ticket de iroh"
 
 #: admin/screens/agents/use-agent-editor-state.ts
-msgid "Enter a wss:// URL. Org agents can't use iroh."
+#~ msgid "Enter a wss:// URL. Org agents can't use iroh."
+#~ msgstr ""
+
+#: admin/screens/agents/use-agent-editor-state.ts
+msgid "Enter a wss:// URL. Organization agents can't use iroh."
 msgstr ""
 
 #: admin/api/error-messages.ts
@@ -4368,12 +4394,12 @@ msgstr ""
 #~ msgstr ""
 
 #: src/skills/skills-list.tsx
-msgid "From your organization"
-msgstr ""
+#~ msgid "From your organization"
+#~ msgstr ""
 
 #: src/skills/skill-detail.tsx
-msgid "From your organization · Read-only"
-msgstr ""
+#~ msgid "From your organization · Read-only"
+#~ msgstr ""
 
 #: admin/screens/audit-log/audit-log-filters.tsx
 msgid "From: {fromDate}"
@@ -4950,6 +4976,10 @@ msgstr "iOS requiere una URL segura (wss://)"
 msgid "IP address"
 msgstr ""
 
+#: src/components/settings/agents/agent-provenance.ts
+msgid "iroh peer"
+msgstr ""
+
 #: admin/screens/identity-providers/scim-section.tsx
 msgid "Issue a new credential"
 msgstr ""
@@ -5087,7 +5117,11 @@ msgstr ""
 
 #. placeholder {0}: credential.last4
 #: admin/screens/org-connections/org-mcp-server-panel.tsx
-msgid "Key ending in ••••{0}. Members reach this server through Thunderbolt."
+#~ msgid "Key ending in ••••{0}. Members reach this server through Thunderbolt."
+#~ msgstr ""
+
+#: admin/screens/org-connections/org-mcp-server-panel.tsx
+msgid "Key ending in ••••{last4}. Members reach this server through {appName}."
 msgstr ""
 
 #: admin/screens/org-connections/org-provider-connection-panel.tsx
@@ -5095,8 +5129,12 @@ msgid "Key set"
 msgstr ""
 
 #: admin/screens/org-connections/org-mcp-server-panel.tsx
-msgid "Key set. Members reach this server through Thunderbolt."
+msgid "Key set. Members reach this server through {appName}."
 msgstr ""
+
+#: admin/screens/org-connections/org-mcp-server-panel.tsx
+#~ msgid "Key set. Members reach this server through Thunderbolt."
+#~ msgstr ""
 
 #: admin/screens/identity-providers/provider-presets.ts
 msgid "Keycloak"
@@ -5454,6 +5492,7 @@ msgstr "Gestionado por tu despliegue: siempre disponible, sin configuración."
 #: src/components/settings/agents/agent-detail.tsx
 #: src/settings/connections/index.tsx
 #: src/settings/models/model-detail.tsx
+#: src/skills/skill-detail.tsx
 msgid "Managed by your organization"
 msgstr ""
 
@@ -6337,6 +6376,10 @@ msgstr "Sin probar"
 msgid "Nothing answered at this address"
 msgstr ""
 
+#: src/settings/connections/mcp-connection-error-copy.ts
+msgid "Nothing answered at this URL. Check the address."
+msgstr ""
+
 #. placeholder {0}: app.url
 #: src/mini-apps/mini-app-frame.tsx
 msgid "Nothing completed the handshake at {0}. Check that the app is running, and that it allows this origin in its <0>frame-ancestors</0>."
@@ -6483,6 +6526,10 @@ msgstr "Abre {appName} en un dispositivo de confianza y aprueba este en Ajustes 
 #~ msgid "Open {appName} on one of your trusted devices and go to Settings → Devices to approve this device."
 #~ msgstr "Abre {appName} en uno de tus dispositivos de confianza y ve a Ajustes → Dispositivos para aprobar este dispositivo."
 
+#: src/components/settings/agents/thunderbolt-cli.tsx
+msgid "Open {cliName}"
+msgstr ""
+
 #: src/settings/models/models-list.tsx
 msgid "Open {modelName}"
 msgstr "Abrir {modelName}"
@@ -6574,17 +6621,17 @@ msgid "Open Thunderbolt"
 msgstr ""
 
 #: src/components/settings/agents/thunderbolt-cli.tsx
-msgid "Open Thunderbolt CLI"
-msgstr "Abrir la CLI de Thunderbolt"
+#~ msgid "Open Thunderbolt CLI"
+#~ msgstr "Abrir la CLI de Thunderbolt"
 
 #: admin/screens/domains/domain-enrollment-field.tsx
 #: admin/screens/sign-in-methods/sign-in-methods-page.tsx
 msgid "Open to enrollment"
 msgstr ""
 
-#: src/settings/connections/new-connection-picker.tsx
-#~ msgid "OpenAI-compatible"
-#~ msgstr ""
+#: src/settings/connections/display.ts
+msgid "OpenAI-compatible"
+msgstr ""
 
 #: src/settings/connections/new-connection-picker.tsx
 msgid "OpenAI-compatible model provider"
@@ -6650,13 +6697,24 @@ msgstr "O introduce el código de 8 dígitos"
 
 #: admin/api/audit-action-labels.ts
 #: src/components/ui/model-selector/model-selector.tsx
+#: src/settings/models/model-presentation.tsx
 #: src/settings/models/models-list.tsx
 #: src/skills/organization-badge.tsx
+#: src/skills/skills-list.tsx
 msgid "Organization"
 msgstr ""
 
 #: admin/screens/agents/agent-editor.tsx
 msgid "Organization agent"
+msgstr ""
+
+#: src/components/settings/agents/agent-provenance.ts
+msgid "Organization agent · {host}"
+msgstr ""
+
+#: admin/screens/agents/agents-page.tsx
+#: src/components/settings/agents/agent-list.tsx
+msgid "Organization agents"
 msgstr ""
 
 #: admin/screens/members/member-labels.ts
@@ -7243,8 +7301,12 @@ msgid "Refreshing keys…"
 msgstr ""
 
 #: admin/screens/agents/agent-editor.tsx
-#: admin/screens/agents/agents-page.tsx
 msgid "Register agent"
+msgstr ""
+
+#: admin/screens/agents/agent-editor.tsx
+#: admin/screens/agents/agents-page.tsx
+msgid "Register Agent"
 msgstr ""
 
 #: src/components/sync-setup/sync-setup-modal.tsx
@@ -8755,7 +8817,11 @@ msgid "Skills are reusable instruction templates you summon in chat with <0>/nam
 msgstr "Las habilidades son plantillas de instrucciones reutilizables que invocas en el chat con <0>/name</0>."
 
 #: admin/screens/org-skills/org-skills-page.tsx
-msgid "Skills for the company's Thunderbolt agent."
+#~ msgid "Skills for the company's Thunderbolt agent."
+#~ msgstr ""
+
+#: admin/screens/org-skills/org-skills-page.tsx
+msgid "Skills for your organization's {appName} agent."
 msgstr ""
 
 #: src/components/onboarding/onboarding-action-buttons.tsx
@@ -9010,6 +9076,10 @@ msgstr "Sincronizado {relative}"
 msgid "System"
 msgstr "Sistema"
 
+#: src/components/settings/agents/agent-provenance.ts
+msgid "System agent · always available"
+msgstr ""
+
 #: src/components/settings/agents/agent-list.tsx
 msgid "System agents"
 msgstr "Agentes del sistema"
@@ -9147,6 +9217,10 @@ msgstr ""
 #: src/components/chat/error-message.tsx
 msgid "The agent connection was lost during the previous turn. Retrying may repeat actions the agent already performed."
 msgstr "Se perdió la conexión con el agente durante el turno anterior. Al reintentar se podrían repetir acciones que el agente ya realizó."
+
+#: src/components/settings/agents/acp-connection-test-copy.ts
+msgid "The agent didn't answer in time. Try again."
+msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "The agent didn't answer within {probeSeconds} seconds."
@@ -9394,8 +9468,20 @@ msgstr ""
 msgid "The server doesn't trust the discovery URL's origin."
 msgstr ""
 
+#: src/settings/connections/mcp-connection-error-copy.ts
+msgid "The server is having trouble. Try again later."
+msgstr ""
+
+#: src/settings/connections/mcp-connection-error-copy.ts
+msgid "The server refused the connection."
+msgstr ""
+
 #: admin/screens/org-connections/org-connection-test-copy.ts
 msgid "The server refused the key"
+msgstr ""
+
+#: src/settings/connections/mcp-connection-error-copy.ts
+msgid "The server rejected the credential."
 msgstr ""
 
 #: src/settings/connections/mcp-server-form.tsx
@@ -9506,6 +9592,10 @@ msgstr ""
 msgid "This agent was disabled or deleted. Choose another agent to continue."
 msgstr ""
 
+#: src/components/chat/error-message.tsx
+msgid "This agent's model provider isn't set up. Ask your administrator to check it, or choose another agent."
+msgstr ""
+
 #: src/components/storage-unavailable-screen.tsx
 msgid "This can happen in private windows or when site data is blocked. Enable storage for this site and reload."
 msgstr "Esto puede ocurrir en ventanas privadas o cuando se bloquean los datos del sitio. Activa el almacenamiento para este sitio y recarga."
@@ -9578,6 +9668,10 @@ msgstr "Esta conversación es demasiado grande para la ventana de contexto del m
 #: src/components/ui/header.tsx
 msgid "This conversation will be sent to {agentName} unencrypted and will no longer be private."
 msgstr "Esta conversación se enviará a {agentName} sin cifrar y dejará de ser privada."
+
+#: admin/screens/org-connections/org-deployment-pipelines.tsx
+msgid "This deployment has no pipelines."
+msgstr ""
 
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 #: src/settings/devices.tsx
@@ -9786,7 +9880,11 @@ msgid "This model or agent does not offer context compaction."
 msgstr ""
 
 #: src/components/chat/error-message.tsx
-msgid "This organization model isn't working. Ask your admin to check it, or choose another model."
+#~ msgid "This organization model isn't working. Ask your admin to check it, or choose another model."
+#~ msgstr ""
+
+#: src/components/chat/error-message.tsx
+msgid "This organization model isn't working. Ask your administrator to check it, or choose another model."
 msgstr ""
 
 #: src/components/sync-setup/passkey-enroll-step.tsx
@@ -10027,12 +10125,12 @@ msgstr ""
 
 #: admin/admin-sidebar.tsx
 #: admin/screens/org-skills/org-skills-page.tsx
-msgid "Thunderbolt agent"
-msgstr ""
+#~ msgid "Thunderbolt agent"
+#~ msgstr ""
 
 #: src/components/settings/agents/thunderbolt-cli.tsx
-msgid "Thunderbolt CLI"
-msgstr "CLI de Thunderbolt"
+#~ msgid "Thunderbolt CLI"
+#~ msgstr "CLI de Thunderbolt"
 
 #: src/webview-recovery/index.ts
 #~ msgid "Thunderbolt couldn't keep running"
@@ -11191,6 +11289,10 @@ msgstr ""
 msgid "Your account was deleted, but this device’s data couldn’t be cleared. Reload the app."
 msgstr ""
 
+#: src/components/settings/agents/agent-provenance.ts
+msgid "Your agent · built into the app"
+msgstr ""
+
 #: src/components/settings/agents/thunderbolt-cli.tsx
 msgid "Your agent · runs in your terminal"
 msgstr "Tu agente · se ejecuta en tu terminal"
@@ -11337,7 +11439,11 @@ msgid "Your old recovery phrase no longer works. Write down these 24 words in or
 msgstr ""
 
 #: src/components/chat/chat-prompt-input.tsx
-msgid "Your organization hasn't given you a model yet. Ask your admin."
+#~ msgid "Your organization hasn't given you a model yet. Ask your admin."
+#~ msgstr ""
+
+#: src/components/chat/chat-prompt-input.tsx
+msgid "Your organization hasn't given you a model yet. Ask your administrator."
 msgstr ""
 
 #: src/lib/sso-error-messages.ts
@@ -11351,6 +11457,10 @@ msgstr "Tu organización gestiona esta cuenta, así que no se puede eliminar aqu
 #: src/lib/otp-error-messages.ts
 msgid "Your organization requires you to sign in with single sign-on."
 msgstr "Tu organización exige iniciar sesión con inicio de sesión único (SSO)."
+
+#: src/settings/connections/mcp-connection-error-copy.ts
+msgid "Your organization turned this server off or removed your access to it."
+msgstr ""
 
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Your passkey was added before a security update. Check it once so unlocking with it can confirm your encryption keys are yours."

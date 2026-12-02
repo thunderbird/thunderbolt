@@ -102,8 +102,12 @@ const backend = ({ method, path, search, body }: FakeRequest): FakeReply => {
   if (method === 'GET' && path === 'admin/groups') {
     return { body: { items: [{ id: 'g1', name: 'Engineering', source: { kind: 'local' } }], nextCursor: null } }
   }
-  if (method === 'GET' && path === 'admin/deployment-agents') {
-    return { body: { items: [{ id: 'p1', name: 'Pipeline', description: null, enabled: true, allowedByEnv: true }] } }
+  if (method === 'GET' && path === 'admin/org-agents/open-access') {
+    return {
+      body: {
+        items: [{ agent: { id: 'p1', name: 'Pipeline', origin: 'deployment' }, sources: [{ kind: 'everyone' }] }],
+      },
+    }
   }
   if (method === 'GET' && path === 'admin/org-agents/grants') {
     return { body: { items: [{ grantId: 'grant-1', agent: { id: 'a1', name: 'Reviewer' } }] } }
@@ -396,16 +400,17 @@ describe('MembersPage', () => {
       }),
     )
     await renderPage()
+    invitations.pop()
 
     expect(within(row('Ada King')).getByText(/^ada@example.com · Expires /)).toBeInTheDocument()
     expect(within(row('Ada King')).getByText('Invited')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Open Ada King' }))
     await flush()
-    invitations.pop()
-    expect(screen.getByRole('heading', { name: 'Ada King' })).toBeInTheDocument()
-    expect(screen.getByText('ada@example.com · Invitation')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Engineering' })).toBeInTheDocument()
+    const panel = screen.getByRole('complementary')
+    expect(within(panel).getByRole('heading', { name: 'Ada King' })).toBeInTheDocument()
+    expect(within(panel).getByText('ada@example.com · Invitation')).toBeInTheDocument()
+    expect(within(panel).getByRole('link', { name: 'Engineering' })).toBeInTheDocument()
   })
 
   it('refuses an address on a domain an IdP claims, unless the admin invites it anyway', async () => {
@@ -421,6 +426,32 @@ describe('MembersPage', () => {
     await flush()
 
     expect(creates(harness)[1].body).toEqual({ email: 'ada@corp.example', idpOverride: true })
+  })
+
+  it('keeps the name and groups when the admin invites anyway', async () => {
+    const harness = await renderPage()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Invite Member' }))
+    await flush()
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ada' } })
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'ada@corp.example' } })
+    const picker = screen.getByRole('combobox', { name: 'Add group' })
+    fireEvent.pointerDown(picker, { button: 0, pointerId: 1 })
+    fireEvent.click(picker)
+    const engineering = await screen.findByRole('option', { name: 'Engineering' })
+    fireEvent.pointerUp(engineering, { button: 0, pointerId: 1 })
+    fireEvent.click(engineering)
+    fireEvent.click(screen.getByRole('button', { name: 'Invite' }))
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Invite anyway' }))
+    await flush()
+
+    expect(creates(harness)[1].body).toEqual({
+      email: 'ada@corp.example',
+      name: 'Ada',
+      groupIds: ['g1'],
+      idpOverride: true,
+    })
   })
 
   it('drops the override offer when the address changes', async () => {

@@ -315,6 +315,31 @@ describe('onboarding persistence', () => {
     expect(result.current.state.nameValue).toBe('Countess')
   })
 
+  it("saves the account's name on Continue when the person keeps it", async () => {
+    await dal.updateSettings(getDb(), { onboarding_current_step: '3' })
+    const { result } = mount({ accountName: 'Ada' })
+    await flush()
+    await act(() => result.current.actions.nextStep())
+    expect(await stored('preferred_name')).toBe('Ada')
+    expect(result.current.state.currentStep).toBe(4)
+  })
+
+  it('takes an account name that arrives late, but never over what the person typed', async () => {
+    const { result, rerender } = renderHook(
+      ({ accountName }) => ({ ...useOnboardingState({ accountName }), queryClient: useQueryClient() }),
+      { wrapper: createTestProvider(), initialProps: { accountName: '' } },
+    )
+    await flush()
+    expect(result.current.state.nameValue).toBe('')
+
+    rerender({ accountName: 'Ada' })
+    expect(result.current.state.nameValue).toBe('Ada')
+
+    act(() => result.current.actions.setNameValue('Augusta'))
+    rerender({ accountName: 'Someone Else' })
+    expect(result.current.state.nameValue).toBe('Augusta')
+  })
+
   it("doesn't bring the account's name back once the name step was skipped", async () => {
     await dal.updateSettings(getDb(), { onboarding_current_step: '4', preferred_name: '' })
     const { result } = mount({ accountName: 'Ada' })

@@ -17,6 +17,7 @@ import { useQuery } from '@tanstack/react-query'
 import { hasProAccess } from '@/integrations/thunderbolt-pro/utils'
 import { findSourceByIndex } from '@/lib/source-utils'
 import { isTauri } from '@/lib/platform'
+import { computeEffectiveProxyEnabled } from '@/lib/proxy-fetch'
 import { useFetch } from '@/lib/proxy-fetch-context'
 import { useEffect, useState } from 'react'
 import { loadDevicePreviewImage } from './device-image'
@@ -50,18 +51,28 @@ export const LinkPreviewSkeleton = () => {
 type CloudLinkPreview = 'pending' | 'cloud' | 'off'
 
 /**
+ * Whether this session sends non-loopback fetches through the universal proxy.
+ * The same rule `createProxyFetch` uses for the session: local providers stay off it, web is on,
+ * and desktop and mobile follow Use Cloud Proxy. Loopback is decided per URL inside the fetch,
+ * and a preview URL is refused earlier when it is not a public page.
+ */
+const useProxyHop = (): boolean => {
+  const localProviders = useLocalProviders()
+  const [storedProxy] = useLocalStorage('proxy_enabled', 'false')
+  return !localProviders && computeEffectiveProxyEnabled(isTauri, () => storedProxy)
+}
+
+/**
  * Whether a passive preview may ask Thunderbolt to fetch the page.
  * The hop is the universal proxy, not the search provider that found the link, and not
- * `POST /v1/preview`. Web sessions proxy. Desktop and mobile do only when Use Cloud Proxy
- * is on. A signed-out session, integrations off, or no Pro access is `off`. `pending` means
- * a check that could still allow the proxy has not settled.
+ * `POST /v1/preview`. A signed-out session, integrations off, or no Pro access is `off`.
+ * `pending` means a check that could still allow the proxy has not settled.
  */
 const useCloudLinkPreview = (): CloudLinkPreview => {
   const authenticated = useServerAuthentication()
-  const [storedProxy] = useLocalStorage('proxy_enabled', 'false')
+  const proxyHop = useProxyHop()
   const { integrationsProIsEnabled } = useSettings({ integrations_pro_is_enabled: false })
   const proAccess = useQuery({ queryKey: ['pro-access'], queryFn: hasProAccess })
-  const proxyHop = isTauri() ? storedProxy === 'true' : true
   const mayUseCloud = authenticated && proxyHop
   const settings = integrationsProIsEnabled.query
   const proSettledOff = proAccess.isSuccess && !proAccess.data
@@ -87,21 +98,21 @@ type PreviewFetchMode = 'pending' | 'cloud' | 'local' | 'off'
 
 /**
  * Where a card with no stored metadata reads the page.
- * `cloud` fetches through the universal proxy. `local` is desktop and mobile with Use Cloud
- * Proxy off: the same fetch runs on the device, and it does not wait on Pro or integrations.
+ * `cloud` fetches through the universal proxy. `local` is desktop and mobile when this session
+ * will not proxy: the same fetch runs on the device, and it does not wait on Pro or integrations.
  * Proxy on without permission to use it stays `off`, so the device does not contact the
  * publisher directly. `pending` has not settled that permission yet.
  */
 const usePreviewFetchMode = (): PreviewFetchMode => {
   const cloudPreview = useCloudLinkPreview()
-  const [storedProxy] = useLocalStorage('proxy_enabled', 'false')
+  const proxyHop = useProxyHop()
   if (cloudPreview === 'pending') {
     return 'pending'
   }
   if (cloudPreview === 'cloud') {
     return 'cloud'
   }
-  if (isTauri() && storedProxy !== 'true') {
+  if (isTauri() && !proxyHop) {
     return 'local'
   }
   return 'off'
@@ -111,7 +122,9 @@ const usePreviewFetchMode = (): PreviewFetchMode => {
  * Load a preview image and expose it as a blob URL.
  * The universal fetch chooses the hop: the backend proxy when this session uses it, native HTTP
  * on desktop and mobile when Use Cloud Proxy is off. That choice does not depend on which search
- * provider found the link. The card shows the bytes from a blob URL, so the webview never has to
+ * provider found the link, and it does not wait on Pro or the integrations setting. Those checks
+ * gate the page fetch, which opens a URL on the user's behalf. The thumbnail is an address the
+ * card already has. The card shows the bytes from a blob URL, so the webview never has to
  * allow the publisher. A browser with no cloud session cannot read those bytes across origins, so
  * it keeps the publisher URL, which an image tag can load. A missing or unsafe URL, and a failed
  * fetch, leave the placeholder. The object URL is revoked when the bytes change or the card unmounts.
@@ -127,11 +140,11 @@ const useProxiedPreviewImage = (remoteUrl: string | null): string | null => {
     enabled: safeUrl !== null && !directPublisher,
     retry: false,
     staleTime: 10 * 60 * 1000,
-    queryFn: () => {
+    queryFn: ({ signal }) => {
       if (!safeUrl) {
         throw new Error('Missing preview image URL')
       }
-      return loadDevicePreviewImage(safeUrl, fetchImage)
+      return loadDevicePreviewImage(safeUrl, fetchImage, signal)
     },
   })
   const [src, setSrc] = useState<string | null>(null)

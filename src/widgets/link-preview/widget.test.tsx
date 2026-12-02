@@ -449,6 +449,23 @@ describe('LinkPreviewWidget', () => {
       }
     })
 
+    it('fetches on the device in local mode when Use Cloud Proxy is stored on', async () => {
+      const tauri = spyOn(platform, 'isTauri').mockReturnValue(true)
+      useLocalSettingsStore.setState({ cloudUrl: '', localMode: true })
+      clearAuthToken()
+      localStorage.setItem('proxy_enabled', 'true')
+      try {
+        const { client, requests } = createRecordingClient(() => previewResponse)
+        renderWithProviders(<LinkPreviewWidget url="https://example.com/local-mode" messageId="msg-1" />, client)
+        await settleQueries()
+        expect(requests).toEqual([])
+        expect(pageFetches).toEqual(['https://example.com/local-mode'])
+      } finally {
+        localStorage.removeItem('proxy_enabled')
+        tauri.mockRestore()
+      }
+    })
+
     it('does not fetch on the device when Use Cloud Proxy is on and Cloud integrations are off', async () => {
       const tauri = spyOn(platform, 'isTauri').mockReturnValue(true)
       localStorage.setItem('proxy_enabled', 'true')

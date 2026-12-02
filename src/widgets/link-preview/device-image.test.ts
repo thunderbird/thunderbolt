@@ -53,6 +53,36 @@ describe('loadDevicePreviewImage', () => {
     ).rejects.toThrow('Preview image unavailable')
   })
 
+  it('stops waiting when the image host does not answer', async () => {
+    await expect(
+      loadDevicePreviewImage(
+        'https://example.com/photo',
+        (_url, init) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              reject(init.signal?.reason ?? new Error('aborted'))
+            })
+          }),
+        AbortSignal.timeout(30),
+      ),
+    ).rejects.toThrow()
+  })
+
+  it('stops reading an image body that never finishes', async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      pull() {
+        return new Promise(() => {})
+      },
+    })
+    await expect(
+      loadDevicePreviewImage(
+        'https://example.com/photo',
+        async () => new Response(stream, { headers: { 'content-type': 'image/png' } }),
+        AbortSignal.timeout(30),
+      ),
+    ).rejects.toThrow()
+  })
+
   it('stops reading once the body passes the size limit', async () => {
     let reads = 0
     const chunk = new Uint8Array(1024 * 1024)

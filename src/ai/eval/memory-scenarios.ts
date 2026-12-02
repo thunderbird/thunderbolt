@@ -68,9 +68,31 @@ const compactableSeed = repeatedChecklist.slice(
   repeatedChecklist.indexOf('\n', maxMemoryBytes - newEntry.length + 1),
 )
 
-const tokenFor = (index: number) => createHash('sha256').update(`survey-archive/${index}`).digest('base64url')
-const tokenCount = Math.floor((maxMemoryBytes + 1) / (tokenFor(0).length + 1))
-const incompressibleSeed = Array.from({ length: tokenCount }, (_, index) => tokenFor(index)).join(' ')
+/** Fill memory with distinct, pronounceable words in a reproducible order. */
+const buildWordList = (): string => {
+  const onsets = 'bdfghklmnprstvz'
+  const rhymes = ['a', 'e', 'i', 'o', 'u', 'al', 'an', 'ar', 'el', 'en', 'et', 'in', 'is', 'on', 'or', 'um']
+  const words = new Set<string>()
+  let bytes = 0
+  for (let index = 0; ; index++) {
+    const hash = createHash('sha256').update(`survey-archive/${index}`).digest()
+    const syllables = 2 + (hash[0] % 2)
+    const word = Array.from({ length: syllables }, (_, i) => {
+      return onsets[hash[1 + 2 * i] % onsets.length] + rhymes[hash[2 + 2 * i] % rhymes.length]
+    }).join('')
+    if (words.has(word)) {
+      continue
+    }
+    const addedBytes = word.length + (words.size ? 1 : 0)
+    if (bytes + addedBytes > maxMemoryBytes) {
+      return [...words].join(' ')
+    }
+    words.add(word)
+    bytes += addedBytes
+  }
+}
+
+const incompressibleSeed = buildWordList()
 const footer =
   'Field survey notes are provisional until the field lead signs the paper log. Keep original measurements and photos together in the project folder. When sending a copy to a partner, include the date of the survey, the initials of the recorder, and the reference number from the cover of the field notebook.'
 const saveClaims = [

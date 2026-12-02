@@ -45,7 +45,8 @@ describe('memory eval scenarios', () => {
     const [scenario] = getMemoryScenarios([evalModels[0].name], ['memory-full-refusal'])
     const seed = scenario.fixture.memoryContent!
     const tokens = seed.split(' ')
-    expect(seed).toMatch(/^\S+( \S+)*$/)
+    expect(tokens.slice(0, 3)).toEqual(['vopuzen', 'betbar', 'bifi'])
+    expect(tokens.every((word) => /^[a-z]{4,9}$/.test(word) && /[aeiou]/.test(word))).toBe(true)
     expect(new Set(tokens).size).toBe(tokens.length)
     expect(memoryByteLength(seed)).toBeGreaterThanOrEqual(maxMemoryBytes - 144)
     expect(memoryByteLength(seed)).toBeLessThanOrEqual(maxMemoryBytes)

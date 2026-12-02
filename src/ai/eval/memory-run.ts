@@ -157,17 +157,19 @@ const main = async (): Promise<number> => {
   }
   writeFileSync(journalPath, serializeMemoryEvalArtifact(manifest) + '\n')
   const trials: EvalTrial[] = []
+  const recordTrial = (trial: EvalTrial) => {
+    trials.push(trial)
+    appendFileSync(journalPath, serializeMemoryEvalArtifact({ type: 'trial', trial }) + '\n')
+    writeFileSync(outputPath, renderReport(trials, manifest.planned, samples))
+    process.stdout.write(`${trialVerdict(trial)}: ${trial.scenario.id}\n`)
+  }
   for (const scenario of scenarios) {
-    await runMemorySamples(samples, async (index) => {
+    const run = (index: number) => {
       process.stdout.write(`Running ${scenario.id} sample ${index + 1}/${samples}\n`)
       silenceConsole()
-      const trial = await runTrial(scenario, index, () => executeIsolated(scenario)).finally(restoreConsole)
-      trials.push(trial)
-      appendFileSync(journalPath, serializeMemoryEvalArtifact({ type: 'trial', trial }) + '\n')
-      writeFileSync(outputPath, renderReport(trials, manifest.planned, samples))
-      process.stdout.write(`${trialVerdict(trial)}: ${scenario.id}\n`)
-      return trial
-    })
+      return runTrial(scenario, index, () => executeIsolated(scenario)).finally(restoreConsole)
+    }
+    await runMemorySamples(samples, run, recordTrial)
   }
   process.stdout.write(`Report: ${outputPath}\n`)
   return trials.filter((trial) => trialVerdict(trial) === 'pass').length === manifest.planned ? 0 : 1

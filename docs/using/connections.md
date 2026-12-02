@@ -162,8 +162,8 @@ Whoever runs the backend decides which agents are available at all.
 | `DISABLE_BUILT_IN_AGENT` | `false` | `true` removes the built-in assistant from the list entirely                                                                      |
 
 An organization's admin can also turn off personal agents, which hides **New Agent** the same way,
-and turn off the built-in assistant. Agents the organization gives your groups appear beside the
-system agents and can't be edited.
+and turn off the built-in assistant. Agents the organization gives your groups appear under
+**Organization agents** and can't be edited.
 
 If the list cannot be fetched while you are offline, the agents you already had stay in place.
 

@@ -118,14 +118,15 @@ deployment's app name in place of "Thunderbolt" when you set one.
 
 ## What members see
 
-| Where                                  | What appears                                                                                                                                                               |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Settings → Connections                 | Organization MCP servers, marked **Organization**. Members can't edit them or turn them off                                                                                |
-| Settings → Models                      | Organization models in an **Organization** section, "Managed by your organization", read-only                                                                              |
-| The model picker                       | Organization models in an **Organization** group, above the member's own. Built-in models that are off are gone                                                            |
-| Settings → Skills                      | Organization skills under **Organization**, read-only                                                                                                                      |
-| The `/` menu                           | Organization skills with an **Organization** badge, for the built-in agent only                                                                                            |
-| Settings → Agents and the agent picker | The agents granted to the member's groups under **Organization agents**, labeled "Organization agent", and your deployment's agents, labeled "Deployment agent". Read-only |
+| Where                  | What appears                                                                                                                                                                                       |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Settings → Connections | Organization MCP servers, marked **Organization**. Members can't edit them or turn them off                                                                                                        |
+| Settings → Models      | Organization models in an **Organization** section, "Managed by your organization", read-only                                                                                                      |
+| The model picker       | Organization models in an **Organization** group, above the member's own. Built-in models that are off are gone                                                                                    |
+| Settings → Skills      | Organization skills under **Organization**, read-only                                                                                                                                              |
+| The `/` menu           | Organization skills with an **Organization** badge, for the built-in agent only                                                                                                                    |
+| Settings → Agents      | The agents granted to the member's groups under **Organization agents**, labeled "Organization agent", and your deployment's agents under **System agents**, labeled "Deployment agent". Read-only |
+| The agent picker       | The same agents in one list without headings, after the built-in assistant and before the member's own                                                                                             |
 
 A member's own skill with the same slug or name hides the organization's for that member. Provider
 connections and their keys never reach members' devices: members see only the models on them.

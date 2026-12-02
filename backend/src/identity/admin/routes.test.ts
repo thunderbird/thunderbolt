@@ -846,6 +846,9 @@ describe('admin API', () => {
 
         // A delete records the member count from before its cascade.
         await call('POST', `/v1/admin/groups/${group.id}/members`, { userId: member })
+        const invited = await json<{ id: string }>(
+          await call('POST', '/v1/admin/invitations', { email: 'invitee@example.org', groupIds: [group.id] }),
+        )
         await harness.db.insert(orgAgent).values({ id: 'agent-1', orgId, name: 'Agent', url: 'wss://agent.test' })
         await harness.db.insert(orgResourceGrant).values({
           id: crypto.randomUUID(),
@@ -857,7 +860,14 @@ describe('admin API', () => {
         expect((await call('DELETE', `/v1/admin/groups/${group.id}`)).status).toBe(204)
         expect(await harness.db.$count(orgResourceGrant)).toBe(0)
         expect(await events('local_group.deleted')).toMatchObject([
-          { metadata: { name: 'Admins', memberCount: 1, orgAgentGrants: ['agent-1'] } },
+          {
+            metadata: {
+              name: 'Admins',
+              memberCount: 1,
+              orgAgentGrants: ['agent-1'],
+              pendingInvitationIds: [invited.id],
+            },
+          },
         ])
       })
 

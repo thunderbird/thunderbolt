@@ -47,14 +47,16 @@ const InvitationDate = ({ invitation }: { invitation: Invitation }) => {
 }
 
 /** What an invitation's row says under its title: the address when a name is the title, then the date. */
-const InvitationSubtitle = ({ invitation }: { invitation: Invitation }) =>
-  invitation.name ? (
-    <>
-      {invitation.email} · <InvitationDate invitation={invitation} />
-    </>
+const InvitationSubtitle = ({ invitation }: { invitation: Invitation }) => {
+  const { email } = invitation
+  return invitation.name ? (
+    <Trans>
+      {email} · <InvitationDate invitation={invitation} />
+    </Trans>
   ) : (
     <InvitationDate invitation={invitation} />
   )
+}
 
 /**
  * Members as one list: the link reviews and invitations waiting for an admin first, then the members,

@@ -10,7 +10,7 @@ import { listAllGroups } from '../../api/fetch-all-pages'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
 import { useIsMounted } from '../../api/use-is-mounted'
-import { useAgentAccessPreview, useDeploymentAgentAccess } from './use-agent-access-preview'
+import { useAgentAccessPreview, useOpenAgentAccess } from './use-agent-access-preview'
 
 type InviteDraft = { name: string; email: string; groupIds: string[] }
 
@@ -38,7 +38,8 @@ export const useInvitePanelState = ({
   const mounted = useIsMounted()
   const groups = useQuery({ queryKey: adminQueryKeys.groups.listAll(), queryFn: () => listAllGroups(api) })
   const selectedGroups = (groups.data ?? []).filter((group) => draft.groupIds.includes(group.id))
-  const agents = useAgentAccessPreview(useDeploymentAgentAccess(), selectedGroups)
+  const openAccess = useOpenAgentAccess()
+  const agents = useAgentAccessPreview(openAccess, selectedGroups)
 
   const invite = useMutation({
     mutationFn: (idpOverride: boolean) =>

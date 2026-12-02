@@ -41,6 +41,9 @@ export const createOrgAgentsApi = (http: HttpClient, { read, send }: AdminApiHel
         http.get('admin/org-agents/grants', { searchParams: { identityConnectionId } }),
       )
     ).items,
+  /** The agents every member with access may use before any group: the usable deployment agents. */
+  listOpenAccess: async () =>
+    (await read<{ items: MemberOrgAgentAccess[] }>(http.get('admin/org-agents/open-access'))).items,
   /** The agents a member may use, and the grants that reach them. */
   listForMember: async (userId: string) =>
     (await read<{ items: MemberOrgAgentAccess[] }>(http.get(`admin/org-agents/member-access/${segment(userId)}`)))

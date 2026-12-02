@@ -207,8 +207,6 @@ msgstr[1] "{formatted} bytes of 6 KiB"
 msgid "{chosen}, and Other (in your message)"
 msgstr "{chosen}, and Other (in your message)"
 
-#: admin/screens/link-reviews/link-reviews-page.tsx
-
 #: admin/components/audit-event-list.tsx
 
 #: admin/components/audit-event-labels.ts
@@ -6606,6 +6604,7 @@ msgstr "Other…"
 
 #: admin/screens/audit-log/audit-event-panel.tsx
 
+#: admin/screens/audit-log/audit-event-panel.tsx
 #: admin/screens/audit-log/audit-log-filters.tsx
 msgid "Outcome"
 msgstr "Outcome"

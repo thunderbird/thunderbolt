@@ -373,6 +373,10 @@ export type InvitationStatus = 'pending' | 'accepted' | 'revoked'
 export type Invitation = {
   id: string
   email: string
+  /** The name the person gets on acceptance when they have none. */
+  name: string | null
+  /** The local groups accepting adds them to. A group deleted since is gone from the list. */
+  groups: { id: string; name: string }[]
   status: InvitationStatus
   expiresAt: Timestamp
   idpOverride: boolean
@@ -380,7 +384,7 @@ export type Invitation = {
   createdAt: Timestamp
 }
 
-/** `expired` keeps only the invitations past (`true`) or before (`false`) their expiry. */
+/** `q` matches part of the email or name; `expired` keeps only the ones past (`true`) or before (`false`) their expiry. */
 export type ListInvitationsQuery = PageQuery & { status?: InvitationStatus; q?: string; expired?: boolean }
 
 export type WaitlistStatus = 'pending' | 'approved'
@@ -389,7 +393,13 @@ export type WaitlistRequest = { id: string; email: string; status: WaitlistStatu
 
 export type ListWaitlistQuery = PageQuery & { q?: string }
 
-export type CreateInvitationBody = { email: string; idpOverride?: boolean }
+export type CreateInvitationBody = {
+  email: string
+  idpOverride?: boolean
+  name?: string
+  /** Local groups of the org; any other id is refused with `GROUP_NOT_FOUND`. */
+  groupIds?: string[]
+}
 
 /** Why the last verification check failed. */
 export type DomainCheckError = 'TXT_RECORD_NOT_FOUND' | 'TXT_RECORD_MISMATCH' | 'DNS_LOOKUP_FAILED'

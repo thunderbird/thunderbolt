@@ -193,8 +193,8 @@ shows it; **Edit**, in its ⋯ menu or a row's right-click menu, opens a form wh
 | Screen             | What an admin does there                                                                          |
 | ------------------ | ------------------------------------------------------------------------------------------------- |
 | Members            | Find people, invite people by email, rename them, block or unblock them, grant or revoke admin, detach a provider link, permanently delete a member who has lost access. One list holds everyone: first what waits for an admin, the identities that arrived with the email of an existing account (**Review pending**, approve or reject them) and the pending invitations (**Invited**), then the members, then dimmed the rejected reviews (approving one undoes the rejection) and the expired and revoked invitations. Search narrows all of them. An admin's detail says whether they can still sign in when the identity provider is down, with the email-code sign-in address to keep, and the list warns when no admin can |
-| Groups             | Create local groups, add and remove members, make a group's members admins                        |
-| Sign In            | One list of identity provider connections and domains. Add and edit SSO connections, add SCIM and issue or revoke its tokens, map provider groups to admin, see rejected SCIM requests, retire a connection; add a domain, verify it with a DNS record, claim it for a connection, turn on domain enrollment |
+| Groups             | Create local groups, add and remove members. Groups don't grant admin                             |
+| Sign In            | One list of identity provider connections and domains. Add and edit SSO connections, add SCIM and issue or revoke its tokens, see a connection's provider groups, see rejected SCIM requests, retire a connection; add a domain, verify it with a DNS record, claim it for a connection, turn on domain enrollment |
 | Audit Log          | Read and filter the organization's audit events                                                   |
 
 Every screen calls the admin API under `/v1/admin`, which is also the way to script any of it. The
@@ -223,8 +223,8 @@ already have a real account.
 
 ## What Thunderbolt does not have
 
-- **One role:** `admin`, granted to a member directly or mapped from a group by its id. Every other
-  account can do the same things.
+- **One role:** `admin`, granted to a member directly. Groups, local or from your provider, don't
+  grant it. Every other account can do the same things.
 - **No bulk invite or import**, and no directory sync.
 - **No central model policy:** a user can add their own model provider and key inside the app, so the
   providers you configure on the API are a default, not a restriction.

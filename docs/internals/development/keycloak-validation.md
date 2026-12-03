@@ -20,7 +20,7 @@ Everything is in [`e2e/keycloak/`](../../../e2e/keycloak):
 
 | Realm     | Protocol | Domain                         | Match claim  | Notes                                                                 |
 | --------- | -------- | ------------------------------ | ------------ | --------------------------------------------------------------------- |
-| `acme`    | OIDC     | `acme.test`, verified, claimed | `sub`        | Group `acme-admins` is mapped to the admin role by its SCIM group id  |
+| `acme`    | OIDC     | `acme.test`, verified, claimed | `sub`        | The extension names SCIM users by username                            |
 | `globex`  | OIDC     | `globex.test`, verified, claimed | `sub`      | The extension names SCIM users by email                               |
 | `initech` | SAML     | `initech.test`, verified, unclaimed | `kcUserId` | An attribute carrying the Keycloak user id                            |
 | `legacy`  | OIDC     | —                              | `sub`        | The backend's `OIDC_*` provider: the env connection `sso`, without SCIM |
@@ -55,7 +55,7 @@ Tear it down with `docker compose -f e2e/keycloak/docker-compose.yml --env-file 
 
 | Suite                   | Covers                                                                                                                                                                                                  |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `realm-matrix.test.ts`  | Per realm: SSO sign-in through the real login form, an unprovisioned subject refused, login discovery, create, profile/username/email changes, disable and re-enable, SSO-only, `DELETE` in both deprovision modes, reprovisioning with the same and a new Keycloak id, groups, and group-to-role mapping |
+| `realm-matrix.test.ts`  | Per realm: SSO sign-in through the real login form, an unprovisioned subject refused, login discovery, create, profile/username/email changes, disable and re-enable, SSO-only, `DELETE` in both deprovision modes, reprovisioning with the same and a new Keycloak id, and groups, which grant no role |
 | `isolation.test.ts`     | The shared `alice` stays two people, the shared address waits for review and then links without merging, one realm's token can't reach another's users, and events name their own connection          |
 | `outage.test.ts`        | Thunderbolt unreachable (stops `scim-loopback`): the extension logs pending work and catches up. Keycloak down: sessions and discovery keep working, a new SSO sign-in fails, the break-glass admin gets in |
 | `load.test.ts`          | A Keycloak full sync of `KEYCLOAK_LOAD_USERS` imported users, timed. Run with `bun run test:keycloak:load` against a backend started with `RATE_LIMIT_ENABLED=true`, so the SCIM budget applies      |

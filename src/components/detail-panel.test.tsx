@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, mock } from 'bun:test'
 
 import { forceMobileViewport, restoreViewport } from '@/test-utils/viewport'
-import { floatingFormFooterClass, FormFooter } from './ui/form-footer'
+import { floatingFormFooterClass, FormFooter, stickyFormFooterClass } from './ui/form-footer'
 import { DetailPanel, DetailPanelSurface } from './detail-panel'
 
 describe('DetailPanelSurface', () => {
@@ -160,5 +160,25 @@ describe('DetailPanelSurface', () => {
     expect(surface?.parentElement).toHaveClass('pb-12')
     expect(surface?.parentElement).not.toHaveClass('pt-3')
     expect(surface?.parentElement).not.toHaveClass('pl-4')
+  })
+
+  it('keeps the desktop footer in view on the surface background while the body scrolls', () => {
+    render(
+      <DetailPanelSurface open onClose={() => {}}>
+        <DetailPanel title="Detail title" onClose={() => {}}>
+          <p>Detail body</p>
+          <FormFooter>
+            <button type="button">Save</button>
+          </FormFooter>
+        </DetailPanel>
+      </DetailPanelSurface>,
+    )
+
+    const surface = screen.getByText('Detail body').closest('.bg-panel')
+    expect(surface?.className).toContain(stickyFormFooterClass)
+    // Scroll padding keeps a focused field clear of the pinned footer.
+    expect(screen.getByText('Detail body').parentElement).toHaveClass(
+      'md:scroll-pb-[calc(var(--touch-height-default)+2rem)]',
+    )
   })
 })

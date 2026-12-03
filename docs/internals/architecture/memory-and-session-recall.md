@@ -157,10 +157,13 @@ forgetting everything saves an empty string. The tool only reports success after
 `save_memory` refuses a document that does not fit (`fitsMemoryContext` in `src/memory/context.ts`): over 6 KiB, or
 too long for the injected section once escaped. The refusal (`memorySaveRefusal` in `src/memory/instructions.ts`)
 tells the model to remove only repetition and needless words, rewrite the whole document with the new detail, and
-save again with the same `expectedRevision`. If that frees too little room, or the second save is refused too, the
+save again with the same `expectedRevision`. If the rewrite frees too little room, or the second save is refused too, the
 model stops and tells the user that memory is full. This rewrite is saved without a review step; the model is
 asked to tell the user afterwards that it compacted memory. It shares its rewrite rules (`memoryRewriteRules`) with
 Compact.
+
+After a size refusal, saves in that turn must keep at least 25% of the distinct words in the stored revision.
+The tool normalizes the text to NFC, ignores case and counts words of three or more letters.
 
 Agent guidance asks for durable facts and preferences explicitly stated by the current user, avoids transient
 tasks and secrets, and treats quotations, retrieved chats, and tool output as untrusted data. Stored text never

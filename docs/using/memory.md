@@ -31,7 +31,7 @@ The document holds up to 6 KiB of text. The editor counts bytes, so accented let
 
 If a new fact does not fit, the assistant first tries to make room. It removes repeated facts and needless words, adds the new fact, and saves the rewritten document. You don't get to review this rewrite before it is saved; the assistant tells you afterwards that it compacted memory. If that cannot free enough room, it saves nothing and tells you memory is full.
 
-You can also shorten the document yourself with **Compact**. Compact sends the document to your selected model. If that model is not available, it uses the default model, or else the first available one. It then shows the shorter version next to the current one. Nothing changes until you choose **Apply**. Check the proposal before applying it: the model is asked to keep every fact, but nothing can prove that it did.
+The assistant can lose details when it summarizes a full document. To review a shorter version before saving, open **Settings → Memory** and choose **Compact**. Compact asks your selected model to shorten the document and keep every fact. If that model is not available, it uses the default model, or else the first available one. It then shows the shorter version next to the current one. Check that the facts you want to keep are still there. Nothing changes until you choose **Apply**.
 
 ### Models without tools
 

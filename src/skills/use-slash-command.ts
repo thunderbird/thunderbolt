@@ -51,9 +51,12 @@ export const getSlashState = (value: string, cursor: number): SlashState | null 
   if (cursor < 0 || cursor > value.length) {
     return null
   }
-  const before = value.slice(0, cursor)
-  // Any whitespace ends the previous token, including the wider gap that follows a skill badge.
-  const tokenStart = before.search(/\S*$/)
+  // Walk back to the previous whitespace, including the wider gap that follows a skill badge.
+  // Only the current word is visited, so a long paste costs nothing until it is the word being typed.
+  let tokenStart = cursor
+  while (tokenStart > 0 && !/\s/.test(value[tokenStart - 1])) {
+    tokenStart--
+  }
   const token = value.slice(tokenStart, cursor)
   if (!token.startsWith('/') && !token.startsWith('@') && !isPendingSigil(token[0])) {
     return null

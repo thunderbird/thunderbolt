@@ -45,6 +45,13 @@ describe('getSlashState', () => {
     expect(getSlashState(value, value.length)).toEqual({ tokenStart: value.length - 3, query: 'me' })
   })
 
+  it('stays fast on a long pasted word followed by whitespace', () => {
+    const value = `${'a'.repeat(200_000)} `
+    const start = performance.now()
+    expect(getSlashState(value, value.length)).toBeNull()
+    expect(performance.now() - start).toBeLessThan(50)
+  })
+
   it('detects a slash token at the start of the input', () => {
     expect(getSlashState('/meet', 5)).toEqual({ tokenStart: 0, query: 'meet' })
   })

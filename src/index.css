@@ -279,6 +279,8 @@
      --font-size-body on desktop so more of a conversation fits on screen; mobile keeps the
      14px it always had for touch legibility. */
   --font-size-chat: 0.9375rem; /* 15px desktop */
+  /* Labels in the transcript that sit above chat prose (accordion titles like "Thought for 3.7s"). */
+  --font-size-chat-label: 0.875rem; /* 14px desktop */
 
   /* Border radius - overrides Tailwind's default --radius-* theme values.
    *
@@ -399,6 +401,7 @@
     --font-size-sm: 0.875rem; /* 14px mobile */
     --font-size-xs: 0.75rem; /* 12px mobile */
     --font-size-chat: 0.875rem; /* 14px mobile */
+    --font-size-chat-label: 0.8125rem; /* 13px mobile */
 
     /* Border radius - overrides Tailwind's default --radius-* theme values */
     --radius-sm: calc(0.25rem * var(--radius-scale)); /* 4px mobile */
@@ -705,9 +708,10 @@
   background-color: var(--skill-token-bg);
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
-  /* The line box reserves room above the letters for accents, so equal
-     padding leaves the pill top-heavy; shift it down by trading top for bottom. */
-  padding: 0 0.2em 4px;
+  /* Capitals sit symmetrically in the line box, but a word of only short
+     letters ("nope") looks top-heavy, so the top is trimmed slightly. Going
+     further makes words like "Research" bottom-heavy. */
+  padding: 1px 0.2em 2px;
   margin-inline: -0.2em;
 }
 
@@ -823,6 +827,22 @@ body {
 .prose-sm :where(pre):not([class~='not-prose'] *) {
   margin-block: 0.75rem;
   padding-block: 0;
+}
+
+/* Typography's heading margins (up to 1.6em above an h2) leave the headline floating away from the
+   text it introduces, so headings sit closer to what follows them. */
+.prose-sm :where(h1, h2, h3):not([class~='not-prose'] *) {
+  margin-bottom: 0.5em;
+}
+
+.prose-sm :where(h2, h3):not([class~='not-prose'] *) {
+  margin-top: 1.1em;
+}
+
+/* Typography's hr margins (2.9em each side) open a wide gap around a divider in chat, so it sits
+   closer to the text above and below it. */
+.prose-sm :where(hr):not([class~='not-prose'] *) {
+  margin-block: 1.5em;
 }
 
 /* Subtle table borders for markdown content */

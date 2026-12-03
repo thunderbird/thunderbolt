@@ -70,7 +70,7 @@ export const Expandable = ({
           >
             <div className={cn('flex items-center overflow-hidden', icon ? 'gap-2' : '')}>
               {icon}
-              <span className="text-[length:var(--font-size-chat)] font-medium text-muted-foreground overflow-hidden">
+              <span className="text-[length:var(--font-size-chat-label)] font-medium text-muted-foreground overflow-hidden">
                 {title}
               </span>
             </div>

@@ -14,6 +14,7 @@ export type MemoryMcpAccess = {
   protectTool: (provider: MemoryProviderTarget, tool: Tool) => Tool
 }
 
+/** Whether a value is an async iterable (a streaming tool result). */
 const isAsyncIterable = (value: unknown): value is AsyncIterable<unknown> =>
   typeof value === 'object' && value !== null && Symbol.asyncIterator in value
 

@@ -3,17 +3,27 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { expect, test } from 'bun:test'
-import { readFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
 const root = resolve(import.meta.dir, '../..')
 
-type ComposeFile = { services: Record<string, { environment?: Record<string, unknown> | string[] }> }
+type ComposeService = {
+  build?: unknown
+  image?: string
+  command?: string | string[]
+  depends_on?: Record<string, { condition: string }>
+  environment?: Record<string, unknown> | string[]
+  ports?: string[]
+}
+type ComposeFile = { services: Record<string, ComposeService> }
+
+const readCompose = (file: string) => Bun.YAML.parse(readFileSync(join(root, file), 'utf8')) as ComposeFile
 
 /** Each service's NODE_ENV in a packaged Compose file, in either `environment` form. */
 const nodeEnvsOf = (file: string) => {
-  const compose = Bun.YAML.parse(readFileSync(join(root, file), 'utf8')) as ComposeFile
-  return Object.values(compose.services).flatMap(({ environment }) => {
+  return Object.values(readCompose(file).services).flatMap(({ environment }) => {
     if (Array.isArray(environment)) {
       return environment
         .filter((entry) => entry.startsWith('NODE_ENV='))
@@ -53,4 +63,72 @@ test('no backend source imports the dev-only backend/scripts', async () => {
     }
   }
   expect(importers).toEqual([])
+})
+
+test('compose runs the admin server on loopback, after the backend has migrated, with no nginx route', () => {
+  const { services } = readCompose('deploy/docker-compose.yml')
+  const admin = services['admin-backend']!
+
+  expect(admin.command).toBe('admin')
+  expect(admin.ports).toEqual(['${ADMIN_BIND:-127.0.0.1}:${ADMIN_PORT:-8001}:8001'])
+  expect(admin.depends_on).toEqual({ backend: { condition: 'service_healthy' } })
+  // One build, run by both, so the admin server never runs other code than the migrator.
+  expect(admin.build).toBeUndefined()
+  expect(admin.image).toBe(services.backend?.image)
+  // A TRUSTED_PROXY in .env describes the API's proxy, not the admin port's.
+  expect(admin.environment).toHaveProperty('TRUSTED_PROXY', '')
+  expect(services.backend?.environment).toHaveProperty('ADMIN_API_URL')
+  expect(readFileSync(join(root, 'deploy/config/nginx.conf.template'), 'utf8')).not.toContain('8001')
+})
+
+/** Run the entrypoint with a stub `bun` that records each call instead of running it. */
+const runEntrypoint = (args: string[], env: Record<string, string>) => {
+  const dir = mkdtempSync(join(tmpdir(), 'entrypoint-'))
+  const log = join(dir, 'calls.log')
+  writeFileSync(log, '')
+  const stub = join(dir, 'bun')
+  // `bun -e <script>` is logged with the database it waits on (`-` when it waits on none),
+  // `bun run <file>` with the file.
+  writeFileSync(
+    stub,
+    '#!/bin/sh\nif [ "$1" = run ]; then echo "run $2"; else echo "-e ${WAIT_URL:--}"; fi >> "$CALLS_LOG"\n',
+  )
+  chmodSync(stub, 0o755)
+  const result = Bun.spawnSync(['sh', join(import.meta.dir, 'backend-entrypoint.sh'), ...args], {
+    env: { PATH: `${dir}:/usr/bin:/bin`, CALLS_LOG: log, ...env },
+  })
+  return { exitCode: result.exitCode, calls: readFileSync(log, 'utf8').split('\n').filter(Boolean) }
+}
+
+const databases = { DATABASE_URL: 'postgresql://app@db/app', POSTGRES_ADMIN_URL: 'postgresql://superuser@db/postgres' }
+
+test('the default mode prepares the database and starts the public API', () => {
+  const { exitCode, calls } = runEntrypoint([], databases)
+  expect(exitCode).toBe(0)
+  // Wait on the superuser URL, create the databases, create the publication, start.
+  expect(calls).toEqual(['-e postgresql://superuser@db/postgres', '-e -', '-e -', 'run src/index.ts'])
+})
+
+test('the default mode without POSTGRES_ADMIN_URL only waits and starts', () => {
+  const { exitCode, calls } = runEntrypoint([], { DATABASE_URL: databases.DATABASE_URL })
+  expect(exitCode).toBe(0)
+  expect(calls).toEqual(['-e postgresql://app@db/app', 'run src/index.ts'])
+})
+
+test('admin mode waits on its own database URL and never touches POSTGRES_ADMIN_URL', () => {
+  const { exitCode, calls } = runEntrypoint(['admin'], databases)
+  expect(exitCode).toBe(0)
+  expect(calls).toEqual(['-e postgresql://app@db/app', 'run src/admin-server.ts'])
+})
+
+test('admin mode is the same without POSTGRES_ADMIN_URL', () => {
+  const { exitCode, calls } = runEntrypoint(['admin'], { DATABASE_URL: databases.DATABASE_URL })
+  expect(exitCode).toBe(0)
+  expect(calls).toEqual(['-e postgresql://app@db/app', 'run src/admin-server.ts'])
+})
+
+test('an unknown mode fails before doing anything', () => {
+  const { exitCode, calls } = runEntrypoint(['migrate'], databases)
+  expect(exitCode).toBe(64)
+  expect(calls).toEqual([])
 })

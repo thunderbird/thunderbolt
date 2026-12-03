@@ -6,6 +6,17 @@
 
 set -e
 
+# `admin` starts the admin server instead of the public API. Only the public API
+# prepares the database and applies migrations, so admin mode just waits for it.
+MODE="${1:-public}"
+case "$MODE" in
+  public | admin) ;;
+  *)
+    echo "Unknown mode '$MODE': expected 'public' (the default) or 'admin'" >&2
+    exit 64
+    ;;
+esac
+
 # Render preview deploys: append the preview URL to allowed CORS origins
 if [ "$IS_PULL_REQUEST" = "true" ] && [ -n "$RENDER_EXTERNAL_URL" ]; then
   export CORS_ORIGINS="${CORS_ORIGINS:+${CORS_ORIGINS},}${RENDER_EXTERNAL_URL}"
@@ -20,7 +31,7 @@ fi
 #
 # Without POSTGRES_ADMIN_URL this is skipped entirely: the target DB is expected
 # to exist already.
-if [ -n "$POSTGRES_ADMIN_URL" ]; then
+if [ "$MODE" = public ] && [ -n "$POSTGRES_ADMIN_URL" ]; then
   WAIT_URL="$POSTGRES_ADMIN_URL"
 else
   WAIT_URL="$DATABASE_URL"
@@ -39,6 +50,11 @@ until WAIT_URL="$WAIT_URL" bun -e "import postgres from 'postgres'; const sql = 
   sleep 3
 done
 echo "Database server is ready."
+
+if [ "$MODE" = admin ]; then
+  echo "Starting admin server..."
+  exec bun run src/admin-server.ts
+fi
 
 if [ -n "$POSTGRES_ADMIN_URL" ]; then
   echo "Ensuring per-stack databases exist..."

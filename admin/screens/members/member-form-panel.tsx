@@ -13,10 +13,12 @@ import { ResponsiveModalCancel } from '@/components/ui/responsive-modal'
 import { Switch } from '@/components/ui/switch'
 import type { AdminMember } from '@shared/admin-api'
 import { InlineError } from '../../components/inline-error'
-import { MembershipMultiSelect } from '../../components/membership-multi-select'
+import { Combobox } from '@/components/ui/combobox'
+import { MembershipList } from '../../components/membership-list'
 import { RemoveMembershipDialog } from '../../components/remove-membership-dialog'
 import { useMemberFormState } from './use-member-form-state'
 import { FormField, FormGroup, FormLabel } from '../../components/form-field'
+import { GroupSourceBadge } from '../groups/group-source-badge'
 
 type MemberFormPanelProps = {
   member: AdminMember
@@ -33,6 +35,7 @@ export const MemberFormPanel = ({ member, selfId, onCancel, onDirtyChange, onSav
   const adminId = useId()
   const groupsId = useId()
   const form = useMemberFormState(member, selfId, { onDirtyChange, onSaved })
+  const hasSyncedGroup = form.listedGroups.some((group) => group.source.kind === 'scim')
   const [confirmingSelfDemotion, setConfirmingSelfDemotion] = useState(false)
   const save = () => form.save.mutate(undefined, { onSettled: () => setConfirmingSelfDemotion(false) })
 
@@ -71,20 +74,36 @@ export const MemberFormPanel = ({ member, selfId, onCancel, onDirtyChange, onSav
             </FormLabel>
             <Switch id={adminId} checked={form.draft.isAdmin} onCheckedChange={form.setIsAdmin} />
           </div>
-          {/* No `<label htmlFor>`: it would rename the picker's trigger "Groups" instead of "Choose groups". */}
-          <FormGroup title={<Trans>Groups</Trans>}>
-            <MembershipMultiSelect
-              id={groupsId}
-              items={form.groupOptions}
-              selectedIds={form.draft.groupIds}
-              onChange={form.setGroupIds}
-              onRemove={form.removeGroup}
-              placeholder={t`Choose groups`}
-              searchPlaceholder={t`Search groups`}
-              emptyMessage={t`No groups.`}
-              removeLabel={(name) => t`Remove from ${name}`}
-            />
-            <InlineError error={form.groupsError} />
+          {/* No `<label htmlFor>`: it would rename the picker's trigger "Groups" instead of "Add group". */}
+          <FormGroup
+            title={<Trans>Groups</Trans>}
+            tooltip={hasSyncedGroup && <Trans>Synced groups are managed in their identity provider.</Trans>}
+          >
+            <div className="flex flex-col gap-3">
+              {/* One pick adds one group to the list below; the picker itself stays empty. */}
+              <Combobox
+                id={groupsId}
+                aria-label={t`Add group`}
+                items={form.groupCandidates.map((group) => ({ id: group.id, label: group.name }))}
+                value={undefined}
+                onValueChange={form.addGroup}
+                loading={form.isLoadingGroups}
+                placeholder={t`Add group`}
+                searchPlaceholder={t`Search groups`}
+                emptyMessage={t`No groups.`}
+              />
+              <InlineError error={form.groupsError} />
+              <MembershipList
+                items={form.listedGroups.map((group) => ({
+                  id: group.id,
+                  label: group.name,
+                  badge: <GroupSourceBadge source={group.source} />,
+                  isRemovable: group.source.kind === 'local',
+                }))}
+                onRemove={form.removeGroup}
+                removeLabel={({ label: name }) => t`Remove from ${name}`}
+              />
+            </div>
           </FormGroup>
         </fieldset>
         <FormFooter>

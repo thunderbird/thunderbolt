@@ -3,8 +3,7 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { useLingui } from '@lingui/react/macro'
-import { X } from 'lucide-react'
-import { Button, mutedIconButtonClass } from '@/components/ui/button'
+import { MembershipList } from '../../components/membership-list'
 import type { DraftMember } from './use-group-form-state'
 
 type GroupMemberListProps = {
@@ -18,36 +17,12 @@ type GroupMemberListProps = {
 /** A group's members, by name with their email under it. */
 export const GroupMemberList = ({ members, onRemove, disabled }: GroupMemberListProps) => {
   const { t } = useLingui()
-  if (members.length === 0) {
-    return null
-  }
   return (
-    <ul className="flex flex-col gap-1">
-      {members.map((member) => (
-        <li key={member.userId} className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5">
-          <span className="min-w-0">
-            <span className="block truncate text-[length:var(--font-size-body)]">{member.label}</span>
-            {member.detail && (
-              <span className="block truncate text-[length:var(--font-size-xs)] text-muted-foreground">
-                {member.detail}
-              </span>
-            )}
-          </span>
-          {onRemove && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={t`Remove ${member.label} from the group`}
-              className={mutedIconButtonClass}
-              disabled={disabled}
-              onClick={() => onRemove(member.userId)}
-            >
-              <X />
-            </Button>
-          )}
-        </li>
-      ))}
-    </ul>
+    <MembershipList
+      items={members.map((member) => ({ id: member.userId, label: member.label, detail: member.detail }))}
+      onRemove={onRemove}
+      removeLabel={(member) => t`Remove ${member.label} from the group`}
+      disabled={disabled}
+    />
   )
 }

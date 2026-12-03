@@ -93,9 +93,20 @@ export const FormField = ({ id, label, hint, tooltip, error, className, children
  * A titled group of controls with no single input to label, such as a picker whose trigger names
  * itself: the title looks like a field label without claiming one.
  */
-export const FormGroup = ({ title, children }: { title: ReactNode; children: ReactNode }) => (
+export const FormGroup = ({
+  title,
+  tooltip,
+  children,
+}: {
+  title: ReactNode
+  tooltip?: ReactNode
+  children: ReactNode
+}) => (
   <div role="group" aria-label={typeof title === 'string' ? title : undefined} className="flex flex-col gap-2">
-    <span className="text-base text-foreground">{title}</span>
+    <div className="flex items-center gap-1.5">
+      <span className="text-base text-foreground">{title}</span>
+      {tooltip && <LabelTooltip>{tooltip}</LabelTooltip>}
+    </div>
     {children}
   </div>
 )

@@ -5,11 +5,13 @@
 import { Trans, useLingui } from '@lingui/react/macro'
 import { DetailDivider, DetailPanel } from '@/components/detail-panel'
 import { DetailField } from '@/components/settings/detail-field'
+import { Link } from 'react-router'
 import { InlineError } from '../../components/inline-error'
 import { ItemActionsMenu, type ItemAction } from '../../components/item-actions'
 import { ListSkeleton } from '../../components/list-skeleton'
 import { LoadMoreFooter } from '../../components/load-more-footer'
-import { GroupMemberList } from './group-member-list'
+import { adminItemLink } from '../../components/use-resource-page-state'
+import { GroupSourceBadge } from './group-source-badge'
 import type { GroupPanelState } from './use-group-panel-state'
 
 type GroupViewPanelProps = {
@@ -18,7 +20,7 @@ type GroupViewPanelProps = {
   onClose: () => void
 }
 
-/** A local group, read-only: its description and who is in it. */
+/** A group, read-only: its description and who is in it, and for a synced group the IdP that owns it. */
 export const GroupViewPanel = ({ panel, actions, onClose }: GroupViewPanelProps) => {
   const { t } = useLingui()
   const group = panel.group.data
@@ -32,8 +34,14 @@ export const GroupViewPanel = ({ panel, actions, onClose }: GroupViewPanelProps)
   }
 
   const { members } = panel
+  const connectionName = group.source.kind === 'scim' ? group.source.connection.name : null
   return (
     <DetailPanel title={group.name} onClose={onClose} actions={<ItemActionsMenu actions={actions} />}>
+      {connectionName && (
+        <div className="flex">
+          <GroupSourceBadge source={group.source} />
+        </div>
+      )}
       {group.description && (
         <>
           <DetailField label={<Trans>Description</Trans>}>
@@ -45,6 +53,11 @@ export const GroupViewPanel = ({ panel, actions, onClose }: GroupViewPanelProps)
         </>
       )}
       <DetailField label={<Trans>Members</Trans>}>
+        {connectionName && (
+          <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
+            <Trans>Managed by {connectionName}</Trans>
+          </p>
+        )}
         <InlineError error={members.error} />
         {members.isLoading && <ListSkeleton rows={2} variant="flat" />}
         {members.isEmpty && (
@@ -52,13 +65,23 @@ export const GroupViewPanel = ({ panel, actions, onClose }: GroupViewPanelProps)
             <Trans>No members yet</Trans>
           </p>
         )}
-        <GroupMemberList
-          members={members.items.map((member) => ({
-            userId: member.userId,
-            label: member.name || member.email,
-            detail: member.name ? member.email : undefined,
-          }))}
-        />
+        {members.items.length > 0 && (
+          <ul className="flex flex-col gap-1.5">
+            {members.items.map((member) => (
+              <li key={member.userId} className="min-w-0">
+                <Link
+                  {...adminItemLink('/admin/members', member.userId)}
+                  className="break-words text-base leading-snug text-foreground underline"
+                >
+                  {member.name || member.email}
+                </Link>
+                {member.name && (
+                  <p className="break-words text-[length:var(--font-size-sm)] text-muted-foreground">{member.email}</p>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
         <LoadMoreFooter hasMore={members.hasMore} isLoading={members.isLoadingMore} onLoadMore={members.loadMore} />
       </DetailField>
     </DetailPanel>

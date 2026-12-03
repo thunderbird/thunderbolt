@@ -3,17 +3,16 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { Trans, useLingui } from '@lingui/react/macro'
-import { Link } from 'react-router'
 import { DetailDivider, DetailPanel } from '@/components/detail-panel'
 import { DetailField } from '@/components/settings/detail-field'
 import { ItemActionsMenu, type ItemAction } from '../../components/item-actions'
 import { MemberAccessSection } from './member-access-section'
+import { MemberGroupList } from './member-group-list'
 import { MemberProfileSection } from './member-profile-section'
 import { MemberRolesSection } from './member-roles-section'
 import { getPurgeState } from './member-rules'
 import { MemberSourcesSection } from './member-sources-section'
 import type { MemberPanelState } from './use-member-panel-state'
-import { adminItemLink } from '../../components/use-resource-page-state'
 
 type MemberViewPanelProps = {
   state: MemberPanelState
@@ -66,15 +65,7 @@ export const MemberViewPanel = ({ state, actions, onClose }: MemberViewPanelProp
             <Trans>None</Trans>
           </p>
         ) : (
-          <ul className="flex flex-col gap-1">
-            {member.groups.map((group) => (
-              <li key={group.id}>
-                <Link {...adminItemLink('/admin/groups', group.id)} className="underline">
-                  {group.name}
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <MemberGroupList groups={member.groups} />
         )}
       </DetailField>
     </DetailPanel>

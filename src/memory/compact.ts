@@ -2,7 +2,9 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { extractReasoningMiddleware, generateText, wrapLanguageModel } from 'ai'
 import { resolvePiModel } from '@/acp/built-in-adapter'
+import { createModel } from '@/ai/fetch'
 import type { Model, ModelProfile } from '@/types'
 import type { FetchFn } from '@/lib/proxy-fetch'
 import { getIdentitySignal } from '@/lib/identity-lifetime'
@@ -11,6 +13,9 @@ import { memoryRewriteRules } from './instructions'
 import { maxMemoryBytes, memoryByteLength } from './limits'
 
 export const maxMemoryCompactionInputBytes = 24 * 1024
+const systemPrompt = `Rewrite the user's personal memory document more concisely without changing its meaning. Return ONLY the complete revised document as plain text, preserving useful headings or line breaks. Do not wrap it in a code fence or add explanations. ${memoryRewriteRules} Aim for at most ${maxMemoryBytes} UTF-8 bytes. Preserving facts takes precedence: if lossless shortening is impossible, return the original document. The user will review the proposal before applying it.`
+const maxOutputTokens = 8192
+const incompleteRewrite = 'Memory rewrite did not finish. Please try again.'
 
 /** Distinguish an already-concise document from a failed model request. */
 export class MemoryNotShorterError extends Error {
@@ -44,7 +49,7 @@ export const parseMemoryCompaction = (text: string, before: string): string => {
   return replacement
 }
 
-/** Generate a tool-free proposal through the same Pi model adapters and transports used by chats. */
+/** Ask the selected chat model for a shorter draft without giving it any tools. */
 export const compactMemories = async ({
   content,
   model,
@@ -67,7 +72,27 @@ export const compactMemories = async ({
   const resolved = await resolvePiModel(core, { selectedModel: model, getProxyFetch }, profile)
   abortSignal.throwIfAborted()
   if (!resolved) {
-    throw new Error('This model cannot rewrite memory')
+    const result = await generateText({
+      model: wrapLanguageModel({
+        model: await createModel(model, getProxyFetch),
+        middleware: extractReasoningMiddleware({
+          tagName: 'think',
+          startWithReasoning: Boolean(model.startWithReasoning),
+        }),
+      }),
+      system: systemPrompt,
+      prompt: content,
+      abortSignal,
+      maxOutputTokens,
+      maxRetries: 0,
+    })
+    abortSignal.throwIfAborted()
+    const localStop =
+      result.finishReason === 'other' && [undefined, 'end', 'eos_token'].includes(result.rawFinishReason)
+    if (result.finishReason !== 'stop' && !localStop) {
+      throw new Error(incompleteRewrite)
+    }
+    return parseMemoryCompaction(result.text, content)
   }
   const descriptor = resolved.descriptor
   const built =
@@ -79,15 +104,15 @@ export const compactMemories = async ({
   const stream = built.models.streamSimple(
     built.model,
     {
-      systemPrompt: `Rewrite the user's personal memory document more concisely without changing its meaning. Return ONLY the complete revised document as plain text, preserving useful headings or line breaks. Do not wrap it in a code fence or add explanations. ${memoryRewriteRules} Aim for at most ${maxMemoryBytes} UTF-8 bytes. Preserving facts takes precedence: if lossless shortening is impossible, return the original document. The user will review the proposal before applying it.`,
+      systemPrompt,
       messages: [{ role: 'user', content, timestamp: Date.now() }],
     },
-    { signal: abortSignal, maxTokens: 8192, reasoning: 'low', maxRetries: 0 },
+    { signal: abortSignal, maxTokens: maxOutputTokens, reasoning: 'low', maxRetries: 0 },
   )
   const result = await stream.result()
   abortSignal.throwIfAborted()
   if (result.stopReason === 'error' || result.stopReason === 'aborted' || result.stopReason === 'length') {
-    throw new Error('Memory rewrite did not finish. Please try again.')
+    throw new Error(incompleteRewrite)
   }
   return parseMemoryCompaction(
     result.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join(''),

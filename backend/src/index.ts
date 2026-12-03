@@ -13,12 +13,12 @@ import { createOidcConfigRoutes } from '@/auth/oidc'
 import { createSsoDesktopCallbackRoutes } from '@/auth/sso-desktop-callback'
 import { createStandaloneLogger } from '@/config/logger'
 import { createCorsMiddleware } from '@/config/cors'
+import { listenHostname, serverIdleTimeoutSecs } from '@/config/listen'
 import { getCorsOriginsList, getSettings } from '@/config/settings'
 import { runMigrations } from '@/db/client'
-import { createIdentityAdminRoutes } from '@/identity/admin/routes'
+import { createAdminPassRoutes } from '@/identity/admin-pass-routes'
 import { createClientAuditRoutes } from '@/identity/audit/client-routes'
 import { createAuditRequestContext } from '@/identity/audit/request-context'
-import { createAuditRoutes } from '@/identity/audit/routes'
 import { createInvitationRoutes } from '@/identity/invitations/routes'
 import { ensureImplicitOrganization } from '@/identity/organization'
 import { resumeScimRetirements } from '@/identity/scim/connections'
@@ -245,9 +245,9 @@ export const createApp = async (deps?: AppDeps) => {
       .use(createEncryptionRoutes(auth, database, settings))
       .use(createDeviceApprovalSessionRoutes(auth, database))
       .use(createAccountRoutes(auth, settings, database))
-      .use(createAuditRoutes(auth, database))
       .use(createClientAuditRoutes(auth, database))
-      .use(createIdentityAdminRoutes(auth, database))
+      // The admin API itself runs on the admin server (`admin-server.ts`); this only mints its pass.
+      .use(settings.adminApiUrl ? createAdminPassRoutes({ auth, database, settings }) : new Elysia())
       .use(createInvitationRoutes({ database, ipRateLimit: createAuthIpRateLimit(database, ipRateLimitSettings) }))
       .use(createAgentsRoutes(auth))
       .use(createHaystackRoutes(settings, auth, { fetchFn }))
@@ -339,20 +339,14 @@ const startServer = async () => {
     void sweepExpiredRows()
     const sweepTimer = setInterval(() => void sweepExpiredRows(), 60 * 60 * 1000)
 
-    const hostname = process.env.HOST
-      ? process.env.HOST
-      : process.env.NODE_ENV === 'production'
-        ? '0.0.0.0'
-        : 'localhost'
+    const hostname = listenHostname()
 
     app.listen(
       {
         hostname,
         port: settings.port,
         reusePort: process.env.NODE_ENV === 'production',
-        // Must stay strictly above the ALB idle timeout (60s) — see deploy/pulumi; Bun cap is 255.
-        // If the server closes first, the ALB reuses a dead connection and returns 502.
-        idleTimeout: 120,
+        idleTimeout: serverIdleTimeoutSecs,
       },
       () => {
         log.info(

@@ -25,6 +25,7 @@ type RateLimitTier =
   | 'captcha-challenge'
   | 'debug-transcript'
   | 'debug-transcript-intake'
+  | 'admin-pass'
   | 'scim'
   | 'scim-auth-failure'
   | 'scim-failure-record'
@@ -71,6 +72,8 @@ const tierConfigs = {
   'integration-oauth': { max: 30, durationSecs: 60 },
   'debug-transcript': { max: 10, durationSecs: 60 * 60 },
   'debug-transcript-intake': { max: 600, durationSecs: 60 * 60 },
+  // A client mints about once every 4.5 minutes per tab.
+  'admin-pass': { max: 30, durationSecs: 60 },
 } satisfies Record<FixedRateLimitTier, RateLimitTierConfig>
 
 /** Create a rate-limiter-flexible instance for a specific tier. */

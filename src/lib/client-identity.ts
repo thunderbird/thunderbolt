@@ -2,10 +2,10 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { normalizeClientAppVersion } from '@shared/agent-core/client-identity'
+import { getAppVersion } from './app-version'
 
 /** The name Thunderbolt introduces itself with to every protocol peer (ACP agents, MCP servers). */
-export const clientName = 'thunderbolt'
+const clientName = 'thunderbolt'
 
 /** Reported when nothing injected `VITE_APP_VERSION`. Vite always does (build and dev server), so in
  *  practice only code run outside Vite, such as `bun test`, reaches this. */
@@ -18,5 +18,5 @@ const unversionedBuild = '0.0.0-dev'
  */
 export const getClientInfo = (): { name: string; version: string } => ({
   name: clientName,
-  version: normalizeClientAppVersion(import.meta.env.VITE_APP_VERSION) ?? unversionedBuild,
+  version: getAppVersion() ?? unversionedBuild,
 })

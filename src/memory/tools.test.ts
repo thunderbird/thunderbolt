@@ -13,7 +13,7 @@ import { invalidateIdentityLifetime } from '@/lib/identity-lifetime'
 import { toPiAgentTools } from '@shared/agent-core/mcp-tools'
 import { createMemoryTools } from './tools'
 import { getMemoryRevision } from './revision'
-import { memorySaveRefusal } from './instructions'
+import { memoryRewriteRefusal, memorySaveRefusal } from './instructions'
 import { maxMemoryBytes, maxMemoryReadResultBytes, memoryByteLength } from './limits'
 
 const replacement = async (content: string, before = '') => ({
@@ -128,7 +128,7 @@ describe('memory document tools', () => {
   })
 
   it('returns the full save refusal to Pi and accepts a smaller retry at the original revision', async () => {
-    const before = 'Prefers tea.'
+    const before = 'Café café. Tea or milk, sugar on request. Bring glass mugs.'
     await saveMemoryDocument(database.db, before, { expectedContent: '' })
     const toolset = tools()
     const snapshot = { content: before, revision: await getMemoryRevision(before) }
@@ -140,9 +140,26 @@ describe('memory document tools', () => {
       await expect(saveText(oversized)).rejects.toEqual(new Error(memorySaveRefusal))
       expect(await toolset.read_memory.execute!({}, options)).toEqual(snapshot)
     }
-    const shorter = 'Prefers tea and coffee.'
+    for (const destructive of ['Tea.', '']) {
+      await expect(saveText(destructive)).rejects.toEqual(new Error(memoryRewriteRefusal))
+      expect(await toolset.read_memory.execute!({}, options)).toEqual(snapshot)
+    }
+    const shorter = 'CAFE\u0301. Tea.'
     await saveText(shorter)
     expect(await getMemoryDocument(database.db)).toEqual({ content: shorter })
+  })
+
+  it('checks the stored revision before comparing a retry and accepts a compact rewrite of the latest text', async () => {
+    const toolset = tools()
+    const before = 'Give directions in miles.'
+    await saveMemoryDocument(database.db, before, { expectedContent: '' })
+    const save = async (content: string, source: string) =>
+      toolset.save_memory.execute!(await replacement(content, source), options)
+    await expect(save('x'.repeat(maxMemoryBytes + 1), before)).rejects.toThrow(memorySaveRefusal)
+    const edited = 'Lieblingsstraße: Große Straße.'
+    await saveMemoryDocument(database.db, edited, { expectedContent: before })
+    await expect(save('Directions in miles.', before)).rejects.toThrow('changed while you were editing')
+    await expect(save('GROSSE STRASSE', edited)).resolves.toEqual({ status: 'saved' })
   })
 
   it('rejects reads of documents larger than the raw limit', async () => {

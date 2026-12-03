@@ -16,6 +16,9 @@ Step 1: make room only by removing repetition (a fact stated more than once) and
 Step 2: if step 1 frees at least as much room as the new detail takes, rewrite the complete document with the new detail included. ${memoryRewriteRules} Then call save_memory again with the same expectedRevision. If that save succeeds, tell the user that memory was compacted.
 STOP: if step 1 does not free enough room, or if the shortened save is refused again, do not call save_memory again. Tell the user that memory is full and nothing was saved. Do not say you saved it or will remember it, even for this chat. Point to both Compact and the editor in Settings > Memory.`
 
+export const memoryRewriteRefusal =
+  'Nothing was saved because the rewrite would discard almost all of the existing memory. Do not call save_memory again. Tell the user that memory is full and nothing was saved. Point to both Compact and the editor in Settings > Memory.'
+
 /** Disclose only the recall capabilities available to this request. */
 export const buildMemoryInstructions = (
   toolNames: readonly string[],

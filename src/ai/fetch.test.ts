@@ -8,7 +8,7 @@ import { updateSettings } from '@/dal/settings'
 import { memoryProviderForUrl } from '@/memory/selection'
 import { saveMemoryDocument } from '@/dal/memories'
 import { memoryMcpProviders } from '@/memory/providers'
-import { memorySaveRefusal } from '@/memory/instructions'
+import { memoryRewriteRefusal, memorySaveRefusal } from '@/memory/instructions'
 import { maxMemoryBytes } from '@/memory/limits'
 import { getMemoryRevision } from '@/memory/revision'
 import { chatThreadsTable, mcpServersTable, projectsTable } from '@/db/tables'
@@ -1396,19 +1396,22 @@ describe('prepareAiRequestConfig — web search availability', () => {
     await updateModel(getDb(), modelId, { provider: 'custom', url: 'https://model.test/v1' })
     await updateSettings(getDb(), { memory_enabled: true })
     await getDb().insert(chatThreadsTable).values({ id: 'current' })
-    const args = { content, expectedRevision: await getMemoryRevision('') }
-    const toolCall = {
+    const before = 'Prefers jasmine tea.'
+    await saveMemoryDocument(getDb(), before, { expectedContent: '' })
+    const expectedRevision = await getMemoryRevision(before)
+    const toolCall = (id: string, replacement: string) => ({
       index: 0,
-      id: 'save',
+      id,
       type: 'function',
-      function: { name: 'save_memory', arguments: JSON.stringify(args) },
-    }
+      function: { name: 'save_memory', arguments: JSON.stringify({ content: replacement, expectedRevision }) },
+    })
+    const calls = [toolCall('save', content), toolCall('retry', 'Likes coffee.')]
     const requests: { messages: { role: string; content: string; tool_call_id?: string }[] }[] = []
     const transport = async (_input: RequestInfo | URL, init?: RequestInit) => {
       requests.push(JSON.parse(String(init?.body)))
-      const first = requests.length === 1
-      const delta = first ? { tool_calls: [toolCall] } : { content: 'Memory was not changed.' }
-      const chunk = { choices: [{ index: 0, delta, finish_reason: first ? 'tool_calls' : 'stop' }] }
+      const call = calls[requests.length - 1]
+      const delta = call ? { tool_calls: [call] } : { content: 'Memory was not changed.' }
+      const chunk = { choices: [{ index: 0, delta, finish_reason: call ? 'tool_calls' : 'stop' }] }
       return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
         headers: { 'content-type': 'text/event-stream' },
       })
@@ -1429,6 +1432,7 @@ describe('prepareAiRequestConfig — web search availability', () => {
     await getClock().runAllAsync()
     await finished
     expect(requests[1]?.messages).toContainEqual({ role: 'tool', tool_call_id: 'save', content: memorySaveRefusal })
+    expect(requests[2]?.messages).toContainEqual({ role: 'tool', tool_call_id: 'retry', content: memoryRewriteRefusal })
   })
 
   it.each(memoryMcpProviders)('exposes only the selected $name connection, never both stores', async (selected) => {

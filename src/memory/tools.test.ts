@@ -14,7 +14,7 @@ import { toPiAgentTools } from '@shared/agent-core/mcp-tools'
 import { createMemoryTools } from './tools'
 import { getMemoryRevision } from './revision'
 import { memoryRewriteRefusal, memorySaveRefusal } from './instructions'
-import { maxMemoryBytes, maxMemoryReadResultBytes, memoryByteLength } from './limits'
+import { maxMemoryBytes, maxMemoryReadResultBytes, memoryByteLength, memoryRewriteRetention } from './limits'
 
 const replacement = async (content: string, before = '') => ({
   content,
@@ -25,6 +25,15 @@ describe('memory document tools', () => {
   let database: BunSQLiteDatabase
   const options = { toolCallId: 'test', messages: [] }
   const tools = (currentThreadId = 'public') => createMemoryTools({ db: database.db, currentThreadId })
+
+  const retryAfterSizeRefusal = async (before: string) => {
+    await saveMemoryDocument(database.db, before, { expectedContent: '' })
+    const toolset = tools()
+    const expectedRevision = await getMemoryRevision(before)
+    const save = (content: string) => toolset.save_memory.execute!({ content, expectedRevision }, options)
+    await expect(save('x'.repeat(maxMemoryBytes + 1))).rejects.toThrow(memorySaveRefusal)
+    return save
+  }
 
   beforeEach(async () => {
     invalidateIdentityLifetime()
@@ -147,6 +156,40 @@ describe('memory document tools', () => {
     const shorter = 'CAFE\u0301. Tea.'
     await saveText(shorter)
     expect(await getMemoryDocument(database.db)).toEqual({ content: shorter })
+  })
+
+  it.each([
+    ['Japanese', '好きな飲み物は緑茶です。週末は京都に行きます。', '緑茶が好き。週末は京都へ。', '犬と散歩する。'],
+    ['Chinese', '我喜欢喝绿茶，周末常去上海。', '爱喝绿茶，周末去上海。', '学习吉他。'],
+    ['Korean', '거주지는 서울. 직업은 의사.', '거주 서울. 직업 의사.', ''],
+    ['short Korean words', '거주 서울. 직업 의사.', '서울 의사.', ''],
+    ['Hindi vowel marks', 'मेरा नाम राहुल है', 'नाम राहुल', 'चाय पसंद है'],
+    ['a mixed-script label', 'メモ：I use Go at GE in LA.', 'I use Go at GE in LA.', '旅行だけ。'],
+    ['a Chinese name', 'My cat is 小白. We go at 9 or 10 am.', 'Cat Xiaobai. Go at 9 or 10 am.', 'New fact.'],
+    ['a short code', 'AB-12', 'Keep AB-12.', 'AB-99'],
+    ['a code with a shared prefix', 'ABC-123', 'Keep ABC-123.', 'ABC-999'],
+    ['a code with Thai digits', 'ABC-๑๒', 'Keep ABC-๑๒.', 'ABC-๓๔'],
+    ['numbers', '12 3456', '3456', ''],
+    ['only emoji', '🐈🐕', '🐈🐕 Likes tea.', ''],
+  ])('checks guarded rewrites of %s', async (_description, before, compact, destructive) => {
+    const save = await retryAfterSizeRefusal(before)
+    await expect(save(destructive)).rejects.toThrow(memoryRewriteRefusal)
+    expect(await getMemoryDocument(database.db)).toEqual({ content: before })
+    await expect(save(compact)).resolves.toEqual({ status: 'saved' })
+    expect(await getMemoryDocument(database.db)).toEqual({ content: compact })
+  })
+
+  it('rejects a mixed-language rewrite that keeps only the label and short English words', async () => {
+    const note = 'メモ：I do QA at Acme in Boston. Archive the results under QA-'
+    const count = Math.floor(maxMemoryBytes / memoryByteLength(`${note}000\n`))
+    const before = Array.from({ length: count }, (_, index) => note + String(index).padStart(3, '0')).join('\n')
+    const save = await retryAfterSizeRefusal(before)
+    await expect(save('メモ：I am.')).rejects.toThrow(memoryRewriteRefusal)
+    expect(await getMemoryDocument(database.db)).toEqual({ content: before })
+  })
+
+  it('compares whole Chinese runs when the browser lacks a word segmenter', () => {
+    expect(memoryRewriteRetention('我喜欢喝绿茶，周末常去上海。', '爱喝绿茶，周末去上海。', () => null)).toBe(0)
   })
 
   it('checks the stored revision before comparing a retry and accepts a compact rewrite of the latest text', async () => {

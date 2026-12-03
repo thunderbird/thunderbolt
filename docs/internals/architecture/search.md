@@ -106,7 +106,7 @@ search with no TypeScript error and often no runtime error. Upgrade checklist:
 ### How a term is routed
 
 FTS5 ships no word-segmenting tokenizer, so `planSearchQuery`
-([`src/search/query-plan.ts:109`](../../../src/search/query-plan.ts#L109)) splits input across two
+([`src/search/query-plan.ts`](../../../src/search/query-plan.ts)) splits input across two
 strategies:
 
 | Term script                                          | Strategy                                                     |

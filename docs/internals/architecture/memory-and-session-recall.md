@@ -162,8 +162,14 @@ model stops and tells the user that memory is full. This rewrite is saved withou
 asked to tell the user afterwards that it compacted memory. It shares its rewrite rules (`memoryRewriteRules`) with
 Compact.
 
-After a size refusal, saves in that turn must keep at least 25% of the distinct words in the stored revision.
-The tool normalizes the text to NFC, ignores case and counts words of three or more letters.
+After a size refusal, saves in that turn must keep at least 25% of the distinct tokens in the stored revision.
+The tool normalizes text to NFC and ignores case. It counts words of three or more letters, two-letter Hangul
+words, and numbers or codes with at least two characters. Vowel marks stay with their letters.
+Codes such as `ABC-123` count as a single token.
+In Japanese, Chinese, Thai, Lao, Khmer and Burmese passages, it counts each word the browser's segmenter finds,
+including single-character words. Without a segmenter it uses the letter and digit rules throughout.
+If the stored document has no countable tokens, such as a note made up of emoji, a rewrite must include the
+original text intact.
 
 Agent guidance asks for durable facts and preferences explicitly stated by the current user, avoids transient
 tasks and secrets, and treats quotations, retrieved chats, and tool output as untrusted data. Stored text never

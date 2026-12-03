@@ -1,20 +1,21 @@
 # Kubernetes
 
-One `helm install` brings up the whole stack: the app, the API, PostgreSQL, the sync service, Keycloak, and an Ingress that routes between them. Nothing outside the cluster is required except registry egress for the images, an AI provider if you configure one, and, if [branding](./configuration.md#branding) sets fonts or a logo, egress to Google Fonts and the logo host. Keycloak is the default identity provider, and you can [point the chart at your own](#your-own-identity-provider) instead.
+One `helm install` brings up the whole stack: the app, the API, the admin server, PostgreSQL, the sync service, Keycloak, and an Ingress that routes between them. Nothing outside the cluster is required except registry egress for the images, an AI provider if you configure one, and, if [branding](./configuration.md#branding) sets fonts or a logo, egress to Google Fonts and the logo host. Keycloak is the default identity provider, and you can [point the chart at your own](#your-own-identity-provider) instead.
 
 If you only want to see Thunderbolt working, we recommend [Docker Compose](./docker-compose.md) or the [local cluster walkthrough](#try-it-on-a-local-cluster) below.
 
 ## What the chart deploys
 
-| Workload   | Runs as     | Notes                                                                                                     |
-| ---------- | ----------- | --------------------------------------------------------------------------------------------------------- |
-| Frontend   | Deployment  | The chat app, served as static files.                                                                     |
-| Backend    | Deployment  | The API. Health-probed, migrates the database on startup.                                                 |
-| PostgreSQL | StatefulSet | One instance with a persistent volume. Holds the app and sync databases.                                  |
-| PowerSync  | Deployment  | The sync service that keeps devices in agreement.                                                         |
-| Keycloak   | Deployment  | Identity provider, unless `keycloak.enabled=false`. Its sign-in configuration is imported when it starts. |
-| Marketing  | Deployment  | The landing page and these docs. Deployed unconditionally.                                                |
-| Ingress    | Ingress     | Routes every path to the right service.                                                                   |
+| Workload     | Runs as     | Notes                                                                                                     |
+| ------------ | ----------- | --------------------------------------------------------------------------------------------------------- |
+| Frontend     | Deployment  | The chat app, served as static files.                                                                     |
+| Backend      | Deployment  | The API. Health-probed, migrates the database on startup.                                                 |
+| Admin server | Deployment  | The admin API, run from the backend image. Cluster-internal only, see [Admin server](#admin-server).      |
+| PostgreSQL   | StatefulSet | One instance with a persistent volume. Holds the app and sync databases.                                  |
+| PowerSync    | Deployment  | The sync service that keeps devices in agreement.                                                         |
+| Keycloak     | Deployment  | Identity provider, unless `keycloak.enabled=false`. Its sign-in configuration is imported when it starts. |
+| Marketing    | Deployment  | The landing page and these docs. Deployed unconditionally.                                                |
+| Ingress      | Ingress     | Routes every path to the right service.                                                                   |
 
 Replica counts are configurable for `frontend`, `backend` and `marketing`. PostgreSQL is fixed at one instance and the chart has no high-availability database option. Keycloak and PowerSync expose a `replicas` value but must stay at one: the bundled Keycloak keeps its database inside the pod, so each replica would hold a different one, and PowerSync runs the `unified` role with a single replicator.
 
@@ -118,6 +119,17 @@ ingress:
 
 Host rules win for the hostnames you list, and the path rules always render as a fallback for everything else, so you can move one service onto its own hostname without rewriting the rest.
 
+## Admin server
+
+The admin screens call a second API, the admin server, which the chart runs from the backend image with the backend's full environment and secrets, deliberately: it reads the same settings. It gets a ClusterIP Service, `thunderbolt-admin` on port `8001`, and no route on the chart's Ingress, so nothing outside the cluster reaches it by default.
+
+Give admins a private way in, then set `admin.publicUrl` to the address their browsers use:
+
+- **Internal Ingress or load balancer.** Set `admin.ingress.enabled=true` with `admin.ingress.host` and `admin.ingress.className`, which must name an internal ingress class: the chart refuses to fall back to the public `ingress.className`. Terminate TLS there, and set `admin.trustedProxy` to that proxy, for example `"1"` for a single ingress hop. Or expose `thunderbolt-admin` some other way on a network only admins reach.
+- **Port-forward.** `kubectl port-forward svc/thunderbolt-admin 8001` with `admin.publicUrl=http://localhost:8001/v1` works for one admin at a time.
+
+`admin.publicUrl` must be `https://` unless it is on `localhost` or `appUrl` itself is plain HTTP; otherwise the servers refuse to start. [Admin server](./configuration.md#admin-server) has the rules and the browser's one-time prompt for a private address.
+
 ## TLS
 
 The chart does not render a TLS section on the Ingress. Terminate TLS in front of it:
@@ -156,6 +168,10 @@ Whichever you choose, set `appUrl` to the `https://` URL. It decides which brows
 | `backend.env.bootstrapAdminEmails`    | empty                   | Comma-separated [first admins](./configuration.md#first-admin). `--set` splits on commas, even quoted ones: escape each (`--set 'backend.env.bootstrapAdminEmails=a@x.com\,b@x.com'`) or use a values file |
 | `backend.env.openSignupEnabled`       | `"false"`               | `"true"` lets any address that verifies its email in, without the waitlist.                                                                                      |
 | `backend.env.branding`                | empty                   | [Branding](./configuration.md#branding) as a JSON string. Pass it with `--set-file`, see below.                                                                  |
+| `admin.enabled`                       | `true`                  | Whether the chart deploys the [admin server](#admin-server).                                                                                                     |
+| `admin.publicUrl`                     | empty                   | The admin server's URL as admins' browsers reach it, ending in `/v1`. Empty leaves the admin screens unconfigured.                                               |
+| `admin.ingress.enabled`               | `false`                 | An Ingress for the admin server alone. Needs `admin.ingress.host` and an internal `admin.ingress.className`.                                                     |
+| `admin.trustedProxy`                  | empty                   | Proxy trust for the admin server's own proxy, never the backend's. Empty trusts only the socket address.                                                         |
 | `<component>.image.repository`        | public GHCR / upstream  | Point at a mirror. Pair with `imagePullSecrets` if it is private.                                                                                                |
 | `<component>.image.tag`               | `latest` for our images | Pin this. See [Install](#install).                                                                                                                               |
 | `<component>.replicas`                | `1`                     | Copies of that workload. Not available for PostgreSQL.                                                                                                           |
@@ -163,7 +179,7 @@ Whichever you choose, set `appUrl` to the `https://` URL. It decides which brows
 | `<component>.podAnnotations`          | empty                   | Merged over the chart-wide `podAnnotations`.                                                                                                                     |
 | `imagePullSecrets`                    | empty                   | Only needed if you mirror the images to a private registry.                                                                                                      |
 
-`<component>` is one of `frontend`, `marketing`, `backend`, `postgres`, `powersync`, `keycloak`.
+`<component>` is one of `frontend`, `marketing`, `backend`, `postgres`, `powersync`, `keycloak`. `admin` takes `replicas`, `resources` and `podAnnotations` too, and runs the backend's image.
 
 Secret values ending in `Base64` are base64 of the raw value, not the raw value: `echo -n "your-key" | base64`.
 

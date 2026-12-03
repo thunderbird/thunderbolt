@@ -16,7 +16,7 @@ Thunderbolt is an open-source, cross-platform AI client that can be deployed on-
 make doctor    # verify your tools — prints exact install commands for anything missing
 make setup     # install frontend + backend dependencies, wire up agent symlinks
 make up        # start Postgres + PowerSync in Docker
-make run       # start the backend (:8000) and frontend (:1420)
+make run       # start the backend (:8000, admin server :8001) and frontend (:1420)
 ```
 
 For self-hosting with Docker Compose, Kubernetes, or Pulumi on AWS, see [`docs/self-hosting/`](./docs/self-hosting/README.md). For full dev-environment details, see [`docs/internals/development/quick-start.md`](docs/internals/development/quick-start.md).

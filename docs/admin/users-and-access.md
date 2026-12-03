@@ -197,14 +197,18 @@ shows it; **Edit**, in its ⋯ menu or a row's right-click menu, opens a form wh
 | Sign In            | One list of identity provider connections and domains. Add and edit SSO connections, add SCIM and issue or revoke its tokens, see a connection's provider groups, see rejected SCIM requests, retire a connection; add a domain, verify it with a DNS record, claim it for a connection, turn on domain enrollment |
 | Audit Log          | Read and filter the organization's audit events                                                   |
 
-Every screen calls the admin API under `/v1/admin`, which is also the way to script any of it. The
-endpoints are listed in [Provisioning](../self-hosting/provisioning.md) and
-[Identity and access](../internals/architecture/identity-and-access.md#admin-api).
+Every screen calls the admin API under `/v1/admin` on the
+[admin server](../self-hosting/configuration.md#admin-server), which is also the way to script any of
+it, with an admin API key. The endpoints are listed in [Provisioning](../self-hosting/provisioning.md)
+and [Identity and access](../internals/architecture/identity-and-access.md#admin-api).
 
 ## Programmatic access
 
 Users can mint personal access tokens for scripts and the command-line client. A token authenticates
-as its owner and carries that person's full access; there are no scopes.
+as its owner on the public API and carries that person's full access there; there are no scopes. It
+never reaches the admin API, not even an admin's: automation that administers the organization uses
+an admin API key, which only the admin server issues and accepts (see
+[Admin server](../self-hosting/configuration.md#admin-server)).
 
 | Property                 | Value                                                        |
 | ------------------------ | ------------------------------------------------------------ |
@@ -228,6 +232,6 @@ already have a real account.
 - **No bulk invite or import**, and no directory sync.
 - **No central model policy:** a user can add their own model provider and key inside the app, so the
   providers you configure on the API are a default, not a restriction.
-- **No view into another user's tokens, devices, or conversations:** nothing in the product exposes
-  them, and with end-to-end encryption turned on the server cannot read message content or chat titles
+- **No view into another user's personal tokens, devices, or conversations:** nothing in the product
+  exposes them (admins can list the organization's admin API keys, never their secret), and with end-to-end encryption turned on the server cannot read message content or chat titles
   at all.

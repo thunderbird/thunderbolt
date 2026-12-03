@@ -5,6 +5,7 @@
 import { Trans, useLingui } from '@lingui/react/macro'
 import { useState } from 'react'
 import { Globe, KeyRound, Plus } from 'lucide-react'
+import { IdentityProviderIcon } from '@/components/identity-provider-icon'
 import { IconTile } from '@/components/settings/icon-tile'
 import { SettingsNoResults } from '@/components/settings/settings-empty-state'
 import { SettingsSectionLabel, SettingsSelectableRow } from '@/components/settings/settings-list'
@@ -73,7 +74,7 @@ const ConnectionCard = ({
       subtitle={parts.join(' · ')}
       leading={
         <IconTile>
-          <KeyRound className="size-5 text-muted-foreground" />
+          <IdentityProviderIcon vendor={connection.sso?.vendor} />
         </IconTile>
       }
       trailingIcon={badge && <StatusBadge tone={badge.tone}>{i18n._(badge.label)}</StatusBadge>}

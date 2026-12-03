@@ -4,6 +4,7 @@
 
 import { Trans } from '@lingui/react/macro'
 import { authButtonClass } from '@/components/auth-screen'
+import { IdentityProviderIcon } from '@/components/identity-provider-icon'
 import { Button } from '@/components/ui/button'
 import { SsoSignInLayout } from './sso-sign-in-layout'
 import type { SsoConnectionOption } from './use-sso-sign-in-state'
@@ -27,6 +28,7 @@ export const SsoConnectionList = ({ connections, onChoose, onUseEmailCode }: Sso
         onClick={() => onChoose(connection.providerId)}
         className={authButtonClass}
       >
+        <IdentityProviderIcon vendor={connection.vendor} />
         {connection.name}
       </Button>
     ))}

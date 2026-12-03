@@ -14,9 +14,13 @@ import { SsoCallbackError, startSsoFlowLoopback } from '@/lib/sso-loopback'
 import { ssoEmailCodePath } from '@/lib/sso-paths'
 import { isSafeUrl, normalizeBackendUrl } from '@/lib/url-utils'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
+import type { IdentityProviderVendor } from '@shared/identity-provider-vendor'
 
-/** A connection the login screen can offer, as `POST /v1/sso/discover` returns it. */
-export type SsoConnectionOption = { providerId: string; name: string }
+/**
+ * A connection the login screen can offer, as `POST /v1/sso/discover` returns it. Servers from before
+ * vendor detection send no `vendor`, which reads as an unknown one.
+ */
+export type SsoConnectionOption = { providerId: string; name: string; vendor?: IdentityProviderVendor | null }
 
 /** The provider servers from before SSO connections expose, under the same id. */
 const legacyProviderId = 'sso'
@@ -167,6 +171,7 @@ export const useSsoSignInState = () => {
   /** Continue with what discovery offered: the only connection, or a choice. */
   const offer = (connections: SsoConnectionOption[], signal: AbortSignal, onSeveral: () => void) => {
     if (connections.length === 0) {
+      console.error('SSO sign-in failed: discovery found no connection')
       dispatch({ type: 'fail' })
       return
     }

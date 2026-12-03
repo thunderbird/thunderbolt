@@ -17,6 +17,7 @@ import * as authToken from '@/lib/auth-token'
 import * as loopback from '@/lib/sso-loopback'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import SsoRedirect from './sso-redirect'
+import type { SsoConnectionOption } from './use-sso-sign-in-state'
 
 const originalCloudUrl = useLocalSettingsStore.getState().cloudUrl
 const originalFetch = globalThis.fetch
@@ -276,8 +277,9 @@ describe('SsoRedirect', () => {
   })
 
   describe('with several connections', () => {
-    const connections = [
-      { providerId: 'entra', name: 'Entra ID' },
+    // A server from before vendor detection sends none, as Keycloak's here.
+    const connections: SsoConnectionOption[] = [
+      { providerId: 'entra', name: 'Entra ID', vendor: 'entra' },
       { providerId: 'keycloak', name: 'Keycloak' },
     ]
 
@@ -346,6 +348,20 @@ describe('SsoRedirect', () => {
       expect(signIns).toEqual([expect.objectContaining({ providerId: 'keycloak' })])
     })
 
+    it('shows the retry screen, and logs it, when discovery finds no connection for the email', async () => {
+      const { signIns } = mockServer((email) => (email ? [] : connections))
+      const consoleError = spyOn(console, 'error').mockImplementation(() => {})
+      const view = renderSignIn()
+      await flush()
+
+      await submitEmail(view, 'nobody@unknown.test')
+
+      expect(view.getByText('Try again')).toBeTruthy()
+      expect(signIns).toEqual([])
+      expect(consoleError).toHaveBeenCalledWith('SSO sign-in failed: discovery found no connection')
+      consoleError.mockRestore()
+    })
+
     it("offers one button per connection when the domain doesn't decide", async () => {
       const { signIns } = mockServer(() => connections)
       const view = renderSignIn()
@@ -353,7 +369,11 @@ describe('SsoRedirect', () => {
 
       await submitEmail(view, 'contractor@gmail.test')
       expect(signIns).toEqual([])
-      fireEvent.click(view.getByRole('button', { name: 'Entra ID' }))
+      // Each logo is decorative, so the button is named by the connection alone.
+      const entra = view.getByRole('button', { name: 'Entra ID' })
+      expect(entra.querySelector('svg')).not.toHaveClass('lucide-key-round')
+      expect(view.getByRole('button', { name: 'Keycloak' }).querySelector('svg')).toHaveClass('lucide-key-round')
+      fireEvent.click(entra)
       await flush()
 
       expect(signIns).toEqual([expect.objectContaining({ providerId: 'entra' })])

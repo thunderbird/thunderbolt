@@ -84,6 +84,12 @@ export type AdminErrorCode =
   // Audit log
   | 'AUDIT_EVENT_NOT_FOUND'
 
+/**
+ * `POST /v1/admin-pass` on the public server: the admin pass, its expiry, and its lifetime in
+ * seconds, by which a client reckons the expiry on its own clock.
+ */
+export type AdminPassResponse = { pass: string; expiresAt: Timestamp; expiresIn: number }
+
 /** An error answer. `field` names the offending field on the SSO lock and immutable-field errors. */
 export type AdminErrorBody = { code: string; message?: string; field?: string }
 

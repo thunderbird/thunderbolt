@@ -75,7 +75,10 @@ describe('useMemberFormState', () => {
     await flush()
 
     act(() => result.current.setIsAdmin(false))
-    act(() => result.current.setGroupIds([]))
+    for (const groupId of ['g1', 'g2']) {
+      act(() => result.current.removeGroup(groupId))
+      act(() => result.current.confirmRemoval())
+    }
     act(() => result.current.save.mutate())
     await flush()
 
@@ -91,7 +94,8 @@ describe('useMemberFormState', () => {
     const { result } = renderForm(self)
     await flush()
 
-    act(() => result.current.setGroupIds([]))
+    act(() => result.current.removeGroup('g1'))
+    act(() => result.current.confirmRemoval())
     expect(result.current.isSelfDemoting).toBe(false)
     act(() => result.current.setIsAdmin(false))
     expect(result.current.isSelfDemoting).toBe(true)
@@ -101,9 +105,7 @@ describe('useMemberFormState', () => {
     const { result } = renderForm(makeMember({ groups: [ops] }))
     await flush()
 
-    act(() => {
-      expect(result.current.removeGroup('g1')).toBe(true)
-    })
+    act(() => result.current.removeGroup('g1'))
     expect(result.current.pendingRemoval).toEqual({ person: 'Ada Lovelace', group: 'Ops' })
     expect(result.current.draft.groupIds).toEqual(['g1'])
 
@@ -123,10 +125,8 @@ describe('useMemberFormState', () => {
     const { result } = renderForm(makeMember({ groups: [ops] }))
     await flush()
 
-    act(() => result.current.setGroupIds(['g1', 'g2']))
-    act(() => {
-      expect(result.current.removeGroup('g2')).toBe(false)
-    })
+    act(() => result.current.addGroup('g2'))
+    act(() => result.current.removeGroup('g2'))
 
     expect(result.current.pendingRemoval).toBeNull()
     expect(result.current.draft.groupIds).toEqual(['g1'])
@@ -143,11 +143,10 @@ describe('useMemberFormState', () => {
     await flush()
 
     // Ops is kept off, Design is still on: the edit's baseline holds both.
-    act(() => result.current.setGroupIds(['g2']))
+    act(() => result.current.removeGroup('g1'))
+    act(() => result.current.confirmRemoval())
     rerender({ member: makeMember({ groups: [ops] }) })
-    act(() => {
-      expect(result.current.removeGroup('g2')).toBe(true)
-    })
+    act(() => result.current.removeGroup('g2'))
     expect(result.current.pendingRemoval).toEqual({ person: 'Ada Lovelace', group: 'Design' })
   })
 
@@ -159,9 +158,7 @@ describe('useMemberFormState', () => {
     )
     await flush()
 
-    act(() => {
-      result.current.removeGroup('g1')
-    })
+    act(() => result.current.removeGroup('g1'))
     expect(result.current.pendingRemoval).not.toBeNull()
     rerender({ member: makeMember() })
 

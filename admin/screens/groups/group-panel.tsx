@@ -15,7 +15,9 @@ export const GroupPanel = ({ page }: GroupPanelProps) => {
   const groupId = page.selectedId === 'new' ? null : page.selectedId
   const panel = useGroupPanelState(groupId)
 
-  if (page.isEditing) {
+  const source = panel.group.data?.source
+  // A synced group has no form, even from a link that asks to edit it.
+  if (page.isEditing && source?.kind !== 'scim') {
     return (
       <GroupFormPanel
         panel={panel}
@@ -25,5 +27,11 @@ export const GroupPanel = ({ page }: GroupPanelProps) => {
       />
     )
   }
-  return <GroupViewPanel panel={panel} actions={groupId ? groupActions(page, groupId) : []} onClose={page.close} />
+  return (
+    <GroupViewPanel
+      panel={panel}
+      actions={groupId && source ? groupActions(page, groupId, source) : []}
+      onClose={page.close}
+    />
+  )
 }

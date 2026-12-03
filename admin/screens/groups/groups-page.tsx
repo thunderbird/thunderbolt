@@ -16,6 +16,7 @@ import { ResourcePageDialogs } from '../../components/resource-page-dialogs'
 import { InlineError } from '../../components/inline-error'
 import { itemContextMenuItems } from '../../components/item-actions'
 import { groupActions } from './group-actions'
+import { GroupSourceBadge } from './group-source-badge'
 import { GroupPanel } from './group-panel'
 import { useGroupsPageState } from './use-groups-page-state'
 
@@ -49,9 +50,10 @@ export const GroupsPage = () => {
                   ariaLabel={t`Open ${group.name}`}
                   isSelected={selectedId === group.id && !page.isEditing}
                   onSelect={() => page.requestSelect(group.id)}
-                  contextMenuItems={itemContextMenuItems(groupActions(page, group.id))}
+                  contextMenuItems={itemContextMenuItems(groupActions(page, group.id, group.source))}
                   title={group.name}
                   subtitle={<Plural value={group.memberCount} one="# member" other="# members" />}
+                  trailingIcon={<GroupSourceBadge source={group.source} />}
                 />
               </li>
             ))}

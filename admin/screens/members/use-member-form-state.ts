@@ -68,10 +68,13 @@ export const useMemberFormState = (
   const api = useAdminApi()
   const queryClient = useQueryClient()
   const mounted = useIsMounted()
+  // Only the org's own groups are edited here: a synced group's members are its IdP's to change.
+  const localGroups = member.groups.filter((group) => group.source.kind === 'local')
+  const syncedGroups = member.groups.filter((group) => group.source.kind === 'scim')
   const saved: MemberDraft = {
     name: member.name,
     isAdmin: isAdmin(member),
-    groupIds: member.groups.map((group) => group.id),
+    groupIds: localGroups.map((group) => group.id),
   }
   const [state, dispatch] = useReducer(memberFormReducer, undefined, () => ({
     draft: saved,
@@ -90,7 +93,7 @@ export const useMemberFormState = (
 
   /** Every local group, following the cursor to the last page. */
   const fetchAllGroups = async (cursor?: string): Promise<AdminGroup[]> => {
-    const page = await api.groups.list({ cursor, limit: adminPageMaxSize })
+    const page = await api.groups.list({ source: 'local', cursor, limit: adminPageMaxSize })
     return page.nextCursor ? [...page.items, ...(await fetchAllGroups(page.nextCursor))] : page.items
   }
   const groups = useQuery({
@@ -169,17 +172,21 @@ export const useMemberFormState = (
     },
   })
 
-  // The member's own groups too, so their chips show before the groups load.
+  // The member's own groups too, so their rows show before the groups load.
   const groupOptions = [
-    ...member.groups,
-    ...(groups.data ?? []).filter((group) => !member.groups.some((own) => own.id === group.id)),
-  ].map((group) => ({ id: group.id, label: group.name }))
+    ...localGroups,
+    ...(groups.data ?? []).filter((group) => !localGroups.some((own) => own.id === group.id)),
+  ]
   const pendingGroup = groupOptions.find((group) => group.id === state.pendingRemoval)
   return {
     draft,
     isNameIdpManaged: isNameIdpManaged(member),
-    groupOptions,
+    /** The local groups the member isn't in, for the picker. */
+    groupCandidates: groupOptions.filter((group) => !draft.groupIds.includes(group.id)),
+    /** The member's groups as they will be once saved: the local ones in the draft, then the synced ones. */
+    listedGroups: [...draft.groupIds.flatMap((id) => groupOptions.filter((group) => group.id === id)), ...syncedGroups],
     groupsError: groups.error,
+    isLoadingGroups: groups.isLoading,
     // A member can have no name; only a rename has to give one.
     canSave: isDirty && (!nameChanged || name !== '') && !save.isPending,
     /** Whether saving revokes the signed-in admin's own grant, so the form confirms first. */
@@ -187,22 +194,20 @@ export const useMemberFormState = (
     save,
     setName: (value: string) => update({ name: value }, { name: true }),
     setIsAdmin: (value: boolean) => update({ isAdmin: value }, { isAdmin: true }),
-    setGroupIds,
+    addGroup: (groupId: string) => setGroupIds([...draft.groupIds, groupId]),
     /**
-     * Take a group picked in this edit off at once, and say false. A group the member was in when the
-     * edit started only comes off once the admin confirms it; that says true. Either way the change
-     * applies on Save.
+     * Take a group picked in this edit off at once. A group the member was in when the edit started
+     * only comes off once the admin confirms it. Either way the change applies on Save.
      */
-    removeGroup: (groupId: string): boolean => {
+    removeGroup: (groupId: string) => {
       if (baseline.includes(groupId)) {
         dispatch({ type: 'removalRequested', groupId })
-        return true
+        return
       }
       setGroupIds(draft.groupIds.filter((id) => id !== groupId))
-      return false
     },
     /** The removal waiting for a confirm: who leaves which group. */
-    pendingRemoval: pendingGroup ? { person: member.name || member.email, group: pendingGroup.label } : null,
+    pendingRemoval: pendingGroup ? { person: member.name || member.email, group: pendingGroup.name } : null,
     confirmRemoval: () => apply({ type: 'removalConfirmed', baseline }),
     cancelRemoval: () => dispatch({ type: 'removalCancelled' }),
   }

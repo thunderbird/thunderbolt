@@ -8,7 +8,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test'
 import { createAdminTestHarness, flush } from '../../test-utils'
 import type { FakeRequest } from '../../test-utils'
-import { groupBackend, ops } from './group-fixtures'
+import { ada, engineering, groupBackend, ops } from './group-fixtures'
 import { GroupsPage } from './groups-page'
 
 const openOps = async () => {
@@ -86,13 +86,13 @@ describe('GroupsPage', () => {
     expect(screen.getByLabelText('Name')).toBeInTheDocument()
   })
 
-  it('opens a group read-only, with its members', async () => {
+  it('opens a group read-only, with its members linked to their panels', async () => {
     const harness = createAdminTestHarness(groupBackend())
     render(<GroupsPage />, { wrapper: harness.wrapper })
     await flush()
     await openOps()
 
-    expect(screen.getByText('Ada Lovelace')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Ada Lovelace' })).toHaveAttribute('href', '/admin/members')
     expect(screen.getByRole('heading', { name: 'Ops' })).toBeInTheDocument()
     const members = harness.requests.find((request) => request.path === 'admin/groups/g1/members')
     expect(members?.search.get('limit')).toBe('50')
@@ -276,5 +276,54 @@ describe('GroupsPage', () => {
     await flush()
 
     expect(harness.requests.find((request) => request.method === 'DELETE')?.path).toBe('admin/groups/g1')
+  })
+
+  /** The groups backend, also serving the synced group `engineering` with Ada in it. */
+  const withSyncedGroup = () => {
+    const respond = groupBackend()
+    return (request: FakeRequest) => {
+      if (request.method === 'GET' && request.path === 'admin/groups') {
+        return { body: { items: [engineering, ops], nextCursor: null } }
+      }
+      if (request.path === 'admin/groups/scim-g1') {
+        return { body: engineering }
+      }
+      if (request.path === 'admin/groups/scim-g1/members') {
+        return { body: { items: [ada], nextCursor: null } }
+      }
+      return respond(request)
+    }
+  }
+
+  it('lists a synced group beside local ones, badged with its connection, with no actions', async () => {
+    const harness = createAdminTestHarness(withSyncedGroup())
+    render(<GroupsPage />, { wrapper: harness.wrapper })
+    await flush()
+
+    const row = screen.getByRole('button', { name: 'Open Engineering' })
+    expect(within(row).getByText('Northwind')).toBeInTheDocument()
+    expect(within(screen.getByRole('button', { name: 'Open Ops' })).queryByText('Northwind')).toBeNull()
+
+    fireEvent.contextMenu(row)
+    await flush()
+    expect(screen.queryByRole('menuitem', { name: 'Edit' })).toBeNull()
+
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Open Ops' }))
+    expect(await screen.findByRole('menuitem', { name: 'Edit' })).toBeInTheDocument()
+  })
+
+  it('opens a synced group read-only, naming the IdP that manages it', async () => {
+    const harness = createAdminTestHarness(withSyncedGroup())
+    render(<GroupsPage />, { wrapper: harness.wrapper })
+    await flush()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Engineering' }))
+    await flush()
+
+    expect(screen.getByRole('link', { name: 'Ada Lovelace' })).toHaveAttribute('href', '/admin/members')
+    expect(screen.getAllByText('Northwind').length).toBeGreaterThan(0)
+    expect(screen.getByText('Managed by Northwind')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'More' })).toBeNull()
+    expect(screen.queryByLabelText('Name')).toBeNull()
   })
 })

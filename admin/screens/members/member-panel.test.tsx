@@ -28,6 +28,12 @@ const connection = (status: AdminConnection['status']): AdminConnection => ({
  * A backend holding `member`, answering every change with `changeReply` (the member by default). A
  * successful change's member is what later reads return.
  */
+const synced = {
+  id: 'scim-g1',
+  name: 'Engineering',
+  source: { kind: 'scim' as const, connection: { id: 'conn-1', name: 'Northwind', vendor: 'keycloak' as const } },
+}
+
 const backend = (member: AdminMember, changeReply?: FakeReply, connections = [connection('active')]) => {
   let current = member
   return ({ method, path }: FakeRequest): FakeReply => {
@@ -98,6 +104,20 @@ const changes = (harness: ReturnType<typeof createAdminTestHarness>) =>
 
 const save = async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await flush()
+}
+
+const openGroupPicker = () => {
+  const trigger = screen.getByRole('combobox', { name: 'Add group' })
+  fireEvent.pointerDown(trigger, { button: 0, pointerId: 1 })
+  fireEvent.click(trigger)
+}
+
+const pickGroup = async (name: string) => {
+  openGroupPicker()
+  const option = await screen.findByRole('option', { name })
+  fireEvent.pointerUp(option, { button: 0, pointerId: 1 })
+  fireEvent.click(option)
   await flush()
 }
 
@@ -220,6 +240,7 @@ describe('MemberPanel', () => {
       renderPanel(harness)
       await flush()
 
+      expect(screen.getAllByText('Ada Lovelace').length).toBeGreaterThan(0)
       expect(screen.queryByText(/sign in without your identity provider/)).not.toBeInTheDocument()
       expect(screen.queryByLabelText('Email-code sign-in address')).not.toBeInTheDocument()
     })
@@ -256,6 +277,15 @@ describe('MemberPanel', () => {
       await flush()
 
       expect(screen.getByRole('link', { name: 'Design' })).toHaveAttribute('href', '/admin/groups')
+    })
+
+    it('badges a synced group with the connection it comes from', async () => {
+      const harness = createAdminTestHarness(backend(makeMember({ groups: [synced] })))
+      renderPanel(harness)
+      await flush()
+
+      expect(screen.getByRole('link', { name: 'Engineering' })).toHaveAttribute('href', '/admin/groups')
+      expect(screen.getByText('Northwind')).toBeInTheDocument()
     })
 
     it('offers permanent deletion only without access, and not while the IdP has only suspended them', async () => {
@@ -377,13 +407,45 @@ describe('MemberPanel', () => {
       renderPanel(harness, { isEditing: true })
       await flush()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Choose groups' }))
-      fireEvent.click(await screen.findByText('Design'))
+      await pickGroup('Design')
       await save()
 
       expect(changes(harness)).toMatchObject([
         { method: 'POST', path: 'admin/groups/g2/members', body: { userId: 'user-1' } },
       ])
+    })
+
+    it('lists a picked group below the picker and stops offering it', async () => {
+      const harness = createAdminTestHarness(backend(makeMember()))
+      renderPanel(harness, { isEditing: true })
+      await flush()
+
+      await pickGroup('Design')
+
+      expect(screen.getByRole('button', { name: 'Remove from Design' })).toBeInTheDocument()
+      openGroupPicker()
+      await flush()
+      expect(screen.queryByRole('option', { name: 'Design' })).toBeNull()
+    })
+
+    it('lists synced groups with their connection and no remove button, and never changes them', async () => {
+      const harness = createAdminTestHarness(backend(makeMember({ groups: [synced] })))
+      renderPanel(harness, { isEditing: true })
+      await flush()
+
+      expect(screen.getByText('Engineering')).toBeInTheDocument()
+      expect(screen.getByText('Northwind')).toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: 'Engineering' })).toBeNull()
+      expect(screen.getByRole('button', { name: 'What is this for?' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /Remove.*Engineering/ })).toBeNull()
+
+      await pickGroup('Design')
+      await save()
+
+      expect(changes(harness)).toMatchObject([
+        { method: 'POST', path: 'admin/groups/g2/members', body: { userId: 'user-1' } },
+      ])
+      expect(harness.requests.find((request) => request.path === 'admin/groups')?.search.get('source')).toBe('local')
     })
 
     it('asks before removing the member from a group, then removes them on Save', async () => {
@@ -404,24 +466,6 @@ describe('MemberPanel', () => {
       expect(changes(harness)).toMatchObject([{ method: 'DELETE', path: 'admin/groups/g1/members/user-1' }])
     })
 
-    it('asks before unchecking a group the member is in, closing the picker first', async () => {
-      const harness = createAdminTestHarness(
-        backend(makeMember({ groups: [{ id: 'g1', name: 'Ops', source: localSource }] })),
-      )
-      renderPanel(harness, { isEditing: true })
-      await flush()
-
-      fireEvent.click(screen.getByRole('button', { name: '1 selected' }))
-      fireEvent.click(within(await screen.findByRole('dialog', { name: 'Choose groups' })).getAllByRole('checkbox')[0])
-      await flush()
-
-      expect(screen.queryByRole('dialog', { name: 'Choose groups' })).toBeNull()
-      const confirm = screen.getByRole('alertdialog', { name: 'Remove Ada Lovelace from Ops?' })
-      fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }))
-      await flush()
-      expect(screen.getByRole('button', { name: 'Remove from Ops' })).toBeInTheDocument()
-    })
-
     it('loads every page of groups into the picker', async () => {
       const respond = backend(makeMember())
       const harness = createAdminTestHarness((request) => {
@@ -435,9 +479,9 @@ describe('MemberPanel', () => {
       renderPanel(harness, { isEditing: true })
       await flush()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Choose groups' }))
-      expect(await screen.findByText('Design')).toBeInTheDocument()
-      expect(screen.getByText('Sales')).toBeInTheDocument()
+      openGroupPicker()
+      expect(await screen.findByRole('option', { name: 'Design' })).toBeInTheDocument()
+      expect(screen.getByRole('option', { name: 'Sales' })).toBeInTheDocument()
       // A picker that follows every cursor asks for the largest page.
       const pages = harness.requests.filter((request) => request.path === 'admin/groups')
       expect(pages.map((request) => request.search.get('limit'))).toEqual(['100', '100'])
@@ -453,8 +497,7 @@ describe('MemberPanel', () => {
       renderPanel(harness, { isEditing: true })
       await flush()
 
-      fireEvent.click(screen.getByRole('button', { name: '1 selected' }))
-      fireEvent.click(await screen.findByText('Design'))
+      await pickGroup('Design')
       served = makeMember({ groups: [ops, { id: 'g3', name: 'Sales', source: localSource }] })
       await harness.queryClient.invalidateQueries()
       await flush()
@@ -470,8 +513,7 @@ describe('MemberPanel', () => {
       await flush()
 
       fireEvent.click(screen.getByRole('switch', { name: 'Admin' }))
-      fireEvent.click(screen.getByRole('button', { name: 'Choose groups' }))
-      fireEvent.click(await screen.findByText('Design'))
+      await pickGroup('Design')
       await save()
 
       expect(changes(harness)).toMatchObject([
@@ -497,7 +539,7 @@ describe('MemberPanel', () => {
 
       expect(screen.getByLabelText('Name')).toBeDisabled()
       expect(screen.getByRole('switch', { name: 'Admin' })).toBeDisabled()
-      expect(screen.getByRole('button', { name: 'Choose groups' })).toBeDisabled()
+      expect(screen.getByRole('combobox', { name: 'Add group' })).toBeDisabled()
       held.resolve()
       await flush()
       expect(screen.getByLabelText('Name')).toBeEnabled()
@@ -529,6 +571,22 @@ describe('MemberPanel', () => {
       await save()
 
       expect(screen.getByRole('alert')).toBeInTheDocument()
+    })
+
+    it('says why the last admin cannot step down', async () => {
+      const harness = createAdminTestHarness(
+        backend(makeMember({ roles: [{ role: 'admin', from: 'local' }] }), {
+          status: 409,
+          body: { code: 'LAST_ADMIN' },
+        }),
+      )
+      renderPanel(harness, { isEditing: true })
+      await flush()
+
+      fireEvent.click(screen.getByRole('switch', { name: 'Admin' }))
+      await save()
+
+      expect(screen.getByRole('alert')).toHaveTextContent('This is the last admin. Make someone else an admin first.')
     })
   })
 })

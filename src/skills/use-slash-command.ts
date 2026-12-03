@@ -13,6 +13,7 @@ import {
   hasPendingSigil,
   isPendingSigil,
   pendingSigilForKey,
+  skillBadgeGap,
   commitTypedSkillToken,
 } from './parse-skill-tokens'
 import { buildDisplayNameToSlug, skillDisplayName, skillMatchesQuery, tokenForSkill } from './display'
@@ -254,7 +255,7 @@ export const useSlashCommand = ({
       const after = value.slice(tokenEnd)
       // Add a space only to keep following text from fusing with the token.
       const needsSpace = after.length > 0 && !/^\s/.test(after)
-      const insert = needsSpace ? `${token} ` : token
+      const insert = needsSpace ? `${token}${skillBadgeGap}` : token
       const next = before + insert + after
       const newCursor = slashState.tokenStart + insert.length
       writeEdit(next, newCursor)
@@ -290,14 +291,13 @@ export const useSlashCommand = ({
   /** Route a textarea edit; a pending sigil that can no longer match becomes the typed character. */
   const handleChange = useCallback(
     (typed: string, caret: number) => {
-      const next = enabled ? commitTypedSkillToken(typed, caret, displayNameToSlug) : typed
-      const query = enabled ? pendingQueryAt(next, caret) : null
-      if (hasPendingSigil(next) && (query === null || itemsFor(query).length === 0)) {
-        writeEdit(foldPendingSigils(next), caret)
-        return
-      }
+      const query = enabled ? pendingQueryAt(typed, caret) : null
+      const foldsSigil = hasPendingSigil(typed) && (query === null || itemsFor(query).length === 0)
+      const base = foldsSigil ? foldPendingSigils(typed) : typed
+      // Widen after folding, so a `/slug ` typed through the picker's pending sigil still becomes a chip.
+      const next = enabled ? commitTypedSkillToken(base, caret, displayNameToSlug) : base
       // The textarea still holds what was typed; write through it so React's commit doesn't move the caret.
-      if (next !== typed) {
+      if (foldsSigil || next !== typed) {
         writeEdit(next, caret)
         return
       }
@@ -340,7 +340,7 @@ export const useSlashCommand = ({
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
       e.preventDefault()
       const caret = e.currentTarget.selectionStart
-      writeEdit(`${value.slice(0, caret)} ${e.key}${value.slice(caret)}`, caret + 2)
+      writeEdit(`${value.slice(0, caret)}${skillBadgeGap}${e.key}${value.slice(caret)}`, caret + 2)
     },
     [value, writeEdit],
   )

@@ -276,8 +276,8 @@
   --font-size-sm: 0.75rem; /* 12px desktop */
   --font-size-xs: 0.625rem; /* 10px desktop */
   /* Text inside the chat transcript (message prose, reasoning, tool-call rows). Denser than
-     --font-size-body on desktop so more of a conversation fits on screen; mobile keeps the
-     14px it always had for touch legibility. */
+     the 16px it had on desktop so more of a conversation fits on screen; phones keep 16px for
+     touch legibility. */
   --font-size-chat: 0.9375rem; /* 15px desktop */
   /* Labels in the transcript that sit above chat prose (accordion titles like "Thought for 3.7s"). */
   --font-size-chat-label: 0.875rem; /* 14px desktop */
@@ -400,8 +400,8 @@
     --font-size-body: 1rem; /* 16px mobile */
     --font-size-sm: 0.875rem; /* 14px mobile */
     --font-size-xs: 0.75rem; /* 12px mobile */
-    --font-size-chat: 0.875rem; /* 14px mobile */
-    --font-size-chat-label: 0.8125rem; /* 13px mobile */
+    --font-size-chat: 1rem; /* 16px mobile */
+    --font-size-chat-label: 0.875rem; /* 14px mobile */
 
     /* Border radius - overrides Tailwind's default --radius-* theme values */
     --radius-sm: calc(0.25rem * var(--radius-scale)); /* 4px mobile */

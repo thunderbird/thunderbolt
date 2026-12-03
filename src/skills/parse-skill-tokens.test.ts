@@ -315,6 +315,12 @@ describe('commitTypedSkillToken', () => {
     expect(commitTypedSkillToken('say /nope  hi', 10, titles)).toBe(`say ${chipMarker}nope${skillBadgeGap} hi`)
   })
 
+  it('widens the space after a picker chip, which has no gap of its own', () => {
+    expect(commitTypedSkillToken(`${chipMarker}Daily Brief `, 13, titles)).toBe(
+      `${chipMarker}Daily Brief${skillBadgeGap}`,
+    )
+  })
+
   it('leaves a space that continues a display title alone', () => {
     expect(commitTypedSkillToken('/Daily ', 7, titles)).toBe('/Daily ')
   })

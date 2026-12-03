@@ -207,13 +207,14 @@ export const deleteSkillTokenAt = (
 }
 
 /**
- * When the character just typed before `caret` is a plain space ending a
- * hand-typed `/slug`, turn the token into the same chip the picker inserts: the
- * `/` becomes the zero-width {@link chipMarker} (a visible-but-hidden `/` would
- * add width to the badge's left side) and the space becomes {@link skillBadgeGap}.
- * Both swaps keep the length, so the caret needs no adjustment. A space that
- * continues a display title (`/Daily` on the way to `/Daily Brief`) is left
- * alone, or the title would stop matching.
+ * When the character just typed before `caret` is a plain space ending a skill
+ * token, give the badge the same chip form the skill bar inserts: a leading `/`
+ * becomes the zero-width {@link chipMarker} (a visible-but-hidden `/` would add
+ * width to the badge's left side) and the space becomes {@link skillBadgeGap}.
+ * This covers hand-typed slugs and picker chips alike. Both swaps keep the
+ * length, so the caret needs no adjustment. A space that continues a display
+ * title (`/Daily` on the way to `/Daily Brief`) is left alone, or the title
+ * would stop matching.
  */
 export const commitTypedSkillToken = (
   text: string,
@@ -225,7 +226,7 @@ export const commitTypedSkillToken = (
   }
   const typed = text.slice(0, caret)
   const token = findSkillTokens(typed, displayNameToSlug).find(({ end }) => end === caret - 1)
-  if (!token || token.isDisplay || text[token.start] !== '/') {
+  if (!token) {
     return text
   }
   const typedName = typed.slice(token.start + 1)

@@ -7,8 +7,8 @@
  *
  * - **Naming:** an admin spec is `e2e/admin-<area>.spec.ts`, at the top of `e2e/`. Only the `admin`
  *   (desktop) and `admin-narrow` (400 px) projects run it, against the admin stack in
- *   `playwright.config.ts`: Vite on 1427, an OIDC-mode backend on 8008, and two login-hint IdPs
- *   (`adminIdpUrls`).
+ *   `playwright.config.ts`: Vite on 1427, an OIDC-mode backend on 8008 with the admin server on 8009
+ *   in the same process, and two login-hint IdPs (`adminIdpUrls`).
  * - **Shared org:** every admin spec, in every worker, runs against the same organization. Use unique
  *   names and emails (`uniqueEmail`, `uniqueName`), never assert global counts or list positions,
  *   and never remove a bootstrap admin, so break-glass never fires by accident.
@@ -29,6 +29,7 @@ import {
   scimBasePath,
   type AdminConnectionDetail,
   type AdminMember,
+  type AdminPassResponse,
   type CreateScimConnectionBody,
   type CreateScimConnectionResponse,
   type LocalGroup,
@@ -45,6 +46,9 @@ export const adminBackendUrl = 'http://localhost:8008'
 
 /** The admin backend's API base, for raw requests such as SCIM (`${adminApiBaseUrl}/api/auth/scim/v2/Users`). */
 export const adminApiBaseUrl = `${adminBackendUrl}/v1`
+
+/** The admin server's API base: the only place the admin API (`/v1/admin/*`) is served. */
+export const adminServerApiUrl = 'http://localhost:8009/v1'
 
 /** `env` backs the deployment's `sso` connection; `spare` is free for a spec to register as a new connection. */
 export const adminIdpUrls = { env: 'http://localhost:9882', spare: 'http://localhost:9883' }
@@ -126,13 +130,37 @@ const signInByApi = async (request: APIRequestContext, email: string): Promise<S
   return { userId: user.id, email, token }
 }
 
-/** The admin API over HTTP, as the worker's bootstrap admin. Paths are relative to `/v1/`. */
+/** Trade an app session token for an admin pass on the public server, as the admin screens do. */
+export const mintAdminPass = (request: APIRequestContext, token: string) =>
+  request.post(`${adminApiBaseUrl}/admin-pass`, { headers: { Authorization: `Bearer ${token}`, Origin: adminAppUrl } })
+
+/** Mint again this long before a pass expires. */
+const passRenewBeforeMs = 30_000
+
+/**
+ * The admin API over HTTP, as the worker's bootstrap admin: on the admin server, with a pass minted
+ * from `token` and minted again shortly before it expires. Paths are relative to its `/v1/`.
+ */
 export const createAdminApiRequest = (request: APIRequestContext, token: string) => {
+  const held: { pass?: string; expiresAtMs: number } = { expiresAtMs: 0 }
+  const currentPass = async () => {
+    if (held.pass && held.expiresAtMs - Date.now() > passRenewBeforeMs) {
+      return held.pass
+    }
+    const minted = await mintAdminPass(request, token)
+    if (!minted.ok()) {
+      throw new Error(`POST admin-pass answered ${minted.status()}: ${await minted.text()}`)
+    }
+    const { pass, expiresIn } = (await minted.json()) as AdminPassResponse
+    Object.assign(held, { pass, expiresAtMs: Date.now() + expiresIn * 1000 })
+    return pass
+  }
+
   const call = async <T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown) => {
-    const response = await request.fetch(`${adminApiBaseUrl}/${path}`, {
+    const response = await request.fetch(`${adminServerApiUrl}/${path}`, {
       method,
       data: body,
-      headers: { Authorization: `Bearer ${token}`, Origin: adminAppUrl },
+      headers: { Authorization: `Bearer ${await currentPass()}`, Origin: adminAppUrl },
     })
     if (!response.ok()) {
       throw new Error(`${method} ${path} answered ${response.status()}: ${await response.text()}`)
@@ -264,11 +292,20 @@ export const publishTxtRecord = async (request: APIRequestContext, record: { nam
   expect(response.status()).toBe(204)
 }
 
-/** The status a member's token gets from an admin route: 200 while they're an admin, 403 once they aren't. */
-export const adminRouteStatus = async (request: APIRequestContext, token: string) =>
-  (
-    await request.get(`${adminApiBaseUrl}/admin/members?limit=1`, { headers: { Authorization: `Bearer ${token}` } })
+/**
+ * The status a member's token gets from an admin route: 200 while they're an admin, 403 once they
+ * aren't. The mint answers first; past it, the admin server re-checks with the pass.
+ */
+export const adminRouteStatus = async (request: APIRequestContext, token: string) => {
+  const minted = await mintAdminPass(request, token)
+  if (!minted.ok()) {
+    return minted.status()
+  }
+  const { pass } = (await minted.json()) as AdminPassResponse
+  return (
+    await request.get(`${adminServerApiUrl}/admin/members?limit=1`, { headers: { Authorization: `Bearer ${pass}` } })
   ).status()
+}
 
 /** The admin backend's stdout, as `playwright.config.ts` tees it. */
 const adminBackendLog = new URL('./backend.log', import.meta.url)

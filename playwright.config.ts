@@ -36,6 +36,8 @@ const gateMinAppVersion = '99.0.0'
 // with a second IdP free for specs that register their own connection.
 const adminVitePort = 1427
 export const adminBackendPort = 8008
+/** The admin server, in the admin backend's process (`backend/src/dev.ts`): PGlite can't be shared across processes. */
+const adminServerPort = 8009
 const adminEnvIdpPort = Number(process.env.ADMIN_ENV_IDP_PORT ?? 9882)
 const adminSpareIdpPort = Number(process.env.ADMIN_SPARE_IDP_PORT ?? 9883)
 /** The mock DNS server `e2e/admin/mock-dns.ts` answers on, so admin specs can verify a domain. */
@@ -83,7 +85,8 @@ const frontendServer = (name: string, port: number, env: Record<string, string>)
 }
 
 // `--watch` lets a local run reuse a warm backend across edits; CI boots each backend once.
-const backendCommand = `cd backend && bun run ${isCI ? '' : '--watch '}src/index.ts`
+const backendRun = (entry: string) => `cd backend && bun run ${isCI ? '' : '--watch '}${entry}`
+const backendCommand = backendRun('src/index.ts')
 
 export default defineConfig({
   testDir: './e2e',
@@ -322,13 +325,17 @@ export default defineConfig({
     }),
     // --- Admin backend ---
     {
-      // Teed so specs can read the dev log, e.g. an invitation's link (`readInviteUrl`).
-      command: `${backendCommand} 2>&1 | tee ../${adminBackendLog}`,
-      url: `http://localhost:${adminBackendPort}/v1/health`,
+      // The public server and the admin server, in one process. Teed so specs can read the dev log,
+      // e.g. an invitation's link (`readInviteUrl`).
+      command: `${backendRun('src/dev.ts')} 2>&1 | tee ../${adminBackendLog}`,
+      // The admin server starts last, once the public server has migrated.
+      url: `http://localhost:${adminServerPort}/v1/health`,
       reuseExistingServer: !isCI,
       timeout: 120_000,
       env: {
         PORT: String(adminBackendPort),
+        ADMIN_PORT: String(adminServerPort),
+        ADMIN_API_URL: `http://localhost:${adminServerPort}/v1`,
         AUTH_MODE: 'oidc',
         OIDC_CLIENT_ID: 'thunderbolt-app',
         OIDC_CLIENT_SECRET: 'thunderbolt-dev-secret',

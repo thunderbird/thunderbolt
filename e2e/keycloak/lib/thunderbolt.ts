@@ -3,20 +3,23 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import postgres from 'postgres'
-import { appOrigin, backendUrl, databaseUrl } from './config'
+import type { AdminPassResponse } from '../../../shared/admin-api'
+import { adminServerUrl, appOrigin, backendUrl, databaseUrl } from './config'
 
 /** The fixed sign-in code a NODE_ENV=test backend accepts (backend/src/auth/otp-constants.ts). */
 const testSignInCode = '12345678'
 
 export type ApiResult<T = unknown> = { status: number; body: T; headers: Headers }
 
-/** Call the backend's `/v1` API with optional headers, as the app would. */
+type RequestOptions = { headers?: Record<string, string>; body?: unknown; baseUrl?: string }
+
+/** Call the backend's `/v1` API (or another server's, with `baseUrl`) with optional headers, as the app would. */
 export const request = async <T = unknown>(
   method: string,
   path: string,
-  { headers = {}, body }: { headers?: Record<string, string>; body?: unknown } = {},
+  { headers = {}, body, baseUrl = backendUrl }: RequestOptions = {},
 ): Promise<ApiResult<T>> => {
-  const response = await fetch(`${backendUrl}/v1${path}`, {
+  const response = await fetch(`${baseUrl}/v1${path}`, {
     method,
     redirect: 'manual',
     headers: {
@@ -40,6 +43,38 @@ export const asCaller = (headers: Record<string, string>) => ({
 })
 
 export const bearer = (token: string) => ({ Authorization: `Bearer ${token}` })
+
+/** Mint a pass this long before the one held expires. */
+const passRenewBeforeMs = 30_000
+
+/**
+ * The admin API as the admin screens call it: an admin pass minted on the public server with
+ * `appBearer`, sent to the admin server, and minted again shortly before it expires.
+ */
+export const asAdmin = (appBearer: string): ReturnType<typeof asCaller> => {
+  const held = { pass: '', expiresAtMs: 0 }
+  const currentPass = async () => {
+    if (held.expiresAtMs - Date.now() > passRenewBeforeMs) {
+      return held.pass
+    }
+    const minted = await request<AdminPassResponse>('POST', '/admin-pass', {
+      headers: bearer(appBearer),
+    })
+    if (minted.status !== 200) {
+      throw new Error(`POST /admin-pass answered ${minted.status}: ${JSON.stringify(minted.body)}`)
+    }
+    Object.assign(held, { pass: minted.body.pass, expiresAtMs: Date.now() + minted.body.expiresIn * 1000 })
+    return held.pass
+  }
+  const call = async <T>(method: string, path: string, body?: unknown) =>
+    request<T>(method, path, { headers: bearer(await currentPass()), body, baseUrl: adminServerUrl })
+  return {
+    get: <T = unknown>(path: string) => call<T>('GET', path),
+    post: <T = unknown>(path: string, body?: unknown) => call<T>('POST', path, body),
+    put: <T = unknown>(path: string, body?: unknown) => call<T>('PUT', path, body),
+    delete: <T = unknown>(path: string) => call<T>('DELETE', path),
+  }
+}
 
 /**
  * Sign in by email code, as the app's email step does: ask for a code, then send the fixed test

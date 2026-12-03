@@ -3,8 +3,17 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { expect, type Page } from '@playwright/test'
+import type { AdminPassResponse } from '../shared/admin-api'
 import { openSidebarOnMobile } from './helpers'
-import { adminBackendUrl, adminTest as test, openAdminSection, readInviteUrl, uniqueEmail } from './admin/helpers'
+import {
+  adminApiBaseUrl,
+  adminServerApiUrl,
+  adminTest as test,
+  mintAdminPass,
+  openAdminSection,
+  readInviteUrl,
+  uniqueEmail,
+} from './admin/helpers'
 
 const screens = ['Members', 'Groups', 'Sign In', 'Audit Log']
 
@@ -29,7 +38,7 @@ test('a bootstrap admin reaches every admin screen from the sidebar', async ({ p
   await expect(page).toHaveURL(/\/admin\/audit-log$/)
 })
 
-test('a member sees no admin entry, is sent home from /admin, and gets 403 from the API', async ({
+test('a member sees no admin entry, is sent home from /admin, and gets no admin pass', async ({
   memberPage,
   request,
 }) => {
@@ -39,11 +48,24 @@ test('a member sees no admin entry, is sent home from /admin, and gets 403 from 
   await member.page.goto('/admin/members')
   await expect(member.page).toHaveURL(/\/chats\/new$/)
 
-  const response = await request.get(`${adminBackendUrl}/v1/admin/members`, {
-    headers: { Authorization: `Bearer ${member.token}` },
-  })
+  const response = await mintAdminPass(request, member.token)
   expect(response.status()).toBe(403)
   expect(await response.json()).toMatchObject({ code: 'ADMIN_REQUIRED' })
+})
+
+test('the admin API is served only by the admin server, which takes a pass and no app token', async ({
+  adminSession,
+  request,
+}) => {
+  const headers = { Authorization: `Bearer ${adminSession.token}` }
+  expect((await request.get(`${adminApiBaseUrl}/admin/members`, { headers })).status()).toBe(404)
+  expect((await request.get(`${adminServerApiUrl}/admin/members`, { headers })).status()).toBe(401)
+
+  const { pass } = (await (await mintAdminPass(request, adminSession.token)).json()) as AdminPassResponse
+  const withPass = await request.get(`${adminServerApiUrl}/admin/members?limit=1`, {
+    headers: { Authorization: `Bearer ${pass}` },
+  })
+  expect(withPass.status()).toBe(200)
 })
 
 test('revoking admin hides the admin UI on the next session read', async ({ memberPage, adminApi }) => {

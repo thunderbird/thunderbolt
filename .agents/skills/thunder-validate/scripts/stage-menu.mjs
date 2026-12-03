@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -61,7 +61,12 @@ const gitChangedFiles = (repo, base) => {
   const scratch = mkdtempSync(join(tmpdir(), 'stage-menu-'));
   try {
     const index = join(scratch, 'index');
-    copyFileSync(resolve(repo, git(['rev-parse', '--git-path', 'index'], repo) ?? ''), index);
+    const realIndex = resolve(repo, git(['rev-parse', '--git-path', 'index'], repo) ?? '');
+    copyFileSync(realIndex, index);
+    // Keep the original's time: git trusts cached stats for files older than the index, and a fresh copy
+    // is newer than all of them, which would hide a same-size edit made in the second the index was written.
+    const { atime, mtime } = statSync(realIndex);
+    utimesSync(index, atime, mtime);
     const paths = (args) => git(args, repo, 30000, { ...process.env, GIT_INDEX_FILE: index })?.split('\0').filter(Boolean) ?? null;
     const diff = paths(['diff', '--name-only', '--no-renames', '-z', base]);
     const untracked = paths(['ls-files', '--others', '--exclude-standard', '-z']);

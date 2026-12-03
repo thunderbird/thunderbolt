@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, statSync, utimesSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { metricRow } from './report'
 import { commandEnv, withScratch } from './system'
@@ -111,6 +111,11 @@ export const withWorkingTree = <T>(root: string, use: (diff: (args: string[]) =>
     }
     if (existsSync(index)) {
       copyFileSync(index, env.GIT_INDEX_FILE)
+      // Git re-reads a file whose cached stat matches only when the file is as new as the index. A fresh
+      // copy is newer than every file, so it must keep the original's time or a same-size edit made in
+      // the second the index was written goes unseen.
+      const { atime, mtime } = statSync(index)
+      utimesSync(env.GIT_INDEX_FILE, atime, mtime)
     }
     const indexGit = (args: string[]) => git(root, [...isolatedIndex, ...args], [0], env)
     indexGit(['add', '-A', '--', '.'])

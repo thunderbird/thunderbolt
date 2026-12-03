@@ -143,6 +143,15 @@ def main():
         index_before = (repo / '.git/index').read_bytes()
         os.utime(repo / 'README.md', (1, 1))
         assert in_repo('--base', 'HEAD~1').returncode == 0 and (repo / '.git/index').read_bytes() == index_before, 'menu rewrote the index'
+        # A same-size edit in the second the index was written must still be listed (git's racy-clean case).
+        stamp = 1_700_000_000
+        assert git('config', 'core.trustctime', 'false').returncode == 0
+        os.utime(repo / 'README.md', (stamp, stamp))
+        assert git('add', '-A').returncode == 0 and git('commit', '-q', '--allow-empty', '-m', 'settle').returncode == 0
+        (repo / 'README.md').write_text('BASE\n')
+        os.utime(repo / 'README.md', (stamp, stamp))
+        os.utime(repo / '.git/index', (stamp, stamp))
+        assert json.loads(in_repo('--base', 'HEAD').stdout)['changedFiles'] == 1, 'a same-second edit was missed'
         unknown = json.loads(in_repo().stdout)
         assert unknown['recommended'] == ['app', 'code'] and unknown['changedFiles'] is None and unknown['options'][0]['note'].startswith('could not compute the diff')
         print('PASS: stage menu recommendations, fixed four-option order, usage error, non-ASCII paths, unknown diff')

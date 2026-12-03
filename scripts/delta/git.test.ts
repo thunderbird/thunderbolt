@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { expect, test } from 'bun:test'
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { changedSourceLines, git, lineMetrics, parseAddedLines, parseChangedPaths, parseNumstat } from './git'
 import { createRepo } from './repo-fixture'
@@ -50,6 +50,25 @@ test('an untracked move of a tracked file adds and removes nothing', async () =>
     repo.write({ 'src/a.ts': null, 'src/b.ts': body })
     expect(counts(repo.dir, repo.base)).toEqual([0, 0])
     expect(changedSourceLines(repo.dir, repo.base).size).toBe(0)
+  } finally {
+    repo.cleanup()
+  }
+})
+
+test('a same-size edit made in the second the index was written is still seen', () => {
+  const repo = createRepo({ 'src/a.ts': 'export const a = 1\n' })
+  try {
+    // Git trusts a file's cached stat unless the file is as new as the index itself. Reproduce that
+    // window without waiting: same size, same mtime as the index entry, index stamped with that time.
+    const stamp = new Date(1_700_000_000_000)
+    const file = join(repo.dir, 'src/a.ts')
+    repo.git('config', 'core.trustctime', 'false')
+    utimesSync(file, stamp, stamp)
+    repo.git('add', '-A')
+    repo.write({ 'src/a.ts': 'export const a = 2\n' })
+    utimesSync(file, stamp, stamp)
+    utimesSync(join(repo.dir, '.git/index'), stamp, stamp)
+    expect(counts(repo.dir, repo.base)).toEqual([1, 1])
   } finally {
     repo.cleanup()
   }

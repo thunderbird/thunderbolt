@@ -76,7 +76,8 @@ type AdminApiOptions = {
 }
 
 /**
- * Typed calls for every `/v1/admin/*` route, on the app's HTTP client (whose base is `…/v1`).
+ * Typed calls for every `/v1/admin/*` route the screens use, on the admin server's HTTP client
+ * (`createAdminHttpClient`, whose base is the admin server's `…/v1`).
  * Audit events and link reviews come back as a `Page` like every other list.
  */
 export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOptions = {}) => {

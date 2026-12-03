@@ -4,8 +4,9 @@
 
 import { HttpError } from '@/lib/http'
 import { describe, expect, it } from 'bun:test'
+import { AdminServerUnavailableError } from './admin-http'
 import { AdminApiError } from './client'
-import { adminErrorMessages, getAdminErrorMessage } from './error-messages'
+import { adminErrorMessages, adminServerMessages, getAdminErrorMessage } from './error-messages'
 
 describe('getAdminErrorMessage', () => {
   it("uses the code's message", () => {
@@ -36,5 +37,12 @@ describe('getAdminErrorMessage', () => {
   it('says when the server is unreachable', () => {
     const network = getAdminErrorMessage(new TypeError('Failed to fetch'))
     expect(network).not.toBe(getAdminErrorMessage(new Error('boom')))
+  })
+
+  it('says why the admin server could not answer', () => {
+    for (const problem of ['not_configured', 'unreachable', 'local_network_access_denied'] as const) {
+      expect(getAdminErrorMessage(new AdminServerUnavailableError(problem))).toBe(adminServerMessages[problem])
+    }
+    expect(adminServerMessages.unreachable).not.toBe(getAdminErrorMessage(new TypeError('Failed to fetch')))
   })
 })

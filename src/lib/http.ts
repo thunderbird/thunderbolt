@@ -112,7 +112,8 @@ export const isBackendRequest = (requestUrl: string, backendUrl: URL): boolean =
   )
 }
 
-const makeResponsePromise = (promise: Promise<Response>): ResponsePromise => {
+/** Give a response promise the `.json()` and `.text()` shortcuts every client method returns. */
+export const makeResponsePromise = (promise: Promise<Response>): ResponsePromise => {
   const rp = promise as ResponsePromise
   rp.json = <T>(): Promise<T> => promise.then((res) => res.json())
   rp.text = () => promise.then((res) => res.text())

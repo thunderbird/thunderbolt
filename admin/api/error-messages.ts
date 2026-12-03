@@ -6,6 +6,7 @@ import type { MessageDescriptor } from '@lingui/core'
 import { msg } from '@lingui/core/macro'
 import { isFetchNetworkError } from '@/lib/http'
 import type { AdminErrorCode, DomainCheckError } from '@shared/admin-api'
+import { AdminServerUnavailableError, type AdminServerProblem } from './admin-http'
 import { AdminApiError } from './client'
 
 /** The message for each admin error code. Descriptors: resolve them with `i18n._()` where they're shown. */
@@ -71,6 +72,13 @@ export const domainCheckErrorMessages: Record<DomainCheckError, MessageDescripto
   DNS_LOOKUP_FAILED: msg`The DNS lookup failed. Try again later.`,
 }
 
+/** Why an admin request never reached the admin server. */
+export const adminServerMessages: Record<AdminServerProblem, MessageDescriptor> = {
+  not_configured: msg`This deployment has no admin server configured.`,
+  unreachable: msg`Can't reach the admin server. Connect to your organization's private network.`,
+  local_network_access_denied: msg`Your browser is blocking this site from reaching the admin server on your organization's private network. Allow local network access for this site in the site settings next to the address bar, then reload.`,
+}
+
 const genericError = msg`Something went wrong. Try again.`
 const networkError = msg`Couldn't reach the server. Check your connection and try again.`
 
@@ -78,6 +86,9 @@ const networkError = msg`Couldn't reach the server. Check your connection and tr
 export const getAdminErrorMessage = (error: unknown): MessageDescriptor => {
   if (error instanceof AdminApiError && Object.hasOwn(adminErrorMessages, error.code)) {
     return adminErrorMessages[error.code as AdminErrorCode]
+  }
+  if (error instanceof AdminServerUnavailableError) {
+    return adminServerMessages[error.problem]
   }
   if (error instanceof Error && isFetchNetworkError(error)) {
     return networkError

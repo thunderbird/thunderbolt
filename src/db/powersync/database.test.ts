@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import 'fake-indexeddb/auto'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { existsSync } from 'node:fs'
@@ -11,6 +12,7 @@ import { getDb } from '@/db/database'
 import { modelsSecretsTable, modelsTable } from '@/db/tables'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { PowerSyncDatabaseImpl } from './database'
+import { clearAllKeys, generateAK, generateDEK, storeAK, storeDEK, wrapDEK } from '@/crypto'
 import { WASQLiteVFS } from '@powersync/web'
 import type { CommonPowerSyncDatabase, QueryResult } from '@powersync/common'
 
@@ -358,8 +360,16 @@ describe('credential binding before sync', () => {
 
   afterAll(async () => {
     await teardownTestDatabase()
+    await clearAllKeys()
     useLocalSettingsStore.getState().setLocalSetting('syncEnabled', false)
   })
+
+  /** A complete keyring: an AK and one wrapped DEK, so `needsSyncSetupWizard` is false. */
+  const provisionKeyring = async () => {
+    const ak = await generateAK()
+    await storeAK(ak, { keyVersion: null, primaryKeyId: '0' })
+    await storeDEK('0', await wrapDEK(await generateDEK(true), ak, '0'))
+  }
 
   it('binds a key saved by an older version before sync can move its model', async () => {
     const db = getDb()
@@ -381,10 +391,24 @@ describe('credential binding before sync', () => {
     }
     const database = new PowerSyncDatabaseImpl()
     Object.assign(database, { powerSync, _db: db })
+    await provisionKeyring()
     useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
 
     await database.connectAfterBindingCredentials()
 
     expect(boundAtConnect).toEqual(['https://llm.example.com/v1'])
+  })
+
+  it('never opens the stream on a device with no keyring, and turns sync off (THU-981)', async () => {
+    await clearAllKeys()
+    const powerSync = { registerListener: () => () => {}, connect: mock(async () => {}) }
+    const database = new PowerSyncDatabaseImpl()
+    Object.assign(database, { powerSync, _db: getDb() })
+    useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
+
+    await database.connectAfterBindingCredentials()
+
+    expect(powerSync.connect).not.toHaveBeenCalled()
+    expect(useLocalSettingsStore.getState().syncEnabled).toBe(false)
   })
 })

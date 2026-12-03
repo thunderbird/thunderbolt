@@ -4,6 +4,7 @@
 
 import { Trans, useLingui } from '@lingui/react/macro'
 import { useId, type ReactNode } from 'react'
+import { IdentityProviderIcon } from '@/components/identity-provider-icon'
 import { Button } from '@/components/ui/button'
 import { FormFooter } from '@/components/ui/form-footer'
 import { Input } from '@/components/ui/input'
@@ -123,6 +124,7 @@ export const SsoConnectionForm = ({
           <SelectContent>
             {providerPresets.map((preset) => (
               <SelectItem key={preset.id} value={preset.id}>
+                <IdentityProviderIcon vendor={preset.vendor} className="size-4" />
                 {i18n._(preset.label)}
               </SelectItem>
             ))}

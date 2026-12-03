@@ -5,6 +5,8 @@
 import { useLingui } from '@lingui/react/macro'
 import { useState } from 'react'
 import { DetailPanel } from '@/components/detail-panel'
+import { IdentityProviderIcon } from '@/components/identity-provider-icon'
+import { IconTile } from '@/components/settings/icon-tile'
 import { DiscardCreateDialog } from '@/skills/discard-create-dialog'
 import { ListSkeleton } from '../../components/list-skeleton'
 import { PanelSections } from '../../components/panel-sections'
@@ -79,6 +81,11 @@ export const ConnectionEditor = ({ connectionId, name, page, onRetireScim }: Con
 
   return (
     <DetailPanel
+      icon={
+        <IconTile>
+          <IdentityProviderIcon vendor={detail.sso?.vendor} />
+        </IconTile>
+      }
       title={detail.name}
       // Read-only says so in the subtitle, as a built-in skill's panel does.
       subtitle={detail.sso?.envOwned ? t`Set by server settings · Read-only` : undefined}

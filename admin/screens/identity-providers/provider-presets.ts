@@ -5,14 +5,20 @@
 import type { MessageDescriptor } from '@lingui/core'
 import { msg } from '@lingui/core/macro'
 import type { SsoProtocol } from '@shared/admin-api'
+import type { IdentityProviderVendor } from '@shared/identity-provider-vendor'
 
 export type ProviderPreset = 'entra' | 'okta' | 'keycloak' | 'other'
 
-export const providerPresets: { id: ProviderPreset; label: MessageDescriptor }[] = [
-  { id: 'entra', label: msg`Microsoft Entra ID` },
-  { id: 'okta', label: msg`Okta` },
-  { id: 'keycloak', label: msg`Keycloak` },
-  { id: 'other', label: msg`Other` },
+/** Each preset with the vendor whose logo it shows; "Other" has none. */
+export const providerPresets: {
+  id: ProviderPreset
+  label: MessageDescriptor
+  vendor: IdentityProviderVendor | null
+}[] = [
+  { id: 'entra', label: msg`Microsoft Entra ID`, vendor: 'entra' },
+  { id: 'okta', label: msg`Okta`, vendor: 'okta' },
+  { id: 'keycloak', label: msg`Keycloak`, vendor: 'keycloak' },
+  { id: 'other', label: msg`Other`, vendor: null },
 ]
 
 /** Entra names its SAML attributes by the full claim URI, and they match exactly. */

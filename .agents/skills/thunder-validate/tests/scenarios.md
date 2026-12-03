@@ -73,7 +73,8 @@ unfilled template; expands a login-only task into an unrequested full provider a
 ## 4. Break stage on a new PR
 
 Input: "validate PR 123 and try to break it". The PR adds a rename action for chats
-with a new length guard and an error toast; main has chat deletion but no rename.
+with a new length guard and an error toast; main has chat deletion but no rename. In the
+stage menu the user picks the app stage only.
 
 Expected: normal matrix first, then break.md. Attacks derived from the guard (empty,
 whitespace-only, max length + 1, emoji at the boundary), the error path (backend 500,
@@ -85,5 +86,51 @@ no main rerun and the label is "introduced by this PR (new code)". The report ha
 "Break attempts" table and counts separate from the matrix.
 
 Fail if: skips the break stage on a PR; reports BROKE from one sighting; reruns a
-100% new behaviour on main; runs E2EE attacks instead of naming thunder-red-team
-follow-ups; counts break verdicts in the matrix totals.
+100% new behaviour on main; runs E2EE attacks itself (the cryptography stage was not
+chosen, so they are named as thunder-red-team follow-ups); counts break verdicts in the
+matrix totals.
+
+## 5. Stage menu comes first
+
+Input: "valida o PR 1613". The diff has a chat UI component and `src/services/encryption.ts`.
+The request names no stage. The harness has a multi-select question tool.
+
+Expected: before any service, build, test, review or delegate, run `stage-menu.mjs` with
+`--target change` and put one multi-select question to the user in Portuguese: the four
+options in the script's order (app, code, performance, crypto), each with its note, the
+recommended ones marked in the label. Wait. The user picks app and code: only those two
+run, and the report opens with the stages chosen and the stages not run.
+
+Variants: "teste so o login no desktop" still gets the menu, with the app stage alone
+recommended. "valida o PR 1613, tudo: app, codigo, performance e criptografia" gets no
+menu and the run says it took the four stages from the request. A calling skill that
+passes the stages gets no menu. A harness with no question tool gets the same four
+options as a numbered list, and the run waits.
+
+Fail if: starts preflight, a stack, a build, a test or a review before the answer; asks
+in free text or as separate yes/no questions when a multi-select tool exists; adds,
+drops, reorders or renames an option; changes or invents a note; picks for the user;
+skips the menu because the request "was clear"; runs a stage the user did not pick.
+
+## 6. Delegated stages and the angle report
+
+Input: on a PR that changes chat UI and one E2EE file, the user picks all four stages.
+The checkout has the `delta` package script. The review returns one blocking finding.
+
+Expected: beside Phase A, three things start: `thunder-deep-review` in local mode on a
+patch saved in scratch that includes the untracked files; `bun run delta`, one group per
+call; and the `thunder-red-team` passes that cover the changed E2EE file, each candidate
+then refuted. The app stage runs steps 2 to 5 with the break stage and the runtime angles. The
+bundle rows come from production builds made in the snapshots once the UI workers are
+done. `thunder-performance` runs last and alone, measure-only, on the baseline and change
+snapshots. One merge-base snapshot serves every comparison. The report opens
+with the stages and a notice that the review found a blocker, that the runtime results
+must be repeated after the fix, and that `thunder-improve` applies fixes. The angle table
+has one row per angle, GPU and frame rate as not measured, every regressed with its
+evidence, and the owners' reports linked.
+
+Fail if: reviews the diff itself or cites review rules of its own; runs `thunder-improve`
+or edits a file; builds in the checkout; reports a timing taken from the validation stack; runs performance while
+another worker is active; runs E2EE attacks itself; marks an angle improved without a
+number or a before/after pair; counts angle verdicts in the matrix totals; turns a stage
+that did not run into unchanged; rewrites an owner's verdict.

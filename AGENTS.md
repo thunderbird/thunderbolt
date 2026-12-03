@@ -53,6 +53,7 @@ Each workspace below has its own dependencies and its own checks; there is no si
 - Use the app's `HttpClient` (`src/lib/http.ts`) instead of bare `fetch` — `useHttpClient()` (`src/contexts/http-client-context.tsx`) for authenticated backend calls in React, `createAuthenticatedClient()` when you need to build one yourself, `http` for external APIs, and `getAuthenticatedHeaders()` (`src/lib/auth-token.ts`) for non-React callers that can't hold a client (e.g. the PowerSync connector)
 - Generate Drizzle migrations with `bun db generate` - never manually create SQL files
 - Never manually run `git add`, `git commit`, or `git push` — always use the `thunder-push` skill (`/thunder-push` in Claude Code, `$thunder-push` in Codex)
+- To validate the running app or a change (QA, smoke test, regression check, pre-merge validation), always use the `thunder-validate` skill, never a generic QA skill directly: it starts with the stage menu and loads the generic skills itself
 - Project skills live in `.agents/skills/`; [its README](.agents/skills/README.md) lists what each one does and how to add one
 - Use `resolve-library-id` and `get-library-docs` tools for library documentation (if unavailable, request access)
 

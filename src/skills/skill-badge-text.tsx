@@ -21,7 +21,7 @@ export const mayContainSkillToken = (text: string): boolean => new RegExp(skillT
 export const SkillBadge = ({ label }: { label: string }) => (
   <span
     data-slot="skill-badge"
-    className="mx-0.5 inline-block rounded-md bg-foreground/10 px-1 py-0 align-baseline text-[0.8em] font-medium leading-snug whitespace-nowrap text-foreground/80"
+    className="mx-0.5 inline-block rounded-md bg-foreground/10 px-1 py-px align-baseline font-medium leading-snug whitespace-nowrap text-foreground/80"
   >
     {label}
   </span>

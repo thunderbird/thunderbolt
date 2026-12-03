@@ -209,6 +209,11 @@ bootstrap admin's; nothing else grants a role. Roles are usable only with access
 has none, even with a stored grant. Access and roles are separate, so a grant stays until an admin
 removes it.
 
+**Two kinds of group, one list.** `GET /admin/groups` returns local groups and the SCIM groups of
+the org's active connections in one name-ordered list (filter with `source=local|scim`), and a
+member's `groups` holds both. A SCIM group is read-only: the IdP owns its name and members, so
+every change to one is refused with 409 `GROUP_MANAGED_BY_IDP`.
+
 **Groups don't grant admin.** Neither a local group nor a SCIM group carries a role, whatever its
 name. The SCIM plugin's projection ([projection.ts](../../../backend/src/identity/scim/projection.ts))
 maps no roles, so it stores no `scimProjectionGrant`; it only records the audit event of a group

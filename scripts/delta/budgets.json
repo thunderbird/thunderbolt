@@ -1,0 +1,15 @@
+{
+  "bundle": {
+    "entryGrowthBytes": 10240,
+    "totalGrowthBytes": 51200,
+    "chunkGrowthBytes": 10240,
+    "shrinkToleranceBytes": 256
+  },
+  "coverage": {
+    "changedLinesMinimumPercent": 0
+  },
+  "licenses": {
+    "denied": [],
+    "allowed": []
+  }
+}

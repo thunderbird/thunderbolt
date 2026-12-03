@@ -17,6 +17,13 @@ def run(args, **kwargs):
     return subprocess.run(args, capture_output=True, text=True, timeout=20, **kwargs)
 
 
+def write_list(directory, files):
+    """Write a --files-from fixture and return its path."""
+    path = directory / f'files-{len(list(directory.iterdir()))}.txt'
+    path.write_text('\n'.join(files) + '\n')
+    return path
+
+
 def main():
     argparse.ArgumentParser(description=__doc__, epilog='Output: assertion summaries. Side effects: disposable fixtures/mocks under tests/, removed after execution; no installs or service startup.').parse_args()
     for script in sorted(SCRIPTS.iterdir()):
@@ -92,6 +99,50 @@ def main():
         capture = json.loads((tmp/'capture.json').read_text())
         assert 'email='+email in capture['args'] and email not in capture['sql'] and "lower(:'email')" in capture['sql'] and 'ON CONFLICT (email) DO UPDATE' in capture['sql']
         print('PASS: seed helper binds email safely and uses idempotent UPSERT (mock Docker)')
+    with tempfile.TemporaryDirectory(dir=ROOT/'tests', prefix='menu-check-') as temp:
+        menu = lambda target, files: json.loads(run(['node', str(SCRIPTS/'stage-menu.mjs'), '--target', target, '--files-from', str(write_list(Path(temp), files))], cwd=ROOT.parents[2]).stdout)
+        ids = ['app', 'code', 'performance', 'crypto']
+        ui_and_crypto = menu('change', ['src/components/chat/message.tsx', 'src/services/encryption.ts'])
+        assert [o['id'] for o in ui_and_crypto['options']] == ids and ui_and_crypto['multiSelect'] is True
+        assert ui_and_crypto['recommended'] == ['app', 'code', 'performance', 'crypto'], ui_and_crypto['recommended']
+        docs = menu('change', ['docs/internals/x.md', '.agents/skills/a/SKILL.md'])
+        assert docs['recommended'] == [] and docs['options'][0]['note'] == 'this diff cannot change the running app'
+        flow = menu('flow', ['src/services/encryption.ts', 'src/app.tsx'])
+        assert flow['recommended'] == ['app'] and flow['options'][3]['note'].startswith('not recommended for this kind')
+        ui_only = menu('change', ['src/settings/page.tsx'])
+        assert ui_only['recommended'] == ['app', 'code'], ui_only['recommended']
+        for doc in (ui_and_crypto, docs, flow, ui_only, menu('whole-app', [])):
+            assert len(doc['options']) == 4 and [o['id'] for o in doc['options']] == ids
+        assert run(['node', str(SCRIPTS/'stage-menu.mjs')]).returncode == 2
+        # Tests and docs fixtures share the sensitive paths but must not trigger the costly stages.
+        fixtures_only = menu('change', ['src/crypto/keys.test.ts', 'src/crypto/__tests__/fixtures/helper.ts', 'docs/fixtures/package.json'])
+        assert fixtures_only['recommended'] == ['app', 'code'], fixtures_only['recommended']
+        # A real repository: a non-ASCII path on an E2EE path, a bad --base, and no main ref at all.
+        repo = Path(temp) / 'repo'
+        (repo / '.github/scripts').mkdir(parents=True)
+        (repo / 'src/crypto').mkdir(parents=True)
+        (repo / '.github/scripts/review-orchestrator.mjs').write_bytes((ROOT.parents[2] / '.github/scripts/review-orchestrator.mjs').read_bytes())
+        git = lambda *args: run(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.test', '-C', str(repo), *args])
+        assert git('init', '-q', '-b', 'feature').returncode == 0
+        (repo / 'README.md').write_text('base\n')
+        assert git('add', '-A').returncode == 0 and git('commit', '-q', '-m', 'base').returncode == 0
+        (repo / 'src/crypto/cl\u00e9.ts').write_text('export const k = 1\n')
+        assert git('add', '-A').returncode == 0 and git('commit', '-q', '-m', 'change').returncode == 0
+        in_repo = lambda *args: run(['node', str(SCRIPTS/'stage-menu.mjs'), '--target', 'change', '--repo', str(repo), '--no-ci-lookup', *args])
+        quoted = json.loads(in_repo('--base', 'HEAD~1').stdout)
+        assert 'crypto' in quoted['recommended'] and quoted['changedFiles'] == 1, quoted
+        assert in_repo('--base', 'no-such-ref').returncode == 2
+        # A file moved off an E2EE path still counts: the old path is what the change touched.
+        assert git('mv', 'src/crypto/cl\u00e9.ts', 'README2.md').returncode == 0 and git('commit', '-q', '-m', 'move').returncode == 0
+        moved = json.loads(in_repo('--base', 'HEAD~1').stdout)
+        assert 'crypto' in moved['recommended'], moved
+        # Read-only for real: a stat-only change must not make the menu's git calls rewrite the index.
+        index_before = (repo / '.git/index').read_bytes()
+        os.utime(repo / 'README.md', (1, 1))
+        assert in_repo('--base', 'HEAD~1').returncode == 0 and (repo / '.git/index').read_bytes() == index_before, 'menu rewrote the index'
+        unknown = json.loads(in_repo().stdout)
+        assert unknown['recommended'] == ['app', 'code'] and unknown['changedFiles'] is None and unknown['options'][0]['note'].startswith('could not compute the diff')
+        print('PASS: stage menu recommendations, fixed four-option order, usage error, non-ASCII paths, unknown diff')
     queries = json.loads((ROOT/'tests/triggers.json').read_text())
     assert len(queries) >= 16 and {q['should_trigger'] for q in queries} == {True, False}
     assert len((ROOT/'SKILL.md').read_text().splitlines()) <= 250

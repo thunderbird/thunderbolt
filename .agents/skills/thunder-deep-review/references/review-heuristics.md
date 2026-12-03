@@ -56,6 +56,10 @@ Apply these in **Pass A (Scan)**. Two parts: (1) a fast diff-signal → comment 
 | `import … from '@lingui/core/macro'` / `'@lingui/react/macro'` anywhere under `backend/src/` | "no Babel pass on the backend — the macro stub throws in production; use `i18n._({ id })`" | R-I18NEMAIL (blocker) |
 | Existing English source text inside `<Trans>` / `` t`…` `` reworded in a feature diff | "the source text IS the message id — rewording orphans its translations and breaks `e2e/` selectors" | R-I18NFRAGMENT |
 | A `.tsx` diff changes a control's text, `aria-label`, `data-testid` or open/close behaviour, and no `e2e/` file changes | "which e2e flow drives this control? `e2e/native-smoke/` runs only in the Nightly, so the PR stays green" | R-E2ESYNC |
+| New package in `package.json`/`Cargo.toml`/a lockfile; `licenses.new` reported `regressed` | "could someone check `<pkg>`'s `<licence>` licence before we ship it?" — quote the metric or declared field, never judge compatibility | R-DEPLICENSE |
+| Changed claim in `web/**`, `README.md`, `TELEMETRY.md`, user docs or release/store text ("end-to-end encrypted", "we never collect …", "works offline") | "which code backs this?" — quote the `file:line`; E2EE claims → the threat-model C-id | R-CLAIMEVIDENCE |
+| `Binary files … differ` / new image, font, audio, video, dataset, or a large pasted block with a foreign style, header or URL | "where is this from, and under what licence?" | R-PROVENANCE |
+| `transition`/`animate`/`@keyframes` on width/height/top/left/margin; `transition-all`; animated or full-screen `backdrop-blur`/`backdrop-filter`/big shadow; permanent `will-change`; `getBoundingClientRect`/`offsetHeight` beside a style write; work in a `scroll`/`pointermove` handler | "risk, not measured — could this animate `transform`/`opacity` instead, or batch in `requestAnimationFrame`?" | R-GPURISK |
 
 ## 2. IF–THEN heuristics by category
 

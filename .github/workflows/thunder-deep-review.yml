@@ -79,12 +79,14 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
 
+      # Every bun.lock, by pattern rather than by name: which of them count is the
+      # script's decision, and a second list here would drift from it.
       - name: Find the lockfiles this PR changes
         id: locks
         run: |
           git fetch --no-tags origin "${BASE_REF}"
           base=$(git merge-base "origin/${BASE_REF}" HEAD)
-          changed=$(git diff --name-only "${base}" HEAD -- bun.lock backend/bun.lock cli/bun.lock | tr '\n' ' ')
+          changed=$(git diff --name-only "${base}" HEAD -- ':(glob)**/bun.lock' | tr '\n' ' ')
           echo "changed=${changed}" >> "${GITHUB_OUTPUT}"
           echo "Changed lockfiles: ${changed:-none}"
 

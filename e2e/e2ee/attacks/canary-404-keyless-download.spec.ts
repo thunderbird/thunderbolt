@@ -8,11 +8,12 @@
  * adversary A2).
  *
  * `EncryptionMiddleware` arms the quarantine (THU-874) only when an Account Key
- * is staged. A device that lost its key store reads a 404 canary as "no E2EE"
- * and opens the download stream with nothing armed, so a server-injected
- * plaintext `models` row lands verbatim (and with `provider: 'custom'` + a
- * plaintext `url`, inference would ship prompts and the upstream API key to the
- * attacker's endpoint).
+ * is staged. Before the fix, a device that lost its key store read a 404 canary as
+ * "no E2EE" and opened the download stream with nothing armed, so a
+ * server-injected plaintext `models` row could land verbatim (and with
+ * `provider: 'custom'` + a plaintext `url`, inference would ship prompts and the
+ * upstream API key to the attacker's endpoint). The connector now never opens the
+ * stream for a keyless device.
  *
  * Staging mirrors canary-404-keyless-upload.spec.ts: first-device setup, empty
  * the `thunderbolt-keys` store, reload with the canary honest (control) or
@@ -24,8 +25,10 @@
  * not asserted: "marker absent" with the stream closed means the device refused
  * to sync (secure), whereas "stream open + marker shown" is the bug.
  *
- * Polarity: asserts the SECURE behavior, so the forged-404 test FAILS while the
- * bug is open. The honest-canary control must pass either way.
+ * Polarity: asserts the SECURE behavior. Before the fix the forged-404 test failed
+ * in about 4 of 9 runs (a race with the mount-time effect that switches sync off);
+ * it passed 20 of 20 with the fix and is now the regression gate. The honest-canary
+ * control must pass either way.
  *
  * Requires the PowerSync + Postgres harness. Run with:
  *   bash scripts/run-e2ee-powersync.sh attacks/canary-404-keyless-download.spec.ts
@@ -142,7 +145,7 @@ test.describe.serial('THU-981 — forged canary 404 on a keyless device (downloa
     console.log(
       `[THU-981] download attack: rows=${rowCount} streamOpen=${streamOpen} markerMatches=${await page.getByText(nameMarker).count()}`,
     )
-    // SECURE assertion: fails today if the unarmed quarantine persists the plaintext row.
+    // SECURE assertion: the injected plaintext row must not land on a keyless device.
     await expect(page.getByText(nameMarker)).toBeHidden()
   })
 

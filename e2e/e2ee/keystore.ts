@@ -22,6 +22,7 @@ export const wipeLocalKeyStore = async (page: Page): Promise<void> => {
   })
 }
 
+/** How many records the device's `thunderbolt-keys` store holds (0 after `wipeLocalKeyStore`). */
 export const keyCount = (page: Page): Promise<number> =>
   page.evaluate(async () => {
     const request = indexedDB.open('thunderbolt-keys')

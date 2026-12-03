@@ -25,7 +25,7 @@ import { clearCachedSession, setCachedSession } from '@/lib/session-cache'
 import * as platform from '@/lib/platform'
 import { closeTestLocalData, openTestLocalData } from '@/test-utils/local-data'
 import * as encryption from '@/services/encryption'
-import { legacyKeyId } from '@shared/e2ee-types'
+import { encryptedColumnsMap, legacyKeyId } from '@shared/e2ee-types'
 import { z } from 'zod'
 import * as syncTracker from './sync-tracker'
 import { modelConnectionMigrationMetadataPrefix, providerConnectionMigrationMetadata } from './crud-metadata'
@@ -1049,6 +1049,24 @@ describe('ThunderboltConnector.uploadData', () => {
    */
   const uploadFetchSpy = () => mock(async () => Response.json({ success: true }))
 
+  /**
+   * Compare a payload without the random IVs: an encrypted column must be v2 ciphertext under the
+   * primary key and is masked, every other column is left exact. Masking `plaintext` rows (the source
+   * data) is how the expected side is built, so a wrong value in either kind of column still fails.
+   */
+  const maskEncrypted = (table: string, data: Record<string, unknown> = {}, isUploaded = true) =>
+    Object.fromEntries(
+      Object.entries(data).map(([column, value]) => {
+        if (!encryptedColumnsMap[table]?.includes(column)) {
+          return [column, value]
+        }
+        if (isUploaded) {
+          expect(value).toMatch(/^__enc:v2:0:/)
+        }
+        return [column, '<encrypted>']
+      }),
+    )
+
   /** Picks the upload call by URL. */
   const uploadedOperations = (fetchSpy: ReturnType<typeof mock>) => {
     const call = fetchSpy.mock.calls.find(([url]) => (url as string).includes('/powersync/upload'))
@@ -1145,8 +1163,12 @@ describe('ThunderboltConnector.uploadData', () => {
       expect(uploaded.ifProviderConnectionUnset).toEqual(provider ? { provider } : undefined)
       expect(uploaded).not.toHaveProperty('ifAbsent')
       expect(uploaded).not.toHaveProperty('metadata')
-      // Encrypted columns carry a fresh IV on every encode, so compare which columns went up, not their bytes.
-      expect(Object.keys(uploaded.data ?? {})).toEqual(Object.keys(data))
+      // `encodeForUpload` passes a DELETE through untouched (a real one carries no data), so it is exact.
+      if (op === 'DELETE') {
+        expect(uploaded.data).toEqual(data)
+      } else {
+        expect(maskEncrypted(table, uploaded.data)).toEqual(maskEncrypted(table, data, false))
+      }
     },
   )
 
@@ -1170,10 +1192,10 @@ describe('ThunderboltConnector.uploadData', () => {
     await connector.uploadData(database)
     expect(complete).toHaveBeenCalledTimes(1)
     expect(attempts).toHaveLength(2)
-    // A retry re-encodes, and every ciphertext carries a fresh IV: compare everything but those bytes.
-    const withoutValues = ({ operations }: z.infer<typeof uploadPayloadSchema>) =>
-      operations.map(({ data, ...rest }) => ({ ...rest, columns: Object.keys(data ?? {}) }))
-    expect(withoutValues(attempts[0])).toEqual(withoutValues(attempts[1]))
+    // A retry re-encodes and every ciphertext carries a fresh IV, so mask those bytes and compare the rest.
+    const masked = ({ operations }: z.infer<typeof uploadPayloadSchema>) =>
+      operations.map(({ data, ...rest }) => ({ ...rest, data: maskEncrypted(rest.type, data) }))
+    expect(masked(attempts[0])).toEqual(masked(attempts[1]))
     expect(attempts.every(({ operations }) => operations[0].ifAbsent === true)).toBe(true)
     expect(attempts.map(({ operations }) => operations[1].ifProviderConnectionUnset)).toEqual([
       { provider: 'tinfoil' },

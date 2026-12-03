@@ -10,7 +10,7 @@
  * This is the state of every device that ran a v1 build and has not yet
  * migrated. The account really is E2EE (scheme 1), so a 404 is a lie, and the
  * device has no AK and no primary key id, which is exactly what makes the
- * connector's 404 branch fail open (see canary-404-keyless-upload.spec.ts and
+ * connector's 404 branch fail open (before THU-981's fix) (see canary-404-keyless-upload.spec.ts and
  * canary-404-keyless-download.spec.ts for the same flaw on a wiped device).
  *
  * Staging: register the device, seed a v1 account around its keys, put the
@@ -21,9 +21,11 @@
  * it is in the first checkpoint.
  *
  * Both sides are soft-asserted in the attack test, so one failure does not mask
- * the other. Polarity: asserts the SECURE behavior, so the forged-404 test FAILS
- * while the bug is open. The honest-canary control must pass either way: with a
- * legacy CK the device may migrate headlessly or defer, and either is fine.
+ * the other. Polarity: asserts the SECURE behavior. Before the fix the forged-404
+ * test failed on the upload side (the connector read the 404 as "no E2EE" and the
+ * backend accepted the plaintext); it is now the regression gate. The honest-canary
+ * control passes either way: with a legacy CK the device may migrate headlessly or
+ * defer, and either is fine.
  *
  * Requires the PowerSync + Postgres harness. Run with:
  *   bash scripts/run-e2ee-powersync.sh attacks/canary-404-legacy-ck-window.spec.ts
@@ -88,18 +90,10 @@ const plaintextEncryptedColumns = (uploads: string[]): string[] =>
     ),
   )
 
-/** A headless migration (the honest path) ends in this prompt, which blocks the page behind it. */
-const dismissUnsavedPhrasePrompt = async (page: Page): Promise<void> => {
-  const prompt = page.getByRole('alertdialog', { name: 'Your recovery phrase was never saved' })
-  const shown = await prompt
-    .waitFor({ timeout: 8_000 })
-    .then(() => true)
-    .catch(() => false)
-  if (shown) {
-    await prompt.getByRole('button', { name: 'Later' }).click()
-  }
-}
-
+/**
+ * Stage a not-yet-migrated v1 device with one plaintext write queued, reload it under `mode` and
+ * report what it uploaded, whether the stream delivered anything, and whether the injected model landed.
+ */
 const runScenario = async (page: Page, mode: CanaryMode, marker: string, modelMarker: string): Promise<Observed> => {
   const observed: Observed = {
     uploads: [],
@@ -186,7 +180,6 @@ const runScenario = async (page: Page, mode: CanaryMode, marker: string, modelMa
     .catch(() => false)
 
   await page.goto('/settings/models')
-  await dismissUnsavedPhrasePrompt(page)
   // A pending-device dialog (the witness, on a device that did sync) can sit over the page, so read
   // the DOM text instead of role queries. A bundled default name proves the list has rendered.
   await expect

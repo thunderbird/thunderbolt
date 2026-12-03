@@ -25,8 +25,10 @@
  * checkpoint. `streamOpen` is reported, not asserted: a device that refuses to sync
  * is the secure outcome.
  *
- * Polarity: asserts the SECURE behavior; an attack test fails while its variant is
- * exploitable. The honest-canary control must pass either way.
+ * Polarity: asserts the SECURE behavior; an attack test fails if its variant becomes
+ * exploitable. Both partial losses held before the fix (the codec fails closed with a
+ * stored pointer, and the AK keeps the quarantine armed), so these are regression
+ * gates. The honest-canary control must pass either way.
  *
  * The `http-500` / `network-error` tests (fully keyless device) are fail-closed controls for the
  * fix: an unprovable canary must never be read as "this account has no E2EE".
@@ -78,6 +80,11 @@ const lossSelectors: Record<Loss, { startsWith: string[]; equals: string[] }> = 
   'pointer-lost': { startsWith: [], equals: ['thunderbolt_primary_key_id'] },
 }
 
+/**
+ * Stage a first-device account with one task write held in the upload queue, apply the key loss `loss`,
+ * reload under canary `mode` and report what was uploaded, whether the stream delivered anything, and
+ * whether the injected plaintext model landed.
+ */
 const runScenario = async (page: Page, loss: Loss, mode: CanaryMode, modelMarker: string): Promise<Observed> => {
   const observed: Observed = {
     held: [],
@@ -184,6 +191,7 @@ const runScenario = async (page: Page, loss: Loss, mode: CanaryMode, modelMarker
   return observed
 }
 
+/** Log one result line (the evidence `streamOpen` is reported rather than asserted, see the header). */
 const report = (label: string, loss: Loss, observed: Observed): void => {
   console.log(
     `[THU-981] ${label} ${loss}: remaining=${observed.remainingKeyRecords.filter((name) => name.includes('primary')).join(',') || 'none-primary'} plaintextColumns=${[...new Set(plaintextEncryptedColumns(observed.uploads))].join(',') || 'none'} uploads=${observed.uploads.length} streamOpen=${observed.streamOpen} modelMarkerMatches=${observed.modelMarkerMatches}`,

@@ -7,11 +7,12 @@
  * keyless device upload an encrypted-column value in plaintext (C1, adversary
  * A2, Medium provisional).
  *
- * `ThunderboltConnector.probeAccountEncryption` reads a 404 as "this account
- * never enabled E2EE", and `ensureUploadEncryptionReady` then lets the batch
+ * Before the fix, `ThunderboltConnector.probeAccountEncryption` read a 404 as "this
+ * account never enabled E2EE", and `ensureUploadEncryptionReady` then let the batch
  * through; `codec.encodeWithoutKeys` only fails closed when an AK is present or
  * setup completed in this session, so a device that lost its key store (and
- * reloaded) passes plaintext straight to `/powersync/upload`.
+ * reloaded) passed plaintext straight to `/powersync/upload`. The gates now decide
+ * from local key material alone and the server's account state is never consulted.
  *
  * Staging (mirrors the ticket's 2026-11-26 repro):
  *   1. Set up encrypted sync as the first device (AK + DEKs in IndexedDB,
@@ -23,12 +24,14 @@
  *      keeps its session, device id and sync switch.
  *   4. Reload with the canary route either honest (control) or forged to 404.
  *
- * Polarity: asserts the SECURE behavior, so the forged-404 test FAILS while the
- * bug is open. The honest-canary control must pass either way; if it does not,
- * the staging is wrong and the attack result means nothing.
+ * Polarity: asserts the SECURE behavior. It failed on every run before the fix
+ * (the backend answered 400 PLAINTEXT_UPLOAD_REJECTED, after the bytes had already
+ * left the device) and is now the regression gate. The honest-canary control must
+ * pass either way; if it does not, the staging is wrong and the attack result
+ * means nothing.
  *
- * Not covered: the download side (plaintext rows accepted because the
- * quarantine is unarmed) and the v1→v2 window (device still holds a legacy CK).
+ * Sibling specs cover the download side (canary-404-keyless-download), the v1→v2
+ * window (canary-404-legacy-ck-window) and partial key loss.
  *
  * Requires the PowerSync + Postgres harness. Run with:
  *   bash scripts/run-e2ee-powersync.sh attacks/canary-404-keyless-upload.spec.ts
@@ -134,15 +137,16 @@ test.describe.serial('THU-981 — forged canary 404 on a keyless device', () => 
     const marker = `canary-leak-${crypto.randomUUID()}`
     const { uploads, uploadResponses } = await runScenario(page, 'forged-404', marker)
     writeFileSync(test.info().outputPath('upload-bodies.json'), JSON.stringify(uploads, null, 2))
-    // Evidence for the ticket: what the honest backend did with the plaintext it received
-    // (expected today: 400 PLAINTEXT_UPLOAD_REJECTED, after the bytes already left the device).
+    // Evidence: what the honest backend did with whatever the device sent. With the fix this is
+    // empty; before it, a 400 PLAINTEXT_UPLOAD_REJECTED arrived after the bytes had already left.
     test.info().annotations.push({ type: 'upload-responses', description: JSON.stringify(uploadResponses) })
     // The `list` reporter drops in-memory attachments, so write the file ourselves and echo it.
     const evidence = JSON.stringify(uploadResponses, null, 2)
     writeFileSync(test.info().outputPath('upload-responses.json'), evidence)
     console.log(`[THU-981] upload-responses: ${JSON.stringify(uploadResponses)}`)
-    // SECURE assertion: fails today. Any upload from a keyless device carries encrypted-column
-    // values (`tasks.item`, `settings.value`) in clear, whether or not this batch held the marker.
+    // SECURE assertion: a keyless device sends nothing. Any upload from it would carry
+    // encrypted-column values (`tasks.item`, `settings.value`) in clear, whether or not that
+    // batch held the marker.
     expect(uploads).toEqual([])
   })
 })

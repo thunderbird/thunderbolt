@@ -34,7 +34,7 @@ describe('requestSkillChange', () => {
     pending!.decide('approved')
     pending!.decide('denied')
 
-    expect(await outcome).toBe('approved')
+    expect((await outcome).outcome).toBe('approved')
     expect(queueOf('chat-a')).toHaveLength(0)
   })
 
@@ -44,21 +44,32 @@ describe('requestSkillChange', () => {
     const [head, next] = queueOf('chat-a')
     head!.decide('denied')
 
-    expect(await first).toBe('denied')
+    expect((await first).outcome).toBe('denied')
     expect(queueOf('chat-a')).toEqual([next!])
     next!.decide('approved')
-    expect(await second).toBe('approved')
+    expect((await second).outcome).toBe('approved')
+  })
+
+  it('carries the values the user approved and hands the card its slug check', async () => {
+    const validate = async () => null
+    const answer = requestSkillChange('chat-a', change, undefined, validate)
+    const [pending] = queueOf('chat-a')
+    const values = { name: 'b', label: 'B', description: 'd', instruction: 'i' }
+    pending!.decide('approved', values)
+
+    expect(pending!.validate).toBe(validate)
+    expect(await answer).toEqual({ outcome: 'approved', values })
   })
 
   it('is unavailable when the chat has no session', async () => {
-    expect(await requestSkillChange('gone', change)).toBe('unavailable')
+    expect((await requestSkillChange('gone', change)).outcome).toBe('unavailable')
   })
 
   it('expires when unanswered', async () => {
     const outcome = requestSkillChange('chat-a', change)
     await getClock().tickAsync(skillChangeTimeoutMs)
 
-    expect(await outcome).toBe('expired')
+    expect((await outcome).outcome).toBe('expired')
     expect(queueOf('chat-a')).toHaveLength(0)
   })
 
@@ -69,7 +80,7 @@ describe('requestSkillChange', () => {
 
     controller.abort()
 
-    expect(await outcome).toBe('unavailable')
+    expect((await outcome).outcome).toBe('unavailable')
     expect(queueOf('chat-a')).toHaveLength(0)
   })
 
@@ -77,7 +88,10 @@ describe('requestSkillChange', () => {
     const controller = new AbortController()
     controller.abort()
 
-    expect(await requestSkillChange('chat-a', change, controller.signal)).toBe('unavailable')
+    expect(await requestSkillChange('chat-a', change, controller.signal)).toEqual({
+      outcome: 'unavailable',
+      values: undefined,
+    })
     expect(queueOf('chat-a')).toHaveLength(0)
   })
 
@@ -88,10 +102,10 @@ describe('requestSkillChange', () => {
 
     useChatStore.getState().cancelSkillChanges('chat-a')
 
-    expect(await Promise.all([first, second])).toEqual(['unavailable', 'unavailable'])
+    expect((await Promise.all([first, second])).map(({ outcome }) => outcome)).toEqual(['unavailable', 'unavailable'])
     expect(queueOf('chat-a')).toHaveLength(0)
     expect(queueOf('chat-b')).toHaveLength(1)
     queueOf('chat-b')[0]!.decide('denied')
-    expect(await other).toBe('denied')
+    expect((await other).outcome).toBe('denied')
   })
 })

@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { SkillFormValues } from './use-skill-form-state'
+
 /**
  * Types for a skill edit the agent proposes and the user must confirm.
  *
@@ -36,9 +38,17 @@ export type SkillChange =
  */
 export type SkillChangeOutcome = 'approved' | 'denied' | 'expired' | 'unavailable'
 
+/** What the user ended up approving: the skill's slug and text, which they may have edited in the card. */
+export type SkillChangeValues = SkillFormValues
+
+/** The answer to a confirmation request. `values` is set only on `approved` for a create or update. */
+export type SkillChangeAnswer = { outcome: SkillChangeOutcome; values?: SkillChangeValues }
+
 /** One queued confirmation on a chat. Mirrors the Mini App approval entry. */
 export type PendingSkillChange = {
   change: SkillChange
-  /** Resolves the blocked tool call. Safe to call more than once. */
-  decide: (outcome: SkillChangeOutcome) => void
+  /** Resolves the blocked tool call. Safe to call more than once. `values` carries the user's edits on approval. */
+  decide: (outcome: SkillChangeOutcome, values?: SkillChangeValues) => void
+  /** Checks the slug the user typed before they can approve it. Returns a message to show beside the field, or null. */
+  validate?: (values: SkillChangeValues) => Promise<string | null>
 }

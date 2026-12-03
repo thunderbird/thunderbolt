@@ -3,7 +3,13 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useChatStore } from '@/chats/chat-store'
-import type { PendingSkillChange, SkillChange, SkillChangeOutcome } from './skill-change'
+import type {
+  PendingSkillChange,
+  SkillChange,
+  SkillChangeAnswer,
+  SkillChangeOutcome,
+  SkillChangeValues,
+} from './skill-change'
 
 /**
  * How long an unanswered confirmation waits before denying itself. The pending
@@ -21,6 +27,7 @@ export const skillChangeTimeoutMs = 120_000
  *
  * @param chatThreadId - the chat that provoked the edit, also its chat-store session key
  * @param change - the edit to show the user
+ * @param validate - checks an edited slug before the user can approve it, so a clash is fixed in the card
  * @param signal - the turn's abort signal; aborting settles the request as `unavailable` and takes the card down, so
  *   Stop never leaves a card whose approval would write after the reply has ended
  */
@@ -28,11 +35,12 @@ export const requestSkillChange = (
   chatThreadId: string,
   change: SkillChange,
   signal?: AbortSignal,
-): Promise<SkillChangeOutcome> =>
-  new Promise<SkillChangeOutcome>((resolve) => {
+  validate?: PendingSkillChange['validate'],
+): Promise<SkillChangeAnswer> =>
+  new Promise<SkillChangeAnswer>((resolve) => {
     let settled = false
 
-    const settle = (outcome: SkillChangeOutcome) => {
+    const settle = (outcome: SkillChangeOutcome, values?: SkillChangeValues) => {
       if (settled) {
         return
       }
@@ -40,12 +48,12 @@ export const requestSkillChange = (
       clearTimeout(timer)
       signal?.removeEventListener('abort', onAbort)
       useChatStore.getState().dequeueSkillChange(chatThreadId, pending)
-      resolve(outcome)
+      resolve({ outcome, values })
     }
 
     const onAbort = () => settle('unavailable')
     const timer = setTimeout(() => settle('expired'), skillChangeTimeoutMs)
-    const pending: PendingSkillChange = { change, decide: settle }
+    const pending: PendingSkillChange = { change, decide: settle, validate }
 
     if (signal?.aborted || !useChatStore.getState().enqueueSkillChange(chatThreadId, pending)) {
       settle('unavailable')

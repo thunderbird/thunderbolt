@@ -706,6 +706,7 @@ msgstr ""
 
 #: src/components/approve-device/fingerprint-confirmation.tsx
 #: src/settings/devices.tsx
+#: src/skills/skill-change-prompt.tsx
 msgid "Approving…"
 msgstr "承認中…"
 
@@ -2455,7 +2456,6 @@ msgstr "着氷性の霧"
 
 #: src/components/settings/agents/add-custom-agent-form.tsx
 #: src/components/settings/agents/agent-detail.tsx
-#: src/skills/skill-change-prompt.tsx
 #: src/skills/skill-detail.tsx
 #: src/skills/skill-form.tsx
 msgid "Description"
@@ -2732,6 +2732,7 @@ msgstr "早期アクセスのログイン"
 #: src/projects/project-action-menu-items.tsx
 #: src/projects/project-actions.tsx
 #: src/settings/connections/provider-connection-detail.tsx
+#: src/skills/skill-change-prompt.tsx
 msgid "Edit"
 msgstr "編集"
 
@@ -3460,7 +3461,6 @@ msgid "Installing…"
 msgstr "インストール中…"
 
 #: src/projects/project-form.tsx
-#: src/skills/skill-change-prompt.tsx
 #: src/skills/skill-detail.tsx
 #: src/skills/skill-form.tsx
 msgid "Instructions"
@@ -3943,7 +3943,6 @@ msgstr "マイエージェント"
 #: src/settings/connections/mcp-server-form.tsx
 #: src/settings/connections/provider-connection-form.tsx
 #: src/settings/models/edit-model-form.tsx
-#: src/skills/skill-change-prompt.tsx
 #: src/skills/skill-form.tsx
 msgid "Name"
 msgstr "名前"
@@ -5823,7 +5822,6 @@ msgstr "弱い雪"
 msgid "Slight snow showers"
 msgstr "弱いにわか雪"
 
-#: src/skills/skill-change-prompt.tsx
 #: src/skills/skill-form.tsx
 msgid "Slug"
 msgstr "スラッグ"

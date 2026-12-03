@@ -726,6 +726,7 @@ msgstr ""
 
 #: src/components/approve-device/fingerprint-confirmation.tsx
 #: src/settings/devices.tsx
+#: src/skills/skill-change-prompt.tsx
 msgid "Approving…"
 msgstr "Wird genehmigt…"
 
@@ -2475,7 +2476,6 @@ msgstr "Reifnebel"
 
 #: src/components/settings/agents/add-custom-agent-form.tsx
 #: src/components/settings/agents/agent-detail.tsx
-#: src/skills/skill-change-prompt.tsx
 #: src/skills/skill-detail.tsx
 #: src/skills/skill-form.tsx
 msgid "Description"
@@ -2752,6 +2752,7 @@ msgstr "Anmeldung für den Early Access"
 #: src/projects/project-action-menu-items.tsx
 #: src/projects/project-actions.tsx
 #: src/settings/connections/provider-connection-detail.tsx
+#: src/skills/skill-change-prompt.tsx
 msgid "Edit"
 msgstr "Bearbeiten"
 
@@ -3480,7 +3481,6 @@ msgid "Installing…"
 msgstr "Wird installiert…"
 
 #: src/projects/project-form.tsx
-#: src/skills/skill-change-prompt.tsx
 #: src/skills/skill-detail.tsx
 #: src/skills/skill-form.tsx
 msgid "Instructions"
@@ -3963,7 +3963,6 @@ msgstr "Mein Agent"
 #: src/settings/connections/mcp-server-form.tsx
 #: src/settings/connections/provider-connection-form.tsx
 #: src/settings/models/edit-model-form.tsx
-#: src/skills/skill-change-prompt.tsx
 #: src/skills/skill-form.tsx
 msgid "Name"
 msgstr "Name"
@@ -5843,7 +5842,6 @@ msgstr "Leichter Schneefall"
 msgid "Slight snow showers"
 msgstr "Leichte Schneeschauer"
 
-#: src/skills/skill-change-prompt.tsx
 #: src/skills/skill-form.tsx
 msgid "Slug"
 msgstr "Slug"

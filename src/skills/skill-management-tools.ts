@@ -19,7 +19,7 @@ import type { Skill } from '@/types'
 import { titleCaseFromSlug } from './display'
 import { findDependents } from './find-dependents'
 import { requestSkillChange } from './request-skill-change'
-import type { SkillChange, SkillChangeOutcome, SkillContent } from './skill-change'
+import type { SkillChange, SkillChangeOutcome, SkillChangeValues, SkillContent } from './skill-change'
 import { trackSkillEvent } from './telemetry'
 
 type SkillManagementToolsOptions = {
@@ -81,6 +81,10 @@ const hasChangedSince = async (db: AnyDrizzleDatabase, snapshot: Skill): Promise
   )
 }
 
+/** Tells the model when the user changed the proposal in the card, so its account of the result is accurate. */
+const userEditedNote = (proposal: SkillChangeValues, final: SkillChangeValues): { editedByUser?: true } =>
+  JSON.stringify(proposal) === JSON.stringify(final) ? {} : { editedByUser: true }
+
 /** A skill as the model sees it after reading or writing: the saved state, not the request. */
 const describeSkill = (skill: Skill) => ({ name: skill.name, ...toContent(skill), enabled: skill.enabled === 1 })
 
@@ -113,13 +117,36 @@ const echoSkill = async (
  */
 export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagementToolsOptions): Record<string, Tool> => {
   /**
-   * Ask the user; returns a message for the model when the change must not proceed, else null. A turn stopped while
-   * the card was up settles it as unavailable, and one stopped just as the user approved must not write either.
+   * Why a slug the user typed in the card cannot be used, or null. `current` is the slug the skill already has, which
+   * stays available to it. Checked in the card so a clash is fixed before approving, and again after approval because
+   * another chat may have taken the slug in between.
    */
-  const confirm = async (change: SkillChange, abortSignal?: AbortSignal): Promise<string | null> => {
-    const outcome = await requestSkillChange(chatThreadId, change, abortSignal)
+  const slugProblem = async (slug: string, current?: string): Promise<string | null> => {
+    if (slug === current) {
+      return null
+    }
+    const invalid = validateSkillName(slug)
+    if (invalid) {
+      return invalid
+    }
+    return (await getSkillByName(db, slug)) ? `A skill named "${slug}" already exists.` : null
+  }
+
+  /**
+   * Ask the user. `declined` is a message for the model when the change must not proceed; otherwise `values` holds
+   * what the user approved, if they edited it in the card. A turn stopped while the card was up settles it as
+   * unavailable, and one stopped just as the user approved must not write either.
+   */
+  const confirm = async (
+    change: SkillChange,
+    abortSignal?: AbortSignal,
+    current?: string,
+  ): Promise<{ declined: string | null; values?: SkillChangeValues }> => {
+    const { outcome, values } = await requestSkillChange(chatThreadId, change, abortSignal, (edited) =>
+      slugProblem(edited.name, current),
+    )
     abortSignal?.throwIfAborted()
-    return outcome === 'approved' ? null : outcomeMessages[outcome]
+    return outcome === 'approved' ? { declined: null, values } : { declined: outcomeMessages[outcome] }
   }
 
   return {
@@ -143,13 +170,19 @@ export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagement
         if (await getSkillByName(db, name)) {
           throw new Error(`A skill named "${name}" already exists. Use update_skill to change it.`)
         }
-        const declined = await confirm({ kind: 'create', name, label, description, instruction }, abortSignal)
+        const proposal = { name, label, description, instruction }
+        const { declined, values } = await confirm({ kind: 'create', ...proposal, name }, abortSignal)
         if (declined) {
           return declined
         }
-        await createSkill(db, { name, label, description, instruction })
-        trackSkillEvent('skill_created', { instruction_length: instruction.length })
-        return echoSkill(db, 'created', name)
+        const final = values ?? proposal
+        const problem = await slugProblem(final.name)
+        if (problem) {
+          return `${problem} Nothing was saved.`
+        }
+        await createSkill(db, final)
+        trackSkillEvent('skill_created', { instruction_length: final.instruction.length })
+        return echoSkill(db, 'created', final.name, userEditedNote(proposal, final))
       },
     }),
 
@@ -213,9 +246,11 @@ export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagement
         const rename = renamed
           ? { to: newName, dependents: findDependents(name, await getAllSkills(db)).map(({ name: other }) => other) }
           : undefined
-        const declined = await confirm(
+        const proposal = { name: renamed ? newName : name, ...before, ...changes }
+        const { declined, values } = await confirm(
           { kind: 'update', name, rename, before, after: { ...before, ...changes } },
           abortSignal,
+          name,
         )
         if (declined) {
           return declined
@@ -223,14 +258,29 @@ export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagement
         if (await hasChangedSince(db, skill)) {
           return changedWhileWaitingMessage
         }
-        await updateSkill(db, skill.id, renamed ? { ...changes, name: newName } : changes)
-        trackSkillEvent('skill_edited', { renamed })
-        return echoSkill(
-          db,
-          'updated',
-          renamed ? newName : name,
-          rename && { staleMentionsOf: `/${name}`, stillMentionedBy: rename.dependents },
+        const final = values ?? proposal
+        const problem = await slugProblem(final.name, name)
+        if (problem) {
+          return `${problem} Nothing was saved.`
+        }
+        const finalChanges = Object.fromEntries(
+          Object.entries(toContent({ ...skill, ...final })).filter(
+            ([field, value]) => value !== before[field as keyof SkillContent],
+          ),
         )
+        const finalRenamed = final.name !== name
+        if (!finalRenamed && Object.keys(finalChanges).length === 0) {
+          return 'The user edited the change back to the current skill, so nothing was saved.'
+        }
+        const dependents = finalRenamed
+          ? (rename?.dependents ?? findDependents(name, await getAllSkills(db)).map(({ name: other }) => other))
+          : []
+        await updateSkill(db, skill.id, finalRenamed ? { ...finalChanges, name: final.name } : finalChanges)
+        trackSkillEvent('skill_edited', { renamed: finalRenamed })
+        return echoSkill(db, 'updated', final.name, {
+          ...(finalRenamed && { staleMentionsOf: `/${name}`, stillMentionedBy: dependents }),
+          ...userEditedNote(proposal, final),
+        })
       },
     }),
 
@@ -241,7 +291,7 @@ export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagement
       execute: async ({ name }, { abortSignal }) => {
         const skill = await getEditableSkill(db, name)
         const dependents = findDependents(name, await getAllSkills(db)).map((dependent) => dependent.name)
-        const declined = await confirm({ kind: 'delete', name, dependents, ...toContent(skill) }, abortSignal)
+        const { declined } = await confirm({ kind: 'delete', name, dependents, ...toContent(skill) }, abortSignal)
         if (declined) {
           return declined
         }

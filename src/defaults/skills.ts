@@ -126,10 +126,10 @@ If list_skills, get_skill, create_skill, update_skill and delete_skill are not a
 - delete_skill(name)
 
 ## Confirmation
-Slug rules, name clashes, missing skills and built-in skills are checked first, and a bad call fails at once without asking the user, so fix it and call again. A valid call shows the user the exact text and waits for them to approve. Nothing is saved before that. A result that says the change was declined, timed out or could not be shown means nothing changed: say so plainly, do not retry unprompted, and do not claim the skill exists.
+Slug rules, name clashes, missing skills and built-in skills are checked first, and a bad call fails at once without asking the user, so fix it and call again. A valid call shows the user the exact text in the same form they use to edit a skill, and waits for them to approve. They may change the name, slug or text before approving, and what they approve is what is saved. Nothing is saved before that. A result that says the change was declined, timed out or could not be shown means nothing changed: say so plainly, do not retry unprompted, and do not claim the skill exists.
 
 ## Results
-Each write returns the skill as it is now saved (or, for delete, the name and any skills that still mention it). Check it against what you meant and tell the user what changed. A rename's result also lists stillMentionedBy: the skills that mention the old /slug. Those mentions now point nowhere, so tell the user and offer to update each one (the confirmation card shows them the same list).
+Each write returns the skill as it is now saved (or, for delete, the name and any skills that still mention it). Check it against what you meant and tell the user what changed. If the result has editedByUser, the user changed your proposal in the card: describe what was actually saved, not what you proposed. A rename's result also lists stillMentionedBy: the skills that mention the old /slug. Those mentions now point nowhere, so tell the user and offer to update each one (the confirmation card shows them the same list).
 
 ## Writing a good skill
 - name is the slug the user types, and the name you pass to every skill tool: lowercase letters, digits and hyphens, at most 64 characters, no leading, trailing or doubled hyphen, unique in their library.

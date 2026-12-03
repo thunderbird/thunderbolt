@@ -45,7 +45,7 @@ Changing a slug does not rewrite tokens you have already typed into a draft, so 
 
 ## Letting the assistant manage your skills
 
-Ask the assistant to save a workflow as a skill, to change one, or to delete one, and it proposes the edit instead of making it. A card appears above the composer showing the exact text it would save: the new skill in full, the old and new wording of an edit, or the skill to be deleted and any skills that still mention it. Nothing changes until you press **Approve**. **Deny**, or two minutes without an answer, leaves your library as it was.
+Ask the assistant to save a workflow as a skill, to change one, or to delete one, and it proposes the edit instead of making it. A card appears above the composer showing the exact text it would save. A new skill opens in the same form you use in Settings, so you can fix the name, slug or wording before approving; an edit shows the same form read-only, with each changed field showing its old and new wording as a diff in place and an **Edit** button that unlocks it; a deletion shows the skill in the same form, read-only, with any skills that still mention it. What you approve is what is saved, and the assistant is told if you changed it. Nothing changes until you press **Approve**. **Deny**, or two minutes without an answer, leaves your library as it was.
 
 The assistant can also rename a skill's slug without recreating it. The card shows the slug change and names any skills that still mention the old one; they are not rewritten.
 

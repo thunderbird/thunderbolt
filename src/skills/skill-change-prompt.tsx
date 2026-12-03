@@ -2,64 +2,15 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { useId } from 'react'
-import { msg } from '@lingui/core/macro'
+import { useId, useState } from 'react'
 import { Plural, Trans, useLingui } from '@lingui/react/macro'
 import { ShieldAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { diffWords } from './diff-words'
-import type { PendingSkillChange, SkillChange, SkillContent } from './skill-change'
+import type { PendingSkillChange, SkillChange } from './skill-change'
+import { SkillForm, type SkillFormValues } from './skill-form'
 
 type SkillChangePromptProps = {
   pending: PendingSkillChange
-}
-
-const contentFields = ['label', 'description', 'instruction'] as const
-
-type FieldProps = { name: string; value: string; before?: string }
-
-const segmentClasses = {
-  same: '',
-  removed: 'rounded-sm bg-destructive/20 line-through',
-  added: 'rounded-sm bg-green-500/20',
-}
-
-/**
- * One skill field. An edit shows a single inline diff, so only the words being removed are struck through and only
- * the words being added are highlighted.
- */
-const Field = ({ name, value, before }: FieldProps) => (
-  <div className="space-y-1">
-    <p className="text-[length:var(--font-size-xs)] text-muted-foreground">{name}</p>
-    <pre className="whitespace-pre-wrap rounded-md bg-muted p-2 text-[length:var(--font-size-sm)]">
-      {before === undefined
-        ? value
-        : diffWords(before, value).map(({ type, text }, index) => (
-            <span key={index} className={segmentClasses[type]}>
-              {text}
-            </span>
-          ))}
-    </pre>
-  </div>
-)
-
-const fieldNames = {
-  label: msg`Name`,
-  description: msg`Description`,
-  instruction: msg`Instructions`,
-}
-
-const FieldList = ({ content, before }: { content: SkillContent; before?: SkillContent }) => {
-  const { i18n } = useLingui()
-  return (
-    <>
-      {contentFields
-        .filter((field) => !before || before[field] !== content[field])
-        .map((field) => (
-          <Field key={field} name={i18n._(fieldNames[field])} value={content[field]} before={before?.[field]} />
-        ))}
-    </>
-  )
 }
 
 const ChangeHeading = ({ change }: { change: SkillChange }) => {
@@ -79,6 +30,65 @@ const ChangeHeading = ({ change }: { change: SkillChange }) => {
   }
 }
 
+/** The proposal as the form shows it: for an update, the skill as it would be saved; for a delete, as it is saved. */
+const proposedValues = (change: SkillChange): SkillFormValues => {
+  if (change.kind === 'update') {
+    return { name: change.rename?.to ?? change.name, ...change.after }
+  }
+  const { name, label, description, instruction } = change
+  return { name, label, description, instruction }
+}
+
+/**
+ * The proposal in the same form Settings uses to add and edit a skill. Approve and Deny stand in for Save and Cancel.
+ * A create is editable at once, so the user can fix a word or a slug before the agent's text is stored; a slug that is
+ * taken is reported beside the field rather than after approving. A delete is the form read-only. An update starts
+ * read-only with the changed fields shown as word diffs, and Edit unlocks it.
+ */
+const ProposalForm = ({ pending }: { pending: PendingSkillChange }) => {
+  const { t } = useLingui()
+  const { change, decide, validate } = pending
+  const [slugError, setSlugError] = useState<string | null>(null)
+  const [editing, setEditing] = useState(false)
+  const readOnly = change.kind === 'delete' || (change.kind === 'update' && !editing)
+
+  const handleSubmit = async (edited: SkillFormValues) => {
+    if (readOnly) {
+      decide('approved')
+      return
+    }
+    const message = await validate?.(edited)
+    if (message) {
+      setSlugError(message)
+      return
+    }
+    decide('approved', edited)
+  }
+
+  return (
+    <SkillForm
+      inline
+      allowUnchanged
+      readOnly={readOnly}
+      diffFrom={change.kind === 'update' ? { name: change.name, ...change.before } : undefined}
+      footerExtra={
+        change.kind === 'update' && readOnly ? (
+          <Button variant="outline" onClick={() => setEditing(true)}>
+            <Trans>Edit</Trans>
+          </Button>
+        ) : undefined
+      }
+      mode={change.kind === 'create' ? 'create' : 'edit'}
+      initialValues={proposedValues(change)}
+      onCancel={() => decide('denied')}
+      onSubmit={handleSubmit}
+      onSlugChange={() => setSlugError(null)}
+      slugError={slugError}
+      labels={{ cancel: t`Deny`, submit: t`Approve`, submitting: t`Approving…` }}
+    />
+  )
+}
+
 /**
  * Confirmation card for a skill edit the agent proposed. It sits above the
  * composer like the other approval prompts, and shows the full text being
@@ -86,8 +96,7 @@ const ChangeHeading = ({ change }: { change: SkillChange }) => {
  * description of it. Nothing is stored until Approve is pressed.
  */
 export const SkillChangePrompt = ({ pending }: SkillChangePromptProps) => {
-  const { t } = useLingui()
-  const { change, decide } = pending
+  const { change } = pending
   const headingId = useId()
   const renameDependents = change.kind === 'update' ? (change.rename?.dependents ?? []) : []
   const dependentList = renameDependents.map((name) => `/${name}`).join(', ')
@@ -105,9 +114,8 @@ export const SkillChangePrompt = ({ pending }: SkillChangePromptProps) => {
         </p>
       </div>
 
-      {/* The whole text being approved stays reachable on a short screen: this region scrolls, the buttons below do not. */}
-      <div className="mt-2 min-h-0 flex-1 space-y-2 overflow-y-auto">
-        {change.kind === 'create' && <FieldList content={change} />}
+      {/* The whole text being approved stays reachable on a short screen: this region scrolls, the buttons stick below. */}
+      <div className="mt-2 min-h-0 flex-1 space-y-2 overflow-y-auto [&_[data-slot=form-footer]]:sticky [&_[data-slot=form-footer]]:bottom-0 [&_[data-slot=form-footer]]:bg-card">
         {change.kind === 'update' && change.rename && renameDependents.length > 0 && (
           <p className="text-[length:var(--font-size-sm)]">
             <Plural
@@ -117,10 +125,6 @@ export const SkillChangePrompt = ({ pending }: SkillChangePromptProps) => {
             />
           </p>
         )}
-        {change.kind === 'update' && change.rename && (
-          <Field name={t`Slug`} value={`/${change.rename.to}`} before={`/${change.name}`} />
-        )}
-        {change.kind === 'update' && <FieldList content={change.after} before={change.before} />}
         {change.kind === 'delete' && (
           <>
             <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
@@ -131,18 +135,9 @@ export const SkillChangePrompt = ({ pending }: SkillChangePromptProps) => {
                 <Trans>Still mentioned by: {change.dependents.map((name) => `/${name}`).join(', ')}</Trans>
               </p>
             )}
-            <FieldList content={change} />
           </>
         )}
-      </div>
-
-      <div className="mt-3 flex shrink-0 items-center justify-end gap-2">
-        <Button size="sm" variant="outline" onClick={() => decide('denied')}>
-          <Trans>Deny</Trans>
-        </Button>
-        <Button size="sm" onClick={() => decide('approved')}>
-          <Trans>Approve</Trans>
-        </Button>
+        <ProposalForm pending={pending} />
       </div>
     </div>
   )

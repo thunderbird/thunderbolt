@@ -12,7 +12,7 @@ import { defaultSkillManageSkills, defaultSkillWeather } from '@/defaults/skills
 import { skillsTable } from '@/db/tables'
 import { getClock } from '@/testing-library'
 import { createSkillManagementTools } from './skill-management-tools'
-import type { SkillChange, SkillChangeOutcome } from './skill-change'
+import type { SkillChange, SkillChangeOutcome, SkillChangeValues } from './skill-change'
 
 const chatId = 'chat-a'
 const options: ToolCallOptions = { toolCallId: 'call', messages: [] }
@@ -20,12 +20,12 @@ const options: ToolCallOptions = { toolCallId: 'call', messages: [] }
 const queueOf = () => useChatStore.getState().sessions.get(chatId)?.skillChangeQueue ?? []
 
 /** Wait for the tool to put its confirmation on screen, then answer it. */
-const answer = async (outcome: SkillChangeOutcome): Promise<SkillChange> => {
+const answer = async (outcome: SkillChangeOutcome, values?: SkillChangeValues): Promise<SkillChange> => {
   while (queueOf().length === 0) {
     await getClock().tickAsync(0)
   }
   const [head] = queueOf()
-  head!.decide(outcome)
+  head!.decide(outcome, values)
   return head!.change
 }
 
@@ -100,6 +100,83 @@ describe('create_skill', () => {
 
     expect(await run('create_skill', input)).toContain('could not be asked')
     expect(await getSkillByName(getDb(), 'weekly-report')).toBeNull()
+  })
+})
+
+describe('a user who edits the proposal in the card', () => {
+  const input = { name: 'weekly-report', label: 'Weekly Report', description: 'When asked', instruction: 'Do it' }
+
+  it('saves what the user approved, and tells the model it was edited', async () => {
+    const result = run('create_skill', input)
+    await answer('approved', { ...input, name: 'status-report', instruction: 'Do it briefly' })
+    const reply = JSON.parse(await result)
+
+    expect(reply).toMatchObject({ status: 'created', editedByUser: true, skill: { name: 'status-report' } })
+    expect((await getSkillByName(getDb(), 'status-report'))?.instruction).toBe('Do it briefly')
+    expect(await getSkillByName(getDb(), 'weekly-report')).toBeNull()
+  })
+
+  it('does not flag an approval that kept the proposal as it was', async () => {
+    const result = run('create_skill', input)
+    await answer('approved', input)
+
+    expect(JSON.parse(await result).editedByUser).toBeUndefined()
+  })
+
+  it('checks the slug in the card against the library', async () => {
+    await seed('taken')
+    const result = run('create_skill', input)
+    while (queueOf().length === 0) {
+      await getClock().tickAsync(0)
+    }
+    const { validate } = queueOf()[0]!
+
+    expect(await validate!({ ...input, name: 'taken' })).toMatch(/already exists/)
+    expect(await validate!({ ...input, name: 'Bad Slug' })).not.toBeNull()
+    expect(await validate!({ ...input, name: 'free' })).toBeNull()
+    queueOf()[0]!.decide('denied')
+    await result
+  })
+
+  it('saves nothing when the slug the user chose was taken meanwhile', async () => {
+    const result = run('create_skill', input)
+    while (queueOf().length === 0) {
+      await getClock().tickAsync(0)
+    }
+    await seed('late')
+    queueOf()[0]!.decide('approved', { ...input, name: 'late' })
+
+    expect(await result).toMatch(/already exists.*nothing was saved/i)
+    expect(await getSkillByName(getDb(), 'weekly-report')).toBeNull()
+  })
+
+  it('applies the edits to an update, including a slug the user changed', async () => {
+    await seed('notes')
+    const result = run('update_skill', { name: 'notes', instruction: 'new' })
+    await answer('approved', {
+      name: 'daily-notes',
+      label: 'Label notes',
+      description: 'desc notes',
+      instruction: 'new, edited',
+    })
+    const reply = JSON.parse(await result)
+
+    expect(reply).toMatchObject({ status: 'updated', editedByUser: true, staleMentionsOf: '/notes' })
+    expect(await getSkillByName(getDb(), 'notes')).toBeNull()
+    expect((await getSkillByName(getDb(), 'daily-notes'))?.instruction).toBe('new, edited')
+  })
+
+  it('writes nothing when the user edits an update back to the current skill', async () => {
+    await seed('notes')
+    const result = run('update_skill', { name: 'notes', instruction: 'new' })
+    await answer('approved', {
+      name: 'notes',
+      label: 'Label notes',
+      description: 'desc notes',
+      instruction: 'instruction notes',
+    })
+
+    expect(await result).toMatch(/nothing was saved/i)
   })
 })
 

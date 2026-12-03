@@ -58,6 +58,8 @@ Instead of the built-in document, you can keep memory in an external memory serv
 
 Add a provider with **+**. The choice of provider follows your account, but the connection to it stays on the device where you made it. Each device needs its own connection. Until you add it there, that device shows "The selected provider is not connected on this device" and its chats have no saved memory. They do not fall back to the built-in document. Reference earlier chats is separate and keeps working there.
 
+In the web app, memory providers only work while you are signed in to a Thunderbolt account. When you are signed out, the providers and **+** are turned off, and the page tells you to sign in or use the desktop or mobile app, where providers work either way. Built-in memory keeps working. If another device picked a provider, chats in the browser have no saved memory until you sign in and connect that provider in the browser, or switch to **Built-in**.
+
 The provider receives everything the assistant saves there and the searches it runs. That data stays with the provider under its own terms. Disconnecting the provider, or deleting your Thunderbolt account, does not delete it; remove it in the provider's own account.
 
 A memory service can take a moment to process a new save. A question asked right after a save can come back without the new fact, even though the save worked.

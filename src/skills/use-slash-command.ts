@@ -13,6 +13,7 @@ import {
   hasPendingSigil,
   isPendingSigil,
   pendingSigilForKey,
+  commitTypedSkillToken,
 } from './parse-skill-tokens'
 import { buildDisplayNameToSlug, skillDisplayName, skillMatchesQuery, tokenForSkill } from './display'
 
@@ -288,10 +289,16 @@ export const useSlashCommand = ({
 
   /** Route a textarea edit; a pending sigil that can no longer match becomes the typed character. */
   const handleChange = useCallback(
-    (next: string, caret: number) => {
+    (typed: string, caret: number) => {
+      const next = enabled ? commitTypedSkillToken(typed, caret, displayNameToSlug) : typed
       const query = enabled ? pendingQueryAt(next, caret) : null
       if (hasPendingSigil(next) && (query === null || itemsFor(query).length === 0)) {
         writeEdit(foldPendingSigils(next), caret)
+        return
+      }
+      // The textarea still holds what was typed; write through it so React's commit doesn't move the caret.
+      if (next !== typed) {
+        writeEdit(next, caret)
         return
       }
       setValue(next)
@@ -299,7 +306,7 @@ export const useSlashCommand = ({
       // with the text so that event neither renders twice nor opens a stale query.
       dispatch({ type: 'SET_CURSOR', pos: caret })
     },
-    [enabled, itemsFor, writeEdit, setValue],
+    [enabled, itemsFor, writeEdit, setValue, displayNameToSlug],
   )
 
   /** Track the caret; leaving a pending sigil turns it into the typed character. */

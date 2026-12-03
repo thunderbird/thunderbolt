@@ -9,6 +9,16 @@
  */
 export const chipMarker = '\u2060'
 
+/**
+ * The space after a committed skill badge. Slightly wider than a normal space,
+ * so the badge keeps a small gap from the text that follows it. It has to be a
+ * real character: a CSS margin on the badge would move only the highlight
+ * overlay and leave the textarea's caret behind it. U+2002 is the same width
+ * everywhere (half the font size) and reads as whitespace to the token parser,
+ * so it stays a token boundary.
+ */
+export const skillBadgeGap = '\u2002'
+
 const pendingSlash = '\u2061'
 const pendingAt = '\u2062'
 
@@ -187,7 +197,7 @@ export const deleteSkillTokenAt = (
   const token = findSkillTokens(text, displayNameToSlug).find(
     (candidate) =>
       (candidate.isDisplay && caret > candidate.start && caret <= candidate.end) ||
-      (candidate.committed && caret === candidate.end + 1 && text[candidate.end] === ' '),
+      (candidate.committed && caret === candidate.end + 1 && /\s/.test(text[candidate.end])),
   )
   if (!token) {
     return null
@@ -197,11 +207,42 @@ export const deleteSkillTokenAt = (
 }
 
 /**
+ * When the character just typed before `caret` is a plain space ending a
+ * hand-typed `/slug`, turn the token into the same chip the picker inserts: the
+ * `/` becomes the zero-width {@link chipMarker} (a visible-but-hidden `/` would
+ * add width to the badge's left side) and the space becomes {@link skillBadgeGap}.
+ * Both swaps keep the length, so the caret needs no adjustment. A space that
+ * continues a display title (`/Daily` on the way to `/Daily Brief`) is left
+ * alone, or the title would stop matching.
+ */
+export const commitTypedSkillToken = (
+  text: string,
+  caret: number,
+  displayNameToSlug?: ReadonlyMap<string, string>,
+): string => {
+  if (text[caret - 1] !== ' ') {
+    return text
+  }
+  const typed = text.slice(0, caret)
+  const token = findSkillTokens(typed, displayNameToSlug).find(({ end }) => end === caret - 1)
+  if (!token || token.isDisplay || text[token.start] !== '/') {
+    return text
+  }
+  const typedName = typed.slice(token.start + 1)
+  const continuesTitle = [...(displayNameToSlug?.keys() ?? [])].some((name) => name.startsWith(typedName))
+  if (continuesTitle) {
+    return text
+  }
+  return text.slice(0, token.start) + chipMarker + typedName.slice(0, -1) + skillBadgeGap + text.slice(caret)
+}
+
+/**
  * Rewrite display tokens (`/Daily Brief`) in `text` to their canonical slug
  * form (`/daily-brief`). Run at send time so the composer can show human
  * titles while the model — and the stored message — only ever sees slugs.
  * Slug tokens and unrecognized text pass through untouched; pending sigils
- * become the typed character and stray chip markers are dropped.
+ * become the typed character, stray chip markers are dropped, and the wider
+ * space the composer puts after a badge becomes a normal space.
  */
 export const normalizeSkillTokensToSlugs = (text: string, displayNameToSlug: ReadonlyMap<string, string>): string => {
   const folded = foldPendingSigils(text)
@@ -212,6 +253,6 @@ export const normalizeSkillTokensToSlugs = (text: string, displayNameToSlug: Rea
     result += folded.slice(cursor, start) + `/${slug}`
     cursor = end
   }
-  // A marker left behind by editing a chip must not reach the model.
-  return (result + folded.slice(cursor)).replaceAll(chipMarker, '')
+  // Neither a marker left behind by editing a chip nor the badge gap may reach the model.
+  return (result + folded.slice(cursor)).replaceAll(chipMarker, '').replaceAll(skillBadgeGap, ' ')
 }

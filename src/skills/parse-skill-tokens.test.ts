@@ -5,6 +5,8 @@
 import { describe, expect, it } from 'bun:test'
 import {
   chipMarker,
+  skillBadgeGap,
+  commitTypedSkillToken,
   deleteSkillTokenAt,
   findSkillTokens,
   foldPendingSigils,
@@ -281,6 +283,12 @@ describe('normalizeSkillTokensToSlugs', () => {
   it('drops a marker that no longer precedes a chip', () => {
     expect(normalizeSkillTokensToSlugs(`a${chipMarker}b ${chipMarker}`, titles)).toBe('ab ')
   })
+
+  it('turns the wider space after a badge into a normal space', () => {
+    expect(normalizeSkillTokensToSlugs(`${chipMarker}Daily Brief${skillBadgeGap}in London`, titles)).toBe(
+      '/daily-brief in London',
+    )
+  })
 })
 
 describe('chip marker tokens', () => {
@@ -296,5 +304,23 @@ describe('chip marker tokens', () => {
   it('deleteSkillTokenAt removes the marker with the chip', () => {
     const text = `${chipMarker}Daily Brief `
     expect(deleteSkillTokenAt(text, text.length, titles)).toEqual({ text: '', caret: 0 })
+  })
+})
+
+describe('commitTypedSkillToken', () => {
+  const titles = new Map([['Daily Brief', 'daily-brief']])
+
+  it('turns a hand-typed slug into a chip when its space is typed', () => {
+    expect(commitTypedSkillToken('/nope ', 6)).toBe(`${chipMarker}nope${skillBadgeGap}`)
+    expect(commitTypedSkillToken('say /nope  hi', 10, titles)).toBe(`say ${chipMarker}nope${skillBadgeGap} hi`)
+  })
+
+  it('leaves a space that continues a display title alone', () => {
+    expect(commitTypedSkillToken('/Daily ', 7, titles)).toBe('/Daily ')
+  })
+
+  it('leaves spaces after plain words and other characters alone', () => {
+    expect(commitTypedSkillToken('hello ', 6)).toBe('hello ')
+    expect(commitTypedSkillToken('/nope', 5)).toBe('/nope')
   })
 })

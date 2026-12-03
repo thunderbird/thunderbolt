@@ -690,10 +690,12 @@
    doesn't grow the line box, and the horizontal padding is cancelled by a
    negative margin. (No box-shadow ring — its spread bleeds sideways too,
    which made back-to-back chips overlap across the single space between
-   them.) The padding is symmetric: a committed chip's leading sigil is a
-   zero-width marker (see `chipMarker`), so nothing but this padding keeps the
-   name off the badge's edges. It is kept small enough that two chips
-   separated by one space still do not overlap.
+   them.) A committed chip's leading sigil is a zero-width marker (see
+   `chipMarker`), so nothing but this padding keeps the name off the badge's
+   edges. It is kept small enough that two chips separated by one space still
+   do not overlap. The gap after a badge comes from a slightly wider space in
+   the text (see `skillBadgeGap`), not a margin: a margin would push only the
+   overlay and leave the textarea's caret behind it.
    The tint derives from currentColor so each token state (enabled /
    disabled / unknown) recolors the pill with its own text color class.
    Translucent so the textarea's caret stays visible through the badge. */
@@ -703,7 +705,9 @@
   background-color: var(--skill-token-bg);
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
-  padding: 2px 0.2em;
+  /* The line box reserves room above the letters for accents, so equal
+     padding leaves the pill top-heavy; shift it down by trading top for bottom. */
+  padding: 0 0.2em 4px;
   margin-inline: -0.2em;
 }
 

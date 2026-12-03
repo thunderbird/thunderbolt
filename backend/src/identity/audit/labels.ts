@@ -14,7 +14,7 @@ import {
   user,
 } from '@/db/schema'
 import { and, eq, ilike, inArray, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm'
-import { escapeLike } from '../admin/members'
+import { escapeLike } from '../admin/escape-like'
 
 /** The actor and target types that have something readable to show. */
 const labelKinds = [

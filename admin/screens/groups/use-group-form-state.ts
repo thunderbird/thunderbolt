@@ -2,11 +2,12 @@
  * All rights reserved. See admin/LICENSE.
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useReducer, useRef } from 'react'
-import { adminPageSize, type LocalGroup, type UpdateGroupBody } from '@shared/admin-api'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useEffectEvent, useReducer, useRef } from 'react'
+import { adminPageSize, type AdminGroup, type AdminMember, type UpdateGroupBody } from '@shared/admin-api'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
+import { useCursorList } from '../../api/use-cursor-list'
 import { useIsMounted } from '../../api/use-is-mounted'
 import type { GroupPanelState } from './use-group-panel-state'
 import { useDebounce } from '@/hooks/use-debounce'
@@ -77,7 +78,7 @@ const groupFormReducer = (state: GroupFormFields, action: GroupFormAction): Grou
  * What a save has applied to the group so far. A save that creates a group and then fails keeps
  * this, so the retry updates that group and runs only the steps that didn't finish.
  */
-type AppliedGroup = { group: LocalGroup; memberIds: string[] }
+type AppliedGroup = { group: AdminGroup; memberIds: string[] }
 
 /**
  * The edit or create form of a group: name, description and the members, held as a draft and
@@ -90,7 +91,8 @@ export const useGroupFormState = (
 ) => {
   const api = useAdminApi()
   const queryClient = useQueryClient()
-  const group: LocalGroup | undefined = panel.group.data
+  const group: AdminGroup | undefined = panel.group.data
+  const isNew = panel.groupId === null
   const savedName = group?.name ?? ''
   const savedDescription = group?.description ?? ''
   const [state, dispatch] = useReducer(groupFormReducer, undefined, () => ({
@@ -114,9 +116,9 @@ export const useGroupFormState = (
   const mounted = useIsMounted()
 
   const memberIds = new Set(panel.members.items.map((member) => member.userId))
-  const candidates = useQuery({
+  const candidateList = useCursorList<AdminMember>({
     queryKey: adminQueryKeys.members.list(q),
-    queryFn: () => api.members.list({ q, limit: adminPageSize }),
+    fetchPage: (cursor) => api.members.list({ q, cursor, limit: adminPageSize }),
   })
 
   const name = draft.name.trim()
@@ -135,7 +137,7 @@ export const useGroupFormState = (
   }
 
   /** Create the group, or update what changed on the one this form edits or an earlier save created. */
-  const saveDetails = async (base: LocalGroup | null): Promise<LocalGroup> => {
+  const saveDetails = async (base: AdminGroup | null): Promise<AdminGroup> => {
     if (!base) {
       return api.groups.create({ name, description })
     }
@@ -191,6 +193,19 @@ export const useGroupFormState = (
 
   const picked = pickedOf(draft)
   const pickedIds = new Set(picked.map((member) => member.userId))
+  /** Members matching the search who aren't in the group or already picked. */
+  const candidates = candidateList.items.filter(
+    (member) =>
+      (!memberIds.has(member.userId) || draft.removed.includes(member.userId)) && !pickedIds.has(member.userId),
+  )
+  // A page of matches can all be people already in the group: read on until one is left to pick.
+  const needsMore = candidates.length === 0 && candidateList.hasMore && !candidateList.isLoadingMore
+  const loadMoreCandidates = useEffectEvent(candidateList.loadMore)
+  useEffect(() => {
+    if (needsMore) {
+      loadMoreCandidates()
+    }
+  }, [needsMore, candidateList.items.length])
   const pendingMember = panel.members.items.find((member) => member.userId === state.pendingRemoval)
   // A refetch that took the person out of the group leaves nothing to confirm.
   if (state.pendingRemoval && !pendingMember) {
@@ -199,19 +214,15 @@ export const useGroupFormState = (
   return {
     draft,
     picked,
-    isNew: group === undefined,
-    canSave: name !== '' && (group === undefined || isDraftDirty(draft)) && !save.isPending,
+    isNew,
+    canSave: name !== '' && (isNew || isDraftDirty(draft)) && !save.isPending,
     save,
     setName: (value: string) => update({ type: 'edit', field: 'name', value }),
     setDescription: (value: string) => update({ type: 'edit', field: 'description', value }),
     search,
     setSearch: (value: string) => dispatch({ type: 'search', value }),
-    isSearching: candidates.isFetching,
-    /** Members matching the search who aren't in the group or already picked. */
-    candidates: (candidates.data?.items ?? []).filter(
-      (member) =>
-        (!memberIds.has(member.userId) || draft.removed.includes(member.userId)) && !pickedIds.has(member.userId),
-    ),
+    isSearching: candidateList.isFetching,
+    candidates,
     addMembers: (members: DraftMember[]) =>
       update({
         type: 'members',

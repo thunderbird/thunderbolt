@@ -5,7 +5,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useDebounce } from '@/hooks/use-debounce'
-import { adminPageSize, type LocalGroup } from '@shared/admin-api'
+import { adminPageSize, type AdminGroup } from '@shared/admin-api'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
 import { searchDebounceMs } from '../../api/search-debounce'
@@ -20,7 +20,7 @@ export const useGroupsPageState = () => {
   const [search, setSearch] = useState('')
   // Searched on the server, as Members is: a page holds only some of the groups.
   const q = useDebounce(search.trim(), searchDebounceMs) || undefined
-  const list = useCursorList<LocalGroup>({
+  const list = useCursorList<AdminGroup>({
     queryKey: adminQueryKeys.groups.list(q),
     fetchPage: (cursor) => api.groups.list({ q, cursor, limit: adminPageSize }),
   })
@@ -37,7 +37,7 @@ export const useGroupsPageState = () => {
   // The confirm names the group, from the list or, for one opened by a link, from its own read.
   const removingName = page.removeId
     ? (list.items.find((group) => group.id === page.removeId)?.name ??
-      queryClient.getQueryData<LocalGroup>(adminQueryKeys.groups.detail(page.removeId))?.name ??
+      queryClient.getQueryData<AdminGroup>(adminQueryKeys.groups.detail(page.removeId))?.name ??
       '')
     : ''
 

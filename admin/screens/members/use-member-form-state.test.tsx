@@ -8,11 +8,11 @@ import { afterAll, beforeAll, describe, expect, it, mock, spyOn } from 'bun:test
 import { adminRole, type AdminMember } from '@shared/admin-api'
 import { adminQueryKeys } from '../../api/query-keys'
 import { createAdminTestHarness, flush, type FakeReply, type FakeRequest } from '../../test-utils'
-import { makeMember } from './member-fixtures'
+import { localSource, makeMember } from './member-fixtures'
 import { useMemberFormState } from './use-member-form-state'
 
-const ops = { id: 'g1', name: 'Ops' }
-const design = { id: 'g2', name: 'Design' }
+const ops = { id: 'g1', name: 'Ops', source: localSource }
+const design = { id: 'g2', name: 'Design', source: localSource }
 
 /** A backend with no other groups, answering every change with an empty body. */
 const respond = ({ method, path }: FakeRequest): FakeReply =>

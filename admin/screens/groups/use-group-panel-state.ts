@@ -3,7 +3,7 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
-import { adminPageSize, type LocalGroup, type LocalGroupMember, type Page } from '@shared/admin-api'
+import { adminPageSize, type AdminGroup, type AdminGroupMember, type Page } from '@shared/admin-api'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
 import { useCursorList } from '../../api/use-cursor-list'
@@ -20,17 +20,17 @@ export const useGroupPanelState = (groupId: string | null) => {
     // the page's paged lists, whatever their search: the picker's plain `useQuery` holds an array.
     placeholderData: () =>
       queryClient
-        .getQueriesData<InfiniteData<Page<LocalGroup>> | LocalGroup[]>({ queryKey: adminQueryKeys.groups.lists })
+        .getQueriesData<InfiniteData<Page<AdminGroup>> | AdminGroup[]>({ queryKey: adminQueryKeys.groups.lists })
         .flatMap(([, data]) => (data && 'pages' in data ? data.pages.flatMap((page) => page.items) : []))
         .find((item) => item.id === groupId),
   })
-  const members = useCursorList<LocalGroupMember>({
+  const members = useCursorList<AdminGroupMember>({
     queryKey: adminQueryKeys.groups.members(groupId ?? ''),
     fetchPage: (cursor) => api.groups.listMembers(groupId!, { cursor, limit: adminPageSize }),
     enabled: groupId !== null,
   })
 
-  return { group, members }
+  return { groupId, group, members }
 }
 
 export type GroupPanelState = ReturnType<typeof useGroupPanelState>

@@ -30,6 +30,15 @@ describe('useGroupFormState', () => {
   beforeAll(setupTestDatabase)
   afterAll(teardownTestDatabase)
 
+  it('is a new group only when no group is opened, not when its load failed', async () => {
+    const created = renderForm(groupBackend(), null)
+    expect(created.result.current.isNew).toBe(true)
+
+    const failed = renderForm(() => ({ status: 500, body: { code: 'INTERNAL' } }))
+    await flush()
+    expect(failed.result.current.isNew).toBe(false)
+  })
+
   it('offers only members who are not in the group yet', async () => {
     const { result } = renderForm(groupBackend())
     await flush()
@@ -48,7 +57,7 @@ describe('useGroupFormState', () => {
     expect(harness.requests.at(-1)?.search.get('q')).toBe('bob')
   })
 
-  it("doesn't share a cache entry with the Members page for the same search", async () => {
+  it('reads the same paged cache entry as the Members page for the same search', async () => {
     const harness = createAdminTestHarness(groupBackend())
     const { result } = renderHook(
       () => ({
@@ -63,7 +72,7 @@ describe('useGroupFormState', () => {
       .getQueryCache()
       .findAll({ queryKey: adminQueryKeys.members.list(undefined) })
       .map((query) => query.queryKey)
-    expect(entries).toHaveLength(2)
+    expect(entries).toHaveLength(1)
     expect(result.current.page.list.items).toHaveLength(2)
     expect(result.current.form.candidates).toHaveLength(1)
   })

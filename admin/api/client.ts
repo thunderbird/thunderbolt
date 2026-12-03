@@ -30,8 +30,8 @@ import type {
   ListInvitationsQuery,
   ListLinkReviewsQuery,
   ListMembersQuery,
-  LocalGroup,
-  LocalGroupMember,
+  AdminGroup,
+  AdminGroupMember,
   OrgDomain,
   Page,
   PageQuery,
@@ -138,14 +138,18 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
     groups: {
       list: (query: ListGroupsQuery = {}) =>
         // The API refuses an empty `q`, like the members list.
-        read<Page<LocalGroup>>(http.get('admin/groups', { searchParams: { ...page(query), q: query.q || undefined } })),
-      create: (body: CreateGroupBody) => read<LocalGroup>(http.post('admin/groups', { json: body })),
-      get: (groupId: string) => read<LocalGroup>(http.get(`admin/groups/${segment(groupId)}`)),
+        read<Page<AdminGroup>>(
+          http.get('admin/groups', {
+            searchParams: { ...page(query), q: query.q || undefined, source: query.source },
+          }),
+        ),
+      create: (body: CreateGroupBody) => read<AdminGroup>(http.post('admin/groups', { json: body })),
+      get: (groupId: string) => read<AdminGroup>(http.get(`admin/groups/${segment(groupId)}`)),
       update: (groupId: string, body: UpdateGroupBody) =>
-        read<LocalGroup>(http.patch(`admin/groups/${segment(groupId)}`, { json: body })),
+        read<AdminGroup>(http.patch(`admin/groups/${segment(groupId)}`, { json: body })),
       remove: (groupId: string) => send(http.delete(`admin/groups/${segment(groupId)}`)),
       listMembers: (groupId: string, query: PageQuery = {}) =>
-        read<Page<LocalGroupMember>>(
+        read<Page<AdminGroupMember>>(
           http.get(`admin/groups/${segment(groupId)}/members`, { searchParams: page(query) }),
         ),
       addMember: (groupId: string, userId: string) =>

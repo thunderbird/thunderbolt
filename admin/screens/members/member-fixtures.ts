@@ -2,7 +2,10 @@
  * All rights reserved. See admin/LICENSE.
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
-import type { AdminMember } from '@shared/admin-api'
+import type { AdminMember, GroupSource } from '@shared/admin-api'
+
+/** Who owns a group the org made itself. */
+export const localSource: GroupSource = { kind: 'local' }
 
 /** A member for tests: a local member with access, no roles and no IdP. */
 export const makeMember = (overrides: Partial<AdminMember> = {}): AdminMember => ({

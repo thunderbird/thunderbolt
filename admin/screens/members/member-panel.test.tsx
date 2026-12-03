@@ -8,7 +8,7 @@ import '@testing-library/jest-dom'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from 'bun:test'
 import { createAdminTestHarness, flush, type FakeReply, type FakeRequest } from '../../test-utils'
-import { makeMember, makeScimMember, okta } from './member-fixtures'
+import { localSource, makeMember, makeScimMember, okta } from './member-fixtures'
 import type { ResourcePageState } from '../../components/use-resource-page-state'
 import { memberActions } from './member-actions'
 import { MemberPanel } from './member-panel'
@@ -35,7 +35,7 @@ const backend = (member: AdminMember, changeReply?: FakeReply, connections = [co
       return { body: { items: connections } }
     }
     if (path === 'admin/groups') {
-      return { body: { items: [{ id: 'g2', name: 'Design' }], nextCursor: null } }
+      return { body: { items: [{ id: 'g2', name: 'Design', source: localSource }], nextCursor: null } }
     }
     if (method === 'POST' && path.startsWith('admin/groups/')) {
       return { status: 204 }
@@ -249,7 +249,9 @@ describe('MemberPanel', () => {
     })
 
     it('lists the groups the member is in, each linking to the group', async () => {
-      const harness = createAdminTestHarness(backend(makeMember({ groups: [{ id: 'g2', name: 'Design' }] })))
+      const harness = createAdminTestHarness(
+        backend(makeMember({ groups: [{ id: 'g2', name: 'Design', source: localSource }] })),
+      )
       renderPanel(harness)
       await flush()
 
@@ -385,7 +387,9 @@ describe('MemberPanel', () => {
     })
 
     it('asks before removing the member from a group, then removes them on Save', async () => {
-      const harness = createAdminTestHarness(backend(makeMember({ groups: [{ id: 'g1', name: 'Ops' }] })))
+      const harness = createAdminTestHarness(
+        backend(makeMember({ groups: [{ id: 'g1', name: 'Ops', source: localSource }] })),
+      )
       renderPanel(harness, { isEditing: true })
       await flush()
 
@@ -401,7 +405,9 @@ describe('MemberPanel', () => {
     })
 
     it('asks before unchecking a group the member is in, closing the picker first', async () => {
-      const harness = createAdminTestHarness(backend(makeMember({ groups: [{ id: 'g1', name: 'Ops' }] })))
+      const harness = createAdminTestHarness(
+        backend(makeMember({ groups: [{ id: 'g1', name: 'Ops', source: localSource }] })),
+      )
       renderPanel(harness, { isEditing: true })
       await flush()
 
@@ -423,8 +429,8 @@ describe('MemberPanel', () => {
           return respond(request)
         }
         return request.search.get('cursor') === 'c2'
-          ? { body: { items: [{ id: 'g3', name: 'Sales' }], nextCursor: null } }
-          : { body: { items: [{ id: 'g2', name: 'Design' }], nextCursor: 'c2' } }
+          ? { body: { items: [{ id: 'g3', name: 'Sales', source: localSource }], nextCursor: null } }
+          : { body: { items: [{ id: 'g2', name: 'Design', source: localSource }], nextCursor: 'c2' } }
       })
       renderPanel(harness, { isEditing: true })
       await flush()
@@ -438,7 +444,7 @@ describe('MemberPanel', () => {
     })
 
     it('leaves alone a group another admin added while this admin edited the groups', async () => {
-      const ops = { id: 'g1', name: 'Ops' }
+      const ops = { id: 'g1', name: 'Ops', source: localSource }
       const respond = backend(makeMember({ groups: [ops] }))
       let served = makeMember({ groups: [ops] })
       const harness = createAdminTestHarness((request) =>
@@ -449,7 +455,7 @@ describe('MemberPanel', () => {
 
       fireEvent.click(screen.getByRole('button', { name: '1 selected' }))
       fireEvent.click(await screen.findByText('Design'))
-      served = makeMember({ groups: [ops, { id: 'g3', name: 'Sales' }] })
+      served = makeMember({ groups: [ops, { id: 'g3', name: 'Sales', source: localSource }] })
       await harness.queryClient.invalidateQueries()
       await flush()
       await save()

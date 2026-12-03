@@ -7,7 +7,7 @@ import { identityConnection, invitation, orgDomain } from '@/db/schema'
 import { and, asc, desc, eq, gt, ilike, lte } from 'drizzle-orm'
 import { getCurrentOrganizationId } from '../current-organization'
 import { type DomainCheckError, verificationRecordName, verificationRecordValue } from '../domains'
-import { escapeLike } from './members'
+import { escapeLike } from './escape-like'
 import { beforeTimestampCursor, exactTimestamp, type Page, toPage } from './pagination'
 
 export type InvitationStatus = (typeof invitation.$inferSelect)['status']

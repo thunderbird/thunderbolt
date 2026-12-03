@@ -2,19 +2,30 @@
  * All rights reserved. See admin/LICENSE.
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
-import type { LocalGroup, LocalGroupMember } from '@shared/admin-api'
+import type { AdminGroup, AdminGroupMember } from '@shared/admin-api'
 import type { FakeReply, FakeRequest } from '../../test-utils'
 import { makeMember } from '../members/member-fixtures'
 
-export const ops: LocalGroup = {
+export const ops: AdminGroup = {
   id: 'g1',
   name: 'Ops',
   description: null,
   memberCount: 1,
   createdAt: '2026-11-01T00:00:00.000Z',
+  source: { kind: 'local' },
 }
 
-export const ada: LocalGroupMember = {
+/** A group synced from an IdP: read-only in the admin screens. */
+export const engineering: AdminGroup = {
+  id: 'scim-g1',
+  name: 'Engineering',
+  description: null,
+  memberCount: 2,
+  createdAt: '2026-11-01T00:00:00.000Z',
+  source: { kind: 'scim', connection: { id: 'conn-1', name: 'Northwind', vendor: 'keycloak' } },
+}
+
+export const ada: AdminGroupMember = {
   userId: 'user-1',
   email: 'ada@example.com',
   name: 'Ada Lovelace',
@@ -28,7 +39,7 @@ export const bob = makeMember({ userId: 'user-2', email: 'bob@example.com', name
  * search `q` by name. A created group is served back as `g-new`.
  */
 export const groupBackend = () => {
-  let created: LocalGroup | null = null
+  let created: AdminGroup | null = null
   return ({ method, path, search, body }: FakeRequest): FakeReply => {
     if (method === 'DELETE') {
       return { status: 204 }

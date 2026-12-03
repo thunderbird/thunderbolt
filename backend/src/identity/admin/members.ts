@@ -6,8 +6,6 @@ import type { db as DbType, QueryableDatabase } from '@/db/client'
 import {
   account,
   identityConnection,
-  localGroup,
-  localGroupMember,
   memberRoleGrant,
   membershipSource,
   orgMembership,
@@ -16,8 +14,9 @@ import {
   ssoProvider,
   user,
 } from '@/db/schema'
+import type { GroupSource } from '@shared/admin-api'
 import { APIError } from 'better-auth'
-import { and, asc, eq, gt, ilike, inArray, isNotNull, isNull, or, type SQL } from 'drizzle-orm'
+import { and, asc, eq, gt, ilike, inArray, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm'
 import {
   type AccessDecision,
   type AccessState,
@@ -30,6 +29,8 @@ import {
 import { insertAuditEvent } from '../audit/write'
 import { getCurrentOrganizationId } from '../current-organization'
 import { adminRole, type assignableRoles } from '../roles'
+import { escapeLike } from './escape-like'
+import { groupsOfMemberships } from './groups'
 import { type Page, toPage } from './pagination'
 
 /** What the IdP owns on a member it manages: an admin can't edit these here. */
@@ -55,8 +56,8 @@ export type MemberView = {
   }[]
   /** Every role the member holds and where it comes from. Usable only while `access` allows them in. */
   roles: MemberRoleSource[]
-  /** The local groups the member is in, by name. */
-  groups: { id: string; name: string }[]
+  /** Every group the member is in, by name: the org's own and those synced from an IdP. */
+  groups: { id: string; name: string; source: GroupSource }[]
   /** Null when no IdP manages the member. */
   idpManaged: { connections: { id: string; name: string }[]; fields: typeof idpManagedFields } | null
   requiresSso: boolean
@@ -103,7 +104,7 @@ const toMemberViews = async (database: QueryableDatabase, rows: MembershipWithUs
   }
   const orgId = getCurrentOrganizationId()
   const membershipIds = rows.map((row) => row.membershipId)
-  const [sources, grants, groups] = await Promise.all([
+  const [sources, grants, groupsOf] = await Promise.all([
     database
       .select({
         id: membershipSource.id,
@@ -123,12 +124,7 @@ const toMemberViews = async (database: QueryableDatabase, rows: MembershipWithUs
       })
       .from(memberRoleGrant)
       .where(and(eq(memberRoleGrant.orgId, orgId), inArray(memberRoleGrant.membershipId, membershipIds))),
-    database
-      .select({ membershipId: localGroupMember.membershipId, id: localGroup.id, name: localGroup.name })
-      .from(localGroupMember)
-      .innerJoin(localGroup, eq(localGroup.id, localGroupMember.localGroupId))
-      .where(and(eq(localGroupMember.orgId, orgId), inArray(localGroupMember.membershipId, membershipIds)))
-      .orderBy(asc(localGroup.name)),
+    groupsOfMemberships(database, membershipIds),
   ])
   const connectionIds = [...new Set(sources.flatMap((source) => source.identityConnectionId ?? []))]
   const connections =
@@ -176,9 +172,7 @@ const toMemberViews = async (database: QueryableDatabase, rows: MembershipWithUs
         connection: connectionRef(source.identityConnectionId),
       })),
       roles,
-      groups: groups
-        .filter((group) => group.membershipId === row.membershipId)
-        .map((group) => ({ id: group.id, name: group.name })),
+      groups: groupsOf(row.membershipId),
       idpManaged:
         managing.length === 0
           ? null
@@ -192,9 +186,6 @@ const toMemberViews = async (database: QueryableDatabase, rows: MembershipWithUs
     }
   })
 }
-
-/** `%`, `_` and `\` match literally in a substring search. */
-export const escapeLike = (value: string) => value.replace(/[\\%_]/g, (character) => `\\${character}`)
 
 /** The org's members by email, one page at a time. `q` matches part of the email or name. */
 export const listMembers = async (
@@ -261,6 +252,21 @@ export const getBreakGlassStatus = async (database: QueryableDatabase): Promise<
 export const breakGlassWarning = async (database: QueryableDatabase) =>
   (await getBreakGlassStatus(database)).allAdminsIdpManaged ? { warning: 'NO_LOCAL_ADMIN' as const } : {}
 
+/**
+ * Take a transaction-scoped lock on the org's admin set, so two changes that each leave the other
+ * admin standing can't both commit. Take it before reading the admins.
+ */
+const lockAdminSet = (tx: QueryableDatabase) =>
+  tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`admin-set:${getCurrentOrganizationId()}`}))`)
+
+/** Refuse a change that would take away the only admin who can still act: 409 `LAST_ADMIN`. */
+const assertNotLastAdmin = async (tx: QueryableDatabase, userId: string) => {
+  const admins = await listAdmins(tx)
+  if (admins.length === 1 && admins[0].userId === userId) {
+    throw new APIError('CONFLICT', { message: 'The organization needs at least one admin', code: 'LAST_ADMIN' })
+  }
+}
+
 const findMembership = async (database: QueryableDatabase, userId: string) => {
   const [row] = await selectMemberships(database, eq(orgMembership.userId, userId))
   if (!row) {
@@ -272,7 +278,8 @@ const findMembership = async (database: QueryableDatabase, userId: string) => {
 /**
  * Block a member. The block outranks every IdP grant: sign-in, API keys, sync and WebSockets are
  * refused from the commit on. Their sessions are deleted; devices and API keys stay, so unblocking
- * is seamless. An admin can't block themselves. Blocking someone already blocked changes nothing.
+ * is seamless. An admin can't block themselves, nor the last admin. Blocking someone already blocked
+ * changes nothing.
  */
 export const blockMember = async (
   database: typeof DbType,
@@ -282,6 +289,8 @@ export const blockMember = async (
     throw new APIError('CONFLICT', { message: 'Admins cannot block themselves', code: 'BLOCK_SELF' })
   }
   await database.transaction(async (tx) => {
+    await lockAdminSet(tx)
+    await assertNotLastAdmin(tx, userId)
     const membership = await findMembership(tx, userId)
     const [blocked] = await tx
       .update(orgMembership)
@@ -369,12 +378,16 @@ export const grantMemberRole = async (
   })
 }
 
-/** Revoke a member's local grant of a role, the bootstrap admin's included. */
+/** Revoke a member's local grant of a role, the bootstrap admin's included. Refused for the last admin. */
 export const revokeMemberRole = async (
   database: typeof DbType,
   { userId, role, actorId }: { userId: string; role: AssignableRole; actorId: string },
 ) => {
   await database.transaction(async (tx) => {
+    if (role === adminRole) {
+      await lockAdminSet(tx)
+      await assertNotLastAdmin(tx, userId)
+    }
     const membership = await findMembership(tx, userId)
     const [revoked] = await tx
       .delete(memberRoleGrant)

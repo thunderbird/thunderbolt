@@ -263,8 +263,9 @@ Runs the `thunder-deep-review` skill read-only and posts an inline review.
   packages, so it cannot read a licence itself. When none of the measured lockfiles
   changed it reports "unchanged" without installing or running anything. Otherwise it installs the PR's
   dependencies, so it has no secrets and a read-only token. It runs the base branch's copy of `scripts/delta`
-  and its budgets, so a PR cannot relax the rule it is measured by; a base without the
-  script reports "not measured". The review job rebuilds the report into a fixed, bounded
+  and its budgets, without the PR's `bunfig.toml`, so a PR cannot edit the rule or its
+  budgets; the script's own dependencies still come from the PR's lockfile, so the report
+  is best-effort evidence. A base without the script reports "not measured". The review job rebuilds the report into a fixed, bounded
   shape and treats it as untrusted data. A regression also shows as a warning annotation on
   the job, because a lockfile-only PR skips the model review. The review waits for this
   job, which adds its run time before the debounce; both jobs share one concurrency group,

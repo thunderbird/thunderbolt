@@ -46,6 +46,8 @@ export type SkillChangeAnswer = { outcome: SkillChangeOutcome; values?: SkillCha
 
 /** One queued confirmation on a chat. Mirrors the Mini App approval entry. */
 export type PendingSkillChange = {
+  /** Identifies the entry, so the card remounts (and drops the previous entry's form state) when the next one is shown. */
+  id: string
   change: SkillChange
   /** Resolves the blocked tool call. Safe to call more than once. `values` carries the user's edits on approval. */
   decide: (outcome: SkillChangeOutcome, values?: SkillChangeValues) => void

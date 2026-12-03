@@ -349,6 +349,10 @@ msgstr "Uma nova versão está disponível. Veja o aviso de atualização para i
 #~ msgid "A sign-in connection already exists for {name}. Open it to manage this account, or use an API key for another connection."
 #~ msgstr ""
 
+#: src/skills/skill-management-tools.ts
+msgid "A skill named \"{slug}\" already exists."
+msgstr "Já existe uma habilidade chamada \"{slug}\"."
+
 #: src/settings/connections/mcp-server-form.tsx
 msgid "A URL, or paste an iroh ticket from your bridge for a peer-to-peer connection (a bare NodeId works only if the peer is discoverable)."
 msgstr "Uma URL, ou cole um ticket iroh do seu bridge para uma conexão ponto a ponto (um NodeId sozinho só funciona se o peer for detectável)."

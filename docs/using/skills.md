@@ -39,7 +39,7 @@ Skills can refer to each other by token, so a longer workflow can call out to `/
 
 ## Editing, disabling and deleting
 
-Toggling a skill off keeps it in your library but hides it from the assistant and from `/` tokens. An edit applies to your next message; past chats keep the answers they already produced. Deleting a skill removes it from your library on every device that syncs.
+Toggling a skill off keeps it in your library but hides it from `/` tokens and stops the assistant using it. The assistant can still see it when asked to list or edit your skills. An edit applies to your next message; past chats keep the answers they already produced. Deleting a skill removes it from your library on every device that syncs.
 
 Changing a slug does not rewrite tokens you have already typed into a draft, so update those by hand. If another skill mentions the one you are about to disable or delete, Thunderbolt names the skills that reference it before you confirm.
 

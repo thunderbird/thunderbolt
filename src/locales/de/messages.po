@@ -329,6 +329,10 @@ msgstr "Eine neue Version ist verfügbar. Zum Installieren die Update-Aufforderu
 #~ msgid "A sign-in connection already exists for {name}. Open it to manage this account, or use an API key for another connection."
 #~ msgstr ""
 
+#: src/skills/skill-management-tools.ts
+msgid "A skill named \"{slug}\" already exists."
+msgstr "Ein Skill mit dem Namen \"{slug}\" existiert bereits."
+
 #: src/settings/connections/mcp-server-form.tsx
 msgid "A URL, or paste an iroh ticket from your bridge for a peer-to-peer connection (a bare NodeId works only if the peer is discoverable)."
 msgstr "Eine URL – oder fügen Sie ein iroh-Ticket Ihrer Bridge ein, um eine Peer-to-Peer-Verbindung herzustellen (eine reine NodeId funktioniert nur, wenn der Peer auffindbar ist)."

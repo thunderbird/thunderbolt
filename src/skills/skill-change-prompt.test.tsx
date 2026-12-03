@@ -20,6 +20,7 @@ type Decision = { outcome: SkillChangeOutcome; values?: SkillChangeValues }
 const renderChange = (change: SkillChange, validate?: PendingSkillChange['validate']) => {
   const decisions: Decision[] = []
   const pending: PendingSkillChange = {
+    id: 'test',
     change,
     decide: (outcome, values) => decisions.push({ outcome, values }),
     validate,

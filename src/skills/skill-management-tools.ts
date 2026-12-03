@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { msg } from '@lingui/core/macro'
 import { tool, type Tool } from 'ai'
 import { z } from 'zod'
 import {
@@ -15,6 +16,7 @@ import {
 } from '@/dal/skills'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { isContractSkillId } from '@/defaults/skills'
+import { i18n } from '@/i18n'
 import type { Skill } from '@/types'
 import { titleCaseFromSlug } from './display'
 import { findDependents } from './find-dependents'
@@ -83,7 +85,25 @@ const hasChangedSince = async (db: AnyDrizzleDatabase, snapshot: Skill): Promise
 
 /** Tells the model when the user changed the proposal in the card, so its account of the result is accurate. */
 const userEditedNote = (proposal: SkillChangeValues, final: SkillChangeValues): { editedByUser?: true } =>
-  JSON.stringify(proposal) === JSON.stringify(final) ? {} : { editedByUser: true }
+  JSON.stringify(trimmed(proposal)) === JSON.stringify(trimmed(final)) ? {} : { editedByUser: true }
+
+/** The card's form trims every field it submits, so a proposal is compared to it, and to a saved skill, trimmed. */
+const trimmed = (values: SkillChangeValues): SkillChangeValues => ({
+  name: values.name.trim(),
+  label: values.label.trim(),
+  description: values.description.trim(),
+  instruction: values.instruction.trim(),
+})
+
+/** Undo the form's trimming on a field the user did not touch, so approving never rewrites saved whitespace. */
+const keepUntouched = (final: SkillChangeValues, original: SkillContent): SkillChangeValues => ({
+  ...final,
+  ...Object.fromEntries(
+    (['label', 'description', 'instruction'] as const)
+      .filter((field) => final[field] === original[field].trim())
+      .map((field) => [field, original[field]]),
+  ),
+})
 
 /** A skill as the model sees it after reading or writing: the saved state, not the request. */
 const describeSkill = (skill: Skill) => ({ name: skill.name, ...toContent(skill), enabled: skill.enabled === 1 })
@@ -121,7 +141,7 @@ export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagement
    * stays available to it. Checked in the card so a clash is fixed before approving, and again after approval because
    * another chat may have taken the slug in between.
    */
-  const slugProblem = async (slug: string, current?: string): Promise<string | null> => {
+  const slugProblem = async (slug: string, current?: string, forUser = false): Promise<string | null> => {
     if (slug === current) {
       return null
     }
@@ -129,7 +149,10 @@ export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagement
     if (invalid) {
       return invalid
     }
-    return (await getSkillByName(db, slug)) ? `A skill named "${slug}" already exists.` : null
+    if (!(await getSkillByName(db, slug))) {
+      return null
+    }
+    return forUser ? i18n._(msg`A skill named "${slug}" already exists.`) : `A skill named "${slug}" already exists.`
   }
 
   /**
@@ -143,7 +166,7 @@ export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagement
     current?: string,
   ): Promise<{ declined: string | null; values?: SkillChangeValues }> => {
     const { outcome, values } = await requestSkillChange(chatThreadId, change, abortSignal, (edited) =>
-      slugProblem(edited.name, current),
+      slugProblem(edited.name, current, true),
     )
     abortSignal?.throwIfAborted()
     return outcome === 'approved' ? { declined: null, values } : { declined: outcomeMessages[outcome] }
@@ -258,7 +281,7 @@ export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagement
         if (await hasChangedSince(db, skill)) {
           return changedWhileWaitingMessage
         }
-        const final = values ?? proposal
+        const final = values ? keepUntouched(values, before) : proposal
         const problem = await slugProblem(final.name, name)
         if (problem) {
           return `${problem} Nothing was saved.`

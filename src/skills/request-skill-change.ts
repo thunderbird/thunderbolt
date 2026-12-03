@@ -53,7 +53,7 @@ export const requestSkillChange = (
 
     const onAbort = () => settle('unavailable')
     const timer = setTimeout(() => settle('expired'), skillChangeTimeoutMs)
-    const pending: PendingSkillChange = { change, decide: settle, validate }
+    const pending: PendingSkillChange = { id: crypto.randomUUID(), change, decide: settle, validate }
 
     if (signal?.aborted || !useChatStore.getState().enqueueSkillChange(chatThreadId, pending)) {
       settle('unavailable')

@@ -123,6 +123,28 @@ describe('a user who edits the proposal in the card', () => {
     expect(JSON.parse(await result).editedByUser).toBeUndefined()
   })
 
+  it('does not flag an approval that differs only by the whitespace the form trims', async () => {
+    const result = run('create_skill', { ...input, instruction: 'Do it\n' })
+    await answer('approved', input)
+
+    expect(JSON.parse(await result).editedByUser).toBeUndefined()
+  })
+
+  it('keeps the saved whitespace of a field the user did not touch', async () => {
+    await seed('notes')
+    await updateSkill(getDb(), (await getSkillByName(getDb(), 'notes'))!.id, { instruction: '  indented\n' })
+    const result = run('update_skill', { name: 'notes', description: 'new description' })
+    await answer('approved', {
+      name: 'notes',
+      label: 'Label notes',
+      description: 'new description',
+      instruction: 'indented',
+    })
+
+    expect(JSON.parse(await result)).toMatchObject({ status: 'updated' })
+    expect((await getSkillByName(getDb(), 'notes'))?.instruction).toBe('  indented\n')
+  })
+
   it('checks the slug in the card against the library', async () => {
     await seed('taken')
     const result = run('create_skill', input)

@@ -44,6 +44,8 @@ export const createTestSettings = (overrides: Partial<Settings> = {}): Settings 
   apiKeyDefaultExpiresInSeconds: 90 * 24 * 60 * 60,
   logLevel: 'INFO' as const,
   port: 8000,
+  adminPort: 8001,
+  adminApiUrl: '',
   appUrl: 'http://localhost:1420',
   posthogHost: 'https://us.i.posthog.com',
   posthogApiKey: '',

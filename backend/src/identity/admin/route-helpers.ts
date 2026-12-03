@@ -11,6 +11,9 @@ import { assignableRoles } from '../roles'
 import { inputConflictCodes, toAdminErrorResponse } from './errors'
 import { decodeCursor, decodeTimestampCursor } from './pagination'
 
+/** The refusal for an admin API key on a route that changes who can get in: only a pass may. */
+export const passRequiredBody = { code: 'PASS_REQUIRED' } as const
+
 /** A role an admin can grant: one the system knows. */
 export const assignableRoleSchema = t.Union(assignableRoles.map((role) => t.Literal(role)))
 

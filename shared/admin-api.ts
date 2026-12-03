@@ -29,10 +29,13 @@ export type Page<T> = { items: T[]; nextCursor: string | null }
 
 export type PageQuery = { cursor?: string; limit?: number }
 
-/** Every error code an admin route answers with. */
+/** Every error code an admin route, or the admin pass mint, answers with. */
 export type AdminErrorCode =
   | 'ADMIN_REQUIRED'
   | 'UNAUTHENTICATED'
+  | 'ORIGIN_NOT_ALLOWED'
+  | 'INTERACTIVE_SESSION_REQUIRED'
+  | 'API_KEY_NOT_ALLOWED'
   | 'INVALID_CURSOR'
   | 'LINK_REVIEW_INVALID_CURSOR'
   // Members
@@ -83,12 +86,32 @@ export type AdminErrorCode =
   | 'LINK_REVIEW_RECORD_EXISTS'
   // Audit log
   | 'AUDIT_EVENT_NOT_FOUND'
+  // Admin API keys
+  | 'PASS_REQUIRED'
+  | 'API_KEY_NOT_FOUND'
 
 /**
  * `POST /v1/admin-pass` on the public server: the admin pass, its expiry, and its lifetime in
  * seconds, by which a client reckons the expiry on its own clock.
  */
 export type AdminPassResponse = { pass: string; expiresAt: Timestamp; expiresIn: number }
+
+/** An admin API key as `GET /v1/admin/api-keys` lists it: never its secret. */
+export type AdminApiKey = {
+  id: string
+  name: string | null
+  /** The key's first characters, to tell keys apart. */
+  start: string | null
+  ownerId: string
+  createdAt: Timestamp
+  expiresAt: Timestamp | null
+  lastUsedAt: Timestamp | null
+}
+
+export type CreateAdminApiKeyBody = { name: string }
+
+/** `POST /v1/admin/api-keys`: the new key, its secret shown this once. */
+export type CreatedAdminApiKey = Omit<AdminApiKey, 'lastUsedAt'> & { key: string }
 
 /** An error answer. `field` names the offending field on the SSO lock and immutable-field errors. */
 export type AdminErrorBody = { code: string; message?: string; field?: string }
@@ -460,6 +483,8 @@ export const auditActions = [
   'audit.read_bulk',
   'audit.exported',
   'admin.access_denied',
+  'admin_api_key.issued',
+  'admin_api_key.revoked',
 ] as const
 
 export type AuditAction = (typeof auditActions)[number]

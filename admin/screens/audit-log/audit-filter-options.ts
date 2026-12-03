@@ -37,6 +37,7 @@ const actionGroupByPrefix: Record<string, ActionGroupId> = {
   user_connection: 'personal',
   audit: 'administration',
   admin: 'administration',
+  admin_api_key: 'administration',
 }
 
 export type AuditActionGroup = { id: ActionGroupId; label: MessageDescriptor; actions: AuditAction[] }

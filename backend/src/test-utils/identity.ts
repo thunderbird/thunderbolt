@@ -4,7 +4,8 @@
 
 import type { QueryableDatabase } from '@/db/client'
 import type { membershipSourceKinds } from '@/db/schema'
-import { membershipSource, orgMembership, user } from '@/db/schema'
+import { memberRoleGrant, membershipSource, orgMembership, user } from '@/db/schema'
+import { eq } from 'drizzle-orm'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 
 /**
@@ -35,4 +36,19 @@ export const insertTestUsers = async (
   for (const row of rows.filter((candidate) => !candidate.isAnonymous)) {
     await addTestMembership(db, row.id)
   }
+}
+
+/** Grant a member the admin role locally, as the bootstrap admin's grant does. */
+export const grantTestAdmin = async (db: QueryableDatabase, userId: string) => {
+  const [membership] = await db
+    .select({ id: orgMembership.id })
+    .from(orgMembership)
+    .where(eq(orgMembership.userId, userId))
+  await db.insert(memberRoleGrant).values({
+    id: crypto.randomUUID(),
+    orgId: getCurrentOrganizationId(),
+    membershipId: membership.id,
+    role: 'admin',
+    source: 'local',
+  })
 }

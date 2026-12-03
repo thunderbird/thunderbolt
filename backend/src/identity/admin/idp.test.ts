@@ -19,7 +19,8 @@ import {
   user,
 } from '@/db/schema'
 import { getSharedIsolatedTestDb, type IsolatedTestDb } from '@/test-utils/db'
-import { authHeaders, createTestApp, type TestAppHandle } from '@/test-utils/e2e'
+import { createAdminTestApp } from '@/test-utils/admin-app'
+import { authHeaders, type TestAppHandle } from '@/test-utils/e2e'
 import { insertTestUsers } from '@/test-utils/identity'
 import { createTestChallenge } from '@/test-utils/otp-challenge'
 import { createScimClient, keycloakUser, type ScimClient, scimGroupSchema, uniqueSuffix } from '@/test-utils/scim'
@@ -38,7 +39,7 @@ describe('admin API with IdP-managed members', () => {
 
   beforeAll(async () => {
     ;({ db } = await getSharedIsolatedTestDb())
-    harness = await createTestApp({ database: db })
+    harness = await createAdminTestApp({ database: db })
     auth = createAuth(db)
     const [row] = await db.select({ id: user.id }).from(user).where(eq(user.email, harness.email))
     adminId = row.id

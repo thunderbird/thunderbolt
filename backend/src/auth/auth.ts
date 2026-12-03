@@ -113,7 +113,27 @@ const toHeaderRecord = (headers: RateLimitSet['headers']) =>
  * - Both paths (manual OTP entry, clicking link) use the same verification endpoint
  * - No separate email verification needed - signing in proves email ownership
  */
-export const createAuth = (database: typeof DbType, emailDeps: AuthEmailDeps = {}) => {
+/** Personal API keys (PATs): every key the app's users create, a session for their owner. */
+export const personalApiKeyConfigId = 'default'
+
+/**
+ * Admin API keys: their own api-key configuration, which only the admin server's Better Auth
+ * instance declares (`createAuth(…, { adminApiKeys: true })`). The public instance's api-key routes
+ * look keys up under the configuration they know, so they never find one of these: an admin key is
+ * no session there, and no one can read, update or delete it through `/api-key/*`.
+ */
+export const adminApiKeyConfigId = 'admin'
+
+export type AuthOptions = {
+  /** Declare the admin API key configuration: the admin server's instance only. */
+  adminApiKeys?: boolean
+}
+
+export const createAuth = (
+  database: typeof DbType,
+  emailDeps: AuthEmailDeps = {},
+  { adminApiKeys = false }: AuthOptions = {},
+) => {
   const settings = getSettings()
   const parsedOrigins = parseTrustedOrigins(process.env.TRUSTED_ORIGINS)
   const sendSignInEmail = emailDeps.sendSignInEmail ?? defaultSendSignInEmail
@@ -355,6 +375,12 @@ export const createAuth = (database: typeof DbType, emailDeps: AuthEmailDeps = {
           return
         }
 
+        // The list reads a configuration it doesn't declare as a personal one, so it would show an
+        // owner their admin keys. Pin it to the personal keys.
+        if (ctx.path === '/api-key/list') {
+          return { context: { query: { ...ctx.query, configId: personalApiKeyConfigId } } }
+        }
+
         if (ctx.path !== otpSignInPath) {
           // Anonymous sign-in (above) is intentionally NOT waitlist-gated — that's the feature.
           // All other non-OTP paths are also unchecked here.
@@ -561,12 +587,31 @@ export const createAuth = (database: typeof DbType, emailDeps: AuthEmailDeps = {
       // automation; disable it and rely on the account/IP-level limits already in this stack.
       // A leaked PAT is mitigated by expiry and revoking the key (same posture as a
       // compromised device). Installed plugin runtime interprets defaultExpiresIn as seconds.
-      apiKey({
-        enableSessionForAPIKeys: true,
-        customAPIKeyValidator: apiKeyOwnerHasAccess,
-        keyExpiration: { defaultExpiresIn: settings.apiKeyDefaultExpiresInSeconds },
-        rateLimit: { enabled: false },
-      }),
+      apiKey([
+        {
+          configId: personalApiKeyConfigId,
+          enableSessionForAPIKeys: true,
+          customAPIKeyValidator: apiKeyOwnerHasAccess,
+          keyExpiration: { defaultExpiresIn: settings.apiKeyDefaultExpiresInSeconds },
+          rateLimit: { enabled: false },
+        },
+        // Checked only by the admin server, through `verifyApiKey`: never a session, and its expiry
+        // is the default, fixed at issue.
+        ...(adminApiKeys
+          ? [
+              {
+                configId: adminApiKeyConfigId,
+                enableSessionForAPIKeys: false,
+                customAPIKeyValidator: apiKeyOwnerHasAccess,
+                keyExpiration: {
+                  defaultExpiresIn: settings.apiKeyDefaultExpiresInSeconds,
+                  disableCustomExpiresTime: true,
+                },
+                rateLimit: { enabled: false },
+              },
+            ]
+          : []),
+      ]),
       // Changing the RP ID orphans every registered passkey. `origin` comes from
       // the trusted-origins list plus the Android app's signing-key origins, never
       // the request's Origin header. The challenge

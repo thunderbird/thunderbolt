@@ -12,6 +12,9 @@ import { AdminApiError } from './client'
 export const adminErrorMessages: Record<AdminErrorCode, MessageDescriptor> = {
   ADMIN_REQUIRED: msg`You're no longer an admin of this organization.`,
   UNAUTHENTICATED: msg`Your session has ended. Sign in again.`,
+  INTERACTIVE_SESSION_REQUIRED: msg`The admin screens need a signed-in browser session, not a command-line sign-in.`,
+  API_KEY_NOT_ALLOWED: msg`The admin screens need a signed-in session, not an API key.`,
+  ORIGIN_NOT_ALLOWED: msg`This app's address isn't allowed by the server. Ask your administrator to add it to CORS_ORIGINS.`,
   INVALID_CURSOR: msg`This list changed. Reload it and try again.`,
   LINK_REVIEW_INVALID_CURSOR: msg`This list changed. Reload it and try again.`,
   MEMBER_NOT_FOUND: msg`This member no longer exists.`,
@@ -57,6 +60,8 @@ export const adminErrorMessages: Record<AdminErrorCode, MessageDescriptor> = {
   LINK_REVIEW_SELF: msg`You can't decide a review of your own account.`,
   LINK_REVIEW_RECORD_EXISTS: msg`The identity provider has already provisioned this person.`,
   AUDIT_EVENT_NOT_FOUND: msg`This event isn't in your organization's audit log.`,
+  PASS_REQUIRED: msg`This needs an admin's signed-in session, not an API key.`,
+  API_KEY_NOT_FOUND: msg`This admin API key no longer exists.`,
 }
 
 /** Why a domain's last verification check failed. */

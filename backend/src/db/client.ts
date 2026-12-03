@@ -10,6 +10,7 @@ import { migrate as migratePostgres } from 'drizzle-orm/postgres-js/migrator'
 import { mkdirSync } from 'fs'
 import { resolve } from 'path'
 import postgres from 'postgres'
+import { migrationsTable } from './migrations-table'
 import * as schema from './schema'
 
 // Default driver is postgres pointing at the local Docker stack (powersync-service/).
@@ -112,10 +113,14 @@ export const runMigrations = async () => {
   if (process.env.SKIP_MIGRATIONS === 'true') {
     return
   }
-  const migrationsFolder = getMigrationsFolder()
+  const config = {
+    migrationsFolder: getMigrationsFolder(),
+    migrationsSchema: migrationsTable.schema,
+    migrationsTable: migrationsTable.table,
+  }
   if (pgliteDb) {
-    await migratePglite(pgliteDb, { migrationsFolder })
+    await migratePglite(pgliteDb, config)
   } else if (postgresDb) {
-    await migratePostgres(postgresDb, { migrationsFolder })
+    await migratePostgres(postgresDb, config)
   }
 }

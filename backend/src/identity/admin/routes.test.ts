@@ -18,7 +18,8 @@ import {
   ssoProvider,
   user,
 } from '@/db/schema'
-import { authHeaders, createTestApp, type TestAppHandle } from '@/test-utils/e2e'
+import { createAdminTestApp } from '@/test-utils/admin-app'
+import { authHeaders, type TestAppHandle } from '@/test-utils/e2e'
 import { insertTestUsers } from '@/test-utils/identity'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { and, eq, ne, sql } from 'drizzle-orm'
@@ -39,6 +40,9 @@ const oidcBody = (providerId: string) => ({
  * routes the app registers, so a new admin route can't skip the 403 checks.
  */
 const adminRoutes: { method: string; path: string; body?: unknown }[] = [
+  { method: 'GET', path: '/v1/admin/api-keys' },
+  { method: 'POST', path: '/v1/admin/api-keys', body: { name: 'Deploy bot' } },
+  { method: 'DELETE', path: '/v1/admin/api-keys/:keyId' },
   { method: 'GET', path: '/v1/admin/audit-events' },
   { method: 'GET', path: '/v1/admin/audit-events/:eventId' },
   { method: 'GET', path: '/v1/admin/members' },
@@ -93,7 +97,7 @@ describe('admin API', () => {
   let adminId: string
 
   beforeEach(async () => {
-    harness = await createTestApp()
+    harness = await createAdminTestApp()
     const [row] = await harness.db.select({ id: user.id }).from(user).where(eq(user.email, harness.email))
     adminId = row.id
   })
@@ -181,7 +185,7 @@ describe('admin API', () => {
 
   describe('the admin check', () => {
     it('lists every registered admin route', () => {
-      const registered = (harness.app as unknown as { routes: { method: string; path: string }[] }).routes
+      const registered = harness.app.routes
         .filter((route) => route.path.startsWith('/v1/admin/'))
         .map((route) => `${route.method} ${route.path}`)
         .sort()

@@ -12,7 +12,8 @@ import {
   organization,
   user,
 } from '@/db/schema'
-import { authHeaders, createTestApp, type TestAppHandle } from '@/test-utils/e2e'
+import { createAdminApiKey, createAdminTestApp } from '@/test-utils/admin-app'
+import { authHeaders, type TestAppHandle } from '@/test-utils/e2e'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { and, eq } from 'drizzle-orm'
 import { adminDenialAuditBudget } from '../admin-macro'
@@ -26,24 +27,12 @@ type AuditPage = {
   nextCursor: string | null
 }
 
-/** Create an API key for the harness's user, as a client would. */
-const createApiKey = async (harness: TestAppHandle, name: string) => {
-  const res = await harness.app.handle(
-    new Request('http://localhost/v1/api/auth/api-key/create', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeaders(harness.bearerToken) },
-      body: JSON.stringify({ name }),
-    }),
-  )
-  return (await res.json()) as { id: string; key: string }
-}
-
 describe('GET /v1/admin/audit-events', () => {
   let harness: TestAppHandle
   let userId: string
 
   beforeEach(async () => {
-    harness = await createTestApp()
+    harness = await createAdminTestApp()
     const [row] = await harness.db.select({ id: user.id }).from(user).where(eq(user.email, harness.email))
     userId = row.id
   })
@@ -120,7 +109,7 @@ describe('GET /v1/admin/audit-events', () => {
   })
 
   it("records a refused key's owner as the actor, and the key it came through", async () => {
-    const { id, key } = await createApiKey(harness, 'Deploy bot')
+    const { id, key } = await createAdminApiKey(harness, 'Deploy bot')
 
     expect((await list('', { 'x-api-key': key })).status).toBe(403)
     const denials = await denialsBy(userId)
@@ -158,7 +147,7 @@ describe('GET /v1/admin/audit-events', () => {
     beforeEach(makeAdmin)
 
     it("records the key's owner as the actor and the key in the metadata, and names the key", async () => {
-      const { id, key } = await createApiKey(harness, 'Deploy bot')
+      const { id, key } = await createAdminApiKey(harness, 'Deploy bot')
 
       const event = await createGroup('Ops', { 'x-api-key': key })
 
@@ -177,7 +166,7 @@ describe('GET /v1/admin/audit-events', () => {
     })
 
     it("keeps one request's key out of a concurrent request's events", async () => {
-      const { id, key } = await createApiKey(harness, 'Deploy bot')
+      const { id, key } = await createAdminApiKey(harness, 'Deploy bot')
 
       const [keyed, signedIn] = await Promise.all([
         createGroup('Keyed', { 'x-api-key': key }),
@@ -189,7 +178,7 @@ describe('GET /v1/admin/audit-events', () => {
     })
 
     it('leaves a deleted key unnamed, its id still in the metadata', async () => {
-      const { id, key } = await createApiKey(harness, 'Deploy bot')
+      const { id, key } = await createAdminApiKey(harness, 'Deploy bot')
       const event = await createGroup('Ops', { 'x-api-key': key })
       await harness.db.delete(apikey).where(eq(apikey.id, id))
 
@@ -198,7 +187,7 @@ describe('GET /v1/admin/audit-events', () => {
     })
 
     it('finds an event by the name of the key it came through', async () => {
-      const { key } = await createApiKey(harness, 'Deploy bot')
+      const { key } = await createAdminApiKey(harness, 'Deploy bot')
       const event = await createGroup('Ops', { 'x-api-key': key })
       await createGroup('Finance', authHeaders(harness.bearerToken))
 
@@ -370,7 +359,7 @@ describe('GET /v1/admin/audit-events/:eventId', () => {
   let userId: string
 
   beforeEach(async () => {
-    harness = await createTestApp()
+    harness = await createAdminTestApp()
     const [row] = await harness.db.select({ id: user.id }).from(user).where(eq(user.email, harness.email))
     userId = row.id
   })

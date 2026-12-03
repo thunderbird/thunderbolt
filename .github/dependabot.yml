@@ -16,8 +16,11 @@
 # 18 in powersync-service/docker-compose.yml are left for a team decision.
 # tests/powersync-config_test.yaml and deploy/docker/README.md are not
 # image manifests, so they still need a manual update when PowerSync moves.
-# npm, cargo, and scripts/thunderbot/Dockerfile.dev are out of scope; that
-# image only pins oven/bun, which these Dockerfiles already cover.
+# npm, cargo, and scripts/thunderbot/Dockerfile.dev are out of scope.
+# oven/bun is ignored: Bun moves everywhere at once (CI setup-bun,
+# Dockerfile.dev, Render's BUN_VERSION), never in the Dockerfiles alone.
+# Postgres major bumps are ignored because 19 cannot open an 18 data
+# directory without pg_upgrade.
 version: 2
 
 multi-ecosystem-groups:
@@ -35,6 +38,10 @@ updates:
     directory: /deploy/docker
     patterns:
       - "*"
+    ignore:
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "oven/bun"
     multi-ecosystem-group: base-images
     # Wait a week before proposing a tag published in the last few days.
     cooldown:

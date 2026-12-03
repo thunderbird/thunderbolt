@@ -24,12 +24,12 @@ export const ada: LocalGroupMember = {
 export const bob = makeMember({ userId: 'user-2', email: 'bob@example.com', name: 'Bob' })
 
 /**
- * A backend with the group `ops` holding Ada, and members Ada and Bob. A created group is served
- * back as `g-new`.
+ * A backend with the group `ops` holding Ada, and members Ada and Bob. The groups list answers a
+ * search `q` by name. A created group is served back as `g-new`.
  */
 export const groupBackend = () => {
   let created: LocalGroup | null = null
-  return ({ method, path, body }: FakeRequest): FakeReply => {
+  return ({ method, path, search, body }: FakeRequest): FakeReply => {
     if (method === 'DELETE') {
       return { status: 204 }
     }
@@ -59,7 +59,8 @@ export const groupBackend = () => {
       return { body: { items: [ada], nextCursor: null } }
     }
     if (path === 'admin/groups') {
-      return { body: { items: [ops], nextCursor: null } }
+      const q = search.get('q')?.toLowerCase()
+      return { body: { items: q && !ops.name.toLowerCase().includes(q) ? [] : [ops], nextCursor: null } }
     }
     return { body: ops }
   }

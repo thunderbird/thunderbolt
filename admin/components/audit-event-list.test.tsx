@@ -110,7 +110,12 @@ describe('AuditEventList', () => {
 
     const first = harness.requests[0]
     expect(first.path).toBe('admin/audit-events')
-    expect(Object.fromEntries(first.search)).toEqual({ action: 'scim.request', outcome: 'failure', connectionId: 'c1' })
+    expect(Object.fromEntries(first.search)).toEqual({
+      action: 'scim.request',
+      outcome: 'failure',
+      connectionId: 'c1',
+      limit: '50',
+    })
 
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
     await flush()
@@ -135,6 +140,7 @@ describe('AuditEventList', () => {
     const harness = createAdminTestHarness(() => ({ body: { events: [opened], nextCursor: null } }))
     render(<AuditEventList filters={{}} />, { wrapper: harness.wrapper })
     await flush()
+    expect(screen.getByText('Member blocked')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Open/ })).not.toBeInTheDocument()
 
     cleanup()

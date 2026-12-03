@@ -432,6 +432,9 @@ describe('MemberPanel', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Choose groups' }))
       expect(await screen.findByText('Design')).toBeInTheDocument()
       expect(screen.getByText('Sales')).toBeInTheDocument()
+      // A picker that follows every cursor asks for the largest page.
+      const pages = harness.requests.filter((request) => request.path === 'admin/groups')
+      expect(pages.map((request) => request.search.get('limit'))).toEqual(['100', '100'])
     })
 
     it('leaves alone a group another admin added while this admin edited the groups', async () => {

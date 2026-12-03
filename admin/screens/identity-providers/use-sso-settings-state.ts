@@ -99,7 +99,13 @@ export const useSsoSettingsState = ({ detail, onDirty, onSaved }: UseSsoSettings
     (current: SsoSettingsDraft, update: Partial<SsoSettingsDraft>) => ({ ...current, ...update }),
     initial,
   )
-  const update = useUpdateSsoConnection(detail.id)
+  const update = useUpdateSsoConnection(detail.id, (saved) => {
+    const next = initialSsoSettingsDraft(saved as SsoConnectionDetail)
+    setInitial(next)
+    patchDraft(next)
+    onDirty(false)
+    onSaved()
+  })
   const body = buildSsoUpdateBody(detail, initial, draft)
   const fieldError = toSsoFieldError(update.error)
 
@@ -112,13 +118,6 @@ export const useSsoSettingsState = ({ detail, onDirty, onSaved }: UseSsoSettings
   const submit = (event: FormEvent) => {
     event.preventDefault()
     update.mutate(body, {
-      onSuccess: (saved) => {
-        const next = initialSsoSettingsDraft(saved as SsoConnectionDetail)
-        setInitial(next)
-        patchDraft(next)
-        onDirty(false)
-        onSaved()
-      },
       onError: (error) => {
         if (toSsoFieldError(error)?.isLock) {
           void queryClient.invalidateQueries({ queryKey: adminQueryKeys.connections.detail(detail.id) })

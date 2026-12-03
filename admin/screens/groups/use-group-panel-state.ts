@@ -3,10 +3,10 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
-import { adminPageMaxSize, type LocalGroup, type LocalGroupMember, type Page } from '@shared/admin-api'
+import { adminPageSize, type LocalGroup, type LocalGroupMember, type Page } from '@shared/admin-api'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
-import { cursorListKey, useCursorList } from '../../api/use-cursor-list'
+import { useCursorList } from '../../api/use-cursor-list'
 
 /** What a group's panels read: the group and its members. Nothing loads for a new group (`groupId` null). */
 export const useGroupPanelState = (groupId: string | null) => {
@@ -16,17 +16,17 @@ export const useGroupPanelState = (groupId: string | null) => {
     queryKey: adminQueryKeys.groups.detail(groupId ?? ''),
     queryFn: () => api.groups.get(groupId!),
     enabled: groupId !== null,
-    // The list already holds the group, so the panel opens on its name rather than a skeleton. Only
-    // the page's paged list: a plain `useQuery` on the list key holds a single page.
+    // A list already holds the group, so the panel opens on its name rather than a skeleton. Only
+    // the page's paged lists, whatever their search: the picker's plain `useQuery` holds an array.
     placeholderData: () =>
       queryClient
-        .getQueryData<InfiniteData<Page<LocalGroup>>>(cursorListKey(adminQueryKeys.groups.list()))
-        ?.pages.flatMap((page) => page.items)
+        .getQueriesData<InfiniteData<Page<LocalGroup>> | LocalGroup[]>({ queryKey: adminQueryKeys.groups.lists })
+        .flatMap(([, data]) => (data && 'pages' in data ? data.pages.flatMap((page) => page.items) : []))
         .find((item) => item.id === groupId),
   })
   const members = useCursorList<LocalGroupMember>({
     queryKey: adminQueryKeys.groups.members(groupId ?? ''),
-    fetchPage: (cursor) => api.groups.listMembers(groupId!, { cursor, limit: adminPageMaxSize }),
+    fetchPage: (cursor) => api.groups.listMembers(groupId!, { cursor, limit: adminPageSize }),
     enabled: groupId !== null,
   })
 

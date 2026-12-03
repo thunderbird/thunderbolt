@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { adminPageSize } from '@shared/admin-api'
 import type { Auth } from '@/auth/auth'
 import type { db as DbType } from '@/db/client'
 import { resolveEmailLocale } from '@/emails/i18n'
@@ -17,7 +18,7 @@ import {
 } from '../domains'
 import { createInvitation, revokeInvitation } from '../invitations/invitations'
 import { getDomain, listDomains, listInvitations, toInvitationView } from './admission'
-import { defaultAdminPageSize, pageQuery } from './pagination'
+import { pageQuery } from './pagination'
 import { auditRefusals, timestampCursor } from './route-helpers'
 
 const id = t.String({ maxLength: 255 })
@@ -37,7 +38,7 @@ export const createAdmissionAdminRoutes = (auth: Auth, database: typeof DbType) 
           q: query.q,
           expired: query.expired,
           after: timestampCursor(query.cursor),
-          limit: query.limit ?? defaultAdminPageSize,
+          limit: query.limit ?? adminPageSize,
         }),
       {
         query: t.Object({

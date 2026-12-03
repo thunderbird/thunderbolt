@@ -17,8 +17,10 @@ export const adminQueryKeys = {
   },
   groups: {
     all: ['admin', 'groups'] as const,
-    list: () => ['admin', 'groups', 'list'] as const,
-    /** Every group in one array, for a picker; under `list()` so refreshing the list refreshes it. */
+    /** Every group list: the page's, for each search, and the picker's. */
+    lists: ['admin', 'groups', 'list'] as const,
+    list: (q?: string) => ['admin', 'groups', 'list', { q }] as const,
+    /** Every group in one array, for a picker; under `lists` so refreshing the lists refreshes it. */
     listAll: () => ['admin', 'groups', 'list', 'all'] as const,
     detail: (groupId: string) => ['admin', 'groups', 'detail', groupId] as const,
     members: (groupId: string) => ['admin', 'groups', 'members', groupId] as const,

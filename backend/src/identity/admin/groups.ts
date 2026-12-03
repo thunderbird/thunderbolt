@@ -13,9 +13,10 @@ import {
   user,
 } from '@/db/schema'
 import { APIError } from 'better-auth'
-import { and, asc, count, eq, gt, inArray, or } from 'drizzle-orm'
+import { and, asc, count, eq, gt, ilike, inArray, or } from 'drizzle-orm'
 import { insertAuditEvent } from '../audit/write'
 import { getCurrentOrganizationId } from '../current-organization'
+import { escapeLike } from './members'
 import { type Page, toPage } from './pagination'
 
 /*
@@ -82,10 +83,10 @@ const withCounts = async (
   }))
 }
 
-/** The org's local groups by name, one page at a time. */
+/** The org's local groups by name, one page at a time. `q` matches part of the name. */
 export const listLocalGroups = async (
   database: QueryableDatabase,
-  { after, limit }: { after?: [string, string]; limit: number },
+  { q, after, limit }: { q?: string; after?: [string, string]; limit: number },
 ): Promise<Page<LocalGroupView>> => {
   const rows = await database
     .select()
@@ -93,6 +94,7 @@ export const listLocalGroups = async (
     .where(
       and(
         eq(localGroup.orgId, getCurrentOrganizationId()),
+        q ? ilike(localGroup.name, `%${escapeLike(q)}%`) : undefined,
         after
           ? or(gt(localGroup.name, after[0]), and(eq(localGroup.name, after[0]), gt(localGroup.id, after[1])))
           : undefined,

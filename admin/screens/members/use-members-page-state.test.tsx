@@ -32,13 +32,16 @@ describe('useMembersPageState', () => {
   beforeAll(setupTestDatabase)
   afterAll(teardownTestDatabase)
 
-  it('lists members 100 at a time and loads more by cursor', async () => {
+  it('lists members, invitations and link reviews 50 at a time, and loads more by cursor', async () => {
     const harness = createAdminTestHarness(backend)
     const { result } = renderHook(useMembersPageState, { wrapper: harness.wrapper })
     await flush()
 
     expect(result.current.list.items.map((member) => member.userId)).toEqual(['user-1'])
-    expect(harness.requests[0].search.get('limit')).toBe('100')
+    const limitOf = (path: string) => harness.requests.find((request) => request.path === path)?.search.get('limit')
+    expect(limitOf('admin/members')).toBe('50')
+    expect(limitOf('admin/invitations')).toBe('50')
+    expect(limitOf('admin/link-reviews')).toBe('50')
     act(() => result.current.list.loadMore())
     await flush()
 

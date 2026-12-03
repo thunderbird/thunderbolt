@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { db as DbType, QueryableDatabase } from '@/db/client'
+import { adminPageMaxSize, adminPageSize } from '@shared/admin-api'
 import { identityConnection, linkReview, scimUser, user } from '@/db/schema'
 import { and, desc, eq, ilike, inArray, lt, or, type SQL, sql } from 'drizzle-orm'
 import type { AuthAdapter } from './access'
@@ -29,11 +30,6 @@ export type LinkReviewInput = {
   incomingName: string | null
   candidateUserId: string
 }
-
-/** The largest page `listLinkReviews` returns. */
-export const linkReviewPageMaxSize = 100
-
-const defaultPageSize = 50
 
 type Cursor = { lastSeenAt: Date; id: string }
 
@@ -148,14 +144,14 @@ export const listLinkReviews = async (
     connectionId,
     q,
     cursor,
-    limit = defaultPageSize,
+    limit = adminPageSize,
   }: { status?: LinkReviewStatus; connectionId?: string; q?: string; cursor?: string; limit?: number } = {},
 ) => {
   const after = cursor ? decodeCursor(cursor) : null
   if (cursor && !after) {
     throw new AdmissionError('LINK_REVIEW_INVALID_CURSOR')
   }
-  const pageSize = Math.min(Math.max(limit, 1), linkReviewPageMaxSize)
+  const pageSize = Math.min(Math.max(limit, 1), adminPageMaxSize)
   const filters: (SQL | undefined)[] = [
     eq(linkReview.orgId, getCurrentOrganizationId()),
     status ? eq(linkReview.status, status) : undefined,

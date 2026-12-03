@@ -3,11 +3,13 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type {
-  AdminConnectionDetail,
-  CreateScimConnectionBody,
-  CreateSsoConnectionBody,
-  UpdateSsoConnectionBody,
+import { useEffect, useRef } from 'react'
+import {
+  adminPageSize,
+  type AdminConnectionDetail,
+  type CreateScimConnectionBody,
+  type CreateSsoConnectionBody,
+  type UpdateSsoConnectionBody,
 } from '@shared/admin-api'
 import { adminQueryKeys } from '../../api/query-keys'
 import { secretMutationOptions } from '../../api/secret-mutation'
@@ -32,7 +34,7 @@ export const useScimGroups = (connectionId: string) => {
   const api = useAdminApi()
   return useCursorList({
     queryKey: adminQueryKeys.connections.scimGroups(connectionId),
-    fetchPage: (cursor) => api.connections.listScimGroups(connectionId, { cursor }),
+    fetchPage: (cursor) => api.connections.listScimGroups(connectionId, { cursor, limit: adminPageSize }),
   })
 }
 
@@ -57,29 +59,60 @@ const useStoreDetail = () => {
     queryClient.setQueryData(adminQueryKeys.connections.detail(detail.id), detail)
 }
 
-/** Creates an SSO connection and stores its returned detail. */
-export const useCreateSsoConnection = () => {
+/**
+ * Whether the component using this hook is still mounted, read at call time. A save that finishes
+ * after the admin moved on must not navigate or reset the form they moved to.
+ */
+const useIsMounted = () => {
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  return mounted
+}
+
+/**
+ * Creates an SSO connection and stores its returned detail. `onCreated` runs from the mutation
+ * itself, so it still fires when storing the detail unmounts the form that started the save, but
+ * not when the admin had already left the form.
+ */
+export const useCreateSsoConnection = (onCreated?: (detail: AdminConnectionDetail) => void) => {
   const api = useAdminApi()
   const invalidate = useInvalidateConnections()
   const store = useStoreDetail()
+  const mounted = useIsMounted()
   return useMutation({
     mutationFn: (body: CreateSsoConnectionBody) => api.connections.createSso(body),
     onSuccess: async (detail) => {
       store(detail)
+      if (mounted.current) {
+        onCreated?.(detail)
+      }
       await invalidate()
     },
   })
 }
 
-/** Updates an SSO connection and stores its returned detail. */
-export const useUpdateSsoConnection = (connectionId: string) => {
+/**
+ * Updates an SSO connection and stores its returned detail. `onUpdated` runs from the mutation
+ * itself, so an edit that resets the observer mid-save doesn't drop it, but not when the admin had
+ * already left the form.
+ */
+export const useUpdateSsoConnection = (connectionId: string, onUpdated?: (detail: AdminConnectionDetail) => void) => {
   const api = useAdminApi()
   const invalidate = useInvalidateConnections()
   const store = useStoreDetail()
+  const mounted = useIsMounted()
   return useMutation({
     mutationFn: (body: UpdateSsoConnectionBody) => api.connections.update(connectionId, body),
     onSuccess: async (detail) => {
       store(detail)
+      if (mounted.current) {
+        onUpdated?.(detail)
+      }
       await invalidate()
     },
   })

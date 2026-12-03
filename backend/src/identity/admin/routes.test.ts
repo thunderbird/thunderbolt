@@ -677,6 +677,24 @@ describe('admin API', () => {
         expect(await harness.db.$count(auditEvent, ne(auditEvent.outcome, 'success'))).toBe(0)
       })
 
+      it('searches groups by part of the name, on every page, matching % and _ literally', async () => {
+        for (const name of ['Finance', 'Platform', 'Finance 100%', 'Ops_team', 'Opsxteam']) {
+          await call('POST', '/v1/admin/groups', { name })
+        }
+        const names = async (path: string) =>
+          (await json<{ items: { name: string }[] }>(await call('GET', path))).items.map((group) => group.name)
+
+        expect(await names('/v1/admin/groups?q=fin')).toEqual(['Finance', 'Finance 100%'])
+        expect(await names('/v1/admin/groups?q=%25')).toEqual(['Finance 100%'])
+        expect(await names('/v1/admin/groups?q=s_t')).toEqual(['Ops_team'])
+        const first = await json<{ items: unknown[]; nextCursor: string }>(
+          await call('GET', '/v1/admin/groups?q=fin&limit=1'),
+        )
+        expect(first.items).toHaveLength(1)
+        expect(await names(`/v1/admin/groups?q=fin&cursor=${first.nextCursor}`)).toEqual(['Finance 100%'])
+        expect((await call('GET', '/v1/admin/groups?q=')).status).toBe(422)
+      })
+
       it('adds and removes members, without granting them a role', async () => {
         const member = await addMember()
         const group = await json<{ id: string }>(await call('POST', '/v1/admin/groups', { name: 'Admins' }))

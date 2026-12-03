@@ -21,7 +21,7 @@ import { useGroupsPageState } from './use-groups-page-state'
 
 export const GroupsPage = () => {
   const { t } = useLingui()
-  const { page, list, groups, setSearch, isSearching, removingName, remove } = useGroupsPageState()
+  const { page, list, setSearch, isSearching, removingName, remove } = useGroupsPageState()
   const selectedId = page.selectedId
 
   return (
@@ -29,7 +29,7 @@ export const GroupsPage = () => {
       <AdminPage
         title={t`Groups`}
         search={{ placeholder: t`Search groups`, onSearch: setSearch }}
-        isEmpty={list.isEmpty}
+        isEmpty={list.isEmpty && !isSearching}
         action={<PageCreateAction label={t`New Group`} onClick={() => page.requestSelect('new')} />}
         onClose={page.close}
         panel={
@@ -41,9 +41,9 @@ export const GroupsPage = () => {
       >
         {list.isLoading && <ListSkeleton />}
         <InlineError error={list.error} />
-        {groups.length > 0 && (
+        {list.items.length > 0 && (
           <ul className="flex flex-col gap-4">
-            {groups.map((group) => (
+            {list.items.map((group) => (
               <li key={group.id}>
                 <SettingsSelectableRow
                   ariaLabel={t`Open ${group.name}`}
@@ -57,12 +57,12 @@ export const GroupsPage = () => {
             ))}
           </ul>
         )}
-        {isSearching && groups.length === 0 && list.items.length > 0 && (
+        {isSearching && list.isEmpty && (
           <SettingsNoResults>
             <Trans>No matching groups.</Trans>
           </SettingsNoResults>
         )}
-        {list.isEmpty && (
+        {list.isEmpty && !isSearching && (
           <EmptyState
             icon={Boxes}
             title={t`No groups yet`}

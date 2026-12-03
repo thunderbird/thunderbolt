@@ -49,10 +49,11 @@ jobs:
   # It installs the PR's dependencies, so it is a SEPARATE job with NO secrets, a
   # read-only token and no credentials on disk: nothing here can reach the API key or
   # post to the PR. The script and its budgets come from the BASE branch and run
-  # without the PR's bunfig, so a PR cannot edit the rule, its budgets or what loads
-  # before it. The script's own dependencies still come from the PR's lockfile, so
-  # the report is best-effort evidence, not a guarantee. The review job treats it as
-  # untrusted data and re-validates its shape before the model reads it.
+  # without the PR's bunfig or .env files, so a PR cannot edit the rule or its
+  # budgets. The script still runs inside the PR's checkout: its dependencies come
+  # from the PR's lockfile and its imports resolve through the PR's tsconfig. The
+  # report is therefore best-effort evidence, not a guarantee. The review job treats
+  # it as untrusted data and re-validates its shape before the model reads it.
   # ───────────────────────────────────────────────────────────────────────────
   licenses:
     # Same gate as the review job: the report is only ever read by it.
@@ -154,9 +155,10 @@ jobs:
           fi
           code=0
           if [ "${AVAILABLE}" = true ]; then
-            # --config: the checkout's bunfig.toml is the PR's, and a `preload` there would
-            # run PR code before the base script starts.
-            bun --config=/dev/null scripts/delta/run.ts --only licenses --json --base "origin/${BASE_REF}" > raw.json 2> err.txt || code=$?
+            # The checkout's bunfig.toml and .env files are the PR's: a `preload` would run
+            # PR code before the base script starts, and a .env could set variables that
+            # the script and the git commands it runs inherit.
+            bun --config=/dev/null --no-env-file scripts/delta/run.ts --only licenses --json --base "origin/${BASE_REF}" > raw.json 2> err.txt || code=$?
           else
             code=2
             echo "the base branch has no scripts/delta yet" > err.txt

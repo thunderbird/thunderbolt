@@ -10,7 +10,8 @@ import { metricRow, type MetricDefinition } from './report'
 
 type Manifest = NonNullable<ReturnType<typeof parseManifest>>
 
-export type LicenseBudget = { denied: string[]; allowed: string[] }
+/** `lockfiles` is the one list of measured lockfiles; the CI workflow reads it from the same file. */
+export type LicenseBudget = { denied: string[]; allowed: string[]; lockfiles: string[] }
 /**
  * `unpinned` marks an installed copy that cannot be tied to the locked revision (git, tarball, file, link).
  * `bumped` marks a new version of a package the base already had: its previous licence is not installed.
@@ -18,8 +19,6 @@ export type LicenseBudget = { denied: string[]; allowed: string[] }
 type AddedPackage = { id: string; license: string | null; unreadable?: string; unpinned?: boolean; bumped?: boolean }
 /** `incomplete` names retained packages whose licence could not be read, so `known` may miss some in use. */
 type PackageLicenses = { workspace: string; known: Set<string>; added: AddedPackage[]; incomplete?: string[] }
-
-const lockfiles = ['bun.lock', 'backend/bun.lock', 'cli/bun.lock']
 
 /** Turn Bun's scoped/nested placement key into its hoisted-install manifest path. */
 export const packageManifestPath = (workspace: string, placement: string) => {
@@ -134,9 +133,11 @@ export const licenseMetric = (packages: PackageLicenses[], budget: LicenseBudget
 /** Compare resolved versions in changed locks against the installations in those workspaces. */
 export const measureLicenses = async (root: string, base: string, budget: LicenseBudget) => {
   const changed = new Set(
-    withWorkingTree(root, (diff) => diff(['--no-renames', '--name-only', '-z', base, '--', ...lockfiles])).split('\0'),
+    withWorkingTree(root, (diff) => diff(['--no-renames', '--name-only', '-z', base, '--', ...budget.lockfiles])).split(
+      '\0',
+    ),
   )
-  const locks = lockfiles.filter((file) => changed.has(file) && existsSync(join(root, file)))
+  const locks = budget.lockfiles.filter((file) => changed.has(file) && existsSync(join(root, file)))
   if (locks.length === 0) {
     return licenseMetric([], budget)
   }

@@ -75,7 +75,7 @@ const readBudgets = (): Budgets => {
     minimum < 0 ||
     minimum > 100 ||
     !licenses ||
-    ![licenses.allowed, licenses.denied].every(
+    ![licenses.allowed, licenses.denied, licenses.lockfiles].every(
       (list) => Array.isArray(list) && list.every((id) => id?.trim().length > 0),
     )
   ) {

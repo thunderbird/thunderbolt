@@ -234,7 +234,8 @@ A decrease must exceed 256 bytes to register as an improvement, allowing for sma
 from hash references and minification. Changed-line coverage is informational: its minimum
 is 0, so it never fails; raise `coverage.changedLinesMinimumPercent` to make it a gate. The
 `licenses.allowed` list admits exact licence declarations that would otherwise be new.
-The `licenses.denied` list takes precedence.
+The `licenses.denied` list takes precedence. The `licenses.lockfiles` list names the
+lockfiles measured; the review workflow reads the same list.
 
 The exit status is `0` with no regressions, `1` with any regression and `2` for invalid
 arguments or a measurement error. Rows marked `not_measured` do not count as regressions. A row is `regressed` only on evidence; a part that could not be read leaves it `not_measured` with a note saying what.
@@ -259,8 +260,8 @@ Runs the `thunder-deep-review` skill read-only and posts an inline review.
 - A separate `licenses` job runs first and hands the reviewer a licence report for the
   dependencies the PR adds (`bun run delta --only licenses`, see
   [Local branch metrics](#local-branch-metrics)). The model step has no shell and no installed
-  packages, so it cannot read a licence itself. When no `bun.lock` changed it reports
-  "unchanged" without installing or running anything. Otherwise it installs the PR's
+  packages, so it cannot read a licence itself. When none of the measured lockfiles
+  changed it reports "unchanged" without installing or running anything. Otherwise it installs the PR's
   dependencies, so it has no secrets and a read-only token. It runs the base branch's copy of `scripts/delta`
   and its budgets, so a PR cannot relax the rule it is measured by; a base without the
   script reports "not measured". The review job rebuilds the report into a fixed, bounded

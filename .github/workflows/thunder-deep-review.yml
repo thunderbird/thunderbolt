@@ -79,17 +79,6 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
 
-      # Every bun.lock, by pattern rather than by name: which of them count is the
-      # script's decision, and a second list here would drift from it.
-      - name: Find the lockfiles this PR changes
-        id: locks
-        run: |
-          git fetch --no-tags origin "${BASE_REF}"
-          base=$(git merge-base "origin/${BASE_REF}" HEAD)
-          changed=$(git diff --name-only "${base}" HEAD -- ':(glob)**/bun.lock' | tr '\n' ' ')
-          echo "changed=${changed}" >> "${GITHUB_OUTPUT}"
-          echo "Changed lockfiles: ${changed:-none}"
-
       # Like the exclusion list in the review job: the PR head's copy is the PR's own,
       # so an author could edit the script or its budgets to hide the very dependency
       # the PR adds. The base copy is already merged. A base without the script (it
@@ -97,6 +86,7 @@ jobs:
       - name: Take the measurement script from the base branch
         id: script
         run: |
+          git fetch --no-tags origin "${BASE_REF}"
           if git cat-file -e "origin/${BASE_REF}:scripts/delta/run.ts" 2> /dev/null; then
             rm -rf scripts/delta
             git checkout "origin/${BASE_REF}" -- scripts/delta
@@ -105,6 +95,26 @@ jobs:
             echo "available=false" >> "${GITHUB_OUTPUT}"
             echo "The base branch has no scripts/delta yet."
           fi
+
+      # The lockfiles the script measures are listed once, in its budgets file: plain
+      # data this step reads without running anything, so the workflow holds no second
+      # list and installs no workspace the script would ignore. A base without the
+      # script has no list: then every bun.lock counts, and a change is "not measured".
+      - name: Find the measured lockfiles this PR changes
+        id: locks
+        env:
+          AVAILABLE: ${{ steps.script.outputs.available }}
+        run: |
+          base=$(git merge-base "origin/${BASE_REF}" HEAD)
+          lockfiles=':(glob)**/bun.lock'
+          if [ "${AVAILABLE}" = true ]; then
+            lockfiles=$(jq -er '.licenses.lockfiles | join(" ")' scripts/delta/budgets.json 2> /dev/null) || lockfiles=':(glob)**/bun.lock'
+          fi
+          # One pathspec per word is intended here.
+          # shellcheck disable=SC2086
+          changed=$(git diff --name-only "${base}" HEAD -- ${lockfiles} | tr '\n' ' ')
+          echo "changed=${changed}" >> "${GITHUB_OUTPUT}"
+          echo "Changed lockfiles: ${changed:-none}"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -133,10 +143,10 @@ jobs:
           AVAILABLE: ${{ steps.script.outputs.available }}
           CHANGED: ${{ steps.locks.outputs.changed }}
         run: |
-          # No lockfile changed, so no dependency was added: nothing was installed and
-          # there is nothing for the script to read.
+          # No measured lockfile changed, so no dependency was added: nothing was
+          # installed and there is nothing for the script to read.
           if [ -z "${CHANGED}" ]; then
-            echo '{"verdict":"unchanged","note":"no bun.lock changed"}' > thunder-licenses.json
+            echo '{"verdict":"unchanged","note":"no measured lockfile changed"}' > thunder-licenses.json
             cat thunder-licenses.json
             exit 0
           fi

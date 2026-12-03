@@ -9,6 +9,7 @@
     "changedLinesMinimumPercent": 0
   },
   "licenses": {
+    "lockfiles": ["bun.lock", "backend/bun.lock", "cli/bun.lock"],
     "denied": [],
     "allowed": []
   }

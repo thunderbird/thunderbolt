@@ -43,7 +43,7 @@ test('licence rules reject missing, denied and novel metadata and accept known a
         ],
       },
     ],
-    { allowed: ['BSD-2-Clause', 'GPL-3.0-only'], denied: ['GPL-3.0-only'] },
+    { allowed: ['BSD-2-Clause', 'GPL-3.0-only'], denied: ['GPL-3.0-only'], lockfiles: [] },
   )
   expect(metric).toMatchObject({ verdict: 'regressed', head: 5 })
   expect(metric.note).toContain('cli/denied@1.0.0 (GPL-3.0-only, denied)')
@@ -55,7 +55,7 @@ test('licence rules reject missing, denied and novel metadata and accept known a
 
 const manifest = (name: string, license: string, version = '1.0.0') => JSON.stringify({ name, version, license })
 const lock = (packages: Record<string, unknown[]>) => JSON.stringify({ packages })
-const budget = { allowed: [], denied: ['GPL-3.0-only'] }
+const budget = { allowed: [], denied: ['GPL-3.0-only'], lockfiles: ['bun.lock', 'backend/bun.lock', 'cli/bun.lock'] }
 const otherOs = process.platform === 'darwin' ? 'linux' : 'darwin'
 
 test('a changed lock without node_modules does not hide a regression in another workspace', async () => {

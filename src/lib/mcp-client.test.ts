@@ -17,6 +17,7 @@ const cloudUrl = 'https://cloud.example.com/v1'
 const originalFetch = globalThis.fetch
 let originalSettings = useLocalSettingsStore.getState()
 const proxied: Array<{ target: string | null; authorization: string | null }> = []
+const proxiedBodies: string[] = []
 
 beforeAll(async () => {
   await setupTestDatabase()
@@ -29,6 +30,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await resetTestDatabase()
   proxied.length = 0
+  proxiedBodies.length = 0
   // The proxy hop only runs while the connected server is the one the client was built for.
   originalSettings = useLocalSettingsStore.getState()
   useLocalSettingsStore.setState({ cloudUrl, localMode: false })
@@ -36,6 +38,7 @@ beforeEach(async () => {
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL) => {
       const request = input instanceof Request ? input : new Request(input)
+      proxiedBodies.push(await request.clone().text())
       proxied.push({
         target: request.headers.get('X-Proxy-Target-Url'),
         authorization: request.headers.get('X-Proxy-Passthrough-Authorization'),
@@ -88,4 +91,12 @@ it('still authenticates the URL the credential was saved for', async () => {
   await connect(savedUrl)
 
   expect(proxied[0]).toEqual({ target: savedUrl, authorization: 'Bearer saved-token' })
+})
+
+it('introduces itself as thunderbolt in the initialize handshake', async () => {
+  await connect(savedUrl)
+
+  const initialize = JSON.parse(proxiedBodies[0])
+  expect(initialize.method).toBe('initialize')
+  expect(initialize.params.clientInfo.name).toBe('thunderbolt')
 })

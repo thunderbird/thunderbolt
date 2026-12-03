@@ -17,22 +17,32 @@ type FakeClient = { tools: () => Promise<Record<string, unknown>>; close: () => 
  */
 const fakeClientFactory = (
   tools: FakeClient['tools'],
-): { create: Parameters<typeof probeMcpServerTools>[1]; closed: () => boolean } => {
+): { create: Parameters<typeof probeMcpServerTools>[1]; closed: () => boolean; receivedConfig: () => unknown } => {
   let closed = false
+  let config: unknown
   const client: FakeClient = {
     tools,
     close: async () => {
       closed = true
     },
   }
-  const create = (async () => client) as unknown as Parameters<typeof probeMcpServerTools>[1]
-  return { create, closed: () => closed }
+  const create = (async (received: unknown) => {
+    config = received
+    return client
+  }) as unknown as Parameters<typeof probeMcpServerTools>[1]
+  return { create, closed: () => closed, receivedConfig: () => config }
 }
 
 describe('probeMcpServerTools', () => {
   it('returns the server tool names', async () => {
     const { create } = fakeClientFactory(async () => ({ search: {}, fetch: {} }))
     expect(await probeMcpServerTools(dummyTransport, create)).toEqual(['search', 'fetch'])
+  })
+
+  it('identifies the client as thunderbolt rather than the library default', async () => {
+    const { create, receivedConfig } = fakeClientFactory(async () => ({}))
+    await probeMcpServerTools(dummyTransport, create)
+    expect(receivedConfig()).toMatchObject({ clientName: 'thunderbolt' })
   })
 
   it('returns an empty array when the server exposes no tools', async () => {

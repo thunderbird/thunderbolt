@@ -6,6 +6,7 @@ import { createMCPClient } from '@ai-sdk/mcp'
 import { getMcpServerCredentialsFor, type McpServerCredentials } from '@/dal/mcp-secrets'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { getAuthToken } from './auth-token'
+import { getClientInfo } from './client-identity'
 import type { HttpClient } from './http'
 import { ensureValidMcpOAuthToken } from './mcp-auth/ensure-valid-token'
 import { buildMcpHeaders, createMcpTransport, type MCPTransportType } from './mcp-transport'
@@ -53,5 +54,6 @@ export const connectMcpClient = async ({ db, httpClient, serverId, url, type, cl
   const token = await resolveMcpAccessToken(db, serverId, url, credentials, cloudUrl)
   const headers = buildMcpHeaders(token)
   const transport = createMcpTransport(url, type, cloudUrl, headers, httpClient)
-  return createMCPClient({ transport })
+  const { name, version } = getClientInfo()
+  return createMCPClient({ transport, clientName: name, version })
 }

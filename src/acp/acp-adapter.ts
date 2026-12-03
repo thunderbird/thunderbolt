@@ -67,6 +67,7 @@ import { renderMessageQuotesAsText } from '@/lib/quotes'
 import { getTransformer } from '@/files/transformers'
 import { getAttachment } from '@/lib/file-blob-storage'
 import { createAgentUnavailableError } from '@/lib/error-utils'
+import { getClientInfo } from '@/lib/client-identity'
 import { openTransport } from './transports'
 import type { AcpTransport } from './types'
 import { createTranslatorStream, toAcpCommands, type AcpCommand, type Translator } from './translators/acp-to-ai-sdk'
@@ -85,8 +86,6 @@ const defaultHandshakeTimeoutMs = 30_000
 /** ACP requires `cwd` on session/new + session/load. Browser clients cannot
  *  know a remote agent's absolute path, so use its launch-relative directory. */
 const sessionCwd = '.'
-const clientName = 'thunderbolt'
-const clientVersion = '0.2.0'
 
 /** Callback type the adapter invokes when the agent requests permission. The
  *  chat layer resolves it from a UI dialog; in tests it can be stubbed to
@@ -611,7 +610,7 @@ export const connectAcpAdapter = async (
       const initializeResponse = await withHandshakeGuard(
         connection.initialize({
           protocolVersion: protocolVersion,
-          clientInfo: { name: clientName, version: clientVersion },
+          clientInfo: getClientInfo(),
           clientCapabilities: {
             fs: { readTextFile: false, writeTextFile: false },
             terminal: false,

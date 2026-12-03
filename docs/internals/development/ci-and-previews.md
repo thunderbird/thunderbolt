@@ -282,10 +282,10 @@ Runs the `thunder-deep-review` skill read-only and posts an inline review.
 A PR against `main` gets up to two previews, and they are not equivalent. The Pulumi one
 only deploys for PRs that change a preview input ([Previews are path-gated](#gates-that-surprise-people)).
 
-| Preview                 | URL                                                                           | What it is                                                                                      | Use it for                                                                                                                                               |
-| ----------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Render (auto)           | `https://thunderbolt-pr-<n>.onrender.com`                                     | The web app, deployed by Render                                                                 | Quick UI checks                                                                                                                                          |
-| Pulumi stack on Fargate | `app-pr-<n>.preview.thunderbolt.io` (plus `api-pr-<n>`, `thunderbolt-pr-<n>`) | The PR's own backend, frontend and marketing services, with their own logical Postgres database | Sync, SSO, migrations, cross-device behaviour and signed-out Lighthouse scores; use the [performance harness](performance.md) for signed-in measurements |
+| Preview                 | URL                                                                                           | What it is                                                                                                    | Use it for                                                                                                                                               |
+| ----------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Render (auto)           | `https://thunderbolt-pr-<n>.onrender.com`                                                     | The web app, deployed by Render                                                                               | Quick UI checks                                                                                                                                          |
+| Pulumi stack on Fargate | `app-pr-<n>.preview.thunderbolt.io` (plus `api-pr-<n>`, `admin-pr-<n>`, `thunderbolt-pr-<n>`) | The PR's own backend, admin server, frontend and marketing services, with their own logical Postgres database | Sync, SSO, migrations, cross-device behaviour and signed-out Lighthouse scores; use the [performance harness](performance.md) for signed-in measurements |
 
 Fork PRs get the Pulumi preview only when a maintainer dispatches one (see
 [Preview lifecycle](#preview-lifecycle)).
@@ -309,10 +309,10 @@ after a sync-rule change merges and `images-publish.yml` publishes a new
 ### Pulumi preview
 
 Publishes the PR's images to GHCR under a `pr-<n>-<sha>` tag, deploys the `preview-pr-<n>`
-stack, and comments five URLs (marketing, app, api, auth, powersync). Only the first three
+stack, and comments six URLs (marketing, app, api, auth, powersync, admin). All but Keycloak's
 are per-PR: [per-pr-stack.ts](../../../deploy/pulumi/src/per-pr-stack.ts) creates ALB host
-rules and Cloudflare CNAMEs for those, while Keycloak and PowerSync belong to the shared
-stack on `*.shared.preview.thunderbolt.io`. Sign in to the shared Keycloak realm with
+rules and Cloudflare CNAMEs for those, while Keycloak belongs to the shared stack on
+`*.shared.preview.thunderbolt.io`. The admin URL is the one place the admin server is public. Sign in to the shared Keycloak realm with
 `demo@thunderbolt.io` / `demo`.
 
 Preview image builds reuse layers from a per-image `:buildcache` tag in GHCR. Only the

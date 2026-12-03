@@ -15,22 +15,13 @@ const previewImageTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'ima
 type PreviewFetch = (url: string, init?: RequestInit) => Promise<Response>
 
 /**
- * The bytes are a preview image, or null when the header and the file signature disagree.
- * A missing or generic type is accepted only when the signature is PNG, JPEG, GIF, or WebP.
- * `image/jpg` is the misspelled JPEG type some publishers send.
+ * The preview type the file signature names, or null when it isn't PNG, JPEG, GIF, or WebP.
+ * The signature wins over Content-Type: many servers derive the header from the file extension,
+ * so a JPEG served as `image/png` is still a JPEG, and the blob is labelled with what the bytes are.
  */
-const imageType = (header: string | null, bytes: Uint8Array): string | null => {
-  const declared = header?.split(';')[0]?.trim().toLowerCase() ?? ''
-  const named = declared === 'image/jpg' ? 'image/jpeg' : declared
+const imageType = (bytes: Uint8Array): string | null => {
   const sniffed = rasterType(bytes)
-  const detected = sniffed !== undefined && previewImageTypes.has(sniffed) ? sniffed : null
-  if (previewImageTypes.has(named)) {
-    return named === detected ? named : null
-  }
-  if (declared && declared !== 'application/octet-stream' && declared !== 'binary/octet-stream') {
-    return null
-  }
-  return detected
+  return sniffed !== undefined && previewImageTypes.has(sniffed) ? sniffed : null
 }
 
 /**
@@ -118,7 +109,7 @@ export const loadDevicePreviewImage = async (
       throw new Error('Preview image unavailable')
     }
     const bytes = await readPreviewBytes(response.body, deadline)
-    const type = imageType(response.headers.get('content-type'), bytes)
+    const type = imageType(bytes)
     if (!type) {
       throw new Error('Preview image unavailable')
     }

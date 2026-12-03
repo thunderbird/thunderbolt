@@ -44,6 +44,15 @@ describe('loadDevicePreviewImage', () => {
     expect(blob.type).toBe('image/png')
   })
 
+  it('labels the blob by its signature when the header names another image type', async () => {
+    const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xd9])
+    const blob = await loadDevicePreviewImage(
+      'https://example.com/photo.png',
+      async () => new Response(jpeg, { headers: { 'content-type': 'image/png' } }),
+    )
+    expect(blob.type).toBe('image/jpeg')
+  })
+
   it('refuses an HTML body labelled as a PNG', async () => {
     await expect(
       loadDevicePreviewImage(

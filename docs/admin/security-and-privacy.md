@@ -130,8 +130,10 @@ Your server fetches a preview page when the card is allowed to use the universal
 user pastes or a model returns becomes a request from your infrastructure to that site, with no user
 credential attached to the upstream call. Desktop and mobile with Use Cloud Proxy off fetch that page
 on the device instead. The preview image uses the same hop. The app shows those bytes from memory, so
-the webview does not request the publisher. A user's own search connection never sends the image
-address to your server. A browser with no cloud session loads the thumbnail directly from the publisher.
+the webview does not request the publisher. That includes thumbnails from a user's own search
+connection: on the web the image address reaches your server in `X-Proxy-Target-Url`. Only Otari and
+Tinfoil search results skip the image request. A browser with no cloud session loads the thumbnail
+directly from the publisher.
 
 > With debug transcript forwarding on, a user can share one thread at a time from the chat view,
 > after an explicit consent check. A shared transcript carries the whole conversation plus the user id

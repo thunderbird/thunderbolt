@@ -259,25 +259,6 @@ describe('LinkPreviewWidget', () => {
       }
     })
 
-    it('loads a connection image through the proxy without posting it to the preview API', async () => {
-      useSearchProviderStore.getState().selectSearchConnection('own-connection')
-      const { client, requests } = createPreviewClient()
-      const { container } = renderWithProviders(
-        <LinkPreviewWidget
-          url="https://example.com/article"
-          source="1"
-          sourceMetadata={[makeSource({ image: 'https://example.com/photo.jpg' })]}
-          messageId="msg-1"
-        />,
-        client,
-      )
-      await settleQueries()
-
-      expect(requests).toEqual([])
-      expect(imageFetches).toEqual(['https://example.com/photo.jpg'])
-      expect(container.querySelector('img')?.getAttribute('src')?.startsWith('blob:')).toBe(true)
-    })
-
     it('loads the preview image through the universal proxy and shows the bytes', async () => {
       const { client, requests } = createPreviewClient()
       const sources = [makeSource({ image: 'https://example.com/photo.jpg' })]

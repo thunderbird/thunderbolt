@@ -41,7 +41,7 @@ export const negotiableLocales: readonly AppLocale[] = appLocales.filter((locale
  * is absent from the set by construction, so a dev build's `en-XA` needs no
  * special case. Callers that forward the result to a third party rely on the
  * return being a member of {@link negotiableLocales} rather than the caller's
- * own string — see `backend/src/utils/accept-language.ts`.
+ * own string — see `shared/i18n/accept-language.ts`.
  *
  * @param value Raw header value, or null/undefined when the header is absent.
  * @returns The matching shipped locale, or null.

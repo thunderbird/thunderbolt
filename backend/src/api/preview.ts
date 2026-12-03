@@ -5,7 +5,7 @@
 import type { Auth } from '@/auth/elysia-plugin'
 import { createAuthMacro } from '@/auth/elysia-plugin'
 import { safeErrorHandler } from '@/middleware/error-handling'
-import { acceptLanguageFor } from '@/utils/accept-language'
+import { acceptLanguageFor } from '@shared/i18n/accept-language'
 import { createSafeFetch, validateSafeUrl, type DnsLookup } from '@/utils/url-validation'
 import { extractLinkPreviewMetadata } from '@shared/link-preview-metadata'
 import { Elysia, t, type AnyElysia } from 'elysia'

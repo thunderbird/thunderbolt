@@ -43,4 +43,33 @@ describe('extractLinkPreviewMetadata', () => {
       siteName: null,
     })
   })
+
+  it('reads content-first, single-quoted, unquoted, and mixed-case tags', () => {
+    const metadata = extractLinkPreviewMetadata(
+      page(`
+        <META CONTENT="It's here" PROPERTY="OG:TITLE">
+        <meta content='Single' property='og:description'>
+        <meta property=og:site_name content=Unquoted>
+      `),
+      'https://preview.test/article',
+    )
+    expect(metadata.title).toBe("It's here")
+    expect(metadata.summary).toBe('Single')
+    expect(metadata.siteName).toBe('Unquoted')
+  })
+
+  it.each([
+    ['a long unclosed meta tag', `<meta ${'property="og:title" '.repeat(100_000)}`],
+    ['many unclosed meta tags', '<meta property="og:title" content="x" '.repeat(50_000)],
+    ['an attribute name with no value', `<meta ${'a'.repeat(1_000_000)}>`],
+    ['many unclosed title tags', '<title'.repeat(300_000)],
+  ])('parses %s in linear time', (_label, hostile) => {
+    const started = performance.now()
+    const metadata = extractLinkPreviewMetadata(
+      page(`${hostile}<meta property="og:title" content="Late">`),
+      'https://preview.test/',
+    )
+    expect(performance.now() - started).toBeLessThan(500)
+    expect(metadata.title).toBeTypeOf('string')
+  })
 })

@@ -51,6 +51,10 @@ test('an admin renames a group, removes a member and deletes the group', async (
   await choosePanelAction(page, 'Edit')
   await page.getByLabel('Name', { exact: true }).fill(renamed)
   await page.getByRole('button', { name: /from the group$/ }).click()
+  // Removing a current member asks first; it still applies on Save.
+  const confirm = page.getByRole('alertdialog', { name: /^Remove .+ from .+\?$/ })
+  await confirm.getByRole('button', { name: 'Remove', exact: true }).click()
+  await expect(page.getByRole('button', { name: /from the group$/ })).toHaveCount(0)
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByRole('heading', { name: renamed, exact: true })).toBeVisible()
   await expect(page.getByText('No members yet', { exact: true })).toBeVisible()
@@ -60,4 +64,31 @@ test('an admin renames a group, removes a member and deletes the group', async (
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete group' }).click()
   await expect(page).toHaveURL(/\/admin\/groups$/)
   await expect(page.getByRole('button', { name: `Open ${renamed}`, exact: true })).toHaveCount(0)
+})
+
+test('taking a member out of a group from their form asks first, and a cancel keeps them in', async ({
+  page,
+  adminApi,
+}) => {
+  const member = await adminApi.seedMember()
+  const group = await adminApi.seedGroup({ memberIds: [member.userId] })
+
+  await openMember(page, member.email)
+  await choosePanelAction(page, 'Edit')
+  const chip = page.getByRole('button', { name: `Remove from ${group.name}`, exact: true })
+  const confirm = page.getByRole('alertdialog', { name: `from ${group.name}?` })
+
+  await chip.click()
+  await confirm.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(confirm).toHaveCount(0)
+  await expect(chip).toBeVisible()
+
+  await chip.click()
+  await confirm.getByRole('button', { name: 'Remove', exact: true }).click()
+  await expect(chip).toHaveCount(0)
+  expect((await adminApi.findMember(member.email)).groups).toHaveLength(1)
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+
+  await expect(page.getByRole('heading', { name: 'Edit Member' })).toHaveCount(0)
+  await expect.poll(async () => (await adminApi.findMember(member.email)).groups).toEqual([])
 })

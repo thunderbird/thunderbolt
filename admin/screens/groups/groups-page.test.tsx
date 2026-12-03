@@ -238,14 +238,17 @@ describe('GroupsPage', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   })
 
-  it('removes a member on Save', async () => {
+  it('asks before removing a member, then removes them on Save', async () => {
     const harness = createAdminTestHarness(groupBackend())
     render(<GroupsPage />, { wrapper: harness.wrapper })
     await flush()
     await editOps()
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove Ada Lovelace from the group' }))
+    const confirm = screen.getByRole('alertdialog', { name: 'Remove Ada Lovelace from Ops?' })
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Remove' }))
     await flush()
+    expect(screen.queryByText('Ada Lovelace')).toBeNull()
     expect(harness.requests.filter((request) => request.method === 'DELETE')).toEqual([])
     await save()
 

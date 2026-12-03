@@ -60,4 +60,76 @@ describe('useMemberFormState', () => {
     act(() => result.current.setIsAdmin(false))
     expect(result.current.isSelfDemoting).toBe(true)
   })
+
+  it('asks before taking off a group the member is in, and keeps it when the admin cancels', async () => {
+    const { result } = renderForm(makeMember({ groups: [ops] }))
+    await flush()
+
+    act(() => {
+      expect(result.current.removeGroup('g1')).toBe(true)
+    })
+    expect(result.current.pendingRemoval).toEqual({ person: 'Ada Lovelace', group: 'Ops' })
+    expect(result.current.draft.groupIds).toEqual(['g1'])
+
+    act(() => result.current.cancelRemoval())
+    expect(result.current.pendingRemoval).toBeNull()
+    expect(result.current.draft.groupIds).toEqual(['g1'])
+    expect(result.current.canSave).toBe(false)
+
+    act(() => result.current.removeGroup('g1'))
+    act(() => result.current.confirmRemoval())
+    expect(result.current.pendingRemoval).toBeNull()
+    expect(result.current.draft.groupIds).toEqual([])
+    expect(result.current.canSave).toBe(true)
+  })
+
+  it('takes off a group picked in this edit at once, without asking', async () => {
+    const { result } = renderForm(makeMember({ groups: [ops] }))
+    await flush()
+
+    act(() => result.current.setGroupIds(['g1', 'g2']))
+    act(() => {
+      expect(result.current.removeGroup('g2')).toBe(false)
+    })
+
+    expect(result.current.pendingRemoval).toBeNull()
+    expect(result.current.draft.groupIds).toEqual(['g1'])
+  })
+
+  it('asks for a group the edit started from even after another admin took the member out of it', async () => {
+    const harness = createAdminTestHarness((request) =>
+      request.path === 'admin/groups' ? { body: { items: [ops, design], nextCursor: null } } : respond(request),
+    )
+    const { result, rerender } = renderHook(
+      ({ member }) => useMemberFormState(member, 'admin-1', { onDirtyChange: () => {}, onSaved: () => {} }),
+      { wrapper: harness.wrapper, initialProps: { member: makeMember({ groups: [ops, design] }) } },
+    )
+    await flush()
+
+    // Ops is kept off, Design is still on: the edit's baseline holds both.
+    act(() => result.current.setGroupIds(['g2']))
+    rerender({ member: makeMember({ groups: [ops] }) })
+    act(() => {
+      expect(result.current.removeGroup('g2')).toBe(true)
+    })
+    expect(result.current.pendingRemoval).toEqual({ person: 'Ada Lovelace', group: 'Design' })
+  })
+
+  it('drops the confirm when a refetch takes the member out of the group first', async () => {
+    const harness = createAdminTestHarness(respond)
+    const { result, rerender } = renderHook(
+      ({ member }) => useMemberFormState(member, 'admin-1', { onDirtyChange: () => {}, onSaved: () => {} }),
+      { wrapper: harness.wrapper, initialProps: { member: makeMember({ groups: [ops] }) } },
+    )
+    await flush()
+
+    act(() => {
+      result.current.removeGroup('g1')
+    })
+    expect(result.current.pendingRemoval).not.toBeNull()
+    rerender({ member: makeMember() })
+
+    expect(result.current.pendingRemoval).toBeNull()
+    expect(result.current.canSave).toBe(false)
+  })
 })

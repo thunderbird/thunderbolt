@@ -25,13 +25,22 @@ type GroupDraft = {
 
 type Touched = { name: boolean; description: boolean }
 
-type GroupFormFields = { draft: GroupDraft; touched: Touched; search: string }
+type GroupFormFields = {
+  draft: GroupDraft
+  touched: Touched
+  search: string
+  /** A current member whose removal waits for the admin to confirm it. */
+  pendingRemoval: string | null
+}
 
 type GroupFormAction =
   | { type: 'edit'; field: keyof Touched; value: string }
   | { type: 'follow'; saved: Partial<GroupDraft> }
   | { type: 'members'; added: DraftMember[]; removed: string[] }
   | { type: 'search'; value: string }
+  | { type: 'removalRequested'; userId: string }
+  | { type: 'removalCancelled' }
+  | { type: 'removalConfirmed' }
 
 /** The form's fields: an admin's edit marks the field touched, so it stops following the saved value. */
 const groupFormReducer = (state: GroupFormFields, action: GroupFormAction): GroupFormFields => {
@@ -48,6 +57,18 @@ const groupFormReducer = (state: GroupFormFields, action: GroupFormAction): Grou
       return { ...state, draft: { ...state.draft, added: action.added, removed: action.removed } }
     case 'search':
       return { ...state, search: action.value }
+    case 'removalRequested':
+      return { ...state, pendingRemoval: action.userId }
+    case 'removalCancelled':
+      return { ...state, pendingRemoval: null }
+    case 'removalConfirmed':
+      return {
+        ...state,
+        draft: state.pendingRemoval
+          ? { ...state.draft, removed: [...state.draft.removed, state.pendingRemoval] }
+          : state.draft,
+        pendingRemoval: null,
+      }
   }
 }
 
@@ -75,6 +96,7 @@ export const useGroupFormState = (
     draft: { name: savedName, description: savedDescription, added: [], removed: [] },
     touched: { name: false, description: false },
     search: '',
+    pendingRemoval: null,
   }))
   const { draft, touched, search } = state
   // Until the admin edits them, the fields follow the saved values: they load after the form
@@ -97,10 +119,12 @@ export const useGroupFormState = (
 
   const name = draft.name.trim()
   const description = draft.description.trim()
+  /** The people picked in this edit, without any a refetch shows are in the group already. */
+  const pickedOf = (next: GroupDraft) => next.added.filter((member) => !memberIds.has(member.userId))
   const isDraftDirty = (next: GroupDraft) =>
     next.name.trim() !== savedName ||
     next.description.trim() !== savedDescription ||
-    next.added.length > 0 ||
+    pickedOf(next).length > 0 ||
     next.removed.length > 0
 
   const update = (action: GroupFormAction) => {
@@ -159,9 +183,16 @@ export const useGroupFormState = (
     },
   })
 
-  const addedIds = new Set(draft.added.map((member) => member.userId))
+  const picked = pickedOf(draft)
+  const pickedIds = new Set(picked.map((member) => member.userId))
+  const pendingMember = panel.members.items.find((member) => member.userId === state.pendingRemoval)
+  // A refetch that took the person out of the group leaves nothing to confirm.
+  if (state.pendingRemoval && !pendingMember) {
+    dispatch({ type: 'removalCancelled' })
+  }
   return {
     draft,
+    picked,
     isNew: group === undefined,
     canSave: name !== '' && (group === undefined || isDraftDirty(draft)) && !save.isPending,
     save,
@@ -173,7 +204,7 @@ export const useGroupFormState = (
     /** Members matching the search who aren't in the group or already picked. */
     candidates: (candidates.data?.items ?? []).filter(
       (member) =>
-        (!memberIds.has(member.userId) || draft.removed.includes(member.userId)) && !addedIds.has(member.userId),
+        (!memberIds.has(member.userId) || draft.removed.includes(member.userId)) && !pickedIds.has(member.userId),
     ),
     addMembers: (members: DraftMember[]) =>
       update({
@@ -181,13 +212,22 @@ export const useGroupFormState = (
         added: [...draft.added, ...members.filter((member) => !memberIds.has(member.userId))],
         removed: draft.removed.filter((userId) => !members.some((member) => member.userId === userId)),
       }),
-    /** Take a picked person off the list, or mark a current member for removal. */
+    /**
+     * Take a person picked in this edit off the list at once. A current member only comes off once
+     * the admin confirms it; either way the change applies on Save.
+     */
     removeMember: (userId: string) =>
-      update({
-        type: 'members',
-        added: addedIds.has(userId) ? draft.added.filter((member) => member.userId !== userId) : draft.added,
-        removed: addedIds.has(userId) ? draft.removed : [...draft.removed, userId],
-      }),
+      pickedIds.has(userId)
+        ? update({
+            type: 'members',
+            added: draft.added.filter((member) => member.userId !== userId),
+            removed: draft.removed,
+          })
+        : dispatch({ type: 'removalRequested', userId }),
+    /** The removal waiting for a confirm: who leaves which group. */
+    pendingRemoval: pendingMember ? { person: pendingMember.name || pendingMember.email, group: savedName } : null,
+    confirmRemoval: () => update({ type: 'removalConfirmed' }),
+    cancelRemoval: () => dispatch({ type: 'removalCancelled' }),
   }
 }
 

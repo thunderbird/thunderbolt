@@ -183,8 +183,9 @@ const transformEntry = async (entry: SyncEntry, codec: EncryptionCodec, armed: b
  *
  * The quarantine is armed by `hasStagedAK` — a client-local keyring fact, never
  * the server-supplied scheme_version (which the server could lie about to switch
- * the guard off). A genuinely pre-E2EE account has no AK, so its by-design
- * plaintext passes through untouched.
+ * the guard off). With no AK the guard is off, which is only safe because the
+ * connector never opens the stream for a keyless device (THU-981); arming the
+ * quarantine without an AK as well is a tracked follow-up.
  *
  * The codec and the armed-check are injected (defaulting to the shared AES-GCM codec
  * and the real keyring fact) so tests can supply fakes without `mock.module`, which

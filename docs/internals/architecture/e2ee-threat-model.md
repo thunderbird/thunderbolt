@@ -83,6 +83,18 @@ falsify, not a fact.
   `encryptedColumnsMap` while plaintext rows for it already exist server-side requires a
   re-encryption migration in the same change (the `reencrypt-agents` shape), or established
   accounts' history is quarantined on every device enrolled afterwards.
+  **A bare canary 404 is not proof of "no E2EE" (THU-981).** The connector used to read
+  `GET /encryption/canary` 404 as "this account never enabled E2EE" and open the sync stream and the
+  upload path for a device holding no AK, so a server forging that one answer made a keyless device
+  upload its queued plaintext (encrypted-column values, `settings.value` included) and, in a race
+  with the mount-time `checkEncryptionMigration` effect that switches sync off again, accept an
+  injected plaintext row. The backend rejects plaintext only on a scheme-2 account, so on a
+  not-yet-migrated v1 device (legacy CK, no v2 keys) it accepted the upload outright. Both gates now
+  decide from local key material alone and never consult the server's account state; the probe that
+  remains on a keyless device exists only to surface an expired or revoked session. Gates:
+  `e2e/e2ee/attacks/canary-404-*.spec.ts`. Residuals: the codec's `encodeWithoutKeys` plaintext
+  passthrough and the unarmed download quarantine on a keyless device are still fail-open
+  defaults, now unreachable behind the gates; removing them is a follow-up.
 - **C2 — Server cannot induce key disclosure.** No server-controlled input (metadata, keyring rows,
   `kdf_salt`, `key_version`, `scheme_version`, challenge nonces) steers a client into wrapping,
   sending, or deriving a key the server can open. The org-escrow public key left this list in

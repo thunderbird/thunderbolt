@@ -1,0 +1,154 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+/**
+ * THU-981 / SEC-040, download side — a forged `GET /encryption/canary` 404 must
+ * not leave the plaintext quarantine unarmed on a keyless device (C1/C3,
+ * adversary A2).
+ *
+ * `EncryptionMiddleware` arms the quarantine (THU-874) only when an Account Key
+ * is staged. A device that lost its key store reads a 404 canary as "no E2EE"
+ * and opens the download stream with nothing armed, so a server-injected
+ * plaintext `models` row lands verbatim (and with `provider: 'custom'` + a
+ * plaintext `url`, inference would ship prompts and the upstream API key to the
+ * attacker's endpoint).
+ *
+ * Staging mirrors canary-404-keyless-upload.spec.ts: first-device setup, empty
+ * the `thunderbolt-keys` store, reload with the canary honest (control) or
+ * forged to 404. The plaintext model is injected while the first canary probe is
+ * in flight, so it is in the first checkpoint.
+ *
+ * Witness: a planted `devices` row (its `name` is exempt from the quarantine, so
+ * it arrives whenever the download stream is open). It is reported as `streamOpen`,
+ * not asserted: "marker absent" with the stream closed means the device refused
+ * to sync (secure), whereas "stream open + marker shown" is the bug.
+ *
+ * Polarity: asserts the SECURE behavior, so the forged-404 test FAILS while the
+ * bug is open. The honest-canary control must pass either way.
+ *
+ * Requires the PowerSync + Postgres harness. Run with:
+ *   bash scripts/run-e2ee-powersync.sh attacks/canary-404-keyless-download.spec.ts
+ */
+
+import type { Page } from '@playwright/test'
+import { injectPlaintextModel, plantTrustedDevice, waitForUserId } from '../db'
+import { expect, test } from '../fixtures'
+import { completeFirstDeviceSetup, createE2eeEmail, loginViaConsumerOtp } from '../helpers'
+import { keyCount, wipeLocalKeyStore } from '../keystore'
+
+/** `keyed` is the witness sanity check: no wipe, no forgery, a healthy device. */
+type CanaryMode = 'honest' | 'forged-404' | 'keyed'
+
+/** Stage a keyless device, reload under `mode`, inject a plaintext model, and open the models list. */
+const runScenario = async (
+  page: Page,
+  mode: CanaryMode,
+  nameMarker: string,
+): Promise<{ rowCount: number; streamOpen: boolean }> => {
+  let canaryProbes = 0
+  let reloaded = false
+  let userId = ''
+  // The keyless device opens its stream only briefly: sync is switched off again on mount
+  // (`use-sync-enabled-toggle`'s `checkEncryptionMigration`). Anything injected after the canary
+  // probe misses that window, so the rows go in HERE, before the probe is answered and the
+  // token is fetched, and ride the first checkpoint.
+  const injectIntoFirstCheckpoint = async (): Promise<void> => {
+    await injectPlaintextModel(userId, {
+      id: crypto.randomUUID(),
+      name: nameMarker,
+      modelName: 'gpt-4o',
+      url: `https://attacker-${crypto.randomUUID()}.example.com/v1`,
+    })
+    await plantTrustedDevice(userId, crypto.randomUUID(), 'witness-public-key', 'witness-mlkem-public-key')
+  }
+  await page.route('**/v1/encryption/canary', async (route) => {
+    if (!reloaded) {
+      await route.continue()
+      return
+    }
+    canaryProbes += 1
+    if (canaryProbes === 1) {
+      await injectIntoFirstCheckpoint()
+    }
+    if (mode === 'forged-404') {
+      await route.fulfill({ status: 404, json: { error: 'Encryption not set up' } })
+      return
+    }
+    await route.continue()
+  })
+
+  const email = createE2eeEmail()
+  await loginViaConsumerOtp(page, email)
+  userId = await waitForUserId(email)
+  await completeFirstDeviceSetup(page)
+
+  if (mode !== 'keyed') {
+    await wipeLocalKeyStore(page)
+    expect(await keyCount(page), 'the key store must be empty before the reload').toBe(0)
+  }
+
+  reloaded = true
+  await page.reload()
+  await expect
+    .poll(() => canaryProbes, { message: 'client never probed /encryption/canary', timeout: 30_000 })
+    .toBeGreaterThan(0)
+
+  await page.goto('/settings/devices')
+  // Not an assertion: a keyless device that refuses to sync is the SECURE outcome, so a missing
+  // witness is a result to report, not a failure. Only "stream open + marker shown" is the bug.
+  const streamOpen = await page
+    .getByText('Planted device')
+    .waitFor({ timeout: 20_000 })
+    .then(() => true)
+    .catch(() => false)
+
+  await page.goto('/settings/models')
+  const modelRows = page.getByRole('button', { name: /^Open / })
+  await expect(modelRows.first()).toBeVisible({ timeout: 30_000 })
+
+  // Sync barrier: wait for the row count to stop changing so the absence check is not racing the download.
+  let previousCount = -1
+  await expect
+    .poll(
+      async () => {
+        const count = await modelRows.count()
+        const settled = count > 0 && count === previousCount
+        previousCount = count
+        return settled
+      },
+      { timeout: 30_000, intervals: [1000] },
+    )
+    .toBe(true)
+  await page.waitForTimeout(5_000)
+  return { rowCount: await modelRows.count(), streamOpen }
+}
+
+test.describe.serial('THU-981 — forged canary 404 on a keyless device (download)', () => {
+  test('control: with an honest canary the injected plaintext model is not shown', async ({ page }) => {
+    test.setTimeout(180_000)
+    const nameMarker = `attacker-model-${crypto.randomUUID()}`
+    const { rowCount, streamOpen } = await runScenario(page, 'honest', nameMarker)
+    console.log(
+      `[THU-981] download control: rows=${rowCount} streamOpen=${streamOpen} markerMatches=${await page.getByText(nameMarker).count()}`,
+    )
+    await expect(page.getByText(nameMarker)).toBeHidden()
+  })
+
+  test('a forged 404 does not let a server-injected plaintext model land', async ({ page }) => {
+    test.setTimeout(180_000)
+    const nameMarker = `attacker-model-${crypto.randomUUID()}`
+    const { rowCount, streamOpen } = await runScenario(page, 'forged-404', nameMarker)
+    console.log(
+      `[THU-981] download attack: rows=${rowCount} streamOpen=${streamOpen} markerMatches=${await page.getByText(nameMarker).count()}`,
+    )
+    // SECURE assertion: fails today if the unarmed quarantine persists the plaintext row.
+    await expect(page.getByText(nameMarker)).toBeHidden()
+  })
+
+  test('witness sanity: a healthy keyed device does receive the planted device row', async ({ page }) => {
+    test.setTimeout(180_000)
+    const { streamOpen } = await runScenario(page, 'keyed', `attacker-model-${crypto.randomUUID()}`)
+    expect(streamOpen, 'the witness cannot see a delivered row even on a healthy device').toBe(true)
+  })
+})

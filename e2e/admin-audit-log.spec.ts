@@ -17,6 +17,8 @@ const pick = async (page: Page, filter: string, option: string) => {
   await page.getByRole('option', { name: option, exact: true }).click()
 }
 
+const searchPlaceholder = 'Search people, resources or events'
+
 /** The page has rendered its list, or its empty message. */
 const expectListed = (page: Page) => expect(eventRows(page).first().or(page.getByText('No events yet'))).toBeVisible()
 
@@ -97,7 +99,7 @@ test("the search finds events by their target's name, keeps the filters, and liv
   await expectListed(page)
   // The page's search toggle; on desktop the sidebar's app-wide Search comes first.
   await page.getByRole('button', { name: 'Search', exact: true }).last().click()
-  await page.getByPlaceholder('Search events').fill(group.name)
+  await page.getByPlaceholder(searchPlaceholder).fill(group.name)
 
   await expect(page).toHaveURL(/[?&]q=/)
   await expect(page).toHaveURL(/[?&]action=local_group\.created/)
@@ -105,11 +107,35 @@ test("the search finds events by their target's name, keeps the filters, and liv
   await expect(eventRows(page)).toContainText(group.name)
 
   await page.reload()
-  await expect(page.getByPlaceholder('Search events')).toHaveValue(group.name)
+  await expect(page.getByPlaceholder(searchPlaceholder)).toHaveValue(group.name)
   await expect(eventRows(page)).toHaveCount(1)
 
-  await page.getByPlaceholder('Search events').fill(`${group.name} nobody`)
+  await page.getByPlaceholder(searchPlaceholder).fill(`${group.name} nobody`)
   await expect(page.getByText('No matching events.')).toBeVisible()
+})
+
+test('the search finds events by the name of their action', async ({ page, adminApi }) => {
+  const member = await adminApi.seedMember()
+
+  await page.goto('/admin/audit-log')
+  const memberRows = eventRows(page).filter({ hasText: member.email })
+  // Unsearched, the member's admission is listed beside their sign-in.
+  await expect(memberRows.filter({ hasText: 'Member admitted' })).not.toHaveCount(0)
+
+  const searched = page.waitForResponse((response) => {
+    const url = new URL(response.url())
+    return (
+      url.pathname.endsWith('/admin/audit-events') &&
+      (url.searchParams.get('qActions') ?? '').split(',').includes('auth.sign_in')
+    )
+  })
+  await page.getByRole('button', { name: 'Search', exact: true }).last().click()
+  await page.getByPlaceholder(searchPlaceholder).fill('sign in')
+  await searched
+
+  // "sign in" names no one, so only the action match can keep the sign-in and drop the admission.
+  await expect(memberRows.filter({ hasNotText: 'Signed in' })).toHaveCount(0)
+  await expect(memberRows.filter({ hasText: 'Signed in' })).not.toHaveCount(0)
 })
 
 test('opening an event shows its actor and target in the panel, linked to their own screens', async ({

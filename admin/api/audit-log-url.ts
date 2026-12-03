@@ -5,8 +5,11 @@
 import { toDate } from '@/i18n/format'
 import type { AuditEventQuery, AuditOutcome } from '@shared/admin-api'
 
-/** The audit filters a link to the audit log can carry. Paging stays out of the URL. */
-type AuditLogFilters = Omit<AuditEventQuery, 'cursor' | 'limit'>
+/**
+ * The audit filters a link to the audit log can carry. Paging stays out of the URL, and so do the search's
+ * matched actions, which the screen works out from `q` and the locale.
+ */
+export type AuditLogFilters = Omit<AuditEventQuery, 'cursor' | 'limit' | 'qActions'>
 
 const filterNames = [
   'action',

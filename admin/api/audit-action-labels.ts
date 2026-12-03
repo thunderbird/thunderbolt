@@ -4,7 +4,7 @@
 
 import type { MessageDescriptor } from '@lingui/core'
 import { msg } from '@lingui/core/macro'
-import { auditActions, type AuditAction } from '@shared/admin-api'
+import { isAuditAction, type AuditAction } from '@shared/admin-api'
 
 /** A label for every audit action. Keyed on the shared list, so a new backend action fails tsc until it has one. */
 export const auditActionLabels: Record<AuditAction, MessageDescriptor> = {
@@ -71,9 +71,6 @@ export const auditActionLabels: Record<AuditAction, MessageDescriptor> = {
   'audit.exported': msg`Audit log exported`,
   'admin.access_denied': msg`Admin access denied`,
 }
-
-/** Whether `action` is one this build has a label for. */
-const isAuditAction = (action: string): action is AuditAction => (auditActions as readonly string[]).includes(action)
 
 /** The label for an action, or null for one this build doesn't know (show the raw id then). */
 export const getAuditActionLabel = (action: string): MessageDescriptor | null =>

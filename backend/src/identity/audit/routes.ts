@@ -5,11 +5,12 @@
 import type { Auth } from '@/auth/elysia-plugin'
 import type { db as DbType } from '@/db/client'
 import { auditEvent } from '@/db/schema'
-import { and, desc, eq, gte, lt, lte, or, type SQL } from 'drizzle-orm'
+import { and, desc, eq, gte, inArray, lt, lte, or, type SQL } from 'drizzle-orm'
 import { t } from 'elysia'
 import { createAdminRoutes } from '../admin-macro'
 import { decodeCursor, defaultAdminPageSize, pageQuery, toPage } from '../admin/pagination'
 import { getCurrentOrganizationId } from '../current-organization'
+import { auditActions, isAuditAction } from '@shared/admin-api'
 import { auditLabelMatches, labelAuditEvents } from './labels'
 
 type Cursor = { occurredAt: Date; id: string }
@@ -32,6 +33,11 @@ const auditQuery = t.Object({
   to: t.Optional(t.Date()),
   /** Part of the actor's or target's name, as the list shows it. */
   q: t.Optional(t.String({ minLength: 1, maxLength: 200 })),
+  /**
+   * The actions whose label the client matched `q` against, comma-separated: the search finds them too. A
+   * code this build doesn't record is ignored, so a newer client still searches.
+   */
+  qActions: t.Optional(t.ArrayQuery(t.String(), { maxItems: auditActions.length })),
 })
 
 /**
@@ -48,6 +54,7 @@ export const createAuditRoutes = (auth: Auth, database: typeof DbType) =>
           set.status = 400
           return { code: 'INVALID_CURSOR' }
         }
+        const searchActions = query.qActions?.filter(isAuditAction) ?? []
 
         const orgId = getCurrentOrganizationId()
         const filters: (SQL | undefined)[] = [
@@ -60,7 +67,10 @@ export const createAuditRoutes = (auth: Auth, database: typeof DbType) =>
           query.connectionId ? eq(auditEvent.connectionId, query.connectionId) : undefined,
           query.from ? gte(auditEvent.occurredAt, query.from) : undefined,
           query.to ? lte(auditEvent.occurredAt, query.to) : undefined,
-          query.q ? auditLabelMatches(database, orgId, query.q) : undefined,
+          or(
+            query.q ? auditLabelMatches(database, orgId, query.q) : undefined,
+            searchActions.length > 0 ? inArray(auditEvent.action, searchActions) : undefined,
+          ),
           cursor
             ? or(
                 lt(auditEvent.occurredAt, cursor.occurredAt),

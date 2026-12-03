@@ -6,7 +6,7 @@ import type { AdminConnection } from '@shared/admin-api'
 import { describe, expect, it } from 'bun:test'
 import { describeConnection } from './connection-status'
 
-const sso = { providerId: 'acme', protocol: 'oidc', issuer: 'https://idp.test', envOwned: false } as const
+const sso = { providerId: 'acme', protocol: 'oidc', issuer: 'https://idp.test', envOwned: false, vendor: null } as const
 const scim = { scimConnectionId: 'scim-1' }
 
 const connection = (overrides: Partial<AdminConnection>) => ({

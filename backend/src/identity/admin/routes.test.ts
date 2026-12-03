@@ -1034,7 +1034,7 @@ describe('admin API', () => {
         expect(created.status).toBe(200)
         const connection = await json<{ id: string }>(created)
         expect(connection).toMatchObject({
-          sso: { providerId: 'okta', protocol: 'oidc', issuer: 'https://okta.test', envOwned: false },
+          sso: { providerId: 'okta', protocol: 'oidc', issuer: 'https://okta.test', envOwned: false, vendor: null },
           scim: null,
           status: 'active',
         })
@@ -1051,6 +1051,20 @@ describe('admin API', () => {
         })
         expect(await events('connection.retired')).toMatchObject([{ connectionId: connection.id }])
         expect((await call('POST', `/v1/admin/connections/${connection.id}/retire`)).status).toBe(404)
+      })
+
+      it("names a connection's vendor from its issuer, in the list and the detail", async () => {
+        const body = oidcBody('acme')
+        body.protocol.oidc.issuer = 'https://acme.okta.com/oauth2/default'
+        const connection = await json<{ id: string }>(await call('POST', '/v1/admin/connections/sso', body))
+
+        const { items } = await json<{ items: { id: string; sso: { vendor: string | null } }[] }>(
+          await call('GET', '/v1/admin/connections'),
+        )
+        expect(items.find((item) => item.id === connection.id)?.sso.vendor).toBe('okta')
+        expect(await json(await call('GET', `/v1/admin/connections/${connection.id}`))).toMatchObject({
+          sso: { vendor: 'okta' },
+        })
       })
 
       it('refuses to retire the env connection or one whose SCIM side is live, and records it', async () => {

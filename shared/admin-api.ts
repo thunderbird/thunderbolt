@@ -8,6 +8,8 @@
  * (`backend/src/identity/admin/api-contract.test.ts`) and the admin screens build on them.
  */
 
+import type { IdentityProviderVendor } from './identity-provider-vendor'
+
 /** An ISO 8601 timestamp, as JSON carries a `Date`. */
 export type Timestamp = string
 
@@ -211,7 +213,14 @@ export type AdminConnection = {
   status: ConnectionStatus
   matchClaim: string
   /** Never the client secret or the certificate: only what names the IdP. */
-  sso: { providerId: string; protocol: SsoProtocol; issuer: string; envOwned: boolean } | null
+  sso: {
+    providerId: string
+    protocol: SsoProtocol
+    issuer: string
+    envOwned: boolean
+    /** Whose logo the connection shows, from its IdP's URLs. */
+    vendor: IdentityProviderVendor | null
+  } | null
   scim: { scimConnectionId: string } | null
   claimedDomains: string[]
   createdAt: Timestamp

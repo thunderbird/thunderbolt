@@ -5628,7 +5628,7 @@ msgstr "Afficher le QR code de {deviceName}"
 
 #: src/settings/preferences.tsx
 msgid "Show Thinking"
-msgstr ""
+msgstr "Afficher le raisonnement"
 
 #: src/tasks/index.tsx
 msgid "Showing 50 of {totalCount} tasks"
@@ -5933,7 +5933,7 @@ msgstr "Le stockage est désactivé"
 
 #: src/settings/preferences.tsx
 msgid "Stream the model's reasoning text while it works"
-msgstr ""
+msgstr "Diffuser le texte de raisonnement du modèle pendant son travail"
 
 #: src/settings/voice.tsx
 msgid "STT model"

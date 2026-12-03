@@ -5590,7 +5590,7 @@ msgstr "{deviceName} の QR コードを表示"
 
 #: src/settings/preferences.tsx
 msgid "Show Thinking"
-msgstr ""
+msgstr "思考を表示"
 
 #: src/tasks/index.tsx
 msgid "Showing 50 of {totalCount} tasks"
@@ -5895,7 +5895,7 @@ msgstr "ストレージが無効です"
 
 #: src/settings/preferences.tsx
 msgid "Stream the model's reasoning text while it works"
-msgstr ""
+msgstr "モデルの作業中に推論テキストをストリーミング表示します"
 
 #: src/settings/voice.tsx
 msgid "STT model"

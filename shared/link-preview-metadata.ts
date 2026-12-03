@@ -74,6 +74,38 @@ const indexOfPattern = (html: string, pattern: RegExp, from: number): number => 
 }
 
 /**
+ * Index of the `>` that closes the tag opened before `from`, or -1.
+ * A quoted attribute value (a quote right after `=` and optional whitespace) is stepped over, so
+ * `content="A > B"` keeps its `>`. A quote anywhere else is plain text, as in HTML, and an unclosed
+ * value falls back to the next `>`. Each character is visited a bounded number of times.
+ */
+const indexOfTagEnd = (html: string, from: number): number => {
+  let i = from
+  while (i < html.length) {
+    const char = html[i]
+    if (char === '>') {
+      return i
+    }
+    i++
+    if (char !== '=') {
+      continue
+    }
+    while (i < html.length && /\s/.test(html[i])) {
+      i++
+    }
+    const quote = html[i]
+    if (quote === '"' || quote === "'") {
+      const close = html.indexOf(quote, i + 1)
+      if (close === -1) {
+        return html.indexOf('>', i)
+      }
+      i = close + 1
+    }
+  }
+  return -1
+}
+
+/**
  * Attributes of every closed `<meta>` tag, in document order.
  * A forward scan rather than one tag regex: a tag pattern backtracks quadratically on a long
  * unclosed `<meta`, and this runs on the UI thread against publisher HTML.
@@ -83,7 +115,7 @@ const readMetaTags = (html: string): Map<string, string>[] => {
   let from = 0
   while (true) {
     const start = indexOfPattern(html, /<meta/gi, from)
-    const end = start === -1 ? -1 : html.indexOf('>', start)
+    const end = start === -1 ? -1 : indexOfTagEnd(html, start)
     if (end === -1) {
       return tags
     }

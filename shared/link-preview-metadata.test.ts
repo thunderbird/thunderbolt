@@ -58,11 +58,44 @@ describe('extractLinkPreviewMetadata', () => {
     expect(metadata.siteName).toBe('Unquoted')
   })
 
+  it('keeps a > inside a quoted value', () => {
+    const metadata = extractLinkPreviewMetadata(
+      page(`
+        <meta property="og:title" content="Q&amp;A > Tips">
+        <meta property='og:description' content = 'a > b' >
+        <meta property="og:site_name" content="Site">
+      `),
+      'https://preview.test/article',
+    )
+    expect(metadata.title).toBe('Q&A > Tips')
+    expect(metadata.summary).toBe('a > b')
+    expect(metadata.siteName).toBe('Site')
+  })
+
+  it('treats a stray apostrophe outside a value as text', () => {
+    const metadata = extractLinkPreviewMetadata(
+      page(`<meta property="og:title" content=It's><meta property="og:site_name" content="Site">`),
+      'https://preview.test/article',
+    )
+    expect(metadata.title).toBe('It')
+    expect(metadata.siteName).toBe('Site')
+  })
+
+  it('falls back to the next > when a quoted value never closes', () => {
+    const metadata = extractLinkPreviewMetadata(
+      page(`<meta name="x" content="unclosed><meta property=og:title content=Late>`),
+      'https://preview.test/article',
+    )
+    expect(metadata.title).toBe('Late')
+  })
+
   it.each([
     ['a long unclosed meta tag', `<meta ${'property="og:title" '.repeat(100_000)}`],
     ['many unclosed meta tags', '<meta property="og:title" content="x" '.repeat(50_000)],
     ['an attribute name with no value', `<meta ${'a'.repeat(1_000_000)}>`],
     ['many unclosed title tags', '<title'.repeat(300_000)],
+    ['many unclosed quoted values', '<meta content="'.repeat(100_000)],
+    ['many quoted values with spaces', `<meta ${'a=   "x" '.repeat(100_000)}`],
   ])('parses %s in linear time', (_label, hostile) => {
     const started = performance.now()
     const metadata = extractLinkPreviewMetadata(

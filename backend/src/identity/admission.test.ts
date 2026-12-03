@@ -67,7 +67,7 @@ describe('native admission', () => {
 
   const addDomain = async (
     domain: string,
-    { verified = true, enrollment = true, claimedBy = null as string | null, enrollmentRole = 'member' } = {},
+    { verified = true, enrollment = true, claimedBy = null as string | null } = {},
   ) => {
     const [row] = await db
       .insert(orgDomain)
@@ -78,7 +78,6 @@ describe('native admission', () => {
         verificationToken: 'token',
         verifiedAt: verified ? new Date() : null,
         enrollmentEnabled: enrollment,
-        enrollmentRole,
         claimedByConnectionId: claimedBy,
       })
       .returning()
@@ -102,8 +101,7 @@ describe('native admission', () => {
 
   describe('approved domains', () => {
     it('admits a verified address on an enrollable domain as an ordinary member', async () => {
-      // Even a row edited to name the admin role grants nothing: domain joiners get no role grant.
-      const domain = await addDomain('corp.com', { enrollmentRole: 'admin' })
+      const domain = await addDomain('corp.com')
       expect(await admitsWithoutWaitlist(db, 'a@corp.com')).toBe(true)
 
       const res = await signIn('a@corp.com')

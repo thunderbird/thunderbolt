@@ -24,7 +24,7 @@ const detail: AdminConnectionDetail = {
   scimCredentials: [],
 }
 
-const group: ScimGroup = { id: 'grp-1', displayName: 'Engineering', externalId: 'ext-1', memberCount: 3, roles: [] }
+const group: ScimGroup = { id: 'grp-1', displayName: 'Engineering', externalId: 'ext-1', memberCount: 3 }
 
 const failure: AuditEvent = {
   id: 'e1',
@@ -56,9 +56,6 @@ const backend = ({ path }: FakeRequest): FakeReply => {
   }
   if (path === 'admin/connections/c1/scim-groups') {
     return { body: { items: [group], nextCursor: null } }
-  }
-  if (path === 'admin/role-mappings') {
-    return { body: { items: [] } }
   }
   if (path === 'admin/audit-events') {
     return { body: { events: [failure], nextCursor: null } }
@@ -92,8 +89,8 @@ describe('ConnectionEditor', () => {
     expect(screen.getByRole('button', { name: 'Add OIDC sign-in' })).toBeInTheDocument()
   })
 
-  it('maps each SCIM group by its id', async () => {
-    const harness = renderEditor()
+  it('lists each SCIM group read-only, by its id, with no admin toggle', async () => {
+    renderEditor()
     await flush()
     fireEvent.click(screen.getByRole('radio', { name: 'Groups' }))
     await flush()
@@ -101,13 +98,7 @@ describe('ConnectionEditor', () => {
     const row = screen.getByRole('listitem', { name: 'Engineering' })
     expect(within(row).getByText('grp-1')).toBeInTheDocument()
     expect(within(row).getByText('3 members')).toBeInTheDocument()
-    fireEvent.click(within(row).getByRole('switch', { name: 'Make members of Engineering admins' }))
-    await flush()
-    expect(harness.requests.find((request) => request.method === 'POST')?.body).toEqual({
-      identityConnectionId: 'c1',
-      scimGroupId: 'grp-1',
-      role: 'admin',
-    })
+    expect(within(row).queryByRole('switch')).toBeNull()
   })
 
   it('lists rejected SCIM requests and links to them in the audit log', async () => {

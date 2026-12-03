@@ -7,6 +7,7 @@ import { challengeTokenHeader, testSignInOtp } from '@/auth/otp-constants'
 import { clearSettingsCache } from '@/config/settings'
 import type { db as DbType } from '@/db/client'
 import { auditEvent, memberRoleGrant, membershipSource, orgMembership, user, waitlist } from '@/db/schema'
+import { deleteUser } from '@/dal'
 import { createTestDb } from '@/test-utils/db'
 import { createTestChallenge } from '@/test-utils/otp-challenge'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
@@ -102,6 +103,19 @@ describe('bootstrap admin', () => {
     await signIn(auth, 'second@example.com')
     expect(await adminGrantsOf(founder)).toEqual([])
     expect(await adminGrantsOf(second)).toEqual([{ source: 'bootstrap' }])
+  })
+
+  it('keeps the grant consumed when the demoted admin deletes their account and signs in again', async () => {
+    const auth = restartWith('founder@example.com')
+    await signIn(auth, 'founder@example.com')
+    const founder = (await userIdOf('founder@example.com'))!
+    expect(await adminGrantsOf(founder)).toEqual([{ source: 'bootstrap' }])
+    await db.delete(memberRoleGrant)
+
+    await deleteUser(db, founder)
+    expect((await signIn(auth, 'founder@example.com')).status).toBe(200)
+
+    expect(await adminGrantsOf((await userIdOf('founder@example.com'))!)).toEqual([])
   })
 
   it('queues an address that is no longer listed, as before', async () => {

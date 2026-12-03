@@ -5,8 +5,8 @@
 /**
  * Connect the local Keycloak realms to the local backend, as an admin would: one SSO connection
  * and one SCIM connection per realm, the realm's domain verified (and claimed where the realm
- * claims it), the extension's SCIM target in each realm, an initial full sync, and the admin-group
- * role mapping. Safe to run again: it creates only what is missing.
+ * claims it), the extension's SCIM target in each realm, and an initial full sync. Safe to run
+ * again: it creates only what is missing.
  *
  *   bun e2e/keycloak/setup.ts
  *
@@ -144,30 +144,6 @@ const setUpRealm = async (
   return { identityConnectionId, scimToken, targetId }
 }
 
-/** Map the realm's admin group to the admin role by its SCIM group id, once the extension sent it. */
-const mapAdminGroup = async (realm: Realm, admin: ReturnType<typeof asCaller>, state: RealmState) => {
-  if (!realm.adminGroup) {
-    return
-  }
-  const keycloakGroup = await keycloakRealm(realm.name).findGroup(realm.adminGroup)
-  const scimGroup = await waitFor(`the ${realm.adminGroup} SCIM group`, async () => {
-    const page = await admin.get<{ items: { id: string; externalId: string | null }[] }>(
-      `/admin/connections/${state.identityConnectionId}/scim-groups?limit=100`,
-    )
-    return page.body.items.find((group) => group.externalId === keycloakGroup.id)
-  })
-  const mappings = await admin.get<{ items: { target: { scimGroupId?: string } }[] }>(
-    `/admin/role-mappings?connectionId=${state.identityConnectionId}`,
-  )
-  if (!mappings.body.items.some((mapping) => mapping.target.scimGroupId === scimGroup.id)) {
-    await admin.post('/admin/role-mappings', {
-      identityConnectionId: state.identityConnectionId,
-      scimGroupId: scimGroup.id,
-      role: 'admin',
-    })
-  }
-}
-
 await waitFor('Keycloak', () => healthy(`${keycloakUrl}/realms/master`), { timeoutMs: 180_000, intervalMs: 2_000 })
 await waitFor('the backend', () => healthy(`${backendUrl}/v1/health`), { timeoutMs: 60_000, intervalMs: 1_000 })
 
@@ -183,7 +159,6 @@ for (const realm of realms) {
   await waitFor(`${realm.name}'s seeded users`, () =>
     scimUserOf(realmStates[realm.name].identityConnectionId, seeded.id),
   )
-  await mapAdminGroup(realm, admin, realmStates[realm.name])
 }
 writeState({ adminUserId: session.userId, adminBearer: session.bearer, realms: realmStates })
 await closeDatabase()

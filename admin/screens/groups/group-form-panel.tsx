@@ -3,14 +3,12 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { Trans, useLingui } from '@lingui/react/macro'
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import { DetailPanel } from '@/components/detail-panel'
 import { Button } from '@/components/ui/button'
-import { ConfirmActionDialog } from '@/components/ui/confirm-action-dialog'
 import { FormFooter } from '@/components/ui/form-footer'
 import { Input } from '@/components/ui/input'
 import { ResponsiveModalCancel } from '@/components/ui/responsive-modal'
-import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { InlineError } from '../../components/inline-error'
 import { ListSkeleton } from '../../components/list-skeleton'
@@ -19,24 +17,24 @@ import { Combobox } from '@/components/ui/combobox'
 import { GroupMemberList } from './group-member-list'
 import { useGroupFormState, type DraftMember, type GroupFormState } from './use-group-form-state'
 import type { GroupPanelState } from './use-group-panel-state'
-import { FormField, FormGroup, FormLabel } from '../../components/form-field'
+import { FormField, FormGroup } from '../../components/form-field'
 import { useAutofocusOnMount } from '@/hooks/use-autofocus-on-mount'
 
 type GroupFormPanelProps = {
   panel: GroupPanelState
   onCancel: () => void
   onDirtyChange: (dirty: boolean) => void
-  /** After a save, with the group's id and whether it left no admin who can sign in without the IdP. */
-  onSaved: (result: { groupId: string; warning: boolean }) => void
+  /** After a save, with the group's id. */
+  onSaved: (groupId: string) => void
 }
 
-/** Edit a group, or create one: its name, description, admin role and members, saved together. */
+/** Edit a group, or create one: its name, description and members, saved together. */
 export const GroupFormPanel = ({ panel, onCancel, onDirtyChange, onSaved }: GroupFormPanelProps) => {
   const { t } = useLingui()
   const group = panel.group.data
   const isNew = panel.group.fetchStatus === 'idle' && !group
 
-  if (!isNew && (!group || panel.mappings.isPending)) {
+  if (!isNew && !group) {
     return (
       <DetailPanel title={t`Edit Group`} onClose={onCancel}>
         {panel.group.error ? <InlineError error={panel.group.error} /> : <ListSkeleton rows={3} variant="flat" />}
@@ -55,26 +53,18 @@ const GroupForm = ({ panel, onCancel, onDirtyChange, onSaved }: GroupFormPanelPr
   const { t } = useLingui()
   const nameId = useId()
   const descriptionId = useId()
-  const adminId = useId()
   const form = useGroupFormState(panel, { onDirtyChange, onSaved })
   // A new group lands ready to type its name, as a new skill does.
   const nameRef = useAutofocusOnMount<HTMLInputElement>(form.isNew)
-  const [confirmingSelfDemotion, setConfirmingSelfDemotion] = useState(false)
-  const save = () => form.save.mutate(undefined, { onSettled: () => setConfirmingSelfDemotion(false) })
 
   return (
     <form
       className="flex flex-1 flex-col gap-5"
       onSubmit={(event) => {
         event.preventDefault()
-        if (!form.canSave) {
-          return
+        if (form.canSave) {
+          form.save.mutate()
         }
-        if (form.isSelfDemoting) {
-          setConfirmingSelfDemotion(true)
-          return
-        }
-        save()
       }}
     >
       <FormField id={nameId} label={<Trans>Name</Trans>}>
@@ -99,18 +89,6 @@ const GroupForm = ({ panel, onCancel, onDirtyChange, onSaved }: GroupFormPanelPr
           onChange={(event) => form.setDescription(event.target.value)}
         />
       </FormField>
-      <div className="flex items-center justify-between gap-4">
-        <FormLabel htmlFor={adminId} tooltip={<Trans>Everyone in this group is an admin.</Trans>}>
-          <Trans>Admin group</Trans>
-        </FormLabel>
-        <Switch
-          id={adminId}
-          checked={form.draft.isAdmin}
-          disabled={form.save.isPending}
-          onCheckedChange={form.setIsAdmin}
-        />
-      </div>
-      <InlineError error={panel.mappings.error} />
       <GroupMembersField panel={panel} form={form} />
       <FormFooter>
         <InlineError error={form.save.error} className="min-w-0 flex-1 truncate" />
@@ -124,15 +102,6 @@ const GroupForm = ({ panel, onCancel, onDirtyChange, onSaved }: GroupFormPanelPr
           {form.isNew ? <Trans>Create</Trans> : <Trans>Save</Trans>}
         </Button>
       </FormFooter>
-      <ConfirmActionDialog
-        open={confirmingSelfDemotion}
-        title={t`Remove your own admin role?`}
-        description={t`You'll lose access to the admin screens. Only another admin can give it back.`}
-        confirmLabel={t`Save and lose admin`}
-        isPending={form.save.isPending}
-        onCancel={() => setConfirmingSelfDemotion(false)}
-        onConfirm={save}
-      />
     </form>
   )
 }

@@ -174,19 +174,15 @@ describe('MemberPanel', () => {
       expect(onUnblock).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-1' }))
     })
 
-    it('labels each role by its origin, linking a local group', async () => {
-      const member = makeScimMember('active', {
-        roles: [
-          { role: 'admin', from: 'local_group', groupId: 'g1', groupName: 'Ops' },
-          { role: 'admin', from: 'scim', groupId: 's1', groupName: 'Admins', connectionId: okta.id },
-        ],
-      })
-      const harness = createAdminTestHarness(backend(member))
+    it.each([
+      { from: 'local', label: 'Granted by an admin' },
+      { from: 'bootstrap', label: 'Bootstrap admin' },
+    ] as const)('labels a $from admin grant', async ({ from, label }) => {
+      const harness = createAdminTestHarness(backend(makeMember({ roles: [{ role: 'admin', from }] })))
       renderPanel(harness)
       await flush()
 
-      expect(screen.getByRole('link', { name: 'Ops' })).toHaveAttribute('href', '/admin/groups')
-      expect(screen.getByText('From Admins in Okta')).toBeInTheDocument()
+      expect(screen.getByText(label)).toBeInTheDocument()
     })
 
     it("gives a local admin's email-code sign-in address for when the identity provider is down", async () => {
@@ -374,15 +370,6 @@ describe('MemberPanel', () => {
       expect(changes(harness)).toMatchObject([{ method: 'DELETE', path: 'admin/members/user-1/roles/admin' }])
     })
 
-    it('leaves the switch off when admin comes only from a group', async () => {
-      const member = makeMember({ roles: [{ role: 'admin', from: 'local_group', groupId: 'g1', groupName: 'Ops' }] })
-      const harness = createAdminTestHarness(backend(member))
-      renderPanel(harness, { isEditing: true })
-      await flush()
-
-      expect(screen.getByRole('switch', { name: 'Admin' })).not.toBeChecked()
-    })
-
     it('adds the member to a group on Save', async () => {
       const harness = createAdminTestHarness(backend(makeMember()))
       renderPanel(harness, { isEditing: true })
@@ -436,7 +423,7 @@ describe('MemberPanel', () => {
       expect(changes(harness)).toHaveLength(1)
     })
 
-    it('joins groups before revoking the admin grant, so moving admin to a group never drops it midway', async () => {
+    it('changes the groups before revoking the admin grant, which runs last', async () => {
       const harness = createAdminTestHarness(backend(makeMember({ roles: [{ role: 'admin', from: 'local' }] })))
       renderPanel(harness, { isEditing: true })
       await flush()

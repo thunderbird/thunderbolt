@@ -4,18 +4,7 @@
 
 import type { DomainCheckError } from '@shared/admin-api'
 import { sql } from 'drizzle-orm'
-import {
-  boolean,
-  check,
-  index,
-  integer,
-  jsonb,
-  pgTable,
-  text,
-  timestamp,
-  unique,
-  uniqueIndex,
-} from 'drizzle-orm/pg-core'
+import { boolean, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex } from 'drizzle-orm/pg-core'
 import { ssoProvider, user } from './auth-schema'
 
 /*
@@ -116,8 +105,7 @@ export const identityConnection = pgTable(
 
 /**
  * One row per way a member got in. `ref` names what admitted them: the plugin's `scimUser.id`,
- * an invitation, an org domain, a waitlist row, or the normalized email for `bootstrap` (whose row
- * is also the once-per-email marker).
+ * an invitation, an org domain, a waitlist row, or the normalized email for `bootstrap`.
  */
 export const membershipSource = pgTable(
   'membership_source',
@@ -154,7 +142,25 @@ export const membershipSource = pgTable(
   ],
 )
 
-/** Local role grants. Roles from groups come through `group_role_mapping` and SCIM projection grants. */
+/**
+ * The once-per-email marker of the bootstrap admin grant. It has no foreign key to `user`, so
+ * deleting the account does not reset it: a demoted admin cannot get the grant back by signing up
+ * again. `email` is the normalized address.
+ */
+export const bootstrapAdminGrant = pgTable(
+  'bootstrap_admin_grant',
+  {
+    id: text('id').primaryKey(),
+    orgId: text('org_id')
+      .notNull()
+      .references(() => organization.id),
+    email: text('email').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [unique('bootstrap_admin_grant_org_id_email_unique').on(table.orgId, table.email)],
+)
+
+/** Role grants: a direct grant (`local`) or the bootstrap admin's. */
 export const memberRoleGrant = pgTable(
   'member_role_grant',
   {
@@ -187,7 +193,6 @@ export const invitation = pgTable(
       .default('pending')
       .notNull(),
     expiresAt: timestamp('expires_at').notNull(),
-    proposedRole: text('proposed_role'),
     // An admin's audited override for an address on an IdP-claimed domain.
     idpOverride: boolean('idp_override').default(false).notNull(),
     invitedBy: text('invited_by').references(() => user.id, { onDelete: 'set null' }),
@@ -225,7 +230,6 @@ export const orgDomain = pgTable(
     lastCheckedAt: timestamp('last_checked_at'),
     lastCheckError: text('last_check_error').$type<DomainCheckError>(),
     enrollmentEnabled: boolean('enrollment_enabled').default(false).notNull(),
-    enrollmentRole: text('enrollment_role').default('member').notNull(),
     claimedByConnectionId: text('claimed_by_connection_id').references(() => identityConnection.id, {
       onDelete: 'set null',
     }),
@@ -320,37 +324,6 @@ export const localGroupMember = pgTable(
   (table) => [
     unique('local_group_member_unique').on(table.orgId, table.localGroupId, table.membershipId),
     index('local_group_member_membership_id_idx').on(table.membershipId),
-  ],
-)
-
-/**
- * Maps a local group, or a SCIM group by its stable plugin id (never its name), to a role.
- * `scim_group_id` has no foreign key: the plugin owns `scim_group`, and a deleted group leaves an
- * inert mapping rather than a silent cascade.
- */
-export const groupRoleMapping = pgTable(
-  'group_role_mapping',
-  {
-    id: text('id').primaryKey(),
-    orgId: text('org_id')
-      .notNull()
-      .references(() => organization.id),
-    localGroupId: text('local_group_id').references(() => localGroup.id, { onDelete: 'cascade' }),
-    identityConnectionId: text('identity_connection_id').references(() => identityConnection.id, {
-      onDelete: 'cascade',
-    }),
-    scimGroupId: text('scim_group_id'),
-    role: text('role').notNull(),
-    createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
-    createdAt: timestamp('created_at').defaultNow().notNull(),
-  },
-  (table) => [
-    check(
-      'group_role_mapping_one_target',
-      sql`(${table.localGroupId} is not null and ${table.identityConnectionId} is null and ${table.scimGroupId} is null) or (${table.localGroupId} is null and ${table.identityConnectionId} is not null and ${table.scimGroupId} is not null)`,
-    ),
-    unique('group_role_mapping_local_unique').on(table.orgId, table.localGroupId, table.role),
-    unique('group_role_mapping_scim_unique').on(table.orgId, table.identityConnectionId, table.scimGroupId, table.role),
   ],
 )
 

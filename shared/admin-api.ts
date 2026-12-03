@@ -45,14 +45,9 @@ export type AdminErrorCode =
   | 'LINK_NOT_DETACHABLE'
   | 'LINK_SOURCE_ACTIVE'
   | 'LINK_SOURCE_SUSPENDED'
-  // Roles and groups
-  | 'ROLE_INVALID'
-  | 'ROLE_MANAGED_BY_IDP'
-  | 'ROLE_FROM_LOCAL_GROUP'
+  // Groups
   | 'GROUP_NOT_FOUND'
   | 'GROUP_NAME_TAKEN'
-  | 'MAPPING_NOT_FOUND'
-  | 'MAPPING_EXISTS'
   | 'GROUP_MANAGED_BY_IDP'
   // Connections
   | 'CONNECTION_NOT_FOUND'
@@ -70,7 +65,6 @@ export type AdminErrorCode =
   | 'SSO_PROVIDER_ID_TAKEN'
   | 'SCIM_CONNECTION_NOT_FOUND'
   | 'SCIM_CONNECTION_UNAVAILABLE'
-  | 'SCIM_GROUP_NOT_FOUND'
   | 'SCIM_SIDE_NOT_RETIRED'
   // Admission
   | 'INVALID_DOMAIN'
@@ -114,16 +108,12 @@ export type MembershipSourceKind =
 export type MembershipSourceStatus = 'active' | 'suspended' | 'removed'
 
 /** What the IdP owns on a member it manages: an admin can't edit these. */
-export type IdpManagedField = 'email' | 'name' | 'scimGroups' | 'scimRoles' | 'status'
+export type IdpManagedField = 'email' | 'name' | 'scimGroups' | 'status'
 
+/** A role the member holds and the grant it comes from. */
 export type MemberRoleSource = {
   role: string
-  from: 'local' | 'bootstrap' | 'local_group' | 'scim'
-  /** The group's id: the key. */
-  groupId?: string
-  /** The group's name, a display label only: a local group's name or a SCIM group's displayName. */
-  groupName?: string
-  connectionId?: string
+  from: 'local' | 'bootstrap'
 }
 
 export type AdminMember = {
@@ -165,7 +155,6 @@ export type LocalGroup = {
   name: string
   description: string | null
   memberCount: number
-  roles: string[]
   createdAt: Timestamp
 }
 
@@ -177,28 +166,11 @@ export type UpdateGroupBody = { name?: string; description?: string }
 
 export type AddGroupMemberBody = { userId: string }
 
-/** A SCIM group is keyed by its id, never its name: renaming it in the IdP changes no mapping. */
-export type RoleMapping = {
-  id: string
-  role: string
-  target:
-    | { kind: 'local_group'; groupId: string; name: string }
-    | { kind: 'scim_group'; connectionId: string; scimGroupId: string; displayName: string | null }
-  createdAt: Timestamp
-}
-
-export type RoleMappingQuery = { connectionId?: string; localGroupId?: string }
-
-export type CreateRoleMappingBody =
-  | { localGroupId: string; role: AssignableRole }
-  | { identityConnectionId: string; scimGroupId: string; role: AssignableRole }
-
 export type ScimGroup = {
   id: string
   displayName: string
   externalId: string | null
   memberCount: number
-  roles: string[]
 }
 
 // Connections
@@ -445,14 +417,12 @@ export const auditActions = [
   'domain.removed',
   'domain.claimed',
   'domain.unclaimed',
-  // Groups and role mappings
+  // Groups
   'local_group.created',
   'local_group.updated',
   'local_group.deleted',
   'local_group.member_added',
   'local_group.member_removed',
-  'group_role_mapping.created',
-  'group_role_mapping.deleted',
   // Connections and configuration
   'connection.created',
   'connection.updated',

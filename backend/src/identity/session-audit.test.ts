@@ -43,16 +43,13 @@ describe('sessionEndEvent', () => {
     }
   })
 
-  it("names the SCIM plugin's server-only operations as the reason, with the system as actor", () => {
+  it("names the SCIM plugin's server-only operation as the reason, with the system as actor", () => {
     expect(
       sessionEndEvent(ended, { path: 'virtual:', operationId: 'decommissionSCIMManagedConnection' }, before),
     ).toMatchObject({
       action: 'auth.session_revoked',
       actor: { type: 'system' },
       metadata: { sessionId: 'session-1', reason: 'decommissionSCIMManagedConnection' },
-    })
-    expect(sessionEndEvent(ended, { operationId: 'reconcileSCIMProjection' }, before)).toMatchObject({
-      metadata: { reason: 'reconcileSCIMProjection' },
     })
   })
 

@@ -64,6 +64,7 @@ export const identityPluginSchema = {
       ...timestamps,
     },
   },
+  bootstrapAdminGrant: { fields: { orgId: ref('organization'), email: text(), ...created } },
   memberRoleGrant: {
     fields: {
       orgId: ref('organization'),
@@ -81,7 +82,6 @@ export const identityPluginSchema = {
       tokenHash: text(),
       status: text(false),
       expiresAt: date(),
-      proposedRole: text(false),
       idpOverride: flag(false),
       invitedBy: ref('user', false),
       acceptedByUserId: ref('user', false),
@@ -100,7 +100,6 @@ export const identityPluginSchema = {
       lastCheckedAt: date(false),
       lastCheckError: text(false),
       enrollmentEnabled: flag(false),
-      enrollmentRole: text(false),
       claimedByConnectionId: ref('identityConnection', false),
       createdBy: ref('user', false),
       ...timestamps,
@@ -138,17 +137,6 @@ export const identityPluginSchema = {
       localGroupId: ref('localGroup'),
       membershipId: ref('orgMembership'),
       addedBy: ref('user', false),
-      ...created,
-    },
-  },
-  groupRoleMapping: {
-    fields: {
-      orgId: ref('organization'),
-      localGroupId: ref('localGroup', false),
-      identityConnectionId: ref('identityConnection', false),
-      scimGroupId: text(false),
-      role: text(),
-      createdBy: ref('user', false),
       ...created,
     },
   },

@@ -29,8 +29,6 @@ export type Realm = {
   matchClaim: string
   /** How the extension names a SCIM user. */
   userNameStrategy: 'username' | 'email'
-  /** A seeded group the suite maps to the admin role, by its SCIM group id. */
-  adminGroup?: string
 }
 
 export const realms: Realm[] = [
@@ -41,7 +39,6 @@ export const realms: Realm[] = [
     claimsDomain: true,
     matchClaim: 'sub',
     userNameStrategy: 'username',
-    adminGroup: 'acme-admins',
   },
   {
     name: 'globex',

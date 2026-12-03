@@ -1,5 +1,5 @@
 {
-  "id": "4109a1ca-90e6-4106-9b4b-60d6866212c2",
+  "id": "6cf227b8-d01a-4615-b0c7-89f887793f83",
   "prevId": "a6da710c-cf29-459f-89e7-ce8837acbdac",
   "version": "7",
   "dialect": "postgresql",
@@ -3984,8 +3984,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.group_role_mapping": {
-      "name": "group_role_mapping",
+    "public.bootstrap_admin_grant": {
+      "name": "bootstrap_admin_grant",
       "schema": "",
       "columns": {
         "id": {
@@ -4000,35 +4000,11 @@
           "primaryKey": false,
           "notNull": true
         },
-        "local_group_id": {
-          "name": "local_group_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "identity_connection_id": {
-          "name": "identity_connection_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "scim_group_id": {
-          "name": "scim_group_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "role": {
-          "name": "role",
+        "email": {
+          "name": "email",
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -4040,9 +4016,9 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "group_role_mapping_org_id_organization_id_fk": {
-          "name": "group_role_mapping_org_id_organization_id_fk",
-          "tableFrom": "group_role_mapping",
+        "bootstrap_admin_grant_org_id_organization_id_fk": {
+          "name": "bootstrap_admin_grant_org_id_organization_id_fk",
+          "tableFrom": "bootstrap_admin_grant",
           "tableTo": "organization",
           "columnsFrom": [
             "org_id"
@@ -4052,76 +4028,21 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
-        },
-        "group_role_mapping_local_group_id_local_group_id_fk": {
-          "name": "group_role_mapping_local_group_id_local_group_id_fk",
-          "tableFrom": "group_role_mapping",
-          "tableTo": "local_group",
-          "columnsFrom": [
-            "local_group_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "group_role_mapping_identity_connection_id_identity_connection_id_fk": {
-          "name": "group_role_mapping_identity_connection_id_identity_connection_id_fk",
-          "tableFrom": "group_role_mapping",
-          "tableTo": "identity_connection",
-          "columnsFrom": [
-            "identity_connection_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "group_role_mapping_created_by_user_id_fk": {
-          "name": "group_role_mapping_created_by_user_id_fk",
-          "tableFrom": "group_role_mapping",
-          "tableTo": "user",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "group_role_mapping_local_unique": {
-          "name": "group_role_mapping_local_unique",
+        "bootstrap_admin_grant_org_id_email_unique": {
+          "name": "bootstrap_admin_grant_org_id_email_unique",
           "nullsNotDistinct": false,
           "columns": [
             "org_id",
-            "local_group_id",
-            "role"
-          ]
-        },
-        "group_role_mapping_scim_unique": {
-          "name": "group_role_mapping_scim_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "org_id",
-            "identity_connection_id",
-            "scim_group_id",
-            "role"
+            "email"
           ]
         }
       },
       "policies": {},
-      "checkConstraints": {
-        "group_role_mapping_one_target": {
-          "name": "group_role_mapping_one_target",
-          "value": "(\"group_role_mapping\".\"local_group_id\" is not null and \"group_role_mapping\".\"identity_connection_id\" is null and \"group_role_mapping\".\"scim_group_id\" is null) or (\"group_role_mapping\".\"local_group_id\" is null and \"group_role_mapping\".\"identity_connection_id\" is not null and \"group_role_mapping\".\"scim_group_id\" is not null)"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.identity_connection": {
@@ -4351,12 +4272,6 @@
           "type": "timestamp",
           "primaryKey": false,
           "notNull": true
-        },
-        "proposed_role": {
-          "name": "proposed_role",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "idp_override": {
           "name": "idp_override",
@@ -5277,13 +5192,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "enrollment_role": {
-          "name": "enrollment_role",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'member'"
         },
         "claimed_by_connection_id": {
           "name": "claimed_by_connection_id",

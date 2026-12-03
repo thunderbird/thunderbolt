@@ -18,7 +18,7 @@ type GroupViewPanelProps = {
   onClose: () => void
 }
 
-/** A local group, read-only: its description, whether its members are admins, and who is in it. */
+/** A local group, read-only: its description and who is in it. */
 export const GroupViewPanel = ({ panel, actions, onClose }: GroupViewPanelProps) => {
   const { t } = useLingui()
   const group = panel.group.data
@@ -33,14 +33,7 @@ export const GroupViewPanel = ({ panel, actions, onClose }: GroupViewPanelProps)
 
   const { members } = panel
   return (
-    <DetailPanel
-      title={group.name}
-      // Status sits in the subtitle, as a built-in skill's "Read-only" does.
-      subtitle={panel.adminMapping ? t`Admin group` : undefined}
-      onClose={onClose}
-      actions={<ItemActionsMenu actions={actions} />}
-    >
-      <InlineError error={panel.mappings.error} />
+    <DetailPanel title={group.name} onClose={onClose} actions={<ItemActionsMenu actions={actions} />}>
       {group.description && (
         <>
           <DetailField label={<Trans>Description</Trans>}>

@@ -9,10 +9,8 @@ import {
   getBlockState,
   getDetachState,
   getPurgeState,
-  getRevokeAdminState,
   isAdmin,
   isNameIdpManaged,
-  isSelfDemotingGroupRemoval,
   type ConnectionStatusById,
 } from './member-rules'
 import type { Availability } from '../../components/guarded-action'
@@ -43,38 +41,12 @@ describe('getBlockState', () => {
   })
 })
 
-describe('getRevokeAdminState', () => {
-  it('revokes a local or bootstrap grant without a confirm', () => {
+describe('isAdmin', () => {
+  it('is true for a local or bootstrap grant, and false without one', () => {
     for (const from of ['local', 'bootstrap'] as const) {
-      const member = makeMember({ roles: [{ role: 'admin', from }] })
-      expect(isAdmin(member)).toBe(true)
-      expect(getRevokeAdminState(member, 'admin-1')).toEqual({ available: true, confirmSelfDemotion: false })
+      expect(isAdmin(makeMember({ roles: [{ role: 'admin', from }] }))).toBe(true)
     }
-  })
-
-  it('has nothing to revoke when admin comes only from a local or SCIM group', () => {
-    const fromLocal = makeMember({ roles: [{ role: 'admin', from: 'local_group', groupId: 'g1', groupName: 'Ops' }] })
-    const fromScim = makeMember({
-      roles: [{ role: 'admin', from: 'scim', groupId: 's1', groupName: 'Admins', connectionId: okta.id }],
-    })
-    expect(getRevokeAdminState(fromLocal, 'admin-1').available).toBe(false)
-    expect(getRevokeAdminState(fromScim, 'admin-1').available).toBe(false)
-  })
-
-  it('needs the self-demotion confirm when your own grant is your only admin source', () => {
-    const self = makeMember({ userId: 'admin-1', roles: [{ role: 'admin', from: 'local' }] })
-    expect(getRevokeAdminState(self, 'admin-1')).toEqual({ available: true, confirmSelfDemotion: true })
-  })
-
-  it('needs no confirm on your own grant while a group keeps you admin', () => {
-    const self = makeMember({
-      userId: 'admin-1',
-      roles: [
-        { role: 'admin', from: 'local' },
-        { role: 'admin', from: 'local_group', groupId: 'g1', groupName: 'Ops' },
-      ],
-    })
-    expect(getRevokeAdminState(self, 'admin-1')).toEqual({ available: true, confirmSelfDemotion: false })
+    expect(isAdmin(makeMember())).toBe(false)
   })
 })
 
@@ -135,26 +107,5 @@ describe('getPurgeState', () => {
     const suspended = makeScimMember('suspended', { access: { allowed: false, reason: 'deprovisioned' } })
     expect(getPurgeState(suspended, active)?.available).toBe(false)
     expect(getPurgeState(suspended, retired)).toEqual({ available: true })
-  })
-})
-
-describe('isSelfDemotingGroupRemoval', () => {
-  const fromGroup = { role: 'admin', from: 'local_group', groupId: 'g1', groupName: 'Ops' } as const
-
-  it('is true when the group is your only admin source', () => {
-    expect(isSelfDemotingGroupRemoval(makeMember({ roles: [fromGroup] }), 'g1')).toBe(true)
-  })
-
-  it('is false when another group or a grant keeps you admin', () => {
-    const otherGroup = { ...fromGroup, groupId: 'g2', groupName: 'Leads' }
-    expect(isSelfDemotingGroupRemoval(makeMember({ roles: [fromGroup, otherGroup] }), 'g1')).toBe(false)
-    expect(isSelfDemotingGroupRemoval(makeMember({ roles: [fromGroup, { role: 'admin', from: 'local' }] }), 'g1')).toBe(
-      false,
-    )
-  })
-
-  it('is false when the group gives you no admin role', () => {
-    expect(isSelfDemotingGroupRemoval(makeMember({ roles: [{ role: 'admin', from: 'local' }] }), 'g1')).toBe(false)
-    expect(isSelfDemotingGroupRemoval(makeMember(), 'g1')).toBe(false)
   })
 })

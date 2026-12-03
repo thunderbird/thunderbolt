@@ -2,7 +2,7 @@
  * All rights reserved. See admin/LICENSE.
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { adminPageMaxSize, type LocalGroup } from '@shared/admin-api'
 import { adminQueryKeys } from '../../api/query-keys'
@@ -16,8 +16,6 @@ export const useGroupsPageState = () => {
   const queryClient = useQueryClient()
   const page = useResourcePageState()
   const [search, setSearch] = useState('')
-  // The banner follows the server, as on Members: it shows while no admin can sign in without the IdP.
-  const breakGlass = useQuery({ queryKey: adminQueryKeys.breakGlass, queryFn: api.breakGlass.get })
   const list = useCursorList<LocalGroup>({
     queryKey: adminQueryKeys.groups.list(),
     fetchPage: (cursor) => api.groups.list({ cursor, limit: adminPageMaxSize }),
@@ -29,7 +27,6 @@ export const useGroupsPageState = () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: adminQueryKeys.groups.list() }),
       queryClient.invalidateQueries({ queryKey: adminQueryKeys.members.all }),
-      queryClient.invalidateQueries({ queryKey: adminQueryKeys.breakGlass }),
     ])
   }
 
@@ -49,7 +46,6 @@ export const useGroupsPageState = () => {
     groups,
     setSearch,
     isSearching: query !== '',
-    breakGlassWarning: breakGlass.data?.allAdminsIdpManaged === true,
     removingName,
     remove,
   }

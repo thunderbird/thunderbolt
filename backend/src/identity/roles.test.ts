@@ -5,7 +5,6 @@
 import { createAuth } from '@/auth/auth'
 import type { db as DbType } from '@/db/client'
 import {
-  groupRoleMapping,
   identityConnection,
   localGroup,
   localGroupMember,
@@ -19,16 +18,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import type { AuthAdapter } from './access'
 import { getCurrentOrganizationId } from './current-organization'
-import { adminRole, computeRoles, getMemberAuthorization, memberRole } from './roles'
-
-describe('computeRoles', () => {
-  it('unions every source and always includes member', () => {
-    expect(computeRoles({ grants: [], localGroupRoles: [], scimRoles: [] })).toEqual(new Set([memberRole]))
-    expect(computeRoles({ grants: ['admin'], localGroupRoles: ['finance'], scimRoles: ['finance', 'ops'] })).toEqual(
-      new Set([memberRole, 'admin', 'finance', 'ops']),
-    )
-  })
-})
+import { adminRole, getMemberAuthorization, memberRole } from './roles'
 
 describe('getMemberAuthorization', () => {
   const orgId = getCurrentOrganizationId()
@@ -88,19 +78,16 @@ describe('getMemberAuthorization', () => {
     expect((await authorize(userId)).roles.has(adminRole)).toBe(true)
   })
 
-  it('gives a member the role mapped to their local group', async () => {
+  it('grants admin only through a direct grant, never through a group', async () => {
     const { userId, membershipId } = await seedMember()
-    const [mapped, unmapped] = [crypto.randomUUID(), crypto.randomUUID()]
-    await db.insert(localGroup).values([
-      { id: mapped, orgId, name: 'Admins' },
-      { id: unmapped, orgId, name: 'Finance' },
-    ])
-    await db.insert(groupRoleMapping).values({ id: crypto.randomUUID(), orgId, localGroupId: mapped, role: adminRole })
-
-    await db.insert(localGroupMember).values({ id: crypto.randomUUID(), orgId, localGroupId: unmapped, membershipId })
+    const groupId = crypto.randomUUID()
+    await db.insert(localGroup).values({ id: groupId, orgId, name: 'Admins' })
+    await db.insert(localGroupMember).values({ id: crypto.randomUUID(), orgId, localGroupId: groupId, membershipId })
     expect((await authorize(userId)).roles).toEqual(new Set([memberRole]))
 
-    await db.insert(localGroupMember).values({ id: crypto.randomUUID(), orgId, localGroupId: mapped, membershipId })
+    await db
+      .insert(memberRoleGrant)
+      .values({ id: crypto.randomUUID(), orgId, membershipId, role: adminRole, source: 'local' })
     expect((await authorize(userId)).roles).toEqual(new Set([memberRole, adminRole]))
   })
 })

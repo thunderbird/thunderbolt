@@ -2,7 +2,7 @@
  * All rights reserved. See admin/LICENSE.
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
-import type { AuditEventQuery, ListInvitationsQuery, ListLinkReviewsQuery, RoleMappingQuery } from '@shared/admin-api'
+import type { AuditEventQuery, ListInvitationsQuery, ListLinkReviewsQuery } from '@shared/admin-api'
 
 /**
  * TanStack Query keys for every admin read. All of them start with `['admin']`, so one
@@ -32,10 +32,6 @@ export const adminQueryKeys = {
     list: () => ['admin', 'connections', 'list'] as const,
     detail: (connectionId: string) => ['admin', 'connections', 'detail', connectionId] as const,
     scimGroups: (connectionId: string) => ['admin', 'connections', 'scim-groups', connectionId] as const,
-  },
-  roleMappings: {
-    all: ['admin', 'role-mappings'] as const,
-    list: (query: RoleMappingQuery) => ['admin', 'role-mappings', 'list', query] as const,
   },
   domains: {
     all: ['admin', 'domains'] as const,

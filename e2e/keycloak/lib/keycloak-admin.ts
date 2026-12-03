@@ -84,9 +84,6 @@ export const keycloakRealm = (realm: string) => ({
   deleteUser: (id: string) => call(realm, 'DELETE', `/users/${id}`),
 
   createGroup: async (name: string) => idFromLocation((await call(realm, 'POST', '/groups', { name })).location),
-  findGroup: async (name: string) =>
-    (await call<{ id: string; name: string }[]>(realm, 'GET', `/groups?exact=true&search=${encodeURIComponent(name)}`))
-      .body[0],
   renameGroup: (id: string, name: string) => call(realm, 'PUT', `/groups/${id}`, { name }),
   deleteGroup: (id: string) => call(realm, 'DELETE', `/groups/${id}`),
   addToGroup: (userId: string, groupId: string) => call(realm, 'PUT', `/users/${userId}/groups/${groupId}`),

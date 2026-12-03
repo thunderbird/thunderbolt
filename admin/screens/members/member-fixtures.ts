@@ -32,6 +32,6 @@ export const makeScimMember = (
       { kind: 'open', status: 'active', connection: null },
       { kind: 'scim', status, connection: okta },
     ],
-    idpManaged: { connections: [okta], fields: ['email', 'name', 'scimGroups', 'scimRoles', 'status'] },
+    idpManaged: { connections: [okta], fields: ['email', 'name', 'scimGroups', 'status'] },
     ...overrides,
   })

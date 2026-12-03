@@ -12,45 +12,34 @@ import {
   uniqueName,
 } from './admin/helpers'
 
-test('mapping a group to admin makes its members admins, and unmapping takes it away', async ({
+test('a group grants no admin: its members stay members, and the member links back to it', async ({
   page,
   adminApi,
   request,
 }) => {
   const member = await adminApi.seedMember()
-  const groupName = uniqueName('Group')
-  const adminStatus = () => adminRouteStatus(request, member.token)
+  const groupName = uniqueName('Admins')
 
+  // With no group yet the header drops "New Group" for an empty-state action; seed one so the header has it.
+  await adminApi.seedGroup()
   await page.goto('/admin/groups')
   await page.getByRole('button', { name: 'New Group' }).click()
   await page.getByLabel('Name', { exact: true }).fill(groupName)
-  const adminSwitch = page.getByRole('switch', { name: 'Admin group' })
-  await adminSwitch.click()
+  await expect(page.getByRole('switch')).toHaveCount(0)
   await page.getByRole('combobox', { name: 'Add member' }).click()
   await page.getByPlaceholder('Search by name or email').fill(member.email)
   await page.getByRole('option').filter({ hasText: member.email }).click()
   await expect(page.getByRole('button', { name: /from the group$/ })).toHaveCount(1)
   await page.getByRole('button', { name: 'Create', exact: true }).click()
 
-  // Saved: the panel switches to the group's view, whose subtitle says it's an admin group.
   await expect(page.getByRole('heading', { name: 'Create Group' })).toHaveCount(0)
-  await expect(page.getByText('Admin group', { exact: true })).toBeVisible()
-  expect(await adminStatus()).toBe(200)
+  await expect(page.getByRole('heading', { name: groupName, exact: true })).toBeVisible()
+  expect(await adminRouteStatus(request, member.token)).toBe(403)
 
+  // The member's groups link to the group; no role comes from it.
   await openMember(page, member.email)
-  await expect(page.getByRole('link', { name: groupName })).toHaveCount(2)
-
-  // The member's link opens the group on Groups.
-  await page.getByRole('link', { name: groupName }).first().click()
+  await page.getByRole('link', { name: groupName }).click()
   await expect(page.getByRole('heading', { name: groupName, exact: true })).toBeVisible()
-  await choosePanelAction(page, 'Edit')
-  await adminSwitch.click()
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  // Saved: the edit form gives way to the view, which no longer says it's an admin group.
-  await expect(page.getByRole('heading', { name: 'Edit Group' })).toHaveCount(0)
-  await expect(page.getByRole('heading', { name: groupName, exact: true })).toBeVisible()
-  await expect(page.getByText('Admin group', { exact: true })).toHaveCount(0)
-  expect(await adminStatus()).toBe(403)
 })
 
 test('an admin renames a group, removes a member and deletes the group', async ({ page, adminApi }) => {

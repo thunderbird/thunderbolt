@@ -29,9 +29,9 @@ describe('createAdminApi', () => {
     await api.members.list({ q: 'ada', cursor: 'c1' })
     await api.members.update('u/1', { name: 'Ada' })
     await api.domains.setEnrollment('d1', true)
-    await api.roleMappings.create({ localGroupId: 'g1', role: 'admin' })
+    await api.groups.addMember('g1', 'u1')
 
-    const [list, update, enrollment, mapping] = requests
+    const [list, update, enrollment, addMember] = requests
     expect(list.method).toBe('GET')
     expect(list.url).toBe('http://backend.test/v1/admin/members?cursor=c1&q=ada')
     expect(update.method).toBe('PATCH')
@@ -39,7 +39,8 @@ describe('createAdminApi', () => {
     expect(await update.json()).toEqual({ name: 'Ada' })
     expect(enrollment.method).toBe('PUT')
     expect(await enrollment.json()).toEqual({ enabled: true })
-    expect(await mapping.json()).toEqual({ localGroupId: 'g1', role: 'admin' })
+    expect(addMember.url).toBe('http://backend.test/v1/admin/groups/g1/members')
+    expect(await addMember.json()).toEqual({ userId: 'u1' })
   })
 
   it('sends no q for a cleared member search', async () => {

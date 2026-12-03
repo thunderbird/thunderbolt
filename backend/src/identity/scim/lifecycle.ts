@@ -45,8 +45,7 @@ const scimConnectionActor = (connectionId: string) => ({ type: 'scim_connection'
 
 /**
  * Record a change attributed to the SCIM connection it concerns. The credential is added when the
- * change comes from that connection's own request; the decommission walk and a projection replay
- * have none.
+ * change comes from that connection's own request; the decommission walk has none.
  */
 const recordScimLifecycleEvent = (
   adapter: AuthAdapter,

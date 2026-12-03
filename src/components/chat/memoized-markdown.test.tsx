@@ -247,3 +247,13 @@ describe('MemoizedMarkdown — LaTeX', () => {
     expect(container.querySelector('.katex-mathml math')?.getAttribute('display')).toBe('block')
   })
 })
+
+describe('MemoizedMarkdown text size', () => {
+  afterEach(cleanup)
+
+  it('sets the chat text size on the prose root instead of inheriting the page size', () => {
+    const { container } = renderMarkdown('A paragraph.')
+    const root = container.querySelector('.prose') as HTMLElement
+    expect(root.style.fontSize).toBe('var(--font-size-chat)')
+  })
+})

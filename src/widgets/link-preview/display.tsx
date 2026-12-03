@@ -29,7 +29,7 @@ const LinkPreviewCard = ({ description, image, title }: LinkPreviewProps) => (
       {image ? <LinkPreviewImage key={image} src={image} alt={title} /> : placeholder}
     </div>
     <CardHeader className="flex-1 flex flex-col pl-4 py-4">
-      <CardTitle className="line-clamp-1">{title}</CardTitle>
+      <CardTitle className="line-clamp-1 text-[length:var(--font-size-chat)]">{title}</CardTitle>
       {description && <CardDescription className="line-clamp-2">{description}</CardDescription>}
     </CardHeader>
   </Card>

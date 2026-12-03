@@ -278,7 +278,7 @@
   /* Text inside the chat transcript (message prose, reasoning, tool-call rows). Denser than
      --font-size-body on desktop so more of a conversation fits on screen; mobile keeps the
      14px it always had for touch legibility. */
-  --font-size-chat: 0.8125rem; /* 13px desktop */
+  --font-size-chat: 0.9375rem; /* 15px desktop */
 
   /* Border radius - overrides Tailwind's default --radius-* theme values.
    *
@@ -807,10 +807,18 @@ body {
   }
 }
 
-/* Markdown prose follows the chat text size. Unlayered, so it wins over the typography
-   plugin's fixed 0.875rem for `prose-sm`. */
-.prose-sm {
-  font-size: var(--font-size-chat);
+/* Code is sized in em from the prose root, so the smaller chat text would shrink it too. Pin body
+   code and `pre` to the size they had at main's 16px root (0.857em); heading code keeps scaling. */
+.prose-sm :where(code):not(:where(h2, h3) code, [class~='not-prose'] *),
+.prose-sm :where(pre):not([class~='not-prose'] *) {
+  font-size: 0.8571429rem;
+}
+
+/* Typography's pre margin and vertical padding (1.71em + 0.86em) read as a large gap above and below
+   a code block, so the block sits closer to the surrounding text. */
+.prose-sm :where(pre):not([class~='not-prose'] *) {
+  margin-block: 0.75rem;
+  padding-block: 0;
 }
 
 /* Subtle table borders for markdown content */

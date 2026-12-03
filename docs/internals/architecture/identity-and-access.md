@@ -20,10 +20,10 @@ Each has `org_id`, and uniqueness is scoped to it.
 | `organization`                                            | The org                                                                                                                                      |
 | `org_membership`                                          | One row per (org, user), plus a local block                                                                                                  |
 | `membership_source`                                       | One row per way in: `scim`, `sso`, `invitation`, `domain`, `waitlist`, `open`, `local`, `bootstrap`; each `active`, `suspended` or `removed` |
-| `member_role_grant`                                       | Local role grants, the bootstrap admin's included                                                                                            |
+| `member_role_grant`                                       | Role grants: a direct (`local`) grant or the bootstrap admin's, the only way to hold a role                                                  |
 | `identity_connection`                                     | One IdP integration: an SSO side, a SCIM side, or both, its match claim and its status                                                       |
 | `invitation`, `org_domain`, `link_review`                 | Native admission and the linking review queue                                                                                                |
-| `local_group`, `local_group_member`, `group_role_mapping` | Local groups, and group-to-role mappings keyed on a local group or a SCIM group's id, never a name                                           |
+| `local_group`, `local_group_member`                       | Local groups and their members. A group grants no role                                                                                       |
 | `audit_event`                                             | The append-only audit log                                                                                                                    |
 
 The SCIM plugin's own tables are in [scim-schema.ts](../../../backend/src/db/scim-schema.ts). The
@@ -203,18 +203,16 @@ releases let users register can't sign anyone in.
 
 ## Roles
 
-`getMemberAuthorization` ([roles.ts](../../../backend/src/identity/roles.ts)) returns the union of local
-grants, the roles mapped to the member's local groups, and the roles the SCIM plugin projected from
-their IdP groups, plus `member`. Roles are usable only with access: a refused member has none, even
-with a stored grant. Access and roles are separate, so a local grant stays until an admin removes it.
+`getMemberAuthorization` ([roles.ts](../../../backend/src/identity/roles.ts)) returns the member's
+`member_role_grant` rows plus `member`. A grant is either direct (`local`, given by an admin) or the
+bootstrap admin's; nothing else grants a role. Roles are usable only with access: a refused member
+has none, even with a stored grant. Access and roles are separate, so a grant stays until an admin
+removes it.
 
-A SCIM group grants the roles `group_role_mapping` maps to its id, never its name
-([projection.ts](../../../backend/src/identity/scim/projection.ts)), so renaming a group to "Admins"
-grants nothing. The plugin stores the result in `scimProjectionGrant` and keeps it in step with group
-membership; a deactivated or deleted SCIM user holds none. `createScimGroupRoleMapping` and
-`deleteScimGroupRoleMapping` ([role-mappings.ts](../../../backend/src/identity/scim/role-mappings.ts))
-change a mapping with its audit event, then replay the projection for the whole org
-(`reconcileSCIMProjection`), so members' roles change at once rather than at the IdP's next change.
+**Groups don't grant admin.** Neither a local group nor a SCIM group carries a role, whatever its
+name. The SCIM plugin's projection ([projection.ts](../../../backend/src/identity/scim/projection.ts))
+maps no roles, so it stores no `scimProjectionGrant`; it only records the audit event of a group
+change.
 
 The session the app reads carries the same roles as `user.roles`
 ([session-roles.ts](../../../backend/src/identity/session-roles.ts)), computed on every session read,
@@ -247,7 +245,7 @@ permanent delete, so a still-listed email gets admin again at its next sign-in.
 
 The routes the admin screens call live under `/v1/admin` ([identity/admin/](../../../backend/src/identity/admin)).
 They wrap the services above and add only what had no service: member admin, local groups and their
-role mappings, domain claims, and the break-glass flag. The screens live in
+members, domain claims, and the break-glass flag. The screens live in
 [`admin/`](../../../admin) and share their request and response types with these routes through
 [`shared/admin-api.ts`](../../../shared/admin-api.ts); the routes are the way to script anything the
 screens do.
@@ -262,25 +260,25 @@ screens do.
   A policy refusal (a 403 or 409, or an admin purging themselves) is recorded as a `denied` event of
   the action it attempted, unless its service records it itself. Input conflicts such as a taken
   name are not.
-- **What an IdP manages.** A member `isIdpManaged` has their email, name, SCIM groups, SCIM-mapped
-  roles and SCIM status owned by the IdP; the member view lists them under `idpManaged.fields`.
-  Renaming such a member is refused with `FIELD_MANAGED_BY_IDP`, and revoking a role held only
-  through a SCIM group with `ROLE_MANAGED_BY_IDP`. No admin can change anyone's email: the address
-  is how a member signs in. Local grants and the local block stay editable on every member.
+- **What an IdP manages.** A member `isIdpManaged` has their email, name, SCIM groups and SCIM
+  status owned by the IdP; the member view lists them under `idpManaged.fields`. Renaming such a
+  member is refused with `FIELD_MANAGED_BY_IDP`. No admin can change anyone's email: the address is
+  how a member signs in. The admin grant and the local block stay editable on every member.
 - **Blocking** sets `org_membership.blocked_at`, which the access check reads first. The member's
   sessions are deleted (one `auth.session_revoked` each, the admin as actor, the member as target,
   `metadata.reason: 'member_blocked'`); devices and API keys stay, refused while
   blocked, so unblocking needs only a new sign-in. A PowerSync token already issued lasts at most
   `powersyncTokenExpirySeconds` (300 s). An admin can't block themselves.
-- **Roles.** Only roles the system knows can be granted or mapped (`assignableRoles`: `admin`).
-- **No last-admin refusal.** A change that leaves no admin able to sign in without the IdP succeeds,
-  and its response carries `warning: 'NO_LOCAL_ADMIN'`. An admin managed only through a SCIM-only
-  connection still counts: email-code sign-in stays open to anyone no IdP requires SSO of. `GET /v1/admin/break-glass` reports the same
-  state as `allAdminsIdpManaged`, with the admin counts. Only shared hosting would have to refuse it.
-- **Hard deletes.** Local groups, their members, local role mappings, local role grants (a revoke,
-  the bootstrap admin's grant included), org domains and a detached link's rows have no `deleted_at`;
-  deleting one removes it, and its audit event keeps the history. A group's delete records one
-  `group_role_mapping.deleted` for each mapping it takes with it, and its member count.
+- **Roles.** Only roles the system knows can be granted (`assignableRoles`: `admin`).
+- **No last-admin refusal.** Blocking a member or revoking their admin grant can leave no admin who
+  can sign in without the IdP. The change succeeds, and its response carries
+  `warning: 'NO_LOCAL_ADMIN'`. Group changes never carry it, because groups grant no role. An admin
+  managed only through a SCIM-only connection still counts: email-code sign-in stays open to anyone
+  no IdP requires SSO of. `GET /v1/admin/break-glass` reports the same state as
+  `allAdminsIdpManaged`, with the admin counts. Only shared hosting would have to refuse it.
+- **Hard deletes.** Local groups, their members, role grants (a revoke, the bootstrap admin's grant
+  included), org domains and a detached link's rows have no `deleted_at`; deleting one removes it,
+  and its audit event keeps the history. A group's delete records its member count.
 - **Domain claims.** `claimOrgDomain` needs a verified domain and a live connection, and refuses a
   domain another connection holds, a concurrent claim included; unclaim it first. Claiming turns
   enrollment off, so unclaiming leaves the domain closed until an admin opens it. A claimed domain
@@ -303,8 +301,8 @@ screens do.
   and `…/reject` wrap `approveLinkReview` and `rejectLinkReview`, which audit what they resolve. Their
   refusals (`LINK_REVIEW_SELF`, `LINK_REVIEW_RESOLVED`, `LINK_REVIEW_RECORD_EXISTS`) are recorded as
   denied attempts.
-- **Lists** page by an opaque `cursor`, at most 100 rows a page (`limit`, default 50). Domains,
-  connections and role mappings are per-org configuration and come back whole.
+- **Lists** page by an opaque `cursor`, at most 100 rows a page (`limit`, default 50). Domains
+  and connections are per-org configuration and come back whole.
 - **A connection's detail** (`GET /v1/admin/connections/:id`) adds its SSO settings (never the client secret or the certificate),
   its SCIM credentials' status, expiry and last use, and `lockedFields`: the fields an edit would
   refuse right now (the identity fields while an identity is linked, the match claim while one is
@@ -381,7 +379,7 @@ route that finds its own caller expired records an expiry, not a revocation ([se
 | `/revoke-session(s)`, `/revoke-other-sessions`                           | `auth.session_revoked` | the user                                     |
 | any route that finds a session past its expiry (usually `/get-session`)  | `auth.session_expired` | `system`                                     |
 | a SCIM request that leaves the member no active source (`active: false`) | `auth.session_revoked` | the SCIM connection, with the credential     |
-| the SCIM connection retirement walk, or the projection replay            | `auth.session_revoked` | `system`, the operation in `metadata.reason` |
+| the SCIM connection retirement walk                                      | `auth.session_revoked` | `system`, the operation in `metadata.reason` |
 
 Anything else writes its own event. A SCIM `DELETE` deletes its sessions through the raw adapter,
 so the SCIM lifecycle records one `auth.session_revoked` per session itself. Device revocation and
@@ -533,7 +531,7 @@ only when something changed, so a replay writes nothing. `getScimActor()`
 ([actor.ts](../../../backend/src/identity/scim/actor.ts)) gives the request's
 `{ identityConnectionId, scimConnectionId, credentialId }`; the audit `connectionId` is always the
 `identity_connection` id. A change to a group with no members reaches no callback, so the pipeline
-records it after the commit; a memberless group grants nothing. Sessions the revocation deletes write
+records it after the commit. Sessions the revocation deletes write
 one `auth.session_revoked` each; the ones the plugin signs out go through Better Auth's session hooks. Revocation is not a remote wipe: a revoked device clears
 its data only when it next reaches the server. `identity.resolveUser` links an incoming identity only through the linking tiers (below).
 

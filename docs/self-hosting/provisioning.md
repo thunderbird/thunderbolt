@@ -8,7 +8,7 @@ Use SCIM if you need offboarding to happen without anyone acting in Thunderbolt.
 
 A connection is one identity provider scope: one Entra tenant, one Okta org, one Keycloak realm. Each has an SSO side, a SCIM side, or both, and several connections can provision into the same deployment. Each connection has its own credentials and identifiers, so the same `externalId` arriving from two connections is two different people, and one connection's token can't read or change another's users or groups.
 
-An admin creates and edits connections under **Admin → Sign In** in the app: open a connection, and **Sign-in** holds the SSO side, **Provisioning** the SCIM side and its tokens, **Groups** its SCIM groups' role mappings, and **Sync errors** the rejected SCIM requests. The same steps through the admin API, for scripts:
+An admin creates and edits connections under **Admin → Sign In** in the app: open a connection, and **Sign-in** holds the SSO side, **Provisioning** the SCIM side and its tokens, **Groups** its SCIM groups, read-only, and **Sync errors** the rejected SCIM requests. The same steps through the admin API, for scripts:
 
 | Step                          | Call                                                                                    |
 | ----------------------------- | --------------------------------------------------------------------------------------- |
@@ -61,7 +61,7 @@ The Entra and Okta rows come from the providers' documentation and have not been
 | `active: true`        | Back in. The same devices sync again after they sign in                                                              |
 | `DELETE`              | Removed. If that ends their access, their devices are revoked and their sessions and API keys deleted; a member another connection still admits keeps them. The account and its data stay |
 | create again after `DELETE`, same `externalId` | The same account, with no trusted device: the person needs their recovery phrase or a passkey to read their old data. Once an admin detached the link, it is a new identity with an existing email instead |
-| group changes         | Groups and their members. A group grants Thunderbolt roles only through a mapping an admin made to its id, never its name |
+| group changes         | Groups and their members, shown read-only. Groups don't grant admin or any other Thunderbolt role |
 
 A member managed by a connection that has an SSO side signs in through SSO only: email codes and passkey sign-in are refused, so your provider's MFA and conditional access always apply. Members of a connection with only a SCIM side keep email codes, until an SSO side is added to it. A member stays managed after `DELETE` until an admin detaches the link on their page under **Admin → Members** (`POST /v1/admin/members/:userId/connections/:connectionId/detach`), so they still can't use an email code or delete their own account in the meantime. Detaching works only once your provider has deleted them, or once the connection's SCIM side is retiring or retired; while the provider still provisions the connection, a suspended or active member is refused. An admin can't detach their own link. Afterwards their other access, such as an invitation, decides whether they get in, and the connection no longer signs them in. If your provider creates them again, the create is joined to their account only as any new identity with an existing email would be (see [Collisions and the review queue](#collisions-and-the-review-queue)).
 
@@ -107,7 +107,7 @@ To install it:
    | Adopt Legacy Accounts         | off            | Never binds a match without an `externalId`                                                     |
    | Discover Attribute Mutability | on             |                                                                                                 |
    | Update Work Email             | on             | Email changes reach Thunderbolt                                                                 |
-   | Sync Groups                   | on             | If roles come from Keycloak groups                                                              |
+   | Sync Groups                   | on             | To see Keycloak groups in Thunderbolt. They grant no role                                       |
    | Deprovision Action            | your choice    | `deactivate` suspends on delete, `delete` removes. Switching to `delete` later also deletes the users it had already deactivated |
 
 5. Run **Synchronize all users** once for the initial load.

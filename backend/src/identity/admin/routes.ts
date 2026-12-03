@@ -6,6 +6,7 @@ import type { Auth } from '@/auth/auth'
 import type { db as DbType } from '@/db/client'
 import { Elysia } from 'elysia'
 import { createAdmissionAdminRoutes } from './admission-routes'
+import { createAdminApiKeyRoutes } from './api-key-routes'
 import { createConnectionAdminRoutes } from './connections-routes'
 import { createGroupAdminRoutes } from './groups-routes'
 import { createLinkReviewAdminRoutes } from './link-review-routes'
@@ -22,3 +23,4 @@ export const createIdentityAdminRoutes = (auth: Auth, database: typeof DbType) =
     .use(createConnectionAdminRoutes(auth, database))
     .use(createAdmissionAdminRoutes(auth, database))
     .use(createLinkReviewAdminRoutes(auth, database))
+    .use(createAdminApiKeyRoutes(auth, database))

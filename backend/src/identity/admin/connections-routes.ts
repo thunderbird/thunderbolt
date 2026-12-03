@@ -20,7 +20,7 @@ import {
   updateSsoConnection,
 } from '../sso-connections'
 import { getConnection, listConnections } from './connections'
-import { auditRefusals } from './route-helpers'
+import { auditRefusals, passRequiredBody } from './route-helpers'
 
 const id = t.String({ maxLength: 255 })
 const connectionParams = t.Object({ connectionId: id })
@@ -137,7 +137,10 @@ export const createConnectionAdminRoutes = (auth: Auth, database: typeof DbType)
     )
     .post(
       '/admin/connections/scim',
-      async ({ body, user, set }) => {
+      async ({ body, user, set, credential, status }) => {
+        if (credential !== 'pass') {
+          return status(403, passRequiredBody)
+        }
         const created = await auditRefusals(
           database,
           {
@@ -162,7 +165,10 @@ export const createConnectionAdminRoutes = (auth: Auth, database: typeof DbType)
     )
     .post(
       '/admin/connections/:connectionId/scim/credentials',
-      async ({ params, body, user, set }) => {
+      async ({ params, body, user, set, credential, status }) => {
+        if (credential !== 'pass') {
+          return status(403, passRequiredBody)
+        }
         const rotated = await rotateScimCredential(auth, {
           identityConnectionId: params.connectionId,
           actorId: user.id,

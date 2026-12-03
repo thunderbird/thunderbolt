@@ -17,7 +17,9 @@ import type { SsoLockableField, SsoSettings } from '../sso-connections'
 import type { approveLinkReview, listLinkReviews } from '../link-reviews'
 import type { adminRole, assignableRoles } from '../roles'
 import type { createScimConnection, rotateScimCredential } from '../scim/connections'
+import type { signAdminPass } from '../admin-pass'
 import type { DomainView, InvitationView } from './admission'
+import type { issueAdminApiKey, listAdminApiKeys } from './api-keys'
 import type { ConnectionView, getConnection } from './connections'
 import type { LocalGroupMemberView, LocalGroupView, ScimGroupView } from './groups'
 import type { BreakGlassStatus, breakGlassWarning, idpManagedFields, MemberView } from './members'
@@ -78,6 +80,10 @@ describe('admin API contract', () => {
       contract<Same<Wire<Resolved<typeof approveLinkReview>>, Api.LinkReviewRecord>>(),
       // Audit
       contract<Same<Wire<typeof auditEvent.$inferSelect> & AuditLabels, Api.AuditEvent>>(),
+      // Admin pass and admin API keys
+      contract<Same<Resolved<typeof signAdminPass>, Api.AdminPassResponse>>(),
+      contract<Same<Wire<Resolved<typeof listAdminApiKeys>>[number], Api.AdminApiKey>>(),
+      contract<Same<Wire<Resolved<typeof issueAdminApiKey>>, Api.CreatedAdminApiKey>>(),
     ]
     expect(checks.every(Boolean)).toBe(true)
   })

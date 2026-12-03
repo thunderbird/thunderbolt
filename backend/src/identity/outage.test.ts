@@ -8,7 +8,8 @@ import * as settingsModule from '@/config/settings'
 import type { db as DbType } from '@/db/client'
 import { devicesTable, session as sessionTable, user } from '@/db/schema'
 import { getSharedIsolatedTestDb } from '@/test-utils/db'
-import { createTestApp, type TestAppHandle } from '@/test-utils/e2e'
+import { createAdminTestApp } from '@/test-utils/admin-app'
+import type { TestAppHandle } from '@/test-utils/e2e'
 import { createFakeOidcIdps, type FakeOidcIdps, fakeOidcClientId } from '@/test-utils/fake-oidc'
 import { createTestChallenge } from '@/test-utils/otp-challenge'
 import { createScimClient, keycloakUser, type ScimClient, uniqueSuffix } from '@/test-utils/scim'
@@ -73,7 +74,7 @@ describe('an identity provider outage', () => {
     idps = await createFakeOidcIdps([issuer])
     await idps.withIdps(async () => {
       auth = createAuth(db)
-      harness = await createTestApp({ database: db })
+      harness = await createAdminTestApp({ database: db })
     })
     const actorId = `outage-admin-${suffix}`
     await db.insert(user).values({ id: actorId, name: 'Admin', email: `${actorId}@example.com`, emailVerified: true })

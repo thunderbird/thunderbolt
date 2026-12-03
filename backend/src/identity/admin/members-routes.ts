@@ -21,7 +21,7 @@ import {
   updateMemberProfile,
 } from './members'
 import { pageQuery } from './pagination'
-import { assignableRoleSchema, auditRefusals, cursorParts } from './route-helpers'
+import { assignableRoleSchema, auditRefusals, cursorParts, passRequiredBody } from './route-helpers'
 
 const userParams = t.Object({ userId: t.String({ maxLength: 255 }) })
 
@@ -76,7 +76,10 @@ export const createMemberAdminRoutes = (auth: Auth, database: typeof DbType) =>
     )
     .post(
       '/admin/members/:userId/roles',
-      async ({ params, body, user }) => {
+      async ({ params, body, user, credential, status }) => {
+        if (credential !== 'pass') {
+          return status(403, passRequiredBody)
+        }
         await grantMemberRole(database, { userId: params.userId, role: body.role, actorId: user.id })
         return getMember(database, params.userId)
       },
@@ -85,7 +88,11 @@ export const createMemberAdminRoutes = (auth: Auth, database: typeof DbType) =>
     .delete(
       '/admin/members/:userId/roles/:role',
       async ({ params, user }) => {
-        await revokeMemberRole(database, { userId: params.userId, role: params.role, actorId: user.id })
+        await auditRefusals(
+          database,
+          { action: 'member.role_revoked', actorId: user.id, target: { type: 'user', id: params.userId } },
+          () => revokeMemberRole(database, { userId: params.userId, role: params.role, actorId: user.id }),
+        )
         return { ...(await getMember(database, params.userId)), ...(await breakGlassWarning(database)) }
       },
       { params: t.Object({ userId: t.String({ maxLength: 255 }), role: assignableRoleSchema }) },

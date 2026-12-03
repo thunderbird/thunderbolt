@@ -5,7 +5,8 @@
 import { createAuth } from '@/auth/auth'
 import { challengeTokenHeader } from '@/auth/otp-constants'
 import { auditEvent, user } from '@/db/schema'
-import { authHeaders, createTestApp, type TestAppHandle } from '@/test-utils/e2e'
+import { createAdminApiKey, createAdminTestApp } from '@/test-utils/admin-app'
+import { authHeaders, type TestAppHandle } from '@/test-utils/e2e'
 import { createScimClient, entraUser, uniqueSuffix } from '@/test-utils/scim'
 import { createTestChallenge } from '@/test-utils/otp-challenge'
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
@@ -22,7 +23,7 @@ describe('audit events hold no secrets', () => {
   let harness: TestAppHandle
 
   beforeEach(async () => {
-    harness = await createTestApp()
+    harness = await createAdminTestApp()
   })
 
   afterEach(async () => {
@@ -57,13 +58,8 @@ describe('audit events hold no secrets', () => {
     secrets.push(otp, wrongCode, bearer, bearer.split('.')[0], harness.bearerToken, harness.bearerToken.split('.')[0])
     await auth('/sign-out', { method: 'POST', headers: authHeaders(bearer) })
 
-    // An API key refused on an admin route.
-    const created = await auth('/api-key/create', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeaders(harness.bearerToken) },
-      body: JSON.stringify({}),
-    })
-    const { key } = (await created.json()) as { key: string }
+    // An admin API key refused on an admin route: its owner isn't an admin.
+    const { key } = await createAdminApiKey(harness, 'Refused')
     secrets.push(key)
     await harness.app.handle(new Request('http://localhost/v1/admin/audit-events', { headers: { 'x-api-key': key } }))
 

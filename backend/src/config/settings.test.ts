@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import {
   clearSettingsCache,
+  getAdminApiUrlProblem,
   getBootstrapAdminEmails,
   getWaitlistAutoApproveDomains,
   getCorsMethodsList,
@@ -19,6 +20,109 @@ import {
 } from './settings'
 
 describe('Config Settings', () => {
+  describe('the admin server', () => {
+    const names = ['ADMIN_PORT', 'ADMIN_API_URL'] as const
+    let saved: Record<string, string | undefined>
+
+    beforeEach(() => {
+      saved = Object.fromEntries(names.map((name) => [name, process.env[name]]))
+      clearSettingsCache()
+    })
+
+    afterEach(() => {
+      for (const name of names) {
+        if (saved[name] === undefined) {
+          delete process.env[name]
+        } else {
+          process.env[name] = saved[name]
+        }
+      }
+      clearSettingsCache()
+    })
+
+    it('listens on 8001 by default and takes a port number', () => {
+      delete process.env.ADMIN_PORT
+      expect(getSettings().adminPort).toBe(8001)
+      clearSettingsCache()
+      process.env.ADMIN_PORT = '9001'
+      expect(getSettings().adminPort).toBe(9001)
+    })
+
+    it.each(['tcp://10.0.0.7:8001', '8001abc', '0', '70000'])('refuses ADMIN_PORT=%s', (value) => {
+      process.env.ADMIN_PORT = value
+      expect(() => getSettings()).toThrow('ADMIN_PORT must be')
+    })
+
+    it('refuses an ADMIN_API_URL that is not the admin API base, or plain http in production behind an https app', () => {
+      const production = { production: true, explicitAppUrl: 'https://app.example.com' }
+      expect(getAdminApiUrlProblem('', production)).toBeNull()
+      expect(getAdminApiUrlProblem('https://admin.example.internal/v1', production)).toBeNull()
+      expect(getAdminApiUrlProblem('https://admin.example.internal', production)).toContain('must end with /v1')
+      expect(getAdminApiUrlProblem('https://admin.example.internal/v1/admin', production)).toContain(
+        'must end with /v1',
+      )
+      expect(getAdminApiUrlProblem('http://admin.example.internal/v1', { ...production, production: false })).toBeNull()
+      const problem = getAdminApiUrlProblem('http://admin.example.internal/v1', production)
+      expect(problem).toContain('http://admin.example.internal/v1')
+      expect(problem).toContain('https://app.example.com')
+      for (const loopback of ['http://localhost:8001/v1', 'http://127.0.0.1:8001/v1', 'http://[::1]:8001/v1']) {
+        expect(getAdminApiUrlProblem(loopback, production)).toBeNull()
+      }
+    })
+
+    it('allows plain http in production when the app itself is served over http', () => {
+      const internal = { production: true, explicitAppUrl: 'http://thunderbolt.vpn.internal' }
+      expect(getAdminApiUrlProblem('http://admin.vpn.internal/v1', internal)).toBeNull()
+    })
+
+    it("doesn't take an unset APP_URL, whose default is http, as an app served over http", () => {
+      const problem = getAdminApiUrlProblem('http://admin.vpn.internal/v1', {
+        production: true,
+        explicitAppUrl: undefined,
+      })
+      expect(problem).toContain('must be https in production')
+      expect(problem).toContain('APP_URL: unset')
+    })
+
+    it('exempts http in production only for an APP_URL that is set to http', () => {
+      const saved = { nodeEnv: process.env.NODE_ENV, appUrl: process.env.APP_URL }
+      try {
+        process.env.NODE_ENV = 'production'
+        process.env.ADMIN_API_URL = 'http://admin.vpn.internal/v1'
+        delete process.env.APP_URL
+        clearSettingsCache()
+        expect(() => getSettings()).toThrow('APP_URL: unset')
+        process.env.APP_URL = 'http://thunderbolt.vpn.internal'
+        clearSettingsCache()
+        expect(getSettings().adminApiUrl).toBe('http://admin.vpn.internal/v1')
+      } finally {
+        for (const [name, value] of [
+          ['NODE_ENV', saved.nodeEnv],
+          ['APP_URL', saved.appUrl],
+        ] as const) {
+          if (value === undefined) {
+            delete process.env[name]
+          } else {
+            process.env[name] = value
+          }
+        }
+      }
+    })
+
+    it('fails startup on a bad ADMIN_API_URL', () => {
+      process.env.ADMIN_API_URL = 'https://admin.example.internal/'
+      expect(() => getSettings()).toThrow('ADMIN_API_URL must end with /v1')
+    })
+
+    it('takes an http(s) ADMIN_API_URL without its trailing slash, and refuses anything else', () => {
+      process.env.ADMIN_API_URL = 'https://admin.example.internal/v1/'
+      expect(getSettings().adminApiUrl).toBe('https://admin.example.internal/v1')
+      clearSettingsCache()
+      process.env.ADMIN_API_URL = 'javascript:alert(1)'
+      expect(() => getSettings()).toThrow('ADMIN_API_URL must be an http(s) URL')
+    })
+  })
+
   describe('monitoring token', () => {
     let savedEnv: string | undefined
 

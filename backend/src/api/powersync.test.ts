@@ -36,6 +36,8 @@ const powersyncSettings: Settings = {
   microsoftBaseUrl: 'https://login.microsoftonline.com',
   logLevel: 'INFO',
   port: 8000,
+  adminPort: 8001,
+  adminApiUrl: '',
   appUrl: 'http://localhost:1420',
   posthogHost: '',
   posthogApiKey: '',

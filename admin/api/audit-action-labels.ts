@@ -68,6 +68,8 @@ export const auditActionLabels: Record<AuditAction, MessageDescriptor> = {
   'audit.read_bulk': msg`Audit log read in bulk`,
   'audit.exported': msg`Audit log exported`,
   'admin.access_denied': msg`Admin access denied`,
+  'admin_api_key.issued': msg`Admin API key issued`,
+  'admin_api_key.revoked': msg`Admin API key revoked`,
 }
 
 /** The label for an action, or null for one this build doesn't know (show the raw id then). */
@@ -91,6 +93,7 @@ const auditTargetLabels = {
   scim_group: msg`SCIM group`,
   scim_user: msg`SCIM user`,
   mcp_server: msg`MCP server`,
+  api_key: msg`API key`,
 } satisfies Record<string, MessageDescriptor>
 
 /** The label for a target type, or null for one this build doesn't know. */

@@ -158,8 +158,10 @@ describe('admin API with IdP-managed members', () => {
     const groupId = await createGroup(scim, groupName, [scimId])
 
     // An IdP group grants no role, whatever its name.
+    const source = { kind: 'scim', connection: { id: connection.id, name: connection.name } }
     expect(await (await call('GET', `/admin/members/${userId}`)).json()).toMatchObject({
       roles: [],
+      groups: [{ id: groupId, name: groupName, source }],
       idpManaged: { connections: [{ id: connection.id }] },
     })
     expect(await (await call('GET', `/admin/connections/${connection.id}/scim-groups`)).json()).toMatchObject({
@@ -169,11 +171,63 @@ describe('admin API with IdP-managed members', () => {
     const rename = await call('PATCH', `/admin/members/${userId}`, { name: 'Someone else' })
     expect(rename.status).toBe(409)
     expect(await rename.json()).toMatchObject({ code: 'FIELD_MANAGED_BY_IDP', field: 'name' })
-    expect((await call('GET', `/admin/groups/${groupId}/members`)).status).toBe(404)
+
+    // The synced group reads like any other, and only its IdP can change it.
+    expect(await (await call('GET', `/admin/groups/${groupId}`)).json()).toMatchObject({
+      name: groupName,
+      memberCount: 1,
+      source,
+    })
+    expect(await (await call('GET', `/admin/groups/${groupId}/members`)).json()).toMatchObject({
+      items: [{ userId }],
+    })
+    for (const [method, path, body] of [
+      ['PATCH', `/admin/groups/${groupId}`, { name: 'Renamed' }],
+      ['DELETE', `/admin/groups/${groupId}`, undefined],
+      ['POST', `/admin/groups/${groupId}/members`, { userId }],
+      ['DELETE', `/admin/groups/${groupId}/members/${userId}`, undefined],
+    ] as const) {
+      const refused = await call(method, path, body)
+      expect(refused.status).toBe(409)
+      expect(await refused.json()).toMatchObject({ code: 'GROUP_MANAGED_BY_IDP' })
+    }
 
     // Admin comes from a direct grant, which is the admin's to remove even on a member the IdP manages.
     await call('POST', `/admin/members/${userId}/roles`, { role: 'admin' })
     expect(await (await call('DELETE', `/admin/members/${userId}/roles/admin`)).json()).toMatchObject({ roles: [] })
+  })
+
+  it("lists the org's own and synced groups together, by name, while the connection provisions", async () => {
+    const { connection, scim } = await newConnection()
+    const { scimId, userId } = await provision(scim)
+    const suffix = uniqueSuffix()
+    const synced = await createGroup(scim, `${suffix} B synced`, [scimId])
+    for (const name of [`${suffix} A local`, `${suffix} C local`]) {
+      expect((await call('POST', '/admin/groups', { name })).status).toBe(200)
+    }
+    const page = async (query: string) => {
+      const body = (await (await call('GET', `/admin/groups?q=${suffix}&${query}`)).json()) as {
+        items: { name: string; source: { kind: string } }[]
+        nextCursor: string | null
+      }
+      return {
+        names: body.items.map((group) => `${group.name.slice(suffix.length + 1)} ${group.source.kind}`),
+        next: body.nextCursor,
+      }
+    }
+
+    // One cursor runs through both kinds.
+    const first = await page('limit=2')
+    expect(first.names).toEqual(['A local local', 'B synced scim'])
+    expect((await page(`limit=2&cursor=${first.next}`)).names).toEqual(['C local local'])
+    expect((await page('source=local')).names).toEqual(['A local local', 'C local local'])
+    expect((await page('source=scim')).names).toEqual(['B synced scim'])
+
+    // A connection that stops provisioning takes its groups off the list and off its members.
+    await db.update(identityConnection).set({ status: 'scim_retiring' }).where(eq(identityConnection.id, connection.id))
+    expect((await page('')).names).toEqual(['A local local', 'C local local'])
+    expect((await call('GET', `/admin/groups/${synced}`)).status).toBe(404)
+    expect(await (await call('GET', `/admin/members/${userId}`)).json()).toMatchObject({ groups: [] })
   })
 
   it('lets only one of two concurrent claims on a domain win', async () => {

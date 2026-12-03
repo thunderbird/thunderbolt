@@ -6,8 +6,6 @@ import type { db as DbType, QueryableDatabase } from '@/db/client'
 import {
   account,
   identityConnection,
-  localGroup,
-  localGroupMember,
   memberRoleGrant,
   membershipSource,
   orgMembership,
@@ -16,6 +14,7 @@ import {
   ssoProvider,
   user,
 } from '@/db/schema'
+import type { GroupSource } from '@shared/admin-api'
 import { APIError } from 'better-auth'
 import { and, asc, eq, gt, ilike, inArray, isNotNull, isNull, or, type SQL } from 'drizzle-orm'
 import {
@@ -30,6 +29,8 @@ import {
 import { insertAuditEvent } from '../audit/write'
 import { getCurrentOrganizationId } from '../current-organization'
 import { adminRole, type assignableRoles } from '../roles'
+import { escapeLike } from './escape-like'
+import { groupsOfMemberships } from './groups'
 import { type Page, toPage } from './pagination'
 
 /** What the IdP owns on a member it manages: an admin can't edit these here. */
@@ -55,8 +56,8 @@ export type MemberView = {
   }[]
   /** Every role the member holds and where it comes from. Usable only while `access` allows them in. */
   roles: MemberRoleSource[]
-  /** The local groups the member is in, by name. */
-  groups: { id: string; name: string }[]
+  /** Every group the member is in, by name: the org's own and those synced from an IdP. */
+  groups: { id: string; name: string; source: GroupSource }[]
   /** Null when no IdP manages the member. */
   idpManaged: { connections: { id: string; name: string }[]; fields: typeof idpManagedFields } | null
   requiresSso: boolean
@@ -103,7 +104,7 @@ const toMemberViews = async (database: QueryableDatabase, rows: MembershipWithUs
   }
   const orgId = getCurrentOrganizationId()
   const membershipIds = rows.map((row) => row.membershipId)
-  const [sources, grants, groups] = await Promise.all([
+  const [sources, grants, groupsOf] = await Promise.all([
     database
       .select({
         id: membershipSource.id,
@@ -123,12 +124,7 @@ const toMemberViews = async (database: QueryableDatabase, rows: MembershipWithUs
       })
       .from(memberRoleGrant)
       .where(and(eq(memberRoleGrant.orgId, orgId), inArray(memberRoleGrant.membershipId, membershipIds))),
-    database
-      .select({ membershipId: localGroupMember.membershipId, id: localGroup.id, name: localGroup.name })
-      .from(localGroupMember)
-      .innerJoin(localGroup, eq(localGroup.id, localGroupMember.localGroupId))
-      .where(and(eq(localGroupMember.orgId, orgId), inArray(localGroupMember.membershipId, membershipIds)))
-      .orderBy(asc(localGroup.name)),
+    groupsOfMemberships(database, membershipIds),
   ])
   const connectionIds = [...new Set(sources.flatMap((source) => source.identityConnectionId ?? []))]
   const connections =
@@ -176,9 +172,7 @@ const toMemberViews = async (database: QueryableDatabase, rows: MembershipWithUs
         connection: connectionRef(source.identityConnectionId),
       })),
       roles,
-      groups: groups
-        .filter((group) => group.membershipId === row.membershipId)
-        .map((group) => ({ id: group.id, name: group.name })),
+      groups: groupsOf(row.membershipId),
       idpManaged:
         managing.length === 0
           ? null
@@ -192,9 +186,6 @@ const toMemberViews = async (database: QueryableDatabase, rows: MembershipWithUs
     }
   })
 }
-
-/** `%`, `_` and `\` match literally in a substring search. */
-export const escapeLike = (value: string) => value.replace(/[\\%_]/g, (character) => `\\${character}`)
 
 /** The org's members by email, one page at a time. `q` matches part of the email or name. */
 export const listMembers = async (

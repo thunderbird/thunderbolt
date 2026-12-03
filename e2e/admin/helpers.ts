@@ -32,7 +32,7 @@ import {
   type AdminPassResponse,
   type CreateScimConnectionBody,
   type CreateScimConnectionResponse,
-  type LocalGroup,
+  type AdminGroup,
   type Page as ApiPage,
 } from '../../shared/admin-api'
 import { openSidebarOnMobile } from '../helpers'
@@ -186,13 +186,13 @@ export const createAdminApiRequest = (request: APIRequestContext, token: string)
       return connections.items.find((connection) => connection.name === name)!.id
     },
     groupIdByName: async (name: string) => {
-      const groups = await call<ApiPage<LocalGroup>>('GET', 'admin/groups?limit=100')
+      const groups = await call<ApiPage<AdminGroup>>('GET', 'admin/groups?limit=100&source=local')
       return groups.items.find((group) => group.name === name)!.id
     },
     grantAdmin: (userId: string) => call<AdminMember>('POST', `admin/members/${userId}/roles`, { role: 'admin' }),
     revokeAdmin: (userId: string) => call<AdminMember>('DELETE', `admin/members/${userId}/roles/admin`),
     seedGroup: async ({ name = uniqueName('Group'), memberIds = [] }: { name?: string; memberIds?: string[] } = {}) => {
-      const group = await call<LocalGroup>('POST', 'admin/groups', { name })
+      const group = await call<AdminGroup>('POST', 'admin/groups', { name })
       for (const userId of memberIds) {
         await call('POST', `admin/groups/${group.id}/members`, { userId })
       }

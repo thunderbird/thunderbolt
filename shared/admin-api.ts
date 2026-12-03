@@ -162,8 +162,8 @@ export type AdminMember = {
   }[]
   /** Every role the member holds and where it comes from. Usable only while `access` allows them in. */
   roles: MemberRoleSource[]
-  /** The local groups the member is in, by name. */
-  groups: { id: string; name: string }[]
+  /** Every group the member is in, by name: the org's own and those synced from an IdP. */
+  groups: { id: string; name: string; source: GroupSource }[]
   /** Null when no IdP manages the member. */
   idpManaged: { connections: { id: string; name: string }[]; fields: IdpManagedField[] } | null
   requiresSso: boolean
@@ -182,19 +182,33 @@ export type GrantRoleBody = { role: AssignableRole }
 
 // Groups
 
-export type LocalGroup = {
+/** The connection a synced group comes from, and whose logo it shows. */
+export type GroupConnection = { id: string; name: string; vendor: IdentityProviderVendor | null }
+
+/**
+ * Who owns a group. A `local` group is made and edited in Thunderbolt. A `scim` group is synced from
+ * an IdP, which owns its name and members: it is read-only here.
+ */
+export type GroupSource = { kind: 'local' } | { kind: 'scim'; connection: GroupConnection }
+
+export type GroupSourceKind = GroupSource['kind']
+
+export type AdminGroup = {
   id: string
   name: string
+  /** Always null for a synced group: SCIM carries none. */
   description: string | null
   memberCount: number
   createdAt: Timestamp
+  source: GroupSource
 }
 
-export type LocalGroupMember = { userId: string; email: string; name: string; addedAt: Timestamp }
+export type AdminGroupMember = { userId: string; email: string; name: string; addedAt: Timestamp }
 
 export type CreateGroupBody = { name: string; description?: string }
 
-export type ListGroupsQuery = PageQuery & { q?: string }
+/** `source` lists only one kind: a picker that edits memberships asks for `local`. */
+export type ListGroupsQuery = PageQuery & { q?: string; source?: GroupSourceKind }
 
 export type UpdateGroupBody = { name?: string; description?: string }
 

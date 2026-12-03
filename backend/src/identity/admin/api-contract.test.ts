@@ -21,7 +21,7 @@ import type { signAdminPass } from '../admin-pass'
 import type { DomainView, InvitationView } from './admission'
 import type { issueAdminApiKey, listAdminApiKeys } from './api-keys'
 import type { ConnectionView, getConnection } from './connections'
-import type { LocalGroupMemberView, LocalGroupView, ScimGroupView } from './groups'
+import type { GroupMemberView, GroupView, ScimGroupView } from './groups'
 import type { BreakGlassStatus, breakGlassWarning, idpManagedFields, MemberView } from './members'
 import type { Page } from './pagination'
 
@@ -61,8 +61,8 @@ describe('admin API contract', () => {
       contract<Same<(typeof idpManagedFields)[number], Api.IdpManagedField>>(),
       contract<Same<Wire<MemberView>, Api.AdminMember>>(),
       // Groups
-      contract<Same<Wire<LocalGroupView>, Api.LocalGroup>>(),
-      contract<Same<Wire<LocalGroupMemberView>, Api.LocalGroupMember>>(),
+      contract<Same<Wire<GroupView>, Api.AdminGroup>>(),
+      contract<Same<Wire<GroupMemberView>, Api.AdminGroupMember>>(),
       contract<Same<Wire<ScimGroupView>, Api.ScimGroup>>(),
       // Connections
       contract<Same<(typeof identityConnectionStatuses)[number], Api.ConnectionStatus>>(),

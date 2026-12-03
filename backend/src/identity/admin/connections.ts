@@ -5,9 +5,10 @@
 import type { Auth } from '@/auth/auth'
 import type { db as DbType, QueryableDatabase } from '@/db/client'
 import { identityConnection, type identityConnectionStatuses, orgDomain, ssoProvider } from '@/db/schema'
+import type { GroupConnection } from '@shared/admin-api'
 import type { IdentityProviderVendor } from '@shared/identity-provider-vendor'
 import { APIError } from 'better-auth'
-import { and, asc, eq, isNotNull, type SQL } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNotNull, type SQL } from 'drizzle-orm'
 import { getCurrentOrganizationId } from '../current-organization'
 import { getScimConnection } from '../scim/connections'
 import {
@@ -82,6 +83,40 @@ const selectConnections = async (database: QueryableDatabase, filter?: SQL): Pro
     scim: row.scimConnectionId ? { scimConnectionId: row.scimConnectionId } : null,
     claimedDomains: claims.filter((claim) => claim.connectionId === row.id).map((claim) => claim.domain),
   }))
+}
+
+/** Each connection's name and whose logo it shows, by id. */
+export const connectionSummaries = async (
+  database: QueryableDatabase,
+  ids: string[],
+): Promise<Map<string, GroupConnection>> => {
+  if (ids.length === 0) {
+    return new Map()
+  }
+  const rows = await database
+    .select({
+      id: identityConnection.id,
+      name: identityConnection.name,
+      issuer: ssoProvider.issuer,
+      oidcConfig: ssoProvider.oidcConfig,
+      samlConfig: ssoProvider.samlConfig,
+    })
+    .from(identityConnection)
+    .leftJoin(ssoProvider, eq(ssoProvider.id, identityConnection.ssoProviderId))
+    .where(inArray(identityConnection.id, [...new Set(ids)]))
+  return new Map(
+    rows.map((row) => [
+      row.id,
+      {
+        id: row.id,
+        name: row.name,
+        vendor:
+          row.issuer === null
+            ? null
+            : ssoProviderVendor({ issuer: row.issuer, oidcConfig: row.oidcConfig, samlConfig: row.samlConfig }),
+      },
+    ]),
+  )
 }
 
 /** The org's identity connections, each with its SSO and SCIM sides. */

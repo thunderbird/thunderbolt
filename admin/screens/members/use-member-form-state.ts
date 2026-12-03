@@ -4,7 +4,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useReducer } from 'react'
-import { adminPageMaxSize, adminRole, type AdminMember, type LocalGroup } from '@shared/admin-api'
+import { adminPageMaxSize, adminRole, type AdminMember, type AdminGroup } from '@shared/admin-api'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
 import { isAdmin, isNameIdpManaged } from './member-rules'
@@ -87,7 +87,7 @@ export const useMemberFormState = (
   }
 
   /** Every local group, following the cursor to the last page. */
-  const fetchAllGroups = async (cursor?: string): Promise<LocalGroup[]> => {
+  const fetchAllGroups = async (cursor?: string): Promise<AdminGroup[]> => {
     const page = await api.groups.list({ cursor, limit: adminPageMaxSize })
     return page.nextCursor ? [...page.items, ...(await fetchAllGroups(page.nextCursor))] : page.items
   }

@@ -8,7 +8,7 @@ import { identityConnection, linkReview, scimUser, user } from '@/db/schema'
 import { and, desc, eq, ilike, inArray, lt, or, type SQL, sql } from 'drizzle-orm'
 import type { AuthAdapter } from './access'
 import { AdmissionError } from './admission-error'
-import { escapeLike } from './admin/members'
+import { escapeLike } from './admin/escape-like'
 import { type AuditEventInput, insertAuditEvent } from './audit/write'
 import { getCurrentOrganizationId } from './current-organization'
 

@@ -33,7 +33,7 @@ type GroupFormPanelProps = {
 export const GroupFormPanel = ({ panel, onCancel, onDirtyChange, onSaved }: GroupFormPanelProps) => {
   const { t } = useLingui()
   const group = panel.group.data
-  const isNew = panel.group.fetchStatus === 'idle' && !group
+  const isNew = panel.groupId === null
 
   if (!isNew && !group) {
     return (

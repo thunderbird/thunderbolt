@@ -11,9 +11,9 @@ import {
   addLocalGroupMember,
   createLocalGroup,
   deleteLocalGroup,
-  getLocalGroup,
-  listLocalGroupMembers,
-  listLocalGroups,
+  getGroup,
+  listGroupMembers,
+  listGroups,
   listScimGroups,
   removeLocalGroupMember,
   updateLocalGroup,
@@ -27,37 +27,45 @@ const groupName = t.String({ minLength: 1, maxLength: 100 })
 const groupDescription = t.String({ maxLength: 500 })
 
 /**
- * Local groups and their members. Also each connection's SCIM groups, which are read-only here: the
- * IdP owns them.
+ * The org's groups and their members: its own, which are edited here, and those synced from an IdP,
+ * which are read-only (a change to one is a 409 `GROUP_MANAGED_BY_IDP`). Also each connection's
+ * SCIM groups, for its own panel.
  */
 export const createGroupAdminRoutes = (auth: Auth, database: typeof DbType) =>
   createAdminRoutes('group-admin-routes', auth, database)
     .get(
       '/admin/groups',
       ({ query }) =>
-        listLocalGroups(database, {
+        listGroups(database, {
           q: query.q,
           after: cursorParts(query.cursor, 2) as [string, string] | undefined,
           limit: query.limit ?? adminPageSize,
+          source: query.source,
         }),
-      { query: t.Object({ ...pageQuery, q: t.Optional(t.String({ minLength: 1, maxLength: 100 })) }) },
+      {
+        query: t.Object({
+          ...pageQuery,
+          q: t.Optional(t.String({ minLength: 1, maxLength: 100 })),
+          source: t.Optional(t.Union([t.Literal('local'), t.Literal('scim')])),
+        }),
+      },
     )
     .post(
       '/admin/groups',
       async ({ body, user }) => {
         const group = await createLocalGroup(database, { ...body, actorId: user.id })
-        return getLocalGroup(database, group.id)
+        return getGroup(database, group.id)
       },
       { body: t.Object({ name: groupName, description: t.Optional(groupDescription) }) },
     )
-    .get('/admin/groups/:groupId', ({ params }) => getLocalGroup(database, params.groupId), {
+    .get('/admin/groups/:groupId', ({ params }) => getGroup(database, params.groupId), {
       params: groupParams,
     })
     .patch(
       '/admin/groups/:groupId',
       async ({ params, body, user }) => {
         await updateLocalGroup(database, { groupId: params.groupId, ...body, actorId: user.id })
-        return getLocalGroup(database, params.groupId)
+        return getGroup(database, params.groupId)
       },
       {
         params: groupParams,
@@ -76,7 +84,7 @@ export const createGroupAdminRoutes = (auth: Auth, database: typeof DbType) =>
       '/admin/groups/:groupId/members',
       ({ params, query }) => {
         const [after] = cursorParts(query.cursor, 1) ?? []
-        return listLocalGroupMembers(database, {
+        return listGroupMembers(database, {
           groupId: params.groupId,
           after,
           limit: query.limit ?? adminPageSize,

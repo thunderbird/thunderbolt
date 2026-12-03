@@ -113,10 +113,10 @@ msgstr[1] ""
 #. placeholder {0}: selected.length
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+selected%7D+other+%7B%23+selected%7D%7D&pluralize_on=0
 #: admin/components/membership-multi-select.tsx
-msgid "# selected"
-msgid_plural "# selected"
-msgstr[0] ""
-msgstr[1] ""
+#~ msgid "# selected"
+#~ msgid_plural "# selected"
+#~ msgstr[0] ""
+#~ msgstr[1] ""
 
 #. placeholder {0}: tools.length
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+tool%7D+other+%7B%23+tools%7D%7D&pluralize_on=0
@@ -230,6 +230,10 @@ msgstr ""
 
 #: admin/screens/members/pending-link-reviews.tsx
 #~ msgid "{connection}, {lastSeen}"
+#~ msgstr ""
+
+#: admin/screens/groups/group-view-panel.tsx
+#~ msgid "{connectionName} decides who is in this group. Change it there."
 #~ msgstr ""
 
 #. js-lingui:icu=%7Bcount%2C+plural%2C+one+%7B%23+chat%7D+other+%7B%23+chats%7D%7D&pluralize_on=count
@@ -682,6 +686,10 @@ msgstr ""
 msgid "Add failed"
 msgstr "Échec de l'ajout"
 
+#: admin/screens/members/member-form-panel.tsx
+msgid "Add group"
+msgstr ""
+
 #: src/skills/suggestion-chip.tsx
 msgid "Add instructions to chat"
 msgstr "Ajouter des instructions à la conversation"
@@ -810,7 +818,6 @@ msgstr ""
 msgid "Adding…"
 msgstr "Ajout…"
 
-#: admin/screens/groups/groups-page.tsx
 #: admin/screens/members/member-badges.tsx
 #: admin/screens/members/member-form-panel.tsx
 #: admin/screens/members/member-roles-section.tsx
@@ -822,15 +829,23 @@ msgstr ""
 msgid "Admin access denied"
 msgstr ""
 
-#: admin/screens/members/member-rules.ts
-msgid "Admin comes from a group. Change the group to take it away."
+#: admin/api/audit-action-labels.ts
+msgid "Admin API key issued"
 msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Admin API key revoked"
+msgstr ""
+
+#: admin/screens/members/member-rules.ts
+#~ msgid "Admin comes from a group. Change the group to take it away."
+#~ msgstr ""
 
 #: admin/components/role-mapping-control.tsx
 #: admin/screens/groups/group-form-panel.tsx
 #: admin/screens/groups/group-view-panel.tsx
-msgid "Admin group"
-msgstr ""
+#~ msgid "Admin group"
+#~ msgstr ""
 
 #: admin/components/role-mapping-control.tsx
 #~ msgid "Admin role"
@@ -1040,6 +1055,7 @@ msgstr ""
 msgid "Anything else you'd like to share?"
 msgstr ""
 
+#: admin/api/audit-action-labels.ts
 #: src/components/search-provider-setup/search-provider-setup.tsx
 #: src/settings/connections/provider-connection-form.tsx
 #: src/settings/voice.tsx
@@ -1419,6 +1435,10 @@ msgstr ""
 #~ msgid "Can't change later."
 #~ msgstr ""
 
+#: admin/api/error-messages.ts
+msgid "Can't reach the admin server. Connect to your organization's private network."
+msgstr ""
+
 #: src/components/app-error-screen.tsx
 #: src/components/approve-device/approve-device-dialog.tsx
 #: src/components/approve-device/fingerprint-confirmation.tsx
@@ -1681,8 +1701,8 @@ msgid "Choose from available models"
 msgstr ""
 
 #: admin/screens/members/member-form-panel.tsx
-msgid "Choose groups"
-msgstr ""
+#~ msgid "Choose groups"
+#~ msgstr ""
 
 #: src/components/sso-sign-in/sso-connection-list.tsx
 msgid "Choose how to sign in"
@@ -4002,8 +4022,8 @@ msgstr ""
 #~ msgstr ""
 
 #: admin/screens/groups/group-form-panel.tsx
-msgid "Everyone in this group is an admin."
-msgstr ""
+#~ msgid "Everyone in this group is an admin."
+#~ msgstr ""
 
 #: src/settings/search/search-connection-detail.tsx
 msgid "Exa provides search and page content through Tinfoil’s encrypted connection and privacy filters. No separate Exa API key is needed."
@@ -4282,12 +4302,12 @@ msgid "From {0}"
 msgstr ""
 
 #: admin/screens/members/member-roles-section.tsx
-msgid "From {groupName} in {connectionName}"
-msgstr ""
+#~ msgid "From {groupName} in {connectionName}"
+#~ msgstr ""
 
 #: admin/screens/members/member-roles-section.tsx
-msgid "From <0>{groupName}</0>"
-msgstr ""
+#~ msgid "From <0>{groupName}</0>"
+#~ msgstr ""
 
 #: admin/screens/members/member-roles-section.tsx
 #~ msgid "From the group {groupName} in {connectionName}. Change it in your identity provider."
@@ -4431,22 +4451,23 @@ msgstr ""
 #~ msgstr ""
 
 #: admin/api/audit-action-labels.ts
-msgid "Group role mapping"
-msgstr ""
+#~ msgid "Group role mapping"
+#~ msgstr ""
 
 #: admin/api/audit-action-labels.ts
-msgid "Group role mapping added"
-msgstr ""
+#~ msgid "Group role mapping added"
+#~ msgstr ""
 
 #: admin/api/audit-action-labels.ts
-msgid "Group role mapping removed"
-msgstr ""
+#~ msgid "Group role mapping removed"
+#~ msgstr ""
 
 #: admin/api/audit-action-labels.ts
 msgid "Group updated"
 msgstr ""
 
 #: admin/admin-sidebar.tsx
+#: admin/screens/audit-log/audit-filter-options.ts
 #: admin/screens/groups/groups-page.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
 #: admin/screens/members/member-form-panel.tsx
@@ -4455,8 +4476,8 @@ msgid "Groups"
 msgstr ""
 
 #: admin/screens/audit-log/audit-filter-options.ts
-msgid "Groups and role mappings"
-msgstr ""
+#~ msgid "Groups and role mappings"
+#~ msgstr ""
 
 #: src/settings/preferences.tsx
 msgid "Haptic Feedback"
@@ -4889,6 +4910,10 @@ msgstr ""
 msgid "Issuer"
 msgstr ""
 
+#: admin/api/error-messages.ts
+#~ msgid "Issuing an admin API key needs an admin's signed-in session, not another key."
+#~ msgstr ""
+
 #: src/components/xlsx-preview/xlsx-preview.tsx
 msgid "It may be damaged or protected with a password. Download the file to open it in a spreadsheet app."
 msgstr "Il est peut-être endommagé ou protégé par un mot de passe. Téléchargez le fichier pour l'ouvrir dans un tableur."
@@ -4931,12 +4956,16 @@ msgstr ""
 #~ msgstr ""
 
 #: admin/screens/groups/groups-page.tsx
+msgid "Its members keep their access."
+msgstr ""
+
+#: admin/screens/groups/groups-page.tsx
 #~ msgid "Its members lose any role the group gives them. Their other access stays the same."
 #~ msgstr ""
 
 #: admin/screens/groups/groups-page.tsx
-msgid "Its members lose any role this group gives them."
-msgstr ""
+#~ msgid "Its members lose any role this group gives them."
+#~ msgstr ""
 
 #: admin/screens/identity-providers/scim-section.tsx
 msgid "Its token stops working at once."
@@ -5318,8 +5347,8 @@ msgstr "Plutôt dégagé"
 #~ msgstr ""
 
 #: admin/components/role-mapping-control.tsx
-msgid "Make members of {groupName} admins"
-msgstr ""
+#~ msgid "Make members of {groupName} admins"
+#~ msgstr ""
 
 #: src/settings/memory-connections/memory-provider-option.tsx
 msgid "Manage"
@@ -5374,6 +5403,10 @@ msgstr ""
 #: admin/screens/members/members-page.tsx
 #~ msgid "Manage who can sign in, their admin role, and the identity providers they come from. Invited people show here until they sign in."
 #~ msgstr ""
+
+#: admin/screens/groups/group-view-panel.tsx
+msgid "Managed by {connectionName}"
+msgstr ""
 
 #: admin/screens/members/member-view-panel.tsx
 msgid "Managed by {managedBy}"
@@ -7146,6 +7179,7 @@ msgstr ""
 msgid "Reload"
 msgstr "Recharger"
 
+#: admin/components/remove-membership-dialog.tsx
 #: admin/screens/sign-in-methods/sign-in-method-actions.tsx
 #: src/components/remove-bridge-dialog.tsx
 #: src/components/settings/edit-delete-context-menu.tsx
@@ -7173,6 +7207,10 @@ msgstr "Retirer {filename}"
 msgid "Remove {integrationName}?"
 msgstr ""
 
+#: admin/screens/groups/group-member-list.tsx
+#~ msgid "Remove {label} from the group"
+#~ msgstr ""
+
 #: admin/screens/groups/group-panel.tsx
 #~ msgid "Remove {memberName} from the group"
 #~ msgstr ""
@@ -7180,6 +7218,10 @@ msgstr ""
 #: admin/screens/groups/group-panel.tsx
 #~ msgid "Remove {name}"
 #~ msgstr ""
+
+#: admin/components/remove-membership-dialog.tsx
+msgid "Remove {person} from {group}?"
+msgstr ""
 
 #: admin/screens/sign-in-methods/sign-in-methods-page.tsx
 msgid "Remove {removingName}?"
@@ -7259,7 +7301,6 @@ msgstr ""
 msgid "Remove this bridge?"
 msgstr "Supprimer ce bridge ?"
 
-#: admin/screens/groups/group-form-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 msgid "Remove your own admin role?"
 msgstr ""
@@ -7614,7 +7655,6 @@ msgstr "Enregistrer"
 msgid "Save a file from {appName}?"
 msgstr ""
 
-#: admin/screens/groups/group-form-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 msgid "Save and lose admin"
 msgstr ""
@@ -7868,8 +7908,8 @@ msgid "Search emoji"
 msgstr "Rechercher un emoji"
 
 #: admin/screens/audit-log/audit-log-page.tsx
-msgid "Search events"
-msgstr ""
+#~ msgid "Search events"
+#~ msgstr ""
 
 #: src/components/ui/command.tsx
 msgid "Search for a command to run…"
@@ -7903,6 +7943,10 @@ msgstr "Rechercher des modèles"
 #: src/settings/models/edit-model-form.tsx
 msgid "Search models…"
 msgstr "Rechercher des modèles…"
+
+#: admin/screens/audit-log/audit-log-page.tsx
+msgid "Search people, resources or events"
+msgstr ""
 
 #: src/projects/move-chat-to-project-dialog.tsx
 #: src/projects/project-badge.tsx
@@ -8773,6 +8817,20 @@ msgstr "Synchroniser cet appareil avec le cloud"
 msgid "Synced {relative}"
 msgstr "Synchronisé {relative}"
 
+#: admin/screens/groups/group-view-panel.tsx
+#: admin/screens/groups/groups-page.tsx
+#: admin/screens/members/member-group-list.tsx
+#~ msgid "Synced from {connectionName}"
+#~ msgstr ""
+
+#: admin/screens/members/member-form-panel.tsx
+msgid "Synced groups are managed in their identity provider."
+msgstr ""
+
+#: admin/screens/members/member-form-panel.tsx
+#~ msgid "Synced groups change only in the identity provider."
+#~ msgstr ""
+
 #: src/settings/memory-connections/built-in-memory-card.tsx
 msgid "Synced across your devices"
 msgstr ""
@@ -8907,11 +8965,19 @@ msgid "That isn't a valid domain."
 msgstr ""
 
 #: admin/api/error-messages.ts
-msgid "That role can't be assigned."
-msgstr ""
+#~ msgid "That role can't be assigned."
+#~ msgstr ""
 
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
 msgid "The {recipient} team, for debugging. It's tied to your account — it isn't anonymous."
+msgstr ""
+
+#: admin/api/error-messages.ts
+msgid "The admin screens need a signed-in browser session, not a command-line sign-in."
+msgstr ""
+
+#: admin/api/error-messages.ts
+msgid "The admin screens need a signed-in session, not an API key."
 msgstr ""
 
 #: src/components/chat/error-message.tsx
@@ -9237,6 +9303,10 @@ msgstr ""
 #~ msgid "They get an email with a link that signs them in. Inviting the same address again replaces the earlier link."
 #~ msgstr ""
 
+#: admin/components/remove-membership-dialog.tsx
+msgid "They leave the group when you save."
+msgstr ""
+
 #: admin/screens/members/block-member-dialog.tsx
 msgid "They're signed out everywhere and can't sign in until you unblock them."
 msgstr ""
@@ -9260,8 +9330,16 @@ msgstr ""
 msgid "This action cannot be undone. This will permanently delete this chat and all its messages."
 msgstr "Cette action est irréversible. Elle supprimera définitivement cette conversation et tous ses messages."
 
+#: admin/api/error-messages.ts
+msgid "This admin API key no longer exists."
+msgstr ""
+
 #: src/components/chat/error-message.tsx
 msgid "This agent was disabled or deleted. Choose another agent to continue."
+msgstr ""
+
+#: admin/api/error-messages.ts
+msgid "This app's address isn't allowed by the server. Ask your administrator to add it to CORS_ORIGINS."
 msgstr ""
 
 #: src/components/storage-unavailable-screen.tsx
@@ -9431,8 +9509,8 @@ msgid "This file doesn't look like a {appName} export."
 msgstr "Ce fichier ne semble pas être un export {appName}."
 
 #: admin/api/error-messages.ts
-msgid "This group already has that role."
-msgstr ""
+#~ msgid "This group already has that role."
+#~ msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "This group no longer exists."
@@ -9530,6 +9608,10 @@ msgstr ""
 msgid "This model or agent does not offer context compaction."
 msgstr ""
 
+#: admin/api/error-messages.ts
+msgid "This needs an admin's signed-in session, not an API key."
+msgstr ""
+
 #: src/components/sync-setup/passkey-enroll-step.tsx
 msgid "This passkey can sign you in, but it can't unlock sync. You can still approve new devices or use your recovery phrase."
 msgstr "Cette clé d'accès vous permet de vous connecter, mais pas de déverrouiller la synchronisation. Vous pouvez toujours approuver les nouveaux appareils ou utiliser votre phrase de récupération."
@@ -9614,20 +9696,20 @@ msgid "This review no longer exists."
 msgstr ""
 
 #: admin/api/error-messages.ts
-msgid "This role comes from a group. Change the group's mapping instead."
-msgstr ""
+#~ msgid "This role comes from a group. Change the group's mapping instead."
+#~ msgstr ""
 
 #: admin/api/error-messages.ts
-msgid "This role comes from the identity provider. Change it there."
-msgstr ""
+#~ msgid "This role comes from the identity provider. Change it there."
+#~ msgstr ""
 
 #: admin/api/error-messages.ts
-msgid "This role mapping no longer exists."
-msgstr ""
+#~ msgid "This role mapping no longer exists."
+#~ msgstr ""
 
 #: admin/api/error-messages.ts
-msgid "This SCIM group no longer exists."
-msgstr ""
+#~ msgid "This SCIM group no longer exists."
+#~ msgstr ""
 
 #: src/settings/connections/mcp-server-form.tsx
 msgid "This server needs a personal access token or API key. Paste it in the Credential field above, then test again."
@@ -10828,7 +10910,6 @@ msgstr "Vous ne pourrez plus vous connecter ni déverrouiller la synchronisation
 msgid "You'll get a new 24-word recovery phrase, shown once. It lets recovery confirm that your encryption keys are really yours. Your current phrase stops working as soon as the new one is created, and your synced data is unaffected. To continue, we'll email you a verification code."
 msgstr ""
 
-#: admin/screens/groups/group-form-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 msgid "You'll lose access to the admin screens. Only another admin can give it back."
 msgstr ""
@@ -10951,6 +11032,10 @@ msgstr "Votre assistant peut vous aider à gérer vos e-mails et votre agenda."
 #: src/components/onboarding/onboarding-auth-step.tsx
 msgid "Your assistant can help you manage your email, calendar, and documents."
 msgstr "Votre assistant peut vous aider à gérer vos e-mails, votre agenda et vos documents."
+
+#: admin/api/error-messages.ts
+msgid "Your browser is blocking this site from reaching the admin server on your organization's private network. Allow local network access for this site in the site settings next to the address bar, then reload."
+msgstr ""
 
 #: src/mini-apps/mini-app-download-prompt.tsx
 msgid "Your browser will download {fileName}."
@@ -11168,3 +11253,7 @@ msgstr ""
 #: admin/screens/groups/group-view-panel.tsx
 #~ msgid "Not an admin group"
 #~ msgstr ""
+
+#: admin/api/error-messages.ts
+msgid "This deployment has no admin server configured."
+msgstr ""

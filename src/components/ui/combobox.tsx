@@ -6,7 +6,7 @@ import { useLingui } from '@lingui/react/macro'
 import { cn } from '@/lib/utils'
 import * as PopoverPrimitive from '@radix-ui/react-popover'
 import { CheckIcon, ChevronDownIcon, Loader2 } from 'lucide-react'
-import { type ComponentPropsWithoutRef, type ReactNode, useCallback, useState } from 'react'
+import { type ComponentProps, type ReactNode, useCallback, useState } from 'react'
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from './command'
 
 export type ComboboxItem = {
@@ -18,7 +18,7 @@ export type ComboboxItem = {
   filterValue?: string
 }
 
-type ComboboxProps = Omit<ComponentPropsWithoutRef<'button'>, 'value'> & {
+type ComboboxProps = Omit<ComponentProps<'button'>, 'value'> & {
   items: ComboboxItem[]
   value?: string
   onValueChange: (id: string) => void

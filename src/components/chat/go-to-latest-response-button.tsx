@@ -20,7 +20,8 @@ export const GoToLatestResponseButton = ({ messageId }: GoToLatestResponseButton
     <Button
       variant="outline"
       size="sm"
-      className="shadow-md"
+      // Opaque in dark mode too: the outline variant's translucent fill lets the reply behind show through.
+      className="shadow-md dark:bg-card dark:hover:bg-accent"
       onClick={() => document.getElementById(responseHeadingId(messageId))?.focus()}
     >
       <Trans>Go to latest response</Trans>

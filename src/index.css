@@ -705,6 +705,12 @@
     border-color: var(--color-border);
     outline-color: var(--color-ring);
   }
+  /* The browser default is `outline: auto`, which Safari and Firefox draw in the system accent colour (blue)
+     whatever outline-color says. Controls with their own focus style override this from the utilities layer. */
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);

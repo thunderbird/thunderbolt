@@ -171,6 +171,25 @@ test('a high-rate markdown stream preserves a focused draft and persists the com
   expect(errors).toEqual([])
 })
 
+test('stopping a reply from the keyboard keeps focus in the composer and announces it', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await loginViaEmailCode(page)
+  await page.getByTestId('model-selector-trigger').click()
+  await page.getByRole('button', { name: `${defaultModelOpus55.name} Thunderbolt`, exact: true }).click()
+  await page.keyboard.press('Escape')
+  const composer = page.locator('textarea')
+  await composer.fill(performanceStreamPrompt)
+  await composer.press('Enter')
+  const stop = page.getByRole('button', { name: 'Stop generating', exact: true })
+  await expect(page.getByRole('heading', { name: 'Streaming section 1', exact: true })).toBeVisible()
+  await stop.focus()
+  await page.keyboard.press('Enter')
+  await expect(stop).toHaveCount(0)
+  // Focus dropped on the page makes screen readers announce the window over "Response stopped".
+  await expect(composer).toBeFocused()
+  await expect(page.getByRole('status').filter({ hasText: 'Response stopped' })).toHaveCount(1)
+})
+
 test('sending into a long chat preserves its historical messages and the completed turn after reload', async ({
   page,
 }) => {

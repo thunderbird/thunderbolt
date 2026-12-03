@@ -853,6 +853,10 @@ msgid "Authorizing…"
 msgstr "Autorizando…"
 
 #: src/components/available-tools.tsx
+msgid "Available"
+msgstr "Disponível"
+
+#: src/components/available-tools.tsx
 msgid "Available Tools"
 msgstr "Ferramentas disponíveis"
 
@@ -4266,6 +4270,10 @@ msgstr "Nenhum dos seus modelos pode ser usado nesta conversa. Escolha outro age
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Not approved yet"
 msgstr ""
+
+#: src/components/available-tools.tsx
+msgid "Not available"
+msgstr "Indisponível"
 
 #: src/components/ui/model-selector/model-selector.tsx
 msgid "Not available in private chats."

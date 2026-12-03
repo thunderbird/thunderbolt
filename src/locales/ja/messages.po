@@ -815,6 +815,10 @@ msgid "Authorizing…"
 msgstr "認可中…"
 
 #: src/components/available-tools.tsx
+msgid "Available"
+msgstr "利用可能"
+
+#: src/components/available-tools.tsx
 msgid "Available Tools"
 msgstr "利用できるツール"
 
@@ -4228,6 +4232,10 @@ msgstr "このチャットで使用できるモデルがありません。送信
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Not approved yet"
 msgstr ""
+
+#: src/components/available-tools.tsx
+msgid "Not available"
+msgstr "利用不可"
 
 #: src/components/ui/model-selector/model-selector.tsx
 msgid "Not available in private chats."

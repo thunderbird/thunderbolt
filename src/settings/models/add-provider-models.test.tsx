@@ -47,6 +47,13 @@ describe('connection model picker', () => {
     mock.restore()
   })
 
+  it('lands focus on the Connection field when the panel opens', async () => {
+    renderPicker()
+    const connection = await waitForElement(() => screen.queryByRole('combobox', { name: 'Connection' }))
+    await settle()
+    expect(document.activeElement).toBe(connection)
+  })
+
   it('searches a catalog, keeps selections across searches, and adds several models without duplicating credentials', async () => {
     const id = await saveProviderConnection(getDb(), {
       provider: 'openai',

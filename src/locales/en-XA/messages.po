@@ -834,6 +834,10 @@ msgid "Authorizing…"
 msgstr ""
 
 #: src/components/available-tools.tsx
+msgid "Available"
+msgstr ""
+
+#: src/components/available-tools.tsx
 msgid "Available Tools"
 msgstr ""
 
@@ -4246,6 +4250,10 @@ msgstr ""
 
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Not approved yet"
+msgstr ""
+
+#: src/components/available-tools.tsx
+msgid "Not available"
 msgstr ""
 
 #: src/components/ui/model-selector/model-selector.tsx

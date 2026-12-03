@@ -17,6 +17,7 @@ import {
   ResponsiveModalPinnedHeader,
   useResponsiveModalContext,
 } from '@/components/ui/responsive-modal'
+import { useFocusReturn } from '@/hooks/use-focus-return'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { cn } from '@/lib/utils'
 
@@ -168,6 +169,7 @@ export const DetailPanelSurface = ({
   children,
 }: DetailPanelSurfaceProps) => {
   const { isMobile } = useIsMobile()
+  const returnFocus = useFocusReturn(open)
 
   if (!isMobile) {
     return (
@@ -203,6 +205,11 @@ export const DetailPanelSurface = ({
       <ResponsiveModalContentComposable
         className="gap-0 p-0"
         flush
+        // Radix would focus its Dialog.Trigger, and this surface has none (a "+" or a row opens it).
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          returnFocus()
+        }}
         onAnimationEnd={(event: AnimationEvent<HTMLDivElement>) => {
           if (!open && event.target === event.currentTarget) {
             onCloseComplete?.()

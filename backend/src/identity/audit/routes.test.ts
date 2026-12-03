@@ -18,7 +18,7 @@ import { and, eq } from 'drizzle-orm'
 import { adminDenialAuditBudget } from '../admin-macro'
 import { getCurrentOrganizationId } from '../current-organization'
 import { scimAuditEvent } from '../scim/actor'
-import type { AuditAction } from './events'
+import { auditActions, type AuditAction } from './events'
 import { insertAuditEvent } from './write'
 
 type AuditPage = {
@@ -318,6 +318,33 @@ describe('GET /v1/admin/audit-events', () => {
     it('matches % and _ literally', async () => {
       expect(await search(`?q=${encodeURIComponent('%')}`)).toEqual(['local_group.created: Ada Admin → 100% Club'])
       expect(await search(`?q=${encodeURIComponent('O_s')}`)).toEqual([])
+    })
+
+    it('finds the actions the client matched by name, as well as the labels, and the action filter narrows them', async () => {
+      expect(await search('?q=signed&qActions=local_group.created')).toEqual([
+        'local_group.created: Ada Admin → 100% Club',
+      ])
+      // Every event with the action, the non-member's unnamed one too.
+      expect(await search('?q=okta&qActions=local_group.created,local_group.updated')).toEqual([
+        'connection.updated: Ada Admin → Okta Prod',
+        'local_group.created: Ada Admin → 100% Club',
+        'local_group.updated: Ada Admin → Ops',
+        'local_group.updated: null → null',
+      ])
+      expect(await search('?q=okta&qActions=local_group.created&action=local_group.updated')).toEqual([])
+      expect(await search('?q=okta&qActions=connection.updated&action=connection.updated')).toEqual([
+        'connection.updated: Ada Admin → Okta Prod',
+      ])
+    })
+
+    it('ignores an action it does not record, and refuses more codes than it records', async () => {
+      expect(await search('?q=okta&qActions=local_group.created,future.action')).toEqual([
+        'connection.updated: Ada Admin → Okta Prod',
+        'local_group.created: Ada Admin → 100% Club',
+      ])
+      expect(await search('?q=okta&qActions=future.action')).toEqual(['connection.updated: Ada Admin → Okta Prod'])
+      const tooMany = Array.from({ length: auditActions.length + 1 }, () => 'local_group.created').join(',')
+      expect((await list(`?q=okta&qActions=${tooMany}`)).status).toBe(422)
     })
 
     it('narrows the other filters, and pages', async () => {

@@ -57,7 +57,7 @@ describe('AuditLogPage', () => {
     const { requests } = await renderPage()
 
     fireEvent.click(screen.getByRole('button', { name: 'Search' }))
-    fireEvent.change(screen.getByPlaceholderText('Search events'), { target: { value: ' okta ' } })
+    fireEvent.change(screen.getByPlaceholderText('Search people, resources or events'), { target: { value: ' okta ' } })
     await flush()
     await flush()
 
@@ -73,10 +73,31 @@ describe('AuditLogPage', () => {
     expect(last?.search.get('from')).toBe(new Date('2026-11-01T00:00:00').toISOString())
   })
 
+  it('sends the actions whose name the search matches with it', async () => {
+    const { requests } = await renderPage()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    fireEvent.change(screen.getByPlaceholderText('Search people, resources or events'), {
+      target: { value: 'sign in' },
+    })
+    await flush()
+    await flush()
+
+    const last = auditRequests(requests).at(-1)
+    expect(last?.search.get('q')).toBe('sign in')
+    expect(last?.search.get('qActions')).toBe('auth.sign_in')
+  })
+
+  it('sends no actions for a search that names none', async () => {
+    const { requests } = await renderPage(['/admin/audit-log?q=ada'])
+
+    expect(auditRequests(requests).at(-1)?.search.has('qActions')).toBe(false)
+  })
+
   it('opens with the search a link carries, which is not counted as a filter', async () => {
     const { requests } = await renderPage(['/admin/audit-log?q=ada'])
 
-    expect(screen.getByPlaceholderText('Search events')).toHaveValue('ada')
+    expect(screen.getByPlaceholderText('Search people, resources or events')).toHaveValue('ada')
     expect(auditRequests(requests).map((request) => request.search.get('q'))).toEqual(['ada'])
     expect(screen.getByRole('button', { name: 'Filters' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull()

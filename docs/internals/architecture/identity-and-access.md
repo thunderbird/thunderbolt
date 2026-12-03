@@ -331,6 +331,11 @@ secret known and checks no row holds it.
   org at read time ([labels.ts](../../../backend/src/identity/audit/labels.ts)), and `apiKeyLabel`,
   the name of the API key the actor acted through; a person is named only while they're a member,
   and a deleted target or key reads as null. The `q` search matches the key's name too.
+  Actions are labelled only on the client, in the viewer's language, so the admin screen also sends
+  `qActions`: the comma-separated action codes whose label or code matches `q`, word by word, as
+  prefixes ([audit-action-search.ts](../../../admin/api/audit-action-search.ts)). The search then
+  finds events that match the labels or have one of those actions. The server ignores a code it
+  doesn't record, so a newer client still searches an older server.
   `GET /v1/admin/audit-events/:eventId` returns one event in the same shape, labels included, and
   answers `404 AUDIT_EVENT_NOT_FOUND` for an id that isn't in the caller's org.
   Viewing a page or an event is not audited. Every admin route goes through `createAdminMacro`, which re-checks the

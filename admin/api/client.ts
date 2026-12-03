@@ -228,7 +228,9 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
     auditEvents: {
       list: async (query: AuditEventQuery = {}): Promise<Page<AuditEvent>> => {
         const { events, nextCursor } = await read<AuditEventPage>(
-          http.get('admin/audit-events', { searchParams: query }),
+          http.get('admin/audit-events', {
+            searchParams: { ...query, qActions: query.qActions?.join(',') || undefined },
+          }),
         )
         return { items: events, nextCursor }
       },

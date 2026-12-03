@@ -57,6 +57,14 @@ describe('createAdminApi', () => {
     expect(new URL(reviews.requests[0].url).searchParams.has('q')).toBe(false)
   })
 
+  it("sends an audit search's matched actions comma-separated, and none when nothing matched", async () => {
+    const { api, requests } = setup({ body: { events: [], nextCursor: null } })
+    await api.auditEvents.list({ q: 'sign', qActions: ['auth.sign_in', 'auth.sign_out'] })
+    await api.auditEvents.list({ q: 'ada', qActions: [] })
+    expect(new URL(requests[0].url).searchParams.get('qActions')).toBe('auth.sign_in,auth.sign_out')
+    expect(new URL(requests[1].url).searchParams.has('qActions')).toBe(false)
+  })
+
   it('returns audit events and link reviews as pages', async () => {
     const event = { id: 'e1' }
     const events = await setup({ body: { events: [event], nextCursor: 'n' } }).api.auditEvents.list()

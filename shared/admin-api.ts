@@ -474,6 +474,10 @@ export const auditActions = [
 
 export type AuditAction = (typeof auditActions)[number]
 
+/** Whether `action` is one this build records. */
+export const isAuditAction = (action: string): action is AuditAction =>
+  (auditActions as readonly string[]).includes(action)
+
 export type AuditOutcome = 'success' | 'failure' | 'denied'
 
 export type AuditActorType = 'user' | 'scim_connection' | 'system'
@@ -523,4 +527,9 @@ export type AuditEventQuery = PageQuery & {
    * connection, group, domain or API key.
    */
   q?: string
+  /**
+   * The actions whose label matches the search, which the client works out from the labels it shows: the
+   * search finds events that match `q` or have one of these actions. The server ignores a code it doesn't record.
+   */
+  qActions?: AuditAction[]
 }

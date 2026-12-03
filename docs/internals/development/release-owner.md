@@ -4,15 +4,10 @@ One engineer owns releases for a two-week cycle. The role is small on purpose: r
 
 ## Rotation
 
-- One engineer per two-week cycle, starting on a Monday. Swap cycles by agreement and update the table.
+- One engineer per two-week cycle, starting on a Monday. Swap cycles by agreement.
 - The next person in the rotation is the backup for the current cycle.
 
-| Cycle starts | Owner | Backup |
-| ------------ | ----- | ------ |
-| 2026-12-07   | Scott | TBD    |
-| 2027-01-04   | TBD   | TBD    |
-
-No releases run during the holiday shutdown (Dec 19 to Jan 3).
+The current rotation is kept in the team's internal planning docs, not in this repository.
 
 Each owner needs permission to run `release.yml` (including any approval the `thunderbolt_release` environment asks for) and Render access to roll back production.
 

@@ -54,7 +54,7 @@ test('unloaded source excludes comments, type-only declarations and ambient decl
     '}',
     'export const View = () => <p>Hello</p>',
   ].join('\n')
-  expect(await executableLines('src/unloaded.tsx', source)).toEqual(new Set([6, 7, 9]))
+  expect(executableLines('src/unloaded.tsx', source)).toEqual(new Set([6, 7, 9]))
 })
 
 test('changed coverage counts unreported executable lines as uncovered and ignores unreported types', async () => {

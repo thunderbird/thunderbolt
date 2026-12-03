@@ -259,8 +259,9 @@ Runs the `thunder-deep-review` skill read-only and posts an inline review.
 - A separate `licenses` job runs first and hands the reviewer a licence report for the
   dependencies the PR adds (`bun run delta --only licenses`, see
   [Local branch metrics](#local-branch-metrics)). The model step has no shell and no installed
-  packages, so it cannot read a licence itself. The job installs the PR's dependencies, so it
-  has no secrets and a read-only token. It runs the base branch's copy of `scripts/delta`
+  packages, so it cannot read a licence itself. When no `bun.lock` changed it reports
+  "unchanged" without installing or running anything. Otherwise it installs the PR's
+  dependencies, so it has no secrets and a read-only token. It runs the base branch's copy of `scripts/delta`
   and its budgets, so a PR cannot relax the rule it is measured by; a base without the
   script reports "not measured". The review job rebuilds the report into a fixed, bounded
   shape and treats it as untrusted data. A regression also shows as a warning annotation on

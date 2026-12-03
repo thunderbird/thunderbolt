@@ -131,7 +131,15 @@ jobs:
       - name: Measure the licences of added dependencies
         env:
           AVAILABLE: ${{ steps.script.outputs.available }}
+          CHANGED: ${{ steps.locks.outputs.changed }}
         run: |
+          # No lockfile changed, so no dependency was added: nothing was installed and
+          # there is nothing for the script to read.
+          if [ -z "${CHANGED}" ]; then
+            echo '{"verdict":"unchanged","note":"no bun.lock changed"}' > thunder-licenses.json
+            cat thunder-licenses.json
+            exit 0
+          fi
           code=0
           if [ "${AVAILABLE}" = true ]; then
             bun scripts/delta/run.ts --only licenses --json --base "origin/${BASE_REF}" > raw.json 2> err.txt || code=$?

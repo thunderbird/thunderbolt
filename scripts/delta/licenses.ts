@@ -5,11 +5,10 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { git, withWorkingTree } from './git'
-import type { PlatformRestriction } from './license-data'
+import { lockPackages, lockPlatforms, parseManifest, platformReason, type PlatformRestriction } from './license-data'
 import { metricRow, type MetricDefinition } from './report'
 
-type LicenseData = typeof import('./license-data')
-type Manifest = NonNullable<ReturnType<LicenseData['parseManifest']>>
+type Manifest = NonNullable<ReturnType<typeof parseManifest>>
 
 export type LicenseBudget = { denied: string[]; allowed: string[] }
 /**
@@ -48,9 +47,9 @@ const splitId = (id: string) => {
 const isRegistryVersion = (resolution: string) => /^\d+\.\d+\.\d+[^:/]*$/.test(resolution)
 
 /** Read a manifest's licence when it is the named package, or undefined when it is missing or another package. */
-const manifestLicense = (path: string, matches: (pkg: Manifest) => boolean, data: LicenseData) => {
+const manifestLicense = (path: string, matches: (pkg: Manifest) => boolean) => {
   try {
-    const pkg = data.parseManifest(readFileSync(path, 'utf8'))
+    const pkg = parseManifest(readFileSync(path, 'utf8'))
     return pkg && matches(pkg) ? { license: pkg.license } : undefined
   } catch {
     return undefined
@@ -67,19 +66,18 @@ const readLicense = (
   workspace: string,
   id: string,
   placements: string[],
-  data: LicenseData,
   restriction?: PlatformRestriction,
 ): Omit<AddedPackage, 'id'> => {
   const { name, resolution } = splitId(id)
-  const notInstalled = data.platformReason(restriction) ?? 'not installed, so its licence could not be read'
+  const notInstalled = platformReason(restriction) ?? 'not installed, so its licence could not be read'
   if (resolution.startsWith('workspace:')) {
     const path = join(workspace, resolution.slice('workspace:'.length), 'package.json')
-    return manifestLicense(path, (pkg) => pkg.name === name, data) ?? { license: null, unreadable: notInstalled }
+    return manifestLicense(path, (pkg) => pkg.name === name) ?? { license: null, unreadable: notInstalled }
   }
   const registry = isRegistryVersion(resolution)
   const matches = (pkg: Manifest) => (registry ? `${pkg.name}@${pkg.version}` === id : pkg.name === name)
   const found = placements
-    .map((placement) => manifestLicense(packageManifestPath(workspace, placement), matches, data))
+    .map((placement) => manifestLicense(packageManifestPath(workspace, placement), matches))
     .filter((reading) => reading !== undefined)
   if (found.length === 0) {
     return { license: null, unreadable: notInstalled }
@@ -142,9 +140,6 @@ export const measureLicenses = async (root: string, base: string, budget: Licens
   if (locks.length === 0) {
     return licenseMetric([], budget)
   }
-  // Loaded on demand: it needs an installed dependency, and CI runs this without one when no lock changed.
-  const data = await import('./license-data')
-  const { lockPackages, lockPlatforms } = data
   const packages: PackageLicenses[] = []
   const missing: string[] = []
   for (const lock of locks) {
@@ -170,10 +165,10 @@ export const measureLicenses = async (root: string, base: string, budget: Licens
       if (!before.has(id)) {
         continue
       }
-      const { license, unreadable, unpinned } = readLicense(directory, id, placements, data)
+      const { license, unreadable, unpinned } = readLicense(directory, id, placements)
       if (license && !unpinned) {
         known.add(license)
-      } else if (unpinned || (unreadable && !data.platformReason(platforms.get(id)))) {
+      } else if (unpinned || (unreadable && !platformReason(platforms.get(id)))) {
         incomplete.push(id)
       }
     }
@@ -181,7 +176,7 @@ export const measureLicenses = async (root: string, base: string, budget: Licens
     const added = addedIds.map((id) => ({
       id,
       bumped: baseNames.has(splitId(id).name),
-      ...readLicense(directory, id, after.get(id) ?? [], data, platforms.get(id)),
+      ...readLicense(directory, id, after.get(id) ?? [], platforms.get(id)),
     }))
     packages.push({ workspace, added, known, incomplete })
   }

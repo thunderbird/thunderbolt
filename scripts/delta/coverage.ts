@@ -4,7 +4,7 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
-import type { Node } from 'typescript'
+import ts, { type Node } from 'typescript'
 import { changedSourceLines } from './git'
 import { metricRow, type MetricDefinition } from './report'
 import { commandEnv, runTask, withScratch } from './system'
@@ -53,9 +53,7 @@ export const parseLcov = (text: string, root: string): LcovReport => {
 }
 
 /** Estimate executable source lines only where Bun never loaded the module and emitted no line map. */
-export const executableLines = async (file: string, text: string) => {
-  // Loaded on demand: the script must run without installed dependencies when no metric needs them.
-  const { default: ts } = await import('typescript')
+export const executableLines = (file: string, text: string) => {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest)
   const lines = new Set<number>()
   const visit = (node: Node) => {
@@ -124,7 +122,7 @@ export const coverageMetric = async (
       }
       continue
     }
-    const estimated = await executableLines(file, readSource(file))
+    const estimated = executableLines(file, readSource(file))
     const uncovered = changed.filter((line) => estimated.has(line)).length
     if (uncovered > 0) {
       totals.executable += uncovered

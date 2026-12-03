@@ -7,13 +7,14 @@ import postgres from 'postgres'
 import { backendUrl, keycloakDatabaseUrl, type Realm } from './config'
 import { keycloakRealm } from './keycloak-admin'
 import { readState } from './state'
-import { asCaller, bearer, scimUserOf, sql } from './thunderbolt'
+import { asAdmin, scimUserOf, sql } from './thunderbolt'
 import { waitFor } from './wait-for'
 
 /** The stack setup.ts connected. Every suite reads it once. */
 export const stack = readState()
 
-export const admin = asCaller(bearer(stack.adminBearer))
+/** The admin API on the admin server, as the bootstrap admin. */
+export const admin = asAdmin(stack.adminBearer)
 
 export const unique = () => crypto.randomUUID().slice(0, 8)
 

@@ -17,7 +17,15 @@ import { join } from 'node:path'
 import { adminEmail, backendUrl, keycloakUrl, type Realm, realms, scimBaseUrlFromKeycloak } from './lib/config'
 import { keycloakRealm } from './lib/keycloak-admin'
 import { readStateIfAny, type RealmState, type StackState, writeState } from './lib/state'
-import { asCaller, bearer, closeDatabase, scimUserOf, sessionUser, signInByEmailCode } from './lib/thunderbolt'
+import {
+  asAdmin,
+  type asCaller,
+  bearer,
+  closeDatabase,
+  scimUserOf,
+  sessionUser,
+  signInByEmailCode,
+} from './lib/thunderbolt'
 import { waitFor } from './lib/wait-for'
 
 type Connection = {
@@ -149,7 +157,7 @@ await waitFor('the backend', () => healthy(`${backendUrl}/v1/health`), { timeout
 
 const previous = readStateIfAny()
 const session = await adminSession(previous)
-const admin = asCaller(bearer(session.bearer))
+const admin = asAdmin(session.bearer)
 const realmStates = {} as StackState['realms']
 for (const realm of realms) {
   realmStates[realm.name] = await setUpRealm(realm, admin, session.userId, previous?.realms[realm.name])

@@ -5,6 +5,8 @@
 /** Where the local stack listens: e2e/keycloak/docker-compose.yml and backend.env. */
 export const keycloakUrl = 'http://localhost:8280'
 export const backendUrl = 'http://localhost:8000'
+/** The admin server, in the backend's process (`backend/src/dev.ts`): where `/v1/admin/*` lives. */
+export const adminServerUrl = 'http://localhost:8001'
 export const appOrigin = 'http://localhost:1420'
 export const databaseUrl = 'postgresql://postgres:postgres@localhost:5435/thunderbolt'
 /** Keycloak's own database, which holds the extension's queue. */

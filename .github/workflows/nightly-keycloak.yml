@@ -86,8 +86,9 @@ jobs:
       - name: Start the backend
         run: |
           cd backend
-          HOST=0.0.0.0 nohup bun --env-file=../e2e/keycloak/backend.env src/index.ts > ../keycloak-backend.log 2>&1 &
+          HOST=0.0.0.0 nohup bun --env-file=../e2e/keycloak/backend.env src/dev.ts > ../keycloak-backend.log 2>&1 &
           curl --fail --silent --show-error --retry 60 --retry-delay 2 --retry-all-errors http://localhost:8000/v1/health
+          curl --fail --silent --show-error --retry 60 --retry-delay 2 --retry-all-errors http://localhost:8001/v1/health
 
       - name: Connect the realms
         run: bun e2e/keycloak/setup.ts

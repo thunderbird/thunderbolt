@@ -89,20 +89,27 @@ describe('extractLinkPreviewMetadata', () => {
     expect(metadata.title).toBe('Late')
   })
 
+  /** Fastest of several parses, so a GC pause or a cold JIT in one run does not count. */
+  const fastestParseMs = (html: string) => {
+    const runs = Array.from({ length: 5 }, () => {
+      const started = performance.now()
+      extractLinkPreviewMetadata(html, 'https://preview.test/')
+      return performance.now() - started
+    })
+    return Math.min(...runs)
+  }
+
+  // Each case builds a hostile body from `n` repeats, with no `>` after it: a later `>` would close the tag and
+  // hide the backtracking. Quadrupling `n` costs about 4× when the parse is linear and about 16× when it is
+  // quadratic, so the ratio tells them apart whatever the host's speed.
   it.each([
-    ['a long unclosed meta tag', `<meta ${'property="og:title" '.repeat(100_000)}`],
-    ['many unclosed meta tags', '<meta property="og:title" content="x" '.repeat(50_000)],
-    ['an attribute name with no value', `<meta ${'a'.repeat(1_000_000)}>`],
-    ['many unclosed title tags', '<title'.repeat(300_000)],
-    ['many unclosed quoted values', '<meta content="'.repeat(100_000)],
-    ['many quoted values with spaces', `<meta ${'a=   "x" '.repeat(100_000)}`],
+    ['a long unclosed meta tag', (n: number) => `<meta ${'property="og:title" '.repeat(n)}`],
+    ['many unclosed meta tags', (n: number) => '<meta property="og:title" content="x" '.repeat(n / 2)],
+    ['an attribute name with no value', (n: number) => `<meta ${'a'.repeat(n * 10)}>`],
+    ['many unclosed title tags', (n: number) => `<meta property="og:title" content="t">${'<title'.repeat(n * 3)}`],
+    ['many unclosed quoted values', (n: number) => '<meta content="'.repeat(n)],
+    ['many quoted values with spaces', (n: number) => `<meta ${'a=   "x" '.repeat(n)}`],
   ])('parses %s in linear time', (_label, hostile) => {
-    const started = performance.now()
-    const metadata = extractLinkPreviewMetadata(
-      page(`${hostile}<meta property="og:title" content="Late">`),
-      'https://preview.test/',
-    )
-    expect(performance.now() - started).toBeLessThan(500)
-    expect(metadata.title).toBeTypeOf('string')
+    expect(fastestParseMs(hostile(100_000)) / Math.max(fastestParseMs(hostile(25_000)), 0.05)).toBeLessThan(10)
   })
 })

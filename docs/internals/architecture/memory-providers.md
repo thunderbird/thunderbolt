@@ -19,7 +19,11 @@ The synced `memory_provider` setting holds `builtin`, or `mcp:` followed by the 
 
 Only picking a provider on the Memory page changes the setting. Adding, enabling, disabling, reconnecting, or removing a connection never does, because another device may still use that provider. When a device has no connection with the chosen URL, its chats get no memory tools and do not fall back to Built-in. The Memory page then says the provider is not connected on this device and tells the user to add it with +.
 
-A device can hold two connections with the same URL. The app then uses the oldest one that is enabled and connected, or the oldest one when none is. The picker shows a single card for that URL with that connection's status, and only that connection's tools reach the model. The picker and the chat both make this choice with `pickMemoryConnection` in `src/memory/selection.ts`.
+A device can hold two connections with the same URL. The app then uses the oldest one that is enabled and connected, or the oldest one when none is. The picker shows a single card for that URL with that connection's status, and only that connection's tools reach the model. The picker and the chat both make this choice with `pickMemoryConnection` in `src/memory/selection.ts`. The chat adds one exception: when none is connected but one is still connecting, a message sent at that moment uses the connecting one, because the send waits for the connection to finish. The picker does not, so until that connection finishes it can show another connection's status.
+
+## The web app without a server
+
+Without a signed-in server, the web app sends MCP and OAuth requests straight from the browser to the provider. None of the four providers accepts that. Zep and Hindsight send no CORS headers. Mem0 answers the MCP preflight with a 401 that carries no CORS headers. Supermemory accepts only a fixed list of origins for OAuth and MCP. The Memory page and the New Connection picker therefore turn provider choices off in that mode and say why. `useMemoryProvidersUnavailable` in `src/settings/memory-connections/` reads the same signal `createProxyFetch` uses to go direct. With a server, the backend proxy makes these calls. Desktop and mobile use native HTTP, or the backend proxy when **Use Cloud Proxy** is on. If another device picked a provider, this browser treats it as not connected, so its chats get no memory tools.
 
 ## Discovery verification
 

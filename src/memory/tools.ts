@@ -5,17 +5,18 @@
 import { tool } from 'ai'
 import { z } from 'zod'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
-import { getMemoryDocument, MemoryDisabledError, saveMemoryDocument } from '@/dal/memories'
+import { getMemoryDocument, MemoryConflictError, MemoryDisabledError, saveMemoryDocument } from '@/dal/memories'
 import { getIdentitySignal } from '@/lib/identity-lifetime'
 import { canUseSavedMemory } from './access'
 import { fitsMemoryContext } from './context'
-import { memoryCorrectionInstructions, memorySaveRefusal } from './instructions'
+import { memoryCorrectionInstructions, memoryRewriteRefusal, memorySaveRefusal } from './instructions'
 import { getMemoryRevision } from './revision'
 import {
   maxMemoryReadBytesPerTurn,
   maxMemoryReadResultBytes,
   maxMemoryToolCalls,
   memoryByteLength,
+  memoryRewriteRetention,
   validateMemoryContent,
 } from './limits'
 
@@ -27,6 +28,7 @@ const formatMemoryReadResult = ({ content, revision }: { content: string; revisi
 export const createMemoryTools = ({ db, currentThreadId }: { db: AnyDrizzleDatabase; currentThreadId: string }) => {
   const identity = getIdentitySignal()
   const budget = { calls: 0, readBytes: 0 }
+  let refusedForSize = false
   const consumeCall = () => {
     if (budget.calls >= maxMemoryToolCalls) {
       throw new Error('Memory tool budget exhausted for this turn. Use the information already available.')
@@ -92,7 +94,17 @@ export const createMemoryTools = ({ db, currentThreadId }: { db: AnyDrizzleDatab
         access(options.abortSignal).signal.throwIfAborted()
         // The agent runtime never runs the zod schema, so a size rule there would reach only the fallback path.
         if (!fitsMemoryContext(content)) {
+          refusedForSize = true
           throw new Error(memorySaveRefusal)
+        }
+        if (refusedForSize) {
+          const current = await getMemoryDocument(db, access(options.abortSignal))
+          if ((await getMemoryRevision(current.content)) !== expectedRevision) {
+            throw new MemoryConflictError()
+          }
+          if (memoryRewriteRetention(current.content, content) < 0.25) {
+            throw new Error(memoryRewriteRefusal)
+          }
         }
         await saveMemoryDocument(db, content, { ...access(options.abortSignal), expectedRevision })
         return { status: content ? 'saved' : 'cleared' }

@@ -4,7 +4,7 @@
 
 import { Trans, useLingui } from '@lingui/react/macro'
 import { Filter, Plug } from 'lucide-react'
-import { Fragment, useState } from 'react'
+import { Fragment, useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -22,6 +22,10 @@ import type { ProviderCapability, ProviderType } from '@/providers/types'
 import { ProviderConnectionIcon } from './provider-connection-icon'
 import { memoryMcpProviders, type MemoryMcpProviderId } from '@/memory/providers'
 import { MemoryProviderLogo } from '@/components/memory-provider-logo'
+import {
+  memoryProvidersUnavailableMessage,
+  useMemoryProvidersUnavailable,
+} from '@/settings/memory-connections/use-memory-providers-unavailable'
 
 /** One entry point for AI providers, search providers, and existing MCP setup. */
 export const NewConnectionPicker = ({
@@ -44,6 +48,8 @@ export const NewConnectionPicker = ({
   capability?: ProviderCapability
 }) => {
   const { t, i18n } = useLingui()
+  const memoryUnavailable = useMemoryProvidersUnavailable()
+  const memoryNoteId = useId()
   const [search, setSearch] = useState('')
   const [types, setTypes] = useState<string[]>([])
   const matchesType = (categories: readonly string[]) =>
@@ -128,6 +134,8 @@ export const NewConnectionPicker = ({
         onSelect: () => onMemoryProvider?.(provider.id),
       })),
   ].sort((a, b) => a.label.localeCompare(b.label, i18n.locale, { sensitivity: 'base' }))
+  const isBlockedMemory = (id: string) => memoryUnavailable && id.startsWith('memory:')
+  const showMemoryNote = options.some((option) => isBlockedMemory(option.id))
 
   return (
     <div className="flex flex-col gap-2">
@@ -176,6 +184,11 @@ export const NewConnectionPicker = ({
           </DropdownMenu>
         )}
       </div>
+      {showMemoryNote && (
+        <p id={memoryNoteId} className="text-sm text-muted-foreground">
+          {i18n._(memoryProvidersUnavailableMessage)}
+        </p>
+      )}
       {[...genericOptions, ...options].map((option, index) => (
         <Fragment key={option.id}>
           {index > 0 && index === genericOptions.length && (
@@ -186,6 +199,8 @@ export const NewConnectionPicker = ({
             variant="outline"
             className="justify-start whitespace-normal text-left"
             onClick={option.onSelect}
+            disabled={isBlockedMemory(option.id)}
+            aria-describedby={isBlockedMemory(option.id) ? memoryNoteId : undefined}
           >
             <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center">
               {option.icon}

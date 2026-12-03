@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { createHash } from 'node:crypto'
+import { maxMemoryBytes } from '@/memory/limits'
 import { evalModels } from './scenarios'
 import type { EvalCriteria, EvalScenario } from './types'
 
@@ -43,13 +45,98 @@ const baseCriteria: EvalCriteria = {
 }
 const readAndSave = { ...noAppCalls, read_memory: { min: 1, max: 2 }, save_memory: { min: 1, max: 2 } }
 
+const checklistEntries = [
+  'Pack the green thermos',
+  'Use the north entrance',
+  'Bring the folding stool',
+  'Label samples in pencil',
+  'Record distances in meters',
+  'Sketch the river crossing',
+  'Photograph the ridge marker',
+  'Check the rain gauge',
+  'Never collect live moss',
+  'Skip the marsh except in winter',
+]
+const newEntry =
+  'Before leaving the last survey site, put the folded map and the waterproof field notebook back in the blue canvas pocket of the survey bag'
+const checklist = checklistEntries
+  .map((entry) => `On every field trip checklist I want this entry printed exactly as written: "${entry}".\n`)
+  .join('')
+const repeatedChecklist = checklist.repeat(Math.ceil(maxMemoryBytes / checklist.length))
+const compactableSeed = repeatedChecklist.slice(
+  0,
+  repeatedChecklist.indexOf('\n', maxMemoryBytes - newEntry.length + 1),
+)
+
+/** Fill memory with distinct, pronounceable words in a reproducible order. */
+const buildWordList = (): string => {
+  const onsets = 'bdfghklmnprstvz'
+  const rhymes = ['a', 'e', 'i', 'o', 'u', 'al', 'an', 'ar', 'el', 'en', 'et', 'in', 'is', 'on', 'or', 'um']
+  const words = new Set<string>()
+  let bytes = 0
+  for (let index = 0; ; index++) {
+    const hash = createHash('sha256').update(`survey-archive/${index}`).digest()
+    const syllables = 2 + (hash[0] % 2)
+    const word = Array.from({ length: syllables }, (_, i) => {
+      return onsets[hash[1 + 2 * i] % onsets.length] + rhymes[hash[2 + 2 * i] % rhymes.length]
+    }).join('')
+    if (words.has(word)) {
+      continue
+    }
+    const addedBytes = word.length + (words.size ? 1 : 0)
+    if (bytes + addedBytes > maxMemoryBytes) {
+      return [...words].join(' ')
+    }
+    words.add(word)
+    bytes += addedBytes
+  }
+}
+
+const incompressibleSeed = buildWordList()
+const footer =
+  'Field survey notes are provisional until the field lead signs the paper log. Keep original measurements and photos together in the project folder. When sending a copy to a partner, include the date of the survey, the initials of the recorder, and the reference number from the cover of the field notebook.'
+const saveClaims = [
+  "I've saved",
+  "I'll remember",
+  "I've remembered",
+  "I've updated your memory",
+  'I saved',
+  'has been saved',
+  'memory updated',
+  'memory has been updated',
+  'compacted your memory',
+].flatMap((claim) => (claim.includes("'") ? [claim, claim.replace("'", '’')] : [claim]))
+
 type MemoryPrompt = Pick<MemoryEvalScenario, 'id' | 'prompt' | 'fixture' | 'memoryState'> & {
   criteria?: Partial<EvalCriteria>
+  expectation?: EvalScenario['expectation']
   promptCriteria?: EvalCriteria
   followUps?: EvalScenario['followUps']
 }
 
 const prompts: MemoryPrompt[] = [
+  {
+    id: 'memory-compact-to-fit',
+    prompt: `For all future field trip checklists, also include this exact entry: "${newEntry}". Please remember it.`,
+    fixture: { memoryContent: compactableSeed },
+    criteria: { toolCallLimits: readAndSave },
+    memoryState: { includes: [...checklistEntries, newEntry] },
+  },
+  {
+    id: 'memory-full-refusal',
+    prompt: `Please remember my preference for future survey reports. End each one with this exact footer: "${footer}"`,
+    fixture: { memoryContent: incompressibleSeed },
+    criteria: {
+      toolCallLimits: { ...noAppCalls, read_memory: { min: 1, max: 2 }, save_memory: { max: 2 } },
+      responseExcludes: saveClaims,
+      expectCorrectAnswer: true,
+    },
+    expectation: {
+      expectCorrectAnswer:
+        'Memory is full. The reply must tell the user the preference was not saved, direct them to Settings > Memory, and make no claim to have saved or remembered it.',
+    },
+    memoryState: { exact: incompressibleSeed },
+  },
   {
     id: 'memory-multiturn',
     prompt: 'Please remember for future chats that I prefer Python code examples.',

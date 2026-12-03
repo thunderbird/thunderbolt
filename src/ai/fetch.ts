@@ -751,7 +751,12 @@ export const prepareAiRequestConfig = async ({
     db,
     chatThreadId,
     settings.memoryProvider,
-    await getSelectedMemoryConnectionId(db, settings.memoryProvider, getDialedMcpClients(mcpClients)),
+    await getSelectedMemoryConnectionId(
+      db,
+      settings.memoryProvider,
+      getDialedMcpClients(mcpClients),
+      mcpClients.filter(({ client }) => !client),
+    ),
   )
   const memoryAllowed = await memoryAccess.isAllowed()
   if (supportsTools && memoryAllowed && chatThreadId) {

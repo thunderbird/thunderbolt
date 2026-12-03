@@ -17,7 +17,11 @@ projects
 | `search_project_chats` | Tool for searching the project's _other_ conversations |
 
 Chats are otherwise isolated: one never sees another's transcript unless the
-model searches for it.
+model searches for it. Saved memory is account-wide, not per project: while it
+is on with the Built-in provider, every built-in-agent chat, in a project or not,
+gets the same memory document. With Reference earlier chats on, a tool-capable
+model gets `search_sessions` in place of `search_project_chats`, reaching every
+other chat ([memory and session recall](memory-and-session-recall.md)).
 
 ## Knowledge, and why it isn't here
 
@@ -74,7 +78,7 @@ line the model answers "I can't see your other chats" without ever calling it.
 ## Reactivity: compile queries, don't invalidate them
 
 `powersyncTableToQueryKeys` (`shared/powersync-tables.ts`) looks like the
-invalidation map for synced data but **has had no consumer since THU-249**.
+invalidation map for synced data but **has no consumer**.
 Updates come from PowerSync's own reactivity, so a query refreshes only if it is
 compiled through `toCompilableQuery`.
 

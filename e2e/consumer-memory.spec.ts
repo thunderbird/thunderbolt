@@ -3,6 +3,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { Locator, Page } from '@playwright/test'
+import { maxMemoryBytes } from '../src/memory/limits'
+import { memoryMcpProviders } from '../src/memory/providers'
 import { expect, test } from './test'
 import { collectPageErrors, loginViaEmailCode } from './helpers'
 import { fakeProviderReply } from './fake-provider'
@@ -84,8 +86,14 @@ for (const width of [1280, 390]) {
       const proposed = review.getByRole('region', { name: 'Proposed memory', exact: true })
       await expect(current.getByRole('heading', { name: 'Preferences', exact: true })).toBeVisible()
       await expect(proposed).toContainText(fakeProviderReply)
-      const left = (await current.boundingBox())!
-      const right = (await proposed.boundingBox())!
+      const [left, right] = await proposed.evaluate(
+        (after, before) =>
+          [before, after].map((element) => {
+            const { x, y, width, height } = element.getBoundingClientRect()
+            return { x, y, width, height }
+          }),
+        await current.elementHandle(),
+      )
       if (width === 1280) {
         expect(right.x).toBeGreaterThan(left.x + left.width)
         expect(Math.abs(right.y - left.y)).toBeLessThan(1)
@@ -419,6 +427,9 @@ test('built-in preview opens a full memory aside for Markdown, editing, copy, ca
   await expect(mobilePanel.getByText('6,400 bytes of 6 KiB', { exact: true })).toBeVisible()
   await expect(mobilePanel.getByText('Memory is too long. Shorten it before saving.', { exact: true })).toBeVisible()
   await expect(mobilePanel.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await text.fill('<'.repeat(maxMemoryBytes / 2))
+  await expect(mobilePanel.getByRole('status')).toContainText('Characters like angle brackets take extra space.')
+  await expect(mobilePanel.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   await mobilePanel.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(mobilePanel.getByText('0 bytes of 6 KiB', { exact: true })).toBeVisible()
   await expect(memoryDocument).toBeVisible()
@@ -468,6 +479,9 @@ test('one memory provider stays selected across reloads while its built-in previ
   const external = group.getByRole('radio', { name: 'QA Mem0 memory', exact: true })
   await external.click()
   await expect(external).toBeChecked()
+  await expect(page.getByRole('region', { name: 'Memory provider', exact: true }).getByRole('status')).toHaveText(
+    'Connect and enable this provider to use memory.',
+  )
   await expect(builtIn).not.toBeChecked()
   await expect(group.getByRole('radio', { checked: true })).toHaveCount(1)
   await expect(group).toContainText('Keep this local document when switching providers.')
@@ -524,6 +538,32 @@ test('one memory provider stays selected across reloads while its built-in previ
   await expect(group.getByRole('radio', { checked: true })).toHaveCount(0)
   await expect(group.getByRole('radio')).toHaveCount(2)
   await expect(group.getByRole('radio', { name: 'QA Mem0 duplicate', exact: true })).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('the web app without a server keeps memory providers off and explains why', async ({ page }) => {
+  const errors = collectPageErrors(page)
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'thunderbolt-local-settings',
+      JSON.stringify({ state: { cloudUrl: '', localMode: true, serverHasAuthenticated: false }, version: 0 }),
+    )
+  })
+  const note =
+    'To use a memory provider in the browser, sign in to a Thunderbolt account or use the desktop or mobile app.'
+  await page.goto('/settings/memory')
+  await page.getByRole('switch', { name: 'Saved memories', exact: true }).click()
+  await expect(page.getByText(note, { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Add connection', exact: true })).toBeDisabled()
+  await expect(page.getByRole('radio', { name: 'Built-in', exact: true })).toBeEnabled()
+
+  await page.goto('/settings/connections')
+  await page.getByRole('button', { name: 'New Connection', exact: true }).click()
+  await expect(page.getByText(note, { exact: true })).toBeVisible()
+  for (const { name } of memoryMcpProviders) {
+    await expect(page.getByRole('button', { name: `${name} Memory`, exact: true })).toBeDisabled()
+  }
+  await expect(page.getByRole('button', { name: 'MCP server', exact: true })).toBeEnabled()
   expect(errors).toEqual([])
 })
 

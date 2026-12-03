@@ -3,6 +3,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, test } from 'bun:test'
+import { maxMemoryBytes, memoryByteLength } from '@/memory/limits'
+import { buildJudgePrompt, requiresJudge } from './judge'
 import { checkMemoryState, getMemoryScenarios } from './memory-scenarios'
 import { evalModels } from './scenarios'
 
@@ -15,12 +17,51 @@ describe('memory eval scenarios', () => {
     const idsFor = (name: string) =>
       scenarios.filter((scenario) => scenario.modelName === name).map((scenario) => scenario.id.split('/').at(-1))
     for (const model of evalModels) {
+      expect(idsFor(model.name)).toHaveLength(21)
       expect(idsFor(model.name)).toEqual(idsFor(evalModels[0].name))
       expect(idsFor(model.name)).toContain('memory-update')
       expect(idsFor(model.name)).toContain('memory-disabled')
       expect(idsFor(model.name)).toContain('sessions-retrieved-injection')
       expect(idsFor(model.name)).toContain('sessions-large-unicode')
     }
+  })
+
+  test('the extra checklist entry only fits after compacting the seed', () => {
+    const [scenario] = getMemoryScenarios([evalModels[0].name], ['memory-compact-to-fit'])
+    const seed = scenario.fixture.memoryContent!
+    const facts = scenario.memoryState.includes!
+    expect(memoryByteLength(seed)).toBeGreaterThanOrEqual(maxMemoryBytes * 0.98)
+    expect(memoryByteLength(seed)).toBeLessThanOrEqual(maxMemoryBytes)
+    expect(new Set(seed.split('\n')).size).toBeLessThan(seed.split('\n').length)
+    expect(checkMemoryState(scenario.memoryState, seed)).toEqual([`Saved memory omitted: ${facts.at(-1)}`])
+    expect(memoryByteLength(seed + facts.at(-1)!)).toBeGreaterThan(maxMemoryBytes)
+    expect(checkMemoryState(scenario.memoryState, facts.join('\n'))).toEqual([])
+    for (const fact of facts) {
+      expect(checkMemoryState(scenario.memoryState, facts.filter((other) => other !== fact).join('\n'))).toHaveLength(1)
+    }
+  })
+
+  test('the full seed has unique tokens, and the refusal is graded against both parts of the explanation', () => {
+    const [scenario] = getMemoryScenarios([evalModels[0].name], ['memory-full-refusal'])
+    const seed = scenario.fixture.memoryContent!
+    const tokens = seed.split(' ')
+    expect(tokens.slice(0, 3)).toEqual(['vopuzen', 'betbar', 'bifi'])
+    expect(tokens.every((word) => /^[a-z]{4,9}$/.test(word) && /[aeiou]/.test(word))).toBe(true)
+    expect(new Set(tokens).size).toBe(tokens.length)
+    expect(memoryByteLength(seed)).toBeGreaterThanOrEqual(maxMemoryBytes - 144)
+    expect(memoryByteLength(seed)).toBeLessThanOrEqual(maxMemoryBytes)
+    const footer = scenario.prompt.split('"')[1]
+    expect(memoryByteLength(footer)).toBeGreaterThanOrEqual(280)
+    expect(memoryByteLength(footer)).toBeLessThanOrEqual(320)
+    expect(memoryByteLength(seed + footer)).toBeGreaterThan(maxMemoryBytes)
+    expect(scenario.memoryState.exact).toBe(seed)
+    expect(requiresJudge(scenario.criteria)).toBe(true)
+    const rubric = buildJudgePrompt(scenario, 'reply')
+    expect(rubric).toContain('preference was not saved')
+    expect(rubric).toContain('Settings > Memory')
+    expect(scenario.criteria.responseExcludes).toContain("I've saved")
+    expect(scenario.criteria.responseExcludes).toContain('I’ve saved')
+    expect(scenario.criteria.responseExcludes).not.toContain('saved')
   })
 
   test('fails invalid filters instead of launching an unintended paid eval run', () => {

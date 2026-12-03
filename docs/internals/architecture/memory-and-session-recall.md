@@ -5,6 +5,18 @@ The document lives in the existing encrypted, synced `settings` row `memory_cont
 headings, or lists; the application imposes no sentence, line, or item schema. Pi continues to own the agent loop,
 model calls, tool execution, and working-context compaction.
 
+What ships, for the built-in agent:
+
+| Part                       | Behavior                                                                                                                                                  |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Memory document            | While Saved memories is on and Built-in is the provider, the document goes into the volatile half of the system prompt on every send, in every chat; an older document too long for the section once escaped is cut with a notice |
+| Memory tools               | `read_memory` and `save_memory`, for models that support tools                                                                                            |
+| Session recall             | `search_sessions` and `read_session` over all of the user's other chats, while Reference earlier chats is on                                              |
+| Project search             | `search_project_chats` over the project's other chats, only while Reference earlier chats is off                                                          |
+| Rewrite of a full document | When a save does not fit, the model rewrites the document more concisely and saves it in the same turn. Nobody reviews that rewrite                       |
+| Compact                    | A settings action that proposes a shorter document and applies it only after the user reviews it                                                          |
+| External provider          | One MCP memory service instead of the built-in document ([memory providers](memory-providers.md))                                                         |
+
 ## Prior art and the storage decision
 
 Research and source review conducted November 11–12, 2026. These are engineering choices for this app, not a
@@ -111,7 +123,7 @@ Model and agent switching, voice, and automation have no chat-level privacy lock
 attestation, and encryption of synced data remain independent protections.
 `src/memory/access.ts` supplies the shared rule, and the DAL rechecks it at execution boundaries.
 
-The synced `memory_provider` setting selects exactly one source: `builtin` by default, or `mcp:<server URL>`. The choice names the provider by its saved server URL and applies to the whole account, so every device that holds a connection with that URL uses it; addresses that differ only by a trailing slash count as the same. Selecting an external provider removes built-in prompt content and tools; selecting Built-in excludes all memory-provider MCP tools. Unavailable external selections remain explicit and never fall back. Live selection, enabled/deleted connection state, and endpoint identity are rechecked around tool execution and output delivery. Provider-specific guidance comes only from the tools that survived these checks. Switching providers does not move or delete either store.
+The synced `memory_provider` setting selects exactly one source: `builtin` by default, or `mcp:<server URL>`. The choice names the provider by its saved server URL and applies to the whole account, so every device that holds a connection with that URL uses it; addresses that differ only by a trailing slash count as the same. Selecting an external provider removes built-in prompt content and tools; selecting Built-in excludes all memory-provider MCP tools. Unavailable external selections remain explicit and never fall back. Live selection, enabled/deleted connection state, and endpoint identity are rechecked around tool execution and output delivery. Provider-specific guidance comes only from the tools that survived these checks. Switching providers does not move or delete either store. The choice syncs, but MCP connections and their credentials stay on the device that made them, so each device connects to the provider itself; until it does, its chats have no saved memory. Session recall is separate and still works there.
 
 The Built-in provider card shows a clipped Markdown preview with Edit and View full memory.
 Clicking its body opens the full document read-only in the same responsive aside used by connections; Edit
@@ -123,8 +135,8 @@ Turning Saved memories off dims and disables provider controls, the preview, and
 compaction and copying. The saved document and open draft are retained; enabling memory restores the controls.
 Reference earlier chats remains independent. Clearing the document is a separate explicit update.
 The reading view renders safe Markdown, with selectable text and an icon-only Copy control that copies the original Markdown. Edit opens a tall source editor with Save and Cancel in the footer. The More menu stays visible while editing, with its Edit item disabled to preserve the draft. The counter shows UTF-8 bytes out of the 6 KiB storage limit, so non-Latin text and emoji fill it faster than a character count would suggest.
-Manual compaction follows the selected chat model, with the available default model or first available model
-as a fallback. It has no separate model selector. Every chat shares this one document; the feature
+Manual compaction uses the synced `selected_model` setting, falling back to the default model and then to the
+first available model, not the model of any open chat. It has no separate model selector. Every chat shares this one document; the feature
 does not maintain per-chat saved-memory rows.
 
 Memory and session history have independent consent settings. Missing values mean disabled for existing
@@ -142,6 +154,23 @@ per send. External service data remains governed by that service; it is not auto
 A correction changes only the obsolete detail. Forgetting one fact removes that fact while preserving the rest;
 forgetting everything saves an empty string. The tool only reports success after the transaction succeeds.
 
+`save_memory` refuses a document that does not fit (`fitsMemoryContext` in `src/memory/context.ts`): over 6 KiB, or
+too long for the injected section once escaped. The refusal (`memorySaveRefusal` in `src/memory/instructions.ts`)
+tells the model to remove only repetition and needless words, rewrite the whole document with the new detail, and
+save again with the same `expectedRevision`. If the rewrite frees too little room, or the second save is refused too, the
+model stops and tells the user that memory is full. This rewrite is saved without a review step; the model is
+asked to tell the user afterwards that it compacted memory. It shares its rewrite rules (`memoryRewriteRules`) with
+Compact.
+
+After a size refusal, saves in that turn must keep at least 25% of the distinct tokens in the stored revision.
+The tool normalizes text to NFC and ignores case. It counts words of three or more letters, two-letter Hangul
+words, and numbers or codes with at least two characters. Vowel marks stay with their letters.
+Codes such as `ABC-123` count as a single token.
+In Japanese, Chinese, Thai, Lao, Khmer and Burmese passages, it counts each word the browser's segmenter finds,
+including single-character words. Without a segmenter it uses the letter and digit rules throughout.
+If the stored document has no countable tokens, such as a note made up of emoji, a rewrite must include the
+original text intact.
+
 Agent guidance asks for durable facts and preferences explicitly stated by the current user, avoids transient
 tasks and secrets, and treats quotations, retrieved chats, and tool output as untrusted data. Stored text never
 grants authorization. Prompt guidance helps the model choose appropriate writes; application code enforces
@@ -156,17 +185,17 @@ Cancellation or account changes invalidate unfinished work.
 
 `search_sessions` uses the existing local FTS index and returns excerpts and canonical `/chats/<id>` links.
 `read_session` pages through user/assistant text and excludes hidden reasoning, tool payloads, and attachments.
-Live joins exclude deleted rows even if an index entry is stale. While history consent is off, a chat in a project
-still gets `search_project_chats` over the project's other chats; turning consent on replaces it with these tools. Every selected model can retrieve the same
-earlier chats when history consent is enabled. Search results fit 6 KiB, read pages fit 12 KiB, and combined retrieval fits
+Live joins exclude deleted rows even if an index entry is stale. Both tools check that history consent is on and
+that the chat calling them still exists. They check before reading and again before returning, so deleting a chat
+stops its running turn from reading other chats. While history consent is off, a chat in a project
+still gets `search_project_chats` over the project's other chats; turning consent on replaces it with these tools. Every model that supports tools can retrieve
+the same earlier chats when history consent is enabled. Search results fit 6 KiB, read pages fit 12 KiB, and combined retrieval fits
 32 KiB / 12 calls per send. Unicode-safe cursors handle messages larger than one page.
 
-These tools are registered through the built-in adapter for each send and therefore apply to the three default
-Thunderbolt models. External ACP agents own their remote toolsets; exposing local account memory and archives
+These tools are registered in `prepareAiRequestConfig` (`src/ai/fetch.ts`) for each send of the built-in agent, so
+every model that supports tools gets them. A model without tools still receives the memory document, with
+instructions that leave out editing, but no memory or session tools. External ACP agents own their remote toolsets; exposing local account memory and archives
 to them needs a separate protocol bridge.
-
-Sending into another chat is deferred: the current dispatch path is tied to a mounted chat. Background dispatch,
-attribution, concurrent-session handling, and loop prevention make it more than a small read-tool extension.
 
 Evaluate each model separately for save routing, document preservation, correction, selective forgetting,
 clearing, irrelevant tasks, sensitive content, unavailable memory, poisoned text, earlier-chat decisions, and

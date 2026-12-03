@@ -1006,6 +1006,10 @@ msgstr ""
 msgid "Changes were saved, but reconnecting failed. Please retry."
 msgstr ""
 
+#: src/settings/memory/memory-document-panel.tsx
+msgid "Characters like angle brackets take extra space."
+msgstr ""
+
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Chart"
 msgstr ""
@@ -6960,6 +6964,10 @@ msgstr ""
 
 #: src/components/sync-setup/confirm-identity-step.tsx
 msgid "To continue, we’ll email you a verification code."
+msgstr ""
+
+#: src/settings/memory-connections/use-memory-providers-unavailable.ts
+msgid "To use a memory provider in the browser, sign in to a Thunderbolt account or use the desktop or mobile app."
 msgstr ""
 
 #: src/lib/encrypted-sync-support.ts

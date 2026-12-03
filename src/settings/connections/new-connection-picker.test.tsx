@@ -3,14 +3,21 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { I18nProvider } from '@lingui/react'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, expect, mock, test } from 'bun:test'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, expect, mock, spyOn, test } from 'bun:test'
 import { i18n } from '@/i18n'
+import { clearAuthToken, setAuthToken } from '@/lib/auth-token'
+import * as platform from '@/lib/platform'
 import type { ProviderType } from '@/providers/types'
+import { memoryProvidersUnavailableMessage } from '@/settings/memory-connections/use-memory-providers-unavailable'
+import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { NewConnectionPicker } from './new-connection-picker'
 import { memoryMcpProviders } from '@/memory/providers'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  mock.restore()
+})
 
 test('memory-only picker exposes the four MCP providers and preserves selection', () => {
   const onMemoryProvider = mock((_id: string) => {})
@@ -32,6 +39,49 @@ test('memory-only picker exposes the four MCP providers and preserves selection'
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'hindsight' } })
   expect(screen.getAllByRole('button')).toHaveLength(1)
   expect(screen.getByRole('button', { name: 'Hindsight Cloud Memory' })).toBeVisible()
+})
+
+const server = 'https://cloud.example/v1'
+const renderPicker = () =>
+  render(
+    <I18nProvider i18n={i18n}>
+      <NewConnectionPicker onProvider={() => {}} onMcp={() => {}} />
+    </I18nProvider>,
+  )
+/** Assert the memory entries' state and that the note describes them exactly when they are blocked. */
+const expectMemoryBlocked = (blocked: boolean) => {
+  const note = screen.queryByText(i18n._(memoryProvidersUnavailableMessage))
+  expect(note !== null).toBe(blocked)
+  for (const provider of memoryMcpProviders) {
+    const button = screen.getByRole('button', { name: `${provider.name} Memory` })
+    expect(button.hasAttribute('disabled')).toBe(blocked)
+    expect(button.getAttribute('aria-describedby')).toBe(note?.id ?? null)
+  }
+  expect(screen.getByRole('button', { name: 'MCP server' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Tinfoil Models and search' })).toBeEnabled()
+}
+
+test.each([
+  { mode: 'the web app without a server', cloudUrl: '', localMode: true, tauri: false, blocked: true },
+  { mode: 'the web app signed out of its server', cloudUrl: server, localMode: true, tauri: false, blocked: true },
+  { mode: 'the web app with a server', cloudUrl: server, localMode: false, tauri: false, blocked: false },
+  { mode: 'the desktop app without a server', cloudUrl: '', localMode: true, tauri: true, blocked: false },
+])('memory providers are blocked only in $mode', ({ cloudUrl, localMode, tauri, blocked }) => {
+  useLocalSettingsStore.setState({ cloudUrl, localMode })
+  spyOn(platform, 'isTauri').mockReturnValue(tauri)
+  renderPicker()
+  expectMemoryBlocked(blocked)
+})
+
+test('memory providers unlock once the local user signs in to the selected server', () => {
+  clearAuthToken()
+  useLocalSettingsStore.setState({ cloudUrl: server, localMode: true })
+  spyOn(platform, 'isTauri').mockReturnValue(false)
+  renderPicker()
+  expectMemoryBlocked(true)
+  act(() => setAuthToken('session-token'))
+  expectMemoryBlocked(false)
+  act(() => clearAuthToken())
 })
 
 test.each([undefined, 'models', 'search'] as const)('hides Otari by default in the %s picker', (capability) => {

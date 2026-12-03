@@ -258,10 +258,11 @@ The Playwright suite in [`e2e/`](../../../e2e) covers what a unit test cannot: b
 
 ### Projects
 
-[`playwright.config.ts`](../../../playwright.config.ts) splits the suite into four projects, and **a spec's filename decides which one it joins**, along with its servers and `baseURL`. Run one with `bunx playwright test --project=oidc`.
+[`playwright.config.ts`](../../../playwright.config.ts) splits the suite into five projects, and **a spec's filename decides which one it joins**, along with its servers and `baseURL`. Run one with `bunx playwright test --project=oidc`.
 
 | Project            | `testMatch`                             | `baseURL`               | Backing servers                                                  |
 | ------------------ | --------------------------------------- | ----------------------- | ---------------------------------------------------------------- |
+| `consumer`         | `/consumer-.*\.spec\.ts$/`              | `http://localhost:1424` | Consumer-mode frontend + backend on 1424/8005                    |
 | `oidc`             | `/(?:oidc\|acp-\|proxy-).*\.spec\.ts$/` | `http://localhost:1421` | OIDC frontend + backend, mock OIDC IdP                           |
 | `saml`             | `/saml.*\.spec\.ts$/`                   | `http://localhost:1422` | SAML frontend + backend, mock SAML IdP                           |
 | `min-version-gate` | `/min-version-gate\.spec\.ts$/`         | `http://localhost:1421` | Both the ungated OIDC pair and the gated pair on 1423/8004       |
@@ -275,7 +276,7 @@ Each anchor records a breakage:
 
 ### What the Config Spins Up
 
-[`e2e/global-setup.ts`](../../../e2e/global-setup.ts) starts two mock identity providers; the config declares six web servers.
+[`e2e/global-setup.ts`](../../../e2e/global-setup.ts) starts two mock identity providers and a fake model provider; the config declares eight web servers.
 
 | Component                 | Port   | Notes                                                                                                                                                                                                                                                                                                  |
 | ------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -287,10 +288,12 @@ Each anchor records a breakage:
 | SAML backend              | `8003` | `AUTH_MODE=saml`, `SAML_ENTRY_POINT` at the mock IdP                                                                                                                                                                                                                                                   |
 | Min-version-gate frontend | `1423` | pointed at the gated backend, so its `/config` fetch returns a `minAppVersion`                                                                                                                                                                                                                         |
 | Min-version-gate backend  | `8004` | `MIN_APP_VERSION=99.0.0`, pinned above the build-fixed `VITE_APP_VERSION`                                                                                                                                                                                                                              |
+| Consumer frontend         | `1424` | Consumer mode against the consumer backend; specs that need an account use `loginViaEmailCode`                                                                                                                                                                                                                  |
+| Consumer backend          | `8005` | `AUTH_MODE=consumer`, managed Anthropic requests pointed at the fake model provider on `9878` (`FAKE_PROVIDER_PORT`)                                                                                                                                                                                   |
 
 - **The 800x band is deliberate.** 8002 is off :8000 so e2e doesn't collide with `make dev`. Locally a warm e2e backend is reused across runs (`reuseExistingServer: !isCI`), safe only because :8000 can never be the one reused.
 - **The gate needs its own backend.** Backend env is per-`webServer` and fixed for its life, so an out-of-date client cannot be simulated by flipping a variable mid-run.
-- **No shared state.** Every PR test gets a fresh context and `use.storageState` is `undefined`, so each spec drives the SSO flow itself and no IndexedDB / OPFS data survives. Nightly WebKit is the exception: it needs persistent profiles for OPFS, so it clears OPFS on the test frontend origins before each case, because WebKit can share OPFS across separate profiles. Both mock IdPs stop in [`e2e/global-teardown.ts`](../../../e2e/global-teardown.ts).
+- **No shared state.** Every PR test gets a fresh context and `use.storageState` is `undefined`, so each spec that needs an account signs in itself (SSO, or an email code in `consumer`) and no IndexedDB / OPFS data survives. Nightly WebKit is the exception: it needs persistent profiles for OPFS, so it clears OPFS on the test frontend origins before each case, because WebKit can share OPFS across separate profiles. Both mock IdPs stop in [`e2e/global-teardown.ts`](../../../e2e/global-teardown.ts).
 - **CI serves prebuilt frontends.** With `E2E_PREBUILT` (default: on in CI) each frontend runs `vite build --mode development --outDir dist-e2e/<name>` with its own `VITE_*` env, then `vite preview`. A dev server transpiles on first request, and on a 4-vCPU runner with 8 app servers a second browser worker starved that transpile, so dev-server runs keep `workers: 1` and prebuilt runs use 3. It is a development build (`NODE_ENV=development`), which keeps the `import.meta.env.DEV` surfaces specs use (Dev Settings, en-XA). Specs that `import('/src/...')` inside the page get those modules from [`scripts/e2e-source-modules.ts`](../../../scripts/e2e-source-modules.ts), which builds each quoted `/src/` or `/node_modules/` path found under `e2e/` as an extra entry and serves it at that URL. Run `E2E_PREBUILT=true bunx playwright test` to reproduce CI locally. The nightly extended suite (WebKit, Firefox) sets `E2E_PREBUILT=false` and keeps the dev servers.
 - **Parallelism comes from sharding.** [`e2e.yml`](../../../.github/workflows/e2e.yml) runs `--shard=1/3` to `--shard=3/3` as separate jobs with the `blob` reporter, then merges them into an HTML report published as the `e2e-report` artifact.
 
@@ -308,6 +311,12 @@ Each anchor records a breakage:
 For a German browser, use `deTest` from `e2e/test.ts` instead of `test.use({ locale: 'de-DE' })`. Chromium applies `locale` only to pages Playwright is attached to, so the page a redirect leaves reads the host's languages (`en-US` on CI) and can write them into storage for the next page. `deTest` also passes `--accept-lang=de-DE,de`, which makes the browser itself German. A test for another non-English locale needs the same launch option.
 
 ### Current Specs
+
+`consumer` project, memory specs (sign in with `loginViaEmailCode`):
+
+| Spec                                                              | What it verifies                                                                                                                                                                                                                                                                                            |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`consumer-memory.spec.ts`](../../../e2e/consumer-memory.spec.ts) | Settings → Memory: the built-in preview and full-document aside (read, edit, copy, cancel, clear), the Compact review dialog at desktop and mobile widths, the aside's open and close motion, one provider staying selected across reloads, and the filtered provider picker with Hindsight bank validation |
 
 `oidc` project:
 
@@ -344,7 +353,7 @@ For a German browser, use `deTest` from `e2e/test.ts` instead of `test.use({ loc
 
 ### Writing New Specs
 
-- Name the file to match its project: `oidc-*`, `acp-*`, `proxy-*`, `saml-*`, `min-version-gate`, `artifact-*`. A file matching no pattern is silently never run.
+- Name the file to match its project: `consumer-*`, `oidc-*`, `acp-*`, `proxy-*`, `saml-*`, `min-version-gate`, `artifact-*`. A file matching no pattern is silently never run.
 - Start any test needing an authenticated user with `loginViaOidc(page)`, `loginViaSaml(page)` or `loginViaEmailCode(page)`.
 - Run `bun run e2e:check-collected` after adding a spec. [`scripts/check-e2e-specs-collected.ts`](../../../scripts/check-e2e-specs-collected.ts) checks the union of [`playwright.config.ts`](../../../playwright.config.ts), [`playwright.preview.config.ts`](../../../playwright.preview.config.ts) and [`playwright.extended.config.ts`](../../../playwright.extended.config.ts), and CI fails on an uncollected spec, which is what stops a silently-never-run file from shipping.
 - Call `collectPageErrors(page)` and assert the array is empty at the end; some regressions surface only as uncaught exceptions.

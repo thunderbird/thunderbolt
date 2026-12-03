@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { describe, expect, it } from 'bun:test'
+import { describe, expect, it, spyOn } from 'bun:test'
 import {
   parseMemoryCompaction,
   compactMemories,
@@ -15,6 +15,44 @@ import { createMockModel } from '@/test-utils/chat-store-mocks'
 import { mockProxyFetch } from '@/test-utils/proxy-fetch'
 
 describe('memory document compaction', () => {
+  it.each([
+    { reason: 'stop', complete: true },
+    { reason: 'end', complete: true },
+    { reason: 'eos_token', complete: true },
+    { reason: null, complete: true },
+    { reason: 'length', complete: false },
+    { reason: 'network_error', complete: false },
+    { reason: 'content_filter', complete: false },
+  ])('checks keyless loopback proposals with finish reason $reason', async ({ reason, complete }) => {
+    const url = 'http://localhost:11434/v1'
+    const content = 'I prefer receiving short and concise answers.'
+    const shorter = 'I prefer concise answers.'
+    const request = spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({
+        choices: [
+          { message: { role: 'assistant', content: `<think>Shorten it.</think>${shorter}` }, finish_reason: reason },
+        ],
+      }),
+    )
+    try {
+      const proposal = compactMemories({
+        content,
+        model: createMockModel({ provider: 'custom', apiKey: null, url }),
+        profile: null,
+        getProxyFetch: () => mockProxyFetch,
+      })
+      if (complete) {
+        expect(await proposal).toBe(shorter)
+      } else {
+        await expect(proposal).rejects.toThrow('Memory rewrite did not finish')
+      }
+      expect(request.mock.calls[0]?.[0]).toBe(`${url}/chat/completions`)
+      expect(new Headers(request.mock.calls[0]?.[1]?.headers).has('Authorization')).toBe(false)
+    } finally {
+      request.mockRestore()
+    }
+  })
+
   it('accepts shorter freeform text and preserves multiline structure', () => {
     expect(
       parseMemoryCompaction(

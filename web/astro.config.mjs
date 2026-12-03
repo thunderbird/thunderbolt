@@ -104,6 +104,7 @@ export default defineConfig({
 						{ label: 'Overview', slug: 'docs/using' },
 						{ label: 'Chat', slug: 'docs/using/chat' },
 						{ label: 'Projects', slug: 'docs/using/projects' },
+						{ label: 'Memory', slug: 'docs/using/memory' },
 						{ label: 'Skills', slug: 'docs/using/skills' },
 						{ label: 'Connections', slug: 'docs/using/connections' },
 						{ label: 'Search', slug: 'docs/using/search' },

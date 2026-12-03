@@ -8,8 +8,11 @@ import { setupTestDatabase, resetTestDatabase, teardownTestDatabase } from '@/da
 import { updateSettings } from '@/dal/settings'
 import { memoryProviderForUrl } from '@/memory/selection'
 import { getDb } from '@/db/database'
+import { applySchema } from '@/db/apply-schema'
+import { BunSQLiteDatabase } from '@/db/bun-sqlite-database'
 import { chatThreadsTable, mcpServersTable } from '@/db/tables'
 import { canUseSavedMemory, getSelectedMemoryConnectionId } from './access'
+import { memoryMcpProviders } from './providers'
 
 beforeAll(setupTestDatabase)
 beforeEach(resetTestDatabase)
@@ -133,6 +136,31 @@ describe('saved memory access', () => {
     expect(await pick('builtin', ['newer'])).toBeUndefined()
   })
 
+  it('uses each device’s local connection for the same synced Supermemory address', async () => {
+    const { url } = memoryMcpProviders.find(({ id }) => id === 'supermemory')!
+    const selection = memoryProviderForUrl(url)
+    const desktop = new BunSQLiteDatabase()
+    await desktop.initialize(':memory:')
+    try {
+      await applySchema(desktop.db)
+      const webConnection = { id: 'web-connection', url }
+      const desktopConnection = { id: 'desktop-connection', url }
+      for (const [db, local, remote] of [
+        [getDb(), webConnection, desktopConnection],
+        [desktop.db, desktopConnection, webConnection],
+      ] as const) {
+        await updateSettings(db, { memory_enabled: true, memory_provider: selection })
+        await db.insert(chatThreadsTable).values({ id: 'chat' })
+        await db.insert(mcpServersTable).values({ ...local, name: 'Supermemory', enabled: 1 })
+        expect(await getSelectedMemoryConnectionId(db, selection, [local])).toBe(local.id)
+        expect(await canUseSavedMemory(db, 'chat', local)).toBe(true)
+        expect(await canUseSavedMemory(db, 'chat', remote)).toBe(false)
+      }
+    } finally {
+      await desktop.close()
+    }
+  })
+
   it('matches a connection saved with or without the trailing slash of the selected address', async () => {
     const db = getDb()
     await db.insert(mcpServersTable).values({ id: 'mem0', name: 'Mem0', url: 'https://mcp.mem0.ai/mcp', enabled: 1 })
@@ -161,5 +189,21 @@ describe('saved memory access', () => {
       { id: 'newer', url: 'https://mcp.mem0.ai/mcp/' },
     ]
     expect(await getSelectedMemoryConnectionId(db, 'mcp:https://mcp.mem0.ai/mcp/', live)).toBe('newer')
+  })
+
+  it('picks a connection that is still connecting over an older one that is not', async () => {
+    const db = getDb()
+    const url = 'https://mcp.mem0.ai/mcp/'
+    await db.insert(mcpServersTable).values([
+      { id: 'disabled', name: 'Disabled', url, enabled: 0, createdAt: '2026-12-01 09:00:00' },
+      { id: 'idle', name: 'Idle', url, enabled: 1, createdAt: '2026-12-01 10:00:00' },
+      { id: 'connecting', name: 'Connecting', url, enabled: 1, createdAt: '2026-12-01 11:00:00' },
+      { id: 'connected', name: 'Connected', url, enabled: 1, createdAt: '2026-12-01 12:00:00' },
+    ])
+    const selection = memoryProviderForUrl(url)
+    const connecting = [{ id: 'connecting', url }]
+    expect(await getSelectedMemoryConnectionId(db, selection, [], connecting)).toBe('connecting')
+    expect(await getSelectedMemoryConnectionId(db, selection, [{ id: 'connected', url }], connecting)).toBe('connected')
+    expect(await getSelectedMemoryConnectionId(db, selection, [])).toBe('disabled')
   })
 })

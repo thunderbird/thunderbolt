@@ -102,6 +102,15 @@ describe('memory document', () => {
     await saveMemoryDocument(database.db, 'Enabled note.', { ...options, expectedContent: 'Manual note.' })
   })
 
+  it('rejects a replacement whose escaped text would be truncated in the prompt', async () => {
+    const before = 'Existing note.'
+    await saveMemoryDocument(database.db, before, { expectedContent: '' })
+    await expect(
+      saveMemoryDocument(database.db, '<'.repeat(maxMemoryBytes), { expectedContent: before }),
+    ).rejects.toBeInstanceOf(MemoryValidationError)
+    expect(await getMemoryDocument(database.db)).toEqual({ content: before })
+  })
+
   it('rechecks the selected provider after acquiring a delayed write transaction', async () => {
     await database.db.insert(chatThreadsTable).values({ id: 'public', isEncrypted: 0 })
     await updateSettings(database.db, { memory_enabled: true })

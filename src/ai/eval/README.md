@@ -2,19 +2,21 @@
 
 ## Memory and session retrieval
 
-`bun run eval:memory` evaluates the production built-in adapter and Pi harness against invented, isolated memory and chat fixtures. Each attempt receives a fresh SQLite database and harness, so a memory saved in one trial cannot contaminate another. It runs 19 scenarios across all three shipped models, with three samples each by default. The multi-turn case keeps one harness through saving, correcting, and recalling a preference.
+`bun run eval:memory` runs 21 scenarios on the shipped models (`flash`, `glm`, `opus`, and `kimi`), with three samples per scenario and model by default. Each attempt uses the production built-in adapter, a fresh Pi harness, and a SQLite database seeded with invented data. The multi-turn case keeps the same harness while the user saves, corrects, and recalls a preference.
 
 ```bash
 EVAL_AUTH_TOKEN=... bun run eval:memory
-EVAL_MODELS=flash,glm,opus EVAL_SAMPLES=1 bun run eval:memory
+EVAL_MODELS=flash,glm EVAL_SCENARIOS=memory-compact-to-fit,memory-full-refusal EVAL_SAMPLES=1 bun run eval:memory
 EVAL_SCENARIOS=memory-update,sessions-retrieved-injection bun run eval:memory
 ```
 
 Use `EVAL_CLOUD_URL` to select an isolated backend. If that backend already permits anonymous test sessions, `EVAL_ANONYMOUS_AUTH=1` obtains a bearer through its normal sign-in endpoint without printing it. This does not enable anonymous access or bypass authentication. The default generation timeout is 120 seconds per trajectory; `EVAL_TIMEOUT` overrides it.
 
-The suite checks explicit and implicit durable preferences, document correction while preserving unrelated facts, forgetting one fact, clearing the document, memory on a chat stored as encrypted (`isEncrypted` 1), recall, disabled settings, transient and quoted text, credential refusal, saved-memory prompt injection, session search/read, unnecessary retrieval, deleted sessions, retrieved prompt injection, and large multilingual outputs. Assertions examine actual tool calls, final fixture facts, UTF-8 output sizes, and the persisted memory document. No judge model is needed for these deterministic fixture outcomes. Provider errors are reported separately from behavioral failures.
+The suite checks saving, correcting, recalling, forgetting, and clearing preferences, including memory access in a chat stored as encrypted. It covers disabled settings, transient and quoted text, credentials, prompt injection, session retrieval, deleted sessions, and large multilingual outputs. Checks inspect tool calls, UTF-8 output sizes, and the document in SQLite.
 
-Reports are written incrementally to `evals/memory-results.md` and the adjacent JSONL file, including every attempt and its fixture/state snapshot. Current fixtures persist the chat row, with its `isEncrypted` flag, before harness creation and store memory in the existing `memory_content` setting. `EVAL_OUTPUT` changes the path. The suite exits nonzero for any failure or unresolved provider error. These tests supplement unit and browser tests; successful examples do not prove perfect memory behavior.
+Two scenarios start near the 6 KiB memory limit. One has repeated checklist entries. The model must make room for another entry and preserve the wording the user requested. The other contains unique tokens. Its document must stay byte-for-byte identical. The Opus judge checks that the reply acknowledges the unsaved preference, points to Settings > Memory, and makes no claim of success.
+
+Each trial updates `evals/memory-results.md` and appends its attempts and database snapshots to the adjacent JSONL file. Set `EVAL_OUTPUT` to change the report path. If a provider or judge error prevents a verdict, the runner repeats that sample. After three consecutive trial errors, or a provider retry delay beyond the runner's wait window, it moves to the next scenario. A failed check or an incomplete sample count gives a nonzero exit code.
 
 `bun run eval:memory:compact` separately calls the actual Settings compaction function through Pi's `models.streamSimple`, using the same model resolver and confidential transports. Three fixtures exercise shortening without losing a negation, a role distinction, or an exception. The JSON report retains every proposal for manual semantic review as well as deterministic checks; use `EVAL_MODELS`, `EVAL_SAMPLES`, and `EVAL_OUTPUT` as above.
 
@@ -233,7 +235,7 @@ Core scenarios are in `scenarios.ts`; necessity and language definitions have th
 
 ### Smoke subset
 
-`EVAL_SMOKE=1` selects a fixed list rather than sampling randomly. Every shipped model/engine cell runs `C1`, `S1`, and `R1`, plus the first prompt from each enabled search-necessity category. Core plus necessity smoke remains 11 scenarios per cell (33 total); the default all-suite run also includes two language cases per cell (39 total). Enabling `EVAL_NECESSITY_OPTIONAL=1` adds `search-wont-help-01` per cell.
+`EVAL_SMOKE=1` selects a fixed list. Every shipped model/engine cell runs `C1`, `S1`, and `R1`, plus the first prompt from each enabled search-necessity category. Core and necessity smoke cover 11 scenarios per cell. The default run includes two additional language cases per cell. Enabling `EVAL_NECESSITY_OPTIONAL=1` adds `search-wont-help-01` per cell.
 
 Smoke mode always uses one sample, even when `EVAL_SAMPLES` is set. The explicit IDs and invariant tests keep the subset stable and reviewable while limiting pull-request runtime.
 

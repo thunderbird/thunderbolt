@@ -69,9 +69,20 @@ const unavailable = () =>
 const timestampForId = (id: string): string | undefined =>
   isUuid(id) && uuidVersion(id) === 7 ? uuidv7ToDate(id).toISOString() : undefined
 
-/** Re-read consent so disabling the setting also revokes already-created tool closures. */
-const historyEnabled = async (db: AnyDrizzleDatabase): Promise<boolean> =>
-  (await getSettings(db, { session_history_enabled: false })).sessionHistoryEnabled
+const historyRefused = JSON.stringify({ error: 'Session history is disabled in Settings or this chat was deleted.' })
+
+/** Re-read consent and the asking chat, so disabling the setting or deleting the chat revokes existing tools. */
+const canReadHistory = async ({ db, currentThreadId }: SessionHistoryContext): Promise<boolean> => {
+  if (!(await getSettings(db, { session_history_enabled: false })).sessionHistoryEnabled) {
+    return false
+  }
+  const thread = await db
+    .select({ id: chatThreadsTable.id })
+    .from(chatThreadsTable)
+    .where(and(eq(chatThreadsTable.id, currentThreadId), isNull(chatThreadsTable.deletedAt)))
+    .get()
+  return !!thread
+}
 
 /** Search the local FTS index, joining live records so deleted chats and messages stay hidden. */
 export const searchSessions = async (
@@ -248,14 +259,14 @@ export const createSessionHistoryTools = (context: SessionHistoryContext) => {
   const execute = async (maximum: number, run: (bytes: number) => Promise<string>, signal?: AbortSignal) => {
     identity.throwIfAborted()
     signal?.throwIfAborted()
-    if (!(await historyEnabled(context.db))) {
-      return JSON.stringify({ error: 'Session history is disabled in Settings.' })
+    if (!(await canReadHistory(context))) {
+      return historyRefused
     }
     identity.throwIfAborted()
     return withinBudget(maximum, async (bytes) => {
       const result = await run(bytes)
-      if (!(await historyEnabled(context.db))) {
-        return JSON.stringify({ error: 'Session history is disabled in Settings.' })
+      if (!(await canReadHistory(context))) {
+        return historyRefused
       }
       identity.throwIfAborted()
       signal?.throwIfAborted()

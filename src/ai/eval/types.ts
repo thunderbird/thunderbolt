@@ -191,7 +191,7 @@ export type EvalAttempt = {
   error?: string
   errorStack?: string
   unclassified?: boolean
-  /** Backoff after this failed generation attempt, before its one permitted retry. */
+  /** Time spent waiting before a generation retry or a replacement memory trial. */
   retryWaitMs?: number
   retryDecision?: 'waited' | 'not_retried_delay_over_window'
   generationDurationMs: number

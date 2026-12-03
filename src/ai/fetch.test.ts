@@ -8,6 +8,9 @@ import { updateSettings } from '@/dal/settings'
 import { memoryProviderForUrl } from '@/memory/selection'
 import { saveMemoryDocument } from '@/dal/memories'
 import { memoryMcpProviders } from '@/memory/providers'
+import { memoryRewriteRefusal, memorySaveRefusal } from '@/memory/instructions'
+import { maxMemoryBytes } from '@/memory/limits'
+import { getMemoryRevision } from '@/memory/revision'
 import { chatThreadsTable, mcpServersTable, projectsTable } from '@/db/tables'
 import { sessionHistoryLimits } from '@/session-history/limits'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
@@ -1374,6 +1377,64 @@ describe('prepareAiRequestConfig — web search availability', () => {
     expect(disabled.volatileSystemPrompt).not.toContain('Prefers detailed answers.')
   })
 
+  it('includes saved memory without asking a model without tools to read or save it', async () => {
+    await updateModel(getDb(), modelId, { toolUsage: 0 })
+    await updateSettings(getDb(), { memory_enabled: true })
+    await getDb().insert(chatThreadsTable).values({ id: 'current' })
+    const content = 'Prefers examples in Rust.'
+    await saveMemoryDocument(getDb(), content, { expectedContent: '' })
+    const config = await prepareAiRequestConfig({ modelId, httpClient, chatThreadId: 'current' })
+    expect(config.toolset).toEqual({})
+    expect(config.volatileSystemPrompt).toContain(content)
+    expect(config.stableSystemPrompt + config.volatileSystemPrompt).not.toMatch(/read_memory|save_memory/)
+  })
+
+  it.each([
+    { limit: 'raw', content: 'x'.repeat(maxMemoryBytes + 1) },
+    { limit: 'escaped', content: '<'.repeat(maxMemoryBytes) },
+  ])('sends the full save refusal back to the streaming model at the $limit limit', async ({ content }) => {
+    await updateModel(getDb(), modelId, { provider: 'custom', url: 'https://model.test/v1' })
+    await updateSettings(getDb(), { memory_enabled: true })
+    await getDb().insert(chatThreadsTable).values({ id: 'current' })
+    const before = 'Prefers jasmine tea.'
+    await saveMemoryDocument(getDb(), before, { expectedContent: '' })
+    const expectedRevision = await getMemoryRevision(before)
+    const toolCall = (id: string, replacement: string) => ({
+      index: 0,
+      id,
+      type: 'function',
+      function: { name: 'save_memory', arguments: JSON.stringify({ content: replacement, expectedRevision }) },
+    })
+    const calls = [toolCall('save', content), toolCall('retry', 'Likes coffee.')]
+    const requests: { messages: { role: string; content: string; tool_call_id?: string }[] }[] = []
+    const transport = async (_input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push(JSON.parse(String(init?.body)))
+      const call = calls[requests.length - 1]
+      const delta = call ? { tool_calls: [call] } : { content: 'Memory was not changed.' }
+      const chunk = { choices: [{ index: 0, delta, finish_reason: call ? 'tool_calls' : 'stop' }] }
+      return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+        headers: { 'content-type': 'text/event-stream' },
+      })
+    }
+    const response = await aiFetchStreamingResponse({
+      init: {
+        method: 'POST',
+        body: JSON.stringify({
+          id: 'current',
+          messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'Remember my preference.' }] }],
+        }),
+      },
+      modelId,
+      httpClient,
+      getProxyFetch: () => Object.assign(transport, { preconnect: () => Promise.resolve(false) }),
+    })
+    const finished = response.text()
+    await getClock().runAllAsync()
+    await finished
+    expect(requests[1]?.messages).toContainEqual({ role: 'tool', tool_call_id: 'save', content: memorySaveRefusal })
+    expect(requests[2]?.messages).toContainEqual({ role: 'tool', tool_call_id: 'retry', content: memoryRewriteRefusal })
+  })
+
   it.each(memoryMcpProviders)('exposes only the selected $name connection, never both stores', async (selected) => {
     await getDb().insert(chatThreadsTable).values({ id: 'current', isEncrypted: 0 })
     await updateSettings(getDb(), { memory_enabled: true })
@@ -1438,6 +1499,9 @@ describe('prepareAiRequestConfig — web search availability', () => {
     expect(Object.keys((await prepare([newer, older])).mcpToolsMetadata ?? {})).toEqual(['older_recall'])
     // The older connection has no live client on this device, so the connected one serves the address.
     expect(Object.keys((await prepare([newer])).mcpToolsMetadata ?? {})).toEqual(['newer_recall'])
+    // A newer connection that is still connecting serves the address instead of the idle older row.
+    const connecting = { ...newer, client: null, connecting: Promise.resolve(newer.client) }
+    expect(Object.keys((await prepare([connecting])).mcpToolsMetadata ?? {})).toEqual(['newer_recall'])
   })
 
   it('picks the connection by the address its client dials, not by its edited row URL', async () => {
@@ -1595,6 +1659,7 @@ describe('prepareAiRequestConfig — web search availability', () => {
 
   it('recreates the shared history budget on each send and removes tools when disabled', async () => {
     await updateSettings(getDb(), { session_history_enabled: true })
+    await getDb().insert(chatThreadsTable).values({ id: 'current' })
     const first = await prepareAiRequestConfig({ modelId, httpClient, chatThreadId: 'current' })
     const options = { toolCallId: 'test', messages: [] }
     const read = () => first.toolset.read_session.execute!({ session_id: 'missing' }, options)

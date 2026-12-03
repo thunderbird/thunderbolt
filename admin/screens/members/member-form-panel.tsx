@@ -14,6 +14,7 @@ import { Switch } from '@/components/ui/switch'
 import type { AdminMember } from '@shared/admin-api'
 import { InlineError } from '../../components/inline-error'
 import { MembershipMultiSelect } from '../../components/membership-multi-select'
+import { RemoveMembershipDialog } from '../../components/remove-membership-dialog'
 import { useMemberFormState } from './use-member-form-state'
 import { FormField, FormGroup, FormLabel } from '../../components/form-field'
 
@@ -77,6 +78,7 @@ export const MemberFormPanel = ({ member, selfId, onCancel, onDirtyChange, onSav
               items={form.groupOptions}
               selectedIds={form.draft.groupIds}
               onChange={form.setGroupIds}
+              onRemove={form.removeGroup}
               placeholder={t`Choose groups`}
               searchPlaceholder={t`Search groups`}
               emptyMessage={t`No groups.`}
@@ -100,6 +102,11 @@ export const MemberFormPanel = ({ member, selfId, onCancel, onDirtyChange, onSav
           isPending={form.save.isPending}
           onCancel={() => setConfirmingSelfDemotion(false)}
           onConfirm={save}
+        />
+        <RemoveMembershipDialog
+          removal={form.pendingRemoval}
+          onCancel={form.cancelRemoval}
+          onConfirm={form.confirmRemoval}
         />
       </form>
     </DetailPanel>

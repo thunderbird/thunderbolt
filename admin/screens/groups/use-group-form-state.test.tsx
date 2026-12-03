@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, mock, spyOn } from 'bun:test
 import { adminQueryKeys } from '../../api/query-keys'
 import { createAdminTestHarness, flush, type FakeReply, type FakeRequest } from '../../test-utils'
 import { useMembersPageState } from '../members/use-members-page-state'
-import { groupBackend } from './group-fixtures'
+import { ada, groupBackend } from './group-fixtures'
 import { useGroupFormState } from './use-group-form-state'
 import { useGroupPanelState } from './use-group-panel-state'
 
@@ -75,6 +75,7 @@ describe('useGroupFormState', () => {
     act(() => result.current.setDescription('On call'))
     act(() => result.current.addMembers([{ userId: 'user-2', label: 'Bob' }]))
     act(() => result.current.removeMember('user-1'))
+    act(() => result.current.confirmRemoval())
     await flush()
     expect(changes(harness.requests)).toEqual([])
 
@@ -87,6 +88,63 @@ describe('useGroupFormState', () => {
       { method: 'DELETE', path: 'admin/groups/g1/members/user-1' },
     ])
     expect(onSaved).toHaveBeenCalledWith('g1')
+  })
+
+  it('asks before taking a current member off, and leaves them on when the admin cancels', async () => {
+    const { result } = renderForm(groupBackend())
+    await flush()
+
+    act(() => result.current.removeMember('user-1'))
+    expect(result.current.pendingRemoval).toEqual({ person: 'Ada Lovelace', group: 'Ops' })
+    expect(result.current.draft.removed).toEqual([])
+
+    act(() => result.current.cancelRemoval())
+    expect(result.current.pendingRemoval).toBeNull()
+    expect(result.current.draft.removed).toEqual([])
+    expect(result.current.canSave).toBe(false)
+
+    act(() => result.current.removeMember('user-1'))
+    act(() => result.current.confirmRemoval())
+    expect(result.current.pendingRemoval).toBeNull()
+    expect(result.current.draft.removed).toEqual(['user-1'])
+    expect(result.current.canSave).toBe(true)
+  })
+
+  it('takes someone picked in this edit off at once, without asking', async () => {
+    const { result } = renderForm(groupBackend())
+    await flush()
+
+    act(() => result.current.addMembers([{ userId: 'user-2', label: 'Bob' }]))
+    act(() => result.current.removeMember('user-2'))
+
+    expect(result.current.pendingRemoval).toBeNull()
+    expect(result.current.draft.added).toEqual([])
+  })
+
+  it('lists someone picked in this edit once a refetch shows them in the group, and asks before taking them off', async () => {
+    const respond = groupBackend()
+    let bobInGroup = false
+    const { harness, result } = renderForm((request) =>
+      bobInGroup && request.method === 'GET' && request.path === 'admin/groups/g1/members'
+        ? {
+            body: {
+              items: [ada, { ...ada, userId: 'user-2', email: 'bob@example.com', name: 'Bob' }],
+              nextCursor: null,
+            },
+          }
+        : respond(request),
+    )
+    await flush()
+
+    act(() => result.current.addMembers([{ userId: 'user-2', label: 'Bob' }]))
+    bobInGroup = true
+    await act(() => harness.queryClient.invalidateQueries())
+    await flush()
+
+    expect(result.current.picked).toEqual([])
+    expect(result.current.canSave).toBe(false)
+    act(() => result.current.removeMember('user-2'))
+    expect(result.current.pendingRemoval).toEqual({ person: 'Bob', group: 'Ops' })
   })
 
   it('creates a group with its members', async () => {

@@ -23,6 +23,11 @@ type MembershipMultiSelectProps = {
   searchPlaceholder: string
   emptyMessage: string
   removeLabel: (label: string) => string
+  /**
+   * Takes an item off, from its chip's X or by unchecking it; without it, both deselect at once.
+   * Returning true means the removal waits for a confirm, so the picker closes to let it take focus.
+   */
+  onRemove?: (id: string) => boolean
   /** Search on the server instead of filtering `items` here. Called with each new query. */
   onSearch?: (query: string) => void
 }
@@ -40,6 +45,7 @@ export const MembershipMultiSelect = ({
   searchPlaceholder,
   emptyMessage,
   removeLabel,
+  onRemove,
   onSearch,
 }: MembershipMultiSelectProps) => {
   const [open, setOpen] = useState(false)
@@ -59,8 +65,18 @@ export const MembershipMultiSelect = ({
     setQuery(value)
     onSearch?.(value)
   }
+  const remove = (itemId: string) => {
+    if (!onRemove) {
+      onChange(selectedIds.filter((value) => value !== itemId))
+      return
+    }
+    if (onRemove(itemId)) {
+      setOpen(false)
+      search('')
+    }
+  }
   const toggle = (itemId: string) =>
-    onChange(selectedIds.includes(itemId) ? selectedIds.filter((value) => value !== itemId) : [...selectedIds, itemId])
+    selectedIds.includes(itemId) ? remove(itemId) : onChange([...selectedIds, itemId])
 
   return (
     <div className="flex flex-col gap-2">
@@ -128,7 +144,7 @@ export const MembershipMultiSelect = ({
               variant="secondary"
               size="xs"
               aria-label={removeLabel(item.label)}
-              onClick={() => toggle(item.id)}
+              onClick={() => remove(item.id)}
               className="max-w-full"
             >
               <span className="truncate">{item.label}</span>

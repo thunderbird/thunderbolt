@@ -13,6 +13,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { InlineError } from '../../components/inline-error'
 import { ListSkeleton } from '../../components/list-skeleton'
 import { LoadMoreFooter } from '../../components/load-more-footer'
+import { RemoveMembershipDialog } from '../../components/remove-membership-dialog'
 import { Combobox } from '@/components/ui/combobox'
 import { GroupMemberList } from './group-member-list'
 import { useGroupFormState, type DraftMember, type GroupFormState } from './use-group-form-state'
@@ -146,12 +147,17 @@ const GroupMembersField = ({ panel, form }: { panel: GroupPanelState; form: Grou
         <InlineError error={members.error} />
         {members.isLoading && <ListSkeleton rows={2} variant="flat" />}
         <GroupMemberList
-          members={[...form.draft.added, ...kept]}
+          members={[...form.picked, ...kept]}
           onRemove={form.removeMember}
           disabled={form.save.isPending}
         />
         <LoadMoreFooter hasMore={members.hasMore} isLoading={members.isLoadingMore} onLoadMore={members.loadMore} />
       </div>
+      <RemoveMembershipDialog
+        removal={form.pendingRemoval}
+        onCancel={form.cancelRemoval}
+        onConfirm={form.confirmRemoval}
+      />
     </FormGroup>
   )
 }

@@ -15,11 +15,20 @@ type MemberDraft = { name: string; isAdmin: boolean; groupIds: string[] }
 /** Which fields the admin has edited. For the groups, the ids they started editing from. */
 type Touched = { name: boolean; isAdmin: boolean; groupIds: string[] | null }
 
-type MemberFormFields = { draft: MemberDraft; touched: Touched }
+type MemberFormFields = {
+  draft: MemberDraft
+  touched: Touched
+  /** A group the member was in when the edit started, whose removal waits for a confirm. */
+  pendingRemoval: string | null
+}
 
 type MemberFormAction =
   | { type: 'follow'; saved: Partial<MemberDraft> }
   | { type: 'edit'; draft: Partial<MemberDraft>; touched: Partial<Touched> }
+  | { type: 'removalRequested'; groupId: string }
+  | { type: 'removalCancelled' }
+  /** `baseline` is the groups the edit started from, kept as touched like any group edit. */
+  | { type: 'removalConfirmed'; baseline: string[] }
 
 /** The form's fields: an admin's edit marks the field touched, so it stops following the saved value. */
 const memberFormReducer = (state: MemberFormFields, action: MemberFormAction): MemberFormFields => {
@@ -27,7 +36,17 @@ const memberFormReducer = (state: MemberFormFields, action: MemberFormAction): M
     case 'follow':
       return { ...state, draft: { ...state.draft, ...action.saved } }
     case 'edit':
-      return { draft: { ...state.draft, ...action.draft }, touched: { ...state.touched, ...action.touched } }
+      return { ...state, draft: { ...state.draft, ...action.draft }, touched: { ...state.touched, ...action.touched } }
+    case 'removalRequested':
+      return { ...state, pendingRemoval: action.groupId }
+    case 'removalCancelled':
+      return { ...state, pendingRemoval: null }
+    case 'removalConfirmed':
+      return {
+        draft: { ...state.draft, groupIds: state.draft.groupIds.filter((id) => id !== state.pendingRemoval) },
+        touched: { ...state.touched, groupIds: action.baseline },
+        pendingRemoval: null,
+      }
   }
 }
 
@@ -57,6 +76,7 @@ export const useMemberFormState = (
   const [state, dispatch] = useReducer(memberFormReducer, undefined, () => ({
     draft: saved,
     touched: { name: false, isAdmin: false, groupIds: null },
+    pendingRemoval: null,
   }))
   const { draft, touched } = state
   const followed = {
@@ -83,7 +103,7 @@ export const useMemberFormState = (
   const nameChanged = name !== saved.name
   const grantsAdmin = draft.isAdmin && !saved.isAdmin
   const revokesAdmin = saved.isAdmin && !draft.isAdmin
-  /** The groups the edit started from. */
+  /** The groups the edit started from: a removal from one of these asks first. */
   const baseline = touched.groupIds ?? saved.groupIds
   const groupChanges = (groupIds: string[], base: string[]) => ({
     joined: groupIds.filter((id) => !base.includes(id) && !saved.groupIds.includes(id)),
@@ -91,6 +111,11 @@ export const useMemberFormState = (
   })
   const { joined: joinedGroupIds, left: leftGroupIds } = groupChanges(draft.groupIds, baseline)
   const isDirty = nameChanged || grantsAdmin || revokesAdmin || joinedGroupIds.length > 0 || leftGroupIds.length > 0
+
+  // A refetch that took the member out of the group leaves nothing to confirm.
+  if (state.pendingRemoval && !draft.groupIds.includes(state.pendingRemoval)) {
+    dispatch({ type: 'removalCancelled' })
+  }
 
   const apply = (action: MemberFormAction) => {
     const { draft: merged, touched: mergedTouched } = memberFormReducer(state, action)
@@ -149,6 +174,7 @@ export const useMemberFormState = (
     ...member.groups,
     ...(groups.data ?? []).filter((group) => !member.groups.some((own) => own.id === group.id)),
   ].map((group) => ({ id: group.id, label: group.name }))
+  const pendingGroup = groupOptions.find((group) => group.id === state.pendingRemoval)
   return {
     draft,
     isNameIdpManaged: isNameIdpManaged(member),
@@ -162,6 +188,23 @@ export const useMemberFormState = (
     setName: (value: string) => update({ name: value }, { name: true }),
     setIsAdmin: (value: boolean) => update({ isAdmin: value }, { isAdmin: true }),
     setGroupIds,
+    /**
+     * Take a group picked in this edit off at once, and say false. A group the member was in when the
+     * edit started only comes off once the admin confirms it; that says true. Either way the change
+     * applies on Save.
+     */
+    removeGroup: (groupId: string): boolean => {
+      if (baseline.includes(groupId)) {
+        dispatch({ type: 'removalRequested', groupId })
+        return true
+      }
+      setGroupIds(draft.groupIds.filter((id) => id !== groupId))
+      return false
+    },
+    /** The removal waiting for a confirm: who leaves which group. */
+    pendingRemoval: pendingGroup ? { person: member.name || member.email, group: pendingGroup.label } : null,
+    confirmRemoval: () => apply({ type: 'removalConfirmed', baseline }),
+    cancelRemoval: () => dispatch({ type: 'removalCancelled' }),
   }
 }
 

@@ -384,6 +384,38 @@ describe('MemberPanel', () => {
       ])
     })
 
+    it('asks before removing the member from a group, then removes them on Save', async () => {
+      const harness = createAdminTestHarness(backend(makeMember({ groups: [{ id: 'g1', name: 'Ops' }] })))
+      renderPanel(harness, { isEditing: true })
+      await flush()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Remove from Ops' }))
+      const confirm = screen.getByRole('alertdialog', { name: 'Remove Ada Lovelace from Ops?' })
+      fireEvent.click(within(confirm).getByRole('button', { name: 'Remove' }))
+      await flush()
+      expect(screen.queryByRole('button', { name: 'Remove from Ops' })).toBeNull()
+      expect(changes(harness)).toEqual([])
+      await save()
+
+      expect(changes(harness)).toMatchObject([{ method: 'DELETE', path: 'admin/groups/g1/members/user-1' }])
+    })
+
+    it('asks before unchecking a group the member is in, closing the picker first', async () => {
+      const harness = createAdminTestHarness(backend(makeMember({ groups: [{ id: 'g1', name: 'Ops' }] })))
+      renderPanel(harness, { isEditing: true })
+      await flush()
+
+      fireEvent.click(screen.getByRole('button', { name: '1 selected' }))
+      fireEvent.click(within(await screen.findByRole('dialog', { name: 'Choose groups' })).getAllByRole('checkbox')[0])
+      await flush()
+
+      expect(screen.queryByRole('dialog', { name: 'Choose groups' })).toBeNull()
+      const confirm = screen.getByRole('alertdialog', { name: 'Remove Ada Lovelace from Ops?' })
+      fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }))
+      await flush()
+      expect(screen.getByRole('button', { name: 'Remove from Ops' })).toBeInTheDocument()
+    })
+
     it('loads every page of groups into the picker', async () => {
       const respond = backend(makeMember())
       const harness = createAdminTestHarness((request) => {

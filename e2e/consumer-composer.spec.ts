@@ -147,16 +147,13 @@ for (const { width, desktopSizing } of [
       if (width < 768 && !desktopSizing) {
         expect(contextBounds.width).toBe(contextBounds.height)
       }
-      const percentage = context.locator('span')
-      const percentageBounds = await percentage.boundingBox()
-      expect(percentageBounds).not.toBeNull()
+      // The ring carries the usage on its own; no percentage text sits beside it.
+      await expect(context.locator('svg')).toBeVisible()
+      await expect(context).not.toContainText('%')
       if (width < 768 && !desktopSizing) {
-        expect(percentageBounds!.width).toBeLessThanOrEqual(1)
         await context.click()
         await expect(page.getByRole('dialog', { name: 'Context usage' }).getByText(/Context Window/)).toBeVisible()
         await page.keyboard.press('Escape')
-      } else {
-        expect(percentageBounds!.width).toBeGreaterThan(1)
       }
 
       // Supply connection snapshots directly: this regression concerns layout,

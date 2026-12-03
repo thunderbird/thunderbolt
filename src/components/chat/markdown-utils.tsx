@@ -73,7 +73,7 @@ const citationPlaceholderRegex = /\{\{CITE:(\d+)\}\}/
  * Processes text content to convert <br> tags into actual React <br /> elements.
  * Models use <br> for line breaks in table cells and lists where Markdown doesn't support native breaks.
  */
-const processTextContent = (children: ReactNode): ReactNode => {
+export const processTextContent = (children: ReactNode): ReactNode => {
   if (typeof children === 'string') {
     const parts = children.split(brSplitRegex)
     if (parts.length === 1) {

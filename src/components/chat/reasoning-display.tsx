@@ -73,7 +73,7 @@ export const ReasoningDisplay = ({ text, isStreaming }: ReasoningDisplayProps) =
 
   // Follow the bottom of the text so it is obvious the model is still going once it
   // outgrows the viewport. Instant while streaming; smooth easing on every token would lag.
-  const { scrollContainerRef, scrollTargetRef, resetUserScroll } = useAutoScroll({
+  const { scrollContainerRef, scrollTargetRef, scrollHandlers, resetUserScroll } = useAutoScroll({
     dependencies: [displayedText.length],
     isStreaming,
     rootMargin: '0px',
@@ -98,7 +98,7 @@ export const ReasoningDisplay = ({ text, isStreaming }: ReasoningDisplayProps) =
             transition={{ duration: 0.2 }}
             className="relative ml-4 border-l-2 border-border/70 text-muted-foreground leading-relaxed text-[length:var(--font-size-chat)]"
           >
-            <div className="max-h-[200px] hide-scrollbar py-2 pl-3 pr-4" ref={scrollContainerRef}>
+            <div className="max-h-[200px] hide-scrollbar py-2 pl-3 pr-4" ref={scrollContainerRef} {...scrollHandlers}>
               {displayedText}
               <div ref={scrollTargetRef} />
             </div>

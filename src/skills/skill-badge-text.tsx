@@ -5,7 +5,7 @@
 import { Children, Fragment, createContext, memo, useContext, useMemo, type ReactNode } from 'react'
 import type { Components } from 'react-markdown'
 
-import { markdownComponents } from '@/components/chat/markdown-utils'
+import { markdownComponents, processTextContent } from '@/components/chat/markdown-utils'
 import { MemoizedMarkdown } from '@/components/chat/memoized-markdown'
 import { skillDisplayName } from './display'
 import { skillTokenRegex } from './parse-skill-tokens'
@@ -29,7 +29,8 @@ export const SkillBadge = ({ label }: { label: string }) => (
 
 /**
  * Replace `/slug` tokens that name a known skill with a {@link SkillBadge}, leaving every other
- * string and element child as it was. Tokens follow the same grammar the composer sends: preceded
+ * string and element child as it was apart from turning `<br>` into line breaks, as the plain
+ * markdown components do. Tokens follow the same grammar the composer sends: preceded
  * by whitespace or the start of the text, followed by whitespace or its end.
  */
 export const replaceSkillTokens = (children: ReactNode, labels: ReadonlyMap<string, string>): ReactNode => {
@@ -47,26 +48,26 @@ export const replaceSkillTokens = (children: ReactNode, labels: ReadonlyMap<stri
       if (!label) {
         continue
       }
-      pieces.push(child.slice(cursor, match.index), <SkillBadge key={match.index} label={label} />)
+      pieces.push(processTextContent(child.slice(cursor, match.index)), <SkillBadge key={match.index} label={label} />)
       cursor = match.index + match[0].length
     }
     if (cursor === 0) {
       return child
     }
-    pieces.push(child.slice(cursor))
+    pieces.push(processTextContent(child.slice(cursor)))
     return <Fragment>{pieces}</Fragment>
   })
 }
 
 const SkillParagraph = memo(({ children }: { children?: ReactNode }) => {
   const labels = useContext(SkillLabelContext)
-  return <p>{replaceSkillTokens(children, labels)}</p>
+  return <p>{processTextContent(replaceSkillTokens(children, labels))}</p>
 })
 SkillParagraph.displayName = 'SkillParagraph'
 
 const SkillListItem = memo(({ children }: { children?: ReactNode }) => {
   const labels = useContext(SkillLabelContext)
-  return <li>{replaceSkillTokens(children, labels)}</li>
+  return <li>{processTextContent(replaceSkillTokens(children, labels))}</li>
 })
 SkillListItem.displayName = 'SkillListItem'
 

@@ -40,6 +40,11 @@ describe('getSlashState', () => {
     expect(getSlashState('', 0)).toBeNull()
   })
 
+  it('opens a token right after a badge gap, which is not an ordinary space', () => {
+    const value = `${chipMarker}Alpha${skillBadgeGap}/me`
+    expect(getSlashState(value, value.length)).toEqual({ tokenStart: value.length - 3, query: 'me' })
+  })
+
   it('detects a slash token at the start of the input', () => {
     expect(getSlashState('/meet', 5)).toEqual({ tokenStart: 0, query: 'meet' })
   })

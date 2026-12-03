@@ -42,6 +42,14 @@ describe('replaceSkillTokens', () => {
     expect(container.textContent).toBe('/nope and Weather')
   })
 
+  it('keeps turning <br> into line breaks around a badge', () => {
+    const { container } = renderReplaced('/weather first<br>second')
+
+    expect(container.querySelectorAll('[data-slot="skill-badge"]')).toHaveLength(1)
+    expect(container.querySelectorAll('br')).toHaveLength(1)
+    expect(container.textContent).not.toContain('<br>')
+  })
+
   it('returns children untouched when no skills are known', () => {
     expect(replaceSkillTokens('/weather', new Map())).toBe('/weather')
   })

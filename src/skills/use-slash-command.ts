@@ -37,7 +37,7 @@ export type SlashState = { tokenStart: number; query: string }
  * token, and return the token's start offset + the query prefix typed so far.
  *
  * The token begins at the first character after the most recent whitespace
- * (space / tab / newline) before the caret, or at index 0 if none. It must
+ * before the caret, or at index 0 if none. It must
  * start with `/`, `@` or a pending sigil to be considered a trigger token;
  * otherwise we return `null`. Both triggers open the same skill picker; selecting a skill inserts
  * its `/Display Title` token (normalized to the slug at send time), while
@@ -52,8 +52,8 @@ export const getSlashState = (value: string, cursor: number): SlashState | null 
     return null
   }
   const before = value.slice(0, cursor)
-  const lastWs = Math.max(before.lastIndexOf(' '), before.lastIndexOf('\n'), before.lastIndexOf('\t'))
-  const tokenStart = lastWs + 1
+  // Any whitespace ends the previous token, including the wider gap that follows a skill badge.
+  const tokenStart = before.search(/\S*$/)
   const token = value.slice(tokenStart, cursor)
   if (!token.startsWith('/') && !token.startsWith('@') && !isPendingSigil(token[0])) {
     return null

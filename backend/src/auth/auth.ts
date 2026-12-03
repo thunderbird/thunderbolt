@@ -242,6 +242,7 @@ export const createAuth = (
         deviceId: {
           type: 'string',
           required: false,
+          input: false,
         },
       },
     },

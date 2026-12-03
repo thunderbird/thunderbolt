@@ -271,9 +271,9 @@ describe('SSO connections', () => {
     it('offers the only connection whatever the email', async () => {
       await ensureEnvSsoConnection(db, oidcSettings)
 
-      expect(await discoverSsoConnections(db)).toEqual([{ providerId: envSsoProviderId, name: 'SSO' }])
+      expect(await discoverSsoConnections(db)).toEqual([{ providerId: envSsoProviderId, name: 'SSO', vendor: null }])
       expect(await discoverSsoConnections(db, 'anyone@anywhere.test')).toEqual([
-        { providerId: envSsoProviderId, name: 'SSO' },
+        { providerId: envSsoProviderId, name: 'SSO', vendor: null },
       ])
     })
 
@@ -287,12 +287,16 @@ describe('SSO connections', () => {
       await claim('a.test', envSsoConnectionId)
       await claim('b.test', keycloak)
       const all = [
-        { providerId: 'keycloak', name: 'Keycloak' },
-        { providerId: envSsoProviderId, name: 'SSO' },
+        { providerId: 'keycloak', name: 'Keycloak', vendor: null },
+        { providerId: envSsoProviderId, name: 'SSO', vendor: null },
       ]
 
-      expect(await discoverSsoConnections(db, 'Person@A.test')).toEqual([{ providerId: envSsoProviderId, name: 'SSO' }])
-      expect(await discoverSsoConnections(db, 'person@b.test')).toEqual([{ providerId: 'keycloak', name: 'Keycloak' }])
+      expect(await discoverSsoConnections(db, 'Person@A.test')).toEqual([
+        { providerId: envSsoProviderId, name: 'SSO', vendor: null },
+      ])
+      expect(await discoverSsoConnections(db, 'person@b.test')).toEqual([
+        { providerId: 'keycloak', name: 'Keycloak', vendor: null },
+      ])
       expect(await discoverSsoConnections(db, 'contractor@gmail.test')).toEqual(all)
       expect(await discoverSsoConnections(db)).toEqual(all)
     })
@@ -310,7 +314,66 @@ describe('SSO connections', () => {
         .values({ id: crypto.randomUUID(), orgId, name: 'SCIM only', scimConnectionId: 'scim-only' })
 
       expect(await discoverSsoConnections(db, 'person@old.test')).toEqual([
-        { providerId: envSsoProviderId, name: 'SSO' },
+        { providerId: envSsoProviderId, name: 'SSO', vendor: null },
+      ])
+    })
+
+    it("names each connection's vendor from its IdP's URLs, a SAML side's by the IdP rather than our entity id", async () => {
+      await createSsoConnection(db, {
+        name: 'Keycloak',
+        providerId: 'keycloak',
+        protocol: oidcProtocol('https://sso.acme.test/realms/acme'),
+      })
+      await createSsoConnection(db, {
+        name: 'Entra',
+        providerId: 'entra',
+        protocol: {
+          saml: {
+            entityId: 'https://acme.auth0.com/thunderbolt',
+            entryPoint: 'https://login.microsoftonline.com/tenant/saml2',
+            cert: 'cert',
+            idpIssuer: 'https://sts.windows.net/tenant/',
+          },
+        },
+      })
+      // The vendor only on the sign-in URL, behind a URN issuer.
+      await createSsoConnection(db, {
+        name: 'Okta SAML',
+        providerId: 'okta-saml',
+        protocol: {
+          saml: {
+            entityId: 'https://thunderbolt.acme.test/sp',
+            entryPoint: 'https://acme.okta.com/app/thunderbolt/sso/saml',
+            cert: 'cert',
+            idpIssuer: 'urn:acme:idp',
+          },
+        },
+      })
+      // The vendor only on the discovery URL, behind a custom-domain issuer.
+      await createSsoConnection(db, {
+        name: 'Okta OIDC',
+        providerId: 'okta-oidc',
+        protocol: {
+          oidc: {
+            issuer: 'https://login.acme.test',
+            clientId: 'thunderbolt',
+            clientSecret: 'secret',
+            discoveryEndpoint: 'https://acme.okta.com/.well-known/openid-configuration',
+          },
+        },
+      })
+      await createSsoConnection(db, {
+        name: 'Zitadel',
+        providerId: 'zitadel',
+        protocol: oidcProtocol('https://idp.test'),
+      })
+
+      expect(await discoverSsoConnections(db)).toEqual([
+        { providerId: 'entra', name: 'Entra', vendor: 'entra' },
+        { providerId: 'keycloak', name: 'Keycloak', vendor: 'keycloak' },
+        { providerId: 'okta-oidc', name: 'Okta OIDC', vendor: 'okta' },
+        { providerId: 'okta-saml', name: 'Okta SAML', vendor: 'okta' },
+        { providerId: 'zitadel', name: 'Zitadel', vendor: null },
       ])
     })
   })

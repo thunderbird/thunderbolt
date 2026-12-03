@@ -21,6 +21,7 @@ const oidcDetail: AdminConnectionDetail = {
     protocol: 'oidc',
     issuer: 'https://idp.test',
     envOwned: false,
+    vendor: null,
     clientId: 'client',
     discoveryEndpoint: 'https://idp.test/.well-known/openid-configuration',
   },

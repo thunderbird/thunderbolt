@@ -5,6 +5,7 @@
 import type { Auth } from '@/auth/auth'
 import type { db as DbType, QueryableDatabase } from '@/db/client'
 import { identityConnection, type identityConnectionStatuses, orgDomain, ssoProvider } from '@/db/schema'
+import type { IdentityProviderVendor } from '@shared/identity-provider-vendor'
 import { APIError } from 'better-auth'
 import { and, asc, eq, isNotNull, type SQL } from 'drizzle-orm'
 import { getCurrentOrganizationId } from '../current-organization'
@@ -13,6 +14,7 @@ import {
   envSsoConnectionId,
   getSsoLockedFields,
   readSsoSettings,
+  ssoProviderVendor,
   type SsoLockableField,
   type SsoSettings,
 } from '../sso-connections'
@@ -23,7 +25,14 @@ export type ConnectionView = {
   status: (typeof identityConnectionStatuses)[number]
   matchClaim: string
   /** Never the client secret or the certificate: only what names the IdP. */
-  sso: { providerId: string; protocol: 'oidc' | 'saml'; issuer: string; envOwned: boolean } | null
+  sso: {
+    providerId: string
+    protocol: 'oidc' | 'saml'
+    issuer: string
+    envOwned: boolean
+    /** Whose logo the connection shows, from its IdP's URLs. */
+    vendor: IdentityProviderVendor | null
+  } | null
   scim: { scimConnectionId: string } | null
   claimedDomains: string[]
   createdAt: Date
@@ -43,6 +52,7 @@ const selectConnections = async (database: QueryableDatabase, filter?: SQL): Pro
         providerId: ssoProvider.providerId,
         issuer: ssoProvider.issuer,
         oidcConfig: ssoProvider.oidcConfig,
+        samlConfig: ssoProvider.samlConfig,
       })
       .from(identityConnection)
       .leftJoin(ssoProvider, eq(ssoProvider.id, identityConnection.ssoProviderId))
@@ -66,6 +76,7 @@ const selectConnections = async (database: QueryableDatabase, filter?: SQL): Pro
             protocol: row.oidcConfig ? 'oidc' : 'saml',
             issuer: row.issuer,
             envOwned: row.id === envSsoConnectionId,
+            vendor: ssoProviderVendor({ issuer: row.issuer, oidcConfig: row.oidcConfig, samlConfig: row.samlConfig }),
           }
         : null,
     scim: row.scimConnectionId ? { scimConnectionId: row.scimConnectionId } : null,

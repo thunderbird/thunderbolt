@@ -48,7 +48,16 @@ describe('POST /sso/discover', () => {
     const res = await discover(oidcSettings, { email: 'person@entra.test' })
 
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ connections: [{ providerId: 'sso', name: 'SSO' }] })
+    expect(await res.json()).toEqual({ connections: [{ providerId: 'sso', name: 'SSO', vendor: null }] })
+  })
+
+  it("names each connection's identity provider vendor, for its logo", async () => {
+    const entraSettings = { ...oidcSettings, oidcIssuer: 'https://login.microsoftonline.com/tenant/v2.0' }
+    await ensureEnvSsoConnection(db, entraSettings)
+
+    expect(await (await discover(entraSettings, {})).json()).toEqual({
+      connections: [{ providerId: 'sso', name: 'SSO', vendor: 'entra' }],
+    })
   })
 
   it('accepts a request with no email', async () => {

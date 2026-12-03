@@ -14,12 +14,14 @@ import {
   ssoProvider,
 } from '@/db/schema'
 import { normalizeEmail } from '@/lib/email'
+import type { IdentityProviderVendor } from '@shared/identity-provider-vendor'
 import { computeDiscoveryUrl, DiscoveryError, validateDiscoveryUrl } from '@better-auth/sso'
 import { APIError } from 'better-auth'
-import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 import type { AuthAdapter } from './access'
 import { insertAuditEvent } from './audit/write'
 import { getCurrentOrganizationId } from './current-organization'
+import { detectIdentityProvider } from './identity-provider-vendor'
 
 /**
  * The provider built from the `OIDC_*`/`SAML_*` env, and its connection. The id is kept from the
@@ -259,6 +261,8 @@ export const createSsoConnection = async (
   const row = 'oidc' in protocol ? oidcProviderRow(protocol.oidc) : samlProviderRow(protocol.saml)
 
   return database.transaction(async (tx) => {
+    // provider_id has no unique constraint, so serialize creates of the same id.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`sso-provider-id:${providerId}`}))`)
     const taken = await tx.$count(ssoProvider, eq(ssoProvider.providerId, providerId))
     if (taken > 0) {
       throw new APIError('CONFLICT', {
@@ -395,6 +399,21 @@ export const readSsoSettings = (provider: { oidcConfig: string | null; samlConfi
     entryPoint: String(config.entryPoint ?? ''),
     idpIssuer: typeof idpIssuer === 'string' ? idpIssuer : null,
   }
+}
+
+/**
+ * The vendor a provider row signs in through, for its logo: an OIDC side by its issuer or discovery URL,
+ * a SAML side by the IdP's issuer or sign-in URL (the row's own `issuer` names our service provider).
+ */
+export const ssoProviderVendor = (provider: {
+  issuer: string
+  oidcConfig: string | null
+  samlConfig: string | null
+}): IdentityProviderVendor | null => {
+  const settings = readSsoSettings(provider)
+  return settings.protocol === 'oidc'
+    ? (detectIdentityProvider(provider.issuer) ?? detectIdentityProvider(settings.discoveryEndpoint))
+    : (detectIdentityProvider(settings.idpIssuer) ?? detectIdentityProvider(settings.entryPoint))
 }
 
 const isChange = (next: unknown, current: unknown) => next !== undefined && next !== current
@@ -640,7 +659,7 @@ export const findSsoConnection = async (adapter: AuthAdapter, providerId: string
 export const requiresScimRecord = (connection: Pick<SsoConnection, 'scimConnectionId' | 'status'>) =>
   connection.scimConnectionId !== null && connection.status === 'active'
 
-export type SsoConnectionOption = { providerId: string; name: string }
+export type SsoConnectionOption = { providerId: string; name: string; vendor: IdentityProviderVendor | null }
 
 /**
  * The connections the login screen offers. The only connection whatever the email; otherwise the
@@ -653,12 +672,20 @@ export const discoverSsoConnections = async (
 ): Promise<SsoConnectionOption[]> => {
   const orgId = getCurrentOrganizationId()
   const connections = await database
-    .select({ id: identityConnection.id, providerId: ssoProvider.providerId, name: identityConnection.name })
+    .select({
+      id: identityConnection.id,
+      providerId: ssoProvider.providerId,
+      name: identityConnection.name,
+      issuer: ssoProvider.issuer,
+      oidcConfig: ssoProvider.oidcConfig,
+      samlConfig: ssoProvider.samlConfig,
+    })
     .from(identityConnection)
     .innerJoin(ssoProvider, eq(ssoProvider.id, identityConnection.ssoProviderId))
     .where(and(eq(identityConnection.orgId, orgId), ne(identityConnection.status, 'retired')))
     .orderBy(asc(identityConnection.name))
-  const options = (rows: typeof connections) => rows.map(({ providerId, name }) => ({ providerId, name }))
+  const options = (rows: typeof connections) =>
+    rows.map((row) => ({ providerId: row.providerId, name: row.name, vendor: ssoProviderVendor(row) }))
 
   const domain = email?.includes('@') ? normalizeEmail(email).split('@').at(-1) : undefined
   if (connections.length <= 1 || !domain) {

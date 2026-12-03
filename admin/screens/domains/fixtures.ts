@@ -24,7 +24,7 @@ export const makeConnection = (overrides: Partial<AdminConnection> = {}): AdminC
   name: 'Okta',
   status: 'active',
   matchClaim: 'email',
-  sso: { providerId: 'okta', protocol: 'oidc', issuer: 'https://okta.test', envOwned: false },
+  sso: { providerId: 'okta', protocol: 'oidc', issuer: 'https://okta.test', envOwned: false, vendor: null },
   scim: null,
   claimedDomains: [],
   createdAt: '2026-11-17T00:00:00.000Z',

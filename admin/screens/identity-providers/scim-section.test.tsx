@@ -34,6 +34,7 @@ const ssoOnly: AdminConnectionDetail = {
     protocol: 'oidc',
     issuer: 'https://idp.test',
     envOwned: false,
+    vendor: null,
     clientId: 'client',
     discoveryEndpoint: null,
   },
@@ -160,6 +161,7 @@ describe('ScimSection', () => {
 
   it('keeps Retire SCIM out of the tab body', () => {
     renderSection(withScim)
+    expect(screen.getByRole('button', { name: 'Issue a new credential' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Retire SCIM' })).toBeNull()
   })
 

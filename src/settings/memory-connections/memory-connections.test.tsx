@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { cleanup, fireEvent, screen } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, spyOn, test } from 'bun:test'
 import type { ReactNode } from 'react'
 import { CreateItemProvider, useCreateItem } from '@/components/create-item/context'
 import { createMcpServer } from '@/dal'
@@ -14,6 +14,10 @@ import { useMcpSync } from '@/hooks/use-mcp-sync'
 import { bindMcpClientEndpoint, getDialedMcpClients } from '@/lib/mcp-client-identity'
 import { MCPProvider, useMCP, type MCPClient } from '@/lib/mcp-provider'
 import { getSelectedMemoryConnectionId } from '@/memory/access'
+import { i18n } from '@/i18n'
+import * as platform from '@/lib/platform'
+import { useLocalSettingsStore } from '@/stores/local-settings-store'
+import { memoryProvidersUnavailableMessage } from './use-memory-providers-unavailable'
 import { renderWithReactivity, waitForElement } from '@/test-utils/powersync-reactivity-test'
 import { MemoryConnections } from './memory-connections'
 import { HttpClientProvider } from '@/contexts'
@@ -22,7 +26,10 @@ import { createMockHttpClient } from '@/test-utils/http-client'
 beforeAll(setupTestDatabase)
 beforeEach(resetTestDatabase)
 afterAll(teardownTestDatabase)
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  mock.restore()
+})
 
 const noConnection = (): Promise<MCPClient> => new Promise(() => {})
 const wrapperFor =
@@ -172,6 +179,37 @@ test('reports a provider chosen on another device that has no connection here', 
   expect(screen.getByRole('status')).toHaveTextContent(
     'The selected provider is not connected on this device. Add it with + to use memory here.',
   )
+})
+
+test.each([
+  { mode: 'the web app without a server', tauri: false, blocked: true },
+  { mode: 'the desktop app without a server', tauri: true, blocked: false },
+])('provider cards and + are blocked only in $mode while Built-in stays selectable', async ({ tauri, blocked }) => {
+  useLocalSettingsStore.setState({ cloudUrl: '', localMode: true })
+  spyOn(platform, 'isTauri').mockReturnValue(tauri)
+  await createMcpServer(getDb(), { id: 'mem0', name: 'Mem0', url: 'https://mcp.mem0.ai/mcp', type: 'http', enabled: 1 })
+  const select = mock(() => {})
+  renderWithReactivity(
+    <MemoryConnections
+      selectedProvider="mcp:https://mcp.mem0.ai/mcp"
+      onSelect={select}
+      builtinMemory={builtinMemory}
+    />,
+    { tables: ['mcp_servers'], wrapper: Wrapper },
+  )
+  await waitForElement(() => screen.queryByText('Mem0'))
+  const note = screen.queryByText(i18n._(memoryProvidersUnavailableMessage))
+  expect(note !== null).toBe(blocked)
+  const add = screen.getByRole('button', { name: 'Add connection' })
+  expect(add.hasAttribute('disabled')).toBe(blocked)
+  expect(add.getAttribute('aria-describedby')).toBe(note?.id ?? null)
+  expect(screen.getByRole('radiogroup').getAttribute('aria-describedby')).toBe(note?.id ?? null)
+  expect(screen.getByRole('radio', { name: 'Mem0' }).hasAttribute('disabled')).toBe(blocked)
+  expect(screen.getByRole('button', { name: 'Manage Mem0' }).hasAttribute('disabled')).toBe(blocked)
+  // Blocked mode hides the connect prompts, since they point to the disabled + button.
+  expect(screen.queryByText('Connect and enable this provider to use memory.') === null).toBe(blocked)
+  fireEvent.click(screen.getByRole('radio', { name: 'Built-in' }))
+  expect(select).toHaveBeenCalledWith('builtin')
 })
 
 test('shows a connection saved without the trailing slash as the selected provider', async () => {

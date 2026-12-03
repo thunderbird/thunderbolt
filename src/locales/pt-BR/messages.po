@@ -6985,6 +6985,10 @@ msgstr ""
 msgid "To continue, we’ll email you a verification code."
 msgstr "Para continuar, vamos enviar um código de verificação para seu e-mail."
 
+#: src/settings/memory-connections/use-memory-providers-unavailable.ts
+msgid "To use a memory provider in the browser, sign in to a Thunderbolt account or use the desktop or mobile app."
+msgstr ""
+
 #: src/lib/encrypted-sync-support.ts
 msgid "To use encrypted sync, open this app over HTTPS and use an up-to-date browser or operating system."
 msgstr ""

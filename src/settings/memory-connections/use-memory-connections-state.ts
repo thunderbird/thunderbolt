@@ -11,6 +11,7 @@ import { getDialedMcpClients } from '@/lib/mcp-client-identity'
 import { useMCP } from '@/lib/mcp-provider'
 import { getMemoryMcpProvider } from '@/memory/providers'
 import { pickMemoryConnection, sameMemoryAddress, toMemoryConnections } from '@/memory/selection'
+import { useMemoryProvidersUnavailable } from './use-memory-providers-unavailable'
 
 /** Read shared connection records without creating a second MCP sync owner. */
 export const useMemoryConnectionsState = () => {
@@ -18,6 +19,7 @@ export const useMemoryConnectionsState = () => {
   const { openCreateItem } = useCreateItem()
   // Read during render, so a reconnect still in flight shows here only once the provider commits its result.
   const { getEnabledClients } = useMCP()
+  const providersUnavailable = useMemoryProvidersUnavailable()
   const { data: servers = [], isLoading } = useQuery({
     queryKey: ['mcp-servers'],
     query: toCompilableQuery(getRemoteMcpServers(db)),
@@ -46,6 +48,7 @@ export const useMemoryConnectionsState = () => {
   return {
     connections,
     isLoading,
+    providersUnavailable,
     add: () => openCreateItem({ kind: 'connection', memoryOnly: true }),
     manage: (mcpServerId: string) => openCreateItem({ kind: 'connection', mcpServerId }),
   }

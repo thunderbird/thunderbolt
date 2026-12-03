@@ -4,6 +4,7 @@
 
 import type { Locator, Page } from '@playwright/test'
 import { maxMemoryBytes } from '../src/memory/limits'
+import { memoryMcpProviders } from '../src/memory/providers'
 import { expect, test } from './test'
 import { collectPageErrors, loginViaEmailCode } from './helpers'
 import { fakeProviderReply } from './fake-provider'
@@ -537,6 +538,32 @@ test('one memory provider stays selected across reloads while its built-in previ
   await expect(group.getByRole('radio', { checked: true })).toHaveCount(0)
   await expect(group.getByRole('radio')).toHaveCount(2)
   await expect(group.getByRole('radio', { name: 'QA Mem0 duplicate', exact: true })).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('the web app without a server keeps memory providers off and explains why', async ({ page }) => {
+  const errors = collectPageErrors(page)
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'thunderbolt-local-settings',
+      JSON.stringify({ state: { cloudUrl: '', localMode: true, serverHasAuthenticated: false }, version: 0 }),
+    )
+  })
+  const note =
+    'To use a memory provider in the browser, sign in to a Thunderbolt account or use the desktop or mobile app.'
+  await page.goto('/settings/memory')
+  await page.getByRole('switch', { name: 'Saved memories', exact: true }).click()
+  await expect(page.getByText(note, { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Add connection', exact: true })).toBeDisabled()
+  await expect(page.getByRole('radio', { name: 'Built-in', exact: true })).toBeEnabled()
+
+  await page.goto('/settings/connections')
+  await page.getByRole('button', { name: 'New Connection', exact: true }).click()
+  await expect(page.getByText(note, { exact: true })).toBeVisible()
+  for (const { name } of memoryMcpProviders) {
+    await expect(page.getByRole('button', { name: `${name} Memory`, exact: true })).toBeDisabled()
+  }
+  await expect(page.getByRole('button', { name: 'MCP server', exact: true })).toBeEnabled()
   expect(errors).toEqual([])
 })
 

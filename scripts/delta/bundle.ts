@@ -91,7 +91,7 @@ const bundleVerdict = (change: number, growth: number, tolerance: number): Verdi
  * Pair same-named chunks by sorted size, an unmatched chunk pairing with 0 (added or removed), and return
  * the pair that grows most. No other pairing has a smaller largest growth, so that growth is a lower bound.
  */
-const leastGrowingPair = (before: number[], after: number[]) => {
+const largestGrowthPair = (before: number[], after: number[]) => {
   const width = Math.max(before.length, after.length)
   const padded = (sizes: number[]) => [...Array(width - sizes.length).fill(0), ...sizes].sort((a, b) => a - b)
   const [low, high] = [padded(before), padded(after)]
@@ -139,7 +139,7 @@ export const bundleMetrics = (base: Bundle | null, head: Bundle | null, budget: 
     }
     const definition = bundleDefinition(id, label, chunkGrowthBytes, shrinkToleranceBytes)
     const shared = `${before.length} base and ${after.length} head chunks are named ${name} and cannot be told apart`
-    const [low, high] = leastGrowingPair(before, after)
+    const [low, high] = largestGrowthPair(before, after)
     return high - low > chunkGrowthBytes
       ? [
           metricRow(

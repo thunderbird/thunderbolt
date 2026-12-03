@@ -6,7 +6,6 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 const usage = `Usage: node stage-menu.mjs --target <change|flow|whole-app> [--repo DIR] [--base REF] [--files-from FILE] [--no-ci-lookup] [--help]
 Prints the validation stage menu as one JSON document on stdout (diagnostics on stderr).
@@ -40,8 +39,10 @@ const tryRun = (cmd, args, cwd, timeout = 8000, env = process.env) => {
   }
 };
 
-// Hooks off and no optional locks: a menu must never run code or take locks in the user's checkout.
-const git = (args, repo, timeout, env) => tryRun('git', ['--no-optional-locks', '-c', 'core.hooksPath=/dev/null', ...args], repo, timeout, env);
+// A menu must never run code or take locks in the checkout it describes: no hooks, no fsmonitor
+// program, no optional locks, no split index (which would write a shared index into the real .git).
+const gitFlags = ['--no-optional-locks', '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'core.splitIndex=false'];
+const git = (args, repo, timeout, env) => tryRun('git', [...gitFlags, ...args], repo, timeout, env);
 
 const resolveRepo = (repo) => resolve(repo ?? git(['rev-parse', '--show-toplevel'], process.cwd()) ?? process.cwd());
 
@@ -96,10 +97,14 @@ const stageText = {
   crypto: ['Cryptography', 'thunder-red-team', 'Attacks on the end-to-end-encryption claims'],
 };
 
-/** Imports the review orchestrator from the repo; null (with a stderr note) when unavailable. */
-const loadOrchestrator = async (repo) => {
+/**
+ * Imports the review orchestrator that ships beside this skill; null (with a stderr note) when unavailable.
+ * Never from `--repo`: that checkout is the one under validation, and importing its code would run it
+ * before the user has chosen anything.
+ */
+const loadOrchestrator = async () => {
   try {
-    return await import(pathToFileURL(join(repo, '.github/scripts/review-orchestrator.mjs')).href);
+    return await import(new URL('../../../../.github/scripts/review-orchestrator.mjs', import.meta.url).href);
   } catch (error) {
     console.error(`review-orchestrator unavailable (${error.message}); degrading code/crypto rules`);
     return null;
@@ -175,7 +180,7 @@ const main = async () => {
   const diffKnown = changed !== null;
   if (!diffKnown) console.error(base ? 'git could not list the changed files' : 'no merge-base with origin/main or main; pass --base <ref> or --files-from <file>');
   const files = changed ?? [];
-  const orchestrator = args.target === 'change' && diffKnown ? await loadOrchestrator(repo) : null;
+  const orchestrator = args.target === 'change' && diffKnown ? await loadOrchestrator() : null;
   const ci = () => !fromFile && !args.noCi && ciCheckPassedOnHead(repo);
   console.log(JSON.stringify(buildMenu({ target: args.target, repo, base, files, diffKnown, orchestrator, ci }), null, 2));
 };

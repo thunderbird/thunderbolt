@@ -54,6 +54,7 @@ export const parseLcov = (text: string, root: string): LcovReport => {
 
 /** Estimate executable source lines only where Bun never loaded the module and emitted no line map. */
 export const executableLines = async (file: string, text: string) => {
+  // Loaded on demand: the script must run without installed dependencies when no metric needs them.
   const { default: ts } = await import('typescript')
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest)
   const lines = new Set<number>()

@@ -121,7 +121,9 @@ def main():
         repo = Path(temp) / 'repo'
         (repo / '.github/scripts').mkdir(parents=True)
         (repo / 'src/crypto').mkdir(parents=True)
-        (repo / '.github/scripts/review-orchestrator.mjs').write_bytes((ROOT.parents[2] / '.github/scripts/review-orchestrator.mjs').read_bytes())
+        # The checkout under validation must never be executed: its own orchestrator is a trap here.
+        marker = Path(temp) / 'target-code-ran'
+        (repo / '.github/scripts/review-orchestrator.mjs').write_text(f"import {{ writeFileSync }} from 'node:fs';\nwriteFileSync({json.dumps(str(marker))}, 'x');\n")
         git = lambda *args: run(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.test', '-C', str(repo), *args])
         assert git('init', '-q', '-b', 'feature').returncode == 0
         (repo / 'README.md').write_text('base\n')
@@ -131,6 +133,7 @@ def main():
         in_repo = lambda *args: run(['node', str(SCRIPTS/'stage-menu.mjs'), '--target', 'change', '--repo', str(repo), '--no-ci-lookup', *args])
         quoted = json.loads(in_repo('--base', 'HEAD~1').stdout)
         assert 'crypto' in quoted['recommended'] and quoted['changedFiles'] == 1, quoted
+        assert not marker.exists(), 'the menu ran code from the checkout under validation'
         assert in_repo('--base', 'no-such-ref').returncode == 2
         # A file moved off an E2EE path still counts: the old path is what the change touched.
         assert git('mv', 'src/crypto/cl\u00e9.ts', 'README2.md').returncode == 0 and git('commit', '-q', '-m', 'move').returncode == 0

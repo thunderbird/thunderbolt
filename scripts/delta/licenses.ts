@@ -142,6 +142,7 @@ export const measureLicenses = async (root: string, base: string, budget: Licens
   if (locks.length === 0) {
     return licenseMetric([], budget)
   }
+  // Loaded on demand: it needs an installed dependency, and CI runs this without one when no lock changed.
   const data = await import('./license-data')
   const { lockPackages, lockPlatforms } = data
   const packages: PackageLicenses[] = []

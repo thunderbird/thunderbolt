@@ -20,7 +20,7 @@ type ReasoningGroupProps = {
   isStreaming: boolean
   isLastPartInMessage: boolean
   /** The part before this group is message text, which already leaves its own space below it. */
-  followsText?: boolean
+  isAfterText?: boolean
   hasTextPart: boolean
   reasoningTime: Record<string, number>
   reasoningStartTimes?: Record<string, number>
@@ -31,14 +31,14 @@ export const ReasoningGroup = ({
   parts,
   isStreaming,
   isLastPartInMessage,
-  followsText = false,
+  isAfterText = false,
   hasTextPart,
   reasoningTime,
   reasoningStartTimes,
   mcpTools,
 }: ReasoningGroupProps) => {
   const { openObjectSidebar } = useObjectView()
-  const showReasoning = useLocalSettingsStore((s) => s.showReasoning)
+  const thinkingTextEnabled = useLocalSettingsStore((s) => s.thinkingTextEnabled)
 
   const tools = parts.filter((part) => part.type === 'tool').map((part) => part.content) as ToolOrDynamicToolUIPart[]
 
@@ -79,7 +79,7 @@ export const ReasoningGroup = ({
   })
 
   return (
-    <div className={cn('-mb-1', !followsText && 'mt-4')}>
+    <div className={cn('-mb-1', !isAfterText && 'mt-4')}>
       <Expandable
         className="shadow-none tool-invocation-card rounded-xl overflow-hidden transition-colors"
         icon={
@@ -116,7 +116,7 @@ export const ReasoningGroup = ({
           <div ref={scrollTargetRef} />
         </div>
       </Expandable>
-      {!hasTextPart && showReasoning && (
+      {!hasTextPart && thinkingTextEnabled && (
         <ReasoningDisplay
           key={reasoningInstanceKey}
           text={currentReasoningPart?.content.text}

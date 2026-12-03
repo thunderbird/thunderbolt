@@ -144,7 +144,7 @@ export const mountMessageParts = (
             parts={reasoningGroupPart.items}
             isStreaming={isStreaming}
             isLastPartInMessage={isLastPart}
-            followsText={index > 0 && partKind(groupedParts[index - 1]) === 'text'}
+            isAfterText={index > 0 && partKind(groupedParts[index - 1]) === 'text'}
             hasTextPart={hasResponseBody}
             reasoningTime={reasoningTime}
             reasoningStartTimes={reasoningStartTimes}

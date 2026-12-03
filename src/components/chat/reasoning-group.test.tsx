@@ -198,7 +198,7 @@ describe('ReasoningGroup', () => {
   })
 
   describe('spacing above the group', () => {
-    const renderGroup = (followsText?: boolean) => {
+    const renderGroup = (isAfterText?: boolean) => {
       const toolPart = createMockToolPart('search')
       const parts: ReasoningGroupItem[] = [{ type: 'tool', content: toolPart, id: toolPart.toolCallId }]
       const { container } = render(
@@ -206,7 +206,7 @@ describe('ReasoningGroup', () => {
           parts={parts}
           isStreaming={false}
           isLastPartInMessage={false}
-          followsText={followsText}
+          isAfterText={isAfterText}
           hasTextPart={true}
           reasoningTime={testReasoningTime}
         />,

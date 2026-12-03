@@ -546,7 +546,7 @@ describe('useSlashCommand pending sigil', () => {
       expect(hook.result.current.popupOpen).toBe(false)
     })
 
-    it('leaves a chip before the trigger alone', () => {
+    it('keeps a chip before the trigger, widening only its gap', () => {
       const chip = `${chipMarker}Alpha `
       const { hook, press, change, getValue } = setup(chip)
       press('/', chip.length)

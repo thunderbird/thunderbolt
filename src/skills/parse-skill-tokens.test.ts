@@ -289,6 +289,12 @@ describe('normalizeSkillTokensToSlugs', () => {
       '/daily-brief in London',
     )
   })
+
+  it('keeps an en space that does not follow a badge', () => {
+    expect(normalizeSkillTokensToSlugs(`a${skillBadgeGap}b ${chipMarker}Daily Brief${skillBadgeGap}c`, titles)).toBe(
+      `a${skillBadgeGap}b /daily-brief c`,
+    )
+  })
 })
 
 describe('chip marker tokens', () => {

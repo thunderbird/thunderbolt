@@ -18,7 +18,7 @@ const SkillLabelContext = createContext<ReadonlyMap<string, string>>(new Map())
 export const mayContainSkillToken = (text: string): boolean => new RegExp(skillTokenRegex.source).test(text)
 
 /** Inline badge for a skill referenced in a sent message — the read-only twin of the composer's chip. */
-export const SkillBadge = ({ label }: { label: string }) => (
+const SkillBadge = ({ label }: { label: string }) => (
   <span
     data-slot="skill-badge"
     className="mx-0.5 inline-block rounded-md bg-foreground/10 px-1 py-px align-baseline font-medium leading-snug whitespace-nowrap text-foreground/80"

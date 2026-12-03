@@ -301,7 +301,7 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
   const { language, setLanguage, resetLanguage } = useLanguageSetting()
 
   const hapticsEnabled = useLocalSettingsStore((s) => s.hapticsEnabled)
-  const showReasoning = useLocalSettingsStore((s) => s.showReasoning)
+  const thinkingTextEnabled = useLocalSettingsStore((s) => s.thinkingTextEnabled)
   const externalLinkBehavior = useLocalSettingsStore((s) => s.externalLinkBehavior)
   const setLocalSetting = useLocalSettingsStore((s) => s.setLocalSetting)
 
@@ -688,8 +688,8 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
               <ModificationIndicator
                 as="label"
                 className="text-sm font-medium"
-                hasModifications={showReasoning !== initialLocalSettings.showReasoning}
-                onReset={() => setLocalSetting('showReasoning', initialLocalSettings.showReasoning)}
+                hasModifications={thinkingTextEnabled !== initialLocalSettings.thinkingTextEnabled}
+                onReset={() => setLocalSetting('thinkingTextEnabled', initialLocalSettings.thinkingTextEnabled)}
               >
                 <Trans>Show Thinking</Trans>
               </ModificationIndicator>
@@ -698,8 +698,8 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
               </p>
             </div>
             <Switch
-              checked={showReasoning}
-              onCheckedChange={(value) => setLocalSetting('showReasoning', value)}
+              checked={thinkingTextEnabled}
+              onCheckedChange={(value) => setLocalSetting('thinkingTextEnabled', value)}
               aria-label={t`Show Thinking`}
             />
           </div>

@@ -243,7 +243,7 @@ export const commitTypedSkillToken = (
  * titles while the model — and the stored message — only ever sees slugs.
  * Slug tokens and unrecognized text pass through untouched; pending sigils
  * become the typed character, stray chip markers are dropped, and the wider
- * space the composer puts after a badge becomes a normal space.
+ * space the composer puts right after a badge becomes a normal space.
  */
 export const normalizeSkillTokensToSlugs = (text: string, displayNameToSlug: ReadonlyMap<string, string>): string => {
   const folded = foldPendingSigils(text)
@@ -251,9 +251,11 @@ export const normalizeSkillTokensToSlugs = (text: string, displayNameToSlug: Rea
   let result = ''
   let cursor = 0
   for (const { slug, start, end } of tokens) {
-    result += folded.slice(cursor, start) + `/${slug}`
-    cursor = end
+    // Only the gap the composer put after a token becomes a normal space; a U+2002 the user typed elsewhere stays.
+    const hasBadgeGap = folded[end] === skillBadgeGap
+    result += folded.slice(cursor, start) + `/${slug}` + (hasBadgeGap ? ' ' : '')
+    cursor = hasBadgeGap ? end + 1 : end
   }
-  // Neither a marker left behind by editing a chip nor the badge gap may reach the model.
-  return (result + folded.slice(cursor)).replaceAll(chipMarker, '').replaceAll(skillBadgeGap, ' ')
+  // A marker left behind by editing a chip must not reach the model.
+  return (result + folded.slice(cursor)).replaceAll(chipMarker, '')
 }

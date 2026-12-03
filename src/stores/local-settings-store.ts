@@ -60,7 +60,7 @@ type LocalSettingsState = {
   isNativeFetchEnabled: boolean
   hapticsEnabled: boolean
   /** Show the model's streaming reasoning text beneath the thinking accordion while it works. */
-  showReasoning: boolean
+  thinkingTextEnabled: boolean
   syncEnabled: boolean
   /** A recovery phrase was minted but the user has not confirmed saving it.
    *  Survives reload/crash so the app can re-prompt — the phrase itself is
@@ -95,7 +95,7 @@ export const initialLocalSettings: LocalSettingsState = {
   debugPosthog: false,
   isNativeFetchEnabled: false,
   hapticsEnabled: true,
-  showReasoning: true,
+  thinkingTextEnabled: true,
   syncEnabled: false,
   recoveryPhrasePending: false,
   recoveryContinuityUpdateRequiredFor: null,
@@ -154,7 +154,7 @@ export const useLocalSettingsStore = create<LocalSettingsStore>()(
         debugPosthog: s.debugPosthog,
         isNativeFetchEnabled: s.isNativeFetchEnabled,
         hapticsEnabled: s.hapticsEnabled,
-        showReasoning: s.showReasoning,
+        thinkingTextEnabled: s.thinkingTextEnabled,
         syncEnabled: s.syncEnabled,
         recoveryPhrasePending: s.recoveryPhrasePending,
         recoveryContinuityUpdateRequiredFor: s.recoveryContinuityUpdateRequiredFor,

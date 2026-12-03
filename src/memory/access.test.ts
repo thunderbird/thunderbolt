@@ -190,4 +190,20 @@ describe('saved memory access', () => {
     ]
     expect(await getSelectedMemoryConnectionId(db, 'mcp:https://mcp.mem0.ai/mcp/', live)).toBe('newer')
   })
+
+  it('picks a connection that is still connecting over an older one that is not', async () => {
+    const db = getDb()
+    const url = 'https://mcp.mem0.ai/mcp/'
+    await db.insert(mcpServersTable).values([
+      { id: 'disabled', name: 'Disabled', url, enabled: 0, createdAt: '2026-12-01 09:00:00' },
+      { id: 'idle', name: 'Idle', url, enabled: 1, createdAt: '2026-12-01 10:00:00' },
+      { id: 'connecting', name: 'Connecting', url, enabled: 1, createdAt: '2026-12-01 11:00:00' },
+      { id: 'connected', name: 'Connected', url, enabled: 1, createdAt: '2026-12-01 12:00:00' },
+    ])
+    const selection = memoryProviderForUrl(url)
+    const connecting = [{ id: 'connecting', url }]
+    expect(await getSelectedMemoryConnectionId(db, selection, [], connecting)).toBe('connecting')
+    expect(await getSelectedMemoryConnectionId(db, selection, [{ id: 'connected', url }], connecting)).toBe('connected')
+    expect(await getSelectedMemoryConnectionId(db, selection, [])).toBe('disabled')
+  })
 })

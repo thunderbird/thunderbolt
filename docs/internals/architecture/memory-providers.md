@@ -19,7 +19,7 @@ The synced `memory_provider` setting holds `builtin`, or `mcp:` followed by the 
 
 Only picking a provider on the Memory page changes the setting. Adding, enabling, disabling, reconnecting, or removing a connection never does, because another device may still use that provider. When a device has no connection with the chosen URL, its chats get no memory tools and do not fall back to Built-in. The Memory page then says the provider is not connected on this device and tells the user to add it with +.
 
-A device can hold two connections with the same URL. The app then uses the oldest one that is enabled and connected, or the oldest one when none is. The picker shows a single card for that URL with that connection's status, and only that connection's tools reach the model. The picker and the chat both make this choice with `pickMemoryConnection` in `src/memory/selection.ts`.
+A device can hold two connections with the same URL. The app then uses the oldest one that is enabled and connected, or the oldest one when none is. The picker shows a single card for that URL with that connection's status, and only that connection's tools reach the model. The picker and the chat both make this choice with `pickMemoryConnection` in `src/memory/selection.ts`. The chat adds one exception: when none is connected but one is still connecting, a message sent at that moment uses the connecting one, because the send waits for the connection to finish. The picker does not, so until that connection finishes it can show another connection's status.
 
 ## Discovery verification
 

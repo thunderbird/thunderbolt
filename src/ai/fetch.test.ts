@@ -1495,6 +1495,9 @@ describe('prepareAiRequestConfig — web search availability', () => {
     expect(Object.keys((await prepare([newer, older])).mcpToolsMetadata ?? {})).toEqual(['older_recall'])
     // The older connection has no live client on this device, so the connected one serves the address.
     expect(Object.keys((await prepare([newer])).mcpToolsMetadata ?? {})).toEqual(['newer_recall'])
+    // A newer connection that is still connecting serves the address instead of the idle older row.
+    const connecting = { ...newer, client: null, connecting: Promise.resolve(newer.client) }
+    expect(Object.keys((await prepare([connecting])).mcpToolsMetadata ?? {})).toEqual(['newer_recall'])
   })
 
   it('picks the connection by the address its client dials, not by its edited row URL', async () => {

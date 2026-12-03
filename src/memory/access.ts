@@ -16,11 +16,13 @@ export type MemoryProviderTarget = { id: string; url: string }
  * The id of the local connection that serves the selected provider address in this request, or undefined when the
  * selection is Built-in or this device has no connection with that address. `liveClients` pairs each connection that
  * has a live client with the address that client dialed, so a client opened before a URL edit does not count.
+ * `connectingClients` lists the connections that are still connecting.
  */
 export const getSelectedMemoryConnectionId = async (
   db: AnyDrizzleDatabase,
   selection: string,
   liveClients: readonly MemoryProviderTarget[],
+  connectingClients: readonly MemoryProviderTarget[] = [],
 ): Promise<string | undefined> => {
   if (!selection.startsWith('mcp:')) {
     return undefined
@@ -29,7 +31,12 @@ export const getSelectedMemoryConnectionId = async (
   // The same rows the picker lists, so both rank the same duplicates.
   const servers = await getRemoteMcpServers(db)
   const rows = servers.flatMap((row) => (row.url && sameMemoryAddress(row.url, url) ? [{ ...row, url: row.url }] : []))
-  return pickMemoryConnection(toMemoryConnections(rows, liveClients))?.id
+  const live = pickMemoryConnection(toMemoryConnections(rows, liveClients))
+  if (live?.enabled && live.connected) {
+    return live.id
+  }
+  // The send waits for a connect in flight, so that row can serve this request and an idle older row cannot.
+  return pickMemoryConnection(toMemoryConnections(rows, connectingClients))?.id
 }
 
 /** Saved memory belongs to existing chats with current user consent. */

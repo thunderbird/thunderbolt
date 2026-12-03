@@ -5,7 +5,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useReducer } from 'react'
 import {
-  adminPageMaxSize,
+  adminPageSize,
   type AdminMember,
   type AdminMemberWithWarning,
   type Invitation,
@@ -32,7 +32,7 @@ const useInvitationList = (query: Pick<ListInvitationsQuery, 'status' | 'expired
   const api = useAdminApi()
   return useCursorList<Invitation>({
     queryKey: adminQueryKeys.invitations.list(query),
-    fetchPage: (cursor) => api.invitations.list({ ...query, cursor, limit: adminPageMaxSize }),
+    fetchPage: (cursor) => api.invitations.list({ ...query, cursor, limit: adminPageSize }),
   })
 }
 
@@ -40,8 +40,8 @@ const useInvitationList = (query: Pick<ListInvitationsQuery, 'status' | 'expired
 const useLinkReviewList = (status: 'pending' | 'rejected', q: string | undefined) => {
   const api = useAdminApi()
   return useCursorList<LinkReview>({
-    queryKey: adminQueryKeys.linkReviews.list({ status, q, limit: adminPageMaxSize }),
-    fetchPage: (cursor) => api.linkReviews.list({ status, q, cursor, limit: adminPageMaxSize }),
+    queryKey: adminQueryKeys.linkReviews.list({ status, q, limit: adminPageSize }),
+    fetchPage: (cursor) => api.linkReviews.list({ status, q, cursor, limit: adminPageSize }),
   })
 }
 
@@ -94,7 +94,7 @@ export const useMembersPageState = () => {
 
   const list = useCursorList<AdminMember>({
     queryKey: adminQueryKeys.members.list(q),
-    fetchPage: (cursor) => api.members.list({ q, cursor, limit: adminPageMaxSize }),
+    fetchPage: (cursor) => api.members.list({ q, cursor, limit: adminPageSize }),
   })
   const pendingReviews = useLinkReviewList('pending', q)
   const liveInvitations = useInvitationList({ status: 'pending', expired: false, q })

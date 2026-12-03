@@ -191,4 +191,29 @@ describe('useSsoSettingsState', () => {
     expect(result.current.hasChanges).toBe(false)
     expect(dirty).toEqual([true, false])
   })
+
+  it('leaves the page clean when the admin types while the save is in flight', async () => {
+    const harness = createAdminTestHarness(() => ({ body: oidcDetail }))
+    const dirty: boolean[] = []
+    let saved = 0
+    const { result } = renderHook(
+      () =>
+        useSsoSettingsState({
+          detail: oidcDetail,
+          onDirty: (value) => dirty.push(value),
+          onSaved: () => {
+            saved += 1
+          },
+        }),
+      { wrapper: harness.wrapper },
+    )
+
+    act(() => result.current.setField('clientSecret', 'new-secret'))
+    act(() => result.current.submit(event))
+    act(() => result.current.setField('name', 'Typed meanwhile'))
+    await flush()
+
+    expect(dirty.at(-1)).toBe(false)
+    expect(saved).toBe(1)
+  })
 })

@@ -87,6 +87,27 @@ describe('AuditEventList', () => {
     expect(within(signIn).getByText('203.0.113.7')).toBeInTheDocument()
   })
 
+  it('names the target of a change an admin made to themselves', async () => {
+    const harness = createAdminTestHarness(() => ({
+      body: {
+        events: [
+          event({
+            action: 'member.role_revoked',
+            actorId: 'u1',
+            targetId: 'u1',
+            actorLabel: 'Ben',
+            targetLabel: 'Ben',
+          }),
+        ],
+        nextCursor: null,
+      },
+    }))
+    render(<AuditEventList filters={{}} />, { wrapper: harness.wrapper })
+    await flush()
+
+    expect(screen.getByRole('listitem')).toHaveTextContent('Role revoked Ben by Ben')
+  })
+
   it("shows a client it can't name by its raw user agent", async () => {
     const harness = createAdminTestHarness(() => ({
       body: { events: [event({ action: 'auth.sign_in', userAgent: 'curl/8.7.1' })], nextCursor: null },
@@ -110,7 +131,12 @@ describe('AuditEventList', () => {
 
     const first = harness.requests[0]
     expect(first.path).toBe('admin/audit-events')
-    expect(Object.fromEntries(first.search)).toEqual({ action: 'scim.request', outcome: 'failure', connectionId: 'c1' })
+    expect(Object.fromEntries(first.search)).toEqual({
+      action: 'scim.request',
+      outcome: 'failure',
+      connectionId: 'c1',
+      limit: '50',
+    })
 
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
     await flush()
@@ -135,6 +161,7 @@ describe('AuditEventList', () => {
     const harness = createAdminTestHarness(() => ({ body: { events: [opened], nextCursor: null } }))
     render(<AuditEventList filters={{}} />, { wrapper: harness.wrapper })
     await flush()
+    expect(screen.getByText('Member blocked')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Open/ })).not.toBeInTheDocument()
 
     cleanup()

@@ -4,7 +4,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useReducer, useRef } from 'react'
-import { adminPageMaxSize, type LocalGroup, type UpdateGroupBody } from '@shared/admin-api'
+import { adminPageSize, type LocalGroup, type UpdateGroupBody } from '@shared/admin-api'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
 import { useIsMounted } from '../../api/use-is-mounted'
@@ -116,7 +116,7 @@ export const useGroupFormState = (
   const memberIds = new Set(panel.members.items.map((member) => member.userId))
   const candidates = useQuery({
     queryKey: adminQueryKeys.members.list(q),
-    queryFn: () => api.members.list({ q, limit: adminPageMaxSize }),
+    queryFn: () => api.members.list({ q, limit: adminPageSize }),
   })
 
   const name = draft.name.trim()

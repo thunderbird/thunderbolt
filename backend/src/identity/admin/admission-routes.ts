@@ -2,9 +2,12 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { adminPageSize } from '@shared/admin-api'
 import type { Auth } from '@/auth/auth'
 import type { db as DbType } from '@/db/client'
 import { resolveEmailLocale } from '@/emails/i18n'
+import { getSettings } from '@/config/settings'
+import { APIError } from 'better-auth'
 import { t } from 'elysia'
 import { createAdminRoutes } from '../admin-macro'
 import {
@@ -16,12 +19,26 @@ import {
   verifyOrgDomain,
 } from '../domains'
 import { createInvitation, revokeInvitation } from '../invitations/invitations'
+import { isSsoAuthMode } from '../sso-connections'
 import { getDomain, listDomains, listInvitations, toInvitationView } from './admission'
-import { defaultAdminPageSize, pageQuery } from './pagination'
+import { pageQuery } from './pagination'
 import { auditRefusals, timestampCursor } from './route-helpers'
 
 const id = t.String({ maxLength: 255 })
 const domainParams = t.Object({ domainId: id })
+
+/**
+ * SSO sign-in only mounts in oidc or saml mode. A claim in consumer mode would close the domain to
+ * every local way in with no SSO to send people to.
+ */
+const assertSsoMode = () => {
+  if (!isSsoAuthMode(getSettings())) {
+    throw new APIError('CONFLICT', {
+      message: 'Claiming a domain needs the server to run in an SSO auth mode',
+      code: 'SSO_MODE_REQUIRED',
+    })
+  }
+}
 
 /**
  * Native admission: invitations and org domains. The invitation and enrollment services record
@@ -37,7 +54,7 @@ export const createAdmissionAdminRoutes = (auth: Auth, database: typeof DbType) 
           q: query.q,
           expired: query.expired,
           after: timestampCursor(query.cursor),
-          limit: query.limit ?? defaultAdminPageSize,
+          limit: query.limit ?? adminPageSize,
         }),
       {
         query: t.Object({
@@ -100,7 +117,10 @@ export const createAdmissionAdminRoutes = (auth: Auth, database: typeof DbType) 
         await auditRefusals(
           database,
           { action: 'domain.claimed', actorId: user.id, target: { type: 'org_domain', id: params.domainId } },
-          () => claimOrgDomain(database, { domainId: params.domainId, ...body, actorId: user.id }),
+          async () => {
+            assertSsoMode()
+            return claimOrgDomain(database, { domainId: params.domainId, ...body, actorId: user.id })
+          },
         )
         return getDomain(database, params.domainId)
       },

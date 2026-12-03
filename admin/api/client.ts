@@ -26,6 +26,7 @@ import type {
   LinkReview,
   LinkReviewPage,
   LinkReviewRecord,
+  ListGroupsQuery,
   ListInvitationsQuery,
   ListLinkReviewsQuery,
   ListMembersQuery,
@@ -134,7 +135,9 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
       get: () => read<BreakGlassStatus>(http.get('admin/break-glass')),
     },
     groups: {
-      list: (query: PageQuery = {}) => read<Page<LocalGroup>>(http.get('admin/groups', { searchParams: page(query) })),
+      list: (query: ListGroupsQuery = {}) =>
+        // The API refuses an empty `q`, like the members list.
+        read<Page<LocalGroup>>(http.get('admin/groups', { searchParams: { ...page(query), q: query.q || undefined } })),
       create: (body: CreateGroupBody) => read<LocalGroup>(http.post('admin/groups', { json: body })),
       get: (groupId: string) => read<LocalGroup>(http.get(`admin/groups/${segment(groupId)}`)),
       update: (groupId: string, body: UpdateGroupBody) =>

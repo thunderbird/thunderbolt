@@ -90,7 +90,7 @@ describe('ConnectionEditor', () => {
   })
 
   it('lists each SCIM group read-only, by its id, with no admin toggle', async () => {
-    renderEditor()
+    const harness = renderEditor()
     await flush()
     fireEvent.click(screen.getByRole('radio', { name: 'Groups' }))
     await flush()
@@ -99,6 +99,8 @@ describe('ConnectionEditor', () => {
     expect(within(row).getByText('grp-1')).toBeInTheDocument()
     expect(within(row).getByText('3 members')).toBeInTheDocument()
     expect(within(row).queryByRole('switch')).toBeNull()
+    const groups = harness.requests.find((request) => request.path === 'admin/connections/c1/scim-groups')
+    expect(groups?.search.get('limit')).toBe('50')
   })
 
   it('lists rejected SCIM requests and links to them in the audit log', async () => {
@@ -108,7 +110,12 @@ describe('ConnectionEditor', () => {
     await flush()
 
     const query = harness.requests.find((request) => request.path === 'admin/audit-events')?.search
-    expect(Object.fromEntries(query ?? [])).toEqual({ action: 'scim.request', outcome: 'failure', connectionId: 'c1' })
+    expect(Object.fromEntries(query ?? [])).toEqual({
+      action: 'scim.request',
+      outcome: 'failure',
+      connectionId: 'c1',
+      limit: '50',
+    })
     expect(screen.getByText('POST Users → 400')).toBeInTheDocument()
     expect(screen.getByText('externalId is required')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'See all in the audit log' })).toHaveAttribute(

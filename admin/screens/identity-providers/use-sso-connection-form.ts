@@ -127,7 +127,10 @@ type UseSsoConnectionFormOptions = {
 /** The SSO create form: its draft, the provider preset, and where a refusal shows. */
 export const useSsoConnectionForm = ({ protocol, attachTo, onCreated, onDirty }: UseSsoConnectionFormOptions) => {
   const [draft, dispatch] = useReducer(ssoCreateReducer, protocol, initialSsoCreateDraft)
-  const create = useCreateSsoConnection()
+  const create = useCreateSsoConnection((connection) => {
+    onDirty(false)
+    onCreated(connection)
+  })
   const fieldError = toSsoFieldError(create.error)
 
   const setField = (field: SsoCreateTextField, value: string) => {
@@ -142,12 +145,7 @@ export const useSsoConnectionForm = ({ protocol, attachTo, onCreated, onDirty }:
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    create.mutate(buildCreateSsoBody(protocol, draft, attachTo), {
-      onSuccess: (connection) => {
-        onDirty(false)
-        onCreated(connection)
-      },
-    })
+    create.mutate(buildCreateSsoBody(protocol, draft, attachTo))
   }
 
   return {

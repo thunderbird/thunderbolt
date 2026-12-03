@@ -2,13 +2,14 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { adminPageSize } from '@shared/admin-api'
 import type { Auth } from '@/auth/elysia-plugin'
 import type { db as DbType } from '@/db/client'
 import { auditEvent } from '@/db/schema'
 import { and, desc, eq, gte, inArray, lt, lte, or, type SQL } from 'drizzle-orm'
 import { t } from 'elysia'
 import { createAdminRoutes } from '../admin-macro'
-import { decodeCursor, defaultAdminPageSize, pageQuery, toPage } from '../admin/pagination'
+import { decodeCursor, pageQuery, toPage } from '../admin/pagination'
 import { getCurrentOrganizationId } from '../current-organization'
 import { auditActions, isAuditAction } from '@shared/admin-api'
 import { auditLabelMatches, labelAuditEvents } from './labels'
@@ -78,7 +79,7 @@ export const createAuditRoutes = (auth: Auth, database: typeof DbType) =>
               )
             : undefined,
         ]
-        const limit = query.limit ?? defaultAdminPageSize
+        const limit = query.limit ?? adminPageSize
         const rows = await database
           .select()
           .from(auditEvent)

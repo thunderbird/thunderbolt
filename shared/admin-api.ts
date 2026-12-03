@@ -21,6 +21,9 @@ export type AssignableRole = typeof adminRole
 /** The largest page any admin list returns. */
 export const adminPageMaxSize = 100
 
+/** The page size of every visible admin list, and the API's default `limit`. */
+export const adminPageSize = 50
+
 /** One page of a cursor-paged list. Pass `nextCursor` back as `cursor` for the next page; null on the last. */
 export type Page<T> = { items: T[]; nextCursor: string | null }
 
@@ -161,6 +164,8 @@ export type LocalGroup = {
 export type LocalGroupMember = { userId: string; email: string; name: string; addedAt: Timestamp }
 
 export type CreateGroupBody = { name: string; description?: string }
+
+export type ListGroupsQuery = PageQuery & { q?: string }
 
 export type UpdateGroupBody = { name?: string; description?: string }
 

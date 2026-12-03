@@ -2,13 +2,9 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { adminPageMaxSize } from '@shared/admin-api'
 import { type AnyColumn, sql } from 'drizzle-orm'
 import { t } from 'elysia'
-
-/** The largest page an admin list returns. */
-export const adminPageMaxSize = 100
-
-export const defaultAdminPageSize = 50
 
 /** `limit` and `cursor`, for every paged admin list. */
 export const pageQuery = {

@@ -6,10 +6,10 @@ import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getClock } from '@/testing-library'
 import type { AdminConnectionDetail, ConnectionStatus } from '@shared/admin-api'
 import { act, cleanup, renderHook } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test'
+import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from 'bun:test'
 import { adminQueryKeys } from '../../api/query-keys'
-import { createAdminTestHarness, type FakeRequest } from '../../test-utils'
-import { retiringPollMs, useConnection, useRetireScim } from './use-connection-queries'
+import { createAdminTestHarness, flush, type FakeRequest } from '../../test-utils'
+import { retiringPollMs, useConnection, useRetireScim, useUpdateSsoConnection } from './use-connection-queries'
 
 const detail = (status: ConnectionStatus): AdminConnectionDetail => ({
   id: 'c1',
@@ -66,5 +66,33 @@ describe('connection queries', () => {
     expect(harness.requests.at(-1)).toMatchObject({ method: 'POST', path: 'admin/connections/c1/scim/retire' })
     expect(harness.queryClient.getQueryState(adminQueryKeys.members.list())?.isInvalidated).toBe(true)
     expect(harness.queryClient.getQueryState(adminQueryKeys.connections.list())?.isInvalidated).toBe(true)
+  })
+
+  describe('a save callback', () => {
+    const runSave = async (leaveBeforeFinish: boolean) => {
+      const harness = createAdminTestHarness(() => ({ body: detail('active') }))
+      const stored = spyOn(harness.queryClient, 'setQueryData')
+      const saved: string[] = []
+      const { result, unmount } = renderHook(() => useUpdateSsoConnection('c1', (value) => saved.push(value.id)), {
+        wrapper: harness.wrapper,
+      })
+      act(() => result.current.mutate({ name: 'Renamed' }))
+      if (leaveBeforeFinish) {
+        unmount()
+      }
+      await flush()
+      return { saved, stored }
+    }
+
+    it('runs when the form is still open', async () => {
+      const { saved } = await runSave(false)
+      expect(saved).toEqual(['c1'])
+    })
+
+    it('does not run after the admin left the form, but the result is still stored', async () => {
+      const { saved, stored } = await runSave(true)
+      expect(saved).toEqual([])
+      expect(stored).toHaveBeenCalledWith(adminQueryKeys.connections.detail('c1'), detail('active'))
+    })
   })
 })

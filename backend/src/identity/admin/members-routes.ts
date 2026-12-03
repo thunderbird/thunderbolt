@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { adminPageSize } from '@shared/admin-api'
 import type { Auth } from '@/auth/auth'
 import type { db as DbType } from '@/db/client'
 import { t } from 'elysia'
@@ -19,7 +20,7 @@ import {
   unblockMember,
   updateMemberProfile,
 } from './members'
-import { defaultAdminPageSize, pageQuery } from './pagination'
+import { pageQuery } from './pagination'
 import { assignableRoleSchema, auditRefusals, cursorParts } from './route-helpers'
 
 const userParams = t.Object({ userId: t.String({ maxLength: 255 }) })
@@ -31,7 +32,7 @@ export const createMemberAdminRoutes = (auth: Auth, database: typeof DbType) =>
       '/admin/members',
       async ({ query }) => {
         const [after] = cursorParts(query.cursor, 1) ?? []
-        return listMembers(database, { q: query.q, after, limit: query.limit ?? defaultAdminPageSize })
+        return listMembers(database, { q: query.q, after, limit: query.limit ?? adminPageSize })
       },
       { query: t.Object({ ...pageQuery, q: t.Optional(t.String({ minLength: 1, maxLength: 200 })) }) },
     )

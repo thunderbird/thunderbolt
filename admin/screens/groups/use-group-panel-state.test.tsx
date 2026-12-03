@@ -15,11 +15,11 @@ describe('useGroupPanelState', () => {
   beforeAll(setupTestDatabase)
   afterAll(teardownTestDatabase)
 
-  it("opens on the group from the page's list, ignoring a plain page cached under the same key", () => {
+  it("opens on the group from the page's list, whatever its search, ignoring the picker's plain array", () => {
     const harness = createAdminTestHarness(groupBackend())
-    // The member form's picker reads the groups with a plain `useQuery` under the list key.
-    harness.queryClient.setQueryData(adminQueryKeys.groups.list(), { items: [ops], nextCursor: null })
-    harness.queryClient.setQueryData(cursorListKey(adminQueryKeys.groups.list()), {
+    // The member form's picker reads every group with a plain `useQuery` under the lists key.
+    harness.queryClient.setQueryData(adminQueryKeys.groups.listAll(), [{ ...ops, name: 'Stale' }])
+    harness.queryClient.setQueryData(cursorListKey(adminQueryKeys.groups.list('op')), {
       pages: [{ items: [ops], nextCursor: null }],
       pageParams: [undefined],
     })

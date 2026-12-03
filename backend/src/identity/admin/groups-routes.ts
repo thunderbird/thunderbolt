@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { adminPageSize } from '@shared/admin-api'
 import type { Auth } from '@/auth/auth'
 import type { db as DbType } from '@/db/client'
 import { t } from 'elysia'
@@ -17,7 +18,7 @@ import {
   removeLocalGroupMember,
   updateLocalGroup,
 } from './groups'
-import { defaultAdminPageSize, pageQuery } from './pagination'
+import { pageQuery } from './pagination'
 import { cursorParts } from './route-helpers'
 
 const id = t.String({ maxLength: 255 })
@@ -35,10 +36,11 @@ export const createGroupAdminRoutes = (auth: Auth, database: typeof DbType) =>
       '/admin/groups',
       ({ query }) =>
         listLocalGroups(database, {
+          q: query.q,
           after: cursorParts(query.cursor, 2) as [string, string] | undefined,
-          limit: query.limit ?? defaultAdminPageSize,
+          limit: query.limit ?? adminPageSize,
         }),
-      { query: t.Object(pageQuery) },
+      { query: t.Object({ ...pageQuery, q: t.Optional(t.String({ minLength: 1, maxLength: 100 })) }) },
     )
     .post(
       '/admin/groups',
@@ -77,7 +79,7 @@ export const createGroupAdminRoutes = (auth: Auth, database: typeof DbType) =>
         return listLocalGroupMembers(database, {
           groupId: params.groupId,
           after,
-          limit: query.limit ?? defaultAdminPageSize,
+          limit: query.limit ?? adminPageSize,
         })
       },
       { params: groupParams, query: t.Object(pageQuery) },
@@ -104,7 +106,7 @@ export const createGroupAdminRoutes = (auth: Auth, database: typeof DbType) =>
         listScimGroups(database, {
           identityConnectionId: params.connectionId,
           after: cursorParts(query.cursor, 2) as [string, string] | undefined,
-          limit: query.limit ?? defaultAdminPageSize,
+          limit: query.limit ?? adminPageSize,
         }),
       { params: t.Object({ connectionId: id }), query: t.Object(pageQuery) },
     )

@@ -7,7 +7,7 @@ import type { ReactNode } from 'react'
 import { SettingsNoResults } from '@/components/settings/settings-empty-state'
 import { SettingsSelectableRow } from '@/components/settings/settings-list'
 import { useFormatters } from '@/i18n/use-formatters'
-import type { AuditEvent, AuditEventQuery } from '@shared/admin-api'
+import { adminPageSize, type AuditEvent, type AuditEventQuery } from '@shared/admin-api'
 import { getAuditActionLabel, getAuditTargetLabel } from '../api/audit-action-labels'
 import { adminQueryKeys } from '../api/query-keys'
 import { useAdminApi } from '../api/use-admin-api'
@@ -141,7 +141,7 @@ export const useAuditEventList = (filters: AuditEventQuery) => {
   const api = useAdminApi()
   return useCursorList({
     queryKey: adminQueryKeys.auditEvents.list(filters),
-    fetchPage: (cursor) => api.auditEvents.list({ ...filters, cursor }),
+    fetchPage: (cursor) => api.auditEvents.list({ ...filters, cursor, limit: adminPageSize }),
   })
 }
 

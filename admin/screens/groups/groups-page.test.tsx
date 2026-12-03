@@ -40,26 +40,34 @@ describe('GroupsPage', () => {
     cleanup()
   })
 
-  it('lists groups with their member count', async () => {
+  it('lists groups with their member count, 50 at a time', async () => {
     const harness = createAdminTestHarness(groupBackend())
     render(<GroupsPage />, { wrapper: harness.wrapper })
     await flush()
 
     expect(screen.getByText('1 member')).toBeInTheDocument()
+    expect(harness.requests.find((request) => request.path === 'admin/groups')?.search.get('limit')).toBe('50')
   })
 
-  it('narrows the groups by name, and says when nothing matches', async () => {
+  it('searches the groups on the server, and says when nothing matches', async () => {
     const harness = createAdminTestHarness(groupBackend())
     render(<GroupsPage />, { wrapper: harness.wrapper })
     await flush()
 
     fireEvent.click(screen.getByRole('button', { name: 'Search' }))
-    fireEvent.change(screen.getByPlaceholderText('Search groups'), { target: { value: 'op' } })
+    fireEvent.change(screen.getByPlaceholderText('Search groups'), { target: { value: ' op ' } })
+    await flush()
+    await flush()
+    expect(harness.requests.at(-1)?.search.get('q')).toBe('op')
     expect(screen.getByRole('button', { name: 'Open Ops' })).toBeInTheDocument()
 
     fireEvent.change(screen.getByPlaceholderText('Search groups'), { target: { value: 'zzz' } })
+    await flush()
+    await flush()
+    expect(harness.requests.at(-1)?.search.get('q')).toBe('zzz')
     expect(screen.queryByRole('button', { name: 'Open Ops' })).toBeNull()
     expect(screen.getByText('No matching groups.')).toBeInTheDocument()
+    expect(screen.queryByText('No groups yet')).toBeNull()
   })
 
   it('shows an empty state that creates the first group', async () => {
@@ -86,6 +94,8 @@ describe('GroupsPage', () => {
 
     expect(screen.getByText('Ada Lovelace')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Ops' })).toBeInTheDocument()
+    const members = harness.requests.find((request) => request.path === 'admin/groups/g1/members')
+    expect(members?.search.get('limit')).toBe('50')
     expect(screen.queryByLabelText('Name')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Remove Ada Lovelace from the group' })).not.toBeInTheDocument()
   })

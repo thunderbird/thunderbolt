@@ -132,3 +132,22 @@ test('an unknown mode fails before doing anything', () => {
   expect(exitCode).toBe(64)
   expect(calls).toEqual([])
 })
+
+/** A Dockerfile's instructions, continuation lines joined, comments dropped. */
+const instructionsOf = (file: string) =>
+  readFileSync(join(root, file), 'utf8')
+    .replace(/\\\n/g, ' ')
+    .split('\n')
+    .map((line) => line.trim().replace(/\s+/g, ' '))
+    .filter((line) => line && !line.startsWith('#'))
+
+test('the Render admin image builds the backend exactly as the backend image does', () => {
+  const backend = instructionsOf('deploy/docker/backend.Dockerfile').filter(
+    (line) => !/^(ENV|EXPOSE|USER|ENTRYPOINT) /.test(line),
+  )
+  const admin = instructionsOf('deploy/render/admin-tailscale/Dockerfile')
+
+  expect(backend.length).toBeGreaterThan(5)
+  expect(admin.slice(0, backend.length)).toEqual(backend)
+  expect(admin).toContain('USER 1000')
+})

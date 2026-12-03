@@ -24,6 +24,8 @@ test('chunk names lose only the Vite hash', () => {
   expect(normalizeChunkName('settings-layout-B3_k-Pxs.js')).toBe('settings-layout')
   expect(normalizeChunkName('entry-1234567-.js')).toBe('entry')
   expect(normalizeChunkName('special-worker.js')).toBe('special-worker')
+  // JS emitted as a raw asset carries a second, twelve-character hash (webkitCompatAssetFileNames).
+  expect(normalizeChunkName('pdf.worker-AbCd1234-0123456789ab.mjs')).toBe('pdf.worker')
 })
 
 test('bundle rows use inclusive growth and shrink thresholds and include added and removed chunks', () => {

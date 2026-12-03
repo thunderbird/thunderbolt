@@ -24,10 +24,13 @@ export type BundleBudget = {
  */
 type Bundle = { entry: number; total: number; chunks: Record<string, number>; duplicates?: Record<string, number[]> }
 
-const viteHash = /-[\w-]{8}\.[cm]?js$/
+const viteHash = /-[\w-]{8}(?:-[0-9a-f]{12})?\.[cm]?js$/
 const productionEnv = { ...commandEnv, NODE_ENV: 'production' }
 
-/** Vite uses an eight-character URL-safe hash in both entry and lazy JS filenames. */
+/**
+ * Vite uses an eight-character URL-safe hash in entry and lazy JS filenames. JS emitted as a raw asset
+ * (workers) carries a second, twelve-character hash from `webkitCompatAssetFileNames`.
+ */
 export const normalizeChunkName = (fileName: string) => fileName.replace(viteHash, '').replace(/\.[cm]?js$/, '')
 
 /**

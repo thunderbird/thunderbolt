@@ -116,7 +116,7 @@ const loadOrchestrator = async () => {
   }
 };
 
-/** True when CI's thunder-deep-review check succeeded on HEAD (clean tree, gh present, PR head == HEAD). Never throws. */
+/** True when the `review` job of CI's thunder-deep-review succeeded on HEAD (clean tree, gh present, PR head == HEAD). Never throws. */
 const ciCheckPassedOnHead = (repo) => {
   if (git(['status', '--porcelain'], repo) !== '') return false;
   const head = git(['rev-parse', 'HEAD'], repo);
@@ -124,7 +124,7 @@ const ciCheckPassedOnHead = (repo) => {
   if (!head || !raw) return false;
   try {
     const pr = JSON.parse(raw);
-    return pr.headRefOid === head && (pr.statusCheckRollup ?? []).some((c) => c.workflowName === 'thunder-deep-review' && c.conclusion === 'SUCCESS');
+    return pr.headRefOid === head && (pr.statusCheckRollup ?? []).some((c) => c.workflowName === 'thunder-deep-review' && c.name === 'review' && c.conclusion === 'SUCCESS');
   } catch {
     return false;
   }

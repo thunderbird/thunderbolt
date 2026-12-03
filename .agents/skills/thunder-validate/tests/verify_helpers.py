@@ -4,6 +4,7 @@ import base64
 import importlib.util
 import json
 import os
+import shlex
 from pathlib import Path
 import subprocess
 import tempfile
@@ -152,6 +153,21 @@ def main():
         os.utime(repo / 'README.md', (stamp, stamp))
         os.utime(repo / '.git/index', (stamp, stamp))
         assert json.loads(in_repo('--base', 'HEAD').stdout)['changedFiles'] == 1, 'a same-second edit was missed'
+        # The CI note needs the review job itself: this workflow has other jobs that pass on their own.
+        (repo / 'src/x.ts').write_text('export const x = 1\n')
+        assert git('add', '-A').returncode == 0 and git('commit', '-q', '-m', 'code').returncode == 0
+        head = git('rev-parse', 'HEAD').stdout.strip()
+        stub = Path(temp) / 'bin'
+        stub.mkdir()
+        def code_note(jobs):
+            rollup = [{'name': name, 'workflowName': 'thunder-deep-review', 'conclusion': 'SUCCESS'} for name in jobs]
+            (stub / 'gh').write_text('#!/bin/sh\necho ' + shlex.quote(json.dumps({'headRefOid': head, 'statusCheckRollup': rollup})) + '\n')
+            (stub / 'gh').chmod(0o700)
+            env = {**os.environ, 'PATH': str(stub) + os.pathsep + os.environ['PATH']}
+            out = run(['node', str(SCRIPTS/'stage-menu.mjs'), '--target', 'change', '--repo', str(repo), '--base', 'HEAD~1'], env=env)
+            return json.loads(out.stdout)['options'][1]['note']
+        assert code_note(['licenses']) == '', 'a passing licenses job alone was reported as a passed review'
+        assert 'CI check passed' in code_note(['licenses', 'review'])
         unknown = json.loads(in_repo().stdout)
         assert unknown['recommended'] == ['app', 'code'] and unknown['changedFiles'] is None and unknown['options'][0]['note'].startswith('could not compute the diff')
         print('PASS: stage menu recommendations, fixed four-option order, usage error, non-ASCII paths, unknown diff')

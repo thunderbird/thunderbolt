@@ -65,6 +65,7 @@ describe('PowerSync session-history driver', () => {
       await db.run(sql.raw(buildCreateSql()))
       await db.insert(settingsTable).values({ key: 'session_history_enabled', value: 'true' })
       await db.insert(chatThreadsTable).values([
+        { id: 'current', title: 'Asking chat', isEncrypted: 0 },
         { id: 'earlier', title: 'Lantern-Kite launch', isEncrypted: 0 },
         { id: 'private', title: 'Confidential launch', isEncrypted: 1 },
       ])
@@ -258,6 +259,7 @@ describe('session history', () => {
   })
 
   it('revokes existing tools immediately when consent is disabled', async () => {
+    await thread('current')
     await thread('a')
     await message('01', 'a', 'budget $400')
     const tools = createSessionHistoryTools(context())
@@ -269,8 +271,25 @@ describe('session history', () => {
     expect(await tools.read_session.execute!({ session_id: 'a' }, options)).toContain('disabled')
   })
 
+  it('refuses both tools once the asking chat is deleted', async () => {
+    await updateSettings(database.db, { session_history_enabled: true })
+    await thread('current')
+    await thread('a')
+    await message('01', 'a', 'budget $400')
+    const tools = createSessionHistoryTools(context())
+    const options = { toolCallId: 'test', messages: [] }
+    expect(await tools.read_session.execute!({ session_id: 'a' }, options)).toContain('$400')
+    await database.db
+      .update(chatThreadsTable)
+      .set({ deletedAt: '2026-11-01' })
+      .where(eq(chatThreadsTable.id, 'current'))
+    expect(await tools.search_sessions.execute!({ query: 'budget' }, options)).toContain('chat was deleted')
+    expect(await tools.read_session.execute!({ session_id: 'a' }, options)).toContain('chat was deleted')
+  })
+
   it('passes bounded results and tool schemas through the production Pi bridge', async () => {
     await updateSettings(database.db, { session_history_enabled: true })
+    await thread('current')
     await thread('a')
     await message('01', 'a', 'budget $400')
     const tools = await toPiAgentTools(createSessionHistoryTools(context()))

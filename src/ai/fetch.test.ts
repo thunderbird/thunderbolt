@@ -1655,6 +1655,7 @@ describe('prepareAiRequestConfig — web search availability', () => {
 
   it('recreates the shared history budget on each send and removes tools when disabled', async () => {
     await updateSettings(getDb(), { session_history_enabled: true })
+    await getDb().insert(chatThreadsTable).values({ id: 'current' })
     const first = await prepareAiRequestConfig({ modelId, httpClient, chatThreadId: 'current' })
     const options = { toolCallId: 'test', messages: [] }
     const read = () => first.toolset.read_session.execute!({ session_id: 'missing' }, options)

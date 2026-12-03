@@ -138,6 +138,16 @@ Two things to know:
 
 Then add further providers and provisioning as [Provisioning](./provisioning.md) describes.
 
+## The admin server
+
+The release that adds the admin server moves the organization admin API (`/v1/admin/*`) off the public API onto a second service you run where the internet can't reach it. See [Admin server](./configuration.md#admin-server).
+
+1. Start the admin server with the same environment as the API, plus `ADMIN_PORT`, reachable only from your private network.
+2. Set `ADMIN_API_URL` on the API to the admin server's address, ending in `/v1`, and restart the API. Until then the admin screens say no admin server is configured.
+3. Scripts that called `/v1/admin/*` with a personal access token move to the admin server with an admin API key. Personal tokens are no longer accepted there.
+
+The admin API stays public until the API itself runs this release: an old API still serves `/v1/admin/*` to anyone who reaches it. Upgrade the API, not only add the admin server.
+
 ## Order of upgrade
 
 Within a single version, apply in this order:
@@ -145,7 +155,8 @@ Within a single version, apply in this order:
 1. **Database:** if you run your own PostgreSQL, it must be reachable and accepting connections first. The API waits up to 90 seconds for it, then runs migrations, then serves; an unreachable database means the container retries for that long and exits.
 2. **Sync service:** if the release changes which data is synced, the sync service must be running the new rules before clients that expect them.
 3. **API:** applies database migrations on startup, then starts serving.
-4. **App and landing page:** static, so these can go last with no coordination.
+4. **Admin server:** never migrates. It waits, for up to five minutes, until the API has applied the release's migrations, then serves; past that it exits, and your orchestrator restarts it.
+5. **App and landing page:** static, so these can go last with no coordination.
 
 Helm and Pulumi apply everything in one command and give you no ordering control. That is fine for a normal version-to-version upgrade, because the API refuses to serve until the database answers. If a release note calls for a staged rollout, do it by upgrading one component's tag at a time.
 

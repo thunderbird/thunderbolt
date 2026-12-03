@@ -8,7 +8,7 @@ Use SCIM if you need offboarding to happen without anyone acting in Thunderbolt.
 
 A connection is one identity provider scope: one Entra tenant, one Okta org, one Keycloak realm. Each has an SSO side, a SCIM side, or both, and several connections can provision into the same deployment. Each connection has its own credentials and identifiers, so the same `externalId` arriving from two connections is two different people, and one connection's token can't read or change another's users or groups.
 
-An admin creates and edits connections under **Admin → Sign In** in the app: open a connection, and **Sign-in** holds the SSO side, **Provisioning** the SCIM side and its tokens, **Groups** its SCIM groups, read-only, and **Sync errors** the rejected SCIM requests. The same steps through the admin API, for scripts:
+An admin creates and edits connections under **Admin → Sign In** in the app: open a connection, and **Sign-in** holds the SSO side, **Provisioning** the SCIM side and its tokens, **Groups** its SCIM groups, read-only, and **Sync errors** the rejected SCIM requests. The same steps through the admin API on the admin server, for scripts, with an admin API key (see [Admin server](configuration.md#admin-server)):
 
 | Step                          | Call                                                                                    |
 | ----------------------------- | --------------------------------------------------------------------------------------- |

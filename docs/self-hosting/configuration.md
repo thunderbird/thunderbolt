@@ -26,6 +26,31 @@ Get `APP_URL` and `BETTER_AUTH_URL` wrong and sign-in redirects land on the wron
 | `LOG_LEVEL`       | `INFO`                                         | `DEBUG`, `INFO`, `WARN`, or `ERROR`.                                                                          |
 | `SWAGGER_ENABLED` | `false`                                        | Publishes an interactive API browser at `/v1/swagger`. Leave off in production.                               |
 
+## Admin server
+
+The organization admin API (members, groups, sign-in methods, the audit log) runs as a second service, separate from the public API, so it can sit where the internet can't reach it: a private network, a VPN or a tailnet. Start it with `bun run src/admin-server.ts` from `backend/` (health check: `GET /v1/health`). It needs the same environment as the public server, plus `ADMIN_PORT`: the same `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `CORS_ORIGINS` above all. Leave its `TRUSTED_PROXY` empty when browsers reach it directly rather than through a proxy, or its access log records a client address any caller can spoof. It never migrates the database: it waits, for up to five minutes, until the public server has, then exits if it still hasn't. It reads Drizzle's migrations table (`drizzle.__drizzle_migrations`) to know, so a deployment that sets `SKIP_MIGRATIONS=true` and migrates with another tool must keep that table current.
+
+| Variable        | Default | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| --------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ADMIN_API_URL` | empty   | Set on the **public** server: the admin server's API base, ending in `/v1` (for example `https://admin.example.internal/v1`). The app sends the admin screens' requests there. In production it must be `https`, unless its host is `localhost`, `127.0.0.1` or `[::1]`, or `APP_URL` is set and is itself `http` (an app served on an internal network; an unset `APP_URL` doesn't count); anything else stops the server at startup. Empty means no admin server: the admin screens say so. |
+| `ADMIN_PORT`    | `8001`  | Port the admin server listens on, a number from 1 to 65535; anything else stops it at startup. It binds `HOST`, like the public server.                                                                                                                                                                                                                                                                                                                                                       |
+
+The admin screens trade the signed-in admin's session for a short-lived admin pass on the public server (`POST /v1/admin-pass`, only while `ADMIN_API_URL` is set) and send it to the admin server, which accepts nothing else from a browser. The admin's browser must reach `ADMIN_API_URL`. Chrome treats a public page calling a private address as local network access and asks once; if someone chose Block, they allow it again in the site settings next to the address bar. A managed browser can allow it ahead of time with the `LocalNetworkAccessIpAddressSpaceOverrides` policy. The desktop and mobile apps reach the admin server only over `https`: their content security policy (`connect-src` in `src-tauri/tauri.conf.json`) allows any `https` origin, but plain `http` only to a few fixed local development ports, `http://localhost:8001` among them.
+
+### Admin API keys
+
+Automation calls the admin server with an admin API key in `x-api-key`. Personal access tokens from the app are not accepted there, and an admin key works nowhere else: on the public API it signs in to nothing, and the public `/api-key/*` routes can't list, change or delete it. A key gets the default lifetime, `API_KEY_DEFAULT_EXPIRES_IN` (90 days), which can't be changed afterwards. Issue the first one as an admin:
+
+```sh
+# 1. An admin pass, from an admin's app session token (the app's bearer, or a session cookie).
+curl -X POST https://api.example.com/v1/admin-pass -H "Authorization: Bearer $APP_TOKEN"
+# 2. The key, from the admin server, with that pass. The answer holds the key's secret, shown once.
+curl -X POST https://admin.example.internal/v1/admin/api-keys -H "Authorization: Bearer $PASS" \
+  -H 'Content-Type: application/json' -d '{"name":"Deploy bot"}'
+```
+
+Only a pass can issue a key, not another key. List keys with `GET /v1/admin/api-keys` and revoke one with `DELETE /v1/admin/api-keys/:keyId`. With `MIN_APP_VERSION` set, automation must also send `X-App-Version`.
+
 ## Database
 
 Thunderbolt stores accounts, sessions, and usage records in PostgreSQL. When sync is turned on, the database also holds the server-side copy of each user's synced data (conversations, settings, devices and the rest). Its content fields are encrypted on the device before upload, so your servers hold them as ciphertext they cannot read.

@@ -243,18 +243,19 @@ permanent delete, so a still-listed email gets admin again at its next sign-in.
 
 ## Admin API
 
-The routes the admin screens call live under `/v1/admin` ([identity/admin/](../../../backend/src/identity/admin)).
-They wrap the services above and add only what had no service: member admin, local groups and their
-members, domain claims, and the break-glass flag. The screens live in
-[`admin/`](../../../admin) and share their request and response types with these routes through
+The routes the admin screens call live under `/v1/admin` ([identity/admin/](../../../backend/src/identity/admin)),
+on the admin server (see below), never on the public one. They wrap the services above and add only
+what had no service: member admin, local groups and their members, domain claims, the break-glass
+flag and admin API keys. The screens live in [`admin/`](../../../admin) and share their request and
+response types with these routes through
 [`shared/admin-api.ts`](../../../shared/admin-api.ts); the routes are the way to script anything the
 screens do.
 
-- **The admin check.** Every route takes `{ admin: true }` (`createAdminMacro`). A signed-in
-  non-admin gets 403 `ADMIN_REQUIRED` and an `admin.access_denied` event; a caller without access,
-  a blocked admin included, reads as signed out and gets 401. Elysia validates a request before the
-  macro runs, so a malformed body from a non-admin gets 422 and records nothing: it learns only the
-  schema.
+- **The admin check.** Every route takes `{ admin: true }` (`createAdminMacro`). It takes only an
+  admin pass or an admin API key. A non-admin gets 403 `ADMIN_REQUIRED` and an `admin.access_denied`
+  event; a caller without access, a blocked admin included, reads as signed out and gets 401. Elysia
+  validates a request before the macro runs, so a malformed body from a non-admin gets 422 and
+  records nothing: it learns only the schema.
 - **Errors.** Services throw `APIError` or `AdmissionError` with a code, and the routes answer
   `{ code, message? }` with the service's status ([errors.ts](../../../backend/src/identity/admin/errors.ts)).
   A policy refusal (a 403 or 409, or an admin purging themselves) is recorded as a `denied` event of
@@ -307,6 +308,100 @@ screens do.
   its SCIM credentials' status, expiry and last use, and `lockedFields`: the fields an edit would
   refuse right now (the identity fields while an identity is linked, the match claim while one is
   linked or a link review for it is pending or approved), so the screen disables them up front.
+- **Admin API keys.** `POST /v1/admin/api-keys` (`{ name }`) issues a key to the calling admin
+  and answers its secret once; `GET /v1/admin/api-keys` lists the org's admin keys without it;
+  `DELETE /v1/admin/api-keys/:keyId` deletes one. A key lives under its own api-key configuration
+  (`adminApiKeyConfigId`, `admin`) with the permission `{ admin: ['access'] }`, and gets the default
+  expiry (`API_KEY_DEFAULT_EXPIRES_IN`), which nothing can change. Only the admin server's Better
+  Auth instance declares that configuration, so on the public server an admin key is no session and
+  its `/api-key/*` routes can't list, read, update or delete it, by the key or by its owner's
+  session. Issuing needs a pass, as do granting a role and creating a SCIM connection or credential (a key
+  gets `403 PASS_REQUIRED`), so a leaked key can't mint the keys, admins or SCIM tokens that would
+  outlive its own revocation. Issuing and revoking each commit with their event, `admin_api_key.issued` and
+  `admin_api_key.revoked`. There is no screen for them yet.
+
+### The admin server and the admin pass
+
+The admin API runs as its own service, [`admin-server.ts`](../../../backend/src/admin-server.ts), on
+`ADMIN_PORT`, deployed where the internet can't reach it (on Render, only over Tailscale:
+[`deploy/render/admin-tailscale`](../../../deploy/render/admin-tailscale)). The public
+server keeps everything an IdP or a browser redirect needs: `/api/auth/*` (SSO callbacks, SAML,
+email codes, passkeys), SCIM, `/sso/discover`, invitations and client audit reports. The admin server
+shares the public server's database and `BETTER_AUTH_SECRET`, mounts no Better Auth handler, runs no
+migrations (it waits until Drizzle's migrations table, `migrationsTable` in
+[migrations-table.ts](../../../backend/src/db/migrations-table.ts), holds this build's newest one)
+and no sweeps. In development and
+e2e, [`dev.ts`](../../../backend/src/dev.ts) runs both in one process, because PGlite can't be
+shared between processes.
+
+The admin screens stay embedded in the app, so a browser on the app's origin has to reach a second
+host. An SSO web session is an HttpOnly cookie on the public API host, which the browser never sends
+to the admin host, and an email-code session's bearer token is broader and longer-lived than the
+admin server needs. So the app trades its session for an **admin pass**, a minimal profile of OAuth
+2.0 Token Exchange (RFC 8693):
+
+1. **Mint.** `POST /v1/admin-pass` on the public server, mounted only when `ADMIN_API_URL` is set
+   ([admin-pass-routes.ts](../../../backend/src/identity/admin-pass-routes.ts)). It takes the app
+   session (cookie or bearer) and refuses an API key (403 `API_KEY_NOT_ALLOWED`), a CLI device
+   grant (403 `INTERACTIVE_SESSION_REQUIRED`), a browser `Origin` that isn't listed in
+   `CORS_ORIGINS` exactly (403 `ORIGIN_NOT_ALLOWED`, even with `*` listed), no session or no access
+   (401), anonymous users and non-admins (403 `ADMIN_REQUIRED`). A refused member writes
+   `admin.access_denied` within the admin server's budget. It is rate limited per user
+   (`admin-pass`) and answers `{ pass, expiresAt, expiresIn }` in the body with
+   `Cache-Control: no-store`, never a cookie.
+2. **The pass** ([admin-pass.ts](../../../backend/src/identity/admin-pass.ts)) is an HS256 JWT:
+   `iss` `BETTER_AUTH_URL`, `aud` `thunderbolt-admin`, `sub` the user, `sid` the session, a 5-minute
+   `exp`. Its key is HKDF-SHA256 of `BETTER_AUTH_SECRET` with the label
+   `thunderbolt-admin-pass-v1`, so a pass is never a Better Auth token and a Better Auth token is
+   never a pass. There is no `jti` and no replay store: the 5-minute life and the checks below bound
+   a replay.
+3. **Verify,** on every admin-server request (`resolveAdminCaller`, `decideAdmin` in
+   [admin-macro.ts](../../../backend/src/identity/admin-macro.ts)): the signature with `HS256` only,
+   `iss` and `aud` exactly, `exp` with 30 s of clock tolerance; then the `sid` session row must exist,
+   belong to `sub` and be unexpired, so signing out or revoking the session kills the pass at once,
+   and so does revoking a device the session is bound to (revocation deletes that device's
+   sessions); then the user must not be anonymous, and `getMemberAuthorization` must report access
+   and the admin role, so a block or a demotion takes effect on the next request. It
+   repeats what `getSession` enforces for an app request, without calling it: `getSession` honours
+   cookies and app bearer tokens, which the admin server refuses.
+4. **Credentials.** The admin server takes `Authorization: Bearer <pass>` or `x-api-key` holding an
+   admin API key, never both, and reads no cookie. An app bearer token isn't a pass, and a personal
+   API key is under the other configuration, so both get 401. Better Auth sees only the key
+   (`verifyApiKey` under the admin configuration with the admin permission, which also runs
+   `apiKeyOwnerHasAccess`), and the owner then goes through the same `decideAdmin`. Only server
+   code can set a key's permissions: a client's `/api-key/create` with `permissions` is refused with
+   `SERVER_ONLY_PROPERTY`. CORS allows exactly the `CORS_ORIGINS` entries, `*` dropped, without
+   credentials. The admin check runs after Elysia validates the request, so an unauthenticated
+   malformed body gets 422 and learns the route's schema, as on the public server.
+5. **Client** ([admin/api/admin-pass.ts](../../../admin/api/admin-pass.ts),
+   [admin-http.ts](../../../admin/api/admin-http.ts)). The pass lives in memory, one per app
+   session, never in storage or a URL. It is minted again 30 s before it expires (from `expiresIn`,
+   counted on the device's clock), and once on a 401 unless another request already replaced it, and
+   is sent only to `adminApiUrl` from `/v1/config`, with no cookie or app token. The screens say
+   when no admin server is configured, when it can't be reached (connect to the private network),
+   and when Chrome's local network access permission blocks it.
+
+What this protects, stated honestly:
+
+- **A stolen app credential** (bearer or cookie) can still mint a pass from anywhere. That pass is
+  useless off the private network and dies within 5 minutes. Before the split, the same credential
+  reached `/v1/admin` from the whole internet.
+- **Bugs in admin routes** are no longer reachable from the internet.
+- **XSS on the app origin while an admin is signed in is as bad as before.** The script runs in the
+  admin's browser, which is on the private network. That is inherent to embedding the screens in
+  the app; serving them from the admin origin would change it.
+- **CSRF on the mint.** It is POST only and checks the `Origin`. A cross-site page can make the
+  browser send the request, cookies included, but CORS stops it reading the reply, and the pass is
+  only ever in the reply body. A request without `Origin` comes from a non-browser client that
+  already holds the credential.
+- **A leaked admin API key** reaches only the admin server: on the public server it signs in to
+  nothing, mints no personal key and can't extend its own life. It can still do what the other admin
+  routes allow, such as blocking a member or creating an SSO connection, so a responder revokes the
+  key and then reviews the audit log for what it did. Revoking it ends the key's own access and nothing it could not create: it can't grant a role,
+  issue a key or create SCIM credentials.
+- **Secrets at rest.** An SSO client secret is stored in `sso_provider.oidc_config` in plain text,
+  where the SSO plugin reads it: the env OIDC client secret once `ensureEnvSsoConnection` has
+  written it at boot, and every secret an admin adds. Anyone who can read the database can read them.
 
 ## Audit
 
@@ -323,7 +418,7 @@ secret known and checks no row holds it.
   the failure after that transaction ends.
 - Every request runs under a server-generated id (`request-context.ts`), and each event it writes
   carries it as `request_id`, so the several events one request causes correlate. The context also
-  holds the API key `resolveAuthSession` authenticated the request with, if any (see Actors).
+  holds the API key the request authenticated with, if any (see Actors).
 - `GET /v1/admin/audit-events` pages admins through the log, newest first, at most 100 a page.
   Each event carries `actorLabel` and `targetLabel`, the actor's and target's names looked up in the
   org at read time ([labels.ts](../../../backend/src/identity/audit/labels.ts)), and `apiKeyLabel`,
@@ -343,9 +438,10 @@ secret known and checks no row holds it.
 
 The actor is the `user` who acted, a `scim_connection` for anything a SCIM request causes, or the
 `system`. A request made with an API key acts as the key's owner: the owner is the actor, and each
-event whose actor they are carries `metadata.apiKeyId`. Only routes that resolve their session
-through `resolveAuthSession` (the admin API, client reports) record the key; Better Auth's own
-routes called with a key, such as `/revoke-sessions`, record the owner without it. A SCIM event
+event whose actor they are carries `metadata.apiKeyId`. Only the admin server (an admin API key)
+and routes that resolve their session through `resolveAuthSession` (client reports) record the key;
+Better Auth's own routes called with a key, such as `/revoke-sessions`, record the owner without it.
+A request made with an admin pass acts as the pass's `sub`. A SCIM event
 names the identity connection and the credential the IdP authenticated with, never an upstream
 person: the IdP doesn't say who, so nothing is invented.
 

@@ -39,8 +39,9 @@ Everything is in [`e2e/keycloak/`](../../../e2e/keycloak):
 # 1. The stack. The first build compiles the extension (a few minutes, needs network).
 docker compose -f e2e/keycloak/docker-compose.yml --env-file e2e/keycloak/extension.lock up -d --build
 
-# 2. The backend, from your working tree, in its own terminal.
-cd backend && bun --env-file=../e2e/keycloak/backend.env src/index.ts
+# 2. The backend and the admin server (:8000 and :8001, one process), from your working tree,
+#    in its own terminal.
+cd backend && bun --env-file=../e2e/keycloak/backend.env src/dev.ts
 
 # 3. Connect the realms. Safe to run again.
 bun e2e/keycloak/setup.ts
@@ -48,6 +49,8 @@ bun e2e/keycloak/setup.ts
 # 4. The suites.
 bun run test:keycloak
 ```
+
+The suites call the admin API on the admin server (`asAdmin` in `lib/thunderbolt.ts`), with a pass minted from the bootstrap admin's app session, as the admin screens do.
 
 Tear it down with `docker compose -f e2e/keycloak/docker-compose.yml --env-file e2e/keycloak/extension.lock down -v`, and delete `e2e/keycloak/.state.json` with it. The Keycloak admin console is at <http://localhost:8280> (`admin` / `admin`).
 

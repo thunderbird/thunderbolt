@@ -156,41 +156,23 @@ describe('admin API with IdP-managed members', () => {
     const groupName = `Admins ${uniqueSuffix()}`
     const groupId = await createGroup(scim, groupName, [scimId])
 
-    // A group named "Admins" grants nothing on its own.
-    expect(await (await call('GET', `/admin/members/${userId}`)).json()).toMatchObject({ roles: [] })
-
-    const mapping = await call('POST', '/admin/role-mappings', {
-      identityConnectionId: connection.id,
-      scimGroupId: groupId,
-      role: 'admin',
-    })
-    expect(await mapping.json()).toMatchObject({
-      target: { kind: 'scim_group', connectionId: connection.id, scimGroupId: groupId },
-    })
+    // An IdP group grants no role, whatever its name.
     expect(await (await call('GET', `/admin/members/${userId}`)).json()).toMatchObject({
-      roles: [{ role: 'admin', from: 'scim', groupId, groupName, connectionId: connection.id }],
+      roles: [],
       idpManaged: { connections: [{ id: connection.id }] },
     })
     expect(await (await call('GET', `/admin/connections/${connection.id}/scim-groups`)).json()).toMatchObject({
-      items: [{ id: groupId, memberCount: 1, roles: ['admin'] }],
+      items: [{ id: groupId, displayName: groupName, memberCount: 1 }],
     })
 
-    const revoke = await call('DELETE', `/admin/members/${userId}/roles/admin`)
-    expect(revoke.status).toBe(409)
-    expect(await revoke.json()).toMatchObject({
-      code: 'ROLE_MANAGED_BY_IDP',
-      managedBy: [{ connectionId: connection.id, scimGroupId: groupId }],
-    })
     const rename = await call('PATCH', `/admin/members/${userId}`, { name: 'Someone else' })
     expect(rename.status).toBe(409)
     expect(await rename.json()).toMatchObject({ code: 'FIELD_MANAGED_BY_IDP', field: 'name' })
     expect((await call('GET', `/admin/groups/${groupId}/members`)).status).toBe(404)
 
-    // A local grant on top is the admin's to remove; the IdP's grant stays.
+    // Admin comes from a direct grant, which is the admin's to remove even on a member the IdP manages.
     await call('POST', `/admin/members/${userId}/roles`, { role: 'admin' })
-    expect(await (await call('DELETE', `/admin/members/${userId}/roles/admin`)).json()).toMatchObject({
-      roles: [{ role: 'admin', from: 'scim' }],
-    })
+    expect(await (await call('DELETE', `/admin/members/${userId}/roles/admin`)).json()).toMatchObject({ roles: [] })
   })
 
   it('lets only one of two concurrent claims on a domain win', async () => {

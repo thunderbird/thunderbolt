@@ -21,8 +21,7 @@ export const GroupPanel = ({ page }: GroupPanelProps) => {
         panel={panel}
         onCancel={page.cancelEdit}
         onDirtyChange={(dirty) => page.patch({ dirty })}
-        // A save that left no local admin shows the page's banner once break-glass refetches.
-        onSaved={({ groupId: savedId }) => page.select(savedId)}
+        onSaved={page.select}
       />
     )
   }

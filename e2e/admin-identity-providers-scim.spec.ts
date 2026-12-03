@@ -113,7 +113,7 @@ test("a rejected SCIM request shows under the connection's sync errors", async (
   await expect(page.getByText(`POST Users → ${rejected.status()}`)).toBeVisible()
 })
 
-test('mapping a SCIM group to admin makes its members admin', async ({ page, request, adminApi }) => {
+test('a SCIM group lists read-only and grants no admin', async ({ page, request, adminApi }) => {
   const { connection, token } = await adminApi.seedScimConnection()
   seeded.push(connection.id)
 
@@ -135,20 +135,11 @@ test('mapping a SCIM group to admin makes its members admin', async ({ page, req
   })
   expect(group.status()).toBe(201)
 
-  const scimAdminRole = async () =>
-    (await adminApi.findMember(email)).roles.some((source) => source.role === 'admin' && source.from === 'scim')
-
   await openConnection(page, adminApi, connection.id, 'Groups')
   const row = page.getByRole('listitem', { name: displayName })
   await expect(row).toContainText('1 member')
-  const toggle = row.getByRole('switch', { name: `Make members of ${displayName} admins` })
-  await toggle.click()
-  await expect(toggle).toBeChecked()
-  await expect.poll(scimAdminRole).toBe(true)
-
-  await toggle.click()
-  await expect(toggle).not.toBeChecked()
-  await expect.poll(scimAdminRole).toBe(false)
+  await expect(row.getByRole('switch')).toHaveCount(0)
+  expect((await adminApi.findMember(email)).roles).toEqual([])
 })
 
 test('an SSO connection takes SCIM, and a SCIM connection takes SSO', async ({ page, adminApi }) => {
@@ -164,8 +155,10 @@ test('an SSO connection takes SCIM, and a SCIM connection takes SSO', async ({ p
   const { connection } = await adminApi.seedScimConnection()
   seeded.push(connection.id)
   await openConnection(page, adminApi, connection.id, 'Sign-in')
+  await expect(page.getByRole('button', { name: 'Add OIDC sign-in' })).toBeVisible()
   await expect(page.getByLabel('Name', { exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Add OIDC sign-in' }).click()
+  await expect(page.getByLabel('Provider ID')).toBeVisible()
   await expect(page.getByLabel('Name', { exact: true })).toHaveCount(0)
   await page.getByLabel('Provider ID').fill(`e2e-${crypto.randomUUID().slice(0, 8)}`)
   await page.getByLabel('Issuer').fill(adminIdpUrls.spare)

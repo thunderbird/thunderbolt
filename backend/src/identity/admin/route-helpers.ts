@@ -11,7 +11,7 @@ import { assignableRoles } from '../roles'
 import { inputConflictCodes, toAdminErrorResponse } from './errors'
 import { decodeCursor, decodeTimestampCursor } from './pagination'
 
-/** A role an admin can grant or map: one the system knows. */
+/** A role an admin can grant: one the system knows. */
 export const assignableRoleSchema = t.Union(assignableRoles.map((role) => t.Literal(role)))
 
 /**

@@ -17,10 +17,8 @@ import type {
   AuditEventQuery,
   BlockMemberBody,
   BreakGlassStatus,
-  BreakGlassWarning,
   CreateGroupBody,
   CreateInvitationBody,
-  CreateRoleMappingBody,
   CreateScimConnectionBody,
   CreateScimConnectionResponse,
   CreateSsoConnectionBody,
@@ -36,8 +34,6 @@ import type {
   OrgDomain,
   Page,
   PageQuery,
-  RoleMapping,
-  RoleMappingQuery,
   RotateScimCredentialBody,
   RotateScimCredentialResponse,
   ScimGroup,
@@ -143,7 +139,7 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
       get: (groupId: string) => read<LocalGroup>(http.get(`admin/groups/${segment(groupId)}`)),
       update: (groupId: string, body: UpdateGroupBody) =>
         read<LocalGroup>(http.patch(`admin/groups/${segment(groupId)}`, { json: body })),
-      remove: (groupId: string) => read<BreakGlassWarning>(http.delete(`admin/groups/${segment(groupId)}`)),
+      remove: (groupId: string) => send(http.delete(`admin/groups/${segment(groupId)}`)),
       listMembers: (groupId: string, query: PageQuery = {}) =>
         read<Page<LocalGroupMember>>(
           http.get(`admin/groups/${segment(groupId)}/members`, { searchParams: page(query) }),
@@ -151,14 +147,7 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
       addMember: (groupId: string, userId: string) =>
         send(http.post(`admin/groups/${segment(groupId)}/members`, { json: { userId } })),
       removeMember: (groupId: string, userId: string) =>
-        read<BreakGlassWarning>(http.delete(`admin/groups/${segment(groupId)}/members/${segment(userId)}`)),
-    },
-    roleMappings: {
-      list: async (query: RoleMappingQuery = {}) =>
-        (await read<{ items: RoleMapping[] }>(http.get('admin/role-mappings', { searchParams: query }))).items,
-      create: (body: CreateRoleMappingBody) =>
-        read<RoleMapping & BreakGlassWarning>(http.post('admin/role-mappings', { json: body })),
-      remove: (mappingId: string) => read<BreakGlassWarning>(http.delete(`admin/role-mappings/${segment(mappingId)}`)),
+        send(http.delete(`admin/groups/${segment(groupId)}/members/${segment(userId)}`)),
     },
     connections: {
       list: async () => (await read<{ items: AdminConnection[] }>(http.get('admin/connections'))).items,

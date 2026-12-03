@@ -2,7 +2,7 @@
  * All rights reserved. See admin/LICENSE.
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
-import type { AdminMember, LocalGroup, LocalGroupMember } from '@shared/admin-api'
+import type { LocalGroup, LocalGroupMember } from '@shared/admin-api'
 import type { FakeReply, FakeRequest } from '../../test-utils'
 import { makeMember } from '../members/member-fixtures'
 
@@ -11,7 +11,6 @@ export const ops: LocalGroup = {
   name: 'Ops',
   description: null,
   memberCount: 1,
-  roles: [],
   createdAt: '2026-11-01T00:00:00.000Z',
 }
 
@@ -25,15 +24,14 @@ export const ada: LocalGroupMember = {
 export const bob = makeMember({ userId: 'user-2', email: 'bob@example.com', name: 'Bob' })
 
 /**
- * A backend with the group `ops` holding Ada, members Ada and Bob, and no role mappings. A created
- * group is served back as `g-new`, and a created role mapping as `m-new`. Removals answer with `removeReply`. With `self`, the signed-in
- * admin is in `ops` too, and their detail is `self`.
+ * A backend with the group `ops` holding Ada, and members Ada and Bob. A created group is served
+ * back as `g-new`.
  */
-export const groupBackend = (removeReply: FakeReply = { body: {} }, self?: AdminMember) => {
+export const groupBackend = () => {
   let created: LocalGroup | null = null
   return ({ method, path, body }: FakeRequest): FakeReply => {
     if (method === 'DELETE') {
-      return removeReply
+      return { status: 204 }
     }
     if (method === 'POST' && path === 'admin/groups') {
       created = { ...ops, id: 'g-new', ...(body as object), memberCount: 0 }
@@ -54,22 +52,11 @@ export const groupBackend = (removeReply: FakeReply = { body: {} }, self?: Admin
     if (path === 'admin/invitations') {
       return { body: { items: [], nextCursor: null } }
     }
-    if (method === 'POST' && path === 'admin/role-mappings') {
-      const { localGroupId } = body as { localGroupId: string }
-      return { body: { id: 'm-new', role: 'admin', target: { kind: 'local_group', groupId: localGroupId, name: '' } } }
-    }
-    if (path === 'admin/role-mappings') {
-      return { body: { items: [] } }
-    }
     if (path === 'admin/members') {
       return { body: { items: [makeMember(), bob], nextCursor: null } }
     }
-    if (self && path === `admin/members/${self.userId}`) {
-      return { body: self }
-    }
     if (path === 'admin/groups/g1/members') {
-      const selfInGroup = self && { ...ada, userId: self.userId, email: self.email, name: self.name }
-      return { body: { items: selfInGroup ? [ada, selfInGroup] : [ada], nextCursor: null } }
+      return { body: { items: [ada], nextCursor: null } }
     }
     if (path === 'admin/groups') {
       return { body: { items: [ops], nextCursor: null } }

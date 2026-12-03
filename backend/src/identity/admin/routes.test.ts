@@ -5,7 +5,6 @@
 import {
   account,
   auditEvent,
-  groupRoleMapping,
   identityConnection,
   invitation,
   linkReview,
@@ -60,9 +59,6 @@ const adminRoutes: { method: string; path: string; body?: unknown }[] = [
   { method: 'GET', path: '/v1/admin/groups/:groupId/members' },
   { method: 'POST', path: '/v1/admin/groups/:groupId/members', body: { userId: 'someone' } },
   { method: 'DELETE', path: '/v1/admin/groups/:groupId/members/:userId' },
-  { method: 'GET', path: '/v1/admin/role-mappings' },
-  { method: 'POST', path: '/v1/admin/role-mappings', body: { localGroupId: 'group', role: 'admin' } },
-  { method: 'DELETE', path: '/v1/admin/role-mappings/:mappingId' },
   { method: 'GET', path: '/v1/admin/connections' },
   { method: 'GET', path: '/v1/admin/connections/:connectionId' },
   { method: 'GET', path: '/v1/admin/connections/:connectionId/scim-groups' },
@@ -292,7 +288,7 @@ describe('admin API', () => {
           sources: [{ kind: 'scim', status: 'active', connection: { id: connectionId } }],
           idpManaged: {
             connections: [{ id: connectionId }],
-            fields: ['email', 'name', 'scimGroups', 'scimRoles', 'status'],
+            fields: ['email', 'name', 'scimGroups', 'status'],
           },
         })
         expect(await json(await call('GET', `/v1/admin/members/${adminId}`))).toMatchObject({
@@ -391,11 +387,10 @@ describe('admin API', () => {
         })
       })
 
-      it("lists a member's local groups and labels a group's role with its name", async () => {
+      it("lists a member's local groups, which grant no role", async () => {
         const other = await addMember()
         const admins = await json<{ id: string }>(await call('POST', '/v1/admin/groups', { name: 'Admins' }))
         const support = await json<{ id: string }>(await call('POST', '/v1/admin/groups', { name: 'Support' }))
-        await call('POST', '/v1/admin/role-mappings', { localGroupId: admins.id, role: 'admin' })
         await call('POST', `/v1/admin/groups/${admins.id}/members`, { userId: other })
         await call('POST', `/v1/admin/groups/${support.id}/members`, { userId: other })
 
@@ -404,21 +399,9 @@ describe('admin API', () => {
             { id: admins.id, name: 'Admins' },
             { id: support.id, name: 'Support' },
           ],
-          roles: [{ role: 'admin', from: 'local_group', groupId: admins.id, groupName: 'Admins' }],
+          roles: [],
         })
-      })
-
-      it('refuses to revoke a role held only through a local group, naming the group', async () => {
-        const other = await addMember()
-        const group = await json<{ id: string }>(await call('POST', '/v1/admin/groups', { name: 'Admins' }))
-        await call('POST', '/v1/admin/role-mappings', { localGroupId: group.id, role: 'admin' })
-        await call('POST', `/v1/admin/groups/${group.id}/members`, { userId: other })
-
-        const response = await call('DELETE', `/v1/admin/members/${other}/roles/admin`)
-
-        expect(response.status).toBe(409)
-        expect(await response.json()).toMatchObject({ code: 'ROLE_FROM_LOCAL_GROUP', groupIds: [group.id] })
-        expect(await events('member.role_revoked', 'denied')).toMatchObject([{ reason: 'ROLE_FROM_LOCAL_GROUP' }])
+        expect((await call('DELETE', `/v1/admin/members/${other}/roles/admin`)).status).toBe(404)
       })
 
       it('purges a blocked member, and records the refusal for one who still has access', async () => {
@@ -663,7 +646,7 @@ describe('admin API', () => {
       })
     })
 
-    describe('local groups and role mappings', () => {
+    describe('local groups', () => {
       it('creates, renames, lists and deletes a group, with an event for each', async () => {
         const created = await json<{ id: string }>(
           await call('POST', '/v1/admin/groups', { name: 'Finance', description: 'Money' }),
@@ -681,27 +664,22 @@ describe('admin API', () => {
           items: [{ id: created.id, name: 'Treasury' }],
           nextCursor: null,
         })
-        expect(await json(await call('DELETE', `/v1/admin/groups/${created.id}`))).toEqual({})
+        expect((await call('DELETE', `/v1/admin/groups/${created.id}`)).status).toBe(204)
         expect((await call('GET', `/v1/admin/groups/${created.id}`)).status).toBe(404)
 
         expect(await events('local_group.created')).toHaveLength(1)
         expect(await events('local_group.updated')).toMatchObject([
           { changes: { name: { from: 'Finance', to: 'Treasury' } } },
         ])
-        expect(await events('local_group.deleted')).toHaveLength(1)
+        expect(await events('local_group.deleted')).toMatchObject([
+          { targetId: created.id, metadata: { name: 'Treasury', memberCount: 0 } },
+        ])
         expect(await harness.db.$count(auditEvent, ne(auditEvent.outcome, 'success'))).toBe(0)
       })
 
-      it('adds and removes members, and grants a mapped group’s role to them', async () => {
+      it('adds and removes members, without granting them a role', async () => {
         const member = await addMember()
-        const group = await json<{ id: string }>(await call('POST', '/v1/admin/groups', { name: 'Ops' }))
-        const mapping = await json<{ id: string; target: unknown }>(
-          await call('POST', '/v1/admin/role-mappings', { localGroupId: group.id, role: 'admin' }),
-        )
-        expect(mapping.target).toEqual({ kind: 'local_group', groupId: group.id, name: 'Ops' })
-        const again = await call('POST', '/v1/admin/role-mappings', { localGroupId: group.id, role: 'admin' })
-        expect(again.status).toBe(409)
-        expect(await events('group_role_mapping.created', 'denied')).toHaveLength(0)
+        const group = await json<{ id: string }>(await call('POST', '/v1/admin/groups', { name: 'Admins' }))
 
         expect((await call('POST', `/v1/admin/groups/${group.id}/members`, { userId: member })).status).toBe(204)
         expect((await call('POST', `/v1/admin/groups/${group.id}/members`, { userId: member })).status).toBe(204)
@@ -709,64 +687,21 @@ describe('admin API', () => {
         expect(await json(await call('GET', `/v1/admin/groups/${group.id}/members`))).toMatchObject({
           items: [{ userId: member }],
         })
-        expect(await json(await call('GET', `/v1/admin/members/${member}`))).toMatchObject({
-          roles: [{ role: 'admin', from: 'local_group', groupId: group.id }],
-        })
-
-        expect(await json(await call('DELETE', `/v1/admin/groups/${group.id}/members/${member}`))).toEqual({})
         expect(await json(await call('GET', `/v1/admin/members/${member}`))).toMatchObject({ roles: [] })
-        expect(await json(await call('DELETE', `/v1/admin/role-mappings/${mapping.id}`))).toEqual({})
-        expect(await harness.db.$count(groupRoleMapping)).toBe(0)
-        expect(await events('group_role_mapping.deleted')).toHaveLength(1)
+
+        expect((await call('DELETE', `/v1/admin/groups/${group.id}/members/${member}`)).status).toBe(204)
+        expect(await events('local_group.member_removed')).toHaveLength(1)
         expect((await call('POST', `/v1/admin/groups/${group.id}/members`, { userId: 'nobody' })).status).toBe(404)
-      })
 
-      it('warns when removing the group that made the only admin one', async () => {
-        const group = await json<{ id: string }>(await call('POST', '/v1/admin/groups', { name: 'Admins' }))
-        await call('POST', '/v1/admin/role-mappings', { localGroupId: group.id, role: 'admin' })
-        await call('POST', `/v1/admin/groups/${group.id}/members`, { userId: adminId })
-        await harness.db.delete(memberRoleGrant)
-
-        expect(await json(await call('DELETE', `/v1/admin/groups/${group.id}/members/${adminId}`))).toEqual({
-          warning: 'NO_LOCAL_ADMIN',
-        })
-      })
-
-      it('records each role mapping a group delete takes with it, and the members it affected', async () => {
-        const member = await addMember()
-        const group = await json<{ id: string }>(await call('POST', '/v1/admin/groups', { name: 'Admins' }))
-        const mapping = await json<{ id: string }>(
-          await call('POST', '/v1/admin/role-mappings', { localGroupId: group.id, role: 'admin' }),
-        )
+        // A delete records the member count from before its cascade.
         await call('POST', `/v1/admin/groups/${group.id}/members`, { userId: member })
-
-        expect((await call('DELETE', `/v1/admin/groups/${group.id}`)).status).toBe(200)
-
-        expect(await harness.db.$count(groupRoleMapping)).toBe(0)
-        expect(await events('group_role_mapping.deleted')).toMatchObject([
-          {
-            targetId: mapping.id,
-            actorId: adminId,
-            metadata: { localGroupId: group.id, role: 'admin', reason: 'local_group_deleted' },
-          },
-        ])
-        expect(await events('local_group.deleted')).toMatchObject([
-          { targetId: group.id, metadata: { name: 'Admins', memberCount: 1, roles: ['admin'] } },
-        ])
-        expect(await json(await call('GET', `/v1/admin/members/${member}`))).toMatchObject({ roles: [] })
+        expect((await call('DELETE', `/v1/admin/groups/${group.id}`)).status).toBe(204)
+        expect(await events('local_group.deleted')).toMatchObject([{ metadata: { name: 'Admins', memberCount: 1 } }])
       })
 
-      it('does not treat a SCIM group id as a local group', async () => {
+      it('has no role-mapping routes, and does not treat a SCIM group id as a local group', async () => {
         expect((await call('GET', '/v1/admin/groups/scim-group-id/members')).status).toBe(404)
-        expect(
-          (
-            await call('POST', '/v1/admin/role-mappings', {
-              identityConnectionId: 'nope',
-              scimGroupId: 'g',
-              role: 'admin',
-            })
-          ).status,
-        ).toBe(404)
+        expect((await call('GET', '/v1/admin/role-mappings')).status).toBe(404)
       })
     })
 

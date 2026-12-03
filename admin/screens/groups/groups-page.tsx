@@ -9,13 +9,10 @@ import { SettingsSelectableRow } from '@/components/settings/settings-list'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { PageCreateAction } from '@/components/ui/page-create-action'
-import { adminRole } from '@shared/admin-api'
 import { AdminPage } from '../../components/admin-page'
-import { BreakGlassBanner } from '../../components/break-glass-banner'
 import { ListSkeleton } from '../../components/list-skeleton'
 import { LoadMoreFooter } from '../../components/load-more-footer'
 import { ResourcePageDialogs } from '../../components/resource-page-dialogs'
-import { StatusBadge } from '../../components/status-badge'
 import { InlineError } from '../../components/inline-error'
 import { itemContextMenuItems } from '../../components/item-actions'
 import { groupActions } from './group-actions'
@@ -24,7 +21,7 @@ import { useGroupsPageState } from './use-groups-page-state'
 
 export const GroupsPage = () => {
   const { t } = useLingui()
-  const { page, list, groups, setSearch, isSearching, breakGlassWarning, removingName, remove } = useGroupsPageState()
+  const { page, list, groups, setSearch, isSearching, removingName, remove } = useGroupsPageState()
   const selectedId = page.selectedId
 
   return (
@@ -42,7 +39,6 @@ export const GroupsPage = () => {
           )
         }
       >
-        {breakGlassWarning && <BreakGlassBanner />}
         {list.isLoading && <ListSkeleton />}
         <InlineError error={list.error} />
         {groups.length > 0 && (
@@ -56,13 +52,6 @@ export const GroupsPage = () => {
                   contextMenuItems={itemContextMenuItems(groupActions(page, group.id))}
                   title={group.name}
                   subtitle={<Plural value={group.memberCount} one="# member" other="# members" />}
-                  trailingIcon={
-                    group.roles.includes(adminRole) && (
-                      <StatusBadge tone="info">
-                        <Trans>Admin</Trans>
-                      </StatusBadge>
-                    )
-                  }
                 />
               </li>
             ))}
@@ -91,7 +80,7 @@ export const GroupsPage = () => {
         page={page}
         remove={{
           title: removingName ? t`Delete ${removingName}?` : t`Delete this group?`,
-          description: t`Its members lose any role this group gives them.`,
+          description: t`Its members keep their access.`,
           confirmLabel: t`Delete group`,
           onConfirm: remove,
         }}

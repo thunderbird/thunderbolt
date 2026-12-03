@@ -5,16 +5,12 @@
 import { Plural, Trans } from '@lingui/react/macro'
 import { ListSkeleton } from '../../components/list-skeleton'
 import { LoadMoreFooter } from '../../components/load-more-footer'
-import { RoleMappingControl } from '../../components/role-mapping-control'
 import { useScimGroups } from './use-connection-queries'
 import { InlineError } from '../../components/inline-error'
 import { SettingsNoResults } from '@/components/settings/settings-empty-state'
 
-/**
- * The groups the identity provider pushed over SCIM. Read-only apart from their role mapping, which
- * names the group by id: renaming it in the provider changes nothing here.
- */
-export const ScimGroupsSection = ({ connectionId, canMap }: { connectionId: string; canMap: boolean }) => {
+/** The groups the identity provider pushed over SCIM, read-only. */
+export const ScimGroupsSection = ({ connectionId }: { connectionId: string }) => {
   const groups = useScimGroups(connectionId)
 
   const list = () => {
@@ -34,21 +30,14 @@ export const ScimGroupsSection = ({ connectionId, canMap }: { connectionId: stri
     return (
       <ul className="flex flex-col divide-y">
         {groups.items.map((group) => (
-          <li key={group.id} aria-label={group.displayName} className="flex flex-col gap-3 py-3">
-            <div className="flex flex-col gap-0.5">
-              <span className="font-medium">{group.displayName}</span>
-              <span className="flex flex-wrap gap-x-3 text-[length:var(--font-size-sm)] text-muted-foreground">
-                <code className="break-all">{group.id}</code>
-                <span>
-                  <Plural value={group.memberCount} one="# member" other="# members" />
-                </span>
+          <li key={group.id} aria-label={group.displayName} className="flex flex-col gap-0.5 py-3">
+            <span className="font-medium">{group.displayName}</span>
+            <span className="flex flex-wrap gap-x-3 text-[length:var(--font-size-sm)] text-muted-foreground">
+              <code className="break-all">{group.id}</code>
+              <span>
+                <Plural value={group.memberCount} one="# member" other="# members" />
               </span>
-            </div>
-            <RoleMappingControl
-              target={{ identityConnectionId: connectionId, scimGroupId: group.id }}
-              groupName={group.displayName}
-              disabled={!canMap}
-            />
+            </span>
           </li>
         ))}
       </ul>

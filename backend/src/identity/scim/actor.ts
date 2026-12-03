@@ -19,8 +19,7 @@ export type ScimActor = { identityConnectionId: string; scimConnectionId: string
  * Who is making the current SCIM request. The plugin's auth middleware puts its principal on the
  * endpoint context before the handler runs, so this works inside the SCIM transaction (identity
  * and projection callbacks) as well as in after-hooks. Pass the adapter of the running
- * transaction inside one. Null outside an authenticated SCIM request, such as the decommission walk
- * or a projection replay.
+ * transaction inside one. Null outside an authenticated SCIM request, such as the decommission walk.
  */
 export const getScimActor = async (adapter: Pick<AuthAdapter, 'findOne'>): Promise<ScimActor | null> => {
   const principal = (tryGetCurrentAuthEndpointContext()?.context as { scimPrincipal?: SCIMPrincipal } | undefined)

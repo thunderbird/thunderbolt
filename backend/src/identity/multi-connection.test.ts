@@ -16,6 +16,7 @@ import {
   orgMembership,
   scimGroup,
   scimGroupMember,
+  scimProjectionGrant,
   scimUser,
   user,
 } from '@/db/schema'
@@ -35,7 +36,6 @@ import { getCurrentOrganizationId } from './current-organization'
 import { approveLinkReview } from './link-reviews'
 import { getMemberAuthorization } from './roles'
 import { createScimConnection, revokeScimCredential } from './scim/connections'
-import { createScimGroupRoleMapping } from './scim/role-mappings'
 import { createSsoConnection, updateSsoConnection } from './sso-connections'
 
 /*
@@ -337,39 +337,20 @@ describe.each(databases)('several connections in one org on $name', ({ name, ski
     expect(await revokedAt()).not.toBeNull()
   })
 
-  it("maps a role from one connection's group without reaching another connection's members", async () => {
-    const acmeEmail = `mapped-${uniqueSuffix()}@acme.test`
-    const globexEmail = `unmapped-${uniqueSuffix()}@globex.test`
-    const acmeMember = (await provision(acme, { email: acmeEmail })).body.id!
-    const globexMember = (await provision(globex, { email: globexEmail })).body.id!
-    const displayName = `admins-${uniqueSuffix()}`
-    const groupOf = async (connection: Connection, member: string) =>
-      (
-        await connection.scim.call('POST', '/Groups', {
-          body: { schemas: [scimGroupSchema], displayName, members: [{ value: member }] },
-        })
-      ).body.id!
-    const acmeGroup = await groupOf(acme, acmeMember)
-    await groupOf(globex, globexMember)
-
-    await createScimGroupRoleMapping(auth, db, {
-      identityConnectionId: acme.id,
-      scimGroupId: acmeGroup,
-      role: 'admin',
-      actorId,
+  it('grants no role through an IdP group, whatever its name', async () => {
+    const email = `grouped-${uniqueSuffix()}@acme.test`
+    const member = (await provision(acme, { email })).body.id!
+    const created = await acme.scim.call('POST', '/Groups', {
+      body: { schemas: [scimGroupSchema], displayName: `Admins ${uniqueSuffix()}`, members: [{ value: member }] },
     })
+    expect(created.status).toBe(201)
 
-    const rolesOf = async (email: string) =>
-      [
-        ...(
-          await getMemberAuthorization(
-            { adapter: (await auth.$context).adapter, database: db },
-            (await userIdOf(email))!,
-          )
-        ).roles,
-      ].sort()
-    expect(await rolesOf(acmeEmail)).toEqual(['admin', 'member'])
-    expect(await rolesOf(globexEmail)).toEqual(['member'])
+    const authorization = await getMemberAuthorization(
+      { adapter: (await auth.$context).adapter, database: db },
+      (await userIdOf(email))!,
+    )
+    expect([...authorization.roles]).toEqual(['member'])
+    expect(await db.$count(scimProjectionGrant)).toBe(0)
   })
 
   describe('detaching a link the IdP deleted', () => {

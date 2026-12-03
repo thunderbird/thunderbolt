@@ -26,9 +26,10 @@ const isVerifiedSignIn = ({ user, path, idpDeniedEmailVerified }: SignIn) =>
 
 /**
  * Grant the admin role, once per address, to a listed email at its first verified sign-in, by any
- * method. The `bootstrap` membership source is the marker: once it exists the address is never
- * granted again, so removing the role, or removing the email and restarting, sticks. Creates the
- * membership when nothing else admitted the address. Returns the membership.
+ * method. The `bootstrap_admin_grant` row is the marker: once it exists the address is never
+ * granted again, so removing the role, deleting the account, or removing the email and restarting
+ * all stick. The row has no foreign key to the user, so it outlives the account. A listed address
+ * with no membership is still admitted, as a plain member. Returns the membership.
  */
 export const applyBootstrapAdmin = async (
   adapter: AuthAdapter,
@@ -40,19 +41,19 @@ export const applyBootstrapAdmin = async (
     return membership
   }
   const orgId = getCurrentOrganizationId()
+  const admission = { kind: 'bootstrap', ref: email } as const
   const applied = await adapter.findOne({
-    model: 'membershipSource',
+    model: 'bootstrapAdminGrant',
     where: [
       { field: 'orgId', value: orgId },
-      { field: 'kind', value: 'bootstrap' },
-      { field: 'ref', value: email },
+      { field: 'email', value: email },
     ],
   })
   if (applied) {
-    return membership
+    return membership ?? (await createMembership(adapter, signIn.user.id, admission))
   }
 
-  const admission = { kind: 'bootstrap', ref: email } as const
+  await adapter.create({ model: 'bootstrapAdminGrant', data: { orgId, email } })
   const target = membership ?? (await createMembership(adapter, signIn.user.id, admission))
   if (membership) {
     await addMembershipSource(adapter, membership.id, admission)

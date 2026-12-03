@@ -5,16 +5,13 @@
 import type { db as DbType, QueryableDatabase } from '@/db/client'
 import {
   account,
-  groupRoleMapping,
   identityConnection,
   localGroup,
   localGroupMember,
   memberRoleGrant,
   membershipSource,
   orgMembership,
-  scimGroup,
   scimIdentityTombstone,
-  scimProjectionGrant,
   session,
   ssoProvider,
   user,
@@ -32,20 +29,16 @@ import {
 } from '../access'
 import { insertAuditEvent } from '../audit/write'
 import { getCurrentOrganizationId } from '../current-organization'
-import { adminRole, type assignableRoles, liveScimGrantJoins } from '../roles'
+import { adminRole, type assignableRoles } from '../roles'
 import { type Page, toPage } from './pagination'
 
 /** What the IdP owns on a member it manages: an admin can't edit these here. */
-export const idpManagedFields = ['email', 'name', 'scimGroups', 'scimRoles', 'status'] as const
+export const idpManagedFields = ['email', 'name', 'scimGroups', 'status'] as const
 
+/** A role the member holds and the grant it comes from. */
 export type MemberRoleSource = {
   role: string
-  from: 'local' | 'bootstrap' | 'local_group' | 'scim'
-  /** The group's id: the key. */
-  groupId?: string
-  /** The group's name, a display label only: a local group's name or a SCIM group's displayName. */
-  groupName?: string
-  connectionId?: string
+  from: 'local' | 'bootstrap'
 }
 
 export type MemberView = {
@@ -110,8 +103,7 @@ const toMemberViews = async (database: QueryableDatabase, rows: MembershipWithUs
   }
   const orgId = getCurrentOrganizationId()
   const membershipIds = rows.map((row) => row.membershipId)
-  const scimJoins = liveScimGrantJoins(orgId)
-  const [sources, grants, groupRoles, scimGrants, groups] = await Promise.all([
+  const [sources, grants, groups] = await Promise.all([
     database
       .select({
         id: membershipSource.id,
@@ -132,43 +124,12 @@ const toMemberViews = async (database: QueryableDatabase, rows: MembershipWithUs
       .from(memberRoleGrant)
       .where(and(eq(memberRoleGrant.orgId, orgId), inArray(memberRoleGrant.membershipId, membershipIds))),
     database
-      .select({
-        membershipId: localGroupMember.membershipId,
-        role: groupRoleMapping.role,
-        groupId: localGroupMember.localGroupId,
-      })
-      .from(localGroupMember)
-      .innerJoin(groupRoleMapping, eq(groupRoleMapping.localGroupId, localGroupMember.localGroupId))
-      .where(and(eq(localGroupMember.orgId, orgId), inArray(localGroupMember.membershipId, membershipIds))),
-    database
-      .select({
-        userId: scimProjectionGrant.userId,
-        role: scimProjectionGrant.role,
-        groupId: scimProjectionGrant.sourceId,
-        groupName: scimGroup.displayName,
-        connectionId: identityConnection.id,
-      })
-      .from(scimProjectionGrant)
-      .innerJoin(identityConnection, scimJoins.connection)
-      .innerJoin(groupRoleMapping, scimJoins.mapping)
-      .leftJoin(scimGroup, eq(scimGroup.id, scimProjectionGrant.sourceId))
-      .where(
-        and(
-          eq(scimProjectionGrant.provisioningDomainId, orgId),
-          inArray(
-            scimProjectionGrant.userId,
-            rows.map((row) => row.userId),
-          ),
-        ),
-      ),
-    database
       .select({ membershipId: localGroupMember.membershipId, id: localGroup.id, name: localGroup.name })
       .from(localGroupMember)
       .innerJoin(localGroup, eq(localGroup.id, localGroupMember.localGroupId))
       .where(and(eq(localGroupMember.orgId, orgId), inArray(localGroupMember.membershipId, membershipIds)))
       .orderBy(asc(localGroup.name)),
   ])
-  const groupNameById = new Map(groups.map((group) => [group.id, group.name]))
   const connectionIds = [...new Set(sources.flatMap((source) => source.identityConnectionId ?? []))]
   const connections =
     connectionIds.length === 0
@@ -199,28 +160,9 @@ const toMemberViews = async (database: QueryableDatabase, rows: MembershipWithUs
       ssoConnectionIds,
     }
     const managing = idpManagingSources(state)
-    const roles: MemberRoleSource[] = [
-      ...grants
-        .filter((grant) => grant.membershipId === row.membershipId)
-        .map((grant) => ({ role: grant.role, from: grant.source })),
-      ...groupRoles
-        .filter((mapping) => mapping.membershipId === row.membershipId)
-        .map((mapping) => ({
-          role: mapping.role,
-          from: 'local_group' as const,
-          groupId: mapping.groupId,
-          groupName: groupNameById.get(mapping.groupId),
-        })),
-      ...scimGrants
-        .filter((grant) => grant.userId === row.userId)
-        .map((grant) => ({
-          role: grant.role,
-          from: 'scim' as const,
-          groupId: grant.groupId,
-          groupName: grant.groupName ?? undefined,
-          connectionId: grant.connectionId,
-        })),
-    ]
+    const roles: MemberRoleSource[] = grants
+      .filter((grant) => grant.membershipId === row.membershipId)
+      .map((grant) => ({ role: grant.role, from: grant.source }))
     return {
       userId: row.userId,
       email: row.email,
@@ -280,44 +222,24 @@ export const getMember = async (database: QueryableDatabase, userId: string) => 
   return view
 }
 
-/**
- * The members who can act as admin now: they have access and hold `admin` from a local grant, a
- * mapped local group, or a mapped SCIM group.
- */
-export const listAdmins = async (database: QueryableDatabase) => {
-  const orgId = getCurrentOrganizationId()
-  const scimJoins = liveScimGrantJoins(orgId)
-  const [granted, grouped, projected] = await Promise.all([
-    database
-      .select({ membershipId: memberRoleGrant.membershipId })
-      .from(memberRoleGrant)
-      .where(and(eq(memberRoleGrant.orgId, orgId), eq(memberRoleGrant.role, adminRole))),
-    database
-      .select({ membershipId: localGroupMember.membershipId })
-      .from(localGroupMember)
-      .innerJoin(groupRoleMapping, eq(groupRoleMapping.localGroupId, localGroupMember.localGroupId))
-      .where(and(eq(localGroupMember.orgId, orgId), eq(groupRoleMapping.role, adminRole))),
-    database
-      .select({ userId: scimProjectionGrant.userId })
-      .from(scimProjectionGrant)
-      .innerJoin(identityConnection, scimJoins.connection)
-      .innerJoin(groupRoleMapping, scimJoins.mapping)
-      .where(and(eq(scimProjectionGrant.provisioningDomainId, orgId), eq(scimProjectionGrant.role, adminRole))),
-  ])
-  const membershipIds = [...granted, ...grouped].map((row) => row.membershipId)
-  const userIds = projected.map((row) => row.userId)
-  if (membershipIds.length === 0 && userIds.length === 0) {
+/** The members who can act as admin now: they have access and a local or bootstrap grant of `admin`. */
+const listAdmins = async (database: QueryableDatabase) => {
+  const granted = await database
+    .select({ membershipId: memberRoleGrant.membershipId })
+    .from(memberRoleGrant)
+    .where(and(eq(memberRoleGrant.orgId, getCurrentOrganizationId()), eq(memberRoleGrant.role, adminRole)))
+  if (granted.length === 0) {
     return []
   }
   const rows = await selectMemberships(
     database,
-    or(
-      membershipIds.length > 0 ? inArray(orgMembership.id, membershipIds) : undefined,
-      userIds.length > 0 ? inArray(orgMembership.userId, userIds) : undefined,
+    inArray(
+      orgMembership.id,
+      granted.map((row) => row.membershipId),
     ),
   )
   const views = await toMemberViews(database, rows)
-  return views.filter((view) => view.access.allowed && view.roles.some((source) => source.role === adminRole))
+  return views.filter((view) => view.access.allowed)
 }
 
 export type BreakGlassStatus = { allAdminsIdpManaged: boolean; adminCount: number; localAdminCount: number }
@@ -447,11 +369,7 @@ export const grantMemberRole = async (
   })
 }
 
-/**
- * Revoke a member's local grant of a role, the bootstrap admin's included. A role held only through
- * a group is refused with the reason: a SCIM group's roles follow the IdP, and a local group's follow
- * its membership.
- */
+/** Revoke a member's local grant of a role, the bootstrap admin's included. */
 export const revokeMemberRole = async (
   database: typeof DbType,
   { userId, role, actorId }: { userId: string; role: AssignableRole; actorId: string },
@@ -462,34 +380,16 @@ export const revokeMemberRole = async (
       .delete(memberRoleGrant)
       .where(and(eq(memberRoleGrant.membershipId, membership.membershipId), eq(memberRoleGrant.role, role)))
       .returning()
-    if (revoked) {
-      await insertAuditEvent(tx, {
-        action: 'member.role_revoked',
-        outcome: 'success',
-        actor: { type: 'user', id: actorId },
-        target: { type: 'user', id: userId },
-        metadata: { role, source: revoked.source },
-      })
-      return
+    if (!revoked) {
+      throw new APIError('NOT_FOUND', { message: 'The member does not hold this role', code: 'MEMBER_ROLE_NOT_FOUND' })
     }
-    const [view] = await toMemberViews(tx, [membership])
-    const held = view.roles.filter((source) => source.role === role)
-    const fromScim = held.filter((source) => source.from === 'scim')
-    if (fromScim.length > 0) {
-      throw new APIError('CONFLICT', {
-        message: 'An identity provider group grants this role; change the group in the identity provider',
-        code: 'ROLE_MANAGED_BY_IDP',
-        managedBy: fromScim.map(({ connectionId, groupId }) => ({ connectionId, scimGroupId: groupId })),
-      })
-    }
-    if (held.length > 0) {
-      throw new APIError('CONFLICT', {
-        message: 'A local group grants this role; remove the member from the group',
-        code: 'ROLE_FROM_LOCAL_GROUP',
-        groupIds: held.map((source) => source.groupId),
-      })
-    }
-    throw new APIError('NOT_FOUND', { message: 'The member does not hold this role', code: 'MEMBER_ROLE_NOT_FOUND' })
+    await insertAuditEvent(tx, {
+      action: 'member.role_revoked',
+      outcome: 'success',
+      actor: { type: 'user', id: actorId },
+      target: { type: 'user', id: userId },
+      metadata: { role, source: revoked.source },
+    })
   })
 }
 

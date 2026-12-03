@@ -7,7 +7,6 @@ import '@testing-library/jest-dom'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test'
 import { createAdminTestHarness, flush } from '../../test-utils'
-import { makeMember } from '../members/member-fixtures'
 import type { FakeRequest } from '../../test-utils'
 import { groupBackend, ops } from './group-fixtures'
 import { GroupsPage } from './groups-page'
@@ -79,7 +78,7 @@ describe('GroupsPage', () => {
     expect(screen.getByLabelText('Name')).toBeInTheDocument()
   })
 
-  it('opens a group read-only, with its members, and no admin subtitle for a plain group', async () => {
+  it('opens a group read-only, with its members', async () => {
     const harness = createAdminTestHarness(groupBackend())
     render(<GroupsPage />, { wrapper: harness.wrapper })
     await flush()
@@ -87,12 +86,11 @@ describe('GroupsPage', () => {
 
     expect(screen.getByText('Ada Lovelace')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Ops' })).toBeInTheDocument()
-    expect(screen.queryByText('Admin group')).toBeNull()
     expect(screen.queryByLabelText('Name')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Remove Ada Lovelace from the group' })).not.toBeInTheDocument()
   })
 
-  it('creates a group with its admin role, then shows it', async () => {
+  it('creates a group, with no admin switch, then shows it', async () => {
     const harness = createAdminTestHarness(groupBackend())
     render(<GroupsPage />, { wrapper: harness.wrapper })
     await flush()
@@ -100,14 +98,13 @@ describe('GroupsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New Group' }))
     await flush()
     expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled()
+    expect(screen.queryByRole('switch')).toBeNull()
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Design' } })
-    fireEvent.click(screen.getByRole('switch', { name: 'Admin group' }))
     fireEvent.click(screen.getByRole('button', { name: 'Create' }))
     await flush()
 
     expect(harness.requests.filter((request) => request.method === 'POST')).toMatchObject([
       { path: 'admin/groups', body: { name: 'Design', description: '' } },
-      { path: 'admin/role-mappings', body: { localGroupId: 'g-new', role: 'admin' } },
     ])
     await flush()
     expect(screen.queryByLabelText('Name')).not.toBeInTheDocument()
@@ -149,7 +146,6 @@ describe('GroupsPage', () => {
 
     expect(screen.getByLabelText('Name')).toBeDisabled()
     expect(screen.getByLabelText('Description')).toBeDisabled()
-    expect(screen.getByRole('switch', { name: 'Admin group' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Remove Ada Lovelace from the group' })).toBeDisabled()
     reply.resolve()
     await flush()
@@ -242,17 +238,8 @@ describe('GroupsPage', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   })
 
-  it('removes a member on Save, and shows the break-glass banner once no admin can sign in without the IdP', async () => {
-    const respond = groupBackend({ body: { warning: 'NO_LOCAL_ADMIN' } })
-    let removed = false
-    const harness = createAdminTestHarness((request) => {
-      if (request.method === 'DELETE') {
-        removed = true
-      }
-      return request.path === 'admin/break-glass'
-        ? { body: { allAdminsIdpManaged: removed, adminCount: 1, localAdminCount: removed ? 0 : 1 } }
-        : respond(request)
-    })
+  it('removes a member on Save', async () => {
+    const harness = createAdminTestHarness(groupBackend())
     render(<GroupsPage />, { wrapper: harness.wrapper })
     await flush()
     await editOps()
@@ -263,70 +250,6 @@ describe('GroupsPage', () => {
     await save()
 
     expect(harness.requests.find((request) => request.method === 'DELETE')?.path).toBe('admin/groups/g1/members/user-1')
-    expect(screen.getByText('No admin can sign in without your identity provider')).toBeInTheDocument()
-  })
-
-  it('confirms before a save removes you from the group that is your only admin source', async () => {
-    const self = makeMember({
-      userId: 'admin-1',
-      email: 'admin@example.com',
-      name: 'Me',
-      roles: [{ role: 'admin', from: 'local_group', groupId: 'g1', groupName: 'Ops' }],
-    })
-    const respond = groupBackend({ body: {} }, self)
-    const harness = createAdminTestHarness((request) =>
-      request.method === 'GET' && request.path === 'admin/role-mappings'
-        ? {
-            body: {
-              items: [
-                {
-                  id: 'm1',
-                  role: 'admin',
-                  target: { kind: 'local_group', groupId: 'g1', name: 'Ops' },
-                  createdAt: '2026-11-01T00:00:00.000Z',
-                },
-              ],
-            },
-          }
-        : respond(request),
-    )
-    render(<GroupsPage />, { wrapper: harness.wrapper })
-    await flush()
-    await editOps()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Me from the group' }))
-    await save()
-    expect(harness.requests.filter((request) => request.method === 'DELETE')).toEqual([])
-
-    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Save and lose admin' }))
-    await flush()
-    expect(harness.requests.find((request) => request.method === 'DELETE')?.path).toBe(
-      'admin/groups/g1/members/admin-1',
-    )
-  })
-
-  it('saves at once when another source keeps you admin', async () => {
-    const self = makeMember({
-      userId: 'admin-1',
-      email: 'admin@example.com',
-      name: 'Me',
-      roles: [
-        { role: 'admin', from: 'local_group', groupId: 'g1', groupName: 'Ops' },
-        { role: 'admin', from: 'bootstrap' },
-      ],
-    })
-    const harness = createAdminTestHarness(groupBackend({ body: {} }, self))
-    render(<GroupsPage />, { wrapper: harness.wrapper })
-    await flush()
-    await editOps()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Me from the group' }))
-    await save()
-
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    expect(harness.requests.find((request) => request.method === 'DELETE')?.path).toBe(
-      'admin/groups/g1/members/admin-1',
-    )
   })
 
   it('deletes a group after a confirm', async () => {

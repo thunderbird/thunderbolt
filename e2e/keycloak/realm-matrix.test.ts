@@ -4,7 +4,7 @@
 
 /**
  * The whole feature, once per realm, against real Keycloak and the real outbound SCIM extension:
- * SSO sign-in, login discovery, and the SCIM lifecycle with groups and role mapping. Local only:
+ * SSO sign-in, login discovery, and the SCIM lifecycle with groups, which grant no role. Local only:
  * needs the stack from docker-compose.yml, the backend from backend.env, and `setup.ts`.
  */
 
@@ -220,34 +220,16 @@ describe.each(realms)('realm $name', (realm) => {
       await waitFor('the deletion', async () => ((await groupRow(groupId)).length === 0 ? true : null))
     })
 
-    it(
-      realm.adminGroup
-        ? 'grants the admin role through the mapped group by id, and keeps it across a rename'
-        : 'grants nothing to a group merely named Admins',
-      async () => {
-        const user = await provisioned()
-        const groupId = realm.adminGroup
-          ? (await keycloak.findGroup(realm.adminGroup)).id
-          : await keycloak.createGroup(`Admins-${user.username}`)
+    it('grants nothing through a group, even one named Admins', async () => {
+      const user = await provisioned()
+      const groupId = await keycloak.createGroup(`Admins-${user.username}`)
 
-        await keycloak.addToGroup(user.keycloakId, groupId)
-        await waitFor('the membership', async () => ((await groupRow(groupId)).length ? true : null))
+      await keycloak.addToGroup(user.keycloakId, groupId)
+      await waitFor('the group', async () => ((await groupRow(groupId)).length ? true : null))
+      const [group] = await groupRow(groupId)
+      await waitFor('the membership', async () => ((await memberCount(group.id))[0].count === 1 ? true : null))
 
-        if (!realm.adminGroup) {
-          await Bun.sleep(2_000)
-          expect(await rolesOf(user.userId)).not.toContain('admin')
-          return
-        }
-        await waitFor('the admin role', async () => ((await rolesOf(user.userId)).includes('admin') ? true : null))
-        await keycloak.renameGroup(groupId, `${realm.adminGroup}-renamed`)
-        await waitFor('the rename', async () =>
-          (await groupRow(groupId))[0]?.displayName === `${realm.adminGroup}-renamed` ? true : null,
-        )
-        expect(await rolesOf(user.userId)).toContain('admin')
-        await keycloak.renameGroup(groupId, realm.adminGroup)
-        await keycloak.removeFromGroup(user.keycloakId, groupId)
-        await waitFor('the role to go', async () => (!(await rolesOf(user.userId)).includes('admin') ? true : null))
-      },
-    )
+      expect(await rolesOf(user.userId)).not.toContain('admin')
+    })
   })
 })

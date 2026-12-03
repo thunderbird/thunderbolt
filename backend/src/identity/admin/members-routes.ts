@@ -84,11 +84,7 @@ export const createMemberAdminRoutes = (auth: Auth, database: typeof DbType) =>
     .delete(
       '/admin/members/:userId/roles/:role',
       async ({ params, user }) => {
-        await auditRefusals(
-          database,
-          { action: 'member.role_revoked', actorId: user.id, target: { type: 'user', id: params.userId } },
-          () => revokeMemberRole(database, { userId: params.userId, role: params.role, actorId: user.id }),
-        )
+        await revokeMemberRole(database, { userId: params.userId, role: params.role, actorId: user.id })
         return { ...(await getMember(database, params.userId)), ...(await breakGlassWarning(database)) }
       },
       { params: t.Object({ userId: t.String({ maxLength: 255 }), role: assignableRoleSchema }) },

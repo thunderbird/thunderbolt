@@ -19,7 +19,7 @@ export const scimPathPrefix = '/scim/v2/'
 const userRevocationPaths = new Set(['/revoke-session', '/revoke-sessions', '/revoke-other-sessions'])
 
 /** Server-only SCIM plugin operations that end the sessions of users left with no active source. */
-const scimSystemOperations = new Set(['decommissionSCIMManagedConnection', 'reconcileSCIMProjection'])
+const scimSystemOperations = new Set(['decommissionSCIMManagedConnection'])
 
 /**
  * The audit event for a session Better Auth is about to delete, or null when the deleting caller

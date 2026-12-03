@@ -5,7 +5,6 @@
 import { queueAfterTransactionHook, tryGetCurrentAuthEndpointContext } from '@better-auth/core/context'
 import type { SCIMProjection, SCIMTransactionContext } from '@better-auth/scim'
 import { createAuditEvent } from '../audit/write'
-import { getCurrentOrganizationId } from '../current-organization'
 import { getScimActor, scimAuditEvent } from './actor'
 import { currentGroupWrite, getScimRequestScope } from './request-scope'
 
@@ -56,38 +55,9 @@ const recordGroupChange = async ({ database }: SCIMTransactionContext) => {
 }
 
 /**
- * The plugin's role projection: a SCIM group grants the roles `group_role_mapping` maps to its id.
- * Keyed on the group's stable id and never its name, so renaming a group to "Admins" grants
- * nothing. The plugin stores the result in `scimProjectionGrant`, which `roles.ts` reads, and drops
- * it while the member's SCIM user is inactive or deleted.
+ * The plugin's projection. It maps no roles: a SCIM group grants nothing here, so the plugin stores
+ * no `scimProjectionGrant`. What is left is the audit event of a group change.
  */
 export const scimProjection: SCIMProjection = {
-  roles: {
-    map: async ({ connectionId, source }, { database }) => {
-      const orgId = getCurrentOrganizationId()
-      const connection = await database.findOne<{ id: string }>({
-        model: 'identityConnection',
-        where: [
-          { field: 'orgId', value: orgId },
-          { field: 'scimConnectionId', value: connectionId },
-        ],
-      })
-      if (!connection) {
-        return []
-      }
-      const mappings = await database.findMany<{ role: string }>({
-        model: 'groupRoleMapping',
-        where: [
-          { field: 'orgId', value: orgId },
-          { field: 'identityConnectionId', value: connection.id },
-          { field: 'scimGroupId', value: source.id },
-        ],
-      })
-      return mappings.map((mapping) => mapping.role)
-    },
-    // The mappings are the role catalog: a role exists once a mapping names it.
-    exists: async () => true,
-  },
-  // The plugin writes the grants itself; what is left is the audit event of a group change.
   reconcileUser: (_state, context) => recordGroupChange(context),
 }

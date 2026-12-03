@@ -19,7 +19,7 @@ import type { adminRole, assignableRoles } from '../roles'
 import type { createScimConnection, rotateScimCredential } from '../scim/connections'
 import type { DomainView, InvitationView } from './admission'
 import type { ConnectionView, getConnection } from './connections'
-import type { LocalGroupMemberView, LocalGroupView, RoleMappingView, ScimGroupView } from './groups'
+import type { LocalGroupMemberView, LocalGroupView, ScimGroupView } from './groups'
 import type { BreakGlassStatus, breakGlassWarning, idpManagedFields, MemberView } from './members'
 import type { Page } from './pagination'
 
@@ -61,7 +61,6 @@ describe('admin API contract', () => {
       // Groups
       contract<Same<Wire<LocalGroupView>, Api.LocalGroup>>(),
       contract<Same<Wire<LocalGroupMemberView>, Api.LocalGroupMember>>(),
-      contract<Same<Wire<RoleMappingView>, Api.RoleMapping>>(),
       contract<Same<Wire<ScimGroupView>, Api.ScimGroup>>(),
       // Connections
       contract<Same<(typeof identityConnectionStatuses)[number], Api.ConnectionStatus>>(),

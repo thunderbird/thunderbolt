@@ -5,7 +5,7 @@
 import { msg } from '@lingui/core/macro'
 import type { MessageDescriptor } from '@lingui/core'
 import type { Availability } from '../../components/guarded-action'
-import { adminRole, type AdminMember, type ConnectionStatus, type MemberRoleSource } from '@shared/admin-api'
+import { adminRole, type AdminMember, type ConnectionStatus } from '@shared/admin-api'
 
 type MemberSource = AdminMember['sources'][number]
 
@@ -26,69 +26,12 @@ export const isAdmin = (member: AdminMember) => member.roles.some((source) => so
  */
 export const canSignInWithoutIdp = (member: AdminMember) => member.access.allowed && !member.requiresSso
 
-/** Whether a role source is a direct grant (local or bootstrap) rather than a group's. */
-const isAdminGrant = (source: MemberRoleSource) => source.from === 'local' || source.from === 'bootstrap'
-
-/** The member's own grant of admin, local or bootstrap: the only kind a revoke removes. */
-export const hasAdminGrant = (member: AdminMember) =>
-  member.roles.some((source) => source.role === adminRole && isAdminGrant(source))
-
-/** Whether every admin source the member has matches `isSource`, so losing those takes admin away. */
-const holdsAdminOnlyThrough = (member: AdminMember, isSource: (source: MemberRoleSource) => boolean) => {
-  const adminSources = member.roles.filter((source) => source.role === adminRole)
-  return adminSources.length > 0 && adminSources.every(isSource)
-}
-
-/**
- * Whether removing the signed-in admin from a local group takes admin away from them: the group
- * maps to admin, and nothing else makes them one.
- */
-export const isSelfDemotingGroupRemoval = (self: AdminMember, groupId: string) =>
-  holdsAdminOnlyThrough(self, (source) => source.from === 'local_group' && source.groupId === groupId)
-
-/**
- * Whether a save takes admin away from the signed-in admin editing themselves: revoking their own
- * grant and leaving local groups strips every admin source they have.
- */
-export const isSelfDemotingEdit = (
-  member: AdminMember,
-  selfId: string | null,
-  { revokesGrant, leftGroupIds }: { revokesGrant: boolean; leftGroupIds: string[] },
-) =>
-  member.userId === selfId &&
-  (revokesGrant || leftGroupIds.length > 0) &&
-  holdsAdminOnlyThrough(
-    member,
-    (source) =>
-      (revokesGrant && isAdminGrant(source)) ||
-      (source.from === 'local_group' && source.groupId !== undefined && leftGroupIds.includes(source.groupId)),
-  )
-
 /** Whether an IdP mirrors the member's name, so it would overwrite an edit. */
 export const isNameIdpManaged = (member: AdminMember) => member.idpManaged?.fields.includes('name') ?? false
 
 /** Whether the member can be blocked: anyone but yourself. */
 export const getBlockState = (member: AdminMember, selfId: string | null): Availability =>
   member.userId === selfId ? unavailable(msg`You can't block yourself.`) : available
-
-export type RevokeAdminState =
-  | { available: true; confirmSelfDemotion: boolean }
-  | { available: false; reason: MessageDescriptor }
-
-/**
- * Revoking removes the member's own grant. Admin held only through a group stays until the group
- * changes, so there's nothing to revoke. Revoking your own last admin source needs a confirm,
- * because it takes the admin screens away from you.
- */
-export const getRevokeAdminState = (member: AdminMember, selfId: string | null): RevokeAdminState => {
-  if (!hasAdminGrant(member)) {
-    return { available: false, reason: msg`Admin comes from a group. Change the group to take it away.` }
-  }
-  return {
-    available: true,
-    confirmSelfDemotion: member.userId === selfId && holdsAdminOnlyThrough(member, isAdminGrant),
-  }
-}
 
 /**
  * Detach is offered on a member's SCIM link only. The IdP must have deleted the user, or the

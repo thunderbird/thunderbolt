@@ -6,25 +6,19 @@ import type { Auth } from '@/auth/auth'
 import type { db as DbType } from '@/db/client'
 import { t } from 'elysia'
 import { createAdminRoutes } from '../admin-macro'
-import { createScimGroupRoleMapping, deleteScimGroupRoleMapping } from '../scim/role-mappings'
 import {
   addLocalGroupMember,
   createLocalGroup,
-  createLocalGroupRoleMapping,
   deleteLocalGroup,
-  deleteLocalGroupRoleMapping,
-  findRoleMappingKind,
   getLocalGroup,
   listLocalGroupMembers,
   listLocalGroups,
-  listRoleMappings,
   listScimGroups,
   removeLocalGroupMember,
   updateLocalGroup,
 } from './groups'
-import { breakGlassWarning } from './members'
 import { defaultAdminPageSize, pageQuery } from './pagination'
-import { assignableRoleSchema, cursorParts } from './route-helpers'
+import { cursorParts } from './route-helpers'
 
 const id = t.String({ maxLength: 255 })
 const groupParams = t.Object({ groupId: id })
@@ -32,8 +26,8 @@ const groupName = t.String({ minLength: 1, maxLength: 100 })
 const groupDescription = t.String({ maxLength: 500 })
 
 /**
- * Local groups and their members, and group-to-role mappings for local and SCIM groups. SCIM groups
- * are read-only here: the IdP owns them, and a mapping names one by its id, never its name.
+ * Local groups and their members. Also each connection's SCIM groups, which are read-only here: the
+ * IdP owns them.
  */
 export const createGroupAdminRoutes = (auth: Auth, database: typeof DbType) =>
   createAdminRoutes('group-admin-routes', auth, database)
@@ -70,9 +64,9 @@ export const createGroupAdminRoutes = (auth: Auth, database: typeof DbType) =>
     )
     .delete(
       '/admin/groups/:groupId',
-      async ({ params, user }) => {
+      async ({ params, user, set }) => {
         await deleteLocalGroup(database, { groupId: params.groupId, actorId: user.id })
-        return breakGlassWarning(database)
+        set.status = 204
       },
       { params: groupParams },
     )
@@ -98,46 +92,11 @@ export const createGroupAdminRoutes = (auth: Auth, database: typeof DbType) =>
     )
     .delete(
       '/admin/groups/:groupId/members/:userId',
-      async ({ params, user }) => {
+      async ({ params, user, set }) => {
         await removeLocalGroupMember(database, { groupId: params.groupId, userId: params.userId, actorId: user.id })
-        return breakGlassWarning(database)
+        set.status = 204
       },
       { params: t.Object({ groupId: id, userId: id }) },
-    )
-    .get('/admin/role-mappings', async ({ query }) => ({ items: await listRoleMappings(database, query) }), {
-      query: t.Object({ connectionId: t.Optional(id), localGroupId: t.Optional(id) }),
-    })
-    .post(
-      '/admin/role-mappings',
-      async ({ body, user }) => {
-        const mappingId =
-          'localGroupId' in body
-            ? await createLocalGroupRoleMapping(database, { ...body, actorId: user.id })
-            : await createScimGroupRoleMapping(auth, database, { ...body, actorId: user.id })
-        return (await listRoleMappings(database, {})).find((mapping) => mapping.id === mappingId)
-      },
-      {
-        body: t.Union([
-          t.Object({ localGroupId: id, role: assignableRoleSchema }, { additionalProperties: false }),
-          t.Object(
-            { identityConnectionId: id, scimGroupId: id, role: assignableRoleSchema },
-            { additionalProperties: false },
-          ),
-        ]),
-      },
-    )
-    .delete(
-      '/admin/role-mappings/:mappingId',
-      async ({ params, user }) => {
-        const input = { mappingId: params.mappingId, actorId: user.id }
-        if ((await findRoleMappingKind(database, params.mappingId)) === 'scim_group') {
-          await deleteScimGroupRoleMapping(auth, database, input)
-        } else {
-          await deleteLocalGroupRoleMapping(database, input)
-        }
-        return breakGlassWarning(database)
-      },
-      { params: t.Object({ mappingId: id }) },
     )
     .get(
       '/admin/connections/:connectionId/scim-groups',

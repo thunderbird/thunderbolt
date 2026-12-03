@@ -38,7 +38,6 @@ export const inputConflictCodes = new Set([
   'GROUP_NAME_TAKEN',
   'DOMAIN_EXISTS',
   'CONNECTION_NAME_TAKEN',
-  'MAPPING_EXISTS',
   'SSO_PROVIDER_ID_TAKEN',
 ])
 

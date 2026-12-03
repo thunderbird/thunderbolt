@@ -12,10 +12,6 @@
   "adminEventsDetailsEnabled": false,
   "groups": [
     {
-      "id": "00000000-0000-4000-8000-0000000a9100",
-      "name": "acme-admins"
-    },
-    {
       "id": "00000000-0000-4000-8000-0000000a9200",
       "name": "engineering"
     }
@@ -82,8 +78,7 @@
           "value": "password",
           "temporary": false
         }
-      ],
-      "groups": ["/acme-admins"]
+      ]
     }
   ]
 }

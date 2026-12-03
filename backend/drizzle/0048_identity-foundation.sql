@@ -23,18 +23,12 @@ CREATE TABLE "audit_event" (
 	"user_agent" text
 );
 --> statement-breakpoint
-CREATE TABLE "group_role_mapping" (
+CREATE TABLE "bootstrap_admin_grant" (
 	"id" text PRIMARY KEY NOT NULL,
 	"org_id" text NOT NULL,
-	"local_group_id" text,
-	"identity_connection_id" text,
-	"scim_group_id" text,
-	"role" text NOT NULL,
-	"created_by" text,
+	"email" text NOT NULL,
 	"created_at" timestamp DEFAULT now() NOT NULL,
-	CONSTRAINT "group_role_mapping_local_unique" UNIQUE("org_id","local_group_id","role"),
-	CONSTRAINT "group_role_mapping_scim_unique" UNIQUE("org_id","identity_connection_id","scim_group_id","role"),
-	CONSTRAINT "group_role_mapping_one_target" CHECK (("group_role_mapping"."local_group_id" is not null and "group_role_mapping"."identity_connection_id" is null and "group_role_mapping"."scim_group_id" is null) or ("group_role_mapping"."local_group_id" is null and "group_role_mapping"."identity_connection_id" is not null and "group_role_mapping"."scim_group_id" is not null))
+	CONSTRAINT "bootstrap_admin_grant_org_id_email_unique" UNIQUE("org_id","email")
 );
 --> statement-breakpoint
 CREATE TABLE "identity_connection" (
@@ -62,7 +56,6 @@ CREATE TABLE "invitation" (
 	"token_hash" text NOT NULL,
 	"status" text DEFAULT 'pending' NOT NULL,
 	"expires_at" timestamp NOT NULL,
-	"proposed_role" text,
 	"idp_override" boolean DEFAULT false NOT NULL,
 	"invited_by" text,
 	"accepted_by_user_id" text,
@@ -146,7 +139,6 @@ CREATE TABLE "org_domain" (
 	"last_checked_at" timestamp,
 	"last_check_error" text,
 	"enrollment_enabled" boolean DEFAULT false NOT NULL,
-	"enrollment_role" text DEFAULT 'member' NOT NULL,
 	"claimed_by_connection_id" text,
 	"created_by" text,
 	"created_at" timestamp DEFAULT now() NOT NULL,
@@ -337,10 +329,7 @@ CREATE TABLE "scim_user" (
 );
 --> statement-breakpoint
 ALTER TABLE "audit_event" ADD CONSTRAINT "audit_event_org_id_organization_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organization"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "group_role_mapping" ADD CONSTRAINT "group_role_mapping_org_id_organization_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organization"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "group_role_mapping" ADD CONSTRAINT "group_role_mapping_local_group_id_local_group_id_fk" FOREIGN KEY ("local_group_id") REFERENCES "public"."local_group"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "group_role_mapping" ADD CONSTRAINT "group_role_mapping_identity_connection_id_identity_connection_id_fk" FOREIGN KEY ("identity_connection_id") REFERENCES "public"."identity_connection"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "group_role_mapping" ADD CONSTRAINT "group_role_mapping_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "bootstrap_admin_grant" ADD CONSTRAINT "bootstrap_admin_grant_org_id_organization_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organization"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "identity_connection" ADD CONSTRAINT "identity_connection_org_id_organization_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organization"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "identity_connection" ADD CONSTRAINT "identity_connection_sso_provider_id_sso_provider_id_fk" FOREIGN KEY ("sso_provider_id") REFERENCES "public"."sso_provider"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "identity_connection" ADD CONSTRAINT "identity_connection_retired_by_user_id_fk" FOREIGN KEY ("retired_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint

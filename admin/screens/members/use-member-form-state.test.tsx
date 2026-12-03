@@ -33,34 +33,8 @@ describe('useMemberFormState', () => {
   beforeAll(setupTestDatabase)
   afterAll(teardownTestDatabase)
 
-  it('leaves the group that makes an admin editing themselves an admin after the group that does not', async () => {
-    const self = makeMember({
-      userId: 'admin-1',
-      groups: [ops, design],
-      roles: [{ role: adminRole, from: 'local_group', groupId: 'g1', groupName: 'Ops' }],
-    })
-    const { harness, result } = renderForm(self)
-    await flush()
-
-    act(() => result.current.setGroupIds([]))
-    act(() => result.current.save.mutate())
-    await flush()
-
-    expect(changes(harness.requests)).toMatchObject([
-      { method: 'DELETE', path: 'admin/groups/g2/members/admin-1' },
-      { method: 'DELETE', path: 'admin/groups/g1/members/admin-1' },
-    ])
-  })
-
-  it('revokes the own grant before leaving the group that makes an admin editing themselves an admin', async () => {
-    const self = makeMember({
-      userId: 'admin-1',
-      groups: [ops],
-      roles: [
-        { role: adminRole, from: 'local' },
-        { role: adminRole, from: 'local_group', groupId: 'g1', groupName: 'Ops' },
-      ],
-    })
+  it('leaves groups before revoking the admin grant of an admin editing themselves', async () => {
+    const self = makeMember({ userId: 'admin-1', groups: [ops, design], roles: [{ role: adminRole, from: 'local' }] })
     const { harness, result } = renderForm(self)
     await flush()
 
@@ -70,8 +44,20 @@ describe('useMemberFormState', () => {
     await flush()
 
     expect(changes(harness.requests)).toMatchObject([
-      { method: 'DELETE', path: 'admin/members/admin-1/roles/admin' },
       { method: 'DELETE', path: 'admin/groups/g1/members/admin-1' },
+      { method: 'DELETE', path: 'admin/groups/g2/members/admin-1' },
+      { method: 'DELETE', path: 'admin/members/admin-1/roles/admin' },
     ])
+  })
+
+  it('confirms only a revoke of your own grant, never leaving a group', async () => {
+    const self = makeMember({ userId: 'admin-1', groups: [ops], roles: [{ role: adminRole, from: 'local' }] })
+    const { result } = renderForm(self)
+    await flush()
+
+    act(() => result.current.setGroupIds([]))
+    expect(result.current.isSelfDemoting).toBe(false)
+    act(() => result.current.setIsAdmin(false))
+    expect(result.current.isSelfDemoting).toBe(true)
   })
 })

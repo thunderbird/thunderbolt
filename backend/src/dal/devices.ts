@@ -32,6 +32,25 @@ export const isTrustedAppDevice = (
   userId: string,
 ): boolean => device !== null && device.userId === userId && device.deviceType !== 'cli' && device.trusted
 
+/**
+ * Return whether a device is an account-owned regular (`normal`) app device waiting
+ * for approval. Bridges never qualify, and revocation is the caller's to check.
+ */
+export const isPendingRegularAppDevice = (
+  device: {
+    userId: string
+    deviceType: 'normal' | 'bridge' | 'cli'
+    trusted: boolean
+    approvalPending: boolean
+  } | null,
+  userId: string,
+): boolean =>
+  device !== null &&
+  device.userId === userId &&
+  device.deviceType === 'normal' &&
+  !device.trusted &&
+  device.approvalPending
+
 export const bridgeDeviceId = (userId: string, nodeId: string) =>
   `${bridgeDeviceIdPrefix}${createHash('sha256').update(`${userId}:${nodeId}`).digest('hex')}`
 
@@ -143,11 +162,19 @@ export const revokeDevice = async (database: QueryableDatabase, deviceId: string
     .where(and(eq(devicesTable.id, deviceId), eq(devicesTable.userId, userId), isNull(devicesTable.revokedAt)))
     .returning()
 
-/** Must run inside the caller's migration transaction so envelope removal and sibling demotion roll back together. */
+/**
+ * Must run inside the caller's migration transaction so envelope removal and sibling demotion roll back together.
+ *
+ * `siblings` sets what the other regular devices become. `pending` (the migrator): trusted ones return to verified
+ * approval. `untrusted` (recovery with the v1 phrase): none stays trusted or pending, even one already waiting — it may
+ * be the very device that was lost or a leftover from a failed attempt, so nothing should prompt to approve it until it
+ * registers again. A waiting device sees this as a deny.
+ */
 export const requireMigrationSiblingApproval = async (
   database: QueryableDatabase,
   userId: string,
   callerDeviceId: string,
+  siblings: 'pending' | 'untrusted' = 'pending',
 ): Promise<void> => {
   const regularSiblings = and(
     eq(devicesTable.userId, userId),
@@ -166,6 +193,13 @@ export const requireMigrationSiblingApproval = async (
         ),
       ),
     )
+  if (siblings === 'untrusted') {
+    await database
+      .update(devicesTable)
+      .set({ trusted: false, approvalPending: false, nodeId: null, nodeIdAttestedAt: null })
+      .where(regularSiblings)
+    return
+  }
   await database
     .update(devicesTable)
     .set({ trusted: false, approvalPending: true, nodeId: null, nodeIdAttestedAt: null })
@@ -195,12 +229,29 @@ export const markDeviceTrusted = async (database: QueryableDatabase, deviceId: s
     .returning()
 
 /** Count active (trusted, non-revoked) devices for a user.
- * Pending and limbo devices do NOT count toward the device cap (THU-502). */
-export const countActiveDevices = async (database: QueryableDatabase, userId: string) => {
+ * Pending and limbo devices do NOT count toward the device cap (THU-502).
+ *
+ * The default `'approved'` scope also leaves out bridge rows. `registerBridgeDevice` inserts
+ * them trusted for any credential of the account, with no approval from a trusted device, so
+ * they must not take the slots that approving a device or registering a CLI checks. Only
+ * bridge registration itself counts `'all'`, which keeps the number of bridge rows bounded by
+ * the same cap as before. */
+export const countActiveDevices = async (
+  database: QueryableDatabase,
+  userId: string,
+  scope: 'all' | 'approved' = 'approved',
+) => {
   const rows = await database
     .select({ count: count() })
     .from(devicesTable)
-    .where(and(eq(devicesTable.userId, userId), eq(devicesTable.trusted, true), isNull(devicesTable.revokedAt)))
+    .where(
+      and(
+        eq(devicesTable.userId, userId),
+        eq(devicesTable.trusted, true),
+        isNull(devicesTable.revokedAt),
+        ...(scope === 'approved' ? [ne(devicesTable.deviceType, 'bridge')] : []),
+      ),
+    )
   return rows[0]?.count ?? 0
 }
 
@@ -260,9 +311,10 @@ export const setDeviceNodeId = async (database: typeof DbType, deviceId: string,
 /**
  * List the account's iroh allowlist: the endpoint identities (node_id) of every trusted,
  * non-revoked device that has bound one. Scoped to `userId`, so it never returns another
- * account's rows. A headless bridge fetches this (bearer-auth) to auto-allow same-account
- * peers without embedding PowerSync or holding the E2EE Content Key. Denied/pending devices
- * are excluded (only `trusted` rows), as are revoked ones, CLI rows, and rows with a null node_id.
+ * account's rows. A headless bridge fetches this (bearer-auth) to auto-allow normal app
+ * devices on the account without embedding PowerSync or holding the E2EE Content Key.
+ * Denied/pending devices are excluded (only `trusted` rows), as are revoked ones, CLI rows,
+ * and rows with a null node_id.
  */
 export const getTrustedNodeIds = async (database: typeof DbType, userId: string) =>
   database

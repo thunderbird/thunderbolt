@@ -8,6 +8,19 @@ on:
   pull_request:
     types: [opened, reopened, synchronize, ready_for_review]
     branches: ['**']
+    # Skip pull requests that cannot change what E2E exercises. Push to main stays ungated, so a
+    # file this list wrongly excludes still fails there. Later patterns override earlier ones.
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!web/**'
+      - '!**/*.md'
+      - '!deploy/k8s/**'
+      - '!deploy/pulumi/**'
+      - '!src-tauri/**/*.rs'
+      - '!src-tauri/**/Cargo.*'
+      - '!.github/**'
+      - '.github/workflows/e2e.yml'
 
 concurrency:
   group: e2e-${{ github.event.pull_request.number || github.ref }}
@@ -25,9 +38,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/2, 2/2]
+        # Playwright splits shards by test count, and the `consumer` project holds most of the
+        # test time, so two shards came out lopsided (~830s vs ~525s of tests); three even it out.
+        shard: [1/3, 2/3, 3/3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -88,10 +105,10 @@ jobs:
   # harness on dedicated ports (5434/8081), then runs playwright.e2ee.config.ts.
   powersync-e2ee:
     runs-on: ubuntu-latest
-    # Each shard boots its own harness (~4 min fixed) + its slice of the suite.
-    # Sharding cuts wall-clock ~linearly; per-shard build/boot is parallelized
-    # across runners, so build-once would only save billing minutes, not latency.
-    # 15 min leaves headroom over a healthy ~9 min shard while failing a stuck one fast.
+    # Each shard boots its own harness (under a minute: Docker, build, preview)
+    # + its slice of the suite, which is nearly all of the job's time. Sharding
+    # and E2EE_WORKERS both cut it; build-once would only save billing minutes.
+    # 15 min leaves headroom over a healthy shard while failing a stuck one fast.
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -105,6 +122,8 @@ jobs:
             passkeys: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -135,7 +154,7 @@ jobs:
 
       - name: Run PowerSync E2EE suite (shard ${{ matrix.shard }}${{ matrix.passkeys && ', passkeys' || '' }})
         # Playwright names every blob `report-<shard>.zip`, so this job's shard
-        # 1/4 and the `e2e` job's shard 1/2 both produce `report-1.zip` — and
+        # 1/4 and the `e2e` job's shard 1/3 both produce `report-1.zip` — and
         # the report job's `merge-multiple: true` flattens one onto the other.
         # Nothing reports the loser as missing: the merge proceeds with whatever
         # survived, so half the run disappears from the HTML report, and an
@@ -144,6 +163,8 @@ jobs:
         env:
           PLAYWRIGHT_BLOB_OUTPUT_NAME: e2ee-report-${{ strategy.job-index }}.zip
           E2E_PASSKEY_ENABLED: ${{ matrix.passkeys }}
+          # Two spec files at a time. Each test uses its own account, so files don't share data.
+          E2EE_WORKERS: 2
         run: bash scripts/run-e2ee-powersync.sh --shard=${{ matrix.shard }}
 
       - name: Upload PowerSync E2EE blob report
@@ -174,6 +195,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2

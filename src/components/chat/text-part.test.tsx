@@ -5,7 +5,9 @@
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { createTestProvider } from '@/test-utils/test-provider'
 import { getClock } from '@/testing-library'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
+import { type ChatSession, useChatStore } from '@/chats/chat-store'
+import { waitForElement } from '@/test-utils/powersync-reactivity-test'
 import type { TextUIPart } from 'ai'
 import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test'
 import { ExternalLinkDialogProvider } from './markdown-utils'
@@ -112,103 +114,80 @@ describe('streaming widgets', () => {
     rerender(<TextPart messageId="widget" part={{ type: 'text', text: 'Replacement answer', state: 'done' }} />)
     expect(container.textContent).toBe('Replacement answer')
   })
+
+  it('keeps a finished part’s asks as placeholders until the whole message stops streaming', async () => {
+    const text = `<widget:ask mode="single" prompt="Which protocol sends mail?" options='[{"id":"a","text":"SMTP","isCorrect":true},{"id":"b","text":"IMAP"}]' />`
+    const part: TextUIPart = { type: 'text', text, state: 'done' }
+    const initialChatState = useChatStore.getState()
+    const session = { id: 'ask-session', chatInstance: { sendMessage: async () => {} } } as unknown as ChatSession
+    useChatStore.setState({ currentSessionId: 'ask-session', sessions: new Map([['ask-session', session]]) })
+    const Provider = createTestProvider()
+    const { container, rerender, unmount } = render(<TextPart messageId="ask" part={part} isStreaming />, {
+      wrapper: Provider,
+    })
+    try {
+      expect(container.querySelector('.animate-pulse')).not.toBeNull()
+      expect(container.textContent).not.toContain('Which protocol sends mail?')
+
+      rerender(<TextPart messageId="ask" part={part} isStreaming={false} />)
+      expect(await waitForElement(() => screen.queryByText('Which protocol sends mail?'))).toBeTruthy()
+    } finally {
+      unmount()
+      useChatStore.setState(initialChatState, true)
+    }
+  })
+
+  it('re-renders a finished part holding an ask when a reply arrives, so its answers lock', () => {
+    const reveal = spyOn(smoothText, 'useSmoothText')
+    const text = `<widget:ask mode="choice" prompt="Next?" options='[{"id":"a","text":"A"},{"id":"b","text":"B"}]' />`
+    const part: TextUIPart = { type: 'text', text, state: 'done' }
+    const initialChatState = useChatStore.getState()
+    const session = { id: 'reply-session', chatInstance: { sendMessage: async () => {} } } as unknown as ChatSession
+    useChatStore.setState({ currentSessionId: 'reply-session', sessions: new Map([['reply-session', session]]) })
+    const { rerender, unmount } = render(<TextPart part={part} messageId="reply" />, { wrapper: createTestProvider() })
+    try {
+      const initial = reveal.mock.calls.length
+      rerender(<TextPart part={{ ...part }} messageId="reply" />)
+      expect(reveal.mock.calls.length).toBe(initial)
+      rerender(<TextPart part={{ ...part }} messageId="reply" hasReply />)
+      expect(reveal.mock.calls.length).toBe(initial + 1)
+    } finally {
+      unmount()
+      reveal.mockRestore()
+      useChatStore.setState(initialChatState, true)
+    }
+  })
 })
 
-it.each(['', ' [1]'])('makes private-source Markdown images explicit links (citations: %s)', (citation) => {
-  const { container } = render(
-    <ExternalLinkDialogProvider>
-      <TextPart
-        messageId="private-image"
-        part={{ type: 'text', text: `![Source image](https://example.com/tracker.png)${citation}`, state: 'done' }}
-        sources={[
-          {
-            index: 1,
-            url: 'https://example.com/article',
-            title: 'Source',
-            toolName: 'search',
-            allowRemoteImages: false,
-          },
-        ]}
-      />
-    </ExternalLinkDialogProvider>,
-  )
-  expect(container.querySelector('img')).toBeNull()
-  const link = screen.getByRole('link', { name: 'Source image' })
-  expect(link).toHaveAttribute('href', 'https://example.com/tracker.png')
-  fireEvent.click(link)
-  expect(screen.getByRole('alertdialog')).toBeInTheDocument()
-})
-
-it.each(['//example.com/image.png', 'https:example.com/image.png'])(
-  'does not bypass private-source policy with a noncanonical Markdown image %s',
-  (url) => {
-    const { container, getByRole } = render(
+// Every Markdown image renders as its alt text (markdown-image.tsx), whatever the turn's sources allow.
+it.each([
+  { allowRemoteImages: false, citation: '' },
+  { allowRemoteImages: false, citation: ' [1]' },
+  { allowRemoteImages: undefined, citation: '' },
+  { allowRemoteImages: undefined, citation: ' [1]' },
+])(
+  'renders Markdown images as text (allowRemoteImages: $allowRemoteImages, citation: "$citation")',
+  ({ allowRemoteImages, citation }) => {
+    const { container } = render(
       <ExternalLinkDialogProvider>
         <TextPart
-          messageId="relative-remote-image"
-          part={{ type: 'text', text: `![Image](${url})`, state: 'done' }}
+          messageId="markdown-image"
+          part={{
+            type: 'text',
+            text: `![Image description](https://example.com/tracker.png)${citation}`,
+            state: 'done',
+          }}
           sources={[
-            {
-              index: 1,
-              url: 'https://example.com/article',
-              title: 'Source',
-              toolName: 'search',
-              allowRemoteImages: false,
-            },
+            { index: 1, url: 'https://example.com/article', title: 'Source', toolName: 'search', allowRemoteImages },
           ]}
         />
       </ExternalLinkDialogProvider>,
     )
     expect(container.querySelector('img')).toBeNull()
-    expect(getByRole('link')).toHaveAttribute('href', 'https://example.com/image.png')
+    expect(container.textContent).toContain('Image description')
+    expect(container.innerHTML).not.toContain('tracker.png')
   },
 )
-
-it.each([
-  { src: '/attachments/local-image.png', allowRemoteImages: false },
-  { src: 'https://example.com/image.png', allowRemoteImages: undefined },
-])('preserves local attachments and ordinary-message images ($src)', ({ src, allowRemoteImages }) => {
-  const { container } = render(
-    <TextPart
-      messageId="ordinary-image"
-      part={{ type: 'text', text: `![Image](${src})`, state: 'done' }}
-      sources={[
-        { index: 1, url: 'https://example.com/article', title: 'Source', toolName: 'search', allowRemoteImages },
-      ]}
-    />,
-  )
-  expect(container.querySelector('img')).toHaveAttribute('src', src)
-})
-
-it.each([
-  String.raw`\\example.com/image.png`,
-  String.raw`/\example.com/image.png`,
-  '&#92;&#92;example.com/image.png',
-  '&#47;&#9;&#47;example.com/image.png',
-])('keeps escaped Markdown image punctuation on the document origin (%s)', (url) => {
-  const { container } = render(
-    <ExternalLinkDialogProvider>
-      <TextPart
-        messageId="escaped-image"
-        part={{ type: 'text', text: `![Image](<${url}>)`, state: 'done' }}
-        sources={[
-          {
-            index: 1,
-            url: 'https://example.com/article',
-            title: 'Source',
-            toolName: 'search',
-            allowRemoteImages: false,
-          },
-        ]}
-      />
-    </ExternalLinkDialogProvider>,
-  )
-  const image = container.querySelector('img')
-  expect(image).toBeInTheDocument()
-  // The DOM harness starts at about:blank; resolve as a browser-hosted app would.
-  const documentUrl = new URL('https://app.example/chats/new')
-  expect(new URL(image!.getAttribute('src')!, documentUrl).origin).toBe(documentUrl.origin)
-})
 
 it('leaves completed text parts stable when another part streams, and updates text and citation inputs', () => {
   const reveal = spyOn(smoothText, 'useSmoothText')
@@ -217,7 +196,7 @@ it('leaves completed text parts stable when another part streams, and updates te
     const { rerender, container } = render(<TextPart part={part} messageId="stable" isStreaming />)
     const initial = reveal.mock.calls.length
     for (const isStreaming of [true, false, undefined, ...Array.from({ length: 20 }, (_, index) => index % 2 === 0)]) {
-      rerender(<TextPart part={{ ...part }} messageId="stable" isStreaming={isStreaming} />)
+      rerender(<TextPart part={{ ...part }} messageId="stable" isStreaming={isStreaming} hasReply={!isStreaming} />)
     }
     expect(reveal.mock.calls.length).toBe(initial)
     const sources = [{ index: 1, url: 'https://example.com', title: 'Source', toolName: 'search' }]

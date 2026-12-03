@@ -22,7 +22,7 @@ describe('OTP resend controls', () => {
         onCancel: mock(),
       }
       const { rerender } = render(<SignInOtpStep {...props} status="resending" />)
-      expect(screen.getByRole('textbox')).toBeDisabled()
+      expect(screen.getByRole('textbox', { name: 'Verification code' })).toBeDisabled()
       expect(screen.getByRole('button', { name: 'Resend Email' })).toBeDisabled()
       if (variant === 'page') {
         expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()

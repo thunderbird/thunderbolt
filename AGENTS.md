@@ -14,7 +14,7 @@ Each workspace below has its own dependencies and its own checks; there is no si
 | `e2e/`               | Playwright specs (SSO, proxy, ACP, version gate) run against a real backend.                                                               |
 | `deploy/`            | Self-hosting: Docker Compose, the Helm chart, and the Pulumi AWS stacks.                                                                   |
 | `powersync-service/` | Docker Compose PowerSync stack for local development, including its sync rules.                                                            |
-| `scripts/`           | Repo automation — releases, license headers, migration bundling, `thunderdoctor`.                                                          |
+| `scripts/`           | Repo automation — releases, license headers, migration bundling, `thunderdoctor.sh`.                                                          |
 | `docs/`              | Architecture and development docs.                                                                                                         |
 | `public/`            | Static assets served by Vite.                                                                                                              |
 
@@ -52,7 +52,9 @@ Each workspace below has its own dependencies and its own checks; there is no si
 - Install latest versions: `bun add <package>@latest`
 - Use the app's `HttpClient` (`src/lib/http.ts`) instead of bare `fetch` — `useHttpClient()` (`src/contexts/http-client-context.tsx`) for authenticated backend calls in React, `createAuthenticatedClient()` when you need to build one yourself, `http` for external APIs, and `getAuthenticatedHeaders()` (`src/lib/auth-token.ts`) for non-React callers that can't hold a client (e.g. the PowerSync connector)
 - Generate Drizzle migrations with `bun db generate` - never manually create SQL files
-- Never manually run `git add`, `git commit`, or `git push` — always use `/thunderpush`
+- Never manually run `git add`, `git commit`, or `git push` — always use the `thunder-push` skill (`/thunder-push` in Claude Code, `$thunder-push` in Codex)
+- To validate the running app or a change (QA, smoke test, regression check, pre-merge validation), always use the `thunder-validate` skill, never a generic QA skill directly: it starts with the stage menu and loads the generic skills itself
+- Project skills live in `.agents/skills/`; [its README](.agents/skills/README.md) lists what each one does and how to add one
 - Use `resolve-library-id` and `get-library-docs` tools for library documentation (if unavailable, request access)
 
 ## React Patterns
@@ -120,6 +122,9 @@ Declare the loader in the `routeChunkLoaders` map in `src/app.tsx` and derive th
 | `src/` + `shared/` roots                                 | `bun run test`                                               |
 | `shared/agent-core` (nested, outside frontend discovery) | `bun run test:agent-core`, `bun run test:agent-core:browser` |
 | `backend/`                                               | `bun run test:backend`                                       |
+| Public website (`web/`)                                  | `cd web && bun run test && bun run typecheck`                |
+| Demo recording/export helpers                           | `bun run test:demo-videos` (prepared Python/FFmpeg environment) |
+| `deploy/config/nginx.test.ts` (needs a local Docker)     | `bun run test:docker`                                        |
 | `cli/`                                                   | `cd cli && bun run test`                                     |
 | Playwright specs in `e2e/`                               | `bun run e2e`                                                |
 
@@ -147,7 +152,7 @@ See [docs/internals/architecture/e2e-encryption.md](docs/internals/architecture/
 
 **Deploying new synced tables is a two-PR process, in this order:** PR 1 carries the backend schema, the Drizzle migration, `shared/powersync-tables.ts` and all three sync-rule configs, and is merged, migrated and rolled out to the Render `powersync` service first; PR 2 carries the frontend schema and everything else and merges only once PR 1's image is live. Merging the frontend first causes silent sync failure — the table works locally but won't replicate across devices. The full procedure (which configs, which sync bucket, the `user_id`-index-only rule, and how to remove a table) is in [docs/internals/architecture/powersync-account-devices.md](docs/internals/architecture/powersync-account-devices.md#pr-flow-for-adding-tables).
 
-**Backend migrations checklist:** When adding a new migration, always verify that `backend/drizzle/meta/_journal.json` includes the new entry. Drizzle discovers pending migrations via the journal — if the SQL file and snapshot exist but the journal entry is missing, the migration will never run. This is easy to miss when cherry-picking migration files across branches.
+**Backend migrations checklist:** When adding a new migration, always verify that `backend/drizzle/meta/_journal.json` includes the new entry. Drizzle discovers pending migrations via the journal — if the SQL file and snapshot exist but the journal entry is missing, the migration will never run. This is easy to miss when cherry-picking migration files across branches. Every schema change must also follow the expand-then-contract rule in [docs/internals/development/release-owner.md](docs/internals/development/release-owner.md#migration-rule-expand-then-contract): it must work with the previous release's code, and a column is removed only after a release that no longer uses it, with `MIN_APP_VERSION` raised first.
 
 **Custom sync worker and `@powersync/web` internal path:** `vite.config.ts` defines a `powersync-web-internal` alias pointing to `@powersync/web/lib` (an internal, non-public-API path). The sync worker imports three things through it — `SharedSyncImplementation` (extended by `ThunderboltSharedSyncImplementation`), `WorkerClient` and `SharedWorkerConnectionRequest`. Separately, `ThunderboltPowerSyncDatabase` extends `WebPowerSyncDatabase`, which upstream marks `@internal`. `@powersync/shared-internals` (a runtime dependency, internal by upstream's own statement) must stay pinned to the exact version `@powersync/web` pins, so `bun.lock` holds one copy; `@journeyapps/wa-sqlite` comes only through `@powersync/web`, so never add it as a direct dependency. When upgrading `@powersync/web`, run through the upgrade note in [docs/internals/architecture/powersync-sync-middleware.md](docs/internals/architecture/powersync-sync-middleware.md#accessing-powersync-internals) — these can break without a TypeScript error.
 

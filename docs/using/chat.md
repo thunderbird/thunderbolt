@@ -38,16 +38,17 @@ Skills are managed under **Settings → Skills**, where you can write your own. 
 
 ### Accepted types and limits
 
-| Type         | Extensions                                  |
-| ------------ | ------------------------------------------- |
-| Documents    | `.pdf`, `.docx`                             |
-| Spreadsheets | `.xlsx`                                     |
-| Images       | `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`    |
-| Text         | `.md`, `.markdown`, `.txt`, `.csv`, `.json` |
+| Type          | Extensions                                  |
+| ------------- | ------------------------------------------- |
+| Documents     | `.pdf`, `.docx`                             |
+| Spreadsheets  | `.xlsx`                                     |
+| Presentations | `.pptx`                                     |
+| Images        | `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`    |
+| Text          | `.md`, `.markdown`, `.txt`, `.csv`, `.json` |
 
 A message carries up to 10 files, each up to 25 MB as measured after Thunderbolt shrinks it. Only files over 10 MB are shrunk at all: a large photo is re-encoded as WebP, which loses some quality, and a PDF is re-saved losslessly. GIFs are never touched, so animation survives. A 30 MB phone picture usually attaches; an 8 MB one is sent exactly as it is.
 
-Anything else, including `.doc`, `.xls`, `.pptx`, audio and video, is rejected at the composer with a message naming the file.
+Anything else, including `.doc`, `.xls`, `.ppt`, audio and video, is rejected at the composer with a message naming the file.
 
 ### Where the bytes go
 
@@ -63,9 +64,13 @@ Three consequences follow:
 
 ### How a file reaches the model
 
-Images go to the model as images. Every document (PDF, `.docx`, spreadsheet, plain text) is converted to text on your device first, because the assistant has no way to carry a document as a document. A model with **Supports tools** turned off under **Settings → Models** is the exception: it takes an older path that can send a PDF as a file.
+Images go to the model as images. Every document (PDF, `.docx`, spreadsheet, presentation, plain text) is converted to text on your device first, because the assistant has no way to carry a document as a document. A model with **Supports tools** turned off under **Settings → Models** is the exception: it takes an older path that can send a PDF as a file.
 
 A scanned PDF is the case to watch. It has no text layer to extract and there is no text recognition (OCR) step, so the assistant receives the filename and nothing else. Screenshot the page you care about and attach that instead.
+
+If a file can't be converted, the message still sends. The assistant is told the file could not be read and why, and answers the rest. An `.xlsx` file is stored compressed, and one that expands to more than 32 MiB is refused this way. Split it into smaller workbooks.
+
+A presentation reaches the model as the text of each slide in order: its title, its other text and its speaker notes. Pictures and charts carry no text, so the model does not see them.
 
 Only the newest message's attachments are sent at full fidelity. Files from earlier turns in the same conversation are replaced by their extracted text, which keeps a long thread from resending megabytes on every reply.
 
@@ -110,6 +115,14 @@ There is no way to edit a message you have already sent, and no button to regene
 A conversation is titled automatically from your first message. Drag a chat onto a project in the sidebar to file it there, or use **Move to project** in its `⋯` menu.
 
 Projects group related chats and add instructions every chat in the project inherits. A chat in a project can also search the project's other chats when the model needs earlier context. Deleting a project does not delete its chats; they are returned to the ungrouped list. See [Projects](./projects.md).
+
+**Export** in a chat's `⋯` menu (or its right-click or long-press menu) saves that one conversation as a JSON file, for example to send to support or to someone else.
+
+- **Reading it back:** **Settings → Preferences → Data → Import Data** reads the file. Only the chat is imported, whatever else the file holds.
+- **Your own chat, while signed in:** importing it updates the chat with the file's version and brings it back if you deleted it. Messages the file doesn't have stay.
+- **Someone else's chat, or any import while signed out:** importing it adds a copy to your chats. Importing the same file again updates that copy, as long as you stay in the same account (or, signed out, on the same device).
+- **What the file includes:** the whole conversation, with tool calls and their results, and your email address and account id, which tell your own chats apart from someone else's.
+- **Not in the file:** attached files, and the full addresses of the MCP servers the chat used.
 
 Search (`Cmd/Ctrl + K`) runs entirely on the device, so your query is never sent anywhere. Matching is on keywords rather than meaning: try the wording you used at the time. See [Search](./search.md).
 

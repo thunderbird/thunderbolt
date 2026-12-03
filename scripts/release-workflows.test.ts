@@ -3,7 +3,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it } from 'bun:test'
-import { readFileSync } from 'fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'path'
 
 type Step = {
@@ -16,7 +17,7 @@ type Step = {
 type Workflow = {
   on: { workflow_call: { inputs: object }; workflow_dispatch: { inputs: object } }
   env?: { RELEASE_TAG?: string }
-  jobs: { [name: string]: { needs?: string | string[]; with?: { tag?: string }; steps?: Step[] } }
+  jobs: { [name: string]: { uses?: string; needs?: string | string[]; with?: { tag?: string }; steps?: Step[] } }
 }
 
 /** Parses a workflow file from `.github/workflows/`. */
@@ -70,4 +71,105 @@ describe('release tag wiring', () => {
     expect(publish?.run).toContain('--latest="$LATEST"')
     expect(publish?.env?.LATEST).toBe("${{ inputs.latest && !endsWith(env.RELEASE_TAG, '-rc') }}")
   })
+})
+
+// A green night used to ship to every desktop user; releases are dispatched by hand now (THU-1126).
+it('the nightly pipeline runs E2E without releasing', () => {
+  const callees = Object.values(loadWorkflow('nightly-pipeline.yml').jobs).map((job) => job.uses)
+  expect(callees).toContain('./.github/workflows/nightly.yml')
+  expect(callees.filter((uses) => uses && /release|version-bump/.test(uses))).toEqual([])
+})
+
+it('preview marketing builds never send contact inquiries to the AI backend', () => {
+  const preview = Bun.YAML.parse(
+    readFileSync(join(import.meta.dir, '../.github/workflows/preview-deploy.yml'), 'utf8'),
+  ) as { jobs: { publish: { with: { vite_backend_url: string } } } }
+  const images = Bun.YAML.parse(
+    readFileSync(join(import.meta.dir, '../.github/workflows/images-publish.yml'), 'utf8'),
+  ) as { jobs: { publish: { steps: { name?: string; with: Record<string, string> }[] } } }
+  expect(preview.jobs.publish.with.vite_backend_url).toBe(
+    'https://api-pr-${{ needs.resolve.outputs.pr_number }}.preview.thunderbolt.io/v1',
+  )
+  const marketing = images.jobs.publish.steps.find(
+    (step: { name?: string }) => step.name === 'Build and push marketing',
+  )
+  expect(marketing.with['build-args']).toBeUndefined()
+  const dockerfile = readFileSync(join(import.meta.dir, '../deploy/docker/marketing.Dockerfile'), 'utf8')
+  expect(dockerfile).toMatch(/^ARG PUBLIC_CONTACT_ENDPOINT=$/m)
+  expect(dockerfile).toContain('RUN PUBLIC_CONTACT_ENDPOINT="$PUBLIC_CONTACT_ENDPOINT" bun run build')
+})
+
+it('publishes marketing images when the website, its docs, or its build workflow changes', () => {
+  const images = Bun.YAML.parse(
+    readFileSync(join(import.meta.dir, '../.github/workflows/images-publish.yml'), 'utf8'),
+  ) as { on: { push: { branches: string[]; paths: string[] } } }
+  expect(images.on.push.branches).toContain('main')
+  for (const source of ['web/**', 'docs/**', 'deploy/**', '.github/workflows/images-publish.yml']) {
+    expect(images.on.push.paths).toContain(source)
+  }
+})
+
+it('builds production images without a cache, and only nightly writes the preview cache', () => {
+  const images = Bun.YAML.parse(
+    readFileSync(join(import.meta.dir, '../.github/workflows/images-publish.yml'), 'utf8'),
+  ) as { jobs: { publish: { steps: { name?: string; with?: Record<string, string> }[] } } }
+  const builds = images.jobs.publish.steps.filter((step) => step.name?.startsWith('Build and push '))
+  expect(builds).toHaveLength(6)
+  for (const build of builds) {
+    const cache = `thunderbolt-${build.name?.replace('Build and push ', '')}:buildcache`
+    expect(build.with?.['no-cache']).toBe("${{ steps.version.outputs.publish_latest == 'true' }}")
+    expect(build.with?.['cache-from']).toBe(`type=registry,ref=\${{ env.IMAGE_PREFIX }}/${cache}`)
+    expect(build.with?.['cache-to']).toStartWith(
+      "${{ inputs.write_cache && steps.version.outputs.publish_latest == 'true' && ",
+    )
+    expect(build.with?.['cache-to']).toContain(`ref={0}/${cache},`)
+  }
+  const nightly = Bun.YAML.parse(
+    readFileSync(join(import.meta.dir, '../.github/workflows/nightly-images.yml'), 'utf8'),
+  ) as { jobs: { publish: { with?: object } } }
+  expect(nightly.jobs.publish.with).toEqual({ write_cache: true })
+})
+
+it('checks both serving images when their Dockerfile changes', () => {
+  const serving = Bun.YAML.parse(
+    readFileSync(join(import.meta.dir, '../.github/workflows/frontend-serving.yml'), 'utf8'),
+  ) as { on: { push: { paths: string[] }; pull_request: { paths: string[] } } }
+  for (const event of [serving.on.push, serving.on.pull_request]) {
+    expect(event.paths).toContain('deploy/docker/frontend.Dockerfile')
+    expect(event.paths).toContain('deploy/docker/marketing.Dockerfile')
+  }
+})
+
+it.each([
+  ['web.yml', 'release-snapshot.json'],
+  ['images-publish.yml', 'web/release-snapshot.json'],
+])('%s preserves usable release metadata when GitHub fails mid-response', (file, destination) => {
+  const workflow = loadWorkflow(file)
+  const script = allSteps(workflow).find((step) => step.run?.includes('RELEASE_RESPONSE=$(mktemp)'))!.run!
+  const directory = mkdtempSync(join(tmpdir(), 'release-refresh-'))
+  try {
+    mkdirSync(join(directory, 'web'))
+    const gh = join(directory, 'gh')
+    writeFileSync(gh, `#!/bin/sh\nprintf '{"tag_name":'\nexit 1\n`)
+    chmodSync(gh, 0o755)
+    const snapshot = join(directory, destination)
+    writeFileSync(snapshot, '{"tag_name":"known-good"}')
+    const result = Bun.spawnSync(['bash', '-e', '-c', script], {
+      cwd: directory,
+      env: { ...process.env, PATH: `${directory}:${process.env.PATH}` },
+    })
+    expect(result.exitCode, result.stderr.toString()).toBe(0)
+    expect(readFileSync(snapshot, 'utf8')).toBe('{"tag_name":"known-good"}')
+    expect(result.stdout.toString()).toContain('::warning::Release lookup failed')
+
+    writeFileSync(gh, `#!/bin/sh\nprintf '{"tag_name":"fresh"}'\n`)
+    const refreshed = Bun.spawnSync(['bash', '-e', '-c', script], {
+      cwd: directory,
+      env: { ...process.env, PATH: `${directory}:${process.env.PATH}` },
+    })
+    expect(refreshed.exitCode, refreshed.stderr.toString()).toBe(0)
+    expect(JSON.parse(readFileSync(snapshot, 'utf8'))).toEqual({ tag_name: 'fresh' })
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
 })

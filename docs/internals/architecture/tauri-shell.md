@@ -24,14 +24,14 @@ every build but only `cli_installer` uses it.
 [`lib.rs`](../../../src-tauri/src/lib.rs) registers the application commands below. Plugin commands
 are registered separately.
 
-| Command                   | Platforms                                 | Purpose                                                                                                   | Caller                                                                                                                                                                                       |
-| ------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `initialize_tray`         | desktop only                             | Creates the native tray once, or refreshes its translated Show/Quit labels                                 | [`src/lib/tray.ts`](../../../src/lib/tray.ts)                                                                                                                                                 |
-| `show_main_window`        | desktop (no-op on mobile)                 | Restores, unminimizes and focuses `main`, including its taskbar/Dock icon                                   | Native tray menu in [`tray.rs`](../../../src-tauri/src/tray.rs); second-launch and macOS Dock callbacks in [`lib.rs`](../../../src-tauri/src/lib.rs)                                         |
-| `hide_main_window`        | desktop (no-op on mobile)                 | Hides `main` and its taskbar/Dock icon                                                                     | Native close handler in [`tray.rs`](../../../src-tauri/src/tray.rs)                                                                                                                           |
-| `set_interface_style`     | iOS (no-op else)                          | Sets `overrideUserInterfaceStyle` on every window scene so keyboard and system UI follow the app theme    | [`src/lib/theme-provider.tsx`](../../../src/lib/theme-provider.tsx)                                                                                                                          |
-| `start_oauth_server`      | desktop (mobile signs in over deep links) | Binds the loopback listener and returns the port                                                          | [`oauth-loopback.ts`](../../../src/lib/oauth-loopback.ts), [`sso-loopback.ts`](../../../src/lib/sso-loopback.ts), [`mcp-oauth-loopback.ts`](../../../src/lib/mcp-auth/mcp-oauth-loopback.ts) |
-| `install_thunderbolt_cli` | macOS arm64, Linux                        | One-click install of the prebuilt CLI into `~/.local/bin`                                                 | [`src/lib/cli-install.ts`](../../../src/lib/cli-install.ts)                                                                                                                                  |
+| Command                   | Platforms                                 | Purpose                                                                                                | Caller                                                                                                                                                                                       |
+| ------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `initialize_tray`         | desktop only                              | Creates the native tray once, or refreshes its translated Show/Quit labels                             | [`src/lib/tray.ts`](../../../src/lib/tray.ts)                                                                                                                                                |
+| `show_main_window`        | desktop (no-op on mobile)                 | Restores, unminimizes and focuses `main`, including its taskbar/Dock icon                              | Native tray menu in [`tray.rs`](../../../src-tauri/src/tray.rs); second-launch and macOS Dock callbacks in [`lib.rs`](../../../src-tauri/src/lib.rs)                                         |
+| `hide_main_window`        | desktop (no-op on mobile)                 | Hides `main` and its taskbar/Dock icon                                                                 | Native close handler in [`tray.rs`](../../../src-tauri/src/tray.rs)                                                                                                                          |
+| `set_interface_style`     | iOS (no-op else)                          | Sets `overrideUserInterfaceStyle` on every window scene so keyboard and system UI follow the app theme | [`src/lib/theme-provider.tsx`](../../../src/lib/theme-provider.tsx)                                                                                                                          |
+| `start_oauth_server`      | desktop (mobile signs in over deep links) | Binds the loopback listener and returns the port                                                       | [`oauth-loopback.ts`](../../../src/lib/oauth-loopback.ts), [`sso-loopback.ts`](../../../src/lib/sso-loopback.ts), [`mcp-oauth-loopback.ts`](../../../src/lib/mcp-auth/mcp-oauth-loopback.ts) |
+| `install_thunderbolt_cli` | macOS arm64, Linux                        | One-click install of the prebuilt CLI into `~/.local/bin`                                              | [`src/lib/cli-install.ts`](../../../src/lib/cli-install.ts)                                                                                                                                  |
 
 `set_interface_style` is iOS-only, not "mobile": Android keyboards follow the system dark-mode
 setting and cannot be overridden per app.
@@ -136,12 +136,25 @@ both in sync.
 ### `platform-utils`: one plugin, two implementations
 
 [`platform_utils.rs`](../../../src-tauri/src/platform_utils.rs) declares an inlined plugin exposing
-`get_android_insets` and `set_bar_color`.
+these commands:
 
-- **Android** replaces the Rust bodies with `PlatformUtilsPlugin.kt`, registered via
-  `register_android_plugin("net.thunderbird.thunderbolt", "PlatformUtilsPlugin")`, reading real
-  `WindowInsetsCompat` values and driving `WindowInsetsControllerCompat`.
-- **Desktop and iOS** fall through to the Rust bodies, deliberate no-ops (`None`, `Ok(())`).
+| Command              | Answered by                        | What it does                                                                                                                                                                                                                                   |
+| -------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_android_insets` | Kotlin on Android; Rust elsewhere  | Real `WindowInsetsCompat` values on Android; `None` elsewhere                                                                                                                                                                                  |
+| `set_bar_color`      | Kotlin on Android; Rust elsewhere  | Drives `WindowInsetsControllerCompat` on Android; `Ok(())` elsewhere                                                                                                                                                                           |
+| `save_to_downloads`  | Rust on desktop; Kotlin on Android | Saves into Downloads for [`download.ts`](../../../src/lib/download.ts). Desktop marks the file as downloaded first; Android writes through MediaStore off the main thread and needs Android 10. iOS has no handler and saves through plugin-fs |
+| `copied_files`       | Rust on Linux only                 | Lists the regular files in `x-special/gnome-copied-files` (path, name, size). Grants no plugin-fs scope                                                                                                                                        |
+| `read_copied_file`   | Rust on Linux only                 | Returns the raw bytes of one file the last `copied_files` call listed, up to the composer's 25 MB cap. Refuses any other path                                                                                                                  |
+
+- **Android** answers the first three with `PlatformUtilsPlugin.kt`, registered via
+  `register_android_plugin("net.thunderbird.thunderbolt", "PlatformUtilsPlugin")`. A command the Rust
+  `generate_handler!` also lists never reaches Kotlin, so `save_to_downloads` is registered there for
+  desktop only.
+- **Desktop and iOS** fall through to the Rust bodies of the first two, deliberate no-ops.
+- **A failed save rejects with `{ code, message }`** on both sides. `saveErrorMessage` in `download.ts`
+  maps the stable `code` (`names_taken`, `mark_failed`, `no_downloads_folder`, `needs_android_10`,
+  `not_a_file_name`, `write_failed`) to the words the user sees; `message` is the OS text, for the
+  console only. A `write_failed` save is explained from its OS text, as plugin-fs errors on iOS are.
 
 Callers ([`use-safe-area-inset.ts`](../../../src/hooks/use-safe-area-inset.ts),
 [`set-android-bar-color.ts`](../../../src/lib/set-android-bar-color.ts)) therefore invoke
@@ -150,7 +163,7 @@ unconditionally under Tauri and read `null`/no-op as "use the CSS `env()` defaul
 Command names are declared twice on the Rust side: `generate_handler!` and
 [`build.rs`](../../../src-tauri/build.rs), whose `InlinedPlugin` mints the allow-all-commands
 `platform-utils:default` permission. Kotlin declares the camelCase counterparts (`getAndroidInsets`,
-`setBarColor`) at exactly the package path `register_android_plugin` names; a mismatch is a runtime
+`setBarColor`, `saveToDownloads`) at exactly the package path `register_android_plugin` names; a mismatch is a runtime
 `ClassNotFoundException: net.thunderbird.thunderbolt.PlatformUtilsPlugin`, not a build error.
 Android specifics and the `gen/android` re-init trap:
 [development/mobile-setup.md](../development/mobile-setup.md).
@@ -161,6 +174,7 @@ Android specifics and the `gen/android` re-init trap:
 | ----------------------- | --------------------------------------------------------------------------------------------------------------- |
 | Every target            | `process`, `fs`, `opener`, `os`, `deep-link`, `haptics`, `updater`, `store`, `platform-utils`, `http`           |
 | Desktop only            | `single-instance`. Its handler shows and focuses the existing `main` window, so a second copy raises the first. |
+| Linux only              | `linux-preview-guard` (see below)                                                                               |
 | `debug_assertions` only | `devtools`                                                                                                      |
 
 Registration is not enough.
@@ -168,8 +182,12 @@ Registration is not enough.
 is held to, scoped to `webviews: ["main"]` so child previews inherit no native permissions. A command or window operation that works in a scratch
 build and fails in the app is almost always missing an entry there.
 
-- `remote.urls` permits `http://localhost:1420/*` because in dev Vite serves the frontend, which
-  counts as remote content.
+- **Linux keeps external pages out of preview webviews.** WebKitGTK cannot tell which frame sent an
+  IPC message, so the frontend opens external links in the system browser instead of the sidebar.
+  The `linux-preview-guard` plugin ([`preview_guard.rs`](../../../src-tauri/src/preview_guard.rs)) is
+  the native backstop. It cancels http(s) navigation in every webview except `main`, unless the URL
+  is on the dev URL's origin in a dev build. Other schemes, such as `tauri://localhost`, are not
+  checked.
 - The `http:default` scope allows arbitrary HTTP/HTTPS hosts, ports and paths (including IPv6); no other schemes are allowed.
   Accepted risk: scripts in the main webview can invoke CORS-free native HTTP directly and read any reachable public, loopback, private or link-local service, including metadata endpoints; Cloud Proxy and `createProxyFetch` are routing policy, not IPC security boundaries, and preview webviews are excluded.
 - **`devtools` needs a crypto provider first.** Its `reqwest`/rustls stack panics on its first HTTPS
@@ -185,11 +203,26 @@ build and fails in the app is almost always missing an entry there.
 | macOS          | Transparent window with native blur: `transparent`, `windowEffects: hudWindow`, `titleBarStyle: Overlay`, `hiddenTitle`, shifted `trafficLightPosition`, plus `macOSPrivateApi` (needed by the transparency) in the base config |
 | Windows, Linux | Frameless: `set_decorations(false)` in the setup hook; the frontend paints minimize/maximize/close in the top-right                                                                                                             |
 | iOS            | Forces `setOpaque(true)` on the WKWebView ([`src-tauri/src/lib.rs:111`](../../../src-tauri/src/lib.rs#L111))                                                                                                                    |
-| Linux          | Sets `JSC_useOMGJIT=false` before the webview is created                                                                                                                                                                        |
+| Linux          | Sets `JSC_useOMGJIT=false` before the webview is created, and turns on native drag-drop in `tauri.linux.conf.json` (see below)                                                                                                  |
 | Desktop (all)  | `tauri.conf.json` sets `visible: false` on `main`; [`src/app.tsx`](../../../src/app.tsx) calls `getCurrentWindow().show()` after React mounts (any Tauri build), so no white flash ahead of the theme                           |
 
-Declarative half: [`tauri.macos.conf.json`](../../../src-tauri/tauri.macos.conf.json), merged over the
-base config automatically by filename. Imperative half: `lib.rs` `setup` blocks.
+On Linux, WebKitGTK shows a file dragged in from the OS only as `text/uri-list` text, so the composer
+takes the paths from Tauri's drag events (`use-native-file-drop.ts`). Files copied in a file manager
+paste through `copied_files` in `platform_utils.rs`, which reads only `x-special/gnome-copied-files`
+and never `text/uri-list`, where any page can put a `file://` path. It lists the regular files with
+their sizes and opens nothing to plugin-fs; the composer reads a file through `read_copied_file`
+only after the count, type and size checks pass, one at a time, and that command reads only a path
+the listing named, up to the composer's size cap. A dropped file instead is opened to plugin-fs by
+the drop handler, as plugin-fs does for a window-level drop, and the composer stats it first
+(`fs:allow-stat`). A path that is not a regular file (folder, device, pipe) is skipped, and a read
+the OS refuses shows in the attachment notice. The native handler takes dragged links too, so the composer types http(s) ones at
+the caret, with no drop hint. When a paste brings no copied files and its `text/plain` reads empty,
+the composer pastes only the http(s) links from its `text/uri-list`, as text.
+
+Declarative half: [`tauri.macos.conf.json`](../../../src-tauri/tauri.macos.conf.json) and
+[`tauri.linux.conf.json`](../../../src-tauri/tauri.linux.conf.json), merged over the base config
+automatically by filename. Each repeats the whole window, because the merge replaces the `windows`
+array. Imperative half: `lib.rs` `setup` blocks.
 `tauri.dev.conf.json` is a third overlay the `tauri:dev:*` scripts pass explicitly, changing only
 product name and bundle identifier (`.dev`, so dev and prod coexist on a phone) and emptying
 deep-link and updater config.

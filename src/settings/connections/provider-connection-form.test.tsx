@@ -693,4 +693,20 @@ describe('provider connection form', () => {
     })
     expect(onSaved).not.toHaveBeenCalled()
   })
+
+  // On a phone `DetailPanel` pins the footer with `inset-x-4`; a width utility overrides the right inset and pushes
+  // Continue past the screen edge.
+  it.each(['custom', 'openrouter'] as const)('leaves the %s footer width to the panel insets', (provider) => {
+    renderWithReactivity(
+      <ProviderConnectionForm
+        provider={provider}
+        authorization={authorization}
+        onSaved={onSaved}
+        onCancel={onCancel}
+        onBack={() => {}}
+      />,
+    )
+    const footer = screen.getByRole('button', { name: 'Go back' }).closest('[data-slot=form-footer]')
+    expect(footer?.className).not.toMatch(/(^|\s)w-/)
+  })
 })

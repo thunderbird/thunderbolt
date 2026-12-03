@@ -36,12 +36,11 @@ import {
 } from '@/ai/step-logic'
 import { getAllSkills, getIntegrationStatus, getModel, getModelProfile, getSettings } from '@/dal'
 import { getMessageCache } from '@/dal/chat-messages'
-import { isWidgetSkillId } from '@/defaults/skills'
+import { isOfficeSkillId, isWidgetSkillId } from '@/defaults/skills'
 import { getActiveLocale } from '@/i18n/active-locale'
-import { extractLastUserText, resolveSkillTokenInstructions } from '@/skills/resolve-skill-system-messages'
-import { createSkillTool, selectEnabledSkillDefinitions } from '@/skills/skill-tool'
-import { isVoiceModeActive, voiceModeSystemNote } from '@/voice/voice-mode'
-import { collectAskEntriesFromCache, formatAskResponsesNote } from '@/widgets/ask/lib'
+import { extractLastUserText, loadSkillTokenInstructions } from '@/skills/resolve-skill-system-messages'
+import { createSkillTool, selectEnabledSkillDefinitions, type RequestSkillDefinition } from '@/skills/skill-tool'
+import { loadPerSendNotes } from './per-send-notes'
 import { getDb } from '@/db/database'
 import { getLocalSetting } from '@/stores/local-settings-store'
 import { hydrateAttachmentsAsFileParts } from '@/lib/attachments'
@@ -66,6 +65,7 @@ import { createAnthropic } from '@ai-sdk/anthropic'
 import { createOpenAI } from '@ai-sdk/openai'
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import type { HttpClient } from '@/lib/http'
+import type { ReadWorkspaceFile } from '@/office/script-inputs'
 import { v7 as uuidv7 } from 'uuid'
 
 // Currently @openrouter/ai-sdk-provider is NOT compatible with Vercel AI SDK v5. If you enable this, you will get the following error:
@@ -105,9 +105,14 @@ fetch.preconnect = baseFetch.preconnect
 
 // Otari supports browser CORS. Keep its delegated key and prompts on the chosen
 // gateway, independent of Thunderbolt's backend/proxy or SSO cookie settings.
+// SDKs set User-Agent, which Firefox sends and lists in the preflight; Otari's
+// CORS allowlist rejects it, so drop it and let the browser send its own.
 const otariFetch: FetchFn = Object.assign(
-  (input: RequestInfo | URL, init?: RequestInit) =>
-    baseFetch(input, { ...init, credentials: 'omit', redirect: 'error' }),
+  (input: RequestInfo | URL, init?: RequestInit) => {
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined))
+    headers.delete('user-agent')
+    return baseFetch(input, { ...init, headers, credentials: 'omit', redirect: 'error' })
+  },
   { preconnect: baseFetch.preconnect },
 )
 
@@ -580,7 +585,7 @@ export type PreparedAiRequestConfig = {
   readonly supportsTools: boolean
   readonly sourceCollector: SourceMetadata[]
   readonly toolset: Record<string, Tool>
-  readonly skills: readonly SkillDefinition[]
+  readonly skills: readonly RequestSkillDefinition[]
   readonly mcpToolsMetadata: UIMessageMetadata['mcpTools']
   readonly stableSystemPrompt: string
   /** Per-send tail of the system prompt: the date/time, plus the open Mini App's
@@ -599,20 +604,28 @@ export type PrepareAiRequestConfigOptions = {
   /** Thread being sent to. Resolves the owning project's instructions into the
    *  stable system prompt; omit for non-thread callers. */
   readonly chatThreadId?: string
+  /** The built-in agent's workspace, where the Office tool looks for an input after the thread's files. The
+   *  legacy pipeline has no workspace and passes none. */
+  readonly readWorkspaceFile?: ReadWorkspaceFile
   readonly telemetry?: TurnTelemetry
 }
 
-/** Register progressive skill loading only for models that support tools. */
+/** Register progressive skill loading only for models that support tools. `loadedSkills` collects what it returned. */
 export const addSkillTool = (
   toolset: Record<string, Tool>,
-  skills: readonly SkillDefinition[],
+  skills: readonly RequestSkillDefinition[],
   supportsTools: boolean,
   webToolBudget?: WebToolBudget,
+  loadedSkills?: Set<string>,
 ): Record<string, Tool> => {
   if (supportsTools) {
-    toolset.skill = createSkillTool(skills, (name) => {
-      webToolBudget?.promote(resolveSkillWebToolIntent(name))
-    })
+    toolset.skill = createSkillTool(
+      skills,
+      (name) => {
+        webToolBudget?.promote(resolveSkillWebToolIntent(name))
+      },
+      loadedSkills,
+    )
   }
   return toolset
 }
@@ -620,11 +633,19 @@ export const addSkillTool = (
 /**
  * Select skills disclosed in the built-in model's system prompt.
  *
- * Tool-capable models receive every enabled skill, while non-tool models only
- * receive widget rendering contracts inline.
+ * Tool-capable models receive every enabled skill, the Office skills only with
+ * `offersOfficeSkills`, while non-tool models only receive widget rendering
+ * contracts inline.
  */
-export const selectPromptSkillDefinitions = (skills: readonly Skill[], supportsTools: boolean): SkillDefinition[] =>
-  selectEnabledSkillDefinitions(supportsTools ? skills : skills.filter(({ id }) => isWidgetSkillId(id)))
+export const selectPromptSkillDefinitions = (
+  skills: readonly Skill[],
+  supportsTools: boolean,
+  offersOfficeSkills = false,
+): SkillDefinition[] =>
+  selectEnabledSkillDefinitions(
+    supportsTools ? skills : skills.filter(({ id }) => isWidgetSkillId(id)),
+    offersOfficeSkills,
+  )
 
 /** Load model/profile/settings and build one send's app + MCP tools and prompt. */
 export const prepareAiRequestConfig = async ({
@@ -634,6 +655,7 @@ export const prepareAiRequestConfig = async ({
   httpClient,
   webToolBudget,
   chatThreadId,
+  readWorkspaceFile,
   telemetry,
 }: PrepareAiRequestConfigOptions): Promise<PreparedAiRequestConfig> => {
   telemetry?.startPhase('request_config')
@@ -659,28 +681,36 @@ export const prepareAiRequestConfig = async ({
   const profile = await getModelProfile(db, modelId)
   const storedSkills = await getAllSkills(db)
   telemetry?.endPhase('request_config')
-  const skills = selectEnabledSkillDefinitions(storedSkills)
   const supportsTools = model.toolUsage !== 0
   // Minimal mode offers no `skill` tool, so the widget contracts it keeps are
   // inlined into the prompt (as for non-tool models) instead of loaded on demand.
   const loadsSkillsByTool = supportsTools && !selectMinimalMode(useConfigStore.getState().config)
+  // The Office skills teach `run_office_script`, which only tool-capable models get, and arrive through the `skill`
+  // tool. Without both, the prompt, the tool and a `/office-…` token must not offer them.
+  const skills = selectEnabledSkillDefinitions(storedSkills, loadsSkillsByTool)
+  const officeSkills = skills.filter(({ id }) => isOfficeSkillId(id)).map(({ name }) => name)
+  // Skills the `skill` tool returned in this send, so a failed Office script does not ask for one again.
+  const loadedSkills = new Set<string>()
   // Loaded before the toolset so the cross-chat search tool can be registered
   // conditionally alongside the other app tools.
   const projectContext = await loadProjectContextForThread(db, chatThreadId)
   const sourceCollector = webToolBudget?.sourceCollector ?? []
   const toolCallCache: ToolCallCache = new Map()
   const availableTools = supportsTools
-    ? await getAvailableTools(httpClient, sourceCollector, {
-        settings,
-        integrationStatus,
-        ...(await loadConnectedSearchApis(db)),
-      })
+    ? await getAvailableTools(
+        httpClient,
+        sourceCollector,
+        { settings, integrationStatus, ...(await loadConnectedSearchApis(db)) },
+        webToolBudget?.priorSources,
+        { chatThreadId, readWorkspaceFile, skills: officeSkills, loadedSkills },
+      )
     : []
   const appToolset = addSkillTool(
     createToolset(availableTools, toolCallCache, webToolBudget),
     skills,
     loadsSkillsByTool,
     webToolBudget,
+    loadedSkills,
   )
   // Cross-chat recall is a tool, not an injection: it costs nothing when unused
   // and leaves the cacheable stable prompt untouched. Only registered when there
@@ -800,7 +830,7 @@ export const prepareAiRequestConfig = async ({
     integrationStatus: integrationStatuses.length > 0 ? integrationStatuses.join(', ') : 'READY',
     availableToolNames: Object.keys(merged.toolset),
     mcpServersSummary: merged.summary,
-    skills: selectPromptSkillDefinitions(storedSkills, supportsTools),
+    skills: selectPromptSkillDefinitions(storedSkills, supportsTools, loadsSkillsByTool),
     supportsTools: loadsSkillsByTool,
     // The resolved locale rather than a `language` settings read: it is synchronous, so
     // it cannot lag behind the watched-query hydration, and it already folds in browser
@@ -830,20 +860,14 @@ export const prepareAiRequestConfig = async ({
 /** Order per-send system notes for the trailing half of the system prompt, with date/time first. */
 export const buildVolatileSystemNotes = ({
   volatileSystemPrompt,
-  voiceNotes,
   skillSystemMessages,
-  askResponsesNote,
+  perSendNotes,
 }: {
   volatileSystemPrompt: string
-  voiceNotes: readonly string[]
   skillSystemMessages: readonly string[]
-  askResponsesNote: string | null
-}): string[] => [
-  volatileSystemPrompt,
-  ...voiceNotes,
-  ...skillSystemMessages,
-  ...(askResponsesNote ? [askResponsesNote] : []),
-]
+  /** The notes shared with the agent harness, from `loadPerSendNotes`. */
+  perSendNotes: readonly string[]
+}): string[] => [volatileSystemPrompt, ...skillSystemMessages, ...perSendNotes]
 
 /** Record one legacy empty-response retry in telemetry and transcript vocabularies. */
 export const recordLegacyEmptyResponseRetry = (
@@ -1052,8 +1076,9 @@ export const aiFetchStreamingResponse = async ({
     // the context-overflow estimate so the budget and the actual injection
     // stay in lockstep.
     const lastUserText = extractLastUserText(messages)
-    const instructionBySlug = new Map(skills.map(({ name, instruction }) => [name, instruction]))
-    const skillSystemMessages = resolveSkillTokenInstructions(lastUserText, instructionBySlug)
+    const skillSystemMessages = await loadSkillTokenInstructions(lastUserText, skills)
+    // An Office manual can take a network round trip to load; a send stopped meanwhile must not reach the provider.
+    abortSignal?.throwIfAborted()
 
     // Preserve the upstream status (and detail) when surfacing an API error to
     // the client. The SDK otherwise flattens an APICallError to a bare "Bad
@@ -1092,39 +1117,17 @@ export const aiFetchStreamingResponse = async ({
       return kind ? JSON.stringify({ error: message, kind }) : message
     }
 
-    // Surface the user's persisted ask-widget responses (stored in each
-    // assistant message's cache) so the model can refer back to what the user
-    // chose or wrote without asking them to re-enter it. Reading every
-    // assistant message's cache only pays off when an ask widget was actually
-    // rendered, so guard on the tag — conversations without one (the common
-    // case) skip the per-message DB reads entirely.
-    const conversationHasAsk = messages.some(
-      (message) =>
-        message.role === 'assistant' &&
-        message.parts.some((part) => part.type === 'text' && part.text.includes('<widget:ask')),
+    // The notes shared with the agent harness: the voice self-context while
+    // voice is active, and the state of every ask in the thread. Only messages
+    // that render an ask pay for the cache read.
+    const perSendNotes = await loadPerSendNotes(
+      messages,
+      async (messageId) => (await getMessageCache(db, messageId))?.cache,
     )
-    const askEntries = conversationHasAsk
-      ? (
-          await Promise.all(
-            messages
-              .filter((message) => message.role === 'assistant')
-              .map(async (message) => {
-                const stored = await getMessageCache(db, message.id)
-                return stored?.cache ? collectAskEntriesFromCache(stored.cache) : []
-              }),
-          )
-        ).flat()
-      : []
-    const askResponsesNote = formatAskResponsesNote(askEntries)
-    // Voice turns reuse this same send path; when voice is active, include the
-    // voice self-context so the model knows it's speaking aloud, keeps replies
-    // brief, and answers about itself instead of web-searching its own identity.
-    const voiceNotes = isVoiceModeActive() ? [voiceModeSystemNote] : []
     const volatileSystemNotes = buildVolatileSystemNotes({
       volatileSystemPrompt,
-      voiceNotes,
       skillSystemMessages,
-      askResponsesNote,
+      perSendNotes,
     })
 
     const stream = createUIMessageStream({
@@ -1239,6 +1242,10 @@ export const aiFetchStreamingResponse = async ({
 
     return createUIMessageStreamResponse({ stream })
   } catch (error) {
+    // A stopped send is not a failure, so the caller gets its abort back rather than an error response.
+    if (abortSignal?.aborted) {
+      throw error
+    }
     console.error('aiFetchStreamingResponse error', error)
     const status =
       (error as { status?: number }).status ?? (error as { response?: { status?: number } }).response?.status

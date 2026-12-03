@@ -17,6 +17,12 @@ bun run test:agent-core:browser
 # Run frontend tests in watch mode (src/ only)
 bun run test:watch
 
+# Run website tests and type checks (separate workspace)
+(cd web && bun run test && bun run typecheck)
+
+# Run demo recording/export tests (Python dependencies and FFmpeg required)
+DEMO_PYTHON=/path/to/video-env/bin/python bun run test:demo-videos
+
 # Run backend tests
 bun run test:backend
 
@@ -27,6 +33,9 @@ bun run test:backend:watch
 bun run e2e
 bun run e2e:headed   # with a visible browser
 
+# Run the app's nginx test in a container (needs a local Docker, see "Frontend HTTP serving")
+bun run test:docker
+
 # Run the Helm chart tests (needs Helm and the helm-unittest plugin, see "Helm chart tests")
 helm unittest deploy/k8s
 ```
@@ -35,12 +44,25 @@ helm unittest deploy/k8s
 
 `bun run test` is `bun test --cwd=src` plus explicit paths: `shared/*.test.ts`, `shared/defaults/`, `shared/i18n/`, `scripts/create-release.test.ts`, `scripts/release-workflows.test.ts`, `scripts/preview-workflows.test.ts`, `scripts/chrome.test.ts`, `scripts/install-chrome.test.ts`, `scripts/check-e2e-specs-collected.test.ts`, `scripts/notify-on-failure.test.ts`, `scripts/sanitize-nightly-artifacts.test.ts`, `scripts/copy-powersync-assets.test.ts`, and selected `.github/scripts/*.test.*`. They must be explicit: `shared/` is outside `--cwd=src`, and Bun skips hidden dirs. `bun test --cwd=e2e db-diagnostic.test.ts fake-provider.test.ts helpers.test.ts` runs as a separate step, because root `bunfig.toml` excludes `e2e/**` from discovery and Playwright collects only `*.spec.ts`.
 
+### AWS deployment routing
+
+`cd deploy/pulumi && bun run test && bun run typecheck` checks the Pulumi stack with mocked cloud resources; it does not deploy anything or need AWS credentials. CI runs this suite when `deploy/pulumi/**` changes. The ALB test verifies marketing stays separate from API hosts, including the retired contact path, and checks path-based fallback. The root suite's release-workflow checks ensure preview marketing images do not send inquiries to the AI backend.
+
+### Website and demo tooling
+
+The public site has its own dependencies, DOM test setup, and commands in `web/`:
+`bun run test`, `bun run test:coverage`, `bun run typecheck`, and `bun run build`.
+These tests are intentionally outside the app's root suite. `web.yml` runs them for website changes.
+The `demo-videos.yml` workflow separately installs FFmpeg and the skill's Python requirements,
+then runs `bun run test:demo-videos`; see the [editing guide](../../../.agents/skills/thunder-demo-videos/references/editing.md#helper-checks).
+
 ### Browser security updates
 
 All Chrome-based tests use Google’s current **Chrome for Testing Stable**, downloaded separately from
 Playwright with `bun run browsers:install`. Run it after setting up a checkout and regularly before browser
 work. CI refreshes Stable on every run, including after restoring a cache. Installing Playwright alone, or
-running `playwright install chromium`, does not refresh this browser. On Linux, `--with-deps` also installs
+running `playwright install chromium`, does not refresh this browser. `bun run browsers:install` also installs
+Playwright's own FFmpeg, which Playwright needs to record video in Chrome. On Linux, `--with-deps` also installs
 the system libraries Playwright lists for its own Chromium. We install with `@puppeteer/browsers` because
 Playwright's `channel: 'chrome'` launches the system Google Chrome, and `playwright install chrome` replaces
 that installation on macOS and Linux. Its Linux installer also does not support Arm64.
@@ -219,6 +241,7 @@ Check [`src/test-utils/`](../../../src/test-utils) first; most cases that tempt 
 | `@/test-utils/fake-timers`                | `installFakeTimers`                                                                               | What the preload calls; in a test use `getClock()` rather than installing your own                       |
 | `@/test-utils/chat-store-mocks`           | `createMockModel`, `createMockChatThread`, `createMockChatInstance`, `hydrateStore`, `resetStore` | Chat-store fixtures and a seeded/reset store                                                             |
 | `@/test-utils/create-request-probe`       | `CreateRequestProbe`                                                                              | Asserting a quick-create entry point opened a surface without changing routes                            |
+| `@/test-utils/xlsx-workbook`              | `workbook`                                                                                        | A real `.xlsx` for the real sheet reader, instead of mocking `read-excel-file`                           |
 
 ### What Runs Before Your Test
 
@@ -237,12 +260,12 @@ The Playwright suite in [`e2e/`](../../../e2e) covers what a unit test cannot: b
 
 [`playwright.config.ts`](../../../playwright.config.ts) splits the suite into four projects, and **a spec's filename decides which one it joins**, along with its servers and `baseURL`. Run one with `bunx playwright test --project=oidc`.
 
-| Project            | `testMatch`                             | `baseURL`               | Backing servers                                            |
-| ------------------ | --------------------------------------- | ----------------------- | ---------------------------------------------------------- |
-| `oidc`             | `/(?:oidc\|acp-\|proxy-).*\.spec\.ts$/` | `http://localhost:1421` | OIDC frontend + backend, mock OIDC IdP                     |
-| `saml`             | `/saml.*\.spec\.ts$/`                   | `http://localhost:1422` | SAML frontend + backend, mock SAML IdP                     |
-| `min-version-gate` | `/min-version-gate\.spec\.ts$/`         | `http://localhost:1421` | Both the ungated OIDC pair and the gated pair on 1423/8004 |
-| `artifact`         | `/\/artifact-[^/]*\.spec\.ts$/`         | none                    | none, sandboxed iframes on `about:blank`                   |
+| Project            | `testMatch`                             | `baseURL`               | Backing servers                                                  |
+| ------------------ | --------------------------------------- | ----------------------- | ---------------------------------------------------------------- |
+| `oidc`             | `/(?:oidc\|acp-\|proxy-).*\.spec\.ts$/` | `http://localhost:1421` | OIDC frontend + backend, mock OIDC IdP                           |
+| `saml`             | `/saml.*\.spec\.ts$/`                   | `http://localhost:1422` | SAML frontend + backend, mock SAML IdP                           |
+| `min-version-gate` | `/min-version-gate\.spec\.ts$/`         | `http://localhost:1421` | Both the ungated OIDC pair and the gated pair on 1423/8004       |
+| `artifact`         | `/\/artifact-[^/]*\.spec\.ts$/`         | none                    | Playwright serves the host page at `https://artifact-host.test/` |
 
 Each anchor records a breakage:
 
@@ -254,22 +277,22 @@ Each anchor records a breakage:
 
 [`e2e/global-setup.ts`](../../../e2e/global-setup.ts) starts two mock identity providers; the config declares six web servers.
 
-| Component                 | Port   | Notes                                                                                                                                                         |
-| ------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Mock OIDC IdP             | `9876` | [`oauth2-mock-server`](https://www.npmjs.com/package/oauth2-mock-server); every issued token is signed for `sub=e2e-test-user` / `email=e2e@thunderbolt.test` |
-| Mock SAML IdP             | `9877` | [`e2e/mock-saml-idp.ts`](../../../e2e/mock-saml-idp.ts), with self-signed certs from [`e2e/saml-test-certs.ts`](../../../e2e/saml-test-certs.ts)              |
-| OIDC frontend             | `1421` | `bun run dev -- --port 1421`, `VITE_AUTH_MODE=sso`, `VITE_SKIP_ONBOARDING=true`                                                                               |
-| OIDC backend              | `8002` | `cd backend && bun run --watch src/index.ts`, `AUTH_MODE=oidc`, rate limiting off, `DATABASE_DRIVER=pglite`                                                   |
-| SAML frontend             | `1422` | as above, pointed at the SAML backend                                                                                                                         |
-| SAML backend              | `8003` | `AUTH_MODE=saml`, `SAML_ENTRY_POINT` at the mock IdP                                                                                                          |
-| Min-version-gate frontend | `1423` | pointed at the gated backend, so its `/config` fetch returns a `minAppVersion`                                                                                |
-| Min-version-gate backend  | `8004` | `MIN_APP_VERSION=99.0.0`, pinned above the build-fixed `VITE_APP_VERSION`                                                                                     |
+| Component                 | Port   | Notes                                                                                                                                                                                                                                                                                                  |
+| ------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Mock OIDC IdP             | `9876` | [`oauth2-mock-server`](https://www.npmjs.com/package/oauth2-mock-server); with one worker every token is signed for `sub=e2e-test-user` / `email=e2e@thunderbolt.test`; with more (CI's 3, or `E2E_EXTENDED_UNIQUE_USERS=true`) each login gets its own user, so parallel specs never share an account |
+| Mock SAML IdP             | `9877` | [`e2e/mock-saml-idp.ts`](../../../e2e/mock-saml-idp.ts), with self-signed certs from [`e2e/saml-test-certs.ts`](../../../e2e/saml-test-certs.ts); same rule as OIDC: one worker shares `e2e-saml@thunderbolt.test`, more give each login its own user                                                  |
+| OIDC frontend             | `1421` | `bun run dev -- --port 1421` locally, a prebuilt bundle in CI (below), `VITE_AUTH_MODE=sso`, `VITE_SKIP_ONBOARDING=true`                                                                                                                                                                               |
+| OIDC backend              | `8002` | `cd backend && bun run --watch src/index.ts` (no `--watch` in CI), `AUTH_MODE=oidc`, rate limiting off, `DATABASE_DRIVER=pglite`                                                                                                                                                                       |
+| SAML frontend             | `1422` | as above, pointed at the SAML backend                                                                                                                                                                                                                                                                  |
+| SAML backend              | `8003` | `AUTH_MODE=saml`, `SAML_ENTRY_POINT` at the mock IdP                                                                                                                                                                                                                                                   |
+| Min-version-gate frontend | `1423` | pointed at the gated backend, so its `/config` fetch returns a `minAppVersion`                                                                                                                                                                                                                         |
+| Min-version-gate backend  | `8004` | `MIN_APP_VERSION=99.0.0`, pinned above the build-fixed `VITE_APP_VERSION`                                                                                                                                                                                                                              |
 
 - **The 800x band is deliberate.** 8002 is off :8000 so e2e doesn't collide with `make dev`. Locally a warm e2e backend is reused across runs (`reuseExistingServer: !isCI`), safe only because :8000 can never be the one reused.
 - **The gate needs its own backend.** Backend env is per-`webServer` and fixed for its life, so an out-of-date client cannot be simulated by flipping a variable mid-run.
 - **No shared state.** Every PR test gets a fresh context and `use.storageState` is `undefined`, so each spec drives the SSO flow itself and no IndexedDB / OPFS data survives. Nightly WebKit is the exception: it needs persistent profiles for OPFS, so it clears OPFS on the test frontend origins before each case, because WebKit can share OPFS across separate profiles. Both mock IdPs stop in [`e2e/global-teardown.ts`](../../../e2e/global-teardown.ts).
-- **`workers: 1` is intentional.** A CI runner already hosts several Vite and backend servers on 4 vCPUs; a second browser worker oversubscribes it and starves the cold first-navigation transpile. The 60s per-test timeout and 10s `expect` floor share that cause.
-- **Parallelism comes from sharding.** [`e2e.yml`](../../../.github/workflows/e2e.yml) runs `--shard=1/2` and `--shard=2/2` as separate jobs with the `blob` reporter, then merges them into an HTML report published as the `e2e-report` artifact.
+- **CI serves prebuilt frontends.** With `E2E_PREBUILT` (default: on in CI) each frontend runs `vite build --mode development --outDir dist-e2e/<name>` with its own `VITE_*` env, then `vite preview`. A dev server transpiles on first request, and on a 4-vCPU runner with 8 app servers a second browser worker starved that transpile, so dev-server runs keep `workers: 1` and prebuilt runs use 3. It is a development build (`NODE_ENV=development`), which keeps the `import.meta.env.DEV` surfaces specs use (Dev Settings, en-XA). Specs that `import('/src/...')` inside the page get those modules from [`scripts/e2e-source-modules.ts`](../../../scripts/e2e-source-modules.ts), which builds each quoted `/src/` or `/node_modules/` path found under `e2e/` as an extra entry and serves it at that URL. Run `E2E_PREBUILT=true bunx playwright test` to reproduce CI locally. The nightly extended suite (WebKit, Firefox) sets `E2E_PREBUILT=false` and keeps the dev servers.
+- **Parallelism comes from sharding.** [`e2e.yml`](../../../.github/workflows/e2e.yml) runs `--shard=1/3` to `--shard=3/3` as separate jobs with the `blob` reporter, then merges them into an HTML report published as the `e2e-report` artifact.
 
 ### Helpers
 
@@ -288,20 +311,21 @@ For a German browser, use `deTest` from `e2e/test.ts` instead of `test.use({ loc
 
 `oidc` project:
 
-| Spec                                                                                    | What it verifies                                                                                                                                      |
-| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`oidc-login.spec.ts`](../../../e2e/oidc-login.spec.ts)                                 | Anonymous user completes the full OIDC redirect loop and lands in the chat UI, with no critical JS errors                                             |
-| [`oidc-logout.spec.ts`](../../../e2e/oidc-logout.spec.ts)                               | Sign-out lands on the signed-out page, can sign back in, and does not auto-reauthenticate                                                             |
-| [`oidc-session.spec.ts`](../../../e2e/oidc-session.spec.ts)                             | Chat UI and sidebar navigation stay functional and signed in after login                                                                              |
-| [`oidc-language-picker.spec.ts`](../../../e2e/oidc-language-picker.spec.ts)             | Picking a language flips `X-App-Language` without a reload, survives a reload, resets to the negotiated language, and clears on a data-wipe sign-out  |
-| [`oidc-localization.spec.ts`](../../../e2e/oidc-localization.spec.ts)                   | Unit defaults seed from the browser region (never falling back to US), the date-format row is retired, and unit labels re-render on a language switch |
-| [`acp-built-in.spec.ts`](../../../e2e/acp-built-in.spec.ts)                             | The built-in ACP adapter exposes the prompt input without errors                                                                                      |
-| [`acp-add-custom-agent.spec.ts`](../../../e2e/acp-add-custom-agent.spec.ts)             | Submitting the add-agent form persists a new row to the list                                                                                          |
-| [`acp-system-agent-discovery.spec.ts`](../../../e2e/acp-system-agent-discovery.spec.ts) | A discovered system agent appears in the System section and is not removable                                                                          |
-| [`proxy-fetch.spec.ts`](../../../e2e/proxy-fetch.spec.ts)                               | A GET through `/v1/proxy` carries `X-Proxy-Target-Url` and unwraps passthrough response headers                                                       |
-| [`proxy-passthrough-headers.spec.ts`](../../../e2e/proxy-passthrough-headers.spec.ts)   | Caller headers are wrapped as passthrough headers and the body is forwarded verbatim                                                                  |
-| [`proxy-websocket.spec.ts`](../../../e2e/proxy-websocket.spec.ts)                       | `createProxyWebSocket` carries the target URL as `tbproxy.target.<base64url>` on `/proxy/ws`                                                          |
-| [`proxy-mcp.spec.ts`](../../../e2e/proxy-mcp.spec.ts)                                   | MCP traffic routes through `/v1/proxy` with target URL and passthrough headers intact                                                                 |
+| Spec                                                                                        | What it verifies                                                                                                                                      |
+| ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`oidc-login.spec.ts`](../../../e2e/oidc-login.spec.ts)                                     | Anonymous user completes the full OIDC redirect loop and lands in the chat UI, with no critical JS errors                                             |
+| [`oidc-logout.spec.ts`](../../../e2e/oidc-logout.spec.ts)                                   | Sign-out lands on the signed-out page, can sign back in, and does not auto-reauthenticate                                                             |
+| [`oidc-session.spec.ts`](../../../e2e/oidc-session.spec.ts)                                 | Chat UI and sidebar navigation stay functional and signed in after login                                                                              |
+| [`oidc-language-picker.spec.ts`](../../../e2e/oidc-language-picker.spec.ts)                 | Picking a language flips `X-App-Language` without a reload, survives a reload, resets to the negotiated language, and clears on a data-wipe sign-out  |
+| [`oidc-localization.spec.ts`](../../../e2e/oidc-localization.spec.ts)                       | Unit defaults seed from the browser region (never falling back to US), the date-format row is retired, and unit labels re-render on a language switch |
+| [`acp-built-in.spec.ts`](../../../e2e/acp-built-in.spec.ts)                                 | The built-in ACP adapter exposes the prompt input without errors                                                                                      |
+| [`acp-add-custom-agent.spec.ts`](../../../e2e/acp-add-custom-agent.spec.ts)                 | Submitting the add-agent form persists a new row to the list                                                                                          |
+| [`acp-system-agent-discovery.spec.ts`](../../../e2e/acp-system-agent-discovery.spec.ts)     | A discovered system agent appears in the System section and is not removable                                                                          |
+| [`proxy-fetch.spec.ts`](../../../e2e/proxy-fetch.spec.ts)                                   | A GET through `/v1/proxy` carries `X-Proxy-Target-Url` and unwraps passthrough response headers                                                       |
+| [`proxy-credential-destination.spec.ts`](../../../e2e/proxy-credential-destination.spec.ts) | A saved MCP credential or model key is only sent to the URL it was saved for; an edited, imported or left-behind URL gets no credential               |
+| [`proxy-passthrough-headers.spec.ts`](../../../e2e/proxy-passthrough-headers.spec.ts)       | Caller headers are wrapped as passthrough headers and the body is forwarded verbatim                                                                  |
+| [`proxy-websocket.spec.ts`](../../../e2e/proxy-websocket.spec.ts)                           | `createProxyWebSocket` carries the target URL as `tbproxy.target.<base64url>` on `/proxy/ws`                                                          |
+| [`proxy-mcp.spec.ts`](../../../e2e/proxy-mcp.spec.ts)                                       | MCP traffic routes through `/v1/proxy` with target URL and passthrough headers intact                                                                 |
 
 `saml` project:
 
@@ -328,9 +352,11 @@ For a German browser, use `deTest` from `e2e/test.ts` instead of `test.use({ loc
 
 ### Nightly E2E
 
-It runs inside [`nightly-pipeline.yml`](../../../.github/workflows/nightly-pipeline.yml) at 04:00 UTC and gates the release.
+It runs inside [`nightly-pipeline.yml`](../../../.github/workflows/nightly-pipeline.yml) at 04:00 UTC. It no longer gates a release: releases are dispatched by hand (see [RELEASE.md](../../../RELEASE.md#publishing-a-release)).
 
 [`nightly.yml`](../../../.github/workflows/nightly.yml) runs the Playwright suite on Linux in desktop and mobile Chromium and Firefox, against PostgreSQL and PowerSync containers. On macOS it runs desktop and iPhone WebKit against in-memory test backends. The PR workflow, [`e2e.yml`](../../../.github/workflows/e2e.yml), runs Chromium only.
+
+The macOS WebKit projects run each test in a saved profile. Safari's private browsing keeps storage in memory instead, so a test that needs that behavior opens its own context with `browser.newContext()`, like the private-window test in [`consumer-docx-preview.spec.ts`](../../../e2e/consumer-docx-preview.spec.ts) does.
 
 On a Mac, install WebKit and run the extended config from the repository root:
 
@@ -343,9 +369,11 @@ On Linux, start and migrate PostgreSQL first, then start PowerSync using [`night
 
 ### Native app smoke
 
-The native jobs install a Tauri app, sign in with the fixed test code, and send one message to the local fake provider. To reproduce by hand, start [`services.sh`](../../../e2e/native-smoke/services.sh), then follow the build and install steps in the `native-ios` or `native-linux` workflow job. Run [`ios.sh`](../../../e2e/native-smoke/ios.sh) with Maestro and a booted iPhone simulator, or [`linux.sh`](../../../e2e/native-smoke/linux.sh) with `tauri-driver`, WebKitWebDriver, Xvfb and ffmpeg. Recordings land in `/tmp/native-smoke/`, and service logs are kept as failure artifacts.
+The native jobs install a Tauri app and take its first-run setup wizard twice, each time from a fresh install. The **Local** pass connects the fake provider's OpenAI-compatible routes as the user's own model. The **Cloud** pass joins the waitlist and signs in with the fixed test code. Both end by sending one message to the fake provider. **Enterprise** is left out, because it would reach the same backend as Cloud. To reproduce by hand, start [`services.sh`](../../../e2e/native-smoke/services.sh), then follow the build and install steps in the `native-ios` or `native-linux` workflow job. Run [`ios.sh`](../../../e2e/native-smoke/ios.sh) with Maestro and a booted iPhone simulator, or [`linux.sh`](../../../e2e/native-smoke/linux.sh) with `tauri-driver`, WebKitWebDriver, Xvfb, ffmpeg, xdotool and python3-gi. Recordings land in `/tmp/native-smoke/`, and service logs are kept as failure artifacts. The Linux pass also drags and pastes files into the composer from [`file-source.py`](../../../e2e/native-smoke/file-source.py), which offers them the way a file manager does. It must run as a user that file permissions apply to (not root), because it checks that an unreadable file is reported.
 
-Fresh consumer native installs start locally even when `VITE_THUNDERBOLT_CLOUD_URL` is set. The smoke flows open **Sign in → Cloud → Continue**, then dismiss optional sync setup after signing in. Build with `VITE_THUNDERBOLT_CLOUD_SERVICE_URL=http://localhost:8000/v1` so the Cloud choice reaches the smoke backend rather than the public service; this setting does not connect the app automatically.
+Fresh consumer native installs start locally even when `VITE_THUNDERBOLT_CLOUD_URL` is set, so the builds leave `VITE_SKIP_ONBOARDING` unset and the wizard opens as it does for a user. Build with `VITE_THUNDERBOLT_CLOUD_SERVICE_URL=http://localhost:8000/v1` so the Cloud choice reaches the smoke backend rather than the public service; this setting does not connect the app automatically. Keep the backend on port 8000: the app's content security policy allows `http://localhost:8000`, and a request to another port fails before it leaves the webview.
+
+In the iOS flow, Maestro taps an element where the accessibility tree places it and does not scroll first, so the flow scrolls to the Add Model button, which sits below the fold. It also submits the email with Return, because with the keyboard up the wizard lifts its content and a tap aimed at Continue lands beside it.
 
 Pull requests never run these jobs. To run them on a branch, dispatch the workflow with `gh workflow run nightly.yml --ref <branch>`: off `main` only `native-ios` and `native-linux` run, and no failure notification goes out. Maestro matches what the iOS accessibility tree exposes, and there an `aria-label` replaces the element's text, so a control whose label differs from the text it shows can be found only by the label.
 
@@ -367,7 +395,9 @@ The fake provider binds to IPv4 loopback (`127.0.0.1`). Binding to `localhost`
 can select `::1` on Linux while the Bun backend connects over IPv4. The scoped
 `fake-provider.test.ts` opens a real socket and consumes the complete Messages
 stream through the Anthropic SDK; `bun run test` runs it without the frontend's
-DOM or timer mocks. A passing native smoke checks runtime compatibility; it does
+DOM or timer mocks. A request the fake cannot answer gets a 404 and a
+`[fake-provider] unsupported` line in the runner output. A passing native smoke
+checks runtime compatibility; it does
 not exercise or fix RUSTSEC-2024-0429.
 
 The Linux glib risk check and its negative fixtures run with:
@@ -406,7 +436,7 @@ These errors in CI while tests pass locally mean a new test file mocked a shared
 
 ## Helm chart tests
 
-The chart in `deploy/k8s/` has [helm-unittest](https://github.com/helm-unittest/helm-unittest) suites in `deploy/k8s/tests/`. They render the templates and assert on the output, so they need Helm but no cluster. CI runs them, plus `helm lint`, in the `helm` job of [`ci.yml`](../../../.github/workflows/ci.yml) whenever `deploy/k8s/**` changes.
+The chart in `deploy/k8s/` has [helm-unittest](https://github.com/helm-unittest/helm-unittest) suites in `deploy/k8s/tests/`. They render the templates and assert on the output, so they need Helm but no cluster. CI runs them, plus `helm lint`, in the `small-checks` job of [`ci.yml`](../../../.github/workflows/ci.yml) whenever `deploy/k8s/**` changes.
 
 ### Install the plugin
 
@@ -433,11 +463,20 @@ Then run `helm unittest deploy/k8s`.
 
 ## Frontend HTTP serving
 
-The `Frontend Serving` workflow runs the deployed nginx configuration in an isolated container. It checks missing-chunk recovery, immutable asset caching, app-shell revalidation, cross-origin isolation headers, and source-map blocking. Run it locally with Docker available:
+The `Frontend Serving` workflow runs the deployed nginx configurations in isolated containers:
+
+- `nginx.test.ts` covers the app: missing-chunk recovery, immutable asset caching, app-shell revalidation, cross-origin isolation headers, and source-map blocking. It needs Docker on the same machine, so `bun run test` leaves it out. Run it with `bun run test:docker`, which CI's `typescript` job runs as its own step.
+- `marketing-nginx.test.ts` covers the website's release endpoint against a stand-in for GitHub: starting without DNS, one shared lookup, what reaches GitHub and what comes back, background refresh, and each way a lookup can fail. It takes about half a minute, so it runs only here.
+
+Run both locally with Docker available:
 
 ```sh
 docker pull nginxinc/nginx-unprivileged:alpine
-bun test --cwd=deploy/config nginx.test.ts --timeout 5000
+bun test --cwd=deploy/config --timeout 5000
 ```
 
-Use this working directory so the frontend's Happy DOM preload does not replace the HTTP client. The test creates and removes its own container and temporary files; it does not need the backend or the real frontend build.
+Use this working directory so the frontend's Happy DOM preload does not replace the HTTP client. The tests create and remove their own containers and temporary files; they do not need the backend or a real build.
+
+## Marketing contact Worker
+
+From `web/contact-worker`, run `bun run test`, `bun run check`, and `bun run build`. The build is a local Wrangler dry run; it does not deploy. Tests mock Resend and the rate-limit bindings, covering input limits, origin checks, throttling, provider failures, and acknowledgements without sending email. The Contact Worker workflow runs these checks independently of Astro. See [deployment and runtime verification](https://github.com/thunderbird/thunderbolt/tree/main/web/contact-worker).

@@ -93,10 +93,23 @@ it('still authenticates the URL the credential was saved for', async () => {
   expect(proxied[0]).toEqual({ target: savedUrl, authorization: 'Bearer saved-token' })
 })
 
-it('introduces itself as thunderbolt in the initialize handshake', async () => {
-  await connect(savedUrl)
+it('introduces itself as thunderbolt, with the build version, in the initialize handshake', async () => {
+  const env = import.meta.env as Record<string, unknown>
+  const savedVersion = env.VITE_APP_VERSION
+  env.VITE_APP_VERSION = '7.8.9'
+
+  try {
+    await connect(savedUrl)
+  } finally {
+    // Assigning undefined to a Bun-backed env key would stringify it, so delete instead.
+    if (savedVersion === undefined) {
+      delete env.VITE_APP_VERSION
+    } else {
+      env.VITE_APP_VERSION = savedVersion
+    }
+  }
 
   const initialize = JSON.parse(proxiedBodies[0])
   expect(initialize.method).toBe('initialize')
-  expect(initialize.params.clientInfo.name).toBe('thunderbolt')
+  expect(initialize.params.clientInfo).toEqual({ name: 'thunderbolt', version: '7.8.9' })
 })

@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { describe, expect, it } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { probeMcpServerTools, type McpTransport } from './mcp-connection-test'
 
 const dummyTransport = {} as McpTransport
@@ -39,10 +39,29 @@ describe('probeMcpServerTools', () => {
     expect(await probeMcpServerTools(dummyTransport, create)).toEqual(['search', 'fetch'])
   })
 
-  it('identifies the client as thunderbolt rather than the library default', async () => {
-    const { create, receivedConfig } = fakeClientFactory(async () => ({}))
-    await probeMcpServerTools(dummyTransport, create)
-    expect(receivedConfig()).toMatchObject({ clientName: 'thunderbolt' })
+  describe('client identity', () => {
+    const env = import.meta.env as Record<string, unknown>
+    let savedVersion: unknown
+
+    beforeEach(() => {
+      savedVersion = env.VITE_APP_VERSION
+      env.VITE_APP_VERSION = '7.8.9'
+    })
+
+    afterEach(() => {
+      // Assigning undefined to a Bun-backed env key would stringify it, so delete instead.
+      if (savedVersion === undefined) {
+        delete env.VITE_APP_VERSION
+        return
+      }
+      env.VITE_APP_VERSION = savedVersion
+    })
+
+    it('identifies as thunderbolt with the build version rather than the library defaults', async () => {
+      const { create, receivedConfig } = fakeClientFactory(async () => ({}))
+      await probeMcpServerTools(dummyTransport, create)
+      expect(receivedConfig()).toMatchObject({ clientName: 'thunderbolt', version: '7.8.9' })
+    })
   })
 
   it('returns an empty array when the server exposes no tools', async () => {

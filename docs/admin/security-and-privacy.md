@@ -126,10 +126,12 @@ custom loopback models on every platform. On desktop and mobile, loopback models
 servers and external agents always connect directly, even with Use Cloud Proxy on.
 Servers elsewhere on the LAN need Use Cloud Proxy off for direct connections.
 
-Your server fetches a preview page when the card is allowed to use the universal proxy: a link a
-user pastes or a model returns becomes a request from your infrastructure to that site, with no user
-credential attached to the upstream call. Desktop and mobile with Use Cloud Proxy off fetch that page
-on the device instead. The preview image uses the same hop. The app shows those bytes from memory, so
+Only your server fetches a preview page, and only for a signed-in Pro user with Cloud integrations on:
+a link a user pastes or a model returns becomes a request from your infrastructure to that site, with no
+user credential attached to the upstream call. The card goes through `/v1/proxy` when the session proxies,
+and through `POST /v1/preview` on desktop and mobile with Use Cloud Proxy off. The device never requests
+the page itself. The preview image follows the session's hop instead: your server when the
+session proxies, the device when Use Cloud Proxy is off. The app shows those bytes from memory, so
 the webview does not request the publisher. That includes thumbnails from a user's own search
 connection: on the web the image address reaches your server in `X-Proxy-Target-Url`. Only Otari and
 Tinfoil search results skip the image request. A browser with no cloud session loads the thumbnail

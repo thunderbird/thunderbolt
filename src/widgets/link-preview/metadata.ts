@@ -49,20 +49,10 @@ const readPreviewHtml = async (body: ReadableStream<Uint8Array>, signal: AbortSi
   return new TextDecoder().decode(bytes)
 }
 
-/**
- * The address a relative image resolves against.
- * The proxy reports the final page in `X-Proxy-Final-Url`. Native HTTP follows same-origin
- * redirects itself and leaves that address on `response.url`, which the header does not.
- */
+/** The address a relative image resolves against: the final page the proxy reports, or the request. */
 const previewBaseUrl = (response: Response, requested: string): string => {
   const headerUrl = response.headers.get(finalUrlHeader)
-  if (headerUrl && isPublicWebUrl(headerUrl)) {
-    return headerUrl
-  }
-  if (response.url && isPublicWebUrl(response.url)) {
-    return response.url
-  }
-  return requested
+  return headerUrl && isPublicWebUrl(headerUrl) ? headerUrl : requested
 }
 
 const redirectTarget = (current: string, location: string | null): string | null => {
@@ -71,15 +61,14 @@ const redirectTarget = (current: string, location: string | null): string | null
 }
 
 /**
- * Fetch a page and read its preview metadata.
- * The caller chooses the hop. The universal proxy fetch uses the backend when this session proxies,
- * and native HTTP on desktop and mobile when Use Cloud Proxy is off. The choice does not depend on
- * which search provider found the link. A private or non-web URL is refused before any request.
+ * Fetch a page through the universal proxy and read its preview metadata.
+ * The proxy returns redirects to the caller, so each hop is checked here before it is followed.
+ * A private or non-web URL is refused before any request.
  * One deadline covers every redirect and the body read, so a host that never answers cannot
  * leave the card on its skeleton.
  *
  * @param url - The page URL from the widget tag.
- * @param fetchImpl - Proxy or native fetch. Tests pass a stub.
+ * @param fetchImpl - The session's universal proxy fetch. Tests pass a stub.
  * @param acceptLanguage - The app language, presented to the page as `Accept-Language`.
  * @param timeoutMs - How long the whole load may take. Tests pass a short deadline.
  */

@@ -61,8 +61,9 @@ export const fetchContent = async (params: FetchContentParams, httpClient: HttpC
 }
 
 /**
- * Fetch link preview metadata for the content tool via `POST /v1/preview`.
- * The link card does not use this. It fetches the page through the universal proxy, or on the device.
+ * Fetch link preview metadata via `POST /v1/preview`; the backend fetches the page.
+ * Used by the content tool, and by the link card on desktop and mobile when Use Cloud Proxy is off,
+ * so the device never contacts the page itself.
  */
 export const fetchLinkPreview = async (params: LinkPreviewParams, httpClient: HttpClient): Promise<LinkPreviewData> => {
   try {

@@ -25,6 +25,9 @@ const linkUrl = 'https://thunderbolt.io/'
 
 const thirdPartyHost = /open-meteo\.com|openfreemap\.org/
 const ownRoute = /\/v1\/preview|\/v1\/integrations/
+// The proxy relays upstream statuses verbatim, so only a network failure of the hop itself is ours. A cancel is a
+// card that unmounted or a query that no longer needs the bytes.
+const proxyRoute = /\/v1\/proxy(?:\?|$)/
 // The weather widget gives up on a request after 10 s. A cancel that comes sooner is the browser dropping a request
 // it no longer needs, such as map tiles while the camera moves, so only a cancel after ~10 s counts as an outage.
 const cancelledError = /ERR_ABORTED|NS_BINDING_ABORTED|cancelled/i
@@ -99,6 +102,8 @@ for (const id of widgetIds) {
           outages.push(entry)
         }
       } else if (ownRoute.test(request.url())) {
+        failures.push(entry)
+      } else if (proxyRoute.test(request.url()) && !cancelledError.test(errorText)) {
         failures.push(entry)
       }
     })

@@ -389,40 +389,26 @@ describe('LinkPreviewWidget', () => {
       expect(getByText('Server preview')).toBeTruthy()
     })
 
-    it('fetches metadata on the device when Use Cloud Proxy is off, and through the universal fetch when it is on', async () => {
+    it('fetches through the universal fetch when Use Cloud Proxy is on, and through /v1/preview when it is off', async () => {
       const tauri = spyOn(platform, 'isTauri').mockReturnValue(true)
       localStorage.setItem('proxy_enabled', 'true')
       try {
-        const { client, requests } = createRecordingClient(() => previewResponse)
-        renderWithProviders(<LinkPreviewWidget url="https://example.com" messageId="msg-1" />, client)
+        const on = createPreviewClient()
+        renderWithProviders(<LinkPreviewWidget url="https://example.com" messageId="msg-1" />, on.client)
         await settleQueries()
-        expect(requests).toEqual([])
+        expect(on.requests).toEqual([])
         expect(pageFetches).toEqual(['https://example.com'])
-        localStorage.setItem('proxy_enabled', 'false')
-        const off = createRecordingClient(() => previewResponse)
-        renderWithProviders(<LinkPreviewWidget url="https://example.com/other" messageId="msg-1" />, off.client)
-        await settleQueries()
-        expect(off.requests).toEqual([])
-        expect(pageFetches).toEqual(['https://example.com', 'https://example.com/other'])
-      } finally {
-        localStorage.removeItem('proxy_enabled')
-        tauri.mockRestore()
-      }
-    })
+        cleanup()
 
-    it('fetches on the device when Use Cloud Proxy is off even if Cloud integrations are off', async () => {
-      const tauri = spyOn(platform, 'isTauri').mockReturnValue(true)
-      localStorage.setItem('proxy_enabled', 'false')
-      await updateSettings(getDb(), { integrations_pro_is_enabled: false })
-      try {
-        const { client, requests } = createRecordingClient(() => previewResponse)
+        localStorage.setItem('proxy_enabled', 'false')
+        const off = createPreviewClient()
         const { getByText } = renderWithProviders(
-          <LinkPreviewWidget url="https://example.com/local" messageId="msg-1" />,
-          client,
+          <LinkPreviewWidget url="https://example.com/other" messageId="msg-1" />,
+          off.client,
         )
         await settleQueries()
-        expect(requests).toEqual([])
-        expect(pageFetches).toEqual(['https://example.com/local'])
+        expect(off.requests).toEqual([{ path: 'preview', body: JSON.stringify({ url: 'https://example.com/other' }) }])
+        expect(pageFetches).toEqual(['https://example.com'])
         expect(getByText('Server preview')).toBeTruthy()
       } finally {
         localStorage.removeItem('proxy_enabled')
@@ -430,24 +416,105 @@ describe('LinkPreviewWidget', () => {
       }
     })
 
-    it('fetches on the device in local mode when Use Cloud Proxy is stored on', async () => {
+    it('loads the /v1/preview image through the session fetch when Use Cloud Proxy is off', async () => {
       const tauri = spyOn(platform, 'isTauri').mockReturnValue(true)
-      useLocalSettingsStore.setState({ cloudUrl: '', localMode: true })
-      clearAuthToken()
-      localStorage.setItem('proxy_enabled', 'true')
+      localStorage.setItem('proxy_enabled', 'false')
       try {
-        const { client, requests } = createRecordingClient(() => previewResponse)
-        renderWithProviders(<LinkPreviewWidget url="https://example.com/local-mode" messageId="msg-1" />, client)
+        const { client, requests } = createRecordingClient(() =>
+          JSON.stringify({
+            title: 'Server preview',
+            summary: null,
+            siteName: null,
+            previewImageUrl: 'https://example.com/cover.png',
+          }),
+        )
+        const { container } = renderWithProviders(
+          <LinkPreviewWidget url="https://example.com/with-image" messageId="msg-1" />,
+          client,
+        )
         await settleQueries()
-        expect(requests).toEqual([])
-        expect(pageFetches).toEqual(['https://example.com/local-mode'])
+        expect(requests).toEqual(['preview'])
+        expect(pageFetches).toEqual([])
+        expect(imageFetches).toEqual(['https://example.com/cover.png'])
+        expect(container.querySelector('img')?.getAttribute('src')?.startsWith('blob:')).toBe(true)
       } finally {
         localStorage.removeItem('proxy_enabled')
         tauri.mockRestore()
       }
     })
 
-    it('does not fetch on the device when Use Cloud Proxy is on and Cloud integrations are off', async () => {
+    it.each([
+      ['a search connection is selected', async () => useSearchProviderStore.getState().selectSearchConnection('own')],
+      ['search is off', async () => useSearchProviderStore.getState().selectSearchProvider('none')],
+      [
+        'the user is signed out',
+        async () => {
+          clearAuthToken()
+          clearCachedSession()
+        },
+      ],
+      ['local mode is on', async () => useLocalSettingsStore.setState({ cloudUrl: '', localMode: true })],
+      ['Cloud integrations are off', () => updateSettings(getDb(), { integrations_pro_is_enabled: false })],
+    ])('shows the hostname without a request when Use Cloud Proxy is off and %s', async (_label, arrange) => {
+      const tauri = spyOn(platform, 'isTauri').mockReturnValue(true)
+      localStorage.setItem('proxy_enabled', 'false')
+      try {
+        await arrange()
+        const { client, requests } = createPreviewClient()
+        const { getByText } = renderWithProviders(
+          <LinkPreviewWidget url="https://example.com/gated" messageId="msg-1" />,
+          client,
+        )
+        await settleQueries()
+        expect(requests).toEqual([])
+        expect(pageFetches).toEqual([])
+        expect(getByText('example.com')).toBeTruthy()
+      } finally {
+        localStorage.removeItem('proxy_enabled')
+        tauri.mockRestore()
+      }
+    })
+
+    it.each([
+      ['Pro access is off', () => spyOn(proUtils, 'hasProAccess').mockResolvedValue(false), false],
+      ['the Pro check errors', () => spyOn(proUtils, 'hasProAccess').mockRejectedValue(new Error('pro down')), true],
+      [
+        'the settings read errors',
+        () => spyOn(dal, 'getSettingsRecords').mockRejectedValue(new Error('settings down')),
+        true,
+      ],
+    ] as const)(
+      'shows the hostname without a request when Use Cloud Proxy is off and %s',
+      async (_label, stub, logsGateFailure) => {
+        const tauri = spyOn(platform, 'isTauri').mockReturnValue(true)
+        localStorage.setItem('proxy_enabled', 'false')
+        const check = stub()
+        const error = spyOn(console, 'error').mockImplementation(() => {})
+        try {
+          const { client, requests } = createPreviewClient()
+          const { getByText } = renderWithProviders(
+            <LinkPreviewWidget url="https://example.com/gated" messageId="msg-1" />,
+            client,
+          )
+          await settleQueries()
+          expect(requests).toEqual([])
+          expect(pageFetches).toEqual([])
+          expect(getByText('example.com')).toBeTruthy()
+          if (logsGateFailure) {
+            expect(error).toHaveBeenCalledWith('Link preview gate failed', expect.any(Error))
+          } else {
+            expect(error).not.toHaveBeenCalled()
+          }
+        } finally {
+          error.mockRestore()
+          check.mockRestore()
+          localStorage.removeItem('proxy_enabled')
+          tauri.mockRestore()
+        }
+      },
+    )
+
+    it('does not fetch when Use Cloud Proxy is on and Cloud integrations are off', async () => {
       const tauri = spyOn(platform, 'isTauri').mockReturnValue(true)
       localStorage.setItem('proxy_enabled', 'true')
       await updateSettings(getDb(), { integrations_pro_is_enabled: false })

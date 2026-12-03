@@ -138,17 +138,14 @@ arbitrary device-side page downloader. Extraction responses are capped at 1 MiB
 before JSON parsing, with a 30-second deadline covering headers and body reads.
 Search results and extracted pages enter
 the normal citation/source collector and tool budget. Standalone link previews
-use collected source metadata when the message already has it. Otherwise desktop and mobile fetch the
-page on the device when Use Cloud Proxy is off, and through the universal proxy when it is on. A browser
-with no cloud session keeps the hostname and does not request the page. Collected thumbnails are loaded
-by the same hop as other proxied fetches.
-With Use Cloud Proxy off, desktop and mobile load the image bytes themselves and
+use collected source metadata or a hostname fallback without an unsolicited page
+request: the device never fetches a page the model linked. Standalone never
+proxies, so desktop and mobile load a collected thumbnail's bytes themselves and
 show a `blob:` URL, because the webview cannot put the publisher address in an
-image tag. With the proxy on, those bytes come back through `/v1/proxy` and the
-card still shows a `blob:` URL. The browser leaves the publisher address on the
-card only when it has no cloud session. The image address is not posted to a
-preview-specific route, and the choice does not depend on which search provider
-found the page. A private-search source still skips the request.
+image tag. A browser leaves the publisher address on the card. The image address
+is not posted to a preview-specific route, and the choice does not depend on
+which search provider found the page. A private-search source still skips the
+request.
 
 New Tinfoil sources also persist a passive-image restriction in their citation
 metadata. Citation cards and previews show local placeholders instead of fetching

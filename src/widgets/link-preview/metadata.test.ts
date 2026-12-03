@@ -86,16 +86,11 @@ describe('loadPreviewMetadata', () => {
     expect(seen).toEqual([])
   })
 
-  it('resolves a relative image against the final response URL', async () => {
-    const response = ok(html('<meta property="og:image" content="cover.png" />'))
-    Object.defineProperty(response, 'url', { value: 'https://example.com/news/article' })
-    const metadata = await loadPreviewMetadata('https://example.com/old', async () => response, 'en')
-    expect(metadata.previewImageUrl).toBe('https://example.com/news/cover.png')
-  })
-
-  it('ignores a private response URL', async () => {
-    const response = ok(html('<meta property="og:image" content="cover.png" />'))
-    Object.defineProperty(response, 'url', { value: 'http://127.0.0.1/news/article' })
+  it('ignores a private final URL from the proxy', async () => {
+    const response = ok(html('<meta property="og:image" content="cover.png" />'), 200, {
+      'content-type': 'text/html',
+      [finalUrlHeader]: 'http://127.0.0.1/news/article',
+    })
     const metadata = await loadPreviewMetadata('https://example.com/old', async () => response, 'en')
     expect(metadata.previewImageUrl).toBe('https://example.com/cover.png')
   })

@@ -5,6 +5,7 @@
 import { usePrivateSources } from '@/components/chat/private-sources-context'
 import { Card, CardHeader } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useHttpClient } from '@/contexts'
 import { useMessageCache } from '@/hooks/use-message-cache'
 import { publicWebMediaUrl } from '@/integrations/standalone-search/url-policy'
 import { getActiveLocale } from '@/i18n/active-locale'
@@ -14,11 +15,13 @@ import { useLocalProviders, useServerAuthentication } from '@/hooks/use-local-pr
 import { useLocalStorage } from '@/hooks/use-local-storage'
 import { useSettings } from '@/hooks/use-settings'
 import { useQuery } from '@tanstack/react-query'
+import { fetchLinkPreview } from '@/integrations/thunderbolt-pro/api'
 import { hasProAccess } from '@/integrations/thunderbolt-pro/utils'
 import { findSourceByIndex } from '@/lib/source-utils'
 import { isTauri } from '@/lib/platform'
 import { computeEffectiveProxyEnabled } from '@/lib/proxy-fetch'
 import { useFetch } from '@/lib/proxy-fetch-context'
+import { useSearchProviderStore } from '@/stores/search-provider-store'
 import { useEffect, useState } from 'react'
 import { loadDevicePreviewImage } from './device-image'
 import type { LinkPreviewData } from '@/integrations/thunderbolt-pro/schemas'
@@ -48,8 +51,6 @@ export const LinkPreviewSkeleton = () => {
   )
 }
 
-type CloudLinkPreview = 'pending' | 'cloud' | 'off'
-
 /**
  * Whether this session sends non-loopback fetches through the universal proxy.
  * The same rule `createProxyFetch` uses for the session: local providers stay off it, web is on,
@@ -62,60 +63,37 @@ const useProxyHop = (): boolean => {
   return !localProviders && computeEffectiveProxyEnabled(isTauri, () => storedProxy)
 }
 
-/**
- * Whether a passive preview may ask Thunderbolt to fetch the page.
- * The hop is the universal proxy, not the search provider that found the link, and not
- * `POST /v1/preview`. A signed-out session, integrations off, or no Pro access is `off`.
- * `pending` means a check that could still allow the proxy has not settled.
- */
-const useCloudLinkPreview = (): CloudLinkPreview => {
-  const authenticated = useServerAuthentication()
-  const proxyHop = useProxyHop()
-  const { integrationsProIsEnabled } = useSettings({ integrations_pro_is_enabled: false })
-  const proAccess = useQuery({ queryKey: ['pro-access'], queryFn: hasProAccess })
-  const mayUseCloud = authenticated && proxyHop
-  const settings = integrationsProIsEnabled.query
-  const proSettledOff = proAccess.isSuccess && !proAccess.data
-  const settingsSettledOff = settings.isSuccess && !integrationsProIsEnabled.value
-  const gateFailed = proAccess.isError || settings.isError
-  const checksSettled = !proAccess.isPending && !settings.isPending
-  useEffect(() => {
-    if (!mayUseCloud || proSettledOff || settingsSettledOff || !gateFailed || !checksSettled) {
-      return
-    }
-    console.error('Link preview gate failed', proAccess.error ?? settings.error)
-  }, [mayUseCloud, proSettledOff, settingsSettledOff, gateFailed, checksSettled, proAccess.error, settings.error])
-  if (!mayUseCloud || proSettledOff || settingsSettledOff) {
-    return 'off'
-  }
-  if (!proAccess.isSuccess || !settings.isSuccess) {
-    return 'pending'
-  }
-  return 'cloud'
-}
-
-type PreviewFetchMode = 'pending' | 'cloud' | 'local' | 'off'
+type PreviewFetchMode = 'universal-proxy' | 'preview-endpoint' | 'off'
 
 /**
- * Where a card with no stored metadata reads the page.
- * `cloud` fetches through the universal proxy. `local` is desktop and mobile when this session
- * will not proxy: the same fetch runs on the device, and it does not wait on Pro or integrations.
- * Proxy on without permission to use it stays `off`, so the device does not contact the
- * publisher directly. `pending` has not settled that permission yet.
+ * How a card with no stored metadata may read the page. The device never fetches it itself.
+ * Every mode needs a signed-in session, Pro access, and Cloud integrations on.
+ * - `universal-proxy`: this session proxies, so the page loads through `/v1/proxy`.
+ * - `preview-endpoint`: Use Cloud Proxy is off. As on main, the page is fetched by
+ *   `POST /v1/preview`, and only when the search selection is Thunderbolt's (`auto` or `cloud`).
+ *   A link the model invents must not make the device contact that address.
+ * - `off`: a check failed, errored, or has not settled. The card shows the hostname.
  */
 const usePreviewFetchMode = (): PreviewFetchMode => {
-  const cloudPreview = useCloudLinkPreview()
+  const authenticated = useServerAuthentication()
   const proxyHop = useProxyHop()
-  if (cloudPreview === 'pending') {
-    return 'pending'
+  const selection = useSearchProviderStore((state) => state.selection)
+  const { integrationsProIsEnabled } = useSettings({ integrations_pro_is_enabled: false })
+  const proAccess = useQuery({ queryKey: ['pro-access'], queryFn: hasProAccess })
+  const settings = integrationsProIsEnabled.query
+  const mayFetch = authenticated && (proxyHop || selection === 'auto' || selection === 'cloud')
+  const settledOff = (proAccess.isSuccess && !proAccess.data) || (settings.isSuccess && !integrationsProIsEnabled.value)
+  const gateError = proAccess.isError || settings.isError
+  const logGateFailure = mayFetch && !settledOff && gateError && !proAccess.isPending && !settings.isPending
+  useEffect(() => {
+    if (logGateFailure) {
+      console.error('Link preview gate failed', proAccess.error ?? settings.error)
+    }
+  }, [logGateFailure, proAccess.error, settings.error])
+  if (!mayFetch || !proAccess.data || !settings.isSuccess || !integrationsProIsEnabled.value) {
+    return 'off'
   }
-  if (cloudPreview === 'cloud') {
-    return 'cloud'
-  }
-  if (isTauri() && !proxyHop) {
-    return 'local'
-  }
-  return 'off'
+  return proxyHop ? 'universal-proxy' : 'preview-endpoint'
 }
 
 /**
@@ -212,11 +190,21 @@ export const LinkPreviewWidget = ({
   return <ProviderLinkPreview url={url} messageId={messageId} />
 }
 
-/** Passive metadata uses the preview fetch, not the search provider that found the link. */
+/** Passive metadata follows the session's hop, not the search provider that found the link. */
 const ProviderLinkPreview = ({ url, messageId }: Pick<LinkPreviewWidgetProps, 'url' | 'messageId'>) => {
   const mode = usePreviewFetchMode()
-  if (mode !== 'cloud' && mode !== 'local') {
+  const httpClient = useHttpClient()
+  if (mode === 'off') {
     return <LinkPreview title={getHostname(url)} description={null} url={url} image={null} />
+  }
+  if (mode === 'preview-endpoint') {
+    return (
+      <FetchLinkPreview
+        url={url}
+        messageId={messageId}
+        fetchPreviewFn={(params) => fetchLinkPreview(params, httpClient)}
+      />
+    )
   }
   return <FetchLinkPreview url={url} messageId={messageId} />
 }

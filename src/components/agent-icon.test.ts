@@ -2,9 +2,11 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import '@/testing-library'
+import { render } from '@testing-library/react'
 import { describe, expect, it } from 'bun:test'
 import { Globe, Server, Sparkles } from 'lucide-react'
-import { AppLogo } from '@/components/app-logo'
+import { createElement } from 'react'
 import { builtInAgent } from '@/defaults/agents'
 import type { Agent } from '@/types/acp'
 import { iconForAgent } from './agent-icon'
@@ -30,6 +32,11 @@ describe('iconForAgent', () => {
 
   it('ignores the icon field on a user-added agent and on the built-in', () => {
     expect(iconForAgent({ ...hostedAgent, type: 'remote-acp', isSystem: 0, icon: 'sparkles' })).toBe(Globe)
-    expect(iconForAgent({ ...builtInAgent, icon: 'sparkles' })).toBe(AppLogo)
+    expect(iconForAgent({ ...builtInAgent, icon: 'sparkles' })).toBe(iconForAgent(builtInAgent))
+  })
+
+  it('renders the built-in logo as decorative, since the agent name sits beside it', () => {
+    const { container } = render(createElement(iconForAgent(builtInAgent)))
+    expect(container.querySelector('img')).toHaveAttribute('alt', '')
   })
 })

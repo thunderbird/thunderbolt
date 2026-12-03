@@ -36,7 +36,7 @@ const mirrorKey = 'thunderbolt_locale'
 const de = {
   language: 'Sprache',
   localization: 'Lokalisierung',
-  modifiedItem: 'Geändertes Element',
+  modified: ', geändert',
   defaultSetting: 'Standardeinstellung',
   resetToDefault: 'Auf Standard zurücksetzen',
   logOut: 'Abmelden',
@@ -165,7 +165,7 @@ const pickGerman = async (page: Page) => {
   // anything opened before then gets that focus pulled out from under it.
   await expect(page.getByTestId('language')).toBeFocused()
   await expect(page.getByText(de.localization)).toBeVisible()
-  await expect(page.locator(`label[aria-label="${de.modifiedItem}"]`).filter({ hasText: de.language })).toBeVisible()
+  await expect(page.getByRole('button', { name: new RegExp(`^${de.language}\\s*${de.modified}$`) })).toBeVisible()
 }
 
 test.describe('language picker — X-App-Language', () => {
@@ -213,7 +213,7 @@ test.describe('language picker — X-App-Language', () => {
     await openLocalizationSettings(page)
     await pickGerman(page)
 
-    await page.locator(`label[aria-label="${de.modifiedItem}"]`).filter({ hasText: de.language }).click()
+    await page.getByRole('button', { name: new RegExp(`^${de.language}\\s*${de.modified}$`) }).click()
     await page.getByRole('button', { name: de.resetToDefault }).click()
 
     // en-US negotiates back to English: catalog copy flips and the row reads as

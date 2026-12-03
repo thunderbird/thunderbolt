@@ -13,6 +13,10 @@ msgstr ""
 "Language-Team: \n"
 "Plural-Forms: \n"
 
+#: src/components/modification-indicator.tsx
+msgid ", modified"
+msgstr ", modificado"
+
 #: src/components/chat/chat-prompt-input.tsx
 msgid "\"{filename}\" is too large (max {maxMegabytes}MB)."
 msgstr "“{filename}” é muito grande (máx. {maxMegabytes} MB)."
@@ -113,9 +117,17 @@ msgstr[1] ""
 msgid "{0} is only available on desktop"
 msgstr ""
 
+#: src/components/sidebar-footer.tsx
+msgid "{accountLabel}, account menu"
+msgstr "{accountLabel}, menu da conta"
+
 #: src/components/chat/chat-prompt-input.tsx
 msgid "{agentName} can't take attachments. Remove the attached files to send."
 msgstr "{agentName} não aceita anexos. Remova os arquivos anexados para enviar."
+
+#: src/components/chat/chat-reply-announcer.tsx
+msgid "{agentName} is responding"
+msgstr "{agentName} está respondendo"
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "{agentName} receives this chat and manages its own model connection. This device has not verified the agent's execution environment."
@@ -181,6 +193,14 @@ msgstr[0] "Uma habilidade faz referência a isto. Se você desativar, essa habil
 msgstr[1] "# habilidades fazem referência a isto. Se você desativar, elas podem não ser mais resolvidas."
 msgstr[2] "# habilidades fazem referência a isto. Se você desativar, elas podem não ser mais resolvidas."
 
+#: src/components/chat/citation-badge.tsx
+msgid "{displayName} {additionalCount}, view all sources"
+msgstr "{displayName} {additionalCount}, ver todas as fontes"
+
+#: src/components/chat/citation-badge.tsx
+msgid "{displayName}, view source"
+msgstr "{displayName}, ver fonte"
+
 #. js-lingui:icu=%7BenabledSkills%2C+plural%2C+one+%7B%23+skill%7D+other+%7B%23+skills%7D%7D&pluralize_on=enabledSkills
 #: src/components/settings/agents/agent-detail.tsx
 msgid "# skill"
@@ -216,6 +236,10 @@ msgstr[2] "# gráficos ou imagens que não aparecem por inteiro"
 #: src/components/chat/image-support-notice.tsx
 msgid "{modelName} can't read images. Switch to a model that can, or remove the image."
 msgstr "{modelName} não consegue ler imagens. Mude para um modelo que consiga ou remova a imagem."
+
+#: src/components/context-usage/context-usage-indicator.tsx
+msgid "{percentageText} of context used"
+msgstr "{percentageText} do contexto usado"
 
 #. js-lingui:icu=%7Brows%2C+plural%2C+one+%7BThis+file+contains+%23+row+exported+by+%7BimportSourceEmail%7D+on+%7BimportExportedAt%7D.%7D+other+%7BThis+file+contains+%23+rows+exported+by+%7BimportSourceEmail%7D+on+%7BimportExportedAt%7D.%7D%7D&pluralize_on=rows
 #: src/settings/preferences.tsx
@@ -829,6 +853,10 @@ msgid "Authorizing…"
 msgstr "Autorizando…"
 
 #: src/components/available-tools.tsx
+msgid "Available"
+msgstr "Disponível"
+
+#: src/components/available-tools.tsx
 msgid "Available Tools"
 msgstr "Ferramentas disponíveis"
 
@@ -838,13 +866,17 @@ msgstr "Ferramentas disponíveis:"
 
 #: src/components/onboarding/onboarding-action-buttons.tsx
 msgid "Back"
-msgstr ""
+msgstr "Voltar"
 
 #: src/components/account-deleted.tsx
 #: src/components/device-revoked.tsx
 #: src/components/not-found.tsx
 msgid "Back to App"
 msgstr "Voltar ao app"
+
+#: src/widgets/connect-integration/widget.tsx
+msgid "Back to providers"
+msgstr "Voltar aos provedores"
 
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Bar chart"
@@ -985,9 +1017,10 @@ msgstr "Gráfico"
 msgid "Charts and pictures"
 msgstr "Gráficos e imagens"
 
+#: src/components/chat/chat-ui.tsx
 #: src/mini-apps/mini-app-page.tsx
 msgid "Chat"
-msgstr ""
+msgstr "Chat"
 
 #: src/layout/sidebar/chat-list-item.tsx
 msgid "Chat actions"
@@ -1801,6 +1834,10 @@ msgstr "Copiar HTML"
 #: src/components/chat/copy-message-button.tsx
 msgid "Copy message"
 msgstr "Copiar mensagem"
+
+#: src/components/chat/copy-message-button.tsx
+msgid "Copy message: {excerpt}"
+msgstr "Copiar mensagem: {excerpt}"
 
 #: src/components/settings/agents/thunderbolt-cli.tsx
 msgid "Copy PATH command"
@@ -3240,6 +3277,10 @@ msgstr "Avançar"
 msgid "Go to"
 msgstr "Ir para"
 
+#: src/components/chat/go-to-latest-response-button.tsx
+msgid "Go to latest response"
+msgstr "Ir para a resposta mais recente"
+
 #: src/components/chat/chat-ui-greeting.ts
 msgid "Good afternoon"
 msgstr "Boa tarde"
@@ -3808,6 +3849,10 @@ msgstr "Servidores MCP"
 msgid "Medium"
 msgstr ""
 
+#: src/components/ui/prompt-input.tsx
+msgid "Message"
+msgstr "Mensagem"
+
 #: src/components/sidebar-footer.tsx
 #: src/search/commands/navigation.ts
 msgid "Message Simulator"
@@ -3911,17 +3956,25 @@ msgid "Moderate snow fall"
 msgstr "Neve moderada"
 
 #: src/components/modification-indicator.tsx
-msgid "Modified item"
-msgstr "Item modificado"
+#~ msgid "Modified item"
+#~ msgstr "Item modificado"
 
 #: src/settings/models/model-detail.tsx
-msgid "Modified model"
-msgstr "Modelo modificado"
+#~ msgid "Modified model"
+#~ msgstr "Modelo modificado"
 
 #: src/components/settings/detail-actions-menu.tsx
-#: src/layout/sidebar/chat-list-item.tsx
 msgid "More"
 msgstr "Mais"
+
+#. placeholder {0}: project.name
+#: src/projects/project-actions.tsx
+msgid "More options for {0}"
+msgstr "Mais opções para {0}"
+
+#: src/layout/sidebar/chat-list-item.tsx
+msgid "More options for {displayTitle}"
+msgstr "Mais opções para {displayTitle}"
 
 #: src/layout/sidebar/chat-list-item.tsx
 #: src/projects/move-chat-to-project-dialog.tsx
@@ -4218,6 +4271,10 @@ msgstr "Nenhum dos seus modelos pode ser usado nesta conversa. Escolha outro age
 msgid "Not approved yet"
 msgstr ""
 
+#: src/components/available-tools.tsx
+msgid "Not available"
+msgstr "Indisponível"
+
 #: src/components/ui/model-selector/model-selector.tsx
 msgid "Not available in private chats."
 msgstr "Não disponível em conversas privadas."
@@ -4349,8 +4406,8 @@ msgstr "Disponível apenas em conversas privadas."
 #. placeholder {0}: connection.name
 #: src/components/settings/agents/agent-row.tsx
 #: src/settings/search/index.tsx
-msgid "Open {0}"
-msgstr ""
+#~ msgid "Open {0}"
+#~ msgstr ""
 
 #: src/components/sync-setup/approval-waiting-step.tsx
 msgid "Open {appName} on a trusted device and approve this one in Settings → Devices."
@@ -4361,20 +4418,20 @@ msgstr "Abra o {appName} em um dispositivo confiável e aprove este em Configura
 #~ msgstr "Abra o {appName} em um dos seus dispositivos confiáveis e vá em Configurações → Dispositivos para aprovar este dispositivo."
 
 #: src/settings/models/models-list.tsx
-msgid "Open {modelName}"
-msgstr "Abrir {modelName}"
+#~ msgid "Open {modelName}"
+#~ msgstr "Abrir {modelName}"
 
 #: src/settings/search/index.tsx
 #~ msgid "Open {name}"
 #~ msgstr ""
 
 #: src/skills/library-row.tsx
-msgid "Open {skillName}"
-msgstr "Abrir {skillName}"
+#~ msgid "Open {skillName}"
+#~ msgstr "Abrir {skillName}"
 
 #: src/settings/connections/connections-list.tsx
-msgid "Open {title}"
-msgstr "Abrir {title}"
+#~ msgid "Open {title}"
+#~ msgstr "Abrir {title}"
 
 #: src/mini-apps/mini-app-chat-banner.tsx
 msgid "Open app"
@@ -4434,12 +4491,12 @@ msgid "Open the store to check for updates."
 msgstr "Abra a loja para verificar atualizações."
 
 #: src/settings/search/index.tsx
-msgid "Open Thunderbolt"
-msgstr ""
+#~ msgid "Open Thunderbolt"
+#~ msgstr ""
 
 #: src/components/settings/agents/thunderbolt-cli.tsx
-msgid "Open Thunderbolt CLI"
-msgstr "Abrir a CLI do Thunderbolt"
+#~ msgid "Open Thunderbolt CLI"
+#~ msgstr "Abrir a CLI do Thunderbolt"
 
 #: src/settings/connections/new-connection-picker.tsx
 #~ msgid "OpenAI-compatible"
@@ -5061,6 +5118,26 @@ msgstr "Restaurar o padrão"
 msgid "Resetting…"
 msgstr "Redefinindo…"
 
+#: src/components/ui/resizable.tsx
+msgid "Resize panels"
+msgstr "Redimensionar painéis"
+
+#: src/components/chat/assistant-message.tsx
+msgid "Response"
+msgstr "Resposta"
+
+#: src/components/chat/chat-reply-announcer.tsx
+msgid "Response failed"
+msgstr "A resposta falhou"
+
+#: src/components/chat/chat-reply-announcer.tsx
+msgid "Response ready"
+msgstr "Resposta pronta"
+
+#: src/components/chat/chat-reply-announcer.tsx
+msgid "Response stopped"
+msgstr "Resposta interrompida"
+
 #: src/components/update-notification.tsx
 msgid "Restart Now"
 msgstr "Reiniciar agora"
@@ -5238,9 +5315,7 @@ msgstr "Gráfico de dispersão"
 msgid "Scroll to bottom"
 msgstr "Ir para o final"
 
-#: src/components/ui/page-search.tsx
 #: src/layout/sidebar/settings-sidebar.tsx
-#: src/layout/sidebar/sidebar-header-actions.tsx
 #: src/search/commands/navigation.ts
 #: src/search/palette/search-palette.tsx
 #: src/settings/connections/new-connection-picker.tsx
@@ -5299,6 +5374,10 @@ msgstr "Buscar moedas…"
 msgid "Search emoji"
 msgstr "Buscar emoji"
 
+#: src/layout/sidebar/sidebar-header-actions.tsx
+msgid "Search everything"
+msgstr "Pesquisar tudo"
+
 #: src/components/ui/command.tsx
 msgid "Search for a command to run…"
 msgstr "Busque um comando para executar…"
@@ -5345,6 +5424,10 @@ msgstr ""
 #: src/skills/skills-list.tsx
 msgid "Search skills"
 msgstr "Buscar habilidades"
+
+#: src/tasks/index.tsx
+msgid "Search tasks"
+msgstr "Pesquisar tarefas"
 
 #: src/tasks/index.tsx
 msgid "Search tasks…"
@@ -5631,6 +5714,7 @@ msgid "Showing 50 of {totalCount} tasks"
 msgstr "Mostrando 50 de {totalCount} tarefas"
 
 #: src/components/external-link-toggle-group.tsx
+#: src/layout/sidebar/index.tsx
 msgid "Sidebar"
 msgstr "Barra lateral"
 

@@ -72,8 +72,18 @@ test('a sent message gets a reply that streams in', async ({ page }) => {
   await expect(composer).toHaveValue('')
   await expect(page.getByRole('button', { name: 'Add a skill', exact: true })).toHaveCount(0)
 
-  const reply = page.getByText(/^Hello(?:\s|$)/)
+  const reply = page.locator('[data-quotable-message-id]').getByText(/^Hello(?:\s|$)/)
   await expect(reply).toHaveText(fakeProviderReply, { timeout: 30_000 })
+  // A short reply is read out once it finishes, from the live region rather than token by token.
+  await expect(page.getByRole('status').filter({ hasText: fakeProviderReply })).toHaveText(fakeProviderReply)
+  // The skip link before the composer shows on focus and moves focus to the reply's heading.
+  const goToResponse = page.getByRole('button', { name: 'Go to latest response', exact: true })
+  await goToResponse.focus()
+  await expect(goToResponse).toBeVisible()
+  await goToResponse.press('Enter')
+  await expect(
+    page.locator('[data-quotable-message-id]').getByRole('heading', { name: 'Response', exact: true }),
+  ).toBeFocused()
   const response = await completion
   await response.finished()
   const { startTime, responseEnd } = response.request().timing()
@@ -121,7 +131,7 @@ test('a sent message gets a reply that streams in', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Remove quote', exact: true })).toBeVisible()
   await expect(composer).toHaveValue('A draft to keep while quoting.')
   await page.getByRole('button', { name: 'Remove quote', exact: true }).click()
-  await page.getByRole('button', { name: 'Context usage', exact: true }).click()
+  await page.getByRole('button', { name: /^(Context usage|\S+ of context used)$/ }).click()
   await expect(page.getByRole('textbox', { name: 'Compaction instructions (optional)' })).toBeVisible()
   await page.keyboard.press('Escape')
   await page.goto('/chats/new')
@@ -149,7 +159,9 @@ test('a high-rate markdown stream preserves a focused draft and persists the com
   await expect(page.getByRole('button', { name: 'Stop generating', exact: true })).toHaveCount(0)
   await expect(composer).toHaveValue(`${draft} Still focused.`)
   await expect(composer).toBeFocused()
-  await expect(reply.locator('h2')).toHaveCount(performanceStreamSections)
+  await expect(reply.getByRole('heading', { level: 2, name: /^Streaming section / })).toHaveCount(
+    performanceStreamSections,
+  )
   await expect(reply.locator('pre')).toHaveCount(performanceStreamSections)
   await expect(reply.locator('table')).toHaveCount(performanceStreamSections)
   const completedText = await reply.innerText()
@@ -157,6 +169,25 @@ test('a high-rate markdown stream preserves a focused draft and persists the com
   await page.reload()
   await expect(page.locator('[data-quotable-message-id]').last()).toHaveText(completedText, { useInnerText: true })
   expect(errors).toEqual([])
+})
+
+test('stopping a reply from the keyboard keeps focus in the composer and announces it', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await loginViaEmailCode(page)
+  await page.getByTestId('model-selector-trigger').click()
+  await page.getByRole('button', { name: `${defaultModelOpus55.name} Thunderbolt`, exact: true }).click()
+  await page.keyboard.press('Escape')
+  const composer = page.locator('textarea')
+  await composer.fill(performanceStreamPrompt)
+  await composer.press('Enter')
+  const stop = page.getByRole('button', { name: 'Stop generating', exact: true })
+  await expect(page.getByRole('heading', { name: 'Streaming section 1', exact: true })).toBeVisible()
+  await stop.focus()
+  await page.keyboard.press('Enter')
+  await expect(stop).toHaveCount(0)
+  // Focus dropped on the page makes screen readers announce the window over "Response stopped".
+  await expect(composer).toBeFocused()
+  await expect(page.getByRole('status').filter({ hasText: 'Response stopped' })).toHaveCount(1)
 })
 
 test('sending into a long chat preserves its historical messages and the completed turn after reload', async ({

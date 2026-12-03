@@ -10,6 +10,7 @@ import { Combobox } from '@/components/ui/combobox'
 import { FormFooter } from '@/components/ui/form-footer'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { useAutofocusOnMount } from '@/hooks/use-autofocus-on-mount'
 import { getProviderDefinition } from '@/providers/registry'
 import { ProviderConnectionIcon } from '@/settings/connections/provider-connection-icon'
 import { ProviderModelOption } from './provider-model-option'
@@ -18,6 +19,8 @@ import type { useAddProviderModels } from './use-add-provider-models'
 /** Connection-first, searchable model selection without copying provider credentials. */
 export const AddProviderModels = (state: ReturnType<typeof useAddProviderModels>) => {
   const { t } = useLingui()
+  // The user just chose "New Model": land on the form's first control, not back in the list behind the panel.
+  const connectionTriggerRef = useAutofocusOnMount<HTMLButtonElement>()
   return (
     <form
       onSubmit={(event) => {
@@ -32,6 +35,7 @@ export const AddProviderModels = (state: ReturnType<typeof useAddProviderModels>
         </Label>
         <Combobox
           id="model-provider-connection"
+          ref={connectionTriggerRef}
           items={state.connections.map((connection) => ({
             id: connection.id,
             label: connection.name,

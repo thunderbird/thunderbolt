@@ -224,6 +224,19 @@ describe('deleteSkillTokenAt', () => {
   it('returns null in plain text', () => {
     expect(deleteSkillTokenAt('no tokens here', 5, titles)).toBeNull()
   })
+
+  it('deletes a picker chip from after its badge gap', () => {
+    expect(deleteSkillTokenAt(`${chipMarker}Daily Brief${skillBadgeGap}now`, 13, titles)).toEqual({
+      text: 'now',
+      caret: 0,
+    })
+  })
+
+  it('leaves the chip alone when the caret follows a line break or tab after it', () => {
+    expect(deleteSkillTokenAt('/weather\nhello', 9, titles)).toBeNull()
+    expect(deleteSkillTokenAt(`${chipMarker}Daily Brief\nhello`, 13, titles)).toBeNull()
+    expect(deleteSkillTokenAt('/weather\thello', 9, titles)).toBeNull()
+  })
 })
 
 describe('pending sigils', () => {

@@ -182,6 +182,9 @@ export const findSkillTokens = (text: string, displayNameToSlug?: ReadonlyMap<st
   return tokens
 }
 
+/** The separator a chip is deleted with: a plain space or the composer's badge gap. A line break or tab stays its own keystroke. */
+const isChipSeparator = (char: string | undefined): boolean => char === ' ' || char === skillBadgeGap
+
 /**
  * Chip-style backspace: when `caret` sits inside a display-title token or
  * immediately after a committed token's separator, return `text` with the
@@ -197,7 +200,7 @@ export const deleteSkillTokenAt = (
   const token = findSkillTokens(text, displayNameToSlug).find(
     (candidate) =>
       (candidate.isDisplay && caret > candidate.start && caret <= candidate.end) ||
-      (candidate.committed && caret === candidate.end + 1 && /\s/.test(text[candidate.end])),
+      (candidate.committed && caret === candidate.end + 1 && isChipSeparator(text[candidate.end])),
   )
   if (!token) {
     return null

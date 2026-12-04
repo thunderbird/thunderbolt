@@ -5,6 +5,7 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 
+import { clearAuthToken, setAuthToken } from './auth-token'
 import {
   approveDeviceCode,
   denyDeviceCode,
@@ -115,6 +116,50 @@ describe('verifyDeviceCode', () => {
     expect(consoleError.current).toHaveBeenCalledWith('Device grant request failed', underlyingError)
   })
 
+  it('reports a thrown request as unavailable instead of blaming the code', async () => {
+    // Not an Error instance: the classifier must not depend on what was thrown.
+    const thrown = 'socket hang up'
+    const { client } = fakeClient(() => {
+      throw thrown
+    })
+
+    const result = await verifyDeviceCode(client, 'ABCD1234')
+
+    expect(result).toMatchObject({ ok: false, reason: 'unavailable' })
+    expect(consoleError.current).toHaveBeenCalledWith('Device grant request failed', { status: 0, error: thrown })
+  })
+
+  describe('when the token changes mid-call', () => {
+    const abortingClient = () =>
+      fakeClient(() => {
+        throw new DOMException('Auth session changed while the request was pending', 'AbortError')
+      }).client
+
+    afterEach(() => clearAuthToken())
+
+    it('reports a dropped token as a rejected session instead of blaming the code', async () => {
+      const client = abortingClient()
+
+      expect(await verifyDeviceCode(client, 'ABCD1234')).toEqual({ ok: false, reason: 'sessionRejected' })
+      expect(await approveDeviceCode(client, 'ABCD1234', async () => false)).toEqual({
+        ok: false,
+        reason: 'sessionRejected',
+      })
+    })
+
+    // An SSO cookie session that receives its bearer mid-call keeps the same session.
+    it('reports a replaced token as a changed session, so the claim can run again', async () => {
+      setAuthToken('new-token')
+      const client = abortingClient()
+
+      expect(await verifyDeviceCode(client, 'ABCD1234')).toEqual({ ok: false, reason: 'sessionChanged' })
+      expect(await approveDeviceCode(client, 'ABCD1234', async () => false)).toEqual({
+        ok: false,
+        reason: 'sessionChanged',
+      })
+    })
+  })
+
   it('treats a missing body as an invalid code', async () => {
     const { client } = fakeClient(() => ({ data: null, error: null }))
 
@@ -155,6 +200,18 @@ describe('approveDeviceCode', () => {
     const result = await approveDeviceCode(client, 'ABCD1234')
 
     expect(result).toMatchObject({ ok: false, reason: 'expired' })
+  })
+
+  // Better Auth answers a missing session with 401 `unauthorized`; the code itself may still be valid.
+  it('reports a session the server rejected instead of blaming the code', async () => {
+    const { client } = fakeClient(() => ({
+      data: null,
+      error: { error: 'unauthorized', error_description: 'Authentication required', status: 401 },
+    }))
+
+    const result = await approveDeviceCode(client, 'ABCD1234', async () => false)
+
+    expect(result).toEqual({ ok: false, reason: 'sessionRejected' })
   })
 
   it('reports invalid when the request was already processed', async () => {

@@ -3,11 +3,15 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { isSafeRelativePath } from '@/lib/safe-relative-path'
+import { z } from 'zod'
 
 const storageKey = 'device_approval_return'
-const savedAtKey = 'device_approval_return_saved_at'
 
-/** The backend's default DEVICE_AUTH_EXPIRES_IN: past it, the stashed code has expired anyway. */
+/**
+ * A fixed client-side cap of 30 minutes, the backend's default `DEVICE_AUTH_EXPIRES_IN`.
+ * The client does not read the server's setting, so a server with a different lifetime
+ * can drop a stash whose code still works, or replay one whose code has expired.
+ */
 const maxAgeMs = 30 * 60 * 1000
 
 /**
@@ -21,9 +25,24 @@ const maxAgeMs = 30 * 60 * 1000
  * `oauth-state.ts`. The value is consumed once (read-and-clear) by the replay or by the
  * approval page itself, so a stale entry can't accumulate.
  */
-export const saveDeviceApprovalReturn = (returnUrl: string): void => {
-  localStorage.setItem(storageKey, returnUrl)
-  localStorage.setItem(savedAtKey, String(Date.now()))
+export const saveDeviceApprovalReturn = (url: string): void => {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify({ url, savedAt: Date.now() }))
+  } catch (error) {
+    // Best effort: a lost stash only costs the trip back to /device, a throw would break the sign-in that is opening.
+    console.warn('Could not save the CLI approval return URL', error)
+  }
+}
+
+const stashSchema = z.object({ url: z.string(), savedAt: z.number() })
+
+/** Null when the stash is missing or isn't the `{ url, savedAt }` that `saveDeviceApprovalReturn` writes. */
+const readStash = (): z.infer<typeof stashSchema> | null => {
+  try {
+    return stashSchema.safeParse(JSON.parse(localStorage.getItem(storageKey) ?? 'null')).data ?? null
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -32,10 +51,12 @@ export const saveDeviceApprovalReturn = (returnUrl: string): void => {
  * only within the code lifetime, so an abandoned sign-in doesn't hijack a later landing.
  */
 export const takeDeviceApprovalReturn = (): string | null => {
-  const value = localStorage.getItem(storageKey)
-  const age = Date.now() - Number(localStorage.getItem(savedAtKey))
+  const stash = readStash()
   localStorage.removeItem(storageKey)
-  localStorage.removeItem(savedAtKey)
+  if (!stash) {
+    return null
+  }
+  const age = Date.now() - stash.savedAt
   // A negative age means the clock went back, so the real age is unknown.
-  return age >= 0 && age < maxAgeMs && isSafeRelativePath(value) ? value : null
+  return age >= 0 && age < maxAgeMs && isSafeRelativePath(stash.url) ? stash.url : null
 }

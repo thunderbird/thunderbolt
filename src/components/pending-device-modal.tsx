@@ -38,10 +38,10 @@ const SyncedPendingDeviceModal = () => {
   // device; Settings → Devices still lists it, with Deny.
   const [dismissedId, setDismissedId] = useState<string | null>(null)
   // Stays closed over the CLI approval dialog on /device and opens once the user leaves.
-  const onCliApprovalPage = useMatch('/device') !== null
+  const isOnCliApprovalPage = useMatch('/device') !== null
 
   const isOpen =
-    !onCliApprovalPage && pendingDeviceToNotify !== null && !(unverified && dismissedId === pendingDeviceToNotify.id)
+    !isOnCliApprovalPage && pendingDeviceToNotify !== null && !(unverified && dismissedId === pendingDeviceToNotify.id)
 
   const confirmApprove = async (confirmation: DeviceApprovalConfirmation) => {
     if (!approvalTarget) {

@@ -7,6 +7,7 @@ import type { MessageDescriptor } from '@lingui/core'
 import { msg } from '@lingui/core/macro'
 import type { AuthClient } from '@/contexts'
 import { isAKUnverified } from '@/crypto'
+import { getAuthToken } from '@/lib/auth-token'
 
 /**
  * Client surface the device-grant calls depend on. Narrowed to `$fetch` so the
@@ -24,9 +25,19 @@ export type DeviceGrantFailure = {
   message: string
 }
 
-export type VerifyResult = { ok: true; status: DeviceCodeStatus } | ({ ok: false } & DeviceGrantFailure)
+/**
+ * Neither result says anything about the code. `sessionRejected`: the server refused the session,
+ * or the browser dropped its token mid-call, so the user signs in again. `sessionChanged`: the
+ * browser now holds a different token, possibly for the same session, so the page claims again.
+ */
+type SessionLost = { reason: 'sessionRejected' } | { reason: 'sessionChanged' }
 
-export type ActionResult = { ok: true } | ({ ok: false } & DeviceGrantFailure)
+export type VerifyResult =
+  | { ok: true; status: DeviceCodeStatus }
+  | ({ ok: false } & DeviceGrantFailure)
+  | ({ ok: false } & SessionLost)
+
+export type ActionResult = { ok: true } | ({ ok: false } & DeviceGrantFailure) | ({ ok: false } & SessionLost)
 
 const failureMessages: Record<DeviceGrantFailure['reason'], MessageDescriptor> = {
   expired: msg`This sign-in request has expired. Start a new one from your terminal.`,
@@ -36,26 +47,33 @@ const failureMessages: Record<DeviceGrantFailure['reason'], MessageDescriptor> =
   unverifiedDevice: msg`This device can't approve sign-ins because its encryption keys couldn't be verified. Approve from a device that was trusted before.`,
 }
 
+/** Better Fetch's error object. Its `error` field holds Better Auth's OAuth error code, or the transport error. */
+type FetchError = { status: number; error?: unknown }
+
 /**
  * Normalize Better Auth's OAuth-style device error body (`{ error, error_description }`)
  * into a typed failure. Transport and server errors stay distinct from invalid codes.
  */
-const toFailure = (error: unknown): DeviceGrantFailure => {
-  const details = error as { error?: unknown; status?: unknown } | null
-  const status = typeof details?.status === 'number' ? details.status : undefined
-  const isUnavailable = status === 0 || (status === undefined ? error instanceof Error : status >= 500)
-  if (isUnavailable) {
-    const underlyingError = details?.error instanceof Error ? details.error : error
-    console.error('Device grant request failed', underlyingError)
+const toFailure = (error: FetchError | null): DeviceGrantFailure | SessionLost => {
+  // buildFetchOptions (auth-context.tsx) throws this when the token changed while the call was in flight.
+  if (error?.error instanceof DOMException && error.error.name === 'AbortError') {
+    return { reason: getAuthToken() ? 'sessionChanged' : 'sessionRejected' }
+  }
+
+  if (error && (error.status === 0 || error.status >= 500)) {
+    console.error('Device grant request failed', error.error instanceof Error ? error.error : error)
     return { reason: 'unavailable', message: i18n._(failureMessages.unavailable) }
   }
 
-  if (status === 429) {
+  if (error?.status === 401) {
+    return { reason: 'sessionRejected' }
+  }
+
+  if (error?.status === 429) {
     return { reason: 'rateLimited', message: i18n._(failureMessages.rateLimited) }
   }
 
-  const code = details?.error
-  const reason = code === 'expired_token' ? 'expired' : 'invalid'
+  const reason = error?.error === 'expired_token' ? 'expired' : 'invalid'
   return { reason, message: i18n._(failureMessages[reason]) }
 }
 
@@ -76,7 +94,8 @@ export const verifyDeviceCode = async (client: DeviceGrantClient, userCode: stri
     }
     return { ok: true, status: data.status }
   } catch (error) {
-    return { ok: false, ...toFailure(error) }
+    // A throw never means a bad code: it is a transport failure or a session that ended mid-call.
+    return { ok: false, ...toFailure({ status: 0, error }) }
   }
 }
 
@@ -111,7 +130,7 @@ const runAction = async (client: DeviceGrantClient, path: string, userCode: stri
     }
     return { ok: false, ...toFailure(error) }
   } catch (error) {
-    return { ok: false, ...toFailure(error) }
+    return { ok: false, ...toFailure({ status: 0, error }) }
   }
 }
 

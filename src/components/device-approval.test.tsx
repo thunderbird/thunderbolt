@@ -5,15 +5,17 @@
 import 'fake-indexeddb/auto'
 import { clearAllKeys, markAKUnverified } from '@/crypto'
 import { SignInModalProvider } from '@/contexts'
+import { showSignInModalEvent } from '@/hooks/use-credential-events'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { createMockAuthClient } from '@/test-utils/auth-client'
 import { createTestProvider } from '@/test-utils/test-provider'
 import { getClock } from '@/testing-library'
 import '@testing-library/jest-dom'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from 'bun:test'
+import { afterAll, afterEach, beforeAll, describe, expect, it, mock, spyOn } from 'bun:test'
 import type { ReactNode } from 'react'
 import { MemoryRouter, useLocation } from 'react-router'
+import { setAuthToken } from '@/lib/auth-token'
 import { saveDeviceApprovalReturn, takeDeviceApprovalReturn } from '@/lib/device-approval-return'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { DeviceApproval } from './device-approval'
@@ -90,7 +92,7 @@ describe('DeviceApproval', () => {
       ),
     })
 
-    return { fetch, getLastLocation: () => lastLocation, rerender: () => rerender(page) }
+    return { fetch, getLastLocation: () => lastLocation, rerender: (ui: ReactNode = page) => rerender(ui) }
   }
 
   const flush = async () => {
@@ -186,6 +188,37 @@ describe('DeviceApproval', () => {
       expect(takeDeviceApprovalReturn()).toBe('/device?user_code=ABCD1234')
     })
 
+    it('stashes the return URL when a session expiry opens sign-in over the approval', async () => {
+      renderPage({ code: 'ABCD1234', handlers: pendingVerify })
+      await flush()
+      expect(takeDeviceApprovalReturn()).toBeNull()
+
+      act(() => {
+        window.dispatchEvent(new CustomEvent(showSignInModalEvent))
+      })
+      expect(takeDeviceApprovalReturn()).toBe('/device?user_code=ABCD1234')
+    })
+
+    // One expiry can open sign-in in several approval tabs; the tab the user is in owns the stash.
+    it('stashes the return URL only while this tab has focus', async () => {
+      const hasFocus = spyOn(document, 'hasFocus').mockReturnValue(false)
+      try {
+        renderPage({ code: 'ABCD1234', handlers: pendingVerify })
+        await flush()
+        act(() => {
+          window.dispatchEvent(new CustomEvent(showSignInModalEvent))
+        })
+        expect(takeDeviceApprovalReturn()).toBeNull()
+
+        act(() => {
+          window.dispatchEvent(new Event('focus'))
+        })
+        expect(takeDeviceApprovalReturn()).toBe('/device?user_code=ABCD1234')
+      } finally {
+        hasFocus.mockRestore()
+      }
+    })
+
     // The CLI prints the bare URL as its fallback, so the user may arrive with no code.
     it('stashes the bare page too, so a redirecting sign-in comes back to the code field', () => {
       renderPage({ session: null })
@@ -203,26 +236,73 @@ describe('DeviceApproval', () => {
       expect(takeDeviceApprovalReturn()).toBeNull()
     })
 
-    it('claims the code again when a fresh sign-in replaces a session the server rejected', async () => {
+    // The client can still hold a session the server already deleted, seeded from the session cache.
+    it('asks for sign-in when the server rejects the session, then claims the same code under the new one', async () => {
       const session = { ...authedSession, session: { id: 'rejected-session' } }
-      const verifyResults: FetchResult[] = [
-        { data: null, error: { status: 401 } },
-        { data: { user_code: 'ABCD1234', status: 'pending' }, error: null },
+      const approveResults: FetchResult[] = [
+        { data: null, error: { error: 'unauthorized', status: 401 } },
+        { data: { success: true }, error: null },
       ]
       const { fetch, rerender } = renderPage({
         code: 'ABCD1234',
         session,
-        handlers: { '/device': () => verifyResults.shift()! },
+        handlers: { ...pendingVerify, '/device/approve': () => approveResults.shift()! },
       })
       await flush()
-      expect(screen.getByText("Code didn't work")).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+      await flush()
+
+      expect(screen.getByText('Sign in to continue')).toBeInTheDocument()
+      expect(screen.queryByText("Code didn't work")).not.toBeInTheDocument()
 
       session.session.id = 'fresh-session'
       rerender()
       await flush()
+      fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+      await flush()
+
+      expect(screen.getByText('Sign-in approved')).toBeInTheDocument()
+      expect(fetch.mock.calls.filter(([path]) => path === '/device')).toHaveLength(2)
+      expect(fetch).toHaveBeenLastCalledWith('/device/approve', { method: 'POST', body: { userCode: 'ABCD1234' } })
+    })
+
+    // An SSO cookie session can receive its bearer while a claim is in flight: same session, new token.
+    it('claims the code again when the token changed mid-call and the browser still holds one', async () => {
+      setAuthToken('new-token')
+      const claims = [
+        (): FetchResult => {
+          throw new DOMException('Auth session changed while the request was pending', 'AbortError')
+        },
+        (): FetchResult => ({ data: { user_code: 'ABCD1234', status: 'pending' }, error: null }),
+      ]
+      const { fetch } = renderPage({ code: 'ABCD1234', handlers: { '/device': () => claims.shift()!() } })
+      await flush()
 
       expect(screen.getByText('Approve CLI sign-in?')).toBeInTheDocument()
+      expect(screen.queryByText('Sign in to continue')).not.toBeInTheDocument()
       expect(fetch.mock.calls.filter(([path]) => path === '/device')).toHaveLength(2)
+    })
+
+    // The page is a lazy chunk, so the sign-in modal a session expiry opens can be up before it mounts.
+    it('stays closed while the sign-in modal is open, even when it mounts after it', async () => {
+      // Local mode, so dismissing the expiry modal keeps the user here instead of redirecting.
+      useLocalSettingsStore.setState({ localMode: true })
+      const { rerender } = renderPage({ code: 'ABCD1234', handlers: pendingVerify })
+      rerender(null)
+      act(() => {
+        window.dispatchEvent(new CustomEvent(showSignInModalEvent))
+      })
+      rerender()
+      await flush()
+
+      expect(screen.getByRole('dialog', { name: 'Sign In' })).toBeInTheDocument()
+      expect(screen.queryByText('Approve CLI sign-in?')).not.toBeInTheDocument()
+
+      fireEvent.keyDown(screen.getByRole('dialog', { name: 'Sign In' }), { key: 'Escape' })
+      await flush()
+
+      expect(screen.queryByRole('dialog', { name: 'Sign In' })).not.toBeInTheDocument()
+      expect(screen.getByText('Approve CLI sign-in?')).toBeInTheDocument()
     })
   })
 
@@ -349,6 +429,26 @@ describe('DeviceApproval', () => {
       await flush()
 
       expect(screen.getByText("Code didn't work")).toBeInTheDocument()
+    })
+
+    it('names a rate limit and retries the same code instead of asking for a new one', async () => {
+      const verifyResults: FetchResult[] = [
+        { data: null, error: { error: 'Too many requests. Please try again later.', status: 429 } },
+        { data: { user_code: 'ABCD1234', status: 'pending' }, error: null },
+      ]
+      const { fetch } = renderPage({ code: 'ABCD1234', handlers: { '/device': () => verifyResults.shift()! } })
+      await flush()
+
+      expect(screen.getByText('Too many requests')).toBeInTheDocument()
+      expect(screen.getByText('Too many requests. Please try again in a moment.')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Enter a different code' })).not.toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      await flush()
+
+      expect(screen.getByText('Approve CLI sign-in?')).toBeInTheDocument()
+      expect(fetch.mock.calls.filter(([path]) => path === '/device')).toHaveLength(2)
+      expect(fetch).toHaveBeenLastCalledWith('/device', { method: 'GET', query: { user_code: 'ABCD1234' } })
     })
   })
 })

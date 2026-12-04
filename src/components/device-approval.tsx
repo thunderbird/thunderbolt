@@ -22,6 +22,7 @@ import {
   denyDeviceCode,
   normalizeUserCode,
   verifyDeviceCode,
+  type ActionResult,
   type DeviceGrantFailure,
 } from '@/lib/device-grant'
 
@@ -67,14 +68,36 @@ const reducer = (state: State, action: Action): State => {
   }
 }
 
+type SessionLostHandlers = {
+  onSessionRejected: () => void
+  onSessionChanged: () => void
+}
+
 /**
  * Drives the RFC 8628 approval flow: claim/verify the user code (which binds it to the
  * signed-in account), then approve or deny. Only mounts once the caller has a real account,
  * so the verify-on-mount effect always runs with a non-anonymous session.
  */
-const useDeviceApproval = (authClient: AuthClient, initialCode: string) => {
+const useDeviceApproval = (
+  authClient: AuthClient,
+  initialCode: string,
+  { onSessionRejected, onSessionChanged }: SessionLostHandlers,
+) => {
   const [state, dispatch] = useReducer(reducer, initialCode, init)
   const operation = useAsyncAttempt()
+
+  // A lost session says nothing about the code, so the page signs in or claims again instead of failing.
+  const fail = (failure: Extract<ActionResult, { ok: false }>) => {
+    if (failure.reason === 'sessionRejected') {
+      onSessionRejected()
+      return
+    }
+    if (failure.reason === 'sessionChanged') {
+      onSessionChanged()
+      return
+    }
+    dispatch({ type: 'FAILED', error: failure })
+  }
 
   const verify = async (code: string) => {
     const attempt = operation.begin()
@@ -88,7 +111,7 @@ const useDeviceApproval = (authClient: AuthClient, initialCode: string) => {
         return
       }
       if (!result.ok) {
-        dispatch({ type: 'FAILED', error: result })
+        fail(result)
         return
       }
       dispatch({ type: 'SETTLED', status: result.status === 'pending' ? 'confirming' : result.status })
@@ -102,7 +125,7 @@ const useDeviceApproval = (authClient: AuthClient, initialCode: string) => {
     if (initialCode) {
       void verify(initialCode)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the content is keyed by the URL code
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the content is keyed by the session id and the URL code
   }, [initialCode])
 
   const submitCode = (event: FormEvent) => {
@@ -126,7 +149,7 @@ const useDeviceApproval = (authClient: AuthClient, initialCode: string) => {
         return
       }
       if (!result.ok) {
-        dispatch({ type: 'FAILED', error: result })
+        fail(result)
         return
       }
       dispatch({ type: 'SETTLED', status: action === 'approve' ? 'approved' : 'denied' })
@@ -141,6 +164,7 @@ const useDeviceApproval = (authClient: AuthClient, initialCode: string) => {
     submitCode,
     approve: () => runAction('approve'),
     deny: () => runAction('deny'),
+    retry: () => void verify(state.userCode),
     reset: () => {
       operation.cancel()
       dispatch({ type: 'RESET' })
@@ -150,21 +174,46 @@ const useDeviceApproval = (authClient: AuthClient, initialCode: string) => {
 
 const iconWrapperClass = 'mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full'
 
-/** Non-dismissable modal shell shared by every approval-page state. */
-const ApprovalShell = ({ children }: { children: ReactNode }) => (
-  <Dialog open onOpenChange={() => {}}>
-    <DialogContent className="sm:max-w-md" showCloseButton={false} onPointerDownOutside={(e) => e.preventDefault()}>
-      {children}
-    </DialogContent>
-  </Dialog>
-)
+/**
+ * Non-dismissable modal shell shared by every approval-page state. Closed while the sign-in
+ * modal is open: whichever modal mounts last covers the other, and this page can mount after it.
+ */
+const ApprovalShell = ({ children }: { children: ReactNode }) => {
+  const { isSignInModalOpen } = useSignInModal()
+  return (
+    <Dialog open={!isSignInModalOpen} onOpenChange={() => {}}>
+      <DialogContent className="sm:max-w-md" showCloseButton={false} onPointerDownOutside={(e) => e.preventDefault()}>
+        {children}
+      </DialogContent>
+    </Dialog>
+  )
+}
 
-const DeviceApprovalContent = ({ initialCode }: { initialCode: string }) => {
+const FailureTitle = ({ reason }: { reason: DeviceGrantFailure['reason'] }) => {
+  if (reason === 'expired') {
+    return <Trans>Request expired</Trans>
+  }
+  if (reason === 'rateLimited') {
+    return <Trans>Too many requests</Trans>
+  }
+  return <Trans>Code didn't work</Trans>
+}
+
+type DeviceApprovalContentProps = SessionLostHandlers & {
+  initialCode: string
+}
+
+const DeviceApprovalContent = ({ initialCode, ...sessionLostHandlers }: DeviceApprovalContentProps) => {
   // Signed in on this page: drop the return stash so it can't replay this request on a later landing.
+  // Called only for that side effect, which is safe to repeat; the returned URL is ignored.
   useState(takeDeviceApprovalReturn)
   const authClient = useAuth()
   const navigate = useNavigate()
-  const { state, setCode, submitCode, approve, deny, reset } = useDeviceApproval(authClient, initialCode)
+  const { state, setCode, submitCode, approve, deny, retry, reset } = useDeviceApproval(
+    authClient,
+    initialCode,
+    sessionLostHandlers,
+  )
 
   const { unverified } = useDeviceKeyTrust()
 
@@ -326,14 +375,20 @@ const DeviceApprovalContent = ({ initialCode }: { initialCode: string }) => {
               <AlertCircle className="size-[var(--icon-size-default)] text-destructive" />
             </div>
             <DialogTitle className="text-center text-xl">
-              {state.error.reason === 'expired' ? <Trans>Request expired</Trans> : <Trans>Code didn't work</Trans>}
+              <FailureTitle reason={state.error.reason} />
             </DialogTitle>
             <DialogDescription className="text-center">{state.error.message}</DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-2 py-4">
-            <Button variant="outline" className="w-full" onClick={reset}>
-              <Trans>Enter a different code</Trans>
-            </Button>
+            {state.error.reason === 'rateLimited' ? (
+              <Button variant="outline" className="w-full" onClick={retry}>
+                <Trans>Try again</Trans>
+              </Button>
+            ) : (
+              <Button variant="outline" className="w-full" onClick={reset}>
+                <Trans>Enter a different code</Trans>
+              </Button>
+            )}
             <Button variant="ghost" className="w-full" onClick={goHome}>
               <Trans>Close</Trans>
             </Button>
@@ -355,10 +410,34 @@ const DeviceApprovalContent = ({ initialCode }: { initialCode: string }) => {
 export const DeviceApproval = () => {
   const appName = useAppName()
   const authClient = useAuth()
-  const { openSignInModal } = useSignInModal()
+  const { openSignInModal, isSignInModalOpen } = useSignInModal()
   const { data: session, isPending } = authClient.useSession()
   const [searchParams] = useSearchParams()
   const location = useLocation()
+  const returnUrl = `${location.pathname}${location.search}`
+  // The session a claim, approve or deny call came back 401 for. The client can still hold it
+  // (seeded from the session cache), so without this the approval would keep offering it.
+  const [rejectedSessionId, setRejectedSessionId] = useState<string | null>(null)
+  // Bumped when a call's token changed mid-flight and a token is still held. That token can
+  // belong to the same session, so the content remounts and claims the code again under it.
+  const [reclaims, setReclaims] = useState(0)
+
+  // Sign-in opens here from the button below or from a session expiry. SSO and emailed links
+  // finish it on another page, and HomeShell brings the user back here, with the code, or to
+  // the empty code field when they typed the CLI's bare URL. One expiry can open sign-in in
+  // several approval tabs, so only the focused tab saves and a background one can't swap in
+  // its own code. Legitimate effect: it writes to localStorage and listens for window focus.
+  useEffect(() => {
+    if (!isSignInModalOpen) {
+      return
+    }
+    const save = () => saveDeviceApprovalReturn(returnUrl)
+    if (document.hasFocus()) {
+      save()
+    }
+    window.addEventListener('focus', save)
+    return () => window.removeEventListener('focus', save)
+  }, [isSignInModalOpen, returnUrl])
 
   if (isPending) {
     return (
@@ -378,13 +457,7 @@ export const DeviceApproval = () => {
     )
   }
 
-  if (!session?.user || session.user.isAnonymous) {
-    const signIn = () => {
-      // SSO and emailed links finish sign-in on another page; HomeShell brings the user back here,
-      // with the code, or to the empty code field when they typed the CLI's bare URL.
-      saveDeviceApprovalReturn(`${location.pathname}${location.search}`)
-      openSignInModal()
-    }
+  if (!session?.user || session.user.isAnonymous || session.session.id === rejectedSessionId) {
     return (
       <ApprovalShell>
         <DialogHeader>
@@ -399,7 +472,7 @@ export const DeviceApproval = () => {
           </DialogDescription>
         </DialogHeader>
         <div className="py-4">
-          <Button className="w-full" onClick={signIn}>
+          <Button className="w-full" onClick={openSignInModal}>
             <Trans>Sign in</Trans>
           </Button>
         </div>
@@ -409,10 +482,17 @@ export const DeviceApproval = () => {
 
   // `key` remounts (fresh reducer + re-verify) if the URL's user_code changes while mounted,
   // so a new code can never be approved against state initialized from the previous one.
-  // The session id is in the key so that a claim the server refused under a rejected session
-  // runs again once the user signs in from the modal on top of this page.
+  // The session id is in the key so that a new sign-in claims the code again.
   const code = normalizeUserCode(searchParams.get('user_code') ?? '')
-  return <DeviceApprovalContent key={`${session.session.id}:${code}`} initialCode={code} />
+  const sessionId = session.session.id
+  return (
+    <DeviceApprovalContent
+      key={`${sessionId}:${code}:${reclaims}`}
+      initialCode={code}
+      onSessionRejected={() => setRejectedSessionId(sessionId)}
+      onSessionChanged={() => setReclaims((count) => count + 1)}
+    />
+  )
 }
 
 export default DeviceApproval

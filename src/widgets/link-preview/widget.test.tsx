@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import 'fake-indexeddb/auto'
 import { getClock } from '@/testing-library'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { ExternalLinkDialogProvider } from '@/components/chat/markdown-utils'
@@ -28,6 +29,7 @@ import { updateSettings } from '@/dal/settings'
 import * as dal from '@/dal'
 import * as proUtils from '@/integrations/thunderbolt-pro/utils'
 import { clearCachedSession } from '@/lib/session-cache'
+import { previewImageDatabaseName } from '@/lib/local-data-owner'
 import { createTestProvider } from '@/test-utils/test-provider'
 import { LinkPreviewWidget } from './widget'
 import { LinkPreview } from './display'
@@ -46,6 +48,7 @@ beforeEach(async () => {
   useSearchProviderStore.getState().clearSearchProvider()
   imageFetches.length = 0
   pageFetches.length = 0
+  await platform.deleteIndexedDbDatabase(previewImageDatabaseName())
 })
 afterEach(() => {
   cleanup()
@@ -58,11 +61,19 @@ afterEach(() => {
   }
 })
 
+const originalCreateImageBitmap = globalThis.createImageBitmap
 beforeAll(async () => {
   await setupTestDatabase()
+  // happy-dom cannot decode images. The test PNG is 1×1, so the thumbnail step keeps it unchanged.
+  globalThis.createImageBitmap = (async () => ({
+    width: 1,
+    height: 1,
+    close: () => {},
+  })) as unknown as typeof createImageBitmap
 })
 
 afterAll(async () => {
+  globalThis.createImageBitmap = originalCreateImageBitmap
   await teardownTestDatabase()
 })
 
@@ -145,9 +156,13 @@ const createPreviewClient = () => {
   })
   return { client, requests }
 }
+/** Fake timers drive the queries; fake-indexeddb (the thumbnail cache) settles on real `setImmediate` ticks. */
 const settleQueries = async () =>
   act(async () => {
-    await getClock().runAllAsync()
+    for (let pass = 0; pass < 10; pass++) {
+      await getClock().runAllAsync()
+      await new Promise((resolve) => setImmediate(resolve))
+    }
   })
 
 describe('LinkPreviewWidget', () => {
@@ -193,6 +208,23 @@ describe('LinkPreviewWidget', () => {
       await settleQueries()
 
       expect(requests).toEqual([])
+      expect(imageFetches).toEqual(['https://example.com/photo.jpg'])
+      expect(container.querySelector('img')?.getAttribute('src')?.startsWith('blob:')).toBe(true)
+    })
+
+    it('shows a cached thumbnail after a reload without fetching it again', async () => {
+      const sources = [makeSource({ image: 'https://example.com/photo.jpg' })]
+      const card = <LinkPreviewWidget url="https://example.com" source="1" sourceMetadata={sources} messageId="msg-1" />
+
+      renderWithProviders(card)
+      await settleQueries()
+      expect(imageFetches).toEqual(['https://example.com/photo.jpg'])
+      cleanup()
+
+      // A fresh provider has an empty query cache, as after a reload.
+      const { container } = renderWithProviders(card)
+      await settleQueries()
+
       expect(imageFetches).toEqual(['https://example.com/photo.jpg'])
       expect(container.querySelector('img')?.getAttribute('src')?.startsWith('blob:')).toBe(true)
     })

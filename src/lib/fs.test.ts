@@ -133,7 +133,12 @@ describe('resetAppDir', () => {
 
     expect(entries.has('old-file')).toBe(false)
     expect(entries.has('thunderbolt-sync.db')).toBe(true)
-    expect(deleted.sort()).toEqual([':memory:', 'thunderbolt-files', 'thunderbolt-sync.db'])
+    expect(deleted.sort()).toEqual([
+      ':memory:',
+      'thunderbolt-files',
+      'thunderbolt-preview-images',
+      'thunderbolt-sync.db',
+    ])
   })
 
   describe('across every account’s database (THU-963)', () => {
@@ -229,14 +234,16 @@ describe('resetAppDir', () => {
       expect(deleted).toContain(attachmentDatabaseName())
     })
 
-    it('deletes every app IndexedDB database and attachment store, nothing else, and forgets the slots', async () => {
+    it('deletes every app IndexedDB database, attachment store and thumbnail cache, nothing else, and forgets the slots', async () => {
       const { idb, deleted } = fakeIndexedDb(false, [
         ':memory:',
         `thunderbolt-sync-${orphan}.db`,
         `thunderbolt-files-${orphan}`,
+        `thunderbolt-preview-images-${orphan}`,
         'thunderbolt-keys',
         'thunderbolt-sync-evil.db',
         'thunderbolt-files-evil',
+        'thunderbolt-preview-images-evil',
       ])
       install(null, idb)
 
@@ -247,10 +254,13 @@ describe('resetAppDir', () => {
           ':memory:',
           'thunderbolt-sync.db',
           'thunderbolt-files',
+          'thunderbolt-preview-images',
           `thunderbolt-sync-${slotA}.db`,
           `thunderbolt-files-${slotA}`,
+          `thunderbolt-preview-images-${slotA}`,
           `thunderbolt-sync-${orphan}.db`,
           `thunderbolt-files-${orphan}`,
+          `thunderbolt-preview-images-${orphan}`,
         ].sort(),
       )
       expectOnlyAnEmptySlot()

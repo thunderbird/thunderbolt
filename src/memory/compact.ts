@@ -63,6 +63,7 @@ const judgeDraft = (text: string, before: string): JudgedDraft => {
   return { draft, problem: fitsMemoryContext(draft) ? null : 'tooLong' }
 }
 
+/** Return an accepted draft or throw its compaction failure reason. */
 const toProposal = ({ draft, problem }: JudgedDraft): string => {
   if (problem) {
     throw new MemoryCompactionError(problem)

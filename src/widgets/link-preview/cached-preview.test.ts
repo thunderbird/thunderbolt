@@ -152,7 +152,8 @@ describe('deleting a chat while its preview loads', () => {
     })
 
     const loading = loadCachedPreview('images', url, deletedMessage, async () => small, undefined, asDeps(deps))
-    await writeStarted.promise
+    await Promise.race([writeStarted.promise, loading])
+    expect(deps.write).toHaveBeenCalled()
     await forgetCachedPreviews([deletedMessage], deps)
     write.resolve()
     await loading

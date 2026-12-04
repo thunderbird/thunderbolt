@@ -71,7 +71,8 @@ export default [
       'react-hooks/exhaustive-deps': 'warn',
 
       // Frontend-specific restrictions
-      'no-restricted-imports': ['error', noDefaultReact, ...chatDeletionImports],
+      'no-restricted-imports': ['error', noDefaultReact],
+      '@typescript-eslint/no-restricted-imports': ['error', ...chatDeletionImports],
       'no-restricted-syntax': [
         'error',
         {
@@ -95,7 +96,7 @@ export default [
     // The deletion module wraps these DAL calls; DAL and its tests exercise them directly.
     files: ['src/chats/delete-chats.ts', 'src/dal/**', 'src/**/*.test.{ts,tsx}'],
     rules: {
-      'no-restricted-imports': ['error', noDefaultReact],
+      '@typescript-eslint/no-restricted-imports': 'off',
     },
   },
   {

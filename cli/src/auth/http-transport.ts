@@ -31,7 +31,8 @@ type DeviceCodeBody = {
   readonly expires_in: number
 }
 
-/** Raw `/device/token` 400 body carrying the RFC 8628 §3.5 error code. */
+/** Raw `/device/token` error body: an RFC 8628 §3.5 code on a 400, or Better Auth's
+ *  `server_error` on a 500. */
 type DeviceTokenErrorBody = { readonly error: string; readonly error_description?: string }
 
 /** Map a `/device/token` error code to a {@link TokenPollResult}; unknown codes
@@ -98,10 +99,19 @@ export const createHttpTransport = (authBaseUrl: string, fetchFn: FetchFn = fetc
       return { kind: 'approved', token: signedToken }
     }
     // A rate-limited poll (429, no RFC 8628 body) is the server asking us to back off.
-    if (res.status === 429) return { kind: 'slow_down' }
-    // Treat a 5xx as a temporary server fault and poll again at the same interval.
-    // The code's expiry still ends the loop.
-    if (res.status >= 500) return { kind: 'pending' }
+    if (res.status === 429) {
+      // Cancelling a stream that already broke rejects; the back-off still applies.
+      await res.body?.cancel().catch(() => {})
+      return { kind: 'slow_down' }
+    }
+    if (res.status >= 500) {
+      // Better Auth sends `server_error` when this code can never succeed (user gone, code
+      // already consumed). Any other 5xx (a proxy page, a database blip) is temporary, so
+      // poll again; the code's expiry still ends the loop.
+      const body = (await res.json().catch(() => null)) as Partial<DeviceTokenErrorBody> | null
+      if (body?.error === 'server_error') return mapPollError(body.error)
+      return { kind: 'pending' }
+    }
     if (res.status !== 400) throw new Error(`device token poll failed (${res.status} ${res.statusText})`)
     const body = (await res.json()) as DeviceTokenErrorBody
     return mapPollError(body.error)

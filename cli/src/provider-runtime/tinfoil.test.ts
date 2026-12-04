@@ -10,6 +10,7 @@ import { defaultModelGlm53, defaultModelDeepSeekV41Flash, type SharedModel } fro
 import { inferenceModelHeader } from '../../../shared/inference-usage.ts'
 import { noReasoningEffort, type ReasoningCapabilities } from '../../../shared/reasoning-effort.ts'
 import { parseTinfoilReasoningCatalog } from '../../../shared/reasoning-effort-catalog.ts'
+import { sessionRejectedCode } from '../../../shared/session-rejected.ts'
 import { createHarnessRuntime } from '../agent/harness.ts'
 import type { ThinkingLevel } from '../agent/types.ts'
 import { cliVersion } from '../version.ts'
@@ -626,7 +627,7 @@ describe('createTinfoilBinding', () => {
     let inferenceRequests = 0
     const ready = secureClientFactory(() => {
       inferenceRequests += 1
-      return Response.json({ code: 'UNAUTHENTICATED' }, { status: 401 })
+      return Response.json({ code: sessionRejectedCode }, { status: 401 })
     })
     const binding = await createTinfoilBinding({
       ...bindingOptions(),
@@ -681,7 +682,7 @@ describe('createTinfoilBinding', () => {
     let inferenceRequests = 0
     const ready = secureClientFactory(() => {
       inferenceRequests += 1
-      return Response.json({ code: 'UNAUTHENTICATED' }, { status: 401 })
+      return Response.json({ code: sessionRejectedCode }, { status: 401 })
     })
     const binding = await createTinfoilBinding({
       ...bindingOptions(),

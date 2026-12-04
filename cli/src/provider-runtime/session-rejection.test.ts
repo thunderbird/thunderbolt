@@ -3,14 +3,15 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, test } from 'bun:test'
+import { sessionRejectedCode } from '../../../shared/session-rejected.ts'
 import { isSessionRejection } from './session-rejection.ts'
 
 describe('isSessionRejection', () => {
   test('recognizes the backend auth gate and leaves the body readable', async () => {
-    const response = Response.json({ code: 'UNAUTHENTICATED' }, { status: 401 })
+    const response = Response.json({ code: sessionRejectedCode }, { status: 401 })
 
     expect(await isSessionRejection(response)).toBe(true)
-    expect(await response.json()).toEqual({ code: 'UNAUTHENTICATED' })
+    expect(await response.json()).toEqual({ code: sessionRejectedCode })
   })
 
   test.each([
@@ -21,7 +22,7 @@ describe('isSessionRejection', () => {
     ['a JSON null 401', 401, 'null'],
     ['the origin check', 403, JSON.stringify({ code: 'ORIGIN_NOT_ALLOWED' })],
     ['an edge proxy 403', 403, '<html>Forbidden</html>'],
-    ['the code on another status', 403, JSON.stringify({ code: 'UNAUTHENTICATED' })],
+    ['the code on another status', 403, JSON.stringify({ code: sessionRejectedCode })],
   ] as const)('ignores %s', async (_case, status, body) => {
     expect(await isSessionRejection(new Response(body, { status }))).toBe(false)
   })

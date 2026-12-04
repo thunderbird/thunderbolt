@@ -201,11 +201,11 @@ export const ensureRegisteredSession = async (
       }
     }
 
-    const failure = `Thunderbolt CLI device registration failed (${response.status} ${response.statusText})`
-    if (response.status >= 500) throw createAccountClientError('network', failure)
+    const failureMessage = `Thunderbolt CLI device registration failed (${response.status} ${response.statusText})`
+    if (response.status >= 500) throw createAccountClientError('network', failureMessage)
     // This attempt stored its installation without a bearer, so after a refusal no usable session is left.
-    if (expectedAuth.bearer === null) throw createAccountClientError('authentication-required', failure)
-    throw createAccountClientError('authentication-rejected', failure)
+    if (expectedAuth.bearer === null) throw createAccountClientError('authentication-required', failureMessage)
+    throw createAccountClientError('authentication-rejected', failureMessage)
   }
 
   try {

@@ -6,6 +6,7 @@ import type { Api, Model } from '@earendil-works/pi-ai'
 import { builtinModels } from '@earendil-works/pi-ai/providers/all'
 import { describe, expect, spyOn, test } from 'bun:test'
 import type { ImageSupport, SharedModel } from '../../../shared/defaults/models.ts'
+import { sessionRejectedCode } from '../../../shared/session-rejected.ts'
 import type { CliDeviceMetadata } from '../auth/account-client.ts'
 import { createCredentialedFetch, type CredentialResponseObserver } from '../agent/credentialed-fetch.ts'
 import { createByokBinding } from './byok.ts'
@@ -109,7 +110,7 @@ const observeHttpResponse = async (
 }
 
 /** What the backend's auth gate answers for a dead session. */
-const sessionRejectionBody = JSON.stringify({ code: 'UNAUTHENTICATED' })
+const sessionRejectionBody = JSON.stringify({ code: sessionRejectedCode })
 const sessionRejection = (): Response => new Response(sessionRejectionBody, { status: 401 })
 
 type RuntimeHarnessOptions = {

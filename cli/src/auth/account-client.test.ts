@@ -715,7 +715,9 @@ describe('createAccountActions', () => {
         fetchFn: async () => {
           requestStarted.resolve()
           await releaseResponse.promise
-          return new Response(null, { status })
+          return status === 401
+            ? Response.json({ code: sessionRejectedCode }, { status })
+            : new Response(null, { status })
         },
       })
 

@@ -7,6 +7,7 @@ import { hasApi, getSupportedThinkingLevels, type Api, type Model } from '@earen
 import { OPENAI_MODELS } from '@earendil-works/pi-ai/providers/openai.models'
 import { ANTHROPIC_MODELS } from '@earendil-works/pi-ai/providers/anthropic.models'
 import { isReasoningEffort, noReasoningEffort, type ReasoningCapabilities } from '../reasoning-effort.ts'
+import { withThinkingLevelOverrides } from './thinking-level-map.ts'
 
 /** Advertise distinct Pi controls only; exclude aliases that silently select another effort. */
 export const piReasoningCapabilities = (model: Model<Api> | undefined): ReasoningCapabilities => {
@@ -31,9 +32,17 @@ export const piReasoningCapabilities = (model: Model<Api> | undefined): Reasonin
   }
 }
 
-/** Lazy catalog lookup: keep Pi and its providers out of the composer's entry bundle. */
-export const catalogReasoningCapabilities = (provider: string, modelId: string): ReasoningCapabilities => {
+/**
+ * Lazy catalog lookup: keep Pi and its providers out of the composer's entry bundle. `thinkingLevelMap`
+ * overrides levels of a borrowed entry.
+ */
+export const catalogReasoningCapabilities = (
+  provider: string,
+  modelId: string,
+  thinkingLevelMap?: Model<Api>['thinkingLevelMap'],
+): ReasoningCapabilities => {
   const catalog: Readonly<Record<string, Model<Api>>> =
     provider === 'openai' ? OPENAI_MODELS : provider === 'anthropic' ? ANTHROPIC_MODELS : {}
-  return piReasoningCapabilities(Object.hasOwn(catalog, modelId) ? catalog[modelId] : undefined)
+  const model = Object.hasOwn(catalog, modelId) ? catalog[modelId] : undefined
+  return piReasoningCapabilities(model && withThinkingLevelOverrides(model, thinkingLevelMap))
 }

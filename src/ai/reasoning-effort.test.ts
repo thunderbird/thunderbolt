@@ -432,7 +432,8 @@ it.each([
     provider: 'thunderbolt',
     vendor: 'anthropic',
     model: 'opus-5-5',
-    efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
+    // Borrows Opus 5's entry, but Opus 5.5 rejects disabled thinking, so the picker offers no Off.
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
   },
   { provider: 'thunderbolt', vendor: 'anthropic', model: 'sonnet-4-5', efforts: ['none', 'high'], kind: 'toggle' },
   { provider: 'anthropic', vendor: null, model: 'claude-sonnet-4-5', efforts: ['none', 'high'], kind: 'toggle' },
@@ -444,6 +445,21 @@ it.each([
     expect(capabilities.kind).toBe(kind)
   },
 )
+
+it('sends a supported default for Opus 5.5 when the saved choice is Off, which it cannot honour', async () => {
+  const model = createMockModel({
+    id: 'opus-5-5-saved-off',
+    provider: 'thunderbolt',
+    vendor: 'anthropic',
+    model: 'opus-5-5',
+  })
+  await createModel(getDb(), model)
+  await updateModel(getDb(), model.id, { reasoningEffort: 'none' })
+  expect(await getChatReasoningEffort('opus-chat', model)).toBe('medium')
+  // An older synced profile that disables thinking falls back the same way instead of omitting the effort.
+  await upsertModelProfile(getDb(), { modelId: model.id, providerOptions: { thinking: { type: 'disabled' } } })
+  expect(await getChatReasoningEffort('opus-chat', model)).toBe('medium')
+})
 
 it.each([
   { provider: 'custom', vendor: 'openai', model: 'gpt-5.5' },

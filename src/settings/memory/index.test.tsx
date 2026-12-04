@@ -6,7 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bu
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { Link, Route, Routes } from 'react-router'
-import { defaultModels } from '@shared/defaults/models'
+import { defaultModelId, defaultModels } from '@shared/defaults/models'
 import { getClock } from '@/testing-library'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
@@ -316,7 +316,14 @@ describe('Memory settings document', () => {
     { repeats: 1100, message: 'Memory is over the limit. Use Edit to shorten it.' },
   ])('points an oversized memory to the tools that can shorten it ($repeats lines)', async ({ repeats, message }) => {
     // An import stores memory without the save-time size check.
-    await createModel(getDb(), { id: 'rewrite', name: 'Rewrite model', model: 'test', provider: 'openai', enabled: 1 })
+    await createModel(getDb(), {
+      id: 'rewrite',
+      name: 'Rewrite model',
+      model: 'test',
+      provider: 'openai',
+      apiKey: 'test-key',
+      enabled: 1,
+    })
     await updateSettings(getDb(), {
       memory_content: 'Allergic to penicillin. '.repeat(repeats),
       selected_model: 'rewrite',
@@ -330,7 +337,14 @@ describe('Memory settings document', () => {
   })
 
   it('names no disabled tool when memory is turned off while an oversized memory is open', async () => {
-    await createModel(getDb(), { id: 'rewrite', name: 'Rewrite model', model: 'test', provider: 'openai', enabled: 1 })
+    await createModel(getDb(), {
+      id: 'rewrite',
+      name: 'Rewrite model',
+      model: 'test',
+      provider: 'openai',
+      apiKey: 'test-key',
+      enabled: 1,
+    })
     await updateSettings(getDb(), { memory_content: 'Allergic to penicillin. '.repeat(300), selected_model: 'rewrite' })
     mount()
     await flush()
@@ -419,8 +433,22 @@ describe('Memory settings document', () => {
   it('reviews compaction, preserves cancellation, and rejects a stale proposal', async () => {
     const before = 'I prefer receiving concise and short answers.'
     await seed(before)
-    await createModel(getDb(), { id: 'other', name: 'Another model', model: 'other', provider: 'openai', enabled: 1 })
-    await createModel(getDb(), { id: 'rewrite', name: 'Rewrite model', model: 'test', provider: 'openai', enabled: 1 })
+    await createModel(getDb(), {
+      id: 'other',
+      name: 'Another model',
+      model: 'other',
+      provider: 'openai',
+      apiKey: 'test-key',
+      enabled: 1,
+    })
+    await createModel(getDb(), {
+      id: 'rewrite',
+      name: 'Rewrite model',
+      model: 'test',
+      provider: 'openai',
+      apiKey: 'test-key',
+      enabled: 1,
+    })
     await updateSettings(getDb(), { selected_model: 'rewrite' })
     const pending = Promise.withResolvers<string>()
     const rewrite = spyOn(compaction, 'compactMemories')
@@ -469,6 +497,33 @@ describe('Memory settings document', () => {
     }
   })
 
+  it('compacts with the ready default when the selected model has no API key on this device', async () => {
+    await seed('Prefers short answers. Prefers brief answers.')
+    await createModel(getDb(), { id: 'legacy', name: 'Legacy model', model: 'legacy', provider: 'openai', enabled: 1 })
+    await createModel(getDb(), {
+      id: defaultModelId,
+      name: 'Default model',
+      model: 'default',
+      provider: 'openai',
+      apiKey: 'test-key',
+      enabled: 1,
+    })
+    await updateSettings(getDb(), { selected_model: 'legacy' })
+    const rewrite = spyOn(compaction, 'compactMemories').mockResolvedValue('Prefers short answers.')
+    try {
+      mount()
+      await flush()
+      await enableMemory()
+      await viewMemory()
+      fireEvent.pointerDown(panelButton('More'), { button: 0 })
+      fireEvent.click(await waitForElement(() => screen.queryByRole('menuitem', { name: 'Compact' })))
+      await flush()
+      expect((await rewrite.mock.calls[0][0].loadModel()).model.id).toBe(defaultModelId)
+    } finally {
+      rewrite.mockRestore()
+    }
+  })
+
   it.each([
     {
       error: new compaction.MemoryCompactionError('tooLong'),
@@ -493,7 +548,14 @@ describe('Memory settings document', () => {
     },
   ])('explains a failed Compact with its own message: $message', async ({ error, message }) => {
     await seed('Prefers short answers. Prefers brief answers.')
-    await createModel(getDb(), { id: 'rewrite', name: 'Rewrite model', model: 'test', provider: 'openai', enabled: 1 })
+    await createModel(getDb(), {
+      id: 'rewrite',
+      name: 'Rewrite model',
+      model: 'test',
+      provider: 'openai',
+      apiKey: 'test-key',
+      enabled: 1,
+    })
     await updateSettings(getDb(), { selected_model: 'rewrite' })
     const rewrite = spyOn(compaction, 'compactMemories').mockRejectedValue(error)
     try {
@@ -513,7 +575,14 @@ describe('Memory settings document', () => {
 
   it('ends Compact at its deadline when reading the selected model stalls', async () => {
     await seed('Prefers short answers. Prefers brief answers.')
-    await createModel(getDb(), { id: 'rewrite', name: 'Rewrite model', model: 'test', provider: 'openai', enabled: 1 })
+    await createModel(getDb(), {
+      id: 'rewrite',
+      name: 'Rewrite model',
+      model: 'test',
+      provider: 'openai',
+      apiKey: 'test-key',
+      enabled: 1,
+    })
     await updateSettings(getDb(), { selected_model: 'rewrite' })
     mount()
     await flush()
@@ -539,7 +608,14 @@ describe('Memory settings document', () => {
 
   it('offers Apply and Cancel for a proposal while a settings refetch stalls', async () => {
     await seed('Prefers short answers. Prefers brief answers.')
-    await createModel(getDb(), { id: 'rewrite', name: 'Rewrite model', model: 'test', provider: 'openai', enabled: 1 })
+    await createModel(getDb(), {
+      id: 'rewrite',
+      name: 'Rewrite model',
+      model: 'test',
+      provider: 'openai',
+      apiKey: 'test-key',
+      enabled: 1,
+    })
     await updateSettings(getDb(), { selected_model: 'rewrite' })
     const rewrite = spyOn(compaction, 'compactMemories').mockResolvedValue('Prefers brief answers.')
     mount()
@@ -563,7 +639,14 @@ describe('Memory settings document', () => {
   it('shows progress while compacting and lets Close stop the rewrite', async () => {
     const before = 'Prefers short answers. Prefers brief answers.'
     await seed(before)
-    await createModel(getDb(), { id: 'rewrite', name: 'Rewrite model', model: 'test', provider: 'openai', enabled: 1 })
+    await createModel(getDb(), {
+      id: 'rewrite',
+      name: 'Rewrite model',
+      model: 'test',
+      provider: 'openai',
+      apiKey: 'test-key',
+      enabled: 1,
+    })
     await updateSettings(getDb(), { selected_model: 'rewrite' })
     const pending = Promise.withResolvers<string>()
     const rewrite = spyOn(compaction, 'compactMemories').mockReturnValue(pending.promise)
@@ -617,7 +700,7 @@ describe('Memory settings document', () => {
 
   it('cancels an unfinished Compact request when memory is turned off elsewhere', async () => {
     await seed('Prefers short answers. Prefers brief answers.')
-    await createModel(getDb(), { ...defaultModels[0], provider: 'openai', enabled: 1 })
+    await createModel(getDb(), { ...defaultModels[0], provider: 'openai', apiKey: 'test-key', enabled: 1 })
     await updateSettings(getDb(), { memory_enabled: true, selected_model: defaultModels[0].id })
     const pending = Promise.withResolvers<string>()
     const rewrite = spyOn(compaction, 'compactMemories').mockReturnValue(pending.promise)
@@ -645,7 +728,7 @@ describe('Memory settings document', () => {
   it('leaves the page and cancels an unfinished Compact request', async () => {
     const before = 'Prefers short answers. Prefers brief answers.'
     await seed(before)
-    await createModel(getDb(), { ...defaultModels[0], provider: 'openai', enabled: 1 })
+    await createModel(getDb(), { ...defaultModels[0], provider: 'openai', apiKey: 'test-key', enabled: 1 })
     await updateSettings(getDb(), { memory_enabled: true, selected_model: defaultModels[0].id })
     const pending = Promise.withResolvers<string>()
     const rewrite = spyOn(compaction, 'compactMemories').mockReturnValue(pending.promise)

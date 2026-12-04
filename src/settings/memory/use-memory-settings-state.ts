@@ -19,6 +19,7 @@ import { getMemoryUsage, MemoryValidationError } from '@/memory/limits'
 import { useProxyFetchGetter } from '@/lib/proxy-fetch-context'
 import { createIdentityController, getIdentitySignal } from '@/lib/identity-lifetime'
 import { i18n } from '@/i18n'
+import { isModelReady } from '@/settings/models/model-policy'
 import { defaultModelId } from '@shared/defaults/models'
 
 /** Guidance for each way an action can fail, resolved when the failure is shown. */
@@ -66,7 +67,11 @@ export const useMemorySettingsState = ({ initialEditContent }: { initialEditCont
   // runs only while memory is on, so any change to that synced setting (another tab or device switching it
   // off mid-rewrite) withdraws consent to send memory and stops the rewrite too.
   useEffect(() => () => compaction.current?.abort(), [memoryEnabled.value])
-  const { data: models = [] } = useQuery({ queryKey: ['models'], query: toCompilableQuery(getAvailableModels(db)) })
+  const { data: availableModels = [] } = useQuery({
+    queryKey: ['models'],
+    query: toCompilableQuery(getAvailableModels(db)),
+  })
+  const models = availableModels.filter((model) => isModelReady(model))
   const model = selectedModel.isLoading
     ? undefined
     : (models.find(({ id }) => id === selectedModel.value) ??

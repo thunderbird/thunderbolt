@@ -4,7 +4,7 @@
 
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getClock } from '@/testing-library'
-import type { Invitation, InvitationStatus, LinkReview } from '@shared/admin-api'
+import type { Invitation, InvitationStatus, LinkReview, WaitlistRequest } from '@shared/admin-api'
 import '@testing-library/jest-dom'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
@@ -36,6 +36,9 @@ const invitation = (
 let reviews: LinkReview[] = []
 /** Whether the backend pages pending reviews one at a time. */
 let pagesReviews = false
+
+/** The pending waitlist requests the backend holds. */
+let waitlist: WaitlistRequest[] = []
 
 const invitations = [
   invitation('pending@example.com', 'pending'),
@@ -70,6 +73,14 @@ const backend = ({ method, path, search, body }: FakeRequest): FakeReply => {
       (review) => review.status === search.get('status') && review.incomingEmail.includes(q),
     )
     return { body: reviewPage(matching, search.get('cursor')) }
+  }
+  if (method === 'GET' && path === 'admin/waitlist') {
+    return { body: { items: waitlist.filter((request) => request.email.includes(q)), nextCursor: null } }
+  }
+  const approved = path.match(/^admin\/waitlist\/(.+)\/approve$/)
+  if (method === 'POST' && approved) {
+    waitlist = waitlist.filter((request) => request.id !== approved[1])
+    return { body: { id: approved[1], status: 'approved' } }
   }
   if (method === 'GET' && path === 'admin/invitations') {
     const items = invitations.filter(
@@ -138,6 +149,7 @@ describe('MembersPage', () => {
   afterEach(() => {
     cleanup()
     reviews = []
+    waitlist = []
     pagesReviews = false
   })
 
@@ -203,6 +215,7 @@ describe('MembersPage', () => {
 
   it('has no header menu: the page header holds only search and invite', async () => {
     await renderPage()
+    expect(screen.getByRole('button', { name: 'Invite Member' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'More' })).toBeNull()
   })
 
@@ -361,6 +374,7 @@ describe('MembersPage', () => {
       reviews = [{ ...okta, status: 'approved' }]
       await renderPage()
 
+      expect(screen.getByRole('button', { name: 'Invite Member' })).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Open link review for ada@gmail.com' })).toBeNull()
     })
 
@@ -413,6 +427,96 @@ describe('MembersPage', () => {
       await flush()
 
       expect(reviews[0].status).toBe('approved')
+    })
+  })
+
+  describe('the filter and the waitlist', () => {
+    const asking: WaitlistRequest = {
+      id: 'w1',
+      email: 'asks@example.com',
+      status: 'pending',
+      createdAt: '2026-11-18T00:00:00.000Z',
+    }
+
+    const openFilters = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Filters' }))
+      await flush()
+    }
+
+    const showWaitlist = async () => {
+      await openFilters()
+      fireEvent.click(screen.getByRole('switch', { name: 'Waitlist' }))
+      await flush()
+      fireEvent.keyDown(document.body, { key: 'Escape' })
+      await flush()
+    }
+
+    it('offers a switch per kind, with the waitlist off by default', async () => {
+      await renderPage()
+      await openFilters()
+
+      expect(
+        ['Link reviews', 'Invitations', 'Members', 'Waitlist'].map((name) =>
+          screen.getByRole('switch', { name }).getAttribute('aria-checked'),
+        ),
+      ).toEqual(['true', 'true', 'true', 'false'])
+    })
+
+    it('keeps requests off the list until the waitlist is switched on, then lists them last with a badge', async () => {
+      waitlist = [asking]
+      const harness = await renderPage()
+      expect(screen.queryByRole('button', { name: 'Open waitlist request for asks@example.com' })).toBeNull()
+      expect(harness.requests.some((request) => request.path === 'admin/waitlist')).toBe(false)
+
+      await showWaitlist()
+
+      expect(within(row('waitlist request for asks@example.com')).getByText('Waitlist')).toBeInTheDocument()
+    })
+
+    it('shows the no-match line and keeps the header when every kind is off', async () => {
+      await renderPage()
+      await openFilters()
+      for (const name of ['Link reviews', 'Invitations', 'Members']) {
+        fireEvent.click(screen.getByRole('switch', { name }))
+      }
+      await flush()
+
+      expect(screen.getByText('No matching members.')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Filters (3)' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Invite Member' })).toBeInTheDocument()
+    })
+
+    it("approves a request from its row's context menu after a confirm", async () => {
+      waitlist = [asking]
+      const harness = await renderPage()
+      await showWaitlist()
+
+      fireEvent.contextMenu(screen.getByRole('button', { name: 'Open waitlist request for asks@example.com' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Approve' }))
+      const dialog = screen.getByRole('alertdialog')
+      expect(within(dialog).getByText('Approve asks@example.com?')).toBeInTheDocument()
+      expect(within(dialog).getByText("They'll get an email and can sign in with an email code.")).toBeInTheDocument()
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Approve' }))
+      await flush()
+
+      expect(harness.requests.find((request) => request.method === 'POST')?.path).toBe('admin/waitlist/w1/approve')
+      expect(screen.queryByRole('button', { name: 'Open waitlist request for asks@example.com' })).toBeNull()
+    })
+
+    it('approves from the open request panel, which then closes', async () => {
+      waitlist = [asking]
+      const harness = await renderPage()
+      await showWaitlist()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open waitlist request for asks@example.com' }))
+      await flush()
+      expect(screen.getByRole('heading', { name: 'asks@example.com', level: 2 })).toBeInTheDocument()
+      await choosePanelItem('Approve')
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Approve' }))
+      await flush()
+
+      expect(harness.requests.some((request) => request.path === 'admin/waitlist/w1/approve')).toBe(true)
+      expect(screen.queryByRole('heading', { name: 'asks@example.com', level: 2 })).toBeNull()
     })
   })
 })

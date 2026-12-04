@@ -58,6 +58,22 @@ describe('createAdminApi', () => {
     expect(new URL(reviews.requests[0].url).searchParams.has('q')).toBe(false)
   })
 
+  it('sends the waitlist list and approve calls to their routes, with no q for a cleared search', async () => {
+    const { api, requests } = setup({ body: { items: [], nextCursor: null } })
+    await api.waitlist.list({ q: 'ada', cursor: 'c1', limit: 20 })
+    await api.waitlist.list({ q: '' })
+    await api.waitlist.approve('w/1')
+
+    const [list, cleared, approve] = requests
+    expect(list.method).toBe('GET')
+    const params = new URL(list.url).searchParams
+    expect(new URL(list.url).pathname).toBe('/v1/admin/waitlist')
+    expect([params.get('q'), params.get('cursor'), params.get('limit')]).toEqual(['ada', 'c1', '20'])
+    expect(new URL(cleared.url).searchParams.has('q')).toBe(false)
+    expect(approve.method).toBe('POST')
+    expect(approve.url).toBe('http://backend.test/v1/admin/waitlist/w%2F1/approve')
+  })
+
   it("sends an audit search's matched actions comma-separated, and none when nothing matched", async () => {
     const { api, requests } = setup({ body: { events: [], nextCursor: null } })
     await api.auditEvents.list({ q: 'sign', qActions: ['auth.sign_in', 'auth.sign_out'] })

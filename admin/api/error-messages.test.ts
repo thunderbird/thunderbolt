@@ -21,11 +21,31 @@ describe('getAdminErrorMessage', () => {
     )
   })
 
+  it('explains the last admin and a claim that needs an SSO mode', () => {
+    expect(getAdminErrorMessage(new AdminApiError(409, 'LAST_ADMIN', {}))).toBe(adminErrorMessages.LAST_ADMIN)
+    expect(getAdminErrorMessage(new AdminApiError(409, 'SSO_MODE_REQUIRED', {}))).toBe(
+      adminErrorMessages.SSO_MODE_REQUIRED,
+    )
+  })
+
   it('does not take an inherited property name for a code', () => {
     const generic = getAdminErrorMessage(new Error('boom'))
     for (const code of ['toString', 'constructor', '__proto__']) {
       expect(getAdminErrorMessage(new AdminApiError(500, code, {}))).toBe(generic)
     }
+  })
+
+  it('explains a waitlist request that no longer exists', () => {
+    expect(getAdminErrorMessage(new AdminApiError(404, 'WAITLIST_REQUEST_NOT_FOUND', {}))).toBe(
+      adminErrorMessages.WAITLIST_REQUEST_NOT_FOUND,
+    )
+    expect(adminErrorMessages.WAITLIST_REQUEST_NOT_FOUND).not.toBe(getAdminErrorMessage(new Error('boom')))
+  })
+
+  it('says an approved request got no email, and that they can still sign in', () => {
+    expect(getAdminErrorMessage(new AdminApiError(502, 'WAITLIST_APPROVAL_EMAIL_FAILED', {}))).toBe(
+      adminErrorMessages.WAITLIST_APPROVAL_EMAIL_FAILED,
+    )
   })
 
   it('falls back for an unknown code or error', () => {

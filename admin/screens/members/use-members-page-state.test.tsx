@@ -4,18 +4,37 @@
 
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { act, renderHook } from '@testing-library/react'
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test'
 import { createAdminTestHarness, flush, type FakeRequest } from '../../test-utils'
+import type { WaitlistRequest } from '@shared/admin-api'
+import { adminQueryKeys } from '../../api/query-keys'
 import { makeMember } from './member-fixtures'
 import { useMembersPageState } from './use-members-page-state'
 
 const ada = makeMember()
 const bob = makeMember({ userId: 'user-2', email: 'bob@example.com', name: 'Bob' })
 
+const asking: WaitlistRequest = {
+  id: 'w1',
+  email: 'asks@example.com',
+  status: 'pending',
+  createdAt: '2026-11-24T00:00:00.000Z',
+}
+
+/** The requests the page made for the waitlist's list. */
+const waitlistRequests = (harness: { requests: FakeRequest[] }) =>
+  harness.requests.filter((request) => request.method === 'GET' && request.path === 'admin/waitlist')
+
 /** Two pages of members, or the one that matches `q`. */
 const backend = ({ method, path, search }: FakeRequest) => {
   if (method === 'DELETE') {
     return { status: 204 }
+  }
+  if (path === 'admin/waitlist') {
+    return { body: { items: [asking], nextCursor: null } }
+  }
+  if (method === 'POST' && path === 'admin/waitlist/w1/approve') {
+    return { body: { ...asking, status: 'approved' } }
   }
   if (path !== 'admin/members') {
     return { status: 404, body: { code: 'MEMBER_NOT_FOUND' } }
@@ -88,5 +107,154 @@ describe('useMembersPageState', () => {
 
     expect(harness.requests.find((request) => request.method === 'DELETE')?.path).toBe('admin/members/user-1')
     expect(harness.requests.filter((request) => request.path === 'admin/members')).toHaveLength(2)
+  })
+
+  describe('the kind filter', () => {
+    it('shows members, invitations and link reviews by default, and not the waitlist', async () => {
+      const harness = createAdminTestHarness(backend)
+      const { result } = renderHook(useMembersPageState, { wrapper: harness.wrapper })
+      await flush()
+
+      expect(result.current.kinds).toEqual({ review: true, invitation: true, member: true, waitlist: false })
+      expect(result.current.isFiltered).toBe(false)
+      expect(waitlistRequests(harness)).toHaveLength(0)
+      expect(result.current.rows.rows.map((row) => row.kind)).toEqual(['member'])
+    })
+
+    it('fetches and lists the waitlist last once it is on, and drops it when it is off again', async () => {
+      const harness = createAdminTestHarness(backend)
+      const { result } = renderHook(useMembersPageState, { wrapper: harness.wrapper })
+      await flush()
+
+      act(() => result.current.toggleKind('waitlist', true))
+      await flush()
+
+      expect(result.current.isFiltered).toBe(true)
+      expect(waitlistRequests(harness)).toHaveLength(1)
+      // The waitlist waits behind the members' unloaded second page.
+      expect(result.current.rows.rows.map((row) => row.key)).toEqual(['user-1'])
+      act(() => result.current.rows.loadMore())
+      await flush()
+      expect(result.current.rows.rows.map((row) => row.key)).toEqual(['user-1', 'user-2', 'waitlist:w1'])
+
+      act(() => result.current.toggleKind('waitlist', false))
+      await flush()
+      expect(result.current.rows.rows.map((row) => row.key)).toEqual(['user-1', 'user-2'])
+    })
+
+    it('does not fetch a kind that is off, and shows nothing of it from the cache', async () => {
+      const harness = createAdminTestHarness(backend)
+      const { result } = renderHook(useMembersPageState, { wrapper: harness.wrapper })
+      await flush()
+      const before = harness.requests.filter((request) => request.path === 'admin/members').length
+
+      act(() => result.current.toggleKind('member', false))
+      await flush()
+
+      expect(result.current.rows.rows).toEqual([])
+      expect(harness.requests.filter((request) => request.path === 'admin/members')).toHaveLength(before)
+    })
+
+    it('asks before hiding the kind of a panel with unsaved edits', async () => {
+      const harness = createAdminTestHarness(backend)
+      const { result } = renderHook(useMembersPageState, { wrapper: harness.wrapper })
+      await flush()
+
+      act(() => result.current.page.select('user-1'))
+      act(() => result.current.page.patch({ dirty: true }))
+      act(() => result.current.toggleKind('member', false))
+
+      expect(result.current.kinds.member).toBe(true)
+      expect(result.current.page.pendingSelection).toEqual({ id: null, editing: false })
+    })
+
+    it('sends the search to the waitlist list too', async () => {
+      const harness = createAdminTestHarness(backend)
+      const { result } = renderHook(useMembersPageState, { wrapper: harness.wrapper })
+      act(() => result.current.toggleKind('waitlist', true))
+      await flush()
+
+      act(() => result.current.setSearch(' asks '))
+      await flush()
+      await flush()
+
+      expect(waitlistRequests(harness).at(-1)?.search.get('q')).toBe('asks')
+    })
+
+    it('starts over on a remount', async () => {
+      const harness = createAdminTestHarness(backend)
+      const first = renderHook(useMembersPageState, { wrapper: harness.wrapper })
+      act(() => first.result.current.toggleKind('waitlist', true))
+      first.unmount()
+
+      const second = renderHook(useMembersPageState, { wrapper: harness.wrapper })
+      await flush()
+
+      expect(second.result.current.kinds.waitlist).toBe(false)
+    })
+  })
+
+  describe('approving a waitlist request', () => {
+    const open = async () => {
+      const harness = createAdminTestHarness(backend)
+      const hook = renderHook(useMembersPageState, { wrapper: harness.wrapper })
+      act(() => hook.result.current.toggleKind('waitlist', true))
+      await flush()
+      return { harness, ...hook }
+    }
+
+    it('reads a waitlist selection as that request, not as a member', async () => {
+      const { result } = await open()
+
+      act(() => result.current.page.select('waitlist:w1'))
+      await flush()
+
+      expect(result.current.selectedWaitlistRequest?.id).toBe('w1')
+      expect(result.current.selectedMemberId).toBeNull()
+    })
+
+    it("drops a request's panel when the waitlist is switched off", async () => {
+      const { result } = await open()
+      act(() => result.current.page.select('waitlist:w1'))
+      expect(result.current.selectedWaitlistRequest?.id).toBe('w1')
+
+      act(() => result.current.toggleKind('waitlist', false))
+
+      expect(result.current.selectedWaitlistRequest).toBeNull()
+    })
+
+    it('approves, refreshes the waitlist and the audit log, and closes the open panel and dialog', async () => {
+      const { harness, result } = await open()
+      act(() => result.current.page.select('waitlist:w1'))
+      act(() => result.current.startApproving(asking))
+      const invalidated = spyOn(harness.queryClient, 'invalidateQueries')
+
+      await act(() => result.current.approve.mutateAsync('w1'))
+      await flush()
+
+      expect(harness.requests.find((request) => request.method === 'POST')?.path).toBe('admin/waitlist/w1/approve')
+      expect(waitlistRequests(harness).length).toBeGreaterThan(1)
+      expect(invalidated).toHaveBeenCalledWith({ queryKey: adminQueryKeys.auditEvents.all })
+      expect(result.current.approving).toBeNull()
+      expect(result.current.page.selectedId).toBeNull()
+    })
+
+    it('keeps the dialog open and shows the error when the approval fails', async () => {
+      const harness = createAdminTestHarness((request) =>
+        request.method === 'POST' ? { status: 500, body: { code: 'SOMETHING_NEW' } } : backend(request),
+      )
+      const { result } = renderHook(useMembersPageState, { wrapper: harness.wrapper })
+      act(() => result.current.toggleKind('waitlist', true))
+      await flush()
+      act(() => result.current.startApproving(asking))
+
+      await act(async () => {
+        await result.current.approve.mutateAsync('w1').catch(() => {})
+      })
+      await flush()
+
+      expect(result.current.approving).toEqual(asking)
+      expect(result.current.approve.error).not.toBeNull()
+    })
   })
 })

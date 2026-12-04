@@ -13,6 +13,10 @@ describe('getAuditActionLabel', () => {
     }
   })
 
+  it('labels the waitlist approval', () => {
+    expect(getAuditActionLabel('waitlist.approved')).toBe(auditActionLabels['waitlist.approved'])
+  })
+
   it('has no label for an action this build does not know', () => {
     expect(getAuditActionLabel('future.action')).toBeNull()
   })
@@ -21,6 +25,7 @@ describe('getAuditActionLabel', () => {
 describe('getAuditTargetLabel', () => {
   it('labels a known target type and has none for an unknown one', () => {
     expect(getAuditTargetLabel('identity_connection')).not.toBeNull()
+    expect(getAuditTargetLabel('waitlist_request')).not.toBeNull()
     expect(getAuditTargetLabel('future_thing')).toBeNull()
     expect(getAuditTargetLabel('toString')).toBeNull()
   })

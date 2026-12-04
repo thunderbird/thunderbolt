@@ -30,6 +30,7 @@ import type {
   ListInvitationsQuery,
   ListLinkReviewsQuery,
   ListMembersQuery,
+  ListWaitlistQuery,
   AdminGroup,
   AdminGroupMember,
   OrgDomain,
@@ -38,6 +39,7 @@ import type {
   RotateScimCredentialBody,
   RotateScimCredentialResponse,
   ScimGroup,
+  WaitlistRequest,
   UpdateGroupBody,
   UpdateMemberBody,
   UpdateSsoConnectionBody,
@@ -192,6 +194,14 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
         ),
       create: (body: CreateInvitationBody) => read<Invitation>(http.post('admin/invitations', { json: body })),
       revoke: (invitationId: string) => send(http.post(`admin/invitations/${segment(invitationId)}/revoke`)),
+    },
+    waitlist: {
+      list: (query: ListWaitlistQuery = {}) =>
+        read<Page<WaitlistRequest>>(
+          // The API refuses an empty `q`, like the members list.
+          http.get('admin/waitlist', { searchParams: { ...page(query), q: query.q || undefined } }),
+        ),
+      approve: (requestId: string) => read<WaitlistRequest>(http.post(`admin/waitlist/${segment(requestId)}/approve`)),
     },
     domains: {
       list: async () => (await read<{ items: OrgDomain[] }>(http.get('admin/domains'))).items,

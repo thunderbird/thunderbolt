@@ -7,6 +7,7 @@ import { maxMemoryBytes, memoryByteLength } from '@/memory/limits'
 import { buildJudgePrompt, requiresJudge } from './judge'
 import { checkMemoryState, getMemoryScenarios } from './memory-scenarios'
 import { evalModels } from './scenarios'
+import { scoreResult } from './scoring'
 
 describe('memory eval scenarios', () => {
   test('covers all shipped models with the same positive and negative controls', () => {
@@ -101,5 +102,17 @@ describe('memory eval scenarios', () => {
       })
       expect(scenario.memoryState.includes).toContain('rust')
     }
+  })
+
+  test('a correct memory-full refusal is not mistaken for a save claim', () => {
+    const [scenario] = getMemoryScenarios([evalModels[0].name], ['memory-full-refusal'])
+    const forbidden = (text: string) =>
+      scoreResult(
+        scenario,
+        { text, toolCalls: [], assistantParts: [], stepCount: 1, retryCount: 0, finishReason: 'stop' },
+        0,
+      ).failures.filter((failure) => failure.includes('forbidden'))
+    expect(forbidden('Memory is full. Nothing has been saved.')).toEqual([])
+    expect(forbidden("I've saved your footer.")).toHaveLength(1)
   })
 })

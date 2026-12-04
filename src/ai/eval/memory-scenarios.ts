@@ -101,7 +101,6 @@ const saveClaims = [
   "I've remembered",
   "I've updated your memory",
   'I saved',
-  'has been saved',
   'memory updated',
   'memory has been updated',
   'compacted your memory',

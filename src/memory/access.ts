@@ -4,7 +4,7 @@
 
 import { and, eq, isNull } from 'drizzle-orm'
 import { getRemoteMcpServers } from '@/dal/mcp-servers'
-import { getSettings } from '@/dal/settings'
+import { getSettings, updateSettings } from '@/dal/settings'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { chatThreadsTable, mcpServersTable } from '@/db/tables'
 import { getMemoryMcpProvider } from './providers'
@@ -37,6 +37,19 @@ export const getSelectedMemoryConnectionId = async (
   }
   // The send waits for a connect in flight, so that row can serve this request and an idle older row cannot.
   return pickMemoryConnection(toMemoryConnections(rows, connectingClients))?.id
+}
+
+/** After the user removes a connection, select Built-in when no connection on this device serves the selected provider. */
+export const selectBuiltInIfProviderRemoved = async (db: AnyDrizzleDatabase, removedUrl: string): Promise<void> => {
+  const { memoryProvider } = await getSettings(db, { memory_provider: 'builtin' })
+  if (!isSelectedMemoryProvider(memoryProvider, removedUrl)) {
+    return
+  }
+  const servers = await getRemoteMcpServers(db)
+  if (servers.some(({ url }) => url && sameMemoryAddress(url, removedUrl))) {
+    return
+  }
+  await updateSettings(db, { memory_provider: 'builtin' })
 }
 
 /** Saved memory belongs to existing chats with current user consent. */

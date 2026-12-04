@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { updateSettings } from '@/dal/settings'
+import { getSettings, updateSettings } from '@/dal/settings'
 import { createMcpServer, createMcpServerWithCredentials, getAllMcpServers, getMcpServerCredentials } from '@/dal'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
@@ -48,6 +48,7 @@ import * as openrouterAuth from '@/lib/openrouter-auth'
 import * as opener from '@tauri-apps/plugin-opener'
 import { ChatModelSetup } from '@/components/chat/chat-model-setup'
 import { memoryMcpProviders } from '@/memory/providers'
+import { memoryProviderForUrl } from '@/memory/selection'
 
 /** A 401 shaped like the real transport error `isUnauthorizedError` recognizes. */
 const unauthorized = () => Object.assign(new Error('Unauthorized'), { code: 401 })
@@ -735,15 +736,11 @@ describe('ConnectionsPage list', () => {
     expect(screen.getByText('localhost:8000/mcp')).toBeInTheDocument()
   })
 
-  it('closes the aside once its server is deleted', async () => {
+  it('closes the aside and selects Built-in memory once the selected provider is deleted', async () => {
     const id = uuidv7()
-    await createMcpServer(getDb(), {
-      id,
-      name: 'Aside Server',
-      url: 'http://localhost:8000/mcp/',
-      type: 'http',
-      enabled: 1,
-    })
+    const url = 'https://mcp.mem0.ai/mcp/'
+    await createMcpServer(getDb(), { id, name: 'Mem0', url, type: 'http', enabled: 0 })
+    await updateSettings(getDb(), { memory_provider: memoryProviderForUrl(url) })
     const onClose = mock(() => {})
 
     renderWithReactivity(<CreateConnectionPanel open mcpServerId={id} onClose={onClose} onCloseComplete={() => {}} />, {
@@ -758,6 +755,7 @@ describe('ConnectionsPage list', () => {
 
     expect(await getAllMcpServers(getDb())).toHaveLength(0)
     expect(onClose).toHaveBeenCalledTimes(1)
+    expect(await getSettings(getDb(), { memory_provider: '' })).toEqual({ memoryProvider: 'builtin' })
   })
 })
 

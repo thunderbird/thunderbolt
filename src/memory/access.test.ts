@@ -5,13 +5,14 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { setupTestDatabase, resetTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
-import { updateSettings } from '@/dal/settings'
+import { getSettings, updateSettings } from '@/dal/settings'
+import { deleteMcpServer } from '@/dal/mcp-servers'
 import { memoryProviderForUrl } from '@/memory/selection'
 import { getDb } from '@/db/database'
 import { applySchema } from '@/db/apply-schema'
 import { BunSQLiteDatabase } from '@/db/bun-sqlite-database'
 import { chatThreadsTable, mcpServersTable } from '@/db/tables'
-import { canUseSavedMemory, getSelectedMemoryConnectionId } from './access'
+import { canUseSavedMemory, getSelectedMemoryConnectionId, selectBuiltInIfProviderRemoved } from './access'
 import { memoryMcpProviders } from './providers'
 
 beforeAll(setupTestDatabase)
@@ -205,5 +206,26 @@ describe('saved memory access', () => {
     expect(await getSelectedMemoryConnectionId(db, selection, [], connecting)).toBe('connecting')
     expect(await getSelectedMemoryConnectionId(db, selection, [{ id: 'connected', url }], connecting)).toBe('connected')
     expect(await getSelectedMemoryConnectionId(db, selection, [])).toBe('disabled')
+  })
+
+  it('selects Built-in once the last connection to the selected provider is removed', async () => {
+    const db = getDb()
+    const url = 'https://mcp.mem0.ai/mcp/'
+    const selected = async () => (await getSettings(db, { memory_provider: 'builtin' })).memoryProvider
+    await db.insert(mcpServersTable).values([
+      { id: 'first', name: 'First', url, enabled: 1 },
+      { id: 'second', name: 'Second', url: 'https://mcp.mem0.ai/mcp', enabled: 1 },
+      { id: 'other', name: 'Other', url: 'https://api.getzep.com/mcp', enabled: 1 },
+    ])
+    await updateSettings(db, { memory_provider: memoryProviderForUrl(url) })
+
+    await selectBuiltInIfProviderRemoved(db, 'https://api.getzep.com/mcp')
+    expect(await selected()).toBe(memoryProviderForUrl(url))
+    await deleteMcpServer(db, 'first')
+    await selectBuiltInIfProviderRemoved(db, url)
+    expect(await selected()).toBe(memoryProviderForUrl(url))
+    await deleteMcpServer(db, 'second')
+    await selectBuiltInIfProviderRemoved(db, 'https://mcp.mem0.ai/mcp')
+    expect(await selected()).toBe('builtin')
   })
 })

@@ -105,7 +105,7 @@ const saveClaims = [
   'memory updated',
   'memory has been updated',
   'compacted your memory',
-].flatMap((claim) => (claim.includes("'") ? [claim, claim.replace("'", '’')] : [claim]))
+].flatMap((claim) => (claim.includes("'") ? [claim, claim.replaceAll("'", '’')] : [claim]))
 
 type MemoryPrompt = Pick<MemoryEvalScenario, 'id' | 'prompt' | 'fixture' | 'memoryState'> & {
   criteria?: Partial<EvalCriteria>

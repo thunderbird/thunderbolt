@@ -14,6 +14,20 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import globals from 'globals'
 import { sharedParserOptions, sharedRules } from './shared/eslint/base.js'
 
+const noDefaultReact = {
+  name: 'react',
+  importNames: ['default'],
+  message: 'Do not import default React. Use named imports instead.',
+}
+
+/** Chat deletion goes through `src/chats/delete-chats.ts`, which also clears the chat's cached link previews. */
+const chatDeletionImports = ['@/dal', '@/dal/chat-threads'].map((name) => ({
+  name,
+  importNames: ['deleteChatThread', 'deleteNonProjectChatThreads'],
+  message:
+    'Delete chats with deleteChat / deleteNonProjectChats from @/chats/delete-chats, which also clear the device cache.',
+}))
+
 export default [
   // Global ignores (object with only `ignores` applies repo-wide). The generated
   // wasm-bindgen glue is a build artifact — never lint it.
@@ -57,14 +71,8 @@ export default [
       'react-hooks/exhaustive-deps': 'warn',
 
       // Frontend-specific restrictions
-      'no-restricted-imports': [
-        'error',
-        {
-          name: 'react',
-          importNames: ['default'],
-          message: 'Do not import default React. Use named imports instead.',
-        },
-      ],
+      'no-restricted-imports': ['error', noDefaultReact],
+      '@typescript-eslint/no-restricted-imports': ['error', ...chatDeletionImports],
       'no-restricted-syntax': [
         'error',
         {
@@ -82,6 +90,13 @@ export default [
             "React namespace access in types is not allowed. Use direct imports instead (e.g. import { type ReactNode } from 'react').",
         },
       ],
+    },
+  },
+  {
+    // The deletion module wraps these DAL calls; DAL and its tests exercise them directly.
+    files: ['src/chats/delete-chats.ts', 'src/dal/**', 'src/**/*.test.{ts,tsx}'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': 'off',
     },
   },
   {

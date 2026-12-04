@@ -109,7 +109,7 @@ const clearLocalDataLocked = async (
   }
 
   if (clearDatabase) {
-    // Deletes every slot's attachment store too (see `appIndexedDbNames`).
+    // Deletes every slot's attachment store and link preview cache too (see `appIndexedDbNames`).
     try {
       await resetAppDir()
     } catch (error) {

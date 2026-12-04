@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import 'fake-indexeddb/auto'
 import { getClock } from '@/testing-library'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { ExternalLinkDialogProvider } from '@/components/chat/markdown-utils'
@@ -18,6 +19,7 @@ import type { FetchFn } from '@/lib/proxy-fetch'
 import { createRecordingClient } from '@/test-utils/http-client'
 import { HttpClientProvider } from '@/contexts/http-client-context'
 import { getDb } from '@/db/database'
+import { eq } from 'drizzle-orm'
 import { chatMessagesTable, chatThreadsTable } from '@/db/tables'
 import {
   saveProviderConnection,
@@ -28,7 +30,10 @@ import { updateSettings } from '@/dal/settings'
 import * as dal from '@/dal'
 import * as proUtils from '@/integrations/thunderbolt-pro/utils'
 import { clearCachedSession } from '@/lib/session-cache'
+import { linkPreviewDatabaseName } from '@/lib/local-data-owner'
 import { createTestProvider } from '@/test-utils/test-provider'
+import { finalUrlHeader } from '@shared/proxy-protocol'
+import { mockIntersectionObserver } from '@/test-utils/mock-intersection-observer'
 import { LinkPreviewWidget } from './widget'
 import { LinkPreview } from './display'
 import type { ReactElement } from 'react'
@@ -46,6 +51,13 @@ beforeEach(async () => {
   useSearchProviderStore.getState().clearSearchProvider()
   imageFetches.length = 0
   pageFetches.length = 0
+  imageResponse = okImage
+  pageHtml = defaultPageHtml
+  // Let a previous test's preview-cache write finish before clearing the store, or it lands afterwards.
+  for (let tick = 0; tick < 10; tick++) {
+    await new Promise((resolve) => setImmediate(resolve))
+  }
+  await platform.deleteIndexedDbDatabase(linkPreviewDatabaseName())
 })
 afterEach(() => {
   cleanup()
@@ -58,18 +70,35 @@ afterEach(() => {
   }
 })
 
+const originalCreateImageBitmap = globalThis.createImageBitmap
+let restoreIntersectionObserver = () => {}
 beforeAll(async () => {
   await setupTestDatabase()
+  // happy-dom's observer never fires; cards load their thumbnail only once on screen.
+  restoreIntersectionObserver = mockIntersectionObserver(true)
+  // happy-dom cannot decode images. The test PNG is 1×1, so the thumbnail step keeps it unchanged.
+  globalThis.createImageBitmap = (async () => ({
+    width: 1,
+    height: 1,
+    close: () => {},
+  })) as unknown as typeof createImageBitmap
 })
 
 afterAll(async () => {
+  restoreIntersectionObserver()
+  globalThis.createImageBitmap = originalCreateImageBitmap
   await teardownTestDatabase()
 })
 
 const imageFetches: string[] = []
 const pageFetches: string[] = []
+const okImage = () => new Response(previewPng, { headers: { 'content-type': 'image/png' } })
+/** What the universal fetch answers for an image. Tests override it; `beforeEach` restores the PNG. */
+let imageResponse: () => Response = okImage
 
-const pageHtml = '<!doctype html><meta property="og:title" content="Server preview" />'
+const defaultPageHtml = '<!doctype html><meta property="og:title" content="Server preview" />'
+/** The HTML the universal fetch answers for a page. Tests override it; `beforeEach` restores the default. */
+let pageHtml = defaultPageHtml
 
 /** Records universal-fetch calls. Page loads return HTML; image loads return a PNG. */
 const imageProxyFetch: FetchFn = Object.assign(
@@ -81,7 +110,7 @@ const imageProxyFetch: FetchFn = Object.assign(
       return new Response(pageHtml, { headers: { 'content-type': 'text/html' } })
     }
     imageFetches.push(url)
-    return new Response(previewPng, { headers: { 'content-type': 'image/png' } })
+    return imageResponse()
   },
   { preconnect: async () => false },
 )
@@ -145,9 +174,13 @@ const createPreviewClient = () => {
   })
   return { client, requests }
 }
+/** Fake timers drive the queries; fake-indexeddb (the thumbnail cache) settles on real `setImmediate` ticks. */
 const settleQueries = async () =>
   act(async () => {
-    await getClock().runAllAsync()
+    for (let pass = 0; pass < 10; pass++) {
+      await getClock().runAllAsync()
+      await new Promise((resolve) => setImmediate(resolve))
+    }
   })
 
 describe('LinkPreviewWidget', () => {
@@ -193,6 +226,23 @@ describe('LinkPreviewWidget', () => {
       await settleQueries()
 
       expect(requests).toEqual([])
+      expect(imageFetches).toEqual(['https://example.com/photo.jpg'])
+      expect(container.querySelector('img')?.getAttribute('src')?.startsWith('blob:')).toBe(true)
+    })
+
+    it('shows a cached thumbnail after a reload without fetching it again', async () => {
+      const sources = [makeSource({ image: 'https://example.com/photo.jpg' })]
+      const card = <LinkPreviewWidget url="https://example.com" source="1" sourceMetadata={sources} messageId="msg-1" />
+
+      renderWithProviders(card)
+      await settleQueries()
+      expect(imageFetches).toEqual(['https://example.com/photo.jpg'])
+      cleanup()
+
+      // A fresh provider has an empty query cache, as after a reload.
+      const { container } = renderWithProviders(card)
+      await settleQueries()
+
       expect(imageFetches).toEqual(['https://example.com/photo.jpg'])
       expect(container.querySelector('img')?.getAttribute('src')?.startsWith('blob:')).toBe(true)
     })
@@ -273,6 +323,54 @@ describe('LinkPreviewWidget', () => {
 
       expect(requests).toEqual([])
       expect(imageFetches).toEqual(['https://example.com/photo.jpg'])
+      expect(container.querySelector('img')?.getAttribute('src')?.startsWith('blob:')).toBe(true)
+    })
+
+    it('does not load the thumbnail until the card is on screen', async () => {
+      const restore = mockIntersectionObserver(false)
+      try {
+        const sources = [makeSource({ image: 'https://example.com/photo.jpg' })]
+        const { container } = renderWithProviders(
+          <LinkPreviewWidget url="https://example.com" source="1" sourceMetadata={sources} messageId="msg-1" />,
+        )
+        await settleQueries()
+
+        expect(imageFetches).toEqual([])
+        expect(container.querySelector('img')).toBeNull()
+      } finally {
+        restore()
+      }
+    })
+
+    it('does not ask again after reload for an image the publisher refused', async () => {
+      imageResponse = () =>
+        new Response('missing', { status: 404, headers: { [finalUrlHeader]: 'https://example.com/photo.jpg' } })
+      const sources = [makeSource({ image: 'https://example.com/photo.jpg' })]
+      const card = <LinkPreviewWidget url="https://example.com" source="1" sourceMetadata={sources} messageId="msg-1" />
+
+      renderWithProviders(card)
+      await settleQueries()
+      cleanup()
+      const { container } = renderWithProviders(card)
+      await settleQueries()
+
+      expect(imageFetches).toEqual(['https://example.com/photo.jpg'])
+      expect(container.querySelector('img')).toBeNull()
+    })
+
+    it('asks again after reload when our backend rate-limited the image', async () => {
+      imageResponse = () => new Response('Too many requests', { status: 429 })
+      const sources = [makeSource({ image: 'https://example.com/photo.jpg' })]
+      const card = <LinkPreviewWidget url="https://example.com" source="1" sourceMetadata={sources} messageId="msg-1" />
+
+      renderWithProviders(card)
+      await settleQueries()
+      cleanup()
+      imageResponse = okImage
+      const { container } = renderWithProviders(card)
+      await settleQueries()
+
+      expect(imageFetches).toEqual(['https://example.com/photo.jpg', 'https://example.com/photo.jpg'])
       expect(container.querySelector('img')?.getAttribute('src')?.startsWith('blob:')).toBe(true)
     })
 
@@ -437,6 +535,83 @@ describe('LinkPreviewWidget', () => {
         expect(pageFetches).toEqual([])
         expect(imageFetches).toEqual(['https://example.com/cover.png'])
         expect(container.querySelector('img')?.getAttribute('src')?.startsWith('blob:')).toBe(true)
+      } finally {
+        localStorage.removeItem('proxy_enabled')
+        tauri.mockRestore()
+      }
+    })
+
+    it('reuses page details for the same link in another message without fetching again', async () => {
+      await getDb().insert(chatMessagesTable).values({ id: 'msg-2', chatThreadId: 'preview-thread', role: 'assistant' })
+
+      renderWithProviders(<LinkPreviewWidget url="https://example.com/shared" messageId="msg-1" />)
+      await settleQueries()
+      cleanup()
+      const { getByText } = renderWithProviders(
+        <LinkPreviewWidget url="https://example.com/shared" messageId="msg-2" />,
+      )
+      await settleQueries()
+
+      expect(pageFetches).toEqual(['https://example.com/shared'])
+      expect(getByText('Server preview')).toBeTruthy()
+    })
+
+    it('fetches again for a message that saved an empty preview, and saves the real one', async () => {
+      const emptyPreview = { title: null, summary: null, siteName: null, previewImageUrl: null }
+      await getDb()
+        .update(chatMessagesTable)
+        .set({ cache: { 'linkPreview/https://example.com/old': emptyPreview } })
+        .where(eq(chatMessagesTable.id, 'msg-1'))
+
+      const { getByText } = renderWithProviders(<LinkPreviewWidget url="https://example.com/old" messageId="msg-1" />)
+      await settleQueries()
+
+      expect(pageFetches).toEqual(['https://example.com/old'])
+      expect(getByText('Server preview')).toBeTruthy()
+      const [message] = await getDb().select().from(chatMessagesTable).where(eq(chatMessagesTable.id, 'msg-1'))
+      expect(message.cache?.['linkPreview/https://example.com/old']).toMatchObject({ title: 'Server preview' })
+    })
+
+    it('keeps a page with no metadata out of the message, without asking again after reload', async () => {
+      pageHtml = '<!doctype html><p>No metadata here</p>'
+      const card = <LinkPreviewWidget url="https://example.com/bare" messageId="msg-1" />
+
+      renderWithProviders(card)
+      await settleQueries()
+      cleanup()
+      const { getByText } = renderWithProviders(card)
+      await settleQueries()
+
+      expect(pageFetches).toEqual(['https://example.com/bare'])
+      expect(getByText('example.com')).toBeTruthy()
+      const [message] = await getDb().select().from(chatMessagesTable).where(eq(chatMessagesTable.id, 'msg-1'))
+      expect(message.cache).toBeNull()
+    })
+
+    it('does not save an unavailable /v1/preview page in the message, and does not ask again after reload', async () => {
+      const tauri = spyOn(platform, 'isTauri').mockReturnValue(true)
+      localStorage.setItem('proxy_enabled', 'false')
+      try {
+        const requests: string[] = []
+        const client = createClient({
+          prefixUrl: 'http://backend.test',
+          fetch: async (input) => {
+            requests.push(new URL(input instanceof Request ? input.url : input).pathname.slice(1))
+            return Response.json({ error: 'Preview unavailable', code: 'PREVIEW_UNAVAILABLE' }, { status: 502 })
+          },
+        })
+        const card = <LinkPreviewWidget url="https://example.com/down" messageId="msg-1" />
+
+        renderWithProviders(card, client)
+        await settleQueries()
+        cleanup()
+        const { getByText } = renderWithProviders(card, client)
+        await settleQueries()
+
+        expect(requests).toEqual(['preview'])
+        expect(getByText('example.com')).toBeTruthy()
+        const [message] = await getDb().select().from(chatMessagesTable).where(eq(chatMessagesTable.id, 'msg-1'))
+        expect(message.cache).toBeNull()
       } finally {
         localStorage.removeItem('proxy_enabled')
         tauri.mockRestore()

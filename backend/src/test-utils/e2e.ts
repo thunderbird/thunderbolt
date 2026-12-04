@@ -57,6 +57,7 @@ export const createTestApp = async (
     proxyObservability?: import('@/proxy/observability').ObservabilityRecorder
     dnsLookup?: DnsLookup
     searchExaClient?: SearchExaClient | null
+    previewFetchTimeoutMs?: number
     /** Inject an ISOLATED PGlite DB (own connection, committed rows) for tests
      *  that bind a real `.listen()` server. Without this, the server-side
      *  getSession read runs through the shared BEGIN/ROLLBACK singleton and can
@@ -91,6 +92,7 @@ export const createTestApp = async (
     proxyObservability: options.proxyObservability,
     dnsLookup: options.dnsLookup ?? e2eDnsLookup,
     searchExaClient: options.searchExaClient,
+    previewFetchTimeoutMs: options.previewFetchTimeoutMs,
   })
 
   await auth.api.sendVerificationOTP({ body: { email, type: 'sign-in' } })

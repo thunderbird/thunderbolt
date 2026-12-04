@@ -4,7 +4,7 @@
 
 import { Trans } from '@lingui/react/macro'
 import { Ban, Check, LockOpen, SquarePen, Trash2, X } from 'lucide-react'
-import type { AdminMember, Invitation, LinkReview } from '@shared/admin-api'
+import type { AdminMember, Invitation, LinkReview, WaitlistRequest } from '@shared/admin-api'
 import type { ItemAction } from '../../components/item-actions'
 import type { ResourcePageState } from '../../components/use-resource-page-state'
 import { invitationEditId } from './invitation-rules'
@@ -84,3 +84,9 @@ export const linkReviewActions = (
     ? [{ id: 'reject', label: <Trans>Reject</Trans>, icon: X, onSelect: () => onDecide('reject') }]
     : []),
 ]
+
+/** What an admin can do to a waitlist request: approve it. The list only holds pending ones. */
+export const waitlistActions = (
+  request: WaitlistRequest,
+  { onApprove }: { onApprove: (request: WaitlistRequest) => void },
+): ItemAction[] => [{ id: 'approve', label: <Trans>Approve</Trans>, icon: Check, onSelect: () => onApprove(request) }]

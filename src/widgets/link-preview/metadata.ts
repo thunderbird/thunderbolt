@@ -6,6 +6,7 @@ import { isPublicWebUrl, publicWebMediaUrl } from '@/integrations/standalone-sea
 import { finalUrlHeader } from '@shared/proxy-protocol'
 import { extractLinkPreviewMetadata, type LinkPreviewMetadata } from '@shared/link-preview-metadata'
 import { previewDeadline } from './preview-deadline'
+import { PreviewUnavailableError } from './preview-unavailable'
 import { readBodyChunk } from './read-body'
 
 const maxHtmlBytes = 2 * 1024 * 1024
@@ -30,7 +31,7 @@ const readPreviewHtml = async (body: ReadableStream<Uint8Array>, signal: AbortSi
       size += value.byteLength
       if (size > maxHtmlBytes) {
         void reader.cancel().catch(() => {})
-        throw new Error('Preview unavailable')
+        throw new PreviewUnavailableError()
       }
       chunks.push(value)
     }
@@ -38,7 +39,7 @@ const readPreviewHtml = async (body: ReadableStream<Uint8Array>, signal: AbortSi
     reader.releaseLock()
   }
   if (size === 0) {
-    throw new Error('Preview unavailable')
+    throw new PreviewUnavailableError()
   }
   const bytes = new Uint8Array(size)
   let offset = 0
@@ -82,27 +83,27 @@ export const loadPreviewMetadata = async (
   const signal = previewDeadline(undefined, timeoutMs)
   const load = async (current: string, hopsLeft: number): Promise<LinkPreviewMetadata> => {
     if (!isPublicWebUrl(current)) {
-      throw new Error('Preview unavailable')
+      throw new PreviewUnavailableError()
     }
     const response = await fetchImpl(current, { headers, signal })
     if (response.status >= 300 && response.status < 400) {
       const next = redirectTarget(current, response.headers.get('location'))
       await response.body?.cancel()
       if (!next || hopsLeft === 0) {
-        throw new Error('Preview unavailable')
+        throw new PreviewUnavailableError()
       }
       return load(next, hopsLeft - 1)
     }
     if (!response.ok) {
       await response.body?.cancel()
-      throw new Error('Preview unavailable')
+      throw new PreviewUnavailableError()
     }
     if (Number(response.headers.get('content-length')) > maxHtmlBytes) {
       await response.body?.cancel()
-      throw new Error('Preview unavailable')
+      throw new PreviewUnavailableError()
     }
     if (!response.body) {
-      throw new Error('Preview unavailable')
+      throw new PreviewUnavailableError()
     }
     const html = await readPreviewHtml(response.body, signal)
     const baseUrl = previewBaseUrl(response, current)

@@ -24,7 +24,7 @@ import { getOAuthState, setOAuthState } from './oauth-state'
 import { isRecoveryPhrasePending, markRecoveryPhrasePending } from './recovery-phrase-pending'
 import {
   attachmentDatabaseName,
-  previewImageDatabaseName,
+  linkPreviewDatabaseName,
   bindLocalData,
   deferOnboardedMark,
   forgetLocalDataSlots,
@@ -137,7 +137,7 @@ describe('local data owner', () => {
     expect(filename).toBe(platform.powerSyncDbFilename)
     // The default slot keeps the attachment store from before slots.
     expect(attachmentDatabaseName()).toBe('thunderbolt-files')
-    expect(previewImageDatabaseName()).toBe('thunderbolt-preview-images')
+    expect(linkPreviewDatabaseName()).toBe('thunderbolt-link-previews')
     expect(bindLocalData('user-a')).toBe(true)
     expect(isLocalDataOwnedBy('user-a')).toBe(true)
     expect(isLocalDataOwnedBy('user-b')).toBe(false)
@@ -218,7 +218,7 @@ describe('local data owner', () => {
     bindLocalData('user-a')
     markRecoveryPhrasePending()
     const attachmentsOfA = attachmentDatabaseName()
-    const thumbnailsOfA = previewImageDatabaseName()
+    const thumbnailsOfA = linkPreviewDatabaseName()
     setCachedImageSupport(modelOfA, 'supported')
     setOAuthState({ state: 'state-of-a', provider: 'google', verifier: 'verifier-of-a' })
     setActiveLocale('de')
@@ -228,7 +228,7 @@ describe('local data owner', () => {
     await switchTo('user-b')
     expect(isRecoveryPhrasePending()).toBe(false)
     expect(attachmentDatabaseName()).not.toBe(attachmentsOfA)
-    expect(previewImageDatabaseName()).not.toBe(thumbnailsOfA)
+    expect(linkPreviewDatabaseName()).not.toBe(thumbnailsOfA)
     expect(getCachedImageSupport(modelOfA)).toBeUndefined()
     expect(getOAuthState().verifier).toBeNull()
     expect(localStorage.getItem('thunderbolt_locale')).toBeNull()
@@ -238,7 +238,7 @@ describe('local data owner', () => {
     await switchTo('user-a')
     expect(isRecoveryPhrasePending()).toBe(true)
     expect(attachmentDatabaseName()).toBe(attachmentsOfA)
-    expect(previewImageDatabaseName()).toBe(thumbnailsOfA)
+    expect(linkPreviewDatabaseName()).toBe(thumbnailsOfA)
   })
 
   describe('a new slot no one can prove they own', () => {
@@ -551,7 +551,7 @@ describe('local data owner', () => {
       // Its attachment store and thumbnail cache too.
       const slot = filename.replace('thunderbolt-sync-', '').slice(0, -3)
       expect(deleted).toHaveBeenCalledWith(`thunderbolt-files-${slot}`)
-      expect(deleted).toHaveBeenCalledWith(`thunderbolt-preview-images-${slot}`)
+      expect(deleted).toHaveBeenCalledWith(`thunderbolt-link-previews-${slot}`)
       expect(anonymousSlotRecorded()).toBe(false)
     })
 

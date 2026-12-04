@@ -85,7 +85,7 @@ describe('GET /v1/preview — e2e', () => {
     expect(data.siteName).toBeNull()
   })
 
-  it('does not cache the empty-fallback when upstream returns a non-OK status', async () => {
+  it('returns an uncached 502 with the unavailable code when upstream returns a non-OK status', async () => {
     const upstream = createTestUpstream('preview.test', () => new Response('bad gateway', { status: 502 }))
     handle = await createTestApp({ fetchFn: createUpstreamRouter({ 'preview.test': upstream }) })
 
@@ -96,11 +96,11 @@ describe('GET /v1/preview — e2e', () => {
         body: JSON.stringify({ url: 'https://preview.test/down' }),
       }),
     )
-    expect(res.status).toBe(200)
+    // A 502, not an empty preview, so the app never saves the outage as the page's preview.
+    expect(res.status).toBe(502)
     // Transient upstream failures must not stick in the per-user cache for 10 minutes.
     expect(res.headers.get('cache-control')).not.toBe('private, max-age=600')
-    const data = (await res.json()) as Record<string, string | null>
-    expect(data.title).toBeNull()
+    expect(await res.json()).toEqual({ error: 'Preview unavailable', code: 'PREVIEW_UNAVAILABLE' })
   })
 
   it('rejects targets that resolve to a private address with 400', async () => {
@@ -234,11 +234,9 @@ describe('GET /v1/preview — e2e', () => {
         body: JSON.stringify({ url: 'https://private.test/latest/meta-data/' }),
       }),
     )
-    // Blocked safe-fetch surfaces as the empty fallback, never cached.
-    expect(res.status).toBe(200)
+    // Blocked safe-fetch surfaces as an unavailable page, never cached.
+    expect(res.status).toBe(502)
     expect(res.headers.get('cache-control')).not.toBe('private, max-age=600')
-    const data = (await res.json()) as Record<string, string | null>
-    expect(data.title).toBeNull()
-    expect(data.previewImageUrl).toBeNull()
+    expect(await res.json()).toEqual({ error: 'Preview unavailable', code: 'PREVIEW_UNAVAILABLE' })
   })
 })

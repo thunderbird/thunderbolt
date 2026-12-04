@@ -311,13 +311,25 @@ desktop and mobile when it does not. The card shows those bytes from a `blob:` U
 policy never has to allow the publisher. A browser with no cloud session keeps the publisher URL, which an
 image tag can load.
 
-Both requests count against the per-user `pro` rate limit, so neither repeats on a reload. The metadata is
-saved in the message cache, and the thumbnail in a device-local IndexedDB store keyed by image URL
-(`link-preview/image-cache.ts`, one database per account slot, newest 500 kept). The image is shrunk to
-192px on its short side before it is stored (`thumbnail.ts`); one that already fits, such as a small GIF,
-is kept as it is. The thumbnail is not written to the message cache, because that column syncs. The
-browser's HTTP cache cannot do this job: every proxied request shares the `/v1/proxy` URL, and native HTTP
-bypasses the webview's cache.
+Both requests count against the per-user `pro` rate limit, so the card avoids repeating them:
+
+- **Device cache.** `link-preview/preview-cache.ts` keeps thumbnails by image URL and page details by page
+  URL in IndexedDB, one database per account slot, newest 500 of each. `cached-preview.ts` checks it before
+  any request, so a reload, a reopened chat, or the same link in another message costs nothing. Page details
+  also go in the message cache, which syncs; the per-URL store is what spares the second message. Thumbnails
+  stay out of the message cache because that column syncs, and are shrunk to 192px on the short side first
+  (`thumbnail.ts`); one that already fits, such as a small GIF, is kept as it is.
+- **Remembered failures.** A page or image the publisher could not supply is remembered for 12 hours, then
+  tried again. Only the publisher's failures count (`PreviewUnavailableError` in `preview-unavailable.ts`): a
+  non-OK response the proxy relayed (it carries `X-Proxy-Final-Url`), a body that is too large, empty, or not
+  an image, a refused redirect, or `POST /v1/preview` answering 502 with `code: 'PREVIEW_UNAVAILABLE'`. Our
+  backend's own errors (a 429, an expired session, an outage), network errors and timeouts are not
+  remembered, so the next view asks again.
+- **On screen only.** A card requests its thumbnail once it is on or near screen (`useOnScreen`), so a long
+  chat opened on a new device loads only the images it shows.
+
+The browser's HTTP cache cannot do this job: every proxied request shares the `/v1/proxy` URL, and native
+HTTP bypasses the webview's cache.
 
 **`map`** takes a GeoJSON `FeatureCollection` as a JSON string, refined in `schema.ts` through
 `parseFeatureCollection` so a malformed collection fails validation instead of rendering an empty map. Points,
@@ -658,7 +670,10 @@ With Use Cloud Proxy off on desktop and mobile, the card calls `POST /v1/preview
 `src/integrations/thunderbolt-pro/api.ts`, with the client from `useHttpClient()`), as the content tool
 does. `backend/src/api/preview.ts` validates the target with `validateSafeUrl`, fetches through
 `createSafeFetch` (DNS-checked, blocking SSRF against internal addresses), and extracts the metadata. It is
-a **POST**, not a GET, so target URLs never appear in access logs.
+a **POST**, not a GET, so target URLs never appear in access logs. When the page cannot be read (an upstream
+error, a timeout, a blocked address, a body over the size limit) it answers **502** with
+`{ error, code: 'PREVIEW_UNAVAILABLE' }` rather than an empty preview, so the message cache never saves a
+brief outage as the page's preview.
 
 Never use bare `fetch` or `ky` from a widget (see the `HttpClient` rule in `CLAUDE.md`).
 

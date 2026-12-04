@@ -7,7 +7,7 @@ import { createAuthMacro } from '@/auth/elysia-plugin'
 import { safeErrorHandler } from '@/middleware/error-handling'
 import { acceptLanguageFor } from '@shared/i18n/accept-language'
 import { createSafeFetch, validateSafeUrl, type DnsLookup } from '@/utils/url-validation'
-import { extractLinkPreviewMetadata } from '@shared/link-preview-metadata'
+import { extractLinkPreviewMetadata, previewUnavailableCode } from '@shared/link-preview-metadata'
 import { Elysia, t, type AnyElysia } from 'elysia'
 
 export type PreviewDto = {
@@ -22,7 +22,16 @@ const fetchTimeoutMs = 10_000
 const userAgent =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 
-const emptyPreview: PreviewDto = { previewImageUrl: null, summary: null, title: null, siteName: null }
+type PreviewUnavailable = { error: string; code: typeof previewUnavailableCode }
+
+/**
+ * The page could not be read. A 502 rather than an empty preview, so the app does not save a
+ * publisher's brief outage as the page's preview for good. Never cached here.
+ */
+const previewUnavailable = (set: { status?: number | string }): PreviewUnavailable => {
+  set.status = 502
+  return { error: 'Preview unavailable', code: previewUnavailableCode }
+}
 
 /** Read up to `maxBytes` from a body stream, returning null if the cap is exceeded.
  *  Avoids buffering an entire response when Content-Length is missing or lying. */
@@ -77,7 +86,7 @@ export const createPreviewRoutes = (options: CreatePreviewRoutesOptions) => {
       // POST so target URLs do not appear in access logs.
       return g.post(
         '/preview',
-        async ({ body, request, set }): Promise<PreviewDto | { error: string }> => {
+        async ({ body, request, set }): Promise<PreviewDto | PreviewUnavailable | { error: string }> => {
           const targetUrl = body.url
           const validation = validateSafeUrl(targetUrl)
           if (!validation.valid) {
@@ -99,19 +108,19 @@ export const createPreviewRoutes = (options: CreatePreviewRoutesOptions) => {
             })
 
             if (!response.ok) {
-              return emptyPreview
+              return previewUnavailable(set)
             }
             const contentLength = response.headers.get('content-length')
             const parsed = contentLength ? parseInt(contentLength, 10) : null
             if (parsed !== null && Number.isFinite(parsed) && parsed > maxHtmlBytes) {
-              return emptyPreview
+              return previewUnavailable(set)
             }
             if (!response.body) {
-              return emptyPreview
+              return previewUnavailable(set)
             }
             const buffer = await readCappedBody(response.body, maxHtmlBytes)
             if (!buffer) {
-              return emptyPreview
+              return previewUnavailable(set)
             }
             const html = new TextDecoder().decode(buffer)
             // Cache successful OG metadata per-user for 10 minutes. Safe here (unlike
@@ -119,12 +128,12 @@ export const createPreviewRoutes = (options: CreatePreviewRoutesOptions) => {
             // raw upstream body — and the key space is bounded by the request body
             // plus the caller's app language (no `?token=` style explosion).
             // `private` keeps shared/CDN caches out.
-            // Only set on the success path so transient upstream failures (empty
-            // fallback) aren't sticky for 10 minutes.
+            // Only set on the success path so transient upstream failures (502)
+            // aren't sticky for 10 minutes.
             set.headers['Cache-Control'] = 'private, max-age=600'
             return extractLinkPreviewMetadata(html, targetUrl)
           } catch {
-            return emptyPreview
+            return previewUnavailable(set)
           } finally {
             clearTimeout(timeoutId)
           }

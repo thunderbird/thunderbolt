@@ -22,8 +22,12 @@ import { isTauri } from '@/lib/platform'
 import { computeEffectiveProxyEnabled } from '@/lib/proxy-fetch'
 import { useFetch } from '@/lib/proxy-fetch-context'
 import { useSearchProviderStore } from '@/stores/search-provider-store'
-import { useEffect, useState } from 'react'
-import { loadCachedPreviewImage } from './cached-image'
+import { useOnScreen } from '@/hooks/use-on-screen'
+import { useEffect, useRef, useState } from 'react'
+import { loadCachedPreview } from './cached-preview'
+import { loadDevicePreviewImage } from './device-image'
+import { publisherFetch, withPreviewEndpointErrors } from './preview-unavailable'
+import { previewThumbnail } from './thumbnail'
 import type { LinkPreviewData } from '@/integrations/thunderbolt-pro/schemas'
 import type { SourceMetadata } from '@/types/source'
 import { LinkPreview } from './display'
@@ -103,27 +107,31 @@ const usePreviewFetchMode = (): PreviewFetchMode => {
  * provider found the link, and it does not wait on Pro or the integrations setting. Those checks
  * gate the page fetch, which opens a URL on the user's behalf. The thumbnail is an address the
  * card already has. The card shows the bytes from a blob URL, so the webview never has to
- * allow the publisher. The thumbnail is cached on this device (`cached-image.ts`), so a reload or a
- * reopened chat makes no request. A browser with no cloud session cannot read those bytes across
+ * allow the publisher. The thumbnail is cached on this device (`cached-preview.ts`), so a reload or a
+ * reopened chat makes no request, and a failed image is not asked for again for 12 hours. Nothing is
+ * requested until the card is on or near screen (`onScreen`), so a long chat loads only what is seen. A browser with no cloud session cannot read those bytes across
  * origins, so it keeps the publisher URL, which an image tag can load. A missing or unsafe URL, and a
  * failed fetch, leave the placeholder. The object URL is revoked when the bytes change or the card unmounts.
  */
-const useProxiedPreviewImage = (remoteUrl: string | null): string | null => {
+const useProxiedPreviewImage = (remoteUrl: string | null, onScreen: boolean): string | null => {
   const fetchImage = useFetch()
+  const proxyHop = useProxyHop()
   const localProviders = useLocalProviders()
   const authenticated = useServerAuthentication()
   const safeUrl = publicWebMediaUrl(remoteUrl)
   const directPublisher = !isTauri() && (localProviders || !authenticated)
   const { data: blob } = useQuery({
     queryKey: ['link-preview-image', safeUrl],
-    enabled: safeUrl !== null && !directPublisher,
+    enabled: safeUrl !== null && !directPublisher && onScreen,
     retry: false,
     staleTime: Infinity,
     queryFn: ({ signal }) => {
       if (!safeUrl) {
         throw new Error('Missing preview image URL')
       }
-      return loadCachedPreviewImage(safeUrl, fetchImage, signal)
+      const download = async () =>
+        previewThumbnail(await loadDevicePreviewImage(safeUrl, publisherFetch(fetchImage, proxyHop), signal))
+      return loadCachedPreview('images', safeUrl, download, signal)
     },
   })
   const [src, setSrc] = useState<string | null>(null)
@@ -145,14 +153,18 @@ const useProxiedPreviewImage = (remoteUrl: string | null): string | null => {
 /** Renders collected metadata while preserving the source's passive-image policy. */
 const InstantLinkPreview = ({ sourceData }: { sourceData: SourceMetadata }) => {
   const privateSources = usePrivateSources([sourceData])
-  const image = useProxiedPreviewImage(privateSources ? null : (sourceData.image ?? null))
+  const ref = useRef<HTMLDivElement>(null)
+  const onScreen = useOnScreen(ref)
+  const image = useProxiedPreviewImage(privateSources ? null : (sourceData.image ?? null), onScreen)
   return (
-    <LinkPreview
-      title={sourceData.title || getHostname(sourceData.url)}
-      description={sourceData.description ?? null}
-      url={sourceData.url}
-      image={image}
-    />
+    <div ref={ref}>
+      <LinkPreview
+        title={sourceData.title || getHostname(sourceData.url)}
+        description={sourceData.description ?? null}
+        url={sourceData.url}
+        image={image}
+      />
+    </div>
   )
 }
 
@@ -203,36 +215,23 @@ const ProviderLinkPreview = ({ url, messageId }: Pick<LinkPreviewWidgetProps, 'u
       <FetchLinkPreview
         url={url}
         messageId={messageId}
-        fetchPreviewFn={(params) => fetchLinkPreview(params, httpClient)}
+        fetchPreviewFn={withPreviewEndpointErrors((params) => fetchLinkPreview(params, httpClient))}
       />
     )
   }
   return <FetchLinkPreview url={url} messageId={messageId} />
 }
 
-/** Fallback component that fetches link preview data via the message cache */
-const FetchLinkPreview = ({
-  url,
-  messageId,
-  fetchPreviewFn,
-}: {
+type FetchedPreviewBodyProps = {
   url: string
-  messageId: string
-  fetchPreviewFn?: (params: { url: string }) => Promise<LinkPreviewData>
-}) => {
-  const fetchPage = useFetch()
-  const { data, isLoading, error } = useMessageCache<LinkPreviewData>({
-    messageId,
-    cacheKey: ['linkPreview', url],
-    fetchFn: () => {
-      if (fetchPreviewFn) {
-        return fetchPreviewFn({ url })
-      }
-      return loadPreviewMetadata(url, fetchPage, acceptLanguageFor(getActiveLocale()))
-    },
-  })
-  const image = useProxiedPreviewImage(data?.previewImageUrl ?? null)
+  data: LinkPreviewData | undefined
+  isLoading: boolean
+  error: Error | null
+  image: string | null
+}
 
+/** The skeleton, the hostname fallback, or the fetched card. */
+const FetchedPreviewBody = ({ url, data, isLoading, error, image }: FetchedPreviewBodyProps) => {
   if (isLoading) {
     return <LinkPreviewSkeleton />
   }
@@ -252,4 +251,42 @@ const FetchLinkPreview = ({
   const displayTitle = data.title || data.siteName || getHostname(url)
 
   return <LinkPreview title={displayTitle} description={data.summary} url={url} image={image} />
+}
+
+/**
+ * Fetches link preview data via the message cache, which syncs. On a miss there, the device's own
+ * cache (`cached-preview.ts`) is checked by URL, so the same link in another message makes no request,
+ * and a page that failed in the last 12 hours is not asked for again.
+ */
+const FetchLinkPreview = ({
+  url,
+  messageId,
+  fetchPreviewFn,
+}: {
+  url: string
+  messageId: string
+  fetchPreviewFn?: (params: { url: string }) => Promise<LinkPreviewData>
+}) => {
+  const fetchPage = useFetch()
+  const proxyHop = useProxyHop()
+  const ref = useRef<HTMLDivElement>(null)
+  const onScreen = useOnScreen(ref)
+  const { data, isLoading, error } = useMessageCache<LinkPreviewData>({
+    messageId,
+    cacheKey: ['linkPreview', url],
+    fetchFn: () =>
+      loadCachedPreview('pages', url, () => {
+        if (fetchPreviewFn) {
+          return fetchPreviewFn({ url })
+        }
+        return loadPreviewMetadata(url, publisherFetch(fetchPage, proxyHop), acceptLanguageFor(getActiveLocale()))
+      }),
+  })
+  const image = useProxiedPreviewImage(data?.previewImageUrl ?? null, onScreen)
+
+  return (
+    <div ref={ref}>
+      <FetchedPreviewBody url={url} data={data} isLoading={isLoading} error={error} image={image} />
+    </div>
+  )
 }

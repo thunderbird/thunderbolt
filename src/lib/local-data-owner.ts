@@ -8,7 +8,7 @@
  * "Leave data on device" keeps an account's database, including local-only
  * secrets (MCP, integration, model and agent credentials) and its unsent
  * PowerSync queue. So each account that signs in on the device gets its own
- * slot (a database file, an attachment store and a preview thumbnail cache), and the app opens only the
+ * slot (a database file, an attachment store and a link preview cache), and the app opens only the
  * signed-in account's slot. The ownership record in localStorage names each
  * slot's owner and the device's active slot. When a session for another account
  * appears, by any sign-in path, the app switches: it stops rendering, removes
@@ -153,15 +153,15 @@ const slotAttachmentDatabase = (slot: string): string =>
 /** The open slot's attachment database (see `file-blob-storage.ts`). */
 export const attachmentDatabaseName = (): string => slotAttachmentDatabase(openedSlot ?? defaultSlot)
 
-/** The IndexedDB database holding a slot's cached link preview thumbnails. */
-const slotPreviewImageDatabase = (slot: string): string =>
-  slot === defaultSlot ? 'thunderbolt-preview-images' : `thunderbolt-preview-images-${slot}`
+/** The IndexedDB database holding a slot's cached link previews: thumbnails, page details, and recent failures. */
+const slotLinkPreviewDatabase = (slot: string): string =>
+  slot === defaultSlot ? 'thunderbolt-link-previews' : `thunderbolt-link-previews-${slot}`
 
-/** The open slot's link preview thumbnail cache (see `widgets/link-preview/image-cache.ts`). */
-export const previewImageDatabaseName = (): string => slotPreviewImageDatabase(openedSlot ?? defaultSlot)
+/** The open slot's link preview cache (see `widgets/link-preview/preview-cache.ts`). */
+export const linkPreviewDatabaseName = (): string => slotLinkPreviewDatabase(openedSlot ?? defaultSlot)
 
 /** Every IndexedDB store a slot keeps beside its database. */
-const slotSideDatabases = (slot: string): string[] => [slotAttachmentDatabase(slot), slotPreviewImageDatabase(slot)]
+const slotSideDatabases = (slot: string): string[] => [slotAttachmentDatabase(slot), slotLinkPreviewDatabase(slot)]
 
 /** A slot id other than the default one, as `crypto.randomUUID` makes them. */
 const slotIdPattern = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/
@@ -177,7 +177,7 @@ const hasDefaultDatabase = async (): Promise<boolean> =>
 
 /**
  * Every IndexedDB database name an account's data may live in: each recorded slot's database,
- * attachment store and preview thumbnail cache, the default ones, the empty database earlier builds' in-memory fallback
+ * attachment store and link preview cache, the default ones, the empty database earlier builds' in-memory fallback
  * created, and any app-named database the browser lists (a slot the ownership record no longer names).
  */
 export const appIndexedDbNames = async (): Promise<string[]> => {

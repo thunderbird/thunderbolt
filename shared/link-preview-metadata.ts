@@ -10,6 +10,13 @@ export type LinkPreviewMetadata = {
   siteName: string | null
 }
 
+/**
+ * The `code` `POST /v1/preview` returns with a 502 when the page itself could not be read: the publisher
+ * failed, refused, timed out, or sent more than the size limit. The app remembers that for a while
+ * instead of saving an empty preview for good.
+ */
+export const previewUnavailableCode = 'PREVIEW_UNAVAILABLE'
+
 const decodeHtmlEntities = (text: string): string =>
   text
     .replace(/&#x([0-9A-Fa-f]+);/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))

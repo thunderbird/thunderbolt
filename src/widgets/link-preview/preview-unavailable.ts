@@ -1,0 +1,71 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+import { HttpError } from '@/lib/http'
+import { finalUrlHeader } from '@shared/proxy-protocol'
+import { previewUnavailableCode } from '@shared/link-preview-metadata'
+
+/**
+ * The publisher's page or image could not be used: it answered with an error, refused a redirect,
+ * or sent something too large or not an image. The preview cache remembers this for a while, so the
+ * card does not ask again on every reload.
+ *
+ * Anything else that fails (our backend's own errors such as a 429, a network error, a timeout) is a
+ * plain `Error` and is not remembered.
+ */
+export class PreviewUnavailableError extends Error {
+  constructor(message = 'Preview unavailable') {
+    super(message)
+    this.name = 'PreviewUnavailableError'
+  }
+}
+
+type PreviewFetch = (url: string, init?: RequestInit) => Promise<Response>
+
+/**
+ * Keep the preview loaders from blaming the publisher for our backend's own errors.
+ * The universal proxy stamps `X-Proxy-Final-Url` on every response it relays, so a failed response
+ * without it came from our backend (a rate limit, an expired session, an outage) and is thrown as a
+ * plain error. Native HTTP talks to the publisher directly, so every response is the publisher's.
+ *
+ * @param fetchImpl - The session's universal fetch.
+ * @param viaProxy - Whether this session sends public URLs through the universal proxy.
+ */
+export const publisherFetch =
+  (fetchImpl: PreviewFetch, viaProxy: boolean): PreviewFetch =>
+  async (url, init) => {
+    const response = await fetchImpl(url, init)
+    if (viaProxy && !response.ok && !response.headers.has(finalUrlHeader)) {
+      await response.body?.cancel()
+      throw new Error(`Preview request failed with status ${response.status}`)
+    }
+    return response
+  }
+
+/** Whether `error` is `POST /v1/preview` reporting that the page itself could not be read. */
+const isPreviewEndpointUnavailable = async (error: unknown): Promise<boolean> => {
+  const httpError = error instanceof Error && error.cause instanceof HttpError ? error.cause : error
+  if (!(httpError instanceof HttpError) || httpError.response.status !== 502) {
+    return false
+  }
+  const body = (await httpError.response.json().catch(() => ({}))) as { code?: string }
+  return body.code === previewUnavailableCode
+}
+
+/**
+ * Wrap a `POST /v1/preview` call so its "page unavailable" answer becomes a `PreviewUnavailableError`.
+ * A 502 without that code is a gateway or backend failure, and stays a plain error.
+ */
+export const withPreviewEndpointErrors =
+  <T>(load: (params: { url: string }) => Promise<T>) =>
+  async (params: { url: string }): Promise<T> => {
+    try {
+      return await load(params)
+    } catch (error) {
+      if (await isPreviewEndpointUnavailable(error)) {
+        throw new PreviewUnavailableError()
+      }
+      throw error
+    }
+  }

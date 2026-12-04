@@ -6,6 +6,7 @@ import { publicWebMediaUrl } from '@/integrations/standalone-search/url-policy'
 import { nativeFetch } from '@/lib/native-fetch'
 import { rasterType } from '@/office/raster-type'
 import { previewDeadline } from './preview-deadline'
+import { PreviewUnavailableError } from './preview-unavailable'
 import { readBodyChunk } from './read-body'
 
 const maxImageBytes = 2 * 1024 * 1024
@@ -44,7 +45,7 @@ const readPreviewBytes = async (
       size += value.byteLength
       if (size > maxImageBytes) {
         void reader.cancel().catch(() => {})
-        throw new Error('Preview image unavailable')
+        throw new PreviewUnavailableError('Preview image unavailable')
       }
       chunks.push(value)
     }
@@ -52,7 +53,7 @@ const readPreviewBytes = async (
     reader.releaseLock()
   }
   if (size === 0) {
-    throw new Error('Preview image unavailable')
+    throw new PreviewUnavailableError('Preview image unavailable')
   }
   const bytes = new Uint8Array(size)
   let offset = 0
@@ -92,28 +93,28 @@ export const loadDevicePreviewImage = async (
       const next = location && URL.canParse(location, current) ? new URL(location, current).href : null
       const safe = publicWebMediaUrl(next)
       if (!safe || safe === current) {
-        throw new Error('Preview image unavailable')
+        throw new PreviewUnavailableError('Preview image unavailable')
       }
       current = safe
       continue
     }
     if (!response.ok) {
       await response.body?.cancel()
-      throw new Error('Preview image unavailable')
+      throw new PreviewUnavailableError('Preview image unavailable')
     }
     if (Number(response.headers.get('content-length')) > maxImageBytes) {
       await response.body?.cancel()
-      throw new Error('Preview image unavailable')
+      throw new PreviewUnavailableError('Preview image unavailable')
     }
     if (!response.body) {
-      throw new Error('Preview image unavailable')
+      throw new PreviewUnavailableError('Preview image unavailable')
     }
     const bytes = await readPreviewBytes(response.body, deadline)
     const type = imageType(bytes)
     if (!type) {
-      throw new Error('Preview image unavailable')
+      throw new PreviewUnavailableError('Preview image unavailable')
     }
     return new Blob([bytes], { type })
   }
-  throw new Error('Preview image unavailable')
+  throw new PreviewUnavailableError('Preview image unavailable')
 }

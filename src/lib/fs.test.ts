@@ -136,7 +136,7 @@ describe('resetAppDir', () => {
     expect(deleted.sort()).toEqual([
       ':memory:',
       'thunderbolt-files',
-      'thunderbolt-preview-images',
+      'thunderbolt-link-previews',
       'thunderbolt-sync.db',
     ])
   })
@@ -239,11 +239,11 @@ describe('resetAppDir', () => {
         ':memory:',
         `thunderbolt-sync-${orphan}.db`,
         `thunderbolt-files-${orphan}`,
-        `thunderbolt-preview-images-${orphan}`,
+        `thunderbolt-link-previews-${orphan}`,
         'thunderbolt-keys',
         'thunderbolt-sync-evil.db',
         'thunderbolt-files-evil',
-        'thunderbolt-preview-images-evil',
+        'thunderbolt-link-previews-evil',
       ])
       install(null, idb)
 
@@ -254,13 +254,13 @@ describe('resetAppDir', () => {
           ':memory:',
           'thunderbolt-sync.db',
           'thunderbolt-files',
-          'thunderbolt-preview-images',
+          'thunderbolt-link-previews',
           `thunderbolt-sync-${slotA}.db`,
           `thunderbolt-files-${slotA}`,
-          `thunderbolt-preview-images-${slotA}`,
+          `thunderbolt-link-previews-${slotA}`,
           `thunderbolt-sync-${orphan}.db`,
           `thunderbolt-files-${orphan}`,
-          `thunderbolt-preview-images-${orphan}`,
+          `thunderbolt-link-previews-${orphan}`,
         ].sort(),
       )
       expectOnlyAnEmptySlot()

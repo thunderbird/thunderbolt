@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { PreviewUnavailableError } from './preview-unavailable'
+
 /** The card shows a 96px square; twice that keeps it sharp on high-density screens. */
 const thumbnailEdge = 192
 
@@ -26,10 +28,15 @@ export const coverSize = (
  * An image that already fits is returned unchanged, so a small GIF keeps its animation.
  * The smaller copy is WebP, or PNG where the webview cannot encode WebP (WebKit); both keep transparency.
  *
+ * Bytes that carry an image signature but do not decode are the publisher's, so they are reported as
+ * unavailable and remembered like any other bad image.
+ *
  * @param blob - A PNG, JPEG, GIF, or WebP the preview loader has already checked.
  */
 export const previewThumbnail = async (blob: Blob): Promise<Blob> => {
-  const bitmap = await createImageBitmap(blob)
+  const bitmap = await createImageBitmap(blob).catch(() => {
+    throw new PreviewUnavailableError('Preview image unavailable')
+  })
   try {
     const size = coverSize(bitmap.width, bitmap.height)
     if (!size) {

@@ -16,6 +16,8 @@ describe('adminQueryKeys', () => {
     expect(
       startsWith(adminQueryKeys.linkReviews.list({ status: 'pending', limit: 100 }), adminQueryKeys.linkReviews.all),
     ).toBe(true)
+    expect(startsWith(adminQueryKeys.waitlist.list({ q: 'ada' }), adminQueryKeys.waitlist.all)).toBe(true)
+    expect(startsWith(adminQueryKeys.waitlist.all, adminQueryKeys.all)).toBe(true)
     expect(startsWith(adminQueryKeys.members.detail('u1'), adminQueryKeys.all)).toBe(true)
   })
 

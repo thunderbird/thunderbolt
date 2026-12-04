@@ -28,6 +28,19 @@ describe('getAdminErrorMessage', () => {
     }
   })
 
+  it('explains a waitlist request that no longer exists', () => {
+    expect(getAdminErrorMessage(new AdminApiError(404, 'WAITLIST_REQUEST_NOT_FOUND', {}))).toBe(
+      adminErrorMessages.WAITLIST_REQUEST_NOT_FOUND,
+    )
+    expect(adminErrorMessages.WAITLIST_REQUEST_NOT_FOUND).not.toBe(getAdminErrorMessage(new Error('boom')))
+  })
+
+  it('says an approved request got no email, and that they can still sign in', () => {
+    expect(getAdminErrorMessage(new AdminApiError(502, 'WAITLIST_APPROVAL_EMAIL_FAILED', {}))).toBe(
+      adminErrorMessages.WAITLIST_APPROVAL_EMAIL_FAILED,
+    )
+  })
+
   it('falls back for an unknown code or error', () => {
     const generic = getAdminErrorMessage(new Error('boom'))
     expect(getAdminErrorMessage(new AdminApiError(500, 'SOMETHING_NEW', {}))).toBe(generic)

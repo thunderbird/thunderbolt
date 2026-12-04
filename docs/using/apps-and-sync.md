@@ -61,7 +61,7 @@ Credentials never sync. A model or an external agent you add on one device appea
 
 File attachments do not follow a chat. The message carries the file's name but not its bytes, so on another device the message shows the filename and the model does not receive the file.
 
-> Attached files are absent from a data export too. The only copy is on the device that added them. The export does carry your API keys and tool server credentials in the clear, so treat the file as a secret.
+> A data export includes the attached files your chats refer to, so it is the way to move them to another device. The export carries your chats, attachments, API keys and tool server credentials in the clear, so treat the file as a secret.
 
 ## Adding a device
 

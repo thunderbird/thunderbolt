@@ -5,10 +5,15 @@
 use serde::Serialize;
 #[cfg(desktop)]
 use std::{
+    collections::HashMap,
     ffi::OsStr,
     fs::File,
     io::Write,
     path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex,
+    },
 };
 use tauri::{command, plugin::Builder, plugin::TauriPlugin, Runtime};
 #[cfg(desktop)]
@@ -46,11 +51,12 @@ struct SavedDownload {
     name: String,
 }
 
-/// Why `save_to_downloads` refused, in the `{ code, message }` shape the Kotlin
-/// plugin rejects with too. `saveErrorMessage` in `src/lib/download.ts` turns
-/// `code` into the words the user sees; `message` is the OS text, for the
-/// console only. Codes: `not_a_file_name`, `names_taken`, `mark_failed`,
-/// `no_downloads_folder`, and `write_failed`, whose OS text the app still reads.
+/// Why `save_to_downloads` or a chunked save refused, in the `{ code, message }`
+/// shape the Kotlin plugin rejects with too. `saveErrorMessage` in
+/// `src/lib/download.ts` turns `code` into the words the user sees; `message`
+/// is the OS text, for the console only. Codes: `not_a_file_name`,
+/// `names_taken`, `mark_failed`, `no_downloads_folder`, `no_open_save`, and
+/// `write_failed`, whose OS text the app still reads.
 #[cfg(desktop)]
 #[derive(Debug, PartialEq, Serialize)]
 struct SaveError {
@@ -134,12 +140,77 @@ fn ensure_folder(folder: &Path) -> Result<PathBuf, String> {
     }
 }
 
-/// Saves under `name`, or `name (1)`, `name (2)` and so on, never over an
-/// existing file. Each new file is marked while still empty and only then
-/// filled, so the bytes only ever go into a marked file. If either step fails
-/// the file is deleted. A crash between creating and marking can leave an
-/// empty, unmarked file, but never the content. `mark` is `mark_from_internet`
-/// outside tests.
+/// Creates `name`, or `name (1)`, `name (2)` and so on, never over an existing
+/// file, and marks it while it is still empty, so bytes only ever go into a
+/// marked file. A file that can't be marked is deleted. A crash between creating
+/// and marking can leave an empty, unmarked file, but never content. `mark` is
+/// `mark_from_internet` outside tests. Returns the open file, its path and the
+/// name it got.
+#[cfg(desktop)]
+fn reserve_marked_file(
+    folder: &Path,
+    name: &str,
+    mark: fn(&Path) -> std::io::Result<()>,
+) -> Result<(File, PathBuf, String), SaveError> {
+    if !is_plain_basename(name) {
+        return Err(SaveError::new(
+            "not_a_file_name",
+            format!("{name:?} is not a file name"),
+        ));
+    }
+    for attempt in 0..20 {
+        let candidate = with_suffix(name, attempt);
+        let path = folder.join(&candidate);
+        let file = match File::options().write(true).create_new(true).open(&path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(write_failed(&candidate, error)),
+        };
+        if let Err(error) = mark(&path) {
+            drop(file);
+            return Err(without_file(
+                &path,
+                SaveError::new(
+                    "mark_failed",
+                    format!("Could not mark {candidate} as downloaded from the internet, so it was not saved ({error})."),
+                ),
+            ));
+        }
+        return Ok((file, path, candidate));
+    }
+    Err(SaveError::new(
+        "names_taken",
+        format!("Could not save {name} to Downloads: it and the next 19 numbered names are taken"),
+    ))
+}
+
+#[cfg(desktop)]
+fn write_failed(candidate: &str, error: std::io::Error) -> SaveError {
+    SaveError::new(
+        "write_failed",
+        format!("Could not save {candidate} to Downloads: {error}"),
+    )
+}
+
+/// Deletes the unfinished file at `path` and returns `reason`, saying so if the
+/// file could not be deleted either.
+#[cfg(desktop)]
+fn without_file(path: &Path, reason: SaveError) -> SaveError {
+    match std::fs::remove_file(path) {
+        Ok(()) => reason,
+        Err(removing) if removing.kind() == std::io::ErrorKind::NotFound => reason,
+        Err(removing) => SaveError {
+            message: format!(
+                "{} The unfinished file could not be deleted either: {removing}",
+                reason.message
+            ),
+            ..reason
+        },
+    }
+}
+
+/// Saves `bytes` into a file [`reserve_marked_file`] made. If the write fails
+/// the file is deleted.
 #[cfg(desktop)]
 fn save_into(
     folder: &Path,
@@ -147,55 +218,184 @@ fn save_into(
     bytes: &[u8],
     mark: fn(&Path) -> std::io::Result<()>,
 ) -> Result<SavedDownload, SaveError> {
-    if !is_plain_basename(name) {
-        return Err(SaveError::new(
-            "not_a_file_name",
-            format!("{name:?} is not a file name"),
-        ));
+    let (mut file, path, candidate) = reserve_marked_file(folder, name, mark)?;
+    let written = file.write_all(bytes);
+    drop(file);
+    written
+        .map(|()| SavedDownload {
+            name: candidate.clone(),
+        })
+        .map_err(|error| without_file(&path, write_failed(&candidate, error)))
+}
+
+/// A file a chunked save is writing into Downloads.
+#[cfg(desktop)]
+struct OpenSave {
+    file: File,
+    path: PathBuf,
+    name: String,
+}
+
+/// The chunked saves in progress, by the id `begin_save` handed out.
+#[cfg(desktop)]
+#[derive(Default)]
+struct OpenSaves {
+    next: AtomicU64,
+    saves: Mutex<HashMap<u64, OpenSave>>,
+}
+
+/// What `begin_save` resolves with: the id the later calls name, and the name the file got.
+#[cfg(desktop)]
+#[derive(Debug, PartialEq, Serialize)]
+struct BegunSave {
+    id: u64,
+    name: String,
+}
+
+#[cfg(desktop)]
+fn no_open_save(id: u64) -> SaveError {
+    SaveError::new("no_open_save", format!("No save {id} is open."))
+}
+
+#[cfg(desktop)]
+fn saves_lock(saves: &OpenSaves) -> std::sync::MutexGuard<'_, HashMap<u64, OpenSave>> {
+    // A panic while holding the lock leaves the map as it was, so keep using it.
+    saves
+        .saves
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Starts a chunked save: reserves and marks the file, then remembers it.
+#[cfg(desktop)]
+fn begin(
+    saves: &OpenSaves,
+    folder: &Path,
+    name: &str,
+    mark: fn(&Path) -> std::io::Result<()>,
+) -> Result<BegunSave, SaveError> {
+    let (file, path, name) = reserve_marked_file(folder, name, mark)?;
+    let id = saves.next.fetch_add(1, Ordering::Relaxed);
+    saves_lock(saves).insert(
+        id,
+        OpenSave {
+            file,
+            path,
+            name: name.clone(),
+        },
+    );
+    Ok(BegunSave { id, name })
+}
+
+/// Writes the next chunk. A failed write deletes the file and forgets the save.
+#[cfg(desktop)]
+fn append(saves: &OpenSaves, id: u64, bytes: &[u8]) -> Result<(), SaveError> {
+    let mut open = saves_lock(saves);
+    let save = open.get_mut(&id).ok_or_else(|| no_open_save(id))?;
+    if let Err(error) = save.file.write_all(bytes) {
+        let save = open.remove(&id).expect("the save was just found");
+        drop(save.file);
+        return Err(without_file(&save.path, write_failed(&save.name, error)));
     }
-    let write_failed = |candidate: &str, error: std::io::Error| {
-        SaveError::new(
-            "write_failed",
-            format!("Could not save {candidate} to Downloads: {error}"),
+    Ok(())
+}
+
+/// Flushes the file to disk and forgets the save, resolving with its name.
+#[cfg(desktop)]
+fn finish(saves: &OpenSaves, id: u64) -> Result<SavedDownload, SaveError> {
+    let save = saves_lock(saves)
+        .remove(&id)
+        .ok_or_else(|| no_open_save(id))?;
+    let synced = save.file.sync_all();
+    drop(save.file);
+    synced
+        .map(|()| SavedDownload {
+            name: save.name.clone(),
+        })
+        .map_err(|error| without_file(&save.path, write_failed(&save.name, error)))
+}
+
+/// Forgets the save and deletes its partial file. A file already gone is fine.
+#[cfg(desktop)]
+fn abort(saves: &OpenSaves, id: u64) -> Result<(), SaveError> {
+    let save = saves_lock(saves)
+        .remove(&id)
+        .ok_or_else(|| no_open_save(id))?;
+    drop(save.file);
+    match std::fs::remove_file(&save.path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(write_failed(&save.name, error)),
+    }
+}
+
+/// Runs `work` on a blocking thread, so a slow disk does not freeze the window.
+#[cfg(desktop)]
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, SaveError> + Send + 'static,
+) -> Result<T, SaveError> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|error| SaveError::new("write_failed", error.to_string()))?
+}
+
+/// Starts a chunked save into Downloads, for files too large to send in one
+/// call (the backup archive). The file is created and marked as downloaded
+/// from the internet while still empty, as `save_to_downloads` does.
+/// `append_save` writes the chunks, then `finish_save` or `abort_save` ends it.
+/// The Kotlin PlatformUtilsPlugin answers the same commands on Android.
+#[cfg(desktop)]
+#[command]
+async fn begin_save<R: Runtime>(app: AppHandle<R>, name: String) -> Result<BegunSave, SaveError> {
+    blocking(move || {
+        let folder = downloads_folder(&app)
+            .map_err(|message| SaveError::new("no_downloads_folder", message))?;
+        begin(
+            &app.state::<OpenSaves>(),
+            &folder,
+            &name,
+            mark_from_internet,
         )
+    })
+    .await
+}
+
+/// Writes one chunk of a chunked save. The bytes are the raw IPC body, and the
+/// save's id is the `X-Save-Id` header, so a chunk is never base64-encoded.
+#[cfg(desktop)]
+#[command]
+async fn append_save<R: Runtime>(
+    app: AppHandle<R>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), SaveError> {
+    let id = request
+        .headers()
+        .get("x-save-id")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok())
+        .ok_or_else(|| SaveError::new("write_failed", "A chunk came without its save id."))?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(SaveError::new(
+            "write_failed",
+            "A chunk came as JSON, not bytes.",
+        ));
     };
-    for attempt in 0..20 {
-        let candidate = with_suffix(name, attempt);
-        let path = folder.join(&candidate);
-        let mut file = match File::options().write(true).create_new(true).open(&path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(write_failed(&candidate, error)),
-        };
-        let filled = mark(&path)
-            .map_err(|error| {
-                SaveError::new(
-                    "mark_failed",
-                    format!("Could not mark {candidate} as downloaded from the internet, so it was not saved ({error})."),
-                )
-            })
-            .and_then(|()| {
-                file.write_all(bytes)
-                    .map_err(|error| write_failed(&candidate, error))
-            });
-        drop(file);
-        return filled
-            .map(|()| SavedDownload { name: candidate })
-            .map_err(|reason| match std::fs::remove_file(&path) {
-                Ok(()) => reason,
-                Err(removing) => SaveError {
-                    message: format!(
-                        "{} The unfinished file could not be deleted either: {removing}",
-                        reason.message
-                    ),
-                    ..reason
-                },
-            });
-    }
-    Err(SaveError::new(
-        "names_taken",
-        format!("Could not save {name} to Downloads: it and the next 19 numbered names are taken"),
-    ))
+    let bytes = bytes.clone();
+    blocking(move || append(&app.state::<OpenSaves>(), id, &bytes)).await
+}
+
+/// Ends a chunked save, resolving with the name the file was saved under.
+#[cfg(desktop)]
+#[command]
+async fn finish_save<R: Runtime>(app: AppHandle<R>, id: u64) -> Result<SavedDownload, SaveError> {
+    blocking(move || finish(&app.state::<OpenSaves>(), id)).await
+}
+
+/// Ends a chunked save and deletes what it wrote.
+#[cfg(desktop)]
+#[command]
+async fn abort_save<R: Runtime>(app: AppHandle<R>, id: u64) -> Result<(), SaveError> {
+    blocking(move || abort(&app.state::<OpenSaves>(), id)).await
 }
 
 /// `report.docx` → `report (1).docx`, as a browser and `withSuffix` in `src/lib/download.ts` do.
@@ -400,21 +600,32 @@ fn copied_file_paths(entry: &str) -> Vec<PathBuf> {
 
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     // A command the Rust handler matches never reaches Kotlin, so
-    // save_to_downloads must not be registered here on Android. iOS has no
-    // Downloads folder and saves into Documents through plugin-fs instead.
+    // save_to_downloads and the chunked saves must not be registered here on
+    // Android. iOS has no Downloads folder and saves into Documents through
+    // plugin-fs instead.
     let builder = Builder::new("platform-utils").invoke_handler(tauri::generate_handler![
         get_android_insets,
         set_bar_color,
         #[cfg(desktop)]
         save_to_downloads,
+        #[cfg(desktop)]
+        begin_save,
+        #[cfg(desktop)]
+        append_save,
+        #[cfg(desktop)]
+        finish_save,
+        #[cfg(desktop)]
+        abort_save,
         #[cfg(target_os = "linux")]
         copied_files,
         #[cfg(target_os = "linux")]
         read_copied_file
     ]);
 
-    #[cfg(target_os = "linux")]
+    #[cfg(desktop)]
     let builder = builder.setup(|app, _api| {
+        app.manage(OpenSaves::default());
+        #[cfg(target_os = "linux")]
         app.manage(ListedCopiedFiles::default());
         Ok(())
     });
@@ -596,6 +807,97 @@ mod tests {
 
         save_into(&folder, "report.docx", b"PK", mark_only_empty).unwrap();
 
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_chunked_save_writes_every_chunk_into_a_marked_file() {
+        fn mark_only_empty(path: &Path) -> std::io::Result<()> {
+            assert_eq!(std::fs::metadata(path)?.len(), 0);
+            Ok(())
+        }
+        let folder = temp_folder("chunked");
+        std::fs::write(folder.join("backup.zip"), b"mine").unwrap();
+        let saves = OpenSaves::default();
+
+        let begun = begin(&saves, &folder, "backup.zip", mark_only_empty).unwrap();
+        append(&saves, begun.id, b"PK").unwrap();
+        append(&saves, begun.id, b"\x03\x04").unwrap();
+        let saved = finish(&saves, begun.id).unwrap();
+
+        assert_eq!(begun.name, "backup (1).zip");
+        assert_eq!(
+            saved,
+            SavedDownload {
+                name: "backup (1).zip".into()
+            }
+        );
+        assert_eq!(
+            std::fs::read(folder.join("backup (1).zip")).unwrap(),
+            b"PK\x03\x04"
+        );
+        assert_eq!(std::fs::read(folder.join("backup.zip")).unwrap(), b"mine");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn an_aborted_chunked_save_leaves_nothing_behind() {
+        let folder = temp_folder("aborted");
+        let saves = OpenSaves::default();
+
+        let begun = begin(&saves, &folder, "backup.zip", mark_nothing).unwrap();
+        append(&saves, begun.id, b"PK").unwrap();
+        abort(&saves, begun.id).unwrap();
+
+        assert!(names_in(&folder).is_empty());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_chunked_save_that_cannot_be_marked_leaves_nothing_behind() {
+        let folder = temp_folder("chunked-unmarkable");
+        let saves = OpenSaves::default();
+
+        let error = begin(&saves, &folder, "backup.zip", |_| {
+            Err(std::io::Error::other("no marks"))
+        })
+        .unwrap_err();
+
+        assert_eq!(error.code, "mark_failed");
+        assert!(names_in(&folder).is_empty());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn refuses_an_unknown_or_finished_chunked_save() {
+        let folder = temp_folder("chunked-unknown");
+        let saves = OpenSaves::default();
+        let begun = begin(&saves, &folder, "backup.zip", mark_nothing).unwrap();
+        finish(&saves, begun.id).unwrap();
+
+        assert_eq!(
+            append(&saves, begun.id, b"x").unwrap_err().code,
+            "no_open_save"
+        );
+        assert_eq!(finish(&saves, begun.id).unwrap_err().code, "no_open_save");
+        assert_eq!(abort(&saves, begun.id).unwrap_err().code, "no_open_save");
+        assert_eq!(append(&saves, 999, b"x").unwrap_err().code, "no_open_save");
+        assert_eq!(names_in(&folder), ["backup.zip"]);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn gives_each_chunked_save_its_own_id() {
+        let folder = temp_folder("chunked-ids");
+        let saves = OpenSaves::default();
+
+        let first = begin(&saves, &folder, "a.zip", mark_nothing).unwrap();
+        let second = begin(&saves, &folder, "a.zip", mark_nothing).unwrap();
+
+        assert_ne!(first.id, second.id);
+        assert_eq!(second.name, "a (1).zip");
+        abort(&saves, first.id).unwrap();
+        abort(&saves, second.id).unwrap();
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

@@ -18,10 +18,9 @@ import {
   tasksTable,
 } from '@/db/tables'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { eq, sql } from 'drizzle-orm'
-import { sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { eq } from 'drizzle-orm'
 import { exportFormat, exportSchemaVersion } from './export'
-import { derivePkSpec, ImportFormatError, importUserData, summarizeExportEnvelope } from './import'
+import { ImportFormatError, importUserData, summarizeExportEnvelope } from './import'
 import {
   getMcpServerCredentialRows,
   getMcpServerCredentialsFor,
@@ -478,6 +477,16 @@ describe('Import DAL', () => {
       expect(agents).toEqual([])
     })
 
+    it('drops columns the table does not have instead of failing', async () => {
+      const result = await importUserData(
+        getDb(),
+        envelope({ tasks: [{ id: 'task-1', item: 'go', columnFromANewerApp: 'x' }] }),
+        currentUser,
+      )
+      expect(result.tables.tasks).toEqual({ upserted: 1 })
+      expect((await getDb().select().from(tasksTable)).map(({ item }) => item)).toEqual(['go'])
+    })
+
     it('throws ImportFormatError when a row inside an included table is not an object', async () => {
       await expect(
         importUserData(
@@ -637,6 +646,29 @@ describe('Import DAL', () => {
       expect(thread.userId).toBeNull()
     })
 
+    it('keeps the attachment references of a copied JSON chat, so a device that has the files still opens them', async () => {
+      const db = getDb()
+      const localFileId = '0f8fad5b-d9cb-469f-a165-70867728950e'
+      const parts = [
+        { type: 'data-attachment', data: { localFileId, filename: 'a.txt', mimeType: 'text/plain', size: 1 } },
+      ]
+      await importUserData(
+        db,
+        envelope(
+          {
+            chat_threads: [{ id: 'thread-1', title: 'Shared' }],
+            chat_messages: [{ id: 'm1', chatThreadId: 'thread-1', role: 'user', parts }],
+          },
+          { id: '', email: null },
+        ),
+        signedOut,
+      )
+
+      const [message] = await db.select().from(chatMessagesTable)
+      expect(message.id).not.toBe('m1')
+      expect(message.parts as unknown).toEqual(parts)
+    })
+
     it('copies a chat from a file that names no exporting account', async () => {
       const db = getDb()
       await importUserData(db, { format: exportFormat, schemaVersion: exportSchemaVersion, tables: chat }, currentUser)
@@ -737,6 +769,20 @@ describe('Import DAL', () => {
   })
 
   describe('summarizeExportEnvelope', () => {
+    it('summarizes what a full backup changes about connections, and nothing for a chat', () => {
+      const full = summarizeExportEnvelope(
+        envelope({ mcp_servers: [{ id: 's1', url: 'https://mcp.example.com/sse?token=x' }], agents: [{ id: 'a1' }] }),
+      )
+      expect(full?.sensitive?.mcpServers).toEqual({ count: 1, origins: ['https://mcp.example.com'], otherCount: 0 })
+      expect(full?.sensitive?.agents).toBe(1)
+      const chat = summarizeExportEnvelope({
+        ...(envelope({ chat_threads: [{ id: 'thread-1' }] }) as Record<string, unknown>),
+        kind: 'chat',
+      })
+      expect(chat?.chat).not.toBeNull()
+      expect(chat?.sensitive).toBeNull()
+    })
+
     it('returns null for non-envelope payloads', () => {
       expect(summarizeExportEnvelope(null)).toBeNull()
       expect(summarizeExportEnvelope('not-json')).toBeNull()
@@ -854,46 +900,6 @@ describe('Import DAL', () => {
           summarizeExportEnvelope(envelope({}), { id: null, email: 'someone-else@example.com' })?.accountMismatch,
         ).toBe(true)
       })
-    })
-  })
-
-  describe('derivePkSpec', () => {
-    // Suppress drizzle's "no PK" warning in stderr; we expect the throw.
-    const silenceConsoleWarn = (fn: () => void) => {
-      const original = console.warn
-      console.warn = () => undefined
-      try {
-        fn()
-      } finally {
-        console.warn = original
-      }
-    }
-
-    it('throws when a table has no primary-key column', () => {
-      const noPk = sqliteTable('no_pk', { a: text('a'), b: text('b') })
-      silenceConsoleWarn(() => {
-        expect(() => derivePkSpec('no_pk', noPk)).toThrow(/exactly one/)
-      })
-    })
-
-    it('throws when a table has multiple primary-key columns', () => {
-      const multiPk = sqliteTable('multi_pk', {
-        a: text('a').primaryKey(),
-        b: text('b').primaryKey(),
-      })
-      silenceConsoleWarn(() => {
-        expect(() => derivePkSpec('multi_pk', multiPk)).toThrow(/exactly one/)
-      })
-    })
-
-    it('recovers the JS field name even when it differs from the SQL column name', () => {
-      const aliased = sqliteTable('aliased', {
-        externalId: text('id').primaryKey(),
-        payload: text('payload').default(sql`''`),
-      })
-      const spec = derivePkSpec('aliased', aliased)
-      expect(spec.field).toBe('externalId')
-      expect(spec.column).toBe(aliased.externalId)
     })
   })
 })

@@ -149,6 +149,7 @@
     "@xmldom/xmldom": "0.9.12",
     "@zenfs/core": "^2.6.5",
     "@zenfs/dom": "^1.2.12",
+    "@zip.js/zip.js": "2.25.0",
     "acorn": "^8.17.0",
     "ai": "^6.0.37",
     "altcha-lib": "2.5.0",

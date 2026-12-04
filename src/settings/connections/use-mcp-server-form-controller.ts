@@ -25,7 +25,6 @@ import { parseMcpServersConfig, type ParsedMcpServer } from '@/lib/mcp-config-im
 import type { useMCP } from '@/lib/mcp-provider'
 import type { MCPTransportType } from '@/lib/mcp-transport'
 import { validateMcpServerUrl } from '@/lib/mcp-url-validation'
-import { selectBuiltInIfProviderRemoved } from '@/memory/access'
 import type { McpServer } from '@/types'
 import type { AddServerMode } from './mcp-server-form'
 import type { ConnectionsPageAction } from './page-state'
@@ -150,13 +149,7 @@ export const useMcpServerFormController = ({
       ),
   })
   const deleteMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const url = servers.find((server) => server.id === id)?.url
-      await deleteMcpServer(db, id)
-      if (url) {
-        await selectBuiltInIfProviderRemoved(db, url)
-      }
-    },
+    mutationFn: (id: string) => deleteMcpServer(db, id),
     onSuccess: () => dispatch({ type: 'DELETE_DISMISSED' }),
     onError: (error) =>
       dispatch({

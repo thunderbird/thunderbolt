@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import type { Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 
 /** Remove every key the device holds, as if its key store had been lost. */
 export const wipeLocalKeyStore = async (page: Page): Promise<void> => {
@@ -81,4 +81,23 @@ export const persistSyncEnabled = async (page: Page): Promise<void> => {
     const stored = JSON.parse(localStorage.getItem(key) ?? '{}') as { state?: Record<string, unknown> }
     localStorage.setItem(key, JSON.stringify({ ...stored, state: { ...stored.state, syncEnabled: true } }))
   })
+}
+
+/**
+ * Close the "Set up encrypted sync" wizard if it opens. A signed-in device that holds no keyring
+ * is prompted to re-enroll on every launch (THU-981), and the open dialog hides the rest of the
+ * page from the accessibility tree, so a spec reading the UI after a reload or `goto` closes it
+ * first, as a user would. Resolves without clicking when the wizard does not appear.
+ */
+export const dismissSyncSetup = async (page: Page): Promise<void> => {
+  const wizard = page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true })
+  const opened = await wizard
+    .waitFor({ timeout: 5_000 })
+    .then(() => true)
+    .catch(() => false)
+  if (!opened) {
+    return
+  }
+  await wizard.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(wizard).toBeHidden()
 }

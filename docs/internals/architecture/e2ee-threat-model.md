@@ -87,10 +87,11 @@ falsify, not a fact.
   `GET /encryption/canary` 404 as "this account never enabled E2EE" and open the sync stream and the
   upload path for a device holding no AK, so a server forging that one answer made a keyless device
   upload its queued plaintext (encrypted-column values, `settings.value` included) and, in a race
-  with the mount-time `checkEncryptionMigration` effect that switches sync off again, accept an
+  with the toggle hook's mount-time check that then switched sync off again (since removed), accept an
   injected plaintext row. The backend rejects plaintext only on a scheme-2 account, so on a
   not-yet-migrated v1 device (legacy CK, no v2 keys) it accepted the upload outright. Both gates now
-  decide from local key material alone and never consult the server's account state; the probe that
+  decide from local key material alone and never consult the server's account state, and
+  `PowerSyncDatabaseImpl.connectToSyncNow` does not open the stream at all for a keyless device; the probe that
   remains on a keyless device exists only to surface an expired or revoked session. Gates:
   `e2e/e2ee/attacks/canary-404-*.spec.ts`. Residuals: the codec's `encodeWithoutKeys` plaintext
   passthrough and the unarmed download quarantine on a keyless device are still fail-open

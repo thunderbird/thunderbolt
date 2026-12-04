@@ -165,9 +165,6 @@ export const runEncryptionInit = async (client: HttpClient): Promise<void> => {
     if (result.outcome === 'migrated') {
       dispatchMigrationRecoveryKey(result.recoveryKey)
     }
-    // A device that held no keyring skipped the sync connect at boot (THU-981); keys may
-    // have just landed, so connect now. A no-op when sync is off or it is still keyless.
-    void resumeSync()
   } catch (error) {
     console.warn('[init] E2EE migration/follow check failed:', error)
   } finally {
@@ -177,6 +174,10 @@ export const runEncryptionInit = async (client: HttpClient): Promise<void> => {
     // running read `false` and, before `useE2eeReady` became a query, kept it
     // forever.
     dispatchE2eeProvisioningSettled()
+    // A device that held no keyring skipped the sync connect at boot (THU-981), and a follow
+    // can store keys and still fail on a later step, so resume on every outcome. A no-op when
+    // sync is off, already connected, or this device is still keyless.
+    void resumeSync()
   }
 }
 

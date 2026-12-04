@@ -35,7 +35,7 @@ import { MobileSidebarScrim } from '@/components/ui/scrim'
 import { SidebarFooter as ShadcnSidebarFooter, useSidebar } from '@/components/ui/sidebar'
 import { Switch } from '@/components/ui/switch'
 import { useAuth, useSignInModal } from '@/contexts'
-import { useE2eeReady } from '@/hooks/use-e2ee-ready'
+import { useE2eeReady, useKeysMissing } from '@/hooks/use-e2ee-ready'
 import { supportsKeyStoreLock } from '@/crypto/key-store-lock'
 import { encryptedSyncUpgradeMessage } from '@/lib/encrypted-sync-support'
 import { useCreateNewChat } from '@/hooks/use-create-new-chat'
@@ -203,6 +203,10 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
 
   const e2eeReady = useE2eeReady()
   const syncUnsupported = syncEnabled && e2eeReady && !supportsKeyStoreLock()
+  // The preference can stay on while this device holds no keyring (THU-981): the connect refuses
+  // to open the stream then, so show sync as off and let Retry open the setup wizard.
+  const keysMissing = useKeysMissing()
+  const syncActive = syncEnabled && !keysMissing
   const createNewChat = useCreateNewChat()
 
   // Close the drawer before navigating, like the chats rail's own "New chat"
@@ -236,12 +240,16 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
   }
 
   const handleRetry = () => {
+    if (keysMissing) {
+      void handleSyncToggle(true)
+      return
+    }
     startReconnect(async () => {
       await reconnectSync()
     })
   }
 
-  const stateIcon = <SyncStateIcon isLoggedIn={!!user} syncEnabled={syncEnabled} connectionStatus={connectionStatus} />
+  const stateIcon = <SyncStateIcon isLoggedIn={!!user} syncEnabled={syncActive} connectionStatus={connectionStatus} />
 
   // Accounts without a name/email label collapse to an icon-only perfect circle.
   const accountLabel = (displayName ?? displayEmail ?? '').trim()
@@ -260,9 +268,9 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
     'flex size-[var(--touch-height-default)] cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-sidebar-accent focus-visible:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring'
 
   const isConnecting = connectionStatus === 'connecting'
-  // Sync is on but not connected (and not mid-connect): show the Retry button
-  // and tint the status line as a warning.
-  const syncNeedsAttention = syncEnabled && !isConnecting && connectionStatus !== 'connected'
+  // Sync is on but not connected (and not mid-connect), or on without its keys: show the
+  // Retry button and tint the status line as a warning.
+  const syncNeedsAttention = syncEnabled && (keysMissing || (!isConnecting && connectionStatus !== 'connected'))
 
   const accountMenuContent = (
     <div className="flex min-h-0 flex-col gap-2 overflow-y-auto">
@@ -290,7 +298,7 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
           </label>
           <Switch
             id="account-sync-toggle"
-            checked={syncEnabled}
+            checked={syncActive}
             onCheckedChange={handleSyncToggle}
             disabled={isConnecting}
             aria-label={t`Enable cloud sync`}
@@ -300,7 +308,7 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
           <p className={cn('text-xs text-muted-foreground', syncNeedsAttention && 'text-warning')}>
             {syncUnsupported
               ? i18n._(encryptedSyncUpgradeMessage)
-              : syncStatusText(i18n, formatters, syncEnabled, connectionStatus, hasSynced, lastSyncedAt)}
+              : syncStatusText(i18n, formatters, syncActive, connectionStatus, hasSynced, lastSyncedAt)}
           </p>
           {syncNeedsAttention && !syncUnsupported && (
             <Button

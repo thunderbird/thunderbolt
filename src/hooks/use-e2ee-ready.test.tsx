@@ -7,7 +7,7 @@ import { clearAllKeys, generateAK, storeAK, storeDEK } from '@/crypto'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { getClock } from '@/testing-library'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
-import { dispatchE2eeProvisioningSettled, useDeviceKeyTrust, useE2eeReady } from './use-e2ee-ready'
+import { dispatchE2eeProvisioningSettled, useDeviceKeyTrust, useE2eeReady, useKeysMissing } from './use-e2ee-ready'
 
 /**
  * Drive the hook's async read to completion, then assert.
@@ -107,5 +107,30 @@ describe('useDeviceKeyTrust', () => {
     act(() => dispatchE2eeProvisioningSettled())
     await settle(() => result.current.unverified)
     expect(result.current).toEqual({ ready: true, unverified: true })
+  })
+})
+
+describe('useKeysMissing', () => {
+  beforeEach(async () => {
+    await clearAllKeys()
+  })
+
+  afterEach(cleanup)
+
+  it('starts false, so a keyed device never flashes a missing-keys state', () => {
+    const { result } = renderHook(() => useKeysMissing())
+    expect(result.current).toBe(false)
+  })
+
+  it('turns true for a keyless device and back to false once keys land (THU-981)', async () => {
+    const { result } = renderHook(() => useKeysMissing())
+    await settle(() => result.current === true)
+
+    await provision()
+    await act(async () => {
+      dispatchE2eeProvisioningSettled()
+    })
+    await settle(() => result.current === false)
+    expect(result.current).toBe(false)
   })
 })

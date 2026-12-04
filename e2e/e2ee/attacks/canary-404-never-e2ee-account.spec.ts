@@ -10,8 +10,8 @@
  * by design. That is the same answer a hostile server gives to hide an account that
  * IS set up, so local key material is now the only authority: a device with no AK
  * sends nothing and opens no stream, whatever the canary says. E2EE is always on, and
- * the app already withholds sync from a keyless device until the wizard runs
- * (`checkEncryptionMigration`), so this costs a never-E2EE account nothing it had.
+ * `connectToSyncNow` refuses to open the stream for a keyless device until the wizard
+ * runs, so this costs a never-E2EE account nothing it had.
  *
  * This spec pins that trade-off: with the backend's own, unforged 404 the connector
  * uploads nothing and the user's queued write stays queued. If a later change makes

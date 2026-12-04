@@ -38,7 +38,7 @@ import type { Page } from '@playwright/test'
 import { injectPlaintextModel, plantTrustedDevice, waitForUserId } from '../db'
 import { expect, test } from '../fixtures'
 import { completeFirstDeviceSetup, createE2eeEmail, loginViaConsumerOtp } from '../helpers'
-import { keyCount, wipeLocalKeyStore } from '../keystore'
+import { dismissSyncSetup, keyCount, wipeLocalKeyStore } from '../keystore'
 
 /** `keyed` is the witness sanity check: no wipe, no forgery, a healthy device. */
 type CanaryMode = 'honest' | 'forged-404' | 'keyed'
@@ -52,10 +52,10 @@ const runScenario = async (
   let canaryProbes = 0
   let reloaded = false
   let userId = ''
-  // The keyless device opens its stream only briefly: sync is switched off again on mount
-  // (`use-sync-enabled-toggle`'s `checkEncryptionMigration`). Anything injected after the canary
-  // probe misses that window, so the rows go in HERE, before the probe is answered and the
-  // token is fetched, and ride the first checkpoint.
+  // A keyless device used to open its stream for a moment before the toggle's mount check turned
+  // sync off, and anything injected after the canary probe missed that window. `connectToSyncNow`
+  // now refuses to open the stream at all. The rows still go in HERE, before the probe is answered
+  // and the token is fetched, so any stream that did open would carry them in its first checkpoint.
   const injectIntoFirstCheckpoint = async (): Promise<void> => {
     await injectPlaintextModel(userId, {
       id: crypto.randomUUID(),
@@ -93,11 +93,17 @@ const runScenario = async (
 
   reloaded = true
   await page.reload()
+  if (mode !== 'keyed') {
+    await dismissSyncSetup(page)
+  }
   await expect
     .poll(() => canaryProbes, { message: 'client never probed /encryption/canary', timeout: 30_000 })
     .toBeGreaterThan(0)
 
   await page.goto('/settings/devices')
+  if (mode !== 'keyed') {
+    await dismissSyncSetup(page)
+  }
   // Not an assertion: a keyless device that refuses to sync is the SECURE outcome, so a missing
   // witness is a result to report, not a failure. Only "stream open + marker shown" is the bug.
   const streamOpen = await page
@@ -107,6 +113,9 @@ const runScenario = async (
     .catch(() => false)
 
   await page.goto('/settings/models')
+  if (mode !== 'keyed') {
+    await dismissSyncSetup(page)
+  }
   const modelRows = page.getByRole('button', { name: /^Open / })
   await expect(modelRows.first()).toBeVisible({ timeout: 30_000 })
 

@@ -595,9 +595,12 @@ describe('runEncryptionInit', () => {
     expect(resume).toHaveBeenCalledTimes(1)
   })
 
-  it('does not try to resume sync on a device with no key pair', async () => {
-    const resume = await run(null, { outcome: 'not-applicable' })
-    expect(resume).not.toHaveBeenCalled()
+  it('resumes sync even when the migration check fails, since a follow can store keys before it throws', async () => {
+    spyOn(crypto, 'getKeyPair').mockResolvedValue(keyPair)
+    spyOn(encryption, 'ensureV2Encryption').mockRejectedValue(new Error('network blip'))
+    const resume = spyOn(syncState, 'resumeSync').mockResolvedValue()
+    await runEncryptionInit(createMockHttpClient())
+    expect(resume).toHaveBeenCalledTimes(1)
   })
 })
 

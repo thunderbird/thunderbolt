@@ -69,6 +69,7 @@ import { plural } from '@lingui/core/macro'
 import { Trans, useLingui } from '@lingui/react/macro'
 import { usePowerSyncStatus } from '@/hooks/use-powersync-status'
 import { useSyncEnabledToggle } from '@/hooks/use-sync-enabled-toggle'
+import { useKeysMissing } from '@/hooks/use-e2ee-ready'
 import { SettingsPageShell } from '@/components/settings/settings-list'
 
 type PendingImport = { payload: unknown } & ExportSummary
@@ -254,6 +255,9 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
   const httpClient = useHttpClient()
   const { syncEnabled, syncSetupOpen, setSyncSetupOpen, handleSyncToggle, handleSyncSetupComplete } =
     useSyncEnabledToggle()
+  // The preference can stay on while this device holds no keyring (THU-981); sync cannot run then.
+  const keysMissing = useKeysMissing()
+  const syncActive = syncEnabled && !keysMissing
   const { connectionStatus } = usePowerSyncStatus()
   const isConnecting = connectionStatus === 'connecting'
 
@@ -1138,7 +1142,7 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
                 </label>
               </div>
               <Switch
-                checked={syncEnabled}
+                checked={syncActive}
                 onCheckedChange={handleSyncToggle}
                 disabled={isConnecting}
                 aria-label={t`Sync This Device With Cloud`}
@@ -1157,7 +1161,7 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
 
           {isFullUser && <PasskeySection />}
 
-          {isFullUser && syncEnabled && <ChangeRecoveryKeySection />}
+          {isFullUser && syncActive && <ChangeRecoveryKeySection />}
 
           <>
             <div className="h-px bg-border -mx-6" />

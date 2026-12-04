@@ -368,9 +368,8 @@ describe('sync retry flow', () => {
   // "needs attention" state that surfaces the Retry button.
   //
   // The premise is a device that HOLDS its keyring but is offline, so one is
-  // staged for real (fake-indexeddb): without it, useSyncEnabledToggle's mount
-  // check (`needsSyncSetupWizard`) auto-disables sync and the Retry state never
-  // exists — or crashes outright when no earlier test file installed indexedDB.
+  // staged for real (fake-indexeddb); a keyless device is a different state, and
+  // reading it crashes outright when no earlier test file installed indexedDB.
   beforeEach(async () => {
     const ak = await generateAK()
     await storeAK(ak, { keyVersion: null, primaryKeyId: '0' })
@@ -429,6 +428,37 @@ describe('sync retry flow', () => {
       await openAccountMenu()
       fireEvent.click(screen.getByRole('button', { name: /Retry/ }))
       await waitFor(() => expect(reconnectCalls).toBe(1))
+    } finally {
+      delete database.reconnect
+    }
+  })
+
+  it('shows sync as off when the preference is on but the keyring is gone, and Retry opens the wizard (THU-981)', async () => {
+    await clearAllKeys()
+    const database = getDatabaseInstance() as DatabaseInterface & { reconnect?: () => Promise<void> }
+    let reconnectCalls = 0
+    database.reconnect = async () => {
+      reconnectCalls += 1
+    }
+    try {
+      renderWithProviders(loggedInAuthClient())
+      // The re-enrollment prompt opens the wizard on its own; dismiss it, as a user would.
+      await act(async () => getClock().runAllAsync())
+      const wizard = screen.getByRole('dialog', { name: 'Set up encrypted sync' })
+      fireEvent.click(within(wizard).getByRole('button', { name: 'Close' }))
+      await act(async () => getClock().runAllAsync())
+      expect(screen.queryByRole('dialog', { name: 'Set up encrypted sync' })).toBeNull()
+      await openAccountMenu()
+      expect(screen.getByRole('switch', { name: 'Enable cloud sync' })).not.toBeChecked()
+      expect(screen.getByText('Keep your data synced across devices.')).toBeInTheDocument()
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Retry/ }))
+        await getClock().runAllAsync()
+      })
+
+      expect(screen.getByRole('dialog', { name: 'Set up encrypted sync' })).toBeInTheDocument()
+      expect(reconnectCalls).toBe(0)
     } finally {
       delete database.reconnect
     }

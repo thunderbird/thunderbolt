@@ -150,24 +150,26 @@ describe('classifyMcpServerAuth', () => {
 })
 
 describe('startMcpOAuthFlow', () => {
-  // Other suites replace window.location with a stub that lacks `assign`, and
+  // Other suites replace window.location with a stub that lacks `replace`, and
   // happy-dom does not restore it across files. Pin a spy here so the redirect
-  // step is deterministic regardless of test ordering (and assertable).
+  // step is deterministic regardless of test ordering (and assertable). The
+  // redirect must replace the page: Safari keeps an assigned-away page cached
+  // with the local database open, which blocks the callback page.
   let redirectedTo: string | undefined
-  let originalAssign: typeof window.location.assign | undefined
+  let originalReplace: typeof window.location.replace | undefined
 
   beforeEach(async () => {
     await resetTestDatabase()
     localStorage.clear()
     redirectedTo = undefined
-    originalAssign = window.location.assign
-    window.location.assign = ((url: string) => {
+    originalReplace = window.location.replace
+    window.location.replace = ((url: string) => {
       redirectedTo = url
-    }) as typeof window.location.assign
+    }) as typeof window.location.replace
   })
 
   afterEach(() => {
-    window.location.assign = originalAssign as typeof window.location.assign
+    window.location.replace = originalReplace as typeof window.location.replace
   })
 
   it('discovers, registers (DCR), persists the handshake, and redirects', async () => {

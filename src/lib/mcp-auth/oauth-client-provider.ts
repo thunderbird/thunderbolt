@@ -207,7 +207,9 @@ class McpOAuthClientProvider implements OAuthClientProvider {
   }
 
   async redirectToAuthorization(authorizationUrl: URL): Promise<void> {
-    window.location.assign(authorizationUrl.toString())
+    // Replace, not assign: Safari keeps an assigned-away page in its back-forward cache with the local
+    // database still open, so the callback page could not open it.
+    window.location.replace(authorizationUrl.toString())
   }
 }
 

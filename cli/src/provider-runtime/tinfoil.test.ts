@@ -621,35 +621,96 @@ describe('createTinfoilBinding', () => {
     }
   })
 
-  test.each([401, 403] as const)(
-    'marks the stored session rejected once after confidential inference %i',
-    async (status) => {
-      const rejected: string[] = []
-      let inferenceRequests = 0
-      const ready = secureClientFactory(() => {
-        inferenceRequests += 1
-        return Response.json({ error: { message: 'session expired' } }, { status })
-      })
-      const binding = await createTinfoilBinding({
-        ...bindingOptions(),
-        createSecureClient: ready,
-        onStoredSessionRejected: async () => {
-          rejected.push('session')
-        },
-      })
-      const runtime = await createRuntime(binding)
-      try {
-        const message = await runtime.prompt('private request')
-        await binding.observePromptError(message)
+  test('marks the stored session rejected once, and finishes before the turn ends, when the backend rejects it', async () => {
+    const events: string[] = []
+    const rejectionStarted = Promise.withResolvers<void>()
+    const finishRejection = Promise.withResolvers<void>()
+    let inferenceRequests = 0
+    const ready = secureClientFactory(() => {
+      inferenceRequests += 1
+      return Response.json({ code: 'UNAUTHENTICATED' }, { status: 401 })
+    })
+    const binding = await createTinfoilBinding({
+      ...bindingOptions(),
+      createSecureClient: ready,
+      onStoredSessionRejected: async () => {
+        rejectionStarted.resolve()
+        await finishRejection.promise
+        events.push('session rejected')
+      },
+    })
+    const runtime = await createRuntime(binding)
+    runtime.subscribe((event) => {
+      if (event.type === 'turn_end') events.push('turn end')
+    })
+    try {
+      const prompt = runtime.prompt('private request')
+      await rejectionStarted.promise
+      // Long enough for the SDK to end the turn if the fetch did not wait for the callback.
+      await Bun.sleep(20)
+      expect(events).toEqual([])
+      finishRejection.resolve()
+      const message = await prompt
 
-        expect(message.stopReason).toBe('error')
-        expect(rejected).toEqual(['session'])
-        expect(inferenceRequests).toBe(1)
-      } finally {
-        await runtime.dispose()
-      }
-    },
-  )
+      expect(message.stopReason).toBe('error')
+      expect(events).toEqual(['session rejected', 'turn end'])
+      expect(inferenceRequests).toBe(1)
+    } finally {
+      await runtime.dispose()
+    }
+  })
+
+  test.each([
+    ['a provider 401 the backend relays', 401, { error: { message: 'invalid api key' } }],
+    ['the origin check', 403, { code: 'ORIGIN_NOT_ALLOWED' }],
+  ] as const)('keeps the stored session after %s', async (_case, status, body) => {
+    const rejected: string[] = []
+    const ready = secureClientFactory(() => Response.json(body, { status }))
+    const binding = await createTinfoilBinding({
+      ...bindingOptions(),
+      createSecureClient: ready,
+      onStoredSessionRejected: async () => {
+        rejected.push('session')
+      },
+    })
+    const runtime = await createRuntime(binding)
+    try {
+      const message = await runtime.prompt('private request')
+
+      expect(message.stopReason).toBe('error')
+      expect(rejected).toEqual([])
+    } finally {
+      await runtime.dispose()
+    }
+  })
+
+  test('a failing rejection callback is logged without retrying the request', async () => {
+    const logged = spyOn(console, 'error').mockImplementation(() => {})
+    let inferenceRequests = 0
+    const ready = secureClientFactory(() => {
+      inferenceRequests += 1
+      return Response.json({ code: 'UNAUTHENTICATED' }, { status: 401 })
+    })
+    const binding = await createTinfoilBinding({
+      ...bindingOptions(),
+      createSecureClient: ready,
+      onStoredSessionRejected: async () => {
+        throw new Error('auth store unavailable')
+      },
+    })
+    const runtime = await createRuntime(binding)
+    try {
+      const message = await runtime.prompt('private request')
+
+      expect(message.stopReason).toBe('error')
+      expect(message.errorMessage).toContain('401')
+      expect(inferenceRequests).toBe(1)
+      expect(logged).toHaveBeenCalledTimes(1)
+    } finally {
+      logged.mockRestore()
+      await runtime.dispose()
+    }
+  })
 
   test.each([429, 503] as const)('does not reject the stored session for confidential inference %i', async (status) => {
     const rejected: string[] = []

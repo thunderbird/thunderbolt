@@ -6,7 +6,7 @@ import type { AgentHarnessEvent } from '@earendil-works/pi-agent-core'
 import type { AssistantMessageEvent } from '@earendil-works/pi-ai'
 import { Container, TUI, visibleWidth } from '@earendil-works/pi-tui'
 import { describe, expect, spyOn, test } from 'bun:test'
-import type { HarnessRuntime, ProviderRuntime, ProviderSnapshot } from '../provider-runtime/types.ts'
+import type { HarnessRuntime, ProviderRuntime, ProviderSnapshot, ProviderStatus } from '../provider-runtime/types.ts'
 import { workingStatusText } from './render.ts'
 import { assistantMessage, assistantUpdate, MemoryTerminal, rendererEvents } from './test-fixtures.ts'
 import { Footer, formatTuiInputEcho, runTuiRepl, subscribeTuiRenderer } from './tui.ts'
@@ -17,6 +17,8 @@ test('sanitizes terminal control sequences in the displayed prompt echo', () => 
   expect(echo).not.toContain('2J')
   expect(echo).not.toContain('https://evil.test')
 })
+
+const signedIn = (): ProviderStatus => 'authenticated'
 
 const providerSnapshot = (): ProviderSnapshot => ({
   revision: 0,
@@ -98,7 +100,7 @@ describe('TUI renderer status', () => {
     const scrollback = new Container()
     const status = new Container()
     spyOn(tui, 'requestRender').mockImplementation(() => {})
-    subscribeTuiRenderer(events.runtime, tui, scrollback, status)
+    subscribeTuiRenderer(events.runtime, signedIn, tui, scrollback, status)
 
     events.emit({ type: 'agent_start' })
     expect(status.render(120).join('\n')).toContain(workingStatusText)
@@ -128,7 +130,7 @@ describe('TUI renderer status', () => {
     const tui = new TUI(new MemoryTerminal())
     const status = new Container()
     spyOn(tui, 'requestRender').mockImplementation(() => {})
-    subscribeTuiRenderer(events.runtime, tui, new Container(), status)
+    subscribeTuiRenderer(events.runtime, signedIn, tui, new Container(), status)
     events.emit({ type: 'agent_start' })
 
     events.emit({ type: 'tool_execution_start', toolCallId: 'tool-1', toolName: 'read', args: { path: 'a.ts' } })
@@ -149,13 +151,33 @@ describe('TUI renderer status', () => {
       const tui = new TUI(new MemoryTerminal())
       const status = new Container()
       spyOn(tui, 'requestRender').mockImplementation(() => {})
-      subscribeTuiRenderer(events.runtime, tui, new Container(), status)
+      subscribeTuiRenderer(events.runtime, signedIn, tui, new Container(), status)
       events.emit({ type: 'agent_start' })
 
       events.emit(terminalEvent)
 
       expect(status.children).toEqual([])
     }
+  })
+
+  test('headlines a managed turn error from the account status', () => {
+    const render = (accountStatus: ProviderStatus): string => {
+      const events = rendererEvents('thunderbolt')
+      const tui = new TUI(new MemoryTerminal())
+      const scrollback = new Container()
+      spyOn(tui, 'requestRender').mockImplementation(() => {})
+      subscribeTuiRenderer(events.runtime, () => accountStatus, tui, scrollback, new Container())
+      events.emit({
+        type: 'turn_end',
+        message: { ...assistantMessage('error'), errorMessage: '401 "Unauthorized"' },
+        toolResults: [],
+      })
+      return scrollback.render(120).join('\n')
+    }
+
+    expect(render('authentication required')).toContain('Session expired')
+    expect(render('authenticated')).not.toContain('Session expired')
+    expect(render('authenticated')).toContain('401 "Unauthorized"')
   })
 })
 

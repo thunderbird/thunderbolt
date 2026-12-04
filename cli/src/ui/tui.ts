@@ -58,6 +58,7 @@ import type {
   InvocationSelection,
   ProviderManagerIO,
   ProviderRuntime,
+  ProviderStatus,
 } from '../provider-runtime/types.ts'
 import { settleBestEffort } from '../lib/abort.ts'
 import {
@@ -166,10 +167,12 @@ const renderAssistantInto = (container: Container, message: AssistantMessage): v
  * appended to `scrollback` in event order, so the transcript reads top-to-bottom
  * like the plain renderer.
  *
+ * @param accountStatus - reads the managed account's current status for turn errors
  * @returns cleanup that unsubscribes and stops any live status Loader
  */
 export const subscribeTuiRenderer = (
   harness: Pick<HarnessRuntime, 'currentProviderId' | 'subscribe'>,
+  accountStatus: () => ProviderStatus,
   tui: TUI,
   scrollback: Container,
   statusContainer: Container,
@@ -254,7 +257,7 @@ export const subscribeTuiRenderer = (
         // A turn that errors while streaming text has no dedicated error line,
         // so surface it here (the message body shows the raw prose, not the
         // provider error). Tool-call turns get the same treatment.
-        const error = formatTurnError(event.message, harness.currentProviderId())
+        const error = formatTurnError(event.message, harness.currentProviderId(), accountStatus())
         if (error) {
           scrollback.addChild(new Text(`\n${error}`))
           tui.requestRender()
@@ -786,9 +789,16 @@ export const runTuiRepl = async (
     )
     queue = messageQueue
     queueContainer.addChild(messageQueue)
-    cleanupRenderer = subscribeTuiRenderer(harness, tui, scrollback, statusContainer, () => {
-      agentEnded = true
-    })
+    cleanupRenderer = subscribeTuiRenderer(
+      harness,
+      () => runtime.snapshot().thunderbolt.status,
+      tui,
+      scrollback,
+      statusContainer,
+      () => {
+        agentEnded = true
+      },
+    )
     tui.requestRender(true)
 
     editor.onSubmit = (text) => {

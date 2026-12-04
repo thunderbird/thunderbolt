@@ -17,6 +17,7 @@ import { bundledManagedCatalog } from './catalog.ts'
 import type { createManagedDirectBinding } from './direct.ts'
 import type { createTinfoilBinding } from './tinfoil.ts'
 import type { ProviderStageContext, ProviderStageEntry } from './provider-stage.ts'
+import { isSessionRejection } from './session-rejection.ts'
 import { isProviderRuntimeError, providerRuntimeError } from './types.ts'
 import type {
   AccountActions,
@@ -704,7 +705,7 @@ export const createProviderRuntime = async (dependencies: ProviderRuntimeDepende
             }
             return
           }
-          if (response.status !== 401 && response.status !== 403) return
+          if (!(await isSessionRejection(response))) return
           if (registeredCredential.type === 'session') {
             await onStoredSessionRejected()
             return

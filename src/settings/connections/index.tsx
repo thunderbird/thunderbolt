@@ -738,8 +738,12 @@ const ConnectionsPage = ({
             <AlertDialogAction
               variant="destructive"
               disabled={formController.deleteMutation.isPending}
-              // Fire-and-forget: the mutation's onError/onSuccess own the outcome.
-              onClick={() => pendingDelete && formController.deleteMutation.mutate(pendingDelete.id)}
+              // Fire-and-forget: the mutation's onError/onSuccess own the outcome. A surface shows only the
+              // deleted server, so it closes instead of staying open with nothing in it.
+              onClick={() =>
+                pendingDelete &&
+                formController.deleteMutation.mutate(pendingDelete.id, { onSuccess: surface ? closePanel : undefined })
+              }
             >
               {formController.deleteMutation.isPending ? <Trans>Deleting…</Trans> : <Trans>Delete</Trans>}
             </AlertDialogAction>

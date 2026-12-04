@@ -14,12 +14,12 @@ import { MCPProvider, useMCP, type MCPClient } from '@/lib/mcp-provider'
 import type { MCPTransportType } from '@/lib/mcp-transport'
 import type { ConnectionsPageDeps } from '.'
 import '@testing-library/jest-dom'
-import { act, cleanup, fireEvent, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import type { ReactNode } from 'react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { v7 as uuidv7 } from 'uuid'
-import ConnectionsPage from '.'
+import ConnectionsPage, { CreateConnectionPanel } from '.'
 import {
   getProviderConnection,
   saveProviderConnection,
@@ -733,6 +733,31 @@ describe('ConnectionsPage list', () => {
 
     await waitForElement(() => screen.queryByText('localhost:8000/mcp'))
     expect(screen.getByText('localhost:8000/mcp')).toBeInTheDocument()
+  })
+
+  it('closes the aside once its server is deleted', async () => {
+    const id = uuidv7()
+    await createMcpServer(getDb(), {
+      id,
+      name: 'Aside Server',
+      url: 'http://localhost:8000/mcp/',
+      type: 'http',
+      enabled: 1,
+    })
+    const onClose = mock(() => {})
+
+    renderWithReactivity(<CreateConnectionPanel open mcpServerId={id} onClose={onClose} onCloseComplete={() => {}} />, {
+      tables: ['mcp_servers'],
+      wrapper: McpProviderWrapper,
+    })
+    await clickDetailMenuItem('Delete')
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }))
+      await getClock().runAllAsync()
+    })
+
+    expect(await getAllMcpServers(getDb())).toHaveLength(0)
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })
 

@@ -433,35 +433,23 @@ describe('sync retry flow', () => {
     }
   })
 
-  it('shows sync as off when the preference is on but the keyring is gone, and Retry opens the wizard (THU-981)', async () => {
+  it('shows sync as off while the keyring is gone, and dismissing the wizard turns the preference off (THU-981)', async () => {
     await clearAllKeys()
-    const database = getDatabaseInstance() as DatabaseInterface & { reconnect?: () => Promise<void> }
-    let reconnectCalls = 0
-    database.reconnect = async () => {
-      reconnectCalls += 1
-    }
-    try {
-      renderWithProviders(loggedInAuthClient())
-      // The re-enrollment prompt opens the wizard on its own; dismiss it, as a user would.
-      await act(async () => getClock().runAllAsync())
-      const wizard = screen.getByRole('dialog', { name: 'Set up encrypted sync' })
-      fireEvent.click(within(wizard).getByRole('button', { name: 'Close' }))
-      await act(async () => getClock().runAllAsync())
-      expect(screen.queryByRole('dialog', { name: 'Set up encrypted sync' })).toBeNull()
-      await openAccountMenu()
-      expect(screen.getByRole('switch', { name: 'Enable cloud sync' })).not.toBeChecked()
-      expect(screen.getByText('Keep your data synced across devices.')).toBeInTheDocument()
+    renderWithProviders(loggedInAuthClient())
+    // The re-enrollment prompt opens the wizard on its own, with the preference still on.
+    await act(async () => getClock().runAllAsync())
+    const wizard = screen.getByRole('dialog', { name: 'Set up encrypted sync' })
+    expect(useLocalSettingsStore.getState().syncEnabled).toBe(true)
 
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: /Retry/ }))
-        await getClock().runAllAsync()
-      })
+    fireEvent.click(within(wizard).getByRole('button', { name: 'Close' }))
+    await act(async () => getClock().runAllAsync())
 
-      expect(screen.getByRole('dialog', { name: 'Set up encrypted sync' })).toBeInTheDocument()
-      expect(reconnectCalls).toBe(0)
-    } finally {
-      delete database.reconnect
-    }
+    expect(screen.queryByRole('dialog', { name: 'Set up encrypted sync' })).toBeNull()
+    expect(useLocalSettingsStore.getState().syncEnabled).toBe(false)
+    await openAccountMenu()
+    expect(screen.getByRole('switch', { name: 'Enable cloud sync' })).not.toBeChecked()
+    expect(screen.getByText('Keep your data synced across devices.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Retry/ })).toBeNull()
   })
 
   it('does not offer Retry when sync is disabled', async () => {

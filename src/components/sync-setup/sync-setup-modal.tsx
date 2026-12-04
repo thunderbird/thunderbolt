@@ -15,6 +15,7 @@ import { ApprovalWaitingStep } from './approval-waiting-step'
 import { RecoveryKeyEntryStep } from './recovery-key-entry-step'
 import { PasskeyEnrollStep } from './passkey-enroll-step'
 import { dispatchE2eeProvisioningSettled } from '@/hooks/use-e2ee-ready'
+import { declineSyncSetup } from '@/db/powersync/sync-state'
 import { usePasskeyAvailable } from '@/lib/passkey'
 import { GradientCircleCheck } from '@/components/ui/gradient-circle-check'
 import { IconCircle } from '@/components/onboarding/icon-circle'
@@ -159,6 +160,7 @@ export const SyncSetupModal = ({ open, onOpenChange, onComplete, onCloseAutoFocu
     // Even a failed recovery can leave the unverified marker behind.
     dispatchE2eeProvisioningSettled()
     onOpenChange(false)
+    void declineSyncSetup()
   }
 
   useApprovalPolling({

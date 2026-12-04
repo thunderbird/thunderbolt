@@ -12,6 +12,7 @@
  * instance through the database registry in `../database`.
  */
 
+import { needsSyncSetupWizard } from '@/db/encryption'
 import { getLocalSetting, useLocalSettingsStore } from '@/stores/local-settings-store'
 import { withTimeout } from '@/lib/timeout'
 import type { PowerSyncDatabase, SyncStatus } from '@powersync/web'
@@ -129,5 +130,17 @@ export const setSyncEnabled = async (enabled: boolean): Promise<void> => {
     }
   } catch (error) {
     console.error('Failed to connect/disconnect from PowerSync:', error)
+  }
+}
+
+/**
+ * Called when the sync setup wizard is dismissed without finishing. A device that still holds no
+ * keyring cannot sync, so declining recovery turns the saved preference off; otherwise the switches
+ * could only ever offer to turn it on, and the re-enrollment prompt would reopen on every launch
+ * (THU-981). A no-op when sync is already off or setup did finish.
+ */
+export const declineSyncSetup = async (): Promise<void> => {
+  if (isSyncEnabled() && (await needsSyncSetupWizard())) {
+    await setSyncEnabled(false)
   }
 }

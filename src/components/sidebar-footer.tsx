@@ -204,7 +204,7 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
   const e2eeReady = useE2eeReady()
   const syncUnsupported = syncEnabled && e2eeReady && !supportsKeyStoreLock()
   // The preference can stay on while this device holds no keyring (THU-981): the connect refuses
-  // to open the stream then, so show sync as off and let Retry open the setup wizard.
+  // to open the stream then, so show sync as off. Dismissing the setup wizard turns it off for real.
   const keysMissing = useKeysMissing()
   const syncActive = syncEnabled && !keysMissing
   const createNewChat = useCreateNewChat()
@@ -240,10 +240,6 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
   }
 
   const handleRetry = () => {
-    if (keysMissing) {
-      void handleSyncToggle(true)
-      return
-    }
     startReconnect(async () => {
       await reconnectSync()
     })
@@ -268,9 +264,9 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
     'flex size-[var(--touch-height-default)] cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-sidebar-accent focus-visible:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring'
 
   const isConnecting = connectionStatus === 'connecting'
-  // Sync is on but not connected (and not mid-connect), or on without its keys: show the
-  // Retry button and tint the status line as a warning.
-  const syncNeedsAttention = syncEnabled && (keysMissing || (!isConnecting && connectionStatus !== 'connected'))
+  // Sync is on but not connected (and not mid-connect): show the Retry button
+  // and tint the status line as a warning.
+  const syncNeedsAttention = syncEnabled && !isConnecting && connectionStatus !== 'connected'
 
   const accountMenuContent = (
     <div className="flex min-h-0 flex-col gap-2 overflow-y-auto">

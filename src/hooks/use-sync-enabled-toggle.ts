@@ -15,8 +15,8 @@ import { useEffect, useRef, useState } from 'react'
  *
  * A keyless device is not auto-disabled on mount: the sync connect itself refuses to
  * open the stream without a keyring (`connectToSyncNow`), and leaving the preference on
- * lets the re-enrollment prompt offer recovery. Turning sync on opens the wizard when
- * setup is needed.
+ * lets the re-enrollment prompt offer recovery; dismissing that wizard without recovering turns
+ * it off (`declineSyncSetup`). Turning sync on opens the wizard when setup is needed.
  * `onSetupRequired` lets a caller dismiss its menu before the wizard takes focus.
  */
 export const useSyncEnabledToggle = (onSetupRequired?: () => void) => {

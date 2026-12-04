@@ -345,6 +345,75 @@ describe('startMcpOAuthFlow', () => {
     expect(redirectedTo).toBeUndefined()
   })
 
+  it('uses the auth method the server registered instead of the one requested', async () => {
+    const md = metadata({ token_endpoint_auth_methods_supported: ['none', 'client_secret_basic'] })
+    await startMcpOAuthFlow(
+      { db: getDb(), serverId, serverUrl, fetchFn: noFetch, origin },
+      {
+        ...happyDiscovery(md),
+        registerClient: async (_url, options) => {
+          expect(options.clientMetadata.token_endpoint_auth_method).toBe('none')
+          return {
+            client_id: 'basic-client',
+            client_secret: 'fixture-secret',
+            token_endpoint_auth_method: 'client_secret_basic',
+            redirect_uris: [],
+          }
+        },
+        startAuthorization: async () => ({
+          authorizationUrl: new URL(`${authServerUrl}/authorize`),
+          codeVerifier: 'verifier',
+        }),
+      },
+    )
+
+    const tokenRequests: Request[] = []
+    const captureFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      tokenRequests.push(new Request(input, init))
+      return Response.json({ access_token: 'fixture-access', token_type: 'Bearer', refresh_token: 'fixture-refresh' })
+    }) as never
+    await completeMcpOAuthFlow({
+      db: getDb(),
+      serverId,
+      code: 'code',
+      returnedState: getMcpOAuthState().stateNonce,
+      returnedIss: null,
+      fetchFn: captureFetch,
+    })
+
+    expect(tokenRequests).toHaveLength(1)
+    expect(tokenRequests[0].headers.get('authorization')).toBe(`Basic ${btoa('basic-client:fixture-secret')}`)
+    expect(await getMcpServerCredentials(getDb(), serverId)).toMatchObject({
+      clientSecret: 'fixture-secret',
+      tokenEndpointAuthMethod: 'client_secret_basic',
+    })
+  })
+
+  it.each(['client_secret_post', 'private_key_jwt'])(
+    'rejects a registration that returns unsupported auth method %s before redirecting',
+    async (method) => {
+      await expect(
+        startMcpOAuthFlow(
+          { db: getDb(), serverId, serverUrl, fetchFn: noFetch, origin },
+          {
+            ...happyDiscovery(metadata({ token_endpoint_auth_methods_supported: ['none', 'client_secret_basic'] })),
+            registerClient: async () => ({
+              client_id: 'client',
+              client_secret: 'fixture-secret',
+              token_endpoint_auth_method: method,
+              redirect_uris: [],
+            }),
+            startAuthorization: async () => {
+              throw new Error('authorization must not start')
+            },
+          },
+        ),
+      ).rejects.toThrow('registered an unsupported client authentication method')
+      expect(getMcpOAuthState().serverId).toBeNull()
+      expect(redirectedTo).toBeUndefined()
+    },
+  )
+
   it.each(['discovery', 'registration', 'authorization'] as const)(
     'does not persist or clear another attempt when cancelled during %s',
     async (phase) => {

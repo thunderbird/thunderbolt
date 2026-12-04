@@ -206,6 +206,23 @@ const clientAuthMethod = (metadata: AuthorizationServerMetadata): McpOAuthClient
   throw new Error('The authorization server does not support a compatible client authentication method.')
 }
 
+const knownClientAuthMethods: readonly string[] = ['none', 'client_secret_post', 'client_secret_basic']
+
+const isClientAuthMethod = (method: string): method is McpOAuthClientAuthMethod =>
+  knownClientAuthMethods.includes(method)
+
+/** Validate the auth method the server registered (RFC 7591 §3.2.1 lets it differ from the one requested). */
+const registeredClientAuthMethod = (
+  method: string,
+  metadata: AuthorizationServerMetadata,
+): McpOAuthClientAuthMethod => {
+  const supported = metadata.token_endpoint_auth_methods_supported
+  if (!isClientAuthMethod(method) || (supported?.length && !supported.includes(method))) {
+    throw new Error('The authorization server registered an unsupported client authentication method.')
+  }
+  return method
+}
+
 type SaveCredentials = (credentials: Extract<McpServerCredentials, { type: 'oauth' }>) => Promise<void>
 
 type StartArgs = {
@@ -278,17 +295,20 @@ const prepareAuthorization = async (
   }
   // The new client_id rides in the handshake; writing it to the stored credential now would pair it with
   // the old refresh token if the user abandons the flow, breaking every refresh until remove + re-add.
-  const tokenEndpointAuthMethod = useCimd ? 'none' : clientAuthMethod(metadata)
-  const registration = useCimd
+  const requestedAuthMethod = useCimd ? 'none' : clientAuthMethod(metadata)
+  const registration: OAuthClientInformation & { token_endpoint_auth_method?: string } = useCimd
     ? { client_id: provider.clientMetadataUrl! }
     : await register(authorizationServerUrl, {
         metadata,
-        clientMetadata: { ...provider.clientMetadata, token_endpoint_auth_method: tokenEndpointAuthMethod },
+        clientMetadata: { ...provider.clientMetadata, token_endpoint_auth_method: requestedAuthMethod },
         scope,
         fetchFn,
       })
 
   signal?.throwIfAborted()
+  const tokenEndpointAuthMethod = useCimd
+    ? 'none'
+    : registeredClientAuthMethod(registration.token_endpoint_auth_method ?? requestedAuthMethod, metadata)
   const clientInformation: OAuthClientInformation & { token_endpoint_auth_method: McpOAuthClientAuthMethod } = {
     ...registration,
     token_endpoint_auth_method: tokenEndpointAuthMethod,

@@ -208,7 +208,8 @@ describe('Device Authorization Grant: rate limits', () => {
     const approveRes = await postJson(app, '/device/approve', { userCode }, fromCliHost)
     expect(approveRes.status).toBe(401)
     expect(approveRes.headers.get('ratelimit-remaining')).toBe('9')
-  })
+    // 360 whole-app polls take about 4 s, close to the suite's 5 s default.
+  }, 30_000)
 
   // The device plugin's built-in rule refused the 6th claim per IP for the whole code lifetime.
   it('limits the browser code claim only by the auth tier', async () => {

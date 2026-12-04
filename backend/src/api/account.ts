@@ -55,7 +55,7 @@ const anonymousRefusal = {
 const unknownDeviceName = 'Unknown device'
 
 /** The CLI routes' 401. Its code tells the CLI the stored session can't be used, so it asks the user to log in again. */
-const sessionRejected = { error: 'Unauthorized', code: sessionRejectedCode } as const
+const sessionRejectedBody = { error: 'Unauthorized', code: sessionRejectedCode } as const
 
 /** Elysia schema for the shared ChallengeProof request DTO. */
 const proofSchema = t.Object({
@@ -74,8 +74,7 @@ type AccountRouteDependencies = {
 }
 
 /** Extract and verify the raw Better Auth token from a signed Authorization bearer. */
-const getRawSignedBearerToken = (request: Request, secret: string): string | null => {
-  const authorization = request.headers.get('authorization')
+const getRawSignedBearerToken = (authorization: string | null, secret: string): string | null => {
   if (!authorization?.startsWith('Bearer ')) {
     return null
   }
@@ -141,16 +140,17 @@ export const createAccountRoutes = (
         return { error: 'Not Found' }
       }
 
-      const rawToken = getRawSignedBearerToken(request, betterAuthSecret)
+      const authorization = request.headers.get('authorization')
+      const rawToken = getRawSignedBearerToken(authorization, betterAuthSecret)
       if (!rawToken) {
         set.status = 401
-        return sessionRejected
+        return sessionRejectedBody
       }
 
       const initialSession = await getActivePersistedSession(database, rawToken)
       if (!initialSession) {
         set.status = 401
-        return sessionRejected
+        return sessionRejectedBody
       }
 
       const deviceId = request.headers.get('x-device-id')?.trim()
@@ -179,7 +179,7 @@ export const createAccountRoutes = (
 
             const persistedSession = await getNonAnonymousPersistedSession(txDb, rawToken, initialSession.userId)
             if (!persistedSession) {
-              return { ok: false as const, status: 401 as const, body: sessionRejected }
+              return { ok: false as const, status: 401 as const, body: sessionRejectedBody }
             }
 
             if (
@@ -261,32 +261,28 @@ export const createAccountRoutes = (
         }
         if (error instanceof PersistedSessionInvalidError) {
           set.status = 401
-          return sessionRejected
+          return sessionRejectedBody
         }
         throw error
       }
 
-      // Setting up a managed model in the CLI counts as use, so Better Auth extends the session by its updateAge rule,
-      // as the auth macro does on inference. Only the bearer (checked above) is passed, so a stray x-api-key or cookie
-      // can't change which session Better Auth reads or whether it refreshes it. If the refresh throws, the route
-      // answers 500 after the device row has committed. The CLI reads a 5xx as a network error. A stored session stays
-      // and registers again next time. After a first login the user logs in again and the CLI reuses the device id,
-      // so either retry only updates the committed row.
-      await resolveAuthSession(auth, new Headers({ authorization: request.headers.get('authorization')! }))
+      // Registering counts as use, so Better Auth extends the session. Only the bearer is passed, so a stray x-api-key
+      // or cookie can't change which session it reads.
+      await resolveAuthSession(auth, new Headers({ authorization: authorization ?? '' }))
 
       return { deviceId, state: 'registered' as const }
     })
     .post('/devices/cli/logout', async ({ request, set }) => {
-      const rawToken = getRawSignedBearerToken(request, betterAuthSecret)
+      const rawToken = getRawSignedBearerToken(request.headers.get('authorization'), betterAuthSecret)
       if (!rawToken) {
         set.status = 401
-        return sessionRejected
+        return sessionRejectedBody
       }
 
       const initialSession = await getActivePersistedSession(database, rawToken)
       if (!initialSession) {
         set.status = 401
-        return sessionRejected
+        return sessionRejectedBody
       }
 
       const result = await database.transaction((tx) =>
@@ -296,7 +292,7 @@ export const createAccountRoutes = (
 
           const persistedSession = await getNonAnonymousPersistedSession(txDb, rawToken, initialSession.userId)
           if (!persistedSession) {
-            return { ok: false as const, status: 401 as const, body: sessionRejected }
+            return { ok: false as const, status: 401 as const, body: sessionRejectedBody }
           }
 
           if (!persistedSession.deviceId) {

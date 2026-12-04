@@ -300,8 +300,6 @@ export const createSurfaceConnection = (options: SurfaceConnectionOptions): Surf
       return
     }
 
-    guest = parsed.data
-    clearTimeout(handshakeTimer)
     const result: EspInitializeResult = {
       protocolVersion: parsed.data.protocolVersion,
       sessionId,
@@ -309,7 +307,12 @@ export const createSurfaceConnection = (options: SurfaceConnectionOptions): Surf
       capabilities: host.capabilities,
       hostContext: host.context,
     }
+    // Replied to before any state commits: if the send throws, the session is
+    // still uninitialized with its deadline armed, so `ready` settles as
+    // `timeout` rather than waiting forever on a guest that never got its answer.
     reply(id, result)
+    guest = parsed.data
+    clearTimeout(handshakeTimer)
     settleReady({ status: 'ready', guest: parsed.data })
   }
 

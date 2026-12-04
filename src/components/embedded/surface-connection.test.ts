@@ -137,6 +137,18 @@ describe('handshake', () => {
     expect(lastSent(sent)).toMatchObject({ id: 'init', error: { code: espErrorCodes.invalidRequest } })
   })
 
+  it('times out rather than hanging when the initialize reply fails to send', async () => {
+    const harness = setup()
+    harness.transport.send = () => {
+      throw new Error('DataCloneError')
+    }
+
+    expect(() => harness.initialize()).toThrow('DataCloneError')
+    expect(harness.connection.guest()).toBeNull()
+    await getClock().tickAsync(espDeadlinesMs.handshake)
+    expect(await harness.connection.ready).toEqual({ status: 'timeout' })
+  })
+
   it('times out, and closes, when the guest never initializes', async () => {
     const harness = setup()
     await getClock().tickAsync(espDeadlinesMs.handshake)

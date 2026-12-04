@@ -78,7 +78,11 @@ const runCompaction = async (id: string, name: string, sample: number): Promise<
     }
     try {
       const proxyFetch = createProxyFetch({ cloudUrl: getLocalSetting('cloudUrl'), getProxyAuthToken: getAuthToken })
-      const replacement = await compactMemories({ content, model, profile, getProxyFetch: () => proxyFetch })
+      const replacement = await compactMemories({
+        content,
+        loadModel: async () => ({ model, profile }),
+        getProxyFetch: () => proxyFetch,
+      })
       const failures = facts.flatMap((fact, index) => {
         return fact.required
           .filter((pattern) => !pattern.test(replacement))

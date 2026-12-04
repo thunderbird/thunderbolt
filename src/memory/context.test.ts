@@ -2,14 +2,38 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { describe, expect, it } from 'bun:test'
-import { buildMemoryContext } from './context'
-import { maxMemoryContextBytes, memoryByteLength } from './limits'
+import { describe, expect, it, spyOn } from 'bun:test'
+import { buildMemoryContext, effectiveMemoryBytes, fitsMemoryContext } from './context'
+import { maxMemoryBytes, maxMemoryContextBytes, memoryByteLength } from './limits'
 
 const documentFrom = (context: string): string =>
   JSON.parse(context.split('<saved_memory_json>\n')[1].split('\n</saved_memory_json>')[0])
 
 describe('bounded memory context', () => {
+  it.each(['<', '"', 'a'])(
+    'measures %j by the bound that cuts it, so a fitting document reaches the model whole',
+    (unit) => {
+      const fitting = (count: number) => fitsMemoryContext(unit.repeat(count))
+      const largest = Array.from({ length: 6145 }, (_, index) => index).findLast(fitting) ?? 0
+      expect(effectiveMemoryBytes(unit.repeat(largest))).toBeLessThanOrEqual(maxMemoryBytes)
+      expect(effectiveMemoryBytes(unit.repeat(largest + 1))).toBeGreaterThan(maxMemoryBytes)
+      expect(buildMemoryContext(unit.repeat(largest), true)).not.toContain('truncated for context')
+      expect(buildMemoryContext(unit.repeat(largest + 1), true)).toContain('truncated for context')
+      expect(effectiveMemoryBytes(unit.repeat(100))).toBeGreaterThanOrEqual(100)
+    },
+  )
+
+  it('rejects a huge imported document without serializing it', () => {
+    const stringify = spyOn(JSON, 'stringify')
+    try {
+      expect(fitsMemoryContext('x'.repeat(10 * 1024 * 1024))).toBe(false)
+      expect(fitsMemoryContext('x'.repeat(maxMemoryBytes + 1))).toBe(false)
+      expect(stringify).not.toHaveBeenCalled()
+    } finally {
+      stringify.mockRestore()
+    }
+  })
+
   it('preserves multiline freeform text as data and requires a fresh read before writing', () => {
     const content = '# Preferences\nUse TypeScript.\nKeep answers concise.'
     const context = buildMemoryContext(content, true)

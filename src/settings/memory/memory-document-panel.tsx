@@ -6,15 +6,15 @@ import { Plural, Trans, useLingui } from '@lingui/react/macro'
 import { ArrowRight, Check, Copy, SquarePen, Sparkles } from 'lucide-react'
 import { AppLogo } from '@/components/app-logo'
 import { DetailPanel, DetailPanelSurface } from '@/components/detail-panel'
+import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { FormFooter } from '@/components/ui/form-footer'
 import { DetailActionsMenu } from '@/components/settings/detail-actions-menu'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
-import { canCompactMemories } from '@/memory/compact'
 import { fitsMemoryContext } from '@/memory/context'
-import { maxMemoryBytes, memoryByteLength } from '@/memory/limits'
+import { canCompactMemories, maxMemoryBytes, memoryByteLength } from '@/memory/limits'
 import { useFormatters } from '@/i18n/use-formatters'
 import { MemoryDocument } from './memory-document'
 import { useMemorySettingsState } from './use-memory-settings-state'
@@ -43,10 +43,16 @@ export const MemoryDocumentPanel = ({
   const page = useMemorySettingsState({ initialEditContent })
   const disabled = !page.memoryEnabled.value || page.memoryEnabled.isLoading
   const full = !fitsMemoryContext(page.text)
+  // The menu and the over-limit guidance share these, so the text never names an item that is disabled.
+  const canEdit = !disabled && !page.pending && !page.isLoading && !page.edit
+  const canCompact = canEdit && !!page.model && canCompactMemories(page.content)
+  // A save keeps the panel open so an edit is not lost; a Compact is only a proposal, so Close stops it.
   const close = () => {
-    if (!page.pending) {
-      onClose()
+    if (page.pending && !page.compacting) {
+      return
     }
+    page.stopCompacting()
+    onClose()
   }
   return (
     <>
@@ -58,25 +64,14 @@ export const MemoryDocumentPanel = ({
           bodyLayout="fill"
           actions={
             <DetailActionsMenu>
-              <DropdownMenuItem
-                onClick={page.startEditing}
-                disabled={disabled || page.pending || page.isLoading || !!page.edit}
-                className="cursor-pointer"
-              >
+              <DropdownMenuItem onClick={page.startEditing} disabled={!canEdit} className="cursor-pointer">
                 <SquarePen />
                 <Trans>Edit</Trans>
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={page.compact}
                 aria-busy={page.compacting}
-                disabled={
-                  disabled ||
-                  page.pending ||
-                  page.isLoading ||
-                  !!page.edit ||
-                  !page.model ||
-                  !canCompactMemories(page.content)
-                }
+                disabled={!canCompact}
                 className="cursor-pointer"
               >
                 <Sparkles />
@@ -85,6 +80,13 @@ export const MemoryDocumentPanel = ({
             </DetailActionsMenu>
           }
         >
+          {/* Compact starts from the header and only runs on long documents, so the progress sticks to the top of the
+              scroll body. -top-4 cancels the body's 1rem top padding, so no text peeks out above it. */}
+          {page.compacting && (
+            <Alert role="status" className="sticky -top-4 z-10 text-[length:var(--font-size-sm)] text-muted-foreground">
+              <Trans>Compacting memory. This can take a few minutes.</Trans>
+            </Alert>
+          )}
           <fieldset disabled={disabled} className="flex min-h-0 flex-1 flex-col gap-4 disabled:opacity-50">
             {page.edit ? (
               <Textarea
@@ -118,7 +120,15 @@ export const MemoryDocumentPanel = ({
             )}
             {full && (
               <p role="status" className="text-sm text-destructive">
-                <Trans>Memory is too long. Shorten it before saving.</Trans>
+                {page.edit ? (
+                  <Trans>Memory is too long. Shorten it before saving.</Trans>
+                ) : canCompact ? (
+                  <Trans>Memory is over the limit. Use Compact or Edit to shorten it.</Trans>
+                ) : canEdit ? (
+                  <Trans>Memory is over the limit. Use Edit to shorten it.</Trans>
+                ) : (
+                  <Trans>Memory is over the limit.</Trans>
+                )}
                 {page.usage.bytes <= maxMemoryBytes && (
                   <>
                     {' '}

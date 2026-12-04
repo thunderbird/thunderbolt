@@ -188,7 +188,21 @@ export type ExportSummary = {
   accountMismatch: boolean
   /** The chat the file holds when it holds exactly one, so the dialog can say so. Null for a full backup. */
   chat: ChatFileImport | null
+  /** The memory document the import writes, or null when it writes none (a single-chat file writes only its chat). */
+  memoryContent: string | null
 }
+
+const settingsRow = z.object({ key: z.string(), value: z.string().nullable().optional().catch(null) })
+
+/**
+ * The memory document in a file's settings rows, read from the file so it never depends on what the account held.
+ * The importer writes rows in order, so the last memory row that carries a value is the one that lands; a row
+ * without one updates only its other columns.
+ */
+const importedMemoryContent = z
+  .array(settingsRow.nullable().catch(null))
+  .catch([])
+  .transform((rows) => rows.findLast((row) => row?.key === 'memory_content' && row.value !== undefined)?.value ?? null)
 
 /** An account as an export names it or a session knows it; signed out, both are null. */
 type AccountIdentity = { id: string | null; email: string | null }
@@ -277,7 +291,9 @@ export const summarizeExportEnvelope = (
   const { email: sourceEmail } = sourceIdentity(payload.user)
   const accountMismatch =
     sourceEmail !== null && currentUser.email !== null && !emailsMatch(sourceEmail, currentUser.email)
-  return { totalRows, exportedAtLabel, sourceEmail, accountMismatch, chat: chatFileImport(payload, currentUser) }
+  const chat = chatFileImport(payload, currentUser)
+  const memoryContent = chat ? null : importedMemoryContent.parse(payload.tables.settings)
+  return { totalRows, exportedAtLabel, sourceEmail, accountMismatch, chat, memoryContent }
 }
 
 /**

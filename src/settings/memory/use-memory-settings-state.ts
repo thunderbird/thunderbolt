@@ -6,17 +6,32 @@ import { useEffect, useReducer, useRef, useTransition } from 'react'
 import { useQuery } from '@powersync/tanstack-react-query'
 import { toCompilableQuery } from '@powersync/drizzle-driver'
 import { useQueryClient } from '@tanstack/react-query'
+import type { MessageDescriptor } from '@lingui/core'
+import { msg } from '@lingui/core/macro'
 import { useLingui } from '@lingui/react/macro'
 import { useDatabase } from '@/contexts'
 import { useSettings } from '@/hooks/use-settings'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { getAvailableModels, getModel, getModelProfile } from '@/dal'
 import { saveMemoryDocument, MemoryConflictError } from '@/dal/memories'
-import { compactMemories, MemoryNotShorterError } from '@/memory/compact'
+import { compactMemories, MemoryCompactionError, type MemoryCompactionFailure } from '@/memory/compact'
 import { getMemoryUsage, MemoryValidationError } from '@/memory/limits'
 import { useProxyFetchGetter } from '@/lib/proxy-fetch-context'
 import { createIdentityController, getIdentitySignal } from '@/lib/identity-lifetime'
+import { i18n } from '@/i18n'
 import { defaultModelId } from '@shared/defaults/models'
+
+/** Guidance for each way an action can fail, resolved when the failure is shown. */
+const errorMessages = {
+  conflict: msg`Memory changed while you were editing. Copy your changes, cancel, and edit the latest version.`,
+  invalid: msg`Memory is too long. Shorten it before saving.`,
+  unknown: msg`Could not update memory. Please try again.`,
+  notShorter: msg`The model could not make memory shorter. You can edit it directly.`,
+  tooLong: msg`The compacted memory was still over the limit, so memory was not changed. Use Edit to shorten it yourself.`,
+  incomplete: msg`The model stopped before it finished. Try again or choose another model.`,
+  timeout: msg`The model took too long to answer. Try again or choose another model.`,
+  request: msg`The model request failed. Try again or choose another model.`,
+} satisfies Record<MemoryCompactionFailure | 'conflict' | 'invalid' | 'unknown', MessageDescriptor>
 
 type State = {
   edit: { before: string; draft: string } | null
@@ -40,8 +55,6 @@ export const useMemorySettingsState = ({ initialEditContent }: { initialEditCont
   const [saving, startTransition] = useTransition()
   const pending = saving || state.compacting
   const compaction = useRef<Pick<AbortController, 'abort'> | null>(null)
-  // Leaving stops a model rewrite nobody will review. Saves keep running so an edit is not lost.
-  useEffect(() => () => compaction.current?.abort(), [])
   const { memoryContent, memoryEnabled, memoryProvider, sessionHistoryEnabled, selectedModel } = useSettings({
     memory_content: '',
     memory_provider: 'builtin',
@@ -49,6 +62,10 @@ export const useMemorySettingsState = ({ initialEditContent }: { initialEditCont
     session_history_enabled: false,
     selected_model: '',
   })
+  // Leaving stops a model rewrite nobody will review; saves keep running so an edit is not lost. Compact
+  // runs only while memory is on, so any change to that synced setting (another tab or device switching it
+  // off mid-rewrite) withdraws consent to send memory and stops the rewrite too.
+  useEffect(() => () => compaction.current?.abort(), [memoryEnabled.value])
   const { data: models = [] } = useQuery({ queryKey: ['models'], query: toCompilableQuery(getAvailableModels(db)) })
   const model = selectedModel.isLoading
     ? undefined
@@ -72,7 +89,10 @@ export const useMemorySettingsState = ({ initialEditContent }: { initialEditCont
         signal.throwIfAborted()
         await action(signal)
         signal.throwIfAborted()
-        await queryClient.invalidateQueries({ queryKey: ['settings'] })
+        // Compact changes no setting, so a slow settings read must not hold its proposal back.
+        if (!compacting) {
+          await queryClient.invalidateQueries({ queryKey: ['settings'] })
+        }
       } catch (error) {
         if (!signal.aborted) {
           if (error instanceof MemoryConflictError) {
@@ -81,16 +101,15 @@ export const useMemorySettingsState = ({ initialEditContent }: { initialEditCont
               return
             }
           }
-          patch({
-            error:
-              error instanceof MemoryConflictError
-                ? t`Memory changed while you were editing. Copy your changes, cancel, and edit the latest version.`
-                : error instanceof MemoryNotShorterError
-                  ? t`The model could not make memory shorter. You can edit it directly.`
-                  : error instanceof MemoryValidationError
-                    ? t`Memory is too long. Shorten it before saving.`
-                    : t`Could not update memory. Please try again.`,
-          })
+          const failure =
+            error instanceof MemoryCompactionError
+              ? error.reason
+              : error instanceof MemoryConflictError
+                ? 'conflict'
+                : error instanceof MemoryValidationError
+                  ? 'invalid'
+                  : 'unknown'
+          patch({ error: i18n._(errorMessages[failure]) })
         }
       } finally {
         patch({ compacting: false })
@@ -117,6 +136,7 @@ export const useMemorySettingsState = ({ initialEditContent }: { initialEditCont
     memoryProvider,
     sessionHistoryEnabled,
     patch,
+    stopCompacting: () => compaction.current?.abort(),
     selectProvider: (provider: string) => run((signal) => memoryProvider.setValue(provider, { signal })),
     toggleMemory: (enabled: boolean) => run((signal) => memoryEnabled.setValue(enabled, { signal })),
     toggleHistory: (enabled: boolean) => run((signal) => sessionHistoryEnabled.setValue(enabled, { signal })),
@@ -146,12 +166,14 @@ export const useMemorySettingsState = ({ initialEditContent }: { initialEditCont
     compact: () =>
       run(async (signal) => {
         const before = memoryContent.value
-        const selected = model && (await getModel(db, model.id))
-        if (!selected) {
-          throw new Error('Choose an available model')
+        const loadModel = async () => {
+          const selected = model && (await getModel(db, model.id))
+          if (!selected) {
+            throw new Error('Choose an available model')
+          }
+          return { model: selected, profile: await getModelProfile(db, selected.id) }
         }
-        const profile = await getModelProfile(db, selected.id)
-        const after = await compactMemories({ content: before, model: selected, profile, getProxyFetch, signal })
+        const after = await compactMemories({ content: before, loadModel, getProxyFetch, signal })
         signal.throwIfAborted()
         patch({ preview: { before, after } })
       }, true),

@@ -11,6 +11,8 @@ import { getClock } from '@/testing-library'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
 import { getMemoryDocument, saveMemoryDocument } from '@/dal/memories'
+import * as memories from '@/dal/memories'
+import { QueryClient } from '@tanstack/react-query'
 import { createModel, createMcpServer, getSettings, updateSettings } from '@/dal'
 import * as dal from '@/dal'
 import { ExternalLinkDialogProvider } from '@/components/chat/markdown-utils'
@@ -308,6 +310,37 @@ describe('Memory settings document', () => {
     expect((await getMemoryDocument(getDb())).content).toBe('')
   })
 
+  it.each([
+    { repeats: 300, message: 'Memory is over the limit. Use Compact or Edit to shorten it.' },
+    // Over the 24 KiB Compact input bound, so only Edit can shorten it.
+    { repeats: 1100, message: 'Memory is over the limit. Use Edit to shorten it.' },
+  ])('points an oversized memory to the tools that can shorten it ($repeats lines)', async ({ repeats, message }) => {
+    // An import stores memory without the save-time size check.
+    await createModel(getDb(), { id: 'rewrite', name: 'Rewrite model', model: 'test', provider: 'openai', enabled: 1 })
+    await updateSettings(getDb(), {
+      memory_content: 'Allergic to penicillin. '.repeat(repeats),
+      selected_model: 'rewrite',
+    })
+    mount()
+    await flush()
+    await enableMemory()
+    await viewMemory()
+    expect(within(panel()).getByRole('status')).toHaveTextContent(message)
+    expect(within(panel()).queryByText('Memory is too long. Shorten it before saving.')).toBeNull()
+  })
+
+  it('names no disabled tool when memory is turned off while an oversized memory is open', async () => {
+    await createModel(getDb(), { id: 'rewrite', name: 'Rewrite model', model: 'test', provider: 'openai', enabled: 1 })
+    await updateSettings(getDb(), { memory_content: 'Allergic to penicillin. '.repeat(300), selected_model: 'rewrite' })
+    mount()
+    await flush()
+    await enableMemory()
+    await viewMemory()
+    // Turning memory off disables Edit and Compact in the menu.
+    await enableMemory()
+    expect(within(panel()).getByRole('status').textContent).toBe('Memory is over the limit.')
+  })
+
   it('keeps the document when memory is disabled and toggles history independently', async () => {
     await seed('Keep this document')
     mount()
@@ -406,9 +439,7 @@ describe('Memory settings document', () => {
       })
       fireEvent.click(compactButton)
       await flush()
-      expect(rewrite).toHaveBeenCalledWith(
-        expect.objectContaining({ model: expect.objectContaining({ id: 'rewrite' }) }),
-      )
+      expect((await rewrite.mock.calls[0][0].loadModel()).model.id).toBe('rewrite')
       fireEvent.pointerDown(panelButton('More'), { button: 0 })
       const compacting = await waitForElement(() => screen.queryByRole('menuitem', { name: 'Compacting…' }))
       expect(compacting).toHaveAttribute('aria-busy', 'true')
@@ -434,6 +465,179 @@ describe('Memory settings document', () => {
       expect(screen.getByRole('dialog')).toBeVisible()
     } finally {
       pending.resolve('Prefers concise answers.')
+      rewrite.mockRestore()
+    }
+  })
+
+  it.each([
+    {
+      error: new compaction.MemoryCompactionError('tooLong'),
+      message:
+        'The compacted memory was still over the limit, so memory was not changed. Use Edit to shorten it yourself.',
+    },
+    {
+      error: new compaction.MemoryCompactionError('incomplete'),
+      message: 'The model stopped before it finished. Try again or choose another model.',
+    },
+    {
+      error: new compaction.MemoryCompactionError('timeout'),
+      message: 'The model took too long to answer. Try again or choose another model.',
+    },
+    {
+      error: new compaction.MemoryCompactionError('request'),
+      message: 'The model request failed. Try again or choose another model.',
+    },
+    {
+      error: new compaction.MemoryCompactionError('notShorter'),
+      message: 'The model could not make memory shorter. You can edit it directly.',
+    },
+  ])('explains a failed Compact with its own message: $message', async ({ error, message }) => {
+    await seed('Prefers short answers. Prefers brief answers.')
+    await createModel(getDb(), { id: 'rewrite', name: 'Rewrite model', model: 'test', provider: 'openai', enabled: 1 })
+    await updateSettings(getDb(), { selected_model: 'rewrite' })
+    const rewrite = spyOn(compaction, 'compactMemories').mockRejectedValue(error)
+    try {
+      mount()
+      await flush()
+      await enableMemory()
+      await viewMemory()
+      fireEvent.pointerDown(panelButton('More'), { button: 0 })
+      fireEvent.click(await waitForElement(() => screen.queryByRole('menuitem', { name: 'Compact' })))
+      await flush()
+      expect(within(panel()).getByRole('alert')).toHaveTextContent(message)
+      expect(within(panel()).queryByText('Memory is too long. Shorten it before saving.')).toBeNull()
+    } finally {
+      rewrite.mockRestore()
+    }
+  })
+
+  it('ends Compact at its deadline when reading the selected model stalls', async () => {
+    await seed('Prefers short answers. Prefers brief answers.')
+    await createModel(getDb(), { id: 'rewrite', name: 'Rewrite model', model: 'test', provider: 'openai', enabled: 1 })
+    await updateSettings(getDb(), { selected_model: 'rewrite' })
+    mount()
+    await flush()
+    await enableMemory()
+    await viewMemory()
+    const read = spyOn(dal, 'getModel').mockImplementation(() => new Promise(() => {}))
+    try {
+      fireEvent.pointerDown(panelButton('More'), { button: 0 })
+      fireEvent.click(await waitForElement(() => screen.queryByRole('menuitem', { name: 'Compact' })))
+      await flush()
+      expect(read).toHaveBeenCalled()
+      await act(() => getClock().tickAsync(90_000))
+      await flush()
+      expect(within(panel()).getByRole('alert')).toHaveTextContent(
+        'The model took too long to answer. Try again or choose another model.',
+      )
+      fireEvent.pointerDown(panelButton('More'), { button: 0 })
+      expect(await waitForElement(() => screen.queryByRole('menuitem', { name: 'Compact' }))).toBeVisible()
+    } finally {
+      read.mockRestore()
+    }
+  })
+
+  it('offers Apply and Cancel for a proposal while a settings refetch stalls', async () => {
+    await seed('Prefers short answers. Prefers brief answers.')
+    await createModel(getDb(), { id: 'rewrite', name: 'Rewrite model', model: 'test', provider: 'openai', enabled: 1 })
+    await updateSettings(getDb(), { selected_model: 'rewrite' })
+    const rewrite = spyOn(compaction, 'compactMemories').mockResolvedValue('Prefers brief answers.')
+    mount()
+    await flush()
+    await enableMemory()
+    await viewMemory()
+    const refetch = spyOn(QueryClient.prototype, 'invalidateQueries').mockImplementation(() => new Promise(() => {}))
+    try {
+      fireEvent.pointerDown(panelButton('More'), { button: 0 })
+      fireEvent.click(await waitForElement(() => screen.queryByRole('menuitem', { name: 'Compact' })))
+      await flush()
+      expect(screen.getByRole('region', { name: 'Proposed memory' })).toHaveTextContent('Prefers brief answers.')
+      expect(screen.getByRole('button', { name: 'Apply' })).toBeEnabled()
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled()
+    } finally {
+      refetch.mockRestore()
+      rewrite.mockRestore()
+    }
+  })
+
+  it('shows progress while compacting and lets Close stop the rewrite', async () => {
+    const before = 'Prefers short answers. Prefers brief answers.'
+    await seed(before)
+    await createModel(getDb(), { id: 'rewrite', name: 'Rewrite model', model: 'test', provider: 'openai', enabled: 1 })
+    await updateSettings(getDb(), { selected_model: 'rewrite' })
+    const pending = Promise.withResolvers<string>()
+    const rewrite = spyOn(compaction, 'compactMemories').mockReturnValue(pending.promise)
+    try {
+      mount()
+      await flush()
+      await enableMemory()
+      await viewMemory()
+      fireEvent.pointerDown(panelButton('More'), { button: 0 })
+      fireEvent.click(await waitForElement(() => screen.queryByRole('menuitem', { name: 'Compact' })))
+      await flush()
+      const status = within(panel()).getByRole('status')
+      expect(status).toHaveTextContent('Compacting memory. This can take a few minutes.')
+      // Compact only runs on long documents, so the progress sticks above the text instead of trailing it.
+      expect(status).toHaveClass('sticky')
+      const text = within(panel()).getByRole('document', { name: 'Memory text' })
+      expect(status.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      const signal = rewrite.mock.calls[0][0].signal
+      await closeMemory()
+      expect(signal?.aborted).toBe(true)
+      pending.resolve('Prefers brief answers.')
+      await flush()
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(await getMemoryDocument(getDb())).toEqual({ content: before })
+    } finally {
+      pending.resolve('Prefers brief answers.')
+      rewrite.mockRestore()
+    }
+  })
+
+  it('keeps the panel open while a save is running', async () => {
+    await seed('Original memory')
+    mount()
+    await flush()
+    await enableMemory()
+    await startEditing()
+    fireEvent.change(editor(), { target: { value: 'Edited memory' } })
+    const pending = Promise.withResolvers<memories.MemoryDocument>()
+    const write = spyOn(memories, 'saveMemoryDocument').mockReturnValue(pending.promise)
+    try {
+      fireEvent.click(panelButton('Save'))
+      await flush()
+      fireEvent.click(panelButton('Close details'))
+      await flush()
+      expect(editor()).toHaveValue('Edited memory')
+    } finally {
+      pending.resolve({ content: 'Edited memory' })
+      write.mockRestore()
+    }
+  })
+
+  it('cancels an unfinished Compact request when memory is turned off elsewhere', async () => {
+    await seed('Prefers short answers. Prefers brief answers.')
+    await createModel(getDb(), { ...defaultModels[0], provider: 'openai', enabled: 1 })
+    await updateSettings(getDb(), { memory_enabled: true, selected_model: defaultModels[0].id })
+    const pending = Promise.withResolvers<string>()
+    const rewrite = spyOn(compaction, 'compactMemories').mockReturnValue(pending.promise)
+    try {
+      const { triggerChange } = mount()
+      await flush()
+      await viewMemory()
+      fireEvent.pointerDown(panelButton('More'), { button: 0 })
+      fireEvent.click(await waitForElement(() => screen.queryByRole('menuitem', { name: 'Compact' })))
+      await flush()
+      const signal = rewrite.mock.calls[0][0].signal
+      expect(signal?.aborted).toBe(false)
+      // Another tab or a synced device writes the setting; this page only sees the store change.
+      await updateSettings(getDb(), { memory_enabled: false })
+      triggerChange(['settings'])
+      await flush()
+      expect(signal?.aborted).toBe(true)
+      expect(within(panel()).queryByRole('alert')).toBeNull()
+    } finally {
+      pending.resolve('Prefers brief answers.')
       rewrite.mockRestore()
     }
   })

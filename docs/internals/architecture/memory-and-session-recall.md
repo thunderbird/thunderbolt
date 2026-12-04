@@ -7,15 +7,15 @@ model calls, tool execution, and working-context compaction.
 
 What ships, for the built-in agent:
 
-| Part                       | Behavior                                                                                                                                                  |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Part                       | Behavior                                                                                                                                                                                                                          |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Memory document            | While Saved memories is on and Built-in is the provider, the document goes into the volatile half of the system prompt on every send, in every chat; an older document too long for the section once escaped is cut with a notice |
-| Memory tools               | `read_memory` and `save_memory`, for models that support tools                                                                                            |
-| Session recall             | `search_sessions` and `read_session` over all of the user's other chats, while Reference earlier chats is on                                              |
-| Project search             | `search_project_chats` over the project's other chats, only while Reference earlier chats is off                                                          |
-| Rewrite of a full document | When a save does not fit, the model rewrites the document more concisely and saves it in the same turn. Nobody reviews that rewrite                       |
-| Compact                    | A settings action that proposes a shorter document and applies it only after the user reviews it                                                          |
-| External provider          | One MCP memory service instead of the built-in document ([memory providers](memory-providers.md))                                                         |
+| Memory tools               | `read_memory` and `save_memory`, for models that support tools                                                                                                                                                                    |
+| Session recall             | `search_sessions` and `read_session` over all of the user's other chats, while Reference earlier chats is on                                                                                                                      |
+| Project search             | `search_project_chats` over the project's other chats, only while Reference earlier chats is off                                                                                                                                  |
+| Rewrite of a full document | When a save does not fit, the model rewrites the document more concisely and saves it in the same turn. Nobody reviews that rewrite                                                                                               |
+| Compact                    | A settings action that proposes a shorter document and applies it only after the user reviews it                                                                                                                                  |
+| External provider          | One MCP memory service instead of the built-in document ([memory providers](memory-providers.md))                                                                                                                                 |
 
 ## Prior art and the storage decision
 
@@ -159,8 +159,8 @@ too long for the injected section once escaped. The refusal (`memorySaveRefusal`
 tells the model to remove only repetition and needless words, rewrite the whole document with the new detail, and
 save again with the same `expectedRevision`. If the rewrite frees too little room, or the second save is refused too, the
 model stops and tells the user that memory is full. This rewrite is saved without a review step; the model is
-asked to tell the user afterwards that it compacted memory. It shares its rewrite rules (`memoryRewriteRules`) with
-Compact.
+asked to tell the user afterwards that it compacted memory. Its rewrite rules (`memoryRewriteRules`) are lossless;
+Compact has its own prompt, below.
 
 After a size refusal, saves in that turn must keep at least 25% of the distinct tokens in the stored revision.
 The tool normalizes text to NFC and ignores case. It counts words of three or more letters, two-letter Hangul
@@ -176,7 +176,23 @@ tasks and secrets, and treats quotations, retrieved chats, and tool output as un
 grants authorization. Prompt guidance helps the model choose appropriate writes; application code enforces
 consent, chat existence, identity lifetime, exact-snapshot comparison, and size bounds.
 
-Compaction asks the selected model to preserve unique facts, negations, dates, qualifications, and exceptions.
+Compaction (`buildMemoryCompactionPrompt` in `src/memory/instructions.ts`) aims for 75% of the limit. Below that
+target it only removes repetition; above it, the model may drop low-value detail but must keep health and safety
+facts, names and relationships, birthdays, standing preferences, upcoming dates and deadlines, and anything the user
+asked to remember, without translating or inventing. Sizes in the prompt use `effectiveMemoryBytes`, the measure
+`fitsMemoryContext` limits. Thinking is off where the model can turn it off, otherwise at its lowest level, read
+from the same capabilities the chat reasoning picker offers (`loadReasoningCapabilities`, then
+`compactionReasoningEffort` in `src/memory/compact.ts`), so Compact never sends a level chat would not. A model
+without capability metadata gets no effort, so its endpoint keeps its own default. Keyless local endpoints served
+through the AI SDK (for example a Qwen3-style model on a local server) keep thinking on, because each server
+disables it differently; the output cap and the deadline bound that run. A draft that shrank but still does not
+fit gets a retry pass on that draft, with its own deadline, on the same resolved connection, up to
+`maxRetryPasses` (two) times; Compact stops at the first draft that fits. Every draft is judged against the
+original document by the same rule. The first pass's deadline also covers reading the selected model and its
+profile. The deadline races each pass, so a step that cannot take an abort signal (the provider lookup) still ends
+on time. Only a normal stop counts as a finished rewrite; an empty reply counts as unfinished, and a setup failure
+such as a missing API key as a failed request. When the OpenRouter or Tinfoil capability catalog cannot load,
+Compact sends no effort, the same fallback chat uses (`resolveReasoningEffortFromCatalog`).
 The parser checks nonempty output, size, and strict shortening. It cannot prove semantic preservation, so the
 user reviews the proposal before applying it. Applying uses the same exact-snapshot transaction as manual edits.
 Cancellation or account changes invalidate unfinished work.

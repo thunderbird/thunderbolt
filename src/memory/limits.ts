@@ -5,6 +5,8 @@
 import { unsegmentedScript, wordSegmenterFor } from '@/lib/segmenter'
 
 export const maxMemoryBytes = 6 * 1024
+/** Compact aims below the limit so the user can keep adding memories after applying the rewrite. */
+export const memoryCompactionTargetBytes = Math.floor(maxMemoryBytes * 0.75)
 export const maxMemoryContextBytes = 8 * 1024
 export const maxMemoryReadResultBytes = 7 * 1024
 export const maxMemoryReadBytesPerTurn = 24 * 1024
@@ -65,6 +67,15 @@ export class MemoryValidationError extends Error {
 
 /** Count UTF-8 bytes, giving every model the same conservative context bound. */
 export const memoryByteLength = (text: string): number => encoder.encode(text).length
+
+export const maxMemoryCompactionInputBytes = 24 * 1024
+
+/** Allow a bounded rewrite of imported overflow while keeping stored output smaller. */
+export const canCompactMemories = (content: string): boolean =>
+  // UTF-8 bytes never undercount UTF-16 units, so the length check skips encoding a huge import.
+  content.length <= maxMemoryCompactionInputBytes &&
+  content.trim().length > 0 &&
+  memoryByteLength(content) <= maxMemoryCompactionInputBytes
 
 /** Report the size of the entire freeform document without changing its formatting. */
 export const getMemoryUsage = (content: string) => ({ bytes: memoryByteLength(content) })

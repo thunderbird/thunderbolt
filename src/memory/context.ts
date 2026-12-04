@@ -37,9 +37,22 @@ const withoutTools = memoryEnvelope(false)
 /** Escape delimiters so manually entered text cannot close the data block. */
 const serialize = (content: string): string => JSON.stringify(content).replace(/</g, '\\u003c').replace(/>/g, '\\u003e')
 
-/** Whether the whole document fits the stored limit and reaches the model without being cut. */
+/**
+ * The document's size against the limit, in UTF-8 bytes. The escaped copy sent to the model has its own
+ * bound, scaled here to the same units, so line breaks, quotes and angle brackets count extra.
+ */
+export const effectiveMemoryBytes = (content: string): number =>
+  Math.max(
+    memoryByteLength(content),
+    Math.ceil((memoryByteLength(serialize(content)) * maxMemoryBytes) / withTools.availableBytes),
+  )
+
+/**
+ * Whether the whole document fits the stored limit and reaches the model without being cut. A string has
+ * at least as many UTF-8 bytes as UTF-16 units, so a long import is rejected before it is encoded.
+ */
 export const fitsMemoryContext = (content: string): boolean =>
-  memoryByteLength(content) <= maxMemoryBytes && memoryByteLength(serialize(content)) <= withTools.availableBytes
+  content.length <= maxMemoryBytes && effectiveMemoryBytes(content) <= maxMemoryBytes
 
 /** Validate text being saved. Reads keep the plain 6 KiB check, so older documents stay readable. */
 export const validateSavedMemoryContent = (content: string): void => {

@@ -1380,6 +1380,10 @@ msgstr "Compacted"
 msgid "Compacting context…"
 msgstr "Compacting context…"
 
+#: src/settings/memory/memory-document-panel.tsx
+msgid "Compacting memory. This can take a few minutes."
+msgstr "Compacting memory. This can take a few minutes."
+
 #: src/components/context-usage/compaction-notice.tsx
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Compacting…"
@@ -3950,6 +3954,38 @@ msgstr "Memory bank ID"
 msgid "Memory changed while you were editing. Copy your changes, cancel, and edit the latest version."
 msgstr "Memory changed while you were editing. Copy your changes, cancel, and edit the latest version."
 
+#: src/settings/preferences.tsx
+#~ msgid "Memory is over the 6 KiB limit. To shorten it, use Compact in Settings → Memory."
+#~ msgstr "Memory is over the 6 KiB limit. To shorten it, use Compact in Settings → Memory."
+
+#: src/settings/memory/memory-document-panel.tsx
+msgid "Memory is over the limit."
+msgstr "Memory is over the limit."
+
+#: src/settings/preferences.tsx
+#~ msgid "Memory is over the limit. To shorten it, use Compact in Settings → Memory."
+#~ msgstr "Memory is over the limit. To shorten it, use Compact in Settings → Memory."
+
+#: src/settings/preferences.tsx
+#~ msgid "Memory is over the limit. To shorten it, use Compact or Edit in Settings → Memory."
+#~ msgstr "Memory is over the limit. To shorten it, use Compact or Edit in Settings → Memory."
+
+#: src/settings/preferences.tsx
+#~ msgid "Memory is over the limit. To shorten it, use Edit in Settings → Memory."
+#~ msgstr "Memory is over the limit. To shorten it, use Edit in Settings → Memory."
+
+#: src/settings/memory/memory-document-panel.tsx
+msgid "Memory is over the limit. Use Compact or Edit to shorten it."
+msgstr "Memory is over the limit. Use Compact or Edit to shorten it."
+
+#: src/settings/memory/memory-document-panel.tsx
+msgid "Memory is over the limit. Use Edit to shorten it."
+msgstr "Memory is over the limit. Use Edit to shorten it."
+
+#: src/settings/preferences.tsx
+msgid "Memory is over the limit. You can shorten it in Settings → Memory."
+msgstr "Memory is over the limit. You can shorten it in Settings → Memory."
+
 #: src/settings/memory/memory-document-panel.tsx
 #: src/settings/memory/use-memory-settings-state.ts
 msgid "Memory is too long. Shorten it before saving."
@@ -6355,6 +6391,14 @@ msgstr "The codes didn't match"
 msgid "The codes didn't match, so the device was not approved."
 msgstr "The codes didn't match, so the device was not approved."
 
+#: src/settings/memory/use-memory-settings-state.ts
+#~ msgid "The compacted memory is still over the limit. Edit it directly to shorten it."
+#~ msgstr "The compacted memory is still over the limit. Edit it directly to shorten it."
+
+#: src/settings/memory/use-memory-settings-state.ts
+msgid "The compacted memory was still over the limit, so memory was not changed. Use Edit to shorten it yourself."
+msgstr "The compacted memory was still over the limit, so memory was not changed. Use Edit to shorten it yourself."
+
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "The connection could not be verified. A verified connection is required before sending to this provider."
 msgstr "The connection could not be verified. A verified connection is required before sending to this provider."
@@ -6422,6 +6466,18 @@ msgstr "The model could not make memory shorter. You can edit it directly."
 #: src/components/chat/error-message.tsx
 msgid "The model ran out of room before it could answer. Try again, or ask for something smaller."
 msgstr "The model ran out of room before it could answer. Try again, or ask for something smaller."
+
+#: src/settings/memory/use-memory-settings-state.ts
+msgid "The model request failed. Try again or choose another model."
+msgstr "The model request failed. Try again or choose another model."
+
+#: src/settings/memory/use-memory-settings-state.ts
+msgid "The model stopped before it finished. Try again or choose another model."
+msgstr "The model stopped before it finished. Try again or choose another model."
+
+#: src/settings/memory/use-memory-settings-state.ts
+msgid "The model took too long to answer. Try again or choose another model."
+msgstr "The model took too long to answer. Try again or choose another model."
 
 #: src/components/onboarding/provider-setup-error.ts
 msgid "The model verification request failed. Please try again."

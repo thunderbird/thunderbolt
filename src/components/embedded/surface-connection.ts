@@ -17,18 +17,22 @@
  * **Order of checks on every inbound payload:**
  *  1. The transport authenticates the sender (source window, origin, webview
  *     label) and drops anything else before calling `onMessage`.
- *  2. The protocol marker and session id are read — two property reads, still
- *     before any schema runs. A wrong, previous or absent session is ignored.
+ *  2. The session id is read straight off the payload, before any schema runs.
+ *     A wrong, previous or absent session is ignored.
  *  3. Only then is the envelope classified and the params validated.
  *
  * **Every request settles.** A host request resolves with a result, the
  * guest's error, an invalid result, a local timeout, or `closed` on teardown —
- * never by hanging. A model turn is usually waiting on the other end.
+ * never by hanging. A model turn is usually waiting on the other end. The one
+ * exception is a transport that throws while sending: that is a host bug (for
+ * example params `postMessage` cannot clone), not a guest outcome, so it
+ * rejects instead of hiding behind a status.
  */
 
 import type { z } from 'zod'
 
 import {
+  boundStructuredValue,
   classifyEspMessage,
   espCoreMethods,
   espDeadlinesMs,
@@ -107,7 +111,15 @@ export class SurfaceRpcError extends Error {
 /** Passed to every handler. `signal` aborts when the connection closes. */
 export type SurfaceHandlerContext = { signal: AbortSignal }
 
-/** A guest → host request handler, with its params validation built in. */
+/**
+ * A guest → host request handler, with its params validation built in.
+ *
+ * The host puts no deadline on a handler, and each one holds one of the
+ * session's `espLimits.concurrentGuestRequests` slots until it settles. A
+ * handler waiting on I/O must therefore bound that wait itself — a timeout of
+ * its own, plus `signal` for teardown — or a few stuck calls lock the guest
+ * out of every further request for the rest of the session.
+ */
 export type SurfaceRequestHandler = {
   /** Host capability this method belongs to; the guest gets `capabilityUnavailable` without it. */
   requires?: EspHostCapabilityFlag
@@ -206,7 +218,7 @@ export type SurfaceConnection = {
   readonly ready: Promise<SurfaceHandshakeOutcome>
   /** The guest's handshake, or null before it arrives. */
   guest: () => EspInitializeParams | null
-  /** Sends a host → guest request. Always settles. */
+  /** Sends a host → guest request. Always settles, unless the transport throws while sending. */
   request: <T>(method: string, params: unknown, options: SurfaceRequestOptions<T>) => Promise<SurfaceRequestOutcome<T>>
   /** Sends a host → guest notification. A no-op before the handshake or after close. */
   notify: (method: string, params?: unknown) => void
@@ -219,6 +231,12 @@ const logViolation = (reason: string) => console.warn(`[esp] ${reason}`)
 
 /** `1` and `'1'` are different JSON-RPC ids, so in-flight tracking keys on both type and value. */
 const idKey = (id: EspRequestId) => `${typeof id}:${id}`
+
+/** A guest's error with its `data` held to budget: over-budget `data` is dropped, never the error. */
+const boundGuestError = ({ data, ...error }: EspError): EspError => {
+  const bounded = boundStructuredValue(data, espLimits.errorData)
+  return bounded.status === 'ok' && bounded.value !== undefined ? { ...error, data: bounded.value } : error
+}
 
 const errorOutcome = (code: EspErrorCode, message: string): SurfaceRequestOutcome<never> => ({
   status: 'error',
@@ -301,22 +319,39 @@ export const createSurfaceConnection = (options: SurfaceConnectionOptions): Surf
     settleReady({ status: 'ready', guest: parsed.data })
   }
 
+  /**
+   * Runs a handler and turns whatever it does into a reply body. Never
+   * rejects, so a handler failure can't be mistaken for a transport failure.
+   */
+  const runHandler = async (
+    handler: SurfaceRequestHandler,
+    params: unknown,
+  ): Promise<{ result: unknown } | { error: { code: EspErrorCode; message: string } }> => {
+    try {
+      // `null`, not `undefined`: a reply without a `result` key is malformed.
+      return { result: (await handler.run(params, { signal: lifetime.signal })) ?? null }
+    } catch (error) {
+      if (error instanceof SurfaceRpcError) {
+        return { error: { code: error.code, message: error.message } }
+      }
+      console.error('[esp] request handler failed', error)
+      return { error: { code: espErrorCodes.internalError, message: 'Internal error' } }
+    }
+  }
+
+  // Sending happens outside the handler's try, so a transport failure is
+  // reported once, as itself, rather than as a handler failure followed by a
+  // second failing send.
   const runGuestRequest = async (id: EspRequestId, handler: SurfaceRequestHandler, params: unknown) => {
     const key = idKey(id)
     inFlightGuestRequests.add(key)
-    try {
-      const result = await handler.run(params, { signal: lifetime.signal })
-      reply(id, result ?? null)
-    } catch (error) {
-      if (error instanceof SurfaceRpcError) {
-        replyError(id, error.code, error.message)
-        return
-      }
-      console.error('[esp] request handler failed', error)
-      replyError(id, espErrorCodes.internalError, 'Internal error')
-    } finally {
-      inFlightGuestRequests.delete(key)
+    const outcome = await runHandler(handler, params)
+    inFlightGuestRequests.delete(key)
+    if ('error' in outcome) {
+      replyError(id, outcome.error.code, outcome.error.message)
+      return
     }
+    reply(id, outcome.result)
   }
 
   /**
@@ -385,25 +420,43 @@ export const createSurfaceConnection = (options: SurfaceConnectionOptions): Surf
     replyError(id, espErrorCodes.invalidRequest, 'Invalid request')
   }
 
-  const isOwnSession = (message: ClassifiedEspMessage) => {
-    if (message.sessionId === sessionId) {
+  /**
+   * The session check, run on the raw payload so it costs property reads
+   * rather than a schema. A sessionless payload passes only as a candidate for
+   * the Mini App profile's first `ui/initialize`.
+   */
+  const isOwnSession = (data: unknown) => {
+    if (!isRecord(data)) {
+      return false
+    }
+    if (data.sessionId === sessionId) {
       return true
     }
     return (
-      message.sessionId === undefined &&
+      data.sessionId === undefined &&
       options.allowSessionlessInitialize === true &&
       guest === null &&
-      message.kind === 'request' &&
-      message.method === espCoreMethods.initialize
+      data.method === espCoreMethods.initialize
     )
   }
 
+  /** Notification handlers are isolated like request handlers: a throw is logged, never left to the transport. */
+  const runNotification = (handler: SurfaceNotificationHandler, method: string, params: unknown) => {
+    try {
+      handler.run(params)
+    } catch (error) {
+      console.error(`[esp] notification handler failed: ${method}`, error)
+    }
+  }
+
   const onMessage = (data: unknown) => {
-    if (lifetime.signal.aborted) {
+    if (lifetime.signal.aborted || !isOwnSession(data)) {
       return
     }
     const message = classifyEspMessage(data)
-    if (!message || !isOwnSession(message)) {
+    // A sessionless payload was admitted only as a `ui/initialize`; if it turns
+    // out to be anything else, it is ignored rather than answered.
+    if (!message || (message.sessionId === undefined && message.kind !== 'request')) {
       return
     }
 
@@ -417,7 +470,7 @@ export const createSurfaceConnection = (options: SurfaceConnectionOptions): Surf
           logViolation(guest ? `unknown notification ${message.method}` : 'notification before initialize')
           return
         }
-        handler.run(message.params)
+        runNotification(handler, message.method, message.params)
         return
       }
       case 'success':
@@ -432,7 +485,7 @@ export const createSurfaceConnection = (options: SurfaceConnectionOptions): Surf
           ?.settle(
             message.kind === 'success'
               ? { status: 'ok', result: message.result }
-              : { status: 'error', error: message.error },
+              : { status: 'error', error: boundGuestError(message.error) },
           )
         return
       case 'invalid':

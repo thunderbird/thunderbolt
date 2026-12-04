@@ -200,6 +200,7 @@ Both run the transformer in a worker and end with decrypted data in local SQLite
 - [Sign-in and the Waitlist](sign-in-and-waitlist.md): one endpoint signs a user up, in, or onto the queue.
 - [Widgets](../widgets.md): assistant output as interactive components.
 - [Mini Apps](mini-apps.md): customer web apps beside the chat, the bridge protocol, and the security posture.
+- [Embedded Surface Protocol](embedded-surface-protocol.md): the one wire format for Mini Apps, artifacts and browser pages.
 
 ### Data and sync
 

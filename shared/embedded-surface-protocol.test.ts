@@ -142,6 +142,11 @@ describe('espGuestCapabilitiesSchema', () => {
     ).toEqual({ dom: { snapshot: true, actions: ['click', 'fill'] } })
   })
 
+  it('keeps the known DOM actions of an over-long list instead of dropping them all', () => {
+    const actions = ['click', 'fill', ...Array.from({ length: 100 }, () => 'junk')]
+    expect(espGuestCapabilitiesSchema.parse({ dom: { actions } })).toEqual({ dom: { actions: ['click', 'fill'] } })
+  })
+
   it('defaults to no capabilities when absent or not an object', () => {
     expect(espGuestCapabilitiesSchema.parse(undefined)).toEqual({})
     expect(espGuestCapabilitiesSchema.parse('all')).toEqual({})
@@ -197,6 +202,15 @@ describe('boundStructuredValue', () => {
     expect(boundStructuredValue(cyclic, 1_000)).toEqual({ status: 'withheld', reason: 'not JSON-serialisable' })
     expect(boundStructuredValue(10n, 1_000)).toEqual({ status: 'withheld', reason: 'not JSON-serialisable' })
     expect(boundStructuredValue(() => 1, 1_000)).toEqual({ status: 'withheld', reason: 'not JSON-serialisable' })
+  })
+
+  it('returns what it measured, so structured-clone types cannot pass as {}', () => {
+    const big = new Map([['payload', 'x'.repeat(10_000)]])
+    expect(boundStructuredValue(big, 20)).toEqual({ status: 'ok', value: {} })
+    expect(boundStructuredValue({ bytes: new ArrayBuffer(1_000_000) }, 20)).toEqual({
+      status: 'ok',
+      value: { bytes: {} },
+    })
   })
 
   it('treats an absent value as within budget', () => {

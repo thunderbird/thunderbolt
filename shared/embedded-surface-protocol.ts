@@ -27,6 +27,12 @@
  *    without a wire bump.
  *  - **Compatibility is a set of versions**, not a comparison against one
  *    current integer. See {@link espSupportedProtocolVersions}.
+ *
+ * **Frontend and guest code only — the backend must not import this.** It
+ * imports `zod` at runtime, and the backend's Docker image installs only
+ * `backend/node_modules`, so a backend import fails at boot (see
+ * `shared/mini-app-registry.ts`). `shared/mini-app-protocol.ts` makes the same
+ * trade for the same reason: both ends of this wire are browser documents.
  */
 
 import { z } from 'zod'
@@ -123,6 +129,12 @@ export const espLimits = {
   domSnapshot: 100_000,
   /** Error message on any JSON-RPC error, in either direction. */
   errorMessage: 500,
+  /**
+   * Serialised `data` on an error the guest returns. Not set by the spec: it is
+   * diagnostic detail, so it gets a few times the message budget and is
+   * dropped, not the error, when it runs over.
+   */
+  errorData: 2_000,
   /**
    * Item count: guest requests the host will work on at once in one session.
    * Bounds what a misbehaving guest can make the host hold.
@@ -287,11 +299,18 @@ const isDomActionType = (value: string): value is EspDomActionType =>
 const domCapabilitySchema = z
   .object({
     snapshot: capabilityFlag,
+    // Sliced rather than capped with `.max()`, which would fail the array and
+    // cost the guest every action. The slice only bounds the work: a list
+    // longer than a few repeats of every known action is junk past that point.
     actions: z
       .array(z.unknown())
-      .max(espDomActionTypes.length * 4)
       .transform((values) => [
-        ...new Set(values.filter((value): value is string => typeof value === 'string').filter(isDomActionType)),
+        ...new Set(
+          values
+            .slice(0, espDomActionTypes.length * 4)
+            .filter((value): value is string => typeof value === 'string')
+            .filter(isDomActionType),
+        ),
       ])
       .optional()
       .catch(undefined),
@@ -406,6 +425,11 @@ export type BoundedValue = { status: 'ok'; value: unknown } | { status: 'withhel
  * withheld whole and the caller is told why — the model should hear "this was
  * too large", not assume the surface had nothing.
  *
+ * The value returned is the JSON round-trip, not the input. `postMessage`
+ * delivers by structured clone, which carries a `Map`, `Set`, `ArrayBuffer` or
+ * `Blob` that all serialise to `{}` — so a measured-small input could be
+ * arbitrarily large. Returning what was measured keeps the budget honest.
+ *
  * Never throws: `JSON.stringify` throws on a `BigInt` or a cycle, and this runs
  * on untrusted input.
  */
@@ -427,5 +451,5 @@ export const boundStructuredValue = (value: unknown, maxChars: number): BoundedV
   if (serialised.length > maxChars) {
     return { status: 'withheld', reason: `${serialised.length} characters exceeds the ${maxChars}-character limit` }
   }
-  return { status: 'ok', value }
+  return { status: 'ok', value: JSON.parse(serialised) }
 }

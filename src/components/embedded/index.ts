@@ -7,8 +7,14 @@
  *
  * Both are an opaque cross-origin document in a frame, so both need the same
  * things — a status/error strip over the frame, a highlight-to-ask popover, an
- * element picker, and a correlated request registry for talking to the guest.
- * One copy, used by two features.
+ * element picker, and a way to talk to the guest. One copy, used by two
+ * features.
+ *
+ * Talking to the guest has two implementations while the surfaces migrate.
+ * New code uses `createSurfaceConnection`, the Embedded Surface Protocol's
+ * host connection, which also serves desktop browser pages.
+ * `createPendingRequests` is the older correlation registry, kept only until
+ * the Mini App and artifact bridges move over (THU-1436, THU-1437).
  *
  * This barrel is the public surface, per the multi-file-feature rule in
  * `AGENTS.md`. Everything not re-exported here is internal, and the list is

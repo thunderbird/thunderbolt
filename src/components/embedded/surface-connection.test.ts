@@ -205,6 +205,18 @@ describe('session checks', () => {
 
     expect(sent).toEqual([])
   })
+
+  it('admits a sessionless payload only as a well-formed ui/initialize', () => {
+    const { connection, deliver, sent } = setup({ allowSessionlessInitialize: true })
+    const { sessionId: _, ...sessionless } = envelope
+    deliver({ ...sessionless, id: 1, method: 'ui/other' })
+    deliver({ ...sessionless, method: 'ui/initialize', params: initializeParams })
+    deliver({ ...sessionless, id: 'init', method: 'ui/initialize', result: 'confused' })
+    deliver({ ...sessionless, id: 2, result: 'a reply' })
+
+    expect(sent).toEqual([])
+    expect(connection.guest()).toBeNull()
+  })
 })
 
 describe('guest → host requests', () => {
@@ -328,6 +340,59 @@ describe('guest → host requests', () => {
     expect(lastSent(sent)).toMatchObject({ id: 'one-too-many', error: { code: espErrorCodes.actionBlocked } })
   })
 
+  it('frees a concurrency slot when a handler settles, whether it resolves or throws', async () => {
+    const releases: Array<(outcome: 'resolve' | 'throw') => void> = []
+    const held = defineSurfaceRequest({
+      params: z.unknown(),
+      handle: () =>
+        new Promise((resolve, reject) => {
+          releases.push((outcome) => (outcome === 'resolve' ? resolve('done') : reject(new Error('failed'))))
+        }),
+    })
+    const { deliver, initialize, sent } = setup({ requests: { 'ui/held': held, 'ui/echo': echo } })
+    initialize()
+    for (let id = 0; id < espLimits.concurrentGuestRequests; id++) {
+      deliver({ ...envelope, id, method: 'ui/held' })
+    }
+    releases[0]('resolve')
+    releases[1]('throw')
+    await flush()
+    deliver({ ...envelope, id: 'after-resolve', method: 'ui/echo', params: { text: 'a' } })
+    deliver({ ...envelope, id: 'after-throw', method: 'ui/echo', params: { text: 'b' } })
+    await flush()
+
+    expect(sent.at(-2)).toMatchObject({ id: 'after-resolve', result: { echoed: 'a' } })
+    expect(sent.at(-1)).toMatchObject({ id: 'after-throw', result: { echoed: 'b' } })
+  })
+
+  it('runs the handler only once when a request id is reused while outstanding', async () => {
+    const calls: unknown[] = []
+    const slow = defineSurfaceRequest({
+      params: z.unknown(),
+      handle: (params) => {
+        calls.push(params)
+        return new Promise(() => {})
+      },
+    })
+    const { deliver, initialize } = setup({ requests: { 'ui/slow': slow } })
+    initialize()
+    deliver({ ...envelope, id: 2, method: 'ui/slow', params: 'first' })
+    deliver({ ...envelope, id: 2, method: 'ui/slow', params: 'second' })
+    await flush()
+
+    expect(calls).toEqual(['first'])
+  })
+
+  it('replies with a null result when the handler returns nothing', async () => {
+    const silent = defineSurfaceRequest({ params: z.unknown(), handle: () => undefined })
+    const { deliver, initialize, sent } = setup({ requests: { 'ui/silent': silent } })
+    initialize()
+    deliver({ ...envelope, id: 3, method: 'ui/silent' })
+    await flush()
+
+    expect(lastSent(sent)).toEqual({ ...envelope, id: 3, result: null })
+  })
+
   it('answers a malformed request with invalidRequest when its id is recoverable', () => {
     const { deliver, initialize, sent } = setup()
     initialize()
@@ -411,6 +476,26 @@ describe('guest → host notifications', () => {
 
     expect(received).toEqual(['boom'])
   })
+
+  it('contains a throwing notification handler instead of leaking it to the transport', () => {
+    const received: string[] = []
+    const flaky = defineSurfaceNotification({
+      method: 'ui/flaky',
+      params: z.object({ message: z.string() }),
+      handle: ({ message }) => {
+        if (message === 'throw') {
+          throw new Error('handler bug')
+        }
+        received.push(message)
+      },
+    })
+    const { deliver, initialize } = setup({ notifications: { 'ui/flaky': flaky } })
+    initialize()
+
+    expect(() => deliver({ ...envelope, method: 'ui/flaky', params: { message: 'throw' } })).not.toThrow()
+    deliver({ ...envelope, method: 'ui/flaky', params: { message: 'still works' } })
+    expect(received).toEqual(['still works'])
+  })
 })
 
 describe('host → guest requests', () => {
@@ -442,6 +527,39 @@ describe('host → guest requests', () => {
 
     expect(await first).toEqual({ status: 'ok', result: 'first' })
     expect(await second).toEqual({ status: 'ok', result: 'second' })
+  })
+
+  it('ignores a reply carrying another session id', async () => {
+    const { connection, deliver, sent } = ready()
+    const answer = connection.request('ui/context', {}, { deadlineMs: 1_000, result: z.unknown() })
+    deliver({ ...envelope, sessionId: 'previous-document', id: lastRequestId(sent), result: 'spoofed' })
+    await getClock().tickAsync(1_000)
+
+    expect(await answer).toEqual({ status: 'timeout' })
+  })
+
+  it('drops over-budget error data from the guest but keeps the error', async () => {
+    const { connection, deliver, sent } = ready()
+    const small = connection.request('a', {}, { deadlineMs: 1_000, result: z.unknown() })
+    deliver({ ...envelope, id: lastRequestId(sent), error: { code: -1, message: 'small', data: { hint: 'ok' } } })
+    const large = connection.request('b', {}, { deadlineMs: 1_000, result: z.unknown() })
+    const huge = 'x'.repeat(espLimits.errorData + 1)
+    deliver({ ...envelope, id: lastRequestId(sent), error: { code: -1, message: 'large', data: huge } })
+
+    expect(await small).toEqual({ status: 'error', error: { code: -1, message: 'small', data: { hint: 'ok' } } })
+    expect(await large).toEqual({ status: 'error', error: { code: -1, message: 'large' } })
+  })
+
+  it('rejects, and leaves nothing pending, when the transport throws while sending', async () => {
+    const harness = ready()
+    harness.transport.send = () => {
+      throw new Error('DataCloneError')
+    }
+
+    await expect(harness.connection.request('a', {}, { deadlineMs: 1_000, result: z.unknown() })).rejects.toThrow(
+      'DataCloneError',
+    )
+    await getClock().tickAsync(1_000)
   })
 
   it('settles as invalid at once on a malformed reply, without answering it', async () => {

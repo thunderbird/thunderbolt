@@ -11,6 +11,7 @@ import {
   orgMembership,
   organization,
   user,
+  waitlist,
 } from '@/db/schema'
 import { createAdminApiKey, createAdminTestApp } from '@/test-utils/admin-app'
 import { authHeaders, type TestAppHandle } from '@/test-utils/e2e'
@@ -307,6 +308,17 @@ describe('GET /v1/admin/audit-events', () => {
     it('matches % and _ literally', async () => {
       expect(await search(`?q=${encodeURIComponent('%')}`)).toEqual(['local_group.created: Ada Admin → 100% Club'])
       expect(await search(`?q=${encodeURIComponent('O_s')}`)).toEqual([])
+    })
+
+    it("labels a waitlist request's event by its email, and a search for the email finds it", async () => {
+      await harness.db.insert(waitlist).values({ id: 'wl-1', email: 'asks@queue.test', status: 'approved' })
+      await write('waitlist.approved', { type: 'user', id: userId }, { type: 'waitlist_request', id: 'wl-1' })
+
+      const page = (await (await list('?q=QUEUE.test')).json()) as AuditPage
+
+      expect(page.events.map(({ action, targetLabel }) => ({ action, targetLabel }))).toEqual([
+        { action: 'waitlist.approved', targetLabel: 'asks@queue.test' },
+      ])
     })
 
     it('finds the actions the client matched by name, as well as the labels, and the action filter narrows them', async () => {

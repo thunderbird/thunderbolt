@@ -19,6 +19,7 @@ import type { adminRole, assignableRoles } from '../roles'
 import type { createScimConnection, rotateScimCredential } from '../scim/connections'
 import type { signAdminPass } from '../admin-pass'
 import type { DomainView, InvitationView } from './admission'
+import type { WaitlistRequestView } from './waitlist'
 import type { issueAdminApiKey, listAdminApiKeys } from './api-keys'
 import type { ConnectionView, getConnection } from './connections'
 import type { GroupMemberView, GroupView, ScimGroupView } from './groups'
@@ -74,6 +75,7 @@ describe('admin API contract', () => {
       contract<Same<Wire<Resolved<typeof rotateScimCredential>>, Api.RotateScimCredentialResponse>>(),
       // Admission
       contract<Same<Wire<InvitationView>, Api.Invitation>>(),
+      contract<Same<Wire<WaitlistRequestView>, Api.WaitlistRequest>>(),
       contract<Same<Wire<DomainView>, Api.OrgDomain>>(),
       contract<Same<DomainCheckError, Api.DomainCheckError>>(),
       contract<Same<Wire<Resolved<typeof listLinkReviews>>, Api.LinkReviewPage>>(),

@@ -203,6 +203,10 @@ msgstr "{appName} quiere conectarse a {providerName} Correo y Calendario"
 msgid "{appName} will use it across the app. You can change it later in Preferences."
 msgstr "{appName} lo usará en toda la aplicación. Puedes cambiarlo más tarde en Preferencias."
 
+#: admin/components/audit-event-labels.ts
+msgid "{browserName} on {osName}"
+msgstr ""
+
 #. js-lingui:icu=%7Bbytes%2C+plural%2C+one+%7B%7Bformatted%7D+byte+of+6+KiB%7D+other+%7B%7Bformatted%7D+bytes+of+6+KiB%7D%7D&pluralize_on=bytes
 #: src/settings/memory/memory-document-panel.tsx
 msgid "{formatted} byte of 6 KiB"
@@ -213,12 +217,6 @@ msgstr[1] ""
 #: src/widgets/ask/review.tsx
 msgid "{chosen}, and Other (in your message)"
 msgstr "{chosen} y Otro (en tu mensaje)"
-
-#: admin/components/audit-event-list.tsx
-
-#: admin/components/audit-event-labels.ts
-msgid "{browserName} on {osName}"
-msgstr ""
 
 #: admin/screens/members/members-page.tsx
 msgid "{connection} · {lastSeen}"
@@ -472,13 +470,13 @@ msgstr "Un dispositivo quiere iniciar sesión en tu cuenta como la CLI de Thunde
 msgid "A group with this name already exists."
 msgstr ""
 
-#: admin/screens/members/email-code-sign-in.tsx
-#~ msgid "A local admin signs in here when the identity provider is down. With one identity provider the sign-in screen goes straight to it, so keep this address somewhere that doesn't depend on it."
-#~ msgstr ""
-
 #: src/components/onboarding/onboarding-memory-step.tsx
 msgid "A little continuity"
 msgstr ""
+
+#: admin/screens/members/email-code-sign-in.tsx
+#~ msgid "A local admin signs in here when the identity provider is down. With one identity provider the sign-in screen goes straight to it, so keep this address somewhere that doesn't depend on it."
+#~ msgstr ""
 
 #: src/settings/encryption/change-recovery-key-section.tsx
 msgid "A new 24-word recovery phrase will be generated and shown to you once. Your current phrase will stop working immediately. Your synced data is unaffected. To continue, we’ll email you a verification code."
@@ -666,7 +664,6 @@ msgstr ""
 #: src/settings/connections/connections-list.tsx
 #: src/settings/memory-connections/memory-connections.tsx
 #: src/settings/search/index.tsx
-#: admin/screens/identity-providers/identity-providers-page.tsx
 msgid "Add connection"
 msgstr ""
 
@@ -755,16 +752,16 @@ msgstr "Añadir servidor"
 msgid "Add summary instructions (optional)"
 msgstr ""
 
+#: src/settings/memory/memory-document-panel.tsx
+msgid "Add things you want your agent to remember."
+msgstr ""
+
 #: admin/screens/domains/domain-record-section.tsx
 #~ msgid "Add this TXT record at your DNS provider, then verify the domain."
 #~ msgstr ""
 
 #: admin/screens/domains/domain-record-section.tsx
 msgid "Add this TXT record at your DNS provider."
-msgstr ""
-
-#: src/settings/memory/memory-document-panel.tsx
-msgid "Add things you want your agent to remember."
 msgstr ""
 
 #: src/components/chat/chat-add-menu.tsx
@@ -1103,6 +1100,7 @@ msgstr ""
 msgid "Approval code"
 msgstr "Código de aprobación"
 
+#: admin/screens/members/approve-waitlist-dialog.tsx
 #: admin/screens/members/link-review-confirm-dialog.tsx
 #: admin/screens/members/member-actions.tsx
 #: src/components/approve-device/fingerprint-confirmation.tsx
@@ -1116,6 +1114,10 @@ msgstr "Aprobar"
 #: src/settings/devices.tsx
 msgid "Approve {deviceName}"
 msgstr "Aprobar {deviceName}"
+
+#: admin/screens/members/approve-waitlist-dialog.tsx
+msgid "Approve {email}?"
+msgstr ""
 
 #: src/components/device-approval.tsx
 msgid "Approve CLI sign-in?"
@@ -1187,6 +1189,16 @@ msgstr ""
 #: src/components/chat/chat-prompt-input.tsx
 msgid "Ask me anything…"
 msgstr "Pregúntame lo que quieras…"
+
+#. Label for the date a waitlist request was made
+#: admin/screens/members/waitlist-request-panel.tsx
+msgid "Asked"
+msgstr ""
+
+#. When a waitlist request was made, as a date
+#: admin/screens/members/members-page.tsx
+msgid "Asked {askedOn}"
+msgstr ""
 
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
@@ -1468,13 +1480,6 @@ msgstr ""
 #: src/settings/models/index.tsx
 #: src/settings/preferences.tsx
 #: src/skills/dependents-dialog.tsx
-#: admin/screens/domains/add-domain-editor.tsx
-#: admin/screens/groups/group-panel.tsx
-#: admin/screens/identity-providers/new-scim-connection-form.tsx
-#: admin/screens/identity-providers/sso-connection-form.tsx
-#: admin/screens/invitations/invite-panel.tsx
-#: admin/screens/members/member-access-section.tsx
-#: admin/screens/members/invite-panel.tsx
 msgid "Cancel"
 msgstr "Cancelar"
 
@@ -2445,13 +2450,13 @@ msgstr "Ventana de contexto excedida"
 #: src/components/sign-in/sign-in-email-step.tsx
 #: src/components/sign-in/sign-in-otp-step.tsx
 #: src/components/sign-in/sign-in-success-step.tsx
+#: src/components/sso-sign-in/sso-email-step.tsx
 #: src/components/sync-setup/passkey-enroll-step.tsx
 #: src/components/sync-setup/sync-setup-modal.tsx
 #: src/settings/connections/connection-setup-footer.tsx
 #: src/settings/connections/provider-connection-form.tsx
 #: src/settings/memory-connections/memory-provider-form.tsx
 #: src/waitlist/waitlist-content.tsx
-#: src/components/sso-sign-in/sso-email-step.tsx
 msgid "Continue"
 msgstr "Continuar"
 
@@ -3722,6 +3727,9 @@ msgstr ""
 msgid "Edge"
 msgstr ""
 
+#: admin/screens/groups/group-actions.tsx
+#: admin/screens/members/member-actions.tsx
+#: admin/screens/sign-in-methods/sign-in-method-actions.tsx
 #: src/components/settings/detail-actions-menu.tsx
 #: src/components/settings/edit-delete-context-menu.tsx
 #: src/projects/project-action-menu-items.tsx
@@ -3729,9 +3737,6 @@ msgstr ""
 #: src/settings/connections/provider-connection-detail.tsx
 #: src/settings/memory-connections/built-in-memory-card.tsx
 #: src/settings/memory/memory-document-panel.tsx
-#: admin/screens/groups/group-actions.tsx
-#: admin/screens/members/member-actions.tsx
-#: admin/screens/sign-in-methods/sign-in-method-actions.tsx
 msgid "Edit"
 msgstr "Editar"
 
@@ -4057,10 +4062,6 @@ msgstr "Salir del modo de voz"
 msgid "Expand Sidebar"
 msgstr "Expandir la barra lateral"
 
-#: src/layout/sidebar/chat-list-item.tsx
-msgid "Export"
-msgstr ""
-
 #: admin/screens/identity-providers/scim-credential-list.tsx
 #: admin/screens/members/member-badges.tsx
 msgid "Expired"
@@ -4091,6 +4092,10 @@ msgstr ""
 #: admin/screens/identity-providers/expiry-field.tsx
 #~ msgid "Expires on (optional)"
 #~ msgstr ""
+
+#: src/layout/sidebar/chat-list-item.tsx
+msgid "Export"
+msgstr ""
 
 #: src/settings/preferences.tsx
 msgid "Export all of your data as JSON."
@@ -4239,10 +4244,12 @@ msgid "Filter by type"
 msgstr ""
 
 #: admin/screens/audit-log/audit-log-filters.tsx
+#: admin/screens/members/members-filters.tsx
 msgid "Filters"
 msgstr ""
 
 #: admin/screens/audit-log/audit-log-filters.tsx
+#: admin/screens/members/members-filters.tsx
 msgid "Filters ({activeCount})"
 msgstr ""
 
@@ -4261,8 +4268,6 @@ msgstr ""
 #: src/widgets/ask/display.tsx
 msgid "Finish your answer in the message box."
 msgstr "Termina tu respuesta en el cuadro de mensaje."
-
-#: admin/components/audit-event-list.tsx
 
 #: admin/components/audit-event-labels.ts
 msgid "Firefox"
@@ -4580,10 +4585,6 @@ msgstr "Acepto la <0>política de privacidad</0> y los <1>términos del servicio
 msgid "I have saved my recovery phrase"
 msgstr "He guardado mi frase de recuperación"
 
-#: src/settings/preferences.tsx
-msgid "If this chat is already here, it's updated with the file's version and synced to your other devices."
-msgstr ""
-
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #~ msgid "Identifies the provider and can't change later."
 #~ msgstr ""
@@ -4633,6 +4634,10 @@ msgstr ""
 #: admin/components/break-glass-banner.tsx
 #~ msgid "If the identity provider goes down, nobody can administer this organization. Give admin to someone who signs in by email code."
 #~ msgstr ""
+
+#: src/settings/preferences.tsx
+msgid "If this chat is already here, it's updated with the file's version and synced to your other devices."
+msgstr ""
 
 #: src/components/provider-authorization-result.tsx
 #~ msgid "If this window stays open, you can safely close the tab."
@@ -4766,6 +4771,10 @@ msgstr "Instalando…"
 msgid "Instructions"
 msgstr "Instrucciones"
 
+#: admin/api/audit-action-labels.ts
+msgid "Integration"
+msgstr ""
+
 #: src/components/settings/agents/agent-detail.tsx
 #~ msgid "Integrations"
 #~ msgstr "Integraciones"
@@ -4830,9 +4839,9 @@ msgstr ""
 #~ msgid "Invitation to {0} revoked."
 #~ msgstr ""
 
-#: admin/screens/members/members-page.tsx
-#~ msgid "Invitations"
-#~ msgstr ""
+#: admin/screens/members/members-filters.tsx
+msgid "Invitations"
+msgstr ""
 
 #: admin/screens/audit-log/audit-filter-options.ts
 msgid "Invitations and domains"
@@ -5169,10 +5178,9 @@ msgstr ""
 msgid "Link review rejected"
 msgstr ""
 
-#: admin/admin-sidebar.tsx
-#: admin/screens/link-reviews/link-reviews-page.tsx
-#~ msgid "Link reviews"
-#~ msgstr ""
+#: admin/screens/members/members-filters.tsx
+msgid "Link reviews"
+msgstr ""
 
 #: admin/screens/members/link-review-labels.ts
 msgid "Linked"
@@ -5424,11 +5432,6 @@ msgstr "Gráfico de mapa"
 msgid "Maps can’t be displayed here — WebGL is disabled or unavailable in this browser."
 msgstr "Los mapas no se pueden mostrar aquí: WebGL está desactivado o no disponible en este navegador."
 
-#: src/widgets/ask/display.tsx
-#: src/widgets/ask/review.tsx
-msgid "Matches the answer"
-msgstr "Coincide con la respuesta"
-
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
 msgid "Match attribute"
@@ -5438,6 +5441,11 @@ msgstr ""
 #: admin/screens/identity-providers/sso-settings-section.tsx
 msgid "Match claim"
 msgstr ""
+
+#: src/widgets/ask/display.tsx
+#: src/widgets/ask/review.tsx
+msgid "Matches the answer"
+msgstr "Coincide con la respuesta"
 
 #: src/components/chat/attestation/attestation-details.tsx
 msgid "Matching measurements"
@@ -5497,6 +5505,7 @@ msgstr ""
 #: admin/screens/audit-log/audit-filter-options.ts
 #: admin/screens/groups/group-form-panel.tsx
 #: admin/screens/groups/group-view-panel.tsx
+#: admin/screens/members/members-filters.tsx
 #: admin/screens/members/members-page.tsx
 msgid "Members"
 msgstr ""
@@ -5885,13 +5894,13 @@ msgstr "Tarea nueva"
 msgid "Next"
 msgstr "Siguiente"
 
-#: src/widgets/ask/step-control.tsx
-msgid "Next question"
-msgstr "Pregunta siguiente"
-
 #: src/components/ui/calendar.tsx
 msgid "Next month"
 msgstr ""
+
+#: src/widgets/ask/step-control.tsx
+msgid "Next question"
+msgstr "Pregunta siguiente"
 
 #: admin/screens/members/member-badges.tsx
 msgid "No access"
@@ -5939,12 +5948,12 @@ msgid "No credentials."
 msgstr ""
 
 #: src/settings/devices.tsx
-msgid "No devices yet"
-msgstr ""
+#~ msgid "No devices yet"
+#~ msgstr ""
 
 #: src/settings/devices.tsx
-#~ msgid "No devices yet. Sign in with sync to see devices here."
-#~ msgstr "Todavía no hay dispositivos. Inicia sesión con sincronización para verlos aquí."
+msgid "No devices yet. Sign in with sync to see devices here."
+msgstr "Todavía no hay dispositivos. Inicia sesión con sincronización para verlos aquí."
 
 #: admin/screens/domains/domains-page.tsx
 #~ msgid "No domains yet"
@@ -6215,6 +6224,14 @@ msgstr "Ninguno coincide"
 #: src/components/chat/chat-prompt-input.tsx
 #~ msgid "None of your models can be used in this chat. Choose another agent to send."
 #~ msgstr "Ninguno de tus modelos se puede usar en este chat. Elige otro agente para enviar."
+
+#: admin/screens/members/member-labels.ts
+msgid "Not a member of this organization"
+msgstr ""
+
+#: admin/screens/groups/group-view-panel.tsx
+#~ msgid "Not an admin group"
+#~ msgstr ""
 
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Not approved yet"
@@ -6510,6 +6527,11 @@ msgstr "Abrir la CLI de Thunderbolt"
 msgid "Open to enrollment"
 msgstr ""
 
+#. placeholder {0}: request.email
+#: admin/screens/members/members-page.tsx
+msgid "Open waitlist request for {0}"
+msgstr ""
+
 #: src/settings/connections/new-connection-picker.tsx
 #~ msgid "OpenAI-compatible"
 #~ msgstr ""
@@ -6626,13 +6648,13 @@ msgstr ""
 msgid "Otari web search isn’t available. Configure a search provider in Otari to use it here."
 msgstr ""
 
-#: src/widgets/ask/review.tsx
-msgid "Other (in your message)"
-msgstr "Otro (en tu mensaje)"
-
 #: admin/screens/identity-providers/provider-presets.ts
 msgid "Other"
 msgstr ""
+
+#: src/widgets/ask/review.tsx
+msgid "Other (in your message)"
+msgstr "Otro (en tu mensaje)"
 
 #: src/components/onboarding/onboarding-model-step.tsx
 msgid "Other provider"
@@ -6641,8 +6663,6 @@ msgstr ""
 #: src/widgets/ask/display.tsx
 msgid "Other…"
 msgstr "Otro…"
-
-#: admin/screens/audit-log/audit-event-panel.tsx
 
 #: admin/screens/audit-log/audit-event-panel.tsx
 #: admin/screens/audit-log/audit-log-filters.tsx
@@ -6898,13 +6918,13 @@ msgstr "No hay vista previa para este tipo de archivo. Usa el botón de descarga
 msgid "Preview webview is only available in the desktop app"
 msgstr "La vista previa web solo está disponible en la app de escritorio"
 
-#: src/widgets/ask/step-control.tsx
-msgid "Previous question"
-msgstr "Pregunta anterior"
-
 #: src/components/ui/calendar.tsx
 msgid "Previous month"
 msgstr ""
+
+#: src/widgets/ask/step-control.tsx
+msgid "Previous question"
+msgstr "Pregunta anterior"
 
 #: src/settings/models/model-detail.tsx
 msgid "Privacy"
@@ -6961,6 +6981,10 @@ msgstr ""
 #: src/settings/voice.tsx
 msgid "Provider"
 msgstr "Proveedor"
+
+#: admin/api/audit-action-labels.ts
+msgid "Provider connection"
+msgstr ""
 
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
@@ -7025,12 +7049,12 @@ msgstr "Leyendo {fileName}…"
 msgid "Ready to submit"
 msgstr "Listo para enviar"
 
-#: admin/screens/members/block-member-dialog.tsx
-msgid "Reason (optional)"
-msgstr ""
-
 #: src/settings/memory-connections/memory-connection-status.tsx
 msgid "Ready to use as your memory provider."
+msgstr ""
+
+#: admin/screens/members/block-member-dialog.tsx
+msgid "Reason (optional)"
 msgstr ""
 
 #: src/content-view/context.tsx
@@ -7113,14 +7137,14 @@ msgstr ""
 msgid "Redirect URI"
 msgstr ""
 
-#: admin/screens/audit-log/audit-log-page.tsx
-#~ msgid "Refresh"
-#~ msgstr ""
-
 #: src/components/onboarding/onboarding-memory-step.tsx
 #: src/settings/memory/index.tsx
 msgid "Reference earlier chats"
 msgstr ""
+
+#: admin/screens/audit-log/audit-log-page.tsx
+#~ msgid "Refresh"
+#~ msgstr ""
 
 #: src/settings/devices.tsx
 msgid "Refresh keys and retry"
@@ -7638,6 +7662,9 @@ msgstr ""
 msgid "SAML single sign-on"
 msgstr ""
 
+#: admin/screens/groups/group-form-panel.tsx
+#: admin/screens/identity-providers/sso-settings-section.tsx
+#: admin/screens/members/member-form-panel.tsx
 #: src/components/set-node-id-dialog.tsx
 #: src/components/settings/agents/editable-field.tsx
 #: src/layout/sidebar/rename-chat-dialog.tsx
@@ -7645,9 +7672,6 @@ msgstr ""
 #: src/settings/memory/memory-document-panel.tsx
 #: src/settings/models/edit-model-form.tsx
 #: src/skills/skill-form.tsx
-#: admin/screens/groups/group-form-panel.tsx
-#: admin/screens/identity-providers/sso-settings-section.tsx
-#: admin/screens/members/member-form-panel.tsx
 msgid "Save"
 msgstr "Guardar"
 
@@ -7699,14 +7723,14 @@ msgstr "{name} se guardó en Descargas."
 msgid "Saved {name} to the Files app."
 msgstr "{name} se guardó en la app Archivos."
 
-#: admin/screens/identity-providers/sso-settings-section.tsx
-#~ msgid "Saved."
-#~ msgstr ""
-
 #: src/components/onboarding/onboarding-memory-step.tsx
 #: src/settings/memory/index.tsx
 msgid "Saved memories"
 msgstr ""
+
+#: admin/screens/identity-providers/sso-settings-section.tsx
+#~ msgid "Saved."
+#~ msgstr ""
 
 #: src/lib/download.ts
 msgid "Saving files needs Android 10 or later."
@@ -8434,8 +8458,8 @@ msgid "Sign in with passkey"
 msgstr "Iniciar sesión con llave de acceso"
 
 #: src/settings/devices.tsx
-msgid "Sign in with sync to see devices here."
-msgstr ""
+#~ msgid "Sign in with sync to see devices here."
+#~ msgstr ""
 
 #: src/components/device-approval.tsx
 msgid "Sign in with your {appName} account to approve this CLI request."
@@ -8817,6 +8841,10 @@ msgstr "Sincronizar este dispositivo con la nube"
 msgid "Synced {relative}"
 msgstr "Sincronizado {relative}"
 
+#: src/settings/memory-connections/built-in-memory-card.tsx
+msgid "Synced across your devices"
+msgstr ""
+
 #: admin/screens/groups/group-view-panel.tsx
 #: admin/screens/groups/groups-page.tsx
 #: admin/screens/members/member-group-list.tsx
@@ -8830,10 +8858,6 @@ msgstr ""
 #: admin/screens/members/member-form-panel.tsx
 #~ msgid "Synced groups change only in the identity provider."
 #~ msgstr ""
-
-#: src/settings/memory-connections/built-in-memory-card.tsx
-msgid "Synced across your devices"
-msgstr ""
 
 #: admin/components/audit-event-labels.ts
 #: src/components/theme-toggle-group.tsx
@@ -9202,6 +9226,10 @@ msgstr ""
 msgid "The provider rejected the model request (HTTP {status}). Check model access and your subscription."
 msgstr ""
 
+#: admin/api/error-messages.ts
+msgid "The request was approved, but the email didn't send. They can still sign in by asking for an email code."
+msgstr ""
+
 #: src/components/device-approval.tsx
 msgid "The request was denied. You can safely close this page."
 msgstr "La solicitud fue denegada. Puedes cerrar esta página con tranquilidad."
@@ -9226,16 +9254,16 @@ msgstr ""
 #~ msgid "The search provider returned too much content. Try another page."
 #~ msgstr ""
 
+#: src/settings/memory-connections/memory-connections.tsx
+msgid "The selected provider is not connected on this device. Add it with + to use memory here."
+msgstr ""
+
 #: admin/screens/audit-log/audit-event-panel.tsx
 msgid "The server"
 msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "The server doesn't trust the discovery URL's origin."
-msgstr ""
-
-#: src/settings/memory-connections/memory-connections.tsx
-msgid "The selected provider is not connected on this device. Add it with + to use memory here."
 msgstr ""
 
 #: src/settings/connections/mcp-server-form.tsx
@@ -9305,6 +9333,10 @@ msgstr ""
 
 #: admin/components/remove-membership-dialog.tsx
 msgid "They leave the group when you save."
+msgstr ""
+
+#: admin/screens/members/approve-waitlist-dialog.tsx
+msgid "They'll get an email and can sign in with an email code."
 msgstr ""
 
 #: admin/screens/members/block-member-dialog.tsx
@@ -9423,6 +9455,10 @@ msgstr "Esta conversación es demasiado grande para la ventana de contexto del m
 #~ msgid "This conversation will be sent to {agentName} unencrypted and will no longer be private."
 #~ msgstr "Esta conversación se enviará a {agentName} sin cifrar y dejará de ser privada."
 
+#: admin/api/error-messages.ts
+msgid "This deployment has no admin server configured."
+msgstr ""
+
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 #: src/settings/devices.tsx
 msgid "This device"
@@ -9511,6 +9547,10 @@ msgstr "Este archivo no parece ser una exportación de {appName}."
 #: admin/api/error-messages.ts
 #~ msgid "This group already has that role."
 #~ msgstr ""
+
+#: admin/api/error-messages.ts
+msgid "This group is synced from your identity provider. Change it there."
+msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "This group no longer exists."
@@ -9689,6 +9729,10 @@ msgstr ""
 
 #: src/settings/devices.tsx
 msgid "This replaces your 24-word phrase. The one you have now will stop working, and you will need to save the new one."
+msgstr ""
+
+#: admin/api/error-messages.ts
+msgid "This request no longer exists."
 msgstr ""
 
 #: admin/api/error-messages.ts
@@ -10437,11 +10481,6 @@ msgstr "Experiencia de usuario"
 msgid "Using {usedTokensLabel} of {maxTokensLabel} Context Window"
 msgstr "{usedTokensLabel} de {maxTokensLabel} de la ventana de contexto en uso"
 
-#: src/components/sign-in/sign-in-otp-step.tsx
-#: src/components/step-up-code-dialog.tsx
-msgid "Verification code"
-msgstr "Código de verificación"
-
 #: admin/screens/domains/domain-record-section.tsx
 msgid "Value"
 msgstr ""
@@ -10449,6 +10488,11 @@ msgstr ""
 #: admin/screens/domains/domain-verification-section.tsx
 msgid "Verification"
 msgstr ""
+
+#: src/components/sign-in/sign-in-otp-step.tsx
+#: src/components/step-up-code-dialog.tsx
+msgid "Verification code"
+msgstr "Código de verificación"
 
 #: src/components/chat/attestation/attestation-panel.tsx
 msgid "Verification covers model inference. Connected tools and external services have their own privacy boundaries."
@@ -10619,9 +10663,20 @@ msgstr ""
 #~ msgid "Waiting to be linked"
 #~ msgstr ""
 
+#: admin/screens/members/member-badges.tsx
 #: admin/screens/members/member-labels.ts
+#: admin/screens/members/members-filters.tsx
 #: src/components/onboarding/onboarding-server-step.tsx
 msgid "Waitlist"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+#: admin/screens/members/waitlist-request-panel.tsx
+msgid "Waitlist request"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Waitlist request approved"
 msgstr ""
 
 #: src/waitlist/waitlist-content.tsx
@@ -11097,6 +11152,10 @@ msgstr ""
 msgid "Your encryption was upgraded and a new 24-word recovery phrase was generated. Write it down in order and store it somewhere safe. This phrase won't be shown again."
 msgstr ""
 
+#: src/settings/memory-connections/memory-provider-form.tsx
+msgid "Your Hindsight bank ID"
+msgstr ""
+
 #: admin/screens/identity-providers/new-connection-editor.tsx
 #~ msgid "Your identity provider creates and updates people. You can add sign-in later."
 #~ msgstr ""
@@ -11109,6 +11168,10 @@ msgstr "Tu proveedor de identidad no envió el identificador con el que tu organ
 #~ msgid "Your identity provider hasn't pushed any groups yet."
 #~ msgstr ""
 
+#: src/lib/sso-error-messages.ts
+msgid "Your identity provider hasn't verified your email address. Ask your administrator to mark it verified there."
+msgstr ""
+
 #: admin/screens/members/member-rules.ts
 #~ msgid "Your identity provider manages this name. Change it there."
 #~ msgstr ""
@@ -11120,10 +11183,6 @@ msgstr "Tu proveedor de identidad no envió el identificador con el que tu organ
 #: admin/screens/identity-providers/new-scim-connection-form.tsx
 #~ msgid "Your identity provider's name for this tenant or realm. It can't be renamed later."
 #~ msgstr ""
-
-#: src/settings/memory-connections/memory-provider-form.tsx
-msgid "Your Hindsight bank ID"
-msgstr ""
 
 #: src/components/onboarding/onboarding-server-step.tsx
 msgid "Your local data stays on this device until you enable sync."
@@ -11162,12 +11221,16 @@ msgstr "Tu organización aún no te ha dado acceso a {appName}. Pide a tu admini
 msgid "Your organization manages this account, so it can’t be deleted here. Ask your administrator."
 msgstr "Tu organización gestiona esta cuenta, así que no se puede eliminar aquí. Consulta a tu administrador."
 
+#: src/settings/memory-connections/memory-provider-form.tsx
+msgid "Your organization must enable Zep MCP access before you can connect."
+msgstr ""
+
 #: src/lib/otp-error-messages.ts
 msgid "Your organization requires you to sign in with single sign-on."
 msgstr "Tu organización exige iniciar sesión con inicio de sesión único (SSO)."
 
-#: src/settings/memory-connections/memory-provider-form.tsx
-msgid "Your organization must enable Zep MCP access before you can connect."
+#: src/lib/sso-error-messages.ts
+msgid "Your organization signs in with a different provider. Use that one instead."
 msgstr ""
 
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
@@ -11245,15 +11308,3 @@ msgstr "Acercar"
 #: src/widgets/map/widget.tsx
 msgid "Zoom out"
 msgstr "Alejar"
-
-#: admin/screens/members/member-labels.ts
-msgid "Not a member of this organization"
-msgstr ""
-
-#: admin/screens/groups/group-view-panel.tsx
-#~ msgid "Not an admin group"
-#~ msgstr ""
-
-#: admin/api/error-messages.ts
-msgid "This deployment has no admin server configured."
-msgstr ""

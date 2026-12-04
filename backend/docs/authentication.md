@@ -170,6 +170,8 @@ Approval happens at [`device-approval.tsx`](../../src/components/device-approval
 
 Sessions from `/device/token` are stamped `session.deviceId = 'cli-registration-pending'` by the `databaseHooks.session.create.before` hook (`cliRegistrationPendingDeviceId`, [`dal/sessions.ts`](../src/dal/sessions.ts)): from the device grant, no device row claimed yet. The CLI then calls `PUT /v1/account/devices/cli` ([`api/account.ts`](../src/api/account.ts)) with `x-device-id`, `x-device-name` and `x-app-version`, upserting the device row and swapping the marker for the real id inside a per-user registration lock.
 
+The CLI makes this call each time it sets up a Thunderbolt-managed model, before the first chat message. The route reads the session row from the database itself, because Better Auth's `getSession` also accepts a PAT through `x-api-key`, and a PAT has no session row to bind. After a successful registration it calls `getSession` with only the bearer, so Better Auth extends the session by its `updateAge` rule: at most once a day, back to the full 7-day lifetime. The auth macro gives every authenticated request the same refresh, so a CLI that is opened but sends no chat message still keeps its session alive. A refused registration extends nothing.
+
 | Response                                                          | Status |
 | ----------------------------------------------------------------- | ------ |
 | `INVALID_DEVICE_ID`, `INVALID_DEVICE_NAME`, `INVALID_APP_VERSION` | 400    |

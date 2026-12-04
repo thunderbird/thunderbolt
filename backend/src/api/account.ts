@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { Auth } from '@/auth/elysia-plugin'
-import { createAuthMacro } from '@/auth/elysia-plugin'
+import { createAuthMacro, resolveAuthSession } from '@/auth/elysia-plugin'
 import { verifySignedBearerToken } from '@/auth/bearer-token'
 import type { Settings } from '@/config/settings'
 import {
@@ -261,6 +261,11 @@ export const createAccountRoutes = (
         }
         throw error
       }
+
+      // Starting the CLI counts as use, so Better Auth extends the session by its updateAge rule, as the auth macro
+      // does on inference. Only the bearer is passed, so a stray x-api-key or cookie can't change which session
+      // Better Auth reads or whether it refreshes it.
+      await resolveAuthSession(auth, new Headers({ authorization: request.headers.get('authorization')! }))
 
       return { deviceId, state: 'registered' as const }
     })

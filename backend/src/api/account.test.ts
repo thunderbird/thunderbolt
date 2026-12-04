@@ -292,6 +292,36 @@ describe('Account API', () => {
       expect(rows[0].lastSeen!.getTime()).toBeGreaterThanOrEqual(firstRow.lastSeen!.getTime())
     })
 
+    // Better Auth's defaults, which createAuth keeps: a session lasts 7 days and is extended at most once a day.
+    const sessionLifetimeMs = 7 * 24 * 3600_000
+
+    it('extends a session last refreshed more than a day ago, as inference does', async () => {
+      const userId = p('cli-refresh-user')
+      const token = p('cli-refresh-token')
+      const deviceId = `cli-${crypto.randomUUID()}`
+      await createCliSession(userId, token, { expiresAt: new Date(Date.now() + sessionLifetimeMs - 2 * 24 * 3600_000) })
+      const before = Date.now()
+
+      expect((await registerCli(token, deviceId)).status).toBe(200)
+
+      const [refreshed] = await db.select().from(sessionTable).where(eq(sessionTable.token, token))
+      expect(refreshed.expiresAt.getTime()).toBeGreaterThanOrEqual(before + sessionLifetimeMs)
+      expect(refreshed.deviceId).toBe(deviceId)
+    })
+
+    it('keeps the expiry of a session refreshed within the last day', async () => {
+      const userId = p('cli-fresh-user')
+      const token = p('cli-fresh-token')
+      const deviceId = `cli-${crypto.randomUUID()}`
+      const expiresAt = new Date(Date.now() + sessionLifetimeMs - 3600_000)
+      await createCliSession(userId, token, { expiresAt })
+
+      expect((await registerCli(token, deviceId)).status).toBe(200)
+
+      const [persisted] = await db.select().from(sessionTable).where(eq(sessionTable.token, token))
+      expect(persisted.expiresAt).toEqual(expiresAt)
+    })
+
     it('rejects malformed and non-canonical CLI device IDs without creating a row', async () => {
       const userId = p('cli-invalid-id-user')
       const token = p('cli-invalid-id-token')
@@ -558,20 +588,25 @@ describe('Account API', () => {
       expect(persisted).toMatchObject({ name: 'Revoked CLI', trusted: false, revokedAt: now })
       const [persistedSession] = await db.select().from(sessionTable).where(eq(sessionTable.token, token))
       expect(persistedSession.deviceId).toBeNull()
+      // The session ends in an hour, so it is due for a refresh, but a refused registration doesn't count as use.
+      expect(persistedSession.expiresAt.getTime()).toBe(now.getTime() + 3600_000)
     })
 
     it('rejects an expired but correctly signed bearer on registration without mutation', async () => {
       const userId = p('cli-expired-register-user')
       const token = p('cli-expired-register-token')
       const deviceId = `cli-${crypto.randomUUID()}`
-      await createCliSession(userId, token, { expiresAt: new Date(Date.now() - 1_000) })
+      const expiresAt = new Date(Date.now() - 1_000)
+      await createCliSession(userId, token, { expiresAt })
 
       const response = await registerCli(token, deviceId)
 
       expect(response.status).toBe(401)
+      expect(await response.json()).toEqual({ error: 'Unauthorized' })
       expect(await db.select().from(devicesTable).where(eq(devicesTable.id, deviceId))).toHaveLength(0)
       const [persistedSession] = await db.select().from(sessionTable).where(eq(sessionTable.token, token))
       expect(persistedSession.deviceId).toBeNull()
+      expect(persistedSession.expiresAt).toEqual(expiresAt)
     })
 
     it('rejects an expired but correctly signed bearer on logout without mutation', async () => {

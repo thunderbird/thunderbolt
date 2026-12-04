@@ -15,6 +15,7 @@
  * raw `access_token` body value is a bare session token and is deliberately not used.
  */
 
+import { settleBestEffort } from '../lib/abort.ts'
 import { backendHeaders, cliClientId } from './config.ts'
 import type { DeviceCodeResponse, DeviceGrantTransport, TokenPollResult } from './device-grant.ts'
 
@@ -100,16 +101,17 @@ export const createHttpTransport = (authBaseUrl: string, fetchFn: FetchFn = fetc
     }
     // A rate-limited poll (429, no RFC 8628 body) is the server asking us to back off.
     if (res.status === 429) {
-      // Cancelling a stream that already broke rejects; the back-off still applies.
-      await res.body?.cancel().catch(() => {})
+      if (res.body) await settleBestEffort(res.body.cancel())
       return { kind: 'slow_down' }
     }
     if (res.status >= 500) {
-      // Better Auth sends `server_error` when this code can never succeed (user gone, code
-      // already consumed). Any other 5xx (a proxy page, a database blip) is temporary, so
-      // poll again; the code's expiry still ends the loop.
+      // Better Auth sends a 500 `server_error` when this code can never succeed (user gone, code
+      // already consumed). Any other 5xx (a proxy page, a database blip, a gateway's 503) is
+      // temporary, so poll again; the code's expiry still ends the loop.
       const body = (await res.json().catch(() => null)) as Partial<DeviceTokenErrorBody> | null
-      if (body?.error === 'server_error') return mapPollError(body.error)
+      if (res.status === 500 && body?.error === 'server_error') {
+        throw new Error('device authorization failed: server_error')
+      }
       return { kind: 'pending' }
     }
     if (res.status !== 400) throw new Error(`device token poll failed (${res.status} ${res.statusText})`)

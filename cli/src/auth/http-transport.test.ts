@@ -170,6 +170,7 @@ describe('createHttpTransport.pollToken', () => {
   it.each([
     ['a proxy page', new Response('<html>Unavailable</html>', { status: 502 })],
     ['an empty 503', new Response(null, { status: 503 })],
+    ['a 503 that borrows the OAuth code', jsonResponse({ error: 'server_error' }, { status: 503 })],
     // Better Auth's router answers an unhandled throw (a database blip) with an empty 500.
     ['an empty 500', new Response(null, { status: 500 })],
     [

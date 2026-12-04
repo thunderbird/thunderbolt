@@ -92,6 +92,17 @@ msgstr[0] "# outil"
 msgstr[1] "# outils"
 msgstr[2] "# outils"
 
+#. placeholder {0}: renameDependents.length
+#. placeholder {1}: change.name
+#. placeholder {2}: change.name
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7BAnother+skill+mentions+%2F%7B1%7D+and+will+need+updating%3A+%7BdependentList%7D%7D+other+%7BThese+skills+mention+%2F%7B2%7D+and+will+need+updating%3A+%7BdependentList%7D%7D%7D&pluralize_on=0
+#: src/skills/skill-change-prompt.tsx
+msgid "Another skill mentions /{1} and will need updating: {dependentList}"
+msgid_plural "These skills mention /{2} and will need updating: {dependentList}"
+msgstr[0] "Une autre skill mentionne /{1} et devra être mise à jour : {dependentList}"
+msgstr[1] "Ces skills mentionnent /{2} et devront être mises à jour : {dependentList}"
+msgstr[2] "Ces skills mentionnent /{2} et devront être mises à jour : {dependentList}"
+
 #. placeholder {0}: items.length
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7BAsk+about+it%7D+other+%7BAsk+about+them%7D%7D&pluralize_on=0
 #: src/components/embedded/surface-selection-bar.tsx
@@ -337,6 +348,10 @@ msgstr "Une nouvelle version est disponible. Consultez l'invite de mise à jour 
 #: src/settings/connections/provider-connection-form.tsx
 #~ msgid "A sign-in connection already exists for {name}. Open it to manage this account, or use an API key for another connection."
 #~ msgstr ""
+
+#: src/skills/skill-management-tools.ts
+msgid "A skill named \"{slug}\" already exists."
+msgstr "Une compétence nommée \"{slug}\" existe déjà."
 
 #: src/settings/connections/mcp-server-form.tsx
 msgid "A URL, or paste an iroh ticket from your bridge for a peer-to-peer connection (a bare NodeId works only if the peer is discoverable)."
@@ -705,6 +720,7 @@ msgstr "Code d'approbation"
 #: src/components/pending-device-modal.tsx
 #: src/mini-apps/mini-app-approval-prompt.tsx
 #: src/settings/devices.tsx
+#: src/skills/skill-change-prompt.tsx
 msgid "Approve"
 msgstr "Approuver"
 
@@ -734,6 +750,7 @@ msgstr ""
 
 #: src/components/approve-device/fingerprint-confirmation.tsx
 #: src/settings/devices.tsx
+#: src/skills/skill-change-prompt.tsx
 msgid "Approving…"
 msgstr "Approbation…"
 
@@ -2207,6 +2224,11 @@ msgstr "Créer un projet"
 msgid "Create Skill"
 msgstr "Créer une compétence"
 
+#. placeholder {0}: change.name
+#: src/skills/skill-change-prompt.tsx
+msgid "Create the skill /{0}?"
+msgstr "Créer la skill /{0} ?"
+
 #: src/projects/index.tsx
 #~ msgid "Create your first project"
 #~ msgstr "Créez votre premier projet"
@@ -2398,6 +2420,11 @@ msgstr "Supprimer le serveur"
 msgid "Delete skill"
 msgstr "Supprimer la compétence"
 
+#. placeholder {0}: change.name
+#: src/skills/skill-change-prompt.tsx
+msgid "Delete the skill /{0}?"
+msgstr "Supprimer la skill /{0} ?"
+
 #: src/components/ui/chat-nav-button.tsx
 msgid "Delete the thread?"
 msgstr "Supprimer le fil de discussion ?"
@@ -2446,6 +2473,7 @@ msgstr "Bruine verglaçante dense"
 #: src/components/revoke-device-dialog.tsx
 #: src/mini-apps/mini-app-approval-prompt.tsx
 #: src/settings/devices.tsx
+#: src/skills/skill-change-prompt.tsx
 msgid "Deny"
 msgstr "Refuser"
 
@@ -2748,6 +2776,7 @@ msgstr "Connexion à l'accès anticipé"
 #: src/projects/project-action-menu-items.tsx
 #: src/projects/project-actions.tsx
 #: src/settings/connections/provider-connection-detail.tsx
+#: src/skills/skill-change-prompt.tsx
 msgid "Edit"
 msgstr "Modifier"
 
@@ -3504,6 +3533,10 @@ msgstr "Lien de vérification non valide. Veuillez en demander un nouveau."
 #: src/components/settings/agents/validate-agent-url.ts
 msgid "iOS requires a secure URL (wss://)"
 msgstr "iOS exige une URL sécurisée (wss://)"
+
+#: src/skills/skill-change-prompt.tsx
+msgid "It is removed from your library on every device that syncs."
+msgstr "Elle est retirée de votre bibliothèque sur chaque appareil synchronisé."
 
 #: src/components/xlsx-preview/xlsx-preview.tsx
 msgid "It may be damaged or protected with a password. Download the file to open it in a spreadsheet app."
@@ -4996,6 +5029,12 @@ msgstr "Renommer"
 msgid "Rename chat"
 msgstr "Renommer la conversation"
 
+#. placeholder {0}: change.name
+#. placeholder {1}: change.rename.to
+#: src/skills/skill-change-prompt.tsx
+msgid "Rename the skill /{0} to /{1}?"
+msgstr "Renommer la skill /{0} en /{1} ?"
+
 #: src/skills/suggestion-chip.tsx
 msgid "Reorder"
 msgstr "Réordonner"
@@ -5911,6 +5950,11 @@ msgstr "Démarrage…"
 msgid "Status"
 msgstr "Statut"
 
+#. placeholder {0}: change.dependents.map((name) => `/${name}`).join(', ')
+#: src/skills/skill-change-prompt.tsx
+msgid "Still mentioned by: {0}"
+msgstr "Toujours mentionnée par : {0}"
+
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Stock chart"
 msgstr "Graphique boursier"
@@ -6302,6 +6346,12 @@ msgstr "L'espace libre est insuffisant sur cet appareil."
 #: src/settings/models/add-provider-models.tsx
 msgid "These models do not support tools and cannot use features like web search: {0}."
 msgstr ""
+
+#. placeholder {0}: change.name
+#. placeholder {1}: change.rename.dependents.map((name) => `/${name}`).join(', ')
+#: src/skills/skill-change-prompt.tsx
+#~ msgid "These skills mention /{0} and will need updating: {1}"
+#~ msgstr "Ces skills mentionnent /{0} et devront être mises à jour : {1}"
 
 #: src/components/chat/reasoning-group-title.tsx
 #: src/components/chat/reasoning-item.tsx
@@ -7036,6 +7086,11 @@ msgstr ""
 #: src/components/upgrade-required.tsx
 msgid "Update required"
 msgstr "Mise à jour requise"
+
+#. placeholder {0}: change.name
+#: src/skills/skill-change-prompt.tsx
+msgid "Update the skill /{0}?"
+msgstr "Mettre à jour la skill /{0} ?"
 
 #: src/components/server-connection/use-server-connection-state.ts
 msgid "Update Thunderbolt before connecting to this server. You can continue using your local models."

@@ -78,6 +78,15 @@ msgid "# tool"
 msgid_plural "# tools"
 msgstr[0] "# 個のツール"
 
+#. placeholder {0}: renameDependents.length
+#. placeholder {1}: change.name
+#. placeholder {2}: change.name
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7BAnother+skill+mentions+%2F%7B1%7D+and+will+need+updating%3A+%7BdependentList%7D%7D+other+%7BThese+skills+mention+%2F%7B2%7D+and+will+need+updating%3A+%7BdependentList%7D%7D%7D&pluralize_on=0
+#: src/skills/skill-change-prompt.tsx
+msgid "Another skill mentions /{1} and will need updating: {dependentList}"
+msgid_plural "These skills mention /{2} and will need updating: {dependentList}"
+msgstr[0] "次のスキルが /{2} を参照しており、更新が必要です: {dependentList}"
+
 #. placeholder {0}: items.length
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7BAsk+about+it%7D+other+%7BAsk+about+them%7D%7D&pluralize_on=0
 #: src/components/embedded/surface-selection-bar.tsx
@@ -299,6 +308,10 @@ msgstr "新しいバージョンが利用できます。インストールする
 #: src/settings/connections/provider-connection-form.tsx
 #~ msgid "A sign-in connection already exists for {name}. Open it to manage this account, or use an API key for another connection."
 #~ msgstr ""
+
+#: src/skills/skill-management-tools.ts
+msgid "A skill named \"{slug}\" already exists."
+msgstr "「{slug}」という名前のスキルはすでに存在します。"
 
 #: src/settings/connections/mcp-server-form.tsx
 msgid "A URL, or paste an iroh ticket from your bridge for a peer-to-peer connection (a bare NodeId works only if the peer is discoverable)."
@@ -667,6 +680,7 @@ msgstr "承認コード"
 #: src/components/pending-device-modal.tsx
 #: src/mini-apps/mini-app-approval-prompt.tsx
 #: src/settings/devices.tsx
+#: src/skills/skill-change-prompt.tsx
 msgid "Approve"
 msgstr "承認"
 
@@ -696,6 +710,7 @@ msgstr ""
 
 #: src/components/approve-device/fingerprint-confirmation.tsx
 #: src/settings/devices.tsx
+#: src/skills/skill-change-prompt.tsx
 msgid "Approving…"
 msgstr "承認中…"
 
@@ -2169,6 +2184,11 @@ msgstr "プロジェクトを作成"
 msgid "Create Skill"
 msgstr "スキルを作成"
 
+#. placeholder {0}: change.name
+#: src/skills/skill-change-prompt.tsx
+msgid "Create the skill /{0}?"
+msgstr "スキル /{0} を作成しますか?"
+
 #: src/projects/index.tsx
 #~ msgid "Create your first project"
 #~ msgstr "最初のプロジェクトを作成"
@@ -2360,6 +2380,11 @@ msgstr "サーバーを削除"
 msgid "Delete skill"
 msgstr "スキルを削除"
 
+#. placeholder {0}: change.name
+#: src/skills/skill-change-prompt.tsx
+msgid "Delete the skill /{0}?"
+msgstr "スキル /{0} を削除しますか?"
+
 #: src/components/ui/chat-nav-button.tsx
 msgid "Delete the thread?"
 msgstr "スレッドを削除しますか？"
@@ -2408,6 +2433,7 @@ msgstr "強い着氷性の霧雨"
 #: src/components/revoke-device-dialog.tsx
 #: src/mini-apps/mini-app-approval-prompt.tsx
 #: src/settings/devices.tsx
+#: src/skills/skill-change-prompt.tsx
 msgid "Deny"
 msgstr "拒否"
 
@@ -2710,6 +2736,7 @@ msgstr "早期アクセスのログイン"
 #: src/projects/project-action-menu-items.tsx
 #: src/projects/project-actions.tsx
 #: src/settings/connections/provider-connection-detail.tsx
+#: src/skills/skill-change-prompt.tsx
 msgid "Edit"
 msgstr "編集"
 
@@ -3466,6 +3493,10 @@ msgstr "確認リンクが無効です。新しいリンクをリクエストし
 #: src/components/settings/agents/validate-agent-url.ts
 msgid "iOS requires a secure URL (wss://)"
 msgstr "iOS では安全な URL（wss://）が必要です"
+
+#: src/skills/skill-change-prompt.tsx
+msgid "It is removed from your library on every device that syncs."
+msgstr "同期しているすべてのデバイスのライブラリから削除されます。"
 
 #: src/components/xlsx-preview/xlsx-preview.tsx
 msgid "It may be damaged or protected with a password. Download the file to open it in a spreadsheet app."
@@ -4958,6 +4989,12 @@ msgstr "名前を変更"
 msgid "Rename chat"
 msgstr "チャットの名前を変更"
 
+#. placeholder {0}: change.name
+#. placeholder {1}: change.rename.to
+#: src/skills/skill-change-prompt.tsx
+msgid "Rename the skill /{0} to /{1}?"
+msgstr "スキル /{0} を /{1} に名前変更しますか?"
+
 #: src/skills/suggestion-chip.tsx
 msgid "Reorder"
 msgstr "並べ替え"
@@ -5873,6 +5910,11 @@ msgstr "開始しています…"
 msgid "Status"
 msgstr "ステータス"
 
+#. placeholder {0}: change.dependents.map((name) => `/${name}`).join(', ')
+#: src/skills/skill-change-prompt.tsx
+msgid "Still mentioned by: {0}"
+msgstr "次のスキルがまだ参照しています: {0}"
+
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Stock chart"
 msgstr "株価チャート"
@@ -6264,6 +6306,12 @@ msgstr "このデバイスの空き容量が不足しています。"
 #: src/settings/models/add-provider-models.tsx
 msgid "These models do not support tools and cannot use features like web search: {0}."
 msgstr ""
+
+#. placeholder {0}: change.name
+#. placeholder {1}: change.rename.dependents.map((name) => `/${name}`).join(', ')
+#: src/skills/skill-change-prompt.tsx
+#~ msgid "These skills mention /{0} and will need updating: {1}"
+#~ msgstr "次のスキルは /{0} を参照しており、更新が必要です: {1}"
 
 #: src/components/chat/reasoning-group-title.tsx
 #: src/components/chat/reasoning-item.tsx
@@ -6998,6 +7046,11 @@ msgstr ""
 #: src/components/upgrade-required.tsx
 msgid "Update required"
 msgstr "更新が必要です"
+
+#. placeholder {0}: change.name
+#: src/skills/skill-change-prompt.tsx
+msgid "Update the skill /{0}?"
+msgstr "スキル /{0} を更新しますか?"
 
 #: src/components/server-connection/use-server-connection-state.ts
 msgid "Update Thunderbolt before connecting to this server. You can continue using your local models."

@@ -19,6 +19,7 @@ import {
   defaultSkillAsk,
   defaultSkillConnectIntegration,
   defaultSkillLinkPreview,
+  defaultSkillManageSkills,
   defaultSkillMap,
   defaultSkillOfficeDocx,
   defaultSkillOfficePptx,
@@ -54,8 +55,8 @@ const computeSnapshotHash = () =>
   defaultSkills.map((skill, index) => `${index}:${skill.id}:${hashSkill(skill)}`).join('|')
 
 const expectedSnapshot = {
-  version: 13,
-  hash: '0:01996330-0000-7000-8000-000000000001:mfmi05|1:01996330-0000-7000-8000-000000000002:-669lkj|2:01996330-0000-7000-8000-000000000003:-30vmih|3:01996330-0000-7000-8000-000000000004:-ypyizk|4:01996330-0000-7000-8000-000000000005:-hc6mv3|5:01996330-0000-7000-8000-000000000006:-o0c0ul|6:01996330-0000-7000-8000-000000000007:atrnpq|7:01996330-0000-7000-8000-000000000008:fhisla|8:01996330-0000-7000-8000-000000000009:-owct6t|9:01996330-0000-7000-8000-000000000010:oywjh5|10:01996330-0000-7000-8000-000000000011:l7i1mb|11:01996330-0000-7000-8000-000000000012:-v6vndz',
+  version: 14,
+  hash: '0:01996330-0000-7000-8000-000000000001:mfmi05|1:01996330-0000-7000-8000-000000000002:-669lkj|2:01996330-0000-7000-8000-000000000003:-30vmih|3:01996330-0000-7000-8000-000000000004:-ypyizk|4:01996330-0000-7000-8000-000000000005:-hc6mv3|5:01996330-0000-7000-8000-000000000006:-o0c0ul|6:01996330-0000-7000-8000-000000000007:atrnpq|7:01996330-0000-7000-8000-000000000008:fhisla|8:01996330-0000-7000-8000-000000000009:-owct6t|9:01996330-0000-7000-8000-000000000010:oywjh5|10:01996330-0000-7000-8000-000000000011:l7i1mb|11:01996330-0000-7000-8000-000000000012:-v6vndz|12:01996330-0000-7000-8000-000000000013:-z90o4n',
 }
 
 describe('defaultSkills version snapshot', () => {
@@ -170,6 +171,7 @@ describe('defaultSkills', () => {
       expect(isWidgetSkillId(skill.id)).toBe(false)
     }
     expect(isContractSkillId(defaultSkillWeather.id)).toBe(true)
+    expect(isContractSkillId(defaultSkillManageSkills.id)).toBe(true)
     expect(isOfficeSkillId(defaultSkillWeather.id)).toBe(false)
     expect(isContractSkillId(defaultSkillDailyBrief.id)).toBe(false)
     expect(await skillInstruction(defaultSkillWeather)).toBe(weatherForecastWidgetInstruction)

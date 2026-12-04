@@ -14,13 +14,14 @@ each Office format, ships as a seeded skill.
 
 ## What ships by default
 
-[`src/defaults/skills.ts`](../../../src/defaults/skills.ts) ships twelve rows, seeded per user by
+[`src/defaults/skills.ts`](../../../src/defaults/skills.ts) ships thirteen rows, seeded per user by
 `reconcileDefaults` during app initialization ([app-initialization.md](app-initialization.md)).
 
 | Slug                  | Label                    | Kind            | Ships enabled | Ships pinned |
 | --------------------- | ------------------------ | --------------- | ------------- | ------------ |
 | `daily-brief`         | Daily Brief              | editable        | yes           | no           |
 | `important-emails`    | Important Emails         | editable        | no            | no           |
+| `manage-skills`       | Manage Skills            | guide contract  | yes           | no           |
 | `search`              | Search                   | editable        | yes           | position 0   |
 | `research`            | Research                 | editable        | yes           | position 1   |
 | `weather`             | Weather                  | widget contract | yes           | position 2   |
@@ -129,10 +130,10 @@ transparent rather than removed, so caret alignment against the textarea holds.
 
 ## Why contract skills are locked down
 
-Eight seeded defaults are contracts the app ships and corrects: five model-facing widget rendering
+Nine seeded defaults are contracts the app ships and corrects: five model-facing widget rendering
 contracts, whose `instruction` is imported from a widget's `instructions.ts`
-([`src/defaults/skills.ts:11`](../../../src/defaults/skills.ts#L11)), and the three Office format skills
-(next section). [`isContractSkillId`](../../../src/defaults/skills.ts#L370) covers all eight;
+([`src/defaults/skills.ts:11`](../../../src/defaults/skills.ts#L11)), the three Office format skills
+(next section), and the `manage-skills` guide. [`isContractSkillId`](../../../src/defaults/skills.ts#L370) covers all nine;
 [`isWidgetSkillId`](../../../src/defaults/skills.ts#L319) and
 [`isOfficeSkillId`](../../../src/defaults/skills.ts#L322) name each group.
 
@@ -276,6 +277,29 @@ The composer's slash menu merges skills with the agent's ACP commands
 ([`SlashItem`](../../../src/skills/use-slash-command.ts#L18)); commands insert their literal name,
 skills their display title.
 
+## The agent edits skills: `list_skills`, `get_skill`, `create_skill`, `update_skill`, `delete_skill`
+
+[`createSkillManagementTools`](../../../src/skills/skill-management-tools.ts) registers five tools (`list_skills`, `get_skill`, `create_skill`, `update_skill`, `delete_skill`) beside
+the `skill` tool in `prepareAiRequestConfig`, under the same gate (a model that uses tools, outside minimal
+mode) plus a `chatThreadId`, since the confirmation needs a chat to appear in. Both built-in pipelines share
+it, so the Pi harness gets them too. External ACP agents and the CLI do not: the `manage-skills` skill
+tells a model without the tools to point the user at Settings.
+
+Each call validates first (slug, name taken, missing, built-in via `isContractSkillId`, no-op edit), so the
+user is never asked about an edit that would fail. It then blocks in
+[`requestSkillChange`](../../../src/skills/request-skill-change.ts), the sibling of the Mini App approval
+gate: a per-chat `skillChangeQueue` on the chat session, `SkillChangePrompt` rendered above the composer
+by `ChatUI`, and a 2-minute deadline that denies. The promise always settles with `approved`, `denied`,
+`expired` or `unavailable`, and the model is told which, because "you declined" about a prompt the user
+never saw would be false. Only `approved` writes, through the same DAL the Settings screen uses, so slug
+rules, name uniqueness, the contract lock and soft delete hold unchanged. The prompt shows the full text
+being saved (old and new for an update, referencing skills for a delete); there is no "always approve".
+`update_skill` can rename a slug in place (`newName`): the row keeps its id, the card shows the slug as an inline diff, and skills that mention the old `/slug` are listed there but not rewritten. The card embeds `SkillForm` (the Settings form, with `inline`, `allowUnchanged`, `readOnly`, `diffFrom`, `footerExtra` and `labels` props) so the user can edit a create, or an update after pressing Edit (an update renders the form `readOnly` with `diffFrom`, so each changed field shows as an inline `DiffText` box in place of its input, and Edit unlocks it; a delete renders the form `readOnly`); `requestSkillChange` resolves to `{ outcome, values }`, the tool saves `values` when present and flags `editedByUser`, and the card checks an edited slug through the `validate` callback the tool passes in (the tool re-checks after approval). Every write echoes the skill as read back from the database. Telemetry reuses `skill_created`, `skill_edited` and `skill_deleted`.
+
+`manage-skills` is a contract skill (`isContractSkillId`): it documents these tools, so the app must be
+able to correct it, and the agent could otherwise rewrite its own rules. Read-only in Settings; the user
+may only toggle it, and the edit tools refuse it like any built-in.
+
 ## Managing skills in settings
 
 Settings → Skills (`/settings/skills`, lazy at [`src/app.tsx:277`](../../../src/app.tsx#L277)) renders
@@ -316,6 +340,7 @@ IDs, skill IDs, account-derived hashes, or authored content.
   or the user: an Office row's `instruction` is the stub meant for older builds. Never import a
   manual from `src/office/skills/<format>.ts` statically in app code: that puts it back in the
   entry bundle.
+- Agent edits to skills never skip `requestSkillChange`. A new write path for the agent goes through it, or a model can change the user's library unasked.
 - Changing a default without bumping `defaultSkillsVersion` breaks multi-device convergence.
 
 ## Tests
@@ -330,6 +355,8 @@ bun test src/skills src/defaults/skills.test.ts shared/agent-core/skills.test.ts
 | `find-dependents.test.ts`                 | The reference scan                                     |
 | `display.test.ts`                         | Label fallback and ambiguity rules                     |
 | `skill-tool.test.ts`                      | The tool's resolution and error paths                  |
+| `skill-management-tools.test.ts`          | Create/update/delete tools: validation, confirmation   |
+| `request-skill-change.test.ts`            | The confirmation gate: settles once, per chat, expires |
 | `skills-view-state.test.ts`               | The settings state machine                             |
 | `src/defaults/skills.test.ts`             | Version snapshot, contract-skill carve-out             |
 | `src/office/office-script-skills.test.ts` | Every example in the Office skills, run in the sandbox |

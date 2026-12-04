@@ -12,6 +12,7 @@ import {
   orgDomain,
   orgMembership,
   user,
+  waitlist,
 } from '@/db/schema'
 import { and, eq, ilike, inArray, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm'
 import { escapeLike } from '../admin/escape-like'
@@ -25,6 +26,7 @@ const labelKinds = [
   'local_group',
   'org_domain',
   'invitation',
+  'waitlist_request',
 ] as const
 
 type LabelKind = (typeof labelKinds)[number]
@@ -39,7 +41,8 @@ type Lookup = (database: typeof DbType, orgId: string, ids: string[]) => Promise
 /**
  * One query per kind, each scoped to the org. A user, or an API key's owner, is named only while they're a
  * member: audit events also record people who never joined (a refused sign-in, a non-member probing the
- * admin API), and their name or email isn't the org's to see.
+ * admin API), and their name or email isn't the org's to see. The waitlist is deployment-wide, so its lookup
+ * has no org filter: an admin sees the pending addresses on Members, and an approved one only here.
  */
 const lookups: Record<LabelKind, Lookup> = {
   user: async (database, orgId, ids) => {
@@ -82,6 +85,8 @@ const lookups: Record<LabelKind, Lookup> = {
       .select({ id: invitation.id, label: invitation.email })
       .from(invitation)
       .where(and(eq(invitation.orgId, orgId), inArray(invitation.id, ids))),
+  waitlist_request: (database, _orgId, ids) =>
+    database.select({ id: waitlist.id, label: waitlist.email }).from(waitlist).where(inArray(waitlist.id, ids)),
 }
 
 type Matches = (database: typeof DbType, orgId: string, pattern: string) => SQLWrapper
@@ -121,6 +126,8 @@ const matches: Record<LabelKind, Matches> = {
       .select({ id: invitation.id })
       .from(invitation)
       .where(and(eq(invitation.orgId, orgId), ilike(invitation.email, pattern))),
+  waitlist_request: (database, _orgId, pattern) =>
+    database.select({ id: waitlist.id }).from(waitlist).where(ilike(waitlist.email, pattern)),
 }
 
 const actorKinds = ['user', 'scim_connection'] as const

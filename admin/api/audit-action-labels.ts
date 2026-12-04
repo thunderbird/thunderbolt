@@ -33,6 +33,7 @@ export const auditActionLabels: Record<AuditAction, MessageDescriptor> = {
   'invitation.accepted': msg`Invitation accepted`,
   'invitation.revoked': msg`Invitation revoked`,
   'invitation.override_used': msg`Identity provider override used`,
+  'waitlist.approved': msg`Waitlist request approved`,
   'domain.added': msg`Domain added`,
   'domain.verified': msg`Domain verified`,
   'domain.removed': msg`Domain removed`,
@@ -84,6 +85,7 @@ const auditTargetLabels = {
   user: msg`Person`,
   device: msg`Device`,
   invitation: msg`Invitation`,
+  waitlist_request: msg`Waitlist request`,
   link_review: msg`Link review`,
   local_group: msg`Group`,
   identity_connection: msg`Identity provider`,
@@ -93,6 +95,8 @@ const auditTargetLabels = {
   scim_group: msg`SCIM group`,
   scim_user: msg`SCIM user`,
   mcp_server: msg`MCP server`,
+  provider_connection: msg`Provider connection`,
+  integration: msg`Integration`,
   api_key: msg`API key`,
 } satisfies Record<string, MessageDescriptor>
 

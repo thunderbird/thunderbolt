@@ -39,17 +39,18 @@ const defaultEmailService: WaitlistEmailService = {
 }
 
 /**
- * Trigger Better Auth's OTP flow for approved users.
+ * Trigger Better Auth's OTP flow for approved users. Better Auth swallows a failed send; see
+ * `didSignInSendFail` to observe one.
  *
  * Forwards the already-resolved locale as a synthetic header so
- * `sendVerificationOTP` renders in the recipient's language; without it the
+ * `sendVerificationOTP` renders in the caller-supplied language; without it the
  * endpoint context has no headers and the magic-link email falls back to
  * English. Only this one header is passed on: handing an internal `auth.api`
  * call the caller's whole inbound header bag would carry cookies and
  * `authorization` across the boundary, and a stray `x-api-key` alone is enough
  * to trip the api-key plugin's before-hook and fail the send.
  */
-const sendApprovedMagicLinkEmail = async (auth: Auth, email: string, locale: AppLocale): Promise<void> => {
+export const sendApprovedMagicLinkEmail = async (auth: Auth, email: string, locale: AppLocale): Promise<void> => {
   await auth.api.sendVerificationOTP({
     body: { email, type: 'sign-in' },
     headers: new Headers({ 'X-App-Language': locale }),

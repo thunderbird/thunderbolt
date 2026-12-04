@@ -16,7 +16,13 @@ import {
   slowReplyTrigger,
   unsupportedRequestMarker,
 } from './fake-provider'
-import { miniAppToolsetName, miniAppTransferPrompt, protectedEmailBody, protectedEmailId } from './mini-app-fixture'
+import {
+  emailReadTool,
+  miniAppToolsetName,
+  miniAppTransferPrompt,
+  protectedEmailBody,
+  protectedEmailId,
+} from './mini-app-fixture'
 import {
   officeDeckEditFilename,
   officeDeckEditPrompt,
@@ -146,9 +152,7 @@ test('plays a model that reads an email and passes its body to the open Mini App
 
     const read = await send([ask])
     expect(read.stop_reason).toBe('tool_use')
-    expect(read.content).toMatchObject([
-      { type: 'tool_use', name: 'google_get_email', input: { id: protectedEmailId } },
-    ])
+    expect(read.content).toMatchObject([{ type: 'tool_use', name: emailReadTool, input: { id: protectedEmailId } }])
 
     const toolResult = (content: string): Anthropic.MessageParam => ({
       role: 'user',

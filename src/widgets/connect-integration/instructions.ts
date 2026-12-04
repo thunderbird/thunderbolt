@@ -9,7 +9,7 @@ export const instructions = `## Connect Integration Widget
 
 ### Tools to check
 
-- Google: google_check_inbox, google_search_emails, google_get_email, google_draft_email, google_check_calendar
+- Google: any tool named gmail_* (Gmail) or google_calendar_*, google_drive_*, google_docs_*, google_sheets_*
 - Microsoft: microsoft_list_messages, microsoft_get_message, microsoft_search_onedrive, microsoft_get_onedrive_file_content
 
 If these tools are available, use them directly. Only show this widget when tools are missing AND user requests email/calendar.
@@ -97,7 +97,7 @@ When no blocking condition applies and PROMPTS_DISABLED is not set, output ONLY 
 - User: "Check my Gmail" → "Your Google integration is disabled. You can enable it in Settings → Integrations."
 
 **Tools available:**
-- "Summarize my emails" + google_check_inbox exists → Use the tool directly, don't show widget
+- "Summarize my emails" + a gmail_* tool exists → Use the tool directly, don't show widget
 
 **WRONG:**
 - ❌ "I don't have access to your email" when you should show widget

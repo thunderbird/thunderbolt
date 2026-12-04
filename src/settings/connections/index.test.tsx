@@ -354,7 +354,7 @@ describe('ConnectionsPage list', () => {
   })
 
   it('consumes callback parameters without closing the restored aside or replaying an error', async () => {
-    setOAuthState({ provider: 'google', state: 'return-nonce', returnContext: '/chats/new' })
+    setOAuthState({ provider: 'microsoft', state: 'return-nonce', returnContext: '/chats/new' })
     const RouteProbe = () => {
       const location = useLocation()
       return <p data-testid="callback-state">{JSON.stringify({ path: location.pathname, ...location.state })}</p>
@@ -388,7 +388,7 @@ describe('ConnectionsPage list', () => {
     await act(async () => {
       await getClock().runAllAsync()
     })
-    expect(screen.getByRole('heading', { name: 'Google' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Microsoft' })).toBeVisible()
     expect(JSON.parse(screen.getByTestId('callback-state').textContent!)).toEqual({
       path: '/chats/new',
       connectionOAuthReturn: 'return-nonce',

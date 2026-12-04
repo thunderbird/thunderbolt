@@ -5,15 +5,18 @@
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { localOnlyTables, syncedTables } from '@/db/powersync/schema'
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core'
-import { and, eq, getTableColumns, isNull } from 'drizzle-orm'
+import { and, eq, getTableColumns, isNull, notInArray } from 'drizzle-orm'
 import {
   chatMessagesTable,
   chatThreadsTable,
+  mcpSecretsTable,
+  mcpServersTable,
   providerConnectionsTable,
   providerConnectionSecretsTable,
 } from '@/db/tables'
 import { providerCredentialBound } from '@/providers/credentials'
 import type { ProviderCredentials } from '@/providers/types'
+import { googleMcpServerIds } from '@/integrations/google-mcp/services'
 
 export const exportFormat = 'thunderbolt-export'
 export const exportSchemaVersion = 1
@@ -128,6 +131,25 @@ export const exportUserData = async (
               apiKey: (JSON.parse(row.credentials ?? '{}') as ProviderCredentials).apiKey ?? '',
             }),
           })),
+        ] as const
+      }
+      // Google's built-in servers hold its OAuth grant, so like the other grants they need a new sign-in.
+      if (name === 'mcp_servers') {
+        return [
+          name,
+          await db
+            .select()
+            .from(mcpServersTable)
+            .where(notInArray(mcpServersTable.id, [...googleMcpServerIds])),
+        ] as const
+      }
+      if (name === 'mcp_secrets') {
+        return [
+          name,
+          await db
+            .select()
+            .from(mcpSecretsTable)
+            .where(notInArray(mcpSecretsTable.id, [...googleMcpServerIds])),
         ] as const
       }
       return [name, await db.select().from(table)] as const

@@ -9,6 +9,7 @@ import { useQuery as useReactQuery } from '@tanstack/react-query'
 
 import { getMcpServerCredentialRows, getRemoteMcpServers, parseMcpCredentialSummary } from '@/dal'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
+import { isGoogleMcpServerId } from '@/integrations/google-mcp/services'
 import type { StoredCredentialType } from '@/lib/mcp-auth/auth-decision'
 import type { MCPClient, MCPServerConnection } from '@/lib/mcp-provider'
 
@@ -36,12 +37,17 @@ const clientGenerationOf = (client: MCPClient): number => {
   return clientGenerationCounter.current
 }
 
-/** Loads persisted MCP rows, credential summaries, and live tool names. */
+/**
+ * Loads persisted MCP rows, credential summaries, and live tool names. `servers` holds only the
+ * user's own servers: the built-in Google rows are shown as the Google integration instead,
+ * though their tools stay in `serverTools`.
+ */
 export const useMcpServersData = (db: AnyDrizzleDatabase, connections: MCPServerConnection[]) => {
-  const { data: servers = [], isSuccess: areServersReady } = useQuery({
+  const { data: allServers = [], isSuccess: areServersReady } = useQuery({
     queryKey: ['mcp-servers'],
     query: toCompilableQuery(getRemoteMcpServers(db)),
   })
+  const servers = useMemo(() => allServers.filter((server) => !isGoogleMcpServerId(server.id)), [allServers])
   const { data: secrets = [] } = useQuery({
     queryKey: ['mcp-secrets'],
     query: toCompilableQuery(getMcpServerCredentialRows(db)),

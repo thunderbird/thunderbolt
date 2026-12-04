@@ -4852,6 +4852,14 @@ msgstr "Recent chat options"
 msgid "Recents"
 msgstr "Recents"
 
+#: src/settings/connections/integration-detail.tsx
+msgid "Reconnect {integrationName}"
+msgstr "Reconnect {integrationName}"
+
+#: src/settings/connections/integration-detail.tsx
+msgid "Reconnect {integrationName} so Thunderbolt can use all of its tools."
+msgstr "Reconnect {integrationName} so Thunderbolt can use all of its tools."
+
 #: src/settings/connections/ai-provider-detail.tsx
 #~ msgid "Reconnect {name}"
 #~ msgstr "Reconnect {name}"

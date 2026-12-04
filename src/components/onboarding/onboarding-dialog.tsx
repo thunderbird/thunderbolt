@@ -8,7 +8,7 @@ import { lazy, Suspense, useEffect, useEffectEvent, useState, useTransition } fr
 import { Dialog, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { ResponsiveModalContentComposable } from '@/components/ui/responsive-modal'
 import { useDatabase, useSignInModal } from '@/contexts'
-import { deleteIntegrationCredentials } from '@/dal'
+import { disconnectOAuthProvider } from '@/dal'
 import type { OAuthProvider } from '@/lib/auth'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useSettings } from '@/hooks/use-settings'
@@ -102,7 +102,7 @@ const OnboardingWizard = ({ isOpen, isMobile }: { isOpen: boolean; isMobile: boo
 
   // Owned here (the connected container) so the auth step stays presentational.
   const handleProviderDisconnect = async (provider: OAuthProvider) => {
-    await deleteIntegrationCredentials(db, provider)
+    await disconnectOAuthProvider(db, provider)
     await queryClient.invalidateQueries({ queryKey: ['integrationStatus'] })
   }
 

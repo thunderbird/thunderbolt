@@ -7,6 +7,7 @@ import type { PublicMiniApp } from '@shared/mini-app-registry'
 import { parseBranding, resolveAppName, type Branding } from '@shared/branding'
 import { z } from 'zod'
 import { httpUrlMessage, isHttpUrl, loopbackOrigin } from '@shared/url'
+import { googleMcpServiceNames, parseGoogleMcpServices } from '@shared/google-mcp-services'
 
 const betterAuthTimeString = z.string().regex(/^\d+[smhd]$/, {
   message: 'must be a Better Auth time string (digits followed by s, m, h, or d)',
@@ -116,6 +117,9 @@ const settingsSchema = z
     googleClientId: z.string().trim().default(''),
     googleClientSecret: z.string().trim().default(''),
     googleBaseUrl: z.string().default('https://oauth2.googleapis.com'),
+    // Google Workspace MCP products whose API is enabled in the client's Cloud project. Unknown names fail the
+    // boot rather than silently connecting a product every call would then reject.
+    googleMcpServices: z.array(z.enum(googleMcpServiceNames)).default(['gmail', 'calendar']),
     microsoftClientId: z.string().trim().default(''),
     microsoftClientSecret: z.string().trim().default(''),
     microsoftBaseUrl: z.string().default('https://login.microsoftonline.com'),
@@ -578,6 +582,7 @@ const parseSettings = (): Settings => {
     // Only a loopback override (a QA stack's fake provider) is honoured, so the client secret never leaves for
     // another host.
     googleBaseUrl: loopbackOrigin(process.env.GOOGLE_BASE_URL) ?? 'https://oauth2.googleapis.com',
+    googleMcpServices: parseGoogleMcpServices(process.env.GOOGLE_MCP_SERVICES),
     microsoftClientId: process.env.MICROSOFT_CLIENT_ID || '',
     microsoftClientSecret: process.env.MICROSOFT_CLIENT_SECRET || '',
     microsoftBaseUrl: loopbackOrigin(process.env.MICROSOFT_BASE_URL) ?? 'https://login.microsoftonline.com',

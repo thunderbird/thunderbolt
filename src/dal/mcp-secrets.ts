@@ -77,6 +77,8 @@ export type McpServerCredentials = (
       scope?: string
       /** Backend relay that refreshes a pre-registered client's tokens; absent for DCR/CIMD clients. */
       oauthRelayUrl?: string
+      /** The account that granted access, shown in Settings; only built-in connections record it. */
+      profile?: { email: string; name: string }
     }
 ) & { approvedUrl?: string }
 

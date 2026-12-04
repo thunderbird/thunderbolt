@@ -2,6 +2,9 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { GoogleMcpServiceName } from '@shared/google-mcp-services'
+import { googleIssuer, googleMcpServiceOf } from '@/integrations/google-mcp/endpoints'
+
 /** Backend relays that hold a confidential client's secret (`/v1/auth/<provider>/*`). */
 export type OAuthRelayProvider = 'google'
 
@@ -25,19 +28,17 @@ export type PreregisteredClient = {
 const googleScope = (name: string) => `https://www.googleapis.com/auth/${name}`
 
 /**
- * Scopes per Google Workspace MCP host, as Google documents them for each product's tools.
+ * Scopes per Google Workspace MCP product, as Google documents them for each product's tools.
  * The servers advertise far more (Gmail lists 20, including full `https://mail.google.com/`
  * access), and requesting the advertised set verbatim would ask users for restricted access
  * no tool needs.
  */
-const googleScopesByHost: Readonly<Record<string, readonly string[]>> = {
-  'gmailmcp.googleapis.com': ['gmail.modify', 'gmail.compose', 'gmail.settings.basic'].map(googleScope),
-  'calendarmcp.googleapis.com': ['calendar.calendarlist.readonly', 'calendar.events.freebusy', 'calendar.events'].map(
-    googleScope,
-  ),
-  'drivemcp.googleapis.com': ['drive.readonly', 'drive.file'].map(googleScope),
-  'docsmcp.googleapis.com': ['drive.readonly', 'drive.file', 'documents'].map(googleScope),
-  'sheetsmcp.googleapis.com': ['drive.readonly', 'drive.file', 'spreadsheets'].map(googleScope),
+const googleScopesByProduct: Readonly<Record<GoogleMcpServiceName, readonly string[]>> = {
+  gmail: ['gmail.modify', 'gmail.compose', 'gmail.settings.basic'].map(googleScope),
+  calendar: ['calendar.calendarlist.readonly', 'calendar.events.freebusy', 'calendar.events'].map(googleScope),
+  drive: ['drive.readonly', 'drive.file'].map(googleScope),
+  docs: ['drive.readonly', 'drive.file', 'documents'].map(googleScope),
+  sheets: ['drive.readonly', 'drive.file', 'spreadsheets'].map(googleScope),
 }
 
 const google: PreregisteredClient = {
@@ -45,7 +46,10 @@ const google: PreregisteredClient = {
   // Google issues a refresh token only for offline access granted on a consent screen, so
   // without these a reconnect yields a token that cannot be refreshed after an hour.
   extraAuthorizationParams: { access_type: 'offline', prompt: 'consent' },
-  scopeFor: (serverUrl) => googleScopesByHost[new URL(serverUrl).host]?.join(' '),
+  scopeFor: (serverUrl) => {
+    const product = googleMcpServiceOf(serverUrl)
+    return product && googleScopesByProduct[product].join(' ')
+  },
 }
 
 /**
@@ -56,7 +60,7 @@ const google: PreregisteredClient = {
 export const isSameIssuer = (a: string, b: string): boolean => a.replace(/\/+$/, '') === b.replace(/\/+$/, '')
 
 const preregisteredClients: ReadonlyArray<{ issuer: string; client: PreregisteredClient }> = [
-  { issuer: 'https://accounts.google.com', client: google },
+  { issuer: googleIssuer, client: google },
 ]
 
 /** Returns the pre-registered client for an authorization server issuer, if the app has one. */

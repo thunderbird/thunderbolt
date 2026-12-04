@@ -473,6 +473,13 @@ export const MCPProvider = ({ children, createClient: injectedCreateClient }: MC
   )
 }
 
+/**
+ * The provider's `reconnectServer`, or undefined outside an `MCPProvider`: for code that
+ * changes a server's credential and must redial it, but also renders where no servers run.
+ */
+export const useMcpReconnectServer = (): MCPContextType['reconnectServer'] | undefined =>
+  useContext(MCPContext)?.reconnectServer
+
 export const useMCP = () => {
   const context = useContext(MCPContext)
   if (!context) {

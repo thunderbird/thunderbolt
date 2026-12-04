@@ -4871,6 +4871,14 @@ msgstr ""
 msgid "Recents"
 msgstr ""
 
+#: src/settings/connections/integration-detail.tsx
+msgid "Reconnect {integrationName}"
+msgstr ""
+
+#: src/settings/connections/integration-detail.tsx
+msgid "Reconnect {integrationName} so Thunderbolt can use all of its tools."
+msgstr ""
+
 #: src/settings/connections/ai-provider-detail.tsx
 #~ msgid "Reconnect {name}"
 #~ msgstr ""

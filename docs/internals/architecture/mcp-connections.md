@@ -209,7 +209,9 @@ maps an issuer to one. Google Workspace's MCP servers are the case today; their 
   `access_type=offline` and `prompt=consent`, or no refresh token comes back) and choose scopes per
   server URL. Google's servers advertise far more than their tools need (Gmail lists full
   `https://mail.google.com/` access), so each product gets the set Google documents for it; an
-  unlisted host falls back to the advertised `scopes_supported`.
+  unlisted host falls back to the advertised `scopes_supported`. A caller can also pass `scope` to
+  `startMcpOAuthFlow` to override both, which the built-in Google connection does to cover every
+  enabled product in one consent ([Integrations](../development/integrations.md#google-built-in-mcp-servers)).
 - **The Cloud project needs setting up by hand**: an OAuth client with **Use this client for an
   AI-powered agent** ticked (without it Google answers MCP calls with `invalid token`), and each
   product's MCP API (Gmail MCP, Calendar MCP, …) enabled, or calls fail with a 403 naming it.
@@ -266,7 +268,7 @@ rejected whenever the AS advertised `authorization_response_iss_parameter_suppor
 
 ### Callback routing
 
-`/oauth/callback` is shared with the Google/Microsoft integrations flow. `isMcpOAuthCallback` claims a
+`/oauth/callback` is shared with the Microsoft integration flow. `isMcpOAuthCallback` claims a
 callback by **handshake ownership**, not by the shared `oauth_flow_state` slot (which the MCP flow
 never writes).
 
@@ -280,6 +282,11 @@ The web callback component
 ([src/components/oauth-callback.tsx](../../../src/components/oauth-callback.tsx)) and the deep-link
 listener share the predicate, and both coalesce `error_description || error` so a description-only
 error is not misrouted.
+
+A handshake started by a built-in integration (`startMcpOAuthFlow`'s `integration` argument, used by
+the Google connection) is the exception: `isMcpOAuthCallback` leaves it alone and
+`isIntegrationMcpOAuthCallback` claims it under the same rules, so it routes by `returnContext` back
+to whichever surface started the integration ([Integrations](../development/integrations.md#google-built-in-mcp-servers)).
 
 ### Token refresh
 

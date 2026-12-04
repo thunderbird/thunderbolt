@@ -207,6 +207,13 @@ type StartArgs = {
   fetchFn: FetchLike
   origin?: string
   isBackendConnected?: () => boolean
+  /**
+   * Scopes to request instead of the server's own set, for one consent that covers several
+   * servers behind the same authorization server (the built-in Google products).
+   */
+  scope?: string
+  /** Built-in integration starting this flow; its callback then routes through that integration. */
+  integration?: string
 }
 
 /** Outcome of `startMcpOAuthFlow`: the page either navigates away or the desktop loopback completed inline. */
@@ -273,7 +280,7 @@ const registerDynamicClient = async ({
  * every platform; only how the resulting URL is opened differs.
  */
 const prepareAuthorization = async (
-  { db, serverId, serverUrl, fetchFn, origin, isBackendConnected }: StartArgs,
+  { db, serverId, serverUrl, fetchFn, origin, isBackendConnected, scope: scopeOverride, integration }: StartArgs,
   redirectUri: string,
   deps: WebOAuthDeps,
 ): Promise<{ authorizationUrl: URL }> => {
@@ -287,7 +294,7 @@ const prepareAuthorization = async (
   const provider = createMcpOAuthClientProvider({ serverId, db, origin, redirectUri, isBackendConnected })
 
   const preregistered = findPreregisteredClient(metadata.issuer)
-  const scope = preregistered?.scopeFor(serverUrl) ?? discovered.scope
+  const scope = scopeOverride ?? preregistered?.scopeFor(serverUrl) ?? discovered.scope
   const oauthRelayUrl = preregistered ? (deps.getRelayUrl ?? getIntegrationRelayUrl)() : null
 
   // The new client_id rides in the handshake; writing it to the stored credential now would pair it with
@@ -316,6 +323,7 @@ const prepareAuthorization = async (
     authorizationServerUrl,
     metadata: JSON.stringify(metadata),
     oauthRelayUrl,
+    integration: integration ?? null,
     startedAt: Date.now(),
   })
 

@@ -1128,15 +1128,22 @@ WKWebView driver, Windows would need its own runner and stack).
 
 ## Fake Google
 
-`scripts/fake-google.ts` stands in for Google on `127.0.0.1:9880` by default: the account chooser, the token endpoint,
-userinfo, and exactly the Gmail and Calendar endpoints the app's tools call, with Google's JSON and error bodies. `stack.sh`
-always starts it, even with `QA_REAL_PROVIDERS=true`, and points the build (`VITE_GOOGLE_BASE_URL`) and the backend
-(`GOOGLE_BASE_URL`, plus a fake client id and secret) at it. The app honours either override only on a loopback host,
-so a build with a wrong value still talks to the real Google.
+`scripts/fake-google.ts` stands in for Google on `127.0.0.1:9880` by default. The app connects Google through
+Google's Workspace MCP servers, so the fake is one of those too: the authorization server's metadata, the account
+chooser, the token endpoint and userinfo, plus a Gmail and a Calendar MCP server at `/gmailmcp/mcp/v1` and
+`/calendarmcp/mcp/v1`, each with its protected-resource metadata. They expose the tools these journeys need, with
+Google's names and result shapes: Gmail's `search_threads`, `get_thread`, `get_message`, `list_labels` and
+`create_draft`, and Calendar's `list_calendars`, `list_events` and `suggest_time`. Google's real servers have more.
+`stack.sh` always starts it, even with `QA_REAL_PROVIDERS=true`. It points the build (`VITE_GOOGLE_BASE_URL`) and the
+backend (`GOOGLE_BASE_URL`, plus a fake client id and secret) at it, and lets the backend proxy reach it
+(`TEST_PROXY_ALLOWED_HOSTS`). The build takes that one origin as Google's issuer, userinfo host and every product's MCP
+endpoint (`src/integrations/google-mcp/endpoints.ts`). The app honours either override only on a loopback host, so a
+build with a wrong value still talks to the real Google.
 Microsoft has the same loopback-only seam (`VITE_MICROSOFT_BASE_URL`, `MICROSOFT_BASE_URL`) but no fake yet.
 
 Connect it in Settings → Connections → Connect Google, then pick an account. Times are UTC and move with today:
-"Thursday" is the next Thursday. On a Thursday, the calendar tool's 7-day window cuts that day short.
+"Thursday" is the next Thursday. On a Thursday, `list_events`'s default 7-day window cuts that day short.
+`suggest_time` looks between 09:00 and 18:00 unless asked otherwise.
 
 | Account (`@gmail.test`) | What it does                                                                                                 |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -1144,10 +1151,10 @@ Connect it in Settings → Connections → Connect Google, then pick an account.
 | `camille`               | 8 emails from the last two days, 6 unread                                                                    |
 | `expired`               | Tokens say `expires_in: 1`, so every call refreshes first                                                    |
 | `revoked`               | Refreshing fails with `invalid_grant`                                                                        |
-| `no-calendar-api`       | Calendar answers 403 `accessNotConfigured`; Gmail works                                                      |
-| `no-calendar-scope`     | Consent drops the calendar scope; Calendar answers 403 `insufficientPermissions`                             |
+| `no-calendar-api`       | The Calendar MCP server answers 403 `accessNotConfigured`; Gmail works                                       |
+| `no-calendar-scope`     | Consent drops the calendar scopes; Calendar answers 403 `insufficient_scope`, and Settings asks to reconnect |
 | `empty`                 | Empty inbox and calendar                                                                                     |
-| `big`                   | 1,200 emails and 80 events in the next 7 days, over the tool's 50                                            |
+| `big`                   | 1,200 emails (`search_threads` pages at 50) and 80 events in the next 7 days                                 |
 
 The four failure accounts get Jonas's calendars and Camille's inbox. Codes and tokens live in the fake's memory, so
 restarting the stack disconnects Google.

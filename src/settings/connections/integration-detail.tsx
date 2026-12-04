@@ -99,6 +99,25 @@ export const IntegrationDetail = ({
             connectLabel={integration.connectLabel}
           />
         )}
+        {integration.isConnected && integration.needsReconnect && (
+          <>
+            <Alert>
+              <AlertDescription>
+                <Trans>Reconnect {integrationName} so Thunderbolt can use all of its tools.</Trans>
+              </AlertDescription>
+            </Alert>
+            {integration.provider !== 'thunderbolt-pro' && (
+              <ConnectProviderButton
+                provider={integration.provider}
+                isProcessing={isProcessingCallback}
+                onError={onError}
+                returnContext={oauthReturnPath(`${location.pathname}${location.search}${location.hash}`)}
+                className="w-full"
+                connectLabel={t`Reconnect ${integrationName}`}
+              />
+            )}
+          </>
+        )}
         {error && (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>

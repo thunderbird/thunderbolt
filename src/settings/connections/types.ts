@@ -18,4 +18,6 @@ export type Integration = {
   isEnabled: boolean
   isConnected: boolean
   userEmail?: string
+  /** Connected, but the account must consent again (missing scopes or a rejected token). */
+  needsReconnect?: boolean
 }

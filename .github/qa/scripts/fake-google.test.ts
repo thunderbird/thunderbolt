@@ -7,7 +7,16 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { createFakeGoogle, fakeGoogleClientId, fakeGoogleClientSecret } from './fake-google'
 
-const scope = ['openid', 'gmail.readonly', 'gmail.compose', 'calendar.readonly']
+// What the app asks for when the deployment enables Gmail and Calendar.
+const scope = [
+  'openid',
+  'gmail.modify',
+  'gmail.compose',
+  'gmail.settings.basic',
+  'calendar.calendarlist.readonly',
+  'calendar.events.freebusy',
+  'calendar.events',
+]
   .map((name) => (name === 'openid' ? name : `https://www.googleapis.com/auth/${name}`))
   .join(' ')
 const verifier = 'a-pkce-verifier-that-is-long-enough-for-the-test'
@@ -33,15 +42,22 @@ const tokensSchema = z.object({
   expires_in: z.number(),
   scope: z.string(),
 })
-const eventsSchema = z.object({
-  items: z.array(z.object({ summary: z.string(), start: z.object({ dateTime: z.string().optional() }) })),
-  nextPageToken: z.string().optional(),
-})
 const errorSchema = z.object({
   error: z.object({
     errors: z.array(z.object({ reason: z.string() })),
     details: z.array(z.object({ reason: z.string() })).optional(),
   }),
+})
+const toolResultSchema = z.object({
+  result: z.object({
+    structuredContent: z.unknown().optional(),
+    content: z.array(z.object({ type: z.literal('text'), text: z.string() })),
+    isError: z.boolean().optional(),
+  }),
+})
+const eventsSchema = z.object({
+  events: z.array(z.object({ summary: z.string(), start: z.object({ dateTime: z.string().optional() }) })),
+  nextPageToken: z.string().optional(),
 })
 
 const callback = 'http://localhost:1424/oauth/callback'
@@ -73,6 +89,7 @@ const authorize = async (account: string) => {
   const location = new URL(reply.headers.get('location') ?? '')
   expect(location.origin + location.pathname).toBe(callback)
   expect(location.searchParams.get('state')).toBe('s1')
+  expect(location.searchParams.get('iss')).toBe(fake.url.origin)
   return location.searchParams.get('code') ?? ''
 }
 
@@ -89,16 +106,43 @@ const connect = async (account: string) => parse(tokensSchema, await exchange(ac
 
 const get = (path: string, accessToken: string) => call(path, { headers: { Authorization: `Bearer ${accessToken}` } })
 
-const events = (calendarId: string, accessToken: string) => {
-  const now = Date.now()
-  const window = `timeMin=${new Date(now).toISOString()}&timeMax=${new Date(now + 8 * 86_400_000).toISOString()}`
-  return get(`/calendar/v3/calendars/${calendarId}/events?${window}&singleEvents=true&maxResults=50`, accessToken)
+/** One JSON-RPC request to a product's MCP endpoint. */
+const rpc = (product: string, accessToken: string, method: string, params: Record<string, unknown> = {}) =>
+  call(`/${product}mcp/mcp/v1`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+  })
+
+/** Calls a tool and returns its structured result, failing the test on a tool error. */
+const tool = async <T>(schema: z.ZodType<T>, product: string, accessToken: string, name: string, args = {}) => {
+  const { result } = parse(toolResultSchema, await rpc(product, accessToken, 'tools/call', { name, arguments: args }))
+  expect(result.isError).toBeUndefined()
+  return schema.parse(result.structuredContent)
 }
 
-const thursday = (items: z.infer<typeof eventsSchema>['items']) =>
-  items
-    .filter((item) => item.start.dateTime && new Date(item.start.dateTime).getUTCDay() === 4)
-    .map((item) => `${item.start.dateTime?.slice(11, 16)} ${item.summary}`)
+const toolError = async (product: string, accessToken: string, name: string, args = {}) => {
+  const { result } = parse(toolResultSchema, await rpc(product, accessToken, 'tools/call', { name, arguments: args }))
+  expect(result.isError).toBe(true)
+  return result.content[0].text
+}
+
+const day = 86_400_000
+/** The next Thursday after today, as the calendar tools' offset-free local date. */
+const nextThursday = () => {
+  const today = Date.now() - (Date.now() % day)
+  return new Date(today + ((4 - new Date().getUTCDay() + 7) % 7 || 7) * day).toISOString().slice(0, 10)
+}
+
+const events = (accessToken: string, calendarId?: string) =>
+  tool(eventsSchema, 'calendar', accessToken, 'list_events', {
+    calendarId,
+    startTime: `${nextThursday()}T00:00:00`,
+    endTime: `${nextThursday()}T23:59:59`,
+  })
+
+const times = (items: z.infer<typeof eventsSchema>['events']) =>
+  items.filter((item) => item.start.dateTime).map((item) => `${item.start.dateTime?.slice(11, 16)} ${item.summary}`)
 
 describe('fake Google', () => {
   it('lists every account on the chooser', async () => {
@@ -109,69 +153,146 @@ describe('fake Google', () => {
     }
   })
 
-  it("serves both of Jonas's calendars by id, so only 11:00-12:00 is free in both on Thursday", async () => {
-    const { access_token } = await connect('jonas@gmail.test')
-    const primary = parse(eventsSchema, await events('primary', access_token))
-    const work = parse(eventsSchema, await events('jonas%40northwind.test', access_token))
+  it('advertises each MCP server and its authorization server the way Google does', async () => {
+    const origin = fake.url.origin
+    const unauthorized = await rpc('gmail', 'not-a-token', 'initialize')
+    expect(unauthorized.status).toBe(401)
+    expect(unauthorized.headers.get('www-authenticate')).toBe(
+      `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/gmailmcp/mcp/v1"`,
+    )
 
-    expect(thursday(primary.items)).toEqual([
+    const resource = JSON.parse((await call('/.well-known/oauth-protected-resource/calendarmcp/mcp/v1')).body)
+    expect(resource).toMatchObject({ resource: `${origin}/calendarmcp/mcp/v1`, authorization_servers: [`${origin}/`] })
+
+    const server = JSON.parse((await call('/.well-known/oauth-authorization-server')).body)
+    expect(server).toMatchObject({
+      issuer: origin,
+      authorization_endpoint: `${origin}/o/oauth2/v2/auth`,
+      token_endpoint: `${origin}/token`,
+    })
+    expect((await call('/.well-known/oauth-protected-resource/drivemcp/mcp/v1')).status).toBe(404)
+    expect((await call('/favicon.ico')).status).toBe(404)
+  })
+
+  it('speaks MCP: initialize, notifications and tools/list with read-only hints', async () => {
+    const { access_token } = await connect('camille@gmail.test')
+    const init = JSON.parse((await rpc('gmail', access_token, 'initialize', { protocolVersion: '2025-06-18' })).body)
+    expect(init.result.protocolVersion).toBe('2025-06-18')
+
+    const notification = await call('/gmailmcp/mcp/v1', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${access_token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
+    })
+    expect(notification.status).toBe(202)
+
+    const listed = z.object({
+      result: z.object({
+        tools: z.array(z.object({ name: z.string(), annotations: z.object({ readOnlyHint: z.boolean() }) })),
+      }),
+    })
+    const tools = parse(listed, await rpc('gmail', access_token, 'tools/list')).result.tools
+    expect(tools.map((item) => item.name)).toEqual([
+      'search_threads',
+      'get_thread',
+      'get_message',
+      'list_labels',
+      'create_draft',
+    ])
+    expect(tools.find((item) => item.name === 'create_draft')?.annotations.readOnlyHint).toBe(false)
+  })
+
+  it("serves both of Jonas's calendars, so only 11:00-12:00 is free in both on Thursday", async () => {
+    const { access_token } = await connect('jonas@gmail.test')
+    const calendars = await tool(
+      z.object({ calendars: z.array(z.object({ id: z.string() })) }),
+      'calendar',
+      access_token,
+      'list_calendars',
+    )
+    expect(calendars.calendars.map((item) => item.id)).toEqual(['jonas@gmail.test', 'jonas@northwind.test'])
+
+    expect(times((await events(access_token)).events)).toEqual([
       '09:00 Client workshop (Acme)',
       '12:00 Lunch with Ana',
       '13:00 Proposal writing',
       '16:00 Quarterly planning',
     ])
-    expect(primary.items.map((item) => item.summary)).toContain('Conference - Lisbon')
-    expect(thursday(work.items)).toEqual(['15:00 Design review'])
+    expect(times((await events(access_token, 'jonas@northwind.test')).events)).toEqual(['15:00 Design review'])
 
-    const unknown = await events('nobody%40example.test', access_token)
-    expect(unknown.status).toBe(404)
-    expect(parse(errorSchema, unknown).error.errors[0].reason).toBe('notFound')
+    const slots = z.object({
+      timeSlots: z.array(
+        z.object({ start: z.object({ dateTime: z.string() }), end: z.object({ dateTime: z.string() }) }),
+      ),
+      omittedAttendees: z.array(z.string()),
+    })
+    const suggested = await tool(slots, 'calendar', access_token, 'suggest_time', {
+      attendeeEmails: ['primary', 'jonas@northwind.test', 'nobody@example.test'],
+      startTime: `${nextThursday()}T00:00:00`,
+      endTime: `${nextThursday()}T23:59:59`,
+      durationMinutes: 60,
+    })
+    expect(
+      suggested.timeSlots.map((slot) => `${slot.start.dateTime.slice(11, 16)}-${slot.end.dateTime.slice(11, 16)}`),
+    ).toEqual(['11:00-12:00'])
+    expect(suggested.omittedAttendees).toEqual(['nobody@example.test'])
 
+    expect(await toolError('calendar', access_token, 'list_events', { calendarId: 'nobody@example.test' })).toContain(
+      'Not Found',
+    )
     const user = parse(z.object({ email: z.string() }), await get('/oauth2/v2/userinfo', access_token))
     expect(user.email).toBe('jonas@gmail.test')
   })
 
-  it("lists only Camille's 6 unread emails and accepts a draft", async () => {
+  it("finds only Camille's 6 unread emails, reads one and drafts a reply", async () => {
     const { access_token } = await connect('camille@gmail.test')
-    const list = z.object({ messages: z.array(z.object({ id: z.string() })), resultSizeEstimate: z.number() })
-    const unread = parse(list, await get('/gmail/v1/users/me/messages?q=is%3Aunread', access_token))
-    expect(unread.resultSizeEstimate).toBe(6)
-
-    const headers = z.object({
-      payload: z.object({ headers: z.array(z.object({ name: z.string(), value: z.string() })) }),
+    const threads = z.object({
+      threads: z.array(z.object({ id: z.string(), messages: z.array(z.object({ sender: z.string() })) })),
+      resultCountEstimate: z.string(),
     })
-    const metadata = `/gmail/v1/users/me/messages/${unread.messages[0].id}?format=metadata&metadataHeaders=From,Subject`
-    expect(parse(headers, await get(metadata, access_token)).payload.headers).toEqual([
-      { name: 'From', value: 'Rita Okafor <rita.okafor@northstar-ventures.test>' },
-      { name: 'Subject', value: 'Term sheet: signature needed today by 17:00 UTC' },
-    ])
+    const unread = await tool(threads, 'gmail', access_token, 'search_threads', { query: 'is:unread' })
+    expect(unread.resultCountEstimate).toBe('6')
+    expect(unread.threads[0].messages[0].sender).toBe('Rita Okafor <rita.okafor@northstar-ventures.test>')
 
-    const threads = z.object({ threads: z.array(z.object({ id: z.string() })) })
-    const inbox = await get('/gmail/v1/users/me/threads?labelIds=INBOX&maxResults=20', access_token)
-    expect(parse(threads, inbox).threads).toHaveLength(8)
-    const readOnly = await get('/gmail/v1/users/me/messages?q=is%3Aunread%20from%3Apaul%20outage', access_token)
-    expect(JSON.parse(readOnly.body)).toEqual({ resultSizeEstimate: 0 })
+    const message = await tool(
+      z.object({ subject: z.string(), plaintextBody: z.string() }),
+      'gmail',
+      access_token,
+      'get_message',
+      { messageId: unread.threads[0].id },
+    )
+    expect(message.subject).toBe('Term sheet: signature needed today by 17:00 UTC')
+    expect(message.plaintextBody).toContain('17:00 UTC')
 
-    const draft = await call('/gmail/v1/users/me/drafts', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${access_token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: { raw: 'VG86IHJpdGE' } }),
-    })
-    expect(parse(z.object({ id: z.string() }), draft).id).toStartWith('r-')
+    const none = await tool(threads, 'gmail', access_token, 'search_threads', { query: 'is:unread from:paul outage' })
+    expect(none.threads).toEqual([])
+
+    const draft = await tool(
+      z.object({ id: z.string(), threadId: z.string(), labelIds: z.array(z.string()) }),
+      'gmail',
+      access_token,
+      'create_draft',
+      { replyToMessageId: unread.threads[0].id, body: 'Signed, sending it back before 17:00.' },
+    )
+    expect(draft.id).toStartWith('r-')
+    expect(draft.threadId).toBe(unread.threads[0].id)
+    expect(draft.labelIds).toEqual(['DRAFT'])
+    expect(await toolError('gmail', access_token, 'get_thread', { threadId: 'missing' })).toContain('not found')
   })
 
   it('fails calendar calls with the reason Google gives, while Gmail keeps working', async () => {
     const disabled = await connect('no-calendar-api@gmail.test')
-    const disabledReply = await events('primary', disabled.access_token)
+    const disabledReply = await rpc('calendar', disabled.access_token, 'tools/list')
     expect(disabledReply.status).toBe(403)
     const { error } = parse(errorSchema, disabledReply)
     expect([error.errors[0].reason, error.details?.[0].reason]).toEqual(['accessNotConfigured', 'SERVICE_DISABLED'])
-    expect((await get('/gmail/v1/users/me/threads?labelIds=INBOX', disabled.access_token)).status).toBe(200)
+    expect((await rpc('gmail', disabled.access_token, 'tools/list')).status).toBe(200)
 
     const noScope = await connect('no-calendar-scope@gmail.test')
     expect(noScope.scope).not.toContain('calendar')
-    const scopeReply = await events('primary', noScope.access_token)
+    const scopeReply = await rpc('calendar', noScope.access_token, 'tools/list')
     expect(scopeReply.status).toBe(403)
+    expect(scopeReply.headers.get('www-authenticate')).toStartWith('Bearer error="insufficient_scope"')
     expect(parse(errorSchema, scopeReply).error.errors[0].reason).toBe('insufficientPermissions')
   })
 
@@ -189,20 +310,20 @@ describe('fake Google', () => {
     })
   })
 
-  it('checks the client secret, PKCE and the bearer token', async () => {
+  it('checks the client secret and PKCE', async () => {
     expect((await exchange('jonas@gmail.test', { client_secret: 'nope' })).status).toBe(401)
     const wrongVerifier = await exchange('jonas@gmail.test', { code_verifier: 'other' })
     expect(JSON.parse(wrongVerifier.body)).toMatchObject({ error: 'invalid_grant' })
-    expect((await get('/gmail/v1/users/me/threads', 'not-a-token')).status).toBe(401)
   })
 
-  it('pages past maxResults for big@ and answers CORS preflights', async () => {
+  it('pages big@ and answers CORS preflights', async () => {
     const { access_token } = await connect('big@gmail.test')
-    const big = parse(eventsSchema, await events('primary', access_token))
-    expect(big.items).toHaveLength(50)
-    expect(big.nextPageToken).toBe('50')
+    const page = z.object({ threads: z.array(z.unknown()), nextPageToken: z.string().optional() })
+    const first = await tool(page, 'gmail', access_token, 'search_threads', { query: 'in:inbox', pageSize: 100 })
+    expect(first.threads).toHaveLength(50)
+    expect(first.nextPageToken).toBe('50')
 
-    const preflight = await call('/gmail/v1/users/me/threads', {
+    const preflight = await call('/gmailmcp/mcp/v1', {
       method: 'OPTIONS',
       headers: { Origin: 'http://localhost:1424', 'Access-Control-Request-Headers': 'authorization' },
     })

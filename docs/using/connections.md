@@ -165,13 +165,15 @@ If the list cannot be fetched while you are offline, the agents you already had 
 
 The Connections screen also lists three ready-made integrations.
 
-| Provider    | What it adds                                                         |
-| ----------- | -------------------------------------------------------------------- |
-| Thunderbolt | Web search and fetching the contents of a public page. On by default |
-| Google      | Gmail inbox check, search and read, draft creation, Google Calendar  |
-| Microsoft   | Outlook messages, OneDrive file search and file contents             |
+| Provider    | What it adds                                                                                                                |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Thunderbolt | Web search and fetching the contents of a public page. On by default                                                        |
+| Google      | Gmail and Google Calendar by default, plus Drive, Docs and Sheets where your server offers them, through Google's own tools |
+| Microsoft   | Outlook messages, OneDrive file search and file contents                                                                    |
 
-Web search and page fetching need `EXA_API_KEY` on the server. Without it the switch still reads as on and the assistant still reaches for those tools, but the calls fail: a search says "Search service is not configured", while a page fetch returns only a generic server error. Nothing else about the app changes. Google and Microsoft require your deployment to have OAuth credentials configured for that provider (`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET`). Disconnecting an integration removes the stored authorization. Google mail access stops at drafting: the assistant can create a draft, but cannot send one. Microsoft access is read-only.
+Web search and page fetching need `EXA_API_KEY` on the server. Without it the switch still reads as on and the assistant still reaches for those tools, but the calls fail: a search says "Search service is not configured", while a page fetch returns only a generic server error. Nothing else about the app changes. Google and Microsoft require your deployment to have OAuth credentials configured for that provider (`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET`); `GOOGLE_MCP_SERVICES` chooses which Google products are offered. Disconnecting an integration removes the stored authorization. Microsoft access is read-only.
+
+Google's tools come from Google itself, so what the assistant can do is up to Google and can change without an app update. Connecting asks for broad access: reading, organizing and drafting mail (which Google's permission also allows sending), and reading and changing calendar events. If an earlier version of the app connected your account, the Google entry shows **Reconnect** until you grant the wider access; until then some tools fail.
 
 ## What a connection can and cannot reach
 

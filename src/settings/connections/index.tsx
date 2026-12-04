@@ -27,6 +27,7 @@ import { useMcpServerOAuth, type OAuthCardState } from '@/hooks/use-mcp-server-o
 import { getAuthToken } from '@/lib/auth-token'
 import { deriveOAuthCardDecision } from '@/lib/mcp-auth/auth-decision'
 import { McpOAuthNeedsReauthError } from '@/lib/mcp-auth/ensure-valid-token'
+import { isGoogleMcpServerId } from '@/integrations/google-mcp/services'
 import { getMcpSearchProvider } from '@/providers/mcp-search-auth'
 import { getMcpOAuthState } from '@/lib/mcp-auth/mcp-oauth-state'
 import { getOAuthState } from '@/lib/oauth-state'
@@ -223,7 +224,12 @@ const ConnectionsPage = ({
   const providerSaved = (id: string) => dispatch({ type: 'PROVIDER_SAVED', id })
   const authorization = useProviderAuthorization({ onConnected: providerSaved })
 
-  const integrationsController = useIntegrationsController({ db, dispatch })
+  const integrationsController = useIntegrationsController({
+    db,
+    dispatch,
+    serverTools,
+    googleNeedsReauth: mcpServers.some((server) => isGoogleMcpServerId(server.id) && isNeedsReauthError(server.error)),
+  })
 
   const formController = useMcpServerFormController({
     db,

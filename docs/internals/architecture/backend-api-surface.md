@@ -118,6 +118,7 @@ Metered routes add two guards:
 | `inference`                | 60 / minute  | `user:<id>`                     |
 | `pro`                      | 100 / minute | `user:<id>`                     |
 | `auth`                     | 10 / minute  | `ip:<addr>`                     |
+| `device-token`             | 60 / minute  | `ip:<addr>`                     |
 | `integration-oauth`        | 30 / minute  | `ip:<addr>`                     |
 | `anonymous-sign-in`        | 10 / minute  | `ip:<addr>`                     |
 | `captcha-challenge`        | 10 / minute  | `ip:<addr>`                     |
@@ -125,7 +126,7 @@ Metered routes add two guards:
 | `debug-transcript`         | 10 / hour    | `user:<id>`                     |
 | `debug-transcript-intake`  | 600 / hour   | `ip:<addr>`, and `client:<id>`  |
 
-Limits are hardcoded per tier in `backend/src/middleware/rate-limit.ts:49-56`, threaded into route groups from `backend/src/index.ts:94-238`, and persisted through `rate-limiter-flexible`'s Drizzle store (`backend/src/db/rate-limit-schema.ts`), so they hold across instances. The exceptions are operator-set, and the table shows their defaults: `anonymous-sign-in` is sized by `ANONYMOUS_SIGN_IN_RATE_LIMIT_MAX` / `_WINDOW_SECS`, `captcha-challenge` takes that same object, and `anonymous-sign-in-global` (`ANONYMOUS_SIGN_IN_GLOBAL_RATE_LIMIT_MAX` / `_WINDOW_SECS`) caps anonymous sign-in across every IP while anonymous auth is on, counting only sign-ins that passed the captcha.
+Limits are hardcoded per tier in `tierConfigs` in `backend/src/middleware/rate-limit.ts`, threaded into route groups from `backend/src/index.ts:94-238`, and persisted through `rate-limiter-flexible`'s Drizzle store (`backend/src/db/rate-limit-schema.ts`), so they hold across instances. The exceptions are operator-set, and the table shows their defaults: `anonymous-sign-in` is sized by `ANONYMOUS_SIGN_IN_RATE_LIMIT_MAX` / `_WINDOW_SECS`, `captcha-challenge` takes that same object, and `anonymous-sign-in-global` (`ANONYMOUS_SIGN_IN_GLOBAL_RATE_LIMIT_MAX` / `_WINDOW_SECS`) caps anonymous sign-in across every IP while anonymous auth is on, counting only sign-ins that passed the captcha.
 
 - **User-keyed limiters go after the auth macro's guard**: inside a `guard({ auth: true }, …)` callback, or inside `createMeteredRouteGuard` (`backend/src/inference/metered-route-guard.ts`), which fronts every managed-inference route. They read the macro-resolved `user`; at app level the resolve runs after `onBeforeHandle` and the limit is a silent no-op.
 - **IP-keyed limiters fail closed.** An unresolvable IP shares one `ip:unknown` bucket instead of skipping the check, so the guard on OTP send and waitlist join cannot disable itself. `extractClientIp` trusts forwarding headers only under `TRUSTED_PROXY`.

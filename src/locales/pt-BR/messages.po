@@ -6825,7 +6825,12 @@ msgstr "Muitos códigos não conferiram neste dispositivo hoje. Aprove usando a 
 msgid "Too many files with this name are already in the folder. Rename or move some of them, then try again."
 msgstr "Já existem arquivos demais com este nome na pasta. Renomeie ou mova alguns deles e tente novamente."
 
+#: src/components/device-approval.tsx
+msgid "Too many requests"
+msgstr ""
+
 #: src/components/chat/error-message.tsx
+#: src/lib/device-grant.ts
 msgid "Too many requests. Please try again in a moment."
 msgstr "Muitas solicitações. Tente novamente em instantes."
 
@@ -6864,6 +6869,7 @@ msgstr "Dispositivos confiáveis"
 #: src/components/approve-device/approve-device-dialog.tsx
 #: src/components/auth-gate/browser-check.tsx
 #: src/components/chat/attestation/attestation-panel.tsx
+#: src/components/device-approval.tsx
 #: src/components/embedded/surface-status.tsx
 #: src/components/recovery-phrase-change-dialogs.tsx
 #: src/components/sso-error.tsx

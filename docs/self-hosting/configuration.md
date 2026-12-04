@@ -108,11 +108,13 @@ The desktop app completes the consent flow through a local callback, trying thre
 
 Users create personal access tokens in the app so a script or the command-line client can call the API without an interactive sign-in.
 
-| Variable                     | Default             | What it does                                                                                     |
-| ---------------------------- | ------------------- | ------------------------------------------------------------------------------------------------ |
-| `API_KEY_DEFAULT_EXPIRES_IN` | `7776000` (90 days) | Default lifetime, in seconds, of a personal access token.                                        |
-| `DEVICE_AUTH_EXPIRES_IN`     | `30m`               | How long a code shown by the command-line client stays valid. Digits plus `s`, `m`, `h`, or `d`. |
-| `DEVICE_AUTH_INTERVAL`       | `5s`                | Minimum interval at which the command-line client polls while waiting for approval.              |
+| Variable                     | Default             | What it does                                                                                                                                                                                                     |
+| ---------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `API_KEY_DEFAULT_EXPIRES_IN` | `7776000` (90 days) | Default lifetime, in seconds, of a personal access token.                                                                                                                                                        |
+| `DEVICE_AUTH_EXPIRES_IN`     | `30m`               | How long a code shown by the command-line client stays valid. Digits plus `s`, `m`, `h`, or `d`. The browser's return to `/device` after an SSO sign-in lasts a fixed 30 minutes and does not follow this value. |
+| `DEVICE_AUTH_INTERVAL`       | `5s`                | Minimum interval at which the command-line client polls while waiting for approval.                                                                                                                              |
+
+With rate limiting on, the API takes at most 60 of those polls a minute from one address, whatever `DEVICE_AUTH_INTERVAL` is (see [Rate limiting](#rate-limiting)). Five sign-ins can wait at once behind one address at `5s`, and only one at `1s`. Past that, polling gets `429`.
 
 ### Passkeys
 
@@ -396,18 +398,18 @@ Request headers need no configuration: the API echoes back whatever the browser 
 
 ## Rate limiting
 
-| Variable                                          | Default  | What it does                                                                                                                       |
-| ------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `RATE_LIMIT_ENABLED`                              | `true`   | Set `false` to switch limits off, except on the integration token routes. Local evaluation only.      |
-| `TRUSTED_PROXY`                                   | empty    | `cloudflare` trusts `CF-Connecting-IP`, `akamai` trusts `True-Client-IP`, a positive integer (1–32) selects that many trusted hops from the right of `X-Forwarded-For`; empty trusts only the socket address.         |
-| `ANONYMOUS_SIGN_IN_RATE_LIMIT_MAX`                | `10`     | Anonymous sign-ins allowed per IP address per window. See [Anonymous sign-in](#anonymous-sign-in).                                 |
-| `ANONYMOUS_SIGN_IN_RATE_LIMIT_WINDOW_SECS`        | `60`     | Length of that window, in seconds.                                                                                                 |
-| `ANONYMOUS_SIGN_IN_GLOBAL_RATE_LIMIT_MAX`         | `2000`   | Anonymous sign-ins allowed per window across the whole deployment, every IP together. See [Anonymous sign-in](#anonymous-sign-in). |
-| `ANONYMOUS_SIGN_IN_GLOBAL_RATE_LIMIT_WINDOW_SECS` | `3600`   | Length of that window, in seconds.                                                                                                 |
-| `CAPTCHA_PROVIDER`                                | `none`   | Captcha on anonymous sign-in. `altcha` needs the app built with `VITE_CAPTCHA_PROVIDER=altcha`. See [ALTCHA](#altcha).             |
-| `ALTCHA_SECRET`                                   | empty    | Key that signs ALTCHA challenges. Required with `altcha`, at least 32 characters.                                                  |
-| `ALTCHA_DIFFICULTY`                               | `100000` | Upper bound of the ALTCHA search, at least `50000`. Higher costs bots more and makes phones wait longer.                           |
-| `ALTCHA_TTL_SECS`                                 | `600`    | How long an issued ALTCHA challenge stays solvable, in seconds.                                                                    |
+| Variable                                          | Default  | What it does                                                                                                                                                                                                  |
+| ------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RATE_LIMIT_ENABLED`                              | `true`   | Set `false` to switch limits off, except on the integration token routes. Local evaluation only.                                                                                                              |
+| `TRUSTED_PROXY`                                   | empty    | `cloudflare` trusts `CF-Connecting-IP`, `akamai` trusts `True-Client-IP`, a positive integer (1–32) selects that many trusted hops from the right of `X-Forwarded-For`; empty trusts only the socket address. |
+| `ANONYMOUS_SIGN_IN_RATE_LIMIT_MAX`                | `10`     | Anonymous sign-ins allowed per IP address per window. See [Anonymous sign-in](#anonymous-sign-in).                                                                                                            |
+| `ANONYMOUS_SIGN_IN_RATE_LIMIT_WINDOW_SECS`        | `60`     | Length of that window, in seconds.                                                                                                                                                                            |
+| `ANONYMOUS_SIGN_IN_GLOBAL_RATE_LIMIT_MAX`         | `2000`   | Anonymous sign-ins allowed per window across the whole deployment, every IP together. See [Anonymous sign-in](#anonymous-sign-in).                                                                            |
+| `ANONYMOUS_SIGN_IN_GLOBAL_RATE_LIMIT_WINDOW_SECS` | `3600`   | Length of that window, in seconds.                                                                                                                                                                            |
+| `CAPTCHA_PROVIDER`                                | `none`   | Captcha on anonymous sign-in. `altcha` needs the app built with `VITE_CAPTCHA_PROVIDER=altcha`. See [ALTCHA](#altcha).                                                                                        |
+| `ALTCHA_SECRET`                                   | empty    | Key that signs ALTCHA challenges. Required with `altcha`, at least 32 characters.                                                                                                                             |
+| `ALTCHA_DIFFICULTY`                               | `100000` | Upper bound of the ALTCHA search, at least `50000`. Higher costs bots more and makes phones wait longer.                                                                                                      |
+| `ALTCHA_TTL_SECS`                                 | `600`    | How long an issued ALTCHA challenge stays solvable, in seconds.                                                                                                                                               |
 
 > Don't set `TRUSTED_PROXY` unless you know exactly what sits in front of the API. Trusting the wrong header lets any client claim any IP and walk straight past the limits.
 
@@ -415,7 +417,7 @@ When this is `cloudflare` or `akamai`, restrict origin ingress to that CDN and e
 
 With `TRUSTED_PROXY` empty, the API cannot read a client address from a header it trusts. Three limiters then put every client in one shared bucket instead of skipping the limit:
 
-- The API's own limit on authentication requests (10 per minute) counts the address of whatever connects to it. Behind a reverse proxy or CDN, that is the proxy.
+- The API's own limits on authentication requests (10 per minute) and on the command-line client checking whether its sign-in was approved (60 per minute) count the address of whatever connects to it. Behind a reverse proxy or CDN, that is the proxy, so every command-line sign-in in progress shares those 60 checks.
 - The built-in authentication limiter reads `X-Forwarded-For`. It trusts that header only when it holds a single address. A request that crossed two or more hops carries several, and the limiter then ignores the header and puts the request in one bucket per route. So does a request that arrives without the header. Those buckets allow 10 requests per minute, 3 per 10 seconds for starting an SSO sign-in, 3 per minute for requesting or entering an emailed sign-in code, and 30 per second for session checks.
 
 The symptom is many users getting `429` at the same moment, most often when a team signs in at the start of the day. If Cloudflare or Akamai sits in front of the API, set `TRUSTED_PROXY` to `cloudflare` or `akamai` and restrict origin ingress as described above. For a fixed reverse-proxy chain, use the number of hops between the client and backend: `TRUSTED_PROXY=1` for one nginx ingress or ALB, `2` for two proxies. Selection starts at the right of `X-Forwarded-For`, so a forged leading address cannot create a new bucket. Missing, malformed, or too-short chains fall back to a shared bucket. Better Auth receives the same resolved address through a server-overwritten internal header. Restrict origin access to those proxies, require each to append or replace XFF with the actual peer address, and do not use a hop count when clients can reach the backend through shorter paths. Leave ALB client-port preservation disabled.
@@ -427,10 +429,11 @@ Apart from anonymous sign-in, the limits are not configurable:
 | Standard-tier chat responses                                                     | 60 per minute  |
 | Private chat, the bring-your-own-key relay, tools, search and previews, together | 100 per minute |
 | Sign-in                                                                          | 10 per minute  |
+| Command-line sign-in checking whether the user has approved it                   | 60 per minute  |
 | Debug transcript upload                                                          | 10 per hour    |
 | Google and Microsoft integration token exchange                                  | 30 per minute  |
 
-The third row is one shared bucket per user, not one per group. Authenticated requests are counted per user, anonymous accounts included, since those have a user record too. Sign-in requests have no session and are counted per IP address; when an IP cannot be determined they share a single bucket rather than skipping the limit, so that protection cannot quietly turn itself off.
+The second row is one shared bucket per user, not one per group. Authenticated requests to the chat and upload routes are counted per user, anonymous accounts included, since those have a user record too. Sign-in requests have no session and are counted per IP address, and so are the approval page's code lookup, approve and deny, so two people approving CLI logins behind one address share that budget; when an IP cannot be determined they share a single bucket rather than skipping the limit, so that protection cannot quietly turn itself off.
 
 Rejections return `429` with a `Retry-After` header.
 

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { sessionRejectedCode } from '../../../shared/session-rejected.ts'
 import { createAccountActions, ensureRegisteredSession } from './account-client.ts'
 import { authConfigPath } from '../paths.ts'
 import {
@@ -179,7 +180,7 @@ describe('CLI account installation acceptance', () => {
         body: null,
         authorization: 'Bearer legacy.signed.bearer',
       }),
-      expectedRequest('/account/devices/cli', () => Response.json({ error: 'Unauthorized' }, { status: 401 }), {
+      expectedRequest('/account/devices/cli', () => Response.json({ code: sessionRejectedCode }, { status: 401 }), {
         method: 'PUT',
         body: null,
         authorization: 'Bearer legacy.signed.bearer',

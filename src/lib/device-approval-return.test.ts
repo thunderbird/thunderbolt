@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 
 import { getClock } from '@/testing-library'
-import { saveDeviceApprovalReturn, takeDeviceApprovalReturn } from './device-approval-return'
+import { clearDeviceApprovalReturn, saveDeviceApprovalReturn, takeDeviceApprovalReturn } from './device-approval-return'
 
 const returnUrl = '/device?user_code=ABCD1234'
 const minutes = (count: number) => count * 60 * 1000
@@ -71,5 +71,50 @@ describe('device approval return stash', () => {
     saveDeviceApprovalReturn('//evil.example/device')
 
     expect(takeDeviceApprovalReturn()).toBeNull()
+  })
+
+  describe('clearDeviceApprovalReturn', () => {
+    it('clears a stash for the same code, however it was typed', () => {
+      saveDeviceApprovalReturn('/device?user_code=%20abcd1234')
+      clearDeviceApprovalReturn('ABCD1234')
+      expect(localStorage.length).toBe(0)
+
+      saveDeviceApprovalReturn('/device?user_code=ABCD2345')
+      clearDeviceApprovalReturn('ABCD-2345')
+      expect(localStorage.length).toBe(0)
+    })
+
+    it('clears a stash for the bare page only when this page has no code either', () => {
+      saveDeviceApprovalReturn('/device')
+      clearDeviceApprovalReturn('ABCD1234')
+      expect(takeDeviceApprovalReturn()).toBe('/device')
+
+      saveDeviceApprovalReturn('/device')
+      clearDeviceApprovalReturn('')
+      expect(localStorage.length).toBe(0)
+    })
+
+    it('reads the code the way the router does when the query holds another `?`', () => {
+      saveDeviceApprovalReturn('/device?next=/cli?step=login&user_code=WXYZ5678')
+      clearDeviceApprovalReturn('')
+      expect(localStorage.length).toBe(1)
+
+      clearDeviceApprovalReturn('WXYZ5678')
+      expect(localStorage.length).toBe(0)
+    })
+
+    it('keeps a stash for a different code', () => {
+      saveDeviceApprovalReturn('/device?user_code=WXYZ5678')
+      clearDeviceApprovalReturn('ABCD1234')
+
+      expect(takeDeviceApprovalReturn()).toBe('/device?user_code=WXYZ5678')
+    })
+
+    it('keeps a stash for another code when this page has none', () => {
+      saveDeviceApprovalReturn(returnUrl)
+      clearDeviceApprovalReturn('')
+
+      expect(takeDeviceApprovalReturn()).toBe(returnUrl)
+    })
   })
 })

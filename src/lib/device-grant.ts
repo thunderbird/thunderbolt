@@ -39,41 +39,48 @@ export type VerifyResult =
 
 export type ActionResult = { ok: true } | ({ ok: false } & DeviceGrantFailure) | ({ ok: false } & SessionLost)
 
-const failureMessages: Record<DeviceGrantFailure['reason'], MessageDescriptor> = {
+const failureMessages = {
   expired: msg`This sign-in request has expired. Start a new one from your terminal.`,
   invalid: msg`That code isn't valid or has already been used. Check your terminal and try again.`,
   rateLimited: msg`Too many requests. Please try again in a moment.`,
   unavailable: msg`The sign-in service is unavailable right now. Check your connection and try again.`,
   unverifiedDevice: msg`This device can't approve sign-ins because its encryption keys couldn't be verified. Approve from a device that was trusted before.`,
-}
+} satisfies Record<DeviceGrantFailure['reason'], MessageDescriptor>
 
 /** Better Fetch's error object. Its `error` field holds Better Auth's OAuth error code, or the transport error. */
 type FetchError = { status: number; error?: unknown }
 
 /**
- * Normalize Better Auth's OAuth-style device error body (`{ error, error_description }`)
- * into a typed failure. Transport and server errors stay distinct from invalid codes.
+ * Turn a failed device-grant call into a typed result. An abort means the session ended or
+ * changed mid-call. A thrown error or a 5xx means the service is unavailable, a 401 that the
+ * session is gone, and a 429 a rate limit. Otherwise Better Auth's OAuth body
+ * (`{ error, error_description }`) tells an expired code from an invalid one.
  */
 const toFailure = (error: FetchError | null): DeviceGrantFailure | SessionLost => {
+  if (!error) {
+    return { reason: 'invalid', message: i18n._(failureMessages.invalid) }
+  }
+
   // buildFetchOptions (auth-context.tsx) throws this when the token changed while the call was in flight.
-  if (error?.error instanceof DOMException && error.error.name === 'AbortError') {
+  if (error.error instanceof DOMException && error.error.name === 'AbortError') {
     return { reason: getAuthToken() ? 'sessionChanged' : 'sessionRejected' }
   }
 
-  if (error && (error.status === 0 || error.status >= 500)) {
+  if (error.status === 0 || error.status >= 500) {
     console.error('Device grant request failed', error.error instanceof Error ? error.error : error)
     return { reason: 'unavailable', message: i18n._(failureMessages.unavailable) }
   }
 
-  if (error?.status === 401) {
+  // Better Auth's `/device/*` 401s carry no code, so any 401 here means the session is gone.
+  if (error.status === 401) {
     return { reason: 'sessionRejected' }
   }
 
-  if (error?.status === 429) {
+  if (error.status === 429) {
     return { reason: 'rateLimited', message: i18n._(failureMessages.rateLimited) }
   }
 
-  const reason = error?.error === 'expired_token' ? 'expired' : 'invalid'
+  const reason = error.error === 'expired_token' ? 'expired' : 'invalid'
   return { reason, message: i18n._(failureMessages[reason]) }
 }
 

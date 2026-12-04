@@ -117,7 +117,7 @@ test('a signed-out browser signs in on the CLI approval page and approves the re
   expect(pageErrors).toEqual([])
 })
 
-test('a browser whose session the server ended signs in again and approves the same code', async ({
+test('a browser whose session the server ended signs in again and approves the code it typed', async ({
   page,
   request,
 }) => {
@@ -126,8 +126,14 @@ test('a browser whose session the server ended signs in again and approves the s
   const { deviceCode, userCode } = await startCliLogin(request)
   const email = `cli-device-${crypto.randomUUID()}@thunderbolt.test`
 
-  await page.goto(`/device?user_code=${encodeURIComponent(userCode)}`)
+  // The CLI's bare URL, its fallback when the browser can't open the full link.
+  await page.goto('/device')
   await signInFromApprovalPage(page, email)
+  const codeForm = page.getByRole('dialog').filter({ hasText: 'Sign in to the CLI' })
+  await codeForm.getByLabel('Code', { exact: true }).fill(userCode)
+  await codeForm.getByRole('button', { name: 'Continue', exact: true }).click()
+  // In the URL, the typed code survives the remount that signing in again causes below.
+  await expect(page).toHaveURL((url) => url.pathname === '/device' && url.searchParams.get('user_code') === userCode)
   const approval = approvalDialog(page)
   await expect(approval.getByText(userCode, { exact: true })).toBeVisible({ timeout: 30_000 })
 

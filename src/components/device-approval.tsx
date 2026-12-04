@@ -5,7 +5,7 @@
 import { useAppName } from '@/lib/branding-selectors'
 import { Trans } from '@lingui/react/macro'
 import { AlertCircle, Loader2, ShieldQuestion, Terminal } from 'lucide-react'
-import { type FormEvent, type ReactNode, useEffect, useReducer, useState } from 'react'
+import { type FormEvent, type ReactNode, useEffect, useEffectEvent, useReducer, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
 
 import { Button } from '@/components/ui/button'
@@ -16,7 +16,7 @@ import { Label } from '@/components/ui/label'
 import { useAuth, useSignInModal, type AuthClient } from '@/contexts'
 import { useAsyncAttempt } from '@/hooks/use-async-attempt'
 import { useDeviceKeyTrust } from '@/hooks/use-e2ee-ready'
-import { saveDeviceApprovalReturn, takeDeviceApprovalReturn } from '@/lib/device-approval-return'
+import { clearDeviceApprovalReturn, saveDeviceApprovalReturn } from '@/lib/device-approval-return'
 import {
   approveDeviceCode,
   denyDeviceCode,
@@ -41,7 +41,6 @@ type Action =
   | { type: 'SETTLED'; status: 'confirming' | 'approved' | 'denied' }
   | { type: 'SUBMIT_STARTED'; action: 'approve' | 'deny' }
   | { type: 'FAILED'; error: DeviceGrantFailure }
-  | { type: 'RESET' }
 
 const init = (initialCode: string): State => ({
   status: initialCode ? 'verifying' : 'enteringCode',
@@ -63,14 +62,16 @@ const reducer = (state: State, action: Action): State => {
       return { ...state, status: 'submitting', pendingAction: action.action, error: null }
     case 'FAILED':
       return { ...state, status: 'failed', pendingAction: null, error: action.error }
-    case 'RESET':
-      return { status: 'enteringCode', userCode: '', pendingAction: null, error: null }
   }
 }
 
-type SessionLostHandlers = {
+type PageHandlers = {
   onSessionRejected: () => void
   onSessionChanged: () => void
+  /** Puts `code` in the URL, or removes it when empty. The new URL remounts the content. */
+  onUrlCodeChange: (code: string) => void
+  /** The request was approved or denied, so its code is spent. */
+  onSettled: (code: string) => void
 }
 
 /**
@@ -81,10 +82,17 @@ type SessionLostHandlers = {
 const useDeviceApproval = (
   authClient: AuthClient,
   initialCode: string,
-  { onSessionRejected, onSessionChanged }: SessionLostHandlers,
+  { onSessionRejected, onSessionChanged, onUrlCodeChange, onSettled }: PageHandlers,
 ) => {
   const [state, dispatch] = useReducer(reducer, initialCode, init)
   const operation = useAsyncAttempt()
+
+  const settle = (status: 'confirming' | 'approved' | 'denied', code: string) => {
+    if (status !== 'confirming') {
+      onSettled(code)
+    }
+    dispatch({ type: 'SETTLED', status })
+  }
 
   // A lost session says nothing about the code, so the page signs in or claims again instead of failing.
   const fail = (failure: Extract<ActionResult, { ok: false }>) => {
@@ -114,7 +122,7 @@ const useDeviceApproval = (
         fail(result)
         return
       }
-      dispatch({ type: 'SETTLED', status: result.status === 'pending' ? 'confirming' : result.status })
+      settle(result.status === 'pending' ? 'confirming' : result.status, code)
     } finally {
       attempt.finish()
     }
@@ -125,15 +133,20 @@ const useDeviceApproval = (
     if (initialCode) {
       void verify(initialCode)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the content is keyed by the session id and the URL code
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the content is keyed by the session id, the URL code and `reclaims`
   }, [initialCode])
 
   const submitCode = (event: FormEvent) => {
     event.preventDefault()
     const code = normalizeUserCode(state.userCode)
-    if (code) {
-      void verify(code)
+    if (!code) {
+      return
     }
+    // The form shows only on the bare page, which the user is leaving: its stash would bring them back to an empty form.
+    clearDeviceApprovalReturn('')
+    // In the URL, the code survives a remount after a lost session and reaches the return stash.
+    // The URL change remounts this content, which then claims the code.
+    onUrlCodeChange(code)
   }
 
   const runAction = async (action: 'approve' | 'deny') => {
@@ -152,7 +165,7 @@ const useDeviceApproval = (
         fail(result)
         return
       }
-      dispatch({ type: 'SETTLED', status: action === 'approve' ? 'approved' : 'denied' })
+      settle(action === 'approve' ? 'approved' : 'denied', state.userCode)
     } finally {
       attempt.finish()
     }
@@ -164,10 +177,12 @@ const useDeviceApproval = (
     submitCode,
     approve: () => runAction('approve'),
     deny: () => runAction('deny'),
-    retry: () => void verify(state.userCode),
+    // Also used after a rate-limited approve or deny: claiming again brings back the prompt, and the user repeats the action.
+    claimAgain: () => void verify(state.userCode),
+    // Drops the code from the URL and the stash too, so a reload or HomeShell can't claim the discarded code again.
     reset: () => {
-      operation.cancel()
-      dispatch({ type: 'RESET' })
+      clearDeviceApprovalReturn(state.userCode)
+      onUrlCodeChange('')
     },
   }
 }
@@ -199,25 +214,40 @@ const FailureTitle = ({ reason }: { reason: DeviceGrantFailure['reason'] }) => {
   return <Trans>Code didn't work</Trans>
 }
 
-type DeviceApprovalContentProps = SessionLostHandlers & {
+type DeviceApprovalContentProps = PageHandlers & {
   initialCode: string
 }
 
-const DeviceApprovalContent = ({ initialCode, ...sessionLostHandlers }: DeviceApprovalContentProps) => {
-  // Signed in on this page: drop the return stash so it can't replay this request on a later landing.
-  // Called only for that side effect, which is safe to repeat; the returned URL is ignored.
-  useState(takeDeviceApprovalReturn)
+const DeviceApprovalContent = ({ initialCode, ...pageHandlers }: DeviceApprovalContentProps) => {
   const authClient = useAuth()
   const navigate = useNavigate()
-  const { state, setCode, submitCode, approve, deny, retry, reset } = useDeviceApproval(
+  const { isSignInModalOpen } = useSignInModal()
+  const { state, setCode, submitCode, approve, deny, claimAgain, reset } = useDeviceApproval(
     authClient,
     initialCode,
-    sessionLostHandlers,
+    pageHandlers,
   )
+
+  // Signed in on this page, so a stash for this request would only reopen it on a later landing.
+  // While sign-in is open the stash stays: the page saved it for that sign-in, which can finish on another page.
+  // A background tab keeps it too: a magic link opened in a new tab reloads this tab before the user continues to `/` there.
+  const clearReturn = useEffectEvent(() => {
+    if (!isSignInModalOpen && document.hasFocus()) {
+      clearDeviceApprovalReturn(initialCode)
+    }
+  })
+  // Legitimate effect: it writes to localStorage once, when the content mounts.
+  useEffect(() => {
+    clearReturn()
+  }, [])
 
   const { unverified } = useDeviceKeyTrust()
 
-  const goHome = () => navigate('/', { replace: true })
+  // A stash for the request the user leaves (saved when sign-in opened over a failure) would make HomeShell reopen it.
+  const goHome = () => {
+    clearDeviceApprovalReturn(state.userCode)
+    navigate('/', { replace: true })
+  }
   const isSubmitting = state.status === 'submitting'
 
   return (
@@ -381,7 +411,7 @@ const DeviceApprovalContent = ({ initialCode, ...sessionLostHandlers }: DeviceAp
           </DialogHeader>
           <div className="flex flex-col gap-2 py-4">
             {state.error.reason === 'rateLimited' ? (
-              <Button variant="outline" className="w-full" onClick={retry}>
+              <Button variant="outline" className="w-full" onClick={claimAgain}>
                 <Trans>Try again</Trans>
               </Button>
             ) : (
@@ -412,32 +442,41 @@ export const DeviceApproval = () => {
   const authClient = useAuth()
   const { openSignInModal, isSignInModalOpen } = useSignInModal()
   const { data: session, isPending } = authClient.useSession()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const location = useLocation()
   const returnUrl = `${location.pathname}${location.search}`
+  const code = normalizeUserCode(searchParams.get('user_code') ?? '')
   // The session a claim, approve or deny call came back 401 for. The client can still hold it
   // (seeded from the session cache), so without this the approval would keep offering it.
   const [rejectedSessionId, setRejectedSessionId] = useState<string | null>(null)
   // Bumped when a call's token changed mid-flight and a token is still held. That token can
   // belong to the same session, so the content remounts and claims the code again under it.
   const [reclaims, setReclaims] = useState(0)
+  // The code this page approved or denied. Sign-in can still open over the result, and a stash
+  // saved then would send the user back to a spent code.
+  const settledCode = useRef<string | null>(null)
 
   // Sign-in opens here from the button below or from a session expiry. SSO and emailed links
   // finish it on another page, and HomeShell brings the user back here, with the code, or to
-  // the empty code field when they typed the CLI's bare URL. One expiry can open sign-in in
-  // several approval tabs, so only the focused tab saves and a background one can't swap in
-  // its own code. Legitimate effect: it writes to localStorage and listens for window focus.
+  // the empty code field when they opened the CLI's bare URL and entered no code. One expiry
+  // can open sign-in in several approval tabs, so only the focused tab saves and a background
+  // one can't swap in its own code. Legitimate effect: it writes to localStorage and listens
+  // for window focus.
   useEffect(() => {
     if (!isSignInModalOpen) {
       return
     }
-    const save = () => saveDeviceApprovalReturn(returnUrl)
+    const save = () => {
+      if (settledCode.current !== code) {
+        saveDeviceApprovalReturn(returnUrl)
+      }
+    }
     if (document.hasFocus()) {
       save()
     }
     window.addEventListener('focus', save)
     return () => window.removeEventListener('focus', save)
-  }, [isSignInModalOpen, returnUrl])
+  }, [isSignInModalOpen, returnUrl, code])
 
   if (isPending) {
     return (
@@ -457,7 +496,8 @@ export const DeviceApproval = () => {
     )
   }
 
-  if (!session?.user || session.user.isAnonymous || session.session.id === rejectedSessionId) {
+  const needsSignIn = !session?.user || session.user.isAnonymous || session.session.id === rejectedSessionId
+  if (needsSignIn) {
     return (
       <ApprovalShell>
         <DialogHeader>
@@ -482,8 +522,8 @@ export const DeviceApproval = () => {
 
   // `key` remounts (fresh reducer + re-verify) if the URL's user_code changes while mounted,
   // so a new code can never be approved against state initialized from the previous one.
-  // The session id is in the key so that a new sign-in claims the code again.
-  const code = normalizeUserCode(searchParams.get('user_code') ?? '')
+  // The session id is in the key so that a new sign-in claims the code again. A code typed on
+  // the bare page goes into the URL too, so it survives those remounts.
   const sessionId = session.session.id
   return (
     <DeviceApprovalContent
@@ -491,6 +531,11 @@ export const DeviceApproval = () => {
       initialCode={code}
       onSessionRejected={() => setRejectedSessionId(sessionId)}
       onSessionChanged={() => setReclaims((count) => count + 1)}
+      onUrlCodeChange={(urlCode) => setSearchParams(urlCode ? { user_code: urlCode } : {}, { replace: true })}
+      onSettled={(spentCode) => {
+        settledCode.current = spentCode
+        clearDeviceApprovalReturn(spentCode)
+      }}
     />
   )
 }

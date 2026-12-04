@@ -14,7 +14,7 @@ import '@testing-library/jest-dom'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it, mock, spyOn } from 'bun:test'
 import type { ReactNode } from 'react'
-import { MemoryRouter, useLocation } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { setAuthToken } from '@/lib/auth-token'
 import { saveDeviceApprovalReturn, takeDeviceApprovalReturn } from '@/lib/device-approval-return'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
@@ -37,9 +37,24 @@ const anonymousSession = {
 const makeFetch = (handlers: Handlers) =>
   mock(async (path: string) => (handlers[path] ?? (() => ({ data: null, error: null })))())
 
-const pendingVerify: Handlers = {
+const pendingVerify = {
   '/device': () => ({ data: { user_code: 'ABCD1234', status: 'pending' }, error: null }),
-}
+} satisfies Handlers
+
+const approveSucceeds = {
+  '/device/approve': () => ({ data: { success: true }, error: null }),
+} satisfies Handlers
+
+/** Answers each call with the next scripted result, and fails loudly on a call nobody scripted. */
+const scripted =
+  <T,>(results: T[], name: string) =>
+  (): T => {
+    const next = results.shift()
+    if (next === undefined) {
+      throw new Error(`${name} exhausted: called more times than scripted`)
+    }
+    return next
+  }
 
 describe('DeviceApproval', () => {
   const originalLocalSettings = useLocalSettingsStore.getState()
@@ -75,9 +90,13 @@ describe('DeviceApproval', () => {
 
     let lastLocation = url
     const TestProvider = createTestProvider({ authClient })
+    // Routed like the app, so leaving `/device` unmounts the page.
     const page = (
       <>
-        <DeviceApproval />
+        <Routes>
+          <Route path="/device" element={<DeviceApproval />} />
+          <Route path="*" element={null} />
+        </Routes>
         <NavigationSpy onLocationChange={(location) => (lastLocation = location)} />
       </>
     )
@@ -246,7 +265,7 @@ describe('DeviceApproval', () => {
       const { fetch, rerender } = renderPage({
         code: 'ABCD1234',
         session,
-        handlers: { ...pendingVerify, '/device/approve': () => approveResults.shift()! },
+        handlers: { ...pendingVerify, '/device/approve': scripted(approveResults, 'approve') },
       })
       await flush()
       fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
@@ -275,7 +294,8 @@ describe('DeviceApproval', () => {
         },
         (): FetchResult => ({ data: { user_code: 'ABCD1234', status: 'pending' }, error: null }),
       ]
-      const { fetch } = renderPage({ code: 'ABCD1234', handlers: { '/device': () => claims.shift()!() } })
+      const nextClaim = scripted(claims, 'claim')
+      const { fetch } = renderPage({ code: 'ABCD1234', handlers: { '/device': () => nextClaim()() } })
       await flush()
 
       expect(screen.getByText('Approve CLI sign-in?')).toBeInTheDocument()
@@ -303,6 +323,137 @@ describe('DeviceApproval', () => {
 
       expect(screen.queryByRole('dialog', { name: 'Sign In' })).not.toBeInTheDocument()
       expect(screen.getByText('Approve CLI sign-in?')).toBeInTheDocument()
+    })
+
+    // Done goes to `/`, where HomeShell replays any return stash: it must not reopen a spent code.
+    it('drops the return stash once the request is approved, after sign-in was dismissed over it', async () => {
+      useLocalSettingsStore.setState({ localMode: true })
+      const { getLastLocation } = renderPage({ code: 'ABCD1234', handlers: { ...pendingVerify, ...approveSucceeds } })
+      await flush()
+      act(() => {
+        window.dispatchEvent(new CustomEvent(showSignInModalEvent))
+      })
+      fireEvent.keyDown(screen.getByRole('dialog', { name: 'Sign In' }), { key: 'Escape' })
+      await flush()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+      await flush()
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+
+      expect(getLastLocation()).toBe('/')
+      expect(takeDeviceApprovalReturn()).toBeNull()
+    })
+
+    it('keeps a return stash that another tab saved for a different code', async () => {
+      renderPage({ code: 'ABCD1234', handlers: { ...pendingVerify, ...approveSucceeds } })
+      await flush()
+      saveDeviceApprovalReturn('/device?user_code=WXYZ5678')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+      await flush()
+
+      expect(takeDeviceApprovalReturn()).toBe('/device?user_code=WXYZ5678')
+    })
+
+    // A session expiry can still open sign-in over the result screen.
+    it('does not stash a request it already denied', async () => {
+      renderPage({
+        code: 'ABCD1234',
+        handlers: { ...pendingVerify, '/device/deny': () => ({ data: { success: true }, error: null }) },
+      })
+      await flush()
+      fireEvent.click(screen.getByRole('button', { name: 'Deny' }))
+      await flush()
+
+      act(() => {
+        window.dispatchEvent(new CustomEvent(showSignInModalEvent))
+        window.dispatchEvent(new Event('focus'))
+      })
+
+      expect(takeDeviceApprovalReturn()).toBeNull()
+    })
+
+    // A magic link opened in a new tab reloads this one before the user continues there to `/`.
+    it('keeps the return stash when the approval mounts in a background tab', async () => {
+      const hasFocus = spyOn(document, 'hasFocus').mockReturnValue(false)
+      try {
+        saveDeviceApprovalReturn('/device?user_code=ABCD1234')
+        renderPage({ code: 'ABCD1234', handlers: pendingVerify })
+        await flush()
+
+        expect(takeDeviceApprovalReturn()).toBe('/device?user_code=ABCD1234')
+      } finally {
+        hasFocus.mockRestore()
+      }
+    })
+
+    // The stash belongs to the sign-in that is still open, which can finish on another page.
+    it('keeps the return stash when the approval mounts under an open sign-in modal', async () => {
+      const session = { ...authedSession, session: { id: 'rejected-session' } }
+      const { rerender } = renderPage({
+        code: 'ABCD1234',
+        session,
+        handlers: { ...pendingVerify, '/device/approve': () => ({ data: null, error: { status: 401 } }) },
+      })
+      await flush()
+      fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+      await flush()
+      act(() => {
+        window.dispatchEvent(new CustomEvent(showSignInModalEvent))
+      })
+
+      session.session.id = 'fresh-session'
+      rerender()
+      await flush()
+
+      expect(takeDeviceApprovalReturn()).toBe('/device?user_code=ABCD1234')
+    })
+
+    // The CLI's bare URL has no code, so the page keeps the typed one in the URL for the remount.
+    it('claims a typed code again after the token changed mid-call', async () => {
+      setAuthToken('new-token')
+      const abortedApprove = (): FetchResult => {
+        throw new DOMException('Auth session changed while the request was pending', 'AbortError')
+      }
+      const { fetch, getLastLocation } = renderPage({
+        handlers: { ...pendingVerify, '/device/approve': abortedApprove },
+      })
+      await flush()
+      fireEvent.change(screen.getByLabelText('Code'), { target: { value: 'abcd1234' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+      await flush()
+      fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+      await act(async () => {
+        for (let tick = 0; tick < 50 && fetch.mock.calls.filter(([path]) => path === '/device').length < 2; tick++) {
+          await new Promise((resolve) => setImmediate(resolve))
+          await getClock().runAllAsync()
+        }
+      })
+
+      expect(getLastLocation()).toBe('/device?user_code=ABCD1234')
+      expect(screen.getByText('Approve CLI sign-in?')).toBeInTheDocument()
+      expect(fetch.mock.calls.filter(([path]) => path === '/device')).toHaveLength(2)
+      expect(fetch).toHaveBeenLastCalledWith('/device', { method: 'GET', query: { user_code: 'ABCD1234' } })
+    })
+
+    // Sign-in dismissed over the empty form saved the bare page, which would reopen an empty form after Done.
+    it('drops the bare-page stash once a code is submitted from the form', async () => {
+      useLocalSettingsStore.setState({ localMode: true })
+      renderPage({ handlers: pendingVerify })
+      await flush()
+      act(() => {
+        window.dispatchEvent(new CustomEvent(showSignInModalEvent))
+      })
+      fireEvent.keyDown(screen.getByRole('dialog', { name: 'Sign In' }), { key: 'Escape' })
+      await flush()
+      expect(localStorage.getItem('device_approval_return')).toContain('"/device"')
+
+      fireEvent.change(screen.getByLabelText('Code'), { target: { value: 'ABCD1234' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+      await flush()
+
+      expect(screen.getByText('Approve CLI sign-in?')).toBeInTheDocument()
+      expect(takeDeviceApprovalReturn()).toBeNull()
     })
   })
 
@@ -431,12 +582,48 @@ describe('DeviceApproval', () => {
       expect(screen.getByText("Code didn't work")).toBeInTheDocument()
     })
 
+    // Sign-in dismissed over the failure saved its URL, and HomeShell would reopen the failed code.
+    it.each(['Close', 'Enter a different code'])('drops the stash for a failed code on %s', async (button) => {
+      useLocalSettingsStore.setState({ localMode: true })
+      renderPage({
+        code: 'WRONG123',
+        handlers: { '/device': () => ({ data: null, error: { error: 'invalid_request', status: 400 } }) },
+      })
+      await flush()
+      act(() => {
+        window.dispatchEvent(new CustomEvent(showSignInModalEvent))
+      })
+      fireEvent.keyDown(screen.getByRole('dialog', { name: 'Sign In' }), { key: 'Escape' })
+      await flush()
+      expect(localStorage.getItem('device_approval_return')).toContain('WRONG123')
+
+      fireEvent.click(screen.getByRole('button', { name: button }))
+      await flush()
+
+      expect(takeDeviceApprovalReturn()).toBeNull()
+    })
+
+    // Left in the URL, the discarded code would be claimed again by a reload or a return stash.
+    it('drops the rejected code from the URL when the user enters a different one', async () => {
+      const { getLastLocation } = renderPage({
+        code: 'WRONG123',
+        handlers: { '/device': () => ({ data: null, error: { error: 'invalid_request', status: 400 } }) },
+      })
+      await flush()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Enter a different code' }))
+      await flush()
+
+      expect(getLastLocation()).toBe('/device')
+      expect(screen.getByLabelText('Code')).toHaveValue('')
+    })
+
     it('names a rate limit and retries the same code instead of asking for a new one', async () => {
       const verifyResults: FetchResult[] = [
         { data: null, error: { error: 'Too many requests. Please try again later.', status: 429 } },
         { data: { user_code: 'ABCD1234', status: 'pending' }, error: null },
       ]
-      const { fetch } = renderPage({ code: 'ABCD1234', handlers: { '/device': () => verifyResults.shift()! } })
+      const { fetch } = renderPage({ code: 'ABCD1234', handlers: { '/device': scripted(verifyResults, 'claim') } })
       await flush()
 
       expect(screen.getByText('Too many requests')).toBeInTheDocument()

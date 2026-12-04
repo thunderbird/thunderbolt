@@ -83,7 +83,7 @@ region, like every other header strip.
 
 Everything else in the panel is React. `preview` is a second native Tauri `Webview`, attached with
 `new Webview(getCurrentWindow(), …)` and positioned over the panel's bounding rect
-([`use-sidebar-webview.ts`](../../../src/content-view/use-sidebar-webview.ts)). Three consequences,
+([`use-sidebar-webview.ts`](../../../src/content-view/use-sidebar-webview.ts)). Four consequences,
 each with code you would otherwise delete:
 
 - **It paints over DOM siblings.** The external-link confirmation dialog sets `previewHidden` for
@@ -96,6 +96,13 @@ each with code you would otherwise delete:
   header's `h-12`; `coordinateOffset` (28) is an empirical title-bar offset in Tauri's coordinate
   system ([`constants.ts:10`](../../../src/content-view/constants.ts)). Change the header height and
   the webview overlaps it or leaves a gap, with no layout engine to catch it.
+- **It holds the app's OS permissions.** Thunderbolt has camera and microphone access, and wry grants
+  WKWebView media requests silently when no handler is set. The app-wide handler in
+  [`webview_permissions.rs`](../../../src-tauri/src/webview_permissions.rs) sends camera and
+  microphone requests from every webview other than `main` to the engine's own per-site prompt
+  (WebKit on macOS, WebView2 on Windows), and denies screen capture, geolocation, notifications and
+  similar requests there outright. `main` gets camera and microphone without a prompt, only while it
+  is on the app's own origin.
 
 Outside Tauri the component renders a "only available in the desktop app" message. Privacy
 trade-offs (incognito by default, IP exposure, no extensions): [webview.md](../../features/webview.md).

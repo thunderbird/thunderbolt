@@ -13,6 +13,7 @@ pub mod platform_utils;
 mod preview_guard;
 #[cfg(desktop)]
 mod tray;
+mod webview_permissions;
 #[cfg(any(target_os = "macos", target_os = "ios", test))]
 mod webview_recovery;
 
@@ -21,7 +22,7 @@ use tauri::Manager;
 
 // Shared app builder function
 pub fn create_app() -> tauri::Builder<tauri::Wry> {
-    let mut builder = tauri::Builder::default();
+    let mut builder = webview_permissions::configure(tauri::Builder::default());
 
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     {

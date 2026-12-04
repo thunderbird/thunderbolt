@@ -989,6 +989,31 @@ describe('ProviderRuntime account registration and rejection policy', () => {
     expect(calls).toMatchObject({ direct: 0, tinfoil: 0 })
   })
 
+  test('keeps the session and retries registration after a refusal that did not clear it', async () => {
+    const { dependencies } = await createRuntimeHarness({
+      initialConfig: config({ activeProviderId: 'thunderbolt' }),
+      credential: sessionCredential,
+      auth: registeredAuth,
+    })
+    let registrations = 0
+    const { runtime } = await createTestProviderRuntime({
+      ...dependencies,
+      ensureRegisteredSession: async (credential) => {
+        registrations += 1
+        if (registrations === 1) throw runtimeError('authentication-rejected', 'registration failed (401 Unauthorized)')
+        return credential
+      },
+    })
+
+    await expect(runtime.prepare({ model: directModel.id })).rejects.toMatchObject({
+      code: 'authentication-rejected',
+    })
+    expect(runtime.snapshot().thunderbolt.status).toBe('authenticated')
+
+    await runtime.prepare({ model: directModel.id })
+    expect(registrations).toBe(2)
+  })
+
   test('lets PAT direct skip registration', async () => {
     const directHarness = await createRuntimeHarness({
       initialConfig: config({ activeProviderId: 'thunderbolt' }),

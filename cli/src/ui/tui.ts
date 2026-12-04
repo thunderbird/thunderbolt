@@ -167,12 +167,12 @@ const renderAssistantInto = (container: Container, message: AssistantMessage): v
  * appended to `scrollback` in event order, so the transcript reads top-to-bottom
  * like the plain renderer.
  *
- * @param accountStatus - reads the managed account's current status for turn errors
+ * @param getAccountStatus - reads the managed account's current status for turn errors
  * @returns cleanup that unsubscribes and stops any live status Loader
  */
 export const subscribeTuiRenderer = (
   harness: Pick<HarnessRuntime, 'currentProviderId' | 'subscribe'>,
-  accountStatus: () => ProviderStatus,
+  getAccountStatus: () => ProviderStatus,
   tui: TUI,
   scrollback: Container,
   statusContainer: Container,
@@ -257,7 +257,7 @@ export const subscribeTuiRenderer = (
         // A turn that errors while streaming text has no dedicated error line,
         // so surface it here (the message body shows the raw prose, not the
         // provider error). Tool-call turns get the same treatment.
-        const error = formatTurnError(event.message, harness.currentProviderId(), accountStatus())
+        const error = formatTurnError(event.message, harness.currentProviderId(), getAccountStatus())
         if (error) {
           scrollback.addChild(new Text(`\n${error}`))
           tui.requestRender()

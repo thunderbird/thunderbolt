@@ -126,6 +126,39 @@ describe('pollForToken', () => {
     expect(sleeps).toEqual([5000, 10000, 10000])
   })
 
+  it('keeps polling at the same interval through a 503 from the token endpoint, until approved', async () => {
+    const { clock, sleeps } = fakeClock()
+    const responses = [
+      new Response('<html>Service Unavailable</html>', { status: 503 }),
+      Response.json({ token_type: 'Bearer' }, { headers: { 'set-auth-token': 'signed.jwt' } }),
+    ]
+    const fetchFn: FetchFn = async () => {
+      const next = responses.shift()
+      if (!next) throw new Error('fetch exhausted: polled more times than scripted')
+      return next
+    }
+
+    expect(await pollForToken(code, createHttpTransport('https://api.test/v1/api/auth', fetchFn), clock)).toBe(
+      'signed.jwt',
+    )
+    expect(sleeps).toEqual([5000])
+  })
+
+  it('stops at the code expiry when every poll answers 5xx', async () => {
+    const { clock } = fakeClock()
+    let polls = 0
+    const fetchFn: FetchFn = async () => {
+      polls += 1
+      return Response.json({ error: 'service_unavailable' }, { status: 503 })
+    }
+
+    await expect(
+      pollForToken(code, createHttpTransport('https://api.test/v1/api/auth', fetchFn), clock),
+    ).rejects.toMatchObject({ name: 'DeviceGrantError', reason: 'expired_token' })
+    // 300s code, 5s interval: polls at 0, 5, …, 295s.
+    expect(polls).toBe(60)
+  })
+
   it('throws access_denied when the user denies (on the very first poll)', async () => {
     const { clock, sleeps } = fakeClock()
     const { transport, calls } = scriptedTransport([{ kind: 'denied' }])

@@ -623,8 +623,6 @@ describe('createTinfoilBinding', () => {
 
   test('marks the stored session rejected once, and finishes before the turn ends, when the backend rejects it', async () => {
     const events: string[] = []
-    const rejectionStarted = Promise.withResolvers<void>()
-    const finishRejection = Promise.withResolvers<void>()
     let inferenceRequests = 0
     const ready = secureClientFactory(() => {
       inferenceRequests += 1
@@ -634,8 +632,8 @@ describe('createTinfoilBinding', () => {
       ...bindingOptions(),
       createSecureClient: ready,
       onStoredSessionRejected: async () => {
-        rejectionStarted.resolve()
-        await finishRejection.promise
+        // A fetch that did not wait for this callback would let the turn end during this macrotask.
+        await new Promise((resolve) => setImmediate(resolve))
         events.push('session rejected')
       },
     })
@@ -644,13 +642,7 @@ describe('createTinfoilBinding', () => {
       if (event.type === 'turn_end') events.push('turn end')
     })
     try {
-      const prompt = runtime.prompt('private request')
-      await rejectionStarted.promise
-      // Long enough for the SDK to end the turn if the fetch did not wait for the callback.
-      await Bun.sleep(20)
-      expect(events).toEqual([])
-      finishRejection.resolve()
-      const message = await prompt
+      const message = await runtime.prompt('private request')
 
       expect(message.stopReason).toBe('error')
       expect(events).toEqual(['session rejected', 'turn end'])

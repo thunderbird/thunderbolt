@@ -69,8 +69,9 @@ const authenticatedSecureFetch =
     headers.delete('x-api-key')
     headers.set('authorization', `Bearer ${credential.bearer}`)
     const response = await client.fetch(input instanceof Request ? input.url : String(input), { ...init, headers })
+    if (!(await isSessionRejection(response))) return response
     try {
-      if (await isSessionRejection(response)) await onStoredSessionRejected()
+      await onStoredSessionRejected()
     } catch (error) {
       // A throw here would reach the SDK as a connection error, which it retries.
       console.error('Stored session rejection handling failed.', error)

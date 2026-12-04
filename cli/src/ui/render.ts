@@ -227,11 +227,11 @@ export const formatTurnError = (
  * events arrive.
  *
  * @param runtime - the harness runtime whose run should be rendered
- * @param accountStatus - reads the managed account's current status for turn errors
+ * @param getAccountStatus - reads the managed account's current status for turn errors
  */
 export const attachRenderer = (
   runtime: Pick<HarnessRuntime, 'currentProviderId' | 'subscribe'>,
-  accountStatus: () => ProviderStatus,
+  getAccountStatus: () => ProviderStatus,
   streams: RendererStreams = { stdout: process.stdout, stderr: process.stderr },
 ): void => {
   let status: string | undefined
@@ -292,7 +292,7 @@ export const attachRenderer = (
         break
       case 'turn_end': {
         clearStatus()
-        const error = formatTurnError(event.message, runtime.currentProviderId(), accountStatus())
+        const error = formatTurnError(event.message, runtime.currentProviderId(), getAccountStatus())
         if (error) streams.stderr.write(`\n${error}\n`)
         break
       }

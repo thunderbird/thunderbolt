@@ -646,11 +646,11 @@ export const createProviderRuntime = async (dependencies: ProviderRuntimeDepende
         )
       } catch (error) {
         const failure = toError(error)
+        // Only these registration failures cleared the stored session. Any other refusal keeps it,
+        // so the next prepare retries registration.
         if (
           isProviderRuntimeError(failure) &&
-          (failure.code === 'authentication-required' ||
-            failure.code === 'authentication-rejected' ||
-            failure.code === 'device-disconnected')
+          (failure.code === 'authentication-required' || failure.code === 'device-disconnected')
         ) {
           if (accountStateIsCurrent()) {
             sessionStatus = 'authentication required'

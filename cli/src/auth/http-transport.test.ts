@@ -151,10 +151,15 @@ describe('createHttpTransport.pollToken', () => {
     expect(await createHttpTransport(authBase, fetchFn).pollToken('dc')).toEqual({ kind: 'slow_down' })
   })
 
+  it.each([500, 502, 503] as const)('maps a %i server fault to pending without parsing its body', async (status) => {
+    const { fetchFn } = stubFetch(new Response('<html>Unavailable</html>', { status }))
+    expect(await createHttpTransport(authBase, fetchFn).pollToken('dc')).toEqual({ kind: 'pending' })
+  })
+
   it('reports the HTTP status of a non-RFC 8628 failure instead of parsing its body', async () => {
-    const { fetchFn } = stubFetch(new Response('<html>Bad Gateway</html>', { status: 502, statusText: 'Bad Gateway' }))
+    const { fetchFn } = stubFetch(new Response('<html>Forbidden</html>', { status: 403, statusText: 'Forbidden' }))
     await expect(createHttpTransport(authBase, fetchFn).pollToken('dc')).rejects.toThrow(
-      'device token poll failed (502 Bad Gateway)',
+      'device token poll failed (403 Forbidden)',
     )
   })
 

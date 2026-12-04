@@ -32,6 +32,7 @@ import {
   type AdminPassResponse,
   type CreateScimConnectionBody,
   type CreateScimConnectionResponse,
+  type OrgDomain,
   type AdminGroup,
   type Page as ApiPage,
 } from '../../shared/admin-api'
@@ -119,6 +120,47 @@ export const requestEmailCodeSignIn = async (request: APIRequestContext, email: 
     data: { email, otp: e2eSignInCode },
     headers: { ...headers, 'x-challenge-token': challengeToken ?? '' },
   })
+}
+
+/**
+ * Ask to join the waitlist, leaving a pending request. The e2e deployment has open sign-up on, which
+ * admits every address and writes no waitlist row, so `email` must sit on a domain an identity
+ * provider claims (`seedClaimedDomain`), the one place open sign-up doesn't reach.
+ */
+export const joinWaitlist = async (request: APIRequestContext, email: string) => {
+  const join = await request.post(`${adminApiBaseUrl}/waitlist/join`, {
+    data: { email },
+    headers: { Origin: adminAppUrl },
+  })
+  expect(join.ok(), `waitlist/join answered ${join.status()}`).toBe(true)
+}
+
+/**
+ * A verified domain claimed by a new OIDC connection, so open sign-up doesn't admit its addresses
+ * and the waitlist keeps their requests. `release` removes the claim and the domain (once is enough), after which
+ * an approved address is admitted by the waitlist rule; retire the
+ * connection with `retireConnection`.
+ */
+export const seedClaimedDomain = async (adminApi: AdminApiRequest, request: APIRequestContext) => {
+  const connection = await adminApi.seedOidcConnection()
+  const name = `e2e-${crypto.randomUUID().slice(0, 8)}.test`
+  const domain = await adminApi.request<OrgDomain>('POST', 'admin/domains', { domain: name })
+  await publishTxtRecord(request, domain.record)
+  await adminApi.request('POST', `admin/domains/${domain.id}/verify`)
+  await adminApi.request('PUT', `admin/domains/${domain.id}/claim`, { identityConnectionId: connection.id })
+  let released = false
+  return {
+    name,
+    release: async () => {
+      if (released) {
+        return
+      }
+      released = true
+      await adminApi.request('DELETE', `admin/domains/${domain.id}/claim`)
+      await adminApi.request('DELETE', `admin/domains/${domain.id}`)
+      await retireConnection(adminApi, connection.id)
+    },
+  }
 }
 
 /** Sign an address in over HTTP, without a browser. */
@@ -241,15 +283,19 @@ export const canaryStatus = async (request: APIRequestContext, token: string) =>
     await request.get(`${adminApiBaseUrl}/encryption/canary`, { headers: { Authorization: `Bearer ${token}` } })
   ).status()
 
-/** Whether `email` can sign in by email code right now, over HTTP. Waits out the code cooldown once. */
-export const canSignIn = async (request: APIRequestContext, email: string) => {
+/** Ask for an email code and sign in over HTTP, waiting out the code cooldown once if it refuses. */
+export const requestEmailCodeSignInPastCooldown = async (request: APIRequestContext, email: string) => {
   const first = await requestEmailCodeSignIn(request, email)
   if (first.status() !== 429) {
-    return first.ok()
+    return first
   }
   await new Promise((done) => setTimeout(done, otpCooldownMs))
-  return (await requestEmailCodeSignIn(request, email)).ok()
+  return requestEmailCodeSignIn(request, email)
 }
+
+/** The HTTP status of an email-code sign-in for `email` right now: 200 when allowed, 403 when access is refused. Waits out the code cooldown once. */
+export const signInStatus = async (request: APIRequestContext, email: string) =>
+  (await requestEmailCodeSignInPastCooldown(request, email)).status()
 
 /** SCIM requests as the identity provider makes them, with a connection's token. */
 export const createScimClient = (request: APIRequestContext, token: string) => {

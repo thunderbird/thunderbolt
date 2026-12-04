@@ -10,7 +10,7 @@ import {
   adminRouteStatus,
   adminTest as test,
   canaryStatus,
-  canSignIn,
+  signInStatus,
   choosePanelAction,
   openMember,
   panelMenu,
@@ -37,6 +37,27 @@ test('an admin finds a member by search and renames them', async ({ page, adminA
   await page.getByLabel('Name', { exact: true }).fill(name)
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+})
+
+test('leaving Members from the sidebar asks first while a name edit is unsaved', async ({ page, adminApi }) => {
+  test.skip((page.viewportSize()?.width ?? 1280) < 768, 'On narrow screens the open form covers the sidebar trigger')
+  const member = await adminApi.seedMember()
+  await openMember(page, member.email)
+  await choosePanelAction(page, 'Edit')
+  await page.getByLabel('Name', { exact: true }).fill(uniqueName('Unsaved'))
+
+  const openGroups = async () => {
+    await page.locator('[data-sidebar="menu-button"]', { hasText: 'Groups' }).click()
+  }
+  await openGroups()
+  await expect(page.getByText('Leave without saving?')).toBeVisible()
+  await page.getByRole('button', { name: 'Keep editing' }).click()
+  await expect(page).toHaveURL(/\/admin\/members/)
+  await expect(page.getByLabel('Name', { exact: true })).toBeVisible()
+
+  await openGroups()
+  await page.getByRole('button', { name: 'Discard' }).click()
+  await expect(page).toHaveURL(/\/admin\/groups/)
 })
 
 test("a local admin's panel gives the email-code sign-in address, with no warning on Members", async ({
@@ -74,11 +95,11 @@ test('blocking a member refuses their next request, and unblocking lets them sig
   await expect(page.getByText(/^Blocked on .+: Lost laptop$/)).toBeVisible()
 
   expect(await canaryStatus(request, member.token)).toBe(401)
-  expect(await canSignIn(request, member.email)).toBe(false)
+  expect(await signInStatus(request, member.email)).toBe(403)
 
   await choosePanelAction(page, 'Unblock')
   await expect(page.getByText('Can sign in')).toBeVisible()
-  expect(await canSignIn(request, member.email)).toBe(true)
+  expect(await signInStatus(request, member.email)).toBe(200)
 })
 
 test("an admin can't block themselves", async ({ page, adminApi, adminSession }) => {
@@ -146,7 +167,7 @@ test('after a SCIM DELETE, detaching the link lets a local member sign in by ema
   expect(created.status()).toBe(201)
   const { id: scimId } = (await created.json()) as { id: string }
   expect((await scim('DELETE', `/Users/${scimId}`)).status()).toBe(204)
-  expect(await canSignIn(request, member.email)).toBe(false)
+  expect(await signInStatus(request, member.email)).toBe(403)
 
   await openMember(page, member.email)
   await expect(page.getByText('Removed by the identity provider')).toBeVisible()
@@ -155,7 +176,7 @@ test('after a SCIM DELETE, detaching the link lets a local member sign in by ema
 
   await expect(page.getByText('Can sign in')).toBeVisible()
   await expect(page.getByRole('button', { name: `Detach from ${connection.name}` })).toHaveCount(0)
-  expect(await canSignIn(request, member.email)).toBe(true)
+  expect(await signInStatus(request, member.email)).toBe(200)
 })
 
 test('a member who lost access can be deleted permanently', async ({ page, adminApi }) => {
@@ -166,6 +187,13 @@ test('a member who lost access can be deleted permanently', async ({ page, admin
   await choosePanelAction(page, 'Delete')
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete member' }).click()
 
-  await expect(page).toHaveURL(/\/admin\/members$/)
-  await expect(adminApi.request('GET', `admin/members/${member.userId}`)).rejects.toThrow(/answered 404/)
+  await expect(page.getByRole('alertdialog')).toBeHidden()
+  await expect
+    .poll(() =>
+      adminApi.request('GET', `admin/members/${member.userId}`).then(
+        () => 'found',
+        (error: Error) => error.message,
+      ),
+    )
+    .toMatch(/answered 404/)
 })

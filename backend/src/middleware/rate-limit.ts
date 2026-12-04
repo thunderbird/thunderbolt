@@ -51,7 +51,7 @@ const tierConfigs = {
   inference: { max: 60, durationSecs: 60 },
   pro: { max: 100, durationSecs: 60 },
   auth: { max: 10, durationSecs: 60 },
-  // A CLI login polls once per DEVICE_AUTH_INTERVAL: five logins fit behind one IP at the 5 s default, one at 1 s.
+  // Sized for the CLI's polling; the arithmetic is in docs/self-hosting/configuration.md ("Tokens and CLI sign-in").
   'device-token': { max: 60, durationSecs: 60 },
   'integration-oauth': { max: 30, durationSecs: 60 },
   'debug-transcript': { max: 10, durationSecs: 60 * 60 },

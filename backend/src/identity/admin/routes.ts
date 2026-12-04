@@ -11,6 +11,7 @@ import { createConnectionAdminRoutes } from './connections-routes'
 import { createGroupAdminRoutes } from './groups-routes'
 import { createLinkReviewAdminRoutes } from './link-review-routes'
 import { createMemberAdminRoutes } from './members-routes'
+import { createWaitlistAdminRoutes } from './waitlist-routes'
 
 /**
  * The admin API under `/v1/admin`. Every route group builds on `createAdminRoutes`, which re-checks
@@ -23,4 +24,5 @@ export const createIdentityAdminRoutes = (auth: Auth, database: typeof DbType) =
     .use(createConnectionAdminRoutes(auth, database))
     .use(createAdmissionAdminRoutes(auth, database))
     .use(createLinkReviewAdminRoutes(auth, database))
+    .use(createWaitlistAdminRoutes(auth, database))
     .use(createAdminApiKeyRoutes(auth, database))

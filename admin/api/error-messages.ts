@@ -56,6 +56,8 @@ export const adminErrorMessages: Record<AdminErrorCode, MessageDescriptor> = {
   DOMAIN_EXISTS: msg`This domain has already been added.`,
   ALREADY_MEMBER: msg`This person is already a member.`,
   INVITATION_NOT_FOUND: msg`This invitation no longer exists.`,
+  WAITLIST_REQUEST_NOT_FOUND: msg`This request no longer exists.`,
+  WAITLIST_APPROVAL_EMAIL_FAILED: msg`The request was approved, but the email didn't send. They can still sign in by asking for an email code.`,
   LINK_REVIEW_NOT_FOUND: msg`This review no longer exists.`,
   LINK_REVIEW_RESOLVED: msg`Someone has already decided this review.`,
   LINK_REVIEW_SELF: msg`You can't decide a review of your own account.`,

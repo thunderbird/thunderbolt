@@ -84,6 +84,8 @@ export type AdminErrorCode =
   | 'LINK_REVIEW_RESOLVED'
   | 'LINK_REVIEW_SELF'
   | 'LINK_REVIEW_RECORD_EXISTS'
+  | 'WAITLIST_REQUEST_NOT_FOUND'
+  | 'WAITLIST_APPROVAL_EMAIL_FAILED'
   // Audit log
   | 'AUDIT_EVENT_NOT_FOUND'
   // Admin API keys
@@ -355,6 +357,12 @@ export type Invitation = {
 /** `expired` keeps only the invitations past (`true`) or before (`false`) their expiry. */
 export type ListInvitationsQuery = PageQuery & { status?: InvitationStatus; q?: string; expired?: boolean }
 
+export type WaitlistStatus = 'pending' | 'approved'
+
+export type WaitlistRequest = { id: string; email: string; status: WaitlistStatus; createdAt: Timestamp }
+
+export type ListWaitlistQuery = PageQuery & { q?: string }
+
 export type CreateInvitationBody = { email: string; idpOverride?: boolean }
 
 /** Why the last verification check failed. */
@@ -460,6 +468,7 @@ export const auditActions = [
   'invitation.accepted',
   'invitation.revoked',
   'invitation.override_used',
+  'waitlist.approved',
   'domain.added',
   'domain.verified',
   'domain.removed',

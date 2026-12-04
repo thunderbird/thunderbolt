@@ -45,7 +45,7 @@ const adminCorsSettings = (settings: Settings) => ({
  * The admin server: the org admin API, on its own port and its own service, which is not public.
  * Its routes accept only an admin pass or an admin API key (`createAdminMacro`). It mounts no
  * Better Auth handler: the `auth` instance serves the admin services' server-only calls (SCIM
- * connections, API keys) and nothing else.
+ * connections, API keys) and the sign-in email sent when a waitlist request is approved, and nothing else.
  */
 export const createAdminApp = async ({ database, logger, settings = getSettings() }: AdminAppDeps) => {
   const auth = createAuth(database, {}, { adminApiKeys: true })

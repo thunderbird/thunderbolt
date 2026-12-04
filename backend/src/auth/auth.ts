@@ -47,6 +47,7 @@ import { isSsoAuthMode } from '@/identity/sso-connections'
 import { createCaptchaProvider } from './captcha'
 import { anonymousSignInPath, authBasePath, devicePath, deviceTokenPath, getSessionPath } from './paths'
 import { challengeTokenHeader, otpExpiryMs, otpExpirySeconds, testSignInOtp } from './otp-constants'
+import { recordSignInSendFailure } from './sign-in-send-failure'
 import { buildVerifyUrl, parseTrustedOrigins, sendSignInEmail as defaultSendSignInEmail } from './utils'
 import { eq } from 'drizzle-orm'
 
@@ -554,17 +555,22 @@ export const createAuth = (
             }
           }
 
-          // First-writer-wins: reuses existing challenge if /waitlist/join already
-          // created one, or creates on-demand for Better Auth's native send-OTP endpoint.
-          const challengeToken = await getOrCreateOtpChallenge(database, {
-            id: crypto.randomUUID(),
-            email: normalizedEmail,
-            challengeToken: crypto.randomUUID(),
-            expiresAt: new Date(Date.now() + otpExpiryMs),
-          })
-          const verifyUrl = buildVerifyUrl(settings.appUrl, normalizedEmail, otp, challengeToken)
+          try {
+            // First-writer-wins: reuses existing challenge if /waitlist/join already
+            // created one, or creates on-demand for Better Auth's native send-OTP endpoint.
+            const challengeToken = await getOrCreateOtpChallenge(database, {
+              id: crypto.randomUUID(),
+              email: normalizedEmail,
+              challengeToken: crypto.randomUUID(),
+              expiresAt: new Date(Date.now() + otpExpiryMs),
+            })
+            const verifyUrl = buildVerifyUrl(settings.appUrl, normalizedEmail, otp, challengeToken)
 
-          await sendSignInEmail({ email: normalizedEmail, otp, verifyUrl, locale })
+            await sendSignInEmail({ email: normalizedEmail, otp, verifyUrl, locale })
+          } catch (error) {
+            recordSignInSendFailure()
+            throw error
+          }
         },
       }),
       // Device Authorization Grant (RFC 8628) — lets the headless `thunderbolt` CLI log in:

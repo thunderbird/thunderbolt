@@ -174,7 +174,9 @@ the driver's registration precedence.
 
 - **Discovery:** RFC 9728 (Protected Resource Metadata) then RFC 8414 (Authorization Server Metadata).
   Rejects the server if the discovered `issuer` differs from the URL it was fetched from, or the AS
-  does not advertise PKCE `S256`.
+  does not advertise PKCE `S256`. A trailing slash is ignored in that comparison (`isSameIssuer`):
+  Google's resource metadata names `https://accounts.google.com/`, its AS metadata
+  `https://accounts.google.com`.
 - **Scopes:** the resource's `scopes_supported` requested verbatim. Otherwise a scope-gated server
   (Metabase gates every tool behind `agent:*`) issues a token authorized for nothing and `tools/list`
   comes back empty.
@@ -183,6 +185,34 @@ the driver's registration precedence.
   [src/lib/mcp-auth/oauth-client-provider.ts](../../../src/lib/mcp-auth/oauth-client-provider.ts): the
   client-metadata document is not hosted, and CIMD needs the AS to fetch it server-side from a stable
   production HTTPS origin. Do not re-enable before it exists.
+
+### Pre-registered clients
+
+An authorization server with neither DCR nor CIMD can still be authorized when the app ships a
+client for it: [src/lib/mcp-auth/preregistered-clients.ts](../../../src/lib/mcp-auth/preregistered-clients.ts)
+maps an issuer to one. Google Workspace's MCP servers are the case today; their AS
+(`accounts.google.com`) accepts only a client created in a Cloud project, and only with a secret
+(`client_secret_post`/`client_secret_basic`; a PKCE-only exchange is refused).
+
+- **The secret never reaches the device.** The client ID comes from the backend relay's
+  `/v1/auth/<provider>/config`, and the code exchange and every refresh go through
+  `/exchange` and `/refresh` on the same relay
+  ([src/lib/mcp-auth/oauth-relay.ts](../../../src/lib/mcp-auth/oauth-relay.ts)), the routes the
+  Google and Microsoft integrations already use ([integrations.md](../development/integrations.md#the-backends-role)).
+- **The relay is pinned.** Its URL rides in the handshake and is stored in the credential as
+  `oauthRelayUrl`, so a callback or refresh reaches the relay that issued the client ID even if the
+  selected cloud server changes. A credential without it refreshes through the SDK, as before.
+- **The relay's 400 means re-authorize.** The relay answers a rejected grant with HTTP 400 and
+  never echoes the provider's body, so `ensureValidMcpOAuthToken` maps that status to
+  `McpOAuthNeedsReauthError`; a 502 stays retryable.
+- **Per-client authorization tweaks.** An entry can add authorization-URL parameters (Google needs
+  `access_type=offline` and `prompt=consent`, or no refresh token comes back) and choose scopes per
+  server URL. Google's servers advertise far more than their tools need (Gmail lists full
+  `https://mail.google.com/` access), so each product gets the set Google documents for it; an
+  unlisted host falls back to the advertised `scopes_supported`.
+- **The Cloud project needs setting up by hand**: an OAuth client with **Use this client for an
+  AI-powered agent** ticked (without it Google answers MCP calls with `invalid token`), and each
+  product's MCP API (Gmail MCP, Calendar MCP, …) enabled, or calls fail with a 403 naming it.
 
 ### Redirect strategies, one per platform
 

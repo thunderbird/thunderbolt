@@ -530,6 +530,31 @@ describe('host → guest requests', () => {
 
     expect(await connection.ready).toEqual({ status: 'closed' })
   })
+
+  it('closes cleanly when the transport reports a close while subscribing', async () => {
+    const state = { unsubscribed: false }
+    const connection = createSurfaceConnection({
+      transport: {
+        send: () => {},
+        subscribe: (listener) => {
+          listener.onClose()
+          return () => {
+            state.unsubscribed = true
+          }
+        },
+      },
+      sessionId,
+      host: {
+        name: 'Thunderbolt',
+        capabilities: {},
+        context: { theme: 'dark', locale: 'en', platform: 'web' },
+      },
+    })
+
+    expect(await connection.ready).toEqual({ status: 'closed' })
+    expect(state.unsubscribed).toBe(true)
+    expect(await connection.request('a', {}, { deadlineMs: 10_000, result: z.unknown() })).toEqual({ status: 'closed' })
+  })
 })
 
 describe('host → guest notifications', () => {

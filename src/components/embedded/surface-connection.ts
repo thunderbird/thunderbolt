@@ -413,7 +413,7 @@ export const createSurfaceConnection = (options: SurfaceConnectionOptions): Surf
       return
     }
     lifetime.abort()
-    unsubscribe()
+    unsubscribe?.()
     clearTimeout(handshakeTimer)
     for (const entry of [...pending.values()]) {
       entry.settle({ status: 'closed' })
@@ -470,6 +470,10 @@ export const createSurfaceConnection = (options: SurfaceConnectionOptions): Surf
     }
   }
 
+  // Declared before subscribing: a transport may report a close synchronously
+  // inside `subscribe` (a webview that is already dead), before the handle exists.
+  let unsubscribe: (() => void) | null = null
+
   // A missed deadline ends the session rather than leaving it half-alive: a
   // late `ui/initialize` would otherwise produce a usable connection whose
   // `ready` had already told the host it was dead. Recovery is a new document.
@@ -477,7 +481,11 @@ export const createSurfaceConnection = (options: SurfaceConnectionOptions): Surf
     settleReady({ status: 'timeout' })
     close()
   }, options.handshakeDeadlineMs ?? espDeadlinesMs.handshake)
-  const unsubscribe = transport.subscribe({ onMessage, onClose: close })
+  unsubscribe = transport.subscribe({ onMessage, onClose: close })
+  // A close during `subscribe` ran before the handle existed, so release it now.
+  if (lifetime.signal.aborted) {
+    unsubscribe()
+  }
 
   return { sessionId, ready, guest: () => guest, request, notify, close }
 }

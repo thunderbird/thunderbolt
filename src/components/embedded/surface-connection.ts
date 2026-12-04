@@ -1,0 +1,483 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+/**
+ * The host half of the Embedded Surface Protocol's RPC core: one connection to
+ * one guest document session.
+ *
+ * It owns everything that must behave identically on every surface — the
+ * `ui/initialize` handshake and version negotiation, capability gating, session
+ * checks, request correlation and deadlines, method dispatch, error replies and
+ * teardown — and nothing that differs between them. What differs is how bytes
+ * travel and how the peer is authenticated, and that is the
+ * {@link SurfaceTransport}'s job. This module never branches on which surface
+ * it is talking to.
+ *
+ * **Order of checks on every inbound payload:**
+ *  1. The transport authenticates the sender (source window, origin, webview
+ *     label) and drops anything else before calling `onMessage`.
+ *  2. The protocol marker and session id are read — two property reads, still
+ *     before any schema runs. A wrong, previous or absent session is ignored.
+ *  3. Only then is the envelope classified and the params validated.
+ *
+ * **Every request settles.** A host request resolves with a result, the
+ * guest's error, an invalid result, a local timeout, or `closed` on teardown —
+ * never by hanging. A model turn is usually waiting on the other end.
+ */
+
+import type { z } from 'zod'
+
+import {
+  classifyEspMessage,
+  espCoreMethods,
+  espDeadlinesMs,
+  espErrorCodes,
+  espInitializeParamsSchema,
+  espLimits,
+  espProtocolMarker,
+  espSupportedProtocolVersions,
+  type ClassifiedEspMessage,
+  type EspError,
+  type EspErrorCode,
+  type EspGuestCapabilityFlag,
+  type EspHostCapabilities,
+  type EspHostCapabilityFlag,
+  type EspHostContext,
+  type EspInitializeParams,
+  type EspInitializeResult,
+  type EspMessage,
+  type EspRequestId,
+} from '@shared/embedded-surface-protocol'
+import { isRecord } from '@shared/lib/is-record'
+
+/** Callbacks a transport delivers to. */
+export type SurfaceTransportListener = {
+  /** An inbound payload from an already-authenticated sender. Unparsed. */
+  onMessage: (data: unknown) => void
+  /** The document went away: navigation, reload, unmount or a dead webview. */
+  onClose: () => void
+}
+
+/**
+ * How ESP messages reach one guest document, and how its sender is proven.
+ *
+ * Implementations (origin iframe, opaque iframe, Tauri webview) MUST drop any
+ * payload whose sender fails their trust checks before calling `onMessage`.
+ */
+export type SurfaceTransport = {
+  send: (message: EspMessage) => void
+  /** Starts delivery. Returns the unsubscribe. */
+  subscribe: (listener: SurfaceTransportListener) => () => void
+}
+
+/** How one host request ended. */
+export type SurfaceRequestOutcome<T> =
+  | { status: 'ok'; result: T }
+  /** The guest answered with an error, or the request needed a capability it never declared. */
+  | { status: 'error'; error: EspError }
+  /** The guest answered, but the result failed the caller's schema. */
+  | { status: 'invalid' }
+  | { status: 'timeout' }
+  /** The connection closed before an answer arrived. */
+  | { status: 'closed' }
+
+/** How the handshake ended. */
+export type SurfaceHandshakeOutcome =
+  | { status: 'ready'; guest: EspInitializeParams }
+  | { status: 'timeout' }
+  | { status: 'closed' }
+
+/**
+ * Thrown by a request handler to answer with a specific ESP error.
+ *
+ * Anything else a handler throws becomes a generic `internalError`, so no host
+ * message or stack trace crosses to the guest by accident.
+ */
+export class SurfaceRpcError extends Error {
+  readonly code: EspErrorCode
+
+  constructor(code: EspErrorCode, message: string) {
+    super(message)
+    this.name = 'SurfaceRpcError'
+    this.code = code
+  }
+}
+
+/** Passed to every handler. `signal` aborts when the connection closes. */
+export type SurfaceHandlerContext = { signal: AbortSignal }
+
+/** A guest → host request handler, with its params validation built in. */
+export type SurfaceRequestHandler = {
+  /** Host capability this method belongs to; the guest gets `capabilityUnavailable` without it. */
+  requires?: EspHostCapabilityFlag
+  run: (params: unknown, context: SurfaceHandlerContext) => Promise<unknown>
+}
+
+/** A guest → host notification handler, with its params validation built in. */
+export type SurfaceNotificationHandler = {
+  run: (params: unknown) => void
+}
+
+/**
+ * Defines a guest → host request handler. Params failing `params` are answered
+ * with `invalidParams` without reaching `handle`.
+ */
+export const defineSurfaceRequest = <P>({
+  params,
+  requires,
+  handle,
+}: {
+  params: z.ZodType<P>
+  requires?: EspHostCapabilityFlag
+  handle: (params: P, context: SurfaceHandlerContext) => unknown
+}): SurfaceRequestHandler => ({
+  requires,
+  run: async (raw, context) => {
+    const parsed = params.safeParse(raw)
+    if (!parsed.success) {
+      throw new SurfaceRpcError(espErrorCodes.invalidParams, 'Invalid parameters')
+    }
+    return handle(parsed.data, context)
+  },
+})
+
+/**
+ * Defines a guest → host notification handler. Notifications cannot be
+ * answered, so params failing `params` are logged and dropped.
+ */
+export const defineSurfaceNotification = <P>({
+  method,
+  params,
+  handle,
+}: {
+  /** Used only to name the notification in the protocol-violation log. */
+  method: string
+  params: z.ZodType<P>
+  handle: (params: P) => void
+}): SurfaceNotificationHandler => ({
+  run: (raw) => {
+    const parsed = params.safeParse(raw)
+    if (!parsed.success) {
+      logViolation(`invalid params on notification ${method}`)
+      return
+    }
+    handle(parsed.data)
+  },
+})
+
+export type SurfaceConnectionOptions = {
+  transport: SurfaceTransport
+  /**
+   * This document session's id. For transports that inject a bootstrap
+   * (artifacts, browser pages) it is the id handed to that bootstrap; for a
+   * Mini App it is freshly minted and returned in the `ui/initialize` result.
+   */
+  sessionId: string
+  /**
+   * Accept a first `ui/initialize` with no `sessionId`. Only for the Mini App
+   * profile, whose transport authenticates that request by source and origin.
+   */
+  allowSessionlessInitialize?: boolean
+  host: {
+    name: string
+    capabilities: EspHostCapabilities
+    context: EspHostContext
+  }
+  requests?: Readonly<Record<string, SurfaceRequestHandler>>
+  notifications?: Readonly<Record<string, SurfaceNotificationHandler>>
+  /** Defaults to every version this host speaks. */
+  supportedVersions?: ReadonlySet<number>
+  /** Defaults to `espDeadlinesMs.handshake`. Missing it closes the connection. */
+  handshakeDeadlineMs?: number
+}
+
+export type SurfaceRequestOptions<T> = {
+  deadlineMs: number
+  /** The guest's result is validated against this; failing it settles as `invalid`. */
+  result: z.ZodType<T>
+  /** Guest capability the method belongs to. Undeclared settles at once as `capabilityUnavailable`. */
+  requires?: EspGuestCapabilityFlag
+}
+
+export type SurfaceConnection = {
+  readonly sessionId: string
+  /** Settles once: the guest initialized, the deadline passed (which also closes), or the connection closed. */
+  readonly ready: Promise<SurfaceHandshakeOutcome>
+  /** The guest's handshake, or null before it arrives. */
+  guest: () => EspInitializeParams | null
+  /** Sends a host → guest request. Always settles. */
+  request: <T>(method: string, params: unknown, options: SurfaceRequestOptions<T>) => Promise<SurfaceRequestOutcome<T>>
+  /** Sends a host → guest notification. A no-op before the handshake or after close. */
+  notify: (method: string, params?: unknown) => void
+  /** Tears down: settles everything outstanding as `closed` and stops listening. Idempotent. */
+  close: () => void
+}
+
+/** Protocol violations are logged by reason only — never the payload, which may carry secrets. */
+const logViolation = (reason: string) => console.warn(`[esp] ${reason}`)
+
+/** `1` and `'1'` are different JSON-RPC ids, so in-flight tracking keys on both type and value. */
+const idKey = (id: EspRequestId) => `${typeof id}:${id}`
+
+const errorOutcome = (code: EspErrorCode, message: string): SurfaceRequestOutcome<never> => ({
+  status: 'error',
+  error: { code, message },
+})
+
+/**
+ * Opens a connection to one guest document session over `transport`.
+ *
+ * The connection lives exactly as long as the document: when the transport
+ * reports a close, or the host calls `close()`, every pending request settles
+ * as `closed`. A new document needs a new connection with a new session id.
+ */
+export const createSurfaceConnection = (options: SurfaceConnectionOptions): SurfaceConnection => {
+  const { transport, sessionId, host } = options
+  const supportedVersions = options.supportedVersions ?? espSupportedProtocolVersions
+  // Maps, not the records themselves: `method` is guest-controlled, and indexing
+  // a plain object with it reaches `toString`, `constructor` and friends.
+  const requestHandlers = new Map(Object.entries(options.requests ?? {}))
+  const notificationHandlers = new Map(Object.entries(options.notifications ?? {}))
+
+  const lifetime = new AbortController()
+  const pending = new Map<number, { settle: (outcome: SurfaceRequestOutcome<unknown>) => void }>()
+  const inFlightGuestRequests = new Set<string>()
+  let nextRequestId = 1
+  let guest: EspInitializeParams | null = null
+
+  let settleReady: (outcome: SurfaceHandshakeOutcome) => void = () => {}
+  const ready = new Promise<SurfaceHandshakeOutcome>((resolve) => {
+    settleReady = resolve
+  })
+
+  const send = (message: EspMessage) => {
+    if (!lifetime.signal.aborted) {
+      transport.send(message)
+    }
+  }
+
+  const envelope = { jsonrpc: '2.0', protocol: espProtocolMarker, sessionId } as const
+
+  const reply = (id: EspRequestId, result: unknown) => send({ ...envelope, id, result })
+
+  const replyError = (id: EspRequestId, code: EspErrorCode, message: string, data?: unknown) =>
+    send({
+      ...envelope,
+      id,
+      error: { code, message: message.slice(0, espLimits.errorMessage), ...(data === undefined ? {} : { data }) },
+    })
+
+  const handleInitialize = (id: EspRequestId, params: unknown) => {
+    if (guest) {
+      replyError(id, espErrorCodes.invalidRequest, 'Already initialized')
+      return
+    }
+    // Checked before the schema so a guest on a newer wire, whose params may
+    // not fit this version's shape, is told the real reason.
+    const version = isRecord(params) ? params.protocolVersion : undefined
+    if (typeof version === 'number' && !supportedVersions.has(version)) {
+      replyError(id, espErrorCodes.unsupportedProtocolVersion, `Unsupported protocol version ${version}`, {
+        supportedVersions: [...supportedVersions],
+      })
+      return
+    }
+    const parsed = espInitializeParamsSchema.safeParse(params)
+    if (!parsed.success) {
+      replyError(id, espErrorCodes.invalidParams, 'Invalid parameters')
+      return
+    }
+
+    guest = parsed.data
+    clearTimeout(handshakeTimer)
+    const result: EspInitializeResult = {
+      protocolVersion: parsed.data.protocolVersion,
+      sessionId,
+      hostName: host.name,
+      capabilities: host.capabilities,
+      hostContext: host.context,
+    }
+    reply(id, result)
+    settleReady({ status: 'ready', guest: parsed.data })
+  }
+
+  const runGuestRequest = async (id: EspRequestId, handler: SurfaceRequestHandler, params: unknown) => {
+    const key = idKey(id)
+    inFlightGuestRequests.add(key)
+    try {
+      const result = await handler.run(params, { signal: lifetime.signal })
+      reply(id, result ?? null)
+    } catch (error) {
+      if (error instanceof SurfaceRpcError) {
+        replyError(id, error.code, error.message)
+        return
+      }
+      console.error('[esp] request handler failed', error)
+      replyError(id, espErrorCodes.internalError, 'Internal error')
+    } finally {
+      inFlightGuestRequests.delete(key)
+    }
+  }
+
+  const handleRequest = (id: EspRequestId, method: string, params: unknown) => {
+    if (method === espCoreMethods.initialize) {
+      handleInitialize(id, params)
+      return
+    }
+    if (!guest) {
+      replyError(id, espErrorCodes.invalidRequest, 'Not initialized')
+      return
+    }
+    if (inFlightGuestRequests.has(idKey(id))) {
+      // Answering would settle the guest's *original* request with this error.
+      logViolation('request id reused while still outstanding')
+      return
+    }
+    if (inFlightGuestRequests.size >= espLimits.concurrentGuestRequests) {
+      replyError(id, espErrorCodes.actionBlocked, 'Too many concurrent requests')
+      return
+    }
+    const handler = requestHandlers.get(method)
+    if (!handler) {
+      replyError(id, espErrorCodes.methodNotFound, 'Method not found')
+      return
+    }
+    if (handler.requires && host.capabilities[handler.requires] !== true) {
+      replyError(id, espErrorCodes.capabilityUnavailable, 'Capability unavailable')
+      return
+    }
+    void runGuestRequest(id, handler, params)
+  }
+
+  const isOwnSession = (message: ClassifiedEspMessage) => {
+    if (message.sessionId === sessionId) {
+      return true
+    }
+    return (
+      message.sessionId === undefined &&
+      options.allowSessionlessInitialize === true &&
+      guest === null &&
+      message.kind === 'request' &&
+      message.method === espCoreMethods.initialize
+    )
+  }
+
+  const onMessage = (data: unknown) => {
+    if (lifetime.signal.aborted) {
+      return
+    }
+    const message = classifyEspMessage(data)
+    if (!message || !isOwnSession(message)) {
+      return
+    }
+
+    switch (message.kind) {
+      case 'request':
+        handleRequest(message.id, message.method, message.params)
+        return
+      case 'notification': {
+        const handler = guest ? notificationHandlers.get(message.method) : undefined
+        if (!handler) {
+          logViolation(guest ? `unknown notification ${message.method}` : 'notification before initialize')
+          return
+        }
+        handler.run(message.params)
+        return
+      }
+      case 'success':
+      case 'failure':
+        // The host only issues numeric ids, so a string id answers nothing. A
+        // miss is a late or duplicate reply, which is expected and ignored.
+        if (typeof message.id !== 'number') {
+          return
+        }
+        pending
+          .get(message.id)
+          ?.settle(
+            message.kind === 'success'
+              ? { status: 'ok', result: message.result }
+              : { status: 'error', error: message.error },
+          )
+        return
+      case 'invalid':
+        logViolation('malformed message')
+        if (message.id !== null) {
+          replyError(message.id, espErrorCodes.invalidRequest, 'Invalid request')
+        }
+        return
+    }
+  }
+
+  const close = () => {
+    if (lifetime.signal.aborted) {
+      return
+    }
+    lifetime.abort()
+    unsubscribe()
+    clearTimeout(handshakeTimer)
+    for (const entry of [...pending.values()]) {
+      entry.settle({ status: 'closed' })
+    }
+    settleReady({ status: 'closed' })
+  }
+
+  const request = <T>(
+    method: string,
+    params: unknown,
+    { deadlineMs, result: resultSchema, requires }: SurfaceRequestOptions<T>,
+  ): Promise<SurfaceRequestOutcome<T>> => {
+    if (lifetime.signal.aborted) {
+      return Promise.resolve({ status: 'closed' })
+    }
+    // Nothing is negotiated before the handshake, so nothing may be used.
+    if (!guest) {
+      return Promise.resolve(errorOutcome(espErrorCodes.capabilityUnavailable, 'Surface is not initialized'))
+    }
+    if (requires && guest.capabilities[requires] !== true) {
+      return Promise.resolve(errorOutcome(espErrorCodes.capabilityUnavailable, `Guest did not declare ${requires}`))
+    }
+
+    return new Promise((resolve) => {
+      const id = nextRequestId++
+      const timer = setTimeout(() => settle({ status: 'timeout' }), deadlineMs)
+      const settle = (outcome: SurfaceRequestOutcome<unknown>) => {
+        // Deleted first, so only the first outcome counts and late replies miss.
+        if (!pending.delete(id)) {
+          return
+        }
+        clearTimeout(timer)
+        if (outcome.status !== 'ok') {
+          resolve(outcome)
+          return
+        }
+        const parsed = resultSchema.safeParse(outcome.result)
+        resolve(parsed.success ? { status: 'ok', result: parsed.data } : { status: 'invalid' })
+      }
+      pending.set(id, { settle })
+      try {
+        send({ ...envelope, id, method, params })
+      } catch (error) {
+        pending.delete(id)
+        clearTimeout(timer)
+        throw error
+      }
+    })
+  }
+
+  const notify = (method: string, params?: unknown) => {
+    if (guest) {
+      send({ ...envelope, method, ...(params === undefined ? {} : { params }) })
+    }
+  }
+
+  // A missed deadline ends the session rather than leaving it half-alive: a
+  // late `ui/initialize` would otherwise produce a usable connection whose
+  // `ready` had already told the host it was dead. Recovery is a new document.
+  const handshakeTimer = setTimeout(() => {
+    settleReady({ status: 'timeout' })
+    close()
+  }, options.handshakeDeadlineMs ?? espDeadlinesMs.handshake)
+  const unsubscribe = transport.subscribe({ onMessage, onClose: close })
+
+  return { sessionId, ready, guest: () => guest, request, notify, close }
+}

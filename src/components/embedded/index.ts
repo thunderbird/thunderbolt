@@ -24,6 +24,18 @@
  */
 
 export { createPendingRequests, elementAtTimeoutMs, type PendingRequests } from './pending-requests'
+export {
+  createSurfaceConnection,
+  defineSurfaceNotification,
+  defineSurfaceRequest,
+  SurfaceRpcError,
+  type SurfaceConnection,
+  type SurfaceConnectionOptions,
+  type SurfaceHandshakeOutcome,
+  type SurfaceRequestOutcome,
+  type SurfaceTransport,
+  type SurfaceTransportListener,
+} from './surface-connection'
 export { ElementPickOverlay } from './element-pick-overlay'
 export { SelectionPopover } from './selection-popover'
 export { useElementPicking, type ElementPickMode } from './use-element-picking'

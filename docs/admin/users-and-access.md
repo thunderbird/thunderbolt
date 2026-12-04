@@ -34,18 +34,24 @@ An email address without an account is let in only once it is approved. Until th
 puts the address on a waitlist and sends it a waitlist email instead of a code. Anyone who already has
 an account always gets a code.
 
-| To let in                      | Do this                                                                                     |
-| ------------------------------ | ------------------------------------------------------------------------------------------- |
-| Everyone at your email domains | List them in `WAITLIST_AUTO_APPROVE_DOMAINS`, comma-separated, and restart the API          |
-| One address outside them       | Set its row in the `waitlist` table to `status = 'approved'`; there is no screen or command |
+| To let in                      | Do this                                                                                                                      |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| Everyone at your email domains | In the admin app, open **Sign In**, add the domain, verify it with the DNS record, and turn on domain enrollment; no restart |
+| Same, without the admin app    | List the domains in `WAITLIST_AUTO_APPROVE_DOMAINS`, comma-separated, and restart the API; no DNS check                      |
+| One address outside them       | In the admin app, open Members, switch on Filters → Waitlist, and choose Approve; they get an email code                     |
+
+Prefer the admin domain: it proves you own the domain, and turning enrollment off takes effect at once.
+Both can be on during a move. To move a domain off the env var, open it to enrollment in the admin app
+first, then remove it from `WAITLIST_AUTO_APPROVE_DOMAINS` and restart.
 
 A domain entry must equal everything after the `@`, so `example.com` does not cover
 `mail.example.com`. `WAITLIST_ENABLED` has no effect.
 
-An address with an invitation, or on an organization domain that is verified and open to enrollment,
-skips the waitlist. With `OPEN_SIGNUP_ENABLED=true` on the API, every address that verifies its
+An address with an invitation, or on a domain open to enrollment, skips the waitlist. With `OPEN_SIGNUP_ENABLED=true` on the API, every address that verifies its
 email skips it, except on a domain an identity provider claims. A claim covers only the exact
 domain: claiming `example.com` does not close `mail.example.com`, so claim each subdomain on its own.
+A domain can be claimed only when the deployment signs people in through SSO (`AUTH_MODE` other than
+`consumer`); otherwise the claim would lock its users out, and **Sign In** disables it with a note.
 
 ### Codes
 
@@ -165,15 +171,15 @@ connection keep email codes.
 
 ## Removing access
 
-| Goal                             | How                                                                                                                           |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Offboard someone (SSO)           | Disable or remove them in your identity provider. Without SCIM that stops new sign-ins only; block them too to end sessions   |
-| Offboard everyone a provider let in | Retire the connection under **Admin → Sign In**. Members it alone admitted lose access; anyone another source admits keeps it. Retire its SCIM side first and wait until it shows as retired; the env connection `sso` can't be retired |
-| Offboard someone (any sign-in)   | Block them under **Admin → Members**. It outranks every identity provider grant                                              |
+| Goal                                             | How                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Offboard someone (SSO)                           | Disable or remove them in your identity provider. Without SCIM that stops new sign-ins only; block them too to end sessions                                                                                                                                                         |
+| Offboard everyone a provider let in              | Retire the connection under **Admin → Sign In**. Members it alone admitted lose access; anyone another source admits keeps it. Retire its SCIM side first and wait until it shows as retired; the env connection `sso` can't be retired                                             |
+| Offboard someone (any sign-in)                   | Block them under **Admin → Members**. It outranks every identity provider grant                                                                                                                                                                                                     |
 | Let someone the provider deleted back in locally | Detach the link on their page under **Admin → Members**. Their other access, such as an invitation, then decides. Only a link the provider deleted, or one on a retiring or retired SCIM side, can be detached, and the provider no longer signs them in. You can't detach your own |
-| Remove a blocked member for good | **Delete** in the ⋯ menu of their page under **Admin → Members**, which deletes their account and data            |
-| Cut off one lost laptop or phone | The user revokes it under **Settings → Devices**                                                                              |
-| Remove a person's data entirely  | The user does it under **Settings → Preferences → Data**, or you delete their `user` row, which cascades to their synced data |
+| Remove a blocked member for good                 | **Delete** in the ⋯ menu of their page under **Admin → Members**, which deletes their account and data                                                                                                                                                                              |
+| Cut off one lost laptop or phone                 | The user revokes it under **Settings → Devices**                                                                                                                                                                                                                                    |
+| Remove a person's data entirely                  | The user does it under **Settings → Preferences → Data**, or you delete their `user` row, which cascades to their synced data                                                                                                                                                       |
 
 Deleting the account stops new requests at once. Each of their devices that has sync on notices on
 its next check with the API, clears its local copy, and shows an account-deleted screen. A signed-in
@@ -190,12 +196,12 @@ from their first verified sign-in, and an admin can make others admins from ther
 shows it; **Edit**, in its ⋯ menu or a row's right-click menu, opens a form whose changes apply on
 **Save**.
 
-| Screen             | What an admin does there                                                                          |
-| ------------------ | ------------------------------------------------------------------------------------------------- |
-| Members            | Find people, invite people by email, rename them, block or unblock them, grant or revoke admin, detach a provider link, permanently delete a member who has lost access. One list holds everyone: first what waits for an admin, the identities that arrived with the email of an existing account (**Review pending**, approve or reject them) and the pending invitations (**Invited**), then the members, then dimmed the rejected reviews (approving one undoes the rejection) and the expired and revoked invitations. Search narrows all of them. An admin's detail says whether they can still sign in when the identity provider is down, with the email-code sign-in address to keep, and the list warns when no admin can |
-| Groups             | Create local groups, add and remove members; taking someone out of a group, here or on Members, asks first. Groups synced from your provider are listed too, marked with the connection they come from, and are read-only: change them in the provider. Groups don't grant admin |
-| Sign In            | One list of identity provider connections and domains. Add and edit SSO connections, add SCIM and issue or revoke its tokens, see a connection's provider groups, see rejected SCIM requests, retire a connection; add a domain, verify it with a DNS record, claim it for a connection, turn on domain enrollment |
-| Audit Log          | Read and filter the organization's audit events                                                   |
+| Screen    | What an admin does there                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Members   | Find people, invite people by email, rename them, block or unblock them, grant or revoke admin, detach a provider link, permanently delete a member who has lost access. One list holds everyone: first what waits for an admin, the identities that arrived with the email of an existing account (**Review pending**, approve or reject them) and the pending invitations (**Invited**), then the members, then dimmed the rejected reviews (approving one undoes the rejection) and the expired and revoked invitations. Search narrows all of them. An admin's detail says whether they can still sign in when the identity provider is down, with the email-code sign-in address to keep, and the list warns when no admin can |
+| Groups    | Create local groups, add and remove members; taking someone out of a group, here or on Members, asks first. Groups synced from your provider are listed too, marked with the connection they come from, and are read-only: change them in the provider. Groups don't grant admin                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Sign In   | One list of identity provider connections and domains. Add and edit SSO connections, add SCIM and issue or revoke its tokens, see a connection's provider groups, see rejected SCIM requests, retire a connection; add a domain, verify it with a DNS record, claim it for a connection, turn on domain enrollment                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Audit Log | Read and filter the organization's audit events                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 Every screen calls the admin API under `/v1/admin` on the
 [admin server](../self-hosting/configuration.md#admin-server), which is also the way to script any of

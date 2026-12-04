@@ -69,11 +69,13 @@ Both send paths converge on `getOrCreateOtpChallenge`
 still-valid row is never replaced, and the function returns the row it reads back rather than what it tried
 to write, so whichever path asked first, both hand out the same token.
 
-## Approval is a database write, not a feature
+## Approving an address
 
-No code approves an individual address, and there is no admin route, CLI command or script: approving
-means updating the row. The only automatic lever is `WAITLIST_AUTO_APPROVE_DOMAINS`, and
-`approveWaitlistEntry` ([backend/src/dal/waitlist.ts:25](../../../backend/src/dal/waitlist.ts)) has two
+An admin approves one address from the admin app (Members → Filters → Waitlist → Approve), through
+`POST /v1/admin/waitlist/:requestId/approve` ([backend/src/identity/admin/waitlist.ts](../../../backend/src/identity/admin/waitlist.ts)),
+which flips the row, audits it and emails a sign-in code in the admin's language. If the email fails the
+approval stands and the route answers `WAITLIST_APPROVAL_EMAIL_FAILED`. The only automatic lever is
+`WAITLIST_AUTO_APPROVE_DOMAINS`, and `approveWaitlistEntry` ([backend/src/dal/waitlist.ts:25](../../../backend/src/dal/waitlist.ts)) has two
 callers, both on that branch.
 
 The `waitlist` table ([backend/src/db/waitlist-schema.ts](../../../backend/src/db/waitlist-schema.ts)) is
@@ -193,18 +195,20 @@ exercises the real send path. When the configured cloud URL is localhost the OTP
 
 ## Where the code lives
 
-| File                                                                                  | Role                                                          |
-| ------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| [backend/src/waitlist/routes.ts](../../../backend/src/waitlist/routes.ts)             | `/v1/waitlist/join`, approval resolution, per-email cooldown  |
-| [backend/src/waitlist/utils.tsx](../../../backend/src/waitlist/utils.tsx)             | Auto-approve matching and the three waitlist email senders    |
-| [backend/src/auth/auth.ts](../../../backend/src/auth/auth.ts)                         | The second gate copy in `sendVerificationOTP`, both OTP hooks |
-| [backend/src/dal/otp-challenge.ts](../../../backend/src/dal/otp-challenge.ts)         | Challenge issue / validate / cleanup                          |
-| [backend/src/dal/waitlist.ts](../../../backend/src/dal/waitlist.ts)                   | Waitlist reads and the approve write                          |
-| [src/waitlist/](../../../src/waitlist)                                                | The `/waitlist` page, its state hook and language picker      |
-| [src/components/sign-in/](../../../src/components/sign-in)                            | The reusable form, its three steps and state hook             |
-| [src/components/magic-link-verify.tsx](../../../src/components/magic-link-verify.tsx) | `/auth/verify`                                                |
-| [src/lib/auth-mode.ts](../../../src/lib/auth-mode.ts)                                 | The build-time flags                                          |
-| [backend/src/waitlist/README.md](../../../backend/src/waitlist/README.md)             | Module-local endpoint and schema reference                    |
+| File                                                                                                    | Role                                                          |
+| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| [backend/src/waitlist/routes.ts](../../../backend/src/waitlist/routes.ts)                               | `/v1/waitlist/join`, approval resolution, per-email cooldown  |
+| [backend/src/waitlist/utils.tsx](../../../backend/src/waitlist/utils.tsx)                               | Auto-approve matching and the three waitlist email senders    |
+| [backend/src/auth/auth.ts](../../../backend/src/auth/auth.ts)                                           | The second gate copy in `sendVerificationOTP`, both OTP hooks |
+| [backend/src/dal/otp-challenge.ts](../../../backend/src/dal/otp-challenge.ts)                           | Challenge issue / validate / cleanup                          |
+| [backend/src/dal/waitlist.ts](../../../backend/src/dal/waitlist.ts)                                     | Waitlist reads and the approve write                          |
+| [backend/src/identity/admin/waitlist.ts](../../../backend/src/identity/admin/waitlist.ts)               | The admin list and approve of pending requests                |
+| [backend/src/identity/admin/waitlist-routes.ts](../../../backend/src/identity/admin/waitlist-routes.ts) | The two admin routes, admin-server only                       |
+| [src/waitlist/](../../../src/waitlist)                                                                  | The `/waitlist` page, its state hook and language picker      |
+| [src/components/sign-in/](../../../src/components/sign-in)                                              | The reusable form, its three steps and state hook             |
+| [src/components/magic-link-verify.tsx](../../../src/components/magic-link-verify.tsx)                   | `/auth/verify`                                                |
+| [src/lib/auth-mode.ts](../../../src/lib/auth-mode.ts)                                                   | The build-time flags                                          |
+| [backend/src/waitlist/README.md](../../../backend/src/waitlist/README.md)                               | Module-local endpoint and schema reference                    |
 
 Tests worth reading before changing any of this:
 

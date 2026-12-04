@@ -15,16 +15,16 @@ org `default`, every identity query takes its org from there, and the same id is
 All server-only, none synced through PowerSync ([identity-schema.ts](../../../backend/src/db/identity-schema.ts)).
 Each has `org_id`, and uniqueness is scoped to it.
 
-| Table                                                     | Holds                                                                                                                                        |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `organization`                                            | The org                                                                                                                                      |
-| `org_membership`                                          | One row per (org, user), plus a local block                                                                                                  |
-| `membership_source`                                       | One row per way in: `scim`, `sso`, `invitation`, `domain`, `waitlist`, `open`, `local`, `bootstrap`; each `active`, `suspended` or `removed` |
-| `member_role_grant`                                       | Role grants: a direct (`local`) grant or the bootstrap admin's, the only way to hold a role                                                  |
-| `identity_connection`                                     | One IdP integration: an SSO side, a SCIM side, or both, its match claim and its status                                                       |
-| `invitation`, `org_domain`, `link_review`                 | Native admission and the linking review queue                                                                                                |
-| `local_group`, `local_group_member`                       | Local groups and their members. A group grants no role                                                                                       |
-| `audit_event`                                             | The append-only audit log                                                                                                                    |
+| Table                                     | Holds                                                                                                                                        |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `organization`                            | The org                                                                                                                                      |
+| `org_membership`                          | One row per (org, user), plus a local block                                                                                                  |
+| `membership_source`                       | One row per way in: `scim`, `sso`, `invitation`, `domain`, `waitlist`, `open`, `local`, `bootstrap`; each `active`, `suspended` or `removed` |
+| `member_role_grant`                       | Role grants: a direct (`local`) grant or the bootstrap admin's, the only way to hold a role                                                  |
+| `identity_connection`                     | One IdP integration: an SSO side, a SCIM side, or both, its match claim and its status                                                       |
+| `invitation`, `org_domain`, `link_review` | Native admission and the linking review queue                                                                                                |
+| `local_group`, `local_group_member`       | Local groups and their members. A group grants no role                                                                                       |
+| `audit_event`                             | The append-only audit log                                                                                                                    |
 
 The SCIM plugin's own tables are in [scim-schema.ts](../../../backend/src/db/scim-schema.ts). The
 identity tables are also declared to Better Auth ([plugin-schema.ts](../../../backend/src/identity/plugin-schema.ts))
@@ -147,8 +147,9 @@ another IdP deprovisioning them, still wins, because the check runs after.
 At boot, after migrations, `ensureImplicitOrganization` ([organization.ts](../../../backend/src/identity/organization.ts))
 creates the org if missing and, in the same transaction, gives every non-anonymous user without one an active membership.
 The source records how they most likely got in: `sso`, `waitlist`, or `open` for accounts older than
-the waitlist. The insert is idempotent and runs on every boot, so users an older release created during a
-rolling deploy or rollback are admitted by the next boot.
+the waitlist. The insert is idempotent and runs on every boot. Later boots admit only users with a session,
+which an older release created during a rolling deploy or rollback; a sign-in this release refused leaves
+a user row but never a session, so a restart can't admit it.
 
 ## SSO connections
 
@@ -242,9 +243,11 @@ user.
 A `BOOTSTRAP_ADMIN_EMAILS` address gets the admin role at its first verified sign-in, by email code or
 SSO ([bootstrap-admin.ts](../../../backend/src/identity/bootstrap-admin.ts)), and skips the waitlist.
 An OIDC sign-in whose provider says `email_verified: false` is not a verified sign-in: the SSO
-`resolveUser` hook records the denial for the request, and the grant is skipped.
-The `bootstrap` membership source is the once-per-email marker. It goes away with the user on a
-permanent delete, so a still-listed email gets admin again at its next sign-in.
+`resolveUser` hook refuses it for a new identity (`SSO_EMAIL_UNVERIFIED`), and on a SCIM connection
+records the denial for the request, so the grant is skipped.
+The `bootstrap_admin_grant` row, keyed by organization and normalized email, is the once-per-email
+marker. It has no foreign key to `user`, so it survives a permanent delete (account deletion or an
+admin purge): a still-listed email that signs in again joins as a plain member, without admin.
 
 ## Admin API
 
@@ -276,19 +279,23 @@ screens do.
   blocked, so unblocking needs only a new sign-in. A PowerSync token already issued lasts at most
   `powersyncTokenExpirySeconds` (300 s). An admin can't block themselves.
 - **Roles.** Only roles the system knows can be granted (`assignableRoles`: `admin`).
-- **No last-admin refusal.** Blocking a member or revoking their admin grant can leave no admin who
-  can sign in without the IdP. The change succeeds, and its response carries
-  `warning: 'NO_LOCAL_ADMIN'`. Group changes never carry it, because groups grant no role. An admin
-  managed only through a SCIM-only connection still counts: email-code sign-in stays open to anyone
-  no IdP requires SSO of. `GET /v1/admin/break-glass` reports the same state as
-  `allAdminsIdpManaged`, with the admin counts. Only shared hosting would have to refuse it.
+- **Last admin.** Blocking a member or revoking their admin grant is refused with 409 `LAST_ADMIN`
+  (audited as denied) when they are the only admin with access. The check runs in the change's
+  transaction under an org advisory lock, so two admins can't demote each other at once.
+- **No local admin warning.** A change that leaves no admin who can sign in without the IdP still
+  succeeds, and its response carries `warning: 'NO_LOCAL_ADMIN'`. Group changes never carry it,
+  because groups grant no role. An admin managed only through a SCIM-only connection still counts:
+  email-code sign-in stays open to anyone no IdP requires SSO of. `GET /v1/admin/break-glass` reports
+  the same state as `allAdminsIdpManaged`, with the admin counts.
 - **Hard deletes.** Local groups, their members, role grants (a revoke, the bootstrap admin's grant
   included), org domains and a detached link's rows have no `deleted_at`; deleting one removes it,
   and its audit event keeps the history. A group's delete records its member count.
 - **Domain claims.** `claimOrgDomain` needs a verified domain and a live connection, and refuses a
   domain another connection holds, a concurrent claim included; unclaim it first. Claiming turns
   enrollment off, so unclaiming leaves the domain closed until an admin opens it. A claimed domain
-  can't be removed.
+  can't be removed. A claim is refused with 409 `SSO_MODE_REQUIRED` under `AUTH_MODE=consumer`, where
+  it would lock the domain's users out: that mode never signs anyone in through an IdP. Creating a
+  connection stays allowed.
 - **Detaching an IdP link.** `POST /v1/admin/members/:userId/connections/:connectionId/detach`
   (`detachMemberLink`) deletes the member's `scim` and `sso` sources on that connection, their
   `account` on its SSO side and the plugin's tombstone for them on its SCIM side, in one transaction
@@ -307,6 +314,10 @@ screens do.
   and `…/reject` wrap `approveLinkReview` and `rejectLinkReview`, which audit what they resolve. Their
   refusals (`LINK_REVIEW_SELF`, `LINK_REVIEW_RESOLVED`, `LINK_REVIEW_RECORD_EXISTS`) are recorded as
   denied attempts.
+- **Waitlist.** `GET /v1/admin/waitlist` pages the pending requests, newest first, leaving out an address
+  that already belongs to a member; `POST …/:requestId/approve` approves one, writes a
+  `waitlist.approved` event and emails the person a sign-in code in the admin's language. Approving an
+  approved request changes nothing and sends nothing; an unknown id is `WAITLIST_REQUEST_NOT_FOUND`.
 - **Lists** page by an opaque `cursor`, at most 100 rows a page (`limit`, default 50). Domains
   and connections are per-org configuration and come back whole.
 - **A connection's detail** (`GET /v1/admin/connections/:id`) adds its SSO settings (never the client secret or the certificate),
@@ -669,6 +680,11 @@ Where each path applies:
   Otherwise the sign-in is refused with `LINK_REVIEW_PENDING` and the review is written once the
   sign-in has rolled back. A matching email never links a user on its own, whether or not they
   verified it locally.
+- **A new SSO identity no user holds the email of** is refused when an OIDC provider says
+  `email_verified: false` (`SSO_EMAIL_UNVERIFIED`), or when another connection claims the email's
+  verified domain (`SSO_DOMAIN_CLAIMED_ELSEWHERE`). Otherwise Better Auth creates the user. Without
+  these refusals an IdP could seed the account of an address it does not speak for, and the real
+  owner's first sign-in would merge into it.
 
 **Profile.** Only one SCIM source manages a user's email and name. The first IdP to link a local user
 takes it over (`manage`); a user another SCIM source already manages is linked with `preserve`, so

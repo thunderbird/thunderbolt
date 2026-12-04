@@ -63,7 +63,7 @@ Thunderbolt stores accounts, sessions, and usage records in PostgreSQL. When syn
 | `MIGRATIONS_DIR`     | `drizzle`  | Location of the migration files, relative to the working directory.                                                                                                         |
 | `POSTGRES_ADMIN_URL` | unset      | Admin connection used at container start to create the database named in `DATABASE_URL` if it does not exist. For shared PostgreSQL instances hosting several environments. |
 
-Don't use the embedded `pglite` driver outside evaluation and testing. The sync service cannot replicate from it, and under this driver `DATABASE_URL` is a directory path rather than a connection string.
+Don't use the embedded `pglite` driver outside evaluation and testing. The sync service cannot replicate from it, and under this driver `DATABASE_URL` is a directory path rather than a connection string. The embedded database also lives inside a single process, so the separate admin server cannot open the same directory: the admin app needs PostgreSQL.
 
 > Leave a `postgresql://` value in place under `pglite` and the API falls back to an in-memory database with only a warning in the log, losing everything on restart.
 
@@ -89,7 +89,7 @@ Under `AUTH_MODE=consumer`, an address with no account gets a sign-in code only 
 
 Each entry must equal everything after the `@`, ignoring case, so `example.com` does not cover `mail.example.com`. The list is read once at startup, so restart the API after changing it.
 
-To let in one address outside those domains, set its row in the `waitlist` table to `status = 'approved'`. There is no screen or command for this.
+To let in one address outside those domains, an admin approves its request in the admin app under Members, Filters, Waitlist; the person is emailed a sign-in code. You can also set its row in the `waitlist` table to `status = 'approved'`.
 
 | Variable              | Default | What it does                                                                   |
 | --------------------- | ------- | ------------------------------------------------------------------------------ |
@@ -103,7 +103,7 @@ Open sign-up skips domains an identity provider claims: people there sign in thr
 | ------------------------ | ------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `BOOTSTRAP_ADMIN_EMAILS` | empty   | Comma-separated emails that get the admin role once, at their first verified sign-in by email code or SSO. They also skip the waitlist. |
 
-Each address is granted once. Removing the role later, or removing the email and restarting, does not bring it back; adding a new email grants that address at its next sign-in. If an admin permanently deletes a listed user, the email gets admin again the next time someone signs in with it, so remove an address from the list when its owner leaves. On SSO, the grant trusts the email your IdP sends, unless an OIDC provider says the address is unverified (`email_verified: false`), in which case that sign-in grants nothing.
+Each address is granted once. Removing the role later, deleting the account, or removing the email and restarting does not bring it back; adding a new email grants that address at its next sign-in. A listed address that signs in again after its account was deleted joins as a plain member, so remove it from the list when its owner leaves. On SSO, the grant trusts the email your IdP sends, unless an OIDC provider says the address is unverified (`email_verified: false`), in which case that sign-in grants nothing.
 
 On Kubernetes, set these through the chart's `backend.env.openSignupEnabled` and `backend.env.bootstrapAdminEmails`. On Docker Compose, put them in `.env`. The AWS stack doesn't pass them through.
 

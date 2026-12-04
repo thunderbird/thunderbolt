@@ -432,6 +432,7 @@ describe('createHostedAgentRoutes', () => {
     expect(fetchFn).toHaveBeenCalledTimes(1)
     expect(String(fetchFn.mock.calls[0][0])).toBe('https://anthropic.test/v1/messages')
     expect(new Headers(fetchFn.mock.calls[0][1]?.headers).has('x-prompt-cache-isolation-key')).toBe(false)
+    expect(JSON.parse(String(fetchFn.mock.calls[0][1]?.body)).cache_control).toEqual({ type: 'ephemeral' })
     expect(logger.info).toHaveBeenCalledWith(
       expect.objectContaining({ event: 'inference_upstream_attempt', source: 'agent', status: 400 }),
       'Inference upstream attempt',
@@ -462,6 +463,7 @@ describe('createHostedAgentRoutes', () => {
         stream_options: { include_usage: true },
       }),
     )
+    expect(JSON.parse(String(init?.body))).not.toHaveProperty('cache_control')
     expect(logger.info).toHaveBeenCalledWith(
       expect.objectContaining({ event: 'inference_upstream_attempt', provider: 'fireworks', source: 'agent' }),
       'Inference upstream attempt',

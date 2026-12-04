@@ -12,6 +12,25 @@ import {
   type TestAppHandle,
 } from '@/test-utils/e2e'
 
+/** POST `url` to /v1/preview as the handle's signed-in user. */
+const postPreview = (handle: TestAppHandle, url: string) =>
+  handle.app.handle(
+    new Request(`http://localhost/v1/preview`, {
+      method: 'POST',
+      headers: { ...authHeaders(handle.bearerToken), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    }),
+  )
+
+/** A fetch that never answers and rejects with the abort reason once the caller's signal fires. */
+const hangingFetch: typeof fetch = Object.assign(
+  (_input: RequestInfo | URL, init?: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+    }),
+  { preconnect: () => {} },
+)
+
 const buildHtml = (body: string) => `<!doctype html><html><head>${body}</head><body></body></html>`
 
 describe('GET /v1/preview — e2e', () => {
@@ -237,6 +256,57 @@ describe('GET /v1/preview — e2e', () => {
     // Blocked safe-fetch surfaces as an unavailable page, never cached.
     expect(res.status).toBe(502)
     expect(res.headers.get('cache-control')).not.toBe('private, max-age=600')
+    expect(await res.json()).toEqual({ error: 'Preview unavailable', code: 'PREVIEW_UNAVAILABLE' })
+  })
+
+  // Only a failure that says something about the URL carries the code, which the app remembers for 12 hours.
+  // One that may be ours or brief answers without it, so the next view asks again.
+  describe('failures the app should retry', () => {
+    it('answers 504 without the unavailable code when our deadline passes', async () => {
+      handle = await createTestApp({ fetchFn: hangingFetch, previewFetchTimeoutMs: 20 })
+
+      const res = await postPreview(handle, 'https://preview.test/slow')
+
+      expect(res.status).toBe(504)
+      expect(res.headers.get('cache-control')).not.toBe('private, max-age=600')
+      expect(await res.json()).toEqual({ error: 'Preview timed out' })
+    })
+
+    it('answers 502 without the unavailable code when the connection fails', async () => {
+      const failingFetch: typeof fetch = Object.assign(
+        async () => {
+          throw new TypeError('fetch failed')
+        },
+        { preconnect: () => {} },
+      )
+      handle = await createTestApp({ fetchFn: failingFetch })
+
+      const res = await postPreview(handle, 'https://preview.test/reset')
+
+      expect(res.status).toBe(502)
+      expect(await res.json()).toEqual({ error: 'Preview fetch failed' })
+    })
+
+    it('answers 502 without the unavailable code when DNS finds no address', async () => {
+      handle = await createTestApp({ dnsLookup: async () => [] })
+
+      const res = await postPreview(handle, 'https://preview.test/unresolved')
+
+      expect(res.status).toBe(502)
+      expect(await res.json()).toEqual({ error: 'Preview fetch failed' })
+    })
+  })
+
+  it('answers 502 with the unavailable code for a redirect loop', async () => {
+    const upstream = createTestUpstream(
+      'preview.test',
+      () => new Response(null, { status: 302, headers: { location: 'https://preview.test/loop' } }),
+    )
+    handle = await createTestApp({ fetchFn: createUpstreamRouter({ 'preview.test': upstream }) })
+
+    const res = await postPreview(handle, 'https://preview.test/loop')
+
+    expect(res.status).toBe(502)
     expect(await res.json()).toEqual({ error: 'Preview unavailable', code: 'PREVIEW_UNAVAILABLE' })
   })
 })

@@ -6,7 +6,13 @@ import type { Auth } from '@/auth/elysia-plugin'
 import { createAuthMacro } from '@/auth/elysia-plugin'
 import { safeErrorHandler } from '@/middleware/error-handling'
 import { acceptLanguageFor } from '@shared/i18n/accept-language'
-import { createSafeFetch, validateSafeUrl, type DnsLookup } from '@/utils/url-validation'
+import {
+  BlockedUrlError,
+  createSafeFetch,
+  TooManyRedirectsError,
+  validateSafeUrl,
+  type DnsLookup,
+} from '@/utils/url-validation'
 import { extractLinkPreviewMetadata, previewUnavailableCode } from '@shared/link-preview-metadata'
 import { Elysia, t, type AnyElysia } from 'elysia'
 
@@ -18,20 +24,29 @@ export type PreviewDto = {
 }
 
 const maxHtmlBytes = 2 * 1024 * 1024
-const fetchTimeoutMs = 10_000
+const defaultFetchTimeoutMs = 10_000
 const userAgent =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 
 type PreviewUnavailable = { error: string; code: typeof previewUnavailableCode }
 
 /**
- * The page could not be read. A 502 rather than an empty preview, so the app does not save a
- * publisher's brief outage as the page's preview for good. Never cached here.
+ * The publisher could not supply the page. A 502 rather than an empty preview, so the app does not save a
+ * publisher's brief outage as the page's preview for good. Never cached here. The code tells the app it may
+ * remember the failure for a while, so only failures that say something about the URL itself answer with it.
  */
 const previewUnavailable = (set: { status?: number | string }): PreviewUnavailable => {
   set.status = 502
   return { error: 'Preview unavailable', code: previewUnavailableCode }
 }
+
+/**
+ * Whether a thrown fetch error says something lasting about the URL: a blocked address or a redirect loop
+ * answers the same way on the next try. Anything else (our own timeout, a DNS failure, a reset connection)
+ * may be ours or brief, so the app retries it on the next view.
+ */
+const isPublisherFailure = (error: unknown): boolean =>
+  error instanceof BlockedUrlError || error instanceof TooManyRedirectsError
 
 /** Read up to `maxBytes` from a body stream, returning null if the cap is exceeded.
  *  Avoids buffering an entire response when Content-Length is missing or lying. */
@@ -69,10 +84,12 @@ export type CreatePreviewRoutesOptions = {
   fetchFn?: typeof fetch
   rateLimit?: AnyElysia
   dnsLookup?: DnsLookup
+  /** How long the page fetch and body read may take. Tests pass a short one. Default 10s. */
+  fetchTimeoutMs?: number
 }
 
 export const createPreviewRoutes = (options: CreatePreviewRoutesOptions) => {
-  const { auth, rateLimit, dnsLookup } = options
+  const { auth, rateLimit, dnsLookup, fetchTimeoutMs = defaultFetchTimeoutMs } = options
   const fetchFn = options.fetchFn ?? globalThis.fetch
   const safeFetch = createSafeFetch(fetchFn, dnsLookup)
 
@@ -132,8 +149,16 @@ export const createPreviewRoutes = (options: CreatePreviewRoutesOptions) => {
             // aren't sticky for 10 minutes.
             set.headers['Cache-Control'] = 'private, max-age=600'
             return extractLinkPreviewMetadata(html, targetUrl)
-          } catch {
-            return previewUnavailable(set)
+          } catch (error) {
+            if (isPublisherFailure(error)) {
+              return previewUnavailable(set)
+            }
+            if (controller.signal.aborted) {
+              set.status = 504
+              return { error: 'Preview timed out' }
+            }
+            set.status = 502
+            return { error: 'Preview fetch failed' }
           } finally {
             clearTimeout(timeoutId)
           }

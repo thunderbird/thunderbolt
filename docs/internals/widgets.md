@@ -675,10 +675,12 @@ With Use Cloud Proxy off on desktop and mobile, the card calls `POST /v1/preview
 `src/integrations/thunderbolt-pro/api.ts`, with the client from `useHttpClient()`), as the content tool
 does. `backend/src/api/preview.ts` validates the target with `validateSafeUrl`, fetches through
 `createSafeFetch` (DNS-checked, blocking SSRF against internal addresses), and extracts the metadata. It is
-a **POST**, not a GET, so target URLs never appear in access logs. When the page cannot be read (an upstream
-error, a timeout, a blocked address, a body over the size limit) it answers **502** with
+a **POST**, not a GET, so target URLs never appear in access logs. When the publisher cannot supply the page
+(an error status, a blocked address, a redirect loop, a body over the size limit) it answers **502** with
 `{ error, code: 'PREVIEW_UNAVAILABLE' }` rather than an empty preview, so the message cache never saves a
-brief outage as the page's preview.
+brief outage as the page's preview, and the app remembers the failure. A failure that may be ours or brief
+answers without the code, so the app asks again on the next view: **504** when our 10-second deadline
+passes, **502** for a DNS failure, a reset connection or anything unexpected.
 
 Never use bare `fetch` or `ky` from a widget (see the `HttpClient` rule in `CLAUDE.md`).
 

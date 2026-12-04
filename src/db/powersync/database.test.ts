@@ -19,6 +19,13 @@ import type { CommonPowerSyncDatabase, QueryResult } from '@powersync/common'
 const { getPowerSyncDatabaseConfig, getPowerSyncOptions, shouldUseOpfs, waitForOwnDeviceRow } =
   await import('./database')
 
+/** A complete keyring: an AK and one wrapped DEK, so `needsSyncSetupWizard` is false. */
+const provisionKeyring = async () => {
+  const ak = await generateAK()
+  await storeAK(ak, { keyVersion: null, primaryKeyId: '0' })
+  await storeDEK('0', await wrapDEK(await generateDEK(true), ak, '0'))
+}
+
 describe('getPowerSyncDatabaseConfig', () => {
   it('returns default for web + Chrome', () => {
     expect(getPowerSyncDatabaseConfig('web', 'chrome')).toBe('default')
@@ -257,11 +264,22 @@ describe('PowerSync connection ownership', () => {
     return { database, connecting, disconnecting, powerSync, events }
   }
 
+  /** Resolves once native connect has started; the keyring check ahead of it reads IndexedDB, so it is not one tick away. */
+  const nativeConnectStarted = async (powerSync: { connect: { mock: { calls: unknown[] } } }) => {
+    while (powerSync.connect.mock.calls.length === 0) {
+      await Bun.sleep(0)
+    }
+  }
+
   let originalSettings: ReturnType<typeof useLocalSettingsStore.getState>
-  beforeEach(() => {
+  beforeEach(async () => {
     originalSettings = useLocalSettingsStore.getState()
+    await provisionKeyring()
   })
-  afterEach(() => useLocalSettingsStore.setState(originalSettings))
+  afterEach(async () => {
+    useLocalSettingsStore.setState(originalSettings)
+    await clearAllKeys()
+  })
 
   it('keeps standalone storage offline even with a stale enabled preference', async () => {
     const { database, powerSync } = makeDatabase()
@@ -276,7 +294,7 @@ describe('PowerSync connection ownership', () => {
     const { database, connecting, powerSync } = makeDatabase()
     const first = database.connectToSync()
     const second = database.connectToSync()
-    await Promise.resolve()
+    await nativeConnectStarted(powerSync)
     expect(powerSync.connect).toHaveBeenCalledTimes(1)
     connecting.resolve()
     await Promise.all([first, second])
@@ -302,9 +320,9 @@ describe('PowerSync connection ownership', () => {
   })
 
   it('drains startup before closing and cannot reconnect the disposed database', async () => {
-    const { database, connecting, events } = makeDatabase()
+    const { database, connecting, events, powerSync } = makeDatabase()
     const opening = database.connectToSync()
-    await Promise.resolve()
+    await nativeConnectStarted(powerSync)
     const closing = database.close()
     expect(events).toEqual(['connect'])
     connecting.resolve()
@@ -364,13 +382,6 @@ describe('credential binding before sync', () => {
     useLocalSettingsStore.getState().setLocalSetting('syncEnabled', false)
   })
 
-  /** A complete keyring: an AK and one wrapped DEK, so `needsSyncSetupWizard` is false. */
-  const provisionKeyring = async () => {
-    const ak = await generateAK()
-    await storeAK(ak, { keyVersion: null, primaryKeyId: '0' })
-    await storeDEK('0', await wrapDEK(await generateDEK(true), ak, '0'))
-  }
-
   it('binds a key saved by an older version before sync can move its model', async () => {
     const db = getDb()
     await db.insert(modelsTable).values({
@@ -399,7 +410,7 @@ describe('credential binding before sync', () => {
     expect(boundAtConnect).toEqual(['https://llm.example.com/v1'])
   })
 
-  it('never opens the stream on a device with no keyring, and turns sync off (THU-981)', async () => {
+  it('never opens the stream on a device with no keyring, and keeps the sync preference (THU-981)', async () => {
     await clearAllKeys()
     const powerSync = { registerListener: () => () => {}, connect: mock(async () => {}) }
     const database = new PowerSyncDatabaseImpl()
@@ -409,6 +420,7 @@ describe('credential binding before sync', () => {
     await database.connectAfterBindingCredentials()
 
     expect(powerSync.connect).not.toHaveBeenCalled()
-    expect(useLocalSettingsStore.getState().syncEnabled).toBe(false)
+    // Kept on so the re-enrollment prompt can still offer recovery.
+    expect(useLocalSettingsStore.getState().syncEnabled).toBe(true)
   })
 })

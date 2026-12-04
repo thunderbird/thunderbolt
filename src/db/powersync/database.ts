@@ -10,7 +10,7 @@ import { SyncStreamConnectionMethod, WASQLiteVFS } from '@powersync/web'
 import type { PowerSyncDatabase, WebPowerSyncDatabaseOptions } from '@powersync/web'
 import { wrapPowerSyncWithDrizzle } from '@powersync/drizzle-driver'
 import type { DatabaseInterface, AnyDrizzleDatabase, InitialSyncOutcome } from '../database-interface'
-import { isSyncEnabled, setSyncEnabled } from './sync-state'
+import { isSyncEnabled } from './sync-state'
 import { needsSyncSetupWizard } from '@/db/encryption'
 import { bindCredentialDestinations } from '@/dal/credential-destinations'
 import { getDeviceId } from '@/lib/auth-token'
@@ -285,17 +285,9 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
     } catch (error) {
       console.error('[PowerSync] Failed to bind credential destinations:', error)
     }
-    if (!isSyncEnabled()) {
-      return
+    if (isSyncEnabled()) {
+      await this.connectToSync()
     }
-    // A device with no keyring must not open the stream: PowerSync uploads the queued
-    // writes on connect, before any UI-side check could turn sync off (THU-981). Turn
-    // the preference off here, as the toggle's migration check would, and stay offline.
-    if (await needsSyncSetupWizard()) {
-      await setSyncEnabled(false)
-      return
-    }
-    await this.connectToSync()
   }
 
   /**
@@ -347,6 +339,14 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
 
     if (isAppVersionUnsupported()) {
       console.info('[PowerSync] Skipping connect — app version rejected by backend')
+      return
+    }
+
+    // A device with no keyring must not open the stream: PowerSync uploads the queued writes
+    // on connect, before the toggle's migration check could turn sync off (THU-981). The saved
+    // sync preference is left alone so the re-enrollment prompt can still offer recovery.
+    if (await needsSyncSetupWizard()) {
+      console.info('[PowerSync] Skipping connect — no keyring on this device')
       return
     }
 

@@ -20,7 +20,15 @@
  * UI affordance or a model turn, and a guest that stops replying is a case to
  * assume rather than hope against — a page can throw before it registers a
  * handler, and model-written HTML frequently does.
+ *
+ * **Superseded by `surface-connection.ts`.** The Embedded Surface Protocol's
+ * connection owns correlation for new code, with richer outcomes (`timeout`,
+ * `closed`, `error`, `invalid`) than the bare `null` here. This module stays
+ * only until the Mini App and artifact bridges migrate (THU-1436, THU-1437),
+ * then goes.
  */
+
+import { espDeadlinesMs } from '@shared/embedded-surface-protocol'
 
 export type PendingRequests = {
   /**
@@ -61,9 +69,10 @@ type PendingEntry = { resolve: (result: unknown) => void }
  * late answer is worth nothing once the cursor has moved on, and a slow one
  * would queue behind the next. Shared by both surfaces because they run the
  * same gesture — it lived twice, verbatim comment and all, which is exactly the
- * drift this module exists to prevent.
+ * drift this module exists to prevent. The value itself is ESP's, so the
+ * protocol and the bridges it replaces can't disagree on it.
  */
-export const elementAtTimeoutMs = 600
+export const elementAtTimeoutMs = espDeadlinesMs.elementAt
 
 export const createPendingRequests = (): PendingRequests => {
   const waiting = new Map<number, PendingEntry>()

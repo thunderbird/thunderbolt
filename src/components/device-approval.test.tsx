@@ -5,7 +5,7 @@
 import 'fake-indexeddb/auto'
 import { clearAllKeys, markAKUnverified } from '@/crypto'
 import { SignInModalProvider } from '@/contexts'
-import { showSignInModalEvent } from '@/hooks/use-credential-events'
+import { showSignInModalEvent, signInSuccessEvent } from '@/hooks/use-credential-events'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { createMockAuthClient } from '@/test-utils/auth-client'
 import { createTestProvider } from '@/test-utils/test-provider'
@@ -45,7 +45,10 @@ const approveSucceeds = {
   '/device/approve': () => ({ data: { success: true }, error: null }),
 } satisfies Handlers
 
-/** Answers each call with the next scripted result, and fails loudly on a call nobody scripted. */
+/**
+ * Answers each call with the next scripted result. An unscripted call throws inside the mocked
+ * fetch, which the page shows as an "unavailable" failure rather than failing the test.
+ */
 const scripted =
   <T,>(results: T[], name: string) =>
   (): T => {
@@ -338,10 +341,11 @@ describe('DeviceApproval', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
       await flush()
+      // Done clears it too, so check before it that the approval alone did.
+      expect(localStorage.getItem('device_approval_return')).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: 'Done' }))
 
       expect(getLastLocation()).toBe('/')
-      expect(takeDeviceApprovalReturn()).toBeNull()
     })
 
     it('keeps a return stash that another tab saved for a different code', async () => {
@@ -368,6 +372,19 @@ describe('DeviceApproval', () => {
       act(() => {
         window.dispatchEvent(new CustomEvent(showSignInModalEvent))
         window.dispatchEvent(new Event('focus'))
+      })
+
+      expect(takeDeviceApprovalReturn()).toBeNull()
+    })
+
+    // The session can arrive while the modal is still open, so the mount-time clear skips it.
+    it('drops the return stash once sign-in succeeds in this tab', async () => {
+      renderPage({ code: 'ABCD1234', handlers: pendingVerify })
+      await flush()
+      saveDeviceApprovalReturn('/device?user_code=ABCD1234')
+
+      act(() => {
+        window.dispatchEvent(new CustomEvent(signInSuccessEvent))
       })
 
       expect(takeDeviceApprovalReturn()).toBeNull()

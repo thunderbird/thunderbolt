@@ -16,6 +16,7 @@ import { Label } from '@/components/ui/label'
 import { useAuth, useSignInModal, type AuthClient } from '@/contexts'
 import { useAsyncAttempt } from '@/hooks/use-async-attempt'
 import { useDeviceKeyTrust } from '@/hooks/use-e2ee-ready'
+import { signInSuccessEvent } from '@/hooks/use-credential-events'
 import { clearDeviceApprovalReturn, saveDeviceApprovalReturn } from '@/lib/device-approval-return'
 import {
   approveDeviceCode,
@@ -180,7 +181,7 @@ const useDeviceApproval = (
     // Also used after a rate-limited approve or deny: claiming again brings back the prompt, and the user repeats the action.
     claimAgain: () => void verify(state.userCode),
     // Drops the code from the URL and the stash too, so a reload or HomeShell can't claim the discarded code again.
-    reset: () => {
+    enterDifferentCode: () => {
       clearDeviceApprovalReturn(state.userCode)
       onUrlCodeChange('')
     },
@@ -222,7 +223,7 @@ const DeviceApprovalContent = ({ initialCode, ...pageHandlers }: DeviceApprovalC
   const authClient = useAuth()
   const navigate = useNavigate()
   const { isSignInModalOpen } = useSignInModal()
-  const { state, setCode, submitCode, approve, deny, claimAgain, reset } = useDeviceApproval(
+  const { state, setCode, submitCode, approve, deny, claimAgain, enterDifferentCode } = useDeviceApproval(
     authClient,
     initialCode,
     pageHandlers,
@@ -415,7 +416,7 @@ const DeviceApprovalContent = ({ initialCode, ...pageHandlers }: DeviceApprovalC
                 <Trans>Try again</Trans>
               </Button>
             ) : (
-              <Button variant="outline" className="w-full" onClick={reset}>
+              <Button variant="outline" className="w-full" onClick={enterDifferentCode}>
                 <Trans>Enter a different code</Trans>
               </Button>
             )}
@@ -477,6 +478,17 @@ export const DeviceApproval = () => {
     window.addEventListener('focus', save)
     return () => window.removeEventListener('focus', save)
   }, [isSignInModalOpen, returnUrl, code])
+
+  // Continue on the sign-in modal's welcome step finished sign-in here, so the stash saved for it
+  // is no longer needed. The session can arrive while the modal is open, which the content's
+  // mount-time clear skips. A dismissal clears nothing: it can come before a sign-in that finishes
+  // elsewhere (a magic link opened later, the waitlist redirect), which still needs the stash.
+  // Legitimate effect: it listens for a window event.
+  useEffect(() => {
+    const clear = () => clearDeviceApprovalReturn(code)
+    window.addEventListener(signInSuccessEvent, clear)
+    return () => window.removeEventListener(signInSuccessEvent, clear)
+  }, [code])
 
   if (isPending) {
     return (

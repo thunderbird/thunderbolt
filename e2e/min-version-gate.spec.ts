@@ -171,6 +171,8 @@ test.describe('minimum app-version gate', () => {
         syncRequests.push(new URL(url).pathname)
       }
     })
+    const consoleLines: string[] = []
+    page.on('console', (message) => consoleLines.push(message.text()))
 
     // A returning user: sync already on and the enforced minimum already persisted
     // from a previous session's `/config`. This is the case that produced plaintext
@@ -194,11 +196,16 @@ test.describe('minimum app-version gate', () => {
     await page.goto(gateFrontendUrl)
     await expect(page.getByRole('heading', { name: 'Update required' })).toBeVisible({ timeout: 30_000 })
 
-    // Give the fire-and-forget connect from `initialize()` room to have happened.
-    await page.waitForTimeout(3_000)
-
-    // The persisted minimum is enough for `isAppVersionUnsupported()` to refuse the
-    // connect outright, so the stale client never even asks for a sync token.
+    // An empty `syncRequests` alone proves nothing about the version gate: this device has no
+    // session and no keyring, and either of those also keeps it from asking for a sync token
+    // (THU-981). The skip line is logged only by the version check in `connectToSyncNow`, which
+    // runs before both, so it is what proves the persisted minimum refused the connect.
+    await expect
+      .poll(() => consoleLines.some((line) => line.includes('Skipping connect — app version rejected by backend')), {
+        message: 'the version gate never refused the boot-time connect',
+        timeout: 15_000,
+      })
+      .toBe(true)
     expect(syncRequests).toEqual([])
 
     expect(errors).toHaveLength(0)
@@ -272,20 +279,24 @@ test.describe('minimum app-version gate', () => {
     // Ungated backend: no config-driven gate, so the blocker can ONLY come from a
     // live 426 event (the transient `forceUpgrade` flag), never from re-deriving
     // config on load. Inject the backend's 426 envelope on the http-client
-    // discovery call (fires reliably on login), and a 401 on the sync-token call to
-    // pop the sign-in modal — the upgrade blocker must supersede it.
+    // discovery call (fires reliably on login).
     await page.route(`${ungatedBackend}/v1/agents`, (route) => fulfillWithCors(route, 426, upgradeEnvelope))
-    await page.route(`${ungatedBackend}/v1/powersync/token`, (route) =>
-      fulfillWithCors(route, 401, { success: false, error: 'Unauthorized' }),
-    )
 
     // Session is established via the untouched auth routes; the 426 then flips the
     // running app to the blocker. No reload is issued.
     await page.goto('/')
     await expect(page.getByRole('heading', { name: 'Update required' })).toBeVisible({ timeout: 30_000 })
 
+    // Ask for re-authentication the way a 401 does. It is raised directly because no 401 here
+    // can raise it: this app signs in with SSO cookies, so the HttpClient reports a 401 only
+    // for bearer-token requests, and the connector's token request needs sync on and a
+    // keyring (THU-981). The control test below proves this event opens the modal.
+    await page.evaluate(() =>
+      window.dispatchEvent(new CustomEvent('powersync_credentials_invalid', { detail: { reason: 'session_expired' } })),
+    )
+
     // Upgrade wins: the blocker replaces the whole app, so the composer is gone and
-    // the sign-in modal the 401 tried to open is not shown.
+    // the sign-in modal the event tried to open is not shown.
     await expect(page.locator('textarea')).toHaveCount(0)
     await expect(page.getByText('Sign In', { exact: true })).not.toBeVisible()
 
@@ -298,6 +309,19 @@ test.describe('minimum app-version gate', () => {
     expect(persisted?.state?.config?.minAppVersion).toBeUndefined()
 
     expect(errors).toHaveLength(0)
+  })
+
+  test('control: without the blocker, a session-expired signal opens the sign-in modal', async ({ page }) => {
+    // Pins that the event and the selector the 426 test relies on actually open and find the
+    // modal, so that test's "not visible" cannot pass for an unrelated reason.
+    await page.goto('/')
+    await expect(page.locator('textarea')).toBeVisible({ timeout: 30_000 })
+
+    await page.evaluate(() =>
+      window.dispatchEvent(new CustomEvent('powersync_credentials_invalid', { detail: { reason: 'session_expired' } })),
+    )
+
+    await expect(page.getByText('Sign In', { exact: true })).toBeVisible()
   })
 
   test('requests to our backend carry X-App-Version while proxied upstream calls do not', async ({ page }) => {

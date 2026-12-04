@@ -12,6 +12,7 @@ import { getDb } from '@/db/database'
 import { modelsSecretsTable, modelsTable } from '@/db/tables'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { PowerSyncDatabaseImpl } from './database'
+import { handleAppVersionUnsupported, resetAppVersionBlockedForTesting } from '@/lib/app-version-unsupported'
 import { clearAllKeys, generateAK, generateDEK, storeAK, storeDEK, wrapDEK } from '@/crypto'
 import { WASQLiteVFS } from '@powersync/web'
 import type { CommonPowerSyncDatabase, QueryResult } from '@powersync/common'
@@ -422,5 +423,24 @@ describe('credential binding before sync', () => {
     expect(powerSync.connect).not.toHaveBeenCalled()
     // Kept on so the re-enrollment prompt can still offer recovery.
     expect(useLocalSettingsStore.getState().syncEnabled).toBe(true)
+  })
+
+  // The keyring check refuses a keyless device as well, so only a full keyring proves the
+  // version gate refuses on its own. The e2e gate spec cannot tell the two checks apart.
+  it('refuses to connect a version-blocked build even when the device holds its keyring', async () => {
+    const powerSync = { registerListener: () => () => {}, connect: mock(async () => {}) }
+    const database = new PowerSyncDatabaseImpl()
+    Object.assign(database, { powerSync, _db: getDb() })
+    await provisionKeyring()
+    useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
+    handleAppVersionUnsupported(426)
+
+    try {
+      await database.connectAfterBindingCredentials()
+    } finally {
+      resetAppVersionBlockedForTesting()
+    }
+
+    expect(powerSync.connect).not.toHaveBeenCalled()
   })
 })

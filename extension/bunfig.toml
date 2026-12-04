@@ -1,0 +1,8 @@
+# Mirror the repo root's supply-chain quarantine: hold every new dependency
+# version for 7 days before it's installable. Bun reads bunfig.toml from the
+# current working directory, so installs from extension/ use this file.
+[install]
+minimumReleaseAge = 604800 # 7 days in seconds
+
+[test]
+preload = ["./src/test-setup.ts"]

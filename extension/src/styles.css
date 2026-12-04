@@ -1,0 +1,110 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+@import 'tailwindcss';
+@import '@fontsource-variable/mozilla-headline';
+@plugin '@tailwindcss/typography';
+
+/* A subset of the app's design tokens (src/index.css), copied rather than imported:
+   the app stylesheet carries layout and platform rules the side panel has no use for.
+   Keep the values in step with the app when its palette changes. */
+@theme {
+  --font-heading: 'Mozilla Headline Variable', ui-sans-serif, system-ui, sans-serif;
+
+  --color-white: #faf8f5;
+  --color-black: #1c1e20;
+
+  --color-background: #f5f2ee;
+  --color-foreground: #262120;
+  --color-primary: #393530;
+  --color-primary-foreground: #faf8f5;
+  --color-secondary: #f0ede6;
+  --color-muted: #f0ede6;
+  --color-muted-foreground: #7f7870;
+  --color-accent: #eeebe6;
+  --color-brand: #c12d6c;
+  /* Darker than the app's #ff5f5f: here it colours error text, which needs AA on the light background. */
+  --color-destructive: #d83b3b;
+  --color-border: #e5dfd5;
+  --color-border-strong: #bfb4a3;
+  --color-input: #e5dfd5;
+  --color-ring: #393530;
+  --color-sidebar: #fefdfb;
+
+  --shadow-glow: 0 0 32px rgb(38 33 32 / 0.06);
+}
+
+/* The panel follows the browser's colour scheme; the app's own `.dark` class has no
+   equivalent here. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-background: #1b1e1f;
+    --color-foreground: #f2f1ee;
+    --color-primary: #f6f3ed;
+    --color-primary-foreground: #252220;
+    --color-secondary: #313334;
+    --color-muted: #313334;
+    --color-muted-foreground: #a19a91;
+    --color-accent: #383a39;
+    --color-destructive: #ff5f5f;
+    --color-border: #434546;
+    --color-border-strong: #8a8a88;
+    --color-input: rgb(255 255 255 / 7%);
+    --color-ring: #8a8a88;
+    --color-sidebar: #282a2b;
+  }
+}
+
+:root {
+  color-scheme: light dark;
+  /* Between rounded-lg and rounded-xl, for the compact composer controls (as in the app). */
+  --radius-control: calc((var(--radius-lg) + var(--radius-xl)) / 2);
+  /* The side panel and sidebar fill the browser's height. */
+  --panel-height: 100vh;
+}
+
+/* Safari's popover takes its size from the page, so the page has to set one. */
+:root.popover {
+  --panel-height: 600px;
+  width: 400px;
+}
+
+body {
+  margin: 0;
+  font-size: 0.875rem;
+  background-color: var(--color-background);
+  color: var(--color-foreground);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Same layering as the app's composer: the sidebar tint over the page background. */
+.composer-surface {
+  background-color: var(--color-background);
+  background-image: linear-gradient(var(--color-sidebar), var(--color-sidebar));
+}
+
+/* Markdown replies use the app's palette rather than the typography plugin's greys. */
+.prose {
+  --tw-prose-body: var(--color-foreground);
+  --tw-prose-headings: var(--color-foreground);
+  --tw-prose-bold: var(--color-foreground);
+  --tw-prose-links: var(--color-foreground);
+  --tw-prose-code: var(--color-foreground);
+  --tw-prose-quotes: var(--color-muted-foreground);
+  --tw-prose-bullets: var(--color-muted-foreground);
+  --tw-prose-counters: var(--color-muted-foreground);
+  --tw-prose-hr: var(--color-border);
+  --tw-prose-th-borders: var(--color-border);
+  --tw-prose-td-borders: var(--color-border);
+  --tw-prose-pre-bg: var(--color-muted);
+  --tw-prose-pre-code: var(--color-foreground);
+  --tw-prose-invert-body: var(--color-foreground);
+  --tw-prose-invert-headings: var(--color-foreground);
+  --tw-prose-invert-bold: var(--color-foreground);
+  --tw-prose-invert-links: var(--color-foreground);
+  --tw-prose-invert-code: var(--color-foreground);
+  --tw-prose-invert-pre-bg: var(--color-muted);
+  --tw-prose-invert-pre-code: var(--color-foreground);
+  --tw-prose-invert-hr: var(--color-border);
+}

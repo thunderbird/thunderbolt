@@ -1,0 +1,39 @@
+{
+  "name": "thunderbolt-extension",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite build --watch",
+    "dev:firefox": "vite build --watch --mode firefox",
+    "build": "vite build && vite build --mode firefox && vite build --mode safari",
+    "build:chrome": "vite build",
+    "build:firefox": "vite build --mode firefox",
+    "build:safari": "vite build --mode safari",
+    "safari:project": "xcrun safari-web-extension-converter dist-safari --project-location safari --app-name 'Thunderbolt Quick Ask' --bundle-identifier io.thunderbolt.Thunderbolt-Quick-Ask --macos-only --no-open --no-prompt --force",
+    "safari:app": "bun run build:safari && xcodebuild -quiet -project 'safari/Thunderbolt Quick Ask/Thunderbolt Quick Ask.xcodeproj' -scheme 'Thunderbolt Quick Ask' -configuration Debug -derivedDataPath safari/build CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test src --timeout 5000"
+  },
+  "dependencies": {
+    "@ai-sdk/openai-compatible": "^2.0.12",
+    "@fontsource-variable/mozilla-headline": "^5.2.2",
+    "ai": "^6.0.37",
+    "lucide-react": "^1.8.0",
+    "react": "^19.2.1",
+    "react-dom": "^19.2.1",
+    "react-markdown": "^10.1.0",
+    "tinfoil": "2.0.0-rc.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/typography": "^0.5.16",
+    "@tailwindcss/vite": "^4.2.4",
+    "@types/bun": "^1.4.5",
+    "@types/chrome": "0.3.8",
+    "@types/react": "^19.1.10",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.0.2",
+    "tailwindcss": "^4.2.4",
+    "typescript": "^6.0.3",
+    "vite": "^8.0.13"
+  }
+}

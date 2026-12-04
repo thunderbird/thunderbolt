@@ -1,0 +1,9 @@
+{
+  "extends": "../shared/tsconfig.base.json",
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["chrome", "vite/client", "bun"]
+  },
+  "include": ["src", "vite.config.ts"]
+}

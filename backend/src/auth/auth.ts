@@ -38,7 +38,14 @@ import {
   sendWaitlistNotReadyEmail as defaultSendWaitlistNotReadyEmail,
 } from '@/waitlist/utils'
 import { createCaptchaProvider } from './captcha'
-import { anonymousSignInPath, authBasePath, configuredSsoProviderId, deviceTokenPath, getSessionPath } from './paths'
+import {
+  anonymousSignInPath,
+  authBasePath,
+  configuredSsoProviderId,
+  devicePath,
+  deviceTokenPath,
+  getSessionPath,
+} from './paths'
 import { challengeTokenHeader, otpExpiryMs, otpExpirySeconds, testSignInOtp } from './otp-constants'
 import { buildVerifyUrl, parseTrustedOrigins, sendSignInEmail as defaultSendSignInEmail } from './utils'
 import { eq } from 'drizzle-orm'
@@ -301,7 +308,7 @@ export const createAuth = (database: typeof DbType, emailDeps: AuthEmailDeps = {
     // VITE_CAPTCHA_PROVIDER=altcha) is the distributed bot control on anonymous sign-in.
     // `/get-session` is exempt from the `auth` tier (see createAuthPluginIpRateLimit), so the
     // custom rule below is its only limit. Anonymous sign-in and `/device/token` have their own
-    // DB-backed buckets, and Better Auth skips them and the `/device` code claim.
+    // DB-backed buckets, and Better Auth skips them and `/device`.
     rateLimit: {
       enabled: settings.rateLimitEnabled,
       window: 60,
@@ -315,13 +322,14 @@ export const createAuth = (database: typeof DbType, emailDeps: AuthEmailDeps = {
         // traffic or a CLI polling every DEVICE_AUTH_INTERVAL would be refused well under the limit.
         [anonymousSignInPath]: false,
         [deviceTokenPath]: false,
-        // The device plugin's own rule allows 5 code claims per IP, then refuses until
+        // The device plugin's own `/device` rule allows 5 requests per IP, then refuses until
         // DEVICE_AUTH_EXPIRES_IN has passed since the last one it allowed, so re-running the login a few
-        // times locked the user out of the approval page for 30 minutes. A signed-out caller can now
-        // look up 10 codes a minute per IP (the `auth` tier) instead of 5 per 30 minutes. A lookup
-        // only shows whether a code exists and its state, approving one needs a signed-in account,
-        // and 8 characters from a 32-character alphabet leave about 10^12 codes to search.
-        '/device': false,
+        // times locked the user out of the approval page. Our `auth` IP tier limits `/device` instead.
+        // A signed-out caller learns only whether a code exists and its state. A signed-in caller,
+        // anonymous ones included, also claims the pending code it names, and only the claiming account
+        // can approve or deny it. Codes are 8 characters from a 32-character alphabet, far too many to
+        // guess at the `auth` tier's rate.
+        [devicePath]: false,
       },
     },
     advanced: {

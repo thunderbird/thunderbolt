@@ -114,6 +114,8 @@ Users create personal access tokens in the app so a script or the command-line c
 | `DEVICE_AUTH_EXPIRES_IN`     | `30m`               | How long a code shown by the command-line client stays valid. Digits plus `s`, `m`, `h`, or `d`. |
 | `DEVICE_AUTH_INTERVAL`       | `5s`                | Minimum interval at which the command-line client polls while waiting for approval.              |
 
+With rate limiting on, the API takes at most 60 of those polls a minute from one address, whatever `DEVICE_AUTH_INTERVAL` is (see [Rate limiting](#rate-limiting)). Five sign-ins can wait at once behind one address at `5s`, and only one at `1s`. Past that, polling gets `429`.
+
 ### Passkeys
 
 Lets users sign in with a passkey, and unlock sync on a new device with it instead of approving it from another device. Consumer sign-in only; ignored under OIDC and SAML.

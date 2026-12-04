@@ -198,19 +198,7 @@ export const createIpTierRateLimit = (database: typeof DbType, settings: IpRateL
 export const createAuthIpRateLimit = (database: typeof DbType, settings: IpRateLimitSettings) =>
   createIpTierRateLimit(database, settings, 'auth')
 
-const anonymousSignInMountPath = `${authBasePath}${anonymousSignInPath}`
 const getSessionMountPath = `${authBasePath}${getSessionPath}`
-const deviceTokenMountPath = `${authBasePath}${deviceTokenPath}`
-
-/** Exact match, as Better Auth routes it: a trailing slash or lookalike prefix is a 404 there. */
-const isAnonymousSignIn = (request: Request) => new URL(request.url).pathname === anonymousSignInMountPath
-
-/** Exact path match, like `isAnonymousSignIn`. */
-const isDeviceToken = (request: Request) => new URL(request.url).pathname === deviceTokenMountPath
-
-/** GET with an exact path match, like `isAnonymousSignIn`; the app only ever GETs it. */
-const isGetSession = (request: Request) =>
-  request.method === 'GET' && new URL(request.url).pathname === getSessionMountPath
 
 /**
  * IP rate limit for the Better Auth mount. Anonymous sign-in draws from its own
@@ -228,16 +216,18 @@ export const createAuthPluginIpRateLimit = (database: typeof DbType, settings: A
     return new Elysia()
   }
   const authLimiter = createLimiter(database, 'auth', tierConfigs.auth)
-  const anonymousSignInLimiter = createLimiter(database, 'anonymous-sign-in', settings.anonymousSignIn)
-  const deviceTokenLimiter = createLimiter(database, 'device-token', tierConfigs['device-token'])
+  // Exact paths, as Better Auth routes them: a trailing slash or lookalike prefix is a 404 there.
+  const limiterByPath = new Map([
+    [`${authBasePath}${anonymousSignInPath}`, createLimiter(database, 'anonymous-sign-in', settings.anonymousSignIn)],
+    [`${authBasePath}${deviceTokenPath}`, createLimiter(database, 'device-token', tierConfigs['device-token'])],
+  ])
   return createIpRateLimitMiddleware((request) => {
-    if (isGetSession(request)) {
+    const { pathname } = new URL(request.url)
+    // Only GET is exempt, the one method the app uses for it.
+    if (request.method === 'GET' && pathname === getSessionMountPath) {
       return null
     }
-    if (isDeviceToken(request)) {
-      return deviceTokenLimiter
-    }
-    return isAnonymousSignIn(request) ? anonymousSignInLimiter : authLimiter
+    return limiterByPath.get(pathname) ?? authLimiter
   }, settings.trustedProxy)
 }
 

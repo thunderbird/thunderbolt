@@ -14,6 +14,9 @@ export const anonymousSignInPath = '/sign-in/anonymous'
 /** Session lookup, relative to `authBasePath`. The app calls it on every boot, reconnect and cross-tab session change. */
 export const getSessionPath = '/get-session'
 
+/** RFC 8628 code lookup, relative to `authBasePath`. The approval page calls it with the code the CLI showed. */
+export const devicePath = '/device'
+
 /** RFC 8628 token endpoint, relative to `authBasePath`. The CLI polls it until the user approves the login. */
 export const deviceTokenPath = '/device/token'
 

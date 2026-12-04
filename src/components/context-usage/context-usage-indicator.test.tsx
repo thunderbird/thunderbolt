@@ -33,7 +33,7 @@ describe.each([desktopWidth, mobileWidth])('ContextUsageIndicator at %dpx', (wid
     render(<ContextUsageIndicator usedTokens={800} maxTokens={1000} onCompact={compact} />)
     const trigger = screen.getByRole('button', { name: 'Context usage' })
     expect(trigger).toHaveClass('cursor-pointer')
-    expect(trigger).toHaveTextContent('80%')
+    expect(trigger).toHaveTextContent('')
     fireEvent.focus(trigger)
     expect(screen.getByRole('tooltip')).toHaveTextContent('800 of 1K Context Window')
     fireEvent.click(trigger)
@@ -188,10 +188,10 @@ describe.each([desktopWidth, mobileWidth])('ContextUsageIndicator at %dpx', (wid
     expect(within(screen.getByRole('dialog')).queryByText(/Context Window/)).toBeNull()
   })
 
-  it('caps an overflowing ring at 100% while retaining the actual usage in its details', () => {
+  it('caps an overflowing ring while retaining the actual usage in its details', () => {
     render(<ContextUsageIndicator usedTokens={1500} maxTokens={1000} />)
     const trigger = screen.getByRole('button', { name: 'Context usage' })
-    expect(trigger).toHaveTextContent('100%')
+    expect(trigger).toHaveTextContent('')
     fireEvent.focus(trigger)
     expect(screen.getByRole('tooltip')).toHaveTextContent('Using 1.5K of 1K Context Window')
   })

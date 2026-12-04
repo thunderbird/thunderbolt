@@ -142,6 +142,13 @@ const setupStore = (
   return { mockModel, mockChatInstance, mockUseChat }
 }
 
+/** Fill of the context-usage ring, read from its progress circle (the indicator shows no number). */
+const contextRingPercent = () => {
+  const ring = screen.getByRole('button', { name: 'Context usage' }).querySelectorAll('circle')[1]
+  const circumference = 2 * Math.PI * Number(ring.getAttribute('r'))
+  return Math.round((1 - Number(ring.getAttribute('stroke-dashoffset')) / circumference) * 100)
+}
+
 describe('ChatPromptInput', () => {
   beforeAll(async () => {
     await setupTestDatabase()
@@ -490,7 +497,7 @@ describe('ChatPromptInput', () => {
         <ChatPromptInput useChat={mockUseChat} useIsMobile={createMockUseIsMobile()} useWarmAcpCommands={noWarmUp} />,
         { wrapper: TestWrapper },
       )
-      expect(screen.getByRole('button', { name: 'Context usage' })).toHaveTextContent('10%')
+      expect(contextRingPercent()).toBe(10)
       const key = sessionConfigKey(remoteAcpAgent.id, 'thread-1')
       act(() =>
         useAcpSessionStore.getState().set(
@@ -503,7 +510,7 @@ describe('ChatPromptInput', () => {
           {},
         ),
       )
-      expect(screen.getByRole('button', { name: 'Context usage' })).toHaveTextContent('30%')
+      expect(contextRingPercent()).toBe(30)
       act(() => useAcpSessionStore.getState().set(key, { sessionId: 'acp-2', commands: [] }, {}))
       expect(screen.queryByRole('button', { name: 'Context usage' })).toBeNull()
       act(() => useAcpSessionStore.setState({ sessions: new Map(), owners: new Map() }))
@@ -641,7 +648,7 @@ describe('ChatPromptInput', () => {
         { wrapper: TestWrapper },
       )
 
-      expect(screen.getByText('50%')).toBeInTheDocument()
+      expect(contextRingPercent()).toBe(50)
     })
   })
 

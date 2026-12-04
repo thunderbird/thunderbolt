@@ -7,7 +7,7 @@ import { act, renderHook } from '@testing-library/react'
 import { createElement, createRef, type KeyboardEvent, Profiler, type ReactNode, useState } from 'react'
 
 import type { Skill } from '@/types'
-import { chipMarker, deleteSkillTokenAt, pendingSigilForKey } from './parse-skill-tokens'
+import { chipMarker, deleteSkillTokenAt, pendingSigilForKey, skillBadgeGap } from './parse-skill-tokens'
 import { getSlashState, useSlashCommand } from './use-slash-command'
 
 const fakeSkill = (name: string, label: string | null = null): Skill => ({
@@ -38,6 +38,18 @@ describe('getSlashState', () => {
   it('returns null when there is no in-progress slash token', () => {
     expect(getSlashState('hello world', 5)).toBeNull()
     expect(getSlashState('', 0)).toBeNull()
+  })
+
+  it('opens a token right after a badge gap, which is not an ordinary space', () => {
+    const value = `${chipMarker}Alpha${skillBadgeGap}/me`
+    expect(getSlashState(value, value.length)).toEqual({ tokenStart: value.length - 3, query: 'me' })
+  })
+
+  it('stays fast on a long pasted word followed by whitespace', () => {
+    const value = `${'a'.repeat(200_000)} `
+    const start = performance.now()
+    expect(getSlashState(value, value.length)).toBeNull()
+    expect(performance.now() - start).toBeLessThan(50)
   })
 
   it('detects a slash token at the start of the input', () => {
@@ -446,14 +458,14 @@ describe('useSlashCommand pending sigil', () => {
     const { press, getValue } = setup('hi there')
     press('/', 3)
     press('Enter', 4)
-    expect(getValue()).toBe(`hi ${chipMarker}Alpha there`)
+    expect(getValue()).toBe(`hi ${chipMarker}Alpha${skillBadgeGap}there`)
   })
 
-  it('writes the sigil back when whitespace ends the query', () => {
+  it('commits the typed token as a chip when whitespace ends the query', () => {
     const { hook, press, change, getValue } = setup('')
     press('/', 0)
     change(`${pendingSlash}al `, 4)
-    expect(getValue()).toBe('/al ')
+    expect(getValue()).toBe(`${chipMarker}al${skillBadgeGap}`)
     expect(hook.result.current.popupOpen).toBe(false)
   })
 
@@ -534,13 +546,13 @@ describe('useSlashCommand pending sigil', () => {
       expect(hook.result.current.popupOpen).toBe(false)
     })
 
-    it('leaves a chip before the trigger alone', () => {
+    it('keeps a chip before the trigger, widening only its gap', () => {
       const chip = `${chipMarker}Alpha `
       const { hook, press, change, getValue } = setup(chip)
       press('/', chip.length)
       expect(deleteSkillTokenAt(getValue(), chip.length + 1, new Map([['Alpha', 'alpha']]))).toBeNull()
       change(chip, chip.length)
-      expect(getValue()).toBe(chip)
+      expect(getValue()).toBe(`${chipMarker}Alpha${skillBadgeGap}`)
       expect(hook.result.current.popupOpen).toBe(false)
     })
   })
@@ -606,11 +618,11 @@ describe('useSlashCommand pending sigil', () => {
     expect(hook.result.current.popupOpen).toBe(false)
   })
 
-  it('puts a space between a chip and a character typed right after it', () => {
+  it('puts the badge gap between a chip and a character typed right after it', () => {
     const { press, getValue } = setup(`${chipMarker}Alpha`)
     const event = press('h', 6)
     expect(event.preventDefault).toHaveBeenCalled()
-    expect(getValue()).toBe(`${chipMarker}Alpha h`)
+    expect(getValue()).toBe(`${chipMarker}Alpha${skillBadgeGap}h`)
   })
 
   it('leaves the caret after the character typed against a chip with no deferred write', () => {

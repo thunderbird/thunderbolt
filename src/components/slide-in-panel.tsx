@@ -6,15 +6,17 @@ import { useEffect, useRef, type ReactNode, type TransitionEvent } from 'react'
 
 import { cn } from '@/lib/utils'
 
-// Linear's spring curve — fast start, smooth tail, no overshoot.
+// Fast start, smooth tail, no overshoot.
 const slideEasing = 'cubic-bezier(0.32, 0.72, 0, 1)'
 
 /**
  * An inline right-side detail panel (no overlay, no portal). Rendered as a real
  * flex child so the sibling list to its left shrinks to make room instead of
- * being covered. Opening animates a width + translate combo: the width reflows
- * the list smaller while the content slides in from the right. Fills the height
- * of its flex row; the caller styles/scrolls the `children`.
+ * being covered. Opening animates only the outer width: the list shrinks as the
+ * panel's left edge moves in, while the content keeps its full width pinned to
+ * that edge, so it slides in from the right at the same speed as the list
+ * gives way. (Adding a translate on top would move it at twice that speed.)
+ * Fills the height of its flex row; the caller styles/scrolls the `children`.
  *
  * `width` must be viewport-, container-relative or fixed (vw/cqw/px/clamp), not
  * a percentage — the inner content div reuses it as a stable width while the
@@ -58,7 +60,7 @@ export const SlideInPanel = ({
       // gradient fades out over the list only and never washes over the panel's
       // top edge. The panel starts below the header, so nothing else competes.
       className={cn(
-        'relative z-30 h-full shrink-0 overflow-hidden transition-[width] duration-300 motion-reduce:transition-none',
+        'relative z-30 h-full shrink-0 overflow-hidden transition-[width] duration-200 motion-reduce:transition-none',
         className,
       )}
       style={{ width: open ? width : '0px', transitionTimingFunction: slideEasing }}
@@ -66,14 +68,7 @@ export const SlideInPanel = ({
       inert={!open}
       onTransitionEnd={handleTransitionEnd}
     >
-      <div
-        className="h-full transition-transform duration-300 motion-reduce:transition-none"
-        style={{
-          width,
-          transform: open ? 'translateX(0)' : 'translateX(100%)',
-          transitionTimingFunction: slideEasing,
-        }}
-      >
+      <div className="h-full" style={{ width }}>
         {children}
       </div>
     </aside>

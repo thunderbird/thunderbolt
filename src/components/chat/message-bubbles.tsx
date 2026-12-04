@@ -6,6 +6,7 @@ import { hasTransformer } from '@/files/transformers'
 import { useShowSideview } from '@/content-view/context'
 import { getAttachments } from '@/lib/attachments'
 import { getQuotes } from '@/lib/quotes'
+import { mayContainSkillToken, SkillBadgeMarkdown } from '@/skills/skill-badge-text'
 import type { ThunderboltUIMessage } from '@/types'
 import { buildDocumentSideviewId } from '@/types/citation'
 import type { UIMessage } from 'ai'
@@ -78,16 +79,19 @@ export const MessageBubbles = ({ message, onResendAttachment }: MessageBubblesPr
       )}
       {message.parts
         .filter((part) => part.type === 'text')
-        .map((part, j) => (
-          <div
-            key={j}
-            className="ml-auto mt-6 max-w-3/4 cursor-text select-text rounded-2xl bg-accent px-4 dark:bg-secondary/60"
-          >
-            <div className="space-y-2">
-              <MemoizedMarkdown id={`${message.id}_${j}`} content={part.text || ''} />
+        .map((part, j) => {
+          const Markdown = mayContainSkillToken(part.text ?? '') ? SkillBadgeMarkdown : MemoizedMarkdown
+          return (
+            <div
+              key={j}
+              className="ml-auto mt-6 max-w-3/4 cursor-text select-text rounded-2xl bg-accent px-4 dark:bg-secondary/60"
+            >
+              <div className="space-y-2">
+                <Markdown id={`${message.id}_${j}`} content={part.text || ''} />
+              </div>
             </div>
-          </div>
-        ))}
+          )
+        })}
     </>
   )
 }

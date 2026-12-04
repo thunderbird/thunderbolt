@@ -4,6 +4,7 @@
 
 import { Trans } from '@lingui/react/macro'
 import { useLingui } from '@lingui/react/macro'
+import { useOptimistic, useTransition } from 'react'
 import {
   closestCenter,
   DndContext,
@@ -59,7 +60,9 @@ export type ReorderMove = { id: string; from: number; to: number }
  * entire new order is reported to the parent along with the moved item's
  * id and indices (sourced from dnd-kit's `active.id` — the ground truth,
  * unambiguous even for adjacent swaps). Caller commits via `reorderPins(ids)`
- * (single transaction in the DAL).
+ * (single transaction in the DAL). The new order shows immediately and holds until that
+ * commit settles: dropping onto the stale prop order would snap the row back for a frame
+ * and then jump it again when the saved order arrives, which read as a flicker.
  *
  * TouchSensor uses a 120ms delay so vertical page-scroll still works when
  * the user isn't actually dragging.
@@ -71,11 +74,13 @@ export const ReorderPanel = ({
   embedded = false,
 }: {
   pinned: Skill[]
-  onReorder: (ids: string[], move: ReorderMove) => void
+  onReorder: (ids: string[], move: ReorderMove) => void | Promise<void>
   onClose: () => void
   embedded?: boolean
 }) => {
   const { t } = useLingui()
+  const [orderedPins, setOrderedPins] = useOptimistic(pinned, (_current, next: Skill[]) => next)
+  const [, startTransition] = useTransition()
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 120, tolerance: 5 } }),
@@ -87,16 +92,19 @@ export const ReorderPanel = ({
     if (!over || active.id === over.id) {
       return
     }
-    const oldIndex = pinned.findIndex((s) => s.id === active.id)
-    const newIndex = pinned.findIndex((s) => s.id === over.id)
+    const oldIndex = orderedPins.findIndex((s) => s.id === active.id)
+    const newIndex = orderedPins.findIndex((s) => s.id === over.id)
     if (oldIndex < 0 || newIndex < 0) {
       return
     }
-    const next = arrayMove(pinned, oldIndex, newIndex)
-    onReorder(
-      next.map((s) => s.id),
-      { id: String(active.id), from: oldIndex, to: newIndex },
-    )
+    const next = arrayMove(orderedPins, oldIndex, newIndex)
+    startTransition(async () => {
+      setOrderedPins(next)
+      await onReorder(
+        next.map((s) => s.id),
+        { id: String(active.id), from: oldIndex, to: newIndex },
+      )
+    })
   }
 
   return (
@@ -128,8 +136,8 @@ export const ReorderPanel = ({
         modifiers={verticalAxisModifiers}
         onDragEnd={handleDragEnd}
       >
-        <SortableContext items={pinned.map((s) => s.id)} strategy={verticalListSortingStrategy}>
-          {pinned.map((skill) => (
+        <SortableContext items={orderedPins.map((s) => s.id)} strategy={verticalListSortingStrategy}>
+          {orderedPins.map((skill) => (
             <SortableRow key={skill.id} skill={skill} />
           ))}
         </SortableContext>

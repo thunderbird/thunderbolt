@@ -67,7 +67,7 @@
   --color-black: #1c1e20;
 
   --color-background: #f5f2ee;
-  --color-foreground: #262120;
+  --color-foreground: #1f1b1a;
   --color-card: #faf8f5;
   --color-card-foreground: #262120;
   --color-popover: #faf8f5;
@@ -77,7 +77,7 @@
   --color-secondary: #f0ede6;
   --color-secondary-foreground: #262120;
   --color-muted: #f0ede6;
-  --color-muted-foreground: #7f7870;
+  --color-muted-foreground: #6c655d;
   /* Hover/selected tint. Deliberately low-saturation: at these near-white
      lightness levels a yellow-warm beige reads as a color change rather than
      a shading change, which makes hovers feel louder than they are. Keep it
@@ -111,12 +111,12 @@
   --color-success-foreground: oklch(0.985 0 0);
   --color-warning: oklch(0.769 0.171 70.67);
   --color-warning-foreground: oklch(0.205 0 0);
-  --color-border: #e5dfd5;
+  --color-border: #ddd6ca;
   /* Darker sibling of --color-border for focused-input borders — same warm
      hue, stepped-down lightness, so focus reads as "border, but firmer"
      instead of a black outline. */
-  --color-border-strong: #bfb4a3;
-  --color-input: #e5dfd5;
+  --color-border-strong: #b3a895;
+  --color-input: #ddd6ca;
   --color-ring: #393530;
   --color-chart-1: oklch(0.646 0.222 41.116);
   --color-chart-2: oklch(0.6 0.118 184.704);
@@ -125,14 +125,14 @@
   --color-chart-5: oklch(0.769 0.188 70.08);
   --radius: 0.625rem;
   --color-sidebar: #fefdfb;
-  /* A step softer than --color-foreground so sidebar labels/icons read as
-     chrome, not content. */
-  --color-sidebar-foreground: #47413c;
+  /* Two steps softer than --color-foreground so sidebar labels/icons read as
+     chrome and never compete with the chat content beside them. */
+  --color-sidebar-foreground: #5f5953;
   --color-sidebar-primary: #393530;
   --color-sidebar-primary-foreground: #faf8f5;
   --color-sidebar-accent: #eeebe6;
   --color-sidebar-accent-foreground: #262120;
-  --color-sidebar-border: #eee9e1;
+  --color-sidebar-border: #e9e3da;
   --color-sidebar-ring: #393530;
 
   /* Shadows. Tailwind v4 inlines these token values into the shadow-*
@@ -275,6 +275,12 @@
   --font-size-body: 0.875rem; /* 14px desktop */
   --font-size-sm: 0.75rem; /* 12px desktop */
   --font-size-xs: 0.625rem; /* 10px desktop */
+  /* Text inside the chat transcript (message prose, reasoning, tool-call rows). Denser than
+     the 16px it had on desktop so more of a conversation fits on screen; phones keep 16px for
+     touch legibility. */
+  --font-size-chat: 0.9375rem; /* 15px desktop */
+  /* Labels in the transcript that sit above chat prose (accordion titles like "Thought for 3.7s"). */
+  --font-size-chat-label: 0.875rem; /* 14px desktop */
 
   /* Border radius - overrides Tailwind's default --radius-* theme values.
    *
@@ -394,6 +400,8 @@
     --font-size-body: 1rem; /* 16px mobile */
     --font-size-sm: 0.875rem; /* 14px mobile */
     --font-size-xs: 0.75rem; /* 12px mobile */
+    --font-size-chat: 1rem; /* 16px mobile */
+    --font-size-chat-label: 0.875rem; /* 14px mobile */
 
     /* Border radius - overrides Tailwind's default --radius-* theme values */
     --radius-sm: calc(0.25rem * var(--radius-scale)); /* 4px mobile */
@@ -416,7 +424,7 @@
 
 .dark {
   --color-background: #1b1e1f;
-  --color-foreground: #f2f1ee;
+  --color-foreground: #f8f7f4;
   --color-card: #282a2b;
   --color-card-foreground: #f2f1ee;
   --color-popover: #282a2b;
@@ -426,7 +434,7 @@
   --color-secondary: #313334;
   --color-secondary-foreground: #f2f1ee;
   --color-muted: #313334;
-  --color-muted-foreground: #a19a91;
+  --color-muted-foreground: #b2aba2;
   --color-accent: #383a39;
   --color-accent-foreground: #f2f1ee;
   /* Same brand pair as light mode: the stops are mid-luminance, so they
@@ -448,9 +456,9 @@
   --color-success-foreground: oklch(0.985 0 0);
   --color-warning: oklch(0.828 0.189 84.429);
   --color-warning-foreground: oklch(0.205 0 0);
-  --color-border: #434546;
+  --color-border: #4b4e4f;
   /* Lighter than --color-border (dark mode inverts: "stronger" = lighter). */
-  --color-border-strong: #8a8a88;
+  --color-border-strong: #95958f;
   /* Translucent white so field fills (dark:bg-input on Input/Textarea/Select)
      lift slightly off WHATEVER surface they sit on — page (#1b1e1f), cards,
      modals, and slide-in panels (#282a2b) all get the same gentle one-step
@@ -465,14 +473,14 @@
   --color-chart-4: oklch(0.627 0.265 303.9);
   --color-chart-5: oklch(0.645 0.246 16.439);
   --color-sidebar: #282a2b;
-  /* A step dimmer than --color-foreground so sidebar labels/icons read as
-     chrome, not content. */
-  --color-sidebar-foreground: #d5d2cc;
+  /* Two steps dimmer than --color-foreground so sidebar labels/icons read as
+     chrome and never compete with the chat content beside them. */
+  --color-sidebar-foreground: #b8b4ad;
   --color-sidebar-primary: #f6f3ed;
   --color-sidebar-primary-foreground: #252220;
   --color-sidebar-accent: #383a39;
   --color-sidebar-accent-foreground: #f2f1ee;
-  --color-sidebar-border: #434546;
+  --color-sidebar-border: #4b4e4f;
   --color-sidebar-ring: #8a8a88;
 }
 
@@ -548,9 +556,9 @@
 /* Collapsed icon rail: opaque. A sliver of glass reads as a rendering
    artifact rather than a surface, and the rail is meant to blend with the
    main header chrome (its strip paints bg-background). Background-color
-   transition matches the rail's 200ms width animation. */
+   transition matches the rail's 150ms width animation. */
 .mac-vibrancy [data-sidebar='sidebar'] {
-  transition: background-color 200ms linear;
+  transition: background-color 150ms linear;
 }
 .mac-vibrancy [data-collapsible='icon'] [data-sidebar='sidebar'] {
   background-color: #fefdfb;
@@ -650,11 +658,19 @@
 }
 
 @utility animate-accordion-down {
-  animation: accordion-down 0.2s ease-out;
+  animation: accordion-down 0.15s ease-out;
 }
 
 @utility animate-accordion-up {
-  animation: accordion-up 0.2s ease-out;
+  animation: accordion-up 0.15s ease-out;
+}
+
+/* tailwindcss-animate's `animate-in`/`animate-out` fix the duration at 150ms and
+   its `duration-*` utilities are shadowed by Tailwind v4's transition ones, so
+   floating surfaces (menus, popovers, selects, tooltips) get their snappier
+   timing here. Unlayered, so it wins over the utility layer. */
+[data-radix-popper-content-wrapper] > [data-state] {
+  animation-duration: 100ms;
 }
 
 @utility animate-message-flash {
@@ -677,9 +693,12 @@
    doesn't grow the line box, and the horizontal padding is cancelled by a
    negative margin. (No box-shadow ring — its spread bleeds sideways too,
    which made back-to-back chips overlap across the single space between
-   them.) Asymmetric horizontal padding on purpose: the chip's leading `/`
-   is rendered invisibly (kept for caret alignment) and already acts as
-   left padding, so only the right side needs the extra 3px.
+   them.) A committed chip's leading sigil is a zero-width marker (see
+   `chipMarker`), so nothing but this padding keeps the name off the badge's
+   edges. It is kept small enough that two chips separated by one space still
+   do not overlap. The gap after a badge comes from a slightly wider space in
+   the text (see `skillBadgeGap`), not a margin: a margin would push only the
+   overlay and leave the textarea's caret behind it.
    The tint derives from currentColor so each token state (enabled /
    disabled / unknown) recolors the pill with its own text color class.
    Translucent so the textarea's caret stays visible through the badge. */
@@ -689,8 +708,11 @@
   background-color: var(--skill-token-bg);
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
-  padding: 2px 3px 2px 0;
-  margin-inline: 0 -3px;
+  /* Capitals sit symmetrically in the line box, but a word of only short
+     letters ("nope") looks top-heavy, so the top is trimmed slightly. Going
+     further makes words like "Research" bottom-heavy. */
+  padding: 1px 0.2em 2px;
+  margin-inline: -0.2em;
 }
 
 /* Composite the macOS sidebar tint over an opaque backing so alerts tucked
@@ -791,6 +813,36 @@ body {
     height: 100%;
     overflow: hidden;
   }
+}
+
+/* Code is sized in em from the prose root, so the smaller chat text would shrink it too. Pin body
+   code and `pre` to the size they had at main's 16px root (0.857em); heading code keeps scaling. */
+.prose-sm :where(code):not(:where(h2, h3) code, [class~='not-prose'] *),
+.prose-sm :where(pre):not([class~='not-prose'] *) {
+  font-size: 0.8571429rem;
+}
+
+/* Typography's pre margin and vertical padding (1.71em + 0.86em) read as a large gap above and below
+   a code block, so the block sits closer to the surrounding text. */
+.prose-sm :where(pre):not([class~='not-prose'] *) {
+  margin-block: 0.75rem;
+  padding-block: 0;
+}
+
+/* Typography's heading margins (up to 1.6em above an h2) leave the headline floating away from the
+   text it introduces, so headings sit closer to what follows them. */
+.prose-sm :where(h1, h2, h3):not([class~='not-prose'] *) {
+  margin-bottom: 0.5em;
+}
+
+.prose-sm :where(h2, h3):not([class~='not-prose'] *) {
+  margin-top: 1.1em;
+}
+
+/* Typography's hr margins (2.9em each side) open a wide gap around a divider in chat, so it sits
+   closer to the text above and below it. */
+.prose-sm :where(hr):not([class~='not-prose'] *) {
+  margin-block: 1.5em;
 }
 
 /* Subtle table borders for markdown content */

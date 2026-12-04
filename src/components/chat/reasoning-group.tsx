@@ -4,8 +4,9 @@
 
 import { useObjectView } from '@/content-view/context'
 import { useAutoScroll } from '@/hooks/use-auto-scroll'
+import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { type ReasoningGroupItem, type ToolOrDynamicToolUIPart } from '@/lib/assistant-message'
-import { computeWallClockTime } from '@/lib/utils'
+import { cn, computeWallClockTime } from '@/lib/utils'
 import type { UIMessageMetadata } from '@/types'
 import { type ReasoningUIPart } from 'ai'
 import { CheckIcon, Loader2 } from 'lucide-react'
@@ -18,6 +19,8 @@ type ReasoningGroupProps = {
   parts: ReasoningGroupItem[]
   isStreaming: boolean
   isLastPartInMessage: boolean
+  /** The part before this group is message text, which already leaves its own space below it. */
+  isAfterText?: boolean
   hasTextPart: boolean
   reasoningTime: Record<string, number>
   reasoningStartTimes?: Record<string, number>
@@ -28,12 +31,14 @@ export const ReasoningGroup = ({
   parts,
   isStreaming,
   isLastPartInMessage,
+  isAfterText = false,
   hasTextPart,
   reasoningTime,
   reasoningStartTimes,
   mcpTools,
 }: ReasoningGroupProps) => {
   const { openObjectSidebar } = useObjectView()
+  const thinkingTextEnabled = useLocalSettingsStore((s) => s.thinkingTextEnabled)
 
   const tools = parts.filter((part) => part.type === 'tool').map((part) => part.content) as ToolOrDynamicToolUIPart[]
 
@@ -74,7 +79,7 @@ export const ReasoningGroup = ({
   })
 
   return (
-    <div className="mt-6">
+    <div className={cn('-mb-1', !isAfterText && 'mt-4')}>
       <Expandable
         className="shadow-none tool-invocation-card rounded-xl overflow-hidden transition-colors"
         icon={
@@ -111,7 +116,7 @@ export const ReasoningGroup = ({
           <div ref={scrollTargetRef} />
         </div>
       </Expandable>
-      {!hasTextPart && (
+      {!hasTextPart && thinkingTextEnabled && (
         <ReasoningDisplay
           key={reasoningInstanceKey}
           text={currentReasoningPart?.content.text}

@@ -197,6 +197,33 @@ describe('ReasoningGroup', () => {
     })
   })
 
+  describe('spacing above the group', () => {
+    const renderGroup = (isAfterText?: boolean) => {
+      const toolPart = createMockToolPart('search')
+      const parts: ReasoningGroupItem[] = [{ type: 'tool', content: toolPart, id: toolPart.toolCallId }]
+      const { container } = render(
+        <ReasoningGroup
+          parts={parts}
+          isStreaming={false}
+          isLastPartInMessage={false}
+          isAfterText={isAfterText}
+          hasTextPart={true}
+          reasoningTime={testReasoningTime}
+        />,
+        { wrapper: TestWrapper },
+      )
+      return container.firstElementChild as HTMLElement
+    }
+
+    it('separates the group from what precedes it by default', () => {
+      expect(renderGroup()).toHaveClass('mt-4')
+    })
+
+    it('drops the top margin after message text, which leaves its own space', () => {
+      expect(renderGroup(true)).not.toHaveClass('mt-4')
+    })
+  })
+
   describe('isGroupReasoning logic', () => {
     it('should be thinking when isLastPartInMessage and isStreaming are both true', () => {
       const toolPart = createMockToolPart('search')

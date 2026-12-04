@@ -301,6 +301,7 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
   const { language, setLanguage, resetLanguage } = useLanguageSetting()
 
   const hapticsEnabled = useLocalSettingsStore((s) => s.hapticsEnabled)
+  const thinkingTextEnabled = useLocalSettingsStore((s) => s.thinkingTextEnabled)
   const externalLinkBehavior = useLocalSettingsStore((s) => s.externalLinkBehavior)
   const setLocalSetting = useLocalSettingsStore((s) => s.setLocalSetting)
 
@@ -678,6 +679,29 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
             <p className="text-sm text-muted-foreground">
               <Trans>Where links in chats open</Trans>
             </p>
+          </div>
+
+          <div className="h-px bg-border -mx-6" />
+
+          <div className="flex-row flex items-center gap-4">
+            <div className="flex-1">
+              <ModificationIndicator
+                as="label"
+                className="text-sm font-medium"
+                hasModifications={thinkingTextEnabled !== initialLocalSettings.thinkingTextEnabled}
+                onReset={() => setLocalSetting('thinkingTextEnabled', initialLocalSettings.thinkingTextEnabled)}
+              >
+                <Trans>Show Thinking</Trans>
+              </ModificationIndicator>
+              <p className="text-sm text-muted-foreground">
+                <Trans>Stream the model's reasoning text while it works</Trans>
+              </p>
+            </div>
+            <Switch
+              checked={thinkingTextEnabled}
+              onCheckedChange={(value) => setLocalSetting('thinkingTextEnabled', value)}
+              aria-label={t`Show Thinking`}
+            />
           </div>
 
           <div className="h-px bg-border -mx-6" />

@@ -13,6 +13,8 @@ import {
   hasPendingSigil,
   isPendingSigil,
   pendingSigilForKey,
+  skillBadgeGap,
+  commitTypedSkillToken,
 } from './parse-skill-tokens'
 import { buildDisplayNameToSlug, skillDisplayName, skillMatchesQuery, tokenForSkill } from './display'
 
@@ -35,7 +37,7 @@ export type SlashState = { tokenStart: number; query: string }
  * token, and return the token's start offset + the query prefix typed so far.
  *
  * The token begins at the first character after the most recent whitespace
- * (space / tab / newline) before the caret, or at index 0 if none. It must
+ * before the caret, or at index 0 if none. It must
  * start with `/`, `@` or a pending sigil to be considered a trigger token;
  * otherwise we return `null`. Both triggers open the same skill picker; selecting a skill inserts
  * its `/Display Title` token (normalized to the slug at send time), while
@@ -49,9 +51,12 @@ export const getSlashState = (value: string, cursor: number): SlashState | null 
   if (cursor < 0 || cursor > value.length) {
     return null
   }
-  const before = value.slice(0, cursor)
-  const lastWs = Math.max(before.lastIndexOf(' '), before.lastIndexOf('\n'), before.lastIndexOf('\t'))
-  const tokenStart = lastWs + 1
+  // Walk back to the previous whitespace, including the wider gap that follows a skill badge.
+  // Only the current word is visited, so a long paste costs nothing until it is the word being typed.
+  let tokenStart = cursor
+  while (tokenStart > 0 && !/\s/.test(value[tokenStart - 1])) {
+    tokenStart--
+  }
   const token = value.slice(tokenStart, cursor)
   if (!token.startsWith('/') && !token.startsWith('@') && !isPendingSigil(token[0])) {
     return null
@@ -253,7 +258,7 @@ export const useSlashCommand = ({
       const after = value.slice(tokenEnd)
       // Add a space only to keep following text from fusing with the token.
       const needsSpace = after.length > 0 && !/^\s/.test(after)
-      const insert = needsSpace ? `${token} ` : token
+      const insert = needsSpace ? `${token}${skillBadgeGap}` : token
       const next = before + insert + after
       const newCursor = slashState.tokenStart + insert.length
       writeEdit(next, newCursor)
@@ -288,10 +293,15 @@ export const useSlashCommand = ({
 
   /** Route a textarea edit; a pending sigil that can no longer match becomes the typed character. */
   const handleChange = useCallback(
-    (next: string, caret: number) => {
-      const query = enabled ? pendingQueryAt(next, caret) : null
-      if (hasPendingSigil(next) && (query === null || itemsFor(query).length === 0)) {
-        writeEdit(foldPendingSigils(next), caret)
+    (typed: string, caret: number) => {
+      const query = enabled ? pendingQueryAt(typed, caret) : null
+      const foldsSigil = hasPendingSigil(typed) && (query === null || itemsFor(query).length === 0)
+      const base = foldsSigil ? foldPendingSigils(typed) : typed
+      // Widen after folding, so a `/slug ` typed through the picker's pending sigil still becomes a chip.
+      const next = enabled ? commitTypedSkillToken(base, caret, displayNameToSlug) : base
+      // The textarea still holds what was typed; write through it so React's commit doesn't move the caret.
+      if (foldsSigil || next !== typed) {
+        writeEdit(next, caret)
         return
       }
       setValue(next)
@@ -299,7 +309,7 @@ export const useSlashCommand = ({
       // with the text so that event neither renders twice nor opens a stale query.
       dispatch({ type: 'SET_CURSOR', pos: caret })
     },
-    [enabled, itemsFor, writeEdit, setValue],
+    [enabled, itemsFor, writeEdit, setValue, displayNameToSlug],
   )
 
   /** Track the caret; leaving a pending sigil turns it into the typed character. */
@@ -333,7 +343,7 @@ export const useSlashCommand = ({
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
       e.preventDefault()
       const caret = e.currentTarget.selectionStart
-      writeEdit(`${value.slice(0, caret)} ${e.key}${value.slice(caret)}`, caret + 2)
+      writeEdit(`${value.slice(0, caret)}${skillBadgeGap}${e.key}${value.slice(caret)}`, caret + 2)
     },
     [value, writeEdit],
   )

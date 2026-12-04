@@ -42,7 +42,7 @@ export default function Page() {
   // A route that hosts the view itself (`/apps/`) leaves this aside collapsed.
   const drawsDesktopPanel = !isMobile && !routeHostsContentView(pathname)
   const isDesktopPanelOpen = isOpen && drawsDesktopPanel
-  const { handleLayoutChanged } = useContentViewPanel({
+  const { handleLayoutChanged, transitionWidth } = useContentViewPanel({
     isOpen: isDesktopPanelOpen,
     panelRef,
     savedWidth: contentViewWidth.value,
@@ -54,6 +54,8 @@ export default function Page() {
       <RecoveryContinuityColumn>
         <ResizablePanelGroup
           orientation="horizontal"
+          // Container for the aside's pinned width (`transitionWidth` below), in `cqw`.
+          className="[container-type:inline-size]"
           onLayoutChanged={(layout) => {
             void handleLayoutChanged(layout)
           }}
@@ -136,8 +138,11 @@ export default function Page() {
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
-                    transition={{ duration: 0.2, delay: 0.15 }}
+                    transition={{ duration: 0.15 }}
                     className="h-full"
+                    // While the panel animates, hold the content at its settled width so it slides
+                    // in with the panel's edge rather than reflowing as the panel grows.
+                    style={transitionWidth === null ? undefined : { width: `calc(100cqw * ${transitionWidth / 100})` }}
                   >
                     <ActiveContentView />
                   </m.div>

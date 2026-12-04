@@ -54,6 +54,23 @@ export const reconnectSync = async (): Promise<void> => {
 }
 
 /**
+ * Connects sync if the user has it enabled; a no-op when it is off, already connected,
+ * or this device still holds no keyring (the connect itself refuses to open the stream
+ * then). Call it once keys may have just landed, e.g. after the init-time v1→v2 migration,
+ * since a keyless device skips the connect at boot and nothing else would retry it.
+ */
+export const resumeSync = async (): Promise<void> => {
+  try {
+    const database = getDatabaseInstance()
+    if ('connectToSync' in database) {
+      await (database as { connectToSync: () => Promise<void> }).connectToSync()
+    }
+  } catch (error) {
+    console.warn('Failed to resume PowerSync:', error)
+  }
+}
+
+/**
  * Check if sync is enabled by user preference
  */
 export const isSyncEnabled = (): boolean => !!getLocalSetting('cloudUrl') && getLocalSetting('syncEnabled')

@@ -52,13 +52,16 @@ export const dispatchE2eeProvisioningSettled = (): void => {
 export const useE2eeReady = (readReady: () => Promise<boolean> = isE2eeReady): boolean =>
   useProvisioningRead(readReady, false)
 
+/** The inverse of `isE2eeReady`. A module-level function, so the default reader keeps one identity across renders. */
+const isKeysMissing = async (): Promise<boolean> => !(await isE2eeReady())
+
 /**
  * True only once the keyring is known to be missing. Unlike `!useE2eeReady()`, it starts
  * false, so a device that does hold its keys never flashes a "keys missing" state while the
  * first IndexedDB read is in flight. Re-read like `useE2eeReady`.
  */
-export const useKeysMissing = (readReady: () => Promise<boolean> = isE2eeReady): boolean =>
-  useProvisioningRead(async () => !(await readReady()), false)
+export const useKeysMissing = (readMissing: () => Promise<boolean> = isKeysMissing): boolean =>
+  useProvisioningRead(readMissing, false)
 
 /** This device's key trust: whether it holds usable keys, and whether they were adopted unverified. */
 export const readDeviceKeyTrust = async (): Promise<DeviceKeyTrust> => ({

@@ -6,7 +6,8 @@ import 'fake-indexeddb/auto'
 import { clearAllKeys, generateAK, storeAK, storeDEK } from '@/crypto'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { getClock } from '@/testing-library'
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
+import * as dbEncryption from '@/db/encryption'
 import { dispatchE2eeProvisioningSettled, useDeviceKeyTrust, useE2eeReady, useKeysMissing } from './use-e2ee-ready'
 
 /**
@@ -120,6 +121,20 @@ describe('useKeysMissing', () => {
   it('starts false, so a keyed device never flashes a missing-keys state', () => {
     const { result } = renderHook(() => useKeysMissing())
     expect(result.current).toBe(false)
+  })
+
+  it('reads the key store once per mount, not once per render', async () => {
+    const reads = spyOn(dbEncryption, 'needsSyncSetupWizard')
+    const { result, rerender } = renderHook(() => useKeysMissing())
+    await settle(() => result.current === true)
+    const readsAfterMount = reads.mock.calls.length
+
+    rerender()
+    rerender()
+    await act(async () => getClock().runAllAsync())
+
+    expect(reads.mock.calls.length).toBe(readsAfterMount)
+    reads.mockRestore()
   })
 
   it('turns true for a keyless device and back to false once keys land (THU-981)', async () => {

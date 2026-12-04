@@ -14,12 +14,7 @@ import type { Agent } from '@/types/acp'
  * and send guard independently reject selections absent from the usable list.
  * Other agents manage their own inference and keep their selection untouched.
  */
-export const resolveSessionModel = (
-  agent: Agent,
-  _chatThread: { isEncrypted: number } | null,
-  currentModel: Model,
-  models: Model[],
-): Model => {
+export const resolveSessionModel = (agent: Agent, currentModel: Model, models: Model[]): Model => {
   if (!isBuiltInAgent(agent)) {
     return currentModel
   }

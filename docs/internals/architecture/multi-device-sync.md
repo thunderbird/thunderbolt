@@ -80,6 +80,10 @@ Default-data tables use composite primary keys so multiple users can hold the sa
 - On reconnect, the worker replays queued operations. Conflicts resolve last-writer-wins per row.
 - _Settings → Devices_ shows last-seen times; a stale value means that device hasn't reconnected.
 
+## Open Chats
+
+An open chat follows the rows another device saves, so a reply streams in as that device writes it. Only the device that sent a prompt runs its turn. See [Saves from another device](chat-runtime.md#saves-from-another-device).
+
 ## Adding a New Synced Table
 
 Two PRs. First: backend schema, migration, `shared/powersync-tables.ts`, all three sync-rule configs. Second, once the new `thunderbolt-powersync` image is live: frontend schema and feature code. Frontend-first fails silently, the table working locally while rows never replicate.

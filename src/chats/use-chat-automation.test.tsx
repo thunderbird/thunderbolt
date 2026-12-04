@@ -18,6 +18,8 @@ import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { useChatStore } from './chat-store'
 import { useChatAutomation } from './use-chat-automation'
+import { applySyncedMessages } from './synced-messages'
+import { convertUIMessageToDbChatMessage } from '@/lib/utils'
 
 describe('useChatAutomation', () => {
   beforeEach(() => {
@@ -69,6 +71,31 @@ describe('useChatAutomation', () => {
     })
 
     expect(mockChatInstance.regenerate).toHaveBeenCalled()
+  })
+
+  it('does not run a prompt that arrived through sync, since the device that sent it runs the turn', async () => {
+    const prompt: ThunderboltUIMessage = { id: 'msg-1', role: 'user', parts: [{ type: 'text', text: 'Hello' }] }
+    const mockChatInstance = createMockChatInstance([], 'ready')
+
+    hydrateStore({
+      chatInstance: mockChatInstance,
+      chatThread: null,
+      id: 'thread-1',
+      selectedModel: null,
+      triggerData: null,
+    })
+    act(() => {
+      applySyncedMessages('thread-1', [convertUIMessageToDbChatMessage(prompt, 'thread-1')])
+    })
+
+    renderHook(() => useChatAutomation({ useChat: createMockUseChat(mockChatInstance) }), {
+      wrapper: createQueryTestWrapper(),
+    })
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+
+    expect(mockChatInstance.regenerate).not.toHaveBeenCalled()
   })
 
   // THU-791 regression: Stop drops the aborted turn's empty shell, leaving the

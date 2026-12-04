@@ -7,6 +7,7 @@ import { useCurrentChatSession } from './chat-store'
 import { useChat as useChat_default } from '@ai-sdk/react'
 import { messageBookkeepingThrottleMs } from './chat-throttle'
 import { isPrivateAutoRunBlocked } from './private-thread'
+import { isSyncedMessage } from './synced-messages'
 
 type UseChatAutomationProps = {
   useChat?: typeof useChat_default
@@ -41,7 +42,9 @@ export const useChatAutomation = ({ useChat = useChat_default }: UseChatAutomati
       hasMessages &&
       chatInstance?.messages[chatInstance?.messages.length - 1].role === 'user' &&
       !chatInstance.messages.at(-1)?.metadata?.stoppedByUser &&
-      !chatInstance.messages.at(-1)?.metadata?.acpCommand
+      !chatInstance.messages.at(-1)?.metadata?.acpCommand &&
+      // A prompt that arrived through sync is left to the device that sent it.
+      !isSyncedMessage(chatInstance.messages.at(-1))
     ) {
       if (
         isPrivateAutoRunBlocked({

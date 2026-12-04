@@ -246,6 +246,29 @@ in-memory drop an aborted turn performs, and would resurface on reload as a
 failed turn the user cancelled. The error branch is the exception, where that
 shell is what hydration reads to show the failure.
 
+### Saves from another device
+
+A turn runs on one device. The others see it through the rows it saves.
+`useLiveChatMessages` (`src/chats/use-live-chat-messages.ts`) watches the open
+thread's `chat_messages` and hands each result to `applySyncedMessages`
+(`src/chats/synced-messages.ts`), which merges it into the session:
+
+- **Busy sessions are skipped**: a live request (including one unwinding after
+  Stop), an auto-retry waiting to fire, or a compaction. The device running the
+  turn keeps its own copy. A stopped or failed turn that has settled is not busy;
+  when a synced message replaces its trailing message, the merge clears the
+  chat's error and retry state, since they described the replaced turn.
+- **Three-way merge.** The base is the saved list as of the previous merge,
+  recorded at hydration. A saved change replaces, restores or drops a message
+  only when this device left it unchanged since the base. The window between
+  `ready` and the `onFinish` save therefore never rolls a reply back to an older
+  partial, and a reply removed by regenerate stays removed.
+- **No second run.** Messages adopted this way are marked (`isSyncedMessage`),
+  and `useChatAutomation` does not auto-run a marked trailing prompt. The device
+  that sent it runs the turn. This holds only while nothing on this device writes
+  a prompt outside the session: a send must go through `sendMessage`, which
+  saves it, or the merge adopts the row as if another device wrote it.
+
 ## Permissions
 
 ACP agents request tool permission over the wire; built-in tools auto-run by
@@ -335,6 +358,7 @@ word is ready each paint.
 | Session agent and model resolution       | `src/chats/resolve-session-agent.ts`, `src/chats/resolve-session-model.ts`         |
 | Route entry, new-chat id                 | `src/chats/detail.tsx`                                                             |
 | Streaming crash-recovery saves           | `src/chats/save-partial-assistant-messages-handler.ts`                             |
+| Saves from another device                | `src/chats/use-live-chat-messages.ts`, `src/chats/synced-messages.ts`              |
 | Derived turn state for the UI            | `src/chats/turn-activity.ts`                                                       |
 | Auto-run for automations                 | `src/chats/use-chat-automation.tsx`                                                |
 | Private-chat agent guard                 | `src/chats/private-thread.ts`                                                      |

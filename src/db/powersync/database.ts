@@ -343,8 +343,9 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
     }
 
     // A device with no keyring must not open the stream: PowerSync uploads the queued writes
-    // on connect, before the toggle's migration check could turn sync off (THU-981). The saved
-    // sync preference is left alone so the re-enrollment prompt can still offer recovery.
+    // on connect, before the toggle's migration check could turn sync off (THU-981). This gate
+    // does not touch the saved sync preference; `useSyncEnabledToggle` still turns it off for a
+    // keyless device on mount, as before. Keys that land later reconnect via `resumeSync`.
     if (await needsSyncSetupWizard()) {
       console.info('[PowerSync] Skipping connect — no keyring on this device')
       return

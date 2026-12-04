@@ -45,7 +45,7 @@ import { ThemeProvider } from '@/lib/theme-provider'
 import { AppErrorScreen } from './components/app-error-screen'
 import { UpgradeRequired } from './components/upgrade-required'
 import { useConfigStore } from '@/api/config-store'
-import { isVersionBelowMinimum } from '@/lib/app-version'
+import { getAppVersion, isVersionBelowMinimum } from '@/lib/app-version'
 import { AuthGate } from './components/auth-gate'
 import { OnboardingDialog } from './components/onboarding/onboarding-dialog'
 import { WelcomeDialog } from './components/welcome-dialog'
@@ -355,7 +355,7 @@ export const App = () => {
   const minAppVersion = useConfigStore((s) => s.config.minAppVersion)
   const forceUpgrade = useConfigStore((s) => s.forceUpgrade)
   const forceUpgradeMinVersion = useConfigStore((s) => s.forceUpgradeMinVersion)
-  const appVersion = import.meta.env.VITE_APP_VERSION
+  const appVersion = getAppVersion()
   // A response-triggered 426 (`forceUpgrade`) blocks immediately for the session;
   // the config-driven semver gate blocks on every load below the enforced minimum.
   // Same rule the sync layer enforces via `isAppVersionUnsupported` — shared so the

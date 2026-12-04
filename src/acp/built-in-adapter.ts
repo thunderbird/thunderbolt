@@ -64,7 +64,7 @@ import { tinfoilSession } from '@/lib/tinfoil-session'
 import { createLiveProxyFetch } from '@/lib/proxy-fetch'
 import { isSsoMode } from '@/lib/auth-mode'
 import { getAuthToken } from '@/lib/auth-token'
-import { appVersionHeader } from '@/lib/app-version'
+import { appVersionHeader, getAppVersion } from '@/lib/app-version'
 import { handleAppVersionUnsupported } from '@/lib/app-version-unsupported'
 import { handleSessionRejected } from '@/lib/session-rejected'
 import type { Agent, AgentAdapter, AgentAdapterContext } from '@/types/acp'
@@ -485,7 +485,7 @@ export const composeAppHarnessSystemPrompt = (
   const environment = platform === 'web' || platform === 'ios' || platform === 'android' ? platform : 'desktop'
   const clientIdentity = buildClientIdentityBlock({
     environment,
-    appVersion: import.meta.env.VITE_APP_VERSION,
+    appVersion: getAppVersion(),
   })
   const environmentBlock = config.supportsTools ? `\n\n${appHarnessEnvironmentPrompt}` : ''
   const volatile = [config.volatileSystemPrompt, ...notes].join('\n\n')

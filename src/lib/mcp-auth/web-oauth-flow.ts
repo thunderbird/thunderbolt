@@ -208,6 +208,7 @@ const clientAuthMethod = (metadata: AuthorizationServerMetadata): McpOAuthClient
 
 const knownClientAuthMethods: readonly string[] = ['none', 'client_secret_post', 'client_secret_basic']
 
+/** Whether the app supports the supplied client authentication method. */
 const isClientAuthMethod = (method: string): method is McpOAuthClientAuthMethod =>
   knownClientAuthMethods.includes(method)
 

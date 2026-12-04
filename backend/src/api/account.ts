@@ -142,7 +142,7 @@ export const createAccountRoutes = (
 
       const authorization = request.headers.get('authorization')
       const rawToken = getRawSignedBearerToken(authorization, betterAuthSecret)
-      if (!rawToken) {
+      if (!authorization || !rawToken) {
         set.status = 401
         return sessionRejectedBody
       }
@@ -268,7 +268,7 @@ export const createAccountRoutes = (
 
       // Registering counts as use, so Better Auth extends the session. Only the bearer is passed, so a stray x-api-key
       // or cookie can't change which session it reads.
-      await resolveAuthSession(auth, new Headers({ authorization: authorization ?? '' }))
+      await resolveAuthSession(auth, new Headers({ authorization }))
 
       return { deviceId, state: 'registered' as const }
     })

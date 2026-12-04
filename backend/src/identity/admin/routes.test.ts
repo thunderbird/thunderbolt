@@ -17,15 +17,19 @@ import {
   session,
   ssoProvider,
   user,
+  waitlist,
 } from '@/db/schema'
-import { createAdminTestApp } from '@/test-utils/admin-app'
+import { createAdminApiKey, createAdminTestApp } from '@/test-utils/admin-app'
 import { authHeaders, type TestAppHandle } from '@/test-utils/e2e'
 import { insertTestUsers } from '@/test-utils/identity'
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import * as waitlistEmail from '@/waitlist/routes'
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { and, eq, ne, sql } from 'drizzle-orm'
 import { getCurrentOrganizationId } from '../current-organization'
 import { envSsoConnectionId } from '../sso-connections'
-import { getBreakGlassStatus } from './members'
+import { clearSettingsCache } from '@/config/settings'
+import { blockMember, getBreakGlassStatus, revokeMemberRole } from './members'
+import { purgeMember } from '../purge'
 
 const orgId = getCurrentOrganizationId()
 
@@ -86,6 +90,8 @@ const adminRoutes: { method: string; path: string; body?: unknown }[] = [
   { method: 'GET', path: '/v1/admin/link-reviews' },
   { method: 'POST', path: '/v1/admin/link-reviews/:reviewId/approve' },
   { method: 'POST', path: '/v1/admin/link-reviews/:reviewId/reject' },
+  { method: 'GET', path: '/v1/admin/waitlist' },
+  { method: 'POST', path: '/v1/admin/waitlist/:requestId/approve' },
 ]
 
 /** A route template with each `:param` filled; `:role` gets a role the schema accepts. */
@@ -203,7 +209,10 @@ describe('admin API', () => {
             harness.db.$count(identityConnection),
             harness.db.$count(memberRoleGrant),
             harness.db.$count(linkReview),
+            harness.db.$count(waitlist, eq(waitlist.status, 'pending')),
           ])
+        // The row the waitlist approve route's filled path names: a refused approval leaves it pending.
+        await harness.db.insert(waitlist).values({ id: 'requestId-1', email: 'pending@denied.test', status: 'pending' })
         const before = await configRows()
         const earlierEvents = await harness.db.$count(auditEvent)
 
@@ -385,10 +394,62 @@ describe('admin API', () => {
         expect(revokedOther).toMatchObject({ roles: [] })
         expect(revokedOther.warning).toBeUndefined()
 
-        // Self-demotion is allowed; with no other admin left, the response warns.
-        expect(await json(await call('DELETE', `/v1/admin/members/${adminId}/roles/admin`))).toMatchObject({
-          warning: 'NO_LOCAL_ADMIN',
-        })
+        // The last admin can't demote themselves, and the refusal is recorded.
+        const refused = await call('DELETE', `/v1/admin/members/${adminId}/roles/admin`)
+        expect(refused.status).toBe(409)
+        expect(await refused.json()).toMatchObject({ code: 'LAST_ADMIN' })
+        expect(
+          await harness.db.$count(memberRoleGrant, eq(memberRoleGrant.membershipId, (await membershipOf(adminId)).id)),
+        ).toBe(1)
+        expect(await events('member.role_revoked', 'denied')).toMatchObject([
+          { reason: 'LAST_ADMIN', targetId: adminId, actorId: adminId },
+        ])
+      })
+
+      it('lets an admin step down once another admin has access, and refuses the one left', async () => {
+        const other = await addMember()
+        await grantAdmin(other)
+
+        expect((await call('DELETE', `/v1/admin/members/${adminId}/roles/admin`)).status).toBe(200)
+        const refused = await revokeMemberRole(harness.db, { userId: other, role: 'admin', actorId: adminId }).catch(
+          (error) => error,
+        )
+        expect(refused).toMatchObject({ body: { code: 'LAST_ADMIN' } })
+      })
+
+      it('does not count an admin who has no access', async () => {
+        const other = await addMember()
+        await grantAdmin(other)
+        await blockMember(harness.db, { userId: other, actorId: adminId })
+
+        const refused = await call('DELETE', `/v1/admin/members/${adminId}/roles/admin`)
+        expect(refused.status).toBe(409)
+        expect(await refused.json()).toMatchObject({ code: 'LAST_ADMIN' })
+      })
+
+      it('refuses blocking the last admin, and a purge of one is refused while they have access', async () => {
+        const actor = await addMember()
+
+        const blocked = await blockMember(harness.db, { userId: adminId, actorId: actor }).catch((error) => error)
+        expect(blocked).toMatchObject({ body: { code: 'LAST_ADMIN' } })
+        expect((await membershipOf(adminId)).blockedAt).toBeNull()
+
+        const purged = await purgeMember(harness.db, { userId: adminId, actorId: actor }).catch((error) => error)
+        expect(purged).toMatchObject({ body: { code: 'MEMBER_HAS_ACCESS' } })
+        expect(await harness.db.$count(user, eq(user.id, adminId))).toBe(1)
+      })
+
+      it('lets only one of two admins demoting each other at once through', async () => {
+        const other = await addMember()
+        await grantAdmin(other)
+
+        const results = await Promise.allSettled([
+          revokeMemberRole(harness.db, { userId: other, role: 'admin', actorId: adminId }),
+          revokeMemberRole(harness.db, { userId: adminId, role: 'admin', actorId: other }),
+        ])
+
+        expect(results.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected'])
+        expect(await getBreakGlassStatus(harness.db)).toMatchObject({ adminCount: 1 })
       })
 
       it("lists a member's local groups, which grant no role", async () => {
@@ -728,6 +789,36 @@ describe('admin API', () => {
     })
 
     describe('domains', () => {
+      beforeEach(() => {
+        process.env.AUTH_MODE = 'oidc'
+        clearSettingsCache()
+      })
+
+      afterEach(() => {
+        delete process.env.AUTH_MODE
+        clearSettingsCache()
+      })
+
+      it('refuses a claim under consumer mode, and records the attempt', async () => {
+        delete process.env.AUTH_MODE
+        clearSettingsCache()
+        const [connection] = await harness.db
+          .insert(identityConnection)
+          .values({ id: crypto.randomUUID(), orgId, name: 'Entra' })
+          .returning()
+        const added = await json<{ id: string }>(await call('POST', '/v1/admin/domains', { domain: 'consumer.test' }))
+        await harness.db.update(orgDomain).set({ verifiedAt: new Date() }).where(eq(orgDomain.id, added.id))
+
+        const refused = await call('PUT', `/v1/admin/domains/${added.id}/claim`, {
+          identityConnectionId: connection.id,
+        })
+
+        expect(refused.status).toBe(409)
+        expect(await refused.json()).toMatchObject({ code: 'SSO_MODE_REQUIRED' })
+        expect(await events('domain.claimed', 'denied')).toMatchObject([{ reason: 'SSO_MODE_REQUIRED' }])
+        expect(await events('domain.claimed')).toHaveLength(0)
+      })
+
       it('turns enrollment off when a domain is claimed, so an unclaim leaves it closed', async () => {
         const [connection] = await harness.db
           .insert(identityConnection)
@@ -982,6 +1073,80 @@ describe('admin API', () => {
         expect(response.status).toBe(400)
         expect(await response.json()).toEqual({ code: 'LINK_REVIEW_INVALID_CURSOR' })
         expect(await harness.db.$count(auditEvent, ne(auditEvent.outcome, 'success'))).toBe(0)
+      })
+    })
+
+    describe('waitlist', () => {
+      let send: ReturnType<typeof spyOn<typeof waitlistEmail, 'sendApprovedMagicLinkEmail'>>
+
+      beforeEach(() => {
+        send = spyOn(waitlistEmail, 'sendApprovedMagicLinkEmail')
+      })
+
+      afterEach(() => {
+        send.mockRestore()
+      })
+
+      const addRequest = async (email: string) => {
+        const id = crypto.randomUUID()
+        await harness.db.insert(waitlist).values({ id, email, status: 'pending' })
+        return id
+      }
+
+      it('lists pending requests, approves one once, and records it', async () => {
+        const id = await addRequest('asks@waitlist-route.test')
+
+        const page = await json<{ items: { id: string; email: string }[]; nextCursor: string | null }>(
+          await call('GET', '/v1/admin/waitlist?q=waitlist-route'),
+        )
+        expect(page.items).toMatchObject([{ id, email: 'asks@waitlist-route.test' }])
+
+        const approved = await call('POST', `/v1/admin/waitlist/${id}/approve`, undefined, {
+          ...authHeaders(harness.bearerToken),
+          'X-App-Language': 'fr',
+        })
+        expect(approved.status).toBe(200)
+        expect(await json(approved)).toMatchObject({ id, status: 'approved' })
+        expect(send).toHaveBeenCalledTimes(1)
+        expect(send.mock.calls[0].slice(1)).toEqual(['asks@waitlist-route.test', 'fr'])
+        expect(
+          (await json<{ items: unknown[] }>(await call('GET', '/v1/admin/waitlist?q=waitlist-route'))).items,
+        ).toEqual([])
+
+        expect((await call('POST', `/v1/admin/waitlist/${id}/approve`)).status).toBe(200)
+        expect(send).toHaveBeenCalledTimes(1)
+        expect(await events('waitlist.approved')).toMatchObject([
+          { targetType: 'waitlist_request', targetId: id, actorId: adminId },
+        ])
+      })
+
+      it('keeps the approval and answers 502 WAITLIST_APPROVAL_EMAIL_FAILED when the email cannot be sent', async () => {
+        send.mockRejectedValue(new Error('smtp down'))
+        const id = await addRequest('flaky@waitlist-route.test')
+
+        const response = await call('POST', `/v1/admin/waitlist/${id}/approve`)
+
+        expect(response.status).toBe(502)
+        expect(await response.json()).toMatchObject({ code: 'WAITLIST_APPROVAL_EMAIL_FAILED' })
+        expect(await events('waitlist.approved')).toHaveLength(1)
+      })
+
+      it('answers an unknown request 404, and a malformed cursor 400', async () => {
+        const missing = await call('POST', '/v1/admin/waitlist/nope/approve')
+        expect(missing.status).toBe(404)
+        expect(await missing.json()).toMatchObject({ code: 'WAITLIST_REQUEST_NOT_FOUND' })
+
+        const response = await call('GET', '/v1/admin/waitlist?cursor=nonsense')
+        expect(response.status).toBe(400)
+        expect(await response.json()).toMatchObject({ code: 'INVALID_CURSOR' })
+      })
+
+      it('serves an admin API key', async () => {
+        const { key } = await createAdminApiKey(harness, 'Waitlist bot')
+
+        const response = await call('GET', '/v1/admin/waitlist', undefined, { 'x-api-key': key })
+
+        expect(response.status).toBe(200)
       })
     })
 

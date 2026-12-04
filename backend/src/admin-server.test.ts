@@ -531,6 +531,14 @@ describe('the admin server', () => {
       expect(await harness.db.$count(apikey)).toBe(1)
     })
 
+    it('does not serve the waitlist routes: they live on the admin server', async () => {
+      const headers = authHeaders(harness.bearerToken)
+      const base = 'http://localhost/v1/admin/waitlist'
+
+      expect((await harness.app.handle(new Request(base, { headers }))).status).toBe(404)
+      expect((await harness.app.handle(new Request(`${base}/x/approve`, { method: 'POST', headers }))).status).toBe(404)
+    })
+
     it("can't lift its own expiry, or be renamed or disabled, through the public update", async () => {
       const { id, key } = await createAdminApiKey(harness, 'Leaked')
       const before = await storedKey(id)

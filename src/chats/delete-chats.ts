@@ -3,11 +3,14 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 /**
- * The one place the app deletes chats. Deleting a chat soft-deletes it and its messages in the database, then
- * clears what this device cached for those messages outside it: the link preview cache. UI code calls these
- * rather than the DAL, so a new delete button cannot leave a deleted chat's links and thumbnails on the device.
+ * Where this device deletes chats. Deleting a chat soft-deletes it and its messages in the database, then
+ * clears what this device cached for those messages outside it: the link preview cache. App code calls these
+ * rather than the DAL (ESLint rejects importing the DAL delete functions elsewhere), so a new delete button
+ * cannot leave a deleted chat's links and thumbnails on the device.
  *
- * Project deletion keeps its chats (`softDeleteProject`), so it does not come through here.
+ * Not covered: a chat deleted on another device arrives here by sync and never passes through this module, so its
+ * cached previews stay on this device until newer previews push them out of the cache. Project deletion keeps its chats
+ * (`softDeleteProject`), so it does not come through here either.
  */
 
 import { deleteChatThread, deleteNonProjectChatThreads } from '@/dal'

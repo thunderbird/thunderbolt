@@ -6,13 +6,11 @@ import { isPublicWebUrl, publicWebMediaUrl } from '@/integrations/standalone-sea
 import { finalUrlHeader } from '@shared/proxy-protocol'
 import { extractLinkPreviewMetadata, type LinkPreviewMetadata } from '@shared/link-preview-metadata'
 import { previewDeadline } from './preview-deadline'
-import { PreviewUnavailableError } from './preview-unavailable'
+import { type PreviewFetch, PreviewUnavailableError } from './preview-unavailable'
 import { readBodyChunk } from './read-body'
 
 const maxHtmlBytes = 2 * 1024 * 1024
 const maxRedirects = 5
-
-type PreviewFetch = (url: string, init?: RequestInit) => Promise<Response>
 
 /**
  * Read a page body, stopping once it passes the size limit.

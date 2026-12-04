@@ -6,14 +6,12 @@ import { publicWebMediaUrl } from '@/integrations/standalone-search/url-policy'
 import { nativeFetch } from '@/lib/native-fetch'
 import { rasterType } from '@/office/raster-type'
 import { previewDeadline } from './preview-deadline'
-import { PreviewUnavailableError } from './preview-unavailable'
+import { type PreviewFetch, PreviewUnavailableError } from './preview-unavailable'
 import { readBodyChunk } from './read-body'
 
 const maxImageBytes = 2 * 1024 * 1024
 const maxRedirects = 5
 const previewImageTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
-
-type PreviewFetch = (url: string, init?: RequestInit) => Promise<Response>
 
 /**
  * The preview type the file signature names, or null when it isn't PNG, JPEG, GIF, or WebP.

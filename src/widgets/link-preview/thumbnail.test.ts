@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { afterEach, describe, expect, it, mock } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { PreviewUnavailableError } from './preview-unavailable'
 import { coverSize, previewThumbnail } from './thumbnail'
 
@@ -21,12 +21,19 @@ describe('coverSize', () => {
 describe('previewThumbnail', () => {
   const originalCreateImageBitmap = globalThis.createImageBitmap
   const originalCreateElement = document.createElement
+  const originalOffscreenCanvas = globalThis.OffscreenCanvas
+  beforeEach(() => {
+    // Exercise the `<canvas>` path, which `stubCanvas` replaces; `encode-webp.test.ts` covers OffscreenCanvas.
+    // @ts-expect-error -- simulating a webview without OffscreenCanvas
+    globalThis.OffscreenCanvas = undefined
+  })
   afterEach(() => {
     globalThis.createImageBitmap = originalCreateImageBitmap
+    globalThis.OffscreenCanvas = originalOffscreenCanvas
     document.createElement = originalCreateElement
   })
 
-  const photo = new Blob(['jpeg'], { type: 'image/jpeg' })
+  const photo = new Blob(['a full-size jpeg'], { type: 'image/jpeg' })
 
   /** A decoder that reports a `width`×`height` bitmap and records whether it was closed. */
   const stubBitmap = (width: number, height: number) => {
@@ -56,6 +63,13 @@ describe('previewThumbnail', () => {
     expect(await previewThumbnail(photo)).toBe(small)
     expect({ width: canvas.width, height: canvas.height }).toEqual({ width: 366, height: 192 })
     expect(close).toHaveBeenCalled()
+  })
+
+  it('keeps the original when the smaller copy is not smaller in bytes', async () => {
+    stubBitmap(1200, 630)
+    stubCanvas({ drawImage: () => {} }, new Blob(['a png that outweighs the jpeg'], { type: 'image/png' }))
+
+    expect(await previewThumbnail(photo)).toBe(photo)
   })
 
   it('reports bytes that do not decode as unavailable', async () => {

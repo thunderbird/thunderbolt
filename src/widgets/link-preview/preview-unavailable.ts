@@ -21,7 +21,8 @@ export class PreviewUnavailableError extends Error {
   }
 }
 
-type PreviewFetch = (url: string, init?: RequestInit) => Promise<Response>
+/** The fetch a preview loader runs on: the universal proxy fetch, native HTTP, or a test stub. */
+export type PreviewFetch = (url: string, init?: RequestInit) => Promise<Response>
 
 /**
  * Keep the preview loaders from blaming the publisher for our backend's own errors.

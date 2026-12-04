@@ -107,23 +107,19 @@ export const readPreviewCache = async <S extends PreviewStore>(
   return { status: 'hit', value: codecs[store].decode(record.value) }
 }
 
-/** Delete the oldest records past `maxEntries`, walking the `storedAt` index from oldest to newest. */
+/** Delete the oldest records past `maxEntries`: the first `excess` keys of the `storedAt` index. */
 const pruneOldest = (objectStore: IDBObjectStore) => {
   const count = objectStore.count()
   count.onsuccess = () => {
-    let excess = count.result - maxEntries
+    const excess = count.result - maxEntries
     if (excess <= 0) {
       return
     }
-    const cursor = objectStore.index(storedAtIndex).openCursor()
-    cursor.onsuccess = () => {
-      const current = cursor.result
-      if (!current || excess <= 0) {
-        return
+    const oldest = objectStore.index(storedAtIndex).getAllKeys(null, excess)
+    oldest.onsuccess = () => {
+      for (const key of oldest.result) {
+        objectStore.delete(key)
       }
-      current.delete()
-      excess--
-      current.continue()
     }
   }
 }

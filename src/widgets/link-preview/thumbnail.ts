@@ -2,10 +2,14 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { encodeWebp } from '@/lib/encode-webp'
 import { PreviewUnavailableError } from './preview-unavailable'
 
 /** The card shows a 96px square; twice that keeps it sharp on high-density screens. */
 const thumbnailEdge = 192
+
+/** A little above the attachment compressor's 0.82: at thumbnail size the extra quality costs few bytes. */
+const thumbnailQuality = 0.85
 
 /**
  * Size that covers a `edge`×`edge` square while keeping the image's aspect ratio, as `object-cover` crops it.
@@ -23,29 +27,11 @@ export const coverSize = (
   return { width: Math.round(width * scale), height: Math.round(height * scale) }
 }
 
-/** Draw `bitmap` at `size` and encode it as WebP (PNG where the webview cannot encode WebP). */
-const encodeThumbnail = async (bitmap: ImageBitmap, size: { width: number; height: number }): Promise<Blob> => {
-  const canvas = document.createElement('canvas')
-  canvas.width = size.width
-  canvas.height = size.height
-  const context = canvas.getContext('2d')
-  if (!context) {
-    throw new Error('Canvas 2D context unavailable')
-  }
-  context.drawImage(bitmap, 0, 0, size.width, size.height)
-  return new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob(
-      (result) => (result ? resolve(result) : reject(new Error('Could not encode preview thumbnail'))),
-      'image/webp',
-      0.85,
-    ),
-  )
-}
-
 /**
  * Shrink a preview image to thumbnail size before it is cached.
  * An image that already fits is returned unchanged, so a small GIF keeps its animation.
- * The smaller copy is WebP, or PNG where the webview cannot encode WebP (WebKit); both keep transparency.
+ * The smaller copy is WebP, or PNG where the webview cannot encode WebP (WebKit). A copy that is not
+ * smaller in bytes (a PNG of a photo can outweigh the JPEG it came from) is dropped for the original.
  *
  * Bytes that carry an image signature but do not decode are the publisher's, so they are reported as
  * unavailable and remembered like any other bad image. A failure on the device's side (no
@@ -58,7 +44,7 @@ export const previewThumbnail = async (blob: Blob): Promise<Blob> => {
   if (typeof createImageBitmap === 'undefined') {
     return blob
   }
-  const bitmap = await createImageBitmap(blob).catch(() => {
+  const bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' }).catch(() => {
     throw new PreviewUnavailableError('Preview image unavailable')
   })
   try {
@@ -66,10 +52,11 @@ export const previewThumbnail = async (blob: Blob): Promise<Blob> => {
     if (!size) {
       return blob
     }
-    return await encodeThumbnail(bitmap, size).catch((error: unknown) => {
+    const encoded = await encodeWebp(bitmap, size.width, size.height, thumbnailQuality).catch((error: unknown) => {
       console.warn('Preview thumbnail resize failed; keeping the original', error)
       return blob
     })
+    return encoded.size < blob.size ? encoded : blob
   } finally {
     bitmap.close()
   }

@@ -2,19 +2,20 @@
 
 Hardcoded per-tier budgets, enforced by a Postgres-backed limiter in [backend/src/middleware/rate-limit.ts](../src/middleware/rate-limit.ts) and wired per route group in [backend/src/index.ts](../src/index.ts).
 
-| Tier                       | Budget       | Keyed on                 | Routes                                                                                   |
-| -------------------------- | ------------ | ------------------------ | ---------------------------------------------------------------------------------------- |
-| `inference`                | 60 / minute  | user                     | `/v1/chat/*` (managed inference)                                                         |
-| `pro`                      | 100 / minute | user                     | `/v1/pro/*`, `/v1/proxy/*`, `/v1/proxy/ws`, `/v1/tinfoil/*`, `/v1/search`, `/v1/preview` |
-| `auth`                     | 10 / minute  | client IP                | `/v1/api/auth/*` (except anonymous sign-in and GET get-session), `/v1/waitlist/*`        |
-| `integration-oauth`        | 30 / minute  | client IP                | `/v1/auth/google/*`, `/v1/auth/microsoft/*`. Always on.                                  |
-| `anonymous-sign-in`        | 10 / minute  | client IP                | `POST /v1/api/auth/sign-in/anonymous`                                                    |
-| `anonymous-sign-in-global` | 2000 / hour  | one key, deployment-wide | `POST /v1/api/auth/sign-in/anonymous`, while `AUTH_ALLOW_ANONYMOUS=true`                 |
-| `captcha-challenge`        | 10 / minute  | client IP                | `GET /v1/captcha/challenge`                                                              |
-| `debug-transcript`         | 10 / hour    | user                     | `POST /v1/debug-transcripts`                                                             |
-| `debug-transcript-intake`  | 600 / hour   | intake client, and IP    | `POST /v1/debug-transcripts/intake`                                                      |
+| Tier                       | Budget       | Keyed on                 | Routes                                                                                          |
+| -------------------------- | ------------ | ------------------------ | ----------------------------------------------------------------------------------------------- |
+| `inference`                | 60 / minute  | user                     | `/v1/chat/*` (managed inference)                                                                |
+| `pro`                      | 100 / minute | user                     | `/v1/pro/*`, `/v1/proxy/*`, `/v1/proxy/ws`, `/v1/tinfoil/*`, `/v1/search`, `/v1/preview`        |
+| `auth`                     | 10 / minute  | client IP                | `/v1/api/auth/*` (except anonymous sign-in, device token and GET get-session), `/v1/waitlist/*` |
+| `device-token`             | 60 / minute  | client IP                | `POST /v1/api/auth/device/token` (the CLI polling for login approval)                           |
+| `integration-oauth`        | 30 / minute  | client IP                | `/v1/auth/google/*`, `/v1/auth/microsoft/*`. Always on.                                         |
+| `anonymous-sign-in`        | 10 / minute  | client IP                | `POST /v1/api/auth/sign-in/anonymous`                                                           |
+| `anonymous-sign-in-global` | 2000 / hour  | one key, deployment-wide | `POST /v1/api/auth/sign-in/anonymous`, while `AUTH_ALLOW_ANONYMOUS=true`                        |
+| `captcha-challenge`        | 10 / minute  | client IP                | `GET /v1/captcha/challenge`                                                                     |
+| `debug-transcript`         | 10 / hour    | user                     | `POST /v1/debug-transcripts`                                                                    |
+| `debug-transcript-intake`  | 600 / hour   | intake client, and IP    | `POST /v1/debug-transcripts/intake`                                                             |
 
-Limits are hardcoded in `tierConfigs` ([rate-limit.ts:48](../src/middleware/rate-limit.ts)), not configurable, so every deployment enforces a known floor and no env var can quietly raise it. The exceptions are `anonymous-sign-in` and `captcha-challenge`, whose budgets both come from `ANONYMOUS_SIGN_IN_RATE_LIMIT_MAX` / `_WINDOW_SECS` (with ALTCHA, every anonymous sign-in fetches one challenge first) and cannot be raised without a captcha while anonymous auth is on, and `anonymous-sign-in-global`, sized by `ANONYMOUS_SIGN_IN_GLOBAL_RATE_LIMIT_MAX` / `_WINDOW_SECS`. That last one is a single `anonymous-sign-in-global:all` bucket every client shares, and it is the cap on scripted anonymous sign-up. It counts only sign-ins that passed the captcha (all of them with `CAPTCHA_PROVIDER=none`): `createAuth` charges it through `createRateLimitConsumer` in the Better Auth before-hook, after captcha verification and the session-fixation guard, so the per-IP bucket runs first and an unsolved request never spends a point. Its 429 comes from Better Auth (`{ message }` with `Retry-After` and `RateLimit-*` headers), not from the Elysia limiter.
+Limits are hardcoded in `tierConfigs` ([rate-limit.ts:49](../src/middleware/rate-limit.ts)), not configurable, so every deployment enforces a known floor and no env var can quietly raise it. The exceptions are `anonymous-sign-in` and `captcha-challenge`, whose budgets both come from `ANONYMOUS_SIGN_IN_RATE_LIMIT_MAX` / `_WINDOW_SECS` (with ALTCHA, every anonymous sign-in fetches one challenge first) and cannot be raised without a captcha while anonymous auth is on, and `anonymous-sign-in-global`, sized by `ANONYMOUS_SIGN_IN_GLOBAL_RATE_LIMIT_MAX` / `_WINDOW_SECS`. That last one is a single `anonymous-sign-in-global:all` bucket every client shares, and it is the cap on scripted anonymous sign-up. It counts only sign-ins that passed the captcha (all of them with `CAPTCHA_PROVIDER=none`): `createAuth` charges it through `createRateLimitConsumer` in the Better Auth before-hook, after captcha verification and the session-fixation guard, so the per-IP bucket runs first and an unsolved request never spends a point. Its 429 comes from Better Auth (`{ message }` with `Retry-After` and `RateLimit-*` headers), not from the Elysia limiter.
 
 Being Postgres-backed rather than in-process, all replicas share one budget. It runs independent of any edge or CDN because several `/v1` routes spend real money or send real email (managed inference, Exa-backed search, link previews, OTP send, waitlist join) and self-hosted deployments have no edge.
 
@@ -22,7 +23,7 @@ Operator configuration (`RATE_LIMIT_ENABLED`, `TRUSTED_PROXY`) is in [docs/self-
 
 ## How tiers map to buckets
 
-The tier name is the limiter's `keyPrefix` ([rate-limit.ts:61](../src/middleware/rate-limit.ts)); `rate-limiter-flexible` stores rows under `<keyPrefix>:<key>`. Two load-bearing consequences:
+The tier name is the limiter's `keyPrefix` ([rate-limit.ts:66](../src/middleware/rate-limit.ts)); `rate-limiter-flexible` stores rows under `<keyPrefix>:<key>`. Two load-bearing consequences:
 
 - **One tier is one bucket, however many times it is mounted.** `proRateLimit` is built once ([index.ts:98](../src/index.ts)) and passed to six route groups, so a user's 100 per minute covers proxy, tinfoil, search and preview combined. The Better Auth mount's `createAuthPluginIpRateLimit` ([index.ts:110](../src/index.ts)) and the waitlist's `createAuthIpRateLimit` ([index.ts:222](../src/index.ts)) build two limiter objects that share one `auth:<ip>` bucket.
 - **Different tiers never interfere.** Exhausting `inference` leaves `pro` untouched; `rate-limit.test.ts` pins it.
@@ -31,9 +32,9 @@ The tier name is the limiter's `keyPrefix` ([rate-limit.ts:61](../src/middleware
 
 | Factory                                                                          | Bucket key           | Use for                                                                                         |
 | -------------------------------------------------------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------- |
-| `createUserTierRateLimit` ([rate-limit.ts:126](../src/middleware/rate-limit.ts)) | `user:<id>`          | Authenticated routes. Reads the context the auth macro resolved, with no second `getSession()`. |
-| `createIpTierRateLimit` ([rate-limit.ts:186](../src/middleware/rate-limit.ts))   | `ip:<addr>`          | Routes with no session yet. `createAuthIpRateLimit` is the `auth`-tier shorthand.               |
-| `createRateLimitConsumer` ([rate-limit.ts:240](../src/middleware/rate-limit.ts)) | Whatever you compute | Keys that are neither session user nor IP. Returns a plain function, not a plugin.              |
+| `createUserTierRateLimit` ([rate-limit.ts:129](../src/middleware/rate-limit.ts)) | `user:<id>`          | Authenticated routes. Reads the context the auth macro resolved, with no second `getSession()`. |
+| `createIpTierRateLimit` ([rate-limit.ts:189](../src/middleware/rate-limit.ts))   | `ip:<addr>`          | Routes with no session yet. `createAuthIpRateLimit` is the `auth`-tier shorthand.               |
+| `createRateLimitConsumer` ([rate-limit.ts:253](../src/middleware/rate-limit.ts)) | Whatever you compute | Keys that are neither session user nor IP. Returns a plain function, not a plugin.              |
 
 Debug-transcript intake is the consumer case: the caller is another deployment with a client key, so the bucket is `client:<id>`, computable only after the handler resolves the key ([debug-transcripts-intake.ts:67](../src/api/debug-transcripts-intake.ts)). An IP-keyed limiter of the same tier wraps it too, so unknown callers burning 401s still hit a ceiling.
 
@@ -45,7 +46,7 @@ Public integration OAuth ignores that switch. `index.ts` builds its limiter with
 
 ### The user-keyed plugin must go inside `guard({ auth: true }, …)`
 
-It reads `ctx.user`, populated by the auth macro's `resolve`. At app level the macro resolves _after_ `onBeforeHandle`, so the no-user branch returns without consuming a point ([rate-limit.ts:118](../src/middleware/rate-limit.ts)) and the route is silently unlimited. Call sites: [pro/routes.ts:17](../src/pro/routes.ts), [api/search.ts:37](../src/api/search.ts), and [inference/metered-route-guard.ts](../src/inference/metered-route-guard.ts), which `/v1/chat` and the hosted agent share; it uses a standalone `.guard({ auth: true })` and mounts the limiter after it, which is the same placement.
+It reads `ctx.user`, populated by the auth macro's `resolve`. At app level the macro resolves _after_ `onBeforeHandle`, so the no-user branch returns without consuming a point ([rate-limit.ts:121](../src/middleware/rate-limit.ts)) and the route is silently unlimited. Call sites: [pro/routes.ts:17](../src/pro/routes.ts), [api/search.ts:37](../src/api/search.ts), and [inference/metered-route-guard.ts](../src/inference/metered-route-guard.ts), which `/v1/chat` and the hosted agent share; it uses a standalone `.guard({ auth: true })` and mounts the limiter after it, which is the same placement.
 
 The skip branch is deliberate (such requests 401 anyway), but mounted is not enforcing. The WebSocket proxy mounts `proRateLimit` at plugin level ([proxy/ws.ts:260](../src/proxy/ws.ts)) yet authorises the bearer subprotocol inside `open()` ([proxy/ws.ts:336](../src/proxy/ws.ts)), so the handshake is not user-limited.
 
@@ -56,7 +57,7 @@ The skip branch is deliberate (such requests 401 anyway), but mounted is not enf
 ### IP resolution fails closed
 
 - `extractClientIp` ([utils/request.ts](../src/utils/request.ts)) trusts a proxy header only when `TRUSTED_PROXY` names the edge (`cloudflare` → `CF-Connecting-IP`, `akamai` → `True-Client-IP`). A positive integer selects that many trusted hops from the right of `X-Forwarded-For`; use it only for a fixed chain with direct origin access blocked. Without explicit trust, forwarded headers are ignored.
-- An unresolvable address shares a single `ip:unknown` bucket rather than skipping the limit ([rate-limit.ts:167](../src/middleware/rate-limit.ts)); identifiable clients keep their own.
+- An unresolvable address shares a single `ip:unknown` bucket rather than skipping the limit ([rate-limit.ts:170](../src/middleware/rate-limit.ts)); identifiable clients keep their own.
 - `getTrustedIpHeaders` feeds the same `TRUSTED_PROXY` value to Better Auth's `ipAddressHeaders`, so both limiters agree on the client. In hop-count mode, the auth handler overwrites an internal header with the selected address before Better Auth reads it; visitors cannot supply that value. It returns `undefined`, not `[]`, when no proxy is configured. `undefined` lets Better Auth fall back to `x-forwarded-for`. With `[]` it finds no IP, so every client shares one bucket per path.
 
 ## Response contract
@@ -66,7 +67,7 @@ The skip branch is deliberate (such requests 401 anyway), but mounted is not enf
 | Passes a limiter | unchanged | `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` (seconds until the window rolls) | unchanged                                                   |
 | Rejected         | `429`     | the above with `RateLimit-Remaining: 0`, plus `Retry-After`                                  | `{ "error": "Too many requests. Please try again later." }` |
 
-See [rate-limit.ts:70](../src/middleware/rate-limit.ts) and [rate-limit.ts:82](../src/middleware/rate-limit.ts).
+See [rate-limit.ts:73](../src/middleware/rate-limit.ts) and [rate-limit.ts:85](../src/middleware/rate-limit.ts).
 
 **Browsers cannot read those headers cross-origin.** None are in `defaultCorsExposeHeaders` ([config/settings.ts:15](../src/config/settings.ts)); adding them via `CORS_EXPOSE_HEADERS` replaces the default list rather than appending, so carry the existing values across. [AGENTS.md](../../AGENTS.md) explains why the expose list is explicit while the allowed-request-header list is not.
 
@@ -78,7 +79,7 @@ Counters live in `rate_limits` ([db/rate-limit-schema.ts](../src/db/rate-limit-s
 
 ## Better Auth has a second, weaker limiter
 
-Better Auth rate-limits on top of the `auth`-tier IP plugin, except anonymous sign-in, which it skips so the `anonymous-sign-in` tier is the only limit there: 60-second window, 10 requests, `/get-session` relaxed to 30 per second ([auth/auth.ts:300](../src/auth/auth.ts)). That `/get-session` rule is the only limit on session checks: `createAuthPluginIpRateLimit` exempts them from the `auth` tier, because the app checks its session on every boot, reconnect and cross-tab session change, and visitors sharing one IP would otherwise exhaust 10 per minute between them. Only `GET` is exempt; any other method still draws from `auth`. It shares only the `RATE_LIMIT_ENABLED` switch and is **in-memory**, so each instance counts separately and the DB-backed `auth` tier is what holds across replicas for every other auth route. Without `TRUSTED_PROXY`, get-session's only limit is this per-instance limiter, which reads the forgeable `X-Forwarded-For`. The API's ALTCHA proof-of-work captcha (`CAPTCHA_PROVIDER=altcha`) is the cross-replica control on anonymous sign-in, with replay records shared in Postgres. It works end to end once the app is built with `VITE_CAPTCHA_PROVIDER=altcha`.
+Better Auth rate-limits on top of the `auth`-tier IP plugin: 60-second window, 10 requests, `/get-session` relaxed to 30 per second ([auth/auth.ts:305](../src/auth/auth.ts)). It skips three paths. Anonymous sign-in and `/device/token` are limited only by the `anonymous-sign-in` and `device-token` tiers, because Better Auth restarts a count only a full window after the last request it allowed: a client that keeps polling, like the CLI asking every 5 seconds whether its login was approved, is refused as soon as it reaches the limit, whatever the limit is. The browser's `/device` code claim is limited only by the `auth` tier. The device plugin's own rule for it (5 claims per IP, with a window as long as `DEVICE_AUTH_EXPIRES_IN`) locked a user who re-ran the CLI login a few times out of the approval page for 30 minutes. Without that rule, a signed-out caller can look up 10 codes per minute per IP instead of 5 per 30 minutes on each instance. A lookup only shows whether a code exists and what state it is in. It issues no credential, and `/device/approve` and `/device/deny` need a signed-in account before they look at the code. User codes are 8 characters from a 32-character alphabet, about 10^12 possibilities, so guessing a live one at that rate is not practical. That `/get-session` rule is the only limit on session checks: `createAuthPluginIpRateLimit` exempts them from the `auth` tier, because the app checks its session on every boot, reconnect and cross-tab session change, and visitors sharing one IP would otherwise exhaust 10 per minute between them. Only `GET` is exempt; any other method still draws from `auth`. It shares only the `RATE_LIMIT_ENABLED` switch and is **in-memory**, so each instance counts separately and the DB-backed `auth` tier is what holds across replicas for every other auth route. Without `TRUSTED_PROXY`, get-session's only limit is this per-instance limiter, which reads the forgeable `X-Forwarded-For`. The API's ALTCHA proof-of-work captcha (`CAPTCHA_PROVIDER=altcha`) is the cross-replica control on anonymous sign-in, with replay records shared in Postgres. It works end to end once the app is built with `VITE_CAPTCHA_PROVIDER=altcha`.
 
 ## Adding a limit to a new route
 

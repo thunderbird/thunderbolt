@@ -38,7 +38,7 @@ import {
   sendWaitlistNotReadyEmail as defaultSendWaitlistNotReadyEmail,
 } from '@/waitlist/utils'
 import { createCaptchaProvider } from './captcha'
-import { anonymousSignInPath, authBasePath, configuredSsoProviderId, getSessionPath } from './paths'
+import { anonymousSignInPath, authBasePath, configuredSsoProviderId, deviceTokenPath, getSessionPath } from './paths'
 import { challengeTokenHeader, otpExpiryMs, otpExpirySeconds, testSignInOtp } from './otp-constants'
 import { buildVerifyUrl, parseTrustedOrigins, sendSignInEmail as defaultSendSignInEmail } from './utils'
 import { eq } from 'drizzle-orm'
@@ -72,7 +72,6 @@ export const signInOtpOptions = ({
 }
 
 const otpSignInPath = '/sign-in/email-otp'
-const deviceTokenPath = '/device/token'
 const authTokenHeader = 'set-auth-token'
 
 /** The caller fields the passkey before-hook rules need. */
@@ -301,18 +300,28 @@ export const createAuth = (database: typeof DbType, emailDeps: AuthEmailDeps = {
     // `auth` IP tier holds across instances, and CAPTCHA_PROVIDER=altcha (with an app built with
     // VITE_CAPTCHA_PROVIDER=altcha) is the distributed bot control on anonymous sign-in.
     // `/get-session` is exempt from the `auth` tier (see createAuthPluginIpRateLimit), so the
-    // custom rule below is its only limit.
+    // custom rule below is its only limit. Anonymous sign-in and `/device/token` have their own
+    // DB-backed buckets, and Better Auth skips them and the `/device` code claim.
     rateLimit: {
       enabled: settings.rateLimitEnabled,
       window: 60,
       max: 10,
       customRules: {
         [getSessionPath]: { window: 1, max: 30 },
-        // Anonymous sign-in is limited only by our DB-backed limiter (createAuthPluginIpRateLimit):
-        // a true fixed window, shared across instances and keyed on the TRUSTED_PROXY-resolved IP.
-        // Better Auth's limiter resets only after a full idle window and falls back to
-        // x-forwarded-for, so steady venue traffic would be refused well under the limit.
+        // Anonymous sign-in and CLI polling are limited only by our DB-backed limiter
+        // (createAuthPluginIpRateLimit), whose fixed window is shared across instances and keyed on
+        // the TRUSTED_PROXY-resolved IP. Better Auth's limiter restarts a count only a full window
+        // after the last request it allowed, and falls back to x-forwarded-for, so steady venue
+        // traffic or a CLI polling every DEVICE_AUTH_INTERVAL would be refused well under the limit.
         [anonymousSignInPath]: false,
+        [deviceTokenPath]: false,
+        // The device plugin's own rule allows 5 code claims per IP, then refuses until
+        // DEVICE_AUTH_EXPIRES_IN has passed since the last one it allowed, so re-running the login a few
+        // times locked the user out of the approval page for 30 minutes. A signed-out caller can now
+        // look up 10 codes a minute per IP (the `auth` tier) instead of 5 per 30 minutes. A lookup
+        // only shows whether a code exists and its state, approving one needs a signed-in account,
+        // and 8 characters from a 32-character alphabet leave about 10^12 codes to search.
+        '/device': false,
       },
     },
     advanced: {

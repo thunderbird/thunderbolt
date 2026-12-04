@@ -6,9 +6,12 @@ import { createAuth } from '@/auth/auth'
 import { clearSettingsCache } from '@/config/settings'
 import { cliRegistrationPendingDeviceId } from '@/dal/sessions'
 import { apikey, session as sessionTable } from '@/db/auth-schema'
+import { rateLimits } from '@/db/rate-limit-schema'
+import { createApp } from '@/index'
 import { createInferenceRoutes } from '@/inference/routes'
+import { getSharedIsolatedTestDb } from '@/test-utils/db'
 import { authHeaders, createTestApp, type TestAppHandle } from '@/test-utils/e2e'
-import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, mock, setSystemTime } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { Elysia } from 'elysia'
 import OpenAI from 'openai'
@@ -16,7 +19,12 @@ import OpenAI from 'openai'
 const authBase = 'http://localhost/v1/api/auth'
 const clientId = 'thunderbolt-cli'
 
-const postJson = (app: TestAppHandle['app'], path: string, body: unknown, headers: Record<string, string> = {}) =>
+const postJson = (
+  app: Pick<TestAppHandle['app'], 'handle'>,
+  path: string,
+  body: Record<string, string>,
+  headers: Record<string, string> = {},
+) =>
   app.handle(
     new Request(`${authBase}${path}`, {
       method: 'POST',
@@ -140,6 +148,83 @@ describe('Device Authorization Grant (RFC 8628)', () => {
     const { user_code: userCode } = await requestDeviceCode()
     const res = await postJson(harness.app, '/device/approve', { userCode })
     expect(res.status).toBe(401)
+  })
+})
+
+describe('Device Authorization Grant: rate limits', () => {
+  const rateLimitEnvKeys = [
+    'RATE_LIMIT_ENABLED',
+    'TRUSTED_PROXY',
+    'DEVICE_AUTH_INTERVAL',
+    'DEVICE_AUTH_EXPIRES_IN',
+  ] as const
+  let savedEnv: Partial<Record<string, string>>
+  let db: Awaited<ReturnType<typeof getSharedIsolatedTestDb>>['db']
+
+  // RateLimiterDrizzle commits its own transactions, so it needs the isolated database (see auth-anonymous.test.ts).
+  beforeAll(async () => {
+    db = (await getSharedIsolatedTestDb()).db
+  })
+
+  beforeEach(async () => {
+    savedEnv = Object.fromEntries(rateLimitEnvKeys.map((key) => [key, process.env[key]]))
+    process.env.RATE_LIMIT_ENABLED = 'true'
+    process.env.TRUSTED_PROXY = 'cloudflare'
+    process.env.DEVICE_AUTH_INTERVAL = '5s'
+    process.env.DEVICE_AUTH_EXPIRES_IN = '30m'
+    clearSettingsCache()
+    await db.delete(rateLimits)
+  })
+
+  afterEach(() => {
+    setSystemTime()
+    for (const key of rateLimitEnvKeys) {
+      if (savedEnv[key] === undefined) {
+        delete process.env[key]
+      } else {
+        process.env[key] = savedEnv[key]
+      }
+    }
+    clearSettingsCache()
+  })
+
+  // Both limiters on the path used to refuse the 11th poll; the browser then got 429 on approval too.
+  it('never limits a CLI polling every 5 s for the whole code lifetime, and leaves the browser its auth budget', async () => {
+    const app = await createApp({ database: db })
+    const fromCliHost = { 'cf-connecting-ip': '198.51.100.40' }
+    const codeRes = await postJson(app, '/device/code', { client_id: clientId }, fromCliHost)
+    const { device_code: deviceCode, user_code: userCode } = (await codeRes.json()) as DeviceCodeResponse
+    const start = Date.now()
+
+    // 360 polls span the 30-minute code lifetime, so a cap anywhere in either limiter fails the test.
+    for (let poll = 0; poll < 360; poll++) {
+      setSystemTime(start + poll * 5000)
+      const res = await postJson(app, '/device/token', deviceTokenBody(deviceCode), fromCliHost)
+      expect(res.status).toBe(400)
+      expect(((await res.json()) as { error: string }).error).toBe('authorization_pending')
+    }
+
+    // Same minute as the last twelve polls, yet the approval is the first point spent from 'auth'.
+    const approveRes = await postJson(app, '/device/approve', { userCode }, fromCliHost)
+    expect(approveRes.status).toBe(401)
+    expect(approveRes.headers.get('ratelimit-remaining')).toBe('9')
+  })
+
+  // The device plugin's built-in rule refused the 6th claim per IP for the whole code lifetime.
+  it('limits the browser code claim only by the auth tier', async () => {
+    const app = await createApp({ database: db })
+    const fromCliHost = { 'cf-connecting-ip': '198.51.100.41' }
+    const codeRes = await postJson(app, '/device/code', { client_id: clientId }, fromCliHost)
+    const { user_code: userCode } = (await codeRes.json()) as DeviceCodeResponse
+    const claim = () =>
+      app.handle(
+        new Request(`${authBase}/device?user_code=${userCode}`, { headers: { 'cf-connecting-ip': '198.51.100.42' } }),
+      )
+
+    for (let attempt = 0; attempt < 10; attempt++) {
+      expect((await claim()).status).toBe(200)
+    }
+    expect((await claim()).status).toBe(429)
   })
 })
 

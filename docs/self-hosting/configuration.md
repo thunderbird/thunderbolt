@@ -415,7 +415,7 @@ When this is `cloudflare` or `akamai`, restrict origin ingress to that CDN and e
 
 With `TRUSTED_PROXY` empty, the API cannot read a client address from a header it trusts. Three limiters then put every client in one shared bucket instead of skipping the limit:
 
-- The API's own limit on authentication requests (10 per minute) counts the address of whatever connects to it. Behind a reverse proxy or CDN, that is the proxy.
+- The API's own limits on authentication requests (10 per minute) and on the command-line client checking whether its sign-in was approved (60 per minute) count the address of whatever connects to it. Behind a reverse proxy or CDN, that is the proxy, so every command-line sign-in in progress shares those 60 checks.
 - The built-in authentication limiter reads `X-Forwarded-For`. It trusts that header only when it holds a single address. A request that crossed two or more hops carries several, and the limiter then ignores the header and puts the request in one bucket per route. So does a request that arrives without the header. Those buckets allow 10 requests per minute, 3 per 10 seconds for starting an SSO sign-in, 3 per minute for requesting or entering an emailed sign-in code, and 30 per second for session checks.
 
 The symptom is many users getting `429` at the same moment, most often when a team signs in at the start of the day. If Cloudflare or Akamai sits in front of the API, set `TRUSTED_PROXY` to `cloudflare` or `akamai` and restrict origin ingress as described above. For a fixed reverse-proxy chain, use the number of hops between the client and backend: `TRUSTED_PROXY=1` for one nginx ingress or ALB, `2` for two proxies. Selection starts at the right of `X-Forwarded-For`, so a forged leading address cannot create a new bucket. Missing, malformed, or too-short chains fall back to a shared bucket. Better Auth receives the same resolved address through a server-overwritten internal header. Restrict origin access to those proxies, require each to append or replace XFF with the actual peer address, and do not use a hop count when clients can reach the backend through shorter paths. Leave ALB client-port preservation disabled.
@@ -427,6 +427,7 @@ Apart from anonymous sign-in, the limits are not configurable:
 | Standard-tier chat responses                                                     | 60 per minute  |
 | Private chat, the bring-your-own-key relay, tools, search and previews, together | 100 per minute |
 | Sign-in                                                                          | 10 per minute  |
+| Command-line sign-in checking whether the user has approved it                   | 60 per minute  |
 | Debug transcript upload                                                          | 10 per hour    |
 | Google and Microsoft integration token exchange                                  | 30 per minute  |
 

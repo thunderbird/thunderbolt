@@ -91,7 +91,7 @@ import {
 } from '@/ai/tinfoil-client'
 import { prepareBuiltInConversation, prepareBuiltInHistory } from './built-in-conversation'
 import { isPiModelCandidate } from './built-in-model-support'
-import { managedAnthropicCatalogId } from '@/ai/managed-model-id'
+import { managedAnthropicCatalog } from '@/ai/managed-model-id'
 
 /** The type of the lazily-imported Pi engine module. A pure type reference — it
  *  resolves the module's shape for the compiler without emitting a runtime
@@ -247,7 +247,7 @@ const fetchTinfoil = async (
  *  thinking level is derived from the model's profile for both families. */
 export const resolvePiModel = async (
   agentCore: AgentCoreModule,
-  context: AgentAdapterContext,
+  context: Pick<AgentAdapterContext, 'selectedModel' | 'getProxyFetch' | 'telemetry'>,
   profile: ModelProfile | null,
   options: TinfoilClientOptions = {},
 ): Promise<ResolvedPiModel | null> => {
@@ -372,7 +372,7 @@ export const resolvePiModel = async (
     }
   }
   if (model.provider === 'thunderbolt' && model.vendor === 'anthropic') {
-    const catalogModelId = managedAnthropicCatalogId(model.model)
+    const { catalogModelId, thinkingLevelMap } = managedAnthropicCatalog(model.model)
     if (!agentCore.isKnownAnthropicModel(catalogModelId)) {
       return null
     }
@@ -382,6 +382,7 @@ export const resolvePiModel = async (
         kind: 'anthropic',
         modelId: model.model,
         catalogModelId,
+        thinkingLevelMap,
         baseURL: connection.baseURL,
         contextWindow: model.contextWindow ?? undefined,
         apiKey: connection.apiKey,

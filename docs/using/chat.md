@@ -12,9 +12,9 @@ A model whose provider key is not configured is shown as **API key not configure
 
 If an external agent is handling the conversation, the picker is hidden and nothing under **Settings → Models** reaches it. That agent runs whichever model it is configured with, at its end. Some let you switch models through their own commands or configuration, some offer no choice at all.
 
-Some models are marked **Private**. These run in a hardware enclave the app verifies before sending, so the server relaying the request cannot read it. A chat started on one is locked to that mode: ordinary models are greyed out inside it, and private models are greyed out in an ordinary chat. Start a new chat to switch modes. See [Models and providers](../customize.md#models).
+Some models are marked **Private**. These run in a hardware enclave the app verifies before sending, so the server relaying the request cannot read it. The badge belongs to the model: you can switch any chat between private and ordinary models, and only the requests sent to a private model are protected this way. See [Models and providers](../customize.md#models).
 
-The lock covers models, not agents. Moving a private chat to any agent other than Thunderbolt from the chat header asks first, because that agent receives the conversation unencrypted and the chat is no longer private. An automation that runs on a private model will not send its prompt to another agent. The chat says so above the composer and holds new messages until you switch it to Thunderbolt, which runs it. On a deployment that turns Thunderbolt off, the notice only says the chat won't run on that agent.
+Moving a chat to another agent from the chat header needs no confirmation. That agent can read the history sent to it with your next message.
 
 Models that show their working display a collapsible **Thought for …** block above the answer. The reasoning is part of the saved message.
 

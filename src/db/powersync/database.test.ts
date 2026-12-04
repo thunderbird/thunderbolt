@@ -426,7 +426,7 @@ describe('credential binding before sync', () => {
   })
 
   // The keyring check refuses a keyless device as well, so only a full keyring proves the
-  // version gate refuses on its own. The e2e gate spec cannot tell the two checks apart.
+  // version gate refuses on its own, whatever order the two checks run in.
   it('refuses to connect a version-blocked build even when the device holds its keyring', async () => {
     const powerSync = { registerListener: () => () => {}, connect: mock(async () => {}) }
     const database = new PowerSyncDatabaseImpl()

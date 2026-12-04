@@ -101,7 +101,12 @@ export type EspErrorCode = (typeof espErrorCodes)[keyof typeof espErrorCodes]
 export const espDeadlinesMs = {
   handshake: 8_000,
   toolDiscovery: 3_000,
-  context: 3_000,
+  /**
+   * Shorter than a tool call because it sits on the model's critical path: an
+   * honest "unavailable" beats a stall that reads as the assistant hanging.
+   * Matches the Mini App bridge's `contextRequestTimeoutMs`.
+   */
+  context: 2_000,
   elementAt: 600,
   dom: 5_000,
   toolCall: 15_000,

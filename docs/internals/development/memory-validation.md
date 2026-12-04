@@ -109,7 +109,7 @@ Every step passed on web and on desktop.
 
 **Tools.** Settings > Connections listed 22: `search_memory`, `add_memory`, `get_profile`, `list_memories`, `list_documents`, `listDocuments`, `get_document`, `getDocument`, `listMemories`, `list_spaces`, `listSpaces`, `who_am_i`, `whoAmI`, `select-space`, `set-active-tag`, `memory-graph`, `fetch-graph-data`, `forget_memory`, `guided-save`, `save-memory`, `upload-file`, and `prepare-file-upload`. Only four were called.
 
-**Result sizes.** Sizes are the UTF-8 length of the result text, measured over 12 results. None came near 12 KiB, and no result hit a size budget error. The app later removed that per-result cap. The other 18 tools were listed but not called, so their sizes are unknown.
+**Result sizes.** Sizes are the UTF-8 length of the result text, measured over 12 results. None came near 12 KiB, and no result hit a size budget error. The other 18 tools were listed but not called, so their sizes are unknown.
 
 | Tool            | Results | Size range     |
 | --------------- | ------- | -------------- |

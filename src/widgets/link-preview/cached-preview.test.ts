@@ -107,9 +107,10 @@ const flush = async () => {
   }
 }
 
+// The deleted-id set outlives a test, and CI reruns changed tests in one process, so each test deletes a fresh id.
 describe('deleting a chat while its preview loads', () => {
   it('does not cache a result that arrives after the deletion', async () => {
-    const deletedMessage = 'message-deleted-during-request'
+    const deletedMessage = crypto.randomUUID()
     const deps = createDeps()
     const request = deferred<Blob>()
 
@@ -123,7 +124,7 @@ describe('deleting a chat while its preview loads', () => {
   })
 
   it('does not remember a failure that arrives after the deletion', async () => {
-    const deletedMessage = 'message-deleted-before-failure'
+    const deletedMessage = crypto.randomUUID()
     const deps = createDeps()
     const request = deferred<void>()
     const load = async (): Promise<Blob> => {
@@ -141,14 +142,17 @@ describe('deleting a chat while its preview loads', () => {
   })
 
   it('clears a write that was already under way when the chat was deleted', async () => {
-    const deletedMessage = 'message-deleted-during-write'
+    const deletedMessage = crypto.randomUUID()
     const deps = createDeps()
     const write = deferred<void>()
-    deps.write.mockImplementation(() => write.promise)
+    const writeStarted = deferred<void>()
+    deps.write.mockImplementation(() => {
+      writeStarted.resolve()
+      return write.promise
+    })
 
     const loading = loadCachedPreview('images', url, deletedMessage, async () => small, undefined, asDeps(deps))
-    await flush()
-    expect(deps.write).toHaveBeenCalled()
+    await writeStarted.promise
     await forgetCachedPreviews([deletedMessage], deps)
     write.resolve()
     await loading
@@ -159,7 +163,7 @@ describe('deleting a chat while its preview loads', () => {
 
   it('leaves other messages free to cache', async () => {
     const deps = createDeps()
-    await forgetCachedPreviews(['some-other-deleted-message'], deps)
+    await forgetCachedPreviews([crypto.randomUUID()], deps)
 
     await loadCachedPreview('images', url, 'message-still-live', async () => small, undefined, asDeps(deps))
 

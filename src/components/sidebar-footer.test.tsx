@@ -452,6 +452,21 @@ describe('sync retry flow', () => {
     expect(screen.queryByRole('button', { name: /Retry/ })).toBeNull()
   })
 
+  it('offers no Retry while the keyring is gone, since a reconnect can only fail (THU-981)', async () => {
+    await clearAllKeys()
+    renderWithProviders(loggedInAuthClient())
+    // The wizard the re-enrollment prompt opens is still up, with the preference still on.
+    await act(async () => getClock().runAllAsync())
+    expect(screen.getByRole('dialog', { name: 'Set up encrypted sync' })).toBeInTheDocument()
+    expect(useLocalSettingsStore.getState().syncEnabled).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Account menu', hidden: true }))
+    await act(async () => getClock().runAllAsync())
+
+    expect(screen.getByRole('switch', { name: 'Enable cloud sync', hidden: true })).not.toBeChecked()
+    expect(screen.queryByRole('button', { name: /Retry/, hidden: true })).toBeNull()
+  })
+
   it('does not offer Retry when sync is disabled', async () => {
     useLocalSettingsStore.getState().setLocalSetting('syncEnabled', false)
     renderWithProviders(loggedInAuthClient())

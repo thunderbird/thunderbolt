@@ -264,9 +264,9 @@ export const SidebarFooter = ({ className }: SidebarFooterProps) => {
     'flex size-[var(--touch-height-default)] cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-sidebar-accent focus-visible:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring'
 
   const isConnecting = connectionStatus === 'connecting'
-  // Sync is on but not connected (and not mid-connect): show the Retry button
-  // and tint the status line as a warning.
-  const syncNeedsAttention = syncEnabled && !isConnecting && connectionStatus !== 'connected'
+  // Sync is on, has its keys, but is not connected (and not mid-connect): show the Retry button
+  // and tint the status line as a warning. Without keys a reconnect can only fail, so no Retry.
+  const syncNeedsAttention = syncActive && !isConnecting && connectionStatus !== 'connected'
 
   const accountMenuContent = (
     <div className="flex min-h-0 flex-col gap-2 overflow-y-auto">

@@ -128,6 +128,8 @@ describe('useKeysMissing', () => {
     const { result, rerender } = renderHook(() => useKeysMissing())
     await settle(() => result.current === true)
     const readsAfterMount = reads.mock.calls.length
+    // Proves the spy intercepts the hook's read; otherwise both counts would be 0 and the test vacuous.
+    expect(readsAfterMount).toBeGreaterThan(0)
 
     rerender()
     rerender()

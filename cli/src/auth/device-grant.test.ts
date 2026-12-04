@@ -17,6 +17,7 @@ import {
   type DeviceCodeResponse,
   type TokenPollResult,
 } from './device-grant.ts'
+import { createHttpTransport, type FetchFn } from './http-transport.ts'
 
 const code: DeviceCodeResponse = {
   deviceCode: 'dev-code',
@@ -103,6 +104,26 @@ describe('pollForToken', () => {
 
     await pollForToken(code, transport, clock)
     expect(sleeps).toEqual([5000, 10000])
+  })
+
+  it('keeps polling through a 429 from the token endpoint, widening the interval, until approved', async () => {
+    const { clock, sleeps } = fakeClock()
+    const responses = [
+      Response.json({ error: 'authorization_pending' }, { status: 400 }),
+      Response.json({ message: 'Too many requests. Please try again later.' }, { status: 429 }),
+      Response.json({ error: 'authorization_pending' }, { status: 400 }),
+      Response.json({ token_type: 'Bearer' }, { headers: { 'set-auth-token': 'signed.jwt' } }),
+    ]
+    const fetchFn: FetchFn = async () => {
+      const next = responses.shift()
+      if (!next) throw new Error('fetch exhausted: polled more times than scripted')
+      return next
+    }
+
+    expect(await pollForToken(code, createHttpTransport('https://api.test/v1/api/auth', fetchFn), clock)).toBe(
+      'signed.jwt',
+    )
+    expect(sleeps).toEqual([5000, 10000, 10000])
   })
 
   it('throws access_denied when the user denies (on the very first poll)', async () => {

@@ -97,6 +97,9 @@ export const createHttpTransport = (authBaseUrl: string, fetchFn: FetchFn = fetc
       }
       return { kind: 'approved', token: signedToken }
     }
+    // A rate-limited poll (429, no RFC 8628 body) is the server asking us to back off.
+    if (res.status === 429) return { kind: 'slow_down' }
+    if (res.status !== 400) throw new Error(`device token poll failed (${res.status} ${res.statusText})`)
     const body = (await res.json()) as DeviceTokenErrorBody
     return mapPollError(body.error)
   },

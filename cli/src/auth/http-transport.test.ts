@@ -141,6 +141,23 @@ describe('createHttpTransport.pollToken', () => {
     }
   })
 
+  it('maps a rate-limited poll (429 without an RFC 8628 body) to slow_down', async () => {
+    const { fetchFn } = stubFetch(
+      jsonResponse(
+        { message: 'Too many requests. Please try again later.' },
+        { status: 429, headers: { 'X-Retry-After': '42' } },
+      ),
+    )
+    expect(await createHttpTransport(authBase, fetchFn).pollToken('dc')).toEqual({ kind: 'slow_down' })
+  })
+
+  it('reports the HTTP status of a non-RFC 8628 failure instead of parsing its body', async () => {
+    const { fetchFn } = stubFetch(new Response('<html>Bad Gateway</html>', { status: 502, statusText: 'Bad Gateway' }))
+    await expect(createHttpTransport(authBase, fetchFn).pollToken('dc')).rejects.toThrow(
+      'device token poll failed (502 Bad Gateway)',
+    )
+  })
+
   it('throws on an unrecognized error code', async () => {
     const { fetchFn } = stubFetch(jsonResponse({ error: 'invalid_grant' }, { status: 400 }))
     await expect(createHttpTransport(authBase, fetchFn).pollToken('dc')).rejects.toThrow(/invalid_grant/)

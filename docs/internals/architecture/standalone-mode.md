@@ -133,12 +133,18 @@ needed. Browser-only standalone installs remain subject to the provider's CORS p
 Search selects a reusable provider connection by ID. Connection metadata syncs; its
 credentials live only in the device-local `provider_connection_secrets` table. Search
 selection contains no keys. Existing Brave configurations remain compatible. Exa and Tavily retrieve page text through
-`/contents` and `/extract` respectively; Brave exposes search only. There is no
+`/contents` and `/extract` respectively; Brave exposes search only. Search extraction has no
 arbitrary device-side page downloader. Extraction responses are capped at 1 MiB
 before JSON parsing, with a 30-second deadline covering headers and body reads.
 Search results and extracted pages enter
 the normal citation/source collector and tool budget. Standalone link previews
 use collected source metadata or a hostname fallback without an unsolicited page
+request: the device never fetches a page the model linked. Standalone never
+proxies, so desktop and mobile load a collected thumbnail's bytes themselves and
+show a `blob:` URL, because the webview cannot put the publisher address in an
+image tag. A browser leaves the publisher address on the card. The image address
+is not posted to a preview-specific route, and the choice does not depend on
+which search provider found the page. A private-search source still skips the
 request.
 
 New Tinfoil sources also persist a passive-image restriction in their citation

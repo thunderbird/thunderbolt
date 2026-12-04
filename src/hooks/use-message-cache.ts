@@ -31,7 +31,7 @@ type UseMessageCacheOptions<T> = {
  * const { data, isLoading } = useMessageCache({
  *   messageId: message.id,
  *   cacheKey: ['linkPreview', url],
- *   fetchFn: () => fetchLinkPreview(url),
+ *   fetchFn: () => loadPreviewMetadata(url, fetchPage, acceptLanguage),
  * })
  * ```
  */

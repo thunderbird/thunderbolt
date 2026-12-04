@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { matchExactLocale, sourceLocale } from '@shared/i18n/locales'
+import { matchExactLocale, sourceLocale } from './locales'
 
 /**
  * Sent when the app language is absent, not a shipped locale, or English.
@@ -14,7 +14,7 @@ const englishChain = 'en-US,en;q=0.9'
 
 /**
  * Build the `Accept-Language` header to present to a third-party page on behalf
- * of a user, from the `X-App-Language` header their client sent.
+ * of a user, from the app language their client already resolved.
  *
  * `pt-BR` → `pt-BR,pt;q=0.9,en;q=0.8`; `de` → `de,en;q=0.9`. English stays on
  * {@link englishChain}, as does anything {@link matchExactLocale} rejects: the
@@ -31,7 +31,7 @@ const englishChain = 'en-US,en;q=0.9'
  * Shipping a regional English catalog (`en-GB`) would need the duplicate `en`
  * rung collapsed below; today `en` is the only shipped tag with an English base.
  *
- * @param appLanguage Raw `X-App-Language` header value, or null/undefined when absent.
+ * @param appLanguage Resolved app locale, or the raw `X-App-Language` header. Null when absent.
  * @returns An `Accept-Language` header value.
  */
 export const acceptLanguageFor = (appLanguage: string | null | undefined): string => {

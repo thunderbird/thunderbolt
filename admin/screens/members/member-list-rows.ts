@@ -2,18 +2,23 @@
  * All rights reserved. See admin/LICENSE.
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
-import type { AdminMember, Invitation, LinkReview } from '@shared/admin-api'
+import type { AdminMember, Invitation, LinkReview, WaitlistRequest } from '@shared/admin-api'
 import { invitationEditId } from './invitation-rules'
 import { linkReviewEditId } from './link-review-rules'
+import { waitlistEditId } from './waitlist-rules'
 
 /** One row of the Members list, keyed by the selection id that opens its panel. */
 export type MemberListRow =
   | { kind: 'review'; key: string; review: LinkReview }
   | { kind: 'invitation'; key: string; invitation: Invitation }
   | { kind: 'member'; key: string; member: AdminMember }
+  | { kind: 'waitlist'; key: string; request: WaitlistRequest }
+
+/** The kinds of row the Members filter switches on and off. */
+export type MemberRowKind = MemberListRow['kind']
 
 /** The paging of one cursor list in the chain. */
-type SegmentPaging = { hasMore: boolean; isLoadingMore: boolean; loadMore: () => void }
+type SegmentPaging = { isLoading: boolean; hasMore: boolean; isLoadingMore: boolean; loadMore: () => void }
 
 /** One cursor list's rows, as a link in the chain. */
 export type ListSegment = { rows: MemberListRow[]; list: SegmentPaging }
@@ -30,15 +35,19 @@ export const invitationRows = (invitations: Invitation[]): MemberListRow[] =>
 export const memberRows = (members: AdminMember[]): MemberListRow[] =>
   members.map((member) => ({ kind: 'member', key: member.userId, member }))
 
+/** Waitlist requests as list rows, keyed by their selection id. */
+export const waitlistRows = (requests: WaitlistRequest[]): MemberListRow[] =>
+  requests.map((request) => ({ kind: 'waitlist', key: waitlistEditId(request.id), request }))
+
 /**
  * Several cursor lists as one list with one "Load more". The rows run segment by segment, up to and
- * including the first segment with pages left, and "Load more" loads that segment's next page, so
- * no row ever lands above one already shown.
+ * including the first segment still loading its first page or with pages left, and "Load more" loads
+ * that segment's next page, so no row ever lands above one already shown.
  */
 export const chainSegments = (segments: ListSegment[]) => {
-  const openIndex = segments.findIndex((segment) => segment.list.hasMore)
-  const shown = openIndex === -1 ? segments : segments.slice(0, openIndex + 1)
-  const open = openIndex === -1 ? undefined : segments[openIndex].list
+  const stopIndex = segments.findIndex((segment) => segment.list.isLoading || segment.list.hasMore)
+  const shown = stopIndex === -1 ? segments : segments.slice(0, stopIndex + 1)
+  const open = stopIndex !== -1 && segments[stopIndex].list.hasMore ? segments[stopIndex].list : undefined
   return {
     rows: shown.flatMap((segment) => segment.rows),
     hasMore: open !== undefined,

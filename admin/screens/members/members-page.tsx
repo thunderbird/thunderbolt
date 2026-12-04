@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { PageCreateAction } from '@/components/ui/page-create-action'
 import { useFormatters } from '@/i18n/use-formatters'
-import type { AdminMember, Invitation, LinkReview } from '@shared/admin-api'
+import type { AdminMember, Invitation, LinkReview, WaitlistRequest } from '@shared/admin-api'
 import { AdminPage } from '../../components/admin-page'
 import { BreakGlassBanner } from '../../components/break-glass-banner'
 import { InlineError } from '../../components/inline-error'
@@ -18,6 +18,7 @@ import { itemContextMenuItems } from '../../components/item-actions'
 import { ListSkeleton } from '../../components/list-skeleton'
 import { LoadMoreFooter } from '../../components/load-more-footer'
 import { ResourcePageDialogs } from '../../components/resource-page-dialogs'
+import { ApproveWaitlistDialog } from './approve-waitlist-dialog'
 import { BlockMemberDialog } from './block-member-dialog'
 import { InvitationPanel } from './invitation-panel'
 import { invitationEditId, isExpiredInvitation, parseInvitationEditId } from './invitation-rules'
@@ -25,11 +26,14 @@ import { InvitePanel } from './invite-panel'
 import { LinkReviewConfirmDialog } from './link-review-confirm-dialog'
 import { LinkReviewPanel } from './link-review-panel'
 import { linkReviewEditId } from './link-review-rules'
-import { invitationActions, linkReviewActions, memberActions } from './member-actions'
-import { InvitationBadge, LinkReviewBadge, MemberBadges } from './member-badges'
+import { invitationActions, linkReviewActions, memberActions, waitlistActions } from './member-actions'
+import { InvitationBadge, LinkReviewBadge, MemberBadges, WaitlistBadge } from './member-badges'
 import type { MemberListRow } from './member-list-rows'
 import { MemberPanel } from './member-panel'
+import { MembersFiltersButton } from './members-filters'
 import { useMembersPageState } from './use-members-page-state'
+import { waitlistEditId } from './waitlist-rules'
+import { WaitlistRequestPanel } from './waitlist-request-panel'
 
 /** What an invitation's row says under the address: when it expires, or when it was sent once revoked. */
 const InvitationSubtitle = ({ invitation }: { invitation: Invitation }) => {
@@ -45,6 +49,8 @@ const InvitationSubtitle = ({ invitation }: { invitation: Invitation }) => {
 /**
  * Members as one list: the link reviews and invitations waiting for an admin first, then the members,
  * then the rejected reviews and the expired and revoked invitations, dimmed. A badge says what each is.
+ * The Filters button switches kinds on and off; the waitlist's pending requests, which an admin can
+ * approve from a row or its panel, are off until switched on.
  */
 export const MembersPage = () => {
   const { t } = useLingui()
@@ -76,6 +82,8 @@ export const MembersPage = () => {
   const reviewActionsOf = (review: LinkReview) =>
     linkReviewActions(review, { selfId: state.selfId, onDecide: (choice) => state.decide(review, choice) })
 
+  const waitlistActionsOf = (request: WaitlistRequest) => waitlistActions(request, { onApprove: state.startApproving })
+
   const panel = () => {
     if (page.selectedId === 'new') {
       return (
@@ -99,6 +107,16 @@ export const MembersPage = () => {
           review={state.selectedLinkReview}
           isOwnAccount={state.selectedLinkReview.candidateUserId === state.selfId}
           actions={reviewActionsOf(state.selectedLinkReview)}
+          onClose={page.close}
+        />
+      )
+    }
+    if (state.selectedWaitlistRequest) {
+      return (
+        <WaitlistRequestPanel
+          key={state.selectedWaitlistRequest.id}
+          request={state.selectedWaitlistRequest}
+          actions={waitlistActionsOf(state.selectedWaitlistRequest)}
           onClose={page.close}
         />
       )
@@ -169,6 +187,22 @@ export const MembersPage = () => {
     )
   }
 
+  const waitlistRow = (request: WaitlistRequest) => {
+    const editId = waitlistEditId(request.id)
+    const askedOn = formatters.date(request.createdAt)
+    return (
+      <SettingsSelectableRow
+        ariaLabel={t`Open waitlist request for ${request.email}`}
+        isSelected={isOpen(editId)}
+        onSelect={() => page.requestSelect(editId)}
+        contextMenuItems={itemContextMenuItems(waitlistActionsOf(request))}
+        title={request.email}
+        subtitle={<Trans comment="When a waitlist request was made, as a date">Asked {askedOn}</Trans>}
+        trailingIcon={<WaitlistBadge />}
+      />
+    )
+  }
+
   const listRow = (row: MemberListRow) => {
     switch (row.kind) {
       case 'review':
@@ -177,15 +211,19 @@ export const MembersPage = () => {
         return invitationRow(row.invitation)
       case 'member':
         return memberRow(row.member)
+      case 'waitlist':
+        return waitlistRow(row.request)
     }
   }
+
+  const isNarrowed = state.isSearching || state.isFiltered
 
   const body = () => {
     if (state.isLoading) {
       return <ListSkeleton />
     }
     if (rows.rows.length === 0) {
-      return state.isSearching ? (
+      return isNarrowed ? (
         <SettingsNoResults>
           <Trans>No matching members.</Trans>
         </SettingsNoResults>
@@ -219,8 +257,17 @@ export const MembersPage = () => {
       <AdminPage
         title={t`Members`}
         search={{ placeholder: t`Search members`, onSearch: state.setSearch }}
-        isEmpty={!state.isLoading && !state.isSearching && rows.rows.length === 0}
-        action={<PageCreateAction label={t`Invite Member`} onClick={() => page.requestSelect('new')} />}
+        isEmpty={!state.isLoading && !isNarrowed && rows.rows.length === 0}
+        action={
+          <>
+            <MembersFiltersButton
+              kinds={state.kinds}
+              activeCount={state.activeFilterCount}
+              onToggle={state.toggleKind}
+            />
+            <PageCreateAction label={t`Invite Member`} onClick={() => page.requestSelect('new')} />
+          </>
+        }
         onClose={page.close}
         panel={panel()}
       >
@@ -237,6 +284,15 @@ export const MembersPage = () => {
           error={state.decision.error}
           onConfirm={(choice) => state.decision.mutate({ reviewId: state.deciding!.review.id, decision: choice })}
           onCancel={state.cancelDecision}
+        />
+      )}
+      {state.approving && (
+        <ApproveWaitlistDialog
+          request={state.approving}
+          isPending={state.approve.isPending}
+          error={state.approve.error}
+          onConfirm={(request) => state.approve.mutate(request.id)}
+          onCancel={state.cancelApproving}
         />
       )}
       <ResourcePageDialogs

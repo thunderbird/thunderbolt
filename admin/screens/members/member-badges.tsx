@@ -61,3 +61,10 @@ export const LinkReviewBadge = ({ review }: { review: LinkReview }) =>
       <Trans>Review pending</Trans>
     </StatusBadge>
   )
+
+/** A waitlist row's badge. */
+export const WaitlistBadge = () => (
+  <StatusBadge tone="warning">
+    <Trans>Waitlist</Trans>
+  </StatusBadge>
+)

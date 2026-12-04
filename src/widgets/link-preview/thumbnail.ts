@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { encodeWebp } from '@/lib/encode-webp'
+import { encodeImage } from '@/lib/encode-webp'
 import { PreviewUnavailableError } from './preview-unavailable'
 
 /** The card shows a 96px square; twice that keeps it sharp on high-density screens. */
@@ -28,10 +28,23 @@ export const coverSize = (
 }
 
 /**
+ * Encode the thumbnail as WebP where the webview can. WebKit cannot and hands back PNG, which for a photo
+ * outweighs the JPEG it came from, so a JPEG source is encoded as JPEG there instead: it has no transparency
+ * to lose. Any other source keeps the PNG, which preserves its transparency.
+ */
+const encodeThumbnail = async (bitmap: ImageBitmap, width: number, height: number, source: Blob): Promise<Blob> => {
+  const webp = await encodeImage(bitmap, width, height, 'image/webp', thumbnailQuality)
+  if (webp.type === 'image/webp' || source.type !== 'image/jpeg') {
+    return webp
+  }
+  return encodeImage(bitmap, width, height, 'image/jpeg', thumbnailQuality)
+}
+
+/**
  * Shrink a preview image to thumbnail size before it is cached.
  * An image that already fits is returned unchanged, so a small GIF keeps its animation.
- * The smaller copy is WebP, or PNG where the webview cannot encode WebP (WebKit). A copy that is not
- * smaller in bytes (a PNG of a photo can outweigh the JPEG it came from) is dropped for the original.
+ * The smaller copy is WebP; where the webview cannot encode WebP (WebKit) it is JPEG for a JPEG source and
+ * PNG otherwise (`encodeThumbnail`). A copy that is not smaller in bytes is dropped for the original.
  *
  * Bytes that carry an image signature but do not decode are the publisher's, so they are reported as
  * unavailable and remembered like any other bad image. A failure on the device's side (no
@@ -52,7 +65,7 @@ export const previewThumbnail = async (blob: Blob): Promise<Blob> => {
     if (!size) {
       return blob
     }
-    const encoded = await encodeWebp(bitmap, size.width, size.height, thumbnailQuality).catch((error: unknown) => {
+    const encoded = await encodeThumbnail(bitmap, size.width, size.height, blob).catch((error: unknown) => {
       console.warn('Preview thumbnail resize failed; keeping the original', error)
       return blob
     })

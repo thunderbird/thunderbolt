@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it, mock } from 'bun:test'
-import { loadCachedPreview, type PreviewCacheDeps } from './cached-preview'
+import { forgetCachedPreviews, loadCachedPreview, type PreviewCacheDeps } from './cached-preview'
 import type { CachedPreview } from './preview-cache'
 import { PreviewUnavailableError } from './preview-unavailable'
 
@@ -21,6 +21,7 @@ const createDeps = (
     read: mock(failing.read ? fail : async () => cached),
     write: mock(failing.write ? fail : async () => {}),
     markUnavailable: mock(failing.markUnavailable ? fail : async () => {}),
+    forget: mock(failing.forget ? fail : async () => {}),
   }
 }
 
@@ -87,5 +88,82 @@ describe('loadCachedPreview', () => {
       loadCachedPreview('images', url, messageId, load, controller.signal, asDeps(createDeps())),
     ).rejects.toThrow()
     expect(load).not.toHaveBeenCalled()
+  })
+})
+
+/** A promise and the function that settles it, so a test can act while a step is pending. */
+const deferred = <T>() => {
+  const settle: { resolve?: (value: T) => void } = {}
+  const promise = new Promise<T>((resolve) => {
+    settle.resolve = resolve
+  })
+  return { promise, resolve: (value: T) => settle.resolve?.(value) }
+}
+
+/** Let the loader's pending awaits run up to its next unsettled step. */
+const flush = async () => {
+  for (let i = 0; i < 10; i++) {
+    await Promise.resolve()
+  }
+}
+
+describe('deleting a chat while its preview loads', () => {
+  it('does not cache a result that arrives after the deletion', async () => {
+    const deletedMessage = 'message-deleted-during-request'
+    const deps = createDeps()
+    const request = deferred<Blob>()
+
+    const loading = loadCachedPreview('images', url, deletedMessage, () => request.promise, undefined, asDeps(deps))
+    await flush()
+    await forgetCachedPreviews([deletedMessage], deps)
+    request.resolve(small)
+
+    expect(await loading).toBe(small)
+    expect(deps.write).not.toHaveBeenCalled()
+  })
+
+  it('does not remember a failure that arrives after the deletion', async () => {
+    const deletedMessage = 'message-deleted-before-failure'
+    const deps = createDeps()
+    const request = deferred<void>()
+    const load = async (): Promise<Blob> => {
+      await request.promise
+      throw new PreviewUnavailableError()
+    }
+
+    const loading = loadCachedPreview('images', url, deletedMessage, load, undefined, asDeps(deps))
+    await flush()
+    await forgetCachedPreviews([deletedMessage], deps)
+    request.resolve()
+
+    await expect(loading).rejects.toBeInstanceOf(PreviewUnavailableError)
+    expect(deps.markUnavailable).not.toHaveBeenCalled()
+  })
+
+  it('clears a write that was already under way when the chat was deleted', async () => {
+    const deletedMessage = 'message-deleted-during-write'
+    const deps = createDeps()
+    const write = deferred<void>()
+    deps.write.mockImplementation(() => write.promise)
+
+    const loading = loadCachedPreview('images', url, deletedMessage, async () => small, undefined, asDeps(deps))
+    await flush()
+    expect(deps.write).toHaveBeenCalled()
+    await forgetCachedPreviews([deletedMessage], deps)
+    write.resolve()
+    await loading
+
+    expect(deps.forget).toHaveBeenCalledTimes(2)
+    expect(deps.forget).toHaveBeenLastCalledWith([deletedMessage])
+  })
+
+  it('leaves other messages free to cache', async () => {
+    const deps = createDeps()
+    await forgetCachedPreviews(['some-other-deleted-message'], deps)
+
+    await loadCachedPreview('images', url, 'message-still-live', async () => small, undefined, asDeps(deps))
+
+    expect(deps.write).toHaveBeenCalledWith('images', url, 'message-still-live', small)
+    expect(deps.forget).toHaveBeenCalledTimes(1)
   })
 })

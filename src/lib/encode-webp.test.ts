@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { afterEach, describe, expect, it, mock } from 'bun:test'
-import { encodeWebp } from './encode-webp'
+import { encodeImage, encodeWebp } from './encode-webp'
 
 const bitmap = { width: 400, height: 300, close: () => {} } as unknown as ImageBitmap
 const encoded = new Blob(['webp'], { type: 'image/webp' })
@@ -41,6 +41,13 @@ describe('encodeWebp', () => {
     expect(await encodeWebp(bitmap, 200, 150, 0.8)).toBe(encoded)
     expect(created).toEqual([{ width: 200, height: 150, options: { type: 'image/webp', quality: 0.8 } }])
     expect(drawImage).toHaveBeenCalledWith(bitmap, 0, 0, 200, 150)
+  })
+
+  it('encodes the requested type with encodeImage', async () => {
+    const created = stubOffscreenCanvas({ drawImage: () => {} })
+
+    await encodeImage(bitmap, 200, 150, 'image/jpeg', 0.85)
+    expect(created[0].options).toEqual({ type: 'image/jpeg', quality: 0.85 })
   })
 
   it('throws when the OffscreenCanvas has no 2D context', async () => {

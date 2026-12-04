@@ -42,14 +42,25 @@ describe('previewThumbnail', () => {
     return close
   }
 
-  /** A canvas whose 2D context is `context` and whose encoder yields `encoded`. */
-  const stubCanvas = (context: { drawImage: () => void } | null, encoded: Blob | null) => {
+  /**
+   * A canvas whose 2D context is `context` and whose encoder yields `encoded`, or what `encoded` returns
+   * for the requested type. `requested` lists the types asked for.
+   */
+  const stubCanvas = (
+    context: { drawImage: () => void } | null,
+    encoded: Blob | null | ((type: string) => Blob | null),
+  ) => {
+    const requested: string[] = []
     const fakeCanvas = {
       width: 0,
       height: 0,
+      requested,
       getContext: () => context,
-      toBlob: (callback: BlobCallback) => callback(encoded),
-    } as unknown as HTMLCanvasElement
+      toBlob: (callback: BlobCallback, type: string) => {
+        requested.push(type)
+        callback(typeof encoded === 'function' ? encoded(type) : encoded)
+      },
+    } as unknown as HTMLCanvasElement & { requested: string[] }
     document.createElement = ((tag: string) =>
       tag === 'canvas' ? fakeCanvas : originalCreateElement.call(document, tag)) as typeof document.createElement
     return fakeCanvas
@@ -67,9 +78,33 @@ describe('previewThumbnail', () => {
 
   it('keeps the original when the smaller copy is not smaller in bytes', async () => {
     stubBitmap(1200, 630)
-    stubCanvas({ drawImage: () => {} }, new Blob(['a png that outweighs the jpeg'], { type: 'image/png' }))
+    stubCanvas({ drawImage: () => {} }, new Blob(['a webp that outweighs the jpeg'], { type: 'image/webp' }))
 
     expect(await previewThumbnail(photo)).toBe(photo)
+  })
+
+  it('encodes a JPEG source as JPEG where the webview cannot encode WebP', async () => {
+    stubBitmap(1200, 630)
+    const jpeg = new Blob(['jpeg'], { type: 'image/jpeg' })
+    // WebKit answers a WebP request with PNG, which for a photo outweighs the original.
+    const canvas = stubCanvas({ drawImage: () => {} }, (type) =>
+      type === 'image/jpeg' ? jpeg : new Blob(['a png that outweighs the jpeg'], { type: 'image/png' }),
+    )
+
+    expect(await previewThumbnail(photo)).toBe(jpeg)
+    expect(canvas.requested).toEqual(['image/webp', 'image/jpeg'])
+  })
+
+  it('keeps PNG for a source that may be transparent where the webview cannot encode WebP', async () => {
+    stubBitmap(1200, 630)
+    const logo = new Blob(['a large transparent png logo'], { type: 'image/png' })
+    const png = new Blob(['png'], { type: 'image/png' })
+    const canvas = stubCanvas({ drawImage: () => {} }, (type) =>
+      type === 'image/jpeg' ? new Blob(['jpeg'], { type }) : png,
+    )
+
+    expect(await previewThumbnail(logo)).toBe(png)
+    expect(canvas.requested).toEqual(['image/webp'])
   })
 
   it('reports bytes that do not decode as unavailable', async () => {

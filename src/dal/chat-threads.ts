@@ -187,8 +187,8 @@ export const getContextSizeForThread = (db: AnyDrizzleDatabase, threadId: string
  * Soft deletes a specific chat thread by ID (sets deletedAt datetime)
  * Also soft-deletes all associated messages that haven't been deleted yet
  * Scrubs all nullable columns for privacy
- * @returns The ids of the messages it deleted, so the caller can clear what this device cached for them
- * (`forgetCachedPreviews`)
+ * UI code deletes chats through `src/chats/delete-chats.ts`, which also clears the device cache for them.
+ * @returns The ids of the messages it deleted, so that caller can clear what this device cached for them
  */
 export const deleteChatThread = async (db: AnyDrizzleDatabase, id: string): Promise<string[]> => {
   const deletedAt = nowIso()
@@ -211,8 +211,8 @@ export const deleteChatThread = async (db: AnyDrizzleDatabase, id: string): Prom
  * Project chats, messages, and artifacts are preserved.
  * Scrubs all nullable columns for privacy
  * Only updates records that haven't been deleted yet to preserve original deletion datetimes
- * @returns The ids of the messages it deleted, so the caller can clear what this device cached for them
- * (`forgetCachedPreviews`)
+ * UI code deletes chats through `src/chats/delete-chats.ts`, which also clears the device cache for them.
+ * @returns The ids of the messages it deleted, so that caller can clear what this device cached for them
  */
 export const deleteNonProjectChatThreads = async (db: AnyDrizzleDatabase): Promise<string[]> => {
   const deletedAt = nowIso()

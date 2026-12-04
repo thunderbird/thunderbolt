@@ -9,7 +9,8 @@ import type { DeleteChatDialogRef } from '@/components/delete-chat-dialog'
 import { Sidebar as SidebarRoot, useSidebar } from '@/components/ui/sidebar'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useAuth, useDatabase } from '@/contexts'
-import { deleteChatThread, getAllChatThreads, updateChatThread } from '@/dal'
+import { deleteChat } from '@/chats/delete-chats'
+import { getAllChatThreads, updateChatThread } from '@/dal'
 import { useCreateNewChat } from '@/hooks/use-create-new-chat'
 import { useDeleteNonProjectChats } from '@/hooks/use-delete-non-project-chats'
 import { useIsMobile } from '@/hooks/use-mobile'
@@ -17,7 +18,6 @@ import { useSettings } from '@/hooks/use-settings'
 import { trackEvent } from '@/lib/posthog'
 import { miniAppPath, useChatDestination } from '@/mini-apps/use-chat-destination'
 import { useSearchPalette } from '@/search/search-palette-context'
-import { forgetCachedPreviews } from '@/widgets/link-preview'
 import { useMutation } from '@tanstack/react-query'
 import { useQuery } from '@powersync/tanstack-react-query'
 import { useCallback, useMemo, useRef } from 'react'
@@ -71,7 +71,7 @@ export default function Sidebar() {
 
   const deleteChatMutation = useMutation({
     mutationFn: async ({ id }: { id: string }) => {
-      await forgetCachedPreviews(await deleteChatThread(db, id))
+      await deleteChat(db, id)
     },
     onSuccess: async () => {
       const deletedChatId = threadIdRef.current

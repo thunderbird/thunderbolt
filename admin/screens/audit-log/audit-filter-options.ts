@@ -29,6 +29,7 @@ const actionGroupByPrefix: Record<string, ActionGroupId> = {
   link_review: 'linking',
   invitation: 'admission',
   domain: 'admission',
+  waitlist: 'admission',
   local_group: 'groups',
   connection: 'connections',
   scim_credential: 'connections',
@@ -60,4 +61,10 @@ export const auditTargetTypes = [
   'scim_group',
   'org_domain',
   'organization',
+  'mcp_server',
+  'provider_connection',
+  'integration',
+  'device',
+  'waitlist_request',
+  'api_key',
 ] as const

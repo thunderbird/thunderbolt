@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { Auth } from '@/auth/elysia-plugin'
-import { createAuthMacro } from '@/auth/elysia-plugin'
+import { createAuthMacro, resolveAuthSession } from '@/auth/elysia-plugin'
 import { verifySignedBearerToken } from '@/auth/bearer-token'
 import type { Settings } from '@/config/settings'
 import {
@@ -30,6 +30,7 @@ import { securityNotifications, type SecurityNotifications } from '@/lib/securit
 import type { StepUpAction } from '@/lib/step-up-otp'
 import { safeErrorHandler } from '@/middleware/error-handling'
 import { challengeOperations } from '@shared/e2ee-types'
+import { sessionRejectedCode } from '@shared/session-rejected'
 import { eq } from 'drizzle-orm'
 import { Elysia, t } from 'elysia'
 import { requireStepUpCode, sendStepUpCode } from './step-up'
@@ -53,6 +54,9 @@ const anonymousRefusal = {
 
 const unknownDeviceName = 'Unknown device'
 
+/** The CLI routes' 401. Its code tells the CLI the stored session can't be used, so it asks the user to log in again. */
+const sessionRejectedBody = { error: 'Unauthorized', code: sessionRejectedCode } as const
+
 /** Elysia schema for the shared ChallengeProof request DTO. */
 const proofSchema = t.Object({
   signature: t.String({ maxLength: 200 }),
@@ -70,8 +74,7 @@ type AccountRouteDependencies = {
 }
 
 /** Extract and verify the raw Better Auth token from a signed Authorization bearer. */
-const getRawSignedBearerToken = (request: Request, secret: string): string | null => {
-  const authorization = request.headers.get('authorization')
+const getRawSignedBearerToken = (authorization: string | null, secret: string): string | null => {
   if (!authorization?.startsWith('Bearer ')) {
     return null
   }
@@ -137,16 +140,17 @@ export const createAccountRoutes = (
         return { error: 'Not Found' }
       }
 
-      const rawToken = getRawSignedBearerToken(request, betterAuthSecret)
-      if (!rawToken) {
+      const authorization = request.headers.get('authorization')
+      const rawToken = getRawSignedBearerToken(authorization, betterAuthSecret)
+      if (!authorization || !rawToken) {
         set.status = 401
-        return { error: 'Unauthorized' }
+        return sessionRejectedBody
       }
 
       const initialSession = await getActivePersistedSession(database, rawToken)
       if (!initialSession) {
         set.status = 401
-        return { error: 'Unauthorized' }
+        return sessionRejectedBody
       }
 
       const deviceId = request.headers.get('x-device-id')?.trim()
@@ -175,7 +179,7 @@ export const createAccountRoutes = (
 
             const persistedSession = await getNonAnonymousPersistedSession(txDb, rawToken, initialSession.userId)
             if (!persistedSession) {
-              return { ok: false as const, status: 401 as const, body: { error: 'Unauthorized' as const } }
+              return { ok: false as const, status: 401 as const, body: sessionRejectedBody }
             }
 
             if (
@@ -257,24 +261,28 @@ export const createAccountRoutes = (
         }
         if (error instanceof PersistedSessionInvalidError) {
           set.status = 401
-          return { error: 'Unauthorized' }
+          return sessionRejectedBody
         }
         throw error
       }
 
+      // Registering counts as use, so Better Auth extends the session. Only the bearer is passed, so a stray x-api-key
+      // or cookie can't change which session it reads.
+      await resolveAuthSession(auth, new Headers({ authorization }))
+
       return { deviceId, state: 'registered' as const }
     })
     .post('/devices/cli/logout', async ({ request, set }) => {
-      const rawToken = getRawSignedBearerToken(request, betterAuthSecret)
+      const rawToken = getRawSignedBearerToken(request.headers.get('authorization'), betterAuthSecret)
       if (!rawToken) {
         set.status = 401
-        return { error: 'Unauthorized' }
+        return sessionRejectedBody
       }
 
       const initialSession = await getActivePersistedSession(database, rawToken)
       if (!initialSession) {
         set.status = 401
-        return { error: 'Unauthorized' }
+        return sessionRejectedBody
       }
 
       const result = await database.transaction((tx) =>
@@ -284,7 +292,7 @@ export const createAccountRoutes = (
 
           const persistedSession = await getNonAnonymousPersistedSession(txDb, rawToken, initialSession.userId)
           if (!persistedSession) {
-            return { ok: false as const, status: 401 as const, body: { error: 'Unauthorized' as const } }
+            return { ok: false as const, status: 401 as const, body: sessionRejectedBody }
           }
 
           if (!persistedSession.deviceId) {

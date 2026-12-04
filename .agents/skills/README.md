@@ -48,7 +48,7 @@ Two skills run only when you name them, because they act without supervision or 
 
 | Skill | What it does | Needs |
 | --- | --- | --- |
-| `thunder-validate` | Runs the app and checks a flow, fix, PR, ticket or the whole app on web, macOS desktop, iOS simulator or Android emulator. It reports PASS, FAIL or BLOCKED for each check on each platform. When the target is new work, it then tries to break it with edge cases. | Docker, bun, Playwright; Xcode for iOS; the Android SDK for Android; native Computer Use for desktop. `playwright-cli`, Argent and `validate-locally` are used when installed. |
+| `thunder-validate` | The one entry point for validating a change. It opens with a menu of stages and runs what you pick. The app stage is its own: it runs the app and checks a flow, fix, PR, ticket or the whole app on web, macOS desktop, iOS simulator or Android emulator, reports PASS, FAIL or BLOCKED for each check on each platform and, when the target is new work, tries to break it and checks the runtime angles. The code, performance and cryptography stages are delegated to `thunder-deep-review` (with `bun run delta`), `thunder-performance` and `thunder-red-team`. The report ends with one verdict per review angle: regressed, improved, unchanged or not measured against main. | Docker, bun, Node, Playwright; Xcode for iOS; the Android SDK for Android; native Computer Use for desktop. `playwright-cli`, Argent and `validate-locally` are used when installed. A delegated stage needs what its owner needs. |
 | `thunder-performance` | Measures responsiveness, CPU and memory with the production browser harness in `scripts/performance/`, and compares a change against a baseline build. | bun, Chrome Stable |
 
 ### Autonomous work

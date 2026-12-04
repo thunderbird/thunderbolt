@@ -20,6 +20,7 @@ import { SecureClient } from 'tinfoil'
 import { clampThinkingLevel } from '@earendil-works/pi-ai'
 import { apiBaseUrl, backendHeaders, isSecureCloudUrl } from '../auth/config.ts'
 import { abortable } from '../lib/abort.ts'
+import { isSessionRejection } from './session-rejection.ts'
 import { providerRuntimeError } from './types.ts'
 import type { AccountFetch, PreparedPiBinding, ProviderRuntimeError, SessionCredential } from './types.ts'
 import { loadTinfoilReasoningCapabilities } from './tinfoil-catalog.ts'
@@ -47,13 +48,17 @@ const invalidTinfoilConfigError = (message: string): TinfoilBindingError =>
 /** Encode the validated 256-bit installation secret in Tinfoil's expected lower-case form. */
 const cacheSecretHex = (secret: Uint8Array): string => Buffer.from(secret).toString('hex')
 
-/** Replace every caller-controlled auth header with the stored session bearer. */
+/**
+ * Replace every caller-controlled auth header with the stored session bearer, and report a
+ * backend session rejection before the SDK reads the response, so the error shown at turn
+ * end already sees the expired session.
+ */
 const authenticatedSecureFetch =
   (
     credential: SessionCredential,
     model: string,
     getClient: () => SecureClient | null,
-    observeStatus: (status: number) => void,
+    onStoredSessionRejected: () => Promise<void>,
   ): AccountFetch =>
   async (input, init) => {
     const client = getClient()
@@ -64,7 +69,13 @@ const authenticatedSecureFetch =
     headers.delete('x-api-key')
     headers.set('authorization', `Bearer ${credential.bearer}`)
     const response = await client.fetch(input instanceof Request ? input.url : String(input), { ...init, headers })
-    observeStatus(response.status)
+    if (!(await isSessionRejection(response))) return response
+    try {
+      await onStoredSessionRejected()
+    } catch (error) {
+      // A throw here would reach the SDK as a connection error, which it retries.
+      console.error('Stored session rejection handling failed.', error)
+    }
     return response
   }
 
@@ -112,14 +123,11 @@ export const createTinfoilBinding = async (options: CreateTinfoilBindingOptions)
     baseURL: baseUrl,
     userCacheSecret: cacheSecretHex(options.credential.userCacheSecret),
   })
-  let storedSessionUnauthorized = false
   const fetchFn = authenticatedSecureFetch(
     options.credential,
     options.model.model,
     () => client,
-    (status) => {
-      storedSessionUnauthorized = status === 401 || status === 403
-    },
+    options.onStoredSessionRejected,
   )
 
   const hasNativeEfforts = capabilities.efforts.length > 0
@@ -168,11 +176,6 @@ export const createTinfoilBinding = async (options: CreateTinfoilBindingOptions)
       return () => {
         getReasoningEffort = () => undefined
       }
-    },
-    observePromptError: async () => {
-      if (!storedSessionUnauthorized) return
-      storedSessionUnauthorized = false
-      await options.onStoredSessionRejected()
     },
     dispose,
   }

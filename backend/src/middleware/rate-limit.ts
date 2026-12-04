@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { anonymousSignInPath, authBasePath, getSessionPath } from '@/auth/paths'
+import { anonymousSignInPath, authBasePath, deviceTokenPath, getSessionPath } from '@/auth/paths'
 import type { db as DbType } from '@/db/client'
 import { rateLimits } from '@/db/rate-limit-schema'
 import { extractClientIp, type TrustedProxy } from '@/utils/request'
@@ -18,6 +18,7 @@ type RateLimitTier =
   | 'inference'
   | 'pro'
   | 'auth'
+  | 'device-token'
   | 'integration-oauth'
   | 'anonymous-sign-in'
   | 'anonymous-sign-in-global'
@@ -26,7 +27,7 @@ type RateLimitTier =
   | 'debug-transcript-intake'
 /** Tiers with a hardcoded limit; the anonymous sign-in and captcha challenge tiers are configured by the operator. */
 type FixedRateLimitTier = Exclude<RateLimitTier, 'anonymous-sign-in' | 'anonymous-sign-in-global' | 'captcha-challenge'>
-export type UserRateLimitTier = Exclude<FixedRateLimitTier, 'auth'>
+export type UserRateLimitTier = Exclude<FixedRateLimitTier, 'auth' | 'device-token'>
 
 type RateLimitTierConfig = {
   max: number
@@ -50,6 +51,8 @@ const tierConfigs = {
   inference: { max: 60, durationSecs: 60 },
   pro: { max: 100, durationSecs: 60 },
   auth: { max: 10, durationSecs: 60 },
+  // Sized for the CLI's polling; the arithmetic is in docs/self-hosting/configuration.md ("Tokens and CLI sign-in").
+  'device-token': { max: 60, durationSecs: 60 },
   'integration-oauth': { max: 30, durationSecs: 60 },
   'debug-transcript': { max: 10, durationSecs: 60 * 60 },
   'debug-transcript-intake': { max: 600, durationSecs: 60 * 60 },
@@ -195,22 +198,16 @@ export const createIpTierRateLimit = (database: typeof DbType, settings: IpRateL
 export const createAuthIpRateLimit = (database: typeof DbType, settings: IpRateLimitSettings) =>
   createIpTierRateLimit(database, settings, 'auth')
 
-const anonymousSignInMountPath = `${authBasePath}${anonymousSignInPath}`
 const getSessionMountPath = `${authBasePath}${getSessionPath}`
-
-/** Exact match, as Better Auth routes it: a trailing slash or lookalike prefix is a 404 there. */
-const isAnonymousSignIn = (request: Request) => new URL(request.url).pathname === anonymousSignInMountPath
-
-/** GET with an exact path match, like `isAnonymousSignIn`; the app only ever GETs it. */
-const isGetSession = (request: Request) =>
-  request.method === 'GET' && new URL(request.url).pathname === getSessionMountPath
 
 /**
  * IP rate limit for the Better Auth mount. Anonymous sign-in draws from its own
  * operator-configured 'anonymous-sign-in' bucket so raising it never loosens any other
  * auth route. GET get-session is exempt: the app calls it on every boot, reconnect and
  * cross-tab session change, so visitors sharing one IP would exhaust 'auth' between them,
- * and Better Auth's own '/get-session' rule still limits it. Everything else draws from the fixed 'auth' tier.
+ * and Better Auth's own '/get-session' rule still limits it. The CLI's RFC 8628 '/device/token'
+ * polling draws from its own 'device-token' bucket, so a login in progress never starves the
+ * browser's sign-in and approval calls from the same IP. Everything else draws from the fixed 'auth' tier.
  * The deployment-wide 'anonymous-sign-in-global' budget is charged later, in the auth
  * before-hook, once the captcha has passed.
  */
@@ -219,12 +216,18 @@ export const createAuthPluginIpRateLimit = (database: typeof DbType, settings: A
     return new Elysia()
   }
   const authLimiter = createLimiter(database, 'auth', tierConfigs.auth)
-  const anonymousSignInLimiter = createLimiter(database, 'anonymous-sign-in', settings.anonymousSignIn)
+  // Exact paths, as Better Auth routes them: a trailing slash or lookalike prefix is a 404 there.
+  const limiterByPath = new Map([
+    [`${authBasePath}${anonymousSignInPath}`, createLimiter(database, 'anonymous-sign-in', settings.anonymousSignIn)],
+    [`${authBasePath}${deviceTokenPath}`, createLimiter(database, 'device-token', tierConfigs['device-token'])],
+  ])
   return createIpRateLimitMiddleware((request) => {
-    if (isGetSession(request)) {
+    const { pathname } = new URL(request.url)
+    // Only GET is exempt, the one method the app uses for it.
+    if (request.method === 'GET' && pathname === getSessionMountPath) {
       return null
     }
-    return isAnonymousSignIn(request) ? anonymousSignInLimiter : authLimiter
+    return limiterByPath.get(pathname) ?? authLimiter
   }, settings.trustedProxy)
 }
 

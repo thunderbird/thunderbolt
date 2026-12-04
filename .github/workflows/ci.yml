@@ -233,6 +233,11 @@ jobs:
       - name: Type check
         run: bun run tsc --noEmit
 
+      # Its own step: the root config does not include scripts/delta, and the weekly QA
+      # gate pins the command of the step above.
+      - name: Type check the delta script
+        run: bun run tsc -p scripts/delta/tsconfig.json
+
       - name: Lint
         run: bun run lint
 

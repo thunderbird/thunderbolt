@@ -214,6 +214,32 @@ gzipped bundle size, test coverage, Lighthouse scores.
   signed-out entry**, which may follow SSO redirects to the identity provider. Use the
   [performance harness](performance.md) for authenticated chat and interaction measurements.
 
+### Local branch metrics
+
+`bun run delta` compares the working tree, including uncommitted files, with the merge-base
+of `HEAD` and `origin/main` (falling back to local `main`). Use `--base <ref>` to choose a
+different base and `--only lines,bundle,coverage,licenses` to select groups. Use `--json` for
+a single JSON report on stdout. Diagnostics are written to stderr.
+
+| Group      | Measurement                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lines`    | Informational additions and deletions with the same exclusions as the PR Metrics workflow. Untracked files count as if staged, with rename detection, so a moved file is not an addition and a deletion. The comparison stages into a throwaway copy of your index (so a file staged with `git add -f` stays in) with its own object directory, and runs with hooks, fsmonitor and split index off; your index, stash, branches and hooks are never touched.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `bundle`   | Gzip bytes for the JS entry, all JS files in the build output (including the PowerSync worker outside `assets/`; symlinks are skipped) and each changed chunk name. Supply `--head-dist <dir>` and `--base-dist <dir>`, or use `--build` to build any missing side. `--build` builds the merge-base every time, in a temporary worktree; to reuse a base build, keep its `dist` and pass it as `--base-dist`. Chunks that share a hash-stripped name cannot be told apart, because the build emits no manifest: the name is `regressed` when even pairing the sizes in order (an unmatched chunk against 0) grows one past the chunk budget, and otherwise `not_measured`, with its bytes in the total. Interrupting a base build stops it and removes only its own worktree and scratch directory.                                                                                                                                                                                                                                                                 |
+| `coverage` | Coverage of added or edited executable frontend lines. Bun supplies LCOV unless you pass `--lcov <file>`. A supplied report must come from this checkout: relative paths are read as relative to `src/`, as `bun test --cwd=src` writes them, and absolute ones must lie inside the repository. If any record with line data points elsewhere or to a file that does not exist here, the row is `not_measured`. For files absent from LCOV, or present with branch data only, the script estimates executable lines from the source syntax and counts them as uncovered. `--no-tests` skips this check when no report is supplied.                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `licenses` | Added package versions in changed root, backend and CLI locks, untracked locks included. A missing licence, a denied licence or a licence new to that workspace's installed baseline packages is a regression. Each lock is measured on its own: install the dependencies for each changed lock to measure it, or its workspace is reported `not_measured` without hiding a regression found elsewhere. Workspace packages are read from their manifest in the repository. Git, tarball, `file:` and `link:` packages are read from the installed package of the same name, which cannot be tied to the locked revision: such a package can make the row `regressed` but otherwise leaves it `not_measured`. A package that is not installed, such as a platform-specific optional package for another OS, is named in the note and leaves the row `not_measured`. When a kept package this platform can install cannot be read, a licence new to the workspace is `not_measured` rather than `regressed`, because the licences already in use are not fully known. |
+
+Edit [`scripts/delta/budgets.json`](../../../scripts/delta/budgets.json) to change the
+thresholds. Gzip growth may be up to 10 KiB for the entry and each chunk and 50 KiB total.
+A decrease must exceed 256 bytes to register as an improvement, allowing for small changes
+from hash references and minification. Changed-line coverage is informational: its minimum
+is 0, so it never fails; raise `coverage.changedLinesMinimumPercent` to make it a gate. The
+`licenses.allowed` list admits exact licence declarations that would otherwise be new.
+The `licenses.denied` list takes precedence. The `licenses.lockfiles` list names the
+lockfiles measured; the review workflow reads the same list.
+
+The exit status is `0` with no regressions, `1` with any regression and `2` for invalid
+arguments or a measurement error. Rows marked `not_measured` do not count as regressions. A row is `regressed` only on evidence; a part that could not be read leaves it `not_measured` with a note saying what.
+
 ### `thunder-deep-review.yml`
 
 Runs the `thunder-deep-review` skill read-only and posts an inline review.
@@ -231,6 +257,21 @@ Runs the `thunder-deep-review` skill read-only and posts an inline review.
   label.
 - All GitHub I/O is deterministic code in `.github/scripts/review-orchestrator.mjs`; the
   model step only emits structured findings.
+- A separate `licenses` job runs first and hands the reviewer a licence report for the
+  dependencies the PR adds (`bun run delta --only licenses`, see
+  [Local branch metrics](#local-branch-metrics)). The model step has no shell and no installed
+  packages, so it cannot read a licence itself. When none of the measured lockfiles
+  changed it reports "unchanged" without installing or running anything. Otherwise it installs the PR's
+  dependencies, so it has no secrets and a read-only token. It runs the base branch's copy of `scripts/delta`
+  and its budgets, without the PR's `bunfig.toml` or `.env` files, so a PR cannot edit the
+  rule or its budgets. The script still runs inside the PR's checkout, with dependencies
+  from the PR's lockfile and imports resolved through the PR's `tsconfig`, so the report is
+  best-effort evidence. A base without the script reports "not measured". The review job rebuilds the report into a fixed, bounded
+  shape and treats it as untrusted data. A regression also shows as a warning annotation on
+  the job, because a lockfile-only PR skips the model review. The review waits for this
+  job, which adds its run time before the debounce; both jobs share one concurrency group,
+  so a new push still cancels the previous review at once. A failed or missing report
+  becomes "not measured" and never blocks the review.
 
 ## Where your PR gets deployed
 

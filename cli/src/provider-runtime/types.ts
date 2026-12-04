@@ -171,15 +171,13 @@ export type PreparedPiBinding = {
   readonly reasoningCapabilities?: ReasoningCapabilities
   readonly install: (models: MutableModels) => void
   readonly attach: (harness: AgentHarness) => () => void
-  readonly observePromptError: (failure: Error | AssistantMessage) => Promise<void>
   readonly dispose: () => Promise<void>
 }
 
 export const noopBindingLifecycle = {
   attach: () => () => {},
-  observePromptError: async () => {},
   dispose: async () => {},
-} satisfies Pick<PreparedPiBinding, 'attach' | 'observePromptError' | 'dispose'>
+} satisfies Pick<PreparedPiBinding, 'attach' | 'dispose'>
 
 export type HarnessRuntime = {
   readonly reasoning: {

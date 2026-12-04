@@ -279,16 +279,15 @@ describe('buildVolatileSystemNotes', () => {
 
     const notes = buildVolatileSystemNotes({
       volatileSystemPrompt,
-      voiceNotes: ['Voice mode is active.'],
       skillSystemMessages: ['Follow project style.'],
-      askResponsesNote: 'Ask responses: concise',
+      perSendNotes: ['Voice mode is active.', 'Ask responses: concise'],
     })
 
     expect(notes[0]).toBe(volatileSystemPrompt)
     expect(notes).toEqual([
       volatileSystemPrompt,
-      'Voice mode is active.',
       'Follow project style.',
+      'Voice mode is active.',
       'Ask responses: concise',
     ])
     const input = assembleBuiltInModelInput(

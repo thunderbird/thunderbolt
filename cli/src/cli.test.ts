@@ -74,7 +74,6 @@ const dispatchProbe = (outcome: CommandOutcome = { kind: 'handled' }): DispatchP
         piModel: { provider: selection.providerId ?? 'thunderbolt', id: selection.model ?? 'model' } as Model<Api>,
         install: () => {},
         attach: () => () => {},
-        observePromptError: async () => {},
         dispose: async () => {
           bindingDisposals += 1
         },

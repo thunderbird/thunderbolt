@@ -170,6 +170,10 @@ msgid_plural "{formatted} bytes of 6 KiB"
 msgstr[0] ""
 msgstr[1] ""
 
+#: src/widgets/ask/review.tsx
+msgid "{chosen}, and Other (in your message)"
+msgstr "{chosen} e Outro (na sua mensagem)"
+
 #. js-lingui:icu=%7Bcount%2C+plural%2C+one+%7B%23+chat%7D+other+%7B%23+chats%7D%7D&pluralize_on=count
 #: src/projects/index.tsx
 #~ msgid "# chat"
@@ -2750,6 +2754,11 @@ msgstr "Unidade de distância"
 msgid "Do not ask again"
 msgstr "Não perguntar novamente"
 
+#: src/widgets/ask/display.tsx
+#: src/widgets/ask/review.tsx
+msgid "Doesn't match the answer"
+msgstr "Não corresponde à resposta"
+
 #: src/components/onboarding/onboarding-celebration-step.tsx
 msgid "Donate anonymous usage data"
 msgstr ""
@@ -3252,6 +3261,10 @@ msgstr ""
 msgid "Finish securing after revoking {deviceName}"
 msgstr ""
 
+#: src/widgets/ask/display.tsx
+msgid "Finish your answer in the message box."
+msgstr "Termine sua resposta na caixa de mensagem."
+
 #: src/components/sync-setup/sync-setup-modal.tsx
 msgid "First device setup"
 msgstr "Configuração do primeiro dispositivo"
@@ -3362,8 +3375,8 @@ msgid "Got it"
 msgstr ""
 
 #: src/widgets/ask/display.tsx
-msgid "Got it, working on that next."
-msgstr "Entendi, vou cuidar disso em seguida."
+#~ msgid "Got it, working on that next."
+#~ msgstr "Entendi, vou cuidar disso em seguida."
 
 #: src/settings/preferences.tsx
 msgid "Haptic Feedback"
@@ -3913,6 +3926,11 @@ msgstr "Gráfico de mapa"
 msgid "Maps can’t be displayed here — WebGL is disabled or unavailable in this browser."
 msgstr "Não é possível exibir mapas aqui — o WebGL está desativado ou indisponível neste navegador."
 
+#: src/widgets/ask/display.tsx
+#: src/widgets/ask/review.tsx
+msgid "Matches the answer"
+msgstr "Corresponde à resposta"
+
 #: src/components/chat/attestation/attestation-details.tsx
 msgid "Matching measurements"
 msgstr ""
@@ -4199,6 +4217,14 @@ msgstr "Nova aba"
 #: src/tasks/index.tsx
 msgid "New Task"
 msgstr "Nova tarefa"
+
+#: src/widgets/ask/display.tsx
+msgid "Next"
+msgstr "Próximo"
+
+#: src/widgets/ask/step-control.tsx
+msgid "Next question"
+msgstr "Próxima pergunta"
 
 #: src/components/ui/agent-selector/agent-selector.tsx
 msgid "No agents found"
@@ -4698,9 +4724,17 @@ msgstr ""
 msgid "Otari web search isn’t available. Configure a search provider in Otari to use it here."
 msgstr ""
 
+#: src/widgets/ask/review.tsx
+msgid "Other (in your message)"
+msgstr "Outro (na sua mensagem)"
+
 #: src/components/onboarding/onboarding-model-step.tsx
 msgid "Other provider"
 msgstr ""
+
+#: src/widgets/ask/display.tsx
+msgid "Other…"
+msgstr "Outro…"
 
 #: src/widgets/connect-integration/widget.tsx
 msgid "Outlook & Calendar"
@@ -4878,6 +4912,10 @@ msgstr "Não há prévia para este tipo de arquivo. Use o botão de download par
 msgid "Preview webview is only available in the desktop app"
 msgstr "A prévia em webview só está disponível no app para desktop"
 
+#: src/widgets/ask/step-control.tsx
+msgid "Previous question"
+msgstr "Pergunta anterior"
+
 #: src/settings/models/model-detail.tsx
 msgid "Privacy"
 msgstr "Privacidade"
@@ -4945,6 +4983,10 @@ msgstr "No app web, o proxy é necessário para contornar as restrições de COR
 #: src/projects/project-form.tsx
 msgid "Q3 planning"
 msgstr "Planejamento do 3º trimestre"
+
+#: src/widgets/ask/step-control.tsx
+msgid "Question {currentStep} of {totalSteps}"
+msgstr "Pergunta {currentStep} de {totalSteps}"
 
 #: src/lib/tray.ts
 msgid "Quit"
@@ -5549,6 +5591,10 @@ msgstr ""
 msgid "Security notice"
 msgstr ""
 
+#: src/widgets/ask/display.tsx
+msgid "See all answers"
+msgstr "Ver todas as respostas"
+
 #: src/voice/speakable.ts
 msgid "See the document on screen."
 msgstr "Veja o documento na tela."
@@ -5970,8 +6016,18 @@ msgid "Skills are reusable instruction templates you summon in chat with <0>/nam
 msgstr "Habilidades são modelos de instruções reutilizáveis que você chama na conversa com <0>/name</0>."
 
 #: src/components/onboarding/onboarding-action-buttons.tsx
+#: src/widgets/ask/display.tsx
 msgid "Skip"
 msgstr "Pular"
+
+#: src/widgets/ask/use-ask-sequence-state.ts
+msgid "skipped"
+msgstr "pulada"
+
+#: src/widgets/ask/display.tsx
+#: src/widgets/ask/review.tsx
+msgid "Skipped"
+msgstr "Pulada"
 
 #: src/skills/slash-popup.tsx
 msgid "Slash commands"
@@ -7019,7 +7075,12 @@ msgstr "Muitos códigos não conferiram neste dispositivo hoje. Aprove usando a 
 msgid "Too many files with this name are already in the folder. Rename or move some of them, then try again."
 msgstr "Já existem arquivos demais com este nome na pasta. Renomeie ou mova alguns deles e tente novamente."
 
+#: src/components/device-approval.tsx
+msgid "Too many requests"
+msgstr ""
+
 #: src/components/chat/error-message.tsx
+#: src/lib/device-grant.ts
 msgid "Too many requests. Please try again in a moment."
 msgstr "Muitas solicitações. Tente novamente em instantes."
 
@@ -7058,6 +7119,7 @@ msgstr "Dispositivos confiáveis"
 #: src/components/approve-device/approve-device-dialog.tsx
 #: src/components/auth-gate/browser-check.tsx
 #: src/components/chat/attestation/attestation-panel.tsx
+#: src/components/device-approval.tsx
 #: src/components/embedded/surface-status.tsx
 #: src/components/recovery-phrase-change-dialogs.tsx
 #: src/components/sso-error.tsx
@@ -7065,6 +7127,7 @@ msgstr "Dispositivos confiáveis"
 #: src/components/sync-setup/sync-setup-modal.tsx
 #: src/content-view/viewer-load-failure.tsx
 #: src/webview-recovery/index.ts
+#: src/widgets/ask/display.tsx
 msgid "Try again"
 msgstr "Tentar novamente"
 
@@ -7843,6 +7906,14 @@ msgstr "Seus agentes"
 #: src/components/onboarding/onboarding-name-step.tsx
 msgid "Your AI assistant will use this name to address you personally."
 msgstr "Seu assistente de IA vai usar este nome para falar com você."
+
+#: src/widgets/ask/review.tsx
+msgid "Your answers"
+msgstr "Suas respostas"
+
+#: src/widgets/ask/display.tsx
+msgid "Your answers couldn’t be sent."
+msgstr "Não foi possível enviar suas respostas."
 
 #: src/settings/search/index.tsx
 #~ msgid "Your API key"

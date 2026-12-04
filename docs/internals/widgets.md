@@ -311,6 +311,14 @@ desktop and mobile when it does not. The card shows those bytes from a `blob:` U
 policy never has to allow the publisher. A browser with no cloud session keeps the publisher URL, which an
 image tag can load.
 
+Both requests count against the per-user `pro` rate limit, so neither repeats on a reload. The metadata is
+saved in the message cache, and the thumbnail in a device-local IndexedDB store keyed by image URL
+(`link-preview/image-cache.ts`, one database per account slot, newest 500 kept). The image is shrunk to
+192px on its short side before it is stored (`thumbnail.ts`); one that already fits, such as a small GIF,
+is kept as it is. The thumbnail is not written to the message cache, because that column syncs. The
+browser's HTTP cache cannot do this job: every proxied request shares the `/v1/proxy` URL, and native HTTP
+bypasses the webview's cache.
+
 **`map`** takes a GeoJSON `FeatureCollection` as a JSON string, refined in `schema.ts` through
 `parseFeatureCollection` so a malformed collection fails validation instead of rendering an empty map. Points,
 lines and polygons (plus `Multi*` variants) are styled per the simplestyle-spec.

@@ -132,7 +132,9 @@ user credential attached to the upstream call. The card goes through `/v1/proxy`
 and through `POST /v1/preview` on desktop and mobile with Use Cloud Proxy off. The device never requests
 the page itself. The preview image follows the session's hop instead: your server when the
 session proxies, the device when Use Cloud Proxy is off. The app shows those bytes from memory, so
-the webview does not request the publisher. That includes thumbnails from a user's own search
+the webview does not request the publisher. A thumbnail-sized copy is kept in IndexedDB on that device,
+in the signed-in account's local data, so reopening a chat does not request it again. It is never synced,
+and it is deleted with the account's other local data. That includes thumbnails from a user's own search
 connection: on the web the image address reaches your server in `X-Proxy-Target-Url`. Only Otari and
 Tinfoil search results skip the image request. A browser with no cloud session loads the thumbnail
 directly from the publisher.

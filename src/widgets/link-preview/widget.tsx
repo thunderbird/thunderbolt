@@ -23,7 +23,7 @@ import { computeEffectiveProxyEnabled } from '@/lib/proxy-fetch'
 import { useFetch } from '@/lib/proxy-fetch-context'
 import { useSearchProviderStore } from '@/stores/search-provider-store'
 import { useEffect, useState } from 'react'
-import { loadDevicePreviewImage } from './device-image'
+import { loadCachedPreviewImage } from './cached-image'
 import type { LinkPreviewData } from '@/integrations/thunderbolt-pro/schemas'
 import type { SourceMetadata } from '@/types/source'
 import { LinkPreview } from './display'
@@ -103,9 +103,10 @@ const usePreviewFetchMode = (): PreviewFetchMode => {
  * provider found the link, and it does not wait on Pro or the integrations setting. Those checks
  * gate the page fetch, which opens a URL on the user's behalf. The thumbnail is an address the
  * card already has. The card shows the bytes from a blob URL, so the webview never has to
- * allow the publisher. A browser with no cloud session cannot read those bytes across origins, so
- * it keeps the publisher URL, which an image tag can load. A missing or unsafe URL, and a failed
- * fetch, leave the placeholder. The object URL is revoked when the bytes change or the card unmounts.
+ * allow the publisher. The thumbnail is cached on this device (`cached-image.ts`), so a reload or a
+ * reopened chat makes no request. A browser with no cloud session cannot read those bytes across
+ * origins, so it keeps the publisher URL, which an image tag can load. A missing or unsafe URL, and a
+ * failed fetch, leave the placeholder. The object URL is revoked when the bytes change or the card unmounts.
  */
 const useProxiedPreviewImage = (remoteUrl: string | null): string | null => {
   const fetchImage = useFetch()
@@ -117,12 +118,12 @@ const useProxiedPreviewImage = (remoteUrl: string | null): string | null => {
     queryKey: ['link-preview-image', safeUrl],
     enabled: safeUrl !== null && !directPublisher,
     retry: false,
-    staleTime: 10 * 60 * 1000,
+    staleTime: Infinity,
     queryFn: ({ signal }) => {
       if (!safeUrl) {
         throw new Error('Missing preview image URL')
       }
-      return loadDevicePreviewImage(safeUrl, fetchImage, signal)
+      return loadCachedPreviewImage(safeUrl, fetchImage, signal)
     },
   })
   const [src, setSrc] = useState<string | null>(null)

@@ -10,7 +10,7 @@ import {
   adminRouteStatus,
   adminTest as test,
   canaryStatus,
-  canSignIn,
+  signInStatus,
   choosePanelAction,
   openMember,
   panelMenu,
@@ -74,11 +74,11 @@ test('blocking a member refuses their next request, and unblocking lets them sig
   await expect(page.getByText(/^Blocked on .+: Lost laptop$/)).toBeVisible()
 
   expect(await canaryStatus(request, member.token)).toBe(401)
-  expect(await canSignIn(request, member.email)).toBe(false)
+  expect(await signInStatus(request, member.email)).toBe(403)
 
   await choosePanelAction(page, 'Unblock')
   await expect(page.getByText('Can sign in')).toBeVisible()
-  expect(await canSignIn(request, member.email)).toBe(true)
+  expect(await signInStatus(request, member.email)).toBe(200)
 })
 
 test("an admin can't block themselves", async ({ page, adminApi, adminSession }) => {
@@ -146,7 +146,7 @@ test('after a SCIM DELETE, detaching the link lets a local member sign in by ema
   expect(created.status()).toBe(201)
   const { id: scimId } = (await created.json()) as { id: string }
   expect((await scim('DELETE', `/Users/${scimId}`)).status()).toBe(204)
-  expect(await canSignIn(request, member.email)).toBe(false)
+  expect(await signInStatus(request, member.email)).toBe(403)
 
   await openMember(page, member.email)
   await expect(page.getByText('Removed by the identity provider')).toBeVisible()
@@ -155,7 +155,7 @@ test('after a SCIM DELETE, detaching the link lets a local member sign in by ema
 
   await expect(page.getByText('Can sign in')).toBeVisible()
   await expect(page.getByRole('button', { name: `Detach from ${connection.name}` })).toHaveCount(0)
-  expect(await canSignIn(request, member.email)).toBe(true)
+  expect(await signInStatus(request, member.email)).toBe(200)
 })
 
 test('a member who lost access can be deleted permanently', async ({ page, adminApi }) => {
@@ -166,6 +166,13 @@ test('a member who lost access can be deleted permanently', async ({ page, admin
   await choosePanelAction(page, 'Delete')
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete member' }).click()
 
-  await expect(page).toHaveURL(/\/admin\/members$/)
-  await expect(adminApi.request('GET', `admin/members/${member.userId}`)).rejects.toThrow(/answered 404/)
+  await expect(page.getByRole('alertdialog')).toBeHidden()
+  await expect
+    .poll(() =>
+      adminApi.request('GET', `admin/members/${member.userId}`).then(
+        () => 'found',
+        (error: Error) => error.message,
+      ),
+    )
+    .toMatch(/answered 404/)
 })

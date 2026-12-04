@@ -7,7 +7,7 @@ import {
   adminAppUrl,
   adminTest as test,
   canaryStatus,
-  canSignIn,
+  signInStatus,
   createScimClient,
   e2eSignInCode,
   openMember,
@@ -71,7 +71,7 @@ test('SCIM active:false refuses the next request and sign-in, and active:true re
 
   await scim.setActive(scimId, false)
   expect(await canaryStatus(request, memberToken)).toBe(401)
-  expect(await canSignIn(request, email)).toBe(false)
+  expect(await signInStatus(request, email)).toBe(403)
   await openMember(page, email)
   await expect(page.getByText('Removed by the identity provider')).toBeVisible()
 
@@ -79,7 +79,7 @@ test('SCIM active:false refuses the next request and sign-in, and active:true re
   // reviving it.
   await scim.setActive(scimId, true)
   expect(await canaryStatus(request, memberToken)).toBe(401)
-  expect(await canSignIn(request, email)).toBe(true)
+  expect(await signInStatus(request, email)).toBe(200)
   await openMember(page, email)
   await expect(page.getByText('Can sign in')).toBeVisible()
 })

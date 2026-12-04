@@ -75,6 +75,21 @@ describe('verifyDeviceCode', () => {
     expect(result).toMatchObject({ reason: 'invalid' })
   })
 
+  it('reports a rate-limited claim as such instead of blaming the code', async () => {
+    const { client } = fakeClient(() => ({
+      data: null,
+      error: { error: 'Too many requests. Please try again later.', status: 429 },
+    }))
+
+    const result = await verifyDeviceCode(client, 'ABCD1234')
+
+    expect(result).toEqual({
+      ok: false,
+      reason: 'rateLimited',
+      message: 'Too many requests. Please try again in a moment.',
+    })
+  })
+
   it('reports a backend failure as unavailable without blaming the code', async () => {
     const error = { error: 'internal_server_error', status: 503 }
     const { client } = fakeClient(() => ({ data: null, error }))

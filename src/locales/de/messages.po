@@ -6807,6 +6807,7 @@ msgid "Too many files with this name are already in the folder. Rename or move s
 msgstr "Im Ordner gibt es bereits zu viele Dateien mit diesem Namen. Benennen Sie einige davon um oder verschieben Sie sie und versuchen Sie es dann erneut."
 
 #: src/components/chat/error-message.tsx
+#: src/lib/device-grant.ts
 msgid "Too many requests. Please try again in a moment."
 msgstr "Zu viele Anfragen. Bitte versuchen Sie es in einem Moment erneut."
 

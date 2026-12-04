@@ -20,7 +20,7 @@ export type DeviceCodeStatus = 'pending' | 'approved' | 'denied'
 
 /** Why a device-grant call could not complete, with user-facing copy. */
 export type DeviceGrantFailure = {
-  reason: 'expired' | 'invalid' | 'unavailable' | 'unverifiedDevice'
+  reason: 'expired' | 'invalid' | 'rateLimited' | 'unavailable' | 'unverifiedDevice'
   message: string
 }
 
@@ -31,6 +31,7 @@ export type ActionResult = { ok: true } | ({ ok: false } & DeviceGrantFailure)
 const failureMessages: Record<DeviceGrantFailure['reason'], MessageDescriptor> = {
   expired: msg`This sign-in request has expired. Start a new one from your terminal.`,
   invalid: msg`That code isn't valid or has already been used. Check your terminal and try again.`,
+  rateLimited: msg`Too many requests. Please try again in a moment.`,
   unavailable: msg`The sign-in service is unavailable right now. Check your connection and try again.`,
   unverifiedDevice: msg`This device can't approve sign-ins because its encryption keys couldn't be verified. Approve from a device that was trusted before.`,
 }
@@ -47,6 +48,10 @@ const toFailure = (error: unknown): DeviceGrantFailure => {
     const underlyingError = details?.error instanceof Error ? details.error : error
     console.error('Device grant request failed', underlyingError)
     return { reason: 'unavailable', message: i18n._(failureMessages.unavailable) }
+  }
+
+  if (status === 429) {
+    return { reason: 'rateLimited', message: i18n._(failureMessages.rateLimited) }
   }
 
   const code = details?.error

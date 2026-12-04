@@ -126,27 +126,31 @@ export type SurfaceRequestHandler = {
   run: (params: unknown, context: SurfaceHandlerContext) => Promise<unknown>
 }
 
-/** A guest → host notification handler, with its params validation built in. */
+/**
+ * A guest → host notification handler, with its params validation built in.
+ * `run` returns false when the params failed, so the connection can log it
+ * under the method it dispatched.
+ */
 export type SurfaceNotificationHandler = {
-  run: (params: unknown) => void
+  run: (params: unknown) => boolean
 }
 
 /**
- * Defines a guest → host request handler. Params failing `params` are answered
- * with `invalidParams` without reaching `handle`.
+ * Defines a guest → host request handler. Params failing `paramsSchema` are
+ * answered with `invalidParams` without reaching `handle`.
  */
 export const defineSurfaceRequest = <P>({
-  params,
+  paramsSchema,
   requires,
   handle,
 }: {
-  params: z.ZodType<P>
+  paramsSchema: z.ZodType<P>
   requires?: EspHostCapabilityFlag
   handle: (params: P, context: SurfaceHandlerContext) => unknown
 }): SurfaceRequestHandler => ({
   requires,
   run: async (raw, context) => {
-    const parsed = params.safeParse(raw)
+    const parsed = paramsSchema.safeParse(raw)
     if (!parsed.success) {
       throw new SurfaceRpcError(espErrorCodes.invalidParams, 'Invalid parameters')
     }
@@ -156,25 +160,23 @@ export const defineSurfaceRequest = <P>({
 
 /**
  * Defines a guest → host notification handler. Notifications cannot be
- * answered, so params failing `params` are logged and dropped.
+ * answered, so params failing `paramsSchema` are dropped, and the connection
+ * logs it.
  */
 export const defineSurfaceNotification = <P>({
-  method,
-  params,
+  paramsSchema,
   handle,
 }: {
-  /** Used only to name the notification in the protocol-violation log. */
-  method: string
-  params: z.ZodType<P>
+  paramsSchema: z.ZodType<P>
   handle: (params: P) => void
 }): SurfaceNotificationHandler => ({
   run: (raw) => {
-    const parsed = params.safeParse(raw)
+    const parsed = paramsSchema.safeParse(raw)
     if (!parsed.success) {
-      logViolation(`invalid params on notification ${method}`)
-      return
+      return false
     }
     handle(parsed.data)
+    return true
   },
 })
 
@@ -198,16 +200,12 @@ export type SurfaceConnectionOptions = {
   }
   requests?: Readonly<Record<string, SurfaceRequestHandler>>
   notifications?: Readonly<Record<string, SurfaceNotificationHandler>>
-  /** Defaults to every version this host speaks. */
-  supportedVersions?: ReadonlySet<number>
-  /** Defaults to `espDeadlinesMs.handshake`. Missing it closes the connection. */
-  handshakeDeadlineMs?: number
 }
 
 export type SurfaceRequestOptions<T> = {
   deadlineMs: number
   /** The guest's result is validated against this; failing it settles as `invalid`. */
-  result: z.ZodType<T>
+  resultSchema: z.ZodType<T>
   /** Guest capability the method belongs to. Undeclared settles at once as `capabilityUnavailable`. */
   requires?: EspGuestCapabilityFlag
 }
@@ -252,7 +250,6 @@ const errorOutcome = (code: EspErrorCode, message: string): SurfaceRequestOutcom
  */
 export const createSurfaceConnection = (options: SurfaceConnectionOptions): SurfaceConnection => {
   const { transport, sessionId, host } = options
-  const supportedVersions = options.supportedVersions ?? espSupportedProtocolVersions
   // Maps, not the records themselves: `method` is guest-controlled, and indexing
   // a plain object with it reaches `toString`, `constructor` and friends.
   const requestHandlers = new Map(Object.entries(options.requests ?? {}))
@@ -264,10 +261,7 @@ export const createSurfaceConnection = (options: SurfaceConnectionOptions): Surf
   let nextRequestId = 1
   let guest: EspInitializeParams | null = null
 
-  let settleReady: (outcome: SurfaceHandshakeOutcome) => void = () => {}
-  const ready = new Promise<SurfaceHandshakeOutcome>((resolve) => {
-    settleReady = resolve
-  })
+  const { promise: ready, resolve: settleReady } = Promise.withResolvers<SurfaceHandshakeOutcome>()
 
   const send = (message: EspMessage) => {
     if (!lifetime.signal.aborted) {
@@ -294,9 +288,9 @@ export const createSurfaceConnection = (options: SurfaceConnectionOptions): Surf
     // Checked before the schema so a guest on a newer wire, whose params may
     // not fit this version's shape, is told the real reason.
     const version = isRecord(params) ? params.protocolVersion : undefined
-    if (typeof version === 'number' && !supportedVersions.has(version)) {
+    if (typeof version === 'number' && !espSupportedProtocolVersions.has(version)) {
       replyError(id, espErrorCodes.unsupportedProtocolVersion, `Unsupported protocol version ${version}`, {
-        supportedVersions: [...supportedVersions],
+        supportedVersions: [...espSupportedProtocolVersions],
       })
       return
     }
@@ -440,10 +434,26 @@ export const createSurfaceConnection = (options: SurfaceConnectionOptions): Surf
     )
   }
 
-  /** Notification handlers are isolated like request handlers: a throw is logged, never left to the transport. */
-  const runNotification = (handler: SurfaceNotificationHandler, method: string, params: unknown) => {
+  /**
+   * Dispatches a guest notification. Handlers are isolated like request
+   * handlers: a throw is logged, never left to the transport. The log names a
+   * method only once it matched a registered handler, so text the guest chose
+   * never reaches the log.
+   */
+  const handleNotification = (method: string, params: unknown) => {
+    if (!guest) {
+      logViolation('notification before initialize')
+      return
+    }
+    const handler = notificationHandlers.get(method)
+    if (!handler) {
+      logViolation('unknown notification')
+      return
+    }
     try {
-      handler.run(params)
+      if (!handler.run(params)) {
+        logViolation(`invalid params on notification ${method}`)
+      }
     } catch (error) {
       console.error(`[esp] notification handler failed: ${method}`, error)
     }
@@ -464,15 +474,9 @@ export const createSurfaceConnection = (options: SurfaceConnectionOptions): Surf
       case 'request':
         handleRequest(message.id, message.method, message.params)
         return
-      case 'notification': {
-        const handler = guest ? notificationHandlers.get(message.method) : undefined
-        if (!handler) {
-          logViolation(guest ? `unknown notification ${message.method}` : 'notification before initialize')
-          return
-        }
-        runNotification(handler, message.method, message.params)
+      case 'notification':
+        handleNotification(message.method, message.params)
         return
-      }
       case 'success':
       case 'failure':
         // The host only issues numeric ids, so a string id answers nothing. A
@@ -510,7 +514,7 @@ export const createSurfaceConnection = (options: SurfaceConnectionOptions): Surf
   const request = <T>(
     method: string,
     params: unknown,
-    { deadlineMs, result: resultSchema, requires }: SurfaceRequestOptions<T>,
+    { deadlineMs, resultSchema, requires }: SurfaceRequestOptions<T>,
   ): Promise<SurfaceRequestOutcome<T>> => {
     if (lifetime.signal.aborted) {
       return Promise.resolve({ status: 'closed' })
@@ -566,7 +570,7 @@ export const createSurfaceConnection = (options: SurfaceConnectionOptions): Surf
   const handshakeTimer = setTimeout(() => {
     settleReady({ status: 'timeout' })
     close()
-  }, options.handshakeDeadlineMs ?? espDeadlinesMs.handshake)
+  }, espDeadlinesMs.handshake)
   unsubscribe = transport.subscribe({ onMessage, onClose: close })
   // A close during `subscribe` ran before the handle existed, so release it now.
   if (lifetime.signal.aborted) {

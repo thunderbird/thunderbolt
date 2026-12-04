@@ -176,9 +176,6 @@ export type EspMessage = EspRequest | EspNotification | EspSuccess | EspFailure
 
 const requestIdSchema = z.union([z.string().min(1).max(128), z.number().int().safe()])
 
-/** Mints a cryptographically random document-session id. */
-export const createEspSessionId = (): string => crypto.randomUUID()
-
 /**
  * What an inbound payload turned out to be, once its marker matched.
  *
@@ -407,17 +404,11 @@ export const parseEach = <T>(
   items: readonly unknown[],
   max: number,
 ): { items: T[]; dropped: number } => {
-  const kept: T[] = []
-  let dropped = Math.max(0, items.length - max)
-  for (const item of items.slice(0, max)) {
+  const kept = items.slice(0, max).flatMap((item) => {
     const parsed = schema.safeParse(item)
-    if (parsed.success) {
-      kept.push(parsed.data)
-    } else {
-      dropped += 1
-    }
-  }
-  return { items: kept, dropped }
+    return parsed.success ? [parsed.data] : []
+  })
+  return { items: kept, dropped: items.length - kept.length }
 }
 
 /** A structured value that either fit its budget or was withheld, with the reason. */

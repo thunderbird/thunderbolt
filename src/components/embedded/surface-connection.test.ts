@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { getClock } from '@/testing-library'
-import { describe, expect, it } from 'bun:test'
+import { describe, expect, it, spyOn } from 'bun:test'
 import { z } from 'zod'
 
 import {
@@ -221,7 +221,7 @@ describe('session checks', () => {
 
 describe('guest → host requests', () => {
   const echo = defineSurfaceRequest({
-    params: z.object({ text: z.string() }),
+    paramsSchema: z.object({ text: z.string() }),
     handle: ({ text }) => ({ echoed: text }),
   })
 
@@ -246,7 +246,7 @@ describe('guest → host requests', () => {
   it('answers invalid params with invalidParams without running the handler', async () => {
     let ran = false
     const guarded = defineSurfaceRequest({
-      params: z.object({ text: z.string() }),
+      paramsSchema: z.object({ text: z.string() }),
       handle: () => {
         ran = true
       },
@@ -261,7 +261,11 @@ describe('guest → host requests', () => {
   })
 
   it('refuses a method whose host capability was not offered', () => {
-    const auth = defineSurfaceRequest({ params: z.unknown(), requires: 'auth', handle: () => ({ token: 'secret' }) })
+    const auth = defineSurfaceRequest({
+      paramsSchema: z.unknown(),
+      requires: 'auth',
+      handle: () => ({ token: 'secret' }),
+    })
     const { deliver, initialize, sent } = setup({ requests: { 'ui/request-auth-token': auth } })
     initialize()
     deliver({ ...envelope, id: 2, method: 'ui/request-auth-token' })
@@ -271,7 +275,7 @@ describe('guest → host requests', () => {
 
   it('reports a SurfaceRpcError with its own code and bounded message', async () => {
     const blocked = defineSurfaceRequest({
-      params: z.unknown(),
+      paramsSchema: z.unknown(),
       handle: () => {
         throw new SurfaceRpcError(espErrorCodes.actionBlocked, 'x'.repeat(2_000))
       },
@@ -288,7 +292,7 @@ describe('guest → host requests', () => {
 
   it('hides any other handler failure behind a generic internalError', async () => {
     const broken = defineSurfaceRequest({
-      params: z.unknown(),
+      paramsSchema: z.unknown(),
       handle: () => {
         throw new Error('database password is hunter2')
       },
@@ -306,7 +310,7 @@ describe('guest → host requests', () => {
   })
 
   it('ignores a request reusing an id that is still outstanding', async () => {
-    const slow = defineSurfaceRequest({ params: z.unknown(), handle: () => new Promise(() => {}) })
+    const slow = defineSurfaceRequest({ paramsSchema: z.unknown(), handle: () => new Promise(() => {}) })
     const { deliver, initialize, sent } = setup({ requests: { 'ui/slow': slow } })
     initialize()
     const before = sent.length
@@ -318,7 +322,7 @@ describe('guest → host requests', () => {
   })
 
   it('treats string and numeric ids as different requests', async () => {
-    const slow = defineSurfaceRequest({ params: z.unknown(), handle: () => new Promise(() => {}) })
+    const slow = defineSurfaceRequest({ paramsSchema: z.unknown(), handle: () => new Promise(() => {}) })
     const { deliver, initialize, sent } = setup({ requests: { 'ui/slow': slow, 'ui/echo': echo } })
     initialize()
     deliver({ ...envelope, id: 2, method: 'ui/slow' })
@@ -329,7 +333,7 @@ describe('guest → host requests', () => {
   })
 
   it('bounds how many guest requests run at once', async () => {
-    const slow = defineSurfaceRequest({ params: z.unknown(), handle: () => new Promise(() => {}) })
+    const slow = defineSurfaceRequest({ paramsSchema: z.unknown(), handle: () => new Promise(() => {}) })
     const { deliver, initialize, sent } = setup({ requests: { 'ui/slow': slow } })
     initialize()
     for (let id = 0; id < espLimits.concurrentGuestRequests; id++) {
@@ -343,7 +347,7 @@ describe('guest → host requests', () => {
   it('frees a concurrency slot when a handler settles, whether it resolves or throws', async () => {
     const releases: Array<(outcome: 'resolve' | 'throw') => void> = []
     const held = defineSurfaceRequest({
-      params: z.unknown(),
+      paramsSchema: z.unknown(),
       handle: () =>
         new Promise((resolve, reject) => {
           releases.push((outcome) => (outcome === 'resolve' ? resolve('done') : reject(new Error('failed'))))
@@ -368,7 +372,7 @@ describe('guest → host requests', () => {
   it('runs the handler only once when a request id is reused while outstanding', async () => {
     const calls: unknown[] = []
     const slow = defineSurfaceRequest({
-      params: z.unknown(),
+      paramsSchema: z.unknown(),
       handle: (params) => {
         calls.push(params)
         return new Promise(() => {})
@@ -384,7 +388,7 @@ describe('guest → host requests', () => {
   })
 
   it('replies with a null result when the handler returns nothing', async () => {
-    const silent = defineSurfaceRequest({ params: z.unknown(), handle: () => undefined })
+    const silent = defineSurfaceRequest({ paramsSchema: z.unknown(), handle: () => undefined })
     const { deliver, initialize, sent } = setup({ requests: { 'ui/silent': silent } })
     initialize()
     deliver({ ...envelope, id: 3, method: 'ui/silent' })
@@ -402,7 +406,7 @@ describe('guest → host requests', () => {
   })
 
   it('stays silent on a malformed request reusing an id that is still outstanding', async () => {
-    const slow = defineSurfaceRequest({ params: z.unknown(), handle: () => new Promise(() => {}) })
+    const slow = defineSurfaceRequest({ paramsSchema: z.unknown(), handle: () => new Promise(() => {}) })
     const { deliver, initialize, sent } = setup({ requests: { 'ui/slow': slow } })
     initialize()
     deliver({ ...envelope, id: 7, method: 'ui/slow' })
@@ -414,7 +418,7 @@ describe('guest → host requests', () => {
   })
 
   it('stays silent on a repeated ui/initialize reusing an id that is still outstanding', async () => {
-    const slow = defineSurfaceRequest({ params: z.unknown(), handle: () => new Promise(() => {}) })
+    const slow = defineSurfaceRequest({ paramsSchema: z.unknown(), handle: () => new Promise(() => {}) })
     const { deliver, initialize, sent } = setup({ requests: { 'ui/slow': slow } })
     initialize()
     deliver({ ...envelope, id: 7, method: 'ui/slow' })
@@ -438,7 +442,7 @@ describe('guest → host requests', () => {
     let signal: AbortSignal | null = null
     let finish: (value: unknown) => void = () => {}
     const slow = defineSurfaceRequest({
-      params: z.unknown(),
+      paramsSchema: z.unknown(),
       handle: (_, context) => {
         signal = context.signal
         return new Promise((resolve) => {
@@ -463,8 +467,7 @@ describe('guest → host notifications', () => {
   it('dispatches valid notifications after the handshake', () => {
     const received: string[] = []
     const errors = defineSurfaceNotification({
-      method: 'ui/notifications/error',
-      params: z.object({ message: z.string() }),
+      paramsSchema: z.object({ message: z.string() }),
       handle: ({ message }) => received.push(message),
     })
     const { deliver, initialize } = setup({ notifications: { 'ui/notifications/error': errors } })
@@ -477,11 +480,26 @@ describe('guest → host notifications', () => {
     expect(received).toEqual(['boom'])
   })
 
+  it('logs a registered method name, never a method name the guest chose', () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    const errors = defineSurfaceNotification({ paramsSchema: z.object({ message: z.string() }), handle: () => {} })
+    const { deliver, initialize } = setup({ notifications: { 'ui/notifications/error': errors } })
+    initialize()
+    deliver({ ...envelope, method: 'ui/notifications/error', params: { message: 7 } })
+    deliver({ ...envelope, method: 'secret-token-in-a-method-name' })
+    const logged = warn.mock.calls.map(([line]) => String(line))
+    warn.mockRestore()
+
+    expect(logged).toEqual([
+      '[esp] invalid params on notification ui/notifications/error',
+      '[esp] unknown notification',
+    ])
+  })
+
   it('contains a throwing notification handler instead of leaking it to the transport', () => {
     const received: string[] = []
     const flaky = defineSurfaceNotification({
-      method: 'ui/flaky',
-      params: z.object({ message: z.string() }),
+      paramsSchema: z.object({ message: z.string() }),
       handle: ({ message }) => {
         if (message === 'throw') {
           throw new Error('handler bug')
@@ -509,7 +527,7 @@ describe('host → guest requests', () => {
 
   it('resolves with the validated result of the matching reply', async () => {
     const { connection, deliver, sent } = ready()
-    const answer = connection.request('tools/list', {}, { deadlineMs: 1_000, result: resultSchema, requires: 'tools' })
+    const answer = connection.request('tools/list', {}, { deadlineMs: 1_000, resultSchema, requires: 'tools' })
     expect(lastSent(sent)).toMatchObject({ ...envelope, method: 'tools/list', params: {} })
     deliver({ ...envelope, id: lastRequestId(sent), result: { tools: ['a'] } })
     expect(await answer).toEqual({ status: 'ok', result: { tools: ['a'] } })
@@ -517,9 +535,9 @@ describe('host → guest requests', () => {
 
   it('correlates concurrent replies by id, out of order', async () => {
     const { connection, deliver, sent } = ready()
-    const first = connection.request('a', {}, { deadlineMs: 1_000, result: z.string() })
+    const first = connection.request('a', {}, { deadlineMs: 1_000, resultSchema: z.string() })
     const firstId = lastRequestId(sent)
-    const second = connection.request('b', {}, { deadlineMs: 1_000, result: z.string() })
+    const second = connection.request('b', {}, { deadlineMs: 1_000, resultSchema: z.string() })
     const secondId = lastRequestId(sent)
 
     deliver({ ...envelope, id: secondId, result: 'second' })
@@ -531,7 +549,7 @@ describe('host → guest requests', () => {
 
   it('ignores a reply carrying another session id', async () => {
     const { connection, deliver, sent } = ready()
-    const answer = connection.request('ui/context', {}, { deadlineMs: 1_000, result: z.unknown() })
+    const answer = connection.request('ui/context', {}, { deadlineMs: 1_000, resultSchema: z.unknown() })
     deliver({ ...envelope, sessionId: 'previous-document', id: lastRequestId(sent), result: 'spoofed' })
     await getClock().tickAsync(1_000)
 
@@ -540,9 +558,9 @@ describe('host → guest requests', () => {
 
   it('drops over-budget error data from the guest but keeps the error', async () => {
     const { connection, deliver, sent } = ready()
-    const small = connection.request('a', {}, { deadlineMs: 1_000, result: z.unknown() })
+    const small = connection.request('a', {}, { deadlineMs: 1_000, resultSchema: z.unknown() })
     deliver({ ...envelope, id: lastRequestId(sent), error: { code: -1, message: 'small', data: { hint: 'ok' } } })
-    const large = connection.request('b', {}, { deadlineMs: 1_000, result: z.unknown() })
+    const large = connection.request('b', {}, { deadlineMs: 1_000, resultSchema: z.unknown() })
     const huge = 'x'.repeat(espLimits.errorData + 1)
     deliver({ ...envelope, id: lastRequestId(sent), error: { code: -1, message: 'large', data: huge } })
 
@@ -556,7 +574,7 @@ describe('host → guest requests', () => {
       throw new Error('DataCloneError')
     }
 
-    await expect(harness.connection.request('a', {}, { deadlineMs: 1_000, result: z.unknown() })).rejects.toThrow(
+    await expect(harness.connection.request('a', {}, { deadlineMs: 1_000, resultSchema: z.unknown() })).rejects.toThrow(
       'DataCloneError',
     )
     await getClock().tickAsync(1_000)
@@ -564,7 +582,7 @@ describe('host → guest requests', () => {
 
   it('settles as invalid at once on a malformed reply, without answering it', async () => {
     const { connection, deliver, sent } = ready()
-    const answer = connection.request('ui/context', {}, { deadlineMs: 10_000, result: z.unknown() })
+    const answer = connection.request('ui/context', {}, { deadlineMs: 10_000, resultSchema: z.unknown() })
     const id = lastRequestId(sent)
     const before = sent.length
     deliver({ ...envelope, id, error: { code: 'oops', message: 'bad' } })
@@ -575,7 +593,7 @@ describe('host → guest requests', () => {
 
   it('settles as invalid on a reply carrying neither result nor error', async () => {
     const { connection, deliver, sent } = ready()
-    const answer = connection.request('ui/context', {}, { deadlineMs: 10_000, result: z.unknown() })
+    const answer = connection.request('ui/context', {}, { deadlineMs: 10_000, resultSchema: z.unknown() })
     deliver({ ...envelope, id: lastRequestId(sent) })
 
     expect(await answer).toEqual({ status: 'invalid' })
@@ -592,7 +610,7 @@ describe('host → guest requests', () => {
 
   it('settles as invalid when the result fails the schema', async () => {
     const { connection, deliver, sent } = ready()
-    const answer = connection.request('tools/list', {}, { deadlineMs: 1_000, result: resultSchema })
+    const answer = connection.request('tools/list', {}, { deadlineMs: 1_000, resultSchema })
     deliver({ ...envelope, id: lastRequestId(sent), result: { tools: 'nope' } })
 
     expect(await answer).toEqual({ status: 'invalid' })
@@ -600,7 +618,7 @@ describe('host → guest requests', () => {
 
   it("settles with the guest's reported error", async () => {
     const { connection, deliver, sent } = ready()
-    const answer = connection.request('tools/call', {}, { deadlineMs: 1_000, result: z.unknown() })
+    const answer = connection.request('tools/call', {}, { deadlineMs: 1_000, resultSchema: z.unknown() })
     deliver({
       ...envelope,
       id: lastRequestId(sent),
@@ -618,7 +636,7 @@ describe('host → guest requests', () => {
     const answer = connection.request(
       'tools/list',
       {},
-      { deadlineMs: espDeadlinesMs.toolDiscovery, result: z.unknown() },
+      { deadlineMs: espDeadlinesMs.toolDiscovery, resultSchema: z.unknown() },
     )
     await getClock().tickAsync(espDeadlinesMs.toolDiscovery)
 
@@ -627,13 +645,13 @@ describe('host → guest requests', () => {
 
   it('ignores late and duplicate replies', async () => {
     const { connection, deliver, sent } = ready()
-    const answer = connection.request('x', {}, { deadlineMs: 100, result: z.string() })
+    const answer = connection.request('x', {}, { deadlineMs: 100, resultSchema: z.string() })
     const id = lastRequestId(sent)
     deliver({ ...envelope, id, result: 'first' })
     deliver({ ...envelope, id, result: 'second' })
     expect(await answer).toEqual({ status: 'ok', result: 'first' })
 
-    const late = connection.request('y', {}, { deadlineMs: 100, result: z.string() })
+    const late = connection.request('y', {}, { deadlineMs: 100, resultSchema: z.string() })
     const lateId = lastRequestId(sent)
     await getClock().tickAsync(100)
     deliver({ ...envelope, id: lateId, result: 'too late' })
@@ -642,7 +660,7 @@ describe('host → guest requests', () => {
 
   it('does not let a string id answer a numeric request', async () => {
     const { connection, deliver, sent } = ready()
-    const answer = connection.request('x', {}, { deadlineMs: 100, result: z.string() })
+    const answer = connection.request('x', {}, { deadlineMs: 100, resultSchema: z.string() })
     deliver({ ...envelope, id: String(lastRequestId(sent)), result: 'spoofed' })
     await getClock().tickAsync(100)
 
@@ -657,7 +675,7 @@ describe('host → guest requests', () => {
       {},
       {
         deadlineMs: 1_000,
-        result: z.unknown(),
+        resultSchema: z.unknown(),
         requires: 'selection',
       },
     )
@@ -668,7 +686,7 @@ describe('host → guest requests', () => {
 
   it('refuses every request before the handshake', async () => {
     const { connection, sent } = setup()
-    const answer = await connection.request('tools/list', {}, { deadlineMs: 1_000, result: z.unknown() })
+    const answer = await connection.request('tools/list', {}, { deadlineMs: 1_000, resultSchema: z.unknown() })
 
     expect(answer).toMatchObject({ status: 'error', error: { code: espErrorCodes.capabilityUnavailable } })
     expect(sent).toEqual([])
@@ -676,18 +694,20 @@ describe('host → guest requests', () => {
 
   it('settles everything outstanding as closed on teardown', async () => {
     const { connection } = ready()
-    const first = connection.request('a', {}, { deadlineMs: 10_000, result: z.unknown() })
-    const second = connection.request('b', {}, { deadlineMs: 10_000, result: z.unknown() })
+    const first = connection.request('a', {}, { deadlineMs: 10_000, resultSchema: z.unknown() })
+    const second = connection.request('b', {}, { deadlineMs: 10_000, resultSchema: z.unknown() })
     connection.close()
 
     expect(await first).toEqual({ status: 'closed' })
     expect(await second).toEqual({ status: 'closed' })
-    expect(await connection.request('c', {}, { deadlineMs: 10_000, result: z.unknown() })).toEqual({ status: 'closed' })
+    expect(await connection.request('c', {}, { deadlineMs: 10_000, resultSchema: z.unknown() })).toEqual({
+      status: 'closed',
+    })
   })
 
   it('closes when the transport reports the document went away', async () => {
     const harness = ready()
-    const answer = harness.connection.request('a', {}, { deadlineMs: 10_000, result: z.unknown() })
+    const answer = harness.connection.request('a', {}, { deadlineMs: 10_000, resultSchema: z.unknown() })
     harness.closeFromGuest()
 
     expect(await answer).toEqual({ status: 'closed' })
@@ -723,7 +743,9 @@ describe('host → guest requests', () => {
 
     expect(await connection.ready).toEqual({ status: 'closed' })
     expect(state.unsubscribed).toBe(true)
-    expect(await connection.request('a', {}, { deadlineMs: 10_000, result: z.unknown() })).toEqual({ status: 'closed' })
+    expect(await connection.request('a', {}, { deadlineMs: 10_000, resultSchema: z.unknown() })).toEqual({
+      status: 'closed',
+    })
   })
 })
 

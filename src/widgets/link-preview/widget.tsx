@@ -222,6 +222,10 @@ const ProviderLinkPreview = ({ url, messageId }: Pick<LinkPreviewWidgetProps, 'u
   return <FetchLinkPreview url={url} messageId={messageId} />
 }
 
+/** Whether a preview has nothing to show beyond the hostname. */
+const isEmptyPreview = (data: LinkPreviewData): boolean =>
+  !data.title && !data.summary && !data.previewImageUrl && !data.siteName
+
 type FetchedPreviewBodyProps = {
   url: string
   data: LinkPreviewData | undefined
@@ -243,8 +247,7 @@ const FetchedPreviewBody = ({ url, data, isLoading, error, image }: FetchedPrevi
     return <LinkPreview title={getHostname(url)} description={null} url={url} image={null} />
   }
 
-  const isEmpty = !data.title && !data.summary && !data.previewImageUrl && !data.siteName
-  if (isEmpty) {
+  if (isEmptyPreview(data)) {
     return <LinkPreview title={getHostname(url)} description={null} url={url} image={null} />
   }
 
@@ -257,6 +260,11 @@ const FetchedPreviewBody = ({ url, data, isLoading, error, image }: FetchedPrevi
  * Fetches link preview data via the message cache, which syncs. On a miss there, the device's own
  * cache (`cached-preview.ts`) is checked by URL, so the same link in another message makes no request,
  * and a page that failed in the last 12 hours is not asked for again.
+ *
+ * An empty preview is kept out of the message cache. Older builds saved one whenever `POST /v1/preview`
+ * could not read the page, which left the card on its hostname for good; such a message now fetches once
+ * more. A page that really has no metadata is then answered from the device cache, so it costs no further
+ * request and does not rewrite the synced message on every reload.
  */
 const FetchLinkPreview = ({
   url,
@@ -274,6 +282,7 @@ const FetchLinkPreview = ({
   const { data, isLoading, error } = useMessageCache<LinkPreviewData>({
     messageId,
     cacheKey: ['linkPreview', url],
+    shouldCache: (preview) => !isEmptyPreview(preview),
     fetchFn: () =>
       loadCachedPreview('pages', url, () => {
         if (fetchPreviewFn) {

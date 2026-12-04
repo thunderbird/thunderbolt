@@ -52,6 +52,7 @@ beforeEach(async () => {
   imageFetches.length = 0
   pageFetches.length = 0
   imageResponse = okImage
+  pageHtml = defaultPageHtml
   // Let a previous test's preview-cache write finish before clearing the store, or it lands afterwards.
   for (let tick = 0; tick < 10; tick++) {
     await new Promise((resolve) => setImmediate(resolve))
@@ -95,7 +96,9 @@ const okImage = () => new Response(previewPng, { headers: { 'content-type': 'ima
 /** What the universal fetch answers for an image. Tests override it; `beforeEach` restores the PNG. */
 let imageResponse: () => Response = okImage
 
-const pageHtml = '<!doctype html><meta property="og:title" content="Server preview" />'
+const defaultPageHtml = '<!doctype html><meta property="og:title" content="Server preview" />'
+/** The HTML the universal fetch answers for a page. Tests override it; `beforeEach` restores the default. */
+let pageHtml = defaultPageHtml
 
 /** Records universal-fetch calls. Page loads return HTML; image loads return a PNG. */
 const imageProxyFetch: FetchFn = Object.assign(
@@ -551,6 +554,38 @@ describe('LinkPreviewWidget', () => {
 
       expect(pageFetches).toEqual(['https://example.com/shared'])
       expect(getByText('Server preview')).toBeTruthy()
+    })
+
+    it('fetches again for a message that saved an empty preview, and saves the real one', async () => {
+      const emptyPreview = { title: null, summary: null, siteName: null, previewImageUrl: null }
+      await getDb()
+        .update(chatMessagesTable)
+        .set({ cache: { 'linkPreview/https://example.com/old': emptyPreview } })
+        .where(eq(chatMessagesTable.id, 'msg-1'))
+
+      const { getByText } = renderWithProviders(<LinkPreviewWidget url="https://example.com/old" messageId="msg-1" />)
+      await settleQueries()
+
+      expect(pageFetches).toEqual(['https://example.com/old'])
+      expect(getByText('Server preview')).toBeTruthy()
+      const [message] = await getDb().select().from(chatMessagesTable).where(eq(chatMessagesTable.id, 'msg-1'))
+      expect(message.cache?.['linkPreview/https://example.com/old']).toMatchObject({ title: 'Server preview' })
+    })
+
+    it('keeps a page with no metadata out of the message, without asking again after reload', async () => {
+      pageHtml = '<!doctype html><p>No metadata here</p>'
+      const card = <LinkPreviewWidget url="https://example.com/bare" messageId="msg-1" />
+
+      renderWithProviders(card)
+      await settleQueries()
+      cleanup()
+      const { getByText } = renderWithProviders(card)
+      await settleQueries()
+
+      expect(pageFetches).toEqual(['https://example.com/bare'])
+      expect(getByText('example.com')).toBeTruthy()
+      const [message] = await getDb().select().from(chatMessagesTable).where(eq(chatMessagesTable.id, 'msg-1'))
+      expect(message.cache).toBeNull()
     })
 
     it('does not save an unavailable /v1/preview page in the message, and does not ask again after reload', async () => {

@@ -319,6 +319,11 @@ Both requests count against the per-user `pro` rate limit, so the card avoids re
   also go in the message cache, which syncs; the per-URL store is what spares the second message. Thumbnails
   stay out of the message cache because that column syncs, and are shrunk to 192px on the short side first
   (`thumbnail.ts`); one that already fits, such as a small GIF, is kept as it is.
+- **No empty previews in the message cache.** `useMessageCache` takes a `shouldCache` check, and the card
+  rejects a preview with no title, summary, site name or image. Older builds saved one whenever
+  `POST /v1/preview` could not read the page, which left the card on its hostname for good; such a message
+  fetches once more. A page that really has no metadata is then answered from the device cache, so it costs
+  no further request and never rewrites the synced message.
 - **Remembered failures.** A page or image the publisher could not supply is remembered for 12 hours, then
   tried again. Only the publisher's failures count (`PreviewUnavailableError` in `preview-unavailable.ts`): a
   non-OK response the proxy relayed (it carries `X-Proxy-Final-Url`), a body that is too large, empty, or not

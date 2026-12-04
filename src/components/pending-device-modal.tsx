@@ -4,6 +4,7 @@
 
 import { Trans } from '@lingui/react/macro'
 import { useState } from 'react'
+import { useMatch } from 'react-router'
 import type { Device } from '@/dal'
 import type { DeviceApprovalConfirmation } from '@/services/encryption'
 import { Smartphone } from 'lucide-react'
@@ -36,8 +37,11 @@ const SyncedPendingDeviceModal = () => {
   // A device that can't approve may set the prompt aside for that pending
   // device; Settings → Devices still lists it, with Deny.
   const [dismissedId, setDismissedId] = useState<string | null>(null)
+  // Stays closed over the CLI approval dialog on /device and opens once the user leaves.
+  const onCliApprovalPage = useMatch('/device') !== null
 
-  const isOpen = pendingDeviceToNotify !== null && !(unverified && dismissedId === pendingDeviceToNotify.id)
+  const isOpen =
+    !onCliApprovalPage && pendingDeviceToNotify !== null && !(unverified && dismissedId === pendingDeviceToNotify.id)
 
   const confirmApprove = async (confirmation: DeviceApprovalConfirmation) => {
     if (!approvalTarget) {

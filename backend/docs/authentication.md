@@ -156,13 +156,13 @@ POST /v1/api/auth/device/token   { grant_type: urn:ietf:params:oauth:grant-type:
                                                           → 200 + set-auth-token: <signed bearer>
 ```
 
-`thunderbolt login` has no browser, so it uses Better Auth's `deviceAuthorization` plugin with `verificationUri: ${appUrl}/device`, derived from `APP_URL` so a self-hoster's frontend is used with nothing hard-coded. `DEVICE_AUTH_EXPIRES_IN` (`30m`) and `DEVICE_AUTH_INTERVAL` (`5s`) are in [configuration.md](../../docs/self-hosting/configuration.md).
+`thunderbolt login` has no browser, so it uses Better Auth's `deviceAuthorization` plugin with `verificationUri: ${appUrl}/device`, derived from `APP_URL` so a self-hoster's frontend is used with nothing hard-coded. `DEVICE_AUTH_EXPIRES_IN` (`30m`) and `DEVICE_AUTH_INTERVAL` (`5s`) are in [configuration.md](../../docs/self-hosting/configuration.md). With rate limiting on, the polls draw from the fixed `device-token` tier, 60 a minute per IP ([rate-limiting.md](rate-limiting.md)), whatever the interval. Five logins can wait behind one address at `5s` and only one at `1s`. Past that, polling gets `429`.
 
 **The usable credential is the `set-auth-token` response header, not the body's `access_token`.** The token endpoint mints a session without a cookie, so the bearer plugin's after-hook has nothing to expose, and the body's raw session token is unsigned and fails `requireSignature`. The `auth.ts` after-hook re-signs with `makeSignature` and adds `set-auth-token` to `Access-Control-Expose-Headers`, merging rather than overwriting. The CLI treats a missing header as a hard error ([`http-transport.ts`](../../cli/src/auth/http-transport.ts)).
 
 The polling loop ([`device-grant.ts`](../../cli/src/auth/device-grant.ts)) is a pure state machine with injected clock and transport. It polls immediately rather than sleeping first (a short-lived code could otherwise expire before the first request), widens the interval by 5s on `slow_down`, and keeps a deadline from `expires_in` as a backstop to the server's `expired_token`.
 
-Approval happens at [`device-approval.tsx`](../../src/components/device-approval.tsx), which needs a signed-in **real** account: an anonymous visitor gets the sign-in modal in place, not a redirect that would loop through the authenticated home route.
+Approval happens at [`device-approval.tsx`](../../src/components/device-approval.tsx), which needs a signed-in **real** account. A visitor without one, signed out or anonymous, stays on `/device` and signs in from a prompt there. A redirect to `/` would loop: in local mode the auth gate lets everyone through, and the home route sends the visitor back to the saved `/device` URL.
 
 `/v1/api/auth/device` is in `appVersionExemptPrefixes`: the polling client is headless.
 
@@ -170,7 +170,9 @@ Approval happens at [`device-approval.tsx`](../../src/components/device-approval
 
 Sessions from `/device/token` are stamped `session.deviceId = 'cli-registration-pending'` by the `databaseHooks.session.create.before` hook (`cliRegistrationPendingDeviceId`, [`dal/sessions.ts`](../src/dal/sessions.ts)): from the device grant, no device row claimed yet. The CLI then calls `PUT /v1/account/devices/cli` ([`api/account.ts`](../src/api/account.ts)) with `x-device-id`, `x-device-name` and `x-app-version`, upserting the device row and swapping the marker for the real id inside a per-user registration lock.
 
-The CLI makes this call each time it sets up a Thunderbolt-managed model, before the first chat message. The route reads the session row from the database itself, because Better Auth's `getSession` also accepts a PAT through `x-api-key`, and a PAT has no session row to bind. After a successful registration it calls `getSession` with only the bearer, so Better Auth extends the session by its `updateAge` rule: at most once a day, back to the full 7-day lifetime. The auth macro gives every authenticated request the same refresh, so a CLI that is opened but sends no chat message still keeps its session alive. A refused registration extends nothing.
+The CLI makes this call each time it sets up a Thunderbolt-managed model, before the first chat message. The route reads the session row from the database itself, because Better Auth's `getSession` also accepts a PAT through `x-api-key`, and a PAT has no session row to bind. After a successful registration it calls `getSession` with only the bearer, so Better Auth extends the session by its `updateAge` rule: at most once a day, back to the full 7-day lifetime. So a CLI that is opened with a managed model but sends no chat message still keeps its session alive. Chat requests get the same refresh from the auth macro. A refused registration extends nothing.
+
+Every 401 from this route and from `POST /v1/account/devices/cli/logout` carries `code: 'UNAUTHENTICATED'` (`sessionRejectedCode` in [`shared/session-rejected.ts`](../../shared/session-rejected.ts)), as the auth macro's 401 does. A registration 401 clears the CLI's stored session only when it carries that code, so a 401 error page from a proxy in front of the API leaves the session alone.
 
 | Response                                                          | Status |
 | ----------------------------------------------------------------- | ------ |

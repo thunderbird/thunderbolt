@@ -15,6 +15,7 @@ import { registerCliDevice } from '@/test-utils/cli-device'
 import { createTestSettings } from '@/test-utils/settings'
 import { exportSigningPublicKey, generateSigningKeypair, signChallenge } from '@/test-utils/e2ee'
 import type { ChallengeProof } from '@shared/e2ee-types'
+import { sessionRejectedCode } from '@shared/session-rejected'
 import { createHmac } from 'crypto'
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
@@ -432,7 +433,7 @@ describe('Account API', () => {
       const response = await registerCliDevice(boundaryApp, signToken(token), deviceId)
 
       expect(response.status).toBe(401)
-      expect(await response.json()).toEqual({ error: 'Unauthorized' })
+      expect(await response.json()).toEqual({ error: 'Unauthorized', code: sessionRejectedCode })
       expect(await db.select().from(devicesTable).where(eq(devicesTable.id, deviceId))).toHaveLength(0)
     })
 
@@ -462,7 +463,7 @@ describe('Account API', () => {
       const response = await registerCliDevice(boundaryApp, signToken(token), deviceId)
 
       expect(response.status).toBe(401)
-      expect(await response.json()).toEqual({ error: 'Unauthorized' })
+      expect(await response.json()).toEqual({ error: 'Unauthorized', code: sessionRejectedCode })
       expect(await db.select().from(devicesTable).where(eq(devicesTable.id, deviceId))).toHaveLength(0)
     })
 
@@ -602,7 +603,7 @@ describe('Account API', () => {
       const response = await registerCli(token, deviceId)
 
       expect(response.status).toBe(401)
-      expect(await response.json()).toEqual({ error: 'Unauthorized' })
+      expect(await response.json()).toEqual({ error: 'Unauthorized', code: sessionRejectedCode })
       expect(await db.select().from(devicesTable).where(eq(devicesTable.id, deviceId))).toHaveLength(0)
       const [persistedSession] = await db.select().from(sessionTable).where(eq(sessionTable.token, token))
       expect(persistedSession.deviceId).toBeNull()
@@ -630,6 +631,7 @@ describe('Account API', () => {
       const response = await logoutCli(token)
 
       expect(response.status).toBe(401)
+      expect(await response.json()).toEqual({ error: 'Unauthorized', code: sessionRejectedCode })
       const [persistedDevice] = await db.select().from(devicesTable).where(eq(devicesTable.id, deviceId))
       expect(persistedDevice.revokedAt).toBeNull()
       expect(await db.select().from(sessionTable).where(eq(sessionTable.token, token))).toHaveLength(1)
@@ -657,6 +659,7 @@ describe('Account API', () => {
       )
 
       expect(response.status).toBe(401)
+      expect(await response.json()).toEqual({ error: 'Unauthorized', code: sessionRejectedCode })
       expect(await db.select().from(devicesTable).where(eq(devicesTable.id, deviceId))).toHaveLength(0)
       const [persistedSession] = await db.select().from(sessionTable).where(eq(sessionTable.token, token))
       expect(persistedSession.deviceId).toBeNull()
@@ -696,6 +699,7 @@ describe('Account API', () => {
       )
 
       expect(response.status).toBe(401)
+      expect(await response.json()).toEqual({ error: 'Unauthorized', code: sessionRejectedCode })
       expect(await db.select().from(devicesTable).where(eq(devicesTable.id, deviceId))).toHaveLength(0)
     })
 
@@ -708,6 +712,7 @@ describe('Account API', () => {
       const response = await registerCli(token, deviceId)
 
       expect(response.status).toBe(401)
+      expect(await response.json()).toEqual({ error: 'Unauthorized', code: sessionRejectedCode })
       expect(await db.select().from(devicesTable).where(eq(devicesTable.id, deviceId))).toHaveLength(0)
       const [persistedSession] = await db.select().from(sessionTable).where(eq(sessionTable.token, token))
       expect(persistedSession.deviceId).toBeNull()

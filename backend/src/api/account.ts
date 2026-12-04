@@ -30,6 +30,7 @@ import { securityNotifications, type SecurityNotifications } from '@/lib/securit
 import type { StepUpAction } from '@/lib/step-up-otp'
 import { safeErrorHandler } from '@/middleware/error-handling'
 import { challengeOperations } from '@shared/e2ee-types'
+import { sessionRejectedCode } from '@shared/session-rejected'
 import { eq } from 'drizzle-orm'
 import { Elysia, t } from 'elysia'
 import { requireStepUpCode, sendStepUpCode } from './step-up'
@@ -52,6 +53,9 @@ const anonymousRefusal = {
 } as const
 
 const unknownDeviceName = 'Unknown device'
+
+/** The CLI routes' 401. Its code tells the CLI the stored session can't be used, so it asks the user to log in again. */
+const sessionRejected = { error: 'Unauthorized', code: sessionRejectedCode } as const
 
 /** Elysia schema for the shared ChallengeProof request DTO. */
 const proofSchema = t.Object({
@@ -140,13 +144,13 @@ export const createAccountRoutes = (
       const rawToken = getRawSignedBearerToken(request, betterAuthSecret)
       if (!rawToken) {
         set.status = 401
-        return { error: 'Unauthorized' }
+        return sessionRejected
       }
 
       const initialSession = await getActivePersistedSession(database, rawToken)
       if (!initialSession) {
         set.status = 401
-        return { error: 'Unauthorized' }
+        return sessionRejected
       }
 
       const deviceId = request.headers.get('x-device-id')?.trim()
@@ -175,7 +179,7 @@ export const createAccountRoutes = (
 
             const persistedSession = await getNonAnonymousPersistedSession(txDb, rawToken, initialSession.userId)
             if (!persistedSession) {
-              return { ok: false as const, status: 401 as const, body: { error: 'Unauthorized' as const } }
+              return { ok: false as const, status: 401 as const, body: sessionRejected }
             }
 
             if (
@@ -257,14 +261,17 @@ export const createAccountRoutes = (
         }
         if (error instanceof PersistedSessionInvalidError) {
           set.status = 401
-          return { error: 'Unauthorized' }
+          return sessionRejected
         }
         throw error
       }
 
-      // Starting the CLI counts as use, so Better Auth extends the session by its updateAge rule, as the auth macro
-      // does on inference. Only the bearer is passed, so a stray x-api-key or cookie can't change which session
-      // Better Auth reads or whether it refreshes it.
+      // Setting up a managed model in the CLI counts as use, so Better Auth extends the session by its updateAge rule,
+      // as the auth macro does on inference. Only the bearer (checked above) is passed, so a stray x-api-key or cookie
+      // can't change which session Better Auth reads or whether it refreshes it. If the refresh throws, the route
+      // answers 500 after the device row has committed. The CLI reads a 5xx as a network error. A stored session stays
+      // and registers again next time. After a first login the user logs in again and the CLI reuses the device id,
+      // so either retry only updates the committed row.
       await resolveAuthSession(auth, new Headers({ authorization: request.headers.get('authorization')! }))
 
       return { deviceId, state: 'registered' as const }
@@ -273,13 +280,13 @@ export const createAccountRoutes = (
       const rawToken = getRawSignedBearerToken(request, betterAuthSecret)
       if (!rawToken) {
         set.status = 401
-        return { error: 'Unauthorized' }
+        return sessionRejected
       }
 
       const initialSession = await getActivePersistedSession(database, rawToken)
       if (!initialSession) {
         set.status = 401
-        return { error: 'Unauthorized' }
+        return sessionRejected
       }
 
       const result = await database.transaction((tx) =>
@@ -289,7 +296,7 @@ export const createAccountRoutes = (
 
           const persistedSession = await getNonAnonymousPersistedSession(txDb, rawToken, initialSession.userId)
           if (!persistedSession) {
-            return { ok: false as const, status: 401 as const, body: { error: 'Unauthorized' as const } }
+            return { ok: false as const, status: 401 as const, body: sessionRejected }
           }
 
           if (!persistedSession.deviceId) {

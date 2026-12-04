@@ -5,6 +5,7 @@
 import { getSettings, isRequestOriginAllowed } from '@/config/settings'
 import type { db as DbType } from '@/db/client'
 import { getDeviceById } from '@/dal/devices'
+import { sessionRejectedCode } from '@shared/session-rejected'
 import { APIError } from 'better-auth'
 import { Elysia, type AnyElysia } from 'elysia'
 import { type Auth, createAuth } from './auth'
@@ -53,7 +54,7 @@ export const createAuthMacro = (auth: Auth) => {
         if (!session?.user) {
           // The code tells the client this 401 is ours, not an upstream provider's
           // relayed through the proxy, so it can treat the session as gone.
-          return status(401, { code: 'UNAUTHENTICATED' })
+          return status(401, { code: sessionRejectedCode })
         }
 
         return {

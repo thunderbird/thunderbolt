@@ -144,8 +144,8 @@ accounts. New-user onboarding explains both and initializes enabled choices unle
 a new device or seeing an empty local database is not evidence that an existing account is a new user.
 
 Known external memory MCP connections use the same live chat-existence and consent gate, across every tool
-capability from those providers. Their output is bounded separately at 12 KiB per result and 32 KiB / 12 calls
-per send. External service data remains governed by that service; it is not automatically the built-in
+capability from those providers. Like any other MCP tool, their output has no size cap in the app. Provider
+arguments such as a recall token budget or a list limit can bound it, but the model chooses them. External service data remains governed by that service; it is not automatically the built-in
 `memory_content` document. Generic third-party tools cannot be classified as memory merely by their names.
 
 ## Tools and review behavior

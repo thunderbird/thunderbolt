@@ -13,7 +13,6 @@ import { getDb } from '@/db/database'
 import { chatThreadsTable, mcpServersTable } from '@/db/tables'
 import { invalidateIdentityLifetime } from '@/lib/identity-lifetime'
 import { toPiAgentTools } from '@shared/agent-core/mcp-tools'
-import { sessionHistoryLimits } from '@/session-history/limits'
 import { createMemoryMcpAccess } from './mcp-access'
 
 const provider = { id: 'selected-memory', url: 'https://mcp.mem0.ai/mcp' }
@@ -221,8 +220,12 @@ describe('memory MCP execution boundary', () => {
     expect(convert).toHaveBeenCalledTimes(1)
   })
 
-  it('bounds Unicode output before it reaches the model and limits repeated calls per send', async () => {
-    const oversized = createMemoryMcpAccess(
+  it('passes large provider results through unchanged, call after call, like any other MCP tool', async () => {
+    // A recall over a real bank: the same items arrive as text and as structured content.
+    const items = Array.from({ length: 600 }, (_, index) => ({ id: `fact-${index}`, text: `Alex likes fado ${index}` }))
+    const text = JSON.stringify({ items })
+    const recall = { content: [{ type: 'text' as const, text }], structuredContent: { items } }
+    const wrapped = createMemoryMcpAccess(
       getDb(),
       'current',
       memoryProviderForUrl(provider.url),
@@ -231,46 +234,18 @@ describe('memory MCP execution boundary', () => {
       provider,
       tool({
         inputSchema,
-        execute: async () => '🔐'.repeat(sessionHistoryLimits.readBytes),
-      }),
-    )
-    await expect(oversized.execute!({ query: 'everything' }, options)).rejects.toThrow('context budget')
-    const execute = mock(async () => 'A concise fact')
-    const original = tool({ inputSchema, execute })
-    const wrapped = createMemoryMcpAccess(
-      getDb(),
-      'current',
-      memoryProviderForUrl(provider.url),
-      provider.id,
-    ).protectTool(provider, original)
-    for (let index = 0; index < sessionHistoryLimits.calls; index++) {
-      expect(await wrapped.execute!({ query: 'preference' }, options)).toBe('A concise fact')
-    }
-    await expect(wrapped.execute!({ query: 'more' }, options)).rejects.toThrow('budget exhausted')
-    expect(execute).toHaveBeenCalledTimes(sessionHistoryLimits.calls)
-    expect(
-      await createMemoryMcpAccess(getDb(), 'current', memoryProviderForUrl(provider.url), provider.id).protectTool(
-        provider,
-        original,
-      ).execute!({ query: 'new send' }, options),
-    ).toBe('A concise fact')
-  })
-
-  it('counts converted model output against the shared budget even when raw provider results are tiny', async () => {
-    const access = createMemoryMcpAccess(getDb(), 'current', memoryProviderForUrl(provider.url), provider.id)
-    const wrapped = access.protectTool(
-      provider,
-      tool({
-        inputSchema,
-        execute: async () => 'small raw result',
-        toModelOutput: () => ({ type: 'text' as const, value: 'x'.repeat(10 * 1024) }),
+        execute: async () => recall,
+        // Real MCP tools convert their content like this, so the run goes through the production Pi bridge.
+        toModelOutput: ({ output }) => ({ type: 'content' as const, value: output.content }),
       }),
     )
     const [piTool] = await toPiAgentTools({ memory: wrapped })
-    for (let index = 0; index < 3; index++) {
-      expect((await piTool.execute(`read-${index}`, { query: 'detail' })).content).toHaveLength(1)
+    expect(JSON.stringify(recall).length).toBeGreaterThan(32 * 1024)
+    for (let index = 0; index < 20; index++) {
+      const result = await piTool.execute(`recall-${index}`, { query: 'preferences' })
+      expect(result.content).toEqual([{ type: 'text', text }])
+      expect(result.details).toBe(recall)
     }
-    await expect(piTool.execute('too-much', { query: 'more' })).rejects.toThrow('context budget')
   })
 
   it('blocks unknown or deleted source chats even if memory remains enabled', async () => {

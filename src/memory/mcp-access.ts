@@ -5,7 +5,6 @@
 import type { Tool } from 'ai'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { getIdentitySignal } from '@/lib/identity-lifetime'
-import { createSessionHistoryBudget, sessionHistoryLimits, utf8Bytes } from '@/session-history/limits'
 import { canUseSavedMemory, type MemoryProviderTarget } from './access'
 import { isSelectedMemoryProvider } from './selection'
 
@@ -29,15 +28,6 @@ export const createMemoryMcpAccess = (
   connectionId?: string,
 ): MemoryMcpAccess => {
   const identity = getIdentitySignal()
-  const withinBudget = createSessionHistoryBudget()
-  const modelBudget = { remaining: sessionHistoryLimits.turnBytes as number }
-  const accountForModelOutput = (encoded: string) => {
-    const bytes = utf8Bytes(encoded)
-    if (bytes > sessionHistoryLimits.readBytes || bytes > modelBudget.remaining) {
-      throw new Error('Memory provider output exceeds the context budget. Request fewer or more targeted results.')
-    }
-    modelBudget.remaining -= bytes
-  }
   const isAllowed = async (provider?: MemoryProviderTarget) =>
     // A live selection change can narrow this request, never mix two providers in one context.
     isSelectedMemoryProvider(providerSelection, provider?.url) &&
@@ -83,38 +73,20 @@ export const createMemoryMcpAccess = (
     isAllowed,
     protectTool: (provider, tool) => ({
       ...tool,
-      description: `${tool.description ?? ''}\nSaved memory is available only while memory is enabled. Request targeted results: outputs are bounded to 12 KiB each and 32 KiB per turn.`,
+      description: `${tool.description ?? ''}\nSaved memory is available only while memory is enabled.`,
       execute: async (input, options) => {
         const signal = AbortSignal.any([identity, ...(options.abortSignal ? [options.abortSignal] : [])])
         await assertAllowed(provider, signal)
-        const execution = { started: false }
-        const encoded = await withinBudget(sessionHistoryLimits.readBytes, async (maxBytes) => {
-          execution.started = true
-          await assertAllowed(provider, signal)
-          if (!tool.execute) {
-            throw new Error('This memory tool cannot be executed.')
-          }
-          const output = await resolveOutput(
-            provider,
-            await tool.execute(input, { ...options, abortSignal: signal }),
-            signal,
-          )
-          await assertAllowed(provider, signal)
-          const result = JSON.stringify(output) ?? 'null'
-          if (utf8Bytes(result) > maxBytes) {
-            throw new Error(
-              'Memory provider output exceeds the context budget. Request fewer or more targeted results.',
-            )
-          }
-          return result
-        })
-        if (!execution.started) {
-          throw new Error('Saved memory budget exhausted for this turn. Use the information already retrieved.')
+        if (!tool.execute) {
+          throw new Error('This memory tool cannot be executed.')
         }
-        if (!tool.toModelOutput) {
-          accountForModelOutput(encoded)
-        }
-        return JSON.parse(encoded) as unknown
+        const output = await resolveOutput(
+          provider,
+          await tool.execute(input, { ...options, abortSignal: signal }),
+          signal,
+        )
+        await assertAllowed(provider, signal)
+        return output
       },
       ...(tool.toModelOutput
         ? {
@@ -122,7 +94,6 @@ export const createMemoryMcpAccess = (
               await assertAllowed(provider)
               const output = await tool.toModelOutput!(options)
               await assertAllowed(provider)
-              accountForModelOutput(JSON.stringify(output))
               return output
             },
           }

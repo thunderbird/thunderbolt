@@ -49,20 +49,52 @@ describe('classifyEspMessage', () => {
     })
   })
 
-  it('treats a message carrying both method and result as invalid, keeping its id', () => {
+  it('treats a message carrying both method and result as an invalid request, keeping its id', () => {
     expect(classifyEspMessage({ ...envelope, id: 3, method: 'x', result: 1 })).toEqual({
       kind: 'invalid',
+      shape: 'request',
       id: 3,
       sessionId: 's1',
     })
   })
 
-  it('treats a reply carrying both result and error, or neither, as invalid', () => {
-    expect(classifyEspMessage({ ...envelope, id: 4, result: 1, error: { code: 1, message: '' } })).toMatchObject({
+  it('treats a reply carrying both result and error, or neither, as an invalid reply', () => {
+    expect(classifyEspMessage({ ...envelope, id: 4, result: 1, error: { code: 1, message: '' } })).toEqual({
       kind: 'invalid',
+      shape: 'reply',
       id: 4,
+      sessionId: 's1',
     })
-    expect(classifyEspMessage({ ...envelope, id: 5 })).toMatchObject({ kind: 'invalid', id: 5 })
+    expect(classifyEspMessage({ ...envelope, id: 5 })).toEqual({
+      kind: 'invalid',
+      shape: 'reply',
+      id: 5,
+      sessionId: 's1',
+    })
+  })
+
+  it('treats a reply failing its schema as an invalid reply, keeping its id', () => {
+    expect(classifyEspMessage({ ...envelope, id: 6, error: { code: 'oops', message: 'bad' } })).toEqual({
+      kind: 'invalid',
+      shape: 'reply',
+      id: 6,
+      sessionId: 's1',
+    })
+    expect(classifyEspMessage({ ...envelope, jsonrpc: '1.0', id: 7, result: 1 })).toEqual({
+      kind: 'invalid',
+      shape: 'reply',
+      id: 7,
+      sessionId: 's1',
+    })
+  })
+
+  it('treats a notification failing its schema as an invalid request with no id', () => {
+    expect(classifyEspMessage({ ...envelope, method: '' })).toEqual({
+      kind: 'invalid',
+      shape: 'request',
+      id: null,
+      sessionId: 's1',
+    })
   })
 
   it('reports no id when the id itself is unusable', () => {

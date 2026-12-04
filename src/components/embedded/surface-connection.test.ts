@@ -336,6 +336,30 @@ describe('guest → host requests', () => {
     expect(lastSent(sent)).toMatchObject({ id: 9, error: { code: espErrorCodes.invalidRequest } })
   })
 
+  it('stays silent on a malformed request reusing an id that is still outstanding', async () => {
+    const slow = defineSurfaceRequest({ params: z.unknown(), handle: () => new Promise(() => {}) })
+    const { deliver, initialize, sent } = setup({ requests: { 'ui/slow': slow } })
+    initialize()
+    deliver({ ...envelope, id: 7, method: 'ui/slow' })
+    await flush()
+    const before = sent.length
+    deliver({ ...envelope, id: 7, method: 'x', result: 'confused' })
+
+    expect(sent).toHaveLength(before)
+  })
+
+  it('stays silent on a repeated ui/initialize reusing an id that is still outstanding', async () => {
+    const slow = defineSurfaceRequest({ params: z.unknown(), handle: () => new Promise(() => {}) })
+    const { deliver, initialize, sent } = setup({ requests: { 'ui/slow': slow } })
+    initialize()
+    deliver({ ...envelope, id: 7, method: 'ui/slow' })
+    await flush()
+    const before = sent.length
+    initialize(initializeParams, { id: 7 })
+
+    expect(sent).toHaveLength(before)
+  })
+
   it('stays silent on a malformed message with no recoverable id', () => {
     const { deliver, initialize, sent } = setup()
     initialize()
@@ -418,6 +442,34 @@ describe('host → guest requests', () => {
 
     expect(await first).toEqual({ status: 'ok', result: 'first' })
     expect(await second).toEqual({ status: 'ok', result: 'second' })
+  })
+
+  it('settles as invalid at once on a malformed reply, without answering it', async () => {
+    const { connection, deliver, sent } = ready()
+    const answer = connection.request('ui/context', {}, { deadlineMs: 10_000, result: z.unknown() })
+    const id = lastRequestId(sent)
+    const before = sent.length
+    deliver({ ...envelope, id, error: { code: 'oops', message: 'bad' } })
+
+    expect(await answer).toEqual({ status: 'invalid' })
+    expect(sent).toHaveLength(before)
+  })
+
+  it('settles as invalid on a reply carrying neither result nor error', async () => {
+    const { connection, deliver, sent } = ready()
+    const answer = connection.request('ui/context', {}, { deadlineMs: 10_000, result: z.unknown() })
+    deliver({ ...envelope, id: lastRequestId(sent) })
+
+    expect(await answer).toEqual({ status: 'invalid' })
+  })
+
+  it('ignores a malformed reply that matches no outstanding request', () => {
+    const { deliver, sent } = ready()
+    const before = sent.length
+    deliver({ ...envelope, id: 42, error: { code: 'oops', message: 'bad' } })
+    deliver({ ...envelope, id: 'guest-id' })
+
+    expect(sent).toHaveLength(before)
   })
 
   it('settles as invalid when the result fails the schema', async () => {

@@ -319,18 +319,30 @@ export const createSurfaceConnection = (options: SurfaceConnectionOptions): Surf
     }
   }
 
+  /**
+   * Whether `id` names a guest request the host is still working on. Any reply
+   * to it now would settle the guest's *original* request, so callers must
+   * stay silent instead — including the error replies for a reused id.
+   */
+  const isOutstandingGuestRequest = (id: EspRequestId) => {
+    if (!inFlightGuestRequests.has(idKey(id))) {
+      return false
+    }
+    logViolation('request id reused while still outstanding')
+    return true
+  }
+
   const handleRequest = (id: EspRequestId, method: string, params: unknown) => {
+    // Checked first, so no branch below (initialize included) can answer it.
+    if (isOutstandingGuestRequest(id)) {
+      return
+    }
     if (method === espCoreMethods.initialize) {
       handleInitialize(id, params)
       return
     }
     if (!guest) {
       replyError(id, espErrorCodes.invalidRequest, 'Not initialized')
-      return
-    }
-    if (inFlightGuestRequests.has(idKey(id))) {
-      // Answering would settle the guest's *original* request with this error.
-      logViolation('request id reused while still outstanding')
       return
     }
     if (inFlightGuestRequests.size >= espLimits.concurrentGuestRequests) {
@@ -347,6 +359,30 @@ export const createSurfaceConnection = (options: SurfaceConnectionOptions): Surf
       return
     }
     void runGuestRequest(id, handler, params)
+  }
+
+  /**
+   * A malformed request is answered so the guest learns which request failed.
+   * A malformed reply is never answered: its id is one the host minted, so an
+   * error sent back would land on the guest's own request with that number.
+   * It settles the host request it was replying to instead.
+   */
+  const handleInvalid = ({ shape, id }: Extract<ClassifiedEspMessage, { kind: 'invalid' }>) => {
+    logViolation(`malformed ${shape}`)
+    if (id === null) {
+      return
+    }
+    if (shape === 'reply') {
+      // The host only issues numeric ids, so a string id answers nothing.
+      if (typeof id === 'number') {
+        pending.get(id)?.settle({ status: 'invalid' })
+      }
+      return
+    }
+    if (isOutstandingGuestRequest(id)) {
+      return
+    }
+    replyError(id, espErrorCodes.invalidRequest, 'Invalid request')
   }
 
   const isOwnSession = (message: ClassifiedEspMessage) => {
@@ -400,10 +436,7 @@ export const createSurfaceConnection = (options: SurfaceConnectionOptions): Surf
           )
         return
       case 'invalid':
-        logViolation('malformed message')
-        if (message.id !== null) {
-          replyError(message.id, espErrorCodes.invalidRequest, 'Invalid request')
-        }
+        handleInvalid(message)
         return
     }
   }

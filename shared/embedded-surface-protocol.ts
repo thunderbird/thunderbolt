@@ -165,15 +165,19 @@ export const createEspSessionId = (): string => crypto.randomUUID()
 /**
  * What an inbound payload turned out to be, once its marker matched.
  *
- * `invalid` keeps the id when one could be recovered, because the protocol only
- * answers a malformed request when the sender can be told which request failed.
+ * `invalid` keeps the id when one could be recovered, and says whether the
+ * payload was shaped as a request (it carried `method`) or a reply. The two
+ * need opposite handling: a malformed request is answered so the sender learns
+ * which request failed, while a malformed reply is never answered — its id is
+ * one the *receiver* minted, so an answer would land on the sender's own
+ * request with the same number — and instead settles the request it replies to.
  */
 export type ClassifiedEspMessage =
   | { kind: 'request'; id: EspRequestId; method: string; params: unknown; sessionId: string | undefined }
   | { kind: 'notification'; method: string; params: unknown; sessionId: string | undefined }
   | { kind: 'success'; id: EspRequestId; result: unknown; sessionId: string | undefined }
   | { kind: 'failure'; id: EspRequestId; error: EspError; sessionId: string | undefined }
-  | { kind: 'invalid'; id: EspRequestId | null; sessionId: string | undefined }
+  | { kind: 'invalid'; shape: 'request' | 'reply'; id: EspRequestId | null; sessionId: string | undefined }
 
 const envelopeSchema = z.object({
   jsonrpc: z.literal('2.0'),
@@ -232,33 +236,33 @@ export const classifyEspMessage = (data: unknown): ClassifiedEspMessage | null =
   // A reply carries exactly one of `result` or `error`, and never `method`.
   if ('method' in data) {
     if (hasResult || hasError) {
-      return { kind: 'invalid', id: recoverId(data), sessionId }
+      return { kind: 'invalid', shape: 'request', id: recoverId(data), sessionId }
     }
     if (hasId) {
       const parsed = requestSchema.safeParse(data)
       return parsed.success
         ? { kind: 'request', id: parsed.data.id, method: parsed.data.method, params: parsed.data.params, sessionId }
-        : { kind: 'invalid', id: recoverId(data), sessionId }
+        : { kind: 'invalid', shape: 'request', id: recoverId(data), sessionId }
     }
     const parsed = notificationSchema.safeParse(data)
     return parsed.success
       ? { kind: 'notification', method: parsed.data.method, params: parsed.data.params, sessionId }
-      : { kind: 'invalid', id: null, sessionId }
+      : { kind: 'invalid', shape: 'request', id: null, sessionId }
   }
 
   if (hasResult === hasError) {
-    return { kind: 'invalid', id: recoverId(data), sessionId }
+    return { kind: 'invalid', shape: 'reply', id: recoverId(data), sessionId }
   }
   if (hasResult) {
     const parsed = successSchema.safeParse(data)
     return parsed.success
       ? { kind: 'success', id: parsed.data.id, result: parsed.data.result, sessionId }
-      : { kind: 'invalid', id: recoverId(data), sessionId }
+      : { kind: 'invalid', shape: 'reply', id: recoverId(data), sessionId }
   }
   const parsed = failureSchema.safeParse(data)
   return parsed.success
     ? { kind: 'failure', id: parsed.data.id, error: parsed.data.error, sessionId }
-    : { kind: 'invalid', id: recoverId(data), sessionId }
+    : { kind: 'invalid', shape: 'reply', id: recoverId(data), sessionId }
 }
 
 /** The surface types ESP carries. */

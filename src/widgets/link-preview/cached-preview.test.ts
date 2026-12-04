@@ -8,6 +8,7 @@ import type { CachedPreview } from './preview-cache'
 import { PreviewUnavailableError } from './preview-unavailable'
 
 const url = 'https://example.com/photo.jpg'
+const messageId = 'message-1'
 const small = new Blob(['small'], { type: 'image/webp' })
 
 /** Stub storage holding `cached` for every URL, recording writes. */
@@ -31,7 +32,7 @@ describe('loadCachedPreview', () => {
     const deps = createDeps({ status: 'hit', value: small })
     const load = mock(async () => small)
 
-    expect(await loadCachedPreview('images', url, load, undefined, asDeps(deps))).toBe(small)
+    expect(await loadCachedPreview('images', url, messageId, load, undefined, asDeps(deps))).toBe(small)
     expect(load).not.toHaveBeenCalled()
   })
 
@@ -39,7 +40,7 @@ describe('loadCachedPreview', () => {
     const deps = createDeps({ status: 'unavailable' })
     const load = mock(async () => small)
 
-    await expect(loadCachedPreview('images', url, load, undefined, asDeps(deps))).rejects.toBeInstanceOf(
+    await expect(loadCachedPreview('images', url, messageId, load, undefined, asDeps(deps))).rejects.toBeInstanceOf(
       PreviewUnavailableError,
     )
     expect(load).not.toHaveBeenCalled()
@@ -48,18 +49,18 @@ describe('loadCachedPreview', () => {
   it('loads and caches the value on a miss', async () => {
     const deps = createDeps()
 
-    expect(await loadCachedPreview('images', url, async () => small, undefined, asDeps(deps))).toBe(small)
-    expect(deps.write).toHaveBeenCalledWith('images', url, small)
+    expect(await loadCachedPreview('images', url, messageId, async () => small, undefined, asDeps(deps))).toBe(small)
+    expect(deps.write).toHaveBeenCalledWith('images', url, messageId, small)
   })
 
   it('remembers a failure the publisher caused', async () => {
     const deps = createDeps()
     const load = async (): Promise<Blob> => Promise.reject(new PreviewUnavailableError())
 
-    await expect(loadCachedPreview('images', url, load, undefined, asDeps(deps))).rejects.toBeInstanceOf(
+    await expect(loadCachedPreview('images', url, messageId, load, undefined, asDeps(deps))).rejects.toBeInstanceOf(
       PreviewUnavailableError,
     )
-    expect(deps.markUnavailable).toHaveBeenCalledWith('images', url)
+    expect(deps.markUnavailable).toHaveBeenCalledWith('images', url, messageId)
     expect(deps.write).not.toHaveBeenCalled()
   })
 
@@ -67,14 +68,14 @@ describe('loadCachedPreview', () => {
     const deps = createDeps()
     const load = async (): Promise<Blob> => Promise.reject(new Error('Preview request failed with status 429'))
 
-    await expect(loadCachedPreview('images', url, load, undefined, asDeps(deps))).rejects.toThrow('429')
+    await expect(loadCachedPreview('images', url, messageId, load, undefined, asDeps(deps))).rejects.toThrow('429')
     expect(deps.markUnavailable).not.toHaveBeenCalled()
   })
 
   it('still loads when the cache cannot be read, and still returns when it cannot be written', async () => {
     const deps = createDeps(null, { read: true, write: true })
 
-    expect(await loadCachedPreview('images', url, async () => small, undefined, asDeps(deps))).toBe(small)
+    expect(await loadCachedPreview('images', url, messageId, async () => small, undefined, asDeps(deps))).toBe(small)
   })
 
   it('does not load once the card has cancelled', async () => {
@@ -82,7 +83,9 @@ describe('loadCachedPreview', () => {
     controller.abort()
     const load = mock(async () => small)
 
-    await expect(loadCachedPreview('images', url, load, controller.signal, asDeps(createDeps()))).rejects.toThrow()
+    await expect(
+      loadCachedPreview('images', url, messageId, load, controller.signal, asDeps(createDeps())),
+    ).rejects.toThrow()
     expect(load).not.toHaveBeenCalled()
   })
 })

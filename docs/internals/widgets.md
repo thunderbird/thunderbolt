@@ -319,6 +319,13 @@ Both requests count against the per-user `pro` rate limit, so the card avoids re
   also go in the message cache, which syncs; the per-URL store is what spares the second message. Thumbnails
   stay out of the message cache because that column syncs, and are shrunk to 192px on the short side first
   (`thumbnail.ts`); one that already fits, such as a small GIF, is kept as it is.
+- **Chat deletion clears it.** Each record lists the messages whose cards read or wrote it. The image query is
+  shared by URL, so in one session only the first card to load an image adds its message. `deleteChatThread`
+  and `deleteNonProjectChatThreads` return the ids of the messages they scrub, and their callers pass them to
+  `forgetCachedPreviews`, which removes those ids and deletes any record no remaining message lists. A link a
+  live message still shows is kept; one dropped that way is fetched again by the next card that needs it. Only
+  the deleting device is cleared: the deletion syncs, but another device keeps its own cache until it prunes
+  the record or wipes its local data.
 - **No empty previews in the message cache.** `useMessageCache` takes a `shouldCache` check, and the card
   rejects a preview with no title, summary, site name or image. Older builds saved one whenever
   `POST /v1/preview` could not read the page, which left the card on its hostname for good; such a message

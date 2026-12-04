@@ -5,6 +5,7 @@
 import { useDatabase } from '@/contexts'
 import { deleteNonProjectChatThreads } from '@/dal'
 import { trackEvent } from '@/lib/posthog'
+import { forgetCachedPreviews } from '@/widgets/link-preview'
 import { useCallback } from 'react'
 import { useNavigate } from 'react-router'
 
@@ -18,7 +19,7 @@ export const useDeleteNonProjectChats = () => {
   const navigate = useNavigate()
 
   return useCallback(async () => {
-    await deleteNonProjectChatThreads(db)
+    await forgetCachedPreviews(await deleteNonProjectChatThreads(db))
     trackEvent('chat_clear_all')
     navigate('/chats/new')
   }, [db, navigate])

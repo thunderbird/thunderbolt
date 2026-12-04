@@ -108,12 +108,14 @@ const usePreviewFetchMode = (): PreviewFetchMode => {
  * gate the page fetch, which opens a URL on the user's behalf. The thumbnail is an address the
  * card already has. The card shows the bytes from a blob URL, so the webview never has to
  * allow the publisher. The thumbnail is cached on this device (`cached-preview.ts`), so a reload or a
- * reopened chat makes no request, and a failed image is not asked for again for 12 hours. Nothing is
+ * reopened chat makes no request, and a failed image is not asked for again for 12 hours. The query is
+ * per image, so the record lists the message whose card loaded it first in this session; deleting that
+ * chat clears the record, and another message showing the image fetches it once more. Nothing is
  * requested until the card is on or near screen (`onScreen`), so a long chat loads only what is seen. A browser with no cloud session cannot read those bytes across
  * origins, so it keeps the publisher URL, which an image tag can load. A missing or unsafe URL, and a
  * failed fetch, leave the placeholder. The object URL is revoked when the bytes change or the card unmounts.
  */
-const useProxiedPreviewImage = (remoteUrl: string | null, onScreen: boolean): string | null => {
+const useProxiedPreviewImage = (remoteUrl: string | null, messageId: string, onScreen: boolean): string | null => {
   const fetchImage = useFetch()
   const proxyHop = useProxyHop()
   const localProviders = useLocalProviders()
@@ -131,7 +133,7 @@ const useProxiedPreviewImage = (remoteUrl: string | null, onScreen: boolean): st
       }
       const download = async () =>
         previewThumbnail(await loadDevicePreviewImage(safeUrl, publisherFetch(fetchImage, proxyHop), signal))
-      return loadCachedPreview('images', safeUrl, download, signal)
+      return loadCachedPreview('images', safeUrl, messageId, download, signal)
     },
   })
   const [src, setSrc] = useState<string | null>(null)
@@ -151,11 +153,11 @@ const useProxiedPreviewImage = (remoteUrl: string | null, onScreen: boolean): st
 }
 
 /** Renders collected metadata while preserving the source's passive-image policy. */
-const InstantLinkPreview = ({ sourceData }: { sourceData: SourceMetadata }) => {
+const InstantLinkPreview = ({ sourceData, messageId }: { sourceData: SourceMetadata; messageId: string }) => {
   const privateSources = usePrivateSources([sourceData])
   const ref = useRef<HTMLDivElement>(null)
   const onScreen = useOnScreen(ref)
-  const image = useProxiedPreviewImage(privateSources ? null : (sourceData.image ?? null), onScreen)
+  const image = useProxiedPreviewImage(privateSources ? null : (sourceData.image ?? null), messageId, onScreen)
   return (
     <div ref={ref}>
       <LinkPreview
@@ -190,7 +192,7 @@ export const LinkPreviewWidget = ({
     (sourceMetadata && findSourceByIndex(sourceMetadata, Number(source))) ??
     sourceMetadata?.find((entry) => pageUrl(entry.url) === pageUrl(url))
   if (sourceData) {
-    return <InstantLinkPreview sourceData={sourceData} />
+    return <InstantLinkPreview sourceData={sourceData} messageId={messageId} />
   }
   // A model can omit or invent a source reference. Such markup cannot authorize a
   // fresh cloud request when the message's evidence was gathered privately.
@@ -284,14 +286,14 @@ const FetchLinkPreview = ({
     cacheKey: ['linkPreview', url],
     shouldCache: (preview) => !isEmptyPreview(preview),
     fetchFn: () =>
-      loadCachedPreview('pages', url, () => {
+      loadCachedPreview('pages', url, messageId, () => {
         if (fetchPreviewFn) {
           return fetchPreviewFn({ url })
         }
         return loadPreviewMetadata(url, publisherFetch(fetchPage, proxyHop), acceptLanguageFor(getActiveLocale()))
       }),
   })
-  const image = useProxiedPreviewImage(data?.previewImageUrl ?? null, onScreen)
+  const image = useProxiedPreviewImage(data?.previewImageUrl ?? null, messageId, onScreen)
 
   return (
     <div ref={ref}>

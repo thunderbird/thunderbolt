@@ -14,7 +14,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from 'bun:test'
 import type { ReactNode } from 'react'
 import { MemoryRouter, useLocation } from 'react-router'
-import { takeDeviceApprovalReturn } from '@/lib/device-approval-return'
+import { saveDeviceApprovalReturn, takeDeviceApprovalReturn } from '@/lib/device-approval-return'
+import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { DeviceApproval } from './device-approval'
 
 type FetchResult = { data: unknown; error: unknown }
@@ -26,7 +27,7 @@ const NavigationSpy = ({ onLocationChange }: { onLocationChange: (location: stri
   return null
 }
 
-const authedSession = { user: { id: 'user-1', email: 'user@example.com' } }
+const authedSession = { user: { id: 'user-1', email: 'user@example.com' }, session: { id: 'session-1' } }
 const anonymousSession = {
   user: { id: 'anonymous-1', email: 'anonymous@example.com', isAnonymous: true },
 }
@@ -39,6 +40,8 @@ const pendingVerify: Handlers = {
 }
 
 describe('DeviceApproval', () => {
+  const originalLocalSettings = useLocalSettingsStore.getState()
+
   beforeAll(async () => {
     await setupTestDatabase()
   })
@@ -52,6 +55,7 @@ describe('DeviceApproval', () => {
     await clearAllKeys()
     cleanup()
     localStorage.clear()
+    useLocalSettingsStore.setState(originalLocalSettings)
   })
 
   const renderPage = ({
@@ -69,24 +73,24 @@ describe('DeviceApproval', () => {
 
     let lastLocation = url
     const TestProvider = createTestProvider({ authClient })
-
-    render(
+    const page = (
       <>
         <DeviceApproval />
         <NavigationSpy onLocationChange={(location) => (lastLocation = location)} />
-      </>,
-      {
-        wrapper: ({ children }: { children: ReactNode }) => (
-          <MemoryRouter initialEntries={[url]}>
-            <TestProvider>
-              <SignInModalProvider>{children}</SignInModalProvider>
-            </TestProvider>
-          </MemoryRouter>
-        ),
-      },
+      </>
     )
 
-    return { fetch, getLastLocation: () => lastLocation }
+    const { rerender } = render(page, {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <MemoryRouter initialEntries={[url]}>
+          <TestProvider>
+            <SignInModalProvider>{children}</SignInModalProvider>
+          </TestProvider>
+        </MemoryRouter>
+      ),
+    })
+
+    return { fetch, getLastLocation: () => lastLocation, rerender: () => rerender(page) }
   }
 
   const flush = async () => {
@@ -147,40 +151,78 @@ describe('DeviceApproval', () => {
   })
 
   describe('authentication gate', () => {
-    it('redirects unauthenticated visitors into the auth flow', () => {
-      const { getLastLocation } = renderPage({ code: 'ABCD1234', session: null })
+    // A brand-new web browser: no server chosen, so the auth gate lets everyone through to `/`.
+    it('offers sign-in in place, without leaving the page, to a signed-out visitor in local mode', async () => {
+      useLocalSettingsStore.setState({ cloudUrl: '', localMode: true })
+      const { fetch, getLastLocation } = renderPage({ code: 'ABCD1234', session: null })
+      await flush()
 
-      expect(getLastLocation()).toBe('/')
-    })
-
-    it('does not call any device endpoint when unauthenticated', () => {
-      const { fetch } = renderPage({ code: 'ABCD1234', session: null })
-
+      expect(screen.getByText('Sign in to continue')).toBeInTheDocument()
+      expect(getLastLocation()).toBe('/device?user_code=ABCD1234')
       expect(fetch).not.toHaveBeenCalled()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+      expect(await screen.findByRole('dialog', { name: 'Connect to Thunderbolt' })).toBeInTheDocument()
+      expect(getLastLocation()).toBe('/device?user_code=ABCD1234')
     })
 
     it('offers real sign-in in place for an anonymous session without claiming the code', async () => {
       const { fetch, getLastLocation } = renderPage({ code: 'ABCD1234', session: anonymousSession })
       await flush()
 
+      expect(screen.getByText('Sign in to continue')).toBeInTheDocument()
       expect(screen.queryByRole('dialog', { name: 'Sign In' })).not.toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
       expect(screen.getByRole('dialog', { name: 'Sign In' })).toBeInTheDocument()
       expect(getLastLocation()).toBe('/device?user_code=ABCD1234')
       expect(fetch).not.toHaveBeenCalled()
-      expect(takeDeviceApprovalReturn()).toBeNull()
     })
 
-    it('stashes the return URL so the code survives the login redirect', () => {
+    it('stashes the return URL when sign-in starts, so a redirecting sign-in comes back to the code', () => {
       renderPage({ code: 'ABCD1234', session: null })
+      expect(takeDeviceApprovalReturn()).toBeNull()
 
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
       expect(takeDeviceApprovalReturn()).toBe('/device?user_code=ABCD1234')
     })
 
-    it('stashes nothing when there is no code to preserve', () => {
+    // The CLI prints the bare URL as its fallback, so the user may arrive with no code.
+    it('stashes the bare page too, so a redirecting sign-in comes back to the code field', () => {
       renderPage({ session: null })
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 
+      expect(takeDeviceApprovalReturn()).toBe('/device')
+    })
+
+    it('clears the stash once a real session reaches the approval', async () => {
+      saveDeviceApprovalReturn('/device?user_code=ABCD1234')
+      renderPage({ code: 'ABCD1234', handlers: pendingVerify })
+      await flush()
+
+      expect(screen.getByText('Approve CLI sign-in?')).toBeInTheDocument()
       expect(takeDeviceApprovalReturn()).toBeNull()
+    })
+
+    it('claims the code again when a fresh sign-in replaces a session the server rejected', async () => {
+      const session = { ...authedSession, session: { id: 'rejected-session' } }
+      const verifyResults: FetchResult[] = [
+        { data: null, error: { status: 401 } },
+        { data: { user_code: 'ABCD1234', status: 'pending' }, error: null },
+      ]
+      const { fetch, rerender } = renderPage({
+        code: 'ABCD1234',
+        session,
+        handlers: { '/device': () => verifyResults.shift()! },
+      })
+      await flush()
+      expect(screen.getByText("Code didn't work")).toBeInTheDocument()
+
+      session.session.id = 'fresh-session'
+      rerender()
+      await flush()
+
+      expect(screen.getByText('Approve CLI sign-in?')).toBeInTheDocument()
+      expect(fetch.mock.calls.filter(([path]) => path === '/device')).toHaveLength(2)
     })
   })
 

@@ -5,8 +5,8 @@
 import { useAppName } from '@/lib/branding-selectors'
 import { Trans } from '@lingui/react/macro'
 import { AlertCircle, Loader2, ShieldQuestion, Terminal } from 'lucide-react'
-import { type FormEvent, type ReactNode, useEffect, useReducer } from 'react'
-import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router'
+import { type FormEvent, type ReactNode, useEffect, useReducer, useState } from 'react'
+import { useLocation, useNavigate, useSearchParams } from 'react-router'
 
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -16,7 +16,7 @@ import { Label } from '@/components/ui/label'
 import { useAuth, useSignInModal, type AuthClient } from '@/contexts'
 import { useAsyncAttempt } from '@/hooks/use-async-attempt'
 import { useDeviceKeyTrust } from '@/hooks/use-e2ee-ready'
-import { saveDeviceApprovalReturn } from '@/lib/device-approval-return'
+import { saveDeviceApprovalReturn, takeDeviceApprovalReturn } from '@/lib/device-approval-return'
 import {
   approveDeviceCode,
   denyDeviceCode,
@@ -160,6 +160,8 @@ const ApprovalShell = ({ children }: { children: ReactNode }) => (
 )
 
 const DeviceApprovalContent = ({ initialCode }: { initialCode: string }) => {
+  // Signed in on this page: drop the return stash so it can't replay this request on a later landing.
+  useState(takeDeviceApprovalReturn)
   const authClient = useAuth()
   const navigate = useNavigate()
   const { state, setCode, submitCode, approve, deny, reset } = useDeviceApproval(authClient, initialCode)
@@ -345,9 +347,10 @@ const DeviceApprovalContent = ({ initialCode }: { initialCode: string }) => {
 /**
  * `/device` — device-authorization approval page (RFC 8628). The user lands here from the
  * CLI's verification link/QR (which embeds the `user_code`). Approval requires a signed-in
- * real account session. Unauthenticated visitors enter the normal auth flow with their return URL
- * stashed. Anonymous visitors stay on this URL and can open the real-account sign-in modal, avoiding
- * a redirect loop through the authenticated home route. Lazy-loaded (off the landing path).
+ * real account session. Visitors without one (signed out, anonymous) stay on this URL and sign in
+ * from the modal. Never redirect them to `/`: in local mode the auth gate lets everyone through,
+ * and HomeShell's return replay would send them straight back here, in a loop.
+ * Lazy-loaded (off the landing path).
  */
 export const DeviceApproval = () => {
   const appName = useAppName()
@@ -356,7 +359,6 @@ export const DeviceApproval = () => {
   const { data: session, isPending } = authClient.useSession()
   const [searchParams] = useSearchParams()
   const location = useLocation()
-  const isAnonymous = !isPending && session?.user?.isAnonymous === true
 
   if (isPending) {
     return (
@@ -376,17 +378,13 @@ export const DeviceApproval = () => {
     )
   }
 
-  if (!session?.user) {
-    // Preserve the code across the login redirect so the approval page comes back pre-filled.
-    // Render-phase storage write: idempotent (same key, same value), so Strict Mode's double
-    // render is harmless, and it must happen before the <Navigate> below unmounts this page.
-    if (searchParams.get('user_code')) {
+  if (!session?.user || session.user.isAnonymous) {
+    const signIn = () => {
+      // SSO and emailed links finish sign-in on another page; HomeShell brings the user back here,
+      // with the code, or to the empty code field when they typed the CLI's bare URL.
       saveDeviceApprovalReturn(`${location.pathname}${location.search}`)
+      openSignInModal()
     }
-    return <Navigate to="/" replace />
-  }
-
-  if (isAnonymous) {
     return (
       <ApprovalShell>
         <DialogHeader>
@@ -401,7 +399,7 @@ export const DeviceApproval = () => {
           </DialogDescription>
         </DialogHeader>
         <div className="py-4">
-          <Button className="w-full" onClick={openSignInModal}>
+          <Button className="w-full" onClick={signIn}>
             <Trans>Sign in</Trans>
           </Button>
         </div>
@@ -411,8 +409,10 @@ export const DeviceApproval = () => {
 
   // `key` remounts (fresh reducer + re-verify) if the URL's user_code changes while mounted,
   // so a new code can never be approved against state initialized from the previous one.
+  // The session id is in the key so that a claim the server refused under a rejected session
+  // runs again once the user signs in from the modal on top of this page.
   const code = normalizeUserCode(searchParams.get('user_code') ?? '')
-  return <DeviceApprovalContent key={code} initialCode={code} />
+  return <DeviceApprovalContent key={`${session.session.id}:${code}`} initialCode={code} />
 }
 
 export default DeviceApproval

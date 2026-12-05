@@ -437,12 +437,14 @@ describe('credential binding before sync', () => {
     setAuthToken('test-auth-token')
     const fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}, { status: 401 }))
     let requested: string[]
-    const reasons: unknown[] = []
-    const onInvalid = (event: Event) => reasons.push((event as CustomEvent<{ reason: string }>).detail.reason)
+    // The probe runs outside the sync queue, so the connect resolves before it answers.
+    const invalid = Promise.withResolvers<string>()
+    const onInvalid = (event: Event) => invalid.resolve((event as CustomEvent<{ reason: string }>).detail.reason)
     window.addEventListener(powersyncCredentialsInvalid, onInvalid)
 
     try {
       await database.connectAfterBindingCredentials()
+      expect(await invalid.promise).toBe('session_expired')
     } finally {
       window.removeEventListener(powersyncCredentialsInvalid, onInvalid)
       requested = fetchSpy.mock.calls.map(([url]) => String(url))
@@ -452,7 +454,45 @@ describe('credential binding before sync', () => {
 
     expect(powerSync.connect).not.toHaveBeenCalled()
     expect(requested).toEqual(['https://cloud.example.com/v1/encryption/canary'])
-    expect(reasons).toEqual(['session_expired'])
+  })
+
+  it('does not hold the sync queue while the keyless canary probe stalls', async () => {
+    await clearAllKeys()
+    const powerSync = { registerListener: () => () => {}, connect: mock(async () => {}) }
+    const database = new PowerSyncDatabaseImpl()
+    Object.assign(database, { powerSync, _db: getDb() })
+    useLocalSettingsStore.setState({ cloudUrl: 'https://cloud.example.com/v1', syncEnabled: true })
+    setAuthToken('test-auth-token')
+    const fetchSpy = spyOn(globalThis, 'fetch').mockReturnValue(new Promise<Response>(() => {}))
+
+    try {
+      await database.connectAfterBindingCredentials()
+      // A later queued operation still runs while the probe's response never arrives.
+      await provisionKeyring()
+      await database.connectToSync()
+    } finally {
+      fetchSpy.mockRestore()
+      clearAuthToken()
+    }
+
+    expect(powerSync.connect).toHaveBeenCalledTimes(1)
+  })
+
+  it('makes a connect started by a keys-sync announcement wait for credential binding', async () => {
+    const powerSync = { registerListener: () => () => {}, connect: mock(async () => {}) }
+    const database = new PowerSyncDatabaseImpl()
+    const binding = Promise.withResolvers<void>()
+    Object.assign(database, { powerSync, _db: getDb(), credentialsBound: binding.promise })
+    await provisionKeyring()
+    useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
+
+    const connecting = database.connectToSync()
+    await Bun.sleep(20)
+    expect(powerSync.connect).not.toHaveBeenCalled()
+
+    binding.resolve()
+    await connecting
+    expect(powerSync.connect).toHaveBeenCalledTimes(1)
   })
 
   it('refuses the connect, without rejecting, when the key store cannot be read', async () => {

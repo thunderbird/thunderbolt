@@ -21,6 +21,7 @@ import { expect, test } from './fixtures'
 import { completeFirstDeviceSetup, createE2eeEmail, loginViaConsumerOtp } from './helpers'
 import { dismissSyncSetup, wipeLocalKeyStore } from './keystore'
 
+/** Read the persisted sync preference, not the switch's displayed state. */
 const savedSyncPreference = (page: Page) =>
   page.evaluate(() => JSON.parse(localStorage.getItem('thunderbolt-local-settings')!).state.syncEnabled as boolean)
 

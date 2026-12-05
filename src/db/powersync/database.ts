@@ -207,6 +207,8 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
   private _isReconnecting = false
   private versionBlockHandler: (() => void) | null = null
   private keyringChannel: OwnedKeysSyncChannel | null = null
+  /** Settles once this boot's credential binding finished; every connect waits on it. */
+  private credentialsBound: Promise<void> = Promise.resolve()
   private vfs: WASQLiteVFS | null = null
 
   /** Serialize native connection ownership, including close, across async boundaries. */
@@ -287,13 +289,22 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
    * device left it, so a row moved by the next sync download never gets them.
    */
   async connectAfterBindingCredentials(): Promise<void> {
+    this.credentialsBound = this.bindCredentials()
+    await this.credentialsBound
+    if (isSyncEnabled()) {
+      await this.connectToSync()
+    }
+  }
+
+  /**
+   * Bind stored credentials to their destinations. Never rejects: a failed binding is
+   * logged and sync still connects, as it did before binding existed.
+   */
+  private async bindCredentials(): Promise<void> {
     try {
       await bindCredentialDestinations(this.db)
     } catch (error) {
       console.error('[PowerSync] Failed to bind credential destinations:', error)
-    }
-    if (isSyncEnabled()) {
-      await this.connectToSync()
     }
   }
 
@@ -374,6 +385,10 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
       console.info('[PowerSync] Skipping connect — app version rejected by backend')
       return
     }
+
+    // Any connect, including one a keys-sync announcement starts mid-boot, waits for the
+    // binding: a download opened first could move a model's URL before its legacy key is bound.
+    await this.credentialsBound
 
     if (await this.refusesKeylessConnect()) {
       return
@@ -572,7 +587,7 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
    * later reconnect via `resumeSync` in the tab that stored them and the keys-sync listener
    * in the others.
    *
-   * Refusing still runs the connector's canary probe once, so an expired session or a
+   * Refusing still starts the connector's canary probe once, outside the queue, so an expired session or a
    * revoked device prompts re-authentication: no connector reaches PowerSync on this path,
    * and in cookie mode nothing else reports a 401. A key store that cannot be read refuses
    * too, failing closed, and is tracked like any other failed connect.
@@ -588,7 +603,9 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
       return true
     }
     console.info('[PowerSync] Skipping connect — no keyring on this device')
-    await new ThunderboltConnector(getLocalSetting('cloudUrl')).surfaceKeylessAuthFailure()
+    // Not awaited: the probe is advisory and has no deadline, and this runs inside the sync
+    // queue, where a stalled response would hold up close() and every later connect.
+    void new ThunderboltConnector(getLocalSetting('cloudUrl')).surfaceKeylessAuthFailure()
     return true
   }
 

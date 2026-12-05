@@ -104,9 +104,10 @@ each with code you would otherwise delete:
   similar requests that reach it. Not every request does: on macOS wry passes only camera and
   microphone to the handler, and WebKit itself refuses location and notifications in the panel;
   WebView2 reports screen capture as an unnamed kind, so it gets WebView2's prompt. `main` gets
-  camera and microphone without a prompt, only while it is on the app's own origin. On Android the
-  handler can't read `main`'s URL without deadlocking the UI thread, so `main` keeps Android's
-  runtime prompt there.
+  camera and microphone without a prompt, only while its current page is on the app's own origin.
+  The handler learns that origin from page loads rather than `Webview::url`, which deadlocks
+  Android's UI thread when called from the handler. Frames inside `main` are judged by `main`'s
+  page; engines refuse cross-origin frames first, except Android WebView, which can pass them on.
 
 Outside Tauri the component renders a "only available in the desktop app" message. Privacy
 trade-offs (incognito by default, IP exposure, no extensions): [webview.md](../../features/webview.md).

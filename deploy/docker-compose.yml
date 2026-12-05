@@ -15,10 +15,12 @@ services:
     build:
       context: ../
       dockerfile: deploy/docker/backend.Dockerfile
+    # Named so admin-backend runs this same build rather than one of its own.
+    image: ${COMPOSE_PROJECT_NAME}-backend
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     env_file: .env
-    environment:
+    environment: &backend-environment
       NODE_ENV: production
       AUTH_MODE: oidc
       WAITLIST_ENABLED: "false"
@@ -54,6 +56,8 @@ services:
       RATE_LIMIT_ENABLED: "false"
       MIN_APP_VERSION: ${MIN_APP_VERSION:-}
       CLI_DEVICE_REGISTRATION_ENABLED: ${CLI_DEVICE_REGISTRATION_ENABLED:-false}
+      # Where the browser reaches the admin server below; served to the app in /v1/config.
+      ADMIN_API_URL: ${ADMIN_API_URL:-http://localhost:${ADMIN_PORT:-8001}/v1}
     depends_on:
       postgres:
         condition: service_healthy
@@ -61,6 +65,40 @@ services:
         condition: service_healthy
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    # Healthy once migrations have run: the server listens only after applying them.
+    healthcheck: &bun-healthcheck
+      test: [CMD, bun, -e, "fetch('http://localhost:8000/v1/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 24
+
+  # The admin API, on the backend image. It applies no migrations, so it starts once
+  # the backend is healthy. Nginx has no route to it, and it is published on
+  # 127.0.0.1 only. To reach it from other machines see docs/self-hosting/docker-compose.md#admin-server.
+  admin-backend:
+    image: ${COMPOSE_PROJECT_NAME}-backend
+    # Built by the backend service, never pulled.
+    pull_policy: never
+    command: admin
+    ports:
+      - "${ADMIN_BIND:-127.0.0.1}:${ADMIN_PORT:-8001}:8001"
+    env_file: .env
+    environment:
+      <<: *backend-environment
+      # The container port is fixed; ADMIN_PORT above picks the host port only.
+      ADMIN_PORT: "8001"
+      # Admins connect straight to the published port, through no proxy, so a
+      # TRUSTED_PROXY set in .env for the API must not apply here.
+      TRUSTED_PROXY: ""
+    depends_on:
+      backend:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      <<: *bun-healthcheck
+      test: [CMD, bun, -e, "fetch('http://localhost:8001/v1/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 
   postgres:
     image: postgres:17-alpine

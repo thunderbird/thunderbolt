@@ -99,22 +99,22 @@ A dump carries the database, not the cluster. The `powersync_role` login and the
 
 ```bash
 cd thunderbolt/deploy
-docker compose stop backend powersync
+docker compose stop backend admin-backend powersync
 docker compose exec -T postgres pg_restore -U postgres -d postgres --clean --if-exists \
   < thunderbolt-2026-09-23.dump
-docker compose start backend powersync
+docker compose start backend admin-backend powersync
 ```
 
 ### Kubernetes
 
 ```bash
-kubectl scale -n thunderbolt deploy/backend deploy/powersync --replicas=0
+kubectl scale -n thunderbolt deploy/backend deploy/admin deploy/powersync --replicas=0
 kubectl exec -i -n thunderbolt postgres-0 -- \
   pg_restore -U postgres -d postgres --clean --if-exists < thunderbolt-2026-09-23.dump
-kubectl scale -n thunderbolt deploy/backend deploy/powersync --replicas=<your replica count>
+kubectl scale -n thunderbolt deploy/backend deploy/admin deploy/powersync --replicas=<your replica count>
 ```
 
-Both the API and the sync service stop before the restore because the sync service streams changes out of the database continuously, and restoring underneath it produces a mix of old and new rows on user devices.
+The API and the admin server stop because both write to the database, and the sync service because it streams changes out of the database continuously, and restoring underneath it produces a mix of old and new rows on user devices.
 
 `pg_restore` prints warnings for objects it cannot drop. Those are expected on a database that was created empty and do not mean the restore failed.
 

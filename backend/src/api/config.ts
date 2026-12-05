@@ -90,6 +90,9 @@ export const createConfigRoutes = (settings: Settings, brandingAssets: BrandingA
         toPublicBranding(settings.branding, { fonts: brandingAssets.fonts(), logo: brandingAssets.logo() }),
       // Omit when unset so the frontend treats it as "no enforcement" without parsing an empty string as semver.
       minAppVersion: settings.minAppVersion || undefined,
+      // Where the admin screens send their requests: the admin server, which is not public. Null when
+      // this deployment runs none.
+      adminApiUrl: settings.adminApiUrl || null,
       defaults: {
         models: {
           version: defaultModelsVersion,

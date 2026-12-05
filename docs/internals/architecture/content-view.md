@@ -100,9 +100,13 @@ each with code you would otherwise delete:
   WKWebView media requests silently when no handler is set. The app-wide handler in
   [`webview_permissions.rs`](../../../src-tauri/src/webview_permissions.rs) sends camera and
   microphone requests from every webview other than `main` to the engine's own per-site prompt
-  (WebKit on macOS, WebView2 on Windows), and denies screen capture, geolocation, notifications and
-  similar requests there outright. `main` gets camera and microphone without a prompt, only while it
-  is on the app's own origin.
+  (WebKit on macOS, WebView2 on Windows). It denies geolocation, notifications, clipboard reads and
+  similar requests that reach it. Not every request does: on macOS wry passes only camera and
+  microphone to the handler, and WebKit itself refuses location and notifications in the panel;
+  WebView2 reports screen capture as an unnamed kind, so it gets WebView2's prompt. `main` gets
+  camera and microphone without a prompt, only while it is on the app's own origin. On Android the
+  handler can't read `main`'s URL without deadlocking the UI thread, so `main` keeps Android's
+  runtime prompt there.
 
 Outside Tauri the component renders a "only available in the desktop app" message. Privacy
 trade-offs (incognito by default, IP exposure, no extensions): [webview.md](../../features/webview.md).

@@ -10,7 +10,7 @@ use tauri::Url;
 fn allows_navigation(label: &str, url: &Url, dev_url: Option<&Url>) -> bool {
     label == "main"
         || !matches!(url.scheme(), "http" | "https")
-        || dev_url.is_some_and(|dev| dev.origin() == url.origin())
+        || crate::app_origin::is_dev_server(url, dev_url)
 }
 
 /// Cancels disallowed navigations in every webview, including ones created from JavaScript.
@@ -18,18 +18,13 @@ fn allows_navigation(label: &str, url: &Url, dev_url: Option<&Url>) -> bool {
 // relies on registration winning that race; re-check the native smoke on Tauri/WebKitGTK upgrades.
 #[cfg(target_os = "linux")]
 pub fn init<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
-    use tauri::Manager;
-
     tauri::plugin::Builder::new("linux-preview-guard")
         .on_navigation(|webview, url| {
-            // Release builds must not trust a separate service listening on the dev port.
-            let dev_url = webview
-                .config()
-                .build
-                .dev_url
-                .as_ref()
-                .filter(|_| tauri::is_dev());
-            allows_navigation(webview.label(), url, dev_url)
+            allows_navigation(
+                webview.label(),
+                url,
+                crate::app_origin::dev_server_url(webview),
+            )
         })
         .build()
 }

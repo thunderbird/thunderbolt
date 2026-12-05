@@ -4,6 +4,7 @@
 
 // These modules are used by Tauri's command system through macros
 // The compiler can't see the usage, so we allow dead_code warnings
+mod app_origin;
 pub mod cli_installer;
 #[allow(dead_code)]
 pub mod commands;

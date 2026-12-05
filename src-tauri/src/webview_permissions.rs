@@ -15,26 +15,29 @@
 //! Linux an unhandled request is denied with no prompt; external links there open in the
 //! system browser, not the panel.
 //!
+//! Which requests reach the handler depends on the engine. wry's WKWebView delegate passes
+//! only camera and microphone, so on macOS and iOS WebKit itself decides geolocation,
+//! notifications and screen capture (it refuses them in the panel). WebView2 reports screen
+//! capture as `PermissionKind::Other`, which this policy leaves to WebView2's prompt.
+//!
 //! The handler is registered on `tauri::Builder`, so it also covers webviews the frontend
 //! creates from JavaScript (the browser panel). It only learns the webview label and the
 //! permission kind: wry drops the requesting origin. That is why `main` is judged by its
-//! top-level URL. Iframes inside `main` don't reach this check with their own origin;
-//! the permissions policy covers them instead. Camera and microphone default to `'self'`,
-//! so a cross-origin or opaque-origin frame (mini apps, which also set `allow=""`, and
-//! sandboxed artifacts) is refused by the engine before any delegate is asked.
+//! top-level URL. On macOS, iOS and Windows, iframes inside `main` never get this far: the
+//! permissions policy defaults camera and microphone to `'self'`, so a cross-origin or
+//! opaque-origin frame (mini apps, which also set `allow=""`, and sandboxed artifacts) is
+//! refused by the engine first. Android WebView does pass such a frame's request on, labelled
+//! `main`; mini apps are hidden on phones, so no app iframe reaches it there today.
+//!
+//! On Android the top-level URL cannot be read here (see [`top_level`]), so `main` keeps the
+//! platform default: Android's runtime permission prompt, as before this handler existed.
 
 use tauri::webview::{PermissionKind, PermissionResponse};
-use tauri::{Manager, Runtime, Url, Webview};
+use tauri::{Runtime, Url, Webview};
+
+use crate::app_origin::{self, is_app_origin};
 
 const MAIN_WEBVIEW_LABEL: &str = "main";
-
-/// Origins the bundled frontend is served from: `tauri://localhost` on macOS, iOS and
-/// Linux, `http(s)://tauri.localhost` on Windows and Android.
-const BUNDLED_APP_ORIGINS: [&str; 3] = [
-    "tauri://localhost",
-    "http://tauri.localhost",
-    "https://tauri.localhost",
-];
 
 /// Permissions that expose a device, the user's location or their data. Thunderbolt's own
 /// frontend may hold them; other pages get camera and microphone only through the engine's
@@ -53,34 +56,38 @@ const fn is_sensitive(kind: PermissionKind) -> bool {
     )
 }
 
-/// Whether `url` is Thunderbolt's own frontend: the bundled origin, or the dev server
-/// origin when one is configured (debug builds only).
-fn is_app_origin(url: &Url, dev_url: Option<&Url>) -> bool {
-    let origin = origin_of(url);
-    BUNDLED_APP_ORIGINS.contains(&origin.as_str())
-        || dev_url.is_some_and(|dev| origin_of(dev) == origin)
+/// What the handler knows about the requesting webview's top-level page.
+enum TopLevel {
+    At(Url),
+    /// Reading the URL failed.
+    Unknown,
+    /// The URL can't be read from inside the handler on this platform.
+    Unreadable,
 }
 
-/// `scheme://host[:port]`. `Url::origin` can't be used: the URL spec makes the origin of a
-/// non-special scheme such as `tauri:` opaque, so every `tauri://` URL would read as `null`.
-fn origin_of(url: &Url) -> String {
-    let host = url.host_str().unwrap_or_default();
-    match url.port() {
-        Some(port) => format!("{}://{host}:{port}", url.scheme()),
-        None => format!("{}://{host}", url.scheme()),
+/// Reads the webview's top-level URL. On Android wry calls the handler on the UI thread,
+/// and `Webview::url` waits for that same thread to answer: the app hangs for 10 s, then
+/// wry panics on the late reply and the process aborts.
+fn top_level<R: Runtime>(webview: &Webview<R>) -> TopLevel {
+    if cfg!(target_os = "android") {
+        return TopLevel::Unreadable;
     }
+    webview.url().map_or(TopLevel::Unknown, TopLevel::At)
 }
 
-/// Decides a permission request from the webview's label and its top-level URL.
+/// Decides a permission request from the webview's label and its top-level page.
 ///
 /// - Outside `main`, camera and microphone go to the engine's prompt, so the user decides.
 ///   Every other sensitive permission is denied.
 /// - In `main` on the app's origin, camera and microphone are allowed without a prompt
-///   (voice mode, photo capture). Anything else keeps the platform default.
-/// - In `main` on any other origin, sensitive permissions are denied.
+///   (voice mode). Anything else keeps the platform default.
+/// - In `main` on any other origin, or when its URL failed to read, sensitive permissions
+///   are denied.
+/// - In `main` when the URL can't be read at all (Android), everything keeps the platform
+///   default.
 fn decide(
     label: &str,
-    top_level_url: Option<&Url>,
+    top_level: &TopLevel,
     dev_url: Option<&Url>,
     kind: PermissionKind,
 ) -> PermissionResponse {
@@ -93,48 +100,62 @@ fn decide(
             _ => PermissionResponse::Deny,
         };
     }
-    let on_app_origin = top_level_url.is_some_and(|url| is_app_origin(url, dev_url));
-    if !on_app_origin {
-        return PermissionResponse::Deny;
-    }
-    match kind {
-        PermissionKind::Microphone | PermissionKind::Camera => PermissionResponse::Allow,
-        _ => PermissionResponse::Default,
+    match top_level {
+        TopLevel::Unreadable => PermissionResponse::Default,
+        TopLevel::At(url) if is_app_origin(url, dev_url) => match kind {
+            PermissionKind::Microphone | PermissionKind::Camera => PermissionResponse::Allow,
+            _ => PermissionResponse::Default,
+        },
+        TopLevel::At(_) | TopLevel::Unknown => PermissionResponse::Deny,
     }
 }
 
 /// Registers the app-wide permission request handler.
 pub fn configure<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.on_permission_request(|webview: Webview<R>, kind| {
-        let dev_url = if cfg!(debug_assertions) {
-            webview.config().build.dev_url.clone()
-        } else {
-            None
-        };
-        let top_level_url = webview.url().ok();
-        decide(
-            webview.label(),
-            top_level_url.as_ref(),
-            dev_url.as_ref(),
+        let top_level = top_level(&webview);
+        let label = webview.label();
+        let response = decide(
+            label,
+            &top_level,
+            app_origin::dev_server_url(&webview),
             kind,
-        )
+        );
+        if response == PermissionResponse::Deny && label == MAIN_WEBVIEW_LABEL {
+            let page = match &top_level {
+                TopLevel::At(url) => app_origin::origin_of(url),
+                _ => String::from("an unknown page"),
+            };
+            eprintln!("Denied {kind:?} to the main webview on {page}");
+        }
+        response
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app_origin::BUNDLED_APP_ORIGINS;
 
-    fn url(value: &str) -> Url {
-        Url::parse(value).unwrap()
+    const OTHER_SENSITIVE: [PermissionKind; 6] = [
+        PermissionKind::DisplayCapture,
+        PermissionKind::Geolocation,
+        PermissionKind::Notifications,
+        PermissionKind::ClipboardRead,
+        PermissionKind::Midi,
+        PermissionKind::Sensors,
+    ];
+
+    fn at(value: &str) -> TopLevel {
+        TopLevel::At(Url::parse(value).unwrap())
     }
 
     #[test]
     fn prompts_for_camera_and_microphone_outside_main() {
-        let page = url("https://meet.example/");
+        let page = at("https://meet.example/");
         for kind in [PermissionKind::Microphone, PermissionKind::Camera] {
             assert_eq!(
-                decide("sidebar-webview-1", Some(&page), None, kind),
+                decide("sidebar-webview-1", &page, None, kind),
                 PermissionResponse::Default
             );
         }
@@ -142,24 +163,21 @@ mod tests {
 
     #[test]
     fn denies_other_sensitive_permissions_outside_main() {
-        let page = url("https://hostile.example/");
-        for kind in [
-            PermissionKind::Geolocation,
-            PermissionKind::Notifications,
-            PermissionKind::DisplayCapture,
-        ] {
+        let page = at("https://hostile.example/");
+        for kind in OTHER_SENSITIVE {
             assert_eq!(
-                decide("sidebar-webview-1", Some(&page), None, kind),
-                PermissionResponse::Deny
+                decide("sidebar-webview-1", &page, None, kind),
+                PermissionResponse::Deny,
+                "{kind:?}"
             );
         }
     }
 
     #[test]
     fn never_grants_silently_outside_main_even_on_the_app_origin() {
-        let page = url("tauri://localhost/");
+        let page = at("tauri://localhost/");
         assert_eq!(
-            decide("panel", Some(&page), None, PermissionKind::Microphone),
+            decide("panel", &page, None, PermissionKind::Microphone),
             PermissionResponse::Default
         );
     }
@@ -167,10 +185,10 @@ mod tests {
     #[test]
     fn allows_camera_and_microphone_for_main_on_every_bundled_origin() {
         for origin in BUNDLED_APP_ORIGINS {
-            let page = url(&format!("{origin}/chats/1"));
+            let page = at(&format!("{origin}/chats/1"));
             for kind in [PermissionKind::Microphone, PermissionKind::Camera] {
                 assert_eq!(
-                    decide(MAIN_WEBVIEW_LABEL, Some(&page), None, kind),
+                    decide(MAIN_WEBVIEW_LABEL, &page, None, kind),
                     PermissionResponse::Allow
                 );
             }
@@ -179,12 +197,12 @@ mod tests {
 
     #[test]
     fn allows_main_on_the_dev_server_origin() {
-        let dev = url("http://localhost:1420");
-        let page = url("http://localhost:1420/settings");
+        let dev = Url::parse("http://localhost:1420").unwrap();
+        let page = at("http://localhost:1420/settings");
         assert_eq!(
             decide(
                 MAIN_WEBVIEW_LABEL,
-                Some(&page),
+                &page,
                 Some(&dev),
                 PermissionKind::Microphone
             ),
@@ -193,13 +211,22 @@ mod tests {
     }
 
     #[test]
+    fn denies_main_on_the_dev_server_origin_outside_tauri_dev() {
+        let page = at("http://localhost:1420/");
+        assert_eq!(
+            decide(MAIN_WEBVIEW_LABEL, &page, None, PermissionKind::Microphone),
+            PermissionResponse::Deny
+        );
+    }
+
+    #[test]
     fn denies_main_on_another_port_of_the_dev_host() {
-        let dev = url("http://localhost:1420");
-        let page = url("http://localhost:8080/");
+        let dev = Url::parse("http://localhost:1420").unwrap();
+        let page = at("http://localhost:8080/");
         assert_eq!(
             decide(
                 MAIN_WEBVIEW_LABEL,
-                Some(&page),
+                &page,
                 Some(&dev),
                 PermissionKind::Camera
             ),
@@ -209,16 +236,17 @@ mod tests {
 
     #[test]
     fn denies_main_after_it_navigates_off_the_app_origin() {
-        let page = url("https://hostile.example/");
-        assert_eq!(
-            decide(
-                MAIN_WEBVIEW_LABEL,
-                Some(&page),
-                None,
-                PermissionKind::Microphone
-            ),
-            PermissionResponse::Deny
-        );
+        let page = at("https://hostile.example/");
+        for kind in [PermissionKind::Microphone, PermissionKind::Camera]
+            .into_iter()
+            .chain(OTHER_SENSITIVE)
+        {
+            assert_eq!(
+                decide(MAIN_WEBVIEW_LABEL, &page, None, kind),
+                PermissionResponse::Deny,
+                "{kind:?}"
+            );
+        }
     }
 
     #[test]
@@ -231,7 +259,7 @@ mod tests {
             assert_eq!(
                 decide(
                     MAIN_WEBVIEW_LABEL,
-                    Some(&url(page)),
+                    &at(page),
                     None,
                     PermissionKind::Microphone
                 ),
@@ -242,33 +270,57 @@ mod tests {
     }
 
     #[test]
-    fn denies_main_when_its_url_is_unknown() {
+    fn denies_main_when_its_url_fails_to_read() {
         assert_eq!(
-            decide(MAIN_WEBVIEW_LABEL, None, None, PermissionKind::Camera),
+            decide(
+                MAIN_WEBVIEW_LABEL,
+                &TopLevel::Unknown,
+                None,
+                PermissionKind::Camera
+            ),
             PermissionResponse::Deny
         );
     }
 
     #[test]
+    fn leaves_main_to_the_platform_when_its_url_is_unreadable() {
+        for kind in [PermissionKind::Microphone, PermissionKind::Camera]
+            .into_iter()
+            .chain(OTHER_SENSITIVE)
+        {
+            assert_eq!(
+                decide(MAIN_WEBVIEW_LABEL, &TopLevel::Unreadable, None, kind),
+                PermissionResponse::Default,
+                "{kind:?}"
+            );
+        }
+    }
+
+    #[test]
     fn leaves_other_sensitive_permissions_in_main_to_the_platform() {
-        let page = url("tauri://localhost/");
-        assert_eq!(
-            decide(
-                MAIN_WEBVIEW_LABEL,
-                Some(&page),
-                None,
-                PermissionKind::Geolocation
-            ),
-            PermissionResponse::Default
-        );
+        let page = at("tauri://localhost/");
+        for kind in OTHER_SENSITIVE {
+            assert_eq!(
+                decide(MAIN_WEBVIEW_LABEL, &page, None, kind),
+                PermissionResponse::Default,
+                "{kind:?}"
+            );
+        }
     }
 
     #[test]
     fn leaves_non_sensitive_permissions_to_the_platform() {
-        let page = url("https://example.com/");
-        assert_eq!(
-            decide("panel", Some(&page), None, PermissionKind::Autoplay),
-            PermissionResponse::Default
-        );
+        let page = at("https://example.com/");
+        for kind in [
+            PermissionKind::Autoplay,
+            PermissionKind::LocalFonts,
+            PermissionKind::Other,
+        ] {
+            assert_eq!(
+                decide("panel", &page, None, kind),
+                PermissionResponse::Default,
+                "{kind:?}"
+            );
+        }
     }
 }

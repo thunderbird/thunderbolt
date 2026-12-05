@@ -2,9 +2,11 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { clearAllKeys, generateAK, generateDEK, storeAK, storeDEK, wrapDEK } from '@/crypto'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
-import { isSyncEnabled, setSyncEnabled, waitForSyncCatchUp } from './sync-state'
+import { declineSyncSetup, isSyncEnabled, setSyncEnabled, waitForSyncCatchUp } from './sync-state'
 
 const originalSettings = useLocalSettingsStore.getState()
 afterEach(() => useLocalSettingsStore.setState(originalSettings))
@@ -18,6 +20,34 @@ it('requires server selection before enabling sync', async () => {
   useLocalSettingsStore.setState({ cloudUrl: '', syncEnabled: false })
   await expect(setSyncEnabled(true)).rejects.toThrow('Select a Thunderbolt server')
   expect(useLocalSettingsStore.getState().syncEnabled).toBe(false)
+})
+
+describe('declineSyncSetup', () => {
+  beforeEach(async () => {
+    await clearAllKeys()
+    useLocalSettingsStore.setState({ cloudUrl: 'https://cloud.example.com/v1', syncEnabled: true })
+  })
+
+  afterEach(() => clearAllKeys())
+
+  it('turns the saved preference off when the device still holds no keyring (THU-981)', async () => {
+    await declineSyncSetup()
+    expect(useLocalSettingsStore.getState().syncEnabled).toBe(false)
+  })
+
+  it('leaves the preference on once the device holds its keys', async () => {
+    const ak = await generateAK()
+    await storeAK(ak, { keyVersion: null, primaryKeyId: '0' })
+    await storeDEK('0', await wrapDEK(await generateDEK(true), ak, '0'))
+    await declineSyncSetup()
+    expect(useLocalSettingsStore.getState().syncEnabled).toBe(true)
+  })
+
+  it('does nothing when sync is already off', async () => {
+    useLocalSettingsStore.setState({ syncEnabled: false })
+    await declineSyncSetup()
+    expect(useLocalSettingsStore.getState().syncEnabled).toBe(false)
+  })
 })
 
 type Predicate = (status: { lastSyncedAt: Date | undefined }) => boolean

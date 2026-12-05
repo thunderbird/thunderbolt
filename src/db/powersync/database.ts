@@ -11,6 +11,12 @@ import type { PowerSyncDatabase, WebPowerSyncDatabaseOptions } from '@powersync/
 import { wrapPowerSyncWithDrizzle } from '@powersync/drizzle-driver'
 import type { DatabaseInterface, AnyDrizzleDatabase, InitialSyncOutcome } from '../database-interface'
 import { isSyncEnabled } from './sync-state'
+import {
+  announcesStoredKeys,
+  createBroadcastKeysSyncChannel,
+  needsSyncSetupWizard,
+  type OwnedKeysSyncChannel,
+} from '@/db/encryption'
 import { bindCredentialDestinations } from '@/dal/credential-destinations'
 import { getDeviceId } from '@/lib/auth-token'
 import { AppSchema, drizzleSchema } from './schema'
@@ -200,6 +206,9 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
   private hiddenAt: number | null = null
   private _isReconnecting = false
   private versionBlockHandler: (() => void) | null = null
+  private keyringChannel: OwnedKeysSyncChannel | null = null
+  /** Settles once this boot's credential binding finished; every connect waits on it. */
+  private credentialsBound: Promise<void> = Promise.resolve()
   private vfs: WASQLiteVFS | null = null
 
   /** Serialize native connection ownership, including close, across async boundaries. */
@@ -269,6 +278,7 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
     // via offline-status restore, or once the background connect lands for new users).
     // Registered before the background connect so a 426 arriving mid-connect is caught.
     this.startVersionBlockListener()
+    this.startKeyringListener()
 
     void this.connectAfterBindingCredentials()
   }
@@ -279,13 +289,22 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
    * device left it, so a row moved by the next sync download never gets them.
    */
   async connectAfterBindingCredentials(): Promise<void> {
+    this.credentialsBound = this.bindCredentials()
+    await this.credentialsBound
+    if (isSyncEnabled()) {
+      await this.connectToSync()
+    }
+  }
+
+  /**
+   * Bind stored credentials to their destinations. Never rejects: a failed binding is
+   * logged and sync still connects, as it did before binding existed.
+   */
+  private async bindCredentials(): Promise<void> {
     try {
       await bindCredentialDestinations(this.db)
     } catch (error) {
       console.error('[PowerSync] Failed to bind credential destinations:', error)
-    }
-    if (isSyncEnabled()) {
-      await this.connectToSync()
     }
   }
 
@@ -320,6 +339,32 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
   }
 
   /**
+   * Connect once any tab or context stores this device's keys. A tab that was keyless at
+   * boot never connected (THU-981), and only the tab that stored the keys calls `resumeSync`
+   * or `setSyncEnabled`; without this, the others would queue their writes in `ps_crud`
+   * until a reload. The announcement also reaches the storing tab (BroadcastChannel skips
+   * only the posting handle), where it is redundant but harmless: `connectToSync` is
+   * serialized and a no-op while sync is off, already connected, or this device is still
+   * keyless, so a spurious announcement costs nothing.
+   */
+  private startKeyringListener(): void {
+    if (this.keyringChannel) {
+      return
+    }
+    this.keyringChannel = createBroadcastKeysSyncChannel()
+    this.keyringChannel?.channel.onMessage((message) => {
+      if (announcesStoredKeys(message)) {
+        void this.connectToSync()
+      }
+    })
+  }
+
+  private stopKeyringListener(): void {
+    this.keyringChannel?.close()
+    this.keyringChannel = null
+  }
+
+  /**
    * Connect to PowerSync Cloud for syncing.
    * Call this when user enables sync.
    */
@@ -338,6 +383,14 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
 
     if (isAppVersionUnsupported()) {
       console.info('[PowerSync] Skipping connect — app version rejected by backend')
+      return
+    }
+
+    // Any connect, including one a keys-sync announcement starts mid-boot, waits for the
+    // binding: a download opened first could move a model's URL before its legacy key is bound.
+    await this.credentialsBound
+
+    if (await this.refusesKeylessConnect()) {
       return
     }
 
@@ -527,6 +580,35 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
     document.addEventListener('visibilitychange', this.visibilityHandler)
   }
 
+  /**
+   * A device with no keyring must not open the stream: PowerSync uploads the queued writes
+   * on connect, before any UI-side check could turn sync off (THU-981). The saved sync
+   * preference is left on so the re-enrollment prompt can offer recovery; keys that land
+   * later reconnect via `resumeSync` in the tab that stored them and the keys-sync listener
+   * in the others.
+   *
+   * Refusing still starts the connector's canary probe once, outside the queue, so an expired session or a
+   * revoked device prompts re-authentication: no connector reaches PowerSync on this path,
+   * and in cookie mode nothing else reports a 401. A key store that cannot be read refuses
+   * too, failing closed, and is tracked like any other failed connect.
+   */
+  private async refusesKeylessConnect(): Promise<boolean> {
+    try {
+      if (!(await needsSyncSetupWizard())) {
+        return false
+      }
+    } catch (error) {
+      console.warn('[PowerSync] Skipping connect — could not read the key store:', error)
+      trackSyncEvent('sync_connect_error', { error: sanitizeErrorForTracking(error) })
+      return true
+    }
+    console.info('[PowerSync] Skipping connect — no keyring on this device')
+    // Not awaited: the probe is advisory and has no deadline, and this runs inside the sync
+    // queue, where a stalled response would hold up close() and every later connect.
+    void new ThunderboltConnector(getLocalSetting('cloudUrl')).surfaceKeylessAuthFailure()
+    return true
+  }
+
   private stopVisibilityReconnect(): void {
     if (this.visibilityHandler) {
       document.removeEventListener('visibilitychange', this.visibilityHandler)
@@ -622,6 +704,7 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
   private async closeNow(): Promise<void> {
     this.stopVisibilityReconnect()
     this.stopVersionBlockListener()
+    this.stopKeyringListener()
     stopSyncStatusListener()
     if (this.powerSync) {
       await this.powerSync.disconnectAndClear()

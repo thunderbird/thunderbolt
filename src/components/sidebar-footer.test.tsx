@@ -368,9 +368,8 @@ describe('sync retry flow', () => {
   // "needs attention" state that surfaces the Retry button.
   //
   // The premise is a device that HOLDS its keyring but is offline, so one is
-  // staged for real (fake-indexeddb): without it, useSyncEnabledToggle's mount
-  // check (`needsSyncSetupWizard`) auto-disables sync and the Retry state never
-  // exists — or crashes outright when no earlier test file installed indexedDB.
+  // staged for real (fake-indexeddb); a keyless device is a different state, and
+  // reading it crashes outright when no earlier test file installed indexedDB.
   beforeEach(async () => {
     const ak = await generateAK()
     await storeAK(ak, { keyVersion: null, primaryKeyId: '0' })
@@ -432,6 +431,40 @@ describe('sync retry flow', () => {
     } finally {
       delete database.reconnect
     }
+  })
+
+  it('shows sync as off while the keyring is gone, and dismissing the wizard turns the preference off (THU-981)', async () => {
+    await clearAllKeys()
+    renderWithProviders(loggedInAuthClient())
+    // The re-enrollment prompt opens the wizard on its own, with the preference still on.
+    await act(async () => getClock().runAllAsync())
+    const wizard = screen.getByRole('dialog', { name: 'Set up encrypted sync' })
+    expect(useLocalSettingsStore.getState().syncEnabled).toBe(true)
+
+    fireEvent.click(within(wizard).getByRole('button', { name: 'Close' }))
+    await act(async () => getClock().runAllAsync())
+
+    expect(screen.queryByRole('dialog', { name: 'Set up encrypted sync' })).toBeNull()
+    expect(useLocalSettingsStore.getState().syncEnabled).toBe(false)
+    await openAccountMenu()
+    expect(screen.getByRole('switch', { name: 'Enable cloud sync' })).not.toBeChecked()
+    expect(screen.getByText('Keep your data synced across devices.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Retry/ })).toBeNull()
+  })
+
+  it('offers no Retry while the keyring is gone, since a reconnect can only fail (THU-981)', async () => {
+    await clearAllKeys()
+    renderWithProviders(loggedInAuthClient())
+    // The wizard the re-enrollment prompt opens is still up, with the preference still on.
+    await act(async () => getClock().runAllAsync())
+    expect(screen.getByRole('dialog', { name: 'Set up encrypted sync' })).toBeInTheDocument()
+    expect(useLocalSettingsStore.getState().syncEnabled).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Account menu', hidden: true }))
+    await act(async () => getClock().runAllAsync())
+
+    expect(screen.getByRole('switch', { name: 'Enable cloud sync', hidden: true })).not.toBeChecked()
+    expect(screen.queryByRole('button', { name: /Retry/, hidden: true })).toBeNull()
   })
 
   it('does not offer Retry when sync is disabled', async () => {

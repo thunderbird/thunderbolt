@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react'
 import type { DeviceKeyTrust } from '@/components/recovery-continuity/recovery-continuity-status'
 import { isAKUnverified } from '@/crypto'
-import { needsSyncSetupWizard } from '@/db/encryption'
+import { createBroadcastKeysSyncChannel, needsSyncSetupWizard } from '@/db/encryption'
 
 /**
  * Whether E2EE v2 is fully operational on this device: the local key hierarchy
@@ -52,6 +52,17 @@ export const dispatchE2eeProvisioningSettled = (): void => {
 export const useE2eeReady = (readReady: () => Promise<boolean> = isE2eeReady): boolean =>
   useProvisioningRead(readReady, false)
 
+/** The inverse of `isE2eeReady`. A module-level function, so the default reader keeps one identity across renders. */
+const isKeysMissing = async (): Promise<boolean> => !(await isE2eeReady())
+
+/**
+ * True only once the keyring is known to be missing. Unlike `!useE2eeReady()`, it starts
+ * false, so a device that does hold its keys never flashes a "keys missing" state while the
+ * first IndexedDB read is in flight. Re-read like `useE2eeReady`.
+ */
+export const useKeysMissing = (readMissing: () => Promise<boolean> = isKeysMissing): boolean =>
+  useProvisioningRead(readMissing, false)
+
 /** This device's key trust: whether it holds usable keys, and whether they were adopted unverified. */
 export const readDeviceKeyTrust = async (): Promise<DeviceKeyTrust> => ({
   ready: await isE2eeReady(),
@@ -68,12 +79,18 @@ const untrusted: DeviceKeyTrust = { ready: false, unverified: false }
 export const useDeviceKeyTrust = (read: () => Promise<DeviceKeyTrust> = readDeviceKeyTrust): DeviceKeyTrust =>
   useProvisioningRead(read, untrusted)
 
-/** Read `read` on mount and whenever provisioning settles; `fallback` until then, and on failure. */
+/**
+ * Read `read` on mount, whenever provisioning settles in this window, and whenever another
+ * tab or context changes the keyring (any keys-sync message but a codec's `key-request`).
+ * The settled event is window-local, so without the channel a tab that stayed keyless while
+ * another tab stored the keys would keep showing sync off until a reload (THU-981).
+ * `fallback` until the first read, and on failure.
+ */
 const useProvisioningRead = <T>(read: () => Promise<T>, fallback: T): T => {
   const [value, setValue] = useState(fallback)
 
-  // Legitimate useEffect: an async read on mount plus a DOM event subscription,
-  // both with cleanup.
+  // Legitimate useEffect: an async read on mount plus DOM event and BroadcastChannel
+  // subscriptions, all with cleanup.
   useEffect(() => {
     let generation = 0
     const check = async () => {
@@ -90,9 +107,16 @@ const useProvisioningRead = <T>(read: () => Promise<T>, fallback: T): T => {
     }
     void check()
     window.addEventListener(e2eeProvisioningSettledEvent, check)
+    const keysSync = createBroadcastKeysSyncChannel()
+    keysSync?.channel.onMessage((message) => {
+      if (message.type !== 'key-request') {
+        void check()
+      }
+    })
     return () => {
       generation += 1
       window.removeEventListener(e2eeProvisioningSettledEvent, check)
+      keysSync?.close()
     }
   }, [read, fallback])
 

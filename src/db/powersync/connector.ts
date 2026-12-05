@@ -254,9 +254,19 @@ export class ThunderboltConnector implements PowerSyncBackendConnector {
    * no way to defer a single value once the row is in the stream — so the fix is
    * to not open the stream at all until the keyring is present.
    *
+   * Local key material is the only authority. The server's answer about whether
+   * the account has E2EE is not consulted: E2EE is always on, a device that holds
+   * no AK has nothing to read the stream with, and a server that says "not set
+   * up" (`GET /encryption/canary` 404) is exactly the party that can lie about it
+   * (THU-981). The same rule `needsSyncSetupWizard` applies in the UI.
+   *
    * Returning null credentials is the established "not ready, keep retrying"
-   * channel here (the same one `DEVICE_NOT_TRUSTED` uses during setup), so sync
-   * resumes on PowerSync's own retry once keys land — no extra wiring needed.
+   * channel here (the same one `DEVICE_NOT_TRUSTED` uses during setup), so a
+   * connector that is already live picks the keys up on PowerSync's own retry.
+   * A device that is keyless at connect time never builds a connector
+   * (`PowerSyncDatabaseImpl.connectToSyncNow` refuses first); it reconnects when
+   * keys land, through `resumeSync` in the tab that stored them and the keys-sync
+   * listener in every other tab.
    *
    * An AK on this device is enough: a missing individual DEK is the codec's
    * key-request/self-heal case, not a reason to withhold the stream.
@@ -266,45 +276,58 @@ export class ThunderboltConnector implements PowerSyncBackendConnector {
       requireEncryptedSyncSupport()
       return true
     }
+    // Keyless with a live connector: the AK vanished after connect (keys wiped in another
+    // context, an evicted key store). The stream stays closed whatever the probe says. It still
+    // runs, because on this path it is the only request the sync layer makes, so it is the only
+    // way an expired session or a revoked device surfaces (see `probeAccountEncryption`).
     const account = await this.probeAccountEncryption()
-    // 'absent' = the account never enabled E2EE, so its rows are plaintext and
-    // readable. 'unknown' withholds the stream: an unprovable state must not be
-    // treated as "nothing to decrypt".
     if (account.status === 'set-up') {
       requireEncryptedSyncSupport()
     }
-    return account.status === 'absent'
+    return false
   }
 
   /**
-   * Whether the ACCOUNT has E2EE set up, independent of what this device holds.
-   * `GET /encryption/canary` answers 200 with the metadata, or 404 ("Encryption
-   * not set up") for an account that never enabled it.
-   *
-   * A failed probe (offline, 5xx, an uncoded 403) is `unknown`, never `absent`
-   * — "not encrypted" may only be concluded from an explicit 404.
-   *
-   * A rejection is ALSO fed to {@link handleCredentialsInvalidIfNeeded}, which
-   * is the only place an auth failure on this path can surface. Both gates
-   * short-circuit before `/powersync/token`, so on a keyless device the canary
-   * is the *only* request the sync layer makes: without this, a 401 (expired
-   * session, or a revoked device whose session was dropped — the canary route
-   * is `auth: true` and has no device check of its own) would read as a bare
-   * `unknown`, the stream would be withheld, and the device would retry a dead
-   * session forever with no sign-in modal. Only the dispatch is new; the status
-   * stays `unknown`, so the fail-closed rule is untouched — and an uncoded 403
-   * still dispatches nothing, because `getCredentialsInvalidReason` reads a
-   * bare 403 as "not proof of anything".
+   * Surface an auth failure for a device that is keyless at connect time, which
+   * `PowerSyncDatabaseImpl.connectToSyncNow` refuses before any connector reaches
+   * PowerSync. Runs the canary probe once and discards its answer about the
+   * account: only a rejection matters here. In cookie mode no other request reports
+   * a 401 (`src/lib/http.ts` reports bearer 401s only), so without this an expired
+   * session would never prompt re-authentication on that device. A signed-out
+   * device has no session to surface, so it skips the request, as `fetchCredentials` does.
    */
-  private async probeAccountEncryption(): Promise<{ status: 'set-up' | 'absent' | 'unknown' }> {
+  async surfaceKeylessAuthFailure(): Promise<void> {
+    if (!getAuthToken() && !isSsoMode()) {
+      return
+    }
+    await this.probeAccountEncryption()
+  }
+
+  /**
+   * Ask the server whether the ACCOUNT has E2EE set up, for a device that holds no AK.
+   * `GET /encryption/canary` answers 200 with the metadata. Anything else, a 404
+   * ("Encryption not set up") included, is `unconfirmed`: a server-supplied "no E2EE"
+   * is never proof of anything (THU-981), so nothing here may open the stream or an
+   * upload — the result only decides whether to raise the unsupported-browser error.
+   *
+   * A rejection is fed to {@link handleCredentialsInvalidIfNeeded}, which is the only
+   * place an auth failure on this path can surface. The keyless gate short-circuits
+   * before `/powersync/token`, so on a keyless device the canary is the *only* request
+   * the sync layer makes, whether the device lost its AK while connected
+   * ({@link canDecryptAccountData}) or was keyless at connect time
+   * ({@link surfaceKeylessAuthFailure}): without this, a 401 (expired session, or a revoked device
+   * whose session was dropped — the canary route is `auth: true` and has no device
+   * check of its own) would read as a bare `unconfirmed`, the stream would be withheld,
+   * and the device would retry a dead session forever with no sign-in modal. An
+   * uncoded 403 still dispatches nothing, because `getCredentialsInvalidReason` reads
+   * a bare 403 as "not proof of anything".
+   */
+  private async probeAccountEncryption(): Promise<{ status: 'set-up' | 'unconfirmed' }> {
     const auth = this.getRequestAuth()
     try {
       const response = await this.fetchFn(`${this.backendUrl}/encryption/canary`, auth)
       if (!isCurrentSyncRequest(auth)) {
-        return { status: 'unknown' }
-      }
-      if (response.status === 404) {
-        return { status: 'absent' }
+        return { status: 'unconfirmed' }
       }
       if (response.ok) {
         // The body (incl. `primary_key_id`) is DELIBERATELY not read: a served
@@ -316,47 +339,41 @@ export class ThunderboltConnector implements PowerSyncBackendConnector {
       if (isCurrentSyncRequest(auth)) {
         handleCredentialsInvalidIfNeeded(response.status, body)
       }
-      return { status: 'unknown' }
+      return { status: 'unconfirmed' }
     } catch {
-      return { status: 'unknown' }
+      return { status: 'unconfirmed' }
     }
   }
+
   /**
    * Guarantee this batch can be encrypted before `encodeForUpload` touches it.
    *
    * Encryption happens at upload time, so a CRUD op sits in `ps_crud` as
    * plaintext until it flushes. `codec.encode` fails OPEN when no primary key_id
-   * resolves (`encodeWithoutKeys`) — correct for an account that never enabled
-   * E2EE, catastrophic for one that did but whose keyring has not reached this
-   * device yet: the queue flushes as plaintext the moment sync connects, before
-   * the setup wizard runs. That is how a stale client's backlog leaks after an
-   * upgrade.
+   * resolves (`encodeWithoutKeys`) — a leftover from before E2EE was mandatory. So
+   * a device that holds no keys must not reach it: the queue would flush as
+   * plaintext the moment sync connects, before the setup wizard runs. That is how a
+   * stale client's backlog leaks after an upgrade, and how a forged
+   * `GET /encryption/canary` 404 would leak a keyless device's queue (THU-981).
    *
    * The codec cannot make this call itself — it also runs in the SharedWorker,
-   * which has no auth token — so the connector resolves account state here and
-   * THROWS rather than letting a batch through unencrypted. Throwing skips
-   * `transaction.complete()`, so PowerSync simply retries: the writes wait,
-   * intact, until the keyring lands.
+   * which has no auth token — so the connector decides from LOCAL key material and
+   * THROWS rather than letting a batch through unencrypted. The server is not
+   * consulted: it is the party that can lie. Throwing skips `transaction.complete()`,
+   * so PowerSync simply retries: the writes wait, intact, until the keyring lands.
    *
    * A stored primary key_id means setup completed and `codec.encode` enforces
-   * its own fail-closed rule, so no probe is needed.
+   * its own fail-closed rule.
    */
   private async ensureUploadEncryptionReady(): Promise<void> {
     if ((await getPrimaryKeyId()) !== null) {
       requireEncryptedSyncSupport()
       return
     }
-    const account = await this.probeAccountEncryption()
-    if (account.status === 'absent') {
-      return // Genuinely pre-E2EE account — plaintext passthrough is by design.
-    }
-    if (account.status === 'unknown') {
-      throw new Error('Cannot confirm account encryption state — deferring upload instead of risking plaintext')
+    if (!(await getAK())) {
+      throw new Error('This device holds no access key — deferring upload instead of risking plaintext')
     }
     requireEncryptedSyncSupport()
-    if (!(await getAK())) {
-      throw new Error('Account is E2EE but this device holds no access key — deferring upload instead of plaintext')
-    }
     // AK present, pointer missing. This used to adopt `metadata.primary_key_id`
     // — which made it the second place a SERVED pointer became durable local
     // state, and the door a grammar-valid rollback walked through (THU-890:

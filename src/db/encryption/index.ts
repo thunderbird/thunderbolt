@@ -11,10 +11,13 @@ export {
   resetCodecState,
   keysSyncChannelName,
   postKeysSyncMessage,
+  createBroadcastKeysSyncChannel,
+  announcesStoredKeys,
   type EncryptionCodec,
   type EncryptionContext,
   type KeysSyncMessage,
   type KeysSyncChannel,
+  type OwnedKeysSyncChannel,
   type KeyRequestReason,
 } from './codec'
 export {

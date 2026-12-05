@@ -15,7 +15,7 @@ import { getKeyPair } from '@/crypto'
 import { dispatchE2eeProvisioningSettled } from '@/hooks/use-e2ee-ready'
 import { dispatchMigrationRecoveryKey } from '@/hooks/use-migration-recovery-key'
 import type { AnyDrizzleDatabase, InitialSyncOutcome } from '@/db/database-interface'
-import { getPowerSyncInstance } from '@/db/powersync/sync-state'
+import { getPowerSyncInstance, resumeSync } from '@/db/powersync/sync-state'
 import { createSearchIndex } from '@/search/fts-setup'
 import { getLocalSetting, isCurrentServer } from '@/stores/local-settings-store'
 import { createHandleError } from '@/lib/error-utils'
@@ -174,6 +174,10 @@ export const runEncryptionInit = async (client: HttpClient): Promise<void> => {
     // running read `false` and, before `useE2eeReady` became a query, kept it
     // forever.
     dispatchE2eeProvisioningSettled()
+    // A device that held no keyring skipped the sync connect at boot (THU-981), and a follow
+    // can store keys and still fail on a later step, so resume on every outcome. A no-op when
+    // sync is off, already connected, or this device is still keyless.
+    void resumeSync()
   }
 }
 

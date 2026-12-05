@@ -5,7 +5,16 @@
 import 'fake-indexeddb/auto'
 import { clearAuthToken, clearDeviceId, invalidateAuthRequests, setAuthToken } from '@/lib/auth-token'
 import { getClock } from '@/testing-library'
-import { clearAllKeys, generateAK, getPrimaryKeyId, storeAK, storePrimaryKeyId } from '@/crypto'
+import {
+  clearAllKeys,
+  generateAK,
+  generateDEK,
+  getPrimaryKeyId,
+  storeAK,
+  storeDEK,
+  storePrimaryKeyId,
+  wrapDEK,
+} from '@/crypto'
 import { resetCodecState } from '@/db/encryption'
 import type { CommonPowerSyncDatabase } from '@powersync/web'
 import { act } from '@testing-library/react'
@@ -16,7 +25,7 @@ import { clearCachedSession, setCachedSession } from '@/lib/session-cache'
 import * as platform from '@/lib/platform'
 import { closeTestLocalData, openTestLocalData } from '@/test-utils/local-data'
 import * as encryption from '@/services/encryption'
-import { legacyKeyId } from '@shared/e2ee-types'
+import { encryptedColumnsMap, legacyKeyId } from '@shared/e2ee-types'
 import { z } from 'zod'
 import * as syncTracker from './sync-tracker'
 import { modelConnectionMigrationMetadataPrefix, providerConnectionMigrationMetadata } from './crud-metadata'
@@ -29,6 +38,17 @@ import {
 
 /** An AK with no primary pointer: `storeAK` keeps no pointer when the sealed one is not mintable. */
 const storeAKWithoutPointer = async () => storeAK(await generateAK(), { keyVersion: null, primaryKeyId: legacyKeyId })
+
+/**
+ * A complete keyring — AK, wrapped DEK "0" and the primary pointer — for tests that are about
+ * something other than encryption. Without keys the upload gate defers every batch (THU-981), so
+ * "no keys" is no longer a shortcut to a plaintext upload.
+ */
+const provisionKeyring = async () => {
+  const ak = await generateAK()
+  await storeAK(ak, { keyVersion: null, primaryKeyId: '0' })
+  await storeDEK('0', await wrapDEK(await generateDEK(true), ak, '0'))
+}
 
 const authToken = 'test-auth-token'
 const backendUrl = 'https://api.test/v1'
@@ -301,35 +321,6 @@ describe('ThunderboltConnector', () => {
     }
   })
 
-  it('still permits an explicitly plaintext account without Web Locks', async () => {
-    setAuthToken(authToken)
-    await clearAllKeys()
-    const previous = navigator.locks
-    const { database, complete } = createQueuedUpload()
-    fetchMock.mockImplementation(async (url: string) => {
-      if (url.endsWith('/encryption/canary')) {
-        return new Response(null, { status: 404 })
-      }
-      if (url.endsWith('/powersync/token')) {
-        return Response.json({
-          token: ownerSyncToken,
-          expiresAt: new Date(Date.now() + 60_000).toISOString(),
-          powerSyncUrl: 'https://sync.test',
-        })
-      }
-      return new Response(null, { status: 204 })
-    })
-    try {
-      Object.defineProperty(navigator, 'locks', { configurable: true, value: {} })
-      const connector = new ThunderboltConnector(backendUrl, createFetchStub(fetchMock))
-      expect((await connector.fetchCredentials())?.token).toBe(ownerSyncToken)
-      await connector.uploadData(database)
-      expect(complete).toHaveBeenCalledTimes(1)
-    } finally {
-      Object.defineProperty(navigator, 'locks', { configurable: true, value: previous })
-    }
-  })
-
   it('fetchCredentials returns null when no auth token', async () => {
     clearAuthToken()
     const connector = new ThunderboltConnector(backendUrl, fetchMock as unknown as typeof fetch)
@@ -438,25 +429,6 @@ describe('ThunderboltConnector', () => {
       expect(complete).toHaveBeenCalledTimes(1)
     })
   }
-
-  it('uploadData defers if the token disappears while the encryption probe is pending', async () => {
-    setAuthToken(authToken)
-    const { database, complete } = createQueuedUpload()
-    fetchMock.mockImplementation(async () => {
-      clearAuthToken()
-      return Response.json({ error: 'Encryption not set up' }, { status: 404 })
-    })
-    const connector = new ThunderboltConnector(backendUrl, createFetchStub(fetchMock))
-
-    await expect(connector.uploadData(database)).rejects.toThrow(
-      'Cannot confirm account encryption state — deferring upload instead of risking plaintext',
-    )
-
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(fetchMock.mock.calls[0]?.[0]).toBe(`${backendUrl}/encryption/canary`)
-    expect(dispatchSpy).not.toHaveBeenCalled()
-    expect(complete).not.toHaveBeenCalled()
-  })
 
   it('fetchCredentials defers if the token disappears while the encryption probe is pending', async () => {
     setAuthToken(authToken)
@@ -814,60 +786,41 @@ describe('ThunderboltConnector upload encryption gate', () => {
     expect(await getPrimaryKeyId()).toBeNull()
   })
 
-  it('uploads plaintext for an account that never enabled E2EE (404)', async () => {
+  it.each([
+    {
+      name: 'a forged 404 ("never enabled E2EE")',
+      canary: () => jsonResponse({ error: 'Encryption not set up' }, 404),
+    },
+    { name: 'a 5xx', canary: () => jsonResponse({ error: 'boom' }, 500) },
+    { name: 'a 401', canary: () => jsonResponse({ error: 'Unauthorized' }, 401) },
+    {
+      name: 'an unreachable backend',
+      canary: () => {
+        throw new Error('network down')
+      },
+    },
+  ])('defers the upload on a keyless device whatever the server says: $name (THU-981)', async ({ canary }) => {
+    // Local key material is the only authority: a device with no AK and no pointer must not reach
+    // the codec's plaintext passthrough, and the server's account state is not even asked.
+    fetchMock = routeCanary(canary)
+    const connector = new ThunderboltConnector(backendUrl, fetchMock as unknown as typeof fetch)
+    const { database, wasCompleted } = makeDatabase()
+
+    await expect(connector.uploadData(database)).rejects.toThrow(/no access key/)
+
+    expect(uploadAttempted()).toBe(false)
+    expect(requestedUrls().some((url) => url.includes('/encryption/canary'))).toBe(false)
+    expect(wasCompleted()).toBe(false)
+  })
+
+  it('defers a pointer-less upload on a 404 as well, requesting adoption instead of encoding', async () => {
+    // An AK with no pointer used to slip past the gate on a 404 and rely on the codec alone.
+    await storeAKWithoutPointer()
     fetchMock = routeCanary(() => jsonResponse({ error: 'Encryption not set up' }, 404))
     const connector = new ThunderboltConnector(backendUrl, fetchMock as unknown as typeof fetch)
     const { database, wasCompleted } = makeDatabase()
 
-    await connector.uploadData(database)
-
-    expect(uploadAttempted()).toBe(true)
-    expect(wasCompleted()).toBe(true)
-    const uploadCall = fetchMock.mock.calls.find((call) => (call[0] as string).includes('/powersync/upload'))
-    expect((uploadCall?.[1] as RequestInit).body).toContain('buy milk')
-  })
-
-  it('defers the upload when the encryption probe fails', async () => {
-    fetchMock = routeCanary(() => jsonResponse({ error: 'boom' }, 500))
-    const connector = new ThunderboltConnector(backendUrl, fetchMock as unknown as typeof fetch)
-    const { database, wasCompleted } = makeDatabase()
-
-    await expect(connector.uploadData(database)).rejects.toThrow(/Cannot confirm account encryption state/)
-
-    expect(uploadAttempted()).toBe(false)
-    expect(wasCompleted()).toBe(false)
-  })
-
-  it('defers the upload AND surfaces session_expired when the probe is rejected with 401', async () => {
-    // The upload gate shares the probe, and it too runs before any authed
-    // request that would otherwise report the dead session.
-    const dispatchSpy = spyOn(window, 'dispatchEvent').mockImplementation(() => true)
-    try {
-      fetchMock = routeCanary(() => jsonResponse({ error: 'Unauthorized' }, 401))
-      const connector = new ThunderboltConnector(backendUrl, fetchMock as unknown as typeof fetch)
-      const { database, wasCompleted } = makeDatabase()
-
-      await expect(connector.uploadData(database)).rejects.toThrow(/Cannot confirm account encryption state/)
-
-      expect(uploadAttempted()).toBe(false)
-      expect(wasCompleted()).toBe(false)
-      expect(dispatchSpy).toHaveBeenCalledWith(
-        expect.objectContaining({ type: powersyncCredentialsInvalid, detail: { reason: 'session_expired' } }),
-      )
-    } finally {
-      dispatchSpy.mockRestore()
-    }
-  })
-
-  it('defers the upload when the encryption probe cannot reach the backend', async () => {
-    // Offline must not be read as "account not encrypted".
-    fetchMock = routeCanary(() => {
-      throw new Error('network down')
-    })
-    const connector = new ThunderboltConnector(backendUrl, fetchMock as unknown as typeof fetch)
-    const { database, wasCompleted } = makeDatabase()
-
-    await expect(connector.uploadData(database)).rejects.toThrow(/Cannot confirm account encryption state/)
+    await expect(connector.uploadData(database)).rejects.toThrow(/deferring upload until the envelope/)
 
     expect(uploadAttempted()).toBe(false)
     expect(wasCompleted()).toBe(false)
@@ -945,14 +898,16 @@ describe('ThunderboltConnector download encryption gate', () => {
     expect(requestedUrls().some((url) => url.includes('/encryption/canary'))).toBe(false)
   })
 
-  it('issues credentials for an account that never enabled E2EE', async () => {
+  it('withholds credentials on a 404, which no longer proves the account has no E2EE (THU-981)', async () => {
+    // A hostile server can answer 404 for an account that is set up. The device holds no AK, so the
+    // stream stays closed whatever it says; the probe still runs so a dead session would surface.
     fetchMock = routeCanary(() => jsonResponse({ error: 'Encryption not set up' }, 404))
     const connector = new ThunderboltConnector(backendUrl, fetchMock as unknown as typeof fetch)
 
-    const credentials = await connector.fetchCredentials()
+    expect(await connector.fetchCredentials()).toBeNull()
 
-    expect(credentials?.token).toBe(ownerSyncToken)
     expect(canaryRequested()).toBe(true)
+    expect(tokenRequested()).toBe(false)
     expect(invalidReasons()).toEqual([])
   })
 
@@ -1089,22 +1044,30 @@ describe('ThunderboltConnector.uploadData', () => {
     }) as unknown as CommonPowerSyncDatabase
 
   /**
-   * These tests are about the create-only tag, not encryption, so the account
-   * answers the gate's probe with "E2EE was never set up" — the one state in
-   * which `uploadData` is allowed to pass plaintext through. Anything else and
-   * the gate defers the batch before a payload is ever built.
+   * These tests are about the create-only tag, not encryption, so the device holds a full keyring
+   * (see `provisionKeyring`) and the upload gate lets the batch through without any probe.
    */
-  const uploadFetchSpy = () =>
-    mock(async (url: string) =>
-      url.includes('/encryption/canary')
-        ? new Response(JSON.stringify({ error: 'Encryption not set up' }), {
-            status: 404,
-            headers: { 'Content-Type': 'application/json' },
-          })
-        : Response.json({ success: true }),
+  const uploadFetchSpy = () => mock(async () => Response.json({ success: true }))
+
+  /**
+   * Compare a payload without the random IVs: an encrypted column must be v2 ciphertext under the
+   * primary key and is masked, every other column is left exact. Masking `plaintext` rows (the source
+   * data) is how the expected side is built, so a wrong value in either kind of column still fails.
+   */
+  const maskEncrypted = (table: string, data: Record<string, unknown> = {}, isUploaded = true) =>
+    Object.fromEntries(
+      Object.entries(data).map(([column, value]) => {
+        if (!encryptedColumnsMap[table]?.includes(column)) {
+          return [column, value]
+        }
+        if (isUploaded) {
+          expect(value).toMatch(/^__enc:v2:0:/)
+        }
+        return [column, '<encrypted>']
+      }),
     )
 
-  /** Picks the upload call by URL — the probe above is also on the spy. */
+  /** Picks the upload call by URL. */
   const uploadedOperations = (fetchSpy: ReturnType<typeof mock>) => {
     const call = fetchSpy.mock.calls.find(([url]) => (url as string).includes('/powersync/upload'))
     if (!call) {
@@ -1120,6 +1083,7 @@ describe('ThunderboltConnector.uploadData', () => {
     setAuthToken(authToken)
     await clearAllKeys()
     resetCodecState()
+    await provisionKeyring()
   })
 
   afterEach(async () => {
@@ -1199,7 +1163,12 @@ describe('ThunderboltConnector.uploadData', () => {
       expect(uploaded.ifProviderConnectionUnset).toEqual(provider ? { provider } : undefined)
       expect(uploaded).not.toHaveProperty('ifAbsent')
       expect(uploaded).not.toHaveProperty('metadata')
-      expect(uploaded.data).toEqual(data)
+      // `encodeForUpload` passes a DELETE through untouched (a real one carries no data), so it is exact.
+      if (op === 'DELETE') {
+        expect(uploaded.data).toEqual(data)
+      } else {
+        expect(maskEncrypted(table, uploaded.data)).toEqual(maskEncrypted(table, data, false))
+      }
     },
   )
 
@@ -1213,10 +1182,7 @@ describe('ThunderboltConnector.uploadData', () => {
       }),
     ]
     const database = stubDatabase(true, source, complete)
-    const fetchSpy = mock(async (url: string, init?: RequestInit) => {
-      if (url.includes('/encryption/canary')) {
-        return Response.json({ error: 'Encryption not set up' }, { status: 404 })
-      }
+    const fetchSpy = mock(async (_url: string, init?: RequestInit) => {
       attempts.push(uploadPayloadSchema.parse(JSON.parse(init!.body as string)))
       return Response.json({ success: attempts.length > 1 }, { status: attempts.length === 1 ? 503 : 200 })
     })
@@ -1226,7 +1192,10 @@ describe('ThunderboltConnector.uploadData', () => {
     await connector.uploadData(database)
     expect(complete).toHaveBeenCalledTimes(1)
     expect(attempts).toHaveLength(2)
-    expect(attempts[0]).toEqual(attempts[1])
+    // A retry re-encodes and every ciphertext carries a fresh IV, so mask those bytes and compare the rest.
+    const masked = ({ operations }: z.infer<typeof uploadPayloadSchema>) =>
+      operations.map(({ data, ...rest }) => ({ ...rest, data: maskEncrypted(rest.type, data) }))
+    expect(masked(attempts[0])).toEqual(masked(attempts[1]))
     expect(attempts.every(({ operations }) => operations[0].ifAbsent === true)).toBe(true)
     expect(attempts.map(({ operations }) => operations[1].ifProviderConnectionUnset)).toEqual([
       { provider: 'tinfoil' },
@@ -1252,13 +1221,8 @@ describe('ThunderboltConnector local data ownership (THU-963)', () => {
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
     })
 
-  /** Upload probe says "never enabled E2EE", so a permitted batch goes through as plaintext. */
-  const uploadFetch = () =>
-    mock(async (url: string) =>
-      url.includes('/encryption/canary')
-        ? Response.json({ error: 'Encryption not set up' }, { status: 404 })
-        : Response.json({ success: true }),
-    )
+  /** A full keyring is provisioned, so a permitted batch uploads (encrypted) without any probe. */
+  const uploadFetch = () => mock(async () => Response.json({ success: true }))
 
   beforeEach(async () => {
     localStorage.clear()
@@ -1273,7 +1237,7 @@ describe('ThunderboltConnector local data ownership (THU-963)', () => {
     setAuthToken(authToken)
     setCachedSession({ user: { id: 'user-a' } })
     await clearAllKeys()
-    await storeAKWithoutPointer()
+    await provisionKeyring()
     resetCodecState()
   })
 

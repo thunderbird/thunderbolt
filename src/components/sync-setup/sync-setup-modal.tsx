@@ -21,6 +21,7 @@ import { GradientCircleCheck } from '@/components/ui/gradient-circle-check'
 import { IconCircle } from '@/components/onboarding/icon-circle'
 import { StepUpCodeDialog } from '@/components/step-up-code-dialog'
 import { useYieldToMigration } from '@/hooks/use-yield-to-migration'
+import { useYieldToStoredKeys } from '@/hooks/use-yield-to-stored-keys'
 import { ArrowLeft, Loader2, Lock, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
 
@@ -84,6 +85,9 @@ export const SyncSetupModal = ({ open, onOpenChange, onComplete, onCloseAutoFocu
     isShowingOwnRecoveryKey: isRecoveryKeyStep,
     onYield: completeAndClose,
   })
+
+  // Another tab's approval or recovery already provisioned this device.
+  useYieldToStoredKeys({ idle: open && setup.step === 'intro', onYield: completeAndClose })
 
   // Callers acting right after detection pass the slot they just detected; the
   // others run in a later render, where state already holds it.

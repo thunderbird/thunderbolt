@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react'
 import type { DeviceKeyTrust } from '@/components/recovery-continuity/recovery-continuity-status'
 import { isAKUnverified } from '@/crypto'
-import { needsSyncSetupWizard } from '@/db/encryption'
+import { createBroadcastKeysSyncChannel, needsSyncSetupWizard } from '@/db/encryption'
 
 /**
  * Whether E2EE v2 is fully operational on this device: the local key hierarchy
@@ -79,12 +79,18 @@ const untrusted: DeviceKeyTrust = { ready: false, unverified: false }
 export const useDeviceKeyTrust = (read: () => Promise<DeviceKeyTrust> = readDeviceKeyTrust): DeviceKeyTrust =>
   useProvisioningRead(read, untrusted)
 
-/** Read `read` on mount and whenever provisioning settles; `fallback` until then, and on failure. */
+/**
+ * Read `read` on mount, whenever provisioning settles in this window, and whenever another
+ * tab or context changes the keyring (any keys-sync message but a codec's `key-request`).
+ * The settled event is window-local, so without the channel a tab that stayed keyless while
+ * another tab stored the keys would keep showing sync off until a reload (THU-981).
+ * `fallback` until the first read, and on failure.
+ */
 const useProvisioningRead = <T>(read: () => Promise<T>, fallback: T): T => {
   const [value, setValue] = useState(fallback)
 
-  // Legitimate useEffect: an async read on mount plus a DOM event subscription,
-  // both with cleanup.
+  // Legitimate useEffect: an async read on mount plus DOM event and BroadcastChannel
+  // subscriptions, all with cleanup.
   useEffect(() => {
     let generation = 0
     const check = async () => {
@@ -101,9 +107,16 @@ const useProvisioningRead = <T>(read: () => Promise<T>, fallback: T): T => {
     }
     void check()
     window.addEventListener(e2eeProvisioningSettledEvent, check)
+    const keysSync = createBroadcastKeysSyncChannel()
+    keysSync?.channel.onMessage((message) => {
+      if (message.type !== 'key-request') {
+        void check()
+      }
+    })
     return () => {
       generation += 1
       window.removeEventListener(e2eeProvisioningSettledEvent, check)
+      keysSync?.close()
     }
   }, [read, fallback])
 

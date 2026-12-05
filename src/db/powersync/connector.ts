@@ -261,8 +261,12 @@ export class ThunderboltConnector implements PowerSyncBackendConnector {
    * (THU-981). The same rule `needsSyncSetupWizard` applies in the UI.
    *
    * Returning null credentials is the established "not ready, keep retrying"
-   * channel here (the same one `DEVICE_NOT_TRUSTED` uses during setup), so sync
-   * resumes on PowerSync's own retry once keys land — no extra wiring needed.
+   * channel here (the same one `DEVICE_NOT_TRUSTED` uses during setup), so a
+   * connector that is already live picks the keys up on PowerSync's own retry.
+   * A device that is keyless at connect time never builds a connector
+   * (`PowerSyncDatabaseImpl.connectToSyncNow` refuses first); it reconnects when
+   * keys land, through `resumeSync` in the tab that stored them and the keys-sync
+   * listener in every other tab.
    *
    * An AK on this device is enough: a missing individual DEK is the codec's
    * key-request/self-heal case, not a reason to withhold the stream.
@@ -272,14 +276,31 @@ export class ThunderboltConnector implements PowerSyncBackendConnector {
       requireEncryptedSyncSupport()
       return true
     }
-    // Keyless: the stream stays closed whatever the probe says. It still runs, because on this
-    // path it is the only request the sync layer makes, so it is the only way an expired session
-    // or a revoked device surfaces (see `probeAccountEncryption`).
+    // Keyless with a live connector: the AK vanished after connect (keys wiped in another
+    // context, an evicted key store). The stream stays closed whatever the probe says. It still
+    // runs, because on this path it is the only request the sync layer makes, so it is the only
+    // way an expired session or a revoked device surfaces (see `probeAccountEncryption`).
     const account = await this.probeAccountEncryption()
     if (account.status === 'set-up') {
       requireEncryptedSyncSupport()
     }
     return false
+  }
+
+  /**
+   * Surface an auth failure for a device that is keyless at connect time, which
+   * `PowerSyncDatabaseImpl.connectToSyncNow` refuses before any connector reaches
+   * PowerSync. Runs the canary probe once and discards its answer about the
+   * account: only a rejection matters here. In cookie mode no other request reports
+   * a 401 (`src/lib/http.ts` reports bearer 401s only), so without this an expired
+   * session would never prompt re-authentication on that device. A signed-out
+   * device has no session to surface, so it skips the request, as `fetchCredentials` does.
+   */
+  async surfaceKeylessAuthFailure(): Promise<void> {
+    if (!getAuthToken() && !isSsoMode()) {
+      return
+    }
+    await this.probeAccountEncryption()
   }
 
   /**
@@ -292,7 +313,9 @@ export class ThunderboltConnector implements PowerSyncBackendConnector {
    * A rejection is fed to {@link handleCredentialsInvalidIfNeeded}, which is the only
    * place an auth failure on this path can surface. The keyless gate short-circuits
    * before `/powersync/token`, so on a keyless device the canary is the *only* request
-   * the sync layer makes: without this, a 401 (expired session, or a revoked device
+   * the sync layer makes, whether the device lost its AK while connected
+   * ({@link canDecryptAccountData}) or was keyless at connect time
+   * ({@link surfaceKeylessAuthFailure}): without this, a 401 (expired session, or a revoked device
    * whose session was dropped — the canary route is `auth: true` and has no device
    * check of its own) would read as a bare `unconfirmed`, the stream would be withheld,
    * and the device would retry a dead session forever with no sign-in modal. An

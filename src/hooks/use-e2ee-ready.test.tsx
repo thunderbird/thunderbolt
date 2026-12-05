@@ -150,4 +150,16 @@ describe('useKeysMissing', () => {
     await settle(() => result.current === false)
     expect(result.current).toBe(false)
   })
+
+  it('re-reads when another tab stores the keys, with no event in this window (THU-981)', async () => {
+    const { result } = renderHook(() => useKeysMissing())
+    await settle(() => result.current === true)
+
+    await provision()
+    // What every key store ends with, from another tab: only the keys-sync channel carries it here.
+    dbEncryption.postKeysSyncMessage({ type: 'invalidate' })
+
+    await settle(() => result.current === false)
+    expect(result.current).toBe(false)
+  })
 })

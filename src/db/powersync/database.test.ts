@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import 'fake-indexeddb/auto'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -12,6 +12,9 @@ import { getDb } from '@/db/database'
 import { modelsSecretsTable, modelsTable } from '@/db/tables'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { PowerSyncDatabaseImpl } from './database'
+import { powersyncCredentialsInvalid } from './connector'
+import * as dbEncryption from '@/db/encryption'
+import { clearAuthToken, setAuthToken } from '@/lib/auth-token'
 import { handleAppVersionUnsupported, resetAppVersionBlockedForTesting } from '@/lib/app-version-unsupported'
 import { clearAllKeys, generateAK, generateDEK, storeAK, storeDEK, wrapDEK } from '@/crypto'
 import { WASQLiteVFS } from '@powersync/web'
@@ -423,6 +426,74 @@ describe('credential binding before sync', () => {
     expect(powerSync.connect).not.toHaveBeenCalled()
     // Kept on so the re-enrollment prompt can still offer recovery.
     expect(useLocalSettingsStore.getState().syncEnabled).toBe(true)
+  })
+
+  it('still asks about the session while refusing a keyless connect, so a 401 prompts sign-in (THU-981)', async () => {
+    await clearAllKeys()
+    const powerSync = { registerListener: () => () => {}, connect: mock(async () => {}) }
+    const database = new PowerSyncDatabaseImpl()
+    Object.assign(database, { powerSync, _db: getDb() })
+    useLocalSettingsStore.setState({ cloudUrl: 'https://cloud.example.com/v1', syncEnabled: true })
+    setAuthToken('test-auth-token')
+    const fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}, { status: 401 }))
+    let requested: string[]
+    const reasons: unknown[] = []
+    const onInvalid = (event: Event) => reasons.push((event as CustomEvent<{ reason: string }>).detail.reason)
+    window.addEventListener(powersyncCredentialsInvalid, onInvalid)
+
+    try {
+      await database.connectAfterBindingCredentials()
+    } finally {
+      window.removeEventListener(powersyncCredentialsInvalid, onInvalid)
+      requested = fetchSpy.mock.calls.map(([url]) => String(url))
+      fetchSpy.mockRestore()
+      clearAuthToken()
+    }
+
+    expect(powerSync.connect).not.toHaveBeenCalled()
+    expect(requested).toEqual(['https://cloud.example.com/v1/encryption/canary'])
+    expect(reasons).toEqual(['session_expired'])
+  })
+
+  it('refuses the connect, without rejecting, when the key store cannot be read', async () => {
+    const powerSync = { registerListener: () => () => {}, connect: mock(async () => {}) }
+    const database = new PowerSyncDatabaseImpl()
+    Object.assign(database, { powerSync, _db: getDb() })
+    await provisionKeyring()
+    useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
+    const read = spyOn(dbEncryption, 'needsSyncSetupWizard').mockRejectedValue(new Error('storage blocked'))
+
+    try {
+      await expect(database.connectAfterBindingCredentials()).resolves.toBeUndefined()
+    } finally {
+      read.mockRestore()
+    }
+
+    expect(powerSync.connect).not.toHaveBeenCalled()
+  })
+
+  it('connects a tab that was keyless at boot once another tab announces stored keys (THU-981)', async () => {
+    await clearAllKeys()
+    const powerSync = { registerListener: () => () => {}, connect: mock(async () => {}) }
+    const database = new PowerSyncDatabaseImpl()
+    Object.assign(database, { powerSync, _db: getDb() })
+    useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
+    database['startKeyringListener']()
+
+    try {
+      await database.connectAfterBindingCredentials()
+      expect(powerSync.connect).not.toHaveBeenCalled()
+
+      await provisionKeyring()
+      dbEncryption.postKeysSyncMessage({ type: 'invalidate' })
+      for (let waited = 0; powerSync.connect.mock.calls.length === 0 && waited < 2_000; waited += 10) {
+        await Bun.sleep(10)
+      }
+    } finally {
+      database['stopKeyringListener']()
+    }
+
+    expect(powerSync.connect).toHaveBeenCalledTimes(1)
   })
 
   // The keyring check refuses a keyless device as well, so only a full keyring proves the

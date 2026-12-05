@@ -92,7 +92,8 @@ falsify, not a fact.
   not-yet-migrated v1 device (legacy CK, no v2 keys) it accepted the upload outright. Both gates now
   decide from local key material alone and never consult the server's account state, and
   `PowerSyncDatabaseImpl.connectToSyncNow` does not open the stream at all for a keyless device; the probe that
-  remains on a keyless device exists only to surface an expired or revoked session. Gates:
+  remains on a keyless device (once per refused connect, and on each credentials retry of a connector
+  whose AK vanished mid-session) exists only to surface an expired or revoked session. Gates:
   `e2e/e2ee/attacks/canary-404-*.spec.ts`. Residuals: the codec's `encodeWithoutKeys` plaintext
   passthrough and the unarmed download quarantine on a keyless device are still fail-open
   defaults, now unreachable behind the gates; removing them is a follow-up.

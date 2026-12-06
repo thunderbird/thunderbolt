@@ -72,7 +72,7 @@ Desktop and mobile call providers directly from the device by default. **Setting
 
 ### Are file attachments stored on the server?
 
-No. The file contents are held on the device. The file itself travels only in the request that answers that turn, though the text read out of it rides along in later messages in the same conversation. Nothing is written to your server or your database, so an attachment is not available on the user's other devices and is not included in a data export.
+No. The file contents are held on the device. The file itself travels only in the request that answers that turn, though the text read out of it rides along in later messages in the same conversation. Nothing is written to your server or your database, so an attachment is not available on the user's other devices. A data export does include it, and importing that file restores it.
 
 One exception: if you connect an external coding agent that stages files on its own service, that agent receives the file under its own retention rules, not Thunderbolt's.
 

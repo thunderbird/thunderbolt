@@ -21,6 +21,30 @@ msgstr "„{filename}“ ist zu groß (max. {maxMegabytes} MB)."
 msgid "\"{filename}\" isn't a supported file type."
 msgstr "„{filename}“ ist kein unterstützter Dateityp."
 
+#. placeholder {0}: sensitive.agents
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+agent%7D+other+%7B%23+agents%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/sensitive-list.tsx
+msgid "# agent"
+msgid_plural "# agents"
+msgstr[0] ""
+msgstr[1] ""
+
+#. placeholder {0}: files.alreadyPresent
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+attachment+it+refers+to+is+already+on+this+device+and+will+be+kept+as+it+is.%7D+other+%7B%23+attachments+it+refers+to+are+already+on+this+device+and+will+be+kept+as+they+are.%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/import-confirm-step.tsx
+msgid "# attachment it refers to is already on this device and will be kept as it is."
+msgid_plural "# attachments it refers to are already on this device and will be kept as they are."
+msgstr[0] ""
+msgstr[1] ""
+
+#. placeholder {0}: files.missing
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+attachment+it+refers+to+is+not+in+the+file%2C+so+it+won%27t+open.%7D+other+%7B%23+attachments+it+refers+to+are+not+in+the+file%2C+so+they+won%27t+open.%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/import-confirm-step.tsx
+msgid "# attachment it refers to is not in the file, so it won't open."
+msgid_plural "# attachments it refers to are not in the file, so they won't open."
+msgstr[0] ""
+msgstr[1] ""
+
 #. placeholder {0}: memoryCharacterLength(page.preview?.after ?? '')
 #. placeholder {0}: memoryCharacterLength(page.preview?.before ?? '')
 #. placeholder {0}: page.usage.characters
@@ -79,6 +103,14 @@ msgstr[1] "# ausgeblendete Tabellenblätter"
 #~ msgstr[0] ""
 #~ msgstr[1] ""
 
+#. placeholder {0}: sensitive.mcpServers.count
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+MCP+server%3A+%7BmcpOrigins%7D%7D+other+%7B%23+MCP+servers%3A+%7BmcpOrigins%7D%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/sensitive-list.tsx
+msgid "# MCP server: {mcpOrigins}"
+msgid_plural "# MCP servers: {mcpOrigins}"
+msgstr[0] ""
+msgstr[1] ""
+
 #. placeholder {0}: mcpServers.length
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+MCP+server%7D+other+%7B%23+MCP+servers%7D%7D&pluralize_on=0
 #: src/components/settings/agents/agent-detail.tsx
@@ -86,6 +118,30 @@ msgid "# MCP server"
 msgid_plural "# MCP servers"
 msgstr[0] "# MCP-Server"
 msgstr[1] "# MCP-Server"
+
+#. placeholder {0}: sensitive.modelsWithOwnUrl.count
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+model+with+its+own+address%3A+%7BmodelOrigins%7D%7D+other+%7B%23+models+with+their+own+address%3A+%7BmodelOrigins%7D%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/sensitive-list.tsx
+msgid "# model with its own address: {modelOrigins}"
+msgid_plural "# models with their own address: {modelOrigins}"
+msgstr[0] ""
+msgstr[1] ""
+
+#. placeholder {0}: sensitive.providerConnections
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+provider+connection%7D+other+%7B%23+provider+connections%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/sensitive-list.tsx
+msgid "# provider connection"
+msgid_plural "# provider connections"
+msgstr[0] ""
+msgstr[1] ""
+
+#. placeholder {0}: sensitive.secrets
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+saved+API+key+or+token%7D+other+%7B%23+saved+API+keys+or+tokens%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/sensitive-list.tsx
+msgid "# saved API key or token"
+msgid_plural "# saved API keys or tokens"
+msgstr[0] ""
+msgstr[1] ""
 
 #. placeholder {0}: tools.length
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+tool%7D+other+%7B%23+tools%7D%7D&pluralize_on=0
@@ -103,9 +159,17 @@ msgstr[1] "# Tools"
 #~ msgstr[0] ""
 #~ msgstr[1] ""
 
+#. placeholder {0}: files.toRestore
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7BIt+also+holds+%23+attachment+%28%7Bsize%7D%29.%7D+other+%7BIt+also+holds+%23+attachments+%28%7Bsize%7D%29.%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/import-confirm-step.tsx
+msgid "It also holds # attachment ({size})."
+msgid_plural "It also holds # attachments ({size})."
+msgstr[0] ""
+msgstr[1] ""
+
 #. placeholder {0}: pendingChat.messageCount
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7BThis+file+contains+the+chat+%E2%80%9C%7BpendingChatTitle%7D%E2%80%9D+with+%23+message.%7D+other+%7BThis+file+contains+the+chat+%E2%80%9C%7BpendingChatTitle%7D%E2%80%9D+with+%23+messages.%7D%7D&pluralize_on=0
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
 msgid "This file contains the chat “{pendingChatTitle}” with # message."
 msgid_plural "This file contains the chat “{pendingChatTitle}” with # messages."
 msgstr[0] ""
@@ -218,37 +282,72 @@ msgid_plural "# charts or pictures not shown in full"
 msgstr[0] "# Diagramm oder Bild nicht vollständig angezeigt"
 msgstr[1] "# Diagramme oder Bilder nicht vollständig angezeigt"
 
+#. js-lingui:icu=%7Bmissing%2C+plural%2C+one+%7B%23+attachment+wasn%27t+on+this+device%2C+so+it+isn%27t+in+the+file.%7D+other+%7B%23+attachments+weren%27t+on+this+device%2C+so+they+aren%27t+in+the+file.%7D%7D&pluralize_on=missing
+#: src/settings/data-transfer/export-done-step.tsx
+msgid "# attachment wasn't on this device, so it isn't in the file."
+msgid_plural "# attachments weren't on this device, so they aren't in the file."
+msgstr[0] ""
+msgstr[1] ""
+
+#. js-lingui:icu=%7Bmissing%2C+plural%2C+one+%7B%23+file+wasn%27t+in+the+backup%2C+so+it+won%27t+open.%7D+other+%7B%23+files+weren%27t+in+the+backup%2C+so+they+won%27t+open.%7D%7D&pluralize_on=missing
+#: src/settings/data-transfer/import-done-step.tsx
+msgid "# file wasn't in the backup, so it won't open."
+msgid_plural "# files weren't in the backup, so they won't open."
+msgstr[0] ""
+msgstr[1] ""
+
+#. js-lingui:icu=%7Bmissing%2C+plural%2C+one+%7BExported.+%23+attachment+wasn%27t+on+this+device%2C+so+it+isn%27t+in+the+file.%7D+other+%7BExported.+%23+attachments+weren%27t+on+this+device%2C+so+they+aren%27t+in+the+file.%7D%7D&pluralize_on=missing
+#: src/lib/start-archive-export.ts
+msgid "Exported. # attachment wasn't on this device, so it isn't in the file."
+msgid_plural "Exported. # attachments weren't on this device, so they aren't in the file."
+msgstr[0] ""
+msgstr[1] ""
+
 #: src/components/chat/image-support-notice.tsx
 msgid "{modelName} can't read images. Switch to a model that can, or remove the image."
 msgstr "{modelName} kann keine Bilder lesen. Wechseln Sie zu einem Modell, das Bilder lesen kann, oder entfernen Sie das Bild."
 
+#. js-lingui:icu=%7Bothers%2C+plural%2C+one+%7B%23+other%7D+other+%7B%23+others%7D%7D&pluralize_on=others
+#: src/settings/data-transfer/sensitive-list.tsx
+msgid "# other"
+msgid_plural "# others"
+msgstr[0] ""
+msgstr[1] ""
+
 #. js-lingui:icu=%7Brows%2C+plural%2C+one+%7BThis+file+contains+%23+row+exported+by+%7BimportSourceEmail%7D+on+%7BimportExportedAt%7D.%7D+other+%7BThis+file+contains+%23+rows+exported+by+%7BimportSourceEmail%7D+on+%7BimportExportedAt%7D.%7D%7D&pluralize_on=rows
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
 msgid "This file contains # row exported by {importSourceEmail} on {importExportedAt}."
 msgid_plural "This file contains # rows exported by {importSourceEmail} on {importExportedAt}."
 msgstr[0] "Diese Datei enthält # Zeile, exportiert von {importSourceEmail} am {importExportedAt}."
 msgstr[1] "Diese Datei enthält # Zeilen, exportiert von {importSourceEmail} am {importExportedAt}."
 
 #. js-lingui:icu=%7Brows%2C+plural%2C+one+%7BThis+file+contains+%23+row+exported+by+%7BimportSourceEmail%7D.%7D+other+%7BThis+file+contains+%23+rows+exported+by+%7BimportSourceEmail%7D.%7D%7D&pluralize_on=rows
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
 msgid "This file contains # row exported by {importSourceEmail}."
 msgid_plural "This file contains # rows exported by {importSourceEmail}."
 msgstr[0] "Diese Datei enthält # Zeile, exportiert von {importSourceEmail}."
 msgstr[1] "Diese Datei enthält # Zeilen, exportiert von {importSourceEmail}."
 
 #. js-lingui:icu=%7Brows%2C+plural%2C+one+%7BThis+file+contains+%23+row+on+%7BimportExportedAt%7D.%7D+other+%7BThis+file+contains+%23+rows+on+%7BimportExportedAt%7D.%7D%7D&pluralize_on=rows
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
 msgid "This file contains # row on {importExportedAt}."
 msgid_plural "This file contains # rows on {importExportedAt}."
 msgstr[0] "Diese Datei enthält # Zeile vom {importExportedAt}."
 msgstr[1] "Diese Datei enthält # Zeilen vom {importExportedAt}."
 
 #. js-lingui:icu=%7Brows%2C+plural%2C+one+%7BThis+file+contains+%23+row.%7D+other+%7BThis+file+contains+%23+rows.%7D%7D&pluralize_on=rows
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
 msgid "This file contains # row."
 msgid_plural "This file contains # rows."
 msgstr[0] "Diese Datei enthält # Zeile."
 msgstr[1] "Diese Datei enthält # Zeilen."
+
+#. js-lingui:icu=%7BskippedSecrets%2C+plural%2C+one+%7B%23+saved+key+didn%27t+match+its+connection+and+wasn%27t+imported.%7D+other+%7B%23+saved+keys+didn%27t+match+their+connections+and+weren%27t+imported.%7D%7D&pluralize_on=skippedSecrets
+#: src/settings/data-transfer/import-done-step.tsx
+msgid "# saved key didn't match its connection and wasn't imported."
+msgid_plural "# saved keys didn't match their connections and weren't imported."
+msgstr[0] ""
+msgstr[1] ""
 
 #. js-lingui:icu=%7BstepCount%2C+plural%2C+one+%7BCompleted+%23+step+in+%7Bduration%7D%7D+other+%7BCompleted+%23+steps+in+%7Bduration%7D%7D%7D&pluralize_on=stepCount
 #: src/components/chat/reasoning-group-title.tsx
@@ -263,10 +362,10 @@ msgstr "{title} – im Seitenbereich angezeigt"
 
 #. js-lingui:icu=%7Btotal%2C+plural%2C+one+%7BImported+%23+row.+The+app+may+take+a+moment+to+reflect+new+chats.%7D+other+%7BImported+%23+rows.+The+app+may+take+a+moment+to+reflect+new+chats.%7D%7D&pluralize_on=total
 #: src/settings/preferences.tsx
-msgid "Imported # row. The app may take a moment to reflect new chats."
-msgid_plural "Imported # rows. The app may take a moment to reflect new chats."
-msgstr[0] "# Zeile importiert. Die App braucht möglicherweise einen Moment, um neue Chats anzuzeigen."
-msgstr[1] "# Zeilen importiert. Die App braucht möglicherweise einen Moment, um neue Chats anzuzeigen."
+#~ msgid "Imported # row. The app may take a moment to reflect new chats."
+#~ msgid_plural "Imported # rows. The app may take a moment to reflect new chats."
+#~ msgstr[0] "# Zeile importiert. Die App braucht möglicherweise einen Moment, um neue Chats anzuzeigen."
+#~ msgstr[1] "# Zeilen importiert. Die App braucht möglicherweise einen Moment, um neue Chats anzuzeigen."
 
 #. js-lingui:icu=%7BundrawnPictures%2C+plural%2C+one+%7B%23+picture+the+preview+does+not+draw%7D+other+%7B%23+pictures+the+preview+does+not+draw%7D%7D&pluralize_on=undrawnPictures
 #: src/components/xlsx-preview/left-out-banner.tsx
@@ -295,7 +394,7 @@ msgstr ""
 msgid "<0>Connect a model provider</0> or <1>add a model</1> to enable chat."
 msgstr ""
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
 msgid "⚠ This export was made by a different account ({importSourceEmail}). Importing it here will mix that data into your account. Confirm only if you intend to."
 msgstr "⚠ Dieser Export wurde von einem anderen Konto erstellt ({importSourceEmail}). Beim Import werden diese Daten mit Ihrem Konto vermischt. Bestätigen Sie nur, wenn Sie das beabsichtigen."
 
@@ -668,6 +767,10 @@ msgstr "Anonyme Nutzungsdaten"
 msgid "Another device changed the account keys. Refreshing fetches the current key, then the revoke runs again."
 msgstr ""
 
+#: src/lib/start-archive-export.ts
+msgid "Another export or import is still running."
+msgstr ""
+
 #: src/widgets/ask/display.tsx
 msgid "Answer"
 msgstr "Antwort"
@@ -869,6 +972,10 @@ msgstr ""
 msgid "Back to App"
 msgstr "Zurück zur App"
 
+#: src/settings/data-transfer/import-done-step.tsx
+msgid "Backup imported"
+msgstr ""
+
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Bar chart"
 msgstr "Balkendiagramm"
@@ -957,16 +1064,17 @@ msgstr "Kalender"
 #: src/components/ui/chat-nav-button.tsx
 #: src/components/ui/confirm-action-dialog.tsx
 #: src/components/ui/responsive-modal.tsx
+#: src/layout/sidebar/export-chat-notice.tsx
 #: src/layout/sidebar/rename-chat-dialog.tsx
 #: src/projects/project-create-form.tsx
 #: src/settings/connections/index.tsx
 #: src/settings/connections/mcp-server-form.tsx
 #: src/settings/connections/provider-connection-form.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
 #: src/settings/encryption/passkey-section.tsx
 #: src/settings/memory/memory-document-panel.tsx
 #: src/settings/models/add-provider-models.tsx
 #: src/settings/models/index.tsx
-#: src/settings/preferences.tsx
 #: src/skills/dependents-dialog.tsx
 msgid "Cancel"
 msgstr "Abbrechen"
@@ -1044,6 +1152,7 @@ msgstr ""
 
 #: src/layout/sidebar/nav-toggle.tsx
 #: src/search/palette/entity-meta.ts
+#: src/settings/data-transfer/import-done-step.tsx
 msgid "Chats"
 msgstr "Chats"
 
@@ -1092,6 +1201,10 @@ msgstr "Prüfen Sie Ihre E-Mails"
 #: src/components/sync-setup/approval-waiting-step.tsx
 #~ msgid "Checking automatically…"
 #~ msgstr "Wird automatisch geprüft…"
+
+#: src/settings/data-transfer/data-transfer-section.tsx
+msgid "Checking file…"
+msgstr ""
 
 #: src/components/update-notification.tsx
 #: src/settings/app-version-section.tsx
@@ -1279,6 +1392,7 @@ msgstr "Zwischenablage nicht verfügbar. Bitte markieren Sie die Phrase oben und
 #: src/components/ui/sheet.tsx
 #: src/components/ui/sidebar-close-button.tsx
 #: src/components/window-controls.tsx
+#: src/settings/data-transfer/transfer-progress-step.tsx
 msgid "Close"
 msgstr "Schließen"
 
@@ -2023,8 +2137,8 @@ msgid "Could not read QR code"
 msgstr "Der QR-Code konnte nicht gelesen werden"
 
 #: src/settings/preferences.tsx
-msgid "Could not read the import file."
-msgstr "Die Importdatei konnte nicht gelesen werden."
+#~ msgid "Could not read the import file."
+#~ msgstr "Die Importdatei konnte nicht gelesen werden."
 
 #: src/components/device-qr-code.tsx
 msgid "Could not render pairing code."
@@ -2152,7 +2266,7 @@ msgstr "Das Update konnte nicht heruntergeladen werden: {error}"
 msgid "Couldn't download the update."
 msgstr "Das Update konnte nicht heruntergeladen werden."
 
-#: src/layout/sidebar/export-chat-error-notice.tsx
+#: src/layout/sidebar/export-chat-notice.tsx
 msgid "Couldn't export the chat: {reason}"
 msgstr ""
 
@@ -2751,6 +2865,7 @@ msgstr ""
 #: src/components/device-approval.tsx
 #: src/components/sync-setup/recovery-key-display-step.tsx
 #: src/components/sync-setup/sync-setup-modal.tsx
+#: src/settings/data-transfer/transfer-done-layout.tsx
 msgid "Done"
 msgstr "Fertig"
 
@@ -3094,18 +3209,34 @@ msgid "Export"
 msgstr ""
 
 #: src/settings/preferences.tsx
-msgid "Export all of your data as JSON."
-msgstr "Exportieren Sie alle Ihre Daten als JSON."
+#~ msgid "Export all of your data as JSON."
+#~ msgstr "Exportieren Sie alle Ihre Daten als JSON."
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/data-transfer-section.tsx
+msgid "Export all of your data, including attachments, as a ZIP file. It holds your chats and saved API keys unencrypted, so keep it somewhere safe."
+msgstr ""
+
+#: src/settings/data-transfer/export-done-step.tsx
+msgid "Export failed"
+msgstr ""
+
+#: src/settings/data-transfer/data-transfer-section.tsx
 msgid "Export My Data"
 msgstr "Meine Daten exportieren"
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/export-done-step.tsx
+msgid "Export saved"
+msgstr ""
+
+#: src/settings/data-transfer/data-transfer-section.tsx
 msgid "Export Your Data"
 msgstr "Daten exportieren"
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/export-dialog.tsx
+msgid "Exporting your data"
+msgstr ""
+
+#: src/settings/data-transfer/data-transfer-section.tsx
 msgid "Exporting…"
 msgstr "Wird exportiert…"
 
@@ -3158,11 +3289,11 @@ msgstr ""
 msgid "Failed to disconnect integration"
 msgstr "Die Integration konnte nicht getrennt werden"
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/use-data-transfer-state.ts
 msgid "Failed to export data."
 msgstr "Die Daten konnten nicht exportiert werden."
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/transfer-messages.ts
 msgid "Failed to import data."
 msgstr "Die Daten konnten nicht importiert werden."
 
@@ -3228,6 +3359,14 @@ msgstr "Der MCP-Server konnte nicht aktualisiert werden"
 
 #: src/settings/models/use-models-page-state.ts
 msgid "Failed to update the model."
+msgstr ""
+
+#: src/settings/data-transfer/export-done-step.tsx
+msgid "File"
+msgstr ""
+
+#: src/settings/data-transfer/import-done-step.tsx
+msgid "Files restored"
 msgstr ""
 
 #: src/settings/connections/new-connection-picker.tsx
@@ -3460,7 +3599,11 @@ msgstr "Ich stimme der <0>Datenschutzerklärung</0> und den <1>Nutzungsbedingung
 msgid "I have saved my recovery phrase"
 msgstr "Ich habe meine Wiederherstellungsphrase gespeichert"
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
+msgid "If the import stops partway, what it has already restored stays, and syncs to your other devices. Import the same file again to finish."
+msgstr ""
+
+#: src/settings/data-transfer/import-confirm-step.tsx
 msgid "If this chat is already here, it's updated with the file's version and synced to your other devices."
 msgstr ""
 
@@ -3488,15 +3631,20 @@ msgstr ""
 msgid "Imperial"
 msgstr "Imperial"
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
 msgid "Import"
 msgstr "Importieren"
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/data-transfer-section.tsx
+msgid "Import a ZIP or JSON file you exported earlier."
+msgstr ""
+
+#: src/settings/data-transfer/data-transfer-section.tsx
 msgid "Import Data"
 msgstr "Daten importieren"
 
 #: src/settings/connections/index.tsx
+#: src/settings/data-transfer/import-done-step.tsx
 msgid "Import failed"
 msgstr "Import fehlgeschlagen"
 
@@ -3504,36 +3652,44 @@ msgstr "Import fehlgeschlagen"
 msgid "Import Servers"
 msgstr "Server importieren"
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
 msgid "Import this backup?"
 msgstr "Dieses Backup importieren?"
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
 msgid "Import this chat?"
 msgstr ""
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/data-transfer-section.tsx
 msgid "Import Your Data"
 msgstr "Daten importieren"
 
 #: src/settings/preferences.tsx
-msgid "Import your data from previously exported JSON."
-msgstr "Importieren Sie Ihre Daten aus einer zuvor exportierten JSON-Datei."
+#~ msgid "Import your data from previously exported JSON."
+#~ msgstr "Importieren Sie Ihre Daten aus einer zuvor exportierten JSON-Datei."
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-done-step.tsx
 msgid "Imported a copy of the chat “{pendingChatTitle}”."
 msgstr ""
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-done-step.tsx
 msgid "Imported the chat “{pendingChatTitle}”."
 msgstr ""
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
 msgid "Importing it adds a copy of this chat."
 msgstr ""
 
+#: src/settings/data-transfer/import-dialog.tsx
+msgid "Importing the chat"
+msgstr ""
+
+#: src/settings/data-transfer/import-dialog.tsx
+msgid "Importing your backup"
+msgstr ""
+
 #: src/settings/connections/mcp-server-form.tsx
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/data-transfer-section.tsx
 msgid "Importing…"
 msgstr "Wird importiert…"
 
@@ -3607,6 +3763,10 @@ msgstr "Ungültiger Bestätigungslink. Bitte fordern Sie einen neuen an."
 #: src/components/settings/agents/validate-agent-url.ts
 msgid "iOS requires a secure URL (wss://)"
 msgstr "iOS erfordert eine sichere URL (wss://)"
+
+#: src/settings/data-transfer/sensitive-list.tsx
+msgid "It also changes how the app connects to services:"
+msgstr ""
 
 #: src/components/xlsx-preview/xlsx-preview.tsx
 msgid "It may be damaged or protected with a password. Download the file to open it in a spreadsheet app."
@@ -3982,7 +4142,7 @@ msgstr ""
 msgid "Memory is over the limit. Use Edit to shorten it."
 msgstr ""
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-done-step.tsx
 msgid "Memory is over the limit. You can shorten it in Settings → Memory."
 msgstr ""
 
@@ -4005,6 +4165,7 @@ msgid "Message Simulator"
 msgstr "Nachrichtensimulator"
 
 #: src/search/palette/entity-meta.ts
+#: src/settings/data-transfer/import-done-step.tsx
 msgid "Messages"
 msgstr "Nachrichten"
 
@@ -4909,6 +5070,10 @@ msgstr "Einstellungen"
 msgid "Preferred Name"
 msgstr "Gewünschter Name"
 
+#: src/hooks/use-transfer-progress-label.ts
+msgid "Preparing…"
+msgstr ""
+
 #: src/content-view/sidebar-webview.tsx
 msgid "Preview"
 msgstr "Vorschau"
@@ -5283,6 +5448,14 @@ msgstr "Jetzt neu starten"
 msgid "Restart to update"
 msgstr "Zum Aktualisieren neu starten"
 
+#: src/hooks/use-transfer-progress-label.ts
+msgid "Restoring attachments… {done} of {total}"
+msgstr ""
+
+#: src/hooks/use-transfer-progress-label.ts
+msgid "Restoring chats and settings… {done} of {total}"
+msgstr ""
+
 #: src/content-view/object-sidebar-content.tsx
 msgid "Result"
 msgstr "Ergebnis"
@@ -5365,7 +5538,7 @@ msgstr "Wird widerrufen…"
 msgid "Rows after the first {0} in {name}, which has {1}"
 msgstr "Zeilen nach den ersten {0} in {name} (insgesamt {1})"
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
 msgid "Rows that share an ID with existing data will be overwritten with the file's version and synced to your other devices. This can't be undone."
 msgstr "Zeilen, die eine ID mit vorhandenen Daten teilen, werden mit der Version aus der Datei überschrieben und mit Ihren anderen Geräten synchronisiert. Das kann nicht rückgängig gemacht werden."
 
@@ -5436,9 +5609,21 @@ msgstr "{name} wurde in der Dateien-App gespeichert."
 msgid "Saved memories"
 msgstr ""
 
+#: src/hooks/use-transfer-progress-label.ts
+msgid "Saving attachments… {done} of {total}"
+msgstr ""
+
+#: src/hooks/use-transfer-progress-label.ts
+msgid "Saving chats and settings… {done} of {total}"
+msgstr ""
+
 #: src/lib/download.ts
 msgid "Saving files needs Android 10 or later."
 msgstr "Zum Speichern von Dateien ist Android 10 oder höher erforderlich."
+
+#: src/hooks/use-transfer-progress-label.ts
+msgid "Saving the file…"
+msgstr ""
 
 #: src/projects/project-form.tsx
 #: src/settings/connections/mcp-server-form.tsx
@@ -5810,6 +5995,10 @@ msgstr "Tabellenblätter"
 msgid "Show"
 msgstr "Anzeigen"
 
+#: src/settings/data-transfer/data-transfer-section.tsx
+msgid "Show export progress"
+msgstr ""
+
 #. placeholder {0}: project.name
 #: src/layout/sidebar/project-tree-row.tsx
 msgid "Show fewer chats in {0}"
@@ -5821,6 +6010,10 @@ msgstr ""
 
 #: src/layout/sidebar/chat-list.tsx
 msgid "Show fewer recent chats"
+msgstr ""
+
+#: src/settings/data-transfer/data-transfer-section.tsx
+msgid "Show import progress"
 msgstr ""
 
 #: src/components/chat/artifact-message-part.tsx
@@ -6085,6 +6278,10 @@ msgstr "Schneegriesel"
 msgid "Something went wrong"
 msgstr "Etwas ist schiefgelaufen"
 
+#: src/layout/sidebar/use-export-chat.ts
+msgid "Something went wrong while exporting."
+msgstr ""
+
 #: src/lib/download.ts
 msgid "Something went wrong while saving the file."
 msgstr "Beim Speichern der Datei ist etwas schiefgelaufen."
@@ -6153,6 +6350,10 @@ msgstr "Status"
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Stock chart"
 msgstr "Kursdiagramm"
+
+#: src/settings/data-transfer/transfer-progress-step.tsx
+msgid "Stop"
+msgstr ""
 
 #: src/components/ui/prompt-input.tsx
 msgid "Stop generating"
@@ -6364,8 +6565,8 @@ msgid "The app's web content stopped unexpectedly more than once. Automatic relo
 msgstr ""
 
 #: src/layout/sidebar/use-export-chat.ts
-msgid "The chat could not be read on this device."
-msgstr ""
+#~ msgid "The chat could not be read on this device."
+#~ msgstr ""
 
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
 msgid "The chat will be retained by the {recipient} team."
@@ -6569,6 +6770,10 @@ msgstr "Design"
 msgid "There is not enough free space on this device."
 msgstr "Auf diesem Gerät ist nicht genügend freier Speicherplatz vorhanden."
 
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "There isn't enough free space to import this file. Free up {size}, then try again."
+msgstr ""
+
 #. placeholder {0}: state.modelsWithoutTools.join(', ')
 #: src/settings/models/add-provider-models.tsx
 msgid "These models do not support tools and cannot use features like web search: {0}."
@@ -6593,6 +6798,10 @@ msgstr "Diese Aktion kann nicht rückgängig gemacht werden. Dieser Chat und all
 msgid "This agent was disabled or deleted. Choose another agent to continue."
 msgstr ""
 
+#: src/settings/data-transfer/export-done-step.tsx
+msgid "This browser couldn't stage the file, so it was built in memory."
+msgstr ""
+
 #: src/components/storage-unavailable-screen.tsx
 msgid "This can happen in private windows or when site data is blocked. Enable storage for this site and reload."
 msgstr "Das kann in privaten Fenstern passieren oder wenn Websitedaten blockiert werden. Aktivieren Sie den Speicher für diese Website und laden Sie neu."
@@ -6609,7 +6818,7 @@ msgstr ""
 msgid "This chat uses {agentName}, which is not available on this platform."
 msgstr "Dieser Chat nutzt {agentName}, was auf dieser Plattform nicht verfügbar ist."
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
 msgid "This chat was exported by a different account ({importSourceEmail})."
 msgstr ""
 
@@ -6714,9 +6923,25 @@ msgstr "Für dieses Dokument ist keine Vorschau möglich"
 msgid "This document is too large to preview"
 msgstr "Dieses Dokument ist zu groß für eine Vorschau"
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
+msgid "This file also holds data that isn't part of the chat. It won't be imported."
+msgstr ""
+
+#: src/settings/data-transfer/transfer-messages.ts
 msgid "This file doesn't look like a {appName} export."
 msgstr "Diese Datei scheint kein {appName}-Export zu sein."
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "This file holds something an export never contains, so it wasn't imported."
+msgstr ""
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "This file is incomplete. It may not have finished saving or downloading."
+msgstr ""
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "This file was made by a newer version of {appName}. Update the app, then try again."
+msgstr ""
 
 #: src/components/onboarding/onboarding-location-step.tsx
 msgid "This helps us personalize your experience with local settings and features."

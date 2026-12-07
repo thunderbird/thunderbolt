@@ -169,7 +169,7 @@ describe('updateCli', () => {
     const requests: string[] = []
     const fetchFn: UpdateFetch = async (url, init) => {
       requests.push(url)
-      return githubFetch(verified)(url, init)
+      return githubFetch(verified)(url)
     }
 
     expect(await checkForUpdate(options(fetchFn, { minVersion: '0.1.170' }))).toEqual({

@@ -207,8 +207,8 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
   private _isReconnecting = false
   private versionBlockHandler: (() => void) | null = null
   private keyringChannel: OwnedKeysSyncChannel | null = null
-  /** Settles once this boot's credential binding finished; every connect waits on it. */
-  private credentialsBound: Promise<void> = Promise.resolve()
+  /** True while this boot binds stored credentials; a connect requested meanwhile defers to the boot connect. */
+  private isBindingCredentials = false
   private vfs: WASQLiteVFS | null = null
 
   /** Serialize native connection ownership, including close, across async boundaries. */
@@ -289,8 +289,9 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
    * device left it, so a row moved by the next sync download never gets them.
    */
   async connectAfterBindingCredentials(): Promise<void> {
-    this.credentialsBound = this.bindCredentials()
-    await this.credentialsBound
+    this.isBindingCredentials = true
+    await this.bindCredentials()
+    this.isBindingCredentials = false
     if (isSyncEnabled()) {
       await this.connectToSync()
     }
@@ -386,9 +387,15 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
       return
     }
 
-    // Any connect, including one a keys-sync announcement starts mid-boot, waits for the
-    // binding: a download opened first could move a model's URL before its legacy key is bound.
-    await this.credentialsBound
+    // No connect may open before the binding: a download could move a model's URL before its
+    // legacy key is bound. One requested mid-boot (a keys-sync announcement, `resumeSync`) is
+    // dropped instead of awaited, because waiting here would hold the sync queue, and with it
+    // close() and every disconnect, behind the binding. The boot connect that
+    // `connectAfterBindingCredentials` runs once binding finishes takes its place.
+    if (this.isBindingCredentials) {
+      console.info('[PowerSync] Deferring connect until credential binding finishes')
+      return
+    }
 
     if (await this.refusesKeylessConnect()) {
       return

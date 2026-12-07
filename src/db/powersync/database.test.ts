@@ -478,21 +478,49 @@ describe('credential binding before sync', () => {
     expect(powerSync.connect).toHaveBeenCalledTimes(1)
   })
 
-  it('makes a connect started by a keys-sync announcement wait for credential binding', async () => {
-    const powerSync = { registerListener: () => () => {}, connect: mock(async () => {}) }
+  /** A database whose boot binding stays pending until the returned `binding` resolves. */
+  const makeBindingDatabase = () => {
+    const powerSync = {
+      registerListener: () => () => {},
+      connect: mock(async () => {}),
+      disconnectAndClear: mock(async () => {}),
+      close: mock(async () => {}),
+    }
     const database = new PowerSyncDatabaseImpl()
     const binding = Promise.withResolvers<void>()
-    Object.assign(database, { powerSync, _db: getDb(), credentialsBound: binding.promise })
+    Object.assign(database, { powerSync, _db: getDb(), bindCredentials: () => binding.promise })
+    return { database, powerSync, binding }
+  }
+
+  it('defers a connect requested mid-binding to the boot connect that follows it', async () => {
+    const { database, powerSync, binding } = makeBindingDatabase()
     await provisionKeyring()
     useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
 
-    const connecting = database.connectToSync()
-    await Bun.sleep(20)
+    const booting = database.connectAfterBindingCredentials()
+    // A keys-sync announcement or `resumeSync` mid-boot: settles without opening the stream.
+    await database.connectToSync()
     expect(powerSync.connect).not.toHaveBeenCalled()
 
     binding.resolve()
-    await connecting
+    await booting
     expect(powerSync.connect).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not hold close() behind a pending credential binding', async () => {
+    const { database, powerSync, binding } = makeBindingDatabase()
+    await provisionKeyring()
+    useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
+
+    const booting = database.connectAfterBindingCredentials()
+    await database.connectToSync()
+    await database.close()
+    expect(powerSync.close).toHaveBeenCalledTimes(1)
+
+    binding.resolve()
+    await booting
+    // The boot connect found the instance already closed.
+    expect(powerSync.connect).not.toHaveBeenCalled()
   })
 
   it('refuses the connect, without rejecting, when the key store cannot be read', async () => {

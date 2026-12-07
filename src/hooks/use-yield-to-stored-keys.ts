@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { useEffect } from 'react'
+import { useEffect, useEffectEvent } from 'react'
 import { announcesStoredKeys, createBroadcastKeysSyncChannel, needsSyncSetupWizard } from '@/db/encryption'
 
 type UseYieldToStoredKeysOptions = {
@@ -26,6 +26,11 @@ type UseYieldToStoredKeysOptions = {
  * store announces itself to every other channel handle in this tab too.
  */
 export const useYieldToStoredKeys = ({ idle, onYield }: UseYieldToStoredKeysOptions): void => {
+  // `onYield` changes identity on every parent render, and the announcement that triggers
+  // the yield also re-renders the parent. Depending on it would rebuild the channel mid-read
+  // and drop the yield, so the subscription reads the latest callback instead.
+  const yieldNow = useEffectEvent(onYield)
+
   // Legitimate useEffect: BroadcastChannel subscription with cleanup.
   useEffect(() => {
     if (!idle) {
@@ -39,12 +44,12 @@ export const useYieldToStoredKeys = ({ idle, onYield }: UseYieldToStoredKeysOpti
       }
       const missing = await needsSyncSetupWizard().catch(() => true)
       if (active && !missing) {
-        onYield()
+        yieldNow()
       }
     })
     return () => {
       active = false
       keysSync?.close()
     }
-  }, [idle, onYield])
+  }, [idle])
 }

@@ -45,6 +45,22 @@ describe('useYieldToStoredKeys', () => {
     expect(onYield).toHaveBeenCalledTimes(1)
   })
 
+  it('still yields when the parent re-renders with a new callback mid-announcement', async () => {
+    const firstOnYield = mock(() => {})
+    const latestOnYield = mock(() => {})
+    const { rerender } = renderHook(({ onYield }) => useYieldToStoredKeys({ idle: true, onYield }), {
+      initialProps: { onYield: firstOnYield },
+    })
+
+    await provision()
+    postKeysSyncMessage({ type: 'invalidate' })
+    rerender({ onYield: latestOnYield })
+    await flush()
+
+    expect(firstOnYield).not.toHaveBeenCalled()
+    expect(latestOnYield).toHaveBeenCalledTimes(1)
+  })
+
   it('ignores an announcement that leaves the device keyless', async () => {
     const onYield = mock(() => {})
     renderHook(() => useYieldToStoredKeys({ idle: true, onYield }))

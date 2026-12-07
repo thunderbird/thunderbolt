@@ -38,7 +38,29 @@ describe('publisherFetch', () => {
     expect(error).not.toBeInstanceOf(PreviewUnavailableError)
   })
 
-  it('treats every native response as the publisher’s', async () => {
+  it('throws a plain error for a publisher’s server error or rate limit, so it is retried', async () => {
+    for (const status of [503, 429]) {
+      const viaProxy = publisherFetch(async () => relayed(status), true)
+      const native = publisherFetch(async () => new Response('busy', { status }), false)
+
+      for (const fetchImpl of [viaProxy, native]) {
+        const error = await fetchImpl('https://example.com/photo.jpg').catch((caught: unknown) => caught)
+        expect(error).toBeInstanceOf(Error)
+        expect(error).not.toBeInstanceOf(PreviewUnavailableError)
+      }
+    }
+  })
+
+  it('passes a 502 the proxy marks as the target’s, such as a redirect loop, through', async () => {
+    const fetchImpl = publisherFetch(
+      async () => new Response('Too many redirects', { status: 502, headers: { [targetErrorHeader]: 'true' } }),
+      true,
+    )
+
+    expect((await fetchImpl('https://example.com/loop')).status).toBe(502)
+  })
+
+  it('treats every other native response as the publisher’s', async () => {
     const fetchImpl = publisherFetch(async () => new Response('missing', { status: 404 }), false)
 
     expect((await fetchImpl('https://example.com/photo.jpg')).status).toBe(404)

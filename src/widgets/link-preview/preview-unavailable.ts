@@ -4,7 +4,7 @@
 
 import { HttpError } from '@/lib/http'
 import { finalUrlHeader, targetErrorHeader } from '@shared/proxy-protocol'
-import { previewUnavailableCode } from '@shared/link-preview-metadata'
+import { isBriefUpstreamStatus, previewUnavailableCode } from '@shared/link-preview-metadata'
 
 /**
  * The publisher's page or image could not be used: its domain does not exist, it answered with an
@@ -30,6 +30,8 @@ export type PreviewFetch = (url: string, init?: RequestInit) => Promise<Response
  * on a failure the target caused (a domain that does not exist, a blocked address, a redirect loop). A
  * failed response with neither came from our backend (a rate limit, an expired session, an outage) and is
  * thrown as a plain error. Native HTTP talks to the publisher directly, so every response is the publisher's.
+ * A publisher's brief failure (a 5xx or a 429, `isBriefUpstreamStatus`) is a plain error on either path, so
+ * it is retried on the next view; a failure the proxy marks as the target's stays the publisher's.
  *
  * @param fetchImpl - The session's universal fetch.
  * @param viaProxy - Whether this session sends public URLs through the universal proxy.
@@ -38,8 +40,11 @@ export const publisherFetch =
   (fetchImpl: PreviewFetch, viaProxy: boolean): PreviewFetch =>
   async (url, init) => {
     const response = await fetchImpl(url, init)
-    const fromTarget = response.headers.has(finalUrlHeader) || response.headers.has(targetErrorHeader)
-    if (viaProxy && !response.ok && !fromTarget) {
+    if (response.ok || (viaProxy && response.headers.has(targetErrorHeader))) {
+      return response
+    }
+    const fromProxy = viaProxy && !response.headers.has(finalUrlHeader)
+    if (fromProxy || isBriefUpstreamStatus(response.status)) {
       await response.body?.cancel()
       throw new Error(`Preview request failed with status ${response.status}`)
     }

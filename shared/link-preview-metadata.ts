@@ -12,10 +12,17 @@ export type LinkPreviewMetadata = {
 
 /**
  * The `code` `POST /v1/preview` returns with a 502 when the page itself could not be read: the publisher
- * failed, refused, timed out, or sent more than the size limit. The app remembers that for a while
- * instead of saving an empty preview for good.
+ * answered with a lasting error status, its address is blocked or its domain does not exist, its redirects
+ * loop, or it sent an empty body or more than the size limit. The app remembers that for a while instead of
+ * saving an empty preview for good. Our own deadline and brief failures answer without it.
  */
 export const previewUnavailableCode = 'PREVIEW_UNAVAILABLE'
+
+/**
+ * Whether a publisher's error status is likely brief: a server error (a 503 during a deploy) or a 429 from a
+ * publisher throttling us. Such a failure is retried on the next view rather than remembered.
+ */
+export const isBriefUpstreamStatus = (status: number): boolean => status >= 500 || status === 429
 
 const decodeHtmlEntities = (text: string): string =>
   text

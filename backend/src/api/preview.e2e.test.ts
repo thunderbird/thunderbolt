@@ -104,8 +104,8 @@ describe('GET /v1/preview — e2e', () => {
     expect(data.siteName).toBeNull()
   })
 
-  it('returns an uncached 502 with the unavailable code when upstream returns a non-OK status', async () => {
-    const upstream = createTestUpstream('preview.test', () => new Response('bad gateway', { status: 502 }))
+  it('returns an uncached 502 with the unavailable code when upstream returns a lasting error status', async () => {
+    const upstream = createTestUpstream('preview.test', () => new Response('gone', { status: 410 }))
     handle = await createTestApp({ fetchFn: createUpstreamRouter({ 'preview.test': upstream }) })
 
     const res = await handle.app.handle(
@@ -285,6 +285,21 @@ describe('GET /v1/preview — e2e', () => {
 
       expect(res.status).toBe(502)
       expect(await res.json()).toEqual({ error: 'Preview fetch failed' })
+    })
+
+    it("answers 502 without the unavailable code for a publisher's server error or rate limit", async () => {
+      const upstream = createTestUpstream(
+        'preview.test',
+        (req) => new Response('try later', { status: Number(new URL(req.url).pathname.slice(1)) }),
+      )
+      handle = await createTestApp({ fetchFn: createUpstreamRouter({ 'preview.test': upstream }) })
+
+      for (const status of [500, 503, 429]) {
+        const res = await postPreview(handle, `https://preview.test/${status}`)
+
+        expect(res.status).toBe(502)
+        expect(await res.json()).toEqual({ error: 'Preview fetch failed' })
+      }
     })
 
     it('answers 502 without the unavailable code when the resolver fails', async () => {

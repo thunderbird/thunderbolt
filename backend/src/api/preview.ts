@@ -14,7 +14,11 @@ import {
   validateSafeUrl,
   type DnsLookup,
 } from '@/utils/url-validation'
-import { extractLinkPreviewMetadata, previewUnavailableCode } from '@shared/link-preview-metadata'
+import {
+  extractLinkPreviewMetadata,
+  isBriefUpstreamStatus,
+  previewUnavailableCode,
+} from '@shared/link-preview-metadata'
 import { Elysia, t, type AnyElysia } from 'elysia'
 
 export type PreviewDto = {
@@ -126,6 +130,11 @@ export const createPreviewRoutes = (options: CreatePreviewRoutesOptions) => {
             })
 
             if (!response.ok) {
+              await response.body?.cancel()
+              if (isBriefUpstreamStatus(response.status)) {
+                set.status = 502
+                return { error: 'Preview fetch failed' }
+              }
               return previewUnavailable(set)
             }
             const contentLength = response.headers.get('content-length')

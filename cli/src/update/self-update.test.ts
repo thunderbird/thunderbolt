@@ -167,7 +167,7 @@ describe('updateCli', () => {
 
   test('checks without downloading: reports the release to offer, or that none meets the minimum', async () => {
     const requests: string[] = []
-    const fetchFn: UpdateFetch = async (url, init) => {
+    const fetchFn: UpdateFetch = async (url) => {
       requests.push(url)
       return githubFetch(verified)(url)
     }

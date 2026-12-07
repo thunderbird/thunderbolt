@@ -79,15 +79,31 @@ jobs:
     with:
       version: ${{ needs.version_bump.outputs.new_version }}
 
+  # The website's download button reads the latest release when the site builds, and Render
+  # rebuilds it only for changes under web/, so ask Render to rebuild it once the desktop job has
+  # published the release. Single-platform runs publish nothing the website shows.
+  website:
+    name: Rebuild the website
+    needs: desktop
+    if: inputs.platform == 'all'
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Call the Render deploy hook
+        env:
+          DEPLOY_HOOK: ${{ secrets.RENDER_MARKETING_DEPLOY_HOOK }}
+        run: curl --fail --silent --show-error --request POST "$DEPLOY_HOOK" > /dev/null
+
   notify:
-    needs: [version_bump, desktop, ios, android, cli]
+    needs: [version_bump, desktop, ios, android, cli, website]
     if: >-
       always() && !cancelled() && (
         contains(needs.*.result, 'failure') ||
         needs.version_bump.result == 'success' && (
           inputs.platform == 'all' &&
           needs.desktop.result == 'success' && needs.ios.result == 'success' &&
-          needs.android.result == 'success' && needs.cli.result == 'success'
+          needs.android.result == 'success' && needs.cli.result == 'success' &&
+          needs.website.result == 'success'
         )
       )
     permissions:

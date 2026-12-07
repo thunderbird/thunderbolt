@@ -240,24 +240,27 @@ shell is what hydration reads to show the failure.
 
 A turn runs on one device. The others see it through the rows it saves.
 `useLiveChatMessages` (`src/chats/use-live-chat-messages.ts`) watches the open
-thread's `chat_messages` and hands each result to `applySyncedMessages`
-(`src/chats/synced-messages.ts`), which merges it into the session:
+thread's `chat_messages` and hands each result to the chat instance's
+`applySyncedMessages` (`src/chats/chat-instance.ts`). The instance merges it
+with `mergeSyncedMessages` (`src/chats/synced-messages.ts`):
 
-- **Busy sessions are skipped**: a live request (including one unwinding after
-  Stop), an auto-retry waiting to fire, or a compaction. The device running the
-  turn keeps its own copy. A stopped or failed turn that has settled is not busy;
-  when a synced message replaces its trailing message, the merge clears the
-  chat's error and retry state, since they described the replaced turn.
+- **Work in flight is never interrupted**: a live request (including one
+  unwinding after Stop), an auto-retry waiting to fire, or a compaction. The
+  device running the turn keeps its own copy. A stopped or failed turn that has
+  settled follows other devices again. When a synced message replaces its
+  trailing message, the instance resets its retry state and clears the error,
+  since they described the replaced turn.
 - **Three-way merge.** The base is the saved list as of the previous merge,
-  recorded at hydration. A saved change replaces, restores or drops a message
-  only when this device left it unchanged since the base. The window between
-  `ready` and the `onFinish` save therefore never rolls a reply back to an older
-  partial, and a reply removed by regenerate stays removed.
-- **No second run.** Messages adopted this way are marked (`isSyncedMessage`),
-  and `useChatAutomation` does not auto-run a marked trailing prompt. The device
-  that sent it runs the turn. This holds only while nothing on this device writes
-  a prompt outside the session: a send must go through `sendMessage`, which
-  saves it, or the merge adopts the row as if another device wrote it.
+  starting with the messages the instance was created with. A saved change
+  replaces, restores or drops a message only when this device left it unchanged
+  since the base. The window between `ready` and the `onFinish` save therefore
+  never rolls a reply back to an older partial, and a reply removed by
+  regenerate stays removed.
+- **No second run.** Hydration records the unanswered prompt the chat opened on
+  as `openingPromptId`, and `useChatAutomation` auto-runs only that prompt. A
+  prompt that reaches the chat later belongs to the device that sent it. A send
+  still goes through `sendMessage`, which saves the prompt; a prompt written to
+  the database beside it would show twice once the merge adopts the row.
 
 ## Permissions
 

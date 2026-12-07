@@ -9,7 +9,7 @@ import { getDb } from '@/db/database'
 import { type NamedMCPClient, type ReconnectClient } from '@/lib/mcp-provider'
 import { trackEvent } from '@/lib/posthog'
 import type { Agent } from '@/types/acp'
-import type { AutomationRun, ChatThread, Model, ThunderboltUIMessage } from '@/types'
+import type { AutomationRun, ChatMessage, ChatThread, Model, ThunderboltUIMessage } from '@/types'
 import { create } from 'zustand'
 import type { Chat } from '@ai-sdk/react'
 import type { PermissionOption, RequestPermissionRequest, RequestPermissionResponse } from '@agentclientprotocol/sdk'
@@ -89,6 +89,8 @@ export type ConnectionStatus = 'idle' | 'connecting' | 'ready' | 'error'
 
 export type ChatSession = {
   chatInstance: Chat<ThunderboltUIMessage> & {
+    /** Merge the thread's saved rows into the chat; see `createChatInstance`. */
+    applySyncedMessages?: (savedRows: ChatMessage[]) => void
     compactContext?: (instructions?: string) => Promise<void>
     getAcpCompactions?: AgentAdapterContext['getAcpCompactions']
     onAcpSessionEvent?: AgentAdapterContext['onAcpSessionEvent']
@@ -106,6 +108,10 @@ export type ChatSession = {
   miniAppApprovalQueue: PendingMiniAppApproval[]
   retryCount: number
   retriesExhausted: boolean
+  /** The unanswered prompt the chat opened on, such as an automation's seeded
+   *  prompt. Only this prompt auto-runs: one that arrives later through sync
+   *  belongs to the device that sent it. */
+  openingPromptId: string | null
   /** The user pressed Stop. Stays set until the next explicit send/regenerate so
    *  every auto-send path (the SDK's `sendAutomaticallyWhen`, `useChatAutomation`)
    *  stays suppressed — the stopped turn's trailing user message must not re-send

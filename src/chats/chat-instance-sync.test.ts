@@ -1,0 +1,185 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+import '@/testing-library'
+
+import type { HttpClient } from '@/lib/http'
+import type { FetchFn } from '@/lib/proxy-fetch'
+import { convertUIMessageToDbChatMessage } from '@/lib/utils'
+import { createMockModel, getCurrentSession, hydrateStore, resetStore } from '@/test-utils/chat-store-mocks'
+import type { ThunderboltUIMessage } from '@/types'
+import type { ChatInit, ChatOnFinishCallback, ChatStatus } from 'ai'
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
+import { useChatStore } from './chat-store'
+import { createChatInstance } from './chat-instance'
+
+const threadId = 'thread-1'
+const httpClient = {} as HttpClient
+const getProxyFetch = (): FetchFn => Object.assign(async () => new Response('ok'), { preconnect: async () => false })
+const model = createMockModel({ id: 'model-1' })
+
+const userMessage = (id: string, text = 'Hi'): ThunderboltUIMessage => ({
+  id,
+  role: 'user',
+  parts: [{ type: 'text', text }],
+  metadata: {},
+})
+
+const assistantMessage = (id: string, text: string): ThunderboltUIMessage => ({
+  id,
+  role: 'assistant',
+  parts: [{ type: 'text', text }],
+  metadata: {},
+})
+
+const emptyReply = (id: string): ThunderboltUIMessage => ({ ...assistantMessage(id, ''), parts: [] })
+
+const toRows = (messages: ThunderboltUIMessage[]) =>
+  messages.map((message) => convertUIMessageToDbChatMessage(message, threadId))
+
+/** Open a chat on a real instance whose SDK chat is a stub with a fixed status. */
+const openChat = (messages: ThunderboltUIMessage[], status: ChatStatus = 'ready') => {
+  let onFinish: ChatOnFinishCallback<ThunderboltUIMessage> | undefined
+  const clearError = mock(() => {})
+  const createChat = (init: ChatInit<ThunderboltUIMessage>) => {
+    onFinish = init.onFinish
+    return {
+      id: threadId,
+      messages: init.messages ?? [],
+      status,
+      clearError,
+      regenerate: mock(async () => {}),
+      sendMessage: mock(async () => {}),
+      stop: mock(async () => {}),
+    } as never
+  }
+  const instance = createChatInstance(threadId, messages, async () => {}, httpClient, getProxyFetch, {
+    createChat,
+    trackEvent: () => {},
+  })
+  hydrateStore({
+    chatInstance: instance,
+    chatThread: null,
+    id: threadId,
+    models: [model],
+    selectedModel: model,
+    triggerData: null,
+  })
+
+  /** Finish the current turn with an empty reply, which schedules an auto-retry. */
+  const failTurn = () =>
+    onFinish!({ message: emptyReply('failed'), messages: [], isAbort: false, isDisconnect: false, isError: true })
+
+  return { instance, clearError, failTurn }
+}
+
+const heldIds = () => getCurrentSession()?.chatInstance.messages.map((message) => message.id)
+
+describe('createChatInstance — applySyncedMessages', () => {
+  beforeEach(resetStore)
+  afterEach(resetStore)
+
+  it('shows a turn another device is running as its reply grows', () => {
+    const prompt = userMessage('a')
+    const { instance } = openChat([prompt])
+
+    instance.applySyncedMessages(toRows([prompt, assistantMessage('b', 'Hel')]))
+    instance.applySyncedMessages(toRows([prompt, assistantMessage('b', 'Hello there')]))
+
+    expect(instance.messages[1]?.parts).toEqual([{ type: 'text', text: 'Hello there' }])
+  })
+
+  it('leaves a chat alone while it runs its own turn', () => {
+    const prompt = userMessage('a')
+    const { instance } = openChat([prompt], 'streaming')
+
+    instance.applySyncedMessages(toRows([prompt, assistantMessage('b', 'Hello')]))
+
+    expect(heldIds()).toEqual(['a'])
+  })
+
+  it('leaves a chat alone while an auto-retry waits to fire', async () => {
+    const prompt = userMessage('a')
+    const { instance, failTurn } = openChat([prompt])
+    await failTurn()
+
+    instance.applySyncedMessages(toRows([prompt, assistantMessage('b', 'Hello')]))
+
+    expect(heldIds()).toEqual(['a'])
+  })
+
+  it('leaves a chat alone while its context is compacted', () => {
+    const prompt = userMessage('a')
+    const { instance } = openChat([prompt])
+    useChatStore.getState().updateSession(threadId, { compactionStatus: 'compacting' })
+
+    instance.applySyncedMessages(toRows([prompt, assistantMessage('b', 'Hello')]))
+
+    expect(heldIds()).toEqual(['a'])
+  })
+
+  it('follows another device again once a stopped turn has settled', () => {
+    const prompt = userMessage('a')
+    const { instance } = openChat([prompt])
+    useChatStore.getState().updateSession(threadId, { stopping: true })
+
+    instance.applySyncedMessages(toRows([prompt, assistantMessage('b', 'Hello')]))
+
+    expect(heldIds()).toEqual(['a', 'b'])
+  })
+
+  it('follows another device after a failed turn and clears the error it replaces', () => {
+    const prompt = userMessage('a')
+    const { instance, clearError } = openChat([prompt], 'error')
+
+    instance.applySyncedMessages(toRows([prompt, assistantMessage('b', 'Hello')]))
+
+    expect(heldIds()).toEqual(['a', 'b'])
+    expect(clearError).toHaveBeenCalled()
+  })
+
+  it('does not roll back a reply whose final save has not landed', () => {
+    const prompt = userMessage('a')
+    const { instance } = openChat([prompt])
+    instance.applySyncedMessages(toRows([prompt]))
+    // This device ran a turn; only a partial of its reply is saved so far.
+    instance.messages = [prompt, assistantMessage('b', 'Hello there')]
+
+    instance.applySyncedMessages(toRows([prompt, assistantMessage('b', 'Hel')]))
+
+    expect(instance.messages[1]?.parts).toEqual([{ type: 'text', text: 'Hello there' }])
+  })
+
+  it('keeps a failed turn failed when only an earlier message changes', () => {
+    const messages = [userMessage('a'), assistantMessage('b', 'Hello'), userMessage('c')]
+    const { instance } = openChat(messages)
+    useChatStore.getState().updateSession(threadId, { retriesExhausted: true })
+
+    instance.applySyncedMessages(toRows([userMessage('a', 'Hi, edited'), ...messages.slice(1)]))
+
+    expect(getCurrentSession()?.retriesExhausted).toBe(true)
+  })
+
+  it('keeps following other devices after a synced reply replaces a failed turn', () => {
+    const { instance } = openChat([userMessage('a'), emptyReply('b')])
+    useChatStore.getState().updateSession(threadId, { retriesExhausted: true })
+
+    instance.applySyncedMessages(toRows([userMessage('a'), assistantMessage('c', 'Hello')]))
+    instance.applySyncedMessages(toRows([userMessage('a'), assistantMessage('c', 'Hello'), userMessage('d')]))
+
+    expect(heldIds()).toEqual(['a', 'c', 'd'])
+    expect(getCurrentSession()?.retryCount).toBe(0)
+    expect(getCurrentSession()?.retriesExhausted).toBe(false)
+  })
+
+  it('marks a synced empty reply as a failed turn, and clears it once a reply lands', () => {
+    const { instance } = openChat([userMessage('a')])
+
+    instance.applySyncedMessages(toRows([userMessage('a'), emptyReply('b')]))
+    expect(getCurrentSession()?.retriesExhausted).toBe(true)
+
+    instance.applySyncedMessages(toRows([userMessage('a'), assistantMessage('b', 'Hello')]))
+    expect(getCurrentSession()?.retriesExhausted).toBe(false)
+  })
+})

@@ -2,9 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { convertDbChatMessageToUIMessage } from '@/lib/utils'
-import type { ChatMessage, ThunderboltUIMessage } from '@/types'
-import { type ChatSession, useChatStore } from './chat-store'
+import type { ThunderboltUIMessage } from '@/types'
 
 /** Message content as saved: what a reload would show. */
 type MessageContent = Pick<ThunderboltUIMessage, 'role' | 'parts' | 'metadata'>
@@ -78,71 +76,8 @@ export const mergeSyncedMessages = ({ current, base, saved }: MergeInput): Thund
   return unchanged ? null : next
 }
 
-type ChatInstance = ChatSession['chatInstance']
-
-const savedBases = new WeakMap<ChatInstance, SavedSnapshot>()
-
-/** Record the messages a session was hydrated from as the base of its first merge. */
-export const recordSavedMessages = (chatInstance: ChatInstance, messages: ThunderboltUIMessage[]): void => {
-  savedBases.set(chatInstance, toSavedSnapshot(messages))
-}
-
-/**
- * A session with work in flight on this device owns its messages until that work
- * settles: a live request (including one unwinding after Stop), an auto-retry
- * waiting to fire, or a compaction. A stopped or failed turn that has settled is
- * not busy.
- */
-const isBusy = (session: ChatSession): boolean => {
-  const { status } = session.chatInstance
-  const isRetrying = session.retryCount > 0 && !session.retriesExhausted
-  return status === 'submitted' || status === 'streaming' || isRetrying || session.compactionStatus === 'compacting'
-}
-
 /** A saved empty reply is a turn that already failed. */
 export const endsWithEmptyReply = (messages: ThunderboltUIMessage[]): boolean => {
   const last = messages.at(-1)
   return last?.role === 'assistant' && !last.parts?.length
-}
-
-const syncedMessages = new WeakSet<ThunderboltUIMessage>()
-
-/**
- * Whether a message reached the session from the saved rows rather than from this
- * device's own turn. A prompt that did belongs to the device that sent it, so
- * automation leaves it alone.
- */
-export const isSyncedMessage = (message: ThunderboltUIMessage | undefined): boolean =>
-  message !== undefined && syncedMessages.has(message)
-
-/**
- * Bring an idle session up to date with its saved messages: turns another device
- * runs, or messages that finished downloading after the chat opened.
- */
-export const applySyncedMessages = (sessionId: string, savedRows: ChatMessage[]): void => {
-  const session = useChatStore.getState().sessions.get(sessionId)
-  if (!session || isBusy(session)) {
-    return
-  }
-  const { chatInstance } = session
-  const current = chatInstance.messages
-  const saved = savedRows.map(convertDbChatMessageToUIMessage) as ThunderboltUIMessage[]
-  const base = savedBases.get(chatInstance)
-  if (!base) {
-    throw new Error(`Chat session ${sessionId} has no saved base; sessions record one when they hydrate`)
-  }
-  recordSavedMessages(chatInstance, saved)
-
-  const next = mergeSyncedMessages({ current, base, saved })
-  if (!next) {
-    return
-  }
-  const held = new Set(current)
-  next.filter((message) => !held.has(message)).forEach((message) => syncedMessages.add(message))
-  // Retry and error state describe the trailing turn, so only a new trailing message resets them.
-  if (next.at(-1) !== current.at(-1)) {
-    chatInstance.clearError()
-    useChatStore.getState().updateSession(sessionId, { retryCount: 0, retriesExhausted: endsWithEmptyReply(next) })
-  }
-  chatInstance.messages = next
 }

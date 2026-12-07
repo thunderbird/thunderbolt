@@ -742,13 +742,10 @@ describe('useHydrateChatStore', () => {
       expect(getCurrentSession()?.awaitingSyncedMessages).toBe(false)
     })
 
-    it.each([
-      ['an auto-retry is waiting to fire', { retryCount: 1 }],
-      ['its context is being compacted', { compactionStatus: 'compacting' as const }],
-    ])('leaves a chat alone while %s', async (_, busy) => {
+    it('leaves a chat alone while its context is being compacted', async () => {
       const threadId = await createTestThread(await createTestModel())
       const finishDownload = await openDuringDownload(threadId)
-      useChatStore.getState().updateSession(threadId, busy)
+      useChatStore.getState().updateSession(threadId, { compactionStatus: 'compacting' })
 
       await saveMessagesWithContextUpdate(getDb(), threadId, [createTestMessage()])
       await finishDownload()

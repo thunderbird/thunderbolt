@@ -6,14 +6,27 @@ import { useEffect, useRef } from 'react'
 import { useCurrentChatSession } from './chat-store'
 import { useChat as useChat_default } from '@ai-sdk/react'
 import { messageBookkeepingThrottleMs } from './chat-throttle'
-import { isSyncedMessage } from './synced-messages'
+import type { ThunderboltUIMessage } from '@/types'
 
 type UseChatAutomationProps = {
   useChat?: typeof useChat_default
 }
 
+/**
+ * The id of the prompt a chat opening on these messages should run: a trailing
+ * user message with no reply yet (e.g. an automation's seeded prompt). A prompt
+ * stopped before a reload, or a native agent command, does not run again.
+ */
+export const getOpeningPromptId = (messages: ThunderboltUIMessage[]): string | null => {
+  const last = messages.at(-1)
+  if (last?.role !== 'user' || last.metadata?.stoppedByUser || last.metadata?.acpCommand) {
+    return null
+  }
+  return last.id
+}
+
 export const useChatAutomation = ({ useChat = useChat_default }: UseChatAutomationProps = {}) => {
-  const { chatInstance, stopping } = useCurrentChatSession()
+  const { chatInstance, stopping, openingPromptId } = useCurrentChatSession()
 
   const { messages } = useChat({ chat: chatInstance, experimental_throttle: messageBookkeepingThrottleMs })
 
@@ -21,29 +34,22 @@ export const useChatAutomation = ({ useChat = useChat_default }: UseChatAutomati
 
   const hasTriggeredRef = useRef(false)
 
-  // Auto-run assistant if thread ends with user message (e.g., automation) and no
-  // assistant response yet. Gated on `stopping`: a stopped turn also ends with a
-  // trailing user message (the aborted shell is dropped), so without the gate this
-  // effect would restart the very turn the user just cancelled (THU-791).
-  // `stopping` is not saved, so after a reload the prompt's saved `stoppedByUser`
-  // flag is what keeps the stopped turn from running again.
+  // Run the prompt the chat opened on, while it is still the trailing message.
+  // Gated on `stopping`: Stop leaves that prompt trailing (the aborted shell is
+  // dropped), so without the gate this effect would restart the very turn the
+  // user just cancelled.
   useEffect(() => {
     if (
       !hasTriggeredRef.current &&
       !stopping &&
+      openingPromptId !== null &&
       chatInstance?.status === 'ready' &&
-      hasMessages &&
-      chatInstance?.messages[chatInstance?.messages.length - 1].role === 'user' &&
-      !chatInstance.messages.at(-1)?.metadata?.stoppedByUser &&
-      !chatInstance.messages.at(-1)?.metadata?.acpCommand &&
-      // A prompt that arrived through sync is left to the device that sent it.
-      !isSyncedMessage(chatInstance.messages.at(-1))
+      chatInstance.messages.at(-1)?.id === openingPromptId
     ) {
       hasTriggeredRef.current = true
-      // Regenerate assistant response for the last user message
-      chatInstance?.regenerate().catch((err) => {
+      chatInstance.regenerate().catch((err) => {
         console.error('Auto regenerate error', err)
       })
     }
-  }, [chatInstance, hasMessages, stopping])
+  }, [chatInstance, hasMessages, stopping, openingPromptId])
 }

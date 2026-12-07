@@ -8,7 +8,7 @@ import { usePowerSync } from '@powersync/react'
 import { useEffect } from 'react'
 import { useDatabase } from '@/contexts'
 import { getChatMessages } from '@/dal/chat-messages'
-import { applySyncedMessages } from './synced-messages'
+import { useChatStore } from './chat-store'
 
 /**
  * Keep an open chat current with its saved messages, so a turn another device
@@ -29,7 +29,7 @@ export const useLiveChatMessages = (id: string, isReady: boolean) => {
       {
         onResult: (messages) => {
           if (!controller.signal.aborted) {
-            applySyncedMessages(id, messages)
+            useChatStore.getState().sessions.get(id)?.chatInstance.applySyncedMessages?.(messages)
           }
         },
         onError: (error) => {

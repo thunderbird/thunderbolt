@@ -18,8 +18,6 @@ import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { useChatStore } from './chat-store'
 import { useChatAutomation } from './use-chat-automation'
-import { applySyncedMessages } from './synced-messages'
-import { convertUIMessageToDbChatMessage } from '@/lib/utils'
 
 describe('useChatAutomation', () => {
   beforeEach(() => {
@@ -73,7 +71,7 @@ describe('useChatAutomation', () => {
     expect(mockChatInstance.regenerate).toHaveBeenCalled()
   })
 
-  it('does not run a prompt that arrived through sync, since the device that sent it runs the turn', async () => {
+  it('does not run a prompt that arrived after the chat opened, since the device that sent it runs the turn', async () => {
     const prompt: ThunderboltUIMessage = { id: 'msg-1', role: 'user', parts: [{ type: 'text', text: 'Hello' }] }
     const mockChatInstance = createMockChatInstance([], 'ready')
 
@@ -84,9 +82,8 @@ describe('useChatAutomation', () => {
       selectedModel: null,
       triggerData: null,
     })
-    act(() => {
-      applySyncedMessages('thread-1', [convertUIMessageToDbChatMessage(prompt, 'thread-1')])
-    })
+    // A merge of another device's saved rows adds the prompt to the open chat.
+    mockChatInstance.messages = [prompt]
 
     renderHook(() => useChatAutomation({ useChat: createMockUseChat(mockChatInstance) }), {
       wrapper: createQueryTestWrapper(),

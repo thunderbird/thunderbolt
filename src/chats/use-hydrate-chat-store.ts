@@ -34,7 +34,8 @@ import type { Agent } from '@/types/acp'
 import { useCallback, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useChatStore } from './chat-store'
-import { applySyncedMessages, endsWithEmptyReply, recordSavedMessages } from './synced-messages'
+import { endsWithEmptyReply } from './synced-messages'
+import { getOpeningPromptId } from './use-chat-automation'
 import { withChatThreadWrite } from './chat-thread-write'
 import { createChatInstance } from './chat-instance'
 import { resolveSessionAgent } from './resolve-session-agent'
@@ -200,7 +201,8 @@ export const useHydrateChatStore = ({
    */
   const mergeMessagesSyncedAfterOpen = async (syncCatchUp: Promise<void>) => {
     await syncCatchUp
-    applySyncedMessages(id, await getChatMessages(db, id))
+    const savedRows = await getChatMessages(db, id)
+    useChatStore.getState().sessions.get(id)?.chatInstance.applySyncedMessages?.(savedRows)
     useChatStore.getState().updateSession(id, { awaitingSyncedMessages: false })
   }
 
@@ -310,7 +312,6 @@ export const useHydrateChatStore = ({
 
     const initialUiMessages = initialMessages.map(convertDbChatMessageToUIMessage) as ThunderboltUIMessage[]
     const chatInstance = createChatInstance(id, initialUiMessages, saveMessages, httpClient, getProxyFetch)
-    recordSavedMessages(chatInstance, initialUiMessages)
 
     const hydratedTrailingEmptyTurn = endsWithEmptyReply(initialUiMessages)
 
@@ -324,6 +325,7 @@ export const useHydrateChatStore = ({
       miniAppApprovalQueue: [],
       retryCount: 0,
       retriesExhausted: hydratedTrailingEmptyTurn,
+      openingPromptId: getOpeningPromptId(initialUiMessages),
       // A saved thread always has messages, so none here means they are still downloading.
       awaitingSyncedMessages: syncCatchUp !== null && initialMessages.length === 0,
       stopping: false,

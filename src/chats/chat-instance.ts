@@ -62,7 +62,8 @@ import { hasAssistantContent, withoutPendingPiHeaders } from '@/lib/message-util
 import { trackEvent as defaultTrackEvent } from '@/lib/posthog'
 import { collectThreadSources } from '@/lib/source-utils'
 import type { FetchFn } from '@/lib/proxy-fetch'
-import type { Model, SaveMessagesFunction, ThunderboltUIMessage } from '@/types'
+import type { ChatMessage, Model, SaveMessagesFunction, ThunderboltUIMessage } from '@/types'
+import { convertDbChatMessageToUIMessage } from '@/lib/utils'
 import type { Agent, AgentAdapterContext } from '@/types/acp'
 import { Chat } from '@ai-sdk/react'
 import type { RequestPermissionRequest, RequestPermissionResponse } from '@agentclientprotocol/sdk'
@@ -71,6 +72,7 @@ import { v7 as uuidv7 } from 'uuid'
 import { z } from 'zod'
 import { deriveToolKey, findAllowOption, useChatStore } from './chat-store'
 import { withStoppedReplyMarkers } from './stopped-prompts'
+import { endsWithEmptyReply, mergeSyncedMessages, toSavedSnapshot } from './synced-messages'
 import { applyAcpSessionEvent, getAcpCompactions } from './acp-session-events'
 
 export const maxRetries = 3
@@ -824,6 +826,8 @@ export const createChatInstance = (
   let retryCount = 0
   let retryTimeout: ReturnType<typeof setTimeout> | null = null
   let lastError: Error | null = null
+  /** The saved messages as of the last merge, starting with the ones the chat opened with. */
+  let savedBase = toSavedSnapshot(messages)
   const getAttemptsMade = (): number => attemptsMadeFromCompletedRetries(retryCount)
   const routingState: AgentRoutingState = {
     regenerationRevision: 0,
@@ -1543,7 +1547,45 @@ export const createChatInstance = (
     }
   }
 
+  /**
+   * Work in flight on this device: a live request (including one unwinding after
+   * Stop), an auto-retry waiting to fire, or a compaction. A settled turn, stopped
+   * or failed, is not.
+   */
+  const hasWorkInFlight = () =>
+    instance.status === 'submitted' ||
+    instance.status === 'streaming' ||
+    retryTimeout !== null ||
+    useChatStore.getState().sessions.get(id)?.compactionStatus === 'compacting'
+
+  /**
+   * Bring the chat up to date with its saved rows: turns another device runs, or
+   * messages that finished downloading after the chat opened. Skipped while this
+   * device has work in flight, since it owns the messages until that settles.
+   */
+  const applySyncedMessages = (savedRows: ChatMessage[]): void => {
+    if (hasWorkInFlight()) {
+      return
+    }
+    const saved = savedRows.map(convertDbChatMessageToUIMessage) as ThunderboltUIMessage[]
+    const next = mergeSyncedMessages({ current: instance.messages, base: savedBase, saved })
+    savedBase = toSavedSnapshot(saved)
+    if (!next) {
+      return
+    }
+    // A new trailing message replaces the turn that the retry and error state describe.
+    if (next.at(-1) !== instance.messages.at(-1)) {
+      resetRetryStateForNewTurn()
+      instance.clearError()
+      if (endsWithEmptyReply(next)) {
+        useChatStore.getState().updateSession(id, { retriesExhausted: true })
+      }
+    }
+    instance.messages = next
+  }
+
   return Object.assign(instance, {
+    applySyncedMessages,
     compactContext,
     getAcpCompactions: () => getAcpCompactions(instance.messages),
     onAcpSessionEvent,

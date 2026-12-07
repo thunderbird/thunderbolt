@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { act, cleanup } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, type Mock } from 'bun:test'
 import { getOrCreateChatThread } from '@/dal/chat-threads'
 import { createModel } from '@/dal/models'
 import { saveMessagesWithContextUpdate, saveStreamingAssistantMessage } from '@/dal/chat-messages'
@@ -12,7 +12,7 @@ import { getDb } from '@/db/database'
 import { createMockChatInstance, getCurrentSession, hydrateStore, resetStore } from '@/test-utils/chat-store-mocks'
 import { renderWithReactivity } from '@/test-utils/powersync-reactivity-test'
 import { getClock } from '@/testing-library'
-import type { ThunderboltUIMessage } from '@/types'
+import type { ChatMessage, ThunderboltUIMessage } from '@/types'
 import { useLiveChatMessages } from './use-live-chat-messages'
 
 const threadId = 'thread-1'
@@ -41,7 +41,11 @@ const openChat = (messages: ThunderboltUIMessage[]) =>
     triggerData: null,
   })
 
-const heldReply = () => getCurrentSession()?.chatInstance.messages[1]?.parts
+/** The reply in the latest saved rows handed to the open session. */
+const heldReply = () => {
+  const apply = getCurrentSession()?.chatInstance.applySyncedMessages as Mock<(rows: ChatMessage[]) => void>
+  return apply.mock.calls.at(-1)?.[0].find((row) => row.id === 'b')?.parts
+}
 
 describe('useLiveChatMessages', () => {
   beforeAll(setupTestDatabase)

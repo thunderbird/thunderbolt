@@ -76,7 +76,6 @@ import type { ReadMessageCache } from '@/widgets/ask/message-asks'
 import { extractLastUserText, loadSkillTokenInstructions } from '@/skills/resolve-skill-system-messages'
 import { getPlatform } from '@/lib/platform'
 import type { AppHarness, CompactionCheckpoint, PiModelDescriptor, SeedTurn } from '@shared/agent-core'
-import { toCompactionStatus } from '@shared/agent-core/compaction'
 import { buildClientIdentityBlock } from '@shared/agent-core/client-identity'
 import { appHarnessEnvironmentPrompt } from '@shared/agent-core/environment-prompt'
 import { inferenceModelHeader } from '@shared/inference-usage'
@@ -843,7 +842,7 @@ const fetchViaHarness = async (
               if (event.status === 'failed') {
                 console.warn('Automatic context compaction failed', event.error)
               }
-              context.onCompactionStatus?.(toCompactionStatus(event))
+              context.onCompactionStatus?.(agentCore.toCompactionStatus(event))
             },
             transformMessage,
           })
@@ -1061,7 +1060,7 @@ export const createBuiltInAdapter = (agent: Agent, options: BuiltInAdapterOption
     return record.harness.compaction.compact({
       instructions,
       signal: init.signal ?? undefined,
-      onStatus: (event) => context.onCompactionStatus?.(toCompactionStatus(event)),
+      onStatus: (event) => context.onCompactionStatus?.(agentCore.toCompactionStatus(event)),
       overheadTokens: estimateHarnessOverhead(agentCore, record),
       transformMessage: (message) => supersedeHarnessAppContext(message, supersededCallIds),
     })

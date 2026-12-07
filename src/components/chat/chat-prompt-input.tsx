@@ -12,6 +12,7 @@ import { useCreateItem } from '@/components/create-item/context'
 import { estimateTokensForLength, estimateTokensForText } from '@/ai/tokenizers'
 import { useContextTracking as useContextTracking_default } from '@/hooks/use-context-tracking'
 import { useIsMobile as useIsMobile_default } from '@/hooks/use-mobile'
+import { useSidebar as useSidebar_default } from '@/components/ui/sidebar'
 import { isMobile as isPlatformMobile } from '@/lib/platform'
 import {
   filesAtPaths,
@@ -59,6 +60,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useEffectEvent,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -238,6 +240,8 @@ type ChatPromptInputProps = {
   useContextTracking?: typeof useContextTracking_default
   trackEvent?: typeof trackEvent_default
   useIsMobile?: typeof useIsMobile_default
+  /** Inject for tests of a focus request that arrives while the mobile drawer is open. */
+  useSidebar?: () => Pick<ReturnType<typeof useSidebar_default>, 'closeMobileSidebar'>
   useLibrarySkills?: typeof useLibrarySkills_default
   useEnabledSkills?: typeof useEnabledSkills_default
   /** Inject for tests that need to drive the unavailable-agent fallback. */
@@ -260,6 +264,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
       useContextTracking = useContextTracking_default,
       trackEvent = trackEvent_default,
       useIsMobile = useIsMobile_default,
+      useSidebar = useSidebar_default,
       useLibrarySkills = useLibrarySkills_default,
       useEnabledSkills = useEnabledSkills_default,
       isAgentAvailable = isAgentAvailable_default,
@@ -279,6 +284,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
     const openCreateSkill = (initialName: string) => openCreateItem({ kind: 'skill', initialName })
 
     const { isMobile } = useIsMobile()
+    const { closeMobileSidebar } = useSidebar()
 
     const {
       chatInstance,
@@ -587,23 +593,43 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
     // focus win over the drawer's own focus management — the same reason
     // `useAutofocusOnMount` defers — and programmatic focus raises the
     // keyboard in the native apps (the WKContentView swizzle in main.mm).
+    //
+    // The request closes the mobile drawer first and waits for its close
+    // animation: the open drawer makes this composer `inert`, so focus would
+    // otherwise be dropped. In-app entry points close it themselves (a no-op
+    // here); a request from outside the app, like the Android home-screen
+    // widget, can arrive with the drawer still open.
     const focusRequested = (location.state as { focusComposer?: boolean } | null)?.focusComposer === true
+    // An effect event, so the drawer's open state changing mid-close doesn't restart the effect.
+    const closeDrawerForFocus = useEffectEvent(() => closeMobileSidebar())
     useEffect(() => {
       if (!focusRequested) {
         return
       }
-      const frame = requestAnimationFrame(() => {
-        // Queried from the form rather than read off `textareaRef`: that ref
-        // is filled during render, and the mount render runs before the form
-        // ref itself is set.
-        const textarea = formRef.current?.querySelector('textarea') ?? null
-        textarea?.focus()
-        collapseTextSelectionToEnd(textarea)
-        // Consume the request so a back/forward navigation can't re-raise the
-        // keyboard over a chat the user came to read.
-        navigate(`${location.pathname}${location.search}`, { replace: true, state: {} })
-      })
-      return () => cancelAnimationFrame(frame)
+      let isCancelled = false
+      let frame = 0
+      const focusComposer = async () => {
+        await closeDrawerForFocus()
+        if (isCancelled) {
+          return
+        }
+        frame = requestAnimationFrame(() => {
+          // Queried from the form rather than read off `textareaRef`: that ref
+          // is filled during render, and the mount render runs before the form
+          // ref itself is set.
+          const textarea = formRef.current?.querySelector('textarea') ?? null
+          textarea?.focus()
+          collapseTextSelectionToEnd(textarea)
+          // Consume the request so a back/forward navigation can't re-raise the
+          // keyboard over a chat the user came to read.
+          navigate(`${location.pathname}${location.search}`, { replace: true, state: {} })
+        })
+      }
+      void focusComposer()
+      return () => {
+        isCancelled = true
+        cancelAnimationFrame(frame)
+      }
     }, [focusRequested, navigate, location.pathname, location.search])
 
     // The enabled skills a `/slug` can resolve to. The overflow estimate below

@@ -37,6 +37,7 @@ const {
   resolveSwipeAxis,
   shouldNotifyMobileSidebarClose,
   shouldOpenMobileSidebar,
+  shouldReturnFocusToTrigger,
   useMobileSidebarState,
 } = await import('./mobile-sidebar')
 
@@ -282,6 +283,48 @@ describe('MobileSidebar', () => {
 
     expect(onCloseCancel).toHaveBeenCalledTimes(1)
     expect(onCloseComplete).not.toHaveBeenCalled()
+  })
+
+  describe('focus after closing', () => {
+    const view = (open: boolean) => (
+      <MobileSidebar enabled open={open} onOpenChange={() => {}} sidebar={<button type="button">nav item</button>}>
+        <button type="button">trigger</button>
+        <textarea aria-label="composer" />
+      </MobileSidebar>
+    )
+
+    /** Opens the drawer from a focused trigger, then focuses the nav item inside it. */
+    const openFromTrigger = async () => {
+      const result = render(view(false))
+      screen.getByRole('button', { name: 'trigger' }).focus()
+      result.rerender(view(true))
+      await flushAnimations()
+      screen.getByRole('button', { name: 'nav item' }).focus()
+      return result
+    }
+
+    it('returns focus to the trigger when it is still inside the drawer', async () => {
+      const { rerender } = await openFromTrigger()
+
+      rerender(view(false))
+      await flushAnimations()
+      await flushAnimations()
+
+      expect(screen.getByRole('button', { name: 'trigger' })).toHaveFocus()
+    })
+
+    it('decides from where focus sits as the drawer finishes closing', async () => {
+      const { rerender } = await openFromTrigger()
+      expect(shouldReturnFocusToTrigger()).toBe(true)
+      ;(document.activeElement as HTMLElement).blur()
+      expect(shouldReturnFocusToTrigger()).toBe(true)
+
+      // A widget new-chat request focuses the composer once the close animation settles.
+      rerender(view(false))
+      await flushAnimations()
+      screen.getByRole('textbox', { name: 'composer' }).focus()
+      expect(shouldReturnFocusToTrigger()).toBe(false)
+    })
   })
 
   it('keeps the sidebar subtree mounted after closing', async () => {

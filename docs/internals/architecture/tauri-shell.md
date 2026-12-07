@@ -135,7 +135,11 @@ handler therefore treats it as untrusted. `isNewChatWidgetLink` in
 only, compared as a string because WebViews older than Chromium 130 parse custom-scheme URLs
 without a host. The OAuth and verify-link parsers require `https:`, so a `thunderbolt://` URL can
 never reach them. A match calls `useCreateNewChat`, the same path as the in-app New Chat button,
-which asks the composer to take focus. Its `chat_new_clicked` event carries `source: 'widget'`.
+which asks the composer to take focus. The composer closes the mobile drawer first, since a tap
+can arrive with it still open and the open drawer makes the composer `inert`. The drawer returns
+focus to its trigger only when focus is still inside it (`shouldReturnFocusToTrigger`), so it
+does not take focus back from the composer.
+Its `chat_new_clicked` event carries `source: 'widget'`.
 
 The plugin's `getCurrent()` keeps returning the last link it received and never clears it, so the
 listener records the last batch it handled in `sessionStorage` and skips a startup batch that

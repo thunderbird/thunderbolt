@@ -287,6 +287,19 @@ describe('GET /v1/preview — e2e', () => {
       expect(await res.json()).toEqual({ error: 'Preview fetch failed' })
     })
 
+    it('answers 502 without the unavailable code when the resolver fails', async () => {
+      handle = await createTestApp({
+        dnsLookup: async () => {
+          throw Object.assign(new Error('getaddrinfo EAI_AGAIN preview.test'), { code: 'EAI_AGAIN' })
+        },
+      })
+
+      const res = await postPreview(handle, 'https://preview.test/resolver-down')
+
+      expect(res.status).toBe(502)
+      expect(await res.json()).toEqual({ error: 'Preview fetch failed' })
+    })
+
     it('answers 502 without the unavailable code when DNS finds no address', async () => {
       handle = await createTestApp({ dnsLookup: async () => [] })
 
@@ -295,6 +308,19 @@ describe('GET /v1/preview — e2e', () => {
       expect(res.status).toBe(502)
       expect(await res.json()).toEqual({ error: 'Preview fetch failed' })
     })
+  })
+
+  it('answers 502 with the unavailable code for a domain that does not exist', async () => {
+    handle = await createTestApp({
+      dnsLookup: async () => {
+        throw Object.assign(new Error('getaddrinfo ENOTFOUND invented.test'), { code: 'ENOTFOUND' })
+      },
+    })
+
+    const res = await postPreview(handle, 'https://invented.test/page')
+
+    expect(res.status).toBe(502)
+    expect(await res.json()).toEqual({ error: 'Preview unavailable', code: 'PREVIEW_UNAVAILABLE' })
   })
 
   it('answers 502 with the unavailable code for a redirect loop', async () => {

@@ -333,10 +333,12 @@ Both requests count against the per-user `pro` rate limit, so the card avoids re
   no further request and never rewrites the synced message.
 - **Remembered failures.** A page or image the publisher could not supply is remembered for 12 hours, then
   tried again. Only the publisher's failures count (`PreviewUnavailableError` in `preview-unavailable.ts`): a
-  non-OK response the proxy relayed (it carries `X-Proxy-Final-Url`), a body that is too large, empty, or not
-  an image, a refused redirect, or `POST /v1/preview` answering 502 with `code: 'PREVIEW_UNAVAILABLE'`. Our
-  backend's own errors (a 429, an expired session, an outage), network errors and timeouts are not
-  remembered, so the next view asks again.
+  non-OK response the proxy relayed (it carries `X-Proxy-Final-Url`), a proxy error the target caused (it
+  carries `X-Proxy-Target-Error`: a domain that does not exist, a blocked address, a redirect loop), a body
+  that is too large, empty, or not an image, a refused redirect, or `POST /v1/preview` answering 502 with
+  `code: 'PREVIEW_UNAVAILABLE'`. Invented domains matter here: the model writes some of its links itself.
+  Our backend's own errors (a 429, an expired session, an outage), network errors and timeouts, a DNS
+  timeout among them, are not remembered, so the next view asks again.
 - **On screen only.** A card requests its thumbnail once it is on or near screen (`useOnScreen`), so a long
   chat opened on a new device loads only the images it shows.
 
@@ -683,11 +685,12 @@ With Use Cloud Proxy off on desktop and mobile, the card calls `POST /v1/preview
 does. `backend/src/api/preview.ts` validates the target with `validateSafeUrl`, fetches through
 `createSafeFetch` (DNS-checked, blocking SSRF against internal addresses), and extracts the metadata. It is
 a **POST**, not a GET, so target URLs never appear in access logs. When the publisher cannot supply the page
-(an error status, a blocked address, a redirect loop, a body over the size limit) it answers **502** with
+(an error status, a blocked address, a domain that does not exist, a redirect loop, a body over the size
+limit) it answers **502** with
 `{ error, code: 'PREVIEW_UNAVAILABLE' }` rather than an empty preview, so the message cache never saves a
 brief outage as the page's preview, and the app remembers the failure. A failure that may be ours or brief
 answers without the code, so the app asks again on the next view: **504** when our 10-second deadline
-passes, **502** for a DNS failure, a reset connection or anything unexpected.
+passes, **502** for a DNS timeout or failing resolver, a reset connection or anything unexpected.
 
 Never use bare `fetch` or `ky` from a widget (see the `HttpClient` rule in `CLAUDE.md`).
 

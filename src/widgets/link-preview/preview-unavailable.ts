@@ -3,12 +3,12 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { HttpError } from '@/lib/http'
-import { finalUrlHeader } from '@shared/proxy-protocol'
+import { finalUrlHeader, targetErrorHeader } from '@shared/proxy-protocol'
 import { previewUnavailableCode } from '@shared/link-preview-metadata'
 
 /**
- * The publisher's page or image could not be used: it answered with an error, refused a redirect,
- * or sent something too large or not an image. The preview cache remembers this for a while, so the
+ * The publisher's page or image could not be used: its domain does not exist, it answered with an
+ * error, refused a redirect, or sent something too large or not an image. The preview cache remembers this for a while, so the
  * card does not ask again on every reload.
  *
  * Anything else that fails (our backend's own errors such as a 429, a network error, a timeout) is a
@@ -26,9 +26,10 @@ export type PreviewFetch = (url: string, init?: RequestInit) => Promise<Response
 
 /**
  * Keep the preview loaders from blaming the publisher for our backend's own errors.
- * The universal proxy stamps `X-Proxy-Final-Url` on every response it relays, so a failed response
- * without it came from our backend (a rate limit, an expired session, an outage) and is thrown as a
- * plain error. Native HTTP talks to the publisher directly, so every response is the publisher's.
+ * The universal proxy stamps `X-Proxy-Final-Url` on every response it relays, and `X-Proxy-Target-Error`
+ * on a failure the target caused (a domain that does not exist, a blocked address, a redirect loop). A
+ * failed response with neither came from our backend (a rate limit, an expired session, an outage) and is
+ * thrown as a plain error. Native HTTP talks to the publisher directly, so every response is the publisher's.
  *
  * @param fetchImpl - The session's universal fetch.
  * @param viaProxy - Whether this session sends public URLs through the universal proxy.
@@ -37,7 +38,8 @@ export const publisherFetch =
   (fetchImpl: PreviewFetch, viaProxy: boolean): PreviewFetch =>
   async (url, init) => {
     const response = await fetchImpl(url, init)
-    if (viaProxy && !response.ok && !response.headers.has(finalUrlHeader)) {
+    const fromTarget = response.headers.has(finalUrlHeader) || response.headers.has(targetErrorHeader)
+    if (viaProxy && !response.ok && !fromTarget) {
       await response.body?.cancel()
       throw new Error(`Preview request failed with status ${response.status}`)
     }

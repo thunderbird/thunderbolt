@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from 'bun:test'
 import { HttpError } from '@/lib/http'
-import { finalUrlHeader } from '@shared/proxy-protocol'
+import { finalUrlHeader, targetErrorHeader } from '@shared/proxy-protocol'
 import { PreviewUnavailableError, publisherFetch, withPreviewEndpointErrors } from './preview-unavailable'
 
 const relayed = (status: number) =>
@@ -15,6 +15,19 @@ describe('publisherFetch', () => {
     const fetchImpl = publisherFetch(async () => relayed(404), true)
 
     expect((await fetchImpl('https://example.com/photo.jpg')).status).toBe(404)
+  })
+
+  it('passes a failure the target caused through, such as a domain that does not exist', async () => {
+    const fetchImpl = publisherFetch(
+      async () =>
+        new Response('Blocked: target could not be validated', {
+          status: 400,
+          headers: { [targetErrorHeader]: 'true' },
+        }),
+      true,
+    )
+
+    expect((await fetchImpl('https://invented.example/photo.jpg')).status).toBe(400)
   })
 
   it('throws a plain error for a proxy response our backend produced, such as a 429', async () => {

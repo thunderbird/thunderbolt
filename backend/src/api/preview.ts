@@ -10,6 +10,7 @@ import {
   BlockedUrlError,
   createSafeFetch,
   TooManyRedirectsError,
+  UnresolvableHostError,
   validateSafeUrl,
   type DnsLookup,
 } from '@/utils/url-validation'
@@ -41,12 +42,12 @@ const previewUnavailable = (set: { status?: number | string }): PreviewUnavailab
 }
 
 /**
- * Whether a thrown fetch error says something lasting about the URL: a blocked address or a redirect loop
- * answers the same way on the next try. Anything else (our own timeout, a DNS failure, a reset connection)
- * may be ours or brief, so the app retries it on the next view.
+ * Whether a thrown fetch error says something lasting about the URL: a blocked address, a domain that does
+ * not exist or a redirect loop answers the same way on the next try. Anything else (our own timeout, a DNS
+ * timeout, a reset connection) may be ours or brief, so the app retries it on the next view.
  */
 const isPublisherFailure = (error: unknown): boolean =>
-  error instanceof BlockedUrlError || error instanceof TooManyRedirectsError
+  error instanceof BlockedUrlError || error instanceof TooManyRedirectsError || error instanceof UnresolvableHostError
 
 /** Read up to `maxBytes` from a body stream, returning null if the cap is exceeded.
  *  Avoids buffering an entire response when Content-Length is missing or lying. */

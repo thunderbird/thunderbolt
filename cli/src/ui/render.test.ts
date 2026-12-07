@@ -394,6 +394,8 @@ describe('compaction rendering', () => {
     events.emitCompaction(compactionEvents.compacting, 'automatic')
     events.emitCompaction(compactionEvents.compacted, 'automatic')
     expect(stdout.join('')).toContain('earlier conversation was summarized')
+    // The turn carries on, so its status comes back until the model streams.
+    expect(stderr.at(-1)).toContain(workingStatusText)
   })
 
   test('plain renderer notes an automatic compaction that failed', () => {

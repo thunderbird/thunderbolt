@@ -331,8 +331,11 @@ export const createHarnessCompaction = (
       state.revision++
       completed = (await checkpoint())!
     } catch (error) {
+      // Only the cancellation itself leaves the conversation unchanged; a failure
+      // that raced the abort, such as a partial restore, is still a failure.
       if (started) {
-        request.onStatus?.(signal.aborted ? { status: 'cancelled' } : { status: 'failed', error: toError(error) })
+        const cancelled = signal.aborted && error === signal.reason
+        request.onStatus?.(cancelled ? { status: 'cancelled' } : { status: 'failed', error: toError(error) })
       }
       throw error
     } finally {

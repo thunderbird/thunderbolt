@@ -72,6 +72,17 @@ const config: CommandSyntaxServeConfig = {
 
 /** Wire a client and the built-in agent together over an in-memory ndjson pipe
  *  pair, returning the client connection plus the buffers the client records. */
+/** Resolve with the first update of `kind` the client has received, yielding to the event loop until it arrives. */
+const waitForUpdate = async (
+  updates: SessionNotification[],
+  kind: SessionNotification['update']['sessionUpdate'],
+): Promise<SessionNotification> => {
+  const found = updates.find((update) => update.update.sessionUpdate === kind)
+  if (found) return found
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  return waitForUpdate(updates, kind)
+}
+
 const connectPair = (
   buildServeHarness: BuildServeHarness,
   store: SessionStore = fakeStore(),
@@ -216,9 +227,16 @@ describe('createHarnessAgent (ACP server)', () => {
     await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
     const response = await client.resumeSession({ sessionId: threadId, cwd: '/', mcpServers: [] })
 
-    // Resume returns an empty response and replays nothing to the client.
+    // Resume returns an empty response and replays nothing to the client: the
+    // only update is the command list, sent once the client knows the session.
     expect(response).toEqual({})
-    expect(updates).toHaveLength(0)
+    await waitForUpdate(updates, 'available_commands_update')
+    expect(updates).toEqual([
+      {
+        sessionId: threadId,
+        update: { sessionUpdate: 'available_commands_update', availableCommands: serveCommands },
+      },
+    ])
     // It routed through the store by client-supplied id + server-owned cwd...
     expect(store.resumed).toEqual([{ id: threadId, cwd: await realpath(config.cwd) }])
     // ...and handed that exact session to the harness builder.
@@ -863,17 +881,19 @@ describe('createHarnessAgent (ACP server)', () => {
     const { client, updates } = connectPair(async () => fakeHarness())
     await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
     const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
-    // The agent defers the update past its session/new response; let that timer
-    // fire, then a round trip flushes the update through the pipe.
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    await client.prompt({ sessionId, prompt: [{ type: 'text', text: 'hello' }] })
 
-    const advertised = updates.find((update) => update.update.sessionUpdate === 'available_commands_update')
+    const advertised = await waitForUpdate(updates, 'available_commands_update')
     expect(advertised).toEqual({
       sessionId,
       update: { sessionUpdate: 'available_commands_update', availableCommands: serveCommands },
     })
-    expect(serveCommands).toEqual([expect.objectContaining({ name: 'compact', input: expect.any(Object) })])
+    expect(serveCommands).toEqual([
+      {
+        name: 'compact',
+        description: 'Summarize earlier conversation to free up context',
+        input: { hint: 'Optional instructions for the summary' },
+      },
+    ])
   })
 
   test('a /compact prompt compacts with its instructions and reports the result instead of prompting the model', async () => {

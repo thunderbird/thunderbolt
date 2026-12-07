@@ -58,7 +58,7 @@ import { createHarnessRuntime } from '../agent/harness.ts'
 import type { CommandSyntaxServeConfig, HarnessConfig } from '../agent/types.ts'
 import { isExistingPathInWorkspace } from '../agent/workspace-jail.ts'
 import type { HarnessRuntime, PreparedPiBinding, ProviderRuntime } from '../provider-runtime/types.ts'
-import { parseSlashCommand } from '../provider-runtime/commands.ts'
+import { parseSlashCommand, slashCommands } from '../provider-runtime/commands.ts'
 import { prepareProviderBinding } from '../provider-runtime/provider-stage.ts'
 import {
   createCompactionToAcpTranslator,
@@ -156,13 +156,9 @@ const permissionOptions: PermissionOption[] = [
  * `/compact` prompt only to agents that list `compact`, and the input hint lets
  * it pass instructions after the command.
  */
-export const serveCommands: AvailableCommand[] = [
-  {
-    name: 'compact',
-    description: 'Summarize earlier conversation to free up context',
-    input: { hint: 'Optional instructions for the summary' },
-  },
-]
+export const serveCommands: AvailableCommand[] = slashCommands.flatMap(({ name, description, serveInputHint }) =>
+  serveInputHint === undefined ? [] : [{ name, description, input: { hint: serveInputHint } }],
+)
 
 /** Flatten an ACP prompt's content blocks into the plain text the harness takes.
  *  Only text blocks are kept — image/audio/resource blocks are not advertised in
@@ -559,8 +555,8 @@ export const createHarnessAgent = (
     }
     const { harness } = requireSession(params.sessionId)
     const text = promptText(params.prompt)
-    const command = parseSlashCommand(text)
-    if (command?.command.mode === 'compact') return compactCommand(params.sessionId, harness, command.args)
+    const parsed = parseSlashCommand(text)
+    if (parsed?.command.mode === 'compact') return compactCommand(params.sessionId, harness, parsed.args)
     const result = await harness.prompt(text)
     await reportUsage(params.sessionId, harness)
     // A failed turn resolves (it doesn't throw) with `stopReason: 'error'`, which

@@ -283,6 +283,8 @@ export const attachRenderer = (
     clearStatus()
     const notice = trigger === 'automatic' ? automaticCompactionOutcomeNotice(compaction.status) : undefined
     if (notice) streams.stdout.write(`\n${notice}\n`)
+    // An automatic compaction runs inside a turn, which carries on afterwards.
+    if (trigger === 'automatic') showStatus(workingStatusText)
   })
 
   runtime.subscribe((event) => {

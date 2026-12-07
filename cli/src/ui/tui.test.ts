@@ -666,6 +666,61 @@ describe('runTuiRepl', () => {
     await running
   })
 
+  test('text queued during a provider command such as /logout is sent once the command ends', async () => {
+    const terminal = new MemoryTerminal()
+    const logoutStarted = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const applied: string[] = []
+    const forwarded = Promise.withResolvers<string>()
+    const steered: string[] = []
+    const running = runTuiRepl(
+      {
+        ...providerRuntime(),
+        manage: async (command) => {
+          if (command.type === 'logout') {
+            logoutStarted.resolve()
+            await release.promise
+          }
+          return providerSnapshot()
+        },
+      },
+      {
+        connect: async () => ({
+          harness: tuiHarness({
+            steer: async (text) => {
+              steered.push(text)
+            },
+          }).harness,
+          model: 'managed-default',
+        }),
+        initialPermissionMode: 'yolo',
+        fullscreen: false,
+        thinking: 'medium',
+        terminal,
+        applyOutcome: async (outcome) => {
+          applied.push(outcome.kind)
+          if (outcome.kind === 'forward') forwarded.resolve(outcome.text)
+          return null
+        },
+      },
+    )
+    await settleTuiSetup()
+
+    terminal.send('/logout')
+    terminal.send('\r')
+    await logoutStarted.promise
+    terminal.send('next task')
+    terminal.send('\r')
+    await terminal.waitForOutput('Queued (1)')
+    release.resolve()
+
+    expect(await forwarded.promise).toBe('next task')
+    expect(applied).toEqual(['deactivate', 'forward'])
+    expect(steered).toEqual([])
+    terminal.send('\x04')
+    await running
+  })
+
   test.each(['high', 'none', undefined] as const)(
     'shows effective effort on connection and after switching to %s',
     async (nextEffort) => {

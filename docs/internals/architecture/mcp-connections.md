@@ -329,7 +329,8 @@ them ([src/ai/load-tools-tool.ts](../../../src/ai/load-tools-tool.ts)). No state
 set is derived from the chat history, as every finished `load_tools` call plus every finished call to
 a connection tool. The second rule keeps tools working in chats that used them before `load_tools`
 existed. Both engines apply it: the AI SDK path in `prepareStep` (`selectStepActiveToolNames`, with the
-final step's empty set decided by `buildStepOverrides`), and Pi through `setTools` per send plus a
+final step's empty set decided by `buildStepOverrides`; an empty-response retry starts with no steps, so
+it carries over the tools earlier attempts loaded), and Pi through `setTools` per send plus a
 `tool_result` listener that activates tools mid-turn (`src/acp/built-in-adapter.ts`).
 
 Memory-provider tools are the exception. The memory instructions tell the model they are available, so

@@ -130,25 +130,39 @@ export const selectActiveToolNames = (
   return allToolNames.filter((name) => !connectionToolNames.has(name) || loadedSet.has(name))
 }
 
+type FinishedStep = { readonly toolResults: readonly { readonly toolName: string; readonly input: unknown }[] }
+
+/**
+ * Connection tools loaded by the successful `load_tools` calls in AI SDK steps.
+ *
+ * @param steps - finished steps of one `streamText` run
+ * @param connectionToolNames - every registered connection tool name
+ */
+export const loadedToolNamesFromSteps = (
+  steps: readonly FinishedStep[],
+  connectionToolNames: ReadonlySet<string>,
+): string[] =>
+  loadedToolNamesFromCalls(
+    steps.flatMap((step) => step.toolResults),
+    connectionToolNames,
+  )
+
 /**
  * Active tool names for one AI SDK step: every non-connection tool plus the
- * connection tools loaded in history or by an earlier step of this turn.
+ * connection tools loaded before this run or by an earlier step of it.
  *
  * @param allToolNames - every registered tool name
  * @param connectionToolNames - every registered connection tool name
- * @param historyLoaded - connection tools loaded before this turn
- * @param steps - the turn's finished steps
+ * @param loadedBefore - connection tools loaded before this `streamText` run
+ * @param steps - the run's finished steps
  */
 export const selectStepActiveToolNames = (
   allToolNames: readonly string[],
   connectionToolNames: ReadonlySet<string>,
-  historyLoaded: readonly string[],
-  steps: readonly { readonly toolResults: readonly { readonly toolName: string; readonly input: unknown }[] }[],
+  loadedBefore: readonly string[],
+  steps: readonly FinishedStep[],
 ): string[] =>
   selectActiveToolNames(allToolNames, connectionToolNames, [
-    ...historyLoaded,
-    ...loadedToolNamesFromCalls(
-      steps.flatMap((step) => step.toolResults),
-      connectionToolNames,
-    ),
+    ...loadedBefore,
+    ...loadedToolNamesFromSteps(steps, connectionToolNames),
   ])

@@ -105,6 +105,7 @@ import { isProviderSafeToolName, sanitizeToolPrefix } from '@shared/mcp-tool-nam
 import {
   createLoadToolsTool,
   loadedToolNamesFromHistory,
+  loadedToolNamesFromSteps,
   loadToolsToolName,
   selectStepActiveToolNames,
 } from './load-tools-tool'
@@ -1114,9 +1115,10 @@ export const aiFetchStreamingResponse = async ({
     }
 
     /**
-     * Run a single streamText attempt and return the result along with metadata
+     * Run a single streamText attempt and return the result along with metadata.
+     * `loadedTools` are the connection tools loaded before this attempt started.
      */
-    const runStreamText = (input: BuiltInModelInput) => {
+    const runStreamText = (input: BuiltInModelInput, loadedTools: readonly string[]) => {
       return streamText({
         // SDK-internal retries are invisible to the shared per-turn request budget.
         // Keep retries in the app layers where every request is counted.
@@ -1144,7 +1146,7 @@ export const aiFetchStreamingResponse = async ({
           }
           return buildStepOverrides({
             steps,
-            activeTools: selectStepActiveToolNames(toolNames, connectionToolNames, historyLoadedTools, steps),
+            activeTools: selectStepActiveToolNames(toolNames, connectionToolNames, loadedTools, steps),
             messages: stepMessages,
             currentSystemPrompt: input.system,
             profile,
@@ -1275,6 +1277,8 @@ export const aiFetchStreamingResponse = async ({
         // Track tool calls across ALL attempts — a retry may produce no tool calls
         // but the data from attempt 1's tools is still there to synthesize
         let anyAttemptHadToolCalls = false
+        // A retry starts with no steps, so tools loaded by earlier attempts carry over here.
+        let loadedTools = historyLoadedTools
 
         while (attemptNumber <= maxAttempts) {
           if (attemptNumber > 1 && !requestBudget.tryConsumeRequest()) {
@@ -1284,7 +1288,7 @@ export const aiFetchStreamingResponse = async ({
             throw createTurnBudgetExhaustedError()
           }
 
-          const result = runStreamText(currentInput)
+          const result = runStreamText(currentInput, loadedTools)
           const messageMetadata = createMessageMetadata(
             modelId,
             sourceCollector,
@@ -1335,6 +1339,7 @@ export const aiFetchStreamingResponse = async ({
                 ],
               }
 
+              loadedTools = [...loadedTools, ...loadedToolNamesFromSteps(await result.steps, connectionToolNames)]
               isRetry = true
               attemptNumber++
               continue

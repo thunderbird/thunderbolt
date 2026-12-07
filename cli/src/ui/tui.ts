@@ -62,6 +62,8 @@ import type {
 } from '../provider-runtime/types.ts'
 import { settleBestEffort } from '../lib/abort.ts'
 import {
+  automaticCompactionNotice,
+  formatCompactionResult,
   formatToolEnd,
   formatToolStart,
   formatTurnError,
@@ -69,7 +71,6 @@ import {
   sanitizeTerminalText,
   type StatusPhase,
   statusLadderMessage,
-  workingStatusText,
 } from './render.ts'
 import { bindAbort, createTuiProviderManagerIO, selectListTheme } from './provider-manager.ts'
 import {
@@ -171,7 +172,7 @@ const renderAssistantInto = (container: Container, message: AssistantMessage): v
  * @returns cleanup that unsubscribes and stops any live status Loader
  */
 export const subscribeTuiRenderer = (
-  harness: Pick<HarnessRuntime, 'currentProviderId' | 'subscribe'>,
+  harness: Pick<HarnessRuntime, 'currentProviderId' | 'subscribe' | 'onCompactionStatus'>,
   getAccountStatus: () => ProviderStatus,
   tui: TUI,
   scrollback: Container,
@@ -193,7 +194,7 @@ export const subscribeTuiRenderer = (
       updateStatus()
     } else {
       statusStartedAt = Date.now()
-      status = new Loader(tui, boltYellow, (text) => text, workingStatusText, {
+      status = new Loader(tui, boltYellow, (text) => text, statusLadderMessage(statusStartedAt, statusStartedAt, phase), {
         frames: sparkFrames(),
         intervalMs: 600,
       })
@@ -212,6 +213,20 @@ export const subscribeTuiRenderer = (
     statusContainer.clear()
     tui.requestRender()
   }
+
+  const unsubscribeCompaction = harness.onCompactionStatus((compaction, trigger) => {
+    if (compaction === 'compacting') {
+      showStatus('compacting')
+      return
+    }
+    // An automatic compaction runs inside a turn, which carries on afterwards.
+    if (turnActive) showStatus('working')
+    else clearStatus()
+    if (compaction === 'compacted' && trigger === 'automatic') {
+      scrollback.addChild(new Text(`\n${automaticCompactionNotice}`))
+      tui.requestRender()
+    }
+  })
 
   const unsubscribe = harness.subscribe((event) => {
     switch (event.type) {
@@ -281,6 +296,7 @@ export const subscribeTuiRenderer = (
   })
   return () => {
     unsubscribe()
+    unsubscribeCompaction()
     clearStatus()
   }
 }
@@ -702,11 +718,22 @@ export const runTuiRepl = async (
     })
     const router = createCommandRouter(
       (mode) => runProviderManager(managerIO, runtime, mode, activeController?.signal, connected.harness.currentProviderId),
-      async () => {
-        permissionMode = await choosePermissionMode(managerIO, permissionMode)
-        footer.setPermissionMode(permissionMode)
-        tui.requestRender()
-        return { kind: 'handled' }
+      {
+        permissions: async () => {
+          permissionMode = await choosePermissionMode(managerIO, permissionMode)
+          footer.setPermissionMode(permissionMode)
+          tui.requestRender()
+          return { kind: 'handled' }
+        },
+        compact: async (instructions) => {
+          const checkpoint = await connected.harness.compact(instructions)
+          const line = checkpoint
+            ? formatCompactionResult(checkpoint)
+            : dim(`${symbols.interrupted} Compaction cancelled — conversation unchanged`)
+          scrollback.addChild(new Text(`\n${line}`))
+          tui.requestRender()
+          return { kind: 'handled' }
+        },
       },
     )
     const selectedModel = modelPresentation(runtime, currentModel)

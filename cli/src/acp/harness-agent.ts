@@ -28,6 +28,7 @@ import { PROTOCOL_VERSION, RequestError } from '@agentclientprotocol/sdk'
 import type {
   Agent,
   AgentSideConnection,
+  AvailableCommand,
   SessionConfigOption,
   SetSessionConfigOptionRequest,
   SetSessionConfigOptionResponse,
@@ -56,7 +57,9 @@ import { createHarnessRuntime } from '../agent/harness.ts'
 import type { CommandSyntaxServeConfig, HarnessConfig } from '../agent/types.ts'
 import { isExistingPathInWorkspace } from '../agent/workspace-jail.ts'
 import type { HarnessRuntime, PreparedPiBinding, ProviderRuntime } from '../provider-runtime/types.ts'
+import { parseCompactCommand } from '../provider-runtime/commands.ts'
 import { prepareProviderBinding } from '../provider-runtime/provider-stage.ts'
+import { compactionResultText } from '../ui/render.ts'
 import { createHarnessToAcpTranslator, toAcpStopReason, toToolKind } from './harness-to-acp.ts'
 import type { SessionStore } from './session-store.ts'
 
@@ -66,7 +69,7 @@ import type { SessionStore } from './session-store.ts'
  */
 export type ServeHarness = Pick<
   HarnessRuntime,
-  'subscribe' | 'registerToolCallGate' | 'prompt' | 'abort' | 'dispose' | 'reasoning'
+  'subscribe' | 'registerToolCallGate' | 'prompt' | 'compact' | 'abort' | 'dispose' | 'reasoning'
 >
 
 /** Builds a {@link ServeHarness} for one disk-backed Pi session. */
@@ -133,6 +136,19 @@ const permissionOptions: PermissionOption[] = [
   { optionId: 'allow-once', name: 'Allow', kind: 'allow_once' },
   { optionId: 'allow-always', name: 'Always allow', kind: 'allow_always' },
   { optionId: 'reject-once', name: 'Reject', kind: 'reject_once' },
+]
+
+/**
+ * Slash commands advertised to the client. The Thunderbolt app sends a
+ * `/compact` prompt only to agents that list `compact`, and the input hint lets
+ * it pass instructions after the command.
+ */
+export const serveCommands: AvailableCommand[] = [
+  {
+    name: 'compact',
+    description: 'Summarize earlier conversation to free up context',
+    input: { hint: 'Optional instructions for the summary' },
+  },
 ]
 
 /** Flatten an ACP prompt's content blocks into the plain text the harness takes.
@@ -352,6 +368,16 @@ export const createHarnessAgent = (
       return rejectWiring(candidate, RequestError.internalError(undefined, `connection closed during ${phase}`))
     }
     sessions.set(sessionId, candidate)
+    // Deferred so the client sees the session/new or session/resume response,
+    // and knows the id, before an update addressed to it.
+    setTimeout(() => {
+      void conn
+        .sessionUpdate({
+          sessionId,
+          update: { sessionUpdate: 'available_commands_update', availableCommands: serveCommands },
+        })
+        .catch(() => {})
+    }, 0)
     return candidate
   }
 
@@ -443,7 +469,21 @@ export const createHarnessAgent = (
       throw RequestError.invalidParams(undefined, `session '${params.sessionId}' is changing`)
     }
     const { harness } = requireSession(params.sessionId)
-    const result = await harness.prompt(promptText(params.prompt))
+    const text = promptText(params.prompt)
+    const compact = parseCompactCommand(text)
+    if (compact) {
+      const checkpoint = await harness.compact(compact.instructions)
+      if (!checkpoint) return { stopReason: 'cancelled' }
+      await conn.sessionUpdate({
+        sessionId: params.sessionId,
+        update: {
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: compactionResultText(checkpoint) },
+        },
+      })
+      return { stopReason: 'end_turn' }
+    }
+    const result = await harness.prompt(text)
     // A failed turn resolves (it doesn't throw) with `stopReason: 'error'`, which
     // has no ACP equivalent — surface it loudly as a JSON-RPC error instead.
     if (result.stopReason === 'error') throw new Error(result.errorMessage ?? 'the model request failed')

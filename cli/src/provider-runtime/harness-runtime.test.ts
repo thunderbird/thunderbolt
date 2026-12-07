@@ -4,7 +4,7 @@
 
 import { afterEach, describe, expect, test } from 'bun:test'
 import type { AgentHarness } from '@earendil-works/pi-agent-core'
-import type { AssistantMessage, MutableModels } from '@earendil-works/pi-ai'
+import type { AssistantMessage, Context, MutableModels } from '@earendil-works/pi-ai'
 import {
   fauxAssistantMessage,
   fauxProvider,
@@ -47,6 +47,7 @@ const createTestBinding = (
   modelId: string,
   options: {
     readonly reasoning?: boolean
+    readonly contextWindow?: number
     readonly responses?: FauxResponseStep[]
     readonly events?: string[]
     readonly onAttach?: (harness: AgentHarness) => (() => void) | undefined
@@ -58,7 +59,7 @@ const createTestBinding = (
   const faux = fauxProvider({
     api: `${providerId}-faux`,
     provider: providerId,
-    models: [{ id: modelId, reasoning: options.reasoning }],
+    models: [{ id: modelId, reasoning: options.reasoning, contextWindow: options.contextWindow }],
   })
   if (options.responses) faux.setResponses(options.responses)
 
@@ -688,5 +689,149 @@ describe('HarnessRuntime', () => {
     await expect(runtime.deactivate(async () => {}, { onPersistFailure: 'restore-binding' })).rejects.toThrow(
       'disposed',
     )
+  })
+})
+
+describe('HarnessRuntime compaction', () => {
+  const isSummaryRequest = (context: Context): boolean =>
+    context.systemPrompt?.includes('context summarization assistant') ?? false
+
+  /** Answer summary requests with a fixed summary and every other request with `reply`. */
+  const conversation = (reply: string, summaryRequests: Context[] = []): FauxResponseStep[] =>
+    Array.from({ length: 12 }, () => (context: Context) => {
+      if (!isSummaryRequest(context)) return fauxAssistantMessage(reply)
+      summaryRequests.push(context)
+      return fauxAssistantMessage('Summary of earlier work.')
+    })
+
+  const statusLog = (runtime: HarnessRuntime): string[] => {
+    const statuses: string[] = []
+    runtime.onCompactionStatus((status, trigger) => statuses.push(`${trigger}:${status}`))
+    return statuses
+  }
+
+  test('/compact summarizes earlier turns with the given instructions and the session keeps working', async () => {
+    const summaryRequests: Context[] = []
+    const active = createTestBinding('compact', 'model', { responses: conversation('done', summaryRequests) })
+    const runtime = await createRuntime(active.binding)
+    const statuses = statusLog(runtime)
+    await runtime.prompt('first task')
+    await runtime.prompt('second task')
+
+    const checkpoint = await runtime.compact('keep the API decisions')
+
+    expect(checkpoint?.summary).toContain('Summary of earlier work.')
+    expect(checkpoint?.tokensBefore).toBeGreaterThan(0)
+    expect(statuses).toEqual(['manual:compacting', 'manual:compacted'])
+    expect(JSON.stringify(summaryRequests[0]?.messages)).toContain('keep the API decisions')
+    expect((await runtime.prompt('third task')).stopReason).toBe('stop')
+  })
+
+  test('compacts automatically before a request that would fill the model window', async () => {
+    const summaryRequests: Context[] = []
+    const active = createTestBinding('auto', 'model', {
+      contextWindow: 8_000,
+      responses: conversation('y'.repeat(6_000), summaryRequests),
+    })
+    const runtime = await createRuntime(active.binding)
+    const statuses = statusLog(runtime)
+
+    for (const task of ['one', 'two', 'three', 'four']) {
+      expect((await runtime.prompt(task)).stopReason).toBe('stop')
+    }
+
+    expect(summaryRequests.length).toBeGreaterThan(0)
+    expect(statuses).toContain('automatic:compacted')
+    expect(statuses).not.toContain('manual:compacting')
+  })
+
+  test('does not compact a short conversation automatically', async () => {
+    const summaryRequests: Context[] = []
+    const active = createTestBinding('short', 'model', { responses: conversation('done', summaryRequests) })
+    const runtime = await createRuntime(active.binding)
+    const statuses = statusLog(runtime)
+
+    await runtime.prompt('one')
+    await runtime.prompt('two')
+
+    expect(summaryRequests).toEqual([])
+    expect(statuses).toEqual([])
+  })
+
+  test('abort cancels a running /compact and leaves the conversation as it was', async () => {
+    const summaryStarted = Promise.withResolvers<void>()
+    const active = createTestBinding('cancel', 'model', {
+      responses: [
+        fauxAssistantMessage('done'),
+        (_context, options) => {
+          summaryStarted.resolve()
+          return new Promise((resolve) => {
+            options?.signal?.addEventListener('abort', () =>
+              resolve(fauxAssistantMessage('', { stopReason: 'aborted' })),
+            )
+          })
+        },
+        fauxAssistantMessage('still here'),
+      ],
+    })
+    const runtime = await createRuntime(active.binding)
+    const statuses = statusLog(runtime)
+    await runtime.prompt('first task')
+
+    const compaction = runtime.compact()
+    await summaryStarted.promise
+    await runtime.abort()
+
+    expect(await compaction).toBeNull()
+    expect(statuses).toEqual(['manual:compacting', 'manual:idle'])
+    expect((await runtime.prompt('next task')).stopReason).toBe('stop')
+  })
+
+  test('abort during an automatic compaction stops the turn as aborted', async () => {
+    const summaryStarted = Promise.withResolvers<void>()
+    const replies: FauxResponseStep[] = Array.from({ length: 6 }, () => (context: Context, options) => {
+      if (!isSummaryRequest(context)) return fauxAssistantMessage('y'.repeat(6_000))
+      summaryStarted.resolve()
+      return new Promise((resolve) => {
+        options?.signal?.addEventListener('abort', () => resolve(fauxAssistantMessage('', { stopReason: 'aborted' })))
+      })
+    })
+    const active = createTestBinding('auto-cancel', 'model', { contextWindow: 8_000, responses: replies })
+    const runtime = await createRuntime(active.binding)
+    const statuses = statusLog(runtime)
+    await runtime.prompt('one')
+    await runtime.prompt('two')
+
+    const turn = runtime.prompt('three')
+    await summaryStarted.promise
+    await runtime.abort()
+
+    expect((await turn).stopReason).toBe('aborted')
+    expect(statuses).toEqual(['automatic:compacting', 'automatic:idle'])
+  })
+
+  test('/compact shares the prompt lane, so it cannot run during a turn', async () => {
+    const release = Promise.withResolvers<void>()
+    const active = createTestBinding('busy', 'model', {
+      responses: [
+        async () => {
+          await release.promise
+          return fauxAssistantMessage('done')
+        },
+      ],
+    })
+    const runtime = await createRuntime(active.binding)
+
+    const turn = runtime.prompt('long task')
+    await expect(runtime.compact()).rejects.toThrow('A harness prompt is active.')
+    release.resolve()
+    await turn
+  })
+
+  test('/compact on an empty conversation reports that there is nothing to compact', async () => {
+    const active = createTestBinding('empty', 'model')
+    const runtime = await createRuntime(active.binding)
+
+    await expect(runtime.compact()).rejects.toThrow('Nothing to compact')
   })
 })

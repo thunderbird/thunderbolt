@@ -159,13 +159,27 @@ thunderbolt
 
 The TUI and plain REPL share these commands:
 
-| Command        | Purpose                                                   |
-| -------------- | --------------------------------------------------------- |
-| `/providers`   | Manage the account connection and local BYOK profiles.    |
-| `/models`      | Select a model for the active provider.                   |
-| `/login`       | Bind this CLI to a Thunderbolt account through web login. |
-| `/logout`      | Revoke and clear the stored Thunderbolt web session.      |
-| `/permissions` | Choose any tool permission mode.                          |
+| Command                   | Purpose                                                   |
+| ------------------------- | --------------------------------------------------------- |
+| `/providers`              | Manage the account connection and local BYOK profiles.    |
+| `/models`                 | Select a model for the active provider.                   |
+| `/login`                  | Bind this CLI to a Thunderbolt account through web login. |
+| `/logout`                 | Revoke and clear the stored Thunderbolt web session.      |
+| `/permissions`            | Choose any tool permission mode.                          |
+| `/compact [instructions]` | Summarize earlier conversation to free up context.        |
+
+### Context compaction
+
+Long sessions are compacted automatically. Before each model request, including
+each tool step of a long turn, the CLI checks the context against the model's
+window; at about 80% it summarizes the earlier conversation and keeps the recent
+messages verbatim. `/compact` does the same on demand, and any text after it
+tells the summary what to focus on (`/compact keep the API decisions`). Esc
+cancels a compaction in progress and leaves the conversation unchanged.
+
+`acp serve` advertises the same `compact` command to its client and compacts
+automatically too, so long sessions from the Thunderbolt app keep working. The
+implementation is shared with the app (`shared/agent-core/compaction.ts`).
 
 While a TUI turn is running, Enter queues another message. Press ↑ to select a
 queued message, then Enter to send it immediately, Backspace/Delete to remove

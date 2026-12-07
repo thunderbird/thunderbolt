@@ -5,6 +5,7 @@
 import type { AgentHarnessEvent } from '@earendil-works/pi-agent-core'
 import type { AssistantMessage, AssistantMessageEvent } from '@earendil-works/pi-ai'
 import type { Terminal } from '@earendil-works/pi-tui'
+import type { CompactionStatusListener } from '../provider-runtime/types.ts'
 
 export class MemoryTerminal implements Terminal {
   readonly writes: string[] = []
@@ -80,6 +81,7 @@ export const assistantUpdate = (
 /** Captures renderer subscription events. */
 export const rendererEvents = (providerId = 'thunderbolt') => {
   let listener: ((event: AgentHarnessEvent) => void) | undefined
+  let compactionListener: CompactionStatusListener | undefined
   return {
     runtime: {
       currentProviderId: () => providerId,
@@ -89,7 +91,14 @@ export const rendererEvents = (providerId = 'thunderbolt') => {
           listener = undefined
         }
       },
+      onCompactionStatus: (next: CompactionStatusListener) => {
+        compactionListener = next
+        return () => {
+          compactionListener = undefined
+        }
+      },
     },
     emit: (event: AgentHarnessEvent) => listener?.(event),
+    emitCompaction: (...args: Parameters<CompactionStatusListener>) => compactionListener?.(...args),
   }
 }

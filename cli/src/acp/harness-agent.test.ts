@@ -24,7 +24,7 @@ import type {
   ToolCallResult,
 } from '@earendil-works/pi-agent-core'
 import { buildWireSkillsMeta, skillsCapabilityMeta, type SkillDefinition } from '../../../shared/agent-core/skills.ts'
-import { createHarnessAgent, resolveTrustedWorkspace } from './harness-agent.ts'
+import { createHarnessAgent, resolveTrustedWorkspace, serveCommands } from './harness-agent.ts'
 import type { BuildServeHarness } from './harness-agent.ts'
 import { createSessionStore } from './session-store.ts'
 import type { SessionStore } from './session-store.ts'
@@ -844,6 +844,78 @@ describe('createHarnessAgent (ACP server)', () => {
     await client.cancel({ sessionId })
     const response = await pending
     expect(response.stopReason).toBe('cancelled')
+  })
+
+  test('advertises the compact command once a session exists', async () => {
+    const { client, updates } = connectPair(async () => fakeHarness())
+    await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+    const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
+    // The agent defers the update past its session/new response; let that timer
+    // fire, then a round trip flushes the update through the pipe.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await client.prompt({ sessionId, prompt: [{ type: 'text', text: 'hello' }] })
+
+    const advertised = updates.find((update) => update.update.sessionUpdate === 'available_commands_update')
+    expect(advertised).toEqual({
+      sessionId,
+      update: { sessionUpdate: 'available_commands_update', availableCommands: serveCommands },
+    })
+    expect(serveCommands).toEqual([expect.objectContaining({ name: 'compact', input: expect.any(Object) })])
+  })
+
+  test('a /compact prompt compacts with its instructions and reports the result instead of prompting the model', async () => {
+    const compactCalls: (string | undefined)[] = []
+    const promptTexts: string[] = []
+    const builder: BuildServeHarness = async () =>
+      fakeHarness({
+        prompt: async (text) => {
+          promptTexts.push(text)
+          return assistantMessage()
+        },
+        compact: async (instructions) => {
+          compactCalls.push(instructions)
+          return { version: 1, summary: 'summary', tokensBefore: 120_000, contextTokens: 9_000, retainedTail: [] }
+        },
+      })
+    const { client, updates } = connectPair(builder)
+    await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+    const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
+
+    const response = await client.prompt({ sessionId, prompt: [{ type: 'text', text: '/compact keep the plan' }] })
+
+    expect(response.stopReason).toBe('end_turn')
+    expect(compactCalls).toEqual(['keep the plan'])
+    expect(promptTexts).toEqual([])
+    expect(updates.map(({ update }) => update)).toContainEqual({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: 'Compacted conversation: ~120K → ~9K tokens' },
+    })
+  })
+
+  test('a cancelled /compact resolves as cancelled', async () => {
+    const { client } = connectPair(async () => fakeHarness({ compact: async () => null }))
+    await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+    const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
+
+    const response = await client.prompt({ sessionId, prompt: [{ type: 'text', text: '/compact' }] })
+
+    expect(response.stopReason).toBe('cancelled')
+  })
+
+  test('a failed /compact surfaces as an error and the session stays usable', async () => {
+    const { client } = connectPair(async () =>
+      fakeHarness({
+        compact: async () => {
+          throw new Error('Nothing to compact')
+        },
+      }),
+    )
+    await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+    const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
+
+    await expect(client.prompt({ sessionId, prompt: [{ type: 'text', text: '/compact' }] })).rejects.toThrow()
+    const next = await client.prompt({ sessionId, prompt: [{ type: 'text', text: 'carry on' }] })
+    expect(next.stopReason).toBe('end_turn')
   })
 })
 

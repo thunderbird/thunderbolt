@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { CompactionCheckpoint, CompactionStatus } from '../../../shared/agent-core/compaction.ts'
 import type { ReasoningCapabilities, ReasoningEffort } from '../../../shared/reasoning-effort.ts'
 import type { AgentHarness, AgentHarnessEvent, ToolCallEvent, ToolCallResult } from '@earendil-works/pi-agent-core'
 import type { Api, AssistantMessage, Model, MutableModels } from '@earendil-works/pi-ai'
@@ -179,6 +180,11 @@ export const noopBindingLifecycle = {
   dispose: async () => {},
 } satisfies Pick<PreparedPiBinding, 'attach' | 'dispose'>
 
+/** Whether `/compact` asked for a compaction or the context filled up mid-prompt. */
+export type CompactionTrigger = 'manual' | 'automatic'
+
+export type CompactionStatusListener = (status: CompactionStatus, trigger: CompactionTrigger) => void
+
 export type HarnessRuntime = {
   readonly reasoning: {
     readonly capabilities: () => ReasoningCapabilities
@@ -189,6 +195,10 @@ export type HarnessRuntime = {
   readonly registerToolCallGate: (handler: (event: ToolCallEvent) => Promise<ToolCallResult | undefined>) => void
   readonly steer: (text: string) => Promise<void>
   readonly prompt: (text: string) => Promise<AssistantMessage>
+  /** Summarize earlier history now; resolves `null` when `abort` cancels it. */
+  readonly compact: (instructions?: string) => Promise<CompactionCheckpoint | null>
+  /** Observe manual and automatic compaction, including the automatic runs inside a prompt. */
+  readonly onCompactionStatus: (listener: CompactionStatusListener) => () => void
   readonly abort: () => Promise<void>
   readonly currentProviderId: () => string | null
   readonly switchBinding: (

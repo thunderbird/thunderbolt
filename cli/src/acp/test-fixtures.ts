@@ -99,6 +99,7 @@ export const fakeHarness = (overrides: Partial<ServeHarness> = {}): ServeHarness
   subscribe: () => () => {},
   registerToolCallGate: () => {},
   prompt: async () => assistantMessage(),
+  compact: async () => null,
   abort: async () => {},
   dispose: async () => {},
   ...overrides,

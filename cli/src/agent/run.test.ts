@@ -76,6 +76,8 @@ const harnessRuntime = (overrides: Partial<HarnessRuntime> = {}): HarnessRuntime
   subscribe: () => () => {},
   registerToolCallGate: () => {},
   prompt: async () => successMessage,
+  compact: async () => null,
+  onCompactionStatus: () => () => {},
   steer: async () => {},
   abort: async () => {},
   currentProviderId: () => activeProviderId,

@@ -91,6 +91,9 @@ INTERACTIVE COMMANDS
   /login       authenticate a Thunderbolt account with web login
   /logout      revoke and clear the stored Thunderbolt web session
   /permissions choose any permission mode
+  /compact [instructions]
+               summarize earlier conversation to free up context
+               (also runs automatically when the context is nearly full)
   Shift+Tab    cycle ask → accept-edits → read-only → yolo (TUI only)
 
 BRIDGE OPTIONS (acp / mcp)

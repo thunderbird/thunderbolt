@@ -21,7 +21,7 @@ import type {
   ProviderManagerIO,
   ProviderRuntime,
 } from '../provider-runtime/types.ts'
-import { attachRenderer, sanitizeTerminalText } from '../ui/render.ts'
+import { attachRenderer, formatCompactionResult, sanitizeTerminalText } from '../ui/render.ts'
 import { createPlainProviderManagerIO } from '../ui/provider-manager.ts'
 import { createTerminalIO } from '../ui/prompt.ts'
 import type { TerminalIO } from '../ui/prompt.ts'
@@ -199,13 +199,17 @@ const runPlainRepl = async (
   manager: typeof runProviderManager,
 ): Promise<void> => {
   const { signal } = terminal
-  const router = createCommandRouter(
-    (mode) => manager(managerIO, runtime, mode, signal, harness.currentProviderId),
-    async () => {
+  const router = createCommandRouter((mode) => manager(managerIO, runtime, mode, signal, harness.currentProviderId), {
+    permissions: async () => {
       permissionState.mode = await choosePermissionMode(managerIO, permissionState.mode)
       return { kind: 'handled' }
     },
-  )
+    compact: async (instructions) => {
+      const checkpoint = await harness.compact(instructions)
+      if (checkpoint) terminal.write(`${formatCompactionResult(checkpoint)}\n`)
+      return { kind: 'handled' }
+    },
+  })
   const cancellation = abortOnSignal(harness, signal)
   try {
     while (true) {

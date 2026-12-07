@@ -11,10 +11,11 @@ import {
 import { toError } from '@earendil-works/pi-agent-core'
 import type { AgentHarness } from '@earendil-works/pi-agent-core'
 import { isDeepStrictEqual } from 'node:util'
+import type { CompactionStatus, HarnessCompaction } from '../../../shared/agent-core/compaction.ts'
 import { clampThinkingLevel } from '@earendil-works/pi-ai'
 import type { MutableModels } from '@earendil-works/pi-ai'
 import { cleanupFailure, collect, withCleanupErrors } from '../agent/cleanup-errors.ts'
-import type { HarnessRuntime, PreparedPiBinding } from './types.ts'
+import type { CompactionStatusListener, CompactionTrigger, HarnessRuntime, PreparedPiBinding } from './types.ts'
 
 type BindingCleanupState = {
   readonly binding: PreparedPiBinding
@@ -27,6 +28,10 @@ export type PiHarnessRuntimeOptions = {
   readonly models: MutableModels
   readonly binding: PreparedPiBinding
   readonly cleanupHarness: () => Promise<void>
+  /** Session-backed compaction for this harness; the runtime owns when it runs and how it is cancelled. */
+  readonly compaction: HarnessCompaction
+  /** Estimated system-prompt and tool-schema tokens, counted before any provider usage is known. */
+  readonly overheadTokens: number
 }
 
 /** Assert ownership and install one prepared binding into a mutable Pi registry. */
@@ -114,7 +119,11 @@ export const createPiHarnessRuntime = async (options: PiHarnessRuntimeOptions): 
   let activeBinding: BindingCleanupState | null = createBindingCleanupState(options.binding, initialUnsubscribe)
   const retiredBindings = new Set<BindingCleanupState>()
   const runtimeSubscriptions = new Set<() => void>()
+  const compactionListeners = new Set<CompactionStatusListener>()
+  // Prompts and manual compactions share one lane: both write the session, and
+  // transitions and disposal wait on whichever is running.
   let promptActive = false
+  let operationController: AbortController | null = null
   let transitionActive = false
   let disposed = false
   let disposePromise: Promise<void> | null = null
@@ -202,28 +211,82 @@ export const createPiHarnessRuntime = async (options: PiHarnessRuntimeOptions): 
 
   const steer: HarnessRuntime['steer'] = (text) => harness.steer(text)
 
-  const prompt: HarnessRuntime['prompt'] = async (text) => {
+  const compactionStatusEmitter =
+    (trigger: CompactionTrigger) =>
+    (status: CompactionStatus): void => {
+      for (const listener of compactionListeners) listener(status, trigger)
+    }
+
+  const onCompactionStatus: HarnessRuntime['onCompactionStatus'] = (listener) => {
+    if (disposed) throw new Error('Harness runtime is disposed.')
+    compactionListeners.add(listener)
+    const unsubscribe = () => {
+      compactionListeners.delete(listener)
+      runtimeSubscriptions.delete(unsubscribe)
+    }
+    runtimeSubscriptions.add(unsubscribe)
+    return unsubscribe
+  }
+
+  // Runs before every model request, including each tool step of a long turn,
+  // so the context is compacted before it can overflow the model's window.
+  runtimeSubscriptions.add(
+    harness.on('context', async ({ messages }) => ({
+      messages: await options.compaction.prepareRequest(messages, {
+        signal: operationController?.signal,
+        overheadTokens: options.overheadTokens,
+        onStatus: compactionStatusEmitter('automatic'),
+      }),
+    })),
+  )
+
+  /** Claim the shared prompt lane for one session-writing operation. */
+  const runExclusive = async <T>(operation: (signal: AbortSignal) => Promise<T>): Promise<T> => {
     if (disposed) throw new Error('Harness runtime is disposed.')
     if (!activeBinding) throw new Error('Harness runtime is deactivated.')
     if (promptActive) throw new Error('A harness prompt is active.')
     if (transitionActive) throw new Error('A harness binding transition is active.')
 
     const completion = Promise.withResolvers<void>()
+    const controller = new AbortController()
     promptActive = true
     promptDone = completion.promise
+    operationController = controller
 
     try {
-      const message = await harness.prompt(text)
-      await harness.waitForIdle()
-      return message
+      return await operation(controller.signal)
     } finally {
+      operationController = null
       promptActive = false
       completion.resolve()
     }
   }
 
+  const prompt: HarnessRuntime['prompt'] = (text) =>
+    runExclusive(async () => {
+      const message = await harness.prompt(text)
+      await harness.waitForIdle()
+      return message
+    })
+
+  const compact: HarnessRuntime['compact'] = (instructions) =>
+    runExclusive(async (signal) => {
+      try {
+        return await options.compaction.compact({
+          instructions,
+          signal,
+          overheadTokens: options.overheadTokens,
+          onStatus: compactionStatusEmitter('manual'),
+        })
+      } catch (error) {
+        if (signal.aborted) return null
+        throw error
+      }
+    })
+
   const abort: HarnessRuntime['abort'] = async () => {
     if (disposed) throw new Error('Harness runtime is disposed.')
+    operationController?.abort()
     await harness.abort()
   }
 
@@ -379,6 +442,7 @@ export const createPiHarnessRuntime = async (options: PiHarnessRuntimeOptions): 
       const errors: Error[] = []
 
       if (promptActive) {
+        operationController?.abort()
         await collect(errors, async () => {
           await harness.abort()
         })
@@ -432,6 +496,8 @@ export const createPiHarnessRuntime = async (options: PiHarnessRuntimeOptions): 
     registerToolCallGate,
     steer,
     prompt,
+    compact,
+    onCompactionStatus,
     abort,
     currentProviderId,
     switchBinding,

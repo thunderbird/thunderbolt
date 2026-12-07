@@ -9,11 +9,13 @@
  */
 
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
+import type { CompactionCheckpoint } from '../../../shared/agent-core/compaction.ts'
 import type { AssistantMessageEvent } from '@earendil-works/pi-ai'
 import type { HarnessRuntime, ProviderStatus } from '../provider-runtime/types.ts'
 import { amber, dim, gray, green, red, spark, symbols } from './theme.ts'
 
 export const workingStatusText = 'Working…'
+export const compactingStatusText = 'Compacting conversation…'
 const plainStreamingStatusText = `${workingStatusText} (Ctrl+C to interrupt)`
 const errorRecoveryHints = {
   network: 'check your connection — your message is kept in history (↑)',
@@ -69,12 +71,13 @@ const previewMax = 160
 /** Lines of a tool result shown as a preview. */
 const previewLines = 2
 
-export type StatusPhase = 'working' | 'reasoning'
+export type StatusPhase = 'working' | 'reasoning' | 'compacting'
 
 /** Derives the waiting-state copy from an injected wall clock. */
 export const statusLadderMessage = (startedAt: number, now: number, phase: StatusPhase): string => {
   const elapsedSeconds = Math.max(0, Math.floor((now - startedAt) / 1_000))
   if (phase === 'reasoning') return `Reasoning… ${elapsedSeconds}s`
+  if (phase === 'compacting') return `${compactingStatusText} ${elapsedSeconds}s`
   if (elapsedSeconds >= 15)
     return `Still working… ${elapsedSeconds}s — this model can take ~30s for the first token`
   return elapsedSeconds >= 4 ? `${workingStatusText} ${elapsedSeconds}s` : workingStatusText
@@ -221,6 +224,21 @@ export const formatTurnError = (
   return `${red(`${symbols.fail} ${headline}`)}\n${dim(`  ${recovery}`)}`
 }
 
+const tokenCount = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
+
+/** Plain-text result of a `/compact` the user asked for, with the estimated context size before and after. */
+export const compactionResultText = (checkpoint: Pick<CompactionCheckpoint, 'tokensBefore' | 'contextTokens'>): string =>
+  `Compacted conversation: ~${tokenCount.format(checkpoint.tokensBefore)} → ~${tokenCount.format(checkpoint.contextTokens)} tokens`
+
+/** Terminal line for {@link compactionResultText}. */
+export const formatCompactionResult = (checkpoint: Pick<CompactionCheckpoint, 'tokensBefore' | 'contextTokens'>): string =>
+  dim(`${symbols.compacted} ${compactionResultText(checkpoint)}`)
+
+/** Notice for a compaction that ran on its own because the context was nearly full. */
+export const automaticCompactionNotice = dim(
+  `${symbols.compacted} Context was nearly full, so earlier conversation was summarized`,
+)
+
 /**
  * Attaches a streaming renderer to a harness. Subscribes for the harness's
  * lifetime and writes assistant text, thinking, and tool activity to stdout as
@@ -230,7 +248,7 @@ export const formatTurnError = (
  * @param getAccountStatus - reads the managed account's current status for turn errors
  */
 export const attachRenderer = (
-  runtime: Pick<HarnessRuntime, 'currentProviderId' | 'subscribe'>,
+  runtime: Pick<HarnessRuntime, 'currentProviderId' | 'subscribe' | 'onCompactionStatus'>,
   getAccountStatus: () => ProviderStatus,
   streams: RendererStreams = { stdout: process.stdout, stderr: process.stderr },
 ): void => {
@@ -246,6 +264,15 @@ export const attachRenderer = (
     status = undefined
     streams.stderr.write('\r\x1b[2K')
   }
+
+  runtime.onCompactionStatus((compaction, trigger) => {
+    if (compaction === 'compacting') {
+      showStatus(compactingStatusText)
+      return
+    }
+    clearStatus()
+    if (compaction === 'compacted' && trigger === 'automatic') streams.stdout.write(`\n${automaticCompactionNotice}\n`)
+  })
 
   runtime.subscribe((event) => {
     switch (event.type) {

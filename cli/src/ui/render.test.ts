@@ -15,6 +15,8 @@ import type { AssistantMessageEvent } from '@earendil-works/pi-ai'
 import { describe, expect, test } from 'bun:test'
 import {
   attachRenderer,
+  compactingStatusText,
+  compactionResultText,
   formatToolEnd,
   formatToolStart,
   formatTurnError,
@@ -355,5 +357,51 @@ describe('formatTurnError — error gate', () => {
   test('a non-error turn returns undefined', () => {
     const message = { stopReason: 'endTurn' } as unknown as AgentMessage
     expect(formatTurnError(message, 'thunderbolt', 'authenticated')).toBeUndefined()
+  })
+})
+
+describe('compaction rendering', () => {
+  test('status ladder names the compaction phase with its elapsed time', () => {
+    expect(statusLadderMessage(1_000, 6_000, 'compacting')).toBe(`${compactingStatusText} 5s`)
+  })
+
+  test('reports the estimated context size before and after a manual compaction', () => {
+    expect(compactionResultText({ tokensBefore: 142_300, contextTokens: 18_900 })).toBe(
+      'Compacted conversation: ~142.3K → ~18.9K tokens',
+    )
+  })
+
+  test('plain renderer shows compaction status on a TTY and notes only automatic runs', () => {
+    const events = rendererEvents()
+    const stdout: string[] = []
+    const stderr: string[] = []
+    attachRenderer(events.runtime, signedIn, {
+      stdout: { write: (text) => stdout.push(text) },
+      stderr: { isTTY: true, write: (text) => stderr.push(text) },
+    })
+
+    events.emitCompaction('compacting', 'manual')
+    expect(stderr.join('')).toContain(compactingStatusText)
+    events.emitCompaction('compacted', 'manual')
+    expect(stderr.at(-1)).toContain('\x1b[2K')
+    expect(stdout).toEqual([])
+
+    events.emitCompaction('compacting', 'automatic')
+    events.emitCompaction('compacted', 'automatic')
+    expect(stdout.join('')).toContain('earlier conversation was summarized')
+  })
+
+  test('plain renderer writes no notice when an automatic compaction does not complete', () => {
+    const events = rendererEvents()
+    const stdout: string[] = []
+    attachRenderer(events.runtime, signedIn, {
+      stdout: { write: (text) => stdout.push(text) },
+      stderr: { isTTY: false, write: () => {} },
+    })
+
+    events.emitCompaction('compacting', 'automatic')
+    events.emitCompaction('idle', 'automatic')
+
+    expect(stdout).toEqual([])
   })
 })

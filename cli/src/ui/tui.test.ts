@@ -7,7 +7,7 @@ import type { AssistantMessageEvent } from '@earendil-works/pi-ai'
 import { Container, TUI, visibleWidth } from '@earendil-works/pi-tui'
 import { describe, expect, spyOn, test } from 'bun:test'
 import type { HarnessRuntime, ProviderRuntime, ProviderSnapshot, ProviderStatus } from '../provider-runtime/types.ts'
-import { workingStatusText } from './render.ts'
+import { compactingStatusText, workingStatusText } from './render.ts'
 import { assistantMessage, assistantUpdate, MemoryTerminal, rendererEvents } from './test-fixtures.ts'
 import { Footer, formatTuiInputEcho, runTuiRepl, subscribeTuiRenderer } from './tui.ts'
 
@@ -65,6 +65,8 @@ const tuiHarness = (overrides: Partial<HarnessRuntime> = {}) => {
     },
     steer: async () => {},
     prompt: async () => assistantMessage(),
+    compact: async () => null,
+    onCompactionStatus: () => () => {},
     abort: async () => {},
     currentProviderId: () => 'thunderbolt',
     switchBinding: async () => {},
@@ -178,6 +180,41 @@ describe('TUI renderer status', () => {
     expect(render('authentication required')).toContain('Session expired')
     expect(render('authenticated')).not.toContain('Session expired')
     expect(render('authenticated')).toContain('401 "Unauthorized"')
+  })
+
+  test('shows a compacting status and notes an automatic compaction, then resumes the turn status', () => {
+    const events = rendererEvents()
+    const tui = new TUI(new MemoryTerminal())
+    const scrollback = new Container()
+    const status = new Container()
+    spyOn(tui, 'requestRender').mockImplementation(() => {})
+    const cleanup = subscribeTuiRenderer(events.runtime, signedIn, tui, scrollback, status)
+
+    events.emit({ type: 'agent_start' })
+    events.emitCompaction('compacting', 'automatic')
+    expect(status.render(120).join('\n')).toContain(compactingStatusText)
+
+    events.emitCompaction('compacted', 'automatic')
+    expect(status.render(120).join('\n')).toContain(workingStatusText)
+    expect(scrollback.render(120).join('\n')).toContain('earlier conversation was summarized')
+    cleanup()
+  })
+
+  test('leaves the result of a manual compaction to the command and clears its status', () => {
+    const events = rendererEvents()
+    const tui = new TUI(new MemoryTerminal())
+    const scrollback = new Container()
+    const status = new Container()
+    spyOn(tui, 'requestRender').mockImplementation(() => {})
+    const cleanup = subscribeTuiRenderer(events.runtime, signedIn, tui, scrollback, status)
+
+    events.emitCompaction('compacting', 'manual')
+    expect(status.render(120).join('\n')).toContain(compactingStatusText)
+    events.emitCompaction('compacted', 'manual')
+
+    expect(status.children).toEqual([])
+    expect(scrollback.children).toEqual([])
+    cleanup()
   })
 })
 

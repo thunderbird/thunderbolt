@@ -11,13 +11,15 @@ type Step = {
   uses?: string
   run?: string
   with?: { ref?: string; tag_name?: string; files?: string }
-  env?: { PRERELEASE?: string; LATEST?: string }
+  env?: { PRERELEASE?: string; LATEST?: string; DEPLOY_HOOK?: string }
 }
 
 type Workflow = {
   on: { workflow_call: { inputs: object }; workflow_dispatch: { inputs: object } }
   env?: { RELEASE_TAG?: string }
-  jobs: { [name: string]: { uses?: string; needs?: string | string[]; with?: { tag?: string }; steps?: Step[] } }
+  jobs: {
+    [name: string]: { uses?: string; needs?: string | string[]; if?: string; with?: { tag?: string }; steps?: Step[] }
+  }
 }
 
 /** Parses a workflow file from `.github/workflows/`. */
@@ -78,6 +80,16 @@ it('the nightly pipeline runs E2E without releasing', () => {
   const callees = Object.values(loadWorkflow('nightly-pipeline.yml').jobs).map((job) => job.uses)
   expect(callees).toContain('./.github/workflows/nightly.yml')
   expect(callees.filter((uses) => uses && /release|version-bump/.test(uses))).toEqual([])
+})
+
+// The website embeds the latest release at build time and Render rebuilds it only for web/ changes,
+// so a release left its download button on the previous version (THU-1125).
+it('a full release rebuilds the website after the desktop release is published', () => {
+  const { jobs } = loadWorkflow('release.yml')
+  expect(jobs.website.needs).toBe('desktop')
+  expect(jobs.website.if).toBe("${{ !cancelled() && inputs.platform == 'all' }}")
+  expect(jobs.website.steps?.[0].env?.DEPLOY_HOOK).toBe('${{ secrets.RENDER_MARKETING_DEPLOY_HOOK }}')
+  expect([jobs.notify.needs].flat()).toContain('website')
 })
 
 it('preview marketing builds never send contact inquiries to the AI backend', () => {

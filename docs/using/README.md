@@ -22,6 +22,10 @@ A project is a set of instructions that every chat inside it inherits, plus a vi
 
 The assistant can keyword-search the project's other conversations when it needs earlier context, so wording that differs from the original chat can miss. Projects do not hold an uploaded document set; files are attached per message, in the chat that needs them. See [Projects](./projects.md).
 
+## Memory
+
+The assistant can remember lasting facts and preferences you tell it. Saved memory is one short document shared by all your chats, which you can read and edit under Settings → Memory. A second switch, Reference earlier chats, lets the assistant search and read your other chats when an answer is likely to be in them. Each switch works on its own. See [Memory](./memory.md).
+
 ## Skills
 
 A skill is a named block of instructions. Type `/` or `@` in the composer to pick one for a single message, or let the assistant load one on its own when the request calls for it. We ship a set of skills, and you can add your own under Settings → Skills. Pin the ones you use most, up to ten, and they appear as chips above the composer when you start a chat. See [Skills](./skills.md).
@@ -58,11 +62,12 @@ Search runs against an index on the device, so it works offline and no query lea
 | Skills      | Create, edit, and enable skills. Pinning is done from the composer's skills bar           |
 | Connections | MCP servers, external services, and the tools each one exposes                            |
 | Models      | Providers, API keys, and which models appear in the picker                                |
+| Memory      | Saved memories, Reference earlier chats, the memory document, and the memory provider     |
 | Voice       | The speech provider, when the voice preview is turned on                                  |
 | Preferences | Appearance, your name, language and units, privacy, network proxy, sync, export, deletion |
 | Devices     | The devices signed into the account, and revoking one                                     |
 
-Your preferred name, location, language, units, and usage-data preference follow the account. Theme, haptics, link behaviour, and voice provider stay on this device, along with model API keys, MCP servers and their credentials, and whether this device syncs at all.
+Your preferred name, location, language, units, memory settings and saved memory, and usage-data preference follow the account. Theme, haptics, link behaviour, and voice provider stay on this device, along with model API keys, MCP servers and their credentials, and whether this device syncs at all.
 
 Attached files stay on the device that added them too: the message syncs, the file does not. [Apps and Sync](./apps-and-sync.md) describes what replicates between devices and how a new device is approved.
 

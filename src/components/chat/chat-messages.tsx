@@ -25,6 +25,7 @@ import { selectDebugTranscriptsEnabled, useConfigStore } from '@/api/config-stor
 import type { ThunderboltUIMessage } from '@/types'
 import { useShowCompactionSummary } from '@/content-view/context'
 import { CompactionNotice } from '../context-usage'
+import { isAskAnswersMessage } from '@/widgets/ask/lib'
 
 const ShareDebugTranscriptAction = lazy(async () => {
   const module = await import('@/components/share-debug-transcript')
@@ -32,11 +33,12 @@ const ShareDebugTranscriptAction = lazy(async () => {
 })
 
 // A failed turn leaves an assistant message whose parts render nothing (e.g. a lone
-// `step-start`). It must not host the share action, or the button ends up floating
-// alone under an invisible bubble instead of beside the copy button of the last
-// message the user can actually see.
+// `step-start`), and an ask widget's answers go out as a hidden user turn. Neither
+// may host the share action, or the button ends up floating alone under an
+// invisible bubble instead of beside the copy button of the last message the user
+// can actually see.
 const rendersContent = (message: ThunderboltUIMessage) =>
-  message.role === 'user' || filterMessageParts(message.parts).length > 0
+  message.role === 'user' ? !isAskAnswersMessage(message) : filterMessageParts(message.parts).length > 0
 
 type ChatMessagesProps = {
   useChat?: typeof useChat_default
@@ -110,7 +112,7 @@ export const ChatMessages = memo(({ useChat = useChat_default }: ChatMessagesPro
   // `showSubmittedLoading`: `submitted` with no assistant message yet to host the
   // loading indicator, so render it inline here. Shared with the composer's Stop
   // button via getTurnActivity so the two never disagree (THU-791).
-  const { isStreaming, showSubmittedLoading, pendingEmptyTurnRecovery, hasError } = getTurnActivity({
+  const { isStreaming, isActive, showSubmittedLoading, pendingEmptyTurnRecovery, hasError } = getTurnActivity({
     status,
     lastMessage,
     hasChatError: chatError != null,
@@ -118,6 +120,9 @@ export const ChatMessages = memo(({ useChat = useChat_default }: ChatMessagesPro
     retryCount,
     stopRequested: stopping,
   })
+  // An error stays held until onFinish settles it, because it saves the failed reply before it publishes a retry.
+  // Stop during the backoff clears the retry state but leaves the error, so `stopping` releases the hold.
+  const holdFiles = isActive || (hasError && !retriesExhausted && !stopping)
 
   const wasStreaming = useRef(false)
   useEffect(() => {
@@ -192,14 +197,18 @@ export const ChatMessages = memo(({ useChat = useChat_default }: ChatMessagesPro
                   message={message}
                   sources={threadSources.get(message.id)}
                   isStreaming={isStreaming && isLast}
+                  holdFiles={holdFiles && isLast}
                   isLastMessage={isLast && shouldUseViewportPositioning(visibleMessages.length)}
                   isLastAssistantMessage={message.id === lastAssistantMessage?.id}
+                  hasReply={!isLast}
                   lastAssistantAction={message.id === shareActionHostId ? shareDebugTranscriptAction : undefined}
                   activity={isLast && compactionInLastMessage ? <CompactionNotice status="compacting" /> : undefined}
                 />
               </PrivateSourcesContext>
             )}
-            {message.role === 'user' && (
+            {/* An ask widget's answers stay out of the transcript; the card shows them. They still
+                count as the last message, so the card locks (`hasReply`) and the turn shows as active. */}
+            {message.role === 'user' && !isAskAnswersMessage(message) && (
               <UserMessage
                 message={message}
                 lastMessageAction={message.id === shareActionHostId ? shareDebugTranscriptAction : undefined}

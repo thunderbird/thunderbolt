@@ -25,6 +25,7 @@ import { useConfigStore } from '@/api/config-store'
 import { createMockAuthClient } from '@/test-utils/auth-client'
 import { createTestProvider } from '@/test-utils/test-provider'
 import { createMessageMetadata } from '@/ai/message-metadata'
+import { docxMime } from '@/files/transformers'
 import { ChatMessages } from './chat-messages'
 import { ExternalLinkDialogProvider } from './markdown-utils'
 import { builtInAgent } from '@/defaults/agents'
@@ -538,6 +539,20 @@ describe('ChatMessages', () => {
     expectShareInUserActionRow(shareButton, 'user-1')
   })
 
+  it('hosts sharing on the card’s message, not on a hidden answer turn after it', async () => {
+    const shareButton = await renderWithSharingEnabled([
+      createTestMessage({ id: 'user-1', role: 'user', parts: [{ type: 'text', text: 'Quiz me' }] }),
+      createTestMessage({ id: 'quiz', role: 'assistant', parts: [{ type: 'text', text: 'Here is a question.' }] }),
+      createTestMessage({
+        id: 'answers',
+        role: 'user',
+        parts: [{ type: 'text', text: 'SMTP' }],
+        metadata: { askAnswers: true },
+      }),
+    ])
+    expect(shareButton.closest('[data-message-id]')).toHaveAttribute('data-message-id', 'quiz')
+  })
+
   describe('message filtering', () => {
     it('should skip OAuth retry messages and render other messages', () => {
       const messages: ThunderboltUIMessage[] = [
@@ -577,6 +592,41 @@ describe('ChatMessages', () => {
       // Other messages should still be visible
       expect(container.textContent).toContain('Regular message')
       expect(container.textContent).toContain('Response')
+    })
+  })
+
+  describe('ask widget answers', () => {
+    const renderThread = (messages: ThunderboltUIMessage[]) => {
+      const mockChatInstance = createMockChatInstance(messages)
+      hydrateStore({
+        chatInstance: mockChatInstance,
+        chatThread: createMockChatThread(),
+        id: 'thread-1',
+        mcpClients: [],
+        models: [],
+        selectedModel: null,
+        triggerData: null,
+      })
+      return render(<ChatMessages useChat={createMockUseChat(mockChatInstance)} />, { wrapper: createTestWrapper() })
+    }
+
+    it('does not render the hidden answer turn, and the reply after it still renders', () => {
+      const { container } = renderThread([
+        createTestMessage({ id: 'user-1', role: 'user', parts: [{ type: 'text', text: 'Quiz me' }] }),
+        createTestMessage({ id: 'quiz', role: 'assistant', parts: [{ type: 'text', text: 'Here is a question.' }] }),
+        createTestMessage({
+          id: 'answers',
+          role: 'user',
+          parts: [{ type: 'text', text: '1. Which protocol sends mail? — SMTP' }],
+          metadata: { askAnswers: true },
+        }),
+        createTestMessage({ id: 'feedback', role: 'assistant', parts: [{ type: 'text', text: 'Nicely done.' }] }),
+      ])
+
+      expect(container.textContent).not.toContain('Which protocol sends mail? — SMTP')
+      expect(container.querySelector('[data-message-id="answers"]')).toBeNull()
+      expect(container.textContent).toContain('Quiz me')
+      expect(container.textContent).toContain('Nicely done.')
     })
   })
 
@@ -806,6 +856,72 @@ describe('ChatMessages', () => {
 
       // ErrorMessage should not be rendered when message has parts
       expect(screen.queryByText('Something went wrong. Please try again.')).not.toBeInTheDocument()
+    })
+  })
+
+  describe('created-file chips', () => {
+    const officeTurn: ThunderboltUIMessage[] = [
+      createTestMessage({ id: 'user-1' }),
+      createTestMessage({
+        id: 'assistant-1',
+        role: 'assistant',
+        parts: [
+          {
+            type: 'tool-run_office_script',
+            toolCallId: 'call-1',
+            state: 'output-available',
+            input: { script: '' },
+            output: {
+              ok: true,
+              files: [
+                {
+                  id: 'file-1',
+                  filename: 'report.docx',
+                  mimeType: docxMime,
+                  size: 4,
+                  edited: false,
+                  savedAs: 'report.docx',
+                },
+              ],
+              logs: '',
+            },
+          },
+          { type: 'text', text: 'Here is the report.' },
+        ],
+      }),
+    ]
+    const failure = new Error('Network error')
+
+    it.each([
+      ['hides them while the turn streams', 'streaming', {}, undefined, false],
+      ['hides them during the retry backoff', 'ready', { retryCount: 1 }, undefined, false],
+      ['hides them while a failed attempt waits for its retry decision', 'error', {}, failure, false],
+      ['shows them once the turn ends', 'ready', {}, undefined, true],
+      ['shows them once retries are exhausted', 'error', { retriesExhausted: true }, failure, true],
+      ['shows them once Stop cancels the retry', 'error', { stopping: true }, failure, true],
+    ] as const)('%s', async (_name, status, session, error, shown) => {
+      const readAttachment = spyOn(attachmentStorage, 'getAttachment').mockResolvedValue(null)
+      try {
+        const chatInstance = createMockChatInstance(officeTurn, status)
+        hydrateStore({
+          chatInstance,
+          chatThread: createMockChatThread(),
+          id: 'thread-1',
+          mcpClients: [],
+          models: [],
+          selectedModel: null,
+          triggerData: null,
+        })
+        useChatStore.getState().updateSession('thread-1', session)
+
+        render(<ChatMessages useChat={createMockUseChat(chatInstance, error)} />, { wrapper: createTestWrapper() })
+        await act(async () => void (await getClock().runAllAsync()))
+
+        expect(screen.getByText('Here is the report.')).toBeInTheDocument()
+        expect(screen.queryByText('report.docx') !== null).toBe(shown)
+      } finally {
+        readAttachment.mockRestore()
+      }
     })
   })
 

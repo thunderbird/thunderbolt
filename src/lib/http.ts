@@ -4,7 +4,7 @@
 
 /**
  * Lightweight HTTP client replacing ky.
- * Provides .get()/.post()/.delete() with auto JSON parsing,
+ * Provides .get()/.head()/.post()/.delete() with auto JSON parsing,
  * error throwing on non-2xx, prefixUrl, and beforeRequest hooks.
  */
 
@@ -40,6 +40,7 @@ export type RequestOptions = {
   body?: BodyInit
   credentials?: RequestCredentials
   redirect?: RequestRedirect
+  cache?: RequestCache
   signal?: AbortSignal
   fetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
 }
@@ -51,7 +52,10 @@ export type ResponsePromise = Promise<Response> & {
 
 export type HttpClient = {
   get: (url: string, options?: RequestOptions) => ResponsePromise
+  head: (url: string, options?: RequestOptions) => ResponsePromise
   post: (url: string, options?: RequestOptions) => ResponsePromise
+  put: (url: string, options?: RequestOptions) => ResponsePromise
+  patch: (url: string, options?: RequestOptions) => ResponsePromise
   delete: (url: string, options?: RequestOptions) => ResponsePromise
 }
 
@@ -108,7 +112,8 @@ export const isBackendRequest = (requestUrl: string, backendUrl: URL): boolean =
   )
 }
 
-const makeResponsePromise = (promise: Promise<Response>): ResponsePromise => {
+/** Give a response promise the `.json()` and `.text()` shortcuts every client method returns. */
+export const makeResponsePromise = (promise: Promise<Response>): ResponsePromise => {
   const rp = promise as ResponsePromise
   rp.json = <T>(): Promise<T> => promise.then((res) => res.json())
   rp.text = () => promise.then((res) => res.text())
@@ -154,6 +159,7 @@ export const createClient = (config: HttpClientConfig = {}): HttpClient => {
       body,
       credentials: options.credentials ?? config.credentials,
       redirect: options.redirect,
+      cache: options.cache,
       signal,
     })
 
@@ -178,7 +184,10 @@ export const createClient = (config: HttpClientConfig = {}): HttpClient => {
 
   return {
     get: (url, options) => request('GET', url, options),
+    head: (url, options) => request('HEAD', url, options),
     post: (url, options) => request('POST', url, options),
+    put: (url, options) => request('PUT', url, options),
+    patch: (url, options) => request('PATCH', url, options),
     delete: (url, options) => request('DELETE', url, options),
   }
 }
@@ -300,7 +309,10 @@ export const createStandaloneClient = (config: Pick<HttpClientConfig, 'fetch'> =
   }
   return {
     get: (url, options) => request('get', url, options),
+    head: (url, options) => request('head', url, options),
     post: (url, options) => request('post', url, options),
+    put: (url, options) => request('put', url, options),
+    patch: (url, options) => request('patch', url, options),
     delete: (url, options) => request('delete', url, options),
   }
 }

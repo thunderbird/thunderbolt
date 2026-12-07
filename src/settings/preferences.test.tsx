@@ -6,7 +6,7 @@ import { unitDefaultsForRegion } from '@/i18n/region-units'
 import { getSettingsRecords, updateSettings } from '@/dal'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
-import { agentsTable } from '@/db/tables'
+import { agentsTable, chatThreadsTable } from '@/db/tables'
 import { exportFormat, exportSchemaVersion } from '@/dal/export'
 import { customRowToAgent } from '@/dal/agents'
 import { canManageAgent } from '@/components/settings/agents/agent-permissions'
@@ -17,7 +17,7 @@ import { createMockAuthClient } from '@/test-utils/auth-client'
 import { createTestProvider } from '@/test-utils/test-provider'
 import '@testing-library/jest-dom'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { type ReactNode } from 'react'
 
 // Per docs/internals/development/testing.md: do NOT mock shared modules. All app-internal hooks
@@ -77,6 +77,26 @@ describe('PreferencesSettingsPage — sync toggle gating', () => {
     expect(screen.getByRole('button', { name: 'Import Your Data' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Reset Database' })).toBeInTheDocument()
     expect(screen.getByPlaceholderText('City or region')).toBeInTheDocument()
+  })
+
+  it('says why the export file could not be saved, in plain words', async () => {
+    const objectUrls = spyOn(URL, 'createObjectURL').mockImplementation(() => {
+      throw new Error('No space left on device (os error 28)')
+    })
+    const consoleError = spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      renderPage(createMockAuthClient({ session: null }))
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Export Your Data' }))
+        await getClock().runAllAsync()
+      })
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('There is not enough free space on this device.')
+    } finally {
+      objectUrls.mockRestore()
+      consoleError.mockRestore()
+    }
   })
 
   it('offers Otari as a default-off preview feature that can be toggled and reset', async () => {
@@ -145,6 +165,125 @@ describe('PreferencesSettingsPage — sync toggle gating', () => {
     expect(restored?.userId).toBeNull()
     expect(canManageAgent(customRowToAgent(restored!), null)).toBe(true)
     expect(container.querySelector('#import-data-success')).toBeInTheDocument()
+  })
+
+  const overLimitNotice = 'Memory is over the limit. You can shorten it in Settings → Memory.'
+  it.each([
+    { memory: 'x'.repeat(6145), notice: overLimitNotice },
+    // Escaping makes this one too long for the model below 6 KiB.
+    { memory: '<'.repeat(2000), notice: overLimitNotice },
+    // Over the 24 KiB Compact input bound: the same notice, since it names no action.
+    { memory: 'x'.repeat(25_000), notice: overLimitNotice },
+    { memory: 'Prefers tea.', notice: null },
+  ])(
+    'keeps imported memory intact and says where to shorten it when it is over the limit',
+    async ({ memory, notice }) => {
+      useLocalSettingsStore.setState({ cloudUrl: '' })
+      const { container } = renderPage(createMockAuthClient({ session: null }))
+      const backup = new File(
+        [
+          JSON.stringify({
+            format: exportFormat,
+            schemaVersion: exportSchemaVersion,
+            tables: { settings: [{ key: 'memory_content', value: memory }] },
+          }),
+        ],
+        'backup.json',
+        { type: 'application/json' },
+      )
+      await act(async () => {
+        fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [backup] } })
+      })
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Import' }))
+      })
+      const status = await screen.findByText(/^Imported 1 row\./)
+      expect(status.textContent?.includes('Memory is over the limit')).toBe(notice !== null)
+      if (notice) {
+        expect(status.textContent).toContain(notice)
+      }
+      const stored = await getSettingsRecords(getDb(), ['memory_content'])
+      expect(stored.find((setting) => setting.key === 'memory_content')?.value).toBe(memory)
+    },
+  )
+
+  const chatFile = (user: { id: string; email: string | null }) =>
+    new File(
+      [
+        JSON.stringify({
+          format: exportFormat,
+          schemaVersion: exportSchemaVersion,
+          kind: 'chat',
+          user,
+          tables: {
+            chat_threads: [{ id: 'thread-1', title: 'Trip plan', deletedAt: null }],
+            chat_messages: [
+              { id: 'm1', chatThreadId: 'thread-1', role: 'user', parentId: null, deletedAt: null },
+              { id: 'm2', chatThreadId: 'thread-1', role: 'assistant', parentId: 'm1', deletedAt: null },
+            ],
+          },
+        }),
+      ],
+      'chat.json',
+      { type: 'application/json' },
+    )
+
+  const pickAndImport = async (container: HTMLElement, file: File) => {
+    await act(async () => {
+      fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } })
+    })
+    expect(screen.getByText('Import this chat?')).toBeInTheDocument()
+    expect(screen.getByText(/This file contains the chat “Trip plan” with 2 messages\./)).toBeInTheDocument()
+  }
+
+  it('replaces a chat exported by this account, in one sentence', async () => {
+    const { container } = renderPage(createMockAuthClient({ session: authedSession }))
+    await pickAndImport(container, chatFile({ id: authedSession.user.id, email: authedSession.user.email }))
+
+    expect(
+      screen.getByText(/it's updated with the file's version and synced to your other devices\./),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/adds a copy/)).not.toBeInTheDocument()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Import' }))
+    })
+    expect(await screen.findByText('Imported the chat “Trip plan”.')).toBeInTheDocument()
+    expect((await getDb().select().from(chatThreadsTable)).map((row) => row.id)).toEqual(['thread-1'])
+  })
+
+  it('says nothing about memory for a chat file, even when the account already holds oversized memory', async () => {
+    await updateSettings(getDb(), { memory_content: 'x'.repeat(7000) })
+    const { container } = renderPage(createMockAuthClient({ session: authedSession }))
+    await pickAndImport(container, chatFile({ id: authedSession.user.id, email: authedSession.user.email }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Import' }))
+    })
+    expect(await screen.findByText('Imported the chat “Trip plan”.')).toBeInTheDocument()
+  })
+
+  it('copies a chat from another account and says only that', async () => {
+    const { container } = renderPage(createMockAuthClient({ session: authedSession }))
+    await pickAndImport(container, chatFile({ id: 'other-user', email: 'other@example.com' }))
+
+    expect(screen.getByText(/Importing it adds a copy of this chat\./)).toBeInTheDocument()
+    expect(screen.getByText('This chat was exported by a different account (other@example.com).')).toBeInTheDocument()
+    expect(screen.queryByText(/it's updated/)).not.toBeInTheDocument()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Import' }))
+    })
+    expect(await screen.findByText('Imported a copy of the chat “Trip plan”.')).toBeInTheDocument()
+    expect((await getDb().select().from(chatThreadsTable)).map((row) => row.id)).not.toContain('thread-1')
+  })
+
+  it('copies a chat imported while signed out, even one exported signed out', async () => {
+    const { container } = renderPage(createMockAuthClient({ session: null }))
+    await pickAndImport(container, chatFile({ id: '', email: null }))
+
+    expect(screen.getByText(/Importing it adds a copy of this chat\./)).toBeInTheDocument()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Import' }))
+    })
+    expect(await screen.findByText('Imported a copy of the chat “Trip plan”.')).toBeInTheDocument()
   })
 
   it('asks for a server when enabling cloud proxy in standalone mode', async () => {
@@ -375,6 +514,61 @@ describe('PreferencesSettingsPage — Localization layout', () => {
     expect(screen.getByLabelText('Temperature unit')).toHaveTextContent('Celsius (°C)')
     // A rendered example, not the stored '24h' token.
     expect(screen.getByLabelText('Time format')).toHaveTextContent('13:30')
+  })
+})
+
+describe('PreferencesSettingsPage — text fields commit on Enter', () => {
+  beforeAll(async () => {
+    await setupTestDatabase()
+  })
+
+  afterAll(async () => {
+    await teardownTestDatabase()
+  })
+
+  beforeEach(async () => {
+    await resetTestDatabase()
+  })
+
+  afterEach(() => {
+    cleanup()
+  })
+
+  // A reload fires no blur, so a field that only saves on blur loses what was
+  // typed unless Enter commits it too. happy-dom has no implicit submission, so
+  // the test pins its precondition (a form with no submit button and a single
+  // field) and submits directly; the browser's Enter → submit path is covered by
+  // e2e/consumer-qa-087a1147.spec.ts.
+  const typeAndSubmit = async (input: HTMLElement, value: string) => {
+    input.focus()
+    fireEvent.change(input, { target: { value } })
+    const form = input.closest('form')
+    expect(form?.elements).toHaveLength(1)
+    await act(async () => {
+      fireEvent.submit(form!)
+      await getClock().runAllAsync()
+    })
+  }
+
+  it('saves the preferred name when Enter is pressed', async () => {
+    renderPage(createMockAuthClient({ session: authedSession }))
+    const input = screen.getByPlaceholderText('Your name')
+
+    await typeAndSubmit(input, 'Bobby')
+
+    expect(document.activeElement).not.toBe(input)
+    const [stored] = await getSettingsRecords(getDb(), ['preferred_name'])
+    expect(stored?.value).toBe('Bobby')
+  })
+
+  it('saves the typed location when Enter is pressed', async () => {
+    useLocalSettingsStore.setState({ cloudUrl: '' })
+    renderPage(createMockAuthClient({ session: null }))
+
+    await typeAndSubmit(screen.getByRole('textbox', { name: 'Location' }), 'Lisbon')
+
+    const [stored] = await getSettingsRecords(getDb(), ['location_name'])
+    expect(stored?.value).toBe('Lisbon')
   })
 })
 

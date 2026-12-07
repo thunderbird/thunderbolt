@@ -19,6 +19,13 @@ import { getMiniAppSnapshot, useMiniAppStore } from '@/mini-apps/mini-app-store'
 import { buildMiniAppToolsPromptSection, createMiniAppTools, toToolsetName } from '@/mini-apps/mini-app-tools'
 import { buildProjectPromptSection } from '@/projects/project-prompt'
 import { createProjectSearchTool } from '@/projects/project-search-tool'
+import { createSessionHistoryTools } from '@/session-history/tools'
+import { createMemoryTools } from '@/memory/tools'
+import { getMemoryDocument } from '@/dal/memories'
+import { buildMemoryContext } from '@/memory/context'
+import { createMemoryMcpAccess, type MemoryMcpAccess } from '@/memory/mcp-access'
+import { getMemoryMcpProvider } from '@/memory/providers'
+import { getSelectedMemoryConnectionId, type MemoryProviderTarget } from '@/memory/access'
 import { createTurnBudget, createTurnBudgetExhaustedError, type TurnBudgetConsumer } from '@/ai/retry-budget'
 import type { TurnTelemetry } from '@/ai/turn-telemetry'
 import { selectMinimalMode, useConfigStore } from '@/api/config-store'
@@ -35,12 +42,11 @@ import {
 } from '@/ai/step-logic'
 import { getAllSkills, getIntegrationStatus, getModel, getModelProfile, getSettings } from '@/dal'
 import { getMessageCache } from '@/dal/chat-messages'
-import { isWidgetSkillId } from '@/defaults/skills'
+import { isOfficeSkillId, isWidgetSkillId } from '@/defaults/skills'
 import { getActiveLocale } from '@/i18n/active-locale'
-import { extractLastUserText, resolveSkillTokenInstructions } from '@/skills/resolve-skill-system-messages'
-import { createSkillTool, selectEnabledSkillDefinitions } from '@/skills/skill-tool'
-import { isVoiceModeActive, voiceModeSystemNote } from '@/voice/voice-mode'
-import { collectAskEntriesFromCache, formatAskResponsesNote } from '@/widgets/ask/lib'
+import { extractLastUserText, loadSkillTokenInstructions } from '@/skills/resolve-skill-system-messages'
+import { createSkillTool, selectEnabledSkillDefinitions, type RequestSkillDefinition } from '@/skills/skill-tool'
+import { loadPerSendNotes } from './per-send-notes'
 import { getDb } from '@/db/database'
 import { getLocalSetting } from '@/stores/local-settings-store'
 import { hydrateAttachmentsAsFileParts } from '@/lib/attachments'
@@ -65,6 +71,7 @@ import { createAnthropic } from '@ai-sdk/anthropic'
 import { createOpenAI } from '@ai-sdk/openai'
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import type { HttpClient } from '@/lib/http'
+import type { ReadWorkspaceFile } from '@/office/script-inputs'
 import { v7 as uuidv7 } from 'uuid'
 
 // Currently @openrouter/ai-sdk-provider is NOT compatible with Vercel AI SDK v5. If you enable this, you will get the following error:
@@ -89,6 +96,7 @@ import {
   type ToolSet,
 } from 'ai'
 import type { MCPClient, NamedMCPClient, ReconnectClient } from '@/lib/mcp-provider'
+import { getDialedMcpClients, getMcpClientEndpoint } from '@/lib/mcp-client-identity'
 import { isMcpDiscoveryError } from '@/lib/mcp-errors'
 import { withTimeout } from '@/lib/timeout'
 import { smoothStreamWordDelayMs } from '@/chats/chat-throttle'
@@ -201,11 +209,12 @@ const defaultMcpReconnectTimeoutMs = 3_000
  * Programming errors propagate, unless the server's wait has already timed out.
  * After prefixing, a name that still collides with an already-registered tool is
  * skipped (first-registered wins) as a safety net. The returned `summary` lists
- * `- <prefix>: <tool>, <tool>, …` per server (undefined when no MCP tools were
- * added), injected into the system prompt so the model can load tools by name.
+ * `- <prefix>: <tool>, <tool>, …` per server (undefined when no connection tools
+ * were added), injected into the system prompt so the model can load tools by name.
  *
- * `connectionToolNames` lists every merged tool. `load_tools` is reserved: no
- * connection tool may take that name, so the caller can register it afterwards.
+ * `connectionToolNames` lists every merged tool except memory-provider tools,
+ * which stay active and are returned in `memoryTools`. `load_tools` is reserved:
+ * no MCP tool may take that name, so the caller can register it afterwards.
  *
  * Also returns `mcpTools`, mapping each namespaced tool name (`<prefix>_<tool>`)
  * to its owning server's `{ name, url }` plus the bare `toolName`. This is the
@@ -219,22 +228,29 @@ export const mergeMcpTools = async (
   toolset: Record<string, Tool>,
   mcpClients: NamedMCPClient[],
   reconnectClient: ReconnectClient,
-  { reconnectTimeoutMs = defaultMcpReconnectTimeoutMs }: { reconnectTimeoutMs?: number } = {},
+  {
+    reconnectTimeoutMs = defaultMcpReconnectTimeoutMs,
+    memoryAccess,
+  }: { reconnectTimeoutMs?: number; memoryAccess?: MemoryMcpAccess } = {},
 ): Promise<{
   toolset: Record<string, Tool>
   summary?: string
   mcpTools: UIMessageMetadata['mcpTools']
   connectionToolNames: ReadonlySet<string>
+  memoryTools: Record<string, MemoryProviderTarget>
 }> => {
   const takenPrefixes = new Set<string>()
   const mcpServerEntries: string[] = []
   const mcpTools: NonNullable<UIMessageMetadata['mcpTools']> = {}
+  const memoryTools: Record<string, MemoryProviderTarget> = {}
+  type DiscoveredTools = { url: string; tools: Awaited<ReturnType<MCPClient['tools']>> }
+  const emptyDiscovery = (url: string): DiscoveredTools => ({ url, tools: {} })
 
   /** Prefix and merge one server's tools, recording each into `mcpTools` and
    *  returning the names added. */
   const addTools = (
     prefix: string,
-    server: { name: string; url: string },
+    server: { id: string; name: string; url: string },
     tools: Awaited<ReturnType<MCPClient['tools']>>,
   ): string[] => {
     const added: string[] = []
@@ -249,7 +265,12 @@ export const mergeMcpTools = async (
         console.warn(`MCP tool "${prefixedName}" from "${server.name}" conflicts with an existing tool and was skipped`)
         continue
       }
-      toolset[prefixedName] = tool as Tool
+      toolset[prefixedName] = getMemoryMcpProvider(server.url)
+        ? memoryAccess!.protectTool(server, tool as Tool)
+        : (tool as Tool)
+      if (getMemoryMcpProvider(server.url)) {
+        memoryTools[prefixedName] = { id: server.id, url: server.url }
+      }
       mcpTools[prefixedName] = { name: server.name, url: server.url, toolName: name }
       added.push(prefixedName)
     }
@@ -269,50 +290,76 @@ export const mergeMcpTools = async (
     return prefix
   }
 
-  /** Wait for a connect, then run discovery once on the client it produced.
-   *  Returns `{}` when the connect fails or the fresh client fails discovery too. */
-  const discoverOnConnect = async (serverName: string, connecting: Promise<MCPClient | null>) => {
+  const canDiscover = async (entry: Pick<NamedMCPClient, 'id' | 'url'>) =>
+    !getMemoryMcpProvider(entry.url) || Boolean(await memoryAccess?.isAllowed(entry))
+
+  /** Classify the transport that will actually receive calls, not an older server-row snapshot. */
+  const discoverClient = async (
+    entry: Pick<NamedMCPClient, 'id' | 'url'>,
+    client: MCPClient,
+  ): Promise<DiscoveredTools> => {
+    const url = getMcpClientEndpoint(client) ?? entry.url
+    if (!(await canDiscover({ id: entry.id, url }))) {
+      return emptyDiscovery(url)
+    }
+    return { url, tools: await client.tools() }
+  }
+
+  /** Wait for a connect, then rediscover only within that fresh client's own endpoint policy. */
+  const discoverOnConnect = async (
+    entry: Pick<NamedMCPClient, 'id' | 'name' | 'url'>,
+    connecting: Promise<MCPClient | null>,
+  ): Promise<DiscoveredTools> => {
     const fresh = await connecting
+    if (!(await canDiscover(entry))) {
+      return emptyDiscovery(entry.url)
+    }
     if (!fresh) {
-      console.warn(`MCP server "${serverName}" did not connect; skipping its tools for this send`)
-      return {}
+      console.warn(`MCP server "${entry.name}" did not connect; skipping its tools for this send`)
+      return emptyDiscovery(entry.url)
     }
     try {
-      return await fresh.tools()
+      return await discoverClient(entry, fresh)
     } catch (err) {
       if (!isMcpDiscoveryError(err)) {
         throw err
       }
       console.warn(
-        `MCP tool discovery failed for "${serverName}" after reconnect; skipping its tools for this send`,
+        `MCP tool discovery failed for "${entry.name}" after reconnect; skipping its tools for this send`,
         err,
       )
-      return {}
+      return emptyDiscovery(getMcpClientEndpoint(fresh) ?? entry.url)
     }
   }
 
   /** {@link discoverOnConnect} under one bound, so a server that reconnects but
    *  never answers discovery can't hold up the send. `withTimeout` warns when it
    *  fires; the connect keeps running for the next send. */
-  const discoverAfterConnect = async (serverName: string, connecting: Promise<MCPClient | null>) =>
+  const discoverAfterConnect = async (entry: NamedMCPClient, connecting: Promise<MCPClient | null>) =>
     (await withTimeout(
-      discoverOnConnect(serverName, connecting),
+      discoverOnConnect(entry, connecting),
       reconnectTimeoutMs,
-      `MCP connect and discovery for ${serverName}`,
-    )) ?? {}
+      `MCP connect and discovery for ${entry.name}`,
+    )) ?? emptyDiscovery(entry.url)
 
   const discover = async (entry: NamedMCPClient) => {
+    if (!(await canDiscover(entry))) {
+      return emptyDiscovery(entry.url)
+    }
     if (!entry.client) {
-      return discoverAfterConnect(entry.name, entry.connecting)
+      return discoverAfterConnect(entry, entry.connecting)
     }
     try {
-      return await entry.client.tools()
+      return await discoverClient(entry, entry.client)
     } catch (err) {
       if (!isMcpDiscoveryError(err)) {
         throw err
       }
+      if (!(await canDiscover(entry))) {
+        return emptyDiscovery(entry.url)
+      }
       console.warn(`MCP tool discovery failed for "${entry.name}"; reconnecting and retrying once`, err)
-      return discoverAfterConnect(entry.name, reconnectClient(entry.client, err))
+      return discoverAfterConnect(entry, reconnectClient(entry.client, err))
     }
   }
 
@@ -320,19 +367,26 @@ export const mergeMcpTools = async (
   // tools merge in that same order so collisions resolve first-registered-wins.
   const servers = mcpClients.map((entry) => ({ entry, prefix: reservePrefix(entry.name) }))
   const discovered = await Promise.all(servers.map(({ entry }) => discover(entry)))
-  servers.forEach(({ entry, prefix }, i) => {
-    const added = addTools(prefix, { name: entry.name, url: entry.url }, discovered[i])
-    if (added.length > 0) {
+  for (const [i, { entry, prefix }] of servers.entries()) {
+    const { url, tools } = discovered[i]
+    const isMemoryProvider = Boolean(getMemoryMcpProvider(url))
+    if (isMemoryProvider && !(await memoryAccess?.isAllowed({ id: entry.id, url }))) {
+      continue
+    }
+    const added = addTools(prefix, { id: entry.id, name: entry.name, url }, tools)
+    // Memory-provider tools stay active, so they are not listed for loading.
+    if (added.length > 0 && !isMemoryProvider) {
       mcpServerEntries.push(`- ${prefix}: ${added.join(', ')}`)
     }
-  })
+  }
 
-  const connectionToolNames = new Set(Object.keys(mcpTools))
+  const connectionToolNames = new Set(Object.keys(mcpTools).filter((name) => !memoryTools[name]))
   return {
     toolset,
     summary: mcpServerEntries.length > 0 ? mcpServerEntries.join('\n') : undefined,
-    mcpTools: connectionToolNames.size > 0 ? mcpTools : undefined,
+    mcpTools: Object.keys(mcpTools).length > 0 ? mcpTools : undefined,
     connectionToolNames,
+    memoryTools,
   }
 }
 
@@ -582,7 +636,7 @@ export type PreparedAiRequestConfig = {
   readonly supportsTools: boolean
   readonly sourceCollector: SourceMetadata[]
   readonly toolset: Record<string, Tool>
-  readonly skills: readonly SkillDefinition[]
+  readonly skills: readonly RequestSkillDefinition[]
   readonly mcpToolsMetadata: UIMessageMetadata['mcpTools']
   /** MCP connection tools: registered in `toolset` but inactive until `load_tools` loads them. */
   readonly connectionToolNames: ReadonlySet<string>
@@ -603,20 +657,28 @@ export type PrepareAiRequestConfigOptions = {
   /** Thread being sent to. Resolves the owning project's instructions into the
    *  stable system prompt; omit for non-thread callers. */
   readonly chatThreadId?: string
+  /** The built-in agent's workspace, where the Office tool looks for an input after the thread's files. The
+   *  legacy pipeline has no workspace and passes none. */
+  readonly readWorkspaceFile?: ReadWorkspaceFile
   readonly telemetry?: TurnTelemetry
 }
 
-/** Register progressive skill loading only for models that support tools. */
+/** Register progressive skill loading only for models that support tools. `loadedSkills` collects what it returned. */
 export const addSkillTool = (
   toolset: Record<string, Tool>,
-  skills: readonly SkillDefinition[],
+  skills: readonly RequestSkillDefinition[],
   supportsTools: boolean,
   webToolBudget?: WebToolBudget,
+  loadedSkills?: Set<string>,
 ): Record<string, Tool> => {
   if (supportsTools) {
-    toolset.skill = createSkillTool(skills, (name) => {
-      webToolBudget?.promote(resolveSkillWebToolIntent(name))
-    })
+    toolset.skill = createSkillTool(
+      skills,
+      (name) => {
+        webToolBudget?.promote(resolveSkillWebToolIntent(name))
+      },
+      loadedSkills,
+    )
   }
   return toolset
 }
@@ -624,11 +686,19 @@ export const addSkillTool = (
 /**
  * Select skills disclosed in the built-in model's system prompt.
  *
- * Tool-capable models receive every enabled skill, while non-tool models only
- * receive widget rendering contracts inline.
+ * Tool-capable models receive every enabled skill, the Office skills only with
+ * `offersOfficeSkills`, while non-tool models only receive widget rendering
+ * contracts inline.
  */
-export const selectPromptSkillDefinitions = (skills: readonly Skill[], supportsTools: boolean): SkillDefinition[] =>
-  selectEnabledSkillDefinitions(supportsTools ? skills : skills.filter(({ id }) => isWidgetSkillId(id)))
+export const selectPromptSkillDefinitions = (
+  skills: readonly Skill[],
+  supportsTools: boolean,
+  offersOfficeSkills = false,
+): SkillDefinition[] =>
+  selectEnabledSkillDefinitions(
+    supportsTools ? skills : skills.filter(({ id }) => isWidgetSkillId(id)),
+    offersOfficeSkills,
+  )
 
 /** Load model/profile/settings and build one send's app + MCP tools and prompt. */
 export const prepareAiRequestConfig = async ({
@@ -638,6 +708,7 @@ export const prepareAiRequestConfig = async ({
   httpClient,
   webToolBudget,
   chatThreadId,
+  readWorkspaceFile,
   telemetry,
 }: PrepareAiRequestConfigOptions): Promise<PreparedAiRequestConfig> => {
   telemetry?.startPhase('request_config')
@@ -654,6 +725,9 @@ export const prepareAiRequestConfig = async ({
     integrations_do_not_ask_again: false,
     experimental_feature_tasks: false,
     integrations_pro_is_enabled: false,
+    memory_enabled: false,
+    memory_provider: 'builtin',
+    session_history_enabled: false,
   })
   const integrationStatus = await getIntegrationStatus(db)
   const model = await getModel(db, modelId)
@@ -663,11 +737,16 @@ export const prepareAiRequestConfig = async ({
   const profile = await getModelProfile(db, modelId)
   const storedSkills = await getAllSkills(db)
   telemetry?.endPhase('request_config')
-  const skills = selectEnabledSkillDefinitions(storedSkills)
   const supportsTools = model.toolUsage !== 0
   // Minimal mode offers no `skill` tool, so the widget contracts it keeps are
   // inlined into the prompt (as for non-tool models) instead of loaded on demand.
   const loadsSkillsByTool = supportsTools && !selectMinimalMode(useConfigStore.getState().config)
+  // The Office skills teach `run_office_script`, which only tool-capable models get, and arrive through the `skill`
+  // tool. Without both, the prompt, the tool and a `/office-…` token must not offer them.
+  const skills = selectEnabledSkillDefinitions(storedSkills, loadsSkillsByTool)
+  const officeSkills = skills.filter(({ id }) => isOfficeSkillId(id)).map(({ name }) => name)
+  // Skills the `skill` tool returned in this send, so a failed Office script does not ask for one again.
+  const loadedSkills = new Set<string>()
   // Loaded before the toolset so the cross-chat search tool can be registered
   // conditionally alongside the other app tools.
   const projectContext = await loadProjectContextForThread(db, chatThreadId)
@@ -679,6 +758,7 @@ export const prepareAiRequestConfig = async ({
         sourceCollector,
         { settings, integrationStatus, ...(await loadConnectedSearchApis(db)) },
         webToolBudget?.priorSources,
+        { chatThreadId, readWorkspaceFile, skills: officeSkills, loadedSkills },
       )
     : []
   const appToolset = addSkillTool(
@@ -686,11 +766,32 @@ export const prepareAiRequestConfig = async ({
     skills,
     loadsSkillsByTool,
     webToolBudget,
+    loadedSkills,
   )
-  // Cross-chat recall is a tool, not an injection: it costs nothing when unused
-  // and leaves the cacheable stable prompt untouched. Only registered when there
-  // is actually something to search.
-  if (supportsTools && projectContext && projectContext.siblingThreadIds.length > 0) {
+  const memoryAccess = createMemoryMcpAccess(
+    db,
+    chatThreadId,
+    settings.memoryProvider,
+    await getSelectedMemoryConnectionId(
+      db,
+      settings.memoryProvider,
+      getDialedMcpClients(mcpClients),
+      mcpClients.filter(({ client }) => !client),
+    ),
+  )
+  const memoryAllowed = await memoryAccess.isAllowed()
+  if (supportsTools && memoryAllowed && chatThreadId) {
+    Object.assign(appToolset, createMemoryTools({ db, currentThreadId: chatThreadId }))
+  }
+  const sessionHistoryThreadId = supportsTools && settings.sessionHistoryEnabled ? chatThreadId : undefined
+  if (sessionHistoryThreadId) {
+    Object.assign(appToolset, createSessionHistoryTools({ db, currentThreadId: sessionHistoryThreadId }))
+  }
+  // Session recall already reaches project chats, so the project search only
+  // fills in while Reference earlier chats is off.
+  const hasSearchableChats =
+    !sessionHistoryThreadId && supportsTools && (projectContext?.siblingThreadIds.length ?? 0) > 0
+  if (hasSearchableChats && projectContext) {
     appToolset.search_project_chats = createProjectSearchTool({
       db,
       projectName: projectContext.prompt.name,
@@ -757,8 +858,14 @@ export const prepareAiRequestConfig = async ({
   }
   telemetry?.startPhase('mcp_discovery')
   const merged = supportsTools
-    ? await mergeMcpTools(appToolset, mcpClients, reconnectClient)
-    : { toolset: appToolset, summary: undefined, mcpTools: undefined, connectionToolNames: new Set<string>() }
+    ? await mergeMcpTools(appToolset, mcpClients, reconnectClient, { memoryAccess })
+    : {
+        toolset: appToolset,
+        summary: undefined,
+        mcpTools: undefined,
+        connectionToolNames: new Set<string>(),
+        memoryTools: {},
+      }
   telemetry?.endPhase('mcp_discovery')
   if (merged.connectionToolNames.size > 0) {
     merged.toolset[loadToolsToolName] = createLoadToolsTool(merged.connectionToolNames)
@@ -771,12 +878,41 @@ export const prepareAiRequestConfig = async ({
     integrationStatus.microsoftConnected && !integrationStatus.microsoftEnabled ? 'MICROSOFT_DISABLED' : null,
     settings.integrationsDoNotAskAgain ? 'PROMPTS_DISABLED' : null,
   ].filter((status): status is string => status !== null)
+  const memoryStillAllowed = await memoryAccess.isAllowed()
+  if (!memoryStillAllowed) {
+    delete merged.toolset.read_memory
+    delete merged.toolset.save_memory
+  }
+  const selectedMemoryToolNames: string[] = []
+  for (const [name, provider] of Object.entries(merged.memoryTools)) {
+    // Reconcile routing again after parallel discovery; queued calls also enforce it live.
+    if (!memoryStillAllowed && (await memoryAccess.isAllowed(provider))) {
+      selectedMemoryToolNames.push(name)
+    } else {
+      delete merged.toolset[name]
+      if (merged.mcpTools) {
+        delete merged.mcpTools[name]
+      }
+    }
+  }
+  if (merged.mcpTools && Object.keys(merged.mcpTools).length === 0) {
+    merged.mcpTools = undefined
+  }
+  const memorySection =
+    chatThreadId && memoryStillAllowed
+      ? buildMemoryContext(
+          (await getMemoryDocument(db, { currentThreadId: chatThreadId, requireEnabled: true })).content,
+          supportsTools,
+        )
+      : null
   const prompt = createPromptParts({
     modelName: model.name,
     profile,
+    memorySection,
+    selectedMemoryToolNames,
     projectSection: buildProjectPromptSection(projectContext?.prompt ?? null, {
       // Only advertise the tool when it was actually registered above.
-      hasSearchableChats: supportsTools && (projectContext?.siblingThreadIds.length ?? 0) > 0,
+      hasSearchableChats,
     }),
     // Same rule: only describe the app when `get_app_context` actually exists,
     // and only advertise the actions that survived the merge above.
@@ -808,7 +944,7 @@ export const prepareAiRequestConfig = async ({
     integrationStatus: integrationStatuses.length > 0 ? integrationStatuses.join(', ') : 'READY',
     availableToolNames: Object.keys(merged.toolset),
     mcpServersSummary: merged.summary,
-    skills: selectPromptSkillDefinitions(storedSkills, supportsTools),
+    skills: selectPromptSkillDefinitions(storedSkills, supportsTools, loadsSkillsByTool),
     supportsTools: loadsSkillsByTool,
     // The resolved locale rather than a `language` settings read: it is synchronous, so
     // it cannot lag behind the watched-query hydration, and it already folds in browser
@@ -839,20 +975,14 @@ export const prepareAiRequestConfig = async ({
 /** Order per-send system notes for the trailing half of the system prompt, with date/time first. */
 export const buildVolatileSystemNotes = ({
   volatileSystemPrompt,
-  voiceNotes,
   skillSystemMessages,
-  askResponsesNote,
+  perSendNotes,
 }: {
   volatileSystemPrompt: string
-  voiceNotes: readonly string[]
   skillSystemMessages: readonly string[]
-  askResponsesNote: string | null
-}): string[] => [
-  volatileSystemPrompt,
-  ...voiceNotes,
-  ...skillSystemMessages,
-  ...(askResponsesNote ? [askResponsesNote] : []),
-]
+  /** The notes shared with the agent harness, from `loadPerSendNotes`. */
+  perSendNotes: readonly string[]
+}): string[] => [volatileSystemPrompt, ...skillSystemMessages, ...perSendNotes]
 
 /** Record one legacy empty-response retry in telemetry and transcript vocabularies. */
 export const recordLegacyEmptyResponseRetry = (
@@ -1065,8 +1195,9 @@ export const aiFetchStreamingResponse = async ({
     // the context-overflow estimate so the budget and the actual injection
     // stay in lockstep.
     const lastUserText = extractLastUserText(messages)
-    const instructionBySlug = new Map(skills.map(({ name, instruction }) => [name, instruction]))
-    const skillSystemMessages = resolveSkillTokenInstructions(lastUserText, instructionBySlug)
+    const skillSystemMessages = await loadSkillTokenInstructions(lastUserText, skills)
+    // An Office manual can take a network round trip to load; a send stopped meanwhile must not reach the provider.
+    abortSignal?.throwIfAborted()
 
     // Preserve the upstream status (and detail) when surfacing an API error to
     // the client. The SDK otherwise flattens an APICallError to a bare "Bad
@@ -1105,39 +1236,17 @@ export const aiFetchStreamingResponse = async ({
       return kind ? JSON.stringify({ error: message, kind }) : message
     }
 
-    // Surface the user's persisted ask-widget responses (stored in each
-    // assistant message's cache) so the model can refer back to what the user
-    // chose or wrote without asking them to re-enter it. Reading every
-    // assistant message's cache only pays off when an ask widget was actually
-    // rendered, so guard on the tag — conversations without one (the common
-    // case) skip the per-message DB reads entirely.
-    const conversationHasAsk = messages.some(
-      (message) =>
-        message.role === 'assistant' &&
-        message.parts.some((part) => part.type === 'text' && part.text.includes('<widget:ask')),
+    // The notes shared with the agent harness: the voice self-context while
+    // voice is active, and the state of every ask in the thread. Only messages
+    // that render an ask pay for the cache read.
+    const perSendNotes = await loadPerSendNotes(
+      messages,
+      async (messageId) => (await getMessageCache(db, messageId))?.cache,
     )
-    const askEntries = conversationHasAsk
-      ? (
-          await Promise.all(
-            messages
-              .filter((message) => message.role === 'assistant')
-              .map(async (message) => {
-                const stored = await getMessageCache(db, message.id)
-                return stored?.cache ? collectAskEntriesFromCache(stored.cache) : []
-              }),
-          )
-        ).flat()
-      : []
-    const askResponsesNote = formatAskResponsesNote(askEntries)
-    // Voice turns reuse this same send path; when voice is active, include the
-    // voice self-context so the model knows it's speaking aloud, keeps replies
-    // brief, and answers about itself instead of web-searching its own identity.
-    const voiceNotes = isVoiceModeActive() ? [voiceModeSystemNote] : []
     const volatileSystemNotes = buildVolatileSystemNotes({
       volatileSystemPrompt,
-      voiceNotes,
       skillSystemMessages,
-      askResponsesNote,
+      perSendNotes,
     })
 
     const stream = createUIMessageStream({
@@ -1252,6 +1361,10 @@ export const aiFetchStreamingResponse = async ({
 
     return createUIMessageStreamResponse({ stream })
   } catch (error) {
+    // A stopped send is not a failure, so the caller gets its abort back rather than an error response.
+    if (abortSignal?.aborted) {
+      throw error
+    }
     console.error('aiFetchStreamingResponse error', error)
     const status =
       (error as { status?: number }).status ?? (error as { response?: { status?: number } }).response?.status

@@ -6,9 +6,9 @@ Each install of Thunderbolt is a device on someone's account.
 
 ## Who does what
 
-Device management is self-service. Each person manages the devices on their own account under **Settings → Devices**, approving, denying, or revoking from another device on the same account that is already trusted. The account owner can also delete the account and its server-side data, from **Settings → Preferences → Data**.
+Device management is self-service. Each person manages the devices on their own account under **Settings → Devices**, approving, denying, or revoking from another device on the same account that is already trusted. The account owner can also delete the account and its server-side data, from **Settings → Preferences → Data**, unless your identity provider manages the account through SCIM: then only the provider removes it.
 
-There is no server-side admin console for browsing or revoking other people's devices. If an employee leaves and you need their access cut off, disable or delete the account in your identity provider. That stops new sign-ins; it does not by itself end existing sessions on devices already signed in.
+There is no server-side admin console for browsing or revoking other people's devices. If an employee leaves and you need their access cut off, disable or delete the account in your identity provider, or block them from Thunderbolt under **Admin → Members** or with an admin API key on the admin server (`POST /v1/admin/members/:userId/block`; see [Admin server](../self-hosting/configuration.md#admin-server)): a block ends their sessions and refuses their sign-in, API keys and sync at once, whatever the identity provider says, and keeps their devices so an unblock restores them. With SCIM provisioning, disabling them ends their sessions and refuses their API keys and sync, and deleting them also revokes their devices, sessions and API keys. With SSO alone, that stops new sign-ins; it does not by itself end existing sessions on devices already signed in.
 
 ## What counts as a device
 
@@ -17,7 +17,7 @@ A device is one install signed in to the account, identified by an ID stored loc
 - Every tab of the same browser profile is one device. A different browser, or a different profile in the same browser, is a separate device.
 - Device names are generated, for example "Thunderbolt on macOS" or "Chrome on Windows". They cannot be renamed.
 - Headless bridges for external agents appear in the list labeled **Bridge**. Command line installs appear labeled **CLI**, but only where the operator has set `CLI_DEVICE_REGISTRATION_ENABLED=true`; it is off by default, and until it is on a command line sign-in is a session with no entry in this list.
-- An account can hold **10 active devices**. Devices waiting for approval and revoked devices do not count, so more devices can queue for approval than there are free slots; the extras are refused at approval rather than at registration. To free a slot, revoke one.
+- An account can hold **10 active devices**. Devices waiting for approval and revoked devices do not count, so more devices can queue for approval than there are free slots; another device cannot approve one past the limit. To free a slot, revoke one. A device that recovers the account itself, with the recovery phrase or a passkey, is let in even past the limit: lost devices still hold their slots, and only a trusted device can revoke them. Bridges count only when another bridge is added; they never take a slot that approving a device or registering a CLI needs.
 
 ## Adding a device
 
@@ -38,6 +38,8 @@ A pending device shows an "Approve this device" screen and polls for the result.
 
 Among regular app devices, only the device running the upgrade stays trusted. Save the new recovery phrase it shows; the previous phrase stops working. Other trusted app devices return to pending approval; existing pending or denied requests keep their state. They can unlock through verified approval, the new recovery phrase or a passkey enrolled for sync. CLI and bridge entries are unchanged. Existing encrypted data is preserved.
 
+A pending device can also run the upgrade itself, which is the way back when no device that had sync turned on is left: choose **Use my recovery key**, enter the account's original recovery phrase, then enter the code emailed to the account. That device becomes the only trusted app device and shows the new phrase; other app devices lose their trust without a pending request, so the recovered device isn't asked to approve them. Opening one of them again starts a normal approval.
+
 ### Approval limits
 
 Code and fingerprint verification require trusted code on both the approving device and the new device. A web host can modify the approving device's checks or the new device's displayed code, fingerprint and keys. A person who taps a code without comparing it picks the right one one time in six, so tell people to compare before tapping and to choose **Deny** for a request they did not start. Independently distributed desktop/mobile builds provide the stronger boundary. Older approvers lack the check. A pending client from a release before fingerprint approval shows no fingerprint. Update it before approving it from an updated device. The current recovery phrase or a passkey enrolled for sync remains an alternative where the client supports that unlock method. On an honest deployment, `MIN_APP_VERSION` can require headers declaring the release introducing fingerprint approval or later on every gated API request; a malicious server can ignore that policy. These checks protect future approvals and do not repair an account key exposed by a past approval.
@@ -53,6 +55,14 @@ To replace a lost or exposed phrase, choose **Change Recovery Phrase** under **S
 ### Organizational key escrow
 
 On a deployment with [organizational key escrow](../self-hosting/configuration.md#organizational-key-escrow) enabled, an operator holding its private key can decrypt an account's data offline.
+
+Know its limits before you rely on it. Escrow is a proof of concept:
+
+- **Retained data stays readable.** When your identity provider deletes someone, their data is kept until an admin purges it, and with escrow on the operator can decrypt it all that time. Without escrow, nobody but the person can.
+- **No recovery trail.** Decryption runs offline against the database, so the server never sees it and the audit log can't record it.
+- **No backfill.** Accounts set up before escrow was turned on have no escrow copy of their key until their next key rotation, which adds one.
+- **Nothing revokes an envelope.** Blocking, suspending or removing a member leaves their escrow copy in place.
+- **One key for the deployment.** Every account is escrowed to the same operator key.
 
 ## Revoking a device
 

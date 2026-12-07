@@ -77,7 +77,7 @@ The email probe asks the provider for your verified sending domains, so it needs
 
 ### The models probe
 
-`GET /v1/health/models` sends one small request to every model Thunderbolt ships preconfigured, three at a time, with a 20 second deadline each and no retries. Don't poll it more than a few times an hour: it is the only probe that spends money. We recommend every 15 minutes.
+`GET /v1/health/models` sends one small request to every model Thunderbolt ships preconfigured, all at once, with a 30 second deadline each and no retries. Don't poll it more than a few times an hour: it is the only probe that spends money. We recommend every 15 minutes.
 
 Add `?model=` to probe one model instead of the whole catalog. An unknown name returns `404`.
 
@@ -93,7 +93,7 @@ curl -H "Authorization: Bearer $MONITORING_TOKEN" \
 | Reason           | What it means                                                            |
 | ---------------- | ------------------------------------------------------------------------ |
 | `no-text`        | The model answered with an empty response.                               |
-| `timeout`        | No answer within 20 seconds.                                             |
+| `timeout`        | No answer within 30 seconds.                                             |
 | `upstream-error` | The provider returned an error. Usually a bad or exhausted key.          |
 | `missing-price`  | The model has no price on record, so the server refuses requests for it. |
 | `not-configured` | No provider key is set on the server for that model.                     |
@@ -117,6 +117,9 @@ The probe exercises only the models your deployment is configured to serve; mode
 | A sustained rise in `429` responses          | ticket                                | The limits themselves are not configurable. A steady stream means a client is misbehaving or your team has outgrown them.                                           |
 | A sustained rise in `5xx` responses          | ticket                                | Check the API log for the failing route.                                                                                                                            |
 | `426` responses appearing                    | ticket                                | You set `MIN_APP_VERSION` and clients below it are locked out. Expected during a forced upgrade, a bug otherwise.                                                   |
+| Failed `scim.request` audit events          | ticket                                | Your identity provider sends changes Thunderbolt refuses. `GET /v1/admin/audit-events?action=scim.request&outcome=failure` names the connection and the error. It never holds `401`s or rate-limit refusals, and stops at 60 per token an hour, so a token that stopped working shows only as a stale last use. |
+| A SCIM token's last use going stale          | ticket                                | Your identity provider stopped sending. Check its provisioning logs; see [Provisioning](./provisioning.md#outages).                                               |
+| A SCIM token close to its expiry             | ticket                                | Tokens last 365 days. Issue the next one and update the provider before it lapses.                                                                                |
 
 ## Logs
 

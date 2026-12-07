@@ -106,6 +106,12 @@ describe('numbers', () => {
     expect(getFormatters('en').number(1_234_567)).toBe('1,234,567')
     expect(getFormatters('de').number(1_234_567)).toBe('1.234.567')
   })
+
+  test('keeps positions ungrouped in every locale', () => {
+    expect(getFormatters('en').ungroupedInteger(5000)).toBe('5000')
+    expect(getFormatters('de').ungroupedInteger(5000)).toBe('5000')
+    expect(getFormatters('ja').ungroupedInteger(5000)).toBe('5000')
+  })
 })
 
 describe('duration', () => {
@@ -142,6 +148,7 @@ describe('dates', () => {
   test('renders a date-only string on the day it names', () => {
     expect(getFormatters('en').weekday('2026-08-26')).toBe('Wed')
     expect(getFormatters('en').weekdayDate('2026-08-26')).toBe('Wednesday, Aug 26')
+    expect(getFormatters('en').monthYear('2026-08-26')).toBe('August 2026')
   })
 
   test('orders date parts per locale', () => {

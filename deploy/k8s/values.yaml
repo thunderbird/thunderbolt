@@ -95,6 +95,10 @@ backend:
   env:
     authMode: oidc
     waitlistEnabled: "false"
+    # -- Comma-separated emails that get the admin role once, at their first verified sign-in.
+    bootstrapAdminEmails: ""
+    # -- "true" lets any address that verifies its email in, without the waitlist.
+    openSignupEnabled: "false"
     databaseDriver: postgres
     rateLimitEnabled: "false"
     # -- Explicit proxy trust: "cloudflare", "akamai", or a fixed XFF hop count
@@ -145,6 +149,44 @@ backend:
   podAnnotations: {}
   # -- Pod resource requests/limits for the backend container.
   resources: {}
+
+# =============================================================================
+# Admin server
+# =============================================================================
+# The admin API, run from the backend image with the backend's environment and
+# secrets. It gets a ClusterIP Service and no route on the main Ingress, so it
+# is private to the cluster by default. Reach it over a VPN, or with
+# `kubectl port-forward svc/thunderbolt-admin 8001`, and set `publicUrl` to the address the
+# admins' browsers use. See docs/self-hosting/kubernetes.md#admin-server.
+admin:
+  # -- Deploy the admin server.
+  enabled: true
+  # -- Browser-facing admin API URL ending in `/v1`, e.g.
+  # `https://admin.internal.example.com/v1`. Served to the app in /v1/config as
+  # ADMIN_API_URL; empty leaves the admin screens unconfigured.
+  publicUrl: ""
+  replicas: 1
+  # -- Pod annotations applied to admin pods. Merged with top-level
+  # `podAnnotations`; these win on key conflict.
+  podAnnotations: {}
+  # -- Pod resource requests/limits for the admin container.
+  resources: {}
+  # -- Proxy trust for the admin server's own proxy chain, read like
+  # `backend.env.trustedProxy`: "cloudflare", "akamai", or a fixed XFF hop
+  # count (e.g. "1" behind the admin Ingress). Empty trusts only the socket IP.
+  trustedProxy: ""
+  # -- An Ingress of its own for the admin server, off by default. Anything that
+  # reaches this host reaches the admin API, so it must use an internal ingress
+  # class, never the public one, and ideally a source allowlist too.
+  ingress:
+    enabled: false
+    # -- Required when enabled.
+    host: ""
+    # -- Required when enabled: an internal ingress class. There is no fallback
+    # to `ingress.className`, which is the public controller.
+    className: ""
+    annotations: {}
+    # nginx.ingress.kubernetes.io/whitelist-source-range: "10.0.0.0/8"
 
 # =============================================================================
 # PostgreSQL

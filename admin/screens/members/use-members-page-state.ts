@@ -1,0 +1,344 @@
+/* UNLICENSED — license TBD. This file is not licensed under MPL-2.0.
+ * All rights reserved. See admin/LICENSE.
+ * Enterprise support and licensing: contact info@thunderbolt.io. */
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useReducer } from 'react'
+import {
+  adminPageSize,
+  type AdminMember,
+  type AdminMemberWithWarning,
+  type Invitation,
+  type LinkReview,
+  type ListInvitationsQuery,
+  type WaitlistRequest,
+} from '@shared/admin-api'
+import { adminQueryKeys } from '../../api/query-keys'
+import { useAdminApi } from '../../api/use-admin-api'
+import { useCursorList } from '../../api/use-cursor-list'
+import { useConnections } from '../../api/use-connections'
+import { hasBreakGlassWarning } from '../../components/break-glass-banner'
+import { useAuth } from '@/contexts'
+import { useResourcePageState } from '../../components/use-resource-page-state'
+import { invitationEditId, parseInvitationEditId } from './invitation-rules'
+import { linkReviewEditId, parseLinkReviewEditId } from './link-review-rules'
+import {
+  chainSegments,
+  type ListSegment,
+  invitationRows,
+  memberRows,
+  reviewRows,
+  waitlistRows,
+  withoutIds,
+  type MemberRowKind,
+} from './member-list-rows'
+import { parseWaitlistEditId } from './waitlist-rules'
+import { useLinkReviewDecision, type LinkReviewDecision } from './use-link-review-decision'
+import type { ConnectionStatusById } from './member-rules'
+import { useDebounce } from '@/hooks/use-debounce'
+import { searchDebounceMs } from '../../api/search-debounce'
+
+/** One status of invitations, searched with the members. */
+const useInvitationList = (query: Pick<ListInvitationsQuery, 'status' | 'expired' | 'q'>, enabled: boolean) => {
+  const api = useAdminApi()
+  return useCursorList<Invitation>({
+    queryKey: adminQueryKeys.invitations.list(query),
+    fetchPage: (cursor) => api.invitations.list({ ...query, cursor, limit: adminPageSize }),
+    enabled,
+  })
+}
+
+/** One status of link reviews, searched with the members. */
+const useLinkReviewList = (status: 'pending' | 'rejected', q: string | undefined, enabled: boolean) => {
+  const api = useAdminApi()
+  return useCursorList<LinkReview>({
+    queryKey: adminQueryKeys.linkReviews.list({ status, q, limit: adminPageSize }),
+    fetchPage: (cursor) => api.linkReviews.list({ status, q, cursor, limit: adminPageSize }),
+    enabled,
+  })
+}
+
+/** One cursor list in the Members chain, with the kind of row it holds. */
+type KindSegment = ListSegment & { kind: MemberRowKind; list: { isLoading: boolean; error: unknown } }
+
+type PageUiState = {
+  search: string
+  /** The link review an approve or reject waits on a confirm for. */
+  deciding: { review: LinkReview; decision: LinkReviewDecision } | null
+  /** The member the block dialog is open for. */
+  blocking: AdminMember | null
+  /** Which kinds of row the filter shows. */
+  kinds: Record<MemberRowKind, boolean>
+  /** The waitlist request the approve dialog is open for. */
+  approving: WaitlistRequest | null
+  /** Whether the last block or unblock left no admin who signs in without the identity provider. */
+  blockWarning: boolean
+  /** The invitation just sent, so its panel opens even when the filter or search hides it from the list. */
+  invited: Invitation | null
+}
+
+type PageUiAction =
+  | { type: 'search'; search: string }
+  | { type: 'decide'; deciding: PageUiState['deciding'] }
+  | { type: 'block'; blocking: AdminMember | null }
+  | { type: 'blockApplied'; warning: boolean }
+  | { type: 'toggleKind'; kind: MemberRowKind; on: boolean }
+  | { type: 'setApproving'; approving: WaitlistRequest | null }
+  | { type: 'invited'; invitation: Invitation }
+
+/** The Members page's UI state: the search, the review being decided and the member being blocked. */
+const pageUiReducer = (state: PageUiState, action: PageUiAction): PageUiState => {
+  switch (action.type) {
+    case 'search':
+      return { ...state, search: action.search }
+    case 'decide':
+      return { ...state, deciding: action.deciding }
+    case 'block':
+      return { ...state, blocking: action.blocking }
+    case 'blockApplied':
+      return { ...state, blockWarning: action.warning }
+    case 'toggleKind':
+      return { ...state, kinds: { ...state.kinds, [action.kind]: action.on } }
+    case 'setApproving':
+      return { ...state, approving: action.approving }
+    case 'invited':
+      return { ...state, invited: action.invitation }
+  }
+}
+
+const defaultKinds: Record<MemberRowKind, boolean> = { review: true, invitation: true, member: true, waitlist: false }
+
+const initialPageUi: PageUiState = {
+  search: '',
+  deciding: null,
+  blocking: null,
+  blockWarning: false,
+  kinds: defaultKinds,
+  approving: null,
+  invited: null,
+}
+
+/**
+ * Members as one list, searched on the server: first what waits for an admin (pending link reviews,
+ * then live invitations), then the members, then dimmed what's closed (rejected reviews, since
+ * approving is how a rejection is undone, then expired and revoked invitations). Also the selected
+ * member, invitation (`invite:<id>`), link review (`link:<id>`) or invite form (`new`); the decision
+ * on a review; the waitlist requests an admin can approve, shown when the filter switches them on;
+ * and whether any admin can sign in without the IdP.
+ */
+export const useMembersPageState = () => {
+  const api = useAdminApi()
+  const queryClient = useQueryClient()
+  const page = useResourcePageState()
+  const [ui, dispatch] = useReducer(pageUiReducer, initialPageUi)
+  const { deciding, blocking, blockWarning, kinds, approving } = ui
+  const q = useDebounce(ui.search.trim(), searchDebounceMs) || undefined
+
+  const list = useCursorList<AdminMember>({
+    queryKey: adminQueryKeys.members.list(q),
+    fetchPage: (cursor) => api.members.list({ q, cursor, limit: adminPageSize }),
+    enabled: kinds.member,
+  })
+  const pendingReviews = useLinkReviewList('pending', q, kinds.review)
+  const liveInvitations = useInvitationList({ status: 'pending', expired: false, q }, kinds.invitation)
+  const rejectedReviews = useLinkReviewList('rejected', q, kinds.review)
+  const expiredInvitations = useInvitationList({ status: 'pending', expired: true, q }, kinds.invitation)
+  const revokedInvitations = useInvitationList({ status: 'revoked', q }, kinds.invitation)
+  const waitlist = useCursorList<WaitlistRequest>({
+    queryKey: adminQueryKeys.waitlist.list({ q }),
+    fetchPage: (cursor) => api.waitlist.list({ q, cursor, limit: adminPageSize }),
+    enabled: kinds.waitlist,
+  })
+  const activeFilterCount = (Object.keys(defaultKinds) as MemberRowKind[]).filter(
+    (kind) => kinds[kind] !== defaultKinds[kind],
+  ).length
+  const breakGlass = useQuery({ queryKey: adminQueryKeys.breakGlass, queryFn: api.breakGlass.get })
+  const noLocalAdmin = breakGlass.data?.allAdminsIdpManaged === true
+
+  const openReviews = withoutIds(pendingReviews.items, rejectedReviews.items)
+  const live = withoutIds(liveInvitations.items, expiredInvitations.items, revokedInvitations.items)
+  const expired = withoutIds(expiredInvitations.items, revokedInvitations.items)
+  const reviews = [...openReviews, ...rejectedReviews.items]
+  const invitations = [...live, ...expired, ...revokedInvitations.items]
+  // Segments that are off are dropped: a disabled query keeps its cached pages.
+  const allSegments: KindSegment[] = [
+    { kind: 'review', list: pendingReviews, rows: reviewRows(openReviews) },
+    { kind: 'invitation', list: liveInvitations, rows: invitationRows(live) },
+    { kind: 'member', list, rows: memberRows(list.items) },
+    { kind: 'review', list: rejectedReviews, rows: reviewRows(rejectedReviews.items) },
+    { kind: 'invitation', list: expiredInvitations, rows: invitationRows(expired) },
+    { kind: 'invitation', list: revokedInvitations, rows: invitationRows(revokedInvitations.items) },
+    { kind: 'waitlist', list: waitlist, rows: waitlistRows(waitlist.items) },
+  ]
+  const segments = allSegments.filter((segment) => kinds[segment.kind])
+  const rows = chainSegments(segments)
+  const listError = segments.find((segment) => segment.list.error)?.list.error ?? breakGlass.error
+
+  const selectedInvitationId = parseInvitationEditId(page.selectedId)
+  const listedInvitation = kinds.invitation ? invitations.find((item) => item.id === selectedInvitationId) : undefined
+  const selectedInvitation =
+    selectedInvitationId === null
+      ? null
+      : (listedInvitation ?? (ui.invited?.id === selectedInvitationId ? ui.invited : null))
+  const selectedLinkReviewId = parseLinkReviewEditId(page.selectedId)
+  const selectedLinkReview = kinds.review
+    ? (reviews.find((review) => review.id === selectedLinkReviewId) ?? null)
+    : null
+  const selectedWaitlistId = parseWaitlistEditId(page.selectedId)
+  const selectedWaitlistRequest = kinds.waitlist
+    ? (waitlist.items.find((request) => request.id === selectedWaitlistId) ?? null)
+    : null
+  const selectedMemberId =
+    kinds.member &&
+    page.selectedId !== 'new' &&
+    selectedInvitationId === null &&
+    selectedLinkReviewId === null &&
+    selectedWaitlistId === null
+      ? page.selectedId
+      : null
+
+  const openPanelKind: MemberRowKind | null =
+    selectedInvitationId !== null
+      ? 'invitation'
+      : selectedLinkReviewId !== null
+        ? 'review'
+        : selectedWaitlistId !== null
+          ? 'waitlist'
+          : selectedMemberId !== null
+            ? 'member'
+            : null
+
+  /** Delete a member for good; the confirm dialog closes the panel. Only the lists refetch: the detail would 404. */
+  const purge = async (userId: string) => {
+    await api.members.purge(userId)
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: adminQueryKeys.members.all,
+        predicate: (query) => query.queryKey[2] === 'list',
+      }),
+      // Deleting an admin can leave none who signs in without the identity provider.
+      queryClient.invalidateQueries({ queryKey: adminQueryKeys.breakGlass }),
+    ])
+  }
+
+  /** After an invite, the new invitation opens, as a new skill does after Create. */
+  const invited = (invitation: Invitation) => {
+    dispatch({ type: 'invited', invitation })
+    page.select(invitationEditId(invitation.id))
+  }
+  /** Revoke the invitation a selection id names; it stays listed, dimmed, at the end. */
+  const revokeInvitation = async (editId: string) => {
+    await api.invitations.revoke(parseInvitationEditId(editId)!)
+    await queryClient.invalidateQueries({ queryKey: adminQueryKeys.invitations.all })
+  }
+
+  // Approving or rejecting a review runs from its row and from its panel alike.
+  const decision = useLinkReviewDecision({
+    onDecided: () => {
+      if (deciding && page.selectedId === linkReviewEditId(deciding.review.id)) {
+        page.select(null)
+      }
+      dispatch({ type: 'decide', deciding: null })
+    },
+  })
+
+  const refreshAfterApproval = async () => {
+    await Promise.all(
+      [adminQueryKeys.waitlist.all, adminQueryKeys.auditEvents.all].map((queryKey) =>
+        queryClient.invalidateQueries({ queryKey }),
+      ),
+    )
+  }
+  // Approving a request runs from its row and from its panel alike.
+  const approve = useMutation({
+    mutationFn: (requestId: string) => api.waitlist.approve(requestId),
+    onSuccess: async (_approved, requestId) => {
+      await refreshAfterApproval()
+      if (selectedWaitlistId === requestId) {
+        page.select(null)
+      }
+      dispatch({ type: 'setApproving', approving: null })
+    },
+    // It may be gone, or approved though its email failed: show the list and the audit log as they are now.
+    onError: refreshAfterApproval,
+  })
+
+  // Blocking and unblocking run from a member's row and from their panel alike.
+  const selfId = useAuth().useSession().data?.user.id ?? null
+  const connections = useConnections()
+  const connectionStatusById: ConnectionStatusById = new Map(
+    (connections.data ?? []).map((connection) => [connection.id, connection.status]),
+  )
+  const applied = async ({ warning, ...updated }: AdminMemberWithWarning) => {
+    queryClient.setQueryData<AdminMember>(adminQueryKeys.members.detail(updated.userId), updated)
+    dispatch({ type: 'blockApplied', warning: hasBreakGlassWarning({ warning }) })
+    await Promise.all(
+      [adminQueryKeys.members.all, adminQueryKeys.groups.all, adminQueryKeys.breakGlass].map((queryKey) =>
+        queryClient.invalidateQueries({ queryKey }),
+      ),
+    )
+  }
+  const block = useMutation({
+    mutationFn: ({ userId, reason }: { userId: string; reason: string }) =>
+      api.members.block(userId, reason ? { reason } : {}),
+    onSuccess: applied,
+  })
+  const unblock = useMutation({ mutationFn: (userId: string) => api.members.unblock(userId), onSuccess: applied })
+
+  return {
+    page,
+    /** The members alone, as far as they've loaded. */
+    list,
+    rows,
+    // The skeleton shows only until some kind has rows, so switching a kind on doesn't blank the list.
+    isLoading: rows.rows.length === 0 && segments.some((segment) => segment.list.isLoading),
+    invitations,
+    isSearching: q !== undefined,
+    kinds,
+    activeFilterCount,
+    isFiltered: activeFilterCount > 0,
+    toggleKind: (kind: MemberRowKind, on: boolean) => {
+      // Hiding the kind of a panel with unsaved edits asks first; the admin turns it off again after.
+      if (!on && page.dirty && openPanelKind === kind) {
+        page.requestSelect(null)
+        return
+      }
+      dispatch({ type: 'toggleKind', kind, on })
+    },
+    approving,
+    startApproving: (request: WaitlistRequest) => {
+      approve.reset()
+      dispatch({ type: 'setApproving', approving: request })
+    },
+    cancelApproving: () => dispatch({ type: 'setApproving', approving: null }),
+    approve,
+    selectedWaitlistRequest,
+    listError,
+    selectedMemberId,
+    selectedInvitation,
+    selectedLinkReview,
+    deciding,
+    decide: (review: LinkReview, choice: LinkReviewDecision) => {
+      decision.reset()
+      dispatch({ type: 'decide', deciding: { review, decision: choice } })
+    },
+    cancelDecision: () => dispatch({ type: 'decide', deciding: null }),
+    decision,
+    noLocalAdmin: noLocalAdmin || blockWarning,
+    selfId,
+    connectionStatusById,
+    blocking,
+    startBlocking: (member: AdminMember) => dispatch({ type: 'block', blocking: member }),
+    stopBlocking: () => dispatch({ type: 'block', blocking: null }),
+    block,
+    unblock,
+    setSearch: (search: string) => dispatch({ type: 'search', search }),
+    purge,
+    /** A member as the list or their open panel last read them. */
+    findMember: (userId: string) =>
+      list.items.find((member) => member.userId === userId) ??
+      queryClient.getQueryData<AdminMember>(adminQueryKeys.members.detail(userId)),
+    invited,
+    revokeInvitation,
+  }
+}

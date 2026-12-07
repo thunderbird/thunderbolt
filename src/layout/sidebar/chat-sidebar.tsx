@@ -44,6 +44,7 @@ import { MoveChatToProjectDialog } from '@/projects/move-chat-to-project-dialog'
 import { useMoveChatToProject } from '@/projects/use-move-chat-to-project'
 import { ChatList } from './chat-list'
 import { SidebarNavToggle } from './nav-toggle'
+import { useVisibleSections } from './use-visible-sections'
 import { SidebarHeader } from './sidebar-header'
 import { SidebarHeaderActions } from './sidebar-header-actions'
 import type { ChatThread, SidebarSection } from './types'
@@ -72,6 +73,7 @@ type ChatSidebarContentProps = {
   onMiniAppClick: (appId: string) => void
   onChatClick: (threadId: string, miniAppId: string | null) => void
   onRename: (threadId: string, title: string) => void
+  onExport: (threadId: string) => void
   onSearchClick: () => void
 }
 
@@ -139,6 +141,7 @@ export const ChatSidebarContent = ({
   onMiniAppClick,
   onChatClick,
   onRename,
+  onExport,
   onSearchClick,
 }: ChatSidebarContentProps) => {
   const { i18n, t } = useLingui()
@@ -149,6 +152,7 @@ export const ChatSidebarContent = ({
   const configLoaded = useConfigStore(selectConfigSettled)
   // Projects wait for `/config` like the section toggle, so they never paint and vanish.
   const showProjects = configLoaded && !minimalMode
+  const sections = useVisibleSections()
   const { projects, isLoading: projectsLoading } = useProjectsState()
   const projectIds = new Set(projects.map((project) => project.id))
   const sharedScrollRef = useRef<HTMLDivElement>(null)
@@ -166,11 +170,16 @@ export const ChatSidebarContent = ({
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }))
 
   // Minimal mode has no Settings section to switch to (see `selectMinimalMode`),
-  // so the toggle's slots stay empty. They also stay empty until `/config`
-  // answers, rather than showing a control that then disappears.
+  // so the toggle's slots stay empty unless the user is an admin. They also stay
+  // empty until `/config` answers, rather than showing a control that then disappears.
   const sectionControl = (vertical = false) =>
-    showProjects ? (
-      <SidebarNavToggle vertical={vertical} activeSection={activeSection} onSectionChange={onSectionChange} />
+    configLoaded && sections.length > 1 ? (
+      <SidebarNavToggle
+        vertical={vertical}
+        activeSection={activeSection}
+        onSectionChange={onSectionChange}
+        sections={sections}
+      />
     ) : null
 
   const headerControls = !isCollapsed ? (
@@ -220,6 +229,7 @@ export const ChatSidebarContent = ({
         threadIdRef={threadIdRef}
         onChatClick={onChatClick}
         onRename={onRename}
+        onExport={onExport}
         onMoveToProject={(chatThreadId, projectId) => setMoveTarget({ chatThreadId, projectId })}
         isDragging={draggingChat !== null}
         draggingFromProjectId={draggingChat?.projectId ?? null}
@@ -311,6 +321,7 @@ export const ChatSidebarContent = ({
               }
               onChatClick={onChatClick}
               onRename={onRename}
+              onExport={onExport}
               onMoveToProject={(chatThreadId, projectId) => setMoveTarget({ chatThreadId, projectId })}
             />
           </div>

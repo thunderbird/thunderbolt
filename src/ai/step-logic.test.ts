@@ -441,9 +441,8 @@ describe('buildStepOverrides', () => {
     const askResponsesNote = '<ask-responses>User chose concise.</ask-responses>'
     const volatileSystemNotes = buildVolatileSystemNotes({
       volatileSystemPrompt,
-      voiceNotes: [voiceNote],
       skillSystemMessages: [skillInstructions],
-      askResponsesNote,
+      perSendNotes: [voiceNote, askResponsesNote],
     })
     const input = assembleBuiltInModelInput(
       'You are an assistant.',

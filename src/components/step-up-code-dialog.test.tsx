@@ -57,6 +57,11 @@ describe('StepUpCodeDialog', () => {
     expect(submit).not.toHaveTextContent('Deleting…')
   })
 
+  it('gives the code field an accessible name', () => {
+    renderDialog()
+    expect(screen.getByRole('textbox', { name: 'Verification code' })).toBeInTheDocument()
+  })
+
   it('surfaces an error to assistive tech', () => {
     renderDialog({ error: 'That code is invalid or expired.' })
     expect(screen.getByRole('alert')).toHaveTextContent('That code is invalid or expired.')

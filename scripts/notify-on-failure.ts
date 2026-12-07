@@ -38,6 +38,8 @@ type AlertState = {
   /** Absent in incidents created before named incidents; those belong to the workflow's default incident. */
   incident?: string
   latestFailure: RunOrder
+  /** The opening email body. Signed with the state, since Linear rewrites the visible description's Markdown. */
+  message: string
   pendingOpening: boolean
   openingRecipientsHash: string
   recoveryRecipientsHash?: string
@@ -159,11 +161,14 @@ const incidentOf = (input: NotificationInput): string => input.incidentName || i
 
 const stateMarker = '\n\nCI notifier state: '
 
-/** Bind editable incident state to the existing server-side Linear secret. */
-const signedDescription = (body: string, state: AlertState, key: string): string => {
+/**
+ * Bind editable incident state to the existing server-side Linear secret. Only the payload is signed: the visible
+ * body is for humans, and Linear normalizes its Markdown on save, so it can never be verified.
+ */
+const signedDescription = (state: AlertState, key: string): string => {
   const payload = Buffer.from(JSON.stringify(state)).toString('base64url')
-  const signature = createHmac('sha256', key).update(`${body}\n${payload}`).digest('base64url')
-  return `${body}${stateMarker}${payload}.${signature}`
+  const signature = createHmac('sha256', key).update(payload).digest('base64url')
+  return `${state.message}${stateMarker}${payload}.${signature}`
 }
 
 /** Parse authenticated state without exposing its contents in errors. */
@@ -182,8 +187,7 @@ const readState = (issue: Incident, input: NotificationInput) => {
   const match =
     markerAt < 0 ? null : /^([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(description.slice(markerAt + stateMarker.length))
   if (!match) {throw new Error('Invalid incident state; manual repair required')}
-  const body = description.slice(0, markerAt)
-  const expected = createHmac('sha256', input.linearApiKey).update(`${body}\n${match[1]}`).digest()
+  const expected = createHmac('sha256', input.linearApiKey).update(match[1]).digest()
   const actual = Buffer.from(match[2], 'base64url')
   if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
     throw new Error('Invalid incident state; manual repair required')
@@ -192,13 +196,14 @@ const readState = (issue: Incident, input: NotificationInput) => {
   if (
     !state ||
     state.version !== 1 ||
+    typeof state.message !== 'string' ||
     state.repository !== input.repository ||
     state.workflowName !== input.workflowName ||
     (state.incident ?? state.workflowName) !== incidentOf(input)
   ) {
     throw new Error('Invalid incident state; manual repair required')
   }
-  return { body, state }
+  return state
 }
 
 /** Fingerprint recipients without saving addresses or a guessable hash in Linear. */
@@ -355,8 +360,8 @@ export const notify = async (
   const currentRun = await runOrder(fetchFn, input)
 
   /** Persist authenticated state before any email whose retry must be stable. */
-  const updateState = async (issue: Incident, body: string, state: AlertState, mutationName: string): Promise<void> => {
-    const description = signedDescription(body, state, input.linearApiKey)
+  const updateState = async (issue: Incident, state: AlertState, mutationName: string): Promise<void> => {
+    const description = signedDescription(state, input.linearApiKey)
     const updated = await linear<{ issueUpdate: { success: boolean } }>(
       fetchFn,
       input.linearApiKey,
@@ -369,7 +374,7 @@ export const notify = async (
 
   /** Complete a previously created incident's first email before further transitions. */
   const finishOpeningEmail = async (issue: Incident): Promise<void> => {
-    const { body, state } = readState(issue, input)
+    const state = readState(issue, input)
     if (!state.pendingOpening) {return}
     if (state.openingRecipientsHash !== recipientsHash(input)) {
       throw new Error(
@@ -377,14 +382,14 @@ export const notify = async (
       )
     }
     if (input.dryRun) {return log(`Dry run: would send pending opening email for ${issue.url}`)}
-    await sendEmail(fetchFn, input, title, `${body}\nIncident: ${issue.url}`, `ci-failure/${issue.id}`)
-    await updateState(issue, body, { ...state, pendingOpening: false }, 'MarkFailureEmailSent')
+    await sendEmail(fetchFn, input, title, `${state.message}\nIncident: ${issue.url}`, `ci-failure/${issue.id}`)
+    await updateState(issue, { ...state, pendingOpening: false }, 'MarkFailureEmailSent')
   }
 
   if (incident) {await finishOpeningEmail(incident)}
 
   if (input.conclusion === 'success' && incident) {
-    const { body: incidentBody, state } = readState(incident, input)
+    const state = readState(incident, input)
     if (compareRuns(currentRun, state.latestFailure) <= 0 || (await hasNewerFailure(fetchFn, input, currentRun))) {
       return log(`Ignoring recovery older than latest failure for ${incident.url}`)
     }
@@ -398,12 +403,7 @@ export const notify = async (
       )
     }
     if (!state.recoveryRecipientsHash) {
-      await updateState(
-        incident,
-        incidentBody,
-        { ...state, recoveryRecipientsHash: currentRecipientsHash },
-        'MarkRecoveryPending',
-      )
+      await updateState(incident, { ...state, recoveryRecipientsHash: currentRecipientsHash }, 'MarkRecoveryPending')
     }
     await sendEmail(
       fetchFn,
@@ -426,7 +426,7 @@ export const notify = async (
   const body = `Workflow: ${input.workflowName}\nRun: ${runUrl}\nFailed jobs and steps:\n${failures}`
   if (incident) {
     if (input.dryRun) {return log(`Dry run: would comment on ${incident.url}\n${body}`)}
-    const { body: incidentBody, state } = readState(incident, input)
+    const state = readState(incident, input)
     const order = compareRuns(currentRun, state.latestFailure)
     if (order < 0) {
       return log(`Ignoring failure older than latest failure for ${incident.url}`)
@@ -434,7 +434,6 @@ export const notify = async (
     if (order > 0) {
       await updateState(
         incident,
-        incidentBody,
         { ...state, latestFailure: currentRun, recoveryRecipientsHash: undefined },
         'MarkLatestFailure',
       )
@@ -459,13 +458,13 @@ export const notify = async (
       `Dry run: would create ${title} in Backlog with Bug label and email ${input.recipients.length} recipients\n${body}`,
     )}
   const pendingDescription = signedDescription(
-    body,
     {
       version: 1,
       repository: input.repository,
       workflowName: input.workflowName,
       incident: incidentName,
       latestFailure: currentRun,
+      message: body,
       pendingOpening: true,
       openingRecipientsHash: recipientsHash(input),
     },

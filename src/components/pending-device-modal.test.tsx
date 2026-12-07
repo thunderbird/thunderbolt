@@ -15,6 +15,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { v7 as uuidv7 } from 'uuid'
 import type { ReactNode } from 'react'
+import { MemoryRouter, useNavigate } from 'react-router'
 import { eq } from 'drizzle-orm'
 import { SQLiteRemoteSession } from 'drizzle-orm/sqlite-proxy'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -22,7 +23,7 @@ import { PowerSyncContext } from '@powersync/react'
 import { DatabaseProvider } from '@/contexts/database-context'
 import { createPowerSyncMockWithReactivity } from '@/test-utils/powersync-mock'
 import 'fake-indexeddb/auto'
-import { createClient } from '@/lib/http'
+import { createClient, type HttpClient } from '@/lib/http'
 import {
   generateKeyPair,
   generateMlKemKeyPair,
@@ -56,9 +57,21 @@ afterAll(() => {
 
 const { PendingDeviceModal } = await import('./pending-device-modal')
 
-const HttpClientWrapper = ({ children }: { children: ReactNode }) => (
-  <HttpClientProvider httpClient={createMockHttpClient()}>{children}</HttpClientProvider>
-)
+/** Test providers with a router that starts at `path`, because the modal reads the current route. */
+const providersAt =
+  (path: string, httpClient?: HttpClient) =>
+  ({ children }: { children: ReactNode }) => (
+    <MemoryRouter initialEntries={[path]}>
+      <HttpClientProvider httpClient={httpClient ?? createMockHttpClient()}>{children}</HttpClientProvider>
+    </MemoryRouter>
+  )
+
+const HttpClientWrapper = providersAt('/')
+
+const LeaveButton = () => {
+  const navigate = useNavigate()
+  return <button onClick={() => navigate('/')}>Leave</button>
+}
 
 describe('PendingDeviceModal', () => {
   beforeAll(async () => {
@@ -188,6 +201,32 @@ describe('PendingDeviceModal', () => {
     expect(screen.getByText('Waiting for approval')).toBeInTheDocument()
   })
 
+  it('stays closed over the CLI approval page and opens once the user leaves it', async () => {
+    await getDb()
+      .insert(devicesTable)
+      .values([
+        { id: currentDeviceId, userId: 'user-1', name: 'Current', trusted: 1 },
+        { id: pendingDeviceId1, userId: 'user-1', name: 'My Phone', trusted: 0, approvalPending: 1 },
+      ])
+
+    renderWithReactivity(
+      <>
+        <PendingDeviceModal />
+        <LeaveButton />
+      </>,
+      { tables: ['devices'], wrapper: providersAt('/device?user_code=ABCD1234') },
+    )
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    expect(screen.queryByText('New device waiting')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Leave' }))
+
+    await waitForElement(() => screen.queryByText('New device waiting'))
+    expect(screen.getByText('My Phone')).toBeInTheDocument()
+  })
+
   it('refuses approval from an unverified device, and keeps Deny', async () => {
     await markAKUnverified()
     await getDb()
@@ -257,9 +296,7 @@ describe('PendingDeviceModal', () => {
               expired: false,
             }),
     })
-    const Wrapper = ({ children }: { children: ReactNode }) => (
-      <HttpClientProvider httpClient={httpClient}>{children}</HttpClientProvider>
-    )
+    const Wrapper = providersAt('/', httpClient)
 
     await db.insert(devicesTable).values([
       { id: currentDeviceId, userId: 'user-1', name: 'Current', trusted: 1 },
@@ -322,9 +359,7 @@ describe('PendingDeviceModal', () => {
         return Response.json({ error: 'Test stops at the envelope boundary' }, { status: 404 })
       },
     })
-    const Wrapper = ({ children }: { children: ReactNode }) => (
-      <HttpClientProvider httpClient={httpClient}>{children}</HttpClientProvider>
-    )
+    const Wrapper = providersAt('/', httpClient)
     await db.insert(devicesTable).values([
       { id: currentDeviceId, userId: 'user-1', name: 'Current', trusted: 1 },
       {

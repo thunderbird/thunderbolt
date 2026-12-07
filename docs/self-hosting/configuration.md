@@ -26,6 +26,31 @@ Get `APP_URL` and `BETTER_AUTH_URL` wrong and sign-in redirects land on the wron
 | `LOG_LEVEL`       | `INFO`                                         | `DEBUG`, `INFO`, `WARN`, or `ERROR`.                                                                          |
 | `SWAGGER_ENABLED` | `false`                                        | Publishes an interactive API browser at `/v1/swagger`. Leave off in production.                               |
 
+## Admin server
+
+The organization admin API (members, groups, sign-in methods, the audit log) runs as a second service, separate from the public API, so it can sit where the internet can't reach it: a private network, a VPN or a tailnet. Start it with `bun run src/admin-server.ts` from `backend/` (health check: `GET /v1/health`). It needs the same environment as the public server, plus `ADMIN_PORT`: the same `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `CORS_ORIGINS` above all. Leave its `TRUSTED_PROXY` empty when browsers reach it directly rather than through a proxy, or its access log records a client address any caller can spoof. It never migrates the database: it waits, for up to five minutes, until the public server has, then exits if it still hasn't. It reads Drizzle's migrations table (`drizzle.__drizzle_migrations`) to know, so a deployment that sets `SKIP_MIGRATIONS=true` and migrates with another tool must keep that table current.
+
+| Variable        | Default | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| --------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ADMIN_API_URL` | empty   | Set on the **public** server: the admin server's API base, ending in `/v1` (for example `https://admin.example.internal/v1`). The app sends the admin screens' requests there. In production it must be `https`, unless its host is `localhost`, `127.0.0.1` or `[::1]`, or `APP_URL` is set and is itself `http` (an app served on an internal network; an unset `APP_URL` doesn't count); anything else stops the server at startup. Empty means no admin server: the admin screens say so. |
+| `ADMIN_PORT`    | `8001`  | Port the admin server listens on, a number from 1 to 65535; anything else stops it at startup. It binds `HOST`, like the public server.                                                                                                                                                                                                                                                                                                                                                       |
+
+The admin screens trade the signed-in admin's session for a short-lived admin pass on the public server (`POST /v1/admin-pass`, only while `ADMIN_API_URL` is set) and send it to the admin server, which accepts nothing else from a browser. The admin's browser must reach `ADMIN_API_URL`. Chrome treats a public page calling a private address as local network access and asks once; if someone chose Block, they allow it again in the site settings next to the address bar. A managed browser can allow it ahead of time with the `LocalNetworkAccessIpAddressSpaceOverrides` policy. The desktop and mobile apps reach the admin server only over `https`: their content security policy (`connect-src` in `src-tauri/tauri.conf.json`) allows any `https` origin, but plain `http` only to a few fixed local development ports, `http://localhost:8001` among them.
+
+### Admin API keys
+
+Automation calls the admin server with an admin API key in `x-api-key`. Personal access tokens from the app are not accepted there, and an admin key works nowhere else: on the public API it signs in to nothing, and the public `/api-key/*` routes can't list, change or delete it. A key gets the default lifetime, `API_KEY_DEFAULT_EXPIRES_IN` (90 days), which can't be changed afterwards. Issue the first one as an admin:
+
+```sh
+# 1. An admin pass, from an admin's app session token (the app's bearer, or a session cookie).
+curl -X POST https://api.example.com/v1/admin-pass -H "Authorization: Bearer $APP_TOKEN"
+# 2. The key, from the admin server, with that pass. The answer holds the key's secret, shown once.
+curl -X POST https://admin.example.internal/v1/admin/api-keys -H "Authorization: Bearer $PASS" \
+  -H 'Content-Type: application/json' -d '{"name":"Deploy bot"}'
+```
+
+Only a pass can issue a key, not another key. List keys with `GET /v1/admin/api-keys` and revoke one with `DELETE /v1/admin/api-keys/:keyId`. With `MIN_APP_VERSION` set, automation must also send `X-App-Version`.
+
 ## Database
 
 Thunderbolt stores accounts, sessions, and usage records in PostgreSQL. When sync is turned on, the database also holds the server-side copy of each user's synced data (conversations, settings, devices and the rest). Its content fields are encrypted on the device before upload, so your servers hold them as ciphertext they cannot read.
@@ -38,7 +63,7 @@ Thunderbolt stores accounts, sessions, and usage records in PostgreSQL. When syn
 | `MIGRATIONS_DIR`     | `drizzle`  | Location of the migration files, relative to the working directory.                                                                                                         |
 | `POSTGRES_ADMIN_URL` | unset      | Admin connection used at container start to create the database named in `DATABASE_URL` if it does not exist. For shared PostgreSQL instances hosting several environments. |
 
-Don't use the embedded `pglite` driver outside evaluation and testing. The sync service cannot replicate from it, and under this driver `DATABASE_URL` is a directory path rather than a connection string.
+Don't use the embedded `pglite` driver outside evaluation and testing. The sync service cannot replicate from it, and under this driver `DATABASE_URL` is a directory path rather than a connection string. The embedded database also lives inside a single process, so the separate admin server cannot open the same directory: the admin app needs PostgreSQL.
 
 > Leave a `postgresql://` value in place under `pglite` and the API falls back to an in-memory database with only a warning in the log, losing everything on restart.
 
@@ -64,9 +89,25 @@ Under `AUTH_MODE=consumer`, an address with no account gets a sign-in code only 
 
 Each entry must equal everything after the `@`, ignoring case, so `example.com` does not cover `mail.example.com`. The list is read once at startup, so restart the API after changing it.
 
-To let in one address outside those domains, set its row in the `waitlist` table to `status = 'approved'`. There is no screen or command for this.
+To let in one address outside those domains, an admin approves its request in the admin app under Members, Filters, Waitlist; the person is emailed a sign-in code. You can also set its row in the `waitlist` table to `status = 'approved'`.
 
-> `WAITLIST_ENABLED` appears in the packaged Compose, Helm and AWS configurations but has no effect. The waitlist always applies, so `WAITLIST_AUTO_APPROVE_DOMAINS` and the `waitlist` table are the only ways to let new addresses in.
+| Variable              | Default | What it does                                                                   |
+| --------------------- | ------- | ------------------------------------------------------------------------------ |
+| `OPEN_SIGNUP_ENABLED` | `false` | When `true`, any address that verifies its email gets in without the waitlist. |
+
+Open sign-up skips domains an identity provider claims: people there sign in through that provider.
+
+### First admin
+
+| Variable                 | Default | What it does                                                                                                                            |
+| ------------------------ | ------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `BOOTSTRAP_ADMIN_EMAILS` | empty   | Comma-separated emails that get the admin role once, at their first verified sign-in by email code or SSO. They also skip the waitlist. |
+
+Each address is granted once. Removing the role later, deleting the account, or removing the email and restarting does not bring it back; adding a new email grants that address at its next sign-in. A listed address that signs in again after its account was deleted joins as a plain member, so remove it from the list when its owner leaves. On SSO, the grant trusts the email your IdP sends, unless an OIDC provider says the address is unverified (`email_verified: false`), in which case that sign-in grants nothing.
+
+On Kubernetes, set these through the chart's `backend.env.openSignupEnabled` and `backend.env.bootstrapAdminEmails`. On Docker Compose, put them in `.env`. The AWS stack doesn't pass them through.
+
+> `WAITLIST_ENABLED` appears in the packaged Compose, Helm and AWS configurations but has no effect. Unless `OPEN_SIGNUP_ENABLED` is on, the waitlist applies to every new address that has no invitation and isn't on an approved organization domain.
 
 ### OIDC
 
@@ -108,11 +149,13 @@ The desktop app completes the consent flow through a local callback, trying thre
 
 Users create personal access tokens in the app so a script or the command-line client can call the API without an interactive sign-in.
 
-| Variable                     | Default             | What it does                                                                                     |
-| ---------------------------- | ------------------- | ------------------------------------------------------------------------------------------------ |
-| `API_KEY_DEFAULT_EXPIRES_IN` | `7776000` (90 days) | Default lifetime, in seconds, of a personal access token.                                        |
-| `DEVICE_AUTH_EXPIRES_IN`     | `30m`               | How long a code shown by the command-line client stays valid. Digits plus `s`, `m`, `h`, or `d`. |
-| `DEVICE_AUTH_INTERVAL`       | `5s`                | Minimum interval at which the command-line client polls while waiting for approval.              |
+| Variable                     | Default             | What it does                                                                                                                                                                                                     |
+| ---------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `API_KEY_DEFAULT_EXPIRES_IN` | `7776000` (90 days) | Default lifetime, in seconds, of a personal access token.                                                                                                                                                        |
+| `DEVICE_AUTH_EXPIRES_IN`     | `30m`               | How long a code shown by the command-line client stays valid. Digits plus `s`, `m`, `h`, or `d`. The browser's return to `/device` after an SSO sign-in lasts a fixed 30 minutes and does not follow this value. |
+| `DEVICE_AUTH_INTERVAL`       | `5s`                | Minimum interval at which the command-line client polls while waiting for approval.                                                                                                                              |
+
+With rate limiting on, the API takes at most 60 of those polls a minute from one address, whatever `DEVICE_AUTH_INTERVAL` is (see [Rate limiting](#rate-limiting)). Five sign-ins can wait at once behind one address at `5s`, and only one at `1s`. Past that, polling gets `429`.
 
 ### Passkeys
 
@@ -326,7 +369,7 @@ Every key is optional; anything you leave out keeps the default look. The API re
 - `border-strong` is the firmer border on focused inputs.
 - `success` and `warning`, each with a `-foreground` partner.
 
-Setting `background` or `foreground` in a mode also derives the surfaces you don't set from them — cards, menus, the sidebar, hover fills, borders and secondary text — so a three-color theme stays coherent. Any token you set explicitly wins. Text on `brand` and `primary` switches between light and dark automatically for contrast unless you set its `-foreground`.
+When you set `background` or `foreground`, Thunderbolt uses those colors for cards, menus, the sidebar, hover fills, borders and secondary text unless you set their tokens explicitly. In that mode, detail panels use the derived card color, even if you override `card`. Text on `brand` and `primary` switches between light and dark automatically for contrast unless you set its `-foreground`.
 
 **Lengths** (`shadow-blur`, `shadow-spread`, `shadow-offset-x`, `shadow-offset-y`, `letter-spacing`) need a `px`, `rem` or `em` unit; only `0` may omit it.
 
@@ -396,18 +439,18 @@ Request headers need no configuration: the API echoes back whatever the browser 
 
 ## Rate limiting
 
-| Variable                                          | Default  | What it does                                                                                                                       |
-| ------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `RATE_LIMIT_ENABLED`                              | `true`   | Set `false` to switch limits off, except on the integration token routes. Local evaluation only.      |
-| `TRUSTED_PROXY`                                   | empty    | `cloudflare` trusts `CF-Connecting-IP`, `akamai` trusts `True-Client-IP`, a positive integer (1–32) selects that many trusted hops from the right of `X-Forwarded-For`; empty trusts only the socket address.         |
-| `ANONYMOUS_SIGN_IN_RATE_LIMIT_MAX`                | `10`     | Anonymous sign-ins allowed per IP address per window. See [Anonymous sign-in](#anonymous-sign-in).                                 |
-| `ANONYMOUS_SIGN_IN_RATE_LIMIT_WINDOW_SECS`        | `60`     | Length of that window, in seconds.                                                                                                 |
-| `ANONYMOUS_SIGN_IN_GLOBAL_RATE_LIMIT_MAX`         | `2000`   | Anonymous sign-ins allowed per window across the whole deployment, every IP together. See [Anonymous sign-in](#anonymous-sign-in). |
-| `ANONYMOUS_SIGN_IN_GLOBAL_RATE_LIMIT_WINDOW_SECS` | `3600`   | Length of that window, in seconds.                                                                                                 |
-| `CAPTCHA_PROVIDER`                                | `none`   | Captcha on anonymous sign-in. `altcha` needs the app built with `VITE_CAPTCHA_PROVIDER=altcha`. See [ALTCHA](#altcha).             |
-| `ALTCHA_SECRET`                                   | empty    | Key that signs ALTCHA challenges. Required with `altcha`, at least 32 characters.                                                  |
-| `ALTCHA_DIFFICULTY`                               | `100000` | Upper bound of the ALTCHA search, at least `50000`. Higher costs bots more and makes phones wait longer.                           |
-| `ALTCHA_TTL_SECS`                                 | `600`    | How long an issued ALTCHA challenge stays solvable, in seconds.                                                                    |
+| Variable                                          | Default  | What it does                                                                                                                                                                                                  |
+| ------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RATE_LIMIT_ENABLED`                              | `true`   | Set `false` to switch limits off, except on the integration token routes. Local evaluation only.                                                                                                              |
+| `TRUSTED_PROXY`                                   | empty    | `cloudflare` trusts `CF-Connecting-IP`, `akamai` trusts `True-Client-IP`, a positive integer (1–32) selects that many trusted hops from the right of `X-Forwarded-For`; empty trusts only the socket address. |
+| `ANONYMOUS_SIGN_IN_RATE_LIMIT_MAX`                | `10`     | Anonymous sign-ins allowed per IP address per window. See [Anonymous sign-in](#anonymous-sign-in).                                                                                                            |
+| `ANONYMOUS_SIGN_IN_RATE_LIMIT_WINDOW_SECS`        | `60`     | Length of that window, in seconds.                                                                                                                                                                            |
+| `ANONYMOUS_SIGN_IN_GLOBAL_RATE_LIMIT_MAX`         | `2000`   | Anonymous sign-ins allowed per window across the whole deployment, every IP together. See [Anonymous sign-in](#anonymous-sign-in).                                                                            |
+| `ANONYMOUS_SIGN_IN_GLOBAL_RATE_LIMIT_WINDOW_SECS` | `3600`   | Length of that window, in seconds.                                                                                                                                                                            |
+| `CAPTCHA_PROVIDER`                                | `none`   | Captcha on anonymous sign-in. `altcha` needs the app built with `VITE_CAPTCHA_PROVIDER=altcha`. See [ALTCHA](#altcha).                                                                                        |
+| `ALTCHA_SECRET`                                   | empty    | Key that signs ALTCHA challenges. Required with `altcha`, at least 32 characters.                                                                                                                             |
+| `ALTCHA_DIFFICULTY`                               | `100000` | Upper bound of the ALTCHA search, at least `50000`. Higher costs bots more and makes phones wait longer.                                                                                                      |
+| `ALTCHA_TTL_SECS`                                 | `600`    | How long an issued ALTCHA challenge stays solvable, in seconds.                                                                                                                                               |
 
 > Don't set `TRUSTED_PROXY` unless you know exactly what sits in front of the API. Trusting the wrong header lets any client claim any IP and walk straight past the limits.
 
@@ -415,7 +458,7 @@ When this is `cloudflare` or `akamai`, restrict origin ingress to that CDN and e
 
 With `TRUSTED_PROXY` empty, the API cannot read a client address from a header it trusts. Three limiters then put every client in one shared bucket instead of skipping the limit:
 
-- The API's own limit on authentication requests (10 per minute) counts the address of whatever connects to it. Behind a reverse proxy or CDN, that is the proxy.
+- The API's own limits on authentication requests (10 per minute) and on the command-line client checking whether its sign-in was approved (60 per minute) count the address of whatever connects to it. Behind a reverse proxy or CDN, that is the proxy, so every command-line sign-in in progress shares those 60 checks.
 - The built-in authentication limiter reads `X-Forwarded-For`. It trusts that header only when it holds a single address. A request that crossed two or more hops carries several, and the limiter then ignores the header and puts the request in one bucket per route. So does a request that arrives without the header. Those buckets allow 10 requests per minute, 3 per 10 seconds for starting an SSO sign-in, 3 per minute for requesting or entering an emailed sign-in code, and 30 per second for session checks.
 
 The symptom is many users getting `429` at the same moment, most often when a team signs in at the start of the day. If Cloudflare or Akamai sits in front of the API, set `TRUSTED_PROXY` to `cloudflare` or `akamai` and restrict origin ingress as described above. For a fixed reverse-proxy chain, use the number of hops between the client and backend: `TRUSTED_PROXY=1` for one nginx ingress or ALB, `2` for two proxies. Selection starts at the right of `X-Forwarded-For`, so a forged leading address cannot create a new bucket. Missing, malformed, or too-short chains fall back to a shared bucket. Better Auth receives the same resolved address through a server-overwritten internal header. Restrict origin access to those proxies, require each to append or replace XFF with the actual peer address, and do not use a hop count when clients can reach the backend through shorter paths. Leave ALB client-port preservation disabled.
@@ -425,12 +468,13 @@ Apart from anonymous sign-in, the limits are not configurable:
 | Request group                                                                    | Limit          |
 | -------------------------------------------------------------------------------- | -------------- |
 | Standard-tier chat responses                                                     | 60 per minute  |
-| Private chat, the bring-your-own-key relay, tools, search and previews, together | 100 per minute |
+| Managed Private models, the bring-your-own-key relay, tools, search, previews    | 100 per minute |
 | Sign-in                                                                          | 10 per minute  |
+| Command-line sign-in checking whether the user has approved it                   | 60 per minute  |
 | Debug transcript upload                                                          | 10 per hour    |
 | Google and Microsoft integration token exchange                                  | 30 per minute  |
 
-The third row is one shared bucket per user, not one per group. Authenticated requests are counted per user, anonymous accounts included, since those have a user record too. Sign-in requests have no session and are counted per IP address; when an IP cannot be determined they share a single bucket rather than skipping the limit, so that protection cannot quietly turn itself off.
+The second row is one shared bucket per user, not one per group. A Private model on a user's own Tinfoil key goes straight to the enclave and is not counted. Authenticated requests to the chat and upload routes are counted per user, anonymous accounts included, since those have a user record too. Sign-in requests have no session and are counted per IP address, and so are the approval page's code lookup, approve and deny, so two people approving CLI logins behind one address share that budget; when an IP cannot be determined they share a single bucket rather than skipping the limit, so that protection cannot quietly turn itself off.
 
 Rejections return `429` with a `Retry-After` header.
 

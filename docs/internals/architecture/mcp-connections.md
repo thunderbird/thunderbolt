@@ -332,6 +332,9 @@ existed. Both engines apply it: the AI SDK path in `prepareStep` (`selectStepAct
 final step's empty set decided by `buildStepOverrides`), and Pi through `setTools` per send plus a
 `tool_result` listener that activates tools mid-turn (`src/acp/built-in-adapter.ts`).
 
+Memory-provider tools are the exception. The memory instructions tell the model they are available, so
+they stay active, and the `## Connected MCP Servers` list leaves them out.
+
 `mergeMcpTools` owns the name→server mapping and returns an `mcpTools` map (`<prefix>_<tool>` →
 `{ name, url, toolName }`). `createMessageMetadata`
 ([src/ai/message-metadata.ts](../../../src/ai/message-metadata.ts)) attaches, per `tool-call`, only the

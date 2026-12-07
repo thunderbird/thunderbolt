@@ -28,6 +28,17 @@ Set `THUNDERBOLT_VERSION` to install a specific release, for example:
 curl -fsSL https://raw.githubusercontent.com/thunderbird/thunderbolt/main/install.sh | THUNDERBOLT_VERSION=v0.1.107 sh
 ```
 
+### Updating
+
+A release binary updates itself with `thunderbolt update`. It downloads the newest stable
+release for your platform, checks it against the release's `SHA256SUMS`, and atomically
+replaces the binary it is running from. Nothing is installed if the checksum does not match.
+
+When a Thunderbolt server requires a newer CLI (it answers `426 Upgrade Required`), the CLI
+names the version it needs. In a terminal, it also asks whether to update now. If you say yes,
+it updates and re-runs your command. Builds from source cannot replace themselves; update them
+by pulling and rebuilding, or switch to the installer above.
+
 ### From source
 
 Requires [Bun](https://bun.sh):

@@ -26,6 +26,7 @@ import { createPlainProviderManagerIO } from '../ui/provider-manager.ts'
 import { createTerminalIO } from '../ui/prompt.ts'
 import type { TerminalIO } from '../ui/prompt.ts'
 import { runTuiRepl } from '../ui/tui.ts'
+import { appVersionRejection, findAppVersionRejection } from '../update/version-gate.ts'
 import { createHarnessRuntime } from './harness.ts'
 import { attachPermissionGate, choosePermissionMode, type PermissionMode } from './permissions.ts'
 import type { CommandSyntaxRunConfig } from './types.ts'
@@ -152,6 +153,12 @@ export const applyCommandOutcome = async (
   return null
 }
 
+/** Surfaces a backend version rejection that ended a turn without throwing (the SDK resolves it). */
+const throwIfAppVersionRejected = (): void => {
+  const rejection = appVersionRejection()
+  if (rejection) throw rejection
+}
+
 /** Formats an interactive error without retaining a failed prompt for replay. */
 const interactiveError = (error: Error): string => `Error: ${sanitizeTerminalText(error.message)}\n`
 
@@ -218,8 +225,11 @@ const runPlainRepl = async (
         if (signal.aborted && !mustApplyAfterCancellation(outcome)) return
         if (outcome.kind === 'exit') return
         await applyCommandOutcome(outcome, runtime, harness, { signal })
+        throwIfAppVersionRejected()
       } catch (error) {
         if (signal.aborted) return
+        // Leave the REPL so the entrypoint can offer the update.
+        if (findAppVersionRejection(error)) throw error
         terminal.write(interactiveError(toError(error)))
       }
     }
@@ -293,7 +303,10 @@ const runPlainSession = async (
         dependencies.setExitCode(130)
         return
       }
-      if (result.stopReason === 'error') dependencies.setExitCode(1)
+      if (result.stopReason === 'error') {
+        throwIfAppVersionRejected()
+        dependencies.setExitCode(1)
+      }
       terminal.write('\n')
       return
     }

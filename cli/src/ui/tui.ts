@@ -61,6 +61,7 @@ import type {
   ProviderStatus,
 } from '../provider-runtime/types.ts'
 import { settleBestEffort } from '../lib/abort.ts'
+import { appVersionRejection, findAppVersionRejection } from '../update/version-gate.ts'
 import {
   formatToolEnd,
   formatToolStart,
@@ -737,6 +738,12 @@ export const runTuiRepl = async (
           return
         }
         const selection = await options.applyOutcome(outcome, connected.harness, signal)
+        // A turn the backend refused ends without throwing; leave so the caller can offer the update.
+        const rejection = appVersionRejection()
+        if (rejection) {
+          requestExit(rejection)
+          return
+        }
         if (selection?.model !== undefined) {
           currentModel = selection.model
           const model = modelPresentation(runtime, currentModel)
@@ -749,6 +756,11 @@ export const runTuiRepl = async (
         }
       } catch (error) {
         if (signal.aborted) return
+        const rejection = findAppVersionRejection(error)
+        if (rejection) {
+          requestExit(rejection)
+          return
+        }
         renderError(toError(error))
       } finally {
         if (activeController?.signal === signal) activeController = undefined
@@ -816,6 +828,8 @@ export const runTuiRepl = async (
 
     await done.promise
   } catch (error) {
+    // The caller explains a version rejection and offers the update once the TUI is gone.
+    if (findAppVersionRejection(error)) throw error
     const detail = sanitizeTerminalText(toError(error).message)
     scrollback.addChild(new Text(`\n${red(`${symbols.fail} ${detail}`)}`))
     tui.requestRender(true)

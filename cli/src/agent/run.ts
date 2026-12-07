@@ -205,8 +205,14 @@ const runPlainRepl = async (
       return { kind: 'handled' }
     },
     compact: async (instructions) => {
-      const checkpoint = await harness.compact(instructions)
-      terminal.write(`${checkpoint ? formatCompactionResult(checkpoint) : formatCompactionCancelled()}\n`)
+      // A clean cancel resolves null, so a rejection is a real failure even
+      // when it raced Ctrl+C, and the loop's catch drops errors once cancelled.
+      try {
+        const checkpoint = await harness.compact(instructions)
+        terminal.write(`${checkpoint ? formatCompactionResult(checkpoint) : formatCompactionCancelled()}\n`)
+      } catch (error) {
+        terminal.write(interactiveError(toError(error)))
+      }
       return { kind: 'handled' }
     },
   })

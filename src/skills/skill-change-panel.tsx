@@ -27,12 +27,19 @@ const proposedValues = (change: SkillChange): SkillFormValues => {
  * taken is reported beside the field rather than after approving. A delete is the form read-only, and pressing Delete asks the question Settings asks before approving. An update starts
  * read-only with the changed fields shown as word diffs, and Edit unlocks it.
  */
-type ProposalState = { editing: boolean; confirmingDelete: boolean; slugError: string | null }
+type ProposalState = {
+  editing: boolean
+  confirmingDelete: boolean
+  slugError: string | null
+  /** The slug as the form now shows it, so a rename the user types is warned about like one the agent proposed. */
+  slug: string
+}
 
 type ProposalAction =
   | { type: 'EDIT' }
   | { type: 'CONFIRM_DELETE'; open: boolean }
   | { type: 'SLUG_ERROR'; message: string | null }
+  | { type: 'SLUG_CHANGED'; slug: string }
 
 const proposalReducer = (state: ProposalState, action: ProposalAction): ProposalState => {
   switch (action.type) {
@@ -42,17 +49,22 @@ const proposalReducer = (state: ProposalState, action: ProposalAction): Proposal
       return { ...state, confirmingDelete: action.open }
     case 'SLUG_ERROR':
       return { ...state, slugError: action.message }
+    case 'SLUG_CHANGED':
+      return { ...state, slug: action.slug, slugError: null }
   }
 }
 
 const ProposalForm = ({ pending }: { pending: PendingSkillChange }) => {
   const { t } = useLingui()
   const { change, decide, validate } = pending
-  const [{ editing, confirmingDelete, slugError }, dispatch] = useReducer(proposalReducer, {
+  const [{ editing, confirmingDelete, slugError, slug }, dispatch] = useReducer(proposalReducer, change, (initial) => ({
     editing: false,
     confirmingDelete: false,
     slugError: null,
-  })
+    slug: proposedValues(initial).name,
+  }))
+  const renameDependents = change.kind === 'update' && slug !== change.name ? change.dependents : []
+  const dependentList = renameDependents.map((name) => `/${name}`).join(', ')
   const readOnly = change.kind === 'delete' || (change.kind === 'update' && !editing)
 
   const handleSubmit = async (edited: SkillFormValues) => {
@@ -74,6 +86,15 @@ const ProposalForm = ({ pending }: { pending: PendingSkillChange }) => {
 
   return (
     <>
+      {renameDependents.length > 0 && (
+        <p className="text-[length:var(--font-size-sm)]">
+          <Plural
+            value={renameDependents.length}
+            one={`Another skill mentions /${change.name} and will need updating: ${dependentList}`}
+            other={`These skills mention /${change.name} and will need updating: ${dependentList}`}
+          />
+        </p>
+      )}
       <SkillForm
         allowUnchanged
         readOnly={readOnly}
@@ -89,7 +110,7 @@ const ProposalForm = ({ pending }: { pending: PendingSkillChange }) => {
         initialValues={proposedValues(change)}
         onCancel={() => decide('denied')}
         onSubmit={handleSubmit}
-        onSlugChange={() => dispatch({ type: 'SLUG_ERROR', message: null })}
+        onSlugChange={(next) => dispatch({ type: 'SLUG_CHANGED', slug: next })}
         slugError={slugError}
         labels={change.kind === 'delete' ? { submit: t`Delete`, submitting: t`Deleting…` } : undefined}
       />
@@ -113,20 +134,9 @@ const ProposalForm = ({ pending }: { pending: PendingSkillChange }) => {
 /** What the change affects, then the proposal in the form. */
 const SkillChangeForm = ({ pending }: { pending: PendingSkillChange }) => {
   const { change } = pending
-  const renameDependents = change.kind === 'update' ? (change.rename?.dependents ?? []) : []
-  const dependentList = renameDependents.map((name) => `/${name}`).join(', ')
 
   return (
     <>
-      {change.kind === 'update' && change.rename && renameDependents.length > 0 && (
-        <p className="text-[length:var(--font-size-sm)]">
-          <Plural
-            value={renameDependents.length}
-            one={`Another skill mentions /${change.name} and will need updating: ${dependentList}`}
-            other={`These skills mention /${change.name} and will need updating: ${dependentList}`}
-          />
-        </p>
-      )}
       {change.kind === 'delete' && (
         <>
           <p className="text-[length:var(--font-size-sm)] text-muted-foreground">

@@ -11,6 +11,7 @@ import { getClock } from '@/testing-library'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from 'bun:test'
 import { SkillViewPanel } from './skill-view-panel'
+import { useLibrarySkills } from './use-skills'
 
 const flush = () => act(async () => void (await getClock().runAllAsync()))
 
@@ -71,6 +72,49 @@ describe('SkillViewPanel', () => {
 
     expect((await getSkillByName(getDb(), 'notes'))?.instruction).toBe('Write short notes.')
     expect(await waitForElement(() => screen.queryByRole('button', { name: 'Edit' }))).toBeInTheDocument()
+  })
+
+  it('asks before the header close drops unsaved edits, and closes once confirmed', async () => {
+    await seed('notes')
+    const onClose = await renderPanel()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.change(screen.getByLabelText('Instructions'), { target: { value: 'Write short notes.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Close details' }))
+    await flush()
+
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.getByText('Leave without saving?')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    await flush()
+
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows a change saved elsewhere while it is open, so Delete never acts on unseen text', async () => {
+    const skill = await seed('notes')
+    // Another chat editing the same skill: a separate writer sharing the library query.
+    const ElsewhereEdit = () => {
+      const { updateSkill } = useLibrarySkills()
+      return (
+        <button onClick={() => updateSkill({ id: skill.id, patch: { instruction: 'Changed elsewhere.' } })}>
+          edit elsewhere
+        </button>
+      )
+    }
+    render(
+      <>
+        <ElsewhereEdit />
+        <SkillViewPanel skillName="notes" onClose={() => {}} />
+      </>,
+      { wrapper: createTestProvider() },
+    )
+    await waitForElement(() => document.getElementById('skill-label'))
+
+    fireEvent.click(screen.getByRole('button', { name: 'edit elsewhere' }))
+
+    expect(await waitForElement(() => screen.queryByDisplayValue('Changed elsewhere.'))).toBeInTheDocument()
   })
 
   it('deletes only after the Settings delete question is confirmed', async () => {

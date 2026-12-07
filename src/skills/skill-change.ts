@@ -24,8 +24,10 @@ export type SkillChange =
   | {
       kind: 'update'
       name: string
-      /** Set when the slug changes. Other skills that mention `/name` stop resolving, so they are listed. */
-      rename?: { to: string; dependents: string[] }
+      /** Set when the agent proposes a new slug. */
+      rename?: { to: string }
+      /** Skills that mention `/name`. They stop resolving if the slug changes, whether the agent or the user changes it. */
+      dependents: string[]
       before: SkillContent
       after: SkillContent
     }

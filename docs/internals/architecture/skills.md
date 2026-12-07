@@ -298,8 +298,9 @@ CLI do not; `manage-skills` tells a model without the tools to send the user to 
 - **Only `approved` writes**, through the DAL Settings uses, so slug rules, name uniqueness, the contract
   lock and soft delete hold unchanged. If the user edited the proposal, the tool saves their `values` and
   flags `editedByUser`. Every write echoes the skill as read back from the database.
-- **Renames.** `update_skill` renames a slug in place (`newName`): the row keeps its id, and skills that
-  mention the old `/slug` are listed in the form but not rewritten.
+- **Renames.** `update_skill` renames a slug in place (`newName`): the row keeps its id. Every update
+  carries the skills that mention the current `/slug`, and the form lists them whenever the slug differs,
+  whether the agent proposed the rename or the user typed it after Edit. They are not rewritten.
 
 ### The review UI
 

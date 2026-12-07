@@ -33,12 +33,16 @@ const renderCard = (change: SkillChange) => {
 describe('SkillChangePrompt', () => {
   it.each([
     [{ kind: 'create', name: 'notes', ...content } as SkillChange, 'Create the skill /notes?'],
-    [{ kind: 'update', name: 'notes', before: content, after: content } as SkillChange, 'Update the skill /notes?'],
+    [
+      { kind: 'update', name: 'notes', dependents: [], before: content, after: content } as SkillChange,
+      'Update the skill /notes?',
+    ],
     [
       {
         kind: 'update',
         name: 'a',
-        rename: { to: 'b', dependents: [] },
+        rename: { to: 'b' },
+        dependents: [],
         before: content,
         after: content,
       } as SkillChange,

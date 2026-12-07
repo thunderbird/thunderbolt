@@ -145,6 +145,16 @@ describe('a user who edits the proposal in the panel', () => {
     expect((await getSkillByName(getDb(), 'notes'))?.instruction).toBe('  indented\n')
   })
 
+  it("keeps the agent's whitespace change when the user edits another field", async () => {
+    await seed('notes')
+    await updateSkill(getDb(), (await getSkillByName(getDb(), 'notes'))!.id, { instruction: '    Do x' })
+    const result = run('update_skill', { name: 'notes', instruction: 'Do x' })
+    await answer('approved', { name: 'notes', label: 'Renamed label', description: 'desc notes', instruction: 'Do x' })
+
+    expect(JSON.parse(await result)).toMatchObject({ status: 'updated' })
+    expect((await getSkillByName(getDb(), 'notes'))?.instruction).toBe('Do x')
+  })
+
   it('checks the slug in the panel against the library', async () => {
     await seed('taken')
     const result = run('create_skill', input)
@@ -284,6 +294,7 @@ describe('update_skill', () => {
       kind: 'update',
       name: 'notes',
       rename: undefined,
+      dependents: [],
       before: { label: 'Label notes', description: 'desc notes', instruction: 'instruction notes' },
       after: { label: 'Label notes', description: 'desc notes', instruction: 'new text' },
     })
@@ -334,7 +345,8 @@ describe('update_skill renaming', () => {
     expect(change).toMatchObject({
       kind: 'update',
       name: 'old-name',
-      rename: { to: 'new-name', dependents: ['caller'] },
+      rename: { to: 'new-name' },
+      dependents: ['caller'],
     })
     expect(JSON.parse(await result)).toEqual({
       status: 'updated',

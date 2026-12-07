@@ -43,6 +43,7 @@ describe('SkillChangePanel content', () => {
     renderChange({
       kind: 'update',
       name: 'notes',
+      dependents: [],
       before: content,
       after: { ...content, instruction: 'Write the long notes.' },
     })
@@ -62,7 +63,8 @@ describe('SkillChangePanel content', () => {
     renderChange({
       kind: 'update',
       name: 'old-name',
-      rename: { to: 'new-name', dependents: ['caller', 'other'] },
+      rename: { to: 'new-name' },
+      dependents: ['caller', 'other'],
       before: content,
       after: content,
     })
@@ -71,6 +73,22 @@ describe('SkillChangePanel content', () => {
     expect(diff).toHaveAccessibleName('Slug')
     expect(diff.querySelector('.line-through')?.textContent).toContain('old')
     expect(screen.getByText(/\/caller, \/other/)).toBeInTheDocument()
+  })
+
+  it('warns about the skills that mention the slug once the user changes it after Edit', () => {
+    renderChange({
+      kind: 'update',
+      name: 'notes',
+      dependents: ['caller'],
+      before: content,
+      after: { ...content, instruction: 'Write the long notes.' },
+    })
+    expect(screen.queryByText(/\/caller/)).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.change(screen.getByLabelText('Slug'), { target: { value: 'meeting-notes' } })
+
+    expect(screen.getByText(/\/caller/)).toBeInTheDocument()
   })
 
   it('shows what a delete removes as the read-only form, with the skills that mention it', () => {
@@ -159,6 +177,7 @@ describe('SkillChangePanel decisions', () => {
     const decisions = renderChange({
       kind: 'update',
       name: 'notes',
+      dependents: [],
       before: content,
       after: { ...content, instruction: 'Write the long notes.' },
     })
@@ -172,6 +191,7 @@ describe('SkillChangePanel decisions', () => {
     const decisions = renderChange({
       kind: 'update',
       name: 'notes',
+      dependents: [],
       before: content,
       after: { ...content, instruction: 'Write the long notes.' },
     })

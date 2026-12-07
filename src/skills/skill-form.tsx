@@ -80,8 +80,8 @@ export const SkillForm = ({
   onDirtyChange?: (dirty: boolean) => void
   /** Fires whenever the user edits the slug (directly or via auto-generation).
    *  Used to clear stale parent-side uniqueness errors so they don't persist
-   *  past the edit that invalidates them. */
-  onSlugChange?: () => void
+   *  past the edit that invalidates them. Receives the new slug. */
+  onSlugChange?: (slug: string) => void
   /** Increment to force the form to reset back to {@link initialValues}. */
   resetSignal?: number
   mode?: SkillFormMode

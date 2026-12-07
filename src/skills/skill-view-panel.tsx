@@ -23,7 +23,8 @@ type SkillViewState = {
   skillId: string | null
   editing: boolean
   isDirty: boolean
-  isDiscardOpen: boolean
+  /** Where confirming the discard question goes: back to the read-only view, or out of the panel. */
+  discardTo: 'view' | 'close' | null
   isDeleteOpen: boolean
   slugError: string | null
   submitError: string | null
@@ -34,7 +35,7 @@ type SkillViewAction =
   | { type: 'EDIT' }
   | { type: 'LEAVE_EDIT' }
   | { type: 'DIRTY_CHANGED'; dirty: boolean }
-  | { type: 'DISCARD_OPENED' }
+  | { type: 'DISCARD_OPENED'; to: 'view' | 'close' }
   | { type: 'DISCARD_CLOSED' }
   | { type: 'DELETE_OPENED' }
   | { type: 'DELETE_CLOSED' }
@@ -46,7 +47,7 @@ const initialState: SkillViewState = {
   skillId: null,
   editing: false,
   isDirty: false,
-  isDiscardOpen: false,
+  discardTo: null,
   isDeleteOpen: false,
   slugError: null,
   submitError: null,
@@ -64,9 +65,9 @@ const skillViewReducer = (state: SkillViewState, action: SkillViewAction): Skill
     case 'DIRTY_CHANGED':
       return { ...state, isDirty: action.dirty }
     case 'DISCARD_OPENED':
-      return { ...state, isDiscardOpen: true }
+      return { ...state, discardTo: action.to }
     case 'DISCARD_CLOSED':
-      return { ...state, isDiscardOpen: false }
+      return { ...state, discardTo: null }
     case 'DELETE_OPENED':
       return { ...state, isDeleteOpen: true }
     case 'DELETE_CLOSED':
@@ -121,7 +122,23 @@ export const SkillViewPanel = ({ skillName, onClose }: { skillName: string; onCl
 
   const leaveEdit = () => {
     if (state.isDirty) {
-      dispatch({ type: 'DISCARD_OPENED' })
+      dispatch({ type: 'DISCARD_OPENED', to: 'view' })
+      return
+    }
+    dispatch({ type: 'LEAVE_EDIT' })
+  }
+
+  const close = () => {
+    if (state.editing && state.isDirty) {
+      dispatch({ type: 'DISCARD_OPENED', to: 'close' })
+      return
+    }
+    onClose()
+  }
+
+  const confirmDiscard = () => {
+    if (state.discardTo === 'close') {
+      onClose()
       return
     }
     dispatch({ type: 'LEAVE_EDIT' })
@@ -149,7 +166,7 @@ export const SkillViewPanel = ({ skillName, onClose }: { skillName: string; onCl
 
   return (
     <div className={cn('h-full bg-sidebar', panelFieldSurfaceClass)}>
-      <DetailPanel title={state.editing ? t`Edit Skill` : skillDisplayName(skill)} onClose={onClose}>
+      <DetailPanel title={state.editing ? t`Edit Skill` : skillDisplayName(skill)} onClose={close}>
         {state.editing ? (
           <SkillForm
             key={`edit:${skill.id}`}
@@ -164,7 +181,8 @@ export const SkillViewPanel = ({ skillName, onClose }: { skillName: string; onCl
           />
         ) : (
           <SkillForm
-            key={`view:${skill.id}`}
+            // Keyed on the content too, so a change saved elsewhere replaces what is shown before Delete can act on it.
+            key={`view:${skill.id}:${JSON.stringify(values)}`}
             mode="edit"
             readOnly
             allowUnchanged
@@ -190,11 +208,11 @@ export const SkillViewPanel = ({ skillName, onClose }: { skillName: string; onCl
         onCancel={() => dispatch({ type: 'DELETE_CLOSED' })}
       />
       <DiscardCreateDialog
-        open={state.isDiscardOpen}
+        open={state.discardTo !== null}
         onOpenChange={(open) => !open && dispatch({ type: 'DISCARD_CLOSED' })}
         title={t`Leave without saving?`}
         description={t`Your changes won't be saved.`}
-        onConfirm={() => dispatch({ type: 'LEAVE_EDIT' })}
+        onConfirm={confirmDiscard}
       />
     </div>
   )

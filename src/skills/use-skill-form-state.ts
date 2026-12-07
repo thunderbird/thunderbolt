@@ -126,7 +126,7 @@ export const useSkillFormState = ({
   initialValues?: SkillFormValues
   resetSignal?: number
   onDirtyChange?: (dirty: boolean) => void
-  onSlugChange?: () => void
+  onSlugChange?: (slug: string) => void
 }) => {
   const [state, dispatch] = useReducer(skillFormReducer, undefined, () => createSkillFormState(mode, initialValues))
 
@@ -155,7 +155,7 @@ export const useSkillFormState = ({
     if (!state.isSlugDetached) {
       // Auto-generation changed the slug value → any stale uniqueness error
       // now refers to a slug we're no longer submitting.
-      onSlugChange?.()
+      onSlugChange?.(next.slug)
     }
     onDirtyChange?.(isSkillFormDirty(next, initialState))
   }
@@ -166,7 +166,7 @@ export const useSkillFormState = ({
     // A "slug already exists" error from the parent applies to the *previous*
     // value; clear it as soon as the user edits so they don't see a stale
     // message about a slug they're no longer trying to submit.
-    onSlugChange?.()
+    onSlugChange?.(next.slug)
   }
 
   // Apply before notifying: `onDirtyChange?.(…)` skips evaluating its argument when no callback is passed.

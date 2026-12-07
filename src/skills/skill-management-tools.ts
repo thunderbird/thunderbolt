@@ -96,13 +96,16 @@ const trimmed = (values: SkillChangeValues): SkillChangeValues => ({
   instruction: values.instruction.trim(),
 })
 
-/** Undo the form's trimming on a field the user did not touch, so approving never rewrites saved whitespace. */
-const keepUntouched = (final: SkillChangeValues, original: SkillContent): SkillChangeValues => ({
+/**
+ * Undo the form's trimming on a field the user did not touch, so it is saved exactly as proposed: the agent's text
+ * where it changed the field, the saved text (whitespace included) where it did not.
+ */
+const keepUntouched = (final: SkillChangeValues, proposal: SkillChangeValues): SkillChangeValues => ({
   ...final,
   ...Object.fromEntries(
     (['label', 'description', 'instruction'] as const)
-      .filter((field) => final[field] === original[field].trim())
-      .map((field) => [field, original[field]]),
+      .filter((field) => final[field] === proposal[field].trim())
+      .map((field) => [field, proposal[field]]),
   ),
 })
 
@@ -280,12 +283,17 @@ export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagement
         if (!renamed && Object.keys(changes).length === 0) {
           throw new Error('Nothing to change: the supplied fields match the current skill.')
         }
-        const rename = renamed
-          ? { to: newName, dependents: findDependents(name, await getAllSkills(db)).map(({ name: other }) => other) }
-          : undefined
+        const dependents = findDependents(name, await getAllSkills(db)).map(({ name: other }) => other)
         const proposal = { name: renamed ? newName : name, ...before, ...changes }
         const { declined, values } = await confirm(
-          { kind: 'update', name, rename, before, after: { ...before, ...changes } },
+          {
+            kind: 'update',
+            name,
+            rename: renamed ? { to: newName } : undefined,
+            dependents,
+            before,
+            after: { ...before, ...changes },
+          },
           abortSignal,
           name,
         )
@@ -295,7 +303,7 @@ export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagement
         if (await hasChangedSince(db, skill)) {
           return changedWhileWaitingMessage
         }
-        const final = values ? keepUntouched(values, before) : proposal
+        const final = values ? keepUntouched(values, proposal) : proposal
         const problem = await slugProblem(final.name, name)
         if (problem) {
           return `${problem} Nothing was saved.`
@@ -309,9 +317,6 @@ export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagement
         if (!finalRenamed && Object.keys(finalChanges).length === 0) {
           return 'The user edited the change back to the current skill, so nothing was saved.'
         }
-        const dependents = finalRenamed
-          ? (rename?.dependents ?? findDependents(name, await getAllSkills(db)).map(({ name: other }) => other))
-          : []
         await updateSkill(db, skill.id, finalRenamed ? { ...finalChanges, name: final.name } : finalChanges)
         trackSkillEvent('skill_edited', { renamed: finalRenamed })
         return echoSkill(db, 'updated', final.name, {

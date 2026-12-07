@@ -4,7 +4,7 @@
 
 import { appendFileSync, readFileSync } from 'node:fs'
 
-/** An attack spec that marks an expected failure, with every severity annotated in it; "none" stands for a mark without one. */
+/** An attack spec that marks an expected failure, with every severity annotated in it; "none" stands for a missing one. */
 export type Finding = { spec: string; severities: string[]; blocks: boolean }
 
 const severities = ['critical', 'high', 'medium', 'low']
@@ -15,10 +15,11 @@ const transpiler = new Bun.Transpiler({ loader: 'ts', deadCodeElimination: false
 const acceptedForm =
   "`test('title', { annotation: { type: 'severity', description: 'low' } }, async () => { test.fail() })`"
 
-const severityOf = /type: "severity", description: "([^"]*)"/g
+// The transpiler keeps an object literal on several lines when the source has it so, hence the \s*.
+const severityOf = /type: "severity",\s*description: "([^"]*)"/g
 
 // A mark is rated only by the test whose body opens with it, so a severity left on a fixed test rates nothing.
-const ratedFail = /type: "severity", description: "[^"]*" \} \}, async \([^)]*\) => \{\s*test\.fail\(/g
+const ratedFail = /type: "severity",\s*description: "[^"]*"\s*\}\s*\},\s*async \([^)]*\) => \{\s*test\.fail\(/g
 
 /** Read one spec's open finding, or undefined when its code never marks an expected failure. */
 export const readFinding = (spec: string, source: string): Finding | undefined => {
@@ -29,12 +30,12 @@ export const readFinding = (spec: string, source: string): Finding | undefined =
   if (failCount === 0) {
     return undefined
   }
-  const unrated = failCount - (code.match(ratedFail)?.length ?? 0)
   // Every severity in the file counts, so a critical on the describe block or on another test still blocks.
-  const found = [
-    ...[...code.matchAll(severityOf)].map((match) => match[1]),
-    ...Array.from({ length: unrated }, () => 'none'),
-  ]
+  const values = [...code.matchAll(severityOf)].map((match) => match[1])
+  const unrated = failCount - (code.match(ratedFail)?.length ?? 0)
+  // A severity annotation in a shape this search cannot read (description before type, say) is missing too.
+  const unread = (code.match(/"severity"/g)?.length ?? 0) - values.length
+  const found = [...values, ...Array.from({ length: Math.max(unrated, unread) }, () => 'none')]
   return { spec, severities: found, blocks: found.some((value) => value === 'critical' || !severities.includes(value)) }
 }
 

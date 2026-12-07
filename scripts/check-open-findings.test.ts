@@ -90,6 +90,24 @@ describe('open red-team findings', () => {
       severities: ['critical', 'low'],
       blocks: true,
     })
+    const reordered = source.replace(
+      details('critical'),
+      "{ annotation: { description: 'critical', type: 'severity' } }",
+    )
+    expect(readFinding('reordered.spec.ts', reordered)?.severities).toEqual(['low', 'none'])
+  })
+
+  it('reads a severity annotation written over several lines', () => {
+    const details = (severity: string) =>
+      `{\n  annotation: {\n    type: 'severity',\n    description: '${severity}',\n  },\n}`
+    const open = `test('open', ${details('low')}, async () => {\n  test.fail()\n})\n`
+    expect(readFinding('wrapped.spec.ts', open)).toEqual({
+      spec: 'wrapped.spec.ts',
+      severities: ['low'],
+      blocks: false,
+    })
+    const source = `test.describe('group', ${details('critical')}, () => {\n${open}})\n`
+    expect(readFinding('group.spec.ts', source)?.severities).toEqual(['critical', 'low'])
   })
 
   it('blocks when two test.fail() calls share one severity', () => {

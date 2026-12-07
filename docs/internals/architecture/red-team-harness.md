@@ -137,7 +137,8 @@ together with `test.fail()` when the fix lands.
 The release check reads only this form. An expected failure marked any other way (`testInfo.fail()`, or
 a `test.fail()` later in the body) counts as an open finding with no severity, shown as `none`. Every
 severity annotation in a spec with an open finding counts, so a `critical` on the describe block or on
-another test stops the release too.
+another test stops the release too. One the check cannot read, for example with `description` before
+`type`, also shows as `none`.
 
 Why expected-failure (`test.fail()`) and not "assert the exploit succeeds, invert on fix":
 

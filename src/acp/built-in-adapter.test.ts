@@ -2050,6 +2050,7 @@ describe('Mini App reads on the persistent harness', () => {
     const agentCore = {
       ...tinfoilAgentCore,
       buildAppHarness: async () => harness as never,
+      estimatePromptOverhead: realAgentCore.estimatePromptOverhead,
       workspaceDirFor: (threadId: string) => `/workspace/${threadId}`,
       writeAgentWorkspaceFiles: async () => [],
       toPiAgentTools: async () => [],

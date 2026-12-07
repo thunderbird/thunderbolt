@@ -277,28 +277,63 @@ The composer's slash menu merges skills with the agent's ACP commands
 ([`SlashItem`](../../../src/skills/use-slash-command.ts#L18)); commands insert their literal name,
 skills their display title.
 
-## The agent edits skills: `list_skills`, `get_skill`, `create_skill`, `update_skill`, `delete_skill`
+## The agent manages skills
 
-[`createSkillManagementTools`](../../../src/skills/skill-management-tools.ts) registers five tools (`list_skills`, `get_skill`, `create_skill`, `update_skill`, `delete_skill`) beside
-the `skill` tool in `prepareAiRequestConfig`, under the same gate (a model that uses tools, outside minimal
-mode) plus a `chatThreadId`, since the confirmation needs a chat to appear in. Both built-in pipelines share
-it, so the Pi harness gets them too. External ACP agents and the CLI do not: the `manage-skills` skill
-tells a model without the tools to point the user at Settings.
+[`createSkillManagementTools`](../../../src/skills/skill-management-tools.ts) registers six tools beside
+the `skill` tool in `prepareAiRequestConfig`: `list_skills`, `get_skill` and `view_skill` read;
+`create_skill`, `update_skill` and `delete_skill` write. They share the `skill` tool's gate (a model that
+uses tools, outside minimal mode) and also need a `chatThreadId`, since confirmations and views appear in
+a chat. Both built-in pipelines share them, so the Pi harness gets them too. External ACP agents and the
+CLI do not; `manage-skills` tells a model without the tools to send the user to Settings.
 
-Each call validates first (slug, name taken, missing, built-in via `isContractSkillId`, no-op edit), so the
-user is never asked about an edit that would fail. It then blocks in
-[`requestSkillChange`](../../../src/skills/request-skill-change.ts), the sibling of the Mini App approval
-gate: a per-chat `skillChangeQueue` on the chat session, `SkillChangePrompt` rendered above the composer
-by `ChatUI`, and a 2-minute deadline that denies. The promise always settles with `approved`, `denied`,
-`expired` or `unavailable`, and the model is told which, because "you declined" about a prompt the user
-never saw would be false. Only `approved` writes, through the same DAL the Settings screen uses, so slug
-rules, name uniqueness, the contract lock and soft delete hold unchanged. The prompt shows the full text
-being saved (old and new for an update, referencing skills for a delete); there is no "always approve".
-`update_skill` can rename a slug in place (`newName`): the row keeps its id, the form shows the slug as an inline diff, and skills that mention the old `/slug` are listed there but not rewritten. `SkillChangePrompt` is a small card above the composer (heading, Cancel, Review), keyed per queued entry, that opens the `skill-change` content view with its entry on mount and closes it on unmount — so the review follows the card through answering, Stop, and leaving and returning to the chat. `SkillChangePanel` (lazy, rendered by `ActiveContentView`) shows that entry in the Settings detail-panel frame. Closing the panel leaves the change pending; Review reopens it. The panel embeds `SkillForm` (the Settings form, with `allowUnchanged`, `readOnly`, `diffFrom`, `footerExtra` and `labels` props) so the user can edit a create, or an update after pressing Edit (an update renders the form `readOnly` with `diffFrom`, so each changed field shows as an inline `DiffText` box in place of its input, and Edit unlocks it; a delete renders the form `readOnly`); `requestSkillChange` resolves to `{ outcome, values }`, the tool saves `values` when present and flags `editedByUser`, and the form checks an edited slug through the `validate` callback the tool passes in (the tool re-checks after approval). `view_skill` shows a skill to the user without a card: the tool raises `requestSkillView` on the chat store, and `useOpenRequestedSkillView` (mounted in `ChatUI`) opens it once and clears the request. A finished `get_skill` or `view_skill` row in the reasoning group also opens the `skill-view` content view (`SkillViewPanel`) instead of the raw tool output: the skill read-only with Cancel/Edit/Delete, editing and deleting directly through `useLibrarySkills` as Settings does. Every delete path — Settings, the viewed skill and the `delete_skill` card — confirms through `ConfirmSkillDelete` (the dependents warning when other skills mention it, the plain delete question otherwise); in the card, confirming is the approval. Every write echoes the skill as read back from the database. Telemetry reuses `skill_created`, `skill_edited` and `skill_deleted`.
+### Writes need confirmation
 
-`manage-skills` is a contract skill (`isContractSkillId`): it documents these tools, so the app must be
-able to correct it, and the agent could otherwise rewrite its own rules. Read-only in Settings; the user
-may only toggle it, and the edit tools refuse it like any built-in.
+- **Validate first.** Each write checks the slug, a taken name, a missing skill, a built-in
+  (`isContractSkillId`) and a no-op edit before asking, so the user is never shown an edit that would fail.
+- **Then block.** [`requestSkillChange`](../../../src/skills/request-skill-change.ts) is the sibling of the
+  Mini App approval gate: a per-chat `skillChangeQueue` on the chat session and a 2-minute deadline. It
+  always settles with `{ outcome, values }`, where `outcome` is `approved`, `denied`, `expired` or
+  `unavailable`, and the model is told which (a "you declined" about a prompt the user never saw would be
+  false). There is no "always approve".
+- **Only `approved` writes**, through the DAL Settings uses, so slug rules, name uniqueness, the contract
+  lock and soft delete hold unchanged. If the user edited the proposal, the tool saves their `values` and
+  flags `editedByUser`. Every write echoes the skill as read back from the database.
+- **Renames.** `update_skill` renames a slug in place (`newName`): the row keeps its id, and skills that
+  mention the old `/slug` are listed in the form but not rewritten.
+
+### The review UI
+
+- **Card.** `SkillChangePrompt`, rendered above the composer by `ChatUI` and keyed per queued entry, shows
+  a heading, Cancel and Review. It opens the `skill-change` content view on mount and closes it on
+  unmount, so the review follows the card through answering, Stop, and leaving and returning to the chat.
+  Closing the panel leaves the change pending; Review reopens it.
+- **Panel.** `SkillChangePanel` (lazy, in `ActiveContentView`) shows the entry in the Settings detail-panel
+  frame, using `SkillForm` with its `allowUnchanged`, `readOnly`, `diffFrom`, `footerExtra` and `labels`
+  props:
+  - a create is editable at once (Cancel/Create);
+  - an update starts `readOnly` with `diffFrom`, each changed field an inline `DiffText` box, and Edit
+    unlocks it (Cancel/Edit/Save);
+  - a delete is `readOnly` (Cancel/Delete).
+- **Slug checks.** The form checks an edited slug through the `validate` callback the tool passes in, and
+  the tool re-checks after approval.
+
+### Viewing a skill
+
+`view_skill` shows a skill without a card: it raises `requestSkillView` on the chat store, and
+`useOpenRequestedSkillView` (mounted in `ChatUI`) opens it once and clears the request. A finished
+`get_skill` or `view_skill` row in the reasoning group opens the same `skill-view` content view instead of
+the raw tool output. `SkillViewPanel` shows the skill read-only with Cancel/Edit/Delete; edits and deletes
+go straight through `useLibrarySkills`, as in Settings, not through the agent.
+
+### Shared pieces
+
+- **Deletes.** Every delete path (Settings, the viewed skill, `delete_skill`) confirms through
+  `ConfirmSkillDelete`: the dependents warning when other skills mention it, the plain delete question
+  otherwise. For `delete_skill`, confirming is the approval.
+- **Telemetry** reuses `skill_created`, `skill_edited` and `skill_deleted`.
+- **`manage-skills` is a contract skill** (`isContractSkillId`): it documents these tools, so the app must
+  be able to correct it, and the agent could otherwise rewrite its own rules. It is read-only in Settings,
+  the user may only toggle it, and the edit tools refuse it like any built-in.
 
 ## Managing skills in settings
 

@@ -7,6 +7,8 @@
 pub mod cli_installer;
 #[allow(dead_code)]
 pub mod commands;
+#[cfg(all(target_os = "macos", feature = "gecko"))]
+mod gecko;
 pub mod oauth_server;
 pub mod platform_utils;
 #[cfg(any(target_os = "linux", test))]
@@ -26,6 +28,11 @@ pub fn create_app() -> tauri::Builder<tauri::Wry> {
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     {
         builder = webview_recovery::native::configure(builder);
+    }
+
+    #[cfg(all(target_os = "macos", feature = "gecko"))]
+    {
+        builder = gecko::configure(builder);
     }
 
     // Single-instance: focus existing window when a second instance is launched (desktop only)
@@ -63,6 +70,16 @@ pub fn create_app() -> tauri::Builder<tauri::Wry> {
             commands::install_thunderbolt_cli,
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             webview_recovery::native::retry_webview_after_crash,
+            #[cfg(all(target_os = "macos", feature = "gecko"))]
+            gecko::gecko_open,
+            #[cfg(all(target_os = "macos", feature = "gecko"))]
+            gecko::gecko_set_frame,
+            #[cfg(all(target_os = "macos", feature = "gecko"))]
+            gecko::gecko_load,
+            #[cfg(all(target_os = "macos", feature = "gecko"))]
+            gecko::gecko_set_hidden,
+            #[cfg(all(target_os = "macos", feature = "gecko"))]
+            gecko::gecko_close,
         ]);
 
     #[cfg(debug_assertions)]
@@ -156,6 +173,12 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|_app, _event| {
+            #[cfg(all(target_os = "macos", feature = "gecko"))]
+            if let tauri::RunEvent::ExitRequested { api, .. } = &_event {
+                if gecko::quit_if_running() {
+                    api.prevent_exit();
+                }
+            }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = _event {
                 if let Err(error) = commands::show_main_window(_app.clone()) {

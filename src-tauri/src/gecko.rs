@@ -1,0 +1,190 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+//! Spike (spikes/gecko-embed-macos): the in-app browser as a GeckoView for
+//! macOS session instead of a child WKWebView.
+//!
+//! Gecko runs in this process. The glue loads XUL and starts Gecko the first
+//! time a page opens, inside Tauri's running event loop, and each session's
+//! view sits over the preview pane's DOM rect in the main window.
+
+use std::collections::HashMap;
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+
+use serde_json::json;
+use tauri::{AppHandle, Emitter, Manager, Runtime};
+
+type EventFn = extern "C" fn(*mut c_void, *const c_char, *const c_char);
+
+extern "C" {
+    fn gv_init(on_event: EventFn, profile_name: *const c_char);
+    fn gv_open(ns_window: *mut c_void, url: *const c_char) -> *mut c_void;
+    fn gv_set_frame(session: *mut c_void, x: f64, y: f64, width: f64, height: f64);
+    fn gv_load(session: *mut c_void, url: *const c_char);
+    fn gv_set_hidden(session: *mut c_void, hidden: c_int);
+    fn gv_close(session: *mut c_void);
+    fn gv_set_menu_labels(open_in_new_tab: *const c_char, copy_link: *const c_char);
+    fn gv_quit_if_running() -> c_int;
+}
+
+/// A DOM rect in the main webview's page, in CSS pixels.
+#[derive(serde::Deserialize, Clone, Copy)]
+pub struct Frame {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+/// The link menu's titles, translated by the frontend.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuLabels {
+    open_in_new_tab: String,
+    copy_link: String,
+}
+
+/// Open sessions by id, each as the glue's handle address. The handles are
+/// Objective-C objects, used only on the main thread.
+#[derive(Default)]
+pub struct Sessions {
+    next_id: AtomicU64,
+    handles: Mutex<HashMap<u64, usize>>,
+}
+
+static EVENTS: OnceLock<Box<dyn Fn(u64, &str, &str) + Send + Sync>> = OnceLock::new();
+
+/// Gecko → frontend, as a `gecko` event with the session id. The glue only
+/// knows its handles, so the id is looked up here.
+extern "C" fn on_gecko_event(session: *mut c_void, kind: *const c_char, value: *const c_char) {
+    let kind = unsafe { CStr::from_ptr(kind) }.to_string_lossy();
+    let value = unsafe { CStr::from_ptr(value) }.to_string_lossy();
+    if let Some(emit) = EVENTS.get() {
+        emit(session as u64, &kind, &value);
+    }
+}
+
+/// Registers the commands' state and Gecko's event callback.
+pub fn configure<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
+    builder.manage(Sessions::default()).setup(|app| {
+        let handle = app.handle().clone();
+        let _ = EVENTS.set(Box::new(move |session, kind, value| {
+            let sessions = handle.state::<Sessions>();
+            let id = sessions
+                .handles
+                .lock()
+                .unwrap()
+                .iter()
+                .find_map(|(id, address)| (*address as u64 == session).then_some(*id));
+            let _ = handle.emit("gecko", json!({ "id": id, "type": kind, "value": value }));
+        }));
+        unsafe { gv_init(on_gecko_event, c"thunderbolt-gecko-spike-profile".as_ptr()) };
+        Ok(())
+    })
+}
+
+/// Runs `f` on the main thread with the session's handle. The lock is released
+/// first: Gecko can call back into `on_gecko_event`, which takes it too.
+fn with_session<R: Runtime>(
+    app: &AppHandle<R>,
+    id: u64,
+    f: impl FnOnce(*mut c_void) + Send + 'static,
+) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let address = handle
+            .state::<Sessions>()
+            .handles
+            .lock()
+            .unwrap()
+            .get(&id)
+            .copied();
+        if let Some(address) = address {
+            f(address as *mut c_void);
+        }
+    });
+}
+
+/// Opens `url` in a new Gecko session over `frame` and returns its id. The
+/// first call starts Gecko; the view appears once Gecko is ready. `labels`
+/// titles the link menu, in the app's current language.
+#[tauri::command]
+pub fn gecko_open<R: Runtime>(
+    app: AppHandle<R>,
+    url: String,
+    frame: Frame,
+    labels: MenuLabels,
+) -> Result<u64, String> {
+    let sessions = app.state::<Sessions>();
+    let id = sessions.next_id.fetch_add(1, Ordering::Relaxed);
+    let window = app.get_webview_window("main").ok_or("no main window")?;
+    let ns_window = window.ns_window().map_err(|error| error.to_string())? as usize;
+    let url = CString::new(url).map_err(|error| error.to_string())?;
+    let open_in_new_tab =
+        CString::new(labels.open_in_new_tab).map_err(|error| error.to_string())?;
+    let copy_link = CString::new(labels.copy_link).map_err(|error| error.to_string())?;
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        unsafe { gv_set_menu_labels(open_in_new_tab.as_ptr(), copy_link.as_ptr()) };
+        let session = unsafe { gv_open(ns_window as *mut c_void, url.as_ptr()) };
+        handle
+            .state::<Sessions>()
+            .handles
+            .lock()
+            .unwrap()
+            .insert(id, session as usize);
+        unsafe { gv_set_frame(session, frame.x, frame.y, frame.width, frame.height) };
+    })
+    .map_err(|error| error.to_string())?;
+    Ok(id)
+}
+
+#[tauri::command]
+pub fn gecko_set_frame<R: Runtime>(app: AppHandle<R>, id: u64, frame: Frame) {
+    with_session(&app, id, move |session| unsafe {
+        gv_set_frame(session, frame.x, frame.y, frame.width, frame.height)
+    });
+}
+
+/// Loads `url` in an open session, keeping its history.
+#[tauri::command]
+pub fn gecko_load<R: Runtime>(app: AppHandle<R>, id: u64, url: String) -> Result<(), String> {
+    let url = CString::new(url).map_err(|error| error.to_string())?;
+    with_session(&app, id, move |session| unsafe {
+        gv_load(session, url.as_ptr())
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn gecko_set_hidden<R: Runtime>(app: AppHandle<R>, id: u64, hidden: bool) {
+    with_session(&app, id, move |session| unsafe {
+        gv_set_hidden(session, hidden.into())
+    });
+}
+
+#[tauri::command]
+pub fn gecko_close<R: Runtime>(app: AppHandle<R>, id: u64) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let address = handle
+            .state::<Sessions>()
+            .handles
+            .lock()
+            .unwrap()
+            .remove(&id);
+        if let Some(address) = address {
+            unsafe { gv_close(address as *mut c_void) };
+        }
+    });
+}
+
+/// For `RunEvent::ExitRequested`: once Gecko runs, it decides when the app
+/// ends. It shuts down, then stops `NSApp`, which ends Tauri's loop. Returns
+/// whether Gecko took over, in which case the caller must prevent the exit.
+pub fn quit_if_running() -> bool {
+    unsafe { gv_quit_if_running() != 0 }
+}

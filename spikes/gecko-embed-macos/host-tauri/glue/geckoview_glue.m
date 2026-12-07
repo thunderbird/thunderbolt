@@ -15,6 +15,28 @@
 #include "geckoview_glue.h"
 
 static gv_event_fn gOnEvent;
+static NSString* gProfileName;
+static NSString* gOpenInNewTabLabel = @"Open Link in New Tab";
+static NSString* gCopyLinkLabel = @"Copy Link";
+
+/// A menu item that runs a block.
+@interface GVBlockMenuItem : NSMenuItem
+@property(nonatomic, copy) void (^handler)(void);
+@end
+
+@implementation GVBlockMenuItem
+- (instancetype)initWithTitle:(NSString*)title handler:(void (^)(void))handler {
+  if ((self = [super initWithTitle:title action:@selector(fire:) keyEquivalent:@""])) {
+    self.target = self;
+    _handler = [handler copy];
+  }
+  return self;
+}
+
+- (void)fire:(id __unused)sender {
+  self.handler();
+}
+@end
 
 typedef void (^GVHandler)(NSString* type, NSDictionary* message,
                           id<EventCallback> callback);
@@ -103,6 +125,30 @@ typedef void (^GVHandler)(NSString* type, NSDictionary* message,
 }
 @end
 
+// Holds one session's Gecko view over the host's content. The host shows and
+// hides this, while Gecko keeps showing and hiding its own view inside it (it
+// shows the view once its chrome loads), so neither overrides the other.
+// Clicks pass through everywhere but the Gecko view.
+@interface GVContainerView : NSView
+@end
+
+@implementation GVContainerView
+- (NSView*)hitTest:(NSPoint)point {
+  NSView* hit = [super hitTest:point];
+  return hit == self ? nil : hit;
+}
+
+// Gecko's view hands AppKit no menu and passes the right-click up the
+// responder chain, where the webview below would show its own. The page's
+// menu is GeckoView:ContextMenu's.
+- (void)rightMouseDown:(NSEvent* __unused)event {
+}
+
+- (NSMenu*)menuForEvent:(NSEvent* __unused)event {
+  return nil;
+}
+@end
+
 @interface GVSession : NSObject
 @property(nonatomic, strong) GVDispatcher* dispatcher;
 @property(nonatomic, strong) id<GeckoViewWindow> geckoWindow;
@@ -110,6 +156,7 @@ typedef void (^GVHandler)(NSString* type, NSDictionary* message,
 @property(nonatomic, weak) NSWindow* hostWindow;
 @property(nonatomic) NSRect frame;  // DOM rect; kept until the view exists
 @property(nonatomic) BOOL hasFrame;
+@property(nonatomic, strong) GVContainerView* container;
 @end
 
 static NSDictionary* SessionInitData(void) {
@@ -141,6 +188,28 @@ static NSDictionary* SessionInitData(void) {
 
 @implementation GVSession
 
+// GeckoView leaves the context menu to the embedder. Shown from the run loop,
+// not inside Gecko's message dispatch, since the menu tracks the mouse modally.
+- (void)showLinkMenu:(NSString*)uri {
+  NSPoint where = NSEvent.mouseLocation;
+  __weak GVSession* weakSelf = self;
+  CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
+    NSMenu* menu = [[NSMenu alloc] initWithTitle:@""];
+    [menu addItem:[[GVBlockMenuItem alloc] initWithTitle:gOpenInNewTabLabel
+                                                 handler:^{
+                                                   [weakSelf emit:"newtab" value:uri];
+                                                 }]];
+    [menu addItem:[[GVBlockMenuItem alloc] initWithTitle:gCopyLinkLabel
+                                                 handler:^{
+                                                   [NSPasteboard.generalPasteboard clearContents];
+                                                   [NSPasteboard.generalPasteboard setString:uri
+                                                                                     forType:NSPasteboardTypeString];
+                                                 }]];
+    [menu popUpMenuPositioningItem:nil atLocation:where inView:nil];
+  });
+  CFRunLoopWakeUp(CFRunLoopGetMain());
+}
+
 - (void)emit:(const char*)type value:(NSString*)value {
   if (gOnEvent) {
     gOnEvent((__bridge void*)self, type, (value ?: @"").UTF8String);
@@ -165,6 +234,13 @@ static NSDictionary* SessionInitData(void) {
   } else if ([type isEqualToString:@"GeckoView:SecurityChanged"]) {
     BOOL secure = [message[@"identity"][@"secure"] boolValue];
     [self emit:"security" value:secure ? @"secure" : @"insecure"];
+  } else if ([type isEqualToString:@"GeckoView:ContextMenu"]) {
+    NSString* uri = message[@"uri"];
+    if ([uri isKindOfClass:NSString.class]) {
+      [self showLinkMenu:uri];
+    }
+  } else if ([type isEqualToString:@"GeckoView:OpenInNewTab"]) {
+    [self emit:"newtab" value:message[@"uri"]];
   } else if ([type isEqualToString:@"GeckoView:ContentCrash"] ||
              [type isEqualToString:@"GeckoView:ContentKill"]) {
     [self emit:"crash" value:nil];
@@ -188,7 +264,10 @@ static BOOL gQuitWhenReady;
 
 static void OpenInGecko(GVSession* session);
 
-void gv_init(gv_event_fn on_event) { gOnEvent = on_event; }
+void gv_init(gv_event_fn on_event, const char* profile_name) {
+  gOnEvent = on_event;
+  gProfileName = @(profile_name);
+}
 
 static void LoadXUL(void) {
   NSString* dir = NSBundle.mainBundle.executablePath.stringByDeletingLastPathComponent;
@@ -241,8 +320,8 @@ static void StartGecko(void) {
   LoadXUL();
 
   // Keep the spike's profile out of the user's real Firefox profiles.
-  NSString* profile = [NSTemporaryDirectory()
-      stringByAppendingPathComponent:@"geckoview-tauri-spike-profile"];
+  NSString* profile =
+      [NSTemporaryDirectory() stringByAppendingPathComponent:gProfileName];
   [NSFileManager.defaultManager createDirectoryAtPath:profile
                           withIntermediateDirectories:YES
                                            attributes:nil
@@ -302,7 +381,7 @@ static void ApplyFrame(GVSession* session) {
                                 frame.size.height);
   pSetViewFrame(session.geckoWindow,
                 [webview convertRect:inWebview
-                              toView:session.hostWindow.contentView]);
+                              toView:session.container]);
 }
 
 static void OpenInGecko(GVSession* session) {
@@ -317,7 +396,7 @@ static void OpenInGecko(GVSession* session) {
   // Private: like Thunderbolt's current in-app browser, nothing persists.
   session.geckoWindow = pOpenWindow(sessionId, session.dispatcher,
                                     SessionInitData(), true);
-  pEmbedView(session.geckoWindow, window.contentView);
+  pEmbedView(session.geckoWindow, session.container);
   ApplyFrame(session);
   [session.dispatcher dispatch:@"GeckoView:SetActive" message:@{@"active" : @YES}];
 }
@@ -327,13 +406,18 @@ void* gv_open(void* ns_window, const char* url) {
   GVSession* session = [GVSession new];
   session.hostWindow = window;
   session.webview = FindWebView(window.contentView);
+  NSView* content = window.contentView;
+  session.container = [[GVContainerView alloc] initWithFrame:content.bounds];
+  session.container.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+  [content addSubview:session.container positioned:NSWindowAbove relativeTo:nil];
   session.dispatcher = [GVDispatcher new];
   session.dispatcher.listenedTypes = [NSSet setWithArray:@[
     @"GeckoView:LocationChange", @"GeckoView:OnLoadRequest",
     @"GeckoView:PageStart", @"GeckoView:PageStop",
     @"GeckoView:ProgressChanged", @"GeckoView:SecurityChanged",
     @"GeckoView:PageTitleChanged", @"GeckoView:ContentCrash",
-    @"GeckoView:ContentKill"
+    @"GeckoView:ContentKill", @"GeckoView:ContextMenu",
+    @"GeckoView:OpenInNewTab"
   ]];
   __weak GVSession* weakSession = session;
   session.dispatcher.handler =
@@ -378,5 +462,18 @@ void gv_load(void* handle, const char* url) {
 
 void gv_set_hidden(void* handle, int hidden) {
   GVSession* session = (__bridge GVSession*)handle;
-  [session.geckoWindow view].hidden = hidden != 0;
+  session.container.hidden = hidden != 0;
+}
+
+void gv_close(void* handle) {
+  GVSession* session = (__bridge_transfer GVSession*)handle;
+  [gPending removeObject:session];
+  [session.geckoWindow close];
+  session.geckoWindow = nil;
+  [session.container removeFromSuperview];
+}
+
+void gv_set_menu_labels(const char* open_in_new_tab, const char* copy_link) {
+  gOpenInNewTabLabel = @(open_in_new_tab);
+  gCopyLinkLabel = @(copy_link);
 }

@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
 # Wrap a host executable in an app bundle laid out like Firefox's, so Gecko can
 # find its runtime: Gecko derives the GRE as <executable>/../Resources on macOS.
 # Binaries go in Contents/MacOS, the rest of dist/bin in Contents/Resources,

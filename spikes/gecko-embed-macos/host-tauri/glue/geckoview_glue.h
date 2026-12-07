@@ -10,12 +10,15 @@
 #define geckoview_glue_h
 
 // Gecko → host events: type is "ready" (session is NULL), "location",
-// "title", "security", "pagestop" or "crash"; value is the URL, title,
-// "secure"/"insecure", or empty.
+// "title", "security", "pagestop", "crash" or "newtab"; value is the URL,
+// title, "secure"/"insecure", the link to open in a new tab (Command-click,
+// middle click, or the link menu), or empty.
 typedef void (*gv_event_fn)(void* session, const char* type, const char* value);
 
-// Set the event callback. Loads nothing: Gecko starts with the first gv_open.
-void gv_init(gv_event_fn on_event);
+// Set the event callback and the profile folder's name (created in the
+// temporary directory, so each launch's browsing is throwaway). Loads nothing:
+// Gecko starts with the first gv_open.
+void gv_init(gv_event_fn on_event, const char* profile_name);
 
 // Open a session and put its view into the content view of ns_window (an
 // NSWindow*), above the existing subviews (the Tauri webview). The first call
@@ -31,6 +34,12 @@ void gv_set_frame(void* session, double x, double y, double width,
 
 void gv_load(void* session, const char* url);
 void gv_set_hidden(void* session, int hidden);
+
+// Close the session, remove its view and free the handle.
+void gv_close(void* session);
+
+// The titles of the link menu shown on right-click, in the host's language.
+void gv_set_menu_labels(const char* open_in_new_tab, const char* copy_link);
 
 // If Gecko has started, start its quit and return 1: Gecko shuts down, then
 // stops NSApp, which ends the host's event loop; the host must not exit

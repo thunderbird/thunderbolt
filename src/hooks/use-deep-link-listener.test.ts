@@ -44,7 +44,7 @@ afterEach(() => {
   cancelTinfoilMobileConnection()
   localStorage.removeItem('thunderbolt.otari.authorization')
   clearOtariBrowserReturn('o'.repeat(43))
-  sessionStorage.removeItem('thunderbolt.deep-link.last-handled')
+  sessionStorage.removeItem('thunderbolt.deep-link.handled')
 })
 
 const wrapper = ({ children }: { children: ReactNode }) => {
@@ -629,6 +629,39 @@ describe('useDeepLinkListener hook', () => {
       await act(async () => getClock().runAllAsync())
       expect(reloaded.result.current.location.pathname).toBe('/chats/some-thread')
       reloaded.unmount()
+    })
+
+    it('does not replay a link delivered while running after a page reload', async () => {
+      let deliver!: (urls: string[]) => void
+      const running = renderListener({
+        onOpenUrl: async (listener) => {
+          deliver = listener
+          return () => {}
+        },
+        getCurrent: async () => null,
+      })
+      await act(async () => getClock().runAllAsync())
+      await act(async () => deliver([newChatUrl]))
+      expect(running.result.current.location.pathname).toBe('/chats/new')
+      running.unmount()
+
+      // The plugin now reports the delivered link as current, though it was handled.
+      const reloaded = renderListener({ onOpenUrl: async () => () => {}, getCurrent: async () => [newChatUrl] })
+      await act(async () => getClock().runAllAsync())
+      expect(reloaded.result.current.location.pathname).toBe('/chats/some-thread')
+      reloaded.unmount()
+    })
+
+    it('keeps no part of a handled link in sessionStorage', async () => {
+      const verifyUrl = 'https://app.thunderbolt.io/auth/verify?email=a%40example.com&otp=123456&challengeToken=tok'
+      const { unmount } = renderListener({
+        onOpenUrl: async () => () => {},
+        getCurrent: async () => [verifyUrl, newChatUrl],
+      })
+      await act(async () => getClock().runAllAsync())
+      const stored = Object.keys(sessionStorage).map((key) => `${key}=${sessionStorage.getItem(key)}`)
+      expect(stored.join('\n')).not.toMatch(/example|123456|tok|widget/)
+      unmount()
     })
 
     it('passes an unknown widget action to the custom handler instead of navigating', async () => {

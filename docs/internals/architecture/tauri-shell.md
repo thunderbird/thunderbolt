@@ -143,9 +143,12 @@ Android WebView won't raise the keyboard for that focus; the composer asks for i
 native `show_keyboard` command (`src/lib/show-android-keyboard.ts`).
 Its `chat_new_clicked` event carries `source: 'widget'`.
 
-The plugin's `getCurrent()` keeps returning the last link it received and never clears it, so the
-listener records the last batch it handled in `sessionStorage` and skips a startup batch that
-matches. Otherwise a page reload (reset database, change server) would reopen a new chat.
+The plugin's `getCurrent()` keeps returning the last link it received and never clears it. That
+link was already handled, at startup or through `onOpenUrl`, so the listener sets a flag in
+`sessionStorage` once it handles any link and skips the startup batch while the flag is set.
+Otherwise a page reload (reset database, change server) would replay it. Only the flag is stored,
+never the URLs, which can carry OAuth codes, OTPs and email addresses. sessionStorage does not
+outlive the app process, which is when `getCurrent()` carries a genuinely new link.
 
 Widget strings live in Android resources, not the Lingui catalogs: `res/values/strings.xml` plus a
 `values-<locale>` folder for each shipped locale (`de`, `es`, `fr`, `ja`, `pt-rBR`). Add a folder

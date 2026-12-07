@@ -114,6 +114,23 @@ then verify inference and search. Cancel and retry once, and confirm an old call
 cannot reconnect the account. Unit tests cover nonce/URL validation, expiration, cancellation,
 single exchange, StrictMode replay, routing, listener cleanup, and the transactional save guard.
 
+### Home-screen widget (Android)
+
+`AskWidgetProvider.kt` draws an "Ask Thunderbolt" bar with `RemoteViews`. It is launcher-only
+on purpose. Account data lives encrypted inside the WebView, and copying chat titles into
+native storage for the widget to read would put plaintext outside that model.
+
+A tap sends an explicit `VIEW` intent for `thunderbolt://widget/new-chat` to `MainActivity`.
+The deep-link plugin forwards a URL to JS only when it matches a `plugins.deep-link.mobile`
+entry, so both `tauri.conf.json` and `tauri.dev.conf.json` declare the `thunderbolt` scheme with
+host `widget`. That entry also registers a regular intent filter, so any app or page can open the
+link. The handler therefore treats it as untrusted: `parseWidgetLink` in
+[`use-deep-link-listener.ts`](../../../src/hooks/use-deep-link-listener.ts) accepts known actions
+only, and `new-chat` does exactly what the in-app New Chat button does (`useCreateNewChat`).
+
+Widget strings live in Android's `res/values/strings.xml`, not the Lingui catalogs, so they are
+not translated yet.
+
 ### What the CLI installer does
 
 1. Derives download URLs from the running app's version and the naming scheme

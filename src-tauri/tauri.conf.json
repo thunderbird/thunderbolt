@@ -75,6 +75,13 @@
             "/auth/verify"
           ],
           "appLink": true
+        },
+        {
+          "scheme": [
+            "thunderbolt"
+          ],
+          "host": "widget",
+          "appLink": false
         }
       ]
     },

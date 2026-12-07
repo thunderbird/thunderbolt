@@ -10,6 +10,7 @@ import { isSafeRelativePath } from '@/lib/safe-relative-path'
 import { isTauri } from '@/lib/platform'
 import { captureTinfoilMobileReturn } from '@/lib/tinfoil-mobile-auth'
 import { captureOtariMobileReturn } from '@/lib/otari-browser-auth'
+import { useCreateNewChat } from '@/hooks/use-create-new-chat'
 import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link'
 import { useEffect } from 'react'
 import { useNavigate } from 'react-router'
@@ -113,6 +114,22 @@ export const parseVerifyLinkCallback = (url: URL): VerifyLinkData | null => {
   return { email, otp, challengeToken: url.searchParams.get('challengeToken') ?? undefined }
 }
 
+/** What a home-screen widget tap asks the app to open. */
+type WidgetAction = 'new-chat'
+
+/**
+ * Parses a home-screen widget link (`thunderbolt://widget/<action>`, sent by
+ * `AskWidgetProvider.kt` on Android). Unknown actions return null so a widget
+ * from a newer build can't route an older app somewhere unexpected.
+ * Exported for testing
+ */
+export const parseWidgetLink = (url: URL): WidgetAction | null => {
+  if (url.protocol !== 'thunderbolt:' || url.hostname !== 'widget') {
+    return null
+  }
+  return url.pathname === '/new-chat' ? 'new-chat' : null
+}
+
 type DeepLinkDependencies = {
   isTauri?: typeof isTauri
   getCurrent?: typeof getCurrent
@@ -121,13 +138,15 @@ type DeepLinkDependencies = {
 
 /**
  * Hook to listen for deep links (App Links / Universal Links)
- * Handles OAuth callbacks when the app is opened via https://app.thunderbolt.io/oauth/callback
+ * Handles OAuth callbacks when the app is opened via https://app.thunderbolt.io/oauth/callback,
+ * and home-screen widget taps (`thunderbolt://widget/...`)
  *
  * @param handler Optional custom handler for deep links
  * @param dependencies Optional dependencies for testing (uses real implementations by default)
  */
 export const useDeepLinkListener = (handler?: DeepLinkHandler, dependencies?: DeepLinkDependencies) => {
   const navigate = useNavigate()
+  const createNewChat = useCreateNewChat()
 
   // Use injected dependencies or fall back to real implementations
   const {
@@ -223,6 +242,12 @@ export const useDeepLinkListener = (handler?: DeepLinkHandler, dependencies?: De
             navigate(`/auth/verify?${params.toString()}`, {
               replace: true,
             })
+            continue
+          }
+
+          if (parseWidgetLink(url) === 'new-chat') {
+            // Same path as the in-app New Chat button, so the composer takes focus and the keyboard opens.
+            createNewChat()
             continue
           }
 

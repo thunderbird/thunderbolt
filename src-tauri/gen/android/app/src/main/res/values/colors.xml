@@ -7,4 +7,6 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+    <color name="widget_ask_background">#FFF1F1F4</color>
+    <color name="widget_ask_text">#FF4A4A55</color>
 </resources>

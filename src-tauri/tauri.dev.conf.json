@@ -4,7 +4,15 @@
   "identifier": "net.thunderbird.thunderbolt.dev",
   "plugins": {
     "deep-link": {
-      "mobile": []
+      "mobile": [
+        {
+          "scheme": [
+            "thunderbolt"
+          ],
+          "host": "widget",
+          "appLink": false
+        }
+      ]
     },
     "updater": {
       "endpoints": []

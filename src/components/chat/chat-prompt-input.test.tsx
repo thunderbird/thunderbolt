@@ -1853,10 +1853,12 @@ describe('ChatPromptInput', () => {
     const renderWithState = (state: unknown, closeMobileSidebar?: () => Promise<void>) => {
       const { mockUseChat } = setupStore()
       const navigate = mock(() => {})
+      const showAndroidKeyboard = mock(async () => {})
       render(
         <ChatPromptInput
           useChat={mockUseChat}
           useSidebar={closeMobileSidebar ? () => ({ closeMobileSidebar }) : undefined}
+          showAndroidKeyboard={showAndroidKeyboard}
           // Mobile viewport: mount-time autoFocus is off, so focus can only
           // come from the navigation request under test.
           useIsMobile={createMockUseIsMobile(true)}
@@ -1865,7 +1867,7 @@ describe('ChatPromptInput', () => {
         />,
         { wrapper: TestWrapper },
       )
-      return { navigate, textarea: screen.getByPlaceholderText('Ask me anything…') }
+      return { navigate, showAndroidKeyboard, textarea: screen.getByPlaceholderText('Ask me anything…') }
     }
 
     it('focuses the composer a frame after the navigation asks for it', async () => {
@@ -1877,6 +1879,20 @@ describe('ChatPromptInput', () => {
       })
 
       expect(textarea).toHaveFocus()
+    })
+
+    it('asks for the Android keyboard once the composer has focus', async () => {
+      const { textarea, showAndroidKeyboard } = renderWithState({ focusComposer: true })
+      const focusAtCall: boolean[] = []
+      showAndroidKeyboard.mockImplementation(async () => {
+        focusAtCall.push(document.activeElement === textarea)
+      })
+
+      await act(async () => {
+        await getClock().tickAsync(20)
+      })
+
+      expect(focusAtCall).toEqual([true])
     })
 
     it('waits for the mobile drawer to finish closing before focusing', async () => {
@@ -1910,7 +1926,7 @@ describe('ChatPromptInput', () => {
     })
 
     it('leaves focus alone when the navigation carries no request', () => {
-      const { textarea, navigate } = renderWithState(null)
+      const { textarea, navigate, showAndroidKeyboard } = renderWithState(null)
 
       act(() => {
         getClock().tick(20)
@@ -1918,6 +1934,7 @@ describe('ChatPromptInput', () => {
 
       expect(textarea).not.toHaveFocus()
       expect(navigate).not.toHaveBeenCalled()
+      expect(showAndroidKeyboard).not.toHaveBeenCalled()
     })
   })
 

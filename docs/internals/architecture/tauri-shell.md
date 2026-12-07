@@ -138,7 +138,9 @@ never reach them. A match calls `useCreateNewChat`, the same path as the in-app 
 which asks the composer to take focus. The composer closes the mobile drawer first, since a tap
 can arrive with it still open and the open drawer makes the composer `inert`. The drawer returns
 focus to its trigger only when focus is still inside it (`shouldReturnFocusToTrigger`), so it
-does not take focus back from the composer.
+does not take focus back from the composer. On a cold start the page has had no user gesture, so
+Android WebView won't raise the keyboard for that focus; the composer asks for it through the
+native `show_keyboard` command (`src/lib/show-android-keyboard.ts`).
 Its `chat_new_clicked` event carries `source: 'widget'`.
 
 The plugin's `getCurrent()` keeps returning the last link it received and never clears it, so the

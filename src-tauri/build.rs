@@ -10,6 +10,7 @@ fn main() {
                 .commands(&[
                     "get_android_insets",
                     "set_bar_color",
+                    "show_keyboard",
                     "save_to_downloads",
                     "copied_files",
                     "read_copied_file",

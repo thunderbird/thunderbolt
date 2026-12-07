@@ -78,6 +78,7 @@ import { ChatModelPicker } from './chat-model-picker'
 import { ChatAttestation } from './attestation'
 import { buildAttachmentPart } from '@/lib/attachments'
 import { collapseTextSelectionToEnd } from '@/lib/focus'
+import { showAndroidKeyboard as showAndroidKeyboard_default } from '@/lib/show-android-keyboard'
 import { hasAssistantContent } from '@/lib/message-utils'
 import { buildQuotePart } from '@/lib/quotes'
 import { QuoteChip } from './quote-chip'
@@ -242,6 +243,7 @@ type ChatPromptInputProps = {
   useIsMobile?: typeof useIsMobile_default
   /** Inject for tests of a focus request that arrives while the mobile drawer is open. */
   useSidebar?: () => Pick<ReturnType<typeof useSidebar_default>, 'closeMobileSidebar'>
+  showAndroidKeyboard?: typeof showAndroidKeyboard_default
   useLibrarySkills?: typeof useLibrarySkills_default
   useEnabledSkills?: typeof useEnabledSkills_default
   /** Inject for tests that need to drive the unavailable-agent fallback. */
@@ -265,6 +267,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
       trackEvent = trackEvent_default,
       useIsMobile = useIsMobile_default,
       useSidebar = useSidebar_default,
+      showAndroidKeyboard = showAndroidKeyboard_default,
       useLibrarySkills = useLibrarySkills_default,
       useEnabledSkills = useEnabledSkills_default,
       isAgentAvailable = isAgentAvailable_default,
@@ -620,6 +623,9 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
           const textarea = formRef.current?.querySelector('textarea') ?? null
           textarea?.focus()
           collapseTextSelectionToEnd(textarea)
+          // Android won't raise the keyboard for this focus on a page that has had no
+          // touch yet, as when the widget cold-starts the app.
+          void showAndroidKeyboard()
           // Consume the request so a back/forward navigation can't re-raise the
           // keyboard over a chat the user came to read.
           navigate(`${location.pathname}${location.search}`, { replace: true, state: {} })
@@ -630,7 +636,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
         isCancelled = true
         cancelAnimationFrame(frame)
       }
-    }, [focusRequested, navigate, location.pathname, location.search])
+    }, [focusRequested, navigate, location.pathname, location.search, showAndroidKeyboard])
 
     // The enabled skills a `/slug` can resolve to. The overflow estimate below
     // and the send-time resolver in `ai/fetch.ts` resolve tokens through the

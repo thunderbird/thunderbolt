@@ -2,12 +2,12 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { InvalidGrantError } from '@modelcontextprotocol/sdk/server/auth/errors.js'
 import type { OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
-import { MisconfiguredOAuthError } from '@/lib/auth'
+import { MisconfiguredOAuthError, type OAuthProvider } from '@/lib/auth'
+import { HttpError } from '@/lib/http'
 import { createIntegrationOAuthClient } from '@/lib/integration-oauth-client'
-import type { OAuthRelayProvider } from './preregistered-clients'
-
-type RelayConfig = { client_id: string; configured: boolean }
+import type { AuthProviderBackendConfig } from '@/types'
 
 type RelayTokens = {
   access_token: string
@@ -29,41 +29,64 @@ const toOAuthTokens = (tokens: RelayTokens): OAuthTokens => ({
 /** Token operations for a confidential client whose secret only the backend relay holds. */
 export type OAuthRelay = {
   /** Reads the public client ID; throws `MisconfiguredOAuthError` when the deployment has no client. */
-  getClientId: (relayUrl: string, provider: OAuthRelayProvider) => Promise<string>
+  getClientId: (relayUrl: string, provider: OAuthProvider) => Promise<string>
   exchangeCode: (
     relayUrl: string,
-    provider: OAuthRelayProvider,
+    provider: OAuthProvider,
     params: { code: string; codeVerifier: string; redirectUri: string },
   ) => Promise<OAuthTokens>
+  /** Throws the SDK's `InvalidGrantError` when the provider rejects the refresh token. */
   refresh: (
     relayUrl: string,
-    provider: OAuthRelayProvider,
+    provider: OAuthProvider,
     refreshToken: string,
     signal?: AbortSignal,
   ) => Promise<OAuthTokens>
 }
 
-/** The relay at `/v1/auth/<provider>/*`, shared with the Google and Microsoft integrations. */
-export const backendOAuthRelay: OAuthRelay = {
-  getClientId: async (relayUrl, provider) => {
-    const config = await createIntegrationOAuthClient(relayUrl).get(`auth/${provider}/config`).json<RelayConfig>()
-    if (!config.configured) {
-      throw new MisconfiguredOAuthError(provider, config.client_id === '' ? 'both' : 'secret')
-    }
-    return config.client_id
-  },
-  exchangeCode: async (relayUrl, provider, { code, codeVerifier, redirectUri }) =>
-    toOAuthTokens(
-      await createIntegrationOAuthClient(relayUrl)
-        .post(`auth/${provider}/exchange`, {
-          json: { code, code_verifier: codeVerifier, redirect_uri: redirectUri },
-        })
-        .json<RelayTokens>(),
-    ),
-  refresh: async (relayUrl, provider, refreshToken, signal) =>
-    toOAuthTokens(
-      await createIntegrationOAuthClient(relayUrl)
-        .post(`auth/${provider}/refresh`, { json: { refresh_token: refreshToken }, signal })
-        .json<RelayTokens>(),
-    ),
+type RelayFetch = Parameters<typeof createIntegrationOAuthClient>[1]
+
+/**
+ * The relay at `/v1/auth/<provider>/*`, shared with the integrations. Its request shapes are
+ * this module's own rather than `@/lib/auth`'s, whose provider table is for providers integrated
+ * through their REST API and returns the integration's token type rather than the MCP SDK's.
+ * `fetchFn` is injectable for tests.
+ */
+export const createBackendOAuthRelay = (fetchFn?: RelayFetch): OAuthRelay => {
+  const client = (relayUrl: string) => createIntegrationOAuthClient(relayUrl, fetchFn)
+  return {
+    getClientId: async (relayUrl, provider) => {
+      const config = await client(relayUrl).get(`auth/${provider}/config`).json<AuthProviderBackendConfig>()
+      if (!config.configured) {
+        throw new MisconfiguredOAuthError(provider, config.client_id === '' ? 'both' : 'secret')
+      }
+      return config.client_id
+    },
+    exchangeCode: async (relayUrl, provider, { code, codeVerifier, redirectUri }) =>
+      toOAuthTokens(
+        await client(relayUrl)
+          .post(`auth/${provider}/exchange`, {
+            json: { code, code_verifier: codeVerifier, redirect_uri: redirectUri },
+          })
+          .json<RelayTokens>(),
+      ),
+    refresh: async (relayUrl, provider, refreshToken, signal) => {
+      try {
+        return toOAuthTokens(
+          await client(relayUrl)
+            .post(`auth/${provider}/refresh`, { json: { refresh_token: refreshToken }, signal })
+            .json<RelayTokens>(),
+        )
+      } catch (error) {
+        // The relay answers a grant the provider rejected with 400 (its 5xx and 429 mean "retry later").
+        if (error instanceof HttpError && error.response.status === 400) {
+          throw new InvalidGrantError('The OAuth relay rejected the refresh token.')
+        }
+        throw error
+      }
+    },
+  }
 }
+
+/** The relay with the platform's own fetch. */
+export const backendOAuthRelay: OAuthRelay = createBackendOAuthRelay()

@@ -150,15 +150,15 @@ precedence:
 | Probe outcome    | Meaning                                                                | UI                                   |
 | ---------------- | ---------------------------------------------------------------------- | ------------------------------------ |
 | `token-rejected` | 401 **with** a credential, so the static token is wrong                | Generic failure, no Authorize button |
-| `needs-oauth`    | 401, no credential, AS supports DCR or CIMD                            | "Add & Authorize"                    |
+| `needs-oauth`    | 401, no credential, DCR, CIMD or a pre-registered client               | "Add & Authorize"                    |
 | `needs-token`    | 401, no credential, OAuth advertised but no usable client registration | Ask for a PAT / API key              |
 | `error`          | Anything else, including a 401 with no discoverable OAuth              | Generic failure                      |
 
 - A bare 401 cannot distinguish "wants OAuth" from "wrong token", so a user-supplied credential wins
   and OAuth discovery runs only when there is none.
 - `needs-token` covers servers like GitHub: RFC 9728 metadata, but an AS with neither Dynamic Client
-  Registration nor CIMD, so the SDK cannot obtain a client and an Authorize button would only fail
-  cryptically.
+  Registration nor CIMD and no [pre-registered client](#pre-registered-clients), so the SDK cannot
+  obtain a client and an Authorize button would only fail cryptically.
 - `deriveOAuthCardDecision` applies the same fix on the server card: a _bearer_ server's 401 shows a
   connection error, an OAuth or credential-less 401 shows "needs auth".
 - 401 detection is structural (`code === 401`, `name === 'UnauthorizedError'`, message fallbacks), not
@@ -177,10 +177,12 @@ the driver's registration precedence.
   does not advertise PKCE `S256`. A trailing slash is ignored in that comparison (`isSameIssuer`):
   Google's resource metadata names `https://accounts.google.com/`, its AS metadata
   `https://accounts.google.com`.
-- **Scopes:** the resource's `scopes_supported` requested verbatim. Otherwise a scope-gated server
+- **Scopes:** the resource's `scopes_supported` requested verbatim, unless a
+  [pre-registered client](#pre-registered-clients) names its own. Otherwise a scope-gated server
   (Metabase gates every tool behind `agent:*`) issues a token authorized for nothing and `tools/list`
   comes back empty.
-- **Registration:** Dynamic Client Registration. CIMD (SEP-991) is wired but held behind
+- **Registration:** a [pre-registered client](#pre-registered-clients) when the app has one for the
+  server, else Dynamic Client Registration. CIMD (SEP-991) is wired but held behind
   `cimdEnabled = false` in
   [src/lib/mcp-auth/oauth-client-provider.ts](../../../src/lib/mcp-auth/oauth-client-provider.ts): the
   client-metadata document is not hosted, and CIMD needs the AS to fetch it server-side from a stable
@@ -190,7 +192,8 @@ the driver's registration precedence.
 
 An authorization server with neither DCR nor CIMD can still be authorized when the app ships a
 client for it: [src/lib/mcp-auth/preregistered-clients.ts](../../../src/lib/mcp-auth/preregistered-clients.ts)
-maps an issuer to one. Google Workspace's MCP servers are the case today; their AS
+maps an issuer, and the MCP servers it may serve, to one. Google Workspace's MCP servers are the case
+today; their AS
 (`accounts.google.com`) accepts only a client created in a Cloud project, and only with a secret
 (`client_secret_post`/`client_secret_basic`; a PKCE-only exchange is refused).
 
@@ -199,20 +202,31 @@ maps an issuer to one. Google Workspace's MCP servers are the case today; their 
   `/exchange` and `/refresh` on the same relay
   ([src/lib/mcp-auth/oauth-relay.ts](../../../src/lib/mcp-auth/oauth-relay.ts)), the routes the
   Google and Microsoft integrations already use ([integrations.md](../development/integrations.md#the-backends-role)).
+- **The client is bound to its servers, not just its issuer.** The issuer comes from the MCP
+  server's own metadata, so any server could name `accounts.google.com`. Lending it the app's client
+  would have Google mint a token, for scopes the server picks, that the app then sends to that server.
+  Only the listed server origins get the client; any other server naming the same issuer is
+  `needs-token`, and a stored relay credential for one asks to re-authorize instead of refreshing.
 - **The relay is pinned.** Its URL rides in the handshake and is stored in the credential as
   `oauthRelayUrl`, so a callback or refresh reaches the relay that issued the client ID even if the
-  selected cloud server changes. A credential without it refreshes through the SDK, as before.
+  selected cloud server changes. A credential without it refreshes through the SDK, as before, unless
+  its server has a pre-registered client, which needs the relay's secret and so asks to re-authorize.
 - **The relay's 400 means re-authorize.** The relay answers a rejected grant with HTTP 400 and
-  never echoes the provider's body, so `ensureValidMcpOAuthToken` maps that status to
-  `McpOAuthNeedsReauthError`; a 502 stays retryable.
-- **Per-client authorization tweaks.** An entry can add authorization-URL parameters (Google needs
-  `access_type=offline` and `prompt=consent`, or no refresh token comes back) and choose scopes per
-  server URL. Google's servers advertise far more than their tools need (Gmail lists full
-  `https://mail.google.com/` access), so each product gets the set Google documents for it; an
-  unlisted host falls back to the advertised `scopes_supported`.
+  never echoes the provider's body, so the relay client reports it as the SDK's `InvalidGrantError`,
+  which `ensureValidMcpOAuthToken` maps to `McpOAuthNeedsReauthError` like any other rejected grant;
+  a 502 stays retryable. Relay failures the user can act on (no Thunderbolt session, relay
+  unreachable) show the integrations' translated message on the server card.
+- **Per-client authorization tweaks.** An entry can add authorization-URL parameters (Google's
+  offline-access pair, explained in [integrations.md](../development/integrations.md#token-refresh))
+  and names the scopes for each server. Google's servers advertise far more than their tools need
+  (Gmail includes full `https://mail.google.com/` access), so each product gets the set Google
+  documents for it.
 - **The Cloud project needs setting up by hand**: an OAuth client with **Use this client for an
   AI-powered agent** ticked (without it Google answers MCP calls with `invalid token`), and each
-  product's MCP API (Gmail MCP, Calendar MCP, …) enabled, or calls fail with a 403 naming it.
+  product's MCP API (Gmail MCP, Calendar MCP, …) enabled, or calls fail with a 403 naming it. It is
+  the same client as the Google integration's (`GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`), and the MCP
+  flow uses the same redirect URIs, so the ones listed in
+  [integrations.md](../development/integrations.md#configuring-a-deployment) cover it.
 
 ### Redirect strategies, one per platform
 

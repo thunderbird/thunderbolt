@@ -15,7 +15,6 @@ import {
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { isTokenFresh } from '@/integrations/oauth-credentials'
 import { credentialDestination } from '@/lib/credential-destination'
-import { HttpError } from '@/lib/http'
 import { getIdentitySignal } from '@/lib/identity-lifetime'
 import { backendOAuthRelay, type OAuthRelay } from './oauth-relay'
 import { findPreregisteredClient } from './preregistered-clients'
@@ -87,7 +86,7 @@ const tokenRefreshInFlight = new Map<
  * so the UI can prompt a clean re-authorization. Only a credential saved for `url`
  * is used, and `url` is the RFC 8707 resource. A pre-registered client's credential
  * (one carrying `oauthRelayUrl`) refreshes through that backend relay, which holds the
- * client secret; the relay answers a rejected grant with HTTP 400. `refreshAuthorization`
+ * client secret; the relay reports a rejected grant as `InvalidGrantError`. `refreshAuthorization`
  * and `relay` are injectable for tests.
  */
 export const ensureValidMcpOAuthToken = (
@@ -147,13 +146,21 @@ const resolveValidMcpOAuthToken = async (
   }
 
   const resource = resourceUrlFromServerUrl(url)
-  const preregistered = cred.oauthRelayUrl ? findPreregisteredClient(issuer) : undefined
-  const oauthRelayUrl = cred.oauthRelayUrl
+  const preregistered = findPreregisteredClient(issuer, url)
+  const relayRoute =
+    preregistered && cred.oauthRelayUrl
+      ? { provider: preregistered.relayProvider, relayUrl: cred.oauthRelayUrl }
+      : undefined
+  // A pre-registered client refreshes only through its relay, which holds the secret, and a relay
+  // credential only for a server that client is meant for. Neither half alone can refresh.
+  if (!relayRoute && (preregistered || cred.oauthRelayUrl)) {
+    throw new McpOAuthNeedsReauthError(serverId)
+  }
 
   const tokens = await (async () => {
     try {
-      if (preregistered && oauthRelayUrl) {
-        return await relay.refresh(oauthRelayUrl, preregistered.relayProvider, refreshToken, signal)
+      if (relayRoute) {
+        return await relay.refresh(relayRoute.relayUrl, relayRoute.provider, refreshToken, signal)
       }
       return await refreshAuthorization(issuer, {
         metadata: buildMetadata(issuer, tokenEndpoint),
@@ -172,9 +179,6 @@ const resolveValidMcpOAuthToken = async (
     } catch (err) {
       signal.throwIfAborted()
       if (err instanceof OAuthError && credentialRejectedCodes.has(err.errorCode)) {
-        throw new McpOAuthNeedsReauthError(serverId, err)
-      }
-      if (err instanceof HttpError && err.response.status === 400) {
         throw new McpOAuthNeedsReauthError(serverId, err)
       }
       throw err

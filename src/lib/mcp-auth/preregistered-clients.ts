@@ -2,51 +2,59 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-/** Backend relays that hold a confidential client's secret (`/v1/auth/<provider>/*`). */
-export type OAuthRelayProvider = 'google'
+import type { OAuthProvider } from '@/lib/auth'
 
 /**
- * An authorization server that offers neither Dynamic Client Registration nor CIMD, so MCP
- * servers behind it can only be authorized with a client the deployment registered by hand.
- * The client secret never reaches the device: the client ID comes from the backend relay's
- * `/config`, and the code exchange and refresh go through the same relay.
+ * A client the deployment registered by hand with an authorization server that offers neither
+ * Dynamic Client Registration nor CIMD. The client secret never reaches the device: the client ID
+ * comes from the backend relay's `/config`, and the code exchange and refresh go through the same
+ * relay.
  */
-export type PreregisteredClient = {
-  relayProvider: OAuthRelayProvider
+type PreregisteredClient = {
+  relayProvider: OAuthProvider
   /** Added to the authorization URL, after the SDK has built it. */
   extraAuthorizationParams: Readonly<Record<string, string>>
+  /** The scopes to request for the MCP server this client was found for. */
+  scope: string
+}
+
+type PreregisteredEntry = Omit<PreregisteredClient, 'scope'> & {
+  issuer: string
   /**
-   * Scopes to request for an MCP server URL, or `undefined` to fall back to the resource's
-   * advertised `scopes_supported`.
+   * Scopes for each MCP server origin the client may be used with. Any other server is refused the
+   * client even when it names this issuer: the token would be minted for the app's own client and
+   * sent to that server, which could then call the provider's APIs with it.
    */
-  scopeFor: (serverUrl: string) => string | undefined
+  scopesByOrigin: Readonly<Record<string, readonly string[]>>
 }
 
 const googleScope = (name: string) => `https://www.googleapis.com/auth/${name}`
 
-/**
- * Scopes per Google Workspace MCP host, as Google documents them for each product's tools.
- * The servers advertise far more (Gmail lists 20, including full `https://mail.google.com/`
- * access), and requesting the advertised set verbatim would ask users for restricted access
- * no tool needs.
- */
-const googleScopesByHost: Readonly<Record<string, readonly string[]>> = {
-  'gmailmcp.googleapis.com': ['gmail.modify', 'gmail.compose', 'gmail.settings.basic'].map(googleScope),
-  'calendarmcp.googleapis.com': ['calendar.calendarlist.readonly', 'calendar.events.freebusy', 'calendar.events'].map(
-    googleScope,
-  ),
-  'drivemcp.googleapis.com': ['drive.readonly', 'drive.file'].map(googleScope),
-  'docsmcp.googleapis.com': ['drive.readonly', 'drive.file', 'documents'].map(googleScope),
-  'sheetsmcp.googleapis.com': ['drive.readonly', 'drive.file', 'spreadsheets'].map(googleScope),
+const google: PreregisteredEntry = {
+  issuer: 'https://accounts.google.com',
+  relayProvider: 'google',
+  // Google issues a refresh token only for offline access granted on a consent screen, so without
+  // these a reconnect yields a token that cannot be refreshed after an hour. The Google integration
+  // sets the same pair (`src/integrations/google/auth.ts`); docs/internals/development/integrations.md
+  // ("Token refresh") explains it.
+  extraAuthorizationParams: { access_type: 'offline', prompt: 'consent' },
+  // Each product's documented scopes, from its MCP reference (for example
+  // https://developers.google.com/workspace/gmail/api/reference/mcp). The servers advertise far
+  // more, including full `https://mail.google.com/` access, which no tool needs.
+  scopesByOrigin: {
+    'https://gmailmcp.googleapis.com': ['gmail.modify', 'gmail.compose', 'gmail.settings.basic'].map(googleScope),
+    'https://calendarmcp.googleapis.com': [
+      'calendar.calendarlist.readonly',
+      'calendar.events.freebusy',
+      'calendar.events',
+    ].map(googleScope),
+    'https://drivemcp.googleapis.com': ['drive.readonly', 'drive.file'].map(googleScope),
+    'https://docsmcp.googleapis.com': ['drive.readonly', 'drive.file', 'documents'].map(googleScope),
+    'https://sheetsmcp.googleapis.com': ['drive.readonly', 'drive.file', 'spreadsheets'].map(googleScope),
+  },
 }
 
-const google: PreregisteredClient = {
-  relayProvider: 'google',
-  // Google issues a refresh token only for offline access granted on a consent screen, so
-  // without these a reconnect yields a token that cannot be refreshed after an hour.
-  extraAuthorizationParams: { access_type: 'offline', prompt: 'consent' },
-  scopeFor: (serverUrl) => googleScopesByHost[new URL(serverUrl).host]?.join(' '),
-}
+const preregisteredEntries: readonly PreregisteredEntry[] = [google]
 
 /**
  * Issuer identifiers compared with a trailing slash ignored. Google's protected-resource
@@ -55,10 +63,20 @@ const google: PreregisteredClient = {
  */
 export const isSameIssuer = (a: string, b: string): boolean => a.replace(/\/+$/, '') === b.replace(/\/+$/, '')
 
-const preregisteredClients: ReadonlyArray<{ issuer: string; client: PreregisteredClient }> = [
-  { issuer: 'https://accounts.google.com', client: google },
-]
-
-/** Returns the pre-registered client for an authorization server issuer, if the app has one. */
-export const findPreregisteredClient = (issuer: string): PreregisteredClient | undefined =>
-  preregisteredClients.find((entry) => isSameIssuer(entry.issuer, issuer))?.client
+/**
+ * The pre-registered client for an MCP server, if the app has one for its authorization server
+ * issuer and the server is one that client is meant for. Matching the issuer alone is not enough:
+ * the issuer comes from the server's own metadata, so any server could name Google's.
+ */
+export const findPreregisteredClient = (issuer: string, serverUrl: string): PreregisteredClient | undefined => {
+  const entry = preregisteredEntries.find((candidate) => isSameIssuer(candidate.issuer, issuer))
+  const scopes = entry?.scopesByOrigin[new URL(serverUrl).origin]
+  if (!entry || !scopes) {
+    return undefined
+  }
+  return {
+    relayProvider: entry.relayProvider,
+    extraAuthorizationParams: entry.extraAuthorizationParams,
+    scope: scopes.join(' '),
+  }
+}

@@ -6,6 +6,7 @@ import { i18n } from '@/i18n'
 import { msg } from '@lingui/core/macro'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { deleteMcpServer } from '@/dal'
+import { getIntegrationOAuthErrorMessage } from '@/lib/integration-oauth-client'
 import { clearMcpOAuthState, getMcpOAuthState } from '@/lib/mcp-auth/mcp-oauth-state'
 import { completeMcpOAuthFlow, startMcpOAuthFlow } from '@/lib/mcp-auth/web-oauth-flow'
 import type { FetchFn } from '@/lib/proxy-fetch'
@@ -84,6 +85,18 @@ export type McpOAuthCallbackDeps = {
 }
 
 /**
+ * The message an error card shows: a translated diagnostic for a backend OAuth relay failure (pre-registered
+ * clients sign in through it), else the error's own message, else `fallback`.
+ */
+const errorMessage = (error: unknown, fallback: string): string => {
+  const relayMessage = getIntegrationOAuthErrorMessage(error)
+  if (relayMessage) {
+    return i18n._(relayMessage)
+  }
+  return error instanceof Error ? error.message : fallback
+}
+
+/**
  * Core OAuth-callback handler, kept pure (no React) so it can be unit-tested with
  * injected deps. Completes the flow when navigated back from `/oauth/callback`
  * with the code/state/iss in `location.state`. Branches:
@@ -143,12 +156,10 @@ export const handleMcpOAuthCallback = async (
     console.error('Failed to complete MCP OAuth flow:', error)
     deps.setCard(serverId, {
       phase: 'error',
-      message: error instanceof Error ? error.message : i18n._(msg`Authorization failed.`),
+      message: errorMessage(error, i18n._(msg`Authorization failed.`)),
     })
   }
 }
-
-const errorMessage = (error: unknown, fallback: string): string => (error instanceof Error ? error.message : fallback)
 
 /** Dependencies for {@link useMcpServerOAuth}. The flow primitives default to the
  *  real implementations and are overridable in tests. */

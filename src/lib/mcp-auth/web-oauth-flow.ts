@@ -160,9 +160,10 @@ const discoverServer = async (
  * a server can publish RFC 9728 metadata yet have an authorization server that
  * supports neither Dynamic Client Registration (`registration_endpoint`) nor CIMD
  * (e.g. GitHub) — the SDK cannot obtain a client there, so `startMcpOAuthFlow`
- * would throw. Those servers need a static token instead of an Authorize prompt.
- *  - `authorizable`: AS supports a usable registration path (DCR, or CIMD with a
- *    hosted client-metadata document) → offer "Add & Authorize".
+ * would throw. Those servers need a static token instead of an Authorize prompt,
+ * unless the app has a pre-registered client for that server (`findPreregisteredClient`).
+ *  - `authorizable`: a usable client path (DCR, CIMD with a hosted client-metadata
+ *    document, or a pre-registered client) → offer "Add & Authorize".
  *  - `token-only`: OAuth advertised (PRM) but the AS is unusable for client
  *    registration → the user must supply a PAT / API key.
  *  - `none`: no OAuth discoverable → a plain connection failure.
@@ -177,8 +178,8 @@ export const classifyMcpServerAuth = async (
     const { metadata } = await discoverServer(serverUrl, fetchFn, deps)
     const dcr = !!metadata.registration_endpoint
     const cimd = metadata.client_id_metadata_document_supported === true && cimdAvailable
-    const preregistered = !!findPreregisteredClient(metadata.issuer)
-    return dcr || cimd || preregistered ? 'authorizable' : 'token-only'
+    const hasPreregisteredClient = !!findPreregisteredClient(metadata.issuer, serverUrl)
+    return dcr || cimd || hasPreregisteredClient ? 'authorizable' : 'token-only'
   } catch {
     // The AS could not be discovered/validated (no PRM, no AS, issuer mismatch, or
     // no PKCE S256). If OAuth was at least advertised via PRM the server still
@@ -267,10 +268,10 @@ const registerDynamicClient = async ({
 
 /**
  * Discovers the AS, obtains a client (pre-registered via the backend relay, else
- * mode-aware CIMD/DCR), builds the PKCE
- * authorization URL with a CSRF `state` nonce + RFC 8707 `resource`, and persists
- * the in-flight handshake pinned to the redirect URI it was built with. Shared by
- * every platform; only how the resulting URL is opened differs.
+ * mode-aware CIMD/DCR), builds the PKCE authorization URL with a CSRF `state` nonce
+ * + RFC 8707 `resource`, and persists the in-flight handshake pinned to the redirect
+ * URI it was built with. Shared by every platform; only how the resulting URL is
+ * opened differs.
  */
 const prepareAuthorization = async (
   { db, serverId, serverUrl, fetchFn, origin, isBackendConnected }: StartArgs,
@@ -280,22 +281,22 @@ const prepareAuthorization = async (
   const returnTo = currentOAuthReturnPath()
   const register = deps.registerClient ?? registerClient
   const start = deps.startAuthorization ?? startAuthorization
+  const relay = deps.relay ?? backendOAuthRelay
+  const getRelayUrl = deps.getRelayUrl ?? getIntegrationRelayUrl
 
-  const discovered = await discoverServer(serverUrl, fetchFn, deps)
-  const { authorizationServerUrl, metadata } = discovered
+  const { authorizationServerUrl, metadata, scope: advertisedScope } = await discoverServer(serverUrl, fetchFn, deps)
 
   const provider = createMcpOAuthClientProvider({ serverId, db, origin, redirectUri, isBackendConnected })
 
-  const preregistered = findPreregisteredClient(metadata.issuer)
-  const scope = preregistered?.scopeFor(serverUrl) ?? discovered.scope
-  const oauthRelayUrl = preregistered ? (deps.getRelayUrl ?? getIntegrationRelayUrl)() : null
+  const preregistered = findPreregisteredClient(metadata.issuer, serverUrl)
+  const relayRoute = preregistered && { client: preregistered, relayUrl: getRelayUrl() }
+  const scope = preregistered?.scope ?? advertisedScope
 
   // The new client_id rides in the handshake; writing it to the stored credential now would pair it with
   // the old refresh token if the user abandons the flow, breaking every refresh until remove + re-add.
-  const clientInformation =
-    preregistered && oauthRelayUrl
-      ? { client_id: await (deps.relay ?? backendOAuthRelay).getClientId(oauthRelayUrl, preregistered.relayProvider) }
-      : await registerDynamicClient({ authorizationServerUrl, metadata, provider, scope, fetchFn, register })
+  const clientInformation = relayRoute
+    ? { client_id: await relay.getClientId(relayRoute.relayUrl, relayRoute.client.relayProvider) }
+    : await registerDynamicClient({ authorizationServerUrl, metadata, provider, scope, fetchFn, register })
 
   const stateNonce = uuidv4()
   const resource = resourceUrlFromServerUrl(serverUrl)
@@ -315,7 +316,7 @@ const prepareAuthorization = async (
     clientInfo: JSON.stringify(clientInformation),
     authorizationServerUrl,
     metadata: JSON.stringify(metadata),
-    oauthRelayUrl,
+    oauthRelayUrl: relayRoute?.relayUrl ?? null,
     startedAt: Date.now(),
   })
 
@@ -327,7 +328,7 @@ const prepareAuthorization = async (
     state: stateNonce,
     resource,
   })
-  for (const [key, value] of Object.entries(preregistered?.extraAuthorizationParams ?? {})) {
+  for (const [key, value] of Object.entries(relayRoute?.client.extraAuthorizationParams ?? {})) {
     authorizationUrl.searchParams.set(key, value)
   }
 
@@ -344,7 +345,7 @@ const prepareAuthorization = async (
  *   App Link redirect URI (never navigates the webview); the deep-link listener
  *   delivers the callback → `{ status: 'redirected' }`.
  * - **Desktop (Tauri)**: runs an in-house loopback flow inline — discovers,
- *   registers against `http://localhost:PORT`, persists the handshake, opens the
+ *   obtains a client for `http://localhost:PORT`, persists the handshake, opens the
  *   browser, awaits the loopback callback, then completes the exchange inline via
  *   `completeMcpOAuthFlow` → `{ status: 'completed' }`.
  */
@@ -394,7 +395,7 @@ export const startMcpOAuthFlow = async (
 
 /**
  * Desktop inline OAuth: starts the loopback server to learn the `localhost:PORT`
- * redirect URI, prepares the authorization (discovery + DCR + handshake) against
+ * redirect URI, prepares the authorization (discovery + client + handshake) against
  * it, opens the browser, awaits the loopback callback, then completes the exchange
  * inline. A module-level guard covers the pre-handshake loopback window.
  */
@@ -517,33 +518,33 @@ export const completeMcpOAuthFlow = async (
     throw new Error(i18n._(validation.reason))
   }
 
-  if (!handshake.clientInfo || !handshake.codeVerifier || !handshake.redirectUrl || !handshake.serverUrl) {
+  const { clientInfo, codeVerifier, redirectUrl, serverUrl, oauthRelayUrl } = handshake
+  const preregistered = serverUrl ? findPreregisteredClient(metadata.issuer, serverUrl) : undefined
+  const relayRoute = preregistered && oauthRelayUrl ? { client: preregistered, relayUrl: oauthRelayUrl } : undefined
+  // A pre-registered client's code can only be exchanged through the relay pinned at start.
+  if (!clientInfo || !codeVerifier || !redirectUrl || !serverUrl || (preregistered && !relayRoute)) {
     throw new Error('OAuth handshake is incomplete — restart the authorization.')
   }
 
-  const clientInformation = JSON.parse(handshake.clientInfo) as { client_id: string }
-  const preregistered = findPreregisteredClient(metadata.issuer)
-  const oauthRelayUrl = preregistered ? handshake.oauthRelayUrl : undefined
-  if (preregistered && !oauthRelayUrl) {
-    throw new Error('OAuth handshake is incomplete — restart the authorization.')
-  }
+  const clientInformation = JSON.parse(clientInfo) as { client_id: string }
+  const relay = deps.relay ?? backendOAuthRelay
+  const exchange = deps.exchangeAuthorization ?? exchangeAuthorization
 
-  const tokens =
-    preregistered && oauthRelayUrl
-      ? await (deps.relay ?? backendOAuthRelay).exchangeCode(oauthRelayUrl, preregistered.relayProvider, {
-          code,
-          codeVerifier: handshake.codeVerifier,
-          redirectUri: handshake.redirectUrl,
-        })
-      : await (deps.exchangeAuthorization ?? exchangeAuthorization)(authorizationServerUrl, {
-          metadata,
-          clientInformation,
-          authorizationCode: code,
-          codeVerifier: handshake.codeVerifier,
-          redirectUri: handshake.redirectUrl,
-          resource: resourceUrlFromServerUrl(handshake.serverUrl),
-          fetchFn,
-        })
+  const tokens = relayRoute
+    ? await relay.exchangeCode(relayRoute.relayUrl, relayRoute.client.relayProvider, {
+        code,
+        codeVerifier,
+        redirectUri: redirectUrl,
+      })
+    : await exchange(authorizationServerUrl, {
+        metadata,
+        clientInformation,
+        authorizationCode: code,
+        codeVerifier,
+        redirectUri: redirectUrl,
+        resource: resourceUrlFromServerUrl(serverUrl),
+        fetchFn,
+      })
 
   const save = saveCredentials ?? ((credentials) => setMcpServerCredentials(db, serverId, credentials))
   await save({
@@ -555,7 +556,7 @@ export const completeMcpOAuthFlow = async (
     issuer: metadata.issuer,
     tokenEndpoint: metadata.token_endpoint,
     scope: tokens.scope,
-    approvedUrl: handshake.serverUrl,
-    ...(oauthRelayUrl && { oauthRelayUrl }),
+    approvedUrl: serverUrl,
+    ...(relayRoute && { oauthRelayUrl: relayRoute.relayUrl }),
   })
 }

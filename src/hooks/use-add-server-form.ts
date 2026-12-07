@@ -347,8 +347,8 @@ export const useAddServerForm = ({
       console.warn('Connection test error:', error)
       // Auth precedence: a supplied credential that 401s is a rejected token (no
       // Authorize). An empty-credential 401 classifies the server: 'authorizable'
-      // (DCR/CIMD → Add & Authorize), 'token-only' (OAuth advertised but no usable
-      // registration, e.g. GitHub → ask for a static token), or 'none'.
+      // (DCR, CIMD or a pre-registered client → Add & Authorize), 'token-only' (OAuth
+      // advertised but no usable client, e.g. GitHub → ask for a static token), or 'none'.
       const oauthActionability =
         !probeToken && isUnauthorizedError(error)
           ? await deps.classifyMcpServerAuth(state.url, deps.buildOAuthFetch())

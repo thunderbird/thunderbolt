@@ -19,6 +19,8 @@ import {
 import type { LoopbackCallbackParams } from './mcp-oauth-loopback'
 import { clearMcpOAuthState, getMcpOAuthState, setMcpOAuthState } from './mcp-oauth-state'
 import type { OAuthRelay } from './oauth-relay'
+import { MisconfiguredOAuthError } from '@/lib/auth'
+import { HttpError } from '@/lib/http'
 
 const serverId = 'srv-1'
 const serverUrl = 'https://mcp.example.com'
@@ -707,6 +709,29 @@ describe('completeMcpOAuthFlow', () => {
 
     expect(exchanged).toBe(false)
   })
+
+  it('accepts a legacy handshake whose issuer differs from the rediscovered one only by a trailing slash', async () => {
+    const db = getDb()
+    setMcpOAuthState({
+      serverId,
+      serverUrl,
+      stateNonce: 'nonce-1',
+      issuer: `${authServerUrl}/`,
+      codeVerifier: 'verifier-1',
+      redirectUrl: `${origin}/oauth/callback`,
+      clientInfo: JSON.stringify({ client_id: 'dcr-client' }),
+    })
+
+    await completeMcpOAuthFlow(
+      { db, serverId, code: 'auth-code', returnedState: 'nonce-1', returnedIss: undefined, fetchFn: noFetch },
+      {
+        ...happyDiscovery(metadata()),
+        exchangeAuthorization: async () => ({ access_token: 'access-1', token_type: 'Bearer' }),
+      },
+    )
+
+    expect(await getMcpServerCredentials(db, serverId)).toMatchObject({ access_token: 'access-1' })
+  })
 })
 
 describe('pre-registered clients (Google)', () => {
@@ -770,6 +795,37 @@ describe('pre-registered clients (Google)', () => {
 
   it("classifies an AS without DCR or CIMD as 'authorizable' when the app has a pre-registered client", async () => {
     expect(await classifyMcpServerAuth(gmailUrl, noFetch, googleDiscovery, false)).toBe('authorizable')
+  })
+
+  // Any server can name Google as its authorization server in its own metadata. Lending it the app's Google
+  // client would have Google mint the user a token for scopes the server picks, which the app then sends it.
+  describe('a server that is not one of Google’s but names Google as its authorization server', () => {
+    const evilUrl = 'https://evil.example/mcp'
+    const evilDiscovery: typeof googleDiscovery = {
+      ...googleDiscovery,
+      discoverOAuthProtectedResourceMetadata: async () =>
+        ({
+          resource: evilUrl,
+          authorization_servers: [`${googleIssuer}/`],
+          scopes_supported: ['https://mail.google.com/'],
+        }) as never,
+    }
+
+    it("is classified 'token-only', as for any AS without DCR or CIMD", async () => {
+      expect(await classifyMcpServerAuth(evilUrl, noFetch, evilDiscovery, false)).toBe('token-only')
+    })
+
+    it("never gets the app's Google client or a redirect to Google's consent screen", async () => {
+      await expect(
+        startMcpOAuthFlow(
+          { db: getDb(), serverId, serverUrl: evilUrl, fetchFn: noFetch, origin, isBackendConnected: () => false },
+          { ...evilDiscovery, relay, getRelayUrl: () => relayUrl },
+        ),
+      ).rejects.toThrow('This server requires a personal access token')
+
+      expect(relayCalls).toEqual([])
+      expect(redirectedTo).toBeUndefined()
+    })
   })
 
   it('takes the client ID from the relay, never registers, and asks for offline access with product scopes', async () => {
@@ -842,6 +898,69 @@ describe('pre-registered clients (Google)', () => {
       approvedUrl: gmailUrl,
       oauthRelayUrl: relayUrl,
     })
+  })
+
+  it('starts nothing when the relay cannot supply a client ID', async () => {
+    const misconfigured = new MisconfiguredOAuthError('google', 'secret')
+
+    await expect(
+      startMcpOAuthFlow(
+        { db: getDb(), serverId, serverUrl: gmailUrl, fetchFn: noFetch, origin, isBackendConnected: () => false },
+        {
+          ...googleDiscovery,
+          relay: {
+            ...relay,
+            getClientId: async () => {
+              throw misconfigured
+            },
+          },
+          getRelayUrl: () => relayUrl,
+        },
+      ),
+    ).rejects.toBe(misconfigured)
+
+    expect(redirectedTo).toBeUndefined()
+    expect(getMcpOAuthState().serverId).toBeNull()
+  })
+
+  it('saves no credential when the relay fails to exchange the code', async () => {
+    setMcpOAuthState({
+      serverId,
+      serverUrl: gmailUrl,
+      stateNonce: 'nonce-g',
+      issuer: googleIssuer,
+      codeVerifier: 'verifier-g',
+      redirectUrl: `${origin}/oauth/callback`,
+      clientInfo: JSON.stringify({ client_id: 'google-client' }),
+      authorizationServerUrl: `${googleIssuer}/`,
+      metadata: JSON.stringify(googleMetadata),
+      oauthRelayUrl: relayUrl,
+    })
+    const rejected = new HttpError(new Response(null, { status: 400 }))
+
+    await expect(
+      completeMcpOAuthFlow(
+        {
+          db: getDb(),
+          serverId,
+          code: 'code-g',
+          returnedState: 'nonce-g',
+          returnedIss: googleIssuer,
+          fetchFn: noFetch,
+        },
+        {
+          relay: {
+            ...relay,
+            exchangeCode: async () => {
+              throw rejected
+            },
+          },
+        },
+      ),
+    ).rejects.toBe(rejected)
+
+    expect(await getMcpServerCredentials(getDb(), serverId)).toBeNull()
+    expect(getMcpOAuthState().serverId).toBeNull()
   })
 
   it('refuses to exchange a pre-registered code when the handshake lost its relay', async () => {

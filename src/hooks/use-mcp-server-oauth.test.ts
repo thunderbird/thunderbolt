@@ -9,6 +9,7 @@ import { getDb } from '@/db/database'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { clearMcpOAuthState, getMcpOAuthState, setMcpOAuthState } from '@/lib/mcp-auth/mcp-oauth-state'
 import type { FetchFn } from '@/lib/proxy-fetch'
+import { IntegrationOAuthRelayError } from '@/lib/integration-oauth-client'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test'
 import {
   useMcpServerOAuth,
@@ -155,6 +156,23 @@ describe('handleMcpOAuthCallback', () => {
       message: 'Authorization server changed between start and callback — authorization rejected.',
     })
     expect(reconnectServer).not.toHaveBeenCalled()
+  })
+  it('shows a readable message, not the internal one, when the sign-in relay needs a Thunderbolt session', async () => {
+    setMcpOAuthState({ serverId: 'server-1', startedAt: Date.now() })
+    const completeMcpOAuthFlow = mock(async () => {
+      throw new IntegrationOAuthRelayError('session-required')
+    })
+    const { deps, cards } = makeDeps({
+      completeMcpOAuthFlow: completeMcpOAuthFlow as unknown as McpOAuthCallbackDeps['completeMcpOAuthFlow'],
+    })
+
+    await handleMcpOAuthCallback(validCallback, getDb(), deps)
+
+    expect(lastCard(cards)).toEqual({
+      phase: 'error',
+      message:
+        'This server requires Thunderbolt sign-in for Google and Microsoft. Standalone connections must be enabled on the server.',
+    })
   })
 })
 

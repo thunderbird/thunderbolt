@@ -4,22 +4,25 @@
 
 import { describe, expect, test } from 'bun:test'
 import { offerUpdate, runUpdateCommand, type OfferUpdateDependencies } from './offer-update.ts'
-import { installCommand, type UpdateOptions, type UpdateResult } from './self-update.ts'
+import { installCommand, type AvailableUpdate, type UpdateCheck, type UpdateResult } from './self-update.ts'
 import { AppVersionUnsupportedError } from './version-gate.ts'
 
 const rejection = new AppVersionUnsupportedError('0.1.170')
-const updated: UpdateResult = {
-  kind: 'updated',
+const installedPath = '/home/me/.local/bin/thunderbolt'
+const available: AvailableUpdate = {
+  kind: 'available',
   from: '0.1.150',
-  to: '0.1.200',
-  path: '/home/me/.local/bin/thunderbolt',
+  release: { tag: 'v0.1.200', version: '0.1.200' },
+  binaryName: 'thunderbolt-cli-linux-x64',
 }
+const updated: UpdateResult = { kind: 'updated', from: '0.1.150', to: '0.1.200', path: installedPath }
 
 /** Records every side effect of one prompt flow. */
 const probe = (overrides: Partial<OfferUpdateDependencies> & { readonly answer?: string | null } = {}) => {
   const output: string[] = []
   const prompts: string[] = []
-  const updates: UpdateOptions[] = []
+  const checks: (string | null)[] = []
+  const installs: AvailableUpdate[] = []
   const restarts: string[] = []
   const dependencies: OfferUpdateDependencies = {
     interactive: true,
@@ -29,9 +32,13 @@ const probe = (overrides: Partial<OfferUpdateDependencies> & { readonly answer?:
       return overrides.answer === undefined ? '' : overrides.answer
     },
     write: (text) => output.push(text),
-    update: async (options) => {
-      updates.push(options)
-      return updated
+    check: async (minVersion) => {
+      checks.push(minVersion)
+      return available
+    },
+    install: async (update) => {
+      installs.push(update)
+      return installedPath
     },
     restart: async (path) => {
       restarts.push(path)
@@ -39,7 +46,7 @@ const probe = (overrides: Partial<OfferUpdateDependencies> & { readonly answer?:
     },
     ...overrides,
   }
-  return { dependencies, output: () => output.join(''), prompts, updates, restarts }
+  return { dependencies, output: () => output.join(''), prompts, checks, installs, restarts }
 }
 
 describe('offerUpdate', () => {
@@ -47,14 +54,15 @@ describe('offerUpdate', () => {
     ['an empty answer', ''],
     ['y', 'y'],
     ['YES', 'YES'],
-  ])('updates to at least the server minimum and restarts on %s', async (_case, answer) => {
+  ])('offers the release that satisfies the server, installs it and restarts on %s', async (_case, answer) => {
     const flow = probe({ answer })
 
     const exitCode = await offerUpdate(rejection, flow.dependencies)
 
-    expect(flow.prompts).toEqual(['Update available: upgrade to the latest version and restart? [Y/n] '])
-    expect(flow.updates).toEqual([{ minVersion: '0.1.170' }])
-    expect(flow.restarts).toEqual([updated.path])
+    expect(flow.checks).toEqual(['0.1.170'])
+    expect(flow.prompts).toEqual(['Update available: upgrade to v0.1.200 and restart? [Y/n] '])
+    expect(flow.installs).toEqual([available])
+    expect(flow.restarts).toEqual([installedPath])
     expect(exitCode).toBe(0)
     expect(flow.output()).toContain(rejection.headline)
     expect(flow.output()).toContain('Updated to v0.1.200. Restarting…')
@@ -74,14 +82,51 @@ describe('offerUpdate', () => {
     const flow = probe({ answer })
 
     expect(await offerUpdate(rejection, flow.dependencies)).toBe(1)
-    expect(flow.updates).toEqual([])
+    expect(flow.installs).toEqual([])
     expect(flow.output()).toContain('Run `thunderbolt update` when you are ready.')
   })
 
-  test('only explains the rejection when nobody can answer', async () => {
+  const unusable: readonly (readonly [string, UpdateCheck, string])[] = [
+    [
+      'no release meets the server minimum',
+      { kind: 'none-meets-minimum', latest: '0.1.177', minVersion: '9.9.9' },
+      'No released Thunderbolt CLI meets v9.9.9 yet (the newest is v0.1.177). Contact your server administrator.\n',
+    ],
+    [
+      'this is already the newest release',
+      { kind: 'up-to-date', version: '0.1.150' },
+      'v0.1.150 is already the newest release. Contact your server administrator.\n',
+    ],
+  ]
+
+  test.each(unusable)('neither prompts nor suggests the installer when %s', async (_case, check, explanation) => {
+    const flow = probe({ check: async () => check })
+
+    expect(await offerUpdate(rejection, flow.dependencies)).toBe(1)
+    expect(flow.prompts).toEqual([])
+    expect(flow.installs).toEqual([])
+    expect(flow.output()).toBe(`thunderbolt: ${rejection.headline}\n${explanation}`)
+  })
+
+  test('falls back to the installer when GitHub cannot be reached, without prompting', async () => {
+    const flow = probe({
+      check: async () => {
+        throw new Error('could not query GitHub releases (HTTP 403)')
+      },
+    })
+
+    expect(await offerUpdate(rejection, flow.dependencies)).toBe(1)
+    expect(flow.prompts).toEqual([])
+    expect(flow.output()).toContain(
+      `Could not check for updates: could not query GitHub releases (HTTP 403)\nUpdate with: ${installCommand}\n`,
+    )
+  })
+
+  test('only explains the rejection when nobody can answer, without contacting GitHub', async () => {
     const flow = probe({ interactive: false })
 
     expect(await offerUpdate(rejection, flow.dependencies)).toBe(1)
+    expect(flow.checks).toEqual([])
     expect(flow.prompts).toEqual([])
     expect(flow.output()).toBe(`thunderbolt: ${rejection.message}\n`)
   })
@@ -90,13 +135,13 @@ describe('offerUpdate', () => {
     const flow = probe({ canSelfUpdate: false })
 
     expect(await offerUpdate(rejection, flow.dependencies)).toBe(1)
-    expect(flow.prompts).toEqual([])
+    expect(flow.checks).toEqual([])
     expect(flow.output()).toBe(`thunderbolt: ${rejection.headline}\nUpdate with: ${installCommand}\n`)
   })
 
-  test('falls back to the installer when the update fails, without restarting', async () => {
+  test('falls back to the installer when the install fails, without restarting', async () => {
     const flow = probe({
-      update: async () => {
+      install: async () => {
         throw new Error('checksum mismatch for thunderbolt-cli-linux-x64; nothing was installed')
       },
     })
@@ -106,13 +151,6 @@ describe('offerUpdate', () => {
     expect(flow.output()).toContain(
       `Update failed: checksum mismatch for thunderbolt-cli-linux-x64; nothing was installed\nUpdate with: ${installCommand}\n`,
     )
-  })
-
-  test('does not restart when no newer release exists', async () => {
-    const flow = probe({ update: async () => ({ kind: 'up-to-date', version: '0.1.150' }) })
-
-    expect(await offerUpdate(rejection, flow.dependencies)).toBe(1)
-    expect(flow.restarts).toEqual([])
   })
 })
 
@@ -126,18 +164,14 @@ describe('runUpdateCommand', () => {
         async () => updated,
       ),
     ).toBe(0)
-    expect(output).toEqual([`Updated thunderbolt v0.1.150 → v0.1.200 (${updated.path}).\n`])
+    expect(output).toEqual([`Updated thunderbolt v0.1.150 → v0.1.200 (${installedPath}).\n`])
   })
 
   test('reports an install that is already current', async () => {
     const output: string[] = []
+    const update = async (): Promise<UpdateResult> => ({ kind: 'up-to-date', version: '0.1.200' })
 
-    expect(
-      await runUpdateCommand(
-        (text) => output.push(text),
-        async () => ({ kind: 'up-to-date', version: '0.1.200' }),
-      ),
-    ).toBe(0)
+    expect(await runUpdateCommand((text) => output.push(text), update)).toBe(0)
     expect(output).toEqual(['thunderbolt v0.1.200 is already the latest release.\n'])
   })
 

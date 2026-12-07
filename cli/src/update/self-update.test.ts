@@ -7,6 +7,7 @@ import { mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } fr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+  checkForUpdate,
   checksumFor,
   isCompiledBinary,
   pickLatestRelease,
@@ -159,8 +160,31 @@ describe('updateCli', () => {
 
   test('refuses a newest release older than the server minimum', async () => {
     await expect(updateCli(options(githubFetch(verified), { minVersion: '0.1.300' }))).rejects.toThrow(
-      'the newest release (v0.1.200) is older than the v0.1.300 this server needs',
+      'no release meets v0.1.300 yet; the newest is v0.1.200',
     )
+    expect(await readFile(executable, 'utf8')).toBe('old binary')
+  })
+
+  test('checks without downloading: reports the release to offer, or that none meets the minimum', async () => {
+    const requests: string[] = []
+    const fetchFn: UpdateFetch = async (url, init) => {
+      requests.push(url)
+      return githubFetch(verified)(url, init)
+    }
+
+    expect(await checkForUpdate(options(fetchFn, { minVersion: '0.1.170' }))).toEqual({
+      kind: 'available',
+      from: '0.1.150',
+      release: { tag: 'v0.1.200', version: '0.1.200' },
+      binaryName,
+    })
+    expect(await checkForUpdate(options(fetchFn, { minVersion: '9.9.9' }))).toEqual({
+      kind: 'none-meets-minimum',
+      latest: '0.1.200',
+      minVersion: '9.9.9',
+    })
+    expect(requests).toHaveLength(2)
+    expect(requests.every((url) => url.startsWith('https://api.github.com/'))).toBe(true)
     expect(await readFile(executable, 'utf8')).toBe('old binary')
   })
 

@@ -33,12 +33,27 @@ export type CliRelease = {
   readonly version: string
 }
 
+/** A newer release this install can switch to. */
+export type AvailableUpdate = {
+  readonly kind: 'available'
+  readonly from: string
+  readonly release: CliRelease
+  readonly binaryName: string
+}
+
+/** What {@link checkForUpdate} found, before anything is downloaded. */
+export type UpdateCheck =
+  | { readonly kind: 'up-to-date'; readonly version: string }
+  /** No published release is as new as the server requires, so updating cannot help yet. */
+  | { readonly kind: 'none-meets-minimum'; readonly latest: string; readonly minVersion: string }
+  | AvailableUpdate
+
 export type UpdateResult =
   | { readonly kind: 'up-to-date'; readonly version: string }
   | { readonly kind: 'updated'; readonly from: string; readonly to: string; readonly path: string }
 
 export type UpdateOptions = {
-  /** The version the backend requires; the update fails rather than install something older. */
+  /** The version the backend requires; a release older than this is never offered. */
   readonly minVersion?: string | null
   readonly fetchFn?: UpdateFetch
   readonly currentVersion?: string
@@ -146,12 +161,10 @@ export const replaceExecutable = async (binary: Uint8Array, executablePath: stri
 }
 
 /**
- * Updates this release binary to the newest stable release. Refuses source installs and
- * unsupported platforms, and refuses a release older than `minVersion`.
- *
- * @returns whether anything changed, and where the new binary now lives
+ * Finds the release this install would update to, without downloading it. Refuses source installs
+ * and unsupported platforms, and reports when no release meets `minVersion` yet.
  */
-export const updateCli = async (options: UpdateOptions = {}): Promise<UpdateResult> => {
+export const checkForUpdate = async (options: UpdateOptions = {}): Promise<UpdateCheck> => {
   const currentVersion = options.currentVersion ?? cliVersion
   if (!isCompiledBinary(options.main)) {
     throw new Error(
@@ -165,19 +178,38 @@ export const updateCli = async (options: UpdateOptions = {}): Promise<UpdateResu
     )
   }
 
-  const fetchFn = options.fetchFn ?? fetch
   const binaryName = `thunderbolt-cli-${target}`
-  const release = await fetchLatestRelease(fetchFn, binaryName)
+  const release = await fetchLatestRelease(options.fetchFn ?? fetch, binaryName)
   if (options.minVersion && compareSemver(release.version, options.minVersion) < 0) {
-    throw new Error(
-      `the newest release (v${release.version}) is older than the v${options.minVersion} this server needs. Contact your server administrator.`,
-    )
+    return { kind: 'none-meets-minimum', latest: release.version, minVersion: options.minVersion }
   }
   if (compareSemver(release.version, currentVersion) <= 0) return { kind: 'up-to-date', version: currentVersion }
+  return { kind: 'available', from: currentVersion, release, binaryName }
+}
 
-  const binary = await downloadVerifiedBinary(fetchFn, release, binaryName)
-  const path = await replaceExecutable(binary, options.executablePath ?? process.execPath)
-  return { kind: 'updated', from: currentVersion, to: release.version, path }
+/**
+ * Downloads, verifies and installs a release found by {@link checkForUpdate}.
+ *
+ * @returns where the new binary now lives
+ */
+export const installUpdate = async (update: AvailableUpdate, options: UpdateOptions = {}): Promise<string> => {
+  const binary = await downloadVerifiedBinary(options.fetchFn ?? fetch, update.release, update.binaryName)
+  return replaceExecutable(binary, options.executablePath ?? process.execPath)
+}
+
+/**
+ * Updates this release binary to the newest stable release, for `thunderbolt update`.
+ *
+ * @returns whether anything changed, and where the new binary now lives
+ */
+export const updateCli = async (options: UpdateOptions = {}): Promise<UpdateResult> => {
+  const check = await checkForUpdate(options)
+  if (check.kind === 'none-meets-minimum') {
+    throw new Error(`no release meets v${check.minVersion} yet; the newest is v${check.latest}`)
+  }
+  if (check.kind === 'up-to-date') return check
+  const path = await installUpdate(check, options)
+  return { kind: 'updated', from: check.from, to: check.release.version, path }
 }
 
 /**

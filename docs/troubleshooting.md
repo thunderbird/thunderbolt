@@ -240,7 +240,7 @@ Updates are checked and applied from **Settings → Preferences**, in the App Ve
 
 The server rejects clients older than `MIN_APP_VERSION`. The screen the user sees offers the update flow directly on desktop, and a reload on the web once you have deployed a newer app build.
 
-The terminal CLI says it is out of date and names the version the server needs. In a terminal, it also offers to update in place and re-run the command. Users can update at any time with `thunderbolt update`. A CLI built from source has to be rebuilt instead.
+The terminal CLI says it is out of date and names the version the server needs. In a terminal, when a published release meets that version, it also offers to update in place and re-run the command. If you set `MIN_APP_VERSION` above the newest CLI release, CLI users are blocked with no update to install. Users can update at any time with `thunderbolt update`. A CLI built from source has to be rebuilt instead.
 
 The check fails closed: a client that sends no version is treated as too old. If a valid, current client is being blocked, verify `MIN_APP_VERSION` is what you intended and restart the server after changing it.
 

@@ -72,6 +72,7 @@ export const SkillForm = ({
   readOnly = false,
   diffFrom,
   footerExtra,
+  submitDisabled = false,
 }: {
   onCancel: () => void
   /** May be async; the parent owns failure handling (it reports errors back
@@ -100,6 +101,8 @@ export const SkillForm = ({
   diffFrom?: SkillFormValues
   /** Extra footer action between Cancel and the submit button. */
   footerExtra?: ReactNode
+  /** Hold the submit button disabled, for a host that must not take a click yet. */
+  submitDisabled?: boolean
 }) => {
   const { t } = useLingui()
   const {
@@ -136,7 +139,7 @@ export const SkillForm = ({
     instruction.trim() !== '' &&
     localSlugError === null &&
     !slugError
-  const canSave = canSubmit && !isPending && (mode === 'create' || allowUnchanged || isDirty)
+  const canSave = canSubmit && !isPending && !submitDisabled && (mode === 'create' || allowUnchanged || isDirty)
 
   const changedFrom = (before: string | undefined, now: string) =>
     readOnly && before !== undefined && before !== now ? before : null

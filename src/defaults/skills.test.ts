@@ -195,6 +195,17 @@ describe('defaultSkills', () => {
     expect(selectOfferedSkillRows([clash, disabledOffice, other], true)).toEqual([disabledOffice, other])
   })
 
+  it('lets the manage-skills guide alone answer to its name, with or without the Office opt-in', () => {
+    const clash = { ...defaultSkillDailyBrief, id: 'user-skill', name: 'manage-skills' }
+    const other = { ...defaultSkillDailyBrief, id: 'other-skill', name: 'other' }
+
+    expect(selectOfferedSkillRows([clash, defaultSkillManageSkills, other])).toEqual([defaultSkillManageSkills, other])
+    expect(selectOfferedSkillRows([clash, defaultSkillManageSkills, other], true)).toEqual([
+      defaultSkillManageSkills,
+      other,
+    ])
+  })
+
   it('excludes user-controlled state from contract hashes only', () => {
     expect(hashSkill({ ...defaultSkillWeather, enabled: 0, pinnedOrder: 4 })).toBe(hashSkill(defaultSkillWeather))
     expect(hashSkill({ ...defaultSkillOfficeXlsx, enabled: 0 })).toBe(hashSkill(defaultSkillOfficeXlsx))

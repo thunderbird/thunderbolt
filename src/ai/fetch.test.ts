@@ -1285,7 +1285,7 @@ describe('aiFetchStreamingResponse — an Office skill token', () => {
 
 describe('prepareAiRequestConfig — skill management tools', () => {
   const httpClient = createClient({ prefixUrl: 'https://backend.test' })
-  const skillTools = ['list_skills', 'get_skill', 'create_skill', 'update_skill', 'delete_skill']
+  const skillTools = ['list_skills', 'get_skill', 'view_skill', 'create_skill', 'update_skill', 'delete_skill']
 
   const toolNames = async (modelId: string, chatThreadId?: string) =>
     Object.keys((await prepareAiRequestConfig({ modelId, httpClient, chatThreadId })).toolset).filter((name) =>
@@ -1304,7 +1304,7 @@ describe('prepareAiRequestConfig — skill management tools', () => {
     await teardownTestDatabase()
   })
 
-  it('registers all five for a model that uses tools, in a chat that can show the confirmation', async () => {
+  it('registers all six for a model that uses tools, in a chat that can show the confirmation', async () => {
     expect((await toolNames('tools-model', 'thread-1')).sort()).toEqual([...skillTools].sort())
   })
 

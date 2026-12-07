@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { useReducer } from 'react'
+import { useEffect, useReducer } from 'react'
 import { Plural, Trans, useLingui } from '@lingui/react/macro'
 import { DetailPanel } from '@/components/detail-panel'
 import { Button } from '@/components/ui/button'
@@ -27,7 +27,15 @@ const proposedValues = (change: SkillChange): SkillFormValues => {
  * taken is reported beside the field rather than after approving. A delete is the form read-only, and pressing Delete asks the question Settings asks before approving. An update starts
  * read-only with the changed fields shown as word diffs, and Edit unlocks it.
  */
+/**
+ * How long a newly shown proposal ignores its submit button. Answering one change opens the next in the same place,
+ * so without it the second click of a double-click (or a repeated Enter) would approve a change the user never read.
+ */
+export const approvalArmDelayMs = 500
+
 type ProposalState = {
+  /** False until {@link approvalArmDelayMs} has passed since the proposal was shown. */
+  armed: boolean
   editing: boolean
   confirmingDelete: boolean
   slugError: string | null
@@ -36,6 +44,7 @@ type ProposalState = {
 }
 
 type ProposalAction =
+  | { type: 'ARMED' }
   | { type: 'EDIT' }
   | { type: 'CONFIRM_DELETE'; open: boolean }
   | { type: 'SLUG_ERROR'; message: string | null }
@@ -43,6 +52,8 @@ type ProposalAction =
 
 const proposalReducer = (state: ProposalState, action: ProposalAction): ProposalState => {
   switch (action.type) {
+    case 'ARMED':
+      return { ...state, armed: true }
     case 'EDIT':
       return { ...state, editing: true }
     case 'CONFIRM_DELETE':
@@ -57,14 +68,23 @@ const proposalReducer = (state: ProposalState, action: ProposalAction): Proposal
 const ProposalForm = ({ pending }: { pending: PendingSkillChange }) => {
   const { t } = useLingui()
   const { change, decide, validate } = pending
-  const [{ editing, confirmingDelete, slugError, slug }, dispatch] = useReducer(proposalReducer, change, (initial) => ({
-    editing: false,
-    confirmingDelete: false,
-    slugError: null,
-    slug: proposedValues(initial).name,
-  }))
+  const [{ armed, editing, confirmingDelete, slugError, slug }, dispatch] = useReducer(
+    proposalReducer,
+    change,
+    (initial) => ({
+      armed: false,
+      editing: false,
+      confirmingDelete: false,
+      slugError: null,
+      slug: proposedValues(initial).name,
+    }),
+  )
   const renameDependents = change.kind === 'update' && slug !== change.name ? change.dependents : []
   const dependentList = renameDependents.map((name) => `/${name}`).join(', ')
+  useEffect(() => {
+    const timer = setTimeout(() => dispatch({ type: 'ARMED' }), approvalArmDelayMs)
+    return () => clearTimeout(timer)
+  }, [])
   const readOnly = change.kind === 'delete' || (change.kind === 'update' && !editing)
 
   const handleSubmit = async (edited: SkillFormValues) => {
@@ -112,6 +132,7 @@ const ProposalForm = ({ pending }: { pending: PendingSkillChange }) => {
         onSubmit={handleSubmit}
         onSlugChange={(next) => dispatch({ type: 'SLUG_CHANGED', slug: next })}
         slugError={slugError}
+        submitDisabled={!armed}
         labels={change.kind === 'delete' ? { submit: t`Delete`, submitting: t`Deleting…` } : undefined}
       />
       {change.kind === 'delete' && (

@@ -315,6 +315,9 @@ CLI do not; `manage-skills` tells a model without the tools to send the user to 
   - an update starts `readOnly` with `diffFrom`, each changed field an inline `DiffText` box, and Edit
     unlocks it (Cancel/Edit/Save);
   - a delete is `readOnly` (Cancel/Delete).
+- **Arm delay.** The panel's submit button stays disabled for `approvalArmDelayMs` (500 ms) after a proposal
+  opens. Answering one change opens the next in the same place, so without it a double-click could approve a
+  change the user never read.
 - **Slug checks.** The form checks an edited slug through the `validate` callback the tool passes in, and
   the tool re-checks after approval.
 
@@ -334,7 +337,10 @@ go straight through `useLibrarySkills`, as in Settings, not through the agent.
 - **Telemetry** reuses `skill_created`, `skill_edited` and `skill_deleted`.
 - **`manage-skills` is a contract skill** (`isContractSkillId`): it documents these tools, so the app must
   be able to correct it, and the agent could otherwise rewrite its own rules. It is read-only in Settings,
-  the user may only toggle it, and the edit tools refuse it like any built-in.
+  the user may only toggle it, and the edit tools refuse it like any built-in. It owns its name: names are not
+  unique in the table and a reconcile insert skips the DAL's name check, so a user's own `manage-skills` row can
+  sit beside it. `selectOfferedSkillRows` drops that row, and the agent's tools resolve names through
+  `selectAgentManagedSkillRows`, where every built-in owns its name. Settings still lists both.
 
 ## Managing skills in settings
 

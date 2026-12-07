@@ -333,6 +333,19 @@ describe('the manage-skills guide', () => {
     await expect(run('delete_skill', { name: 'manage-skills' })).rejects.toThrow('built in')
     expect(queueOf()).toHaveLength(0)
   })
+
+  it("owns its name when a user's own row has the same slug, so that row is never edited or shown in its place", async () => {
+    // A reconcile insert skips the DAL's name check, so an account that had its own /manage-skills keeps both rows.
+    const own = { ...defaultSkillManageSkills, id: 'user-manage', instruction: 'My own rules.', defaultHash: null }
+    await getDb().insert(skillsTable).values([own, defaultSkillManageSkills])
+
+    await expect(run('get_skill', { name: 'manage-skills' })).rejects.toThrow('built in')
+    await expect(run('update_skill', { name: 'manage-skills', instruction: 'x' })).rejects.toThrow('built in')
+    const listed = JSON.parse(await run('list_skills', {}))
+    expect(listed).toHaveLength(1)
+    expect(listed[0]).toMatchObject({ name: 'manage-skills', builtIn: true })
+    expect(queueOf()).toHaveLength(0)
+  })
 })
 
 describe('update_skill renaming', () => {

@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'bun:test'
 import type { PendingSkillChange, SkillChange, SkillChangeOutcome, SkillChangeValues } from './skill-change'
 import { getClock } from '@/testing-library'
-import { SkillChangePanel } from './skill-change-panel'
+import { approvalArmDelayMs, SkillChangePanel } from './skill-change-panel'
 
 /** Let the form's async submit and slug check finish. */
 const flush = () => act(async () => void (await getClock().runAllAsync()))
@@ -26,6 +26,8 @@ const renderChange = (change: SkillChange, validate?: PendingSkillChange['valida
     validate,
   }
   render(<SkillChangePanel pending={pending} onClose={() => {}} />)
+  // Past the delay before a newly shown proposal takes a click; the delay itself has its own test.
+  act(() => void getClock().tick(approvalArmDelayMs))
   return decisions
 }
 
@@ -112,6 +114,24 @@ describe('SkillChangePanel content', () => {
 })
 
 describe('SkillChangePanel decisions', () => {
+  it('ignores the submit button until the proposal has been on screen briefly, so a double-click cannot approve it', () => {
+    const decisions: Decision[] = []
+    const pending: PendingSkillChange = {
+      id: 'test',
+      change: { kind: 'update', name: 'notes', dependents: [], before: content, after: { ...content, label: 'New' } },
+      decide: (outcome, values) => decisions.push({ outcome, values }),
+    }
+    render(<SkillChangePanel pending={pending} onClose={() => {}} />)
+
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(decisions).toEqual([])
+
+    act(() => void getClock().tick(approvalArmDelayMs))
+
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+  })
+
   it('approves a create with the values as proposed, and only when Create is pressed', async () => {
     const decisions = renderChange({ kind: 'create', name: 'notes', ...content })
     expect(decisions).toEqual([])

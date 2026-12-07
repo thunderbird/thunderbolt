@@ -393,24 +393,40 @@ export const skillInstructionLength = (skill: Pick<Skill, 'id' | 'instruction'>)
   return format ? officeSkillLengths[format] : skill.instruction.length
 }
 
+/** Keep `owns` rows, and drop every other row that shares a name with one of them. */
+const withNamesOwnedBy = <T extends Pick<Skill, 'id' | 'name'>>(
+  skills: readonly T[],
+  owns: (id: string) => boolean,
+) => {
+  const ownedNames = new Set(skills.filter(({ id }) => owns(id)).map(({ name }) => name))
+  return skills.filter(({ id, name }) => owns(id) || !ownedNames.has(name))
+}
+
 /**
  * The skill rows one surface may offer, whole and disabled ones included. The Office skills teach the built-in
  * agent's `run_office_script`, so they stay out unless the caller opts in for a request that has that tool and the
  * `skill` tool; a user row sharing an Office name keeps it then. Opted in, an Office row, even a disabled one, owns
- * its name and drops every other row that has it. Names are not unique in the table: a row created on a build
- * without the Office skills, or a reconcile insert, skips the DAL's name check, and name lookups take the first or
+ * its name and drops every other row that has it. The `manage-skills` guide always owns its name, so a user's own
+ * row of that name can never stand in for the agent's rules. Names are not unique in the table: a row created on a
+ * build without the built-in, or a reconcile insert, skips the DAL's name check, and name lookups take the first or
  * last match.
  */
 export const selectOfferedSkillRows = <T extends Pick<Skill, 'id' | 'name'>>(
   skills: readonly T[],
   offersOfficeSkills = false,
-): T[] => {
-  if (!offersOfficeSkills) {
-    return skills.filter(({ id }) => !isOfficeSkillId(id))
-  }
-  const officeNames = new Set(skills.filter(({ id }) => isOfficeSkillId(id)).map(({ name }) => name))
-  return skills.filter(({ id, name }) => isOfficeSkillId(id) || !officeNames.has(name))
-}
+): T[] =>
+  withNamesOwnedBy(
+    offersOfficeSkills ? skills : skills.filter(({ id }) => !isOfficeSkillId(id)),
+    (id) => id === defaultSkillManageSkills.id || (offersOfficeSkills && isOfficeSkillId(id)),
+  )
+
+/**
+ * The library as the agent's skill tools see it: every built-in owns its name, so a user row sharing one (left by a
+ * reconcile insert, which skips the DAL's name check) is hidden from the tools rather than edited or shown in its
+ * place. Settings still lists it.
+ */
+export const selectAgentManagedSkillRows = <T extends Pick<Skill, 'id' | 'name'>>(skills: readonly T[]): T[] =>
+  withNamesOwnedBy(skills, isContractSkillId)
 
 /**
  * Whether a skill id is a shipped, read-only contract: a widget rendering contract, an Office format skill, or the

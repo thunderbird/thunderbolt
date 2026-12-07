@@ -16,7 +16,7 @@ import {
 } from '@/dal/skills'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { useChatStore } from '@/chats/chat-store'
-import { isContractSkillId } from '@/defaults/skills'
+import { isContractSkillId, selectAgentManagedSkillRows } from '@/defaults/skills'
 import { i18n } from '@/i18n'
 import type { Skill } from '@/types'
 import { titleCaseFromSlug } from './display'
@@ -51,9 +51,12 @@ const assertEditable = (id: string, name: string) => {
   }
 }
 
+/** The tools' view of the library, where a built-in owns its name. */
+const getManagedSkills = async (db: AnyDrizzleDatabase) => selectAgentManagedSkillRows(await getAllSkills(db))
+
 /** Fetch a user skill by name, throwing when it is missing or built in. */
 const getEditableSkill = async (db: AnyDrizzleDatabase, name: string) => {
-  const skill = await getSkillByName(db, name)
+  const skill = (await getManagedSkills(db)).find((row) => row.name === name)
   if (!skill) {
     throw new Error(`Skill "${name}" was not found.`)
   }
@@ -242,7 +245,7 @@ export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagement
       inputSchema: z.object({}),
       execute: async () =>
         JSON.stringify(
-          (await getAllSkills(db)).map((skill) => ({
+          (await getManagedSkills(db)).map((skill) => ({
             ...describeSkill(skill),
             instruction: undefined,
             builtIn: isContractSkillId(skill.id),

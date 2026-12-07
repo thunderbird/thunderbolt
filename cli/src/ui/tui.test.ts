@@ -202,6 +202,23 @@ describe('TUI renderer status', () => {
     cleanup()
   })
 
+  test('notes an automatic compaction that failed and resumes the turn status', () => {
+    const events = rendererEvents()
+    const tui = new TUI(new MemoryTerminal())
+    const scrollback = new Container()
+    const status = new Container()
+    spyOn(tui, 'requestRender').mockImplementation(() => {})
+    const cleanup = subscribeTuiRenderer(events.runtime, signedIn, tui, scrollback, status)
+
+    events.emit({ type: 'agent_start' })
+    events.emitCompaction(compactionEvents.compacting, 'automatic')
+    events.emitCompaction(compactionEvents.failed, 'automatic')
+
+    expect(status.render(120).join('\n')).toContain(workingStatusText)
+    expect(scrollback.render(120).join('\n')).toContain("earlier conversation couldn't be summarized")
+    cleanup()
+  })
+
   test('leaves the result of a manual compaction to the command and clears its status', () => {
     const events = rendererEvents()
     const tui = new TUI(new MemoryTerminal())

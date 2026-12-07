@@ -181,17 +181,20 @@ the initial mode; it does not limit later switching.
 Long sessions are compacted automatically. Before each model request, including
 each tool step of a long turn, the CLI checks the context against the model's
 window; at about 80% it summarizes the earlier conversation and keeps the recent
-messages verbatim. `/compact` does the same on demand, and any text after it
-tells the summary what to focus on (`/compact keep the API decisions`). In the
-TUI, Esc cancels a compaction in progress and leaves the conversation unchanged;
-messages queued while it runs are sent once it ends. The plain REPL has no Esc
-handling: Ctrl+C cancels the compaction but also ends the session.
+messages verbatim. If that summary request fails, the CLI says so and the turn
+carries on with the full context while it still fits. `/compact` summarizes on
+demand, and any text after it tells the summary what to focus on
+(`/compact keep the API decisions`). In the TUI, Esc cancels a compaction in
+progress and leaves the conversation unchanged; messages queued while it runs
+are sent once it ends. The plain REPL has no Esc handling: Ctrl+C cancels the
+compaction but also ends the session.
 
 `acp serve` advertises the same `compact` command to its client and compacts
 automatically too, so long sessions from the Thunderbolt app keep working. A
 client that advertises `clientCapabilities.session.compaction` gets a
 `compaction_update` when a compaction starts and again when it completes, is
-cancelled or fails, with the summary on completion; other clients get the
+cancelled or fails, with the summary on completion and the reason on a failed
+`/compact`; other clients get the
 `/compact` result as message text. Every client gets a `usage_update` with the
 estimated context size after each turn and each compaction. The implementation
 is shared with the app (`shared/agent-core/compaction.ts`).

@@ -12,7 +12,7 @@ import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { CompactionCheckpoint } from '../../../shared/agent-core/compaction.ts'
 import { compactionCancelledText, compactionResultText } from '../agent/compaction-text.ts'
 import type { AssistantMessageEvent } from '@earendil-works/pi-ai'
-import type { HarnessRuntime, ProviderStatus } from '../provider-runtime/types.ts'
+import type { CompactionEvent, HarnessRuntime, ProviderStatus } from '../provider-runtime/types.ts'
 import { amber, dim, gray, green, red, spark, symbols } from './theme.ts'
 
 export const workingStatusText = 'Working…'
@@ -237,6 +237,18 @@ export const automaticCompactionNotice = dim(
   `${symbols.compacted} Context was nearly full, so earlier conversation was summarized`,
 )
 
+/** Notice for an automatic compaction whose summary request failed. */
+export const automaticCompactionFailedNotice = dim(
+  `${symbols.fail} Context is nearly full, and earlier conversation couldn't be summarized`,
+)
+
+/** The notice an automatic compaction leaves in the transcript, if its outcome needs one. */
+export const automaticCompactionOutcomeNotice = (status: CompactionEvent['status']): string | undefined => {
+  if (status === 'compacted') return automaticCompactionNotice
+  if (status === 'failed') return automaticCompactionFailedNotice
+  return undefined
+}
+
 /**
  * Attaches a streaming renderer to a harness. Subscribes for the harness's
  * lifetime and writes assistant text, thinking, and tool activity to stdout as
@@ -269,7 +281,8 @@ export const attachRenderer = (
       return
     }
     clearStatus()
-    if (compaction.status === 'compacted' && trigger === 'automatic') streams.stdout.write(`\n${automaticCompactionNotice}\n`)
+    const notice = trigger === 'automatic' ? automaticCompactionOutcomeNotice(compaction.status) : undefined
+    if (notice) streams.stdout.write(`\n${notice}\n`)
   })
 
   runtime.subscribe((event) => {

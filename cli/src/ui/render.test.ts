@@ -396,7 +396,7 @@ describe('compaction rendering', () => {
     expect(stdout.join('')).toContain('earlier conversation was summarized')
   })
 
-  test('plain renderer writes no notice when an automatic compaction does not complete', () => {
+  test('plain renderer notes an automatic compaction that failed', () => {
     const events = rendererEvents()
     const stdout: string[] = []
     attachRenderer(events.runtime, signedIn, {
@@ -406,6 +406,20 @@ describe('compaction rendering', () => {
 
     events.emitCompaction(compactionEvents.compacting, 'automatic')
     events.emitCompaction(compactionEvents.failed, 'automatic')
+
+    expect(stdout.join('')).toContain("earlier conversation couldn't be summarized")
+  })
+
+  test('plain renderer writes no notice when an automatic compaction is cancelled', () => {
+    const events = rendererEvents()
+    const stdout: string[] = []
+    attachRenderer(events.runtime, signedIn, {
+      stdout: { write: (text) => stdout.push(text) },
+      stderr: { isTTY: false, write: () => {} },
+    })
+
+    events.emitCompaction(compactionEvents.compacting, 'automatic')
+    events.emitCompaction(compactionEvents.cancelled, 'automatic')
 
     expect(stdout).toEqual([])
   })

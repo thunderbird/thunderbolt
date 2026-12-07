@@ -62,7 +62,7 @@ import type {
 } from '../provider-runtime/types.ts'
 import { settleBestEffort } from '../lib/abort.ts'
 import {
-  automaticCompactionNotice,
+  automaticCompactionOutcomeNotice,
   formatCompactionCancelled,
   formatCompactionResult,
   formatToolEnd,
@@ -223,8 +223,9 @@ export const subscribeTuiRenderer = (
     // An automatic compaction runs inside a turn, which carries on afterwards.
     if (turnActive) showStatus('working')
     else clearStatus()
-    if (compaction.status === 'compacted' && trigger === 'automatic') {
-      scrollback.addChild(new Text(`\n${automaticCompactionNotice}`))
+    const notice = trigger === 'automatic' ? automaticCompactionOutcomeNotice(compaction.status) : undefined
+    if (notice) {
+      scrollback.addChild(new Text(`\n${notice}`))
       tui.requestRender()
     }
   })

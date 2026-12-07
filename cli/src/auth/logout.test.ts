@@ -197,14 +197,14 @@ describe('performLogout', () => {
     expect(stored).toEqual([{ ...existing, registration: 'authentication-required', bearer: null }])
   })
 
-  it('keeps the session and explains the update when the backend rejects the CLI version', async () => {
+  it('keeps the session and leaves a version rejection to the entrypoint, so it is explained once', async () => {
     const { deps, events, statuses, stored } = createDeps(async () => appVersionGateResponse('9.0.0'))
 
     await expect(performLogout(deps)).rejects.toBeInstanceOf(AppVersionUnsupportedError)
 
     expect(events).toEqual(['remote'])
     expect(stored).toEqual([])
-    expect(statuses.at(-1)).toEqual({ status: 'error', message: new AppVersionUnsupportedError('9.0.0').message })
+    expect(statuses.map(({ status }) => status)).toEqual(['waiting'])
   })
 
   it('retains every byte when an unexpected success response is malformed', async () => {

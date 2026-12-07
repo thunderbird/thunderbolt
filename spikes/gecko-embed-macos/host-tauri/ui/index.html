@@ -1,0 +1,68 @@
+<!doctype html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Gecko in Tauri — spike</title>
+    <style>
+      * { box-sizing: border-box; }
+      body { margin: 0; height: 100vh; display: flex; font: 14px -apple-system, sans-serif;
+             background: #17171c; color: #e8e8ee; }
+      #chat { flex: 1; padding: 24px; display: flex; flex-direction: column; gap: 12px; }
+      .bubble { background: #26262e; border-radius: 16px; padding: 12px 16px; max-width: 520px; }
+      #panel { width: 55%; display: flex; flex-direction: column; border-left: 1px solid #33333d; }
+      #bar { display: flex; gap: 8px; align-items: center; padding: 8px; height: 48px;
+             border-bottom: 1px solid #33333d; }
+      #bar input { flex: 1; background: #26262e; border: 1px solid #3a3a46; color: inherit;
+                   border-radius: 8px; padding: 6px 10px; }
+      #lock { width: 18px; text-align: center; }
+      #title { padding: 4px 10px; color: #a0a0ad; font-size: 12px; height: 22px; overflow: hidden; }
+      /* Gecko draws into a native view the Rust side keeps over this element. */
+      #gecko-slot { flex: 1; background: #101014; }
+    </style>
+  </head>
+  <body>
+    <div id="chat">
+      <div class="bubble">This half is Tauri's own WKWebView, standing in for Thunderbolt's chat.</div>
+      <div class="bubble">The panel on the right is Gecko — Firefox's engine, in this process,
+        with its content in sandboxed per-site processes.</div>
+    </div>
+    <div id="panel">
+      <div id="bar">
+        <span id="lock">…</span>
+        <input id="url" value="https://example.com" spellcheck="false" />
+      </div>
+      <div id="title"></div>
+      <div id="gecko-slot"></div>
+    </div>
+    <script>
+      const { invoke } = window.__TAURI__.core;
+      const { listen } = window.__TAURI__.event;
+      const slot = document.getElementById("gecko-slot");
+      const url = document.getElementById("url");
+
+      const rect = () => {
+        const r = slot.getBoundingClientRect();
+        return { x: r.left, y: r.top, width: r.width, height: r.height };
+      };
+      const sync = () => invoke("set_browser_frame", { frame: rect() });
+
+      listen("gecko", ({ payload }) => {
+        if (payload.type === "location") url.value = payload.value;
+        if (payload.type === "title") document.getElementById("title").textContent = payload.value;
+        if (payload.type === "security")
+          document.getElementById("lock").textContent = payload.value === "secure" ? "🔒" : "⚠️";
+        if (payload.type === "crash") document.getElementById("title").textContent = "Content process crashed";
+      });
+
+      url.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") invoke("load_url", { url: url.value });
+      });
+      new ResizeObserver(sync).observe(slot);
+
+      invoke("open_browser", { url: url.value, frame: rect() });
+    </script>
+  </body>
+</html>

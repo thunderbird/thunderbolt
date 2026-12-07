@@ -9,7 +9,7 @@ import type { AnimationEvent, ReactNode } from 'react'
 import { SlideInPanel } from '@/components/slide-in-panel'
 import { Button, mutedIconButtonClass } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
-import { floatingFormFooterClass } from '@/components/ui/form-footer'
+import { floatingFormFooterClass, stickyFormFooterClass } from '@/components/ui/form-footer'
 import { panelFieldSurfaceClass } from '@/components/ui/modal-styles'
 import {
   ResponsiveModalContentComposable,
@@ -117,14 +117,16 @@ export const DetailPanel = ({
         </header>
       )}
 
-      {/* On mobile the panel frame ends at the keyboard boundary, giving this
+      {/* On desktop the sticky footer (stickyFormFooterClass) covers the bottom
+          of the scrollport, so scroll padding keeps a focused field above it.
+          On mobile the panel frame ends at the keyboard boundary, giving this
           body a genuinely smaller scrollport. Bottom padding reserves the
           absolutely positioned action row; the generated keyboard-height
           spacer provides real scroll runway even when a short form otherwise
           fits and iOS has panned its focused field awkwardly. */}
       <div
         className={cn(
-          'flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto md:pt-4 max-md:pt-[calc(var(--modal-top-inset)+1rem)] max-md:pb-[calc(var(--touch-height-default)+var(--modal-footer-inset))]',
+          'flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto md:pt-4 md:scroll-pb-[calc(var(--touch-height-default)+2rem)] max-md:pt-[calc(var(--modal-top-inset)+1rem)] max-md:pb-[calc(var(--touch-height-default)+var(--modal-footer-inset))]',
           bodyLayout === 'scroll' && "max-md:after:h-[var(--kb,0px)] max-md:after:shrink-0 max-md:after:content-['']",
           floatingFormFooterClass,
         )}
@@ -189,6 +191,7 @@ export const DetailPanelSurface = ({
             className={cn(
               'h-full overflow-hidden rounded-l-2xl border border-r-0 border-border/60 bg-panel',
               panelFieldSurfaceClass,
+              stickyFormFooterClass,
             )}
           >
             {children}

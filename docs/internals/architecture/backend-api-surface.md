@@ -1,6 +1,6 @@
 # Backend API Surface
 
-One Elysia app, `prefix: '/v1'` (`backend/src/index.ts:72`). Route groups are plugins `.use()`d onto it; a group with no prefix of its own sits directly under `/v1`.
+One Elysia app, `prefix: '/v1'` (`createApp` in `backend/src/index.ts`). Route groups are plugins `.use()`d onto it; a group with no prefix of its own sits directly under `/v1`. The admin API is a second Elysia app, `backend/src/admin-server.ts`, served on its own port and never by the public server; see [The admin server and the admin pass](identity-and-access.md#the-admin-server-and-the-admin-pass).
 
 ## Route inventory
 
@@ -10,6 +10,7 @@ One Elysia app, `prefix: '/v1'` (`backend/src/index.ts:72`). Route groups are pl
 | ------------------------------------------------------------------------------------------------------ | --------------------------------------- | ----------------------------------------- | ------------------------------------------------- | ------- |
 | `ALL /v1/*` (Better Auth: `/v1/api/auth/*`)                                                            | `auth/elysia-plugin.ts`, `auth/auth.ts` | the flow's own                            | `auth` (IP)                                       | gated\* |
 | `GET /v1/api/auth/sso/desktop-initiate`, `/desktop-callback`                                           | `auth/sso-desktop-callback.ts`          | browser redirect                          | none                                              | exempt  |
+| `ALL /v1/api/auth/scim/v2/*` (SCIM 2.0 provisioning)                                                   | `identity/scim/request.ts`              | SCIM connection bearer token              | `scim` (token), `scim-auth-failure` (IP)          | exempt  |
 | `GET /v1/captcha/challenge` (only with `CAPTCHA_PROVIDER=altcha`)                                      | `auth/captcha-routes.ts`                | public                                    | `captcha-challenge` (IP)                          | gated   |
 | `GET /v1/health`                                                                                       | `api/routes.ts`                         | public                                    | none                                              | exempt  |
 | `GET /v1/health/{database,powersync,email,models}`                                                     | `api/health.ts`                         | `MONITORING_TOKEN`                        | none                                              | exempt  |
@@ -17,6 +18,7 @@ One Elysia app, `prefix: '/v1'` (`backend/src/index.ts:72`). Route groups are pl
 | `GET /v1/config/branding/:file` (downloaded branding fonts and logos, `immutable`)                     | `api/config.ts`                         | public                                    | none                                              | exempt  |
 | `GET /v1/config/branding/email-logo` (light logo if PNG/JPEG, else 302 to `${APP_URL}/email-logo.png`) | `api/config.ts`                         | public                                    | none                                              | exempt  |
 | `POST /v1/waitlist/join`                                                                               | `waitlist/routes.ts`                    | public                                    | `auth` (IP) + 15s per-email cooldown              | gated   |
+| `POST /v1/sso/discover`                                                                                | `identity/sso-routes.ts`                | public                                    | `auth` (IP)                                       | gated   |
 | `GET /v1/posthog/config`, `ALL /v1/posthog/*`                                                          | `posthog/routes.ts`                     | public                                    | none                                              | exempt  |
 | `GET /v1/auth/oidc/config`                                                                             | `auth/oidc.ts`                          | public                                    | none                                              | gated   |
 | `GET /v1/auth/{google,microsoft}/config`, `POST …/exchange`, `POST …/refresh`                          | `auth/google.ts`, `auth/microsoft.ts`   | session                                   | none                                              | gated   |
@@ -39,9 +41,16 @@ One Elysia app, `prefix: '/v1'` (`backend/src/index.ts:72`). Route groups are pl
 | `GET /v1/agents`                                                                                       | `agents/routes.ts`                      | session, non-anonymous                    | none                                              | gated   |
 | `GET /v1/haystack/files/:fileId`                                                                       | `haystack/routes.ts`                    | session, non-anonymous                    | none                                              | gated   |
 | `WS /v1/haystack/ws`                                                                                   | `haystack/routes.ts`                    | subprotocol bearer                        | none                                              | gated   |
+| `POST /v1/admin-pass` (only with `ADMIN_API_URL`)                                                      | `identity/admin-pass-routes.ts`         | session (no API key) + admin role         | `admin-pass` (user)                               | gated   |
+| Admin server only: `/v1/admin/` members, groups, connections, invitations, domains                     | `identity/admin/`                       | admin pass or admin key + admin role      | none                                              | gated   |
+| Admin server only: `GET /v1/admin/link-reviews`, `POST …/:reviewId/approve`, `…/reject`                | `identity/admin/link-review-routes.ts`  | admin pass or admin key + admin role      | none                                              | gated   |
+| Admin server only: `GET /v1/admin/waitlist`, `POST …/:requestId/approve`                               | `identity/admin/waitlist-routes.ts`     | admin pass or admin key + admin role      | none                                              | gated   |
+| Admin server only: `GET /v1/admin/audit-events`, `GET …/:eventId`                                      | `identity/audit/routes.ts`              | admin pass or admin key + admin role      | none                                              | gated   |
+| Admin server only: `GET`/`POST /v1/admin/api-keys`, `DELETE …/:keyId` (issuing needs a pass)           | `identity/admin/api-key-routes.ts`      | admin pass or admin key + admin role      | none                                              | gated   |
+| Admin server only: `GET /v1/health`                                                                    | `admin-server.ts`                       | public                                    | none                                              | exempt  |
 | `GET /v1/swagger`, `/v1/swagger/json`                                                                  | `@elysiajs/swagger`, `SWAGGER_ENABLED`  | public                                    | none                                              | gated   |
 
-\* Exempt subtrees: `/v1/api/auth/sso` (browser redirects), `/v1/api/auth/error` (failed-SSO redirect) and `/v1/api/auth/device` (headless CLI device grant). The rest of `/v1/api/auth/*` is gated.
+\* Exempt subtrees: `/v1/api/auth/sso` (browser redirects), `/v1/api/auth/error` (failed-SSO redirect) `/v1/api/auth/device` (headless CLI device grant) and `/v1/api/auth/scim/v2` (IdP provisioning clients). The rest of `/v1/api/auth/*` is gated.
 
 † The `pro` limiter is mounted on the WebSocket plugin but keys on the macro-resolved `user`, while the bearer is authorized in `open()`, so the handshake is not user-limited ([rate-limiting.md](../../../backend/docs/rate-limiting.md)).
 
@@ -56,6 +65,7 @@ Re-derive from `app.routes` on a `createApp()` app (pattern: `backend/src/index.
 | PowerSync routes              | empty plugin without `POWERSYNC_JWT_SECRET`                                                         |
 | SSO desktop callbacks         | mounted only when `AUTH_MODE` is not `consumer`                                                     |
 | `GET /v1/auth/oidc/config`    | only under `AUTH_MODE=oidc` with an `OIDC_ISSUER`                                                   |
+| `POST /v1/sso/discover`       | mounted only when `AUTH_MODE` is `oidc` or `saml`                                                   |
 | Transcript intake             | only under `DEBUG_TRANSCRIPT_INTAKE_ENABLED`                                                        |
 | Hosted agent                  | only under `AGENT_ENABLED`                                                                          |
 | Transcript relay              | 403 stub when `DEBUG_TRANSCRIPT_UPSTREAM_URL` is unset                                              |
@@ -98,8 +108,11 @@ Session minting, SSO, the CLI device grant, bearer signing: [backend/docs/authen
 | WebSocket subprotocol bearer   | `thunderbolt.bearer.<token>` entry in `Sec-WebSocket-Protocol`, validated in `open()`                                                                         | `/v1/proxy/ws`, `/v1/haystack/ws`                            |
 | Operator token                 | `Authorization` compared against `MONITORING_TOKEN` with `timingSafeEqual` (`backend/src/api/health.ts:52-61`)                                                | the deep health probes                                       |
 | Server-to-server client key    | per-client key, hashed and looked up in the database, never a user session (`backend/src/api/debug-transcripts-intake.ts`)                                    | the transcript intake                                        |
+| Admin pass                     | HS256 JWT minted by `POST /v1/admin-pass`, its session row and admin role re-checked per request (`backend/src/identity/admin-macro.ts`)                      | the admin server                                             |
+| Admin API key                  | `x-api-key` under the `admin` api-key configuration, checked with `verifyApiKey`; never a session on the public server                                        | the admin server                                             |
 
-- Sessions come from a cookie, a signed bearer, or an `x-api-key` PAT (`enableSessionForAPIKeys`).
+- Sessions come from a cookie, a signed bearer, or an `x-api-key` PAT (`enableSessionForAPIKeys`). An admin API key is under its own api-key configuration, which only the admin server's Better Auth instance declares, so it is no session on the public server and its `/api-key/*` routes can't read, change or delete it.
+- The admin server takes only an admin pass or an admin API key: no cookie, no app bearer, no PAT ([identity-and-access.md](identity-and-access.md#the-admin-server-and-the-admin-pass)).
 - The macro answers 403 `ORIGIN_NOT_ALLOWED` to a browser `Origin` outside `CORS_ORIGINS` before resolving the session, the check the PowerSync and Mini App token routes make themselves. The SSO session cookie is `SameSite=Lax`, so a form post from a same-site origin (a Mini App on a sibling subdomain) would otherwise carry it, and CORS never refuses a request that is not preflighted. An absent `Origin` (the CLI, server-to-server callers) passes.
 - `.derive` routes branch to answer 401 (no session) vs 403 (anonymous) with a machine-readable `code`. Anonymous users are rejected from sync, agent discovery and Haystack files.
 - `GET /v1/powersync/token` accepts a bearer with no session (credential refresh). The bearer plugin runs `requireSignature: true`, so any path reading a raw `Authorization` header must re-verify the signature or become a bypass.
@@ -118,14 +131,16 @@ Metered routes add two guards:
 | `inference`                | 60 / minute  | `user:<id>`                     |
 | `pro`                      | 100 / minute | `user:<id>`                     |
 | `auth`                     | 10 / minute  | `ip:<addr>`                     |
+| `device-token`             | 60 / minute  | `ip:<addr>`                     |
 | `integration-oauth`        | 30 / minute  | `ip:<addr>`                     |
 | `anonymous-sign-in`        | 10 / minute  | `ip:<addr>`                     |
 | `captcha-challenge`        | 10 / minute  | `ip:<addr>`                     |
 | `anonymous-sign-in-global` | 2000 / hour  | `all` (one deployment-wide key) |
 | `debug-transcript`         | 10 / hour    | `user:<id>`                     |
 | `debug-transcript-intake`  | 600 / hour   | `ip:<addr>`, and `client:<id>`  |
+| `admin-pass`               | 30 / minute  | `user:<id>`                     |
 
-Limits are hardcoded per tier in `backend/src/middleware/rate-limit.ts:49-56`, threaded into route groups from `backend/src/index.ts:94-238`, and persisted through `rate-limiter-flexible`'s Drizzle store (`backend/src/db/rate-limit-schema.ts`), so they hold across instances. The exceptions are operator-set, and the table shows their defaults: `anonymous-sign-in` is sized by `ANONYMOUS_SIGN_IN_RATE_LIMIT_MAX` / `_WINDOW_SECS`, `captcha-challenge` takes that same object, and `anonymous-sign-in-global` (`ANONYMOUS_SIGN_IN_GLOBAL_RATE_LIMIT_MAX` / `_WINDOW_SECS`) caps anonymous sign-in across every IP while anonymous auth is on, counting only sign-ins that passed the captcha.
+Limits are hardcoded per tier in `tierConfigs` in `backend/src/middleware/rate-limit.ts`, threaded into route groups from `backend/src/index.ts:94-238`, and persisted through `rate-limiter-flexible`'s Drizzle store (`backend/src/db/rate-limit-schema.ts`), so they hold across instances. The exceptions are operator-set, and the table shows their defaults: `anonymous-sign-in` is sized by `ANONYMOUS_SIGN_IN_RATE_LIMIT_MAX` / `_WINDOW_SECS`, `captcha-challenge` takes that same object, and `anonymous-sign-in-global` (`ANONYMOUS_SIGN_IN_GLOBAL_RATE_LIMIT_MAX` / `_WINDOW_SECS`) caps anonymous sign-in across every IP while anonymous auth is on, counting only sign-ins that passed the captcha.
 
 - **User-keyed limiters go after the auth macro's guard**: inside a `guard({ auth: true }, …)` callback, or inside `createMeteredRouteGuard` (`backend/src/inference/metered-route-guard.ts`), which fronts every managed-inference route. They read the macro-resolved `user`; at app level the resolve runs after `onBeforeHandle` and the limit is a silent no-op.
 - **IP-keyed limiters fail closed.** An unresolvable IP shares one `ip:unknown` bucket instead of skipping the check, so the guard on OTP send and waitlist join cannot disable itself. `extractClientIp` trusts forwarding headers only under `TRUSTED_PROXY`.

@@ -26,6 +26,37 @@ const isIpLiteral = (host: string): boolean => /^\d{1,3}(\.\d{1,3}){3}$/.test(ho
 
 const defaultCorsExposeHeaders = `set-auth-token,X-Proxy-Final-Url,X-Proxy-Passthrough-Content-Type,X-Proxy-Passthrough-Mcp-Session-Id,X-Proxy-Passthrough-Mcp-Protocol-Version,X-Proxy-Passthrough-Location,X-Proxy-Passthrough-Anthropic-Version,WWW-Authenticate,Ehbp-Response-Nonce,X-Proxy-Timing,Server-Timing,X-Passkey-Challenge`
 
+const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]'])
+
+/**
+ * What is wrong with an `ADMIN_API_URL` (trailing slashes already stripped), or null. It is the
+ * admin server's API base, so it ends in `/v1`. In production it must be https, so a pass never
+ * crosses a network in cleartext, unless it is on this machine's loopback, or `APP_URL` is set and
+ * is itself http (an app served on an internal network), where a browser allows it and it is no
+ * weaker than the app. An unset `APP_URL` defaults to `http://localhost:1420`, which exempts nothing.
+ */
+export const getAdminApiUrlProblem = (
+  adminApiUrl: string,
+  { production, explicitAppUrl }: { production: boolean; explicitAppUrl: string | undefined },
+): string | null => {
+  if (adminApiUrl === '') {
+    return null
+  }
+  if (!isHttpUrl(adminApiUrl)) {
+    return `ADMIN_API_URL ${httpUrlMessage}`
+  }
+  const url = new URL(adminApiUrl)
+  if (!url.pathname.endsWith('/v1')) {
+    return 'ADMIN_API_URL must end with /v1, the admin API base'
+  }
+  const appOverHttp =
+    explicitAppUrl !== undefined && URL.canParse(explicitAppUrl) && new URL(explicitAppUrl).protocol === 'http:'
+  if (production && url.protocol !== 'https:' && !loopbackHosts.has(url.hostname) && !appOverHttp) {
+    return `ADMIN_API_URL (${adminApiUrl}) must be https in production unless it is on localhost, 127.0.0.1 or [::1], or APP_URL is set to an http URL (APP_URL: ${explicitAppUrl ?? 'unset'})`
+  }
+  return null
+}
+
 /**
  * Settings schema for environment variables validation
  */
@@ -164,6 +195,20 @@ const settingsSchema = z
     // General settings
     logLevel: z.enum(['DEBUG', 'INFO', 'WARN', 'ERROR']).default('INFO'),
     port: z.coerce.number().default(8000),
+    // The admin server (`src/admin-server.ts`): the port it listens on, and the URL the app reaches its
+    // API at (`…/v1`). Without `adminApiUrl` the public server mints no admin pass and the admin
+    // screens say the admin server is not configured.
+    // Strictly a port number: a Kubernetes-injected `ADMIN_PORT=tcp://…` fails here instead of binding a NaN.
+    adminPort: z
+      .string()
+      .regex(/^\d+$/, { message: 'ADMIN_PORT must be a port number' })
+      .transform(Number)
+      .refine((port) => port >= 1 && port <= 65535, { message: 'ADMIN_PORT must be between 1 and 65535' })
+      .default(8001),
+    adminApiUrl: z
+      .string()
+      .default('')
+      .transform((value) => value.replace(/\/+$/, '')),
     appUrl: z
       .string()
       .default('http://localhost:1420')
@@ -176,6 +221,10 @@ const settingsSchema = z
     // Waitlist settings
     waitlistEnabled: z.boolean().default(false),
     waitlistAutoApproveDomains: z.string().default(''),
+    // Addresses that get the admin role once, at their first verified sign-in
+    bootstrapAdminEmails: z.string().default(''),
+    // Lets any address that verifies its email in, without the waitlist
+    openSignupEnabled: z.boolean().default(false),
 
     // PowerSync settings
     powersyncUrl: z.string().default(''),
@@ -388,6 +437,13 @@ const settingsSchema = z
     allowAnonymousAgentDiscovery: z.boolean().default(false),
   })
   .superRefine((data, ctx) => {
+    const adminApiUrlProblem = getAdminApiUrlProblem(data.adminApiUrl, {
+      production: process.env.NODE_ENV === 'production',
+      explicitAppUrl: process.env.APP_URL || undefined,
+    })
+    if (adminApiUrlProblem) {
+      ctx.addIssue({ code: 'custom', message: adminApiUrlProblem, path: ['adminApiUrl'] })
+    }
     if (data.monitoringToken && data.monitoringToken.length < 32) {
       ctx.addIssue({
         code: 'custom',
@@ -599,12 +655,16 @@ const parseSettings = (): Settings => {
     deviceAuthInterval: process.env.DEVICE_AUTH_INTERVAL || '5s',
     apiKeyDefaultExpiresInSeconds: process.env.API_KEY_DEFAULT_EXPIRES_IN,
     logLevel: (process.env.LOG_LEVEL || 'INFO').toUpperCase(),
+    adminPort: process.env.ADMIN_PORT || undefined,
+    adminApiUrl: process.env.ADMIN_API_URL || '',
     port: process.env.PORT || '8000',
     appUrl,
     posthogHost: process.env.POSTHOG_HOST || 'https://us.i.posthog.com',
     posthogApiKey: process.env.POSTHOG_API_KEY || '',
     waitlistEnabled: process.env.WAITLIST_ENABLED === 'true',
     waitlistAutoApproveDomains: process.env.WAITLIST_AUTO_APPROVE_DOMAINS || '',
+    bootstrapAdminEmails: process.env.BOOTSTRAP_ADMIN_EMAILS || '',
+    openSignupEnabled: process.env.OPEN_SIGNUP_ENABLED === 'true',
     // Localhost defaults apply only in development. In any other NODE_ENV the
     // value defaults to '' so the schema's superRefine guard correctly rejects
     // an empty JWT secret whenever POWERSYNC_URL is set explicitly.
@@ -822,6 +882,13 @@ export const isAgentAllowed = (settings: Pick<Settings, 'enabledAgents'>, id: st
   const enabledIds = getEnabledAgentsList(settings)
   return enabledIds.length === 0 || enabledIds.includes(id)
 }
+
+/** Parse the comma-separated bootstrap admin addresses into a list of normalized emails. */
+export const getBootstrapAdminEmails = (settings: Pick<Settings, 'bootstrapAdminEmails'>): string[] =>
+  settings.bootstrapAdminEmails
+    .split(',')
+    .map((email) => email.trim().toLowerCase())
+    .filter((email) => email.length > 0)
 
 /** Parse comma-separated auto-approved domains into a list */
 export const getWaitlistAutoApproveDomains = (settings: Settings): string[] => {

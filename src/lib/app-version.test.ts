@@ -4,7 +4,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { useConfigStore } from '@/api/config-store'
-import { appVersionHeader, isAppVersionUnsupported, isVersionBelowMinimum } from './app-version'
+import { appVersionHeader, getAppVersion, isAppVersionUnsupported, isVersionBelowMinimum } from './app-version'
 import { handleAppVersionUnsupported, resetAppVersionBlockedForTesting } from './app-version-unsupported'
 
 const env = import.meta.env as Record<string, unknown>
@@ -17,6 +17,33 @@ const restoreAppVersion = (saved: unknown): void => {
   }
   env.VITE_APP_VERSION = saved
 }
+
+describe('getAppVersion', () => {
+  let saved: unknown
+
+  beforeEach(() => {
+    saved = env.VITE_APP_VERSION
+  })
+
+  afterEach(() => {
+    restoreAppVersion(saved)
+  })
+
+  it('returns the injected build version', () => {
+    env.VITE_APP_VERSION = '1.2.3'
+    expect(getAppVersion()).toBe('1.2.3')
+  })
+
+  it('returns undefined when no version was injected', () => {
+    delete env.VITE_APP_VERSION
+    expect(getAppVersion()).toBeUndefined()
+  })
+
+  it('treats a stringified undefined as no version', () => {
+    env.VITE_APP_VERSION = 'undefined'
+    expect(getAppVersion()).toBeUndefined()
+  })
+})
 
 describe('appVersionHeader', () => {
   let saved: unknown

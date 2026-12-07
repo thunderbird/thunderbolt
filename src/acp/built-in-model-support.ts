@@ -5,7 +5,7 @@
 // Catalog data only: the composer must not import the adapter or provider runtimes.
 import { ANTHROPIC_MODELS as anthropicModels } from '@earendil-works/pi-ai/providers/anthropic.models'
 import type { Model } from '@/types'
-import { managedAnthropicCatalogId } from '@/ai/managed-model-id'
+import { managedAnthropicCatalog } from '@/ai/managed-model-id'
 
 const piProviders = new Set<Model['provider']>([
   'anthropic',
@@ -32,7 +32,7 @@ export const supportsPiCompaction = (
     return Object.hasOwn(anthropicModels, model.model)
   }
   if (model.provider === 'thunderbolt' && model.vendor === 'anthropic') {
-    return Object.hasOwn(anthropicModels, managedAnthropicCatalogId(model.model))
+    return Object.hasOwn(anthropicModels, managedAnthropicCatalog(model.model).catalogModelId)
   }
   if (model.provider === 'openai' || model.provider === 'openrouter') {
     return Boolean(model.apiKey)

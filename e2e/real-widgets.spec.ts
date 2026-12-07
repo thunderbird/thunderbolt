@@ -19,10 +19,15 @@ const widgetIds = [
   'WIDGET_CONNECT_INTEGRATION',
 ] as const
 
-const linkUrl = 'https://www.typescriptlang.org/docs/handbook/intro.html'
+// The TypeScript handbook publishes no og:image, so it cannot prove a thumbnail.
+// thunderbolt.io does: a small page whose preview image is /social.png.
+const linkUrl = 'https://thunderbolt.io/'
 
-const thirdPartyHost = /open-meteo\.com|openfreemap\.org|typescriptlang\.org/
+const thirdPartyHost = /open-meteo\.com|openfreemap\.org/
 const ownRoute = /\/v1\/preview|\/v1\/integrations/
+// The proxy relays upstream statuses verbatim, so only a network failure of the hop itself is ours. A cancel is a
+// card that unmounted or a query that no longer needs the bytes.
+const proxyRoute = /\/v1\/proxy(?:\?|$)/
 // The weather widget gives up on a request after 10 s. A cancel that comes sooner is the browser dropping a request
 // it no longer needs, such as map tiles while the camera moves, so only a cancel after ~10 s counts as an outage.
 const cancelledError = /ERR_ABORTED|NS_BINDING_ABORTED|cancelled/i
@@ -37,7 +42,7 @@ type Requests = { failures: string[]; outages: string[] }
 const skipOnOutage = (id: string, { failures, outages }: Requests) =>
   test.skip(outages.length > 0 && failures.length === 0, `${id}: third-party outage: ${outages.join('; ')}`)
 
-/** The backend fetches link previews itself, so the browser never sees the page fail; ask the page directly. */
+/** A hostname card means the page fetch failed. Ask the page directly, since the failure may be upstream of the proxy. */
 const probeOutage = async (api: APIRequestContext, url: string): Promise<string[]> => {
   try {
     const status = (await api.get(url, { timeout: 10_000, failOnStatusCode: false })).status()
@@ -71,7 +76,23 @@ for (const id of widgetIds) {
     const requests: Requests = { failures: [], outages: [] }
     const { failures, outages } = requests
     const startedAt = new Map<Request, number>()
-    page.on('request', (request) => startedAt.set(request, Date.now()))
+    const proxyImageTargets: string[] = []
+    const directPublisherRequests: string[] = []
+    page.on('request', (request) => {
+      startedAt.set(request, Date.now())
+      const target = request.headers()['x-proxy-target-url']
+      if (target?.includes('/social.png')) {
+        proxyImageTargets.push(target)
+      }
+      try {
+        const host = new URL(request.url()).hostname
+        if (host === 'thunderbolt.io' || host === 'www.thunderbolt.io') {
+          directPublisherRequests.push(request.url())
+        }
+      } catch {
+        // A request with an unparseable URL is not the publisher.
+      }
+    })
     page.on('requestfailed', (request) => {
       const errorText = request.failure()?.errorText ?? ''
       const entry = `${request.url()}: ${errorText}`
@@ -81,6 +102,8 @@ for (const id of widgetIds) {
           outages.push(entry)
         }
       } else if (ownRoute.test(request.url())) {
+        failures.push(entry)
+      } else if (proxyRoute.test(request.url()) && !cancelledError.test(errorText)) {
         failures.push(entry)
       }
     })
@@ -126,6 +149,8 @@ for (const id of widgetIds) {
       const message = page.locator('[data-quotable-message-id]').last()
       await expectWidget(page, message.getByText(/Choose one|Your call|Select all that apply/), id, requests)
       await expect.poll(() => message.getByRole('button').count()).toBeGreaterThanOrEqual(2)
+      // Several asks in one message render as a wizard: one question, so at most one Submit, on screen.
+      expect(await message.getByRole('button', { name: 'Submit' }).count()).toBeLessThanOrEqual(1)
     } else if (id === 'WIDGET_LINK_PREVIEW') {
       const title = page.locator(`a[href="${linkUrl}"] .line-clamp-1`)
       await expectWidget(page, title, id, requests)
@@ -133,6 +158,15 @@ for (const id of widgetIds) {
         skipOnOutage(id, { failures, outages: await probeOutage(api, linkUrl) })
         throw new Error(`${id}: prerequisite failed: link preview returned its hostname fallback`)
       }
+      const image = page.locator(`a[href="${linkUrl}"] img`)
+      try {
+        await expect(image).toHaveAttribute('src', /^blob:/, { timeout: 30_000 })
+      } catch {
+        skipOnOutage(id, { failures, outages: await probeOutage(api, 'https://thunderbolt.io/social.png') })
+        throw new Error(`${id}: prerequisite failed: preview image did not load from a blob URL`)
+      }
+      expect(proxyImageTargets.length).toBeGreaterThan(0)
+      expect(directPublisherRequests).toEqual([])
     } else {
       const message = page.locator('[data-quotable-message-id]').last()
       await expectWidget(page, message.getByRole('button', { name: 'Connect Microsoft' }), id, requests)

@@ -104,6 +104,7 @@ export default defineConfig({
 						{ label: 'Overview', slug: 'docs/using' },
 						{ label: 'Chat', slug: 'docs/using/chat' },
 						{ label: 'Projects', slug: 'docs/using/projects' },
+						{ label: 'Memory', slug: 'docs/using/memory' },
 						{ label: 'Skills', slug: 'docs/using/skills' },
 						{ label: 'Connections', slug: 'docs/using/connections' },
 						{ label: 'Search', slug: 'docs/using/search' },
@@ -132,6 +133,7 @@ export default defineConfig({
 					items: [
 						{ label: 'Settings reference', slug: 'docs/self-hosting/configuration' },
 						{ label: 'Authentication', slug: 'docs/self-hosting/authentication' },
+						{ label: 'Provisioning (SCIM)', slug: 'docs/self-hosting/provisioning' },
 						{ label: 'Models and inference', slug: 'docs/self-hosting/models' },
 					],
 				},

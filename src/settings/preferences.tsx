@@ -8,6 +8,7 @@ import { useAppName, useBrandingLinks } from '@/lib/branding-selectors'
 import { useAuth, useDatabase } from '@/contexts'
 import { useSignInModal } from '@/contexts/sign-in-modal-context'
 import { exportUserData, importUserData, summarizeExportEnvelope, type ExportSummary } from '@/dal'
+import { fitsMemoryContext } from '@/memory/context'
 import { downloadJson, exportFilenameFor } from '@/lib/export-download'
 import { saveErrorMessage } from '@/lib/download'
 import { i18n } from '@/i18n'
@@ -25,7 +26,7 @@ import { trackEvent, useTelemetryAvailable } from '@/lib/posthog'
 import { isTauri } from '@/lib/platform'
 import { computeEffectiveProxyEnabled } from '@/lib/proxy-fetch'
 import { useHttpClient } from '@/contexts'
-import { useMemo, useReducer, useRef, useState, type ChangeEvent } from 'react'
+import { useMemo, useReducer, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 
 import { LocationSearchCombobox } from '@/components/location-search-combobox'
 import { ModificationIndicator } from '@/components/modification-indicator'
@@ -176,6 +177,17 @@ const distanceUnitOptions = ['metric', 'imperial'] as const
 const temperatureUnitOptions = ['c', 'f'] as const
 const timeFormatOptions = ['12h', '24h'] as const
 
+/** Commits a save-on-blur text field when Enter submits its form. A reload fires no
+ *  blur, so without this a value typed and confirmed with Enter is lost. Browsers
+ *  skip implicit submission for an Enter the IME consumes (confirming Japanese or
+ *  Chinese text), which no keydown check matches everywhere: WebKit clears
+ *  `isComposing` before that keydown, and Android's Go key sends Enter while it is
+ *  still set. */
+const blurOnSubmit = (event: FormEvent<HTMLFormElement>) => {
+  event.preventDefault()
+  event.currentTarget.querySelector('input')?.blur()
+}
+
 const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: () => boolean }) => {
   const { t } = useLingui()
   const links = useBrandingLinks()
@@ -204,6 +216,13 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
   const pendingChat = pendingImport?.chat ?? null
   const pendingChatTitle = pendingChat ? chatTitleLabel(i18n, pendingChat.title) : ''
   const isAccountMismatch = pendingImport?.accountMismatch === true
+
+  /** Imports keep oversized memory intact. Which actions can shorten it depends on settings and models, so the
+   *  notice names only the place. */
+  const importedMemoryNotice = (memory: string | null): string | null =>
+    memory === null || fitsMemoryContext(memory)
+      ? null
+      : t`Memory is over the limit. You can shorten it in Settings → Memory.`
 
   /** What a finished import says: the chat it added or updated, or how many rows a backup wrote. */
   const importSuccessMessage = (total: number): string => {
@@ -293,7 +312,7 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
   const externalLinkBehavior = useLocalSettingsStore((s) => s.externalLinkBehavior)
   const setLocalSetting = useLocalSettingsStore((s) => s.setLocalSetting)
 
-  // Local state for name input (only save on blur to avoid DB writes on every keystroke)
+  // Local state for name input (only save on blur or Enter to avoid DB writes on every keystroke)
   const [nameInput, setNameInput] = useState('')
   const prevPreferredNameRef = useRef(preferredName.value)
 
@@ -486,7 +505,9 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
     try {
       const result = await importUserData(db, pendingImport.payload, { ...accountIdentity, deviceId: getDeviceId() })
       const total = Object.values(result.tables).reduce((sum, t) => sum + (t?.upserted ?? 0), 0)
-      dispatch({ type: 'SET_IMPORT_SUCCESS', payload: importSuccessMessage(total) })
+      const notice = importedMemoryNotice(pendingImport.memoryContent)
+      const success = importSuccessMessage(total)
+      dispatch({ type: 'SET_IMPORT_SUCCESS', payload: notice ? `${success} ${notice}` : success })
       trackEvent('settings_data_import')
       dispatch({ type: 'SET_PENDING_IMPORT', payload: null })
     } catch (error) {
@@ -710,22 +731,24 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
             >
               <Trans>Preferred Name</Trans>
             </ModificationIndicator>
-            <Input
-              placeholder={t`Your name`}
-              className="rounded-lg"
-              value={nameInput}
-              onChange={(e) => setNameInput(e.target.value)}
-              onBlur={async (e) => {
-                const value = e.target.value
-                const wasSet = !!preferredName.value
-                await preferredName.setValue(value || null)
-                if (value.trim()) {
-                  trackEvent(wasSet ? 'settings_name_update' : 'settings_name_set')
-                } else {
-                  trackEvent('settings_name_clear')
-                }
-              }}
-            />
+            <form onSubmit={blurOnSubmit}>
+              <Input
+                placeholder={t`Your name`}
+                className="rounded-lg"
+                value={nameInput}
+                onChange={(e) => setNameInput(e.target.value)}
+                onBlur={async (e) => {
+                  const value = e.target.value
+                  const wasSet = !!preferredName.value
+                  await preferredName.setValue(value || null)
+                  if (value.trim()) {
+                    trackEvent(wasSet ? 'settings_name_update' : 'settings_name_set')
+                  } else {
+                    trackEvent('settings_name_clear')
+                  }
+                }}
+              />
+            </form>
             <p className="text-sm text-muted-foreground">
               <Trans>How {appName} salutes you</Trans>
             </p>
@@ -764,23 +787,25 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
                 aria-labelledby="localization-location-label localization-location-trigger"
               />
             ) : (
-              <Input
-                key={locationName.value}
-                defaultValue={locationName.value}
-                placeholder={t`City or region`}
-                aria-labelledby="localization-location-label"
-                onBlur={async (event) => {
-                  await updateSettings(db, {
-                    location_name: event.target.value.trim(),
-                    location_name_display: '',
-                    location_id: '',
-                    location_lat: '',
-                    location_lng: '',
-                    location_country_code: '',
-                  })
-                  trackEvent('settings_location_update')
-                }}
-              />
+              <form onSubmit={blurOnSubmit}>
+                <Input
+                  key={locationName.value}
+                  defaultValue={locationName.value}
+                  placeholder={t`City or region`}
+                  aria-labelledby="localization-location-label"
+                  onBlur={async (event) => {
+                    await updateSettings(db, {
+                      location_name: event.target.value.trim(),
+                      location_name_display: '',
+                      location_id: '',
+                      location_lat: '',
+                      location_lng: '',
+                      location_country_code: '',
+                    })
+                    trackEvent('settings_location_update')
+                  }}
+                />
+              </form>
             )}
             <p className="text-sm text-muted-foreground">
               <Trans>Enables location-based responses</Trans>

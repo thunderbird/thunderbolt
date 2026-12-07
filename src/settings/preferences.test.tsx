@@ -167,6 +167,46 @@ describe('PreferencesSettingsPage — sync toggle gating', () => {
     expect(container.querySelector('#import-data-success')).toBeInTheDocument()
   })
 
+  const overLimitNotice = 'Memory is over the limit. You can shorten it in Settings → Memory.'
+  it.each([
+    { memory: 'x'.repeat(6145), notice: overLimitNotice },
+    // Escaping makes this one too long for the model below 6 KiB.
+    { memory: '<'.repeat(2000), notice: overLimitNotice },
+    // Over the 24 KiB Compact input bound: the same notice, since it names no action.
+    { memory: 'x'.repeat(25_000), notice: overLimitNotice },
+    { memory: 'Prefers tea.', notice: null },
+  ])(
+    'keeps imported memory intact and says where to shorten it when it is over the limit',
+    async ({ memory, notice }) => {
+      useLocalSettingsStore.setState({ cloudUrl: '' })
+      const { container } = renderPage(createMockAuthClient({ session: null }))
+      const backup = new File(
+        [
+          JSON.stringify({
+            format: exportFormat,
+            schemaVersion: exportSchemaVersion,
+            tables: { settings: [{ key: 'memory_content', value: memory }] },
+          }),
+        ],
+        'backup.json',
+        { type: 'application/json' },
+      )
+      await act(async () => {
+        fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [backup] } })
+      })
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Import' }))
+      })
+      const status = await screen.findByText(/^Imported 1 row\./)
+      expect(status.textContent?.includes('Memory is over the limit')).toBe(notice !== null)
+      if (notice) {
+        expect(status.textContent).toContain(notice)
+      }
+      const stored = await getSettingsRecords(getDb(), ['memory_content'])
+      expect(stored.find((setting) => setting.key === 'memory_content')?.value).toBe(memory)
+    },
+  )
+
   const chatFile = (user: { id: string; email: string | null }) =>
     new File(
       [
@@ -209,6 +249,16 @@ describe('PreferencesSettingsPage — sync toggle gating', () => {
     })
     expect(await screen.findByText('Imported the chat “Trip plan”.')).toBeInTheDocument()
     expect((await getDb().select().from(chatThreadsTable)).map((row) => row.id)).toEqual(['thread-1'])
+  })
+
+  it('says nothing about memory for a chat file, even when the account already holds oversized memory', async () => {
+    await updateSettings(getDb(), { memory_content: 'x'.repeat(7000) })
+    const { container } = renderPage(createMockAuthClient({ session: authedSession }))
+    await pickAndImport(container, chatFile({ id: authedSession.user.id, email: authedSession.user.email }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Import' }))
+    })
+    expect(await screen.findByText('Imported the chat “Trip plan”.')).toBeInTheDocument()
   })
 
   it('copies a chat from another account and says only that', async () => {
@@ -464,6 +514,61 @@ describe('PreferencesSettingsPage — Localization layout', () => {
     expect(screen.getByLabelText('Temperature unit')).toHaveTextContent('Celsius (°C)')
     // A rendered example, not the stored '24h' token.
     expect(screen.getByLabelText('Time format')).toHaveTextContent('13:30')
+  })
+})
+
+describe('PreferencesSettingsPage — text fields commit on Enter', () => {
+  beforeAll(async () => {
+    await setupTestDatabase()
+  })
+
+  afterAll(async () => {
+    await teardownTestDatabase()
+  })
+
+  beforeEach(async () => {
+    await resetTestDatabase()
+  })
+
+  afterEach(() => {
+    cleanup()
+  })
+
+  // A reload fires no blur, so a field that only saves on blur loses what was
+  // typed unless Enter commits it too. happy-dom has no implicit submission, so
+  // the test pins its precondition (a form with no submit button and a single
+  // field) and submits directly; the browser's Enter → submit path is covered by
+  // e2e/consumer-qa-087a1147.spec.ts.
+  const typeAndSubmit = async (input: HTMLElement, value: string) => {
+    input.focus()
+    fireEvent.change(input, { target: { value } })
+    const form = input.closest('form')
+    expect(form?.elements).toHaveLength(1)
+    await act(async () => {
+      fireEvent.submit(form!)
+      await getClock().runAllAsync()
+    })
+  }
+
+  it('saves the preferred name when Enter is pressed', async () => {
+    renderPage(createMockAuthClient({ session: authedSession }))
+    const input = screen.getByPlaceholderText('Your name')
+
+    await typeAndSubmit(input, 'Bobby')
+
+    expect(document.activeElement).not.toBe(input)
+    const [stored] = await getSettingsRecords(getDb(), ['preferred_name'])
+    expect(stored?.value).toBe('Bobby')
+  })
+
+  it('saves the typed location when Enter is pressed', async () => {
+    useLocalSettingsStore.setState({ cloudUrl: '' })
+    renderPage(createMockAuthClient({ session: null }))
+
+    await typeAndSubmit(screen.getByRole('textbox', { name: 'Location' }), 'Lisbon')
+
+    const [stored] = await getSettingsRecords(getDb(), ['location_name'])
+    expect(stored?.value).toBe('Lisbon')
   })
 })
 

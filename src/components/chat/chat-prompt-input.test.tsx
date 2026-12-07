@@ -18,6 +18,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock,
 import { createElement, createRef, type ReactNode, useReducer } from 'react'
 import { BrowserRouter } from 'react-router'
 import { useChatStore } from '@/chats/chat-store'
+import { setPendingPrompt, usePendingPromptStore } from '@/chats/pending-prompt-store'
 import { useAcpSessionStore } from '@/acp/session-state-store'
 import { sessionConfigKey } from '@/acp/session-config-store'
 import { useConfigStore } from '@/api/config-store'
@@ -1101,8 +1102,8 @@ describe('ChatPromptInput', () => {
     })
   })
 
-  describe('no model fits the thread', () => {
-    /** Built-in agent on a non-private thread whose session holds `selectedModel`. */
+  describe('confidential and standard models in any chat', () => {
+    /** Built-in agent on a thread whose session holds `selectedModel`. */
     const renderWithModel = (selectedModel: Model) => {
       const { mockUseChat, mockChatInstance } = setupStore()
       useChatStore.getState().updateSession('thread-1', { selectedModel })
@@ -1118,20 +1119,18 @@ describe('ChatPromptInput', () => {
       return { sendMessage: mockChatInstance.sendMessage, submit }
     }
 
-    it('says why and holds the send instead of throwing on it', async () => {
+    it('sends with a confidential model', async () => {
       const { sendMessage, submit } = renderWithModel(createMockModel({ isConfidential: 1 }))
 
-      expect(screen.getByRole('alert')).toHaveTextContent(
-        'None of your models can be used in this chat. Choose another agent to send.',
-      )
+      expect(screen.queryByRole('alert')).toBeNull()
       await submit()
-      expect(sendMessage).not.toHaveBeenCalled()
+      expect(sendMessage).toHaveBeenCalledTimes(1)
     })
 
-    it('clears the notice and selects a model once one that fits is added', async () => {
+    it('keeps the selected model when another is added', async () => {
       const confidentialModel = createMockModel({ isConfidential: 1 })
       renderWithModel(confidentialModel)
-      expect(screen.getByRole('alert')).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).toBeNull()
 
       const added = createMockModel({ id: 'added', provider: 'thunderbolt', isConfidential: 0 })
       act(() => {
@@ -1139,10 +1138,10 @@ describe('ChatPromptInput', () => {
       })
 
       expect(screen.queryByRole('alert')).toBeNull()
-      expect(useChatStore.getState().sessions.get('thread-1')?.selectedModel.id).toBe(added.id)
+      expect(useChatStore.getState().sessions.get('thread-1')?.selectedModel.id).toBe(confidentialModel.id)
     })
 
-    it('sends when the model matches the thread', async () => {
+    it('sends with a standard model', async () => {
       const { sendMessage, submit } = renderWithModel(createMockModel({ isConfidential: 0 }))
 
       expect(screen.queryByRole('alert')).toBeNull()
@@ -1151,10 +1150,10 @@ describe('ChatPromptInput', () => {
     })
   })
 
-  describe('private chat held back from a non-built-in agent', () => {
+  describe('legacy encrypted chat on a non-built-in agent', () => {
     const notice = "This private chat won't run on Assistant. Switch to Thunderbolt to run it."
 
-    /** An automation thread: private, ending on its unanswered prompt, resolved to `agent`. */
+    /** An automation thread (`isEncrypted` 1 unless overridden) ending on its unanswered prompt, on the hosted agent. */
     const renderAutomationThread = ({ isEncrypted = 1 }: { isEncrypted?: 0 | 1 } = {}) => {
       const { mockUseChat, mockChatInstance } = setupStore('ready', [
         { id: 'msg-1', role: 'user', parts: [{ type: 'text', text: 'Daily brief' }] },
@@ -1180,21 +1179,20 @@ describe('ChatPromptInput', () => {
       useConfigStore.setState({ config: {}, configLoaded: false })
     })
 
-    it('says so and holds typed and voice sends, which would carry the history out unencrypted', async () => {
+    it('shows no notice and allows typed and voice sends', async () => {
       const { container, sendMessage } = renderAutomationThread()
 
-      expect(screen.getByText(notice)).toBeInTheDocument()
-      // Voice sends straight through the chat, so it is held here too.
-      expect(screen.getByRole('button', { name: 'Start voice mode' })).toBeDisabled()
+      expect(screen.queryByText(notice)).toBeNull()
+      expect(screen.getByRole('button', { name: 'Start voice mode' })).toBeEnabled()
 
       fireEvent.change(screen.getByPlaceholderText('Ask me anything…'), { target: { value: 'Go on' } })
       await act(async () => {
         fireEvent.submit(container.querySelector('form')!)
       })
-      expect(sendMessage).not.toHaveBeenCalled()
+      expect(sendMessage).toHaveBeenCalledTimes(1)
     })
 
-    it('clears once the chat is back on the built-in agent', () => {
+    it('stays quiet on the built-in agent', () => {
       renderAutomationThread()
 
       act(() => {
@@ -1204,14 +1202,14 @@ describe('ChatPromptInput', () => {
       expect(screen.queryByText(notice)).toBeNull()
     })
 
-    it('drops the switch advice where the deployment has no built-in agent', () => {
+    it('stays quiet where the deployment has no built-in agent', () => {
       useConfigStore.setState({ config: { builtInAgentEnabled: false } })
       renderAutomationThread()
 
-      expect(screen.getByText("This private chat won't run on Assistant.")).toBeInTheDocument()
+      expect(screen.queryByText("This private chat won't run on Assistant.")).toBeNull()
     })
 
-    it('stays quiet for a chat that is not private', () => {
+    it('stays quiet for an unencrypted chat', () => {
       renderAutomationThread({ isEncrypted: 0 })
 
       expect(screen.queryByText(notice)).toBeNull()
@@ -1894,6 +1892,39 @@ describe('ChatPromptInput', () => {
 
       expect(textarea).not.toHaveFocus()
       expect(navigate).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('pending prompt', () => {
+    afterEach(() => usePendingPromptStore.setState({ promptsByThread: {} }))
+
+    const renderComposer = () => {
+      const { mockUseChat } = setupStore()
+      render(<ChatPromptInput useChat={mockUseChat} useIsMobile={createMockUseIsMobile(true)} />, {
+        wrapper: TestWrapper,
+      })
+      return screen.getByPlaceholderText('Ask me anything…') as HTMLTextAreaElement
+    }
+
+    it('places a focused proposal with the caret at its end', async () => {
+      const textarea = renderComposer()
+
+      act(() => setPendingPrompt('thread-1', '1. Which topics? — ', { focus: true }))
+      await act(() => getClock().tickAsync(20))
+
+      expect(textarea.value).toBe('1. Which topics? — ')
+      expect(textarea).toHaveFocus()
+      expect(textarea.selectionStart).toBe(textarea.value.length)
+    })
+
+    it('leaves focus alone for a proposal that does not ask for it', async () => {
+      const textarea = renderComposer()
+
+      act(() => setPendingPrompt('thread-1', 'explain this chart'))
+      await act(() => getClock().tickAsync(20))
+
+      expect(textarea.value).toBe('explain this chart')
+      expect(textarea).not.toHaveFocus()
     })
   })
 

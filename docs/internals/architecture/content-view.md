@@ -83,7 +83,7 @@ region, like every other header strip.
 
 Everything else in the panel is React. `preview` is a second native Tauri `Webview`, attached with
 `new Webview(getCurrentWindow(), …)` and positioned over the panel's bounding rect
-([`use-sidebar-webview.ts`](../../../src/content-view/use-sidebar-webview.ts)). Three consequences,
+([`use-sidebar-webview.ts`](../../../src/content-view/use-sidebar-webview.ts)). Four consequences,
 each with code you would otherwise delete:
 
 - **It paints over DOM siblings.** The external-link confirmation dialog sets `previewHidden` for
@@ -96,6 +96,18 @@ each with code you would otherwise delete:
   header's `h-12`; `coordinateOffset` (28) is an empirical title-bar offset in Tauri's coordinate
   system ([`constants.ts:10`](../../../src/content-view/constants.ts)). Change the header height and
   the webview overlaps it or leaves a gap, with no layout engine to catch it.
+- **It holds the app's OS permissions.** Thunderbolt has camera and microphone access, and wry grants
+  WKWebView media requests silently when no handler is set. The app-wide handler in
+  [`webview_permissions.rs`](../../../src-tauri/src/webview_permissions.rs) sends camera and
+  microphone requests from every webview other than `main` to the engine's own per-site prompt
+  (WebKit on macOS, WebView2 on Windows). It denies geolocation, notifications, clipboard reads and
+  similar requests that reach it. Not every request does: on macOS wry passes only camera and
+  microphone to the handler, and WebKit itself refuses location and notifications in the panel;
+  WebView2 reports screen capture as an unnamed kind, so it gets WebView2's prompt. `main` gets
+  camera and microphone without a prompt, only while its current page is on the app's own origin.
+  The handler learns that origin from page loads rather than `Webview::url`, which deadlocks
+  Android's UI thread when called from the handler. Frames inside `main` are judged by `main`'s
+  page; engines refuse cross-origin frames first, except Android WebView, which can pass them on.
 
 Outside Tauri the component renders a "only available in the desktop app" message. Privacy
 trade-offs (incognito by default, IP exposure, no extensions): [webview.md](../../features/webview.md).

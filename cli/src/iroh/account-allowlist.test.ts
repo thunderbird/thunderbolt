@@ -13,6 +13,7 @@
 
 import { describe, expect, it, mock, spyOn } from 'bun:test'
 import type { BridgeCredential } from '../auth/token-store.ts'
+import { cliVersion } from '../version.ts'
 import {
   createAccountAllowlist,
   fetchAccountAllowlist,
@@ -89,6 +90,20 @@ describe('fetchAccountAllowlist — wire contract', () => {
     // The apiKey plugin authenticates ONLY via x-api-key — a bearer would 401.
     expect(seen.apiKey).toBe('pat-xyz')
     expect(seen.auth).toBeNull()
+  })
+
+  it('sends X-App-Version (no 426 from MIN_APP_VERSION) and refuses redirects', async () => {
+    const seen = { version: null as string | null, redirect: undefined as RequestInit['redirect'] }
+    const fetchFn: FetchFn = async (_url, init) => {
+      seen.version = new Headers(init?.headers).get('x-app-version')
+      seen.redirect = init?.redirect
+      return jsonResponse({ nodeIds: [] })
+    }
+
+    await fetchAccountAllowlist(cred(), fetchFn)
+
+    // Bun keeps x-api-key across a cross-origin redirect, so a PAT must never follow one.
+    expect(seen).toEqual({ version: cliVersion, redirect: 'error' })
   })
 
   it('normalizes a cloud URL without /v1 before appending the path', async () => {
@@ -168,6 +183,25 @@ describe('registerBridgeWithBackend — wire contract', () => {
     expect(seen.body).toBe(JSON.stringify({ nodeId: 'bare-node-id', name: 'Workstation' }))
     expect(seen.auth).toBe('Bearer signed.jwt')
     expect(seen.signal).toBeInstanceOf(AbortSignal)
+  })
+
+  it('sends X-App-Version, keeps the JSON content type and refuses redirects', async () => {
+    const seen = {
+      version: null as string | null,
+      contentType: null as string | null,
+      redirect: undefined as RequestInit['redirect'],
+    }
+    const fetchFn: FetchFn = async (_url, init) => {
+      const headers = new Headers(init?.headers)
+      seen.version = headers.get('x-app-version')
+      seen.contentType = headers.get('content-type')
+      seen.redirect = init?.redirect
+      return jsonResponse({ device: {} })
+    }
+
+    await registerBridgeWithBackend(cred(), 'bare-node-id', 'Workstation', fetchFn)
+
+    expect(seen).toEqual({ version: cliVersion, contentType: 'application/json', redirect: 'error' })
   })
 
   it('reports a revoked bridge on 409 and uses x-api-key for a PAT', async () => {

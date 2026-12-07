@@ -116,9 +116,28 @@ whether the finding is open, fixed, or an accepted trade-off, and that maps to e
 
 | State | How the spec is written | Suite colour | On the bug closing |
 | --- | --- | --- | --- |
-| **Open (must-fix)** | assert secure behavior, tag `test.fail()` | **green** (expected failure) | assertion passes → unexpected pass → **red** → drop the tag |
+| **Open (must-fix)** | assert secure behavior, tag `test.fail()`, add the severity annotation | **green** (expected failure) | assertion passes → unexpected pass → **red** → drop the tag and the annotation |
 | **Fixed** | assert secure behavior, no tag | **green**, must stay green | reintroducing the vuln → **red** → PR blocked |
 | **Accepted residual** | assert the *observed* (insecure-but-accepted) behavior, no tag, header says "documented residual" | **green** | n/a — it is not a forcing function |
+
+**Severity annotation.** Every open spec carries one annotation per `test.fail()`, in the test's
+details object, and `test.fail()` is the first statement of that test:
+
+```ts
+test('title', { annotation: { type: 'severity', description: 'low' } }, async ({ browser, page }) => {
+  test.fail()
+  // ...
+})
+```
+
+The value is exactly `critical`, `high`, `medium` or `low`, in lowercase. The skill's `Info` tier never
+becomes an open spec, so it is not a valid value. Anything else counts as missing. Drop the annotation
+together with `test.fail()` when the fix lands.
+
+The release check reads only this form. An expected failure marked any other way (`testInfo.fail()`, or
+a `test.fail()` later in the body) counts as an open finding with no severity, shown as `none`. Every
+severity annotation in a spec with an open finding counts, so a `critical` on the describe block or on
+another test stops the release too.
 
 Why expected-failure (`test.fail()`) and not "assert the exploit succeeds, invert on fix":
 
@@ -137,10 +156,24 @@ Why expected-failure (`test.fail()`) and not "assert the exploit succeeds, inver
    green regression gates: a PR that reintroduces a vuln turns one red and is blocked. This is the
    "don't merge vulnerable code" guarantee, and it is strongest against a green baseline. Open-finding
    `test.fail()` specs sit here too, green, not blocking.
-2. **Release gate — open-findings check (may be red).** A separate required check for *shipping*, not for
-   every feature PR: it counts open `test.fail()`-tagged specs (and their severities) and blocks a
-   **release** while criticals are open. This is where a hard "must fix before it goes out" belongs —
-   a policy on releases, never a red unit suite that freezes day-to-day merges.
+2. **Release gate — open-findings check (may be red).** The first job of `release.yml`, `open_findings`
+   ("Open red-team findings"), runs `bun scripts/check-open-findings.ts` before the version bump, for every
+   `platform` value. It prints the open findings with their severities to the run summary on every run.
+   It stops the release when an open finding is `critical`, when an open finding has no valid severity, or
+   when it scanned no spec files. There is no override. A stopped release fails the run and raises
+   `CI failing: Release` through the notify job, like any failed release. It runs only on releases, so open
+   findings keep PRs green.
+
+   To unblock, fix the finding (drop `test.fail()` and its severity annotation together) or correct the
+   severity, through a reviewed PR, then dispatch a new run. Re-running the failed run reuses the old
+   commit and cannot unblock.
+
+   Scope: the check guards what `release.yml` ships, which is desktop, iOS, Android and the CLI. The
+   backend and the web app deploy to production from `main` on every merge (Render), outside this check,
+   until production deploys from a release branch
+   ([THU-1129](https://linear.app/mozilla-thunderbolt/issue/THU-1129)). Dispatching `version-bump.yml` or a
+   child release workflow directly skips the check; [RELEASE.md](../../../RELEASE.md#recovering-a-failed-release)
+   documents those dispatches as the recovery path.
 
 The rule of thumb: **block a PR that *introduces* a vuln (green regression gate); track a vuln that
 already *exists* (expected-failure spec + release gate).** Making the already-open backlog red on the PR

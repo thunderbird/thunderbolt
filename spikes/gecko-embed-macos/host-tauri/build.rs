@@ -5,8 +5,9 @@
 use std::env;
 use std::path::PathBuf;
 
-/// Compiles the Objective-C GeckoView glue and links it against XUL from a
+/// Compiles the Objective-C GeckoView glue against the headers of a
 /// `mobile/macos` Gecko objdir (`GECKO_OBJDIR`, default ~/Websites/firefox/obj-gv-macos).
+/// XUL isn't linked: the glue loads it when the browser first opens.
 /// Without the `gecko` feature (the WKWebView baseline), only Tauri's build.
 fn main() {
     println!("cargo:rerun-if-env-changed=GECKO_OBJDIR");
@@ -31,7 +32,8 @@ fn build_glue() {
         .flag("-Wno-macro-redefined")
         .compile("geckoview_glue");
 
-    println!("cargo:rustc-link-arg={}", dist.join("bin/XUL").display());
+    // XUL finds its sibling libraries (libnss3, libmozglue...) through the
+    // executable's rpath.
     println!("cargo:rustc-link-arg=-Wl,-rpath,@executable_path");
     println!("cargo:rustc-link-lib=framework=AppKit");
     println!("cargo:rerun-if-changed=glue");

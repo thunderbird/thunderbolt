@@ -2,13 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-//! Stage 4: a Tauri app hosting GeckoView for macOS in-process.
+//! A Tauri app hosting GeckoView for macOS in-process.
 //!
-//! Gecko boots first (so `NSApp` is Gecko's `GeckoNSApplication`) and, where it
-//! would spin `[NSApp run]`, calls back into `run_tauri`. Tauri's event loop
-//! then spins the same main run loop, which also services Gecko. The panel's
-//! Gecko view is a native `NSView` kept over a DOM element, the same way
-//! Thunderbolt's in-app browser positions its child webview today.
+//! Tauri starts as usual. The first time the in-app browser opens, the glue
+//! loads XUL and starts Gecko inside Tauri's running event loop
+//! (`GeckoViewMacStart`). The panel's Gecko view is a native `NSView` kept
+//! over a DOM element, the same way Thunderbolt's in-app browser positions its
+//! child webview today.
 //!
 //! Built without the default `gecko` feature, the panel is instead a Tauri
 //! child webview (WKWebView), which is what Thunderbolt ships today: the
@@ -87,22 +87,14 @@ mod engine {
 
     use super::{builder, mark, mark_page_loaded, on_main, start_url, Frame, APP};
 
-    type RunLoopFn = extern "C" fn(*mut c_void);
     type EventFn = extern "C" fn(*mut c_void, *const c_char, *const c_char);
 
     extern "C" {
-        fn gv_main(
-            argc: c_int,
-            argv: *mut *mut c_char,
-            run_loop: RunLoopFn,
-            context: *mut c_void,
-            on_event: EventFn,
-        ) -> c_int;
+        fn gv_init(on_event: EventFn);
         fn gv_open(ns_window: *mut c_void, url: *const c_char) -> *mut c_void;
         fn gv_set_frame(session: *mut c_void, x: f64, y: f64, width: f64, height: f64);
         fn gv_load(session: *mut c_void, url: *const c_char);
-        fn gv_replay_did_finish_launching();
-        fn gv_request_quit();
+        fn gv_quit_if_running() -> c_int;
     }
 
     /// The open Gecko session, as an address: Objective-C objects are
@@ -122,6 +114,7 @@ mod engine {
             let window = app.get_webview_window("main").expect("main window");
             let ns_window = window.ns_window().expect("ns_window");
             let url = CString::new(start_url(url)).unwrap();
+            // Starts Gecko the first time; the view appears once it's ready.
             let handle = unsafe { gv_open(ns_window, url.as_ptr()) };
             unsafe { gv_set_frame(handle, frame.x, frame.y, frame.width, frame.height) };
             *session = Some(handle as usize);
@@ -153,49 +146,32 @@ mod engine {
     extern "C" fn on_gecko_event(_session: *mut c_void, kind: *const c_char, value: *const c_char) {
         let kind = unsafe { CStr::from_ptr(kind) }.to_string_lossy().into_owned();
         let value = unsafe { CStr::from_ptr(value) }.to_string_lossy().into_owned();
-        if kind == "pagestop" {
-            mark_page_loaded();
+        match kind.as_str() {
+            "ready" => mark("gecko_ready"),
+            "pagestop" => mark_page_loaded(),
+            _ => {}
         }
         if let Some(app) = APP.get() {
             let _ = app.emit("gecko", json!({ "type": kind, "value": value }));
         }
     }
 
-    /// Runs in place of Gecko's `[NSApp run]` (see `GeckoViewMacMain`).
-    extern "C" fn run_tauri(_context: *mut c_void) {
-        mark("gecko_ready");
-        unsafe { gv_replay_did_finish_launching() };
-        let app = builder()
-            .build(tauri::generate_context!())
-            .expect("error while building tauri application");
-        // `run` would `process::exit` when its loop ends, skipping Gecko's
-        // shutdown. `run_return` returns into nsAppShell::Run instead, and Gecko
-        // decides when the loop ends: an exit Tauri wants becomes a Gecko quit,
-        // which stops NSApp once Gecko has closed down.
-        app.run_return(|_, event| {
-            if let tauri::RunEvent::ExitRequested { api, .. } = event {
-                api.prevent_exit();
-                unsafe { gv_request_quit() };
-            }
-        });
-    }
-
     pub fn main() {
-        let args: Vec<CString> = std::env::args().map(|a| CString::new(a).unwrap()).collect();
-        let mut argv: Vec<*mut c_char> =
-            args.iter().map(|a| a.as_ptr() as *mut c_char).collect();
-        argv.push(std::ptr::null_mut());
-        let code = unsafe {
-            gv_main(
-                args.len() as c_int,
-                argv.as_mut_ptr(),
-                run_tauri,
-                std::ptr::null_mut(),
-                on_gecko_event,
-            )
-        };
-        eprintln!("[host] Gecko shut down cleanly; exit code {code}");
-        std::process::exit(code);
+        unsafe { gv_init(on_gecko_event) };
+        builder()
+            .build(tauri::generate_context!())
+            .expect("error while building tauri application")
+            .run(|_, event| match event {
+                // Once Gecko runs, it decides when the app ends: it shuts
+                // down, then stops NSApp, which ends this loop.
+                tauri::RunEvent::ExitRequested { api, .. } => {
+                    if unsafe { gv_quit_if_running() } != 0 {
+                        api.prevent_exit();
+                    }
+                }
+                tauri::RunEvent::Exit => eprintln!("[host] exiting"),
+                _ => {}
+            });
     }
 }
 

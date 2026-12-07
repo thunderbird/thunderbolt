@@ -892,7 +892,7 @@ describe('runAgent orchestration', () => {
       }
       const baseUrl = 'https://models.example.test/v1'
       const customProviderChoice = String(builtinProviders.length + 3)
-      const terminal = terminalIO(['2', customProviderChoice, 'Task profile', baseUrl, 'private-key', '2'])
+      const terminal = terminalIO(['2', customProviderChoice, 'Task profile', baseUrl, 'private-key', '2', ''])
       const prompts: string[] = []
       let constructions = 0
       const runner = makeRunner({

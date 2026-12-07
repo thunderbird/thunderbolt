@@ -9,6 +9,7 @@ import { builtinModels as piBuiltinModels } from '@earendil-works/pi-ai/provider
 import { defaultModels } from '../agent/defaults.ts'
 import { isBuiltinProvider } from '../agent/types.ts'
 import type { BuiltinProvider } from '../agent/types.ts'
+import { parseContextWindow } from '../provider-runtime/context-window.ts'
 import type { ByokProfile, ProviderManagerIO, ProviderSnapshot } from '../provider-runtime/types.ts'
 import { listModels } from './model-listing.ts'
 import type { ModelListingResult } from './model-listing.ts'
@@ -172,6 +173,27 @@ const fireworksModelApi = async (
   return null
 }
 
+/**
+ * Asks for an OpenAI-compatible model's context window, which the endpoint does
+ * not report. Blank keeps `current`, or the shared 128K default when unset.
+ *
+ * @returns the chosen window (`undefined` for the default), or `null` when cancelled
+ */
+const readContextWindow = async (
+  io: ProviderManagerIO,
+  current: number | undefined,
+): Promise<{ readonly contextWindow: number | undefined } | null> => {
+  const shown = current === undefined ? '128000' : String(current)
+  while (true) {
+    const answer = await io.readText(`Context window in tokens [${shown}]: `)
+    if (answer === null) return null
+    if (answer.trim() === '') return { contextWindow: current }
+    const contextWindow = parseContextWindow(answer)
+    if (contextWindow !== null) return { contextWindow }
+    io.write('Enter a positive number of tokens, such as 32768.\n')
+  }
+}
+
 /** Lists models with one credential correction after an explicit 401/403. */
 const listManagerModels = async (
   io: ProviderManagerIO,
@@ -227,6 +249,7 @@ const assembleProfile = (options: {
   readonly apiKey: string
   readonly listing: ModelListingResult
   readonly modelApi?: 'anthropic-messages' | 'openai-completions'
+  readonly contextWindow?: number
 }): CollectedByokProfile => {
   const base = {
     id: options.id,
@@ -236,7 +259,16 @@ const assembleProfile = (options: {
     credentialStatus: statusOf(options.listing),
   }
   if (options.resolved.provider === 'openai-compat') {
-    return { profile: { ...base, provider: 'openai-compat', baseUrl: options.resolved.baseUrl }, apiKey: options.apiKey }
+    const { contextWindow } = options
+    return {
+      profile: {
+        ...base,
+        provider: 'openai-compat',
+        baseUrl: options.resolved.baseUrl,
+        ...(contextWindow !== undefined && { contextWindow }),
+      },
+      apiKey: options.apiKey,
+    }
   }
   if (options.resolved.provider === 'fireworks') {
     return { profile: { ...base, provider: 'fireworks', modelApi: options.modelApi }, apiKey: options.apiKey }
@@ -282,6 +314,8 @@ export const collectByokProfile = async (
   if (model === null) return null
   const modelApi = resolved.provider === 'fireworks' ? await fireworksModelApi(io, model) : undefined
   if (modelApi === null) return null
+  const window = resolved.provider === 'openai-compat' ? await readContextWindow(io, undefined) : undefined
+  if (window === null) return null
 
   return assembleProfile({
     id: `byok-${randomUUID()}`,
@@ -291,6 +325,7 @@ export const collectByokProfile = async (
     apiKey: listed.apiKey,
     listing: listed.listing,
     modelApi,
+    contextWindow: window?.contextWindow,
   })
 }
 
@@ -338,6 +373,11 @@ export const collectByokRepair = async (
       ? (selected.modelApi ?? (await fireworksModelApi(io, selected.defaultModel)))
       : undefined
   if (modelApi === null) return null
+  const window =
+    resolved.provider === 'openai-compat'
+      ? await readContextWindow(io, selected.contextWindow)
+      : undefined
+  if (window === null) return null
 
   return assembleProfile({
     id: selected.id,
@@ -347,5 +387,6 @@ export const collectByokRepair = async (
     apiKey: listed.apiKey,
     listing: listed.listing,
     modelApi,
+    contextWindow: window?.contextWindow,
   })
 }

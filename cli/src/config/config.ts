@@ -13,6 +13,7 @@ import { hasExactKeys, isNonblankString, isRecord, parseJson, uuidPattern } from
 import { readFileOrNull, withSecureFileLock, writeSecureFile } from '../lib/secure-fs.ts'
 import { createStateError } from '../lib/state-error.ts'
 import { configPath } from '../paths.ts'
+import { isContextWindow } from '../provider-runtime/context-window.ts'
 import type { ByokProfile, CliConfig as CliConfigV3 } from '../provider-runtime/types.ts'
 
 export type { CliConfig } from '../provider-runtime/types.ts'
@@ -64,7 +65,13 @@ const parseByokProfile = (value: unknown): ByokProfile | null => {
   }
 
   if (value.provider !== 'openai-compat' || !isNonblankString(value.baseUrl)) return null
-  if (!hasExactKeys(value, [...baseProfileKeys, 'baseUrl'])) return null
+  const contextWindow = value.contextWindow
+  if (contextWindow === undefined) {
+    if (!hasExactKeys(value, [...baseProfileKeys, 'baseUrl'])) return null
+  } else {
+    if (!isContextWindow(contextWindow)) return null
+    if (!hasExactKeys(value, [...baseProfileKeys, 'baseUrl', 'contextWindow'])) return null
+  }
   return {
     id: value.id,
     label: value.label,
@@ -73,6 +80,7 @@ const parseByokProfile = (value: unknown): ByokProfile | null => {
     defaultModel: value.defaultModel,
     apiKey: value.apiKey,
     credentialStatus: value.credentialStatus,
+    ...(contextWindow !== undefined && { contextWindow }),
   }
 }
 

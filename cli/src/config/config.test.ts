@@ -123,6 +123,62 @@ describe('CLI config v3 persistence', () => {
     await expect(loadConfig(invalidPath)).rejects.toMatchObject({ code: 'config-invalid' })
   })
 
+  test('roundtrips a context window only on OpenAI-compatible profiles', async () => {
+    const path = await temporaryConfigPath()
+    const compatProfile = {
+      id: 'profile-local',
+      label: 'Local',
+      provider: 'openai-compat',
+      baseUrl: 'http://localhost:11434/v1',
+      defaultModel: 'llama3.3',
+      apiKey: null,
+      credentialStatus: 'not-authenticated',
+    } as const
+    const withWindows: CliConfig = {
+      ...createConfig(),
+      activeProviderId: 'profile-local',
+      providers: [{ ...compatProfile, contextWindow: 32_768 }],
+    }
+
+    await saveConfig(withWindows, path)
+    expect(await loadConfig(path)).toEqual(withWindows)
+
+    const invalidProfiles = [
+      { ...createConfig().providers[0], contextWindow: 32_768 },
+      { ...compatProfile, contextWindow: 0 },
+      { ...compatProfile, contextWindow: 1.5 },
+      { ...compatProfile, contextWindow: '32768' },
+      { ...compatProfile, contextWindow: null },
+    ]
+    for (const profile of invalidProfiles) {
+      const invalidPath = await temporaryConfigPath()
+      await writeRawConfig(invalidPath, JSON.stringify({ ...createConfig(), providers: [profile] }))
+      await expect(loadConfig(invalidPath)).rejects.toMatchObject({ code: 'config-invalid' })
+    }
+  })
+
+  test('loads an OpenAI-compatible profile saved before context windows existed', async () => {
+    const path = await temporaryConfigPath()
+    const legacyShape: CliConfig = {
+      ...createConfig(),
+      activeProviderId: 'profile-local',
+      providers: [
+        {
+          id: 'profile-local',
+          label: 'Local',
+          provider: 'openai-compat',
+          baseUrl: 'http://localhost:11434/v1',
+          defaultModel: 'llama3.3',
+          apiKey: null,
+          credentialStatus: 'not-authenticated',
+        },
+      ],
+    }
+
+    await writeRawConfig(path, JSON.stringify(legacyShape))
+    expect(await loadConfig(path)).toEqual(legacyShape)
+  })
+
   test('writes config owner-only with mode 0600', async () => {
     const path = await temporaryConfigPath()
 

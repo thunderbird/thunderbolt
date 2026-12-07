@@ -728,6 +728,18 @@ describe('ProviderRuntime state and selection', () => {
 })
 
 describe('ProviderRuntime one-producer managed dispatch', () => {
+  test('rejects --context-window for managed models, which carry their own window', async () => {
+    const harness = await createRuntimeHarness({
+      initialConfig: config({ activeProviderId: 'thunderbolt' }),
+      credential: sessionCredential,
+    })
+
+    await expect(
+      harness.runtime.prepare({ providerId: 'thunderbolt', model: directModel.model, contextWindow: 8_192 }),
+    ).rejects.toMatchObject({ code: 'config-invalid' })
+    expect(harness.calls).toMatchObject({ byok: 0, direct: 0, tinfoil: 0 })
+  })
+
   test('dispatches BYOK, managed direct, confidential, and future direct to exactly one producer each', async () => {
     const byokHarness = await createRuntimeHarness()
     await byokHarness.runtime.prepare({ providerId: 'work-openai' })

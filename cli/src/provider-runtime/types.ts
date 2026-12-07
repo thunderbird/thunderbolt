@@ -58,7 +58,15 @@ export type ByokProfile = {
 } & (
   | { readonly provider: Exclude<BuiltinProvider, 'fireworks'> }
   | { readonly provider: 'fireworks'; readonly modelApi?: FireworksModelApi }
-  | { readonly provider: 'openai-compat'; readonly baseUrl: string }
+  | {
+      readonly provider: 'openai-compat'
+      readonly baseUrl: string
+      /**
+       * Context window of `defaultModel` in tokens. The endpoint does not report
+       * it, and compaction otherwise assumes the shared 128K default.
+       */
+      readonly contextWindow?: number
+    }
 )
 
 export type CliConfig = {
@@ -95,6 +103,8 @@ export type InvocationSelection = {
   readonly model?: string
   readonly apiKey?: string
   readonly baseUrl?: string
+  /** Per-process context window for an OpenAI-compatible model, in tokens. */
+  readonly contextWindow?: number
 }
 export type ProviderSwitchCommand =
   | { readonly type: 'use'; readonly providerId: 'thunderbolt' | string; readonly model?: string }
@@ -132,6 +142,7 @@ export type ProviderSnapshot = {
     readonly defaultModel: string
     readonly models?: readonly ProviderManagerItem[]
     readonly modelApi?: FireworksModelApi
+    readonly contextWindow?: number
   }[]
 }
 

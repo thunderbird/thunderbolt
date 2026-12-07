@@ -182,6 +182,7 @@ export const createProviderRuntime = async (dependencies: ProviderRuntimeDepende
         status: ephemeralByokStatuses.get(profile.id) ?? toProviderStatus(profile.credentialStatus),
         defaultModel: profile.defaultModel,
         modelApi: profile.provider === 'fireworks' ? profile.modelApi : undefined,
+        contextWindow: profile.provider === 'openai-compat' ? profile.contextWindow : undefined,
         models:
           profile.provider === 'openai-compat'
             ? [{ id: profile.defaultModel, label: profile.defaultModel }]
@@ -618,6 +619,9 @@ export const createProviderRuntime = async (dependencies: ProviderRuntimeDepende
         'config-invalid',
         'Managed Thunderbolt credentials and endpoints cannot be overridden by BYOK flags.',
       )
+    }
+    if (selection.contextWindow !== undefined) {
+      throw providerRuntimeError('config-invalid', '--context-window applies only to OpenAI-compatible providers.')
     }
     const credential = await dependencies.resolveAccountCredential(dependencies.environment)
     assertAccountStateIsCurrent()

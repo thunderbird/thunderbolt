@@ -175,6 +175,10 @@ msgstr ""
 msgid "{appName} (hosted, private)"
 msgstr "{appName} (hébergé, privé)"
 
+#: src/components/memory-default-notice/memory-default-notice.tsx
+msgid "{appName} can remember lasting preferences and facts you share. You can turn this off anytime in Settings → Memory."
+msgstr ""
+
 #: src/components/settings/agents/agent-detail.tsx
 msgid "{appName} is the agent built into the app — always here, no setup needed. It draws on everything you have enabled in your library (skills, connections, and MCP servers) to help with whatever you are working on."
 msgstr "{appName} est l'agent intégré à l'application — toujours présent, aucune configuration nécessaire. Il s'appuie sur tout ce que vous avez activé dans votre bibliothèque (compétences, connexions et serveurs MCP) pour vous aider dans votre travail."
@@ -4419,6 +4423,7 @@ msgstr "Bonsoir"
 msgid "Good morning"
 msgstr "Bonjour"
 
+#: src/components/memory-default-notice/memory-default-notice.tsx
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Got it"
 msgstr ""
@@ -5580,6 +5585,10 @@ msgstr ""
 
 #: src/settings/memory-connections/memory-connections.tsx
 msgid "Memory provider"
+msgstr ""
+
+#: src/components/memory-default-notice/memory-default-notice.tsx
+msgid "Memory settings"
 msgstr ""
 
 #: src/settings/memory/memory-document-panel.tsx
@@ -7731,6 +7740,10 @@ msgstr "{name} a été enregistré dans l'application Fichiers."
 #: src/components/onboarding/onboarding-memory-step.tsx
 #: src/settings/memory/index.tsx
 msgid "Saved memories"
+msgstr ""
+
+#: src/components/memory-default-notice/memory-default-notice.tsx
+msgid "Saved memories is now on"
 msgstr ""
 
 #: admin/screens/identity-providers/sso-settings-section.tsx

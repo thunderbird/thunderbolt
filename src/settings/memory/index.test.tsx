@@ -361,7 +361,11 @@ describe('Memory settings document', () => {
     await flush()
     fireEvent.click(screen.getByRole('switch', { name: 'Saved memories' }))
     await flush()
-    expect((await getSettings(getDb(), { memory_enabled: false })).memoryEnabled).toBe(true)
+    // The switch also answers the one-time "now on by default" notice.
+    expect(await getSettings(getDb(), { memory_enabled: false, memory_default_notice_seen: false })).toEqual({
+      memoryEnabled: true,
+      memoryDefaultNoticeSeen: true,
+    })
     expect(screen.getByRole('switch', { name: 'Reference earlier chats' })).not.toBeChecked()
     fireEvent.click(screen.getByRole('switch', { name: 'Saved memories' }))
     await flush()

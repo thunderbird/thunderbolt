@@ -168,6 +168,10 @@ msgstr "{agentName} receives this chat and manages its own model connection. Thi
 msgid "{appName} (hosted, private)"
 msgstr "{appName} (hosted, private)"
 
+#: src/components/memory-default-notice/memory-default-notice.tsx
+msgid "{appName} can remember lasting preferences and facts you share. You can turn this off anytime in Settings → Memory."
+msgstr "{appName} can remember lasting preferences and facts you share. You can turn this off anytime in Settings → Memory."
+
 #: src/components/settings/agents/agent-detail.tsx
 msgid "{appName} is the agent built into the app — always here, no setup needed. It draws on everything you have enabled in your library (skills, connections, and MCP servers) to help with whatever you are working on."
 msgstr "{appName} is the agent built into the app — always here, no setup needed. It draws on everything you have enabled in your library (skills, connections, and MCP servers) to help with whatever you are working on."
@@ -4404,6 +4408,7 @@ msgstr "Good evening"
 msgid "Good morning"
 msgstr "Good morning"
 
+#: src/components/memory-default-notice/memory-default-notice.tsx
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Got it"
 msgstr "Got it"
@@ -5566,6 +5571,10 @@ msgstr "Memory is too long. Shorten it before saving."
 #: src/settings/memory-connections/memory-connections.tsx
 msgid "Memory provider"
 msgstr "Memory provider"
+
+#: src/components/memory-default-notice/memory-default-notice.tsx
+msgid "Memory settings"
+msgstr "Memory settings"
 
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Memory text"
@@ -7725,6 +7734,10 @@ msgstr "Saved {name} to the Files app."
 #: src/settings/memory/index.tsx
 msgid "Saved memories"
 msgstr "Saved memories"
+
+#: src/components/memory-default-notice/memory-default-notice.tsx
+msgid "Saved memories is now on"
+msgstr "Saved memories is now on"
 
 #: admin/screens/identity-providers/sso-settings-section.tsx
 #~ msgid "Saved."

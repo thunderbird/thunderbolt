@@ -1329,7 +1329,7 @@ describe('prepareAiRequestConfig — web search availability', () => {
     await teardownTestDatabase()
   })
 
-  it('keeps recall off by default and searches project chats until recall is enabled', async () => {
+  it('turns Saved memories on by default, keeps earlier chats off, and searches project chats until it is enabled', async () => {
     await getDb().insert(projectsTable).values({ id: 'recall-project', name: 'Planning' })
     await getDb()
       .insert(chatThreadsTable)
@@ -1342,8 +1342,9 @@ describe('prepareAiRequestConfig — web search availability', () => {
     expect(config.toolset.search_sessions).toBeUndefined()
     expect(config.toolset.read_session).toBeUndefined()
     expect(config.toolset.search_project_chats).toBeDefined()
-    expect(config.toolset.save_memory).toBeUndefined()
-    expect(config.volatileSystemPrompt).not.toContain('Prefers concise answers.')
+    // `setupTestDatabase` reconciles the shipped defaults, which seed Saved memories on.
+    expect(config.toolset.save_memory).toBeDefined()
+    expect(config.volatileSystemPrompt).toContain('Prefers concise answers.')
     expect(config.stableSystemPrompt).toContain('search_project_chats')
 
     await updateSettings(getDb(), { session_history_enabled: true })

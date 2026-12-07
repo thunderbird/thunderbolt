@@ -139,9 +139,31 @@ Manual compaction uses the synced `selected_model` setting, falling back to the 
 first available model, not the model of any open chat. It has no separate model selector. Every chat shares this one document; the feature
 does not maintain per-chat saved-memory rows.
 
-Memory and session history have independent consent settings. Missing values mean disabled for existing
-accounts. New-user onboarding explains both and initializes enabled choices unless changed there. Installing
-a new device or seeing an empty local database is not evidence that an existing account is a new user.
+Memory and session history have independent settings. `memory_enabled` ships `'true'` (settings defaults
+version 11), so reconcile turns Saved memories on for any account with no stored value. A stored value is
+kept, including an explicit `false` from onboarding or Settings. `session_history_enabled` ships `null`, and a
+missing value means off. New-user onboarding explains both and initializes enabled choices unless changed there.
+Installing a new device or seeing an empty local database is not evidence that an existing account is a new user.
+
+A device seeds its own empty database, so a stored `false` reaches it only through sync. With sync off, a new
+device or a new account slot turns Saved memories on even when the user turned it off elsewhere. With sync on, a
+fresh device has it on until its first sync brings the stored value down. One order can lose an explicit `false`:
+a 0.1.177 account that turned Saved memories off with sync off stored it as a new row, and if another device
+seeds `'true'` and uploads it first, the `false` arrives as a create-only write and is dropped (see
+[Create-only writes](./powersync-account-devices.md#create-only-writes-ifabsent)).
+
+Existing accounts get a one-time notice that Saved memories is now on
+(`src/components/memory-default-notice/`). It shows only when onboarding was already complete when settings loaded,
+`memory_enabled` is on and `memory_default_notice_seen` is unset. A sign-in that marks onboarding complete
+mid-session waits for the next launch, since the device may still be setting up sync. The onboarding memory step and
+the Saved memories switch in Settings → Memory write `memory_default_notice_seen`, so new users, and anyone who
+changes the switch themselves, never see it. A stored `session_history_enabled` hides it too. Nothing seeds that
+setting, so a stored value means the user already saw the memory controls: the 0.1.177 onboarding step wrote it, and
+so does the Reference earlier chats switch. A 0.1.177 user who changed only that switch therefore gets Saved memories
+on without the notice. Builds with `VITE_SKIP_ONBOARDING` and minimal mode never show it. Minimal mode also hides
+Settings, so its users have Saved memories on with no way to turn it off. Closing the notice either way writes the
+flag, which syncs when sync is on. With sync on, a device waits for its first sync before it decides. With sync off,
+another device of the same account can show it once more.
 
 Known external memory MCP connections use the same live chat-existence and consent gate, across every tool
 capability from those providers. Like any other MCP tool, their output has no size cap in the app. Provider

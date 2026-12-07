@@ -73,7 +73,7 @@ for (const width of [1280, 390]) {
         },
       })
       await page.goto('/settings/memory')
-      await page.getByRole('switch', { name: 'Saved memories', exact: true }).click()
+      await expect(page.getByRole('switch', { name: 'Saved memories', exact: true })).toBeChecked()
       await page.getByRole('button', { name: 'Edit', exact: true }).click()
       const before = '# Preferences\n\n' + '- Prefer concise answers with useful examples.\n'.repeat(50)
       await page.getByRole('textbox', { name: 'Memory text', exact: true }).fill(before)
@@ -135,7 +135,7 @@ test('cold and warm memory asides animate continuously through opening, closing,
   try {
     await loginViaEmailCode(page)
     await page.goto('/settings/memory')
-    await page.getByRole('switch', { name: 'Saved memories', exact: true }).click()
+    await expect(page.getByRole('switch', { name: 'Saved memories', exact: true })).toBeChecked()
     const view = page.getByRole('button', { name: 'View full memory', exact: true })
     const surface = page.locator('aside[data-slot="slide-in-panel"]')
     const fullMemory = page.getByRole('document', { name: 'Memory text', exact: true })
@@ -271,8 +271,11 @@ test('built-in preview opens a full memory aside for Markdown, editing, copy, ca
     await expect(descriptionText).toBeVisible()
     expect(await descriptionText.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
   }
-  await expect(memoryToggle).not.toBeChecked()
+  // Saved memories ships on and Reference earlier chats ships off.
+  await expect(memoryToggle).toBeChecked()
   await expect(historyToggle).not.toBeChecked()
+  await memoryToggle.click()
+  await expect(memoryToggle).not.toBeChecked()
   await expect(edit).toBeDisabled()
   await expect(view).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Add connection', exact: true })).toBeDisabled()
@@ -449,7 +452,7 @@ test('one memory provider stays selected across reloads while its built-in previ
   const memoryDocument = page.getByRole('document', { name: 'Memory text', exact: true })
   const aside = page.locator('aside[data-slot="slide-in-panel"][aria-hidden="false"]')
   await expect(builtIn).toBeChecked()
-  await page.getByRole('switch', { name: 'Saved memories', exact: true }).click()
+  await expect(page.getByRole('switch', { name: 'Saved memories', exact: true })).toBeChecked()
   await group.getByRole('button', { name: 'Edit', exact: true }).click()
   const content = 'Keep this local document when switching providers.\nSecond line.'
   await text.fill(content)
@@ -552,7 +555,7 @@ test('the web app without a server keeps memory providers off and explains why',
   const note =
     'To use a memory provider in the browser, sign in to a Thunderbolt account or use the desktop or mobile app.'
   await page.goto('/settings/memory')
-  await page.getByRole('switch', { name: 'Saved memories', exact: true }).click()
+  await expect(page.getByRole('switch', { name: 'Saved memories', exact: true })).toBeChecked()
   await expect(page.getByText(note, { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Add connection', exact: true })).toBeDisabled()
   await expect(page.getByRole('radio', { name: 'Built-in', exact: true })).toBeEnabled()
@@ -572,8 +575,7 @@ test('the Memory page opens a filtered connector picker and validates bank setup
   await loginViaEmailCode(page)
   await page.goto('/settings/memory')
   const add = page.getByRole('button', { name: 'Add connection', exact: true })
-  await expect(add).toBeDisabled()
-  await page.getByRole('switch', { name: 'Saved memories', exact: true }).click()
+  await expect(page.getByRole('switch', { name: 'Saved memories', exact: true })).toBeChecked()
   await expect(add).toBeEnabled()
   await expect(add).toHaveText('')
   await expect(add).toHaveAttribute('title', 'Add connection')

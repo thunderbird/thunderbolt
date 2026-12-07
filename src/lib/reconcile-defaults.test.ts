@@ -2176,3 +2176,57 @@ describe('analytics opt-in (`data_collection` ships on)', () => {
     },
   )
 })
+
+describe('Saved memories ships on (`memory_enabled`, version 11)', () => {
+  const shipped = defaultSettings.find((setting) => setting.key === 'memory_enabled')
+  if (!shipped) {
+    throw new Error('fixture drift: `memory_enabled` no longer in defaultSettings')
+  }
+
+  const storedRow = (key: string) => getDb().select().from(settingsTable).where(eq(settingsTable.key, key)).get()
+
+  /** Put the account's settings marker one version behind the bundle, as the next default bump does. */
+  const rewindSettingsMarker = () =>
+    getDb()
+      .update(settingsTable)
+      .set({ value: String(defaultSettingsVersion - 1) })
+      .where(eq(settingsTable.key, 'defaults_version.settings'))
+
+  /** An account from the version 10 bundle, which shipped no memory value and so stored nothing unless the user did. */
+  const stageAccountFromPreviousBundle = async (memoryEnabled?: 'true' | 'false') => {
+    await reconcileDefaults(getDb())
+    await getDb().delete(settingsTable).where(eq(settingsTable.key, 'memory_enabled'))
+    if (memoryEnabled) {
+      // Onboarding and Settings write through `updateSettings`, which leaves `defaultHash` unset.
+      await updateSettings(getDb(), { memory_enabled: memoryEnabled })
+    }
+    await rewindSettingsMarker()
+  }
+
+  test('turns it on for an account that never stored a value, and leaves earlier chats and the notice flag unseeded', async () => {
+    await stageAccountFromPreviousBundle()
+    await reconcileDefaults(getDb())
+    expect((await storedRow('memory_enabled'))?.value).toBe('true')
+    expect(await storedRow('session_history_enabled')).toBeUndefined()
+    expect(await storedRow('memory_default_notice_seen')).toBeUndefined()
+  })
+
+  test('keeps an explicit off through this bump and the next', async () => {
+    await stageAccountFromPreviousBundle('false')
+    await reconcileDefaults(getDb())
+    expect((await storedRow('memory_enabled'))?.value).toBe('false')
+    await rewindSettingsMarker()
+    await reconcileDefaults(getDb())
+    expect((await storedRow('memory_enabled'))?.value).toBe('false')
+  })
+
+  test('stamps an explicit on, so turning it off later survives the next bump', async () => {
+    await stageAccountFromPreviousBundle('true')
+    await reconcileDefaults(getDb())
+    expect(await storedRow('memory_enabled')).toMatchObject({ value: 'true', defaultHash: hashSetting(shipped) })
+    await updateSettings(getDb(), { memory_enabled: false })
+    await rewindSettingsMarker()
+    await reconcileDefaults(getDb())
+    expect((await storedRow('memory_enabled'))?.value).toBe('false')
+  })
+})

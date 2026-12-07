@@ -86,7 +86,15 @@ describe('OnboardingDialog', () => {
         await getClock().runAllAsync()
       })
 
-    it('offers both features on without enabling them until Continue', async () => {
+    const recallSettings = () =>
+      getSettings(getDb(), {
+        memory_enabled: false,
+        session_history_enabled: false,
+        memory_default_notice_seen: false,
+      })
+
+    it('offers both features on, enables earlier chats only on Continue, and marks the default notice seen', async () => {
+      await reconcileDefaults(getDb())
       await updateSettings(getDb(), { onboarding_current_step: '11' })
       render(<OnboardingDialog />, { wrapper: createRouterWrapper() })
       await flush()
@@ -100,16 +108,19 @@ describe('OnboardingDialog', () => {
       expect(
         screen.getByText('Let agents search and read relevant parts of your other chats when useful.'),
       ).toBeVisible()
-      expect(await getSettings(getDb(), { memory_enabled: false, session_history_enabled: false })).toEqual({
-        memoryEnabled: false,
+      // Saved memories is on by default; earlier chats waits for Continue.
+      expect(await recallSettings()).toEqual({
+        memoryEnabled: true,
         sessionHistoryEnabled: false,
+        memoryDefaultNoticeSeen: false,
       })
       expect(screen.queryByRole('button', { name: 'Skip' })).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
       await flush()
-      expect(await getSettings(getDb(), { memory_enabled: false, session_history_enabled: false })).toEqual({
+      expect(await recallSettings()).toEqual({
         memoryEnabled: true,
         sessionHistoryEnabled: true,
+        memoryDefaultNoticeSeen: true,
       })
       expect(screen.getByText("You're all set! 🎉")).toBeVisible()
     })
@@ -128,19 +139,21 @@ describe('OnboardingDialog', () => {
       })
     })
 
-    it('does not enable recall for an existing onboarded account', async () => {
+    it('turns on Saved memories, but not earlier chats, for an existing onboarded account', async () => {
       await updateSettings(getDb(), { user_has_completed_onboarding: true })
       await reconcileDefaults(getDb())
       render(<OnboardingDialog />, { wrapper: createRouterWrapper() })
       await flush()
       expect(screen.queryByRole('dialog')).toBeNull()
-      expect(await getSettings(getDb(), { memory_enabled: false, session_history_enabled: false })).toEqual({
-        memoryEnabled: false,
+      expect(await recallSettings()).toEqual({
+        memoryEnabled: true,
         sessionHistoryEnabled: false,
+        memoryDefaultNoticeSeen: false,
       })
     })
 
     it('cancels queued consent writes and navigation when the account identity changes', async () => {
+      await reconcileDefaults(getDb())
       await updateSettings(getDb(), { onboarding_current_step: '11' })
       render(<OnboardingDialog />, { wrapper: createRouterWrapper() })
       await flush()
@@ -161,9 +174,15 @@ describe('OnboardingDialog', () => {
           await getSettings(getDb(), {
             memory_enabled: false,
             session_history_enabled: false,
+            memory_default_notice_seen: false,
             onboarding_current_step: '1',
           }),
-        ).toEqual({ memoryEnabled: false, sessionHistoryEnabled: false, onboardingCurrentStep: '11' })
+        ).toEqual({
+          memoryEnabled: true,
+          sessionHistoryEnabled: false,
+          memoryDefaultNoticeSeen: false,
+          onboardingCurrentStep: '11',
+        })
         expect(write).toHaveBeenCalledTimes(1)
         expect(screen.queryByText('Could not save setup. Please try again.')).toBeNull()
       } finally {

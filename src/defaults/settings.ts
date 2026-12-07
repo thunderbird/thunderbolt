@@ -265,10 +265,13 @@ export const defaultSettings: ReadonlyArray<Setting> = [
   defaultSettingIntegrationsDoNotAskAgain,
   defaultSettingLanguage,
   defaultSettingExperimentalFeatureOtari,
-  // Consent belongs to the user. Missing values are off; onboarding alone offers on.
-  { key: 'memory_enabled', value: null, updatedAt: null, defaultHash: null, userId: null },
+  // Saved memories ships on (version 11). Reconcile seeds it only where no value is stored, so an explicit
+  // off from onboarding or Settings stays off. Reference earlier chats stays off until the user turns it on.
+  { key: 'memory_enabled', value: 'true', updatedAt: null, defaultHash: null, userId: null },
   { key: 'session_history_enabled', value: null, updatedAt: null, defaultHash: null, userId: null },
   { key: 'memory_provider', value: null, updatedAt: null, defaultHash: null, userId: null },
+  // Set once the user has seen or answered the "Saved memories is now on" notice.
+  { key: 'memory_default_notice_seen', value: null, updatedAt: null, defaultHash: null, userId: null },
 ] as const
 
 /**
@@ -282,7 +285,7 @@ export const defaultSettings: ReadonlyArray<Setting> = [
  * The paired snapshot test in `settings.test.ts` fails on any change to this
  * file's defaults without a matching version bump.
  */
-export const defaultSettingsVersion = 10
+export const defaultSettingsVersion = 11
 
 /**
  * Whether the bundle ships no value for a setting, leaving something else to

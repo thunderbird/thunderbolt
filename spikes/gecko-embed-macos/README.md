@@ -322,6 +322,38 @@ Gecko build. The engine work is the easy part.
    (`widget/windows`, `widget/gtk`). The JS layer and the host API carry over; the native glue
    and the host-view widget mode don't.
 
+### Getting Gecko updates without reshipping Thunderbolt
+
+Recommendation: ship Gecko as a **separately updated runtime**, the way Edge's WebView2 Evergreen
+runtime and Android System WebView work, and automate the pipeline that produces it.
+
+- **Load Gecko at runtime.** Thunderbolt ships without Gecko and loads a versioned runtime from
+  `~/Library/Application Support/Thunderbolt/GeckoRuntime/<version>/`, which has its own updater.
+  The spike links XUL at build time; loading it at runtime is a small change.
+- **Keep a stable host contract.** The host only uses the C entry points (`GeckoViewMacMain`,
+  `GeckoViewOpenWindow`, `GeckoViewMacRequestQuit`) and the GeckoView message protocol. Version
+  both, so a new runtime keeps working with an installed Thunderbolt, as Android GeckoView does
+  with its public API.
+- **Sign under Thunderbolt's team.** The hardened runtime only loads code signed by the app's own
+  team. Every runtime build, helper processes included, must be signed and notarized as
+  Thunderbolt's. Never fall back to `disable-library-validation`: it lets other code into the
+  process.
+- **Treat the updater as security-critical.** It must check signatures (as Tauri's updater does
+  with minisign) and roll back a runtime that fails to start.
+- **Automate the build.** Watch Firefox release tags, then rebase the patch set, build, run the
+  relevant tests, sign, notarize and publish. A person is needed only when a rebase or test fails.
+- **Upstreaming makes it hands-off.** If Mozilla published macOS GeckoView builds with each Firefox
+  release (as it does for Android), CI would only re-sign and publish them. Firefox.app's own
+  Gecko can't be reused: it's built for the browser, lacks these entry points, has unstable
+  internals and is signed by Mozilla.
+
+Limits: the Mac App Store forbids downloaded executable code, so a store build would bundle Gecko.
+On Android, Google Play forbids it too, so a Gecko update is an app update. Mozilla already
+publishes GeckoView builds, so that's an automated version bump and release.
+
+The fallback is to bundle Gecko and make Thunderbolt releases cheap (automated build plus Tauri's
+auto-updater). It's simpler, but every Firefox security release becomes a Thunderbolt release.
+
 ### Suggested next step
 
 If the update cadence is acceptable, the highest-value next piece is the host-view widget mode

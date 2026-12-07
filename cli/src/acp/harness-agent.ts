@@ -57,14 +57,12 @@ import { compactionResultText } from '../agent/compaction-text.ts'
 import { createHarnessRuntime } from '../agent/harness.ts'
 import type { CommandSyntaxServeConfig, HarnessConfig } from '../agent/types.ts'
 import { isExistingPathInWorkspace } from '../agent/workspace-jail.ts'
-import type { CompactionCheckpoint } from '../../../shared/agent-core/compaction.ts'
 import type { HarnessRuntime, PreparedPiBinding, ProviderRuntime } from '../provider-runtime/types.ts'
 import { parseSlashCommand } from '../provider-runtime/commands.ts'
 import { prepareProviderBinding } from '../provider-runtime/provider-stage.ts'
 import {
   createCompactionToAcpTranslator,
   createHarnessToAcpTranslator,
-  type CompactionToAcpTranslator,
   toAcpStopReason,
   toToolKind,
 } from './harness-to-acp.ts'
@@ -98,7 +96,6 @@ export type BuildServeHarness = (
  *  client, and a teardown that releases the harness's execution environment. */
 type Session = {
   readonly harness: ServeHarness
-  readonly compaction: CompactionToAcpTranslator
   unsubscribe: () => void
 }
 
@@ -307,11 +304,22 @@ export const createHarnessAgent = (
 
   // ACP lets an agent send `compaction_update` only to a client that advertised it.
   let clientShowsCompaction = false
+  // Failures the client already shows as a failed compaction_update, so /compact
+  // does not report them a second time as a failed prompt.
+  const shownCompactionFailures = new WeakSet<Error>()
 
-  /** Report how full the session's context is, so the client's meter tracks each turn and compaction. */
-  const sendUsage = async (sessionId: SessionId, harness: ServeHarness): Promise<void> => {
-    const usage = await harness.contextUsage()
-    await conn.sessionUpdate({ sessionId, update: { sessionUpdate: 'usage_update', ...usage } })
+  /**
+   * Report how full the session's context is, so the client's meter tracks each
+   * turn and compaction. Never rejects: a meter update must not decide a prompt's
+   * outcome, and a closed stream is ordinary teardown.
+   */
+  const reportUsage = async (sessionId: SessionId, harness: ServeHarness): Promise<void> => {
+    try {
+      const usage = await harness.contextUsage()
+      await conn.sessionUpdate({ sessionId, update: { sessionUpdate: 'usage_update', ...usage } })
+    } catch (error) {
+      if (!conn.signal.aborted) console.warn('Could not report ACP context usage:', toError(error).message)
+    }
   }
 
   const initializeResponse: InitializeResponse = {
@@ -377,16 +385,16 @@ export const createHarnessAgent = (
     const compactionTranslator = createCompactionToAcpTranslator((update) => {
       void conn.sessionUpdate({ sessionId, update }).catch(() => {})
     })
-    const candidate: Session = { harness, compaction: compactionTranslator, unsubscribe: () => {} }
+    const candidate: Session = { harness, unsubscribe: () => {} }
     try {
       const unsubscribes = [
         harness.subscribe((event) => translator.handle(event)),
-        harness.onCompactionStatus((event, trigger) => {
-          // A failed /compact is closed by compactReportingFailure, which holds the reason.
-          const reportedByCompact = event.status === 'failed' && trigger === 'manual'
-          if (clientShowsCompaction && !reportedByCompact) compactionTranslator.handle(event)
-          // Same teardown race as the translator above: a closed stream is not an error.
-          if (event.status === 'compacted') void sendUsage(sessionId, harness).catch(() => {})
+        harness.onCompactionStatus((event) => {
+          if (clientShowsCompaction) {
+            compactionTranslator.handle(event)
+            if (event.status === 'failed') shownCompactionFailures.add(event.error)
+          }
+          if (event.status === 'compacted') void reportUsage(sessionId, harness)
         }),
       ]
       candidate.unsubscribe = () => {
@@ -517,27 +525,31 @@ export const createHarnessAgent = (
   }
 
   /**
-   * Run `/compact`. A client that shows compaction displays a failed
-   * compaction_update, carrying the reason, as the error, so that failure
-   * resolves as `'reported'` rather than also failing the prompt. Errors thrown
-   * before a summary is requested (e.g. "Nothing to compact") still reject.
+   * Run `/compact`. A client that shows compaction already has the summary, or
+   * the failure with its reason, from the compaction_update, so the prompt just
+   * ends. Errors thrown before a summary is requested (e.g. "Nothing to compact")
+   * were never shown, so they still reject.
    */
-  const compactReportingFailure = async (
-    { harness, compaction }: Session,
+  const compactCommand = async (
+    sessionId: SessionId,
+    harness: ServeHarness,
     instructions: string | undefined,
-  ): Promise<CompactionCheckpoint | null | 'reported'> => {
-    let failed = false
-    const stopWatching = harness.onCompactionStatus((event) => {
-      if (event.status === 'failed') failed = true
-    })
+  ): Promise<PromptResponse> => {
     try {
-      return await harness.compact(instructions)
+      const checkpoint = await harness.compact(instructions)
+      if (!checkpoint) return { stopReason: 'cancelled' }
+      if (clientShowsCompaction) return { stopReason: 'end_turn' }
+      await conn.sessionUpdate({
+        sessionId,
+        update: {
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: compactionResultText(checkpoint) },
+        },
+      })
+      return { stopReason: 'end_turn' }
     } catch (error) {
-      if (!failed || !clientShowsCompaction) throw error
-      compaction.handle({ status: 'failed' }, toError(error).message)
-      return 'reported'
-    } finally {
-      stopWatching()
+      if (error instanceof Error && shownCompactionFailures.has(error)) return { stopReason: 'end_turn' }
+      throw error
     }
   }
 
@@ -545,27 +557,12 @@ export const createHarnessAgent = (
     if (pendingSessionChanges.has(params.sessionId)) {
       throw RequestError.invalidParams(undefined, `session '${params.sessionId}' is changing`)
     }
-    const session = requireSession(params.sessionId)
-    const { harness } = session
+    const { harness } = requireSession(params.sessionId)
     const text = promptText(params.prompt)
     const command = parseSlashCommand(text)
-    if (command?.command.mode === 'compact') {
-      const checkpoint = await compactReportingFailure(session, command.args)
-      if (checkpoint === 'reported') return { stopReason: 'end_turn' }
-      if (!checkpoint) return { stopReason: 'cancelled' }
-      // A client that shows compaction already has the summary from its compaction_update.
-      if (clientShowsCompaction) return { stopReason: 'end_turn' }
-      await conn.sessionUpdate({
-        sessionId: params.sessionId,
-        update: {
-          sessionUpdate: 'agent_message_chunk',
-          content: { type: 'text', text: compactionResultText(checkpoint) },
-        },
-      })
-      return { stopReason: 'end_turn' }
-    }
+    if (command?.command.mode === 'compact') return compactCommand(params.sessionId, harness, command.args)
     const result = await harness.prompt(text)
-    await sendUsage(params.sessionId, harness)
+    await reportUsage(params.sessionId, harness)
     // A failed turn resolves (it doesn't throw) with `stopReason: 'error'`, which
     // has no ACP equivalent — surface it loudly as a JSON-RPC error instead.
     if (result.stopReason === 'error') throw new Error(result.errorMessage ?? 'the model request failed')

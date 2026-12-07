@@ -9,6 +9,7 @@ import {
   estimateContextTokens,
   estimateTokens,
   prepareCompaction,
+  toError,
   type AgentHarness,
   type AgentTool,
   type AgentMessage,
@@ -29,12 +30,23 @@ export type CompactionCheckpoint = {
 
 export type CompactionStatus = 'idle' | 'compacting' | 'compacted'
 
+/** One step of a compaction that requested a summary: it starts, then completes, is cancelled or fails. */
+export type CompactionEvent =
+  | { readonly status: 'compacting' }
+  | { readonly status: 'compacted'; readonly checkpoint: CompactionCheckpoint }
+  | { readonly status: 'cancelled' }
+  | { readonly status: 'failed'; readonly error: Error }
+
+/** The status a progress indicator shows for an event: a cancelled or failed compaction is back to `idle`. */
+export const toCompactionStatus = (event: CompactionEvent): CompactionStatus =>
+  event.status === 'compacting' || event.status === 'compacted' ? event.status : 'idle'
+
 export type CompactionRequest = {
   signal?: AbortSignal
   instructions?: string
   overheadTokens?: number
-  /** Reported once a summary is requested; `compacted` carries the new checkpoint. */
-  onStatus?: (status: CompactionStatus, checkpoint?: CompactionCheckpoint) => void
+  /** Reported once a summary is requested, then once more with how it ended. */
+  onStatus?: (event: CompactionEvent) => void
   /** Apply the caller's context policy before any history enters a durable summary. */
   transformMessage?: (message: AgentMessage) => AgentMessage
 }
@@ -226,10 +238,10 @@ export const createHarnessCompaction = (
     state.controller = controller
     state.overheadTokens = request.overheadTokens ?? state.overheadTokens
     const signal = request.signal ? AbortSignal.any([controller.signal, request.signal]) : controller.signal
-    // Status is reported only once a summary is requested, so `idle` after
-    // `compacting` always means it was cancelled or failed, never "nothing to do".
+    // Status is reported only once a summary is requested, so an error thrown
+    // before then (e.g. "Nothing to compact") reports nothing.
     let started = false
-    let completed: CompactionCheckpoint | undefined
+    let completed: CompactionCheckpoint
     try {
       const model = harness.getModel()
       const settings = {
@@ -281,7 +293,7 @@ export const createHarnessCompaction = (
         : activeMessages
       const tail = hasSummaryInput ? selected.retainedTail : []
       started = true
-      request.onStatus?.('compacting')
+      request.onStatus?.({ status: 'compacting' })
       const result = await generateSummary(
         request.transformMessage ? summaryMessages.map(request.transformMessage) : summaryMessages,
         harness.models,
@@ -318,13 +330,17 @@ export const createHarnessCompaction = (
       state.tokensBefore = selected.tokensBefore
       state.revision++
       completed = (await checkpoint())!
-      return completed
+    } catch (error) {
+      if (started) {
+        request.onStatus?.(signal.aborted ? { status: 'cancelled' } : { status: 'failed', error: toError(error) })
+      }
+      throw error
     } finally {
       state.controller = null
-      if (started) {
-        request.onStatus?.(completed ? 'compacted' : 'idle', completed)
-      }
     }
+    // Outside the try, so a listener that throws here can't also report the compaction as failed.
+    request.onStatus?.({ status: 'compacted', checkpoint: completed })
+    return completed
   }
 
   return {
@@ -357,7 +373,7 @@ export const createHarnessCompaction = (
           throw error
         }
         // Automatic compaction is proactive. A summary outage must not block a
-        // prompt that still fits; the `idle` status tells listeners it failed.
+        // prompt that still fits; the `failed` event tells listeners, with the reason.
         return messages
       }
       const context = await session.buildContext()

@@ -76,6 +76,7 @@ import type { ReadMessageCache } from '@/widgets/ask/message-asks'
 import { extractLastUserText, loadSkillTokenInstructions } from '@/skills/resolve-skill-system-messages'
 import { getPlatform } from '@/lib/platform'
 import type { AppHarness, CompactionCheckpoint, PiModelDescriptor, SeedTurn } from '@shared/agent-core'
+import { toCompactionStatus } from '@shared/agent-core/compaction'
 import { buildClientIdentityBlock } from '@shared/agent-core/client-identity'
 import { appHarnessEnvironmentPrompt } from '@shared/agent-core/environment-prompt'
 import { inferenceModelHeader } from '@shared/inference-usage'
@@ -832,13 +833,17 @@ const fetchViaHarness = async (
           const prepared = await harness.compaction.prepareRequest(messages, {
             signal: init.signal ?? undefined,
             overheadTokens: estimateHarnessOverhead(agentCore, record),
-            onStatus: (status) => {
+            onStatus: (event) => {
               // Stop may close the UI stream before the checkpoint is published.
               // Rebuild from saved history next time, including after failed saves.
-              if (status === 'compacted') {
+              if (event.status === 'compacted') {
                 cached.signature = null
               }
-              context.onCompactionStatus?.(status)
+              // A summary outage lets a prompt that still fits carry on, so this log is its only trace.
+              if (event.status === 'failed') {
+                console.warn('Automatic context compaction failed', event.error)
+              }
+              context.onCompactionStatus?.(toCompactionStatus(event))
             },
             transformMessage,
           })
@@ -1056,7 +1061,7 @@ export const createBuiltInAdapter = (agent: Agent, options: BuiltInAdapterOption
     return record.harness.compaction.compact({
       instructions,
       signal: init.signal ?? undefined,
-      onStatus: context.onCompactionStatus,
+      onStatus: (event) => context.onCompactionStatus?.(toCompactionStatus(event)),
       overheadTokens: estimateHarnessOverhead(agentCore, record),
       transformMessage: (message) => supersedeHarnessAppContext(message, supersededCallIds),
     })

@@ -16,7 +16,13 @@ import { mkdir, mkdtemp, realpath, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AgentSideConnection, ClientSideConnection, PROTOCOL_VERSION, ndJsonStream } from '@agentclientprotocol/sdk'
-import type { Client, RequestPermissionRequest, SessionNotification, Stream } from '@agentclientprotocol/sdk'
+import type {
+  Client,
+  ClientCapabilities,
+  RequestPermissionRequest,
+  SessionNotification,
+  Stream,
+} from '@agentclientprotocol/sdk'
 import type {
   AgentHarnessEvent,
   Session as PiSession,
@@ -34,6 +40,7 @@ import type { CommandSyntaxServeConfig } from '../agent/types.ts'
 import type {
   CompactionEvent,
   CompactionStatusListener,
+  CompactionTrigger,
   PreparedPiBinding,
   ProviderRuntime,
 } from '../provider-runtime/types.ts'
@@ -936,30 +943,45 @@ describe('ACP compaction and context usage', () => {
     retainedTail: [],
   }
 
-  /** A harness whose `/compact` reports each step it is given, then resolves the way the last step ended. */
+  const failure = new Error('provider down')
+
+  /**
+   * A harness that reports each compaction step it is given: `/compact` reports
+   * them as manual and then settles the way the last step ended (throwing that
+   * step's error, as the runtime does), while a prompt reports them as automatic.
+   * With no steps, `/compact` fails before any summary is requested.
+   */
   const compactingBuilder =
     (steps: CompactionEvent[]): BuildServeHarness =>
     async () => {
       const listeners = new Set<CompactionStatusListener>()
+      const report = (trigger: CompactionTrigger) => {
+        for (const step of steps) for (const listener of listeners) listener(step, trigger)
+      }
       return fakeHarness({
         onCompactionStatus: (listener) => {
           listeners.add(listener)
           return () => listeners.delete(listener)
         },
         compact: async () => {
-          for (const step of steps) for (const listener of listeners) listener(step, 'manual')
+          report('manual')
           const last = steps.at(-1)
-          if (last?.status === 'failed') throw new Error('provider down')
-          return last?.status === 'compacted' ? last.checkpoint : null
+          if (!last) throw new Error('Nothing to compact')
+          if (last.status === 'failed') throw last.error
+          return last.status === 'compacted' ? last.checkpoint : null
+        },
+        prompt: async () => {
+          report('automatic')
+          return assistantMessage()
         },
         contextUsage: async () => ({ used: 9_000, size: 128_000 }),
       })
     }
 
-  const compactionCapable = { session: { compaction: {} } }
+  const compactionCapabilities: ClientCapabilities = { session: { compaction: {} } }
 
   /** Run `/compact` and return every update the client received, once the trailing usage report lands. */
-  const runCompact = async (steps: CompactionEvent[], clientCapabilities: object) => {
+  const runCompact = async (steps: CompactionEvent[], clientCapabilities: ClientCapabilities) => {
     const { client, updates } = connectPair(compactingBuilder(steps))
     await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities })
     const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
@@ -977,7 +999,7 @@ describe('ACP compaction and context usage', () => {
   test('a client that shows compaction gets one entry that starts and completes with the summary', async () => {
     const { response, updates } = await runCompact(
       [{ status: 'compacting' }, { status: 'compacted', checkpoint }],
-      compactionCapable,
+      compactionCapabilities,
     )
 
     const [started, completed] = compactionUpdates(updates)
@@ -998,24 +1020,52 @@ describe('ACP compaction and context usage', () => {
   })
 
   test.each([
-    ['cancelled', { stopReason: 'cancelled' }],
+    ['cancelled', { status: 'cancelled' }, { stopReason: 'cancelled' }],
     // The failed entry is the client's error display, so the prompt itself must not fail too.
-    ['failed', { stopReason: 'end_turn' }],
-  ] as const)('a %s compaction closes its entry with that status', async (status, expected) => {
-    const { response, updates } = await runCompact([{ status: 'compacting' }, { status }], compactionCapable)
+    ['failed', { status: 'failed', error: failure }, { stopReason: 'end_turn' }],
+  ] as const)('a %s compaction closes its entry with that status', async (status, ending, expected) => {
+    const { response, updates } = await runCompact([{ status: 'compacting' }, ending], compactionCapabilities)
 
     expect(response).toEqual(expected)
     expect(compactionUpdates(updates).map((update) => update.status)).toEqual(['in_progress', status])
   })
 
-  test('a failed compaction carries the reason in its entry', async () => {
-    const { updates } = await runCompact([{ status: 'compacting' }, { status: 'failed' }], compactionCapable)
+  test('a failed compaction carries the reason in its entry, once', async () => {
+    const { updates } = await runCompact(
+      [{ status: 'compacting' }, { status: 'failed', error: failure }],
+      compactionCapabilities,
+    )
 
-    expect(compactionUpdates(updates).at(-1)).toMatchObject({ status: 'failed', error: 'provider down' })
+    expect(compactionUpdates(updates).filter((update) => update.status === 'failed')).toEqual([
+      expect.objectContaining({ error: 'provider down' }),
+    ])
+  })
+
+  test('a client that shows compaction still gets an error thrown before any summary was requested', async () => {
+    const { response, updates } = await runCompact([], compactionCapabilities)
+
+    expect(response).toMatchObject({ data: { details: 'Nothing to compact' } })
+    expect(compactionUpdates(updates)).toEqual([])
+  })
+
+  test('an automatic compaction that fails during a prompt shows its reason and lets the turn finish', async () => {
+    const { client, updates } = connectPair(
+      compactingBuilder([{ status: 'compacting' }, { status: 'failed', error: failure }]),
+    )
+    await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: compactionCapabilities })
+    const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
+
+    const response = await client.prompt({ sessionId, prompt: [{ type: 'text', text: 'hello' }] })
+
+    expect(response).toEqual({ stopReason: 'end_turn' })
+    expect(compactionUpdates(updates.map(({ update }) => update))).toEqual([
+      { sessionUpdate: 'compaction_update', compactionId: expect.any(String), status: 'in_progress' },
+      { sessionUpdate: 'compaction_update', compactionId: expect.any(String), status: 'failed', error: 'provider down' },
+    ])
   })
 
   test('a client that does not show compaction still gets a failed /compact as an error', async () => {
-    const { response, updates } = await runCompact([{ status: 'compacting' }, { status: 'failed' }], {})
+    const { response, updates } = await runCompact([{ status: 'compacting' }, { status: 'failed', error: failure }], {})
 
     expect(response).toMatchObject({ data: { details: 'provider down' } })
     expect(compactionUpdates(updates)).toEqual([])
@@ -1040,6 +1090,25 @@ describe('ACP compaction and context usage', () => {
     await client.prompt({ sessionId, prompt: [{ type: 'text', text: 'hello' }] })
 
     expect(updates.at(-1)?.update).toEqual({ sessionUpdate: 'usage_update', used: 1_000, size: 128_000 })
+  })
+
+  test('a usage report that fails does not fail the turn', async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    const { client } = connectPair(async () =>
+      fakeHarness({
+        contextUsage: async () => {
+          throw new Error('context unavailable')
+        },
+      }),
+    )
+    await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+    const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
+
+    const response = await client.prompt({ sessionId, prompt: [{ type: 'text', text: 'hello' }] })
+
+    expect(response).toEqual({ stopReason: 'end_turn' })
+    expect(warn).toHaveBeenCalledWith('Could not report ACP context usage:', 'context unavailable')
+    warn.mockRestore()
   })
 })
 

@@ -246,6 +246,87 @@ The edit commands are the clear remaining gap. Gecko's `ChildView` doesn't imple
 responder actions (`copy:`, `paste:`, `selectAll:`, `undo:`) or validate them. Firefox gets those
 commands from its own XUL menu bar instead, so any host menu bar sees them as unavailable.
 
+### Release build: size, startup and memory
+
+A release Gecko (`mozconfig-gv-macos-release`: optimized, no debug checks, **no PGO or LTO**,
+unlike official Firefox) against the same host built as today's Thunderbolt: the browser panel
+as a Tauri child WKWebView (`ENGINE=webview`). Both are release builds of `host-tauri`,
+measured on an M5 Pro with `tools/measure.py`.
+
+```
+GECKO_OBJDIR=~/Websites/firefox/obj-gv-macos-release PROFILE=release host-tauri/build.sh
+ENGINE=webview PROFILE=release host-tauri/build.sh
+tools/measure.py --label gecko   "$GECKO_OBJDIR/dist/GeckoTauriHost.app/Contents/MacOS/gecko-tauri-host"
+tools/measure.py --label webview host-tauri/target/release/gecko-tauri-host
+```
+
+**Startup** to a small page served from 127.0.0.1, in ms after launch. These are medians of the
+five launches that follow the first.
+
+| Mark | WKWebView | Gecko |
+|---|---|---|
+| `main` | 15 | 43 |
+| Gecko ready (`nsAppShell::Run` hands off) | – | 333 |
+| Tauri ready (`setup`) | 219 | 420 |
+| Browser panel opened | 314 | 502 |
+| Page loaded | 397 | **579** (+182) |
+
+- Gecko boots in about 290 ms, and it boots *before* Tauri makes its window, so the whole window
+  appears about 200 ms later, not just the panel. Hiding that means starting Gecko only when the
+  panel first opens, inside an already running `NSApp`. Gecko has a path for that (the Cocoa
+  embedder case, `mRunningCocoaEmbedded`), but the spike doesn't use it yet.
+- **First launch after installing or updating Gecko** spends another 1.3–2.5 s before `main`.
+  macOS validates the new 250 MB XUL once. Re-signing only the host binary costs about 50 ms;
+  re-signing XUL brings the 1.4 s back. A separately updated runtime pays this once per update.
+  Whether notarization changes it isn't measured.
+
+**Memory** is the sum of `footprint` over every process the app owns, about 10 s after load. It
+counts both WKWebViews in the baseline, and the chat-side WKWebView in the Gecko build.
+
+| Page | WKWebView | Gecko | Difference |
+|---|---|---|---|
+| Local probe page | 119 MiB | 276 MiB | +157 MiB |
+| en.wikipedia.org/wiki/Firefox | 221 MiB | 603 MiB | +382 MiB |
+
+On Wikipedia, per process:
+
+| Process | WKWebView | Gecko |
+|---|---|---|
+| Web content | 125 MiB | 102 MiB |
+| Spare content process (Gecko prelaunches one) | – | 16 MiB |
+| GPU | 18 MiB | **308 MiB** |
+| App process (Tauri, plus Gecko's parent in the Gecko build) | 42 MiB | 118 MiB |
+
+- Gecko's content process is leaner than WebKit's on the same page.
+- The cost is Gecko's GPU process and Gecko's parent-side engine in the app's process. The GPU
+  number grows with page complexity, and is the first thing to investigate: WebRender's texture
+  and glyph caches, and how much of it is graphics memory attributed to the process.
+- The spare content process can be turned off (`dom.ipc.processPrelaunch.enabled`), at some cost
+  to the first navigation.
+
+**Size**, Apple Silicon only:
+
+| | Size |
+|---|---|
+| `mach package` output, as built | 351 MiB |
+| Stripped, test binaries removed (`http3server`, `zucchini-gtest`, `ZeroRttAcceptServer`) | **276 MiB** |
+| Same, xz-compressed (rough download size) | 68 MiB |
+| XUL stripped (Firefox 161's PGO/LTO arm64 XUL: 163 MiB) | 173 MiB |
+| `omni.ja`, GeckoView's JS and resources (Firefox's toolkit one is 48 MiB, plus 54 MiB in `browser/`) | 51 MiB |
+
+A universal build roughly doubles the binaries, so expect around 500 MiB, close to Firefox
+161's 527 MiB. Obvious further trims are the ML runtime (`libonnxruntime`, 10 MiB) and a
+duplicated crash reporter (7 MiB).
+
+**Verdict.** Nothing here rules the approach out, but none of it is free:
+- about 0.2 s more startup, before the window even shows
+- 150–400 MiB more memory, mostly the GPU process
+- about 280 MiB more disk on Apple Silicon (around 70 MiB to download), roughly double for a
+  universal build
+
+PGO and LTO should shrink the size and startup numbers somewhat. Memory is the one to dig into
+before committing.
+
 ## Answer
 
 **Yes.** Thunderbolt's macOS app can host Gecko in its own process. Gecko draws the in-app browser
@@ -358,7 +439,8 @@ auto-updater). It's simpler, but every Firefox security release becomes a Thunde
 
 If the update cadence is acceptable, the highest-value next piece is the host-view widget mode
 (Gecko item 1). It turns the spike's workarounds into a real API, and it's the part Mozilla
-would most need to agree with before anything is upstreamed.
+would most need to agree with before anything is upstreamed. Before that, find out where
+Gecko's GPU process memory goes (see the release build measurements): it is the largest cost.
 
 ## Log
 
@@ -368,3 +450,5 @@ would most need to agree with before anything is upstreamed.
   per-site processes and kernel sandboxing. Stage 4: Gecko renders inside a Tauri window, in
   process, with the sandbox intact. Then focus, painting, layout and quitting fixed and verified
   in the running app. Edit commands inside Gecko remain open. Stage 5 written up above.
+  Release build measured against a WKWebView baseline: +182 ms to first page, +157 to +382 MiB
+  (mostly Gecko's GPU process), 276 MiB on disk for Apple Silicon.

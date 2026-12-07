@@ -10,8 +10,8 @@
 
 typedef void (*gv_run_loop_fn)(void* context);
 
-// Gecko → host events: type is "location", "title", "security" or "crash";
-// value is the URL, title, "secure"/"insecure", or empty.
+// Gecko → host events: type is "location", "title", "security", "pagestop" or
+// "crash"; value is the URL, title, "secure"/"insecure", or empty.
 typedef void (*gv_event_fn)(void* session, const char* type, const char* value);
 
 // Boot Gecko, then call run_loop (which must spin NSApp, e.g. Tauri's run) in

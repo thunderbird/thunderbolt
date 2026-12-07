@@ -208,6 +208,8 @@ static void MakeNeverKey(NSWindow* window) {
     if ([message[@"isTopLevel"] boolValue]) {
       [self emit:"location" value:message[@"uri"]];
     }
+  } else if ([type isEqualToString:@"GeckoView:PageStop"]) {
+    [self emit:"pagestop" value:nil];
   } else if ([type isEqualToString:@"GeckoView:PageTitleChanged"]) {
     [self emit:"title" value:message[@"title"]];
   } else if ([type isEqualToString:@"GeckoView:SecurityChanged"]) {

@@ -7,7 +7,16 @@ use std::path::PathBuf;
 
 /// Compiles the Objective-C GeckoView glue and links it against XUL from a
 /// `mobile/macos` Gecko objdir (`GECKO_OBJDIR`, default ~/Websites/firefox/obj-gv-macos).
+/// Without the `gecko` feature (the WKWebView baseline), only Tauri's build.
 fn main() {
+    println!("cargo:rerun-if-env-changed=GECKO_OBJDIR");
+    if env::var_os("CARGO_FEATURE_GECKO").is_some() {
+        build_glue();
+    }
+    tauri_build::build();
+}
+
+fn build_glue() {
     let objdir = env::var("GECKO_OBJDIR").map(PathBuf::from).unwrap_or_else(|_| {
         PathBuf::from(env::var("HOME").unwrap()).join("Websites/firefox/obj-gv-macos")
     });
@@ -26,7 +35,4 @@ fn main() {
     println!("cargo:rustc-link-arg=-Wl,-rpath,@executable_path");
     println!("cargo:rustc-link-lib=framework=AppKit");
     println!("cargo:rerun-if-changed=glue");
-    println!("cargo:rerun-if-env-changed=GECKO_OBJDIR");
-
-    tauri_build::build();
 }

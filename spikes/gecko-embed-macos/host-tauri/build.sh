@@ -4,12 +4,23 @@
 #
 #   GECKO_OBJDIR=~/Websites/firefox/obj-gv-macos ./build.sh
 #   "$GECKO_OBJDIR/dist/GeckoTauriHost.app/Contents/MacOS/gecko-tauri-host"
+#
+# PROFILE=release builds optimized (pair it with a release GECKO_OBJDIR).
+# ENGINE=webview builds the WKWebView baseline instead: no Gecko, no bundle;
+# the binary is target/<profile>/gecko-tauri-host.
 set -euo pipefail
 
 export GECKO_OBJDIR="${GECKO_OBJDIR:-$HOME/Websites/firefox/obj-gv-macos}"
+PROFILE="${PROFILE:-debug}"
+ENGINE="${ENGINE:-gecko}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
-cargo build --manifest-path "$HERE/Cargo.toml"
+args=(--manifest-path "$HERE/Cargo.toml")
+[[ "$PROFILE" == release ]] && args+=(--release)
+[[ "$ENGINE" == webview ]] && args+=(--no-default-features)
+cargo build "${args[@]}"
 
-"$HERE/../tools/make-bundle.sh" "$GECKO_OBJDIR" "$HERE/target/debug/gecko-tauri-host" \
-  "$HERE/Info.plist" "$GECKO_OBJDIR/dist/GeckoTauriHost.app"
+if [[ "$ENGINE" == gecko ]]; then
+  "$HERE/../tools/make-bundle.sh" "$GECKO_OBJDIR" "$HERE/target/$PROFILE/gecko-tauri-host" \
+    "$HERE/Info.plist" "$GECKO_OBJDIR/dist/GeckoTauriHost.app"
+fi

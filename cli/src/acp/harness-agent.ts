@@ -57,6 +57,7 @@ import { compactionResultText } from '../agent/compaction-text.ts'
 import { createHarnessRuntime } from '../agent/harness.ts'
 import type { CommandSyntaxServeConfig, HarnessConfig } from '../agent/types.ts'
 import { isExistingPathInWorkspace } from '../agent/workspace-jail.ts'
+import type { CompactionCheckpoint } from '../../../shared/agent-core/compaction.ts'
 import type { HarnessRuntime, PreparedPiBinding, ProviderRuntime } from '../provider-runtime/types.ts'
 import { parseSlashCommand } from '../provider-runtime/commands.ts'
 import { prepareProviderBinding } from '../provider-runtime/provider-stage.ts'
@@ -511,6 +512,30 @@ export const createHarnessAgent = (
     })
   }
 
+  /**
+   * Run `/compact`. A client that shows compaction already displays a failed
+   * compaction_update as the error, so a failure it has seen resolves as
+   * `'reported'` rather than also failing the prompt. Errors thrown before a
+   * summary is requested (e.g. "Nothing to compact") still reject.
+   */
+  const compactReportingFailure = async (
+    harness: ServeHarness,
+    instructions: string | undefined,
+  ): Promise<CompactionCheckpoint | null | 'reported'> => {
+    let failureShown = false
+    const stopWatching = harness.onCompactionStatus((event) => {
+      if (event.status === 'failed') failureShown = clientShowsCompaction
+    })
+    try {
+      return await harness.compact(instructions)
+    } catch (error) {
+      if (failureShown) return 'reported'
+      throw error
+    } finally {
+      stopWatching()
+    }
+  }
+
   const prompt = async (params: PromptRequest): Promise<PromptResponse> => {
     if (pendingSessionChanges.has(params.sessionId)) {
       throw RequestError.invalidParams(undefined, `session '${params.sessionId}' is changing`)
@@ -519,7 +544,8 @@ export const createHarnessAgent = (
     const text = promptText(params.prompt)
     const command = parseSlashCommand(text)
     if (command?.command.mode === 'compact') {
-      const checkpoint = await harness.compact(command.args)
+      const checkpoint = await compactReportingFailure(harness, command.args)
+      if (checkpoint === 'reported') return { stopReason: 'end_turn' }
       if (!checkpoint) return { stopReason: 'cancelled' }
       // A client that shows compaction already has the summary from its compaction_update.
       if (clientShowsCompaction) return { stopReason: 'end_turn' }

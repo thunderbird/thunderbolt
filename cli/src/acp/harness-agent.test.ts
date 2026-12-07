@@ -940,16 +940,14 @@ describe('ACP compaction and context usage', () => {
   const compactingBuilder =
     (steps: CompactionEvent[]): BuildServeHarness =>
     async () => {
-      let listener: CompactionStatusListener = () => {}
+      const listeners = new Set<CompactionStatusListener>()
       return fakeHarness({
-        onCompactionStatus: (next) => {
-          listener = next
-          return () => {
-            listener = () => {}
-          }
+        onCompactionStatus: (listener) => {
+          listeners.add(listener)
+          return () => listeners.delete(listener)
         },
         compact: async () => {
-          for (const step of steps) listener(step, 'manual')
+          for (const step of steps) for (const listener of listeners) listener(step, 'manual')
           const last = steps.at(-1)
           if (last?.status === 'failed') throw new Error('provider down')
           return last?.status === 'compacted' ? last.checkpoint : null
@@ -996,12 +994,20 @@ describe('ACP compaction and context usage', () => {
 
   test.each([
     ['cancelled', { stopReason: 'cancelled' }],
-    ['failed', expect.objectContaining({ data: { details: 'provider down' } })],
+    // The failed entry is the client's error display, so the prompt itself must not fail too.
+    ['failed', { stopReason: 'end_turn' }],
   ] as const)('a %s compaction closes its entry with that status', async (status, expected) => {
     const { response, updates } = await runCompact([{ status: 'compacting' }, { status }], compactionCapable)
 
     expect(response).toEqual(expected)
     expect(compactionUpdates(updates).map((update) => update.status)).toEqual(['in_progress', status])
+  })
+
+  test('a client that does not show compaction still gets a failed /compact as an error', async () => {
+    const { response, updates } = await runCompact([{ status: 'compacting' }, { status: 'failed' }], {})
+
+    expect(response).toMatchObject({ data: { details: 'provider down' } })
+    expect(compactionUpdates(updates)).toEqual([])
   })
 
   test('a client that does not show compaction gets no compaction updates, only the result text', async () => {

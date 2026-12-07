@@ -191,6 +191,11 @@ export const createHarnessCompaction = (
     revision: 0,
   }
 
+  /**
+   * Estimate the next request's tokens. Once the provider has reported usage, that
+   * count already includes the system prompt and tool schemas, so `overheadTokens`
+   * is added only while every message is still a local estimate.
+   */
   const estimateContext = (messages: AgentMessage[], overheadTokens: number): number => {
     const estimate = estimateContextTokens(messages)
     return estimate.tokens + (estimate.lastUsageIndex === null ? overheadTokens : 0)

@@ -963,13 +963,14 @@ describe('ACP compaction and context usage', () => {
     const { client, updates } = connectPair(compactingBuilder(steps))
     await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities })
     const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
-    const response = await client.prompt({ sessionId, prompt: [{ type: 'text', text: '/compact' }] }).catch(
-      (error: unknown) => error,
-    )
+    const response = await client
+      .prompt({ sessionId, prompt: [{ type: 'text', text: '/compact' }] })
+      .catch((error: unknown) => error)
     await new Promise((resolve) => setTimeout(resolve, 10))
     return { response, updates: updates.map(({ update }) => update) }
   }
 
+  /** Keep only the `compaction_update`s, the client's compaction rows. */
   const compactionUpdates = (updates: SessionNotification['update'][]) =>
     updates.filter((update) => update.sessionUpdate === 'compaction_update')
 
@@ -981,7 +982,11 @@ describe('ACP compaction and context usage', () => {
 
     const [started, completed] = compactionUpdates(updates)
     expect(response).toEqual({ stopReason: 'end_turn' })
-    expect(started).toEqual({ sessionUpdate: 'compaction_update', compactionId: expect.any(String), status: 'in_progress' })
+    expect(started).toEqual({
+      sessionUpdate: 'compaction_update',
+      compactionId: expect.any(String),
+      status: 'in_progress',
+    })
     expect(completed).toEqual({
       sessionUpdate: 'compaction_update',
       compactionId: (started as { compactionId: string }).compactionId,
@@ -1001,6 +1006,12 @@ describe('ACP compaction and context usage', () => {
 
     expect(response).toEqual(expected)
     expect(compactionUpdates(updates).map((update) => update.status)).toEqual(['in_progress', status])
+  })
+
+  test('a failed compaction carries the reason in its entry', async () => {
+    const { updates } = await runCompact([{ status: 'compacting' }, { status: 'failed' }], compactionCapable)
+
+    expect(compactionUpdates(updates).at(-1)).toMatchObject({ status: 'failed', error: 'provider down' })
   })
 
   test('a client that does not show compaction still gets a failed /compact as an error', async () => {

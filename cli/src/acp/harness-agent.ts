@@ -64,6 +64,7 @@ import { prepareProviderBinding } from '../provider-runtime/provider-stage.ts'
 import {
   createCompactionToAcpTranslator,
   createHarnessToAcpTranslator,
+  type CompactionToAcpTranslator,
   toAcpStopReason,
   toToolKind,
 } from './harness-to-acp.ts'
@@ -97,6 +98,7 @@ export type BuildServeHarness = (
  *  client, and a teardown that releases the harness's execution environment. */
 type Session = {
   readonly harness: ServeHarness
+  readonly compaction: CompactionToAcpTranslator
   unsubscribe: () => void
 }
 
@@ -375,12 +377,14 @@ export const createHarnessAgent = (
     const compactionTranslator = createCompactionToAcpTranslator((update) => {
       void conn.sessionUpdate({ sessionId, update }).catch(() => {})
     })
-    const candidate: Session = { harness, unsubscribe: () => {} }
+    const candidate: Session = { harness, compaction: compactionTranslator, unsubscribe: () => {} }
     try {
       const unsubscribes = [
         harness.subscribe((event) => translator.handle(event)),
-        harness.onCompactionStatus((event) => {
-          if (clientShowsCompaction) compactionTranslator.handle(event)
+        harness.onCompactionStatus((event, trigger) => {
+          // A failed /compact is closed by compactReportingFailure, which holds the reason.
+          const reportedByCompact = event.status === 'failed' && trigger === 'manual'
+          if (clientShowsCompaction && !reportedByCompact) compactionTranslator.handle(event)
           // Same teardown race as the translator above: a closed stream is not an error.
           if (event.status === 'compacted') void sendUsage(sessionId, harness).catch(() => {})
         }),
@@ -513,24 +517,25 @@ export const createHarnessAgent = (
   }
 
   /**
-   * Run `/compact`. A client that shows compaction already displays a failed
-   * compaction_update as the error, so a failure it has seen resolves as
-   * `'reported'` rather than also failing the prompt. Errors thrown before a
-   * summary is requested (e.g. "Nothing to compact") still reject.
+   * Run `/compact`. A client that shows compaction displays a failed
+   * compaction_update, carrying the reason, as the error, so that failure
+   * resolves as `'reported'` rather than also failing the prompt. Errors thrown
+   * before a summary is requested (e.g. "Nothing to compact") still reject.
    */
   const compactReportingFailure = async (
-    harness: ServeHarness,
+    { harness, compaction }: Session,
     instructions: string | undefined,
   ): Promise<CompactionCheckpoint | null | 'reported'> => {
-    let failureShown = false
+    let failed = false
     const stopWatching = harness.onCompactionStatus((event) => {
-      if (event.status === 'failed') failureShown = clientShowsCompaction
+      if (event.status === 'failed') failed = true
     })
     try {
       return await harness.compact(instructions)
     } catch (error) {
-      if (failureShown) return 'reported'
-      throw error
+      if (!failed || !clientShowsCompaction) throw error
+      compaction.handle({ status: 'failed' }, toError(error).message)
+      return 'reported'
     } finally {
       stopWatching()
     }
@@ -540,11 +545,12 @@ export const createHarnessAgent = (
     if (pendingSessionChanges.has(params.sessionId)) {
       throw RequestError.invalidParams(undefined, `session '${params.sessionId}' is changing`)
     }
-    const { harness } = requireSession(params.sessionId)
+    const session = requireSession(params.sessionId)
+    const { harness } = session
     const text = promptText(params.prompt)
     const command = parseSlashCommand(text)
     if (command?.command.mode === 'compact') {
-      const checkpoint = await compactReportingFailure(harness, command.args)
+      const checkpoint = await compactReportingFailure(session, command.args)
       if (checkpoint === 'reported') return { stopReason: 'end_turn' }
       if (!checkpoint) return { stopReason: 'cancelled' }
       // A client that shows compaction already has the summary from its compaction_update.

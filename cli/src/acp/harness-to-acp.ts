@@ -126,23 +126,28 @@ export const createHarnessToAcpTranslator = (emit: AcpUpdateSink): { handle: (ev
   return { handle }
 }
 
-/** The ACP status, and on completion the summary, for one compaction step. */
-const toCompactionPatch = (event: CompactionEvent): Omit<CompactionUpdate, 'compactionId'> => {
+/** The ACP status, and on completion the summary or on failure the reason, for one compaction step. */
+const toCompactionPatch = (event: CompactionEvent, error?: string): Omit<CompactionUpdate, 'compactionId'> => {
   switch (event.status) {
     case 'compacting':
       return { status: 'in_progress' }
     case 'compacted':
       return { status: 'completed', summary: [{ type: 'text', text: event.checkpoint.summary }] }
     case 'cancelled':
-    case 'failed':
       return { status: event.status }
+    case 'failed':
+      return error === undefined ? { status: event.status } : { status: event.status, error }
   }
 }
+
+export type CompactionToAcpTranslator = { handle: (event: CompactionEvent, error?: string) => void }
 
 /**
  * Builds a translator from harness compaction events to ACP `compaction_update`s.
  * Each compaction that starts gets a fresh `compactionId`, and the step that ends
  * it patches the same entry, so the client shows one row per compaction.
+ *
+ * A failed step may carry the reason, shown to the user as the row's `error`.
  *
  * @param emit - sink invoked once per compaction step
  * @param mintId - id source; injected by tests, defaults to `crypto.randomUUID`
@@ -150,12 +155,12 @@ const toCompactionPatch = (event: CompactionEvent): Omit<CompactionUpdate, 'comp
 export const createCompactionToAcpTranslator = (
   emit: AcpUpdateSink,
   mintId: () => string = () => crypto.randomUUID(),
-): { handle: (event: CompactionEvent) => void } => {
+): CompactionToAcpTranslator => {
   let compactionId = ''
   return {
-    handle: (event) => {
+    handle: (event, error) => {
       if (event.status === 'compacting') compactionId = mintId()
-      emit({ sessionUpdate: 'compaction_update', compactionId, ...toCompactionPatch(event) })
+      emit({ sessionUpdate: 'compaction_update', compactionId, ...toCompactionPatch(event, error) })
     },
   }
 }

@@ -11,6 +11,8 @@ import { isTauri } from '@/lib/platform'
 import { captureTinfoilMobileReturn } from '@/lib/tinfoil-mobile-auth'
 import { captureOtariMobileReturn } from '@/lib/otari-browser-auth'
 import { useCreateNewChat } from '@/hooks/use-create-new-chat'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link'
 import { useEffect } from 'react'
 import { useNavigate } from 'react-router'
@@ -130,20 +132,44 @@ const newChatWidgetUrl = 'thunderbolt://widget/new-chat'
  */
 export const isNewChatWidgetLink = (urlString: string): boolean => urlString === newChatWidgetUrl
 
+const parseUrl = (urlString: string): URL | null => {
+  try {
+    return new URL(urlString)
+  } catch {
+    return null
+  }
+}
+
+/** Lowercase hex SHA-256 of `value`, synchronous so the replay check stays synchronous. */
+const sha256Hex = (value: string): string => bytesToHex(sha256(utf8ToBytes(value)))
+
 /**
  * A deep link reduced to what can be kept without exposing credentials: its
- * scheme, host and path plus the OAuth `state`, which `oauth-state.ts` already
- * keeps in localStorage. Codes, OTPs, email addresses and tokens are dropped.
+ * scheme, host and path, the OAuth `state` (which `oauth-state.ts` already keeps
+ * in localStorage), and for a magic-link verify URL a SHA-256 of its query.
+ * That hash tells apart verify links that differ only in their code (the
+ * backend reuses a challenge for a resent code), and it cannot be reversed or
+ * guessed because the query includes the random `challengeToken`. Without that
+ * token the email and 6-digit OTP alone could be brute-forced from a hash, so
+ * no other link's query is hashed. Codes, OTPs, email addresses and tokens are
+ * never stored as they arrived.
  */
 const deepLinkFingerprint = (urlString: string): string => {
-  try {
-    const url = new URL(urlString)
-    const state = url.searchParams.get('state')
-    return `${url.protocol}//${url.host}${url.pathname}${state ? `?state=${state}` : ''}`
-  } catch {
+  const url = parseUrl(urlString)
+  if (!url) {
     // Never fall back to the raw string, which could hold a credential.
     return 'unparseable'
   }
+  const kept = new URLSearchParams()
+  const state = url.searchParams.get('state')
+  if (state) {
+    kept.set('state', state)
+  }
+  if (url.searchParams.get('challengeToken')) {
+    kept.set('query', sha256Hex(url.search))
+  }
+  const query = kept.toString()
+  return `${url.protocol}//${url.host}${url.pathname}${query ? `?${query}` : ''}`
 }
 
 /**

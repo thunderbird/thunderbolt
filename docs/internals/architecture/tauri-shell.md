@@ -147,9 +147,12 @@ The plugin's `getCurrent()` keeps returning the last link it received and never 
 listener records a fingerprint of the last batch it handled in `sessionStorage` and skips a startup
 batch that matches. Otherwise a page reload (reset database, change server, sign-in) would replay
 it, while a different link that arrived during the reload is still handled. The fingerprint keeps
-only each link's scheme, host, path and OAuth `state` (already in `localStorage`), never the codes,
-OTPs, email addresses or tokens a link can carry. A repeat of an identical link, such as a second
-widget tap, during a reload cannot be told apart and is skipped.
+each link's scheme, host, path and OAuth `state` (already in `localStorage`). A magic-link verify
+URL also gets a SHA-256 of its query, which tells apart links that differ only in their code (the
+backend reuses the challenge for a resent code); the random `challengeToken` in that query keeps the
+hash from being reversed or guessed, so no other link's query is hashed. Codes, OTPs, email
+addresses and tokens are never stored as they arrived. A repeat of an identical link, such as a
+second widget tap, during a reload cannot be told apart and is skipped.
 
 Widget strings live in Android resources, not the Lingui catalogs: `res/values/strings.xml` plus a
 `values-<locale>` folder for each shipped locale (`de`, `es`, `fr`, `ja`, `pt-rBR`). Add a folder

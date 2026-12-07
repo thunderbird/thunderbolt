@@ -653,15 +653,50 @@ describe('useDeepLinkListener hook', () => {
     })
 
     it('keeps no part of a handled link in sessionStorage', async () => {
-      const verifyUrl = 'https://app.thunderbolt.io/auth/verify?email=a%40example.com&otp=123456&challengeToken=tok'
+      const verifyUrl =
+        'https://app.thunderbolt.io/auth/verify?email=a%40example.com&otp=123456&challengeToken=challenge-tok-1'
       const { unmount } = renderListener({
         onOpenUrl: async () => () => {},
         getCurrent: async () => [verifyUrl, newChatUrl],
       })
       await act(async () => getClock().runAllAsync())
       const stored = Object.keys(sessionStorage).map((key) => `${key}=${sessionStorage.getItem(key)}`)
-      expect(stored.join('\n')).not.toMatch(/example|123456|tok/)
+      // The verify query is stored only as a SHA-256 hex digest, so no name or value survives.
+      expect(stored.join('\n')).not.toMatch(/example|email|otp|challenge/i)
       unmount()
+    })
+
+    it('handles a resent magic link that arrived during a page reload', async () => {
+      // The backend reuses the challenge for a resent code, so only the OTP differs.
+      const verifyLink = (otp: string) =>
+        `https://app.thunderbolt.io/auth/verify?email=a%40example.com&otp=${otp}&challengeToken=challenge-tok-1`
+      const first = renderListener({ onOpenUrl: async () => () => {}, getCurrent: async () => [verifyLink('111111')] })
+      await act(async () => getClock().runAllAsync())
+      expect(first.result.current.location.search).toContain('otp=111111')
+      first.unmount()
+
+      const reloaded = renderListener({
+        onOpenUrl: async () => () => {},
+        getCurrent: async () => [verifyLink('222222')],
+      })
+      await act(async () => getClock().runAllAsync())
+      expect(reloaded.result.current.location.pathname).toBe('/auth/verify')
+      expect(reloaded.result.current.location.search).toContain('otp=222222')
+      reloaded.unmount()
+    })
+
+    it('still skips the same magic link after a page reload', async () => {
+      const verifyUrl =
+        'https://app.thunderbolt.io/auth/verify?email=a%40example.com&otp=111111&challengeToken=challenge-tok-1'
+      const dependencies = { onOpenUrl: async () => () => {}, getCurrent: async () => [verifyUrl] }
+      const first = renderListener(dependencies)
+      await act(async () => getClock().runAllAsync())
+      first.unmount()
+
+      const reloaded = renderListener(dependencies)
+      await act(async () => getClock().runAllAsync())
+      expect(reloaded.result.current.location.pathname).toBe('/chats/some-thread')
+      reloaded.unmount()
     })
 
     it('handles a different link that arrived during a page reload', async () => {

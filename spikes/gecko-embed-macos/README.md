@@ -293,16 +293,62 @@ On Wikipedia, per process:
 | Process | WKWebView | Gecko |
 |---|---|---|
 | Web content | 125 MiB | 102 MiB |
-| Spare content process (Gecko prelaunches one) | – | 16 MiB |
+| Media decoding (RDD) process | – | 16 MiB |
 | GPU | 18 MiB | **308 MiB** |
 | App process (Tauri, plus Gecko's parent in the Gecko build) | 42 MiB | 118 MiB |
 
 - Gecko's content process is leaner than WebKit's on the same page.
 - The cost is Gecko's GPU process and Gecko's parent-side engine in the app's process. The GPU
-  number grows with page complexity, and is the first thing to investigate: WebRender's texture
-  and glyph caches, and how much of it is graphics memory attributed to the process.
-- The spare content process can be turned off (`dom.ipc.processPrelaunch.enabled`), at some cost
-  to the first navigation.
+  process is covered in the next section.
+
+#### Where the GPU process memory goes
+
+Measured on the same Wikipedia page with throwaway scripts that set prefs through the profile's
+`user.js`. Gecko copies `user.js` prefs into `prefs.js` at shutdown, so each run has to clear
+them there too, or one experiment's pref leaks into every later run.
+
+- **It is GPU driver memory, not heap.** `footprint` puts about 85% of it in the graphics
+  categories: "owned physical footprint (unmapped) (graphics)", IOAccelerator and IOSurface. The
+  ordinary heap is about 10 MiB.
+- **Gecko's own reporters explain only about 70 MiB of it.** WebRender reports render targets,
+  depth targets, its texture atlas and swap chains (`memory_info_dumper.watch_fifo.enabled`, then
+  write `memory report` to `$TMPDIR/debug_info_trigger`). The rest is held by the driver and
+  attributed to nothing in Gecko. Apple's OpenGL, which WebRender uses here, runs on Metal, so it
+  is likely the driver's own copies and pools. Confirming that needs Instruments' Metal
+  resource tracking.
+- **It isn't stable.** Identical runs land at either about 148 or about 305 MiB, and waiting
+  longer doesn't move it.
+- **It isn't caused by the embedding.** Firefox 161 itself, on the same page with a throwaway
+  profile, holds 413 MiB in its GPU process, three runs out of three.
+- **Gecko won't give it back.** Minimizing memory (what Gecko does under memory pressure)
+  changes nothing.
+- **macOS's native compositor helps.** Turning it off (`gfx.webrender.compositor=false`) raises
+  the GPU process to 325 MiB.
+- **Software WebRender removes most of it.** With `gfx.webrender.software=true` the GPU process
+  holds 77–80 MiB on Wikipedia, three runs out of three, and the whole Gecko side drops from
+  400–530 to about 310 MiB.
+
+What software rendering costs was measured by auto-scrolling a heavy local page for 10 s: 400
+cards with gradients, rounded corners, shadows and text (`tools/scroll-test.py <label> <binary>
+[pref=value ...]`). Medians of two runs:
+
+| | WKWebView | Gecko, GPU | Gecko, software |
+|---|---|---|---|
+| Frame rate | 60 fps | 60 fps | 60 fps |
+| 95th-percentile frame | 17 ms | 17.5–19.4 ms | 17.5 ms |
+| CPU during scroll, all processes (100% = one core) | 8% | 21% | 22% |
+| GPU process after scrolling | 25 MiB | 161 MiB | 104 MiB |
+
+On an M5 Pro, software WebRender scrolls this page just as smoothly at the same CPU cost. It
+also halves the memory gap to WKWebView. Firefox uses software WebRender only as a fallback, and
+this one fast machine doesn't show what it costs elsewhere. Before choosing it as the default,
+measure it on:
+- the oldest supported Intel Mac and a base M1
+- a 5K display and a full-screen window, where the pixel count is much higher
+- video and WebGL
+
+Separately, Gecko uses two to three times WKWebView's CPU while scrolling, whichever renderer
+it uses.
 
 **Size**, Apple Silicon only:
 
@@ -324,8 +370,8 @@ duplicated crash reporter (7 MiB).
 - about 280 MiB more disk on Apple Silicon (around 70 MiB to download), roughly double for a
   universal build
 
-PGO and LTO should shrink the size and startup numbers somewhat. Memory is the one to dig into
-before committing.
+PGO and LTO should shrink the size and startup numbers somewhat. Software WebRender roughly
+halves the memory gap, if it holds up on slower Macs.
 
 ## Answer
 
@@ -439,8 +485,9 @@ auto-updater). It's simpler, but every Firefox security release becomes a Thunde
 
 If the update cadence is acceptable, the highest-value next piece is the host-view widget mode
 (Gecko item 1). It turns the spike's workarounds into a real API, and it's the part Mozilla
-would most need to agree with before anything is upstreamed. Before that, find out where
-Gecko's GPU process memory goes (see the release build measurements): it is the largest cost.
+would most need to agree with before anything is upstreamed. Alongside it, try software
+WebRender on low-end and high-resolution Macs. It is the one lever found that roughly halves
+Gecko's extra memory (see "Where the GPU process memory goes").
 
 ## Log
 
@@ -452,3 +499,6 @@ Gecko's GPU process memory goes (see the release build measurements): it is the 
   in the running app. Edit commands inside Gecko remain open. Stage 5 written up above.
   Release build measured against a WKWebView baseline: +182 ms to first page, +157 to +382 MiB
   (mostly Gecko's GPU process), 276 MiB on disk for Apple Silicon.
+  GPU process memory traced: GPU driver memory, mostly not attributed to WebRender, and below
+  Firefox's own. Software WebRender cuts it to about 80 MiB, with no scrolling or CPU cost on an
+  M5 Pro.

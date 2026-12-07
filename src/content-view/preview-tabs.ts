@@ -1,0 +1,67 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+/** One page in the preview's in-app browser. An empty `url` is a new tab waiting for an address. */
+export type PreviewTab = {
+  id: string
+  /** The page the tab shows. Gecko keeps it in step with the page's own navigation. */
+  url: string
+  /** The page's title, once the engine reports one. */
+  title?: string
+}
+
+export type PreviewTabs = { tabs: PreviewTab[]; activeTabId: string }
+
+/** What a tab's engine reports about its page. */
+export type PreviewPageChange = Partial<Pick<PreviewTab, 'url' | 'title'>>
+
+/**
+ * Opens `url` in a new active tab, or switches to the tab already showing it.
+ * An empty `url` always opens a new tab.
+ */
+export const openTab = (current: PreviewTabs | null, url: string, id: string = crypto.randomUUID()): PreviewTabs => {
+  const existing = url ? current?.tabs.find((tab) => tab.url === url) : undefined
+  if (current && existing) {
+    return { ...current, activeTabId: existing.id }
+  }
+  return { tabs: [...(current?.tabs ?? []), { id, url }], activeTabId: id }
+}
+
+/**
+ * Opens `url` in a new tab right after `openerId` without switching to it, as a
+ * browser does for a link opened in a new tab. Never reuses an open tab: the
+ * user asked for another one.
+ */
+export const openBackgroundTab = (
+  current: PreviewTabs,
+  url: string,
+  openerId: string,
+  id: string = crypto.randomUUID(),
+): PreviewTabs => {
+  const tabs = [...current.tabs]
+  tabs.splice(tabs.findIndex((tab) => tab.id === openerId) + 1, 0, { id, url })
+  return { ...current, tabs }
+}
+
+/** Closes a tab; closing the active one activates its neighbour. Null once the last tab is gone. */
+export const closeTab = (current: PreviewTabs, id: string): PreviewTabs | null => {
+  const index = current.tabs.findIndex((tab) => tab.id === id)
+  const tabs = current.tabs.filter((tab) => tab.id !== id)
+  if (tabs.length === 0) {
+    return null
+  }
+  if (current.activeTabId !== id) {
+    return { ...current, tabs }
+  }
+  return { tabs, activeTabId: tabs[Math.min(index, tabs.length - 1)].id }
+}
+
+export const selectTab = (current: PreviewTabs, id: string): PreviewTabs =>
+  current.tabs.some((tab) => tab.id === id) ? { ...current, activeTabId: id } : current
+
+/** Applies what the tab's engine reported, or a new address the user entered. */
+export const updateTab = (current: PreviewTabs, id: string, change: PreviewPageChange): PreviewTabs => ({
+  ...current,
+  tabs: current.tabs.map((tab) => (tab.id === id ? { ...tab, ...change } : tab)),
+})

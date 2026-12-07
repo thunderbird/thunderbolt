@@ -514,6 +514,10 @@ msgstr "Added"
 msgid "Adding…"
 msgstr "Adding…"
 
+#: src/content-view/preview-address-bar.tsx
+msgid "Address"
+msgstr "Address"
+
 #: src/settings/connections/mcp-server-form.tsx
 msgid "Advanced (JSON)"
 msgstr "Advanced (JSON)"
@@ -1218,6 +1222,10 @@ msgstr "Clipboard unavailable. Please select the phrase above and copy it manual
 msgid "Close"
 msgstr "Close"
 
+#: src/content-view/preview-tab-strip.tsx
+msgid "Close {label}"
+msgstr "Close {label}"
+
 #: src/mini-apps/mini-app-page.tsx
 #~ msgid "Close chat"
 #~ msgstr "Close chat"
@@ -1778,6 +1786,10 @@ msgstr "Copy fingerprint"
 #: src/components/artifact/artifact-actions.tsx
 msgid "Copy HTML"
 msgstr "Copy HTML"
+
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Copy Link"
+msgstr "Copy Link"
 
 #: src/components/chat/copy-message-button.tsx
 msgid "Copy message"
@@ -2900,6 +2912,14 @@ msgstr "Enter a valid URL"
 msgid "Enter a wss:// or ws:// URL, or an iroh ticket"
 msgstr "Enter a wss:// or ws:// URL, or an iroh ticket"
 
+#: src/content-view/preview-address-bar.tsx
+msgid "Enter an address"
+msgstr "Enter an address"
+
+#: src/content-view/preview-tab-view.tsx
+msgid "Enter an address above to open a page."
+msgstr "Enter an address above to open a page."
+
 #: src/settings/models/connection-test-section.tsx
 msgid "Enter an API key to test the connection before saving."
 msgstr "Enter an API key to test the connection before saving."
@@ -3653,7 +3673,7 @@ msgstr "Loading models…"
 #~ msgid "Loading passkeys…"
 #~ msgstr "Loading passkeys…"
 
-#: src/content-view/sidebar-webview.tsx
+#: src/content-view/preview-tab-view.tsx
 msgid "Loading preview…"
 msgstr "Loading preview…"
 
@@ -4018,6 +4038,7 @@ msgid "New Skill"
 msgstr "New Skill"
 
 #: src/components/external-link-toggle-group.tsx
+#: src/content-view/preview-tab-strip.tsx
 msgid "New tab"
 msgstr "New tab"
 
@@ -4402,9 +4423,17 @@ msgstr "Open it in the Thunderbolt desktop app, or in a desktop browser. Your ch
 msgid "Open Link"
 msgstr "Open Link"
 
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Open Link in New Tab"
+msgstr "Open Link in New Tab"
+
 #: src/components/otari-connection/otari-connection.tsx
 msgid "Open Otari"
 msgstr "Open Otari"
+
+#: src/content-view/preview-tab-strip.tsx
+msgid "Open pages"
+msgstr "Open pages"
 
 #: src/components/onboarding/onboarding-privacy-step.tsx
 msgid "Open Source"

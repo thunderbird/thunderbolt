@@ -495,6 +495,10 @@ msgstr ""
 msgid "Adding…"
 msgstr "追加中…"
 
+#: src/content-view/preview-address-bar.tsx
+msgid "Address"
+msgstr ""
+
 #: src/settings/connections/mcp-server-form.tsx
 msgid "Advanced (JSON)"
 msgstr "詳細設定（JSON）"
@@ -1199,6 +1203,10 @@ msgstr "クリップボードを利用できません。上のフレーズを選
 msgid "Close"
 msgstr "閉じる"
 
+#: src/content-view/preview-tab-strip.tsx
+msgid "Close {label}"
+msgstr ""
+
 #: src/mini-apps/mini-app-page.tsx
 #~ msgid "Close chat"
 #~ msgstr ""
@@ -1759,6 +1767,10 @@ msgstr "フィンガープリントをコピー"
 #: src/components/artifact/artifact-actions.tsx
 msgid "Copy HTML"
 msgstr "HTML をコピー"
+
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Copy Link"
+msgstr ""
 
 #: src/components/chat/copy-message-button.tsx
 msgid "Copy message"
@@ -2881,6 +2893,14 @@ msgstr "有効な URL を入力してください"
 msgid "Enter a wss:// or ws:// URL, or an iroh ticket"
 msgstr "wss:// または ws:// の URL、あるいは iroh チケットを入力してください"
 
+#: src/content-view/preview-address-bar.tsx
+msgid "Enter an address"
+msgstr ""
+
+#: src/content-view/preview-tab-view.tsx
+msgid "Enter an address above to open a page."
+msgstr ""
+
 #: src/settings/models/connection-test-section.tsx
 msgid "Enter an API key to test the connection before saving."
 msgstr "保存する前に接続をテストするには、API キーを入力してください。"
@@ -3634,7 +3654,7 @@ msgstr ""
 #~ msgid "Loading passkeys…"
 #~ msgstr ""
 
-#: src/content-view/sidebar-webview.tsx
+#: src/content-view/preview-tab-view.tsx
 msgid "Loading preview…"
 msgstr "プレビューを読み込んでいます…"
 
@@ -3999,6 +4019,7 @@ msgid "New Skill"
 msgstr "新しいスキル"
 
 #: src/components/external-link-toggle-group.tsx
+#: src/content-view/preview-tab-strip.tsx
 msgid "New tab"
 msgstr "新しいタブ"
 
@@ -4383,8 +4404,16 @@ msgstr ""
 msgid "Open Link"
 msgstr "リンクを開く"
 
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Open Link in New Tab"
+msgstr ""
+
 #: src/components/otari-connection/otari-connection.tsx
 msgid "Open Otari"
+msgstr ""
+
+#: src/content-view/preview-tab-strip.tsx
+msgid "Open pages"
 msgstr ""
 
 #: src/components/onboarding/onboarding-privacy-step.tsx

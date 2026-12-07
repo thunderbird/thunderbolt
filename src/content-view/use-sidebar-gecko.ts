@@ -1,0 +1,166 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+import { useLingui } from '@lingui/react/macro'
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { type RefObject, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { borderOffset } from './constants'
+import type { SidebarWebviewConfig } from './use-sidebar-webview'
+
+/** A DOM rect in the main webview's page; the native side maps it to the window. */
+type GeckoFrame = { x: number; y: number; width: number; height: number }
+
+/** What `src-tauri/src/gecko.rs` emits; `id` is null for runtime-wide events such as `ready`. */
+type GeckoEvent = { id: number | null; type: string; value: string }
+
+const frameOf = (container: HTMLElement): GeckoFrame => {
+  const rect = container.getBoundingClientRect()
+  return {
+    x: Math.floor(rect.left) + borderOffset,
+    y: Math.floor(rect.top),
+    width: Math.floor(rect.width) - borderOffset,
+    height: Math.floor(rect.height),
+  }
+}
+
+/**
+ * Spike (spikes/gecko-embed-macos): {@link useSidebarWebview}'s contract over a
+ * Gecko session instead of a Tauri child webview. Gecko runs in the app's
+ * process and its view fills the container, kept in place by a ResizeObserver;
+ * the first session starts Gecko.
+ *
+ * The session opens once `config.url` is set and lives until unmount. A later
+ * `url` loads in the same session, unless the page is already there: the page's
+ * own navigation comes back through `onPageChange`, and the caller stores it as
+ * the new `url`.
+ */
+export const useSidebarGecko = (
+  config: SidebarWebviewConfig | null,
+  containerRef: RefObject<HTMLElement | null>,
+  hidden = false,
+) => {
+  const { t } = useLingui()
+  const [sessionId, setSessionId] = useState<number | null>(null)
+  const sessionRef = useRef<Promise<number> | null>(null)
+  const url = config?.url
+  // Where the session is, so a `url` the page reported isn't loaded again.
+  const locationRef = useRef(url)
+
+  const hasUrl = Boolean(url)
+  const readUrl = useEffectEvent(() => url)
+  // Gecko leaves the link menu to the embedder, which draws it natively.
+  const readMenuLabels = useEffectEvent(() => ({ openInNewTab: t`Open Link in New Tab`, copyLink: t`Copy Link` }))
+  useEffect(() => {
+    const container = containerRef.current
+    const initialUrl = readUrl()
+    if (!hasUrl || !initialUrl || !container) {
+      return
+    }
+    locationRef.current = initialUrl
+
+    const session = invoke<number>('gecko_open', {
+      url: initialUrl,
+      frame: frameOf(container),
+      labels: readMenuLabels(),
+    })
+    sessionRef.current = session
+
+    let frameRequest: number | undefined
+    const updateFrame = () => {
+      cancelAnimationFrame(frameRequest ?? 0)
+      frameRequest = requestAnimationFrame(async () => {
+        await invoke('gecko_set_frame', { id: await session, frame: frameOf(container) })
+      })
+    }
+    const resizeObserver = new ResizeObserver(updateFrame)
+    resizeObserver.observe(container)
+    const unlistenResize = getCurrentWindow().onResized(updateFrame)
+
+    // A reload of the app's page must not leave the native view behind.
+    const closeOnUnload = async () => invoke('gecko_close', { id: await session })
+    window.addEventListener('unload', closeOnUnload)
+
+    let isActive = true
+    const markOpen = async () => {
+      const id = await session
+      if (isActive) {
+        setSessionId(id)
+      }
+    }
+    markOpen()
+
+    return () => {
+      isActive = false
+      cancelAnimationFrame(frameRequest ?? 0)
+      resizeObserver.disconnect()
+      window.removeEventListener('unload', closeOnUnload)
+      const cleanup = async () => {
+        ;(await unlistenResize)()
+        await invoke('gecko_close', { id: await session })
+      }
+      cleanup()
+      sessionRef.current = null
+      setSessionId(null)
+    }
+  }, [hasUrl, containerRef])
+
+  useEffect(() => {
+    if (sessionId === null || !url || url === locationRef.current) {
+      return
+    }
+    locationRef.current = url
+    invoke('gecko_load', { id: sessionId, url })
+  }, [sessionId, url])
+
+  useEffect(() => {
+    if (sessionId === null) {
+      return
+    }
+    invoke('gecko_set_hidden', { id: sessionId, hidden })
+  }, [sessionId, hidden])
+
+  const reportPageChange = useEffectEvent((event: GeckoEvent) => {
+    if (event.type === 'location') {
+      locationRef.current = event.value
+      config?.onPageChange?.({ url: event.value })
+    } else if (event.type === 'title') {
+      config?.onPageChange?.({ title: event.value })
+    } else if (event.type === 'newtab') {
+      config?.onOpenInNewTab?.(event.value)
+    }
+  })
+  useEffect(() => {
+    if (sessionId === null) {
+      return
+    }
+    const unlisten = listen<GeckoEvent>('gecko', ({ payload }) => {
+      if (payload.id === sessionId) {
+        reportPageChange(payload)
+      }
+    })
+    return () => {
+      const cleanup = async () => (await unlisten)()
+      cleanup()
+    }
+  }, [sessionId])
+
+  const closeWebview = async () => {
+    const session = sessionRef.current
+    if (!session) {
+      return
+    }
+    sessionRef.current = null
+    await invoke('gecko_close', { id: await session })
+    setSessionId(null)
+    config?.onClose?.()
+  }
+
+  return {
+    webview: null,
+    isInitialized: sessionId !== null,
+    closeWebview,
+  }
+}

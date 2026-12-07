@@ -533,6 +533,10 @@ msgstr ""
 msgid "Adding…"
 msgstr "Ajout…"
 
+#: src/content-view/preview-address-bar.tsx
+msgid "Address"
+msgstr ""
+
 #: src/settings/connections/mcp-server-form.tsx
 msgid "Advanced (JSON)"
 msgstr "Avancé (JSON)"
@@ -1237,6 +1241,10 @@ msgstr "Presse-papiers indisponible. Veuillez sélectionner la phrase ci-dessus 
 msgid "Close"
 msgstr "Fermer"
 
+#: src/content-view/preview-tab-strip.tsx
+msgid "Close {label}"
+msgstr ""
+
 #: src/mini-apps/mini-app-page.tsx
 #~ msgid "Close chat"
 #~ msgstr ""
@@ -1797,6 +1805,10 @@ msgstr "Copier l'empreinte"
 #: src/components/artifact/artifact-actions.tsx
 msgid "Copy HTML"
 msgstr "Copier le HTML"
+
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Copy Link"
+msgstr ""
 
 #: src/components/chat/copy-message-button.tsx
 msgid "Copy message"
@@ -2919,6 +2931,14 @@ msgstr "Saisissez une URL valide"
 msgid "Enter a wss:// or ws:// URL, or an iroh ticket"
 msgstr "Saisissez une URL wss:// ou ws://, ou un ticket iroh"
 
+#: src/content-view/preview-address-bar.tsx
+msgid "Enter an address"
+msgstr ""
+
+#: src/content-view/preview-tab-view.tsx
+msgid "Enter an address above to open a page."
+msgstr ""
+
 #: src/settings/models/connection-test-section.tsx
 msgid "Enter an API key to test the connection before saving."
 msgstr "Saisissez une clé API pour tester la connexion avant d'enregistrer."
@@ -3672,7 +3692,7 @@ msgstr ""
 #~ msgid "Loading passkeys…"
 #~ msgstr ""
 
-#: src/content-view/sidebar-webview.tsx
+#: src/content-view/preview-tab-view.tsx
 msgid "Loading preview…"
 msgstr "Chargement de l'aperçu…"
 
@@ -4037,6 +4057,7 @@ msgid "New Skill"
 msgstr "Nouvelle compétence"
 
 #: src/components/external-link-toggle-group.tsx
+#: src/content-view/preview-tab-strip.tsx
 msgid "New tab"
 msgstr "Nouvel onglet"
 
@@ -4421,8 +4442,16 @@ msgstr ""
 msgid "Open Link"
 msgstr "Ouvrir le lien"
 
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Open Link in New Tab"
+msgstr ""
+
 #: src/components/otari-connection/otari-connection.tsx
 msgid "Open Otari"
+msgstr ""
+
+#: src/content-view/preview-tab-strip.tsx
+msgid "Open pages"
 msgstr ""
 
 #: src/components/onboarding/onboarding-privacy-step.tsx

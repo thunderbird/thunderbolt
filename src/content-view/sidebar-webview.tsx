@@ -11,52 +11,55 @@ import { isSafeUrl } from '@/lib/url-utils'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { Check, Copy, ExternalLink } from 'lucide-react'
 import { useRef } from 'react'
+import { useContentView } from './context'
 import { ContentViewHeader } from './header'
-import { useSidebarWebview, type SidebarWebviewConfig } from './use-sidebar-webview'
+import { PreviewAddressBar } from './preview-address-bar'
+import { PreviewTabStrip } from './preview-tab-strip'
+import { PreviewTabView } from './preview-tab-view'
+import type { PreviewTabs } from './preview-tabs'
+import { useCoveredByModal } from './use-covered-by-modal'
 
 type SidebarWebviewProps = {
-  config: SidebarWebviewConfig | null
+  tabs: PreviewTabs
   onClose?: () => void
   hidden?: boolean
 }
 
 /**
- * Component that displays a webview filling a sidebar container
- *
- * The webview will automatically track the container's size and position,
- * updating when the sidebar is resized or moved.
+ * The preview's in-app browser: a tab strip, the active tab's address, and
+ * each tab's native view filling the content area. The views track the
+ * area's size and position, and hide while a dialog covers the panel.
  */
-export const SidebarWebview = ({ config, onClose, hidden }: SidebarWebviewProps) => {
+export const SidebarWebview = ({ tabs, onClose, hidden = false }: SidebarWebviewProps) => {
   const { t } = useLingui()
+  const { showPreview, openPreviewTabInBackground, selectPreviewTab, closePreviewTab, updatePreviewTab } =
+    useContentView()
   const panelRef = useRef<HTMLDivElement>(null)
-  const { isInitialized, closeWebview } = useSidebarWebview(config, panelRef, hidden)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const coveredByModal = useCoveredByModal(panelRef)
   const { copy, isCopied } = useCopyToClipboard()
+  const activeTab = tabs.tabs.find((tab) => tab.id === tabs.activeTabId)
+  const activeUrl = activeTab?.url ?? ''
 
-  const handleClose = async () => {
-    try {
-      trackEvent('preview_close')
-      await closeWebview()
-      onClose?.()
-    } catch (error) {
-      console.error('Error closing sidebar webview:', error)
-    }
+  const handleClose = () => {
+    trackEvent('preview_close')
+    onClose?.()
   }
 
   const handleCopyUrl = async () => {
-    if (!config?.url) {
+    if (!activeUrl) {
       return
     }
-    await copy(config.url)
+    await copy(activeUrl)
     trackEvent('preview_copy_url')
   }
 
   const handleOpenExternal = async () => {
-    if (!config?.url || !isSafeUrl(config.url)) {
+    if (!isSafeUrl(activeUrl)) {
       return
     }
-
     trackEvent('preview_open_external')
-    await openUrl(config.url)
+    await openUrl(activeUrl)
   }
 
   if (!isTauri()) {
@@ -72,14 +75,18 @@ export const SidebarWebview = ({ config, onClose, hidden }: SidebarWebviewProps)
     )
   }
 
-  if (!config) {
-    return null
-  }
-
   return (
     <div ref={panelRef} className="flex flex-col h-full w-full">
       <ContentViewHeader
-        title={config.url}
+        title={activeUrl}
+        titleSlot={
+          <PreviewTabStrip
+            tabs={tabs}
+            onSelect={selectPreviewTab}
+            onClose={closePreviewTab}
+            onNew={() => showPreview('')}
+          />
+        }
         onClose={handleClose}
         className="z-10 md:bg-background"
         actions={
@@ -105,16 +112,30 @@ export const SidebarWebview = ({ config, onClose, hidden }: SidebarWebviewProps)
           </>
         }
       />
+      {activeTab && (
+        <div className="border-b border-border px-2 py-1.5 md:bg-background">
+          <PreviewAddressBar
+            key={activeTab.id}
+            url={activeUrl}
+            autoFocus={!activeUrl}
+            onNavigate={(url) => updatePreviewTab(activeTab.id, { url, title: undefined })}
+          />
+        </div>
+      )}
 
-      {/* Spacer for webview - this will be covered by the webview */}
-      <div className="flex-1 w-full bg-background relative">
-        {!isInitialized && (
-          <div className="absolute inset-0 flex items-center justify-center">
-            <p className="text-muted-foreground text-sm">
-              <Trans>Loading preview…</Trans>
-            </p>
-          </div>
-        )}
+      {/* Each tab's native view covers this area. */}
+      <div ref={contentRef} className="flex-1 w-full bg-background relative">
+        {tabs.tabs.map((tab) => (
+          <PreviewTabView
+            key={tab.id}
+            tab={tab}
+            active={tab.id === tabs.activeTabId}
+            hidden={hidden || coveredByModal}
+            containerRef={contentRef}
+            onPageChange={updatePreviewTab}
+            onOpenInNewTab={openPreviewTabInBackground}
+          />
+        ))}
       </div>
     </div>
   )

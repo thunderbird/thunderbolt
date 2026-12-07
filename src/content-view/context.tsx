@@ -13,8 +13,17 @@ import { getToolMetadataSync } from '@/lib/tool-metadata'
 import { formatToolOutput } from '@/lib/utils'
 import type { UIMessageMetadata } from '@/types'
 import { getToolName, type DynamicToolUIPart, type ReasoningUIPart, type ToolUIPart } from 'ai'
-import { createContext, type ReactNode, useCallback, useContext, useReducer } from 'react'
-import type { SidebarWebviewConfig } from './use-sidebar-webview'
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useReducer } from 'react'
+import { subscribeToPreviewRequests } from './preview-requests'
+import {
+  closeTab,
+  openBackgroundTab,
+  openTab,
+  selectTab,
+  updateTab,
+  type PreviewPageChange,
+  type PreviewTabs,
+} from './preview-tabs'
 import { useBackClosesView } from './use-back-closes-view'
 import type { CompactionSummary } from '@/components/context-usage'
 
@@ -60,7 +69,7 @@ export type ArtifactViewData = {
 type ContentViewState =
   | { type: null; data: null }
   | { type: 'object-view'; data: ObjectViewData }
-  | { type: 'preview'; data: SidebarWebviewConfig }
+  | { type: 'preview'; data: PreviewTabs }
   | { type: 'sideview'; data: SideviewData }
   | { type: 'artifact'; data: ArtifactViewData }
   | { type: 'compaction-summary'; data: CompactionSummary }
@@ -73,6 +82,8 @@ type ProviderAction =
   | { type: 'show'; view: ContentViewState }
   | { type: 'hide-preview'; hidden: boolean }
   | { type: 'switch-chat'; sessionId: string | null }
+  /** Changes the preview's tabs; the preview closes when `update` returns null. */
+  | { type: 'update-preview'; update: (tabs: PreviewTabs | null) => PreviewTabs | null }
 
 /** The open view, whether its preview is hidden, and the chat it belongs to. Switching chats closes the view. */
 const providerReducer = (state: ProviderState, action: ProviderAction): ProviderState => {
@@ -83,13 +94,24 @@ const providerReducer = (state: ProviderState, action: ProviderAction): Provider
       return { ...state, previewHidden: action.hidden }
     case 'switch-chat':
       return { ...state, sessionId: action.sessionId, view: closedView }
+    case 'update-preview': {
+      const tabs = action.update(state.view.type === 'preview' ? state.view.data : null)
+      return { ...state, view: tabs ? { type: 'preview', data: tabs } : closedView }
+    }
   }
 }
 
 type ContentViewContextType = {
   state: ContentViewState
   showObjectView: (content: ObjectViewContent, mcpTools?: UIMessageMetadata['mcpTools']) => void
+  /** Opens `url` in a new preview tab, or switches to the tab showing it. An empty `url` opens a blank tab. */
   showPreview: (url: string) => void
+  /** Opens a link from `openerId`'s page in a new tab beside it, staying on the current tab. */
+  openPreviewTabInBackground: (url: string, openerId: string) => void
+  selectPreviewTab: (id: string) => void
+  closePreviewTab: (id: string) => void
+  /** Records a tab's page as its engine reports it, or a new address the user entered. */
+  updatePreviewTab: (id: string, change: PreviewPageChange) => void
   /** Open a typed sideview (e.g. `'document'`). Passing `null` clears the view. */
   showSideview: (sideviewType: string | null, sideviewId: string | null) => void
   /** Open a verified HTML artifact in the side panel. */
@@ -175,13 +197,35 @@ export const ContentViewProvider = ({
     (url: string) => {
       trackEvent('content_view_open', { view_type: 'preview' })
       trackEvent('preview_open')
-      dispatch({
-        type: 'show',
-        view: { type: 'preview', data: { url, onClose: () => dispatch({ type: 'show', view: closedView }) } },
-      })
+      const id = crypto.randomUUID()
+      dispatch({ type: 'update-preview', update: (tabs) => openTab(tabs, url, id) })
     },
     [trackEvent],
   )
+
+  const openPreviewTabInBackground = useCallback((url: string, openerId: string) => {
+    const id = crypto.randomUUID()
+    dispatch({ type: 'update-preview', update: (tabs) => tabs && openBackgroundTab(tabs, url, openerId, id) })
+  }, [])
+
+  const selectPreviewTab = useCallback(
+    (id: string) => dispatch({ type: 'update-preview', update: (tabs) => tabs && selectTab(tabs, id) }),
+    [],
+  )
+
+  const closePreviewTab = useCallback(
+    (id: string) => dispatch({ type: 'update-preview', update: (tabs) => tabs && closeTab(tabs, id) }),
+    [],
+  )
+
+  const updatePreviewTab = useCallback(
+    (id: string, change: PreviewPageChange) =>
+      dispatch({ type: 'update-preview', update: (tabs) => tabs && updateTab(tabs, id, change) }),
+    [],
+  )
+
+  // The agent's open_in_browser tool runs outside React.
+  useEffect(() => subscribeToPreviewRequests(showPreview), [showPreview])
 
   const showSideview = useCallback(
     (sideviewType: string | null, sideviewId: string | null) => {
@@ -232,6 +276,10 @@ export const ContentViewProvider = ({
         state,
         showObjectView,
         showPreview,
+        openPreviewTabInBackground,
+        selectPreviewTab,
+        closePreviewTab,
+        updatePreviewTab,
         showSideview,
         showArtifact,
         showCompactionSummary,
@@ -272,7 +320,7 @@ export const useObjectView = () => {
 export const usePreview = () => {
   const { showPreview, close, state } = useContentView()
   return {
-    previewConfig: state.type === 'preview' ? state.data : null,
+    previewTabs: state.type === 'preview' ? state.data : null,
     showPreview,
     closePreview: close,
     isPreviewOpen: state.type === 'preview',

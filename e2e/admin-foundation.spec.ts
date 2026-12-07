@@ -38,6 +38,21 @@ test('a bootstrap admin reaches every admin screen from the sidebar', async ({ p
   await expect(page).toHaveURL(/\/admin\/audit-log$/)
 })
 
+test('Admin picked before the redirect from / lands stays open on /chats/new', async ({ page, browserName }) => {
+  // CPU throttling is Chromium-only (CDP). At phone width the drawer opens from the chat header,
+  // which renders only after the redirect.
+  test.skip(browserName !== 'chromium' || (page.viewportSize()?.width ?? 768) < 768, 'needs Chromium at desktop width')
+  // A slow CPU holds `/` while the chat page loads, as on CI, so the click lands before the redirect.
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 })
+  await page.goto('/')
+  await openAdminSection(page)
+
+  await expect(page.getByRole('textbox', { name: 'Ask me anything…' })).toBeVisible()
+  await expect(page).toHaveURL(/\/chats\/new$/)
+  await expect(page.locator('[data-sidebar="menu-button"]', { hasText: 'Members' })).toBeVisible()
+})
+
 test('a member sees no admin entry, is sent home from /admin, and gets no admin pass', async ({
   memberPage,
   request,

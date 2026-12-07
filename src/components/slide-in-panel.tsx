@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { useEffect, useRef, type ReactNode, type TransitionEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type TransitionEvent } from 'react'
 
 import { useFocusReturn } from '@/hooks/use-focus-return'
 import { cn } from '@/lib/utils'
@@ -13,8 +13,8 @@ const slideEasing = 'cubic-bezier(0.32, 0.72, 0, 1)'
 /**
  * An inline right-side detail panel (no overlay, no portal). Rendered as a real
  * flex child so the sibling list to its left shrinks to make room instead of
- * being covered. Opening animates a width + translate combo: the width reflows
- * the list smaller while the content slides in from the right. Fills the height
+ * being covered. Opening expands the outer width while the fixed-width content
+ * is revealed from the right. Fills the height
  * of its flex row; the caller styles/scrolls the `children`.
  *
  * `width` must be viewport-, container-relative or fixed (vw/cqw/px/clamp), not
@@ -43,6 +43,12 @@ export const SlideInPanel = ({
   const previousOpenRef = useRef(open)
   const panelRef = useRef<HTMLElement>(null)
   const returnFocus = useFocusReturn(open)
+  // Lazy panels can arrive after their parent's opening frames. CSS keyframes
+  // give that first mount an entrance too, including on older WebKit versions.
+  const [enteringOnMount, setEnteringOnMount] = useState(open)
+  if (enteringOnMount && !open) {
+    setEnteringOnMount(false)
+  }
 
   useEffect(() => {
     const wasOpen = previousOpenRef.current
@@ -61,7 +67,7 @@ export const SlideInPanel = ({
   }, [onCloseComplete, open, returnFocus])
 
   const handleTransitionEnd = (event: TransitionEvent<HTMLElement>) => {
-    if (!open && event.target === event.currentTarget) {
+    if (!open && event.target === event.currentTarget && event.propertyName === 'width') {
       onCloseComplete?.()
     }
   }
@@ -74,22 +80,28 @@ export const SlideInPanel = ({
       // gradient fades out over the list only and never washes over the panel's
       // top edge. The panel starts below the header, so nothing else competes.
       className={cn(
-        'relative z-30 h-full shrink-0 overflow-hidden transition-[width] duration-300 motion-reduce:transition-none',
+        'relative z-30 h-full shrink-0 overflow-hidden transition-[width] duration-300 motion-reduce:transition-none motion-reduce:animate-none',
+        enteringOnMount && 'animate-[slide-in-panel-open_300ms]',
         className,
       )}
-      style={{ width: open ? width : '0px', transitionTimingFunction: slideEasing }}
+      style={
+        {
+          '--slide-panel-width': width,
+          width: open ? width : '0px',
+          transitionTimingFunction: slideEasing,
+          animationTimingFunction: slideEasing,
+        } as CSSProperties
+      }
       aria-hidden={!open}
       inert={!open}
       onTransitionEnd={handleTransitionEnd}
+      onAnimationEnd={(event) => {
+        if (event.target === event.currentTarget) {
+          setEnteringOnMount(false)
+        }
+      }}
     >
-      <div
-        className="h-full transition-transform duration-300 motion-reduce:transition-none"
-        style={{
-          width,
-          transform: open ? 'translateX(0)' : 'translateX(100%)',
-          transitionTimingFunction: slideEasing,
-        }}
-      >
+      <div className="h-full" style={{ width }}>
         {children}
       </div>
     </aside>

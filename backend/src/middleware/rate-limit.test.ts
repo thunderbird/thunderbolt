@@ -5,7 +5,7 @@
 import { getSharedIsolatedTestDb } from '@/test-utils/db'
 import type { db as DbType } from '@/db/client'
 import { rateLimits } from '@/db/rate-limit-schema'
-import { beforeAll, beforeEach, describe, expect, it } from 'bun:test'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, setSystemTime } from 'bun:test'
 import { Elysia } from 'elysia'
 import {
   createAuthIpRateLimit,
@@ -555,6 +555,47 @@ describe('Rate Limiting', () => {
       for (let i = 0; i < 45; i++) {
         expect((await app.handle(authRequest('/sign-in/anonymous', '10.5.0.5'))).status).toBe(200)
       }
+    })
+
+    describe('CLI device-token polling', () => {
+      afterEach(() => {
+        setSystemTime()
+      })
+
+      it('never limits a CLI polling every 5 s for the whole 30-minute code lifetime', async () => {
+        const app = createPluginApp(pluginSettings)
+        const start = Date.now()
+
+        for (let poll = 0; poll < 360; poll++) {
+          setSystemTime(start + poll * 5000)
+          const response = await app.handle(authRequest('/device/token', '10.5.0.11'))
+          expect(response.status).toBe(200)
+          expect(response.headers.get('ratelimit-limit')).toBe('60')
+        }
+      })
+
+      it('leaves the auth bucket that the browser approval call uses untouched', async () => {
+        const app = createPluginApp(pluginSettings)
+
+        for (let i = 0; i < 15; i++) {
+          expect((await app.handle(authRequest('/device/token', '10.5.0.12'))).status).toBe(200)
+        }
+        const approve = await app.handle(authRequest('/device/approve', '10.5.0.12'))
+        expect(approve.status).toBe(200)
+        expect(approve.headers.get('ratelimit-limit')).toBe('10')
+        expect(approve.headers.get('ratelimit-remaining')).toBe('9')
+      })
+
+      it('still limits a burst to 60 per minute', async () => {
+        const app = createPluginApp(pluginSettings)
+
+        for (let i = 0; i < 60; i++) {
+          expect((await app.handle(authRequest('/device/token', '10.5.0.13'))).status).toBe(200)
+        }
+        const blocked = await app.handle(authRequest('/device/token', '10.5.0.13'))
+        expect(blocked.status).toBe(429)
+        expect(blocked.headers.get('retry-after')).toBeTruthy()
+      })
     })
   })
 

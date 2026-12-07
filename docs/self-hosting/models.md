@@ -62,7 +62,7 @@ Windows roll continuously, with no monthly reset and no top-up. A user over the 
 
 While a request runs, the server holds the most it could cost, capped at what is left of the limit. This hold counts against the limit. Requests that start at the same time, on one API instance or several, cannot spend past the limit together: a request starts beside others only if its whole maximum cost fits. When a request finishes, its real cost replaces the hold. Nothing is charged for a request that never reaches the provider or that the provider refuses. If usage never arrives, the hold stays charged and the server logs `inference_usage_missing`. A restart or deploy charges nothing for the requests it cuts off. Maximum costs are large, so a small limit like the anonymous default allows one request at a time. That request can go past the limit by up to its own cost, and the next is refused. Pressing Stop still charges the whole answer, because the server reads the response to the end.
 
-Your server cannot read confidential chats, so it asks the Tinfoil enclave for each chat's token counts and charges them at the stored price. Two kinds of usage are not counted: Tinfoil fees beyond tokens, such as built-in web search, and audio requests.
+Your server cannot read requests sent to confidential models, so it asks the Tinfoil enclave for their token counts and charges them at the stored price. Two kinds of usage are not counted: Tinfoil fees beyond tokens, such as built-in web search, and audio requests.
 
 Bring-your-own-key and custom-endpoint traffic is never counted.
 
@@ -103,9 +103,7 @@ Prompt tokens served from the provider's cache are priced by the nullable `cache
 
 The confidential models run inside a hardware enclave: an isolated, memory-encrypted part of a server that can prove which software it is running and that nobody, not even whoever operates the machine, can read what is inside. Before sending anything, the app checks that proof and then encrypts the request so that only that enclave can open it. Your server relays sealed bytes it cannot read, in either direction.
 
-In the app these models carry a **Private** badge, and a chat that uses one is called a private chat.
-
-A chat started on a confidential model stays confidential. Standard models are greyed out inside it, and the reverse, so a conversation cannot silently change mode mid-thread. Users start a new chat to switch. Moving a private chat to an agent other than the built-in one asks the user to confirm first, since that agent receives the conversation unencrypted.
+In the app these models carry a **Private** badge. The badge describes the model, not the chat: users can switch any chat between confidential and standard models, and only the requests sent to a confidential model take the enclave path. Moving a chat to an agent other than the built-in one needs no confirmation, and that agent can read the history sent to it.
 
 Message content is what the enclave path protects, in both directions, from your server, from the operators of the relay, and from the inference provider's own operators. The metadata around it stays visible: your server records the account, the model name, token counts and timing, which reveals who is talking to the model and the fact that the conversation happened.
 

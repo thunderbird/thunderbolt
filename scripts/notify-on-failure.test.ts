@@ -31,6 +31,18 @@ type FakeState = {
   failedRuns?: number[]
 }
 
+/** Rewrite Markdown the way Linear does when it stores a description. */
+const linearNormalized = (description: string): string => {
+  const out: string[] = []
+  for (const line of description.split('\n')) {
+    const item = /^(\s*)- (.*)$/.exec(line)
+    const text = (item ? `${item[1]}* ${item[2]}` : line).replace(/(?<![(<])https:\/\/\S+/g, '[$&](<$&>)')
+    if (item && out.length && out[out.length - 1] !== '' && !/^\s*\* /.test(out[out.length - 1])) {out.push('')}
+    out.push(text)
+  }
+  return out.join('\n')
+}
+
 const fakeFetch = (existingIssue: boolean, calls: Call[], state?: FakeState): typeof fetch =>
   (async (request, init) => {
     const url = String(request)
@@ -104,7 +116,7 @@ const fakeFetch = (existingIssue: boolean, calls: Call[], state?: FakeState): ty
       if (state) {
         const requestBody = JSON.parse(body) as { variables: { input: { description: string } } }
         state.created = true
-        state.description = requestBody.variables.input.description
+        state.description = linearNormalized(requestBody.variables.input.description)
       }
       return Response.json({
         data: { issueCreate: { success: true, issue: { id: 'issue-id', url: 'https://linear.app/issue/1' } } },
@@ -119,7 +131,9 @@ const fakeFetch = (existingIssue: boolean, calls: Call[], state?: FakeState): ty
         state.failMarkCount--
         return Response.json({ errors: [{ message: 'Linear update failed' }] })
       }
-      if (state) {state.description = (JSON.parse(body) as { variables: { description: string } }).variables.description}
+      if (state) {state.description = linearNormalized(
+          (JSON.parse(body) as { variables: { description: string } }).variables.description,
+        )}
       return Response.json({ data: { issueUpdate: { success: true } } })
     }
     if (body.includes('mutation Comment')) {return Response.json({ data: { commentCreate: { success: true } } })}
@@ -528,7 +542,7 @@ describe('notify-on-failure', () => {
     const secret = 'PRIVATE_MARKER_4142'
     const body = 'Workflow: CI'
     const payload = Buffer.from(`{${secret}`).toString('base64url')
-    const signature = createHmac('sha256', input.linearApiKey).update(`${body}\n${payload}`).digest('base64url')
+    const signature = createHmac('sha256', input.linearApiKey).update(payload).digest('base64url')
     const state: FakeState = {
       created: true,
       description: `${body}\n\nCI notifier state: ${payload}.${signature}`,
@@ -576,11 +590,12 @@ describe('notify-on-failure', () => {
         workflowName: 'CI',
         repository: input.repository,
         latestFailure: { createdAt: new Date(2026, 0, 42).getTime(), runId: 42, attempt: 1, workflowId: 7 },
+        message: body,
         pendingOpening: false,
         openingRecipientsHash: 'hash',
       }),
     ).toString('base64url')
-    const signature = createHmac('sha256', input.linearApiKey).update(`${body}\n${payload}`).digest('base64url')
+    const signature = createHmac('sha256', input.linearApiKey).update(payload).digest('base64url')
     const legacy = (): FakeState => ({
       created: true,
       description: `${body}\n\nCI notifier state: ${payload}.${signature}`,
@@ -594,6 +609,48 @@ describe('notify-on-failure', () => {
     await expect(notify({ ...success, incidentName: 'CI E2E' }, fakeFetch(true, [], legacy()))).rejects.toThrow(
       'Invalid incident state',
     )
+  })
+
+  test('an incident in the old format, signed over body and payload, fails closed without sending', async () => {
+    const body = 'Workflow: CI'
+    const state = {
+      version: 1,
+      workflowName: 'CI',
+      repository: input.repository,
+      incident: 'CI',
+      latestFailure: { createdAt: new Date(2026, 0, 42).getTime(), runId: 42, attempt: 1, workflowId: 7 },
+      pendingOpening: true,
+      openingRecipientsHash: 'hash',
+    }
+    const payload = Buffer.from(JSON.stringify(state)).toString('base64url')
+    const signature = createHmac('sha256', input.linearApiKey).update(`${body}\n${payload}`).digest('base64url')
+    const calls: Call[] = []
+    const old: FakeState = {
+      created: true,
+      description: `${body}\n\nCI notifier state: ${payload}.${signature}`,
+      failEmailCount: 0,
+      failMarkCount: 0,
+    }
+    await expect(notify({ ...input, runId: 43 }, fakeFetch(true, calls, old))).rejects.toThrow('Invalid incident state')
+    expect(calls.filter((call) => call.url === 'https://api.resend.com/emails')).toHaveLength(0)
+  })
+
+  test('a correctly signed state without a string message fails closed', async () => {
+    const state: FakeState = { created: false, description: '', failEmailCount: 1, failMarkCount: 0 }
+    const calls: Call[] = []
+    const fetchFn = fakeFetch(false, calls, state)
+    await expect(notify(input, fetchFn)).rejects.toThrow('HTTP 503')
+    const stored = state.description ?? ''
+    const [payload, signature] = (stored.split('CI notifier state: ')[1] ?? '').split('.')
+    for (const message of [undefined, 42]) {
+      const bad = Buffer.from(
+        JSON.stringify({ ...JSON.parse(Buffer.from(payload, 'base64url').toString()), message }),
+      ).toString('base64url')
+      const resigned = createHmac('sha256', input.linearApiKey).update(bad).digest('base64url')
+      state.description = stored.replace(`${payload}.${signature}`, `${bad}.${resigned}`)
+      await expect(notify({ ...input, runId: 43 }, fetchFn)).rejects.toThrow('Invalid incident state')
+    }
+    expect(calls.filter((call) => call.url === 'https://api.resend.com/emails')).toHaveLength(1)
   })
 
   test('edited pending description cannot redirect the opening email or forge authority', async () => {
@@ -612,9 +669,41 @@ describe('notify-on-failure', () => {
     const fetchFn = fakeFetch(false, calls, state)
     await expect(notify(input, fetchFn)).rejects.toThrow('HTTP 503')
     expect(state.description).not.toContain(input.recipients[0])
-    state.description = state.description?.replace('Workflow: CI', 'Workflow: attacker') ?? ''
-    await expect(notify({ ...input, runId: 43 }, fetchFn)).rejects.toThrow('Invalid incident state')
-    expect(calls.filter((call) => call.url === 'https://api.resend.com/emails')).toHaveLength(1)
+    const stored = state.description ?? ''
+
+    // Editing the visible text changes nothing: the retry sends the body held in the signed state.
+    state.description = stored.replace('Workflow: CI', 'Workflow: attacker')
+    await notify({ ...input, runId: 43 }, fetchFn)
+    const emails = calls.filter((call) => call.url === 'https://api.resend.com/emails')
+    expect(emails).toHaveLength(2)
+    expect(emails[1].body).toBe(emails[0].body)
+    expect(emails[1].body).not.toContain('attacker')
+
+    // Editing the state line, or pointing it at another signature, is rejected.
+    const [payload, signature] = (stored.split('CI notifier state: ')[1] ?? '').split('.')
+    const forged = Buffer.from(
+      JSON.stringify({ ...JSON.parse(Buffer.from(payload, 'base64url').toString()), message: 'Pay an attacker' }),
+    ).toString('base64url')
+    for (const tampered of [`${forged}.${signature}`, `${payload}.${signature.slice(1)}A`]) {
+      state.description = stored.replace(`${payload}.${signature}`, tampered)
+      await expect(notify({ ...input, runId: 44 }, fetchFn)).rejects.toThrow('Invalid incident state')
+    }
+    expect(calls.filter((call) => call.url === 'https://api.resend.com/emails')).toHaveLength(2)
+  })
+
+  test('failure, repeat failure and recovery all work against Linear-normalized descriptions', async () => {
+    const state: FakeState = { created: false, description: '', failEmailCount: 0, failMarkCount: 0 }
+    const calls: Call[] = []
+    const fetchFn = fakeFetch(false, calls, state)
+    await notify(input, fetchFn)
+    expect(state.description).toContain('* typescript: [https://github.com/job/1](<https://github.com/job/1>)')
+    await notify({ ...input, runId: 43 }, fetchFn)
+    expect(calls.filter((call) => call.body.includes('mutation Comment'))).toHaveLength(1)
+    await notify({ ...input, conclusion: 'success', runId: 44 }, fetchFn)
+    expect(state.created).toBe(false)
+    const emails = calls.filter((call) => call.url === 'https://api.resend.com/emails')
+    expect(emails).toHaveLength(2)
+    expect(JSON.parse(emails[1].body).subject).toBe('CI recovered: CI')
   })
 
   test('recipient changes during a pending opening email fail closed without changing the retry payload', async () => {

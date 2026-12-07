@@ -15,7 +15,8 @@ import type { OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js'
 import { eq } from 'drizzle-orm'
 import type { RemoteCallback } from 'drizzle-orm/sqlite-proxy'
-import { getMcpServerCredentials, setMcpServerCredentials } from '@/dal/mcp-secrets'
+import { getMcpServerCredentials, getMcpServerCredentialsFor, setMcpServerCredentials } from '@/dal/mcp-secrets'
+import { memoryMcpProviders, memoryMcpServerUrl } from '@/memory/providers'
 import { getDb } from '@/db/database'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { mcpServersTable } from '@/db/tables'
@@ -175,7 +176,7 @@ describe('ensureValidMcpOAuthToken', () => {
     expect(token).toBe('new-token')
     expect(capturedAuthServer).toBe(issuer)
     expect(capturedRefreshToken).toBe('old-refresh')
-    // RFC 8707 resource = canonical MCP server URL.
+    // Older credentials use the server URL as their resource.
     expect(capturedResource).toBe(new URL(serverUrl).href)
 
     const stored = await getMcpServerCredentials(getDb(), serverId)
@@ -190,6 +191,109 @@ describe('ensureValidMcpOAuthToken', () => {
     expect(stored.clientId).toBe('client-1')
     expect(stored.issuer).toBe(issuer)
     expect(stored.scope).toBe('read')
+  })
+
+  it.each(['client_secret_post', 'client_secret_basic'] as const)(
+    'refreshes with the pinned resource and DCR %s credential',
+    async (method) => {
+      const resource = 'https://mcp.example.com/'
+      const credentials = await seedRefreshSession()
+      await setMcpServerCredentials(getDb(), serverId, {
+        ...credentials,
+        approvedUrl: serverUrl + '#local',
+        resource,
+        clientSecret: 'fixture-secret',
+        tokenEndpointAuthMethod: method,
+      })
+      const refresh: RefreshFn = async (_issuer, options) => {
+        expect(options.resource?.href).toBe(resource)
+        expect(options.clientInformation).toMatchObject({
+          client_id: 'old-client',
+          client_secret: 'fixture-secret',
+          token_endpoint_auth_method: method,
+        })
+        expect(options.metadata?.token_endpoint_auth_methods_supported).toEqual([method])
+        return { access_token: 'refreshed', token_type: 'Bearer', refresh_token: 'rotated' }
+      }
+      expect(await ensureValidMcpOAuthToken(getDb(), serverId, serverUrl, neverCalledFetch, refresh)).toBe('refreshed')
+      expect(await getMcpServerCredentials(getDb(), serverId)).toMatchObject({
+        approvedUrl: serverUrl,
+        resource,
+        clientSecret: 'fixture-secret',
+        tokenEndpointAuthMethod: method,
+        refresh_token: 'rotated',
+      })
+    },
+  )
+
+  it.each(['client_secret_post', 'client_secret_basic'] as const)(
+    'the real SDK sends %s refresh authentication and the pinned audience on the wire',
+    async (method) => {
+      const credentials = await seedRefreshSession()
+      await setMcpServerCredentials(getDb(), serverId, {
+        ...credentials,
+        resource: 'https://mcp.example.com/',
+        clientSecret: 'fixture-secret',
+        tokenEndpointAuthMethod: method,
+      })
+      const requests: Array<{ headers: Headers; body: URLSearchParams }> = []
+      const fetchFn: FetchLike = async (_url, init) => {
+        requests.push({ headers: new Headers(init?.headers), body: new URLSearchParams(String(init?.body)) })
+        return Response.json({ access_token: 'refreshed', token_type: 'Bearer' })
+      }
+      await ensureValidMcpOAuthToken(getDb(), serverId, serverUrl, fetchFn)
+      expect(requests).toHaveLength(1)
+      const request = requests[0]
+      expect(request.body.get('resource')).toBe('https://mcp.example.com/')
+      expect(request.body.get('grant_type')).toBe('refresh_token')
+      if (method === 'client_secret_basic') {
+        expect(request.headers.get('Authorization')).toBe(`Basic ${btoa('old-client:fixture-secret')}`)
+        expect(request.body.has('client_secret')).toBe(false)
+      } else {
+        expect(request.headers.has('Authorization')).toBe(false)
+        expect(request.body.get('client_id')).toBe('old-client')
+        expect(request.body.get('client_secret')).toBe('fixture-secret')
+      }
+    },
+  )
+
+  const mem0Url = memoryMcpServerUrl(memoryMcpProviders.find(({ id }) => id === 'mem0')!)
+  const bankUrl = memoryMcpServerUrl(memoryMcpProviders.find(({ id }) => id === 'hindsight')!, 'work-notes')
+  it.each([
+    [mem0Url, 'https://mcp.mem0.ai/', 'https://mcp.mem0.ai/'],
+    [bankUrl, 'https://api.hindsight.vectorize.io/mcp', 'https://api.hindsight.vectorize.io/mcp'],
+    [bankUrl, undefined, 'https://api.hindsight.vectorize.io/mcp/work-notes/'],
+  ])('refreshes and stores a token for the memory address %s (pinned audience %s)', async (url, resource, sent) => {
+    await getDb().insert(mcpServersTable).values({ id: serverId, name: 'Memory', type: 'http', url, enabled: 1 })
+    await setMcpServerCredentials(getDb(), serverId, {
+      type: 'oauth',
+      approvedUrl: url,
+      access_token: 'stale',
+      refresh_token: 'old-refresh',
+      expires_at: 1,
+      issuer,
+      tokenEndpoint,
+      clientId: 'client-1',
+      resource,
+    })
+    const bodies: URLSearchParams[] = []
+    const fetchFn: FetchLike = async (_url, init) => {
+      bodies.push(new URLSearchParams(String(init?.body)))
+      return Response.json({
+        access_token: 'refreshed',
+        token_type: 'Bearer',
+        refresh_token: 'rotated',
+        expires_in: 3600,
+      })
+    }
+    expect(await ensureValidMcpOAuthToken(getDb(), serverId, url, fetchFn)).toBe('refreshed')
+    expect(bodies.map((body) => body.get('resource'))).toEqual([sent])
+    expect(await getMcpServerCredentialsFor(getDb(), serverId, url)).toMatchObject({
+      approvedUrl: url,
+      access_token: 'refreshed',
+      refresh_token: 'rotated',
+    })
+    expect(await ensureValidMcpOAuthToken(getDb(), serverId, url, neverCalledFetch)).toBe('refreshed')
   })
 
   it('stores a refresh response without expires_in as non-expiring (no refresh storm)', async () => {

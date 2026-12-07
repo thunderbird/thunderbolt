@@ -8,6 +8,7 @@ import { useAppName, useBrandingLinks } from '@/lib/branding-selectors'
 import { useAuth, useDatabase } from '@/contexts'
 import { useSignInModal } from '@/contexts/sign-in-modal-context'
 import { exportUserData, importUserData, summarizeExportEnvelope, type ExportSummary } from '@/dal'
+import { fitsMemoryContext } from '@/memory/context'
 import { downloadJson, exportFilenameFor } from '@/lib/export-download'
 import { saveErrorMessage } from '@/lib/download'
 import { i18n } from '@/i18n'
@@ -215,6 +216,13 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
   const pendingChat = pendingImport?.chat ?? null
   const pendingChatTitle = pendingChat ? chatTitleLabel(i18n, pendingChat.title) : ''
   const isAccountMismatch = pendingImport?.accountMismatch === true
+
+  /** Imports keep oversized memory intact. Which actions can shorten it depends on settings and models, so the
+   *  notice names only the place. */
+  const importedMemoryNotice = (memory: string | null): string | null =>
+    memory === null || fitsMemoryContext(memory)
+      ? null
+      : t`Memory is over the limit. You can shorten it in Settings → Memory.`
 
   /** What a finished import says: the chat it added or updated, or how many rows a backup wrote. */
   const importSuccessMessage = (total: number): string => {
@@ -497,7 +505,9 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
     try {
       const result = await importUserData(db, pendingImport.payload, { ...accountIdentity, deviceId: getDeviceId() })
       const total = Object.values(result.tables).reduce((sum, t) => sum + (t?.upserted ?? 0), 0)
-      dispatch({ type: 'SET_IMPORT_SUCCESS', payload: importSuccessMessage(total) })
+      const notice = importedMemoryNotice(pendingImport.memoryContent)
+      const success = importSuccessMessage(total)
+      dispatch({ type: 'SET_IMPORT_SUCCESS', payload: notice ? `${success} ${notice}` : success })
       trackEvent('settings_data_import')
       dispatch({ type: 'SET_PENDING_IMPORT', payload: null })
     } catch (error) {

@@ -4,6 +4,7 @@
 
 import * as aws from '@pulumi/aws'
 import * as pulumi from '@pulumi/pulumi'
+import { adminPort } from './admin'
 import { createBackendEmail, type EmailConfig } from './email'
 
 type Images = {
@@ -78,6 +79,18 @@ type ServiceArgs = {
    * for client IP extraction (Cloudflare edge for preview stacks).
    */
   behindCloudflareProxy?: boolean
+  /**
+   * The private admin server. It has no ALB target: it is reachable only on
+   * the admin port through `sgId` (see `adminAllowedCidrs`), and at
+   * `admin.thunderbolt.local` inside the VPC.
+   */
+  admin: {
+    sgId: pulumi.Input<string>
+    /** Browser-facing admin API URL (env: ADMIN_API_URL on the backend). Empty leaves the admin screens unconfigured. */
+    apiUrl: string
+    /** TRUSTED_PROXY for the TLS proxy the operator puts in front of it (`adminTrustedProxy`); empty trusts the socket address. */
+    trustedProxy: string
+  }
   albListener: aws.lb.Listener
   targetGroups: {
     frontend: aws.lb.TargetGroup
@@ -87,6 +100,21 @@ type ServiceArgs = {
     marketing: aws.lb.TargetGroup
   }
   discoveryServices: Record<string, aws.servicediscovery.Service>
+}
+
+/** Container health check for the admin server, which has no load balancer to check it. */
+const adminHealthCheck = {
+  command: [
+    'CMD',
+    'bun',
+    '-e',
+    `fetch('http://localhost:${adminPort}/v1/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))`,
+  ],
+  interval: 30,
+  timeout: 5,
+  retries: 3,
+  // It serves only once the backend has applied the latest migration, waiting up to 5 minutes (ECS's maximum).
+  startPeriod: 300,
 }
 
 export const createServices = (args: ServiceArgs) => {
@@ -472,6 +500,52 @@ export const createServices = (args: ServiceArgs) => {
 
   // --- Backend ---
   const email = createBackendEmail(name, execRoleInstance.name, args.email)
+  // The backend and the admin server run the same image with the same settings and secrets,
+  // deliberately: the admin server reads the same configuration as the API it serves beside.
+  const serverEnvironment = [
+    ...email.environment,
+    { name: 'NODE_ENV', value: 'production' },
+    { name: 'AUTH_MODE', value: 'oidc' },
+    { name: 'WAITLIST_ENABLED', value: 'false' },
+    { name: 'DATABASE_DRIVER', value: 'postgres' },
+    { name: 'OIDC_ISSUER', value: pulumi.interpolate`${args.publicUrls.auth}/realms/thunderbolt` },
+    { name: 'OIDC_CLIENT_ID', value: 'thunderbolt-app' },
+    // BETTER_AUTH_URL = where backend is served. Keycloak redirects OAuth
+    // callbacks here; setting it to the app URL would route through the
+    // frontend's nginx proxy (which requires different DNS config).
+    { name: 'BETTER_AUTH_URL', value: args.publicUrls.api },
+    { name: 'APP_URL', value: args.publicUrls.app },
+    // The auth subdomain must be in TRUSTED_ORIGINS — Better Auth's SSO plugin
+    // validates that the OIDC discovery URL's origin is trusted
+    // before fetching the .well-known doc, so missing the auth host produces a
+    // 400 on /v1/auth/sso/config and the SPA can't render the sign-in page.
+    { name: 'TRUSTED_ORIGINS', value: pulumi.interpolate`${args.publicUrls.app},${args.publicUrls.marketing},${args.publicUrls.auth}` },
+    { name: 'CORS_ORIGINS', value: pulumi.interpolate`${args.publicUrls.app},${args.publicUrls.marketing}` },
+    { name: 'CORS_ORIGIN_REGEX', value: '' },
+    { name: 'POWERSYNC_URL', value: args.publicUrls.powersync },
+    { name: 'POWERSYNC_JWT_KID', value: 'enterprise-powersync' },
+    { name: 'RATE_LIMIT_ENABLED', value: 'true' },
+    { name: 'MIN_APP_VERSION', value: args.minAppVersion },
+    { name: 'CLI_DEVICE_REGISTRATION_ENABLED', value: args.cliDeviceRegistrationEnabled ? 'true' : 'false' },
+    { name: 'CONFIDENTIAL_API_KEYS_ENABLED', value: args.confidentialApiKeysEnabled ? 'true' : 'false' },
+    { name: 'THUNDERBOLT_INFERENCE_URL', value: args.thunderboltInferenceUrl ?? '' },
+    { name: 'TINFOIL_ENCLAVE_URL', value: args.tinfoilEnclaveUrl ?? '' },
+    // Omitted when empty so the backend applies its own defaults.
+    ...(args.branding ? [{ name: 'BRANDING', value: args.branding }] : []),
+  ]
+  const serverSecrets = [
+    ...email.secrets,
+    { name: 'DATABASE_URL', valueFrom: backendSecrets.databaseUrl.arn },
+    { name: 'OIDC_CLIENT_SECRET', valueFrom: backendSecrets.oidcClientSecret.arn },
+    { name: 'BETTER_AUTH_SECRET', valueFrom: backendSecrets.betterAuthSecret.arn },
+    { name: 'POWERSYNC_JWT_SECRET', valueFrom: backendSecrets.powersyncJwtSecret.arn },
+    { name: 'ANTHROPIC_API_KEY', valueFrom: backendSecrets.anthropicApiKey.arn },
+    { name: 'FIREWORKS_API_KEY', valueFrom: backendSecrets.fireworksApiKey.arn },
+    { name: 'THUNDERBOLT_INFERENCE_API_KEY', valueFrom: backendSecrets.thunderboltInferenceApiKey.arn },
+    { name: 'EXA_API_KEY', valueFrom: backendSecrets.exaApiKey.arn },
+    { name: 'TINFOIL_API_KEY', valueFrom: backendSecrets.tinfoilApiKey.arn },
+  ]
+
   const beTaskDef = new aws.ecs.TaskDefinition(`${name}-be-task`, {
     family: `${name}-backend`,
     requiresCompatibilities: ['FARGATE'],
@@ -486,52 +560,14 @@ export const createServices = (args: ServiceArgs) => {
         image: args.images.backend,
         essential: true,
         environment: [
-          ...email.environment,
-          { name: 'NODE_ENV', value: 'production' },
+          ...serverEnvironment,
           { name: 'PORT', value: '8000' },
-          { name: 'AUTH_MODE', value: 'oidc' },
-          { name: 'WAITLIST_ENABLED', value: 'false' },
-          { name: 'DATABASE_DRIVER', value: 'postgres' },
-          { name: 'OIDC_ISSUER', value: pulumi.interpolate`${args.publicUrls.auth}/realms/thunderbolt` },
-          { name: 'OIDC_CLIENT_ID', value: 'thunderbolt-app' },
-          // BETTER_AUTH_URL = where backend is served. Keycloak redirects OAuth
-          // callbacks here; setting it to the app URL would route through the
-          // frontend's nginx proxy (which requires different DNS config).
-          { name: 'BETTER_AUTH_URL', value: args.publicUrls.api },
-          { name: 'APP_URL', value: args.publicUrls.app },
-          // The auth subdomain must be in TRUSTED_ORIGINS — Better Auth's SSO plugin
-          // (post-THU-461) validates that the OIDC discovery URL's origin is trusted
-          // before fetching the .well-known doc, so missing the auth host produces a
-          // 400 on /v1/auth/sso/config and the SPA can't render the sign-in page.
-          { name: 'TRUSTED_ORIGINS', value: pulumi.interpolate`${args.publicUrls.app},${args.publicUrls.marketing},${args.publicUrls.auth}` },
-          { name: 'CORS_ORIGINS', value: pulumi.interpolate`${args.publicUrls.app},${args.publicUrls.marketing}` },
-          { name: 'CORS_ORIGIN_REGEX', value: '' },
-          { name: 'POWERSYNC_URL', value: args.publicUrls.powersync },
-          { name: 'POWERSYNC_JWT_KID', value: 'enterprise-powersync' },
-          { name: 'RATE_LIMIT_ENABLED', value: 'true' },
-          { name: 'MIN_APP_VERSION', value: args.minAppVersion },
-          { name: 'CLI_DEVICE_REGISTRATION_ENABLED', value: args.cliDeviceRegistrationEnabled ? 'true' : 'false' },
-          { name: 'CONFIDENTIAL_API_KEYS_ENABLED', value: args.confidentialApiKeysEnabled ? 'true' : 'false' },
-          { name: 'THUNDERBOLT_INFERENCE_URL', value: args.thunderboltInferenceUrl ?? '' },
-          { name: 'TINFOIL_ENCLAVE_URL', value: args.tinfoilEnclaveUrl ?? '' },
-          // Omitted when empty so the backend applies its own defaults.
-          ...(args.branding ? [{ name: 'BRANDING', value: args.branding }] : []),
           // Cloudflare terminates TLS for preview stacks — trust its CF-Connecting-IP
           // header for rate limiting. Enterprise stacks leave this unset (direct socket IP).
           { name: 'TRUSTED_PROXY', value: args.behindCloudflareProxy ? 'cloudflare' : '1' },
+          ...(args.admin.apiUrl ? [{ name: 'ADMIN_API_URL', value: args.admin.apiUrl }] : []),
         ],
-        secrets: [
-          ...email.secrets,
-          { name: 'DATABASE_URL', valueFrom: backendSecrets.databaseUrl.arn },
-          { name: 'OIDC_CLIENT_SECRET', valueFrom: backendSecrets.oidcClientSecret.arn },
-          { name: 'BETTER_AUTH_SECRET', valueFrom: backendSecrets.betterAuthSecret.arn },
-          { name: 'POWERSYNC_JWT_SECRET', valueFrom: backendSecrets.powersyncJwtSecret.arn },
-          { name: 'ANTHROPIC_API_KEY', valueFrom: backendSecrets.anthropicApiKey.arn },
-          { name: 'FIREWORKS_API_KEY', valueFrom: backendSecrets.fireworksApiKey.arn },
-          { name: 'THUNDERBOLT_INFERENCE_API_KEY', valueFrom: backendSecrets.thunderboltInferenceApiKey.arn },
-          { name: 'EXA_API_KEY', valueFrom: backendSecrets.exaApiKey.arn },
-          { name: 'TINFOIL_API_KEY', valueFrom: backendSecrets.tinfoilApiKey.arn },
-        ],
+        secrets: serverSecrets,
         portMappings: [{ containerPort: 8000 }],
         logConfiguration: logConfig('backend'),
         ...(repositoryCredentials && { repositoryCredentials }),
@@ -555,6 +591,51 @@ export const createServices = (args: ServiceArgs) => {
       { targetGroupArn: args.targetGroups.backend.arn, containerName: 'backend', containerPort: 8000 },
     ],
   }, { dependsOn: [args.albListener] })
+
+  // --- Admin server ---
+  // Private: no ALB target group, its own security group, and private subnets only.
+  const adminTaskDef = new aws.ecs.TaskDefinition(`${name}-admin-task`, {
+    family: `${name}-admin`,
+    requiresCompatibilities: ['FARGATE'],
+    networkMode: 'awsvpc',
+    cpu: '512',
+    memory: '1024',
+    executionRoleArn: execRoleArn,
+    taskRoleArn,
+    containerDefinitions: pulumi.jsonStringify([
+      {
+        name: 'admin',
+        image: args.images.backend,
+        essential: true,
+        // The entrypoint's admin mode: no migrations, which the backend applies.
+        command: ['admin'],
+        environment: [
+          ...serverEnvironment,
+          { name: 'ADMIN_PORT', value: String(adminPort) },
+          // Admins reach it through the operator's own TLS proxy, not the ALB, so it has its own setting.
+          { name: 'TRUSTED_PROXY', value: args.admin.trustedProxy },
+        ],
+        secrets: serverSecrets,
+        portMappings: [{ containerPort: adminPort }],
+        healthCheck: adminHealthCheck,
+        logConfiguration: logConfig('admin'),
+        ...(repositoryCredentials && { repositoryCredentials }),
+      },
+    ]),
+  }, { dependsOn: email.dependencies })
+
+  const adminService = new aws.ecs.Service(`${name}-admin-svc`, {
+    cluster: cluster.arn,
+    taskDefinition: adminTaskDef.arn,
+    desiredCount: 1,
+    launchType: 'FARGATE',
+    networkConfiguration: {
+      subnets: privateSubnetIds,
+      securityGroups: [args.admin.sgId],
+      assignPublicIp: false,
+    },
+    serviceRegistries: { registryArn: args.discoveryServices['admin'].arn },
+  }, { dependsOn: [beService] })
 
   // --- Frontend ---
   const feTaskDef = new aws.ecs.TaskDefinition(`${name}-fe-task`, {
@@ -628,5 +709,5 @@ export const createServices = (args: ServiceArgs) => {
     ],
   }, { dependsOn: [args.albListener] })
 
-  return { pgService, psService, kcService, beService, feService, mkService }
+  return { pgService, psService, kcService, beService, adminService, feService, mkService }
 }

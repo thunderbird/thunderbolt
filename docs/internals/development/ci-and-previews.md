@@ -22,6 +22,7 @@ Also part of the same machinery:
 | `previews-shared-deploy.yml`  | Manual, plus Mondays 07:00 UTC                                    |
 | `nightly-images.yml`          | 05:00 UTC                                                         |
 | `ghcr-cleanup.yml`            | Daily 06:30 UTC (+ manual dry run)                                |
+| `nightly-keycloak.yml`        | 05:30 UTC, plus PRs touching `e2e/keycloak/`; gates nothing       |
 | `images-publish.yml`          | Push to `main` under a path filter, or called by `preview-deploy` |
 | `image-scan.yml`              | After `images-publish` or `nightly-images` succeeds, plus manual  |
 | `evals.yml`, `test-build.yml` | Manual only                                                       |
@@ -41,7 +42,7 @@ Release workflows: [RELEASE.md](../../../RELEASE.md).
 
 | Job             | Runs when                                                                                                                                   | What it does                                                                          |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `typescript`    | Always                                                                                                                                      | `tsc --noEmit`, `bun run lint`, `bun run test:ci`                                     |
+| `typescript`    | Always                                                                                                                                      | `tsc --noEmit`, `bun run lint`, `bun run license:check`, `bun run test:ci`             |
 | `office`        | `src/office/**`, the files its suites load eagerly, the build and test config; every push                                                   | `bun run test:office:ci`: the Office script suites, apart from `test:ci`              |
 | `main-metrics`  | Push to `main` only                                                                                                                         | Source-map build and PostHog upload, then the `pr-metrics.yml` coverage/size baseline |
 | `backend`       | Always                                                                                                                                      | Backend type-check, lint, tests, WS suite, `./server` smoke (OTEL off and on)         |
@@ -56,12 +57,15 @@ Only `typescript` and `backend` run on every PR; `main-metrics` never runs on on
 (`dorny/paths-filter`), so **"CI passed" can mean "your job never ran"**. `agent-core` runs
 on `macos-latest`: WebKit's Linux build lacks the OPFS storage API.
 
-### Not in CI: Prettier and MPL license headers
+`license:check` verifies the license notices: the MPL header on community source and the UNLICENSED
+header in `admin/`.
 
-Both run only in the `husky` pre-commit hook via
-[`.lintstagedrc.json`](../../../.lintstagedrc.json) (`bun scripts/license-headers.ts`,
-`make format`), so `--no-verify` can land unformatted code. `bun run check` runs the full
-local set (type-check, lint, format-check, license-check).
+### Not in CI: Prettier
+
+Prettier runs only in the `husky` pre-commit hook via
+[`.lintstagedrc.json`](../../../.lintstagedrc.json) (`make format`), so `--no-verify` can land
+unformatted code. `bun run check` runs the full local set (type-check, lint, format-check,
+license-check).
 
 ## Test jobs repeat runs to catch flakes
 
@@ -214,6 +218,32 @@ gzipped bundle size, test coverage, Lighthouse scores.
   signed-out entry**, which may follow SSO redirects to the identity provider. Use the
   [performance harness](performance.md) for authenticated chat and interaction measurements.
 
+### Local branch metrics
+
+`bun run delta` compares the working tree, including uncommitted files, with the merge-base
+of `HEAD` and `origin/main` (falling back to local `main`). Use `--base <ref>` to choose a
+different base and `--only lines,bundle,coverage,licenses` to select groups. Use `--json` for
+a single JSON report on stdout. Diagnostics are written to stderr.
+
+| Group      | Measurement                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lines`    | Informational additions and deletions with the same exclusions as the PR Metrics workflow. Untracked files count as if staged, with rename detection, so a moved file is not an addition and a deletion. The comparison stages into a throwaway copy of your index (so a file staged with `git add -f` stays in) with its own object directory, and runs with hooks, fsmonitor and split index off; your index, stash, branches and hooks are never touched.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `bundle`   | Gzip bytes for the JS entry, all JS files in the build output (including the PowerSync worker outside `assets/`; symlinks are skipped) and each changed chunk name. Supply `--head-dist <dir>` and `--base-dist <dir>`, or use `--build` to build any missing side. `--build` builds the merge-base every time, in a temporary worktree; to reuse a base build, keep its `dist` and pass it as `--base-dist`. Chunks that share a hash-stripped name cannot be told apart, because the build emits no manifest: the name is `regressed` when even pairing the sizes in order (an unmatched chunk against 0) grows one past the chunk budget, and otherwise `not_measured`, with its bytes in the total. Interrupting a base build stops it and removes only its own worktree and scratch directory.                                                                                                                                                                                                                                                                 |
+| `coverage` | Coverage of added or edited executable frontend lines. Bun supplies LCOV unless you pass `--lcov <file>`. A supplied report must come from this checkout: relative paths are read as relative to `src/`, as `bun test --cwd=src` writes them, and absolute ones must lie inside the repository. If any record with line data points elsewhere or to a file that does not exist here, the row is `not_measured`. For files absent from LCOV, or present with branch data only, the script estimates executable lines from the source syntax and counts them as uncovered. `--no-tests` skips this check when no report is supplied.                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `licenses` | Added package versions in changed root, backend and CLI locks, untracked locks included. A missing licence, a denied licence or a licence new to that workspace's installed baseline packages is a regression. Each lock is measured on its own: install the dependencies for each changed lock to measure it, or its workspace is reported `not_measured` without hiding a regression found elsewhere. Workspace packages are read from their manifest in the repository. Git, tarball, `file:` and `link:` packages are read from the installed package of the same name, which cannot be tied to the locked revision: such a package can make the row `regressed` but otherwise leaves it `not_measured`. A package that is not installed, such as a platform-specific optional package for another OS, is named in the note and leaves the row `not_measured`. When a kept package this platform can install cannot be read, a licence new to the workspace is `not_measured` rather than `regressed`, because the licences already in use are not fully known. |
+
+Edit [`scripts/delta/budgets.json`](../../../scripts/delta/budgets.json) to change the
+thresholds. Gzip growth may be up to 10 KiB for the entry and each chunk and 50 KiB total.
+A decrease must exceed 256 bytes to register as an improvement, allowing for small changes
+from hash references and minification. Changed-line coverage is informational: its minimum
+is 0, so it never fails; raise `coverage.changedLinesMinimumPercent` to make it a gate. The
+`licenses.allowed` list admits exact licence declarations that would otherwise be new.
+The `licenses.denied` list takes precedence. The `licenses.lockfiles` list names the
+lockfiles measured; the review workflow reads the same list.
+
+The exit status is `0` with no regressions, `1` with any regression and `2` for invalid
+arguments or a measurement error. Rows marked `not_measured` do not count as regressions. A row is `regressed` only on evidence; a part that could not be read leaves it `not_measured` with a note saying what.
+
 ### `thunder-deep-review.yml`
 
 Runs the `thunder-deep-review` skill read-only and posts an inline review.
@@ -231,16 +261,31 @@ Runs the `thunder-deep-review` skill read-only and posts an inline review.
   label.
 - All GitHub I/O is deterministic code in `.github/scripts/review-orchestrator.mjs`; the
   model step only emits structured findings.
+- A separate `licenses` job runs first and hands the reviewer a licence report for the
+  dependencies the PR adds (`bun run delta --only licenses`, see
+  [Local branch metrics](#local-branch-metrics)). The model step has no shell and no installed
+  packages, so it cannot read a licence itself. When none of the measured lockfiles
+  changed it reports "unchanged" without installing or running anything. Otherwise it installs the PR's
+  dependencies, so it has no secrets and a read-only token. It runs the base branch's copy of `scripts/delta`
+  and its budgets, without the PR's `bunfig.toml` or `.env` files, so a PR cannot edit the
+  rule or its budgets. The script still runs inside the PR's checkout, with dependencies
+  from the PR's lockfile and imports resolved through the PR's `tsconfig`, so the report is
+  best-effort evidence. A base without the script reports "not measured". The review job rebuilds the report into a fixed, bounded
+  shape and treats it as untrusted data. A regression also shows as a warning annotation on
+  the job, because a lockfile-only PR skips the model review. The review waits for this
+  job, which adds its run time before the debounce; both jobs share one concurrency group,
+  so a new push still cancels the previous review at once. A failed or missing report
+  becomes "not measured" and never blocks the review.
 
 ## Where your PR gets deployed
 
 A PR against `main` gets up to two previews, and they are not equivalent. The Pulumi one
 only deploys for PRs that change a preview input ([Previews are path-gated](#gates-that-surprise-people)).
 
-| Preview                 | URL                                                                           | What it is                                                                                      | Use it for                                                                                                                                               |
-| ----------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Render (auto)           | `https://thunderbolt-pr-<n>.onrender.com`                                     | The web app, deployed by Render                                                                 | Quick UI checks                                                                                                                                          |
-| Pulumi stack on Fargate | `app-pr-<n>.preview.thunderbolt.io` (plus `api-pr-<n>`, `thunderbolt-pr-<n>`) | The PR's own backend, frontend and marketing services, with their own logical Postgres database | Sync, SSO, migrations, cross-device behaviour and signed-out Lighthouse scores; use the [performance harness](performance.md) for signed-in measurements |
+| Preview                 | URL                                                                                           | What it is                                                                                                    | Use it for                                                                                                                                               |
+| ----------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Render (auto)           | `https://thunderbolt-pr-<n>.onrender.com`                                                     | The web app, deployed by Render                                                                               | Quick UI checks                                                                                                                                          |
+| Pulumi stack on Fargate | `app-pr-<n>.preview.thunderbolt.io` (plus `api-pr-<n>`, `admin-pr-<n>`, `thunderbolt-pr-<n>`) | The PR's own backend, admin server, frontend and marketing services, with their own logical Postgres database | Sync, SSO, migrations, cross-device behaviour and signed-out Lighthouse scores; use the [performance harness](performance.md) for signed-in measurements |
 
 Fork PRs get the Pulumi preview only when a maintainer dispatches one (see
 [Preview lifecycle](#preview-lifecycle)).
@@ -264,10 +309,10 @@ after a sync-rule change merges and `images-publish.yml` publishes a new
 ### Pulumi preview
 
 Publishes the PR's images to GHCR under a `pr-<n>-<sha>` tag, deploys the `preview-pr-<n>`
-stack, and comments five URLs (marketing, app, api, auth, powersync). Only the first three
+stack, and comments six URLs (marketing, app, api, auth, powersync, admin). All but Keycloak's
 are per-PR: [per-pr-stack.ts](../../../deploy/pulumi/src/per-pr-stack.ts) creates ALB host
-rules and Cloudflare CNAMEs for those, while Keycloak and PowerSync belong to the shared
-stack on `*.shared.preview.thunderbolt.io`. Sign in to the shared Keycloak realm with
+rules and Cloudflare CNAMEs for those, while Keycloak belongs to the shared stack on
+`*.shared.preview.thunderbolt.io`. The admin URL is the one place the admin server is public. Sign in to the shared Keycloak realm with
 `demo@thunderbolt.io` / `demo`.
 
 Preview image builds reuse layers from a per-image `:buildcache` tag in GHCR. Only the

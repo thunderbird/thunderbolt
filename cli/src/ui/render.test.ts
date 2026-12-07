@@ -23,10 +23,13 @@ import {
   type ToolResultPreview,
   workingStatusText,
 } from './render.ts'
+import type { ProviderStatus } from '../provider-runtime/types.ts'
 import { assistantMessage, assistantUpdate, rendererEvents } from './test-fixtures.ts'
 
 /** A Pi tool result carrying a single text content block. */
 const textResult = (text: string): ToolResultPreview => ({ content: [{ type: 'text', text }] })
+
+const signedIn = (): ProviderStatus => 'authenticated'
 
 test('status ladder derives working, reasoning, and reassurance from an injected clock', () => {
   const startedAt = 1_000
@@ -42,7 +45,7 @@ describe('attachRenderer — prompt status', () => {
     const events = rendererEvents()
     const stdout: string[] = []
     const stderr: string[] = []
-    attachRenderer(events.runtime, {
+    attachRenderer(events.runtime, signedIn, {
       stdout: { write: (text) => stdout.push(text) },
       stderr: { isTTY: true, write: (text) => stderr.push(text) },
     })
@@ -75,7 +78,7 @@ describe('attachRenderer — prompt status', () => {
     const events = rendererEvents()
     const stdout: string[] = []
     const stderr: string[] = []
-    attachRenderer(events.runtime, {
+    attachRenderer(events.runtime, signedIn, {
       stdout: { write: (text) => stdout.push(text) },
       stderr: { isTTY: true, write: (text) => stderr.push(text) },
     })
@@ -90,7 +93,7 @@ describe('attachRenderer — prompt status', () => {
   test('does not print status when stderr is redirected', () => {
     const events = rendererEvents()
     const stderr: string[] = []
-    attachRenderer(events.runtime, {
+    attachRenderer(events.runtime, signedIn, {
       stdout: { write: () => {} },
       stderr: { isTTY: false, write: (text) => stderr.push(text) },
     })
@@ -116,7 +119,7 @@ describe('attachRenderer — prompt status', () => {
     for (const terminalEvent of terminalEvents) {
       const events = rendererEvents('anthropic-profile')
       const stderr: string[] = []
-      attachRenderer(events.runtime, {
+      attachRenderer(events.runtime, signedIn, {
         stdout: { write: () => {} },
         stderr: { isTTY: true, write: (text) => stderr.push(text) },
       })
@@ -130,6 +133,28 @@ describe('attachRenderer — prompt status', () => {
         expect(stderr.join('')).not.toContain('Session expired')
       }
     }
+  })
+
+  test('reads the account status when a managed turn errors', () => {
+    const events = rendererEvents('thunderbolt')
+    const stderr: string[] = []
+    let accountStatus: ProviderStatus = 'authenticated'
+    attachRenderer(
+      events.runtime,
+      () => accountStatus,
+      { stdout: { write: () => {} }, stderr: { isTTY: false, write: (text) => stderr.push(text) } },
+    )
+    const turnEnd: AgentHarnessEvent = {
+      type: 'turn_end',
+      message: { ...assistantMessage(), stopReason: 'error', errorMessage: '401 status code (no body)' },
+      toolResults: [],
+    }
+
+    accountStatus = 'authentication required'
+    events.emit(turnEnd)
+
+    expect(stderr.join('')).toContain('Session expired')
+    expect(stderr.join('')).toContain('run /login to sign in again')
   })
 })
 
@@ -269,7 +294,7 @@ describe('formatToolEnd — result preview', () => {
 describe('formatTurnError — error gate', () => {
   test('an errored turn returns its detail message', () => {
     const message = { stopReason: 'error', errorMessage: 'rate limited' } as unknown as AgentMessage
-    const line = formatTurnError(message, 'thunderbolt')
+    const line = formatTurnError(message, 'thunderbolt', 'authenticated')
     expect(line).toContain('rate limited')
     expect(line).toContain('retry the message — it is kept in history (↑)')
   })
@@ -281,9 +306,9 @@ describe('formatTurnError — error gate', () => {
       errorMessage: 'network authentication unreachable',
     }
     const expired: AgentMessage = { ...assistantMessage(), stopReason: 'error', errorMessage: 'stored session expired' }
-    const networkError = formatTurnError(network, 'anthropic-profile')
-    const accountError = formatTurnError(expired, 'thunderbolt')
-    const byokError = formatTurnError(expired, 'anthropic-profile')
+    const networkError = formatTurnError(network, 'anthropic-profile', 'authenticated')
+    const accountError = formatTurnError(expired, 'thunderbolt', 'authentication required')
+    const byokError = formatTurnError(expired, 'anthropic-profile', 'authentication required')
 
     expect(networkError).toContain('check your connection — your message is kept in history (↑)')
     expect(networkError).toContain('network authentication unreachable')
@@ -296,12 +321,26 @@ describe('formatTurnError — error gate', () => {
     )
   })
 
+  test.each([
+    ['a provider 401 the backend relays', '401 "Unauthorized"'],
+    ['an origin check 403', '403 status code (no body)'],
+    ['an auth-worded provider error', 'stored session expired'],
+  ])('a managed turn keeps the session and shows the detail for %s', (_case, errorMessage) => {
+    const message: AgentMessage = { ...assistantMessage(), stopReason: 'error', errorMessage }
+    const line = formatTurnError(message, 'thunderbolt', 'authenticated')
+
+    expect(line).toContain(errorMessage)
+    expect(line).toContain('retry the message — it is kept in history (↑)')
+    expect(line).not.toContain('Session expired')
+    expect(line).not.toContain('run /login')
+  })
+
   test('an errored turn strips terminal control sequences from provider detail', () => {
     const message = {
       stopReason: 'error',
       errorMessage: 'upstream\x1b]52;c;cHduZWQ=\x07\x1b[2J failed',
     } as unknown as AgentMessage
-    const line = formatTurnError(message, 'thunderbolt')
+    const line = formatTurnError(message, 'thunderbolt', 'authenticated')
 
     expect(line).toContain('upstream failed')
     expect(line).not.toContain('52;')
@@ -310,11 +349,11 @@ describe('formatTurnError — error gate', () => {
 
   test('an errored turn with no message uses a generic detail', () => {
     const message = { stopReason: 'error' } as unknown as AgentMessage
-    expect(formatTurnError(message, 'thunderbolt')).toContain('the request failed')
+    expect(formatTurnError(message, 'thunderbolt', 'authenticated')).toContain('the request failed')
   })
 
   test('a non-error turn returns undefined', () => {
     const message = { stopReason: 'endTurn' } as unknown as AgentMessage
-    expect(formatTurnError(message, 'thunderbolt')).toBeUndefined()
+    expect(formatTurnError(message, 'thunderbolt', 'authenticated')).toBeUndefined()
   })
 })

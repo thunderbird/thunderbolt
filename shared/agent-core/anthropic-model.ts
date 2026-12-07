@@ -48,6 +48,7 @@ import { stream as anthropicStream } from '@earendil-works/pi-ai/api/anthropic-m
 import { adjustMaxTokensForThinking, buildBaseOptions } from '@earendil-works/pi-ai/api/simple-options'
 import { builtinModels } from '@earendil-works/pi-ai/providers/all'
 import { boundApiKeyAuth } from './bound-api-key-auth.ts'
+import { withThinkingLevelOverrides } from './thinking-level-map.ts'
 
 /** Provider id of the resolved model; matches Pi's built-in anthropic provider. */
 const provider = 'anthropic'
@@ -81,6 +82,8 @@ export type BuildAnthropicModelOptions = {
   readonly fetch: AgentFetch
   /** Anthropic model id sent on the wire, e.g. `claude-opus-4-8` or `opus-5`. */
   readonly modelId: string
+  /** Levels that differ from the borrowed catalog entry, e.g. `{ off: null }` where thinking cannot be disabled. */
+  readonly thinkingLevelMap?: Model<typeof apiId>['thinkingLevelMap']
 }
 
 /**
@@ -195,13 +198,16 @@ export const buildAnthropicModel = (
   if (!catalogModel || !hasApi(catalogModel, apiId)) {
     throw new Error(`Unknown Anthropic model "${catalogModelId}".`)
   }
-  const resolved: Model<typeof apiId> = {
-    ...catalogModel,
-    id: opts.modelId,
-    baseUrl: opts.baseURL ?? catalogModel.baseUrl,
-    contextWindow: opts.contextWindow ?? catalogModel.contextWindow,
-    compat: opts.catalogModelId ? { ...catalogModel.compat, supportsToolReferences: true } : catalogModel.compat,
-  }
+  const resolved: Model<typeof apiId> = withThinkingLevelOverrides(
+    {
+      ...catalogModel,
+      id: opts.modelId,
+      baseUrl: opts.baseURL ?? catalogModel.baseUrl,
+      contextWindow: opts.contextWindow ?? catalogModel.contextWindow,
+      compat: opts.catalogModelId ? { ...catalogModel.compat, supportsToolReferences: true } : catalogModel.compat,
+    },
+    opts.thinkingLevelMap,
+  )
 
   const client = createAnthropicClient(resolved, opts)
   const api: ProviderStreams = {

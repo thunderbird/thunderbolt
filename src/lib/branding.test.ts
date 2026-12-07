@@ -74,6 +74,7 @@ describe('buildBrandingCss', () => {
     const vars = light({ background: '#f1f5f9', card: '#ffffff' })
     expect(vars['--color-background']).toBe('#f1f5f9')
     expect(vars['--color-card']).toBe('#ffffff')
+    expect(vars['--color-panel']).toBe('color-mix(in oklch, var(--color-background), #fff 45%)')
     expect(vars['--color-popover']).toBe('color-mix(in oklch, var(--color-background), #fff 45%)')
     expect(vars['--color-border']).toBe('color-mix(in oklch, var(--color-background), var(--color-foreground) 13%)')
     expect(vars['--color-muted-foreground']).toBe(
@@ -92,6 +93,7 @@ describe('buildBrandingCss', () => {
   it('lifts dark-mode surfaces toward the foreground, not white', () => {
     const vars = declarationsOf(buildBrandingCss({ cssVars: { dark: { background: '#0f172a' } } }), 'html.dark')
     expect(vars['--color-card']).toBe('color-mix(in oklch, var(--color-background), var(--color-foreground) 7%)')
+    expect(vars['--color-panel']).toBe(vars['--color-card'])
   })
 
   it("applies a theme's dark input at shadcn's 30% field fill, so white text stays readable", () => {

@@ -128,5 +128,30 @@
     "query": "summarize this Linear ticket",
     "should_trigger": false,
     "reason": "read-only summary"
+  },
+  {
+    "query": "valida o PR 1613 por completo: app, código, performance e criptografia",
+    "should_trigger": true,
+    "reason": "full validation with delegated stages PT"
+  },
+  {
+    "query": "run a full validation of this branch before merge, including the code review and performance stages",
+    "should_trigger": true,
+    "reason": "full validation with delegated stages EN"
+  },
+  {
+    "query": "is this PR slower than main?",
+    "should_trigger": false,
+    "reason": "performance only"
+  },
+  {
+    "query": "red team the E2EE changes in this branch",
+    "should_trigger": false,
+    "reason": "E2EE red-team only"
+  },
+  {
+    "query": "check the licenses of the new dependencies",
+    "should_trigger": false,
+    "reason": "code-only angle without running the app"
   }
 ]

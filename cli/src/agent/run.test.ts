@@ -60,7 +60,6 @@ const binding = (providerId: string = activeProviderId): PreparedPiBinding => ({
   piModel: { provider: providerId, id: 'test-model' } as Model<Api>,
   install: () => {},
   attach: () => () => {},
-  observePromptError: async () => {},
   dispose: async () => {},
 })
 

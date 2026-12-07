@@ -208,6 +208,22 @@ describe('Import DAL', () => {
       expect(all.find((s) => s.key === 'preferred_name')?.value).toBe('Alice')
     })
 
+    it('summarizes the memory document the importer leaves when a later row has no value', async () => {
+      const db = getDb()
+      const file = envelope({
+        settings: [
+          { key: 'memory_content', value: 'x'.repeat(8000) },
+          { key: 'memory_content', updatedAt: '2026-01-01T00:00:00.000Z' },
+        ],
+      })
+
+      await importUserData(db, file, currentUser)
+
+      const stored = await db.select().from(settingsTable).where(eq(settingsTable.key, 'memory_content')).get()
+      expect(stored?.value).toBe('x'.repeat(8000))
+      expect(summarizeExportEnvelope(file)?.memoryContent).toBe(stored?.value ?? null)
+    })
+
     it('upserts secrets via the parent table id (models_secrets)', async () => {
       const db = getDb()
       await db.insert(modelsTable).values({ id: 'model-1', provider: 'custom', name: 'Mine' })
@@ -820,6 +836,40 @@ describe('Import DAL', () => {
       expect(
         summarizeExportEnvelope(envelope({ chat_threads: [{ id: 'thread-1' }], tasks: [{ id: 'task-1' }] }))?.chat,
       ).toBeNull()
+    })
+
+    it('reads the memory document a backup writes, and none for a chat file or a backup without one', () => {
+      const memory = { key: 'memory_content', value: 'Prefers tea.' }
+      expect(
+        summarizeExportEnvelope(envelope({ settings: [{ key: 'theme', value: 'dark' }, memory] }))?.memoryContent,
+      ).toBe('Prefers tea.')
+      expect(
+        summarizeExportEnvelope(envelope({ settings: [{ key: 'theme', value: 'dark' }] }))?.memoryContent,
+      ).toBeNull()
+      expect(
+        summarizeExportEnvelope(envelope({ settings: [{ key: 'memory_content', value: 42 }] }))?.memoryContent,
+      ).toBeNull()
+      // The importer writes rows in order, so the last memory row is the document that lands.
+      const twice = [
+        { key: 'memory_content', value: 'x'.repeat(8000) },
+        { key: 'memory_content', value: null },
+      ]
+      expect(summarizeExportEnvelope(envelope({ settings: twice }))?.memoryContent).toBeNull()
+      expect(summarizeExportEnvelope(envelope({ settings: twice.toReversed() }))?.memoryContent).toBe('x'.repeat(8000))
+      // A file marked as one chat writes only that chat, whatever else it carries.
+      const chatFile = {
+        format: exportFormat,
+        schemaVersion: exportSchemaVersion,
+        kind: 'chat',
+        user: { id: currentUser.id, email: 'u1@example.com' },
+        tables: {
+          chat_threads: [{ id: 'thread-1', title: 'Shared' }],
+          chat_messages: [{ id: 'm1', chatThreadId: 'thread-1' }],
+          settings: [memory],
+        },
+      }
+      expect(summarizeExportEnvelope(chatFile, currentUser)?.chat).not.toBeNull()
+      expect(summarizeExportEnvelope(chatFile, currentUser)?.memoryContent).toBeNull()
     })
 
     describe('accountMismatch', () => {

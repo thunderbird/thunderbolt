@@ -63,8 +63,9 @@ test.beforeEach(async ({ context }) => {
   })
 })
 
-test.afterEach(() => {
-  expect(offMachine.seen.filter((url) => !offMachine.answered.includes(url))).toEqual([])
+test.afterEach(async () => {
+  // A request can be seen a moment before the route handler answers it, so poll rather than read once.
+  await expect.poll(() => offMachine.seen.filter((url) => !offMachine.answered.includes(url))).toEqual([])
   console.warn(`[THU-963] off-machine requests answered locally: ${JSON.stringify(offMachine.answered)}`)
 })
 

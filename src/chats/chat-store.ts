@@ -189,8 +189,8 @@ type ChatStoreActions = {
   setGetMcpClients(getMcpClients: () => NamedMCPClient[]): void
   setReconnectClient(reconnectClient: ReconnectClient): void
   /** Replace the model list and re-run `resolveSessionModel` for every chat,
-   *  so one held for want of a model that fits its private-chat lock takes the
-   *  first that does as soon as it exists. Called by hydration (including a
+   *  so one held for want of a usable model takes the first that becomes
+   *  available. Called by hydration (including a
    *  return to an existing session) and after adding a model. */
   setModels(models: Model[]): void
   setPendingPermission(id: string, permission: PendingPermission | null): void
@@ -353,12 +353,7 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
 
   setModels: (models) => {
     const swapped = [...get().sessions].flatMap(([id, session]) => {
-      const selectedModel = resolveSessionModel(
-        session.selectedAgent,
-        session.chatThread,
-        session.selectedModel,
-        models,
-      )
+      const selectedModel = resolveSessionModel(session.selectedAgent, session.selectedModel, models)
       return selectedModel === session.selectedModel ? [] : [[id, { ...session, selectedModel }] as const]
     })
     if (swapped.length === 0) {
@@ -547,7 +542,7 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
     const nextSessions = new Map(sessions)
     const nextChatThread = session.chatThread ? { ...session.chatThread, ...threadPatch } : session.chatThread
     // Session-only: the user picked an agent, not this model, so `selected_model` stays put.
-    const selectedModel = resolveSessionModel(agent, nextChatThread, session.selectedModel, models)
+    const selectedModel = resolveSessionModel(agent, session.selectedModel, models)
     nextSessions.set(id, {
       ...session,
       chatThread: nextChatThread,

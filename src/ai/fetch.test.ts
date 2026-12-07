@@ -5,6 +5,14 @@
 import { createWebToolBudget } from '@/ai/web-tool-budget'
 import { createModel as insertModel, updateModel } from '@/dal/models'
 import { updateSettings } from '@/dal/settings'
+import { memoryProviderForUrl } from '@/memory/selection'
+import { saveMemoryDocument } from '@/dal/memories'
+import { memoryMcpProviders } from '@/memory/providers'
+import { memoryRewriteRefusal, memorySaveRefusal } from '@/memory/instructions'
+import { maxMemoryBytes } from '@/memory/limits'
+import { getMemoryRevision } from '@/memory/revision'
+import { chatThreadsTable, mcpServersTable, projectsTable } from '@/db/tables'
+import { sessionHistoryLimits } from '@/session-history/limits'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { stubAppServer } from '@/test-utils/app-server'
 import { getDb } from '@/db/database'
@@ -33,6 +41,7 @@ import { eq } from 'drizzle-orm'
 import { clearAuthToken, getAuthToken, setAuthToken } from '@/lib/auth-token'
 import { fetch as baseFetch } from '@/lib/fetch'
 import type { MCPClient, NamedMCPClient } from '@/lib/mcp-provider'
+import { bindMcpClientEndpoint } from '@/lib/mcp-client-identity'
 import { appVersionUnsupported, resetAppVersionBlockedForTesting } from '@/lib/app-version-unsupported'
 import { createProxyFetch, type FetchFn } from '@/lib/proxy-fetch'
 import { loadSkillTokenInstructions, resolveSkillTokenInstructions } from '@/skills/resolve-skill-system-messages'
@@ -305,6 +314,18 @@ describe('mergeMcpTools', () => {
   })
   afterEach(() => {
     mock.restore()
+  })
+
+  it('fails closed for memory providers when a caller supplies no chat access policy', async () => {
+    const discover = mock(async () => ({ read_resource: tool('memory') }))
+    const memory = { ...named('renamed', discover), url: memoryMcpProviders[0].url }
+    const reconnect = mock(async () => null)
+    const result = await mergeMcpTools({}, [memory], reconnect)
+    expect(discover).not.toHaveBeenCalled()
+    expect(reconnect).not.toHaveBeenCalled()
+    expect(result.toolset).toEqual({})
+    expect(result.summary).toBeUndefined()
+    expect(result.mcpTools).toBeUndefined()
   })
 
   it('prefixes each tool with its sanitized server name', async () => {
@@ -1346,6 +1367,352 @@ describe('prepareAiRequestConfig — web search availability', () => {
     clearAuthToken()
     useSearchProviderStore.getState().clearSearchProvider()
     await teardownTestDatabase()
+  })
+
+  it('keeps recall off by default and searches project chats until recall is enabled', async () => {
+    await getDb().insert(projectsTable).values({ id: 'recall-project', name: 'Planning' })
+    await getDb()
+      .insert(chatThreadsTable)
+      .values([
+        { id: 'current', projectId: 'recall-project' },
+        { id: 'other', projectId: 'recall-project' },
+      ])
+    await saveMemoryDocument(getDb(), 'Prefers concise answers.', { expectedContent: '' })
+    const config = await prepareAiRequestConfig({ modelId, httpClient, chatThreadId: 'current' })
+    expect(config.toolset.search_sessions).toBeUndefined()
+    expect(config.toolset.read_session).toBeUndefined()
+    expect(config.toolset.search_project_chats).toBeDefined()
+    expect(config.toolset.save_memory).toBeUndefined()
+    expect(config.volatileSystemPrompt).not.toContain('Prefers concise answers.')
+    expect(config.stableSystemPrompt).toContain('search_project_chats')
+
+    await updateSettings(getDb(), { session_history_enabled: true })
+    const recall = await prepareAiRequestConfig({ modelId, httpClient, chatThreadId: 'current' })
+    expect(recall.toolset.search_sessions).toBeDefined()
+    expect(recall.toolset.read_session).toBeDefined()
+    expect(recall.toolset.search_project_chats).toBeUndefined()
+    expect(recall.stableSystemPrompt).not.toContain('search_project_chats')
+  })
+
+  it('refreshes memory in the volatile prompt without invalidating Pi’s stable prefix', async () => {
+    await updateSettings(getDb(), { memory_enabled: true })
+    await getDb().insert(chatThreadsTable).values({ id: 'current', isEncrypted: 0 })
+    await saveMemoryDocument(getDb(), 'Prefers concise answers.', { expectedContent: '' })
+    const first = await prepareAiRequestConfig({ modelId, httpClient, chatThreadId: 'current' })
+    expect(first.toolset.save_memory).toBeDefined()
+    expect(first.volatileSystemPrompt).toContain('Prefers concise answers.')
+    expect(first.stableSystemPrompt).not.toContain('Prefers concise answers.')
+    await saveMemoryDocument(getDb(), 'Prefers detailed answers.', { expectedContent: 'Prefers concise answers.' })
+    const second = await prepareAiRequestConfig({ modelId, httpClient, chatThreadId: 'current' })
+    expect(second.volatileSystemPrompt).toContain('Prefers detailed answers.')
+    expect(second.stableSystemPrompt).toBe(first.stableSystemPrompt)
+    await updateModel(getDb(), modelId, { isConfidential: 1 })
+    const confidential = await prepareAiRequestConfig({ modelId, httpClient, chatThreadId: 'current' })
+    expect(confidential.volatileSystemPrompt).toContain('Prefers detailed answers.')
+    await updateSettings(getDb(), { memory_enabled: false })
+    const disabled = await prepareAiRequestConfig({ modelId, httpClient, chatThreadId: 'current' })
+    expect(disabled.toolset.save_memory).toBeUndefined()
+    expect(disabled.toolset.read_memory).toBeUndefined()
+    expect(disabled.volatileSystemPrompt).not.toContain('Prefers detailed answers.')
+  })
+
+  it('includes saved memory without asking a model without tools to read or save it', async () => {
+    await updateModel(getDb(), modelId, { toolUsage: 0 })
+    await updateSettings(getDb(), { memory_enabled: true })
+    await getDb().insert(chatThreadsTable).values({ id: 'current' })
+    const content = 'Prefers examples in Rust.'
+    await saveMemoryDocument(getDb(), content, { expectedContent: '' })
+    const config = await prepareAiRequestConfig({ modelId, httpClient, chatThreadId: 'current' })
+    expect(config.toolset).toEqual({})
+    expect(config.volatileSystemPrompt).toContain(content)
+    expect(config.stableSystemPrompt + config.volatileSystemPrompt).not.toMatch(/read_memory|save_memory/)
+  })
+
+  it.each([
+    { limit: 'raw', content: 'x'.repeat(maxMemoryBytes + 1) },
+    { limit: 'escaped', content: '<'.repeat(maxMemoryBytes) },
+  ])('sends the full save refusal back to the streaming model at the $limit limit', async ({ content }) => {
+    await updateModel(getDb(), modelId, { provider: 'custom', url: 'https://model.test/v1' })
+    await updateSettings(getDb(), { memory_enabled: true })
+    await getDb().insert(chatThreadsTable).values({ id: 'current' })
+    const before = 'Prefers jasmine tea.'
+    await saveMemoryDocument(getDb(), before, { expectedContent: '' })
+    const expectedRevision = await getMemoryRevision(before)
+    const toolCall = (id: string, replacement: string) => ({
+      index: 0,
+      id,
+      type: 'function',
+      function: { name: 'save_memory', arguments: JSON.stringify({ content: replacement, expectedRevision }) },
+    })
+    const calls = [toolCall('save', content), toolCall('retry', 'Likes coffee.')]
+    const requests: { messages: { role: string; content: string; tool_call_id?: string }[] }[] = []
+    const transport = async (_input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push(JSON.parse(String(init?.body)))
+      const call = calls[requests.length - 1]
+      const delta = call ? { tool_calls: [call] } : { content: 'Memory was not changed.' }
+      const chunk = { choices: [{ index: 0, delta, finish_reason: call ? 'tool_calls' : 'stop' }] }
+      return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+        headers: { 'content-type': 'text/event-stream' },
+      })
+    }
+    const response = await aiFetchStreamingResponse({
+      init: {
+        method: 'POST',
+        body: JSON.stringify({
+          id: 'current',
+          messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'Remember my preference.' }] }],
+        }),
+      },
+      modelId,
+      httpClient,
+      getProxyFetch: () => Object.assign(transport, { preconnect: () => Promise.resolve(false) }),
+    })
+    const finished = response.text()
+    await getClock().runAllAsync()
+    await finished
+    expect(requests[1]?.messages).toContainEqual({ role: 'tool', tool_call_id: 'save', content: memorySaveRefusal })
+    expect(requests[2]?.messages).toContainEqual({ role: 'tool', tool_call_id: 'retry', content: memoryRewriteRefusal })
+  })
+
+  it.each(memoryMcpProviders)('exposes only the selected $name connection, never both stores', async (selected) => {
+    await getDb().insert(chatThreadsTable).values({ id: 'current', isEncrypted: 0 })
+    await updateSettings(getDb(), { memory_enabled: true })
+    await saveMemoryDocument(getDb(), 'Built-in information must stay local.', { expectedContent: '' })
+    const discoveries = memoryMcpProviders.map(() => mock(async () => ({ recall: tool('memory') })))
+    const clients = memoryMcpProviders.map((provider, index) => ({
+      ...named(provider.id, discoveries[index]),
+      url: provider.url,
+    }))
+    await getDb()
+      .insert(mcpServersTable)
+      .values(clients.map(({ id, name, url }) => ({ id, name, url, enabled: 1 })))
+    const prepare = () => prepareAiRequestConfig({ modelId, httpClient, chatThreadId: 'current', mcpClients: clients })
+    const builtin = await prepare()
+    expect(builtin.toolset.read_memory).toBeDefined()
+    expect(builtin.volatileSystemPrompt).toContain('Built-in information must stay local.')
+    expect(builtin.mcpToolsMetadata).toBeUndefined()
+    for (const discover of discoveries) {
+      expect(discover).not.toHaveBeenCalled()
+    }
+    const selectedClient = clients.find((client) => client.name === selected.id)!
+    await updateSettings(getDb(), { memory_provider: memoryProviderForUrl(selectedClient.url) })
+    const external = await prepare()
+    expect(external.toolset.read_memory).toBeUndefined()
+    expect(external.toolset.save_memory).toBeUndefined()
+    expect(external.volatileSystemPrompt).not.toContain('Built-in information must stay local.')
+    expect(Object.keys(external.mcpToolsMetadata ?? {})).toEqual([`${selected.id}_recall`])
+    expect(external.stableSystemPrompt).not.toContain('Saved-memory tools are unavailable')
+    for (const [index, discover] of discoveries.entries()) {
+      expect(discover).toHaveBeenCalledTimes(memoryMcpProviders[index].id === selected.id ? 1 : 0)
+    }
+    await getDb().update(chatThreadsTable).set({ deletedAt: '2026-11-12' }).where(eq(chatThreadsTable.id, 'current'))
+    const deletedChat = await prepare()
+    expect(deletedChat.toolset[`${selected.id}_recall`]).toBeUndefined()
+    expect(deletedChat.toolset.read_memory).toBeUndefined()
+    expect(deletedChat.volatileSystemPrompt).not.toContain('Built-in information must stay local.')
+    expect(discoveries[memoryMcpProviders.indexOf(selected)]).toHaveBeenCalledTimes(1)
+    await getDb().update(chatThreadsTable).set({ deletedAt: null }).where(eq(chatThreadsTable.id, 'current'))
+    // Picked on another device, not connected on this one: no tools and no fallback to built-in memory.
+    await updateSettings(getDb(), { memory_provider: memoryProviderForUrl(`${selected.url}/elsewhere`) })
+    const unavailable = await prepare()
+    expect(unavailable.mcpToolsMetadata).toBeUndefined()
+    expect(unavailable.toolset.read_memory).toBeUndefined()
+    expect(unavailable.volatileSystemPrompt).not.toContain('Built-in information must stay local.')
+  })
+
+  it('gives the model one toolset when this device holds two connections with the selected address', async () => {
+    await getDb().insert(chatThreadsTable).values({ id: 'current', isEncrypted: 0 })
+    const url = memoryMcpProviders[0].url
+    // The two rows spell the same address with and without the trailing slash.
+    const older = { ...named('older', async () => ({ recall: tool('older') })), url: `${url}/` }
+    const newer = { ...named('newer', async () => ({ recall: tool('newer') })), url }
+    await getDb()
+      .insert(mcpServersTable)
+      .values([
+        { id: older.id, name: older.name, url: older.url, enabled: 1, createdAt: '2026-12-01 10:00:00' },
+        { id: newer.id, name: newer.name, url: newer.url, enabled: 1, createdAt: '2026-12-01 11:00:00' },
+      ])
+    await updateSettings(getDb(), { memory_enabled: true, memory_provider: memoryProviderForUrl(url) })
+    const prepare = (mcpClients: NamedMCPClient[]) =>
+      prepareAiRequestConfig({ modelId, httpClient, chatThreadId: 'current', mcpClients })
+    expect(Object.keys((await prepare([newer, older])).mcpToolsMetadata ?? {})).toEqual(['older_recall'])
+    // The older connection has no live client on this device, so the connected one serves the address.
+    expect(Object.keys((await prepare([newer])).mcpToolsMetadata ?? {})).toEqual(['newer_recall'])
+    // A newer connection that is still connecting serves the address instead of the idle older row.
+    const connecting = { ...newer, client: null, connecting: Promise.resolve(newer.client) }
+    expect(Object.keys((await prepare([connecting])).mcpToolsMetadata ?? {})).toEqual(['newer_recall'])
+  })
+
+  it('picks the connection by the address its client dials, not by its edited row URL', async () => {
+    await getDb().insert(chatThreadsTable).values({ id: 'current', isEncrypted: 0 })
+    const [selectedProvider, editedFrom] = memoryMcpProviders
+    const older = { ...named('older', async () => ({ recall: tool('older') })), url: selectedProvider.url }
+    const newer = { ...named('newer', async () => ({ recall: tool('newer') })), url: selectedProvider.url }
+    // The older row was edited to the selected address, but its live client still dials the previous one.
+    bindMcpClientEndpoint(older.client!, editedFrom.url)
+    bindMcpClientEndpoint(newer.client!, selectedProvider.url)
+    await getDb()
+      .insert(mcpServersTable)
+      .values([
+        { id: older.id, name: older.name, url: older.url, enabled: 1, createdAt: '2026-12-01 10:00:00' },
+        { id: newer.id, name: newer.name, url: newer.url, enabled: 1, createdAt: '2026-12-01 11:00:00' },
+      ])
+    await updateSettings(getDb(), { memory_enabled: true, memory_provider: memoryProviderForUrl(selectedProvider.url) })
+    const config = await prepareAiRequestConfig({
+      modelId,
+      httpClient,
+      chatThreadId: 'current',
+      mcpClients: [older, newer],
+    })
+    expect(Object.keys(config.mcpToolsMetadata ?? {})).toEqual(['newer_recall'])
+  })
+
+  it('discards a selected provider that changes while tool discovery is pending', async () => {
+    await getDb().insert(chatThreadsTable).values({ id: 'current', isEncrypted: 0 })
+    await saveMemoryDocument(getDb(), 'Newly selected store must wait for the next request.', { expectedContent: '' })
+    const called = Promise.withResolvers<void>()
+    const pending = Promise.withResolvers<Record<string, Tool>>()
+    const client = {
+      ...named('memory', async () => {
+        called.resolve()
+        return pending.promise
+      }),
+      url: memoryMcpProviders[0].url,
+    }
+    await getDb().insert(mcpServersTable).values({ id: client.id, name: client.name, url: client.url, enabled: 1 })
+    await updateSettings(getDb(), { memory_enabled: true, memory_provider: memoryProviderForUrl(client.url) })
+    const preparing = prepareAiRequestConfig({ modelId, httpClient, chatThreadId: 'current', mcpClients: [client] })
+    await called.promise
+    await updateSettings(getDb(), { memory_provider: 'builtin' })
+    pending.resolve({ recall: tool('old provider') })
+    const config = await preparing
+    expect(config.toolset.memory_recall).toBeUndefined()
+    expect(config.toolset.read_memory).toBeUndefined()
+    expect(config.volatileSystemPrompt).not.toContain('Newly selected store must wait for the next request.')
+    expect(config.mcpToolsMetadata).toBeUndefined()
+    expect(config.stableSystemPrompt).not.toContain('selected memory service')
+  })
+
+  it.each([0, 1])('legacy private chats use built-in memory with model confidentiality %s', async (isConfidential) => {
+    await updateModel(getDb(), modelId, { isConfidential: isConfidential as 0 | 1 })
+    await getDb().insert(chatThreadsTable).values({ id: 'current', isEncrypted: 1 })
+    await updateSettings(getDb(), { memory_enabled: true, session_history_enabled: true })
+    await saveMemoryDocument(getDb(), 'Never expose this personal memory.', { expectedContent: '' })
+    const discoveries = memoryMcpProviders.map(() => mock(async () => ({ read_resource: tool('memory') })))
+    const clients = memoryMcpProviders.map((provider, index) => ({
+      ...named(`Renamed ${index}`, discoveries[index]),
+      url: provider.url,
+    }))
+    const ordinary = mock(async () => ({ calendar: tool('calendar') }))
+    const config = await prepareAiRequestConfig({
+      modelId,
+      httpClient,
+      chatThreadId: 'current',
+      mcpClients: [...clients, named('Supermemory', ordinary)],
+    })
+    expect(config.volatileSystemPrompt).toContain('Never expose this personal memory.')
+    expect(config.toolset.read_memory).toBeDefined()
+    expect(config.toolset.save_memory).toBeDefined()
+    expect(config.toolset.search_sessions).toBeDefined()
+    expect(config.toolset.read_session).toBeDefined()
+    expect(config.toolset.supermemory_calendar).toBeDefined()
+    for (const discover of discoveries) {
+      expect(discover).not.toHaveBeenCalled()
+    }
+    expect(ordinary).toHaveBeenCalledTimes(1)
+    expect(Object.values(config.mcpToolsMetadata ?? {}).map(({ name }) => name)).toEqual(['Supermemory'])
+  })
+
+  it('omits all memory after a chat is deleted during provider discovery', async () => {
+    await getDb().insert(chatThreadsTable).values({ id: 'current', isEncrypted: 0 })
+    await updateSettings(getDb(), { memory_enabled: true })
+    await saveMemoryDocument(getDb(), 'Personal memory.', { expectedContent: '' })
+    const called = Promise.withResolvers<void>()
+    const pending = Promise.withResolvers<Record<string, Tool>>()
+    const client = {
+      ...named('memory', async () => {
+        called.resolve()
+        return pending.promise
+      }),
+      url: memoryMcpProviders[0].url,
+    }
+    await getDb().insert(mcpServersTable).values({ id: client.id, name: client.name, url: client.url, enabled: 1 })
+    await updateSettings(getDb(), { memory_provider: memoryProviderForUrl(client.url) })
+    const preparing = prepareAiRequestConfig({ modelId, httpClient, chatThreadId: 'current', mcpClients: [client] })
+    await called.promise
+    await getDb().update(chatThreadsTable).set({ deletedAt: '2026-11-12' }).where(eq(chatThreadsTable.id, 'current'))
+    pending.resolve({ read_resource: tool('memory') })
+    const config = await preparing
+    expect(config.toolset.read_memory).toBeUndefined()
+    expect(config.toolset.save_memory).toBeUndefined()
+    expect(config.toolset.memory_read_resource).toBeUndefined()
+    expect(config.mcpToolsMetadata).toBeUndefined()
+    expect(config.volatileSystemPrompt).not.toContain('Personal memory.')
+  })
+
+  it('guards provider tools against live deletion and never reconnects a revoked memory provider', async () => {
+    await getDb().insert(chatThreadsTable).values({ id: 'current', isEncrypted: 0 })
+    await updateSettings(getDb(), { memory_enabled: true })
+    const execute = mock(async () => ({ content: [{ type: 'text', text: 'provider memory' }] }))
+    const client = {
+      ...named('memory', async () => ({ get_prompt: { ...tool('memory'), execute } })),
+      url: memoryMcpProviders[0].url,
+    }
+    await getDb().insert(mcpServersTable).values({ id: client.id, name: client.name, url: client.url, enabled: 1 })
+    await updateSettings(getDb(), { memory_provider: memoryProviderForUrl(client.url) })
+    const config = await prepareAiRequestConfig({ modelId, httpClient, chatThreadId: 'current', mcpClients: [client] })
+    expect(config.toolset.memory_get_prompt).toBeDefined()
+    await getDb().update(chatThreadsTable).set({ deletedAt: '2026-11-12' }).where(eq(chatThreadsTable.id, 'current'))
+    await expect(
+      config.toolset.memory_get_prompt.execute!(
+        { privateText: 'Do not transmit' },
+        { toolCallId: 'late', messages: [] },
+      ),
+    ).rejects.toThrow('chat is unavailable')
+    expect(execute).not.toHaveBeenCalled()
+
+    await getDb().update(chatThreadsTable).set({ deletedAt: null }).where(eq(chatThreadsTable.id, 'current'))
+    const called = Promise.withResolvers<void>()
+    const pending = Promise.withResolvers<Record<string, Tool>>()
+    const reconnect = mock(async () => client.client)
+    const stale = {
+      ...named('memory', async () => {
+        called.resolve()
+        return pending.promise
+      }),
+      url: client.url,
+    }
+    const preparing = prepareAiRequestConfig({
+      modelId,
+      httpClient,
+      chatThreadId: 'current',
+      mcpClients: [stale],
+      reconnectClient: reconnect,
+    })
+    await called.promise
+    await getDb().update(chatThreadsTable).set({ deletedAt: '2026-11-12' }).where(eq(chatThreadsTable.id, 'current'))
+    pending.reject(closedError())
+    expect((await preparing).toolset.memory_get_prompt).toBeUndefined()
+    expect(reconnect).not.toHaveBeenCalled()
+  })
+
+  it('recreates the shared history budget on each send and removes tools when disabled', async () => {
+    await updateSettings(getDb(), { session_history_enabled: true })
+    await getDb().insert(chatThreadsTable).values({ id: 'current' })
+    const first = await prepareAiRequestConfig({ modelId, httpClient, chatThreadId: 'current' })
+    const options = { toolCallId: 'test', messages: [] }
+    const read = () => first.toolset.read_session.execute!({ session_id: 'missing' }, options)
+    for (let index = 0; index < sessionHistoryLimits.calls; index += 1) {
+      expect(await read()).toContain('unavailable')
+    }
+    expect(await read()).toContain('budget exhausted')
+    const second = await prepareAiRequestConfig({ modelId, httpClient, chatThreadId: 'current' })
+    expect(await second.toolset.read_session.execute!({ session_id: 'missing' }, options)).toContain('unavailable')
+    await updateSettings(getDb(), { session_history_enabled: false })
+    const disabled = await prepareAiRequestConfig({ modelId, httpClient, chatThreadId: 'current' })
+    expect(disabled.toolset.search_sessions).toBeUndefined()
+    expect(disabled.toolset.read_session).toBeUndefined()
+    expect(await read()).toContain('disabled')
   })
 
   it('refreshes the prompt from exposed tools when search is enabled and disabled between sends', async () => {

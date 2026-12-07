@@ -116,8 +116,10 @@ bytes and the user's credential untouched and stores neither. Access logs record
 hostname, not the full URL, so a user's browsing is not written into your logs.
 
 > Tracing is the exception. With `OTEL_EXPORTER_OTLP_ENDPOINT` set, each request's headers are
-> recorded alongside the trace, and those headers carry the forwarded credential and the full
-> upstream URL. Drop the `http.request.header.*` attributes at your collector, or leave tracing off.
+> recorded alongside the trace. Your server strips request and response bodies, cookies, credential
+> headers (including every forwarded `X-Proxy-Passthrough-*` header but a few harmless ones) and
+> error messages before export, but the full upstream URL is still recorded (`x-proxy-target-url`,
+> `url.full`). Drop those attributes at your collector, or leave tracing off.
 
 A model server on the user's own machine, such as Ollama or LM Studio, is the exception: the app
 calls it directly, so the prompt and reply never cross your infrastructure. The rest of the turn
@@ -126,8 +128,16 @@ custom loopback models on every platform. On desktop and mobile, loopback models
 servers and external agents always connect directly, even with Use Cloud Proxy on.
 Servers elsewhere on the LAN need Use Cloud Proxy off for direct connections.
 
-Your server also fetches pages itself, with no user credential attached, to build link previews:
-a link a user pastes or a model returns becomes a request from your infrastructure to that site.
+Only your server fetches a preview page, and only for a signed-in Pro user with Cloud integrations on:
+a link a user pastes or a model returns becomes a request from your infrastructure to that site, with no
+user credential attached to the upstream call. The card goes through `/v1/proxy` when the session proxies,
+and through `POST /v1/preview` on desktop and mobile with Use Cloud Proxy off. The device never requests
+the page itself. The preview image follows the session's hop instead: your server when the
+session proxies, the device when Use Cloud Proxy is off. The app shows those bytes from memory, so
+the webview does not request the publisher. That includes thumbnails from a user's own search
+connection: on the web the image address reaches your server in `X-Proxy-Target-Url`. Only Otari and
+Tinfoil search results skip the image request. A browser with no cloud session loads the thumbnail
+directly from the publisher.
 
 > With debug transcript forwarding on, a user can share one thread at a time from the chat view,
 > after an explicit consent check. A shared transcript carries the whole conversation plus the user id
@@ -195,8 +205,9 @@ Every event the app can send is listed in the published
 
 ## What an administrator can and cannot see
 
-Thunderbolt ships no administrator console, and no screen in the product shows one user another
-user's conversations. What follows is about direct access to your own database and logs.
+The admin app manages members, groups, sign-in methods and the audit log, and no screen in the
+product shows one user another user's conversations. What follows is about direct access to your
+own database and logs.
 
 **You can see**
 

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { sessionRejectedCode } from '../../../shared/session-rejected.ts'
 import { cliVersion } from '../version.ts'
 import type { AccountFetch, CliAuth, DeviceGrantPresentation, SessionCredential } from '../provider-runtime/types.ts'
 import { authConfigPath } from '../paths.ts'
@@ -178,7 +179,7 @@ describe('ensureRegisteredSession', () => {
       registration: 'registered',
       bearer: session.bearer,
     })
-    const { fetchFn } = scriptedFetch([() => Response.json({ error: 'Unauthorized' }, { status: 401 })])
+    const { fetchFn } = scriptedFetch([() => Response.json({ code: sessionRejectedCode }, { status: 401 })])
 
     await expect(ensureRegisteredSession(session, metadata, fetchFn)).rejects.toMatchObject({
       code: 'authentication-required',
@@ -191,6 +192,48 @@ describe('ensureRegisteredSession', () => {
       registration: 'authentication-required',
       bearer: null,
     })
+  })
+
+  it.each([
+    ['a 401 without the session code', () => Response.json({ error: 'proxy_auth_required' }, { status: 401 })],
+    ['an edge proxy 401 page', () => new Response('<html>401 proxy</html>', { status: 401 })],
+    ['a 403 that is not a device conflict', () => Response.json({ code: 'ORIGIN_NOT_ALLOWED' }, { status: 403 })],
+  ] as const)('keeps the stored session after %s', async (_case, response) => {
+    const session = credential()
+    const registered: CliAuth = {
+      version: 2,
+      backendUrl: session.backendUrl,
+      deviceId: session.deviceId,
+      userCacheSecret: Buffer.from(session.userCacheSecret).toString('hex'),
+      registration: 'registered',
+      bearer: session.bearer,
+    }
+    await storeAuthConfig(registered)
+    const { fetchFn } = scriptedFetch([response])
+
+    await expect(ensureRegisteredSession(session, metadata, fetchFn)).rejects.toMatchObject({
+      code: 'authentication-rejected',
+    })
+    expect(await loadAuthConfig()).toEqual(registered)
+  })
+
+  it('keeps the stored bearer when the backend rejects a different, newer bearer', async () => {
+    const stored = credential()
+    const registered: CliAuth = {
+      version: 2,
+      backendUrl: stored.backendUrl,
+      deviceId: stored.deviceId,
+      userCacheSecret: Buffer.from(stored.userCacheSecret).toString('hex'),
+      registration: 'registered',
+      bearer: stored.bearer,
+    }
+    await storeAuthConfig(registered)
+    const { fetchFn } = scriptedFetch([() => Response.json({ code: sessionRejectedCode }, { status: 401 })])
+
+    await expect(
+      ensureRegisteredSession({ ...stored, bearer: 'new.login.jwt' }, metadata, fetchFn),
+    ).rejects.toMatchObject({ code: 'authentication-required' })
+    expect(await loadAuthConfig()).toEqual(registered)
   })
 
   it('rotates a revoked device ID and cache secret once before registering', async () => {
@@ -265,6 +308,39 @@ describe('ensureRegisteredSession', () => {
       registration: 'authentication-required',
       bearer: null,
     })
+  })
+
+  it('requires a new login when the rotated device ID is also taken', async () => {
+    const taken = () => Response.json({ code: 'DEVICE_ID_TAKEN' }, { status: 409 })
+    const { fetchFn, requests } = scriptedFetch([taken, taken])
+
+    await expect(ensureRegisteredSession(credential(), metadata, fetchFn)).rejects.toMatchObject({
+      code: 'authentication-required',
+    })
+
+    expect(requests).toHaveLength(2)
+    expect(await loadAuthConfig()).toMatchObject({ registration: 'authentication-required', bearer: null })
+  })
+
+  it('requires a new login when a proxy 401 refuses the rotated installation', async () => {
+    const session = credential()
+    await storeAuthConfig({
+      version: 2,
+      backendUrl: session.backendUrl,
+      deviceId: session.deviceId,
+      userCacheSecret: Buffer.from(session.userCacheSecret).toString('hex'),
+      registration: 'registered',
+      bearer: session.bearer,
+    })
+    const { fetchFn } = scriptedFetch([
+      () => Response.json({ code: 'DEVICE_ID_TAKEN' }, { status: 409 }),
+      () => new Response('<html>401 proxy</html>', { status: 401 }),
+    ])
+
+    await expect(ensureRegisteredSession(session, metadata, fetchFn)).rejects.toMatchObject({
+      code: 'authentication-required',
+    })
+    expect(await loadAuthConfig()).toMatchObject({ registration: 'authentication-required', bearer: null })
   })
 
   it('rejects an insecure registration URL before sending or persisting credentials', async () => {
@@ -579,7 +655,7 @@ describe('createAccountActions', () => {
     })
 
     await expect(actions.login({ showVerification: () => {}, showStatus: () => {} })).rejects.toMatchObject({
-      code: 'authentication-rejected',
+      code: 'authentication-required',
     })
     expect(await loadAuthConfig()).toMatchObject({ registration: 'authentication-required', bearer: null })
   })
@@ -639,7 +715,9 @@ describe('createAccountActions', () => {
         fetchFn: async () => {
           requestStarted.resolve()
           await releaseResponse.promise
-          return new Response(null, { status })
+          return status === 401
+            ? Response.json({ code: sessionRejectedCode }, { status })
+            : new Response(null, { status })
         },
       })
 

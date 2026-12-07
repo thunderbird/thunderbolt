@@ -10,7 +10,7 @@
 
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { AssistantMessageEvent } from '@earendil-works/pi-ai'
-import type { HarnessRuntime } from '../provider-runtime/types.ts'
+import type { HarnessRuntime, ProviderStatus } from '../provider-runtime/types.ts'
 import { amber, dim, gray, green, red, spark, symbols } from './theme.ts'
 
 export const workingStatusText = 'Working…'
@@ -22,12 +22,25 @@ const errorRecoveryHints = {
   generic: 'retry the message — it is kept in history (↑)',
 } as const
 
-/** Selects the provider-error headline and recovery hint in priority order. */
-const turnErrorPresentation = (detail: string, providerId: string | null): readonly [string, string] => {
+/**
+ * Selects the provider-error headline and recovery hint in priority order. A managed turn
+ * shows "Session expired" only after the backend rejected the account credential. The
+ * error text can't decide this: the SDK drops our backend's error code, so a relayed
+ * provider 401 reads the same.
+ */
+const turnErrorPresentation = (
+  detail: string,
+  providerId: string | null,
+  accountStatus: ProviderStatus,
+): readonly [string, string] => {
   const normalized = detail.toLowerCase()
   if (/network|fetch|connect|unreachable|econn/.test(normalized)) return [detail, errorRecoveryHints.network]
+  if (providerId === 'thunderbolt') {
+    return accountStatus === 'authentication required'
+      ? ['Session expired', errorRecoveryHints.auth]
+      : [detail, errorRecoveryHints.generic]
+  }
   if (!/auth|session|unauthorized|401/.test(normalized)) return [detail, errorRecoveryHints.generic]
-  if (providerId === 'thunderbolt') return ['Session expired', errorRecoveryHints.auth]
   return ['Provider rejected the credential', errorRecoveryHints.byokAuth]
 }
 
@@ -194,12 +207,17 @@ export const formatToolEnd = (
  *
  * @param message - the assistant message attached to a `turn_end` event
  * @param providerId - the provider that produced the turn
+ * @param accountStatus - the managed account's status when the turn ended
  * @returns the styled error line, or `undefined` when the turn did not error
  */
-export const formatTurnError = (message: AgentMessage, providerId: string | null): string | undefined => {
+export const formatTurnError = (
+  message: AgentMessage,
+  providerId: string | null,
+  accountStatus: ProviderStatus,
+): string | undefined => {
   if (!('stopReason' in message) || message.stopReason !== 'error') return undefined
   const detail = sanitizeTerminalText(message.errorMessage ?? 'the request failed')
-  const [headline, recovery] = turnErrorPresentation(detail, providerId)
+  const [headline, recovery] = turnErrorPresentation(detail, providerId, accountStatus)
   return `${red(`${symbols.fail} ${headline}`)}\n${dim(`  ${recovery}`)}`
 }
 
@@ -209,9 +227,11 @@ export const formatTurnError = (message: AgentMessage, providerId: string | null
  * events arrive.
  *
  * @param runtime - the harness runtime whose run should be rendered
+ * @param getAccountStatus - reads the managed account's current status for turn errors
  */
 export const attachRenderer = (
   runtime: Pick<HarnessRuntime, 'currentProviderId' | 'subscribe'>,
+  getAccountStatus: () => ProviderStatus,
   streams: RendererStreams = { stdout: process.stdout, stderr: process.stderr },
 ): void => {
   let status: string | undefined
@@ -272,7 +292,7 @@ export const attachRenderer = (
         break
       case 'turn_end': {
         clearStatus()
-        const error = formatTurnError(event.message, runtime.currentProviderId())
+        const error = formatTurnError(event.message, runtime.currentProviderId(), getAccountStatus())
         if (error) streams.stderr.write(`\n${error}\n`)
         break
       }

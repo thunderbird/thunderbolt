@@ -5,7 +5,7 @@
 import { afterAll, afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
 import * as platform from '@/lib/platform'
 import * as native from '@/lib/native-fetch'
-import { searchOAuthFetch } from './mcp-search-auth'
+import { mcpSearchCredentials, searchOAuthFetch } from './mcp-search-auth'
 
 const previousUrl = window.location.href
 beforeEach(() => {
@@ -91,4 +91,18 @@ test('combines the operation and per-request cancellation signals', async () => 
     ;(which === 'operation' ? operation : request).abort()
     expect(combined?.aborted).toBe(true)
   }
+})
+
+test('stores the resource the grant was issued for, falling back to the server URL', () => {
+  const credentials = {
+    type: 'oauth' as const,
+    access_token: 'token',
+    clientId: 'client',
+    issuer: 'https://auth.tavily.com',
+    tokenEndpoint: 'https://auth.tavily.com/token',
+  }
+  expect(
+    mcpSearchCredentials('tavily', { ...credentials, resource: 'https://mcp.tavily.com/mcp' }).oauth?.resource,
+  ).toBe('https://mcp.tavily.com/mcp')
+  expect(mcpSearchCredentials('tavily', credentials).oauth?.resource).toBe('https://mcp.tavily.com/mcp/')
 })

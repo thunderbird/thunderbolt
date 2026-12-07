@@ -116,8 +116,10 @@ bytes and the user's credential untouched and stores neither. Access logs record
 hostname, not the full URL, so a user's browsing is not written into your logs.
 
 > Tracing is the exception. With `OTEL_EXPORTER_OTLP_ENDPOINT` set, each request's headers are
-> recorded alongside the trace, and those headers carry the forwarded credential and the full
-> upstream URL. Drop the `http.request.header.*` attributes at your collector, or leave tracing off.
+> recorded alongside the trace. Your server strips request and response bodies, cookies, credential
+> headers (including every forwarded `X-Proxy-Passthrough-*` header but a few harmless ones) and
+> error messages before export, but the full upstream URL is still recorded (`x-proxy-target-url`,
+> `url.full`). Drop those attributes at your collector, or leave tracing off.
 
 A model server on the user's own machine, such as Ollama or LM Studio, is the exception: the app
 calls it directly, so the prompt and reply never cross your infrastructure. The rest of the turn
@@ -210,8 +212,9 @@ Every event the app can send is listed in the published
 
 ## What an administrator can and cannot see
 
-Thunderbolt ships no administrator console, and no screen in the product shows one user another
-user's conversations. What follows is about direct access to your own database and logs.
+The admin app manages members, groups, sign-in methods and the audit log, and no screen in the
+product shows one user another user's conversations. What follows is about direct access to your
+own database and logs.
 
 **You can see**
 

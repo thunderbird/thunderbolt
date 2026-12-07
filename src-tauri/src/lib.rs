@@ -4,6 +4,7 @@
 
 // These modules are used by Tauri's command system through macros
 // The compiler can't see the usage, so we allow dead_code warnings
+mod app_origin;
 pub mod cli_installer;
 #[allow(dead_code)]
 pub mod commands;
@@ -13,6 +14,7 @@ pub mod platform_utils;
 mod preview_guard;
 #[cfg(desktop)]
 mod tray;
+mod webview_permissions;
 #[cfg(any(target_os = "macos", target_os = "ios", test))]
 mod webview_recovery;
 
@@ -21,7 +23,7 @@ use tauri::Manager;
 
 // Shared app builder function
 pub fn create_app() -> tauri::Builder<tauri::Wry> {
-    let mut builder = tauri::Builder::default();
+    let mut builder = webview_permissions::configure(tauri::Builder::default());
 
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     {

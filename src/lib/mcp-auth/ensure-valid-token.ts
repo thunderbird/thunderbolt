@@ -10,6 +10,7 @@ import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js'
 import {
   getMcpServerCredentialSnapshotFor,
   updateMcpServerCredentialsIfCurrent,
+  type McpOAuthClientAuthMethod,
   type McpServerCredentials,
 } from '@/dal/mcp-secrets'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
@@ -44,12 +45,17 @@ export class McpOAuthNeedsReauthError extends Error {
  */
 const credentialRejectedCodes = new Set(['invalid_grant', 'invalid_request', 'invalid_client', 'unauthorized_client'])
 
-/** Builds the minimal AS metadata the SDK refresh path reads (token endpoint). */
-const buildMetadata = (issuer: string, tokenEndpoint: string): AuthorizationServerMetadata => ({
+/** Supply the token endpoint and registered client authentication method for refresh. */
+const buildMetadata = (
+  issuer: string,
+  tokenEndpoint: string,
+  authMethod?: McpOAuthClientAuthMethod,
+): AuthorizationServerMetadata => ({
   issuer,
   authorization_endpoint: issuer,
   token_endpoint: tokenEndpoint,
   response_types_supported: ['code'],
+  ...(authMethod ? { token_endpoint_auth_methods_supported: [authMethod] } : {}),
 })
 
 type RefreshFn = typeof sdkRefreshAuthorization
@@ -78,11 +84,11 @@ const tokenRefreshInFlight = new Map<
  * On refresh the rotated refresh token replaces the stored one and `expires_at`
  * is recomputed from the new `expires_in` (a response without `expires_in` is
  * stored as non-expiring, never as the stale pre-refresh timestamp, which would
- * trigger a refresh on every subsequent connect). The RFC 8707 `resource` (the
- * canonical MCP server URL) is sent on the refresh request. A rejected refresh
+ * trigger a refresh on every subsequent connect). Only a credential saved for
+ * `url` is used. The refresh request sends the RFC 8707 `resource` pinned during
+ * authorization, or `url` for older credentials that have none. A rejected refresh
  * token or client (`credentialRejectedCodes`) surfaces as `McpOAuthNeedsReauthError`
- * so the UI can prompt a clean re-authorization. Only a credential saved for `url`
- * is used, and `url` is the RFC 8707 resource. `refreshAuthorization` is injectable
+ * so the UI can prompt a clean re-authorization. `refreshAuthorization` is injectable
  * for tests.
  */
 export const ensureValidMcpOAuthToken = (
@@ -139,13 +145,17 @@ const resolveValidMcpOAuthToken = async (
     throw new McpOAuthNeedsReauthError(serverId)
   }
 
-  const resource = resourceUrlFromServerUrl(url)
+  const resource = cred.resource ? new URL(cred.resource) : resourceUrlFromServerUrl(url)
 
   const tokens = await (async () => {
     try {
       return await refreshAuthorization(issuer, {
-        metadata: buildMetadata(issuer, tokenEndpoint),
-        clientInformation: { client_id: clientId },
+        metadata: buildMetadata(issuer, tokenEndpoint, cred.tokenEndpointAuthMethod),
+        clientInformation: {
+          client_id: clientId,
+          client_secret: cred.clientSecret,
+          token_endpoint_auth_method: cred.tokenEndpointAuthMethod,
+        },
         refreshToken,
         resource,
         fetchFn: (input, init) => {
@@ -168,6 +178,7 @@ const resolveValidMcpOAuthToken = async (
 
   const credentials: McpServerCredentials = {
     ...cred,
+    approvedUrl: url,
     access_token: tokens.access_token,
     refresh_token: tokens.refresh_token ?? cred.refresh_token,
     expires_at: tokens.expires_in !== undefined ? Date.now() + tokens.expires_in * 1000 : undefined,

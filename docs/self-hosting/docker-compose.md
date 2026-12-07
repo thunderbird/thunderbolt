@@ -1,16 +1,16 @@
 # Docker Compose
 
-The fastest way to get a working Thunderbolt on one machine. One command brings up five containers, and there is no cluster or cloud account involved. Each service runs as a single copy with no redundancy, so this is not a highly available deployment.
+The fastest way to get a working Thunderbolt on one machine. One command brings up six containers, and there is no cluster or cloud account involved. Each service runs as a single copy with no redundancy, so this is not a highly available deployment.
 
 ## Before you start
 
-| You need                     | Notes                                                                         |
-| ---------------------------- | ----------------------------------------------------------------------------- |
-| Docker 24 or newer           | With the Compose plugin. `docker compose version` must succeed.               |
-| 4 GB RAM free                | 8 GB is comfortable. The first build is CPU heavy and takes several minutes.  |
-| Five free ports              | `3000`, `8000`, `8180`, `5434`, `8081`. All are remappable, see below.        |
-| A session secret             | A random string, 32 characters or more. There is no default, on purpose.      |
-| Access to at least one model | A provider key set here, or a key each user adds in the app after signing in. |
+| You need                     | Notes                                                                          |
+| ---------------------------- | ------------------------------------------------------------------------------ |
+| Docker 24 or newer           | With the Compose plugin. `docker compose version` must succeed.                |
+| 4 GB RAM free                | 8 GB is comfortable. The first build is CPU heavy and takes several minutes.   |
+| Six free ports               | `3000`, `8000`, `8001`, `8180`, `5434`, `8081`. All are remappable, see below. |
+| A session secret             | A random string, 32 characters or more. There is no default, on purpose.       |
+| Access to at least one model | A provider key set here, or a key each user adds in the app after signing in.  |
 
 ## Start it
 
@@ -47,17 +47,18 @@ Both sets of credentials are published in this repository. So are four more that
 
 ## What is running
 
-| Container   | Port   | What it does                                                                             |
-| ----------- | ------ | ---------------------------------------------------------------------------------------- |
-| `frontend`  | `3000` | Serves the app and forwards API calls to the backend. This is the address users open.    |
-| `backend`   | `8000` | The API. Sign-in, sync tokens, and outbound calls to AI providers.                       |
-| `postgres`  | `5434` | Accounts, sessions, and the server-side copy of synced data.                             |
-| `powersync` | `8081` | Streams data changes to every signed-in device.                                          |
-| `keycloak`  | `8180` | The bundled identity provider, preloaded with a sign-in configuration and the demo user. |
+| Container       | Port   | What it does                                                                                              |
+| --------------- | ------ | --------------------------------------------------------------------------------------------------------- |
+| `frontend`      | `3000` | Serves the app and forwards API calls to the backend. This is the address users open.                     |
+| `backend`       | `8000` | The API. Sign-in, sync tokens, and outbound calls to AI providers.                                        |
+| `admin-backend` | `8001` | The admin API behind the admin screens. Published on `127.0.0.1` only, see [Admin server](#admin-server). |
+| `postgres`      | `5434` | Accounts, sessions, and the server-side copy of synced data.                                              |
+| `powersync`     | `8081` | Streams data changes to every signed-in device.                                                           |
+| `keycloak`      | `8180` | The bundled identity provider, preloaded with a sign-in configuration and the demo user.                  |
 
-Users open port `3000`, but their browser also talks to ports `8180` and `8081` directly: sign-in redirects to Keycloak, and the app opens its own connection to the sync service. All three must be reachable from wherever the browser runs. Port `8000` is published for convenience only, since the app reaches the API through port `3000`.
+Users open port `3000`, but their browser also talks to ports `8180` and `8081` directly: sign-in redirects to Keycloak, and the app opens its own connection to the sync service. All three must be reachable from wherever the browser runs. Port `8000` is published for convenience only, since the app reaches the API through port `3000`. Admins' browsers also call port `8001`, the admin server, directly, but Compose publishes it to this machine only.
 
-To change a port, edit `FRONTEND_PORT`, `BACKEND_PORT`, `POSTGRES_PORT`, `POWERSYNC_PORT` or `KEYCLOAK_PORT` in `deploy/.env` and restart. The rest of the stack follows automatically.
+To change a port, edit `FRONTEND_PORT`, `BACKEND_PORT`, `ADMIN_PORT`, `POSTGRES_PORT`, `POWERSYNC_PORT` or `KEYCLOAK_PORT` in `deploy/.env` and restart. The rest of the stack follows automatically.
 
 Data lives in a single Docker volume that `docker volume ls` lists as `deploy_pg_data`, and nothing is written outside Docker.
 
@@ -83,10 +84,31 @@ BRANDING='{"appName":"Acme AI","debugTranscriptRecipient":"Acme IT","cssVars":{"
 
 [Branding](./configuration.md#branding) lists every field. `debugTranscriptRecipient` names your team in the copy users see when they share a debug transcript, and defaults to Thunderbolt.
 
+## Name your admins
+
+Nobody is an admin on a new stack. List your admins' addresses in `deploy/.env` and restart; each gets the admin role at its first verified sign-in:
+
+```bash
+BOOTSTRAP_ADMIN_EMAILS=admin@example.com,break-glass@example.com
+```
+
+[Configuration](./configuration.md#first-admin) explains the rules, and [Provisioning](./provisioning.md) how to connect further identity providers.
+
+## Admin server
+
+The admin screens call a second API, the admin server (`admin-backend`), not the one behind port `3000`. It runs the API's own image, built once for both, and starts once the API is healthy. Nothing routes to it through the app's address. Compose publishes it on `127.0.0.1:8001` only, so only a browser on this machine reaches it, and `ADMIN_API_URL` tells the app where it is. It ignores any `TRUSTED_PROXY` in `deploy/.env`, because admins connect to it directly.
+
+To administer the stack from another machine, keep the server private instead of publishing it:
+
+- **SSH tunnel.** `ssh -L 8001:127.0.0.1:8001 you@server` makes the default `http://localhost:8001/v1` work from your machine.
+- **VPN.** Set `ADMIN_BIND` to the host's VPN address in `deploy/.env`, and `ADMIN_API_URL` to the address admins use, then restart. Only machines on the VPN can connect. When the app is served over HTTPS, that address must be HTTPS too: put a TLS reverse proxy or `tailscale serve` in front of port `8001` and point `ADMIN_API_URL` at it. Plain `http://<VPN address>:8001/v1` works only while the app itself is plain HTTP; otherwise the API and the admin server refuse to start.
+
+[Admin server](./configuration.md#admin-server) has the URL rules and explains the browser's one-time prompt for a VPN address.
+
 ## Verify it works
 
 ```bash
-docker compose ps                        # every service up, postgres and keycloak healthy
+docker compose ps                        # every service up; postgres, keycloak and both APIs healthy
 curl http://localhost:3000/v1/config     # returns JSON, no sign-in needed
 docker compose logs -f backend           # "Database server is ready.", then "Starting server..."
 ```

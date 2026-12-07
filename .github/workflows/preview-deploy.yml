@@ -1,13 +1,14 @@
 name: Preview Deploy
 
 # Creates an ephemeral preview stack on AWS Fargate for each pull request that
-# changes what the preview images or stack are built from. Five Cloudflare
+# changes what the preview images or stack are built from. Six Cloudflare
 # subdomains are created per PR, mirroring prod's subdomain structure:
 #   thunderbolt-pr-{N}.preview.thunderbolt.io  → marketing
 #   app-pr-{N}.preview.thunderbolt.io           → app frontend
 #   api-pr-{N}.preview.thunderbolt.io           → backend API
 #   auth-pr-{N}.preview.thunderbolt.io          → keycloak OIDC
 #   powersync-pr-{N}.preview.thunderbolt.io     → powersync
+#   admin-pr-{N}.preview.thunderbolt.io         → admin server (public on previews only)
 #
 # Same-repo PRs deploy on `pull_request`: only collaborators with write access
 # can push a branch here, and they are trusted with the preview credentials.
@@ -54,6 +55,7 @@ on:
       - 'scripts/e2e-source-modules.ts'
       - 'scripts/prune-unreachable-deps.ts'
       - 'src/**'
+      - 'admin/**'
       - 'public/**'
       - 'shared/**'
       - 'backend/package.json'
@@ -176,6 +178,8 @@ jobs:
       api_hostname: api-pr-${{ needs.resolve.outputs.pr_number }}.preview.thunderbolt.io
       auth_hostname: auth-pr-${{ needs.resolve.outputs.pr_number }}.preview.thunderbolt.io
       powersync_hostname: powersync-pr-${{ needs.resolve.outputs.pr_number }}.preview.thunderbolt.io
+      # Previews are the one deployment where the admin server is public.
+      admin_hostname: admin-pr-${{ needs.resolve.outputs.pr_number }}.preview.thunderbolt.io
       cloudflare_zone_id: ${{ vars.CLOUDFLARE_ZONE_ID }}
       thunderbolt_inference_url: ${{ vars.THUNDERBOLT_INFERENCE_URL }}
       # Off unless the repo variable is set, mirroring the flag's own default —
@@ -272,6 +276,7 @@ jobs:
             | API | https://api-pr-${{ needs.resolve.outputs.pr_number }}.preview.thunderbolt.io |
             | Keycloak | https://auth-pr-${{ needs.resolve.outputs.pr_number }}.preview.thunderbolt.io |
             | PowerSync | https://powersync-pr-${{ needs.resolve.outputs.pr_number }}.preview.thunderbolt.io |
+            | Admin API | https://admin-pr-${{ needs.resolve.outputs.pr_number }}.preview.thunderbolt.io |
 
             Stack: `preview-pr-${{ needs.resolve.outputs.pr_number }}` · Commit: `${{ needs.resolve.outputs.head_sha }}`
 

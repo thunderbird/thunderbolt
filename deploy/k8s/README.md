@@ -133,12 +133,16 @@ See [values.yaml](values.yaml) for all configurable options. Key values:
 | `oidc.discoveryUrl`                        | `""`                                                    | Override the discovery document URL when it differs from `<issuer>/.well-known/openid-configuration`                                                                                                                                                 |
 | `oidc.clientId`                            | `""`                                                    | External IdP client ID                                                                                                                                                                                                                               |
 | `oidc.clientSecretBase64`                  | `""`                                                    | Base64-encoded external IdP client secret                                                                                                                                                                                                            |
+| `admin.enabled`                            | `true`                                                  | Deploy the admin server: the backend image in admin mode, behind the ClusterIP Service `thunderbolt-admin` on port 8001, with no route on the main Ingress                                                                                           |
+| `admin.publicUrl`                          | `""`                                                    | The admin server URL in admins' browsers, ending in `/v1`. Sets the backend's `ADMIN_API_URL`; empty leaves the admin screens unconfigured                                                                                                           |
+| `admin.ingress.enabled`                    | `false`                                                 | An Ingress for the admin server alone, on `admin.ingress.host` (required). Restrict who reaches it; behind it the admin server trusts `admin.trustedProxy`                                                                                           |
 | `podAnnotations`                           | `{}`                                                    | Annotations applied to every pod in the chart                                                                                                                                                                                                        |
 | `<component>.podAnnotations`               | `{}`                                                    | Per-component annotations, merged over `podAnnotations` (per-component keys win)                                                                                                                                                                     |
 | `<component>.resources`                    | `{}`                                                    | Requests/limits for that component's container                                                                                                                                                                                                       |
 
-`<component>` is one of `frontend`, `marketing`, `backend`, `postgres`,
-`powersync`, `keycloak`.
+`<component>` is one of `frontend`, `marketing`, `backend`, `admin`, `postgres`,
+`powersync`, `keycloak`. The admin server runs the backend's image, so it has
+no `image` values of its own.
 
 The PowerSync secret must be **base64url** (RFC 7518), not standard base64: the
 same string is used as the HS256 signing secret and as the JWK `k` field
@@ -287,6 +291,7 @@ The suites live in [`tests/`](tests/) and run in CI whenever the chart changes. 
 | `configmaps.yaml` | ConfigMaps            | PowerSync config, Keycloak realm, Postgres init SQL                              |
 | `postgres.yaml`   | StatefulSet + Service | PostgreSQL with WAL replication + PVC; hosts app DB and PowerSync bucket storage |
 | `backend.yaml`    | Deployment + Service  | Bun API with health probes                                                       |
+| `admin.yaml`      | Deployment + Service  | Admin server, cluster-internal; optional Ingress of its own                      |
 | `frontend.yaml`   | Deployment + Service  | nginx SPA                                                                        |
 | `marketing.yaml`  | Deployment + Service  | Astro site: marketing, blog and docs                                             |
 | `keycloak.yaml`   | Deployment + Service  | OIDC provider with realm import                                                  |

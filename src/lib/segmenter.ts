@@ -12,6 +12,10 @@
  * keys on the *app* locale; this keys on the content's own script.
  */
 
+/** Scripts that need dictionary word boundaries. Korean uses spaces between phrases. */
+export const unsegmentedScript =
+  /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u
+
 /**
  * `Intl.Segmenter`'s word segmentation is dictionary-driven, so the locale
  * picks the dictionary. Han without kana is treated as Chinese; kana anywhere

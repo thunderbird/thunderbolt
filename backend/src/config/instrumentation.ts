@@ -12,6 +12,8 @@
  * packages, which read OTEL_* env vars via process.env internally.
  */
 
+import { withoutSecrets } from './trace-redaction'
+
 const otlpEndpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT
 
 export const instrumentation = otlpEndpoint
@@ -32,7 +34,7 @@ export const instrumentation = otlpEndpoint
       console.log(`📊 OpenTelemetry traces exporting to: ${otlpEndpoint}`)
 
       return opentelemetry({
-        spanProcessors: [new BatchSpanProcessor(exporter)],
+        spanProcessors: [withoutSecrets(new BatchSpanProcessor(exporter))],
         instrumentations: [],
       })
     })()

@@ -5,8 +5,13 @@
 import { getAppName } from '@/lib/branding-selectors'
 import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
 import type { OAuthClientInformation, OAuthClientMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
-import { getMcpServerCredentials, setMcpServerCredentials } from '@/dal/mcp-secrets'
+import {
+  getMcpServerCredentialsFor,
+  saveMcpAuthorizationCredentials,
+  type McpOAuthClientAuthMethod,
+} from '@/dal/mcp-secrets'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
+import { getIdentitySignal } from '@/lib/identity-lifetime'
 import { computeEffectiveProxyEnabled } from '@/lib/proxy-fetch'
 import { getMcpOAuthState, setMcpOAuthState } from './mcp-oauth-state'
 
@@ -25,13 +30,7 @@ const parseJson = <T>(raw: string | null): T | undefined => {
   }
 }
 
-/**
- * CIMD master switch. `false` in PR 1: the client-metadata document is not yet
- * hosted, so `clientMetadataUrl` always yields `undefined` and the SDK uses
- * Dynamic Client Registration everywhere. Flip to `true` (one line) once the
- * document is hosted at a stable production HTTPS origin — `clientMetadataUrl`
- * then re-activates its mode-aware `isBackendConnected` predicate.
- */
+/** Enable CIMD once a stable production HTTPS origin hosts the client metadata document. */
 const cimdEnabled = false
 
 /** Well-known location the AS fetches to read this client's metadata (SEP-991 / CIMD). */
@@ -49,6 +48,7 @@ export const cimdClientMetadataAvailable = (
 
 type CreateProviderArgs = {
   serverId: string
+  serverUrl: string
   db: AnyDrizzleDatabase
   /**
    * App origin used to build `redirect_uri`.
@@ -67,31 +67,27 @@ type CreateProviderArgs = {
 }
 
 /**
- * SDK `OAuthClientProvider` for one MCP server, backed by the app's on-device
- * stores. Tokens and the DCR client_id live in `mcp_secrets` (per server, never
- * synced); the in-flight PKCE verifier and CSRF nonce live in localStorage so
- * they survive the full-page web redirect.
- *
- * Registration uses Dynamic Client Registration everywhere in PR 1: CIMD
- * (SEP-991) is disabled because the client-metadata document is not yet hosted.
- * The `isBackendConnected` predicate is kept wired as the follow-up hook to
- * re-enable CIMD once that document is hosted (see `clientMetadataUrl`).
+ * Local MCP credentials belong to one server and URL. The PKCE verifier and CSRF
+ * nonce live in localStorage so the authorization can resume after a redirect.
  */
 class McpOAuthClientProvider implements OAuthClientProvider {
+  private readonly signal = getIdentitySignal()
   private readonly serverId: string
+  private readonly serverUrl: string
   private readonly db: AnyDrizzleDatabase
   private readonly origin: string
   private readonly redirectUri: string | undefined
   private readonly isBackendConnected: () => boolean
 
   constructor(
-    args: Required<Pick<CreateProviderArgs, 'serverId' | 'db'>> & {
+    args: Required<Pick<CreateProviderArgs, 'serverId' | 'serverUrl' | 'db'>> & {
       origin: string
       redirectUri?: string
       isBackendConnected: () => boolean
     },
   ) {
     this.serverId = args.serverId
+    this.serverUrl = args.serverUrl
     this.db = args.db
     this.origin = args.origin
     this.redirectUri = args.redirectUri
@@ -102,17 +98,7 @@ class McpOAuthClientProvider implements OAuthClientProvider {
     return this.redirectUri ?? `${this.origin}${oauthCallbackPath}`
   }
 
-  /**
-   * CIMD (SEP-991) client-metadata document URL. Disabled in PR 1 via
-   * `cimdEnabled = false`, so this always yields `undefined` and the SDK uses
-   * Dynamic Client Registration everywhere.
-   *
-   * CIMD must NOT be re-enabled until the client-metadata document is actually
-   * hosted at a STABLE PRODUCTION HTTPS origin (never localhost: the AS fetches
-   * it server-side, and CIMD requires HTTPS). When that lands, flip `cimdEnabled`
-   * to `true` and the mode-aware `isBackendConnected` predicate below re-activates
-   * — points at the hosted document only when backend-connected.
-   */
+  /** Advertise the hosted client metadata document when CIMD is available. */
   get clientMetadataUrl(): string | undefined {
     if (!cimdClientMetadataAvailable(this.isBackendConnected)) {
       return undefined
@@ -131,16 +117,22 @@ class McpOAuthClientProvider implements OAuthClientProvider {
     }
   }
 
-  async clientInformation(): Promise<OAuthClientInformation | undefined> {
-    const cred = await getMcpServerCredentials(this.db, this.serverId)
+  async clientInformation(): Promise<
+    (OAuthClientInformation & { token_endpoint_auth_method?: McpOAuthClientAuthMethod }) | undefined
+  > {
+    const cred = await getMcpServerCredentialsFor(this.db, this.serverId, this.serverUrl)
     if (cred?.type !== 'oauth' || !cred.clientId) {
       return undefined
     }
-    return { client_id: cred.clientId }
+    return {
+      client_id: cred.clientId,
+      client_secret: cred.clientSecret,
+      token_endpoint_auth_method: cred.tokenEndpointAuthMethod,
+    }
   }
 
   async tokens(): Promise<OAuthTokens | undefined> {
-    const cred = await getMcpServerCredentials(this.db, this.serverId)
+    const cred = await getMcpServerCredentialsFor(this.db, this.serverId, this.serverUrl)
     if (cred?.type !== 'oauth' || !cred.access_token) {
       return undefined
     }
@@ -156,35 +148,41 @@ class McpOAuthClientProvider implements OAuthClientProvider {
   }
 
   async saveTokens(tokens: OAuthTokens): Promise<void> {
-    const existing = await getMcpServerCredentials(this.db, this.serverId)
+    const existing = await getMcpServerCredentialsFor(this.db, this.serverId, this.serverUrl)
     const base = existing?.type === 'oauth' ? existing : { type: 'oauth' as const, access_token: '' }
-    // Carry the AS-binding fields (issuer / token endpoint / client_id) from the
-    // in-flight handshake so a freshly-written blob still has them. `completeMcpOAuthFlow`
-    // writes the authoritative blob directly today, but if completion ever routes
-    // through the SDK's `auth()` path, refresh needs the binding or it would break
-    // into a re-auth loop. `base` (an existing blob) takes precedence, so a refresh
-    // keeps the persisted binding even after the handshake is cleared.
-    await setMcpServerCredentials(this.db, this.serverId, {
-      ...this.bindingFromHandshake(),
-      ...base,
-      access_token: tokens.access_token,
-      refresh_token: tokens.refresh_token ?? base.refresh_token,
-      expires_at: tokens.expires_in !== undefined ? Date.now() + tokens.expires_in * 1000 : base.expires_at,
-      scope: tokens.scope ?? base.scope,
-    })
+    await saveMcpAuthorizationCredentials(
+      this.db,
+      this.serverId,
+      this.serverUrl,
+      {
+        ...this.bindingFromHandshake(),
+        ...base,
+        access_token: tokens.access_token,
+        refresh_token: tokens.refresh_token ?? base.refresh_token,
+        expires_at: tokens.expires_in !== undefined ? Date.now() + tokens.expires_in * 1000 : base.expires_at,
+        scope: tokens.scope ?? base.scope,
+      },
+      this.signal,
+    )
   }
 
-  /**
-   * Best-effort AS-binding fields from the in-flight MCP handshake, fail-soft:
-   * any missing or unparseable field comes back undefined (same as before).
-   */
+  /** Read registration details only from this server's pending authorization. */
   private bindingFromHandshake() {
     const handshake = getMcpOAuthState()
+    if (handshake.serverId !== this.serverId || handshake.serverUrl !== this.serverUrl) {
+      return undefined
+    }
     const metadata = parseJson<{ token_endpoint?: string }>(handshake.metadata)
+    const client = parseJson<OAuthClientInformation & { token_endpoint_auth_method?: McpOAuthClientAuthMethod }>(
+      handshake.clientInfo,
+    )
     return {
       issuer: handshake.issuer ?? undefined,
       tokenEndpoint: metadata?.token_endpoint,
-      clientId: parseJson<{ client_id?: string }>(handshake.clientInfo)?.client_id,
+      clientId: client?.client_id,
+      clientSecret: client?.client_secret,
+      tokenEndpointAuthMethod: client?.token_endpoint_auth_method,
+      resource: handshake.resource,
     }
   }
 
@@ -209,7 +207,9 @@ class McpOAuthClientProvider implements OAuthClientProvider {
   }
 
   async redirectToAuthorization(authorizationUrl: URL): Promise<void> {
-    window.location.assign(authorizationUrl.toString())
+    // Replace, not assign: Safari keeps an assigned-away page in its back-forward cache with the local
+    // database still open, so the callback page could not open it.
+    window.location.replace(authorizationUrl.toString())
   }
 }
 
@@ -220,6 +220,7 @@ class McpOAuthClientProvider implements OAuthClientProvider {
 export const createMcpOAuthClientProvider = (args: CreateProviderArgs): McpOAuthClientProvider =>
   new McpOAuthClientProvider({
     serverId: args.serverId,
+    serverUrl: args.serverUrl,
     db: args.db,
     origin: args.origin ?? window.location.origin,
     redirectUri: args.redirectUri,

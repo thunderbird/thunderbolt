@@ -21,7 +21,7 @@ import type {
   ProviderManagerIO,
   ProviderRuntime,
 } from '../provider-runtime/types.ts'
-import { attachRenderer, formatCompactionResult, sanitizeTerminalText } from '../ui/render.ts'
+import { attachRenderer, formatCompactionCancelled, formatCompactionResult, sanitizeTerminalText } from '../ui/render.ts'
 import { createPlainProviderManagerIO } from '../ui/provider-manager.ts'
 import { createTerminalIO } from '../ui/prompt.ts'
 import type { TerminalIO } from '../ui/prompt.ts'
@@ -206,7 +206,7 @@ const runPlainRepl = async (
     },
     compact: async (instructions) => {
       const checkpoint = await harness.compact(instructions)
-      if (checkpoint) terminal.write(`${formatCompactionResult(checkpoint)}\n`)
+      terminal.write(`${checkpoint ? formatCompactionResult(checkpoint) : formatCompactionCancelled()}\n`)
       return { kind: 'handled' }
     },
   })

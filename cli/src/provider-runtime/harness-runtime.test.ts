@@ -3,7 +3,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { afterEach, describe, expect, test } from 'bun:test'
-import type { AgentHarness } from '@earendil-works/pi-agent-core'
+import { InMemorySessionRepo } from '@earendil-works/pi-agent-core'
+import type { AgentHarness, Session } from '@earendil-works/pi-agent-core'
 import type { AssistantMessage, Context, MutableModels } from '@earendil-works/pi-ai'
 import {
   fauxAssistantMessage,
@@ -131,13 +132,14 @@ const persistenceTransaction = (
   },
 })
 
-const createRuntime = async (binding: PreparedPiBinding): Promise<HarnessRuntime> => {
+const createRuntime = async (binding: PreparedPiBinding, session?: Session): Promise<HarnessRuntime> => {
   const runtime = await createHarnessRuntime(
     {
       cwd: process.cwd(),
       thinking: 'off',
     },
     binding,
+    session,
   )
   runtimes.push(runtime)
   return runtime
@@ -774,9 +776,11 @@ describe('HarnessRuntime compaction', () => {
         fauxAssistantMessage('still here'),
       ],
     })
-    const runtime = await createRuntime(active.binding)
+    const session = await new InMemorySessionRepo().create({})
+    const runtime = await createRuntime(active.binding, session)
     const statuses = statusLog(runtime)
     await runtime.prompt('first task')
+    const before = await session.getBranch()
 
     const compaction = runtime.compact()
     await summaryStarted.promise
@@ -784,6 +788,7 @@ describe('HarnessRuntime compaction', () => {
 
     expect(await compaction).toBeNull()
     expect(statuses).toEqual(['manual:compacting', 'manual:idle'])
+    expect(await session.getBranch()).toEqual(before)
     expect((await runtime.prompt('next task')).stopReason).toBe('stop')
   })
 

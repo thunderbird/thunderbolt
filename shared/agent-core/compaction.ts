@@ -10,6 +10,7 @@ import {
   estimateTokens,
   prepareCompaction,
   type AgentHarness,
+  type AgentTool,
   type AgentMessage,
   type BranchSummaryDetails,
   type Session,
@@ -43,6 +44,21 @@ export type HarnessCompaction = {
   prepareRequest: (messages: AgentMessage[], request: CompactionRequest) => Promise<AgentMessage[]>
   checkpoint: () => Promise<CompactionCheckpoint | undefined>
   abort: () => void
+}
+
+/**
+ * Estimate the tokens a request spends on the system prompt and tool schemas,
+ * which compaction counts as `overheadTokens` until the provider reports real
+ * usage and can never summarize away. Divides by 3, not the 4 Pi's
+ * `estimateTokens` uses for prose: prompts and JSON schemas tokenize denser, and
+ * overestimating only compacts a little early, where underestimating overflows.
+ */
+export const estimatePromptOverhead = (
+  systemPrompt: string,
+  tools: readonly Pick<AgentTool, 'name' | 'description' | 'parameters'>[],
+): number => {
+  const schemas = tools.map(({ name, description, parameters }) => ({ name, description, parameters }))
+  return Math.ceil((systemPrompt.length + JSON.stringify(schemas).length) / 3)
 }
 
 /** Target 10% of a model's window, capped by Pi's normal retention budget. */

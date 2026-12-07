@@ -46,6 +46,7 @@ export {
   type WorkspaceWriteFailure,
 } from './build-app-harness.ts'
 export type { CompactionCheckpoint, CompactionStatus, HarnessCompaction } from './compaction.ts'
+export { estimatePromptOverhead } from './compaction.ts'
 export { ensureBufferPolyfill } from './ensure-buffer.ts'
 export { toPiAgentTools } from './mcp-tools.ts'
 export type { SeedTurn } from './seed-history.ts'

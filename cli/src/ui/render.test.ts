@@ -16,7 +16,7 @@ import { describe, expect, test } from 'bun:test'
 import {
   attachRenderer,
   compactingStatusText,
-  compactionResultText,
+  formatCompactionCancelled,
   formatToolEnd,
   formatToolStart,
   formatTurnError,
@@ -25,6 +25,7 @@ import {
   type ToolResultPreview,
   workingStatusText,
 } from './render.ts'
+import { compactionCancelledText, compactionResultText } from '../agent/compaction-text.ts'
 import type { ProviderStatus } from '../provider-runtime/types.ts'
 import { assistantMessage, assistantUpdate, rendererEvents } from './test-fixtures.ts'
 
@@ -369,6 +370,10 @@ describe('compaction rendering', () => {
     expect(compactionResultText({ tokensBefore: 142_300, contextTokens: 18_900 })).toBe(
       'Compacted conversation: ~142.3K → ~18.9K tokens',
     )
+  })
+
+  test('renders a cancelled compaction with the shared text', () => {
+    expect(formatCompactionCancelled()).toContain(compactionCancelledText)
   })
 
   test('plain renderer shows compaction status on a TTY and notes only automatic runs', () => {

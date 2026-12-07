@@ -53,13 +53,13 @@ import { isReadOnlyAgentTool, resolveToolPermission } from '../../../shared/agen
 import { readWireSkills, skillsCapabilityMeta, type SkillDefinition } from '../../../shared/agent-core/skills.ts'
 import { cliVersion } from '../cli.ts'
 import { cleanupFailure, collectCleanupErrors } from '../agent/cleanup-errors.ts'
+import { compactionResultText } from '../agent/compaction-text.ts'
 import { createHarnessRuntime } from '../agent/harness.ts'
 import type { CommandSyntaxServeConfig, HarnessConfig } from '../agent/types.ts'
 import { isExistingPathInWorkspace } from '../agent/workspace-jail.ts'
 import type { HarnessRuntime, PreparedPiBinding, ProviderRuntime } from '../provider-runtime/types.ts'
-import { parseCompactCommand } from '../provider-runtime/commands.ts'
+import { parseSlashCommand } from '../provider-runtime/commands.ts'
 import { prepareProviderBinding } from '../provider-runtime/provider-stage.ts'
-import { compactionResultText } from '../ui/render.ts'
 import { createHarnessToAcpTranslator, toAcpStopReason, toToolKind } from './harness-to-acp.ts'
 import type { SessionStore } from './session-store.ts'
 
@@ -368,15 +368,22 @@ export const createHarnessAgent = (
       return rejectWiring(candidate, RequestError.internalError(undefined, `connection closed during ${phase}`))
     }
     sessions.set(sessionId, candidate)
-    // Deferred so the client sees the session/new or session/resume response,
-    // and knows the id, before an update addressed to it.
+    // A macrotask, so the session/new or session/resume response is written
+    // first and the client knows the id this update addresses. That holds while
+    // nothing between here and the SDK queueing the response waits on a timer or
+    // I/O; the Thunderbolt app also keeps an update for a session it has not
+    // seen yet, so a late response would only delay the command list.
     setTimeout(() => {
       void conn
         .sessionUpdate({
           sessionId,
           update: { sessionUpdate: 'available_commands_update', availableCommands: serveCommands },
         })
-        .catch(() => {})
+        .catch((error: unknown) => {
+          // A closed connection is ordinary teardown; anything else would
+          // silently hide /compact from the client, so say so.
+          if (!conn.signal.aborted) console.warn('Could not advertise ACP commands:', toError(error).message)
+        })
     }, 0)
     return candidate
   }
@@ -470,9 +477,9 @@ export const createHarnessAgent = (
     }
     const { harness } = requireSession(params.sessionId)
     const text = promptText(params.prompt)
-    const compact = parseCompactCommand(text)
-    if (compact) {
-      const checkpoint = await harness.compact(compact.instructions)
+    const command = parseSlashCommand(text)
+    if (command?.command.mode === 'compact') {
+      const checkpoint = await harness.compact(command.args)
       if (!checkpoint) return { stopReason: 'cancelled' }
       await conn.sessionUpdate({
         sessionId: params.sessionId,

@@ -63,6 +63,7 @@ import type {
 import { settleBestEffort } from '../lib/abort.ts'
 import {
   automaticCompactionNotice,
+  formatCompactionCancelled,
   formatCompactionResult,
   formatToolEnd,
   formatToolStart,
@@ -727,9 +728,7 @@ export const runTuiRepl = async (
         },
         compact: async (instructions) => {
           const checkpoint = await connected.harness.compact(instructions)
-          const line = checkpoint
-            ? formatCompactionResult(checkpoint)
-            : dim(`${symbols.interrupted} Compaction cancelled — conversation unchanged`)
+          const line = checkpoint ? formatCompactionResult(checkpoint) : formatCompactionCancelled()
           scrollback.addChild(new Text(`\n${line}`))
           tui.requestRender()
           return { kind: 'handled' }
@@ -746,6 +745,9 @@ export const runTuiRepl = async (
     activeController = undefined
     editor.disableSubmit = false
     let agentEnded = false
+    // Only a model turn can be steered. Local commands such as /compact keep
+    // the editor free too, but anything queued under them waits for them to end.
+    let turnRunning = false
 
     const renderError = (error: Error): void => {
       const detail = sanitizeTerminalText(error.message)
@@ -756,6 +758,7 @@ export const runTuiRepl = async (
     const runInput = async (text: string, signal: AbortSignal): Promise<void> => {
       scrollback.addChild(new Text(`\n${formatTuiInputEcho(text)}`))
       tui.requestRender()
+      let startedTurn = false
       try {
         const outcome = await router.handle(text)
         if (signal.aborted && !mustApplyAfterCancellation(outcome)) return
@@ -763,6 +766,8 @@ export const runTuiRepl = async (
           requestExit()
           return
         }
+        startedTurn = outcome.kind === 'forward'
+        turnRunning = startedTurn
         const selection = await options.applyOutcome(outcome, connected.harness, signal)
         if (selection?.model !== undefined) {
           currentModel = selection.model
@@ -779,7 +784,11 @@ export const runTuiRepl = async (
         renderError(toError(error))
       } finally {
         if (activeController?.signal === signal) activeController = undefined
-        const shouldDrain = agentEnded && !signal.aborted
+        turnRunning = false
+        // A model turn drains on agent_end, so a turn that crashed doesn't send
+        // queued text. A local command never emits agent_end: it drains once it
+        // ends, failed or not. Cancelling either keeps the queue.
+        const shouldDrain = (startedTurn ? agentEnded : true) && !signal.aborted
         agentEnded = false
         if (shouldDrain) {
           const next = messageQueue.dequeue()
@@ -800,6 +809,8 @@ export const runTuiRepl = async (
     const messageQueue = new MessageQueue(
       async (text) => {
         if (activeController?.signal.aborted) return false
+        // Kept in the queue; it is sent when the running command ends.
+        if (activeController && !turnRunning) return false
         if (activeController) {
           await connected.harness.steer(text)
           scrollback.addChild(new Text(`\n${dim(`[steering] ${sanitizeTerminalText(text)}`)}`))

@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, test } from 'bun:test'
-import { createCommandRouter, mustApplyAfterCancellation, parseCompactCommand, slashCommands } from './commands.ts'
+import { createCommandRouter, mustApplyAfterCancellation, parseSlashCommand, slashCommands } from './commands.ts'
 import type { CommandOutcome, ProviderManagerMode, ProviderManagerRunner } from './types.ts'
 
 const managerReturning =
@@ -176,13 +176,27 @@ describe('createCommandRouter', () => {
   })
 })
 
-describe('parseCompactCommand', () => {
-  test('returns instructions only for the compact command', () => {
-    expect(parseCompactCommand('/compact')).toEqual({ instructions: undefined })
-    expect(parseCompactCommand('  /compact  ')).toEqual({ instructions: undefined })
-    expect(parseCompactCommand('/compact summarize the plan')).toEqual({ instructions: 'summarize the plan' })
-    expect(parseCompactCommand('/compactor')).toBeNull()
-    expect(parseCompactCommand('hello')).toBeNull()
+describe('parseSlashCommand', () => {
+  const modeAndArgs = (text: string) => {
+    const parsed = parseSlashCommand(text)
+    return parsed && { mode: parsed.command.mode, args: parsed.args }
+  }
+
+  test('accepts arguments only for a command with an argument hint', () => {
+    expect(modeAndArgs('/compact')).toEqual({ mode: 'compact', args: undefined })
+    expect(modeAndArgs('/compact  ')).toEqual({ mode: 'compact', args: undefined })
+    expect(modeAndArgs('/compact summarize the plan')).toEqual({ mode: 'compact', args: 'summarize the plan' })
+    expect(modeAndArgs('/models')).toEqual({ mode: 'models', args: undefined })
+    expect(modeAndArgs('/models gpt')).toBeNull()
+    expect(modeAndArgs('/models ')).toBeNull()
+  })
+
+  test('treats leading whitespace, unknown names and longer names as text for the model', () => {
+    expect(modeAndArgs('  /compact')).toBeNull()
+    expect(modeAndArgs('  /models')).toBeNull()
+    expect(modeAndArgs('/compactor')).toBeNull()
+    expect(modeAndArgs('/other text')).toBeNull()
+    expect(modeAndArgs('hello')).toBeNull()
   })
 
   test('is offered in autocomplete with an argument hint', () => {

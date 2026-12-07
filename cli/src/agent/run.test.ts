@@ -22,6 +22,7 @@ import type {
   ProviderSnapshot,
 } from '../provider-runtime/types.ts'
 import { providerRuntimeError } from '../provider-runtime/types.ts'
+import { compactionCancelledText, compactionResultText } from './compaction-text.ts'
 import { createTerminalIOFromStreams, type TerminalIO } from '../ui/prompt.ts'
 import { applyCommandOutcome, bootstrapBeforeHarness, createRunAgent, shouldUseTui } from './run.ts'
 import type { RunAgentDependencies } from './run.ts'
@@ -613,6 +614,33 @@ describe('runAgent orchestration', () => {
 
     await expect(runner(repl(), state.runtime)).rejects.toBe(cancellation)
     expect(disposals).toBe(1)
+  })
+
+  test('plain REPL /compact passes its instructions and reports a result or a cancellation', async () => {
+    const terminal = terminalIO(['/compact keep the plan', '/compact', 'exit'])
+    const state = runtime({ initial: snapshot('thunderbolt') })
+    const results = [
+      { version: 1 as const, summary: 'summary', tokensBefore: 120_000, contextTokens: 9_000, retainedTail: [] },
+      null,
+    ]
+    const instructions: (string | undefined)[] = []
+    const runner = makeRunner({
+      createTerminalIO: () => terminal.terminal,
+      createHarnessRuntime: async () =>
+        harnessRuntime({
+          compact: async (text) => {
+            instructions.push(text)
+            return results.shift() ?? null
+          },
+        }),
+    })
+
+    await runner(repl({ selection: { providerId: activeProviderId } }), state.runtime)
+
+    const output = terminal.writes.join('')
+    expect(instructions).toEqual(['keep the plan', undefined])
+    expect(output).toContain(compactionResultText({ tokensBefore: 120_000, contextTokens: 9_000 }))
+    expect(output).toContain(compactionCancelledText)
   })
 
   test('keeps an initial BYOK override live for /models without replacing the saved Thunderbolt default', async () => {

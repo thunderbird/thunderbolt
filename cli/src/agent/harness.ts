@@ -11,7 +11,7 @@
  * app's session-backed implementation, so both agents summarize the same way.
  */
 
-import { createHarnessCompaction } from '../../../shared/agent-core/compaction.ts'
+import { createHarnessCompaction, estimatePromptOverhead } from '../../../shared/agent-core/compaction.ts'
 import { isReasoningEffort } from '../../../shared/reasoning-effort.ts'
 import { AgentHarness, InMemorySessionRepo, toError } from '@earendil-works/pi-agent-core'
 import type { AgentTool, Session } from '@earendil-works/pi-agent-core'
@@ -34,16 +34,6 @@ export const createHarnessTools = (config: Pick<HarnessConfig, 'cwd' | 'workspac
     : [createBashTool(config.cwd), createReadTool(config.cwd), createWriteTool(config.cwd), createEditTool(config.cwd)]
   const skillTools = config.skills?.length ? [createSkillTool(config.skills)] : []
   return [...codingTools, createWebFetchTool(), ...skillTools]
-}
-
-/**
- * Estimate the tokens a request spends on the system prompt and tool schemas,
- * at roughly three characters per token. Compaction counts this until the
- * provider reports real usage, and can never summarize it away.
- */
-export const estimatePromptOverhead = (systemPrompt: string, tools: readonly AgentTool[]): number => {
-  const schemas = tools.map(({ name, description, parameters }) => ({ name, description, parameters }))
-  return Math.ceil((systemPrompt.length + JSON.stringify(schemas).length) / 3)
 }
 
 /** Build the sole live runtime from a prepared provider binding. */

@@ -14,6 +14,7 @@ import { fauxAssistantMessage } from '@earendil-works/pi-ai'
 import { buildOpenAiCompatModel, type OpenAiCompatFetch } from './openai-compat-model.ts'
 import {
   createHarnessCompaction,
+  estimatePromptOverhead,
   restoreCompaction,
   type CompactionCheckpoint,
   type CompactionStatus,
@@ -527,5 +528,17 @@ describe('Pi context compaction', () => {
     const f = await fixture()
     await expect(f.compaction.compact()).rejects.toThrow('Nothing to compact')
     expect(f.requests).toHaveLength(0)
+  })
+})
+
+describe('estimatePromptOverhead', () => {
+  it('counts the system prompt and tool schemas at three characters per token', () => {
+    const tool = { name: 'read', description: 'Read a file', parameters: { type: 'object' } }
+    const schemaChars = JSON.stringify([tool]).length
+    // Runtime fields such as `execute` are not part of the request, so they don't count.
+    const liveTool = { ...tool, execute: () => {} }
+
+    expect(estimatePromptOverhead('x'.repeat(300), [])).toBe(Math.ceil((300 + 2) / 3))
+    expect(estimatePromptOverhead('', [liveTool])).toBe(Math.ceil(schemaChars / 3))
   })
 })

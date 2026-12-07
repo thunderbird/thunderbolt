@@ -10,6 +10,7 @@
 
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { CompactionCheckpoint } from '../../../shared/agent-core/compaction.ts'
+import { compactionCancelledText, compactionResultText } from '../agent/compaction-text.ts'
 import type { AssistantMessageEvent } from '@earendil-works/pi-ai'
 import type { HarnessRuntime, ProviderStatus } from '../provider-runtime/types.ts'
 import { amber, dim, gray, green, red, spark, symbols } from './theme.ts'
@@ -224,15 +225,12 @@ export const formatTurnError = (
   return `${red(`${symbols.fail} ${headline}`)}\n${dim(`  ${recovery}`)}`
 }
 
-const tokenCount = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
-
-/** Plain-text result of a `/compact` the user asked for, with the estimated context size before and after. */
-export const compactionResultText = (checkpoint: Pick<CompactionCheckpoint, 'tokensBefore' | 'contextTokens'>): string =>
-  `Compacted conversation: ~${tokenCount.format(checkpoint.tokensBefore)} → ~${tokenCount.format(checkpoint.contextTokens)} tokens`
-
 /** Terminal line for {@link compactionResultText}. */
 export const formatCompactionResult = (checkpoint: Pick<CompactionCheckpoint, 'tokensBefore' | 'contextTokens'>): string =>
   dim(`${symbols.compacted} ${compactionResultText(checkpoint)}`)
+
+/** Terminal line for a `/compact` the user cancelled. */
+export const formatCompactionCancelled = (): string => dim(`${symbols.interrupted} ${compactionCancelledText}`)
 
 /** Notice for a compaction that ran on its own because the context was nearly full. */
 export const automaticCompactionNotice = dim(

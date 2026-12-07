@@ -913,7 +913,9 @@ describe('createHarnessAgent (ACP server)', () => {
     await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
     const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
 
-    await expect(client.prompt({ sessionId, prompt: [{ type: 'text', text: '/compact' }] })).rejects.toThrow()
+    await expect(client.prompt({ sessionId, prompt: [{ type: 'text', text: '/compact' }] })).rejects.toMatchObject({
+      data: { details: 'Nothing to compact' },
+    })
     const next = await client.prompt({ sessionId, prompt: [{ type: 'text', text: 'carry on' }] })
     expect(next.stopReason).toBe('end_turn')
   })

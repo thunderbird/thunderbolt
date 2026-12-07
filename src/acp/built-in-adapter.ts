@@ -537,12 +537,8 @@ const prepareHarnessForSend = async (
 }
 
 /** Estimate prompt/schema overhead when restored history has no provider usage yet. */
-const estimateHarnessOverhead = (record: HarnessRecord): number => {
-  const tools = record.harness
-    .getActiveTools()
-    .map(({ name, description, parameters }) => ({ name, description, parameters }))
-  return Math.ceil((record.systemPrompt.current.length + JSON.stringify(tools).length) / 3)
-}
+const estimateHarnessOverhead = (agentCore: AgentCoreModule, record: HarnessRecord): number =>
+  agentCore.estimatePromptOverhead(record.systemPrompt.current, record.harness.getActiveTools())
 
 /**
  * Supersede earlier Mini App `get_app_context` results in what the model sees
@@ -835,7 +831,7 @@ const fetchViaHarness = async (
         const removeContext = harness.on('context', async ({ messages }) => {
           const prepared = await harness.compaction.prepareRequest(messages, {
             signal: init.signal ?? undefined,
-            overheadTokens: estimateHarnessOverhead(record),
+            overheadTokens: estimateHarnessOverhead(agentCore, record),
             onStatus: (status) => {
               // Stop may close the UI stream before the checkpoint is published.
               // Rebuild from saved history next time, including after failed saves.
@@ -1061,7 +1057,7 @@ export const createBuiltInAdapter = (agent: Agent, options: BuiltInAdapterOption
       instructions,
       signal: init.signal ?? undefined,
       onStatus: context.onCompactionStatus,
-      overheadTokens: estimateHarnessOverhead(record),
+      overheadTokens: estimateHarnessOverhead(agentCore, record),
       transformMessage: (message) => supersedeHarnessAppContext(message, supersededCallIds),
     })
   }

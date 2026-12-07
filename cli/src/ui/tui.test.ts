@@ -7,6 +7,7 @@ import type { AssistantMessageEvent } from '@earendil-works/pi-ai'
 import { Container, TUI, visibleWidth } from '@earendil-works/pi-tui'
 import { describe, expect, spyOn, test } from 'bun:test'
 import type { HarnessRuntime, ProviderRuntime, ProviderSnapshot, ProviderStatus } from '../provider-runtime/types.ts'
+import { compactionCancelledText, compactionResultText } from '../agent/compaction-text.ts'
 import { compactingStatusText, workingStatusText } from './render.ts'
 import { assistantMessage, assistantUpdate, MemoryTerminal, rendererEvents } from './test-fixtures.ts'
 import { Footer, formatTuiInputEcho, runTuiRepl, subscribeTuiRenderer } from './tui.ts'
@@ -540,6 +541,111 @@ describe('runTuiRepl', () => {
     expect(output).toContain('1. keep after failure')
     expect(output).toContain('steer failed')
     expect(output).not.toContain('[steering]')
+  })
+
+  /** A harness whose `/compact` waits until released, recording every prompt and steer. */
+  const compactingHarness = (finish: () => Promise<void>) => {
+    const compactStarted = Promise.withResolvers<void>()
+    const promptStarted = Promise.withResolvers<string>()
+    const steered: string[] = []
+    const events = tuiHarness({
+      compact: async () => {
+        compactStarted.resolve()
+        await finish()
+        return { version: 1, summary: 'summary', tokensBefore: 50_000, contextTokens: 5_000, retainedTail: [] }
+      },
+      prompt: async (text) => {
+        promptStarted.resolve(text)
+        return assistantMessage()
+      },
+      steer: async (text) => {
+        steered.push(text)
+      },
+    })
+    return { events, compactStarted, promptStarted, steered }
+  }
+
+  test('text queued during /compact is sent once the compaction ends', async () => {
+    const terminal = new MemoryTerminal()
+    const release = Promise.withResolvers<void>()
+    const { events, compactStarted, promptStarted, steered } = compactingHarness(() => release.promise)
+    const running = runHarnessTui(terminal, events.harness)
+    await settleTuiSetup()
+
+    terminal.send('/compact')
+    terminal.send('\r')
+    await compactStarted.promise
+    terminal.send('next task')
+    terminal.send('\r')
+    await terminal.waitForOutput('Queued (1)')
+    release.resolve()
+
+    expect(await promptStarted.promise).toBe('next task')
+    expect(steered).toEqual([])
+    await terminal.waitForOutput(compactionResultText({ tokensBefore: 50_000, contextTokens: 5_000 }))
+    terminal.send('\x04')
+    await running
+  })
+
+  test('a cancelled /compact reports that the conversation is unchanged', async () => {
+    const terminal = new MemoryTerminal()
+    const running = runHarnessTui(terminal, tuiHarness({ compact: async () => null }).harness)
+    await settleTuiSetup()
+
+    terminal.send('/compact')
+    terminal.send('\r')
+    await terminal.waitForOutput(compactionCancelledText)
+
+    terminal.send('\x04')
+    await running
+  })
+
+  test('send now during /compact keeps the item instead of steering, then sends it when the compaction ends', async () => {
+    const terminal = new MemoryTerminal()
+    const release = Promise.withResolvers<void>()
+    const { events, compactStarted, promptStarted, steered } = compactingHarness(() => release.promise)
+    const running = runHarnessTui(terminal, events.harness)
+    await settleTuiSetup()
+
+    terminal.send('/compact')
+    terminal.send('\r')
+    await compactStarted.promise
+    terminal.send('next task')
+    terminal.send('\r')
+    terminal.send('\x1b[A')
+    terminal.send('\r')
+    await settleTuiSetup()
+
+    expect(steered).toEqual([])
+    expect(terminal.writes.join('')).not.toContain('[steering]')
+    release.resolve()
+    expect(await promptStarted.promise).toBe('next task')
+    terminal.send('\x04')
+    await running
+  })
+
+  test('text queued during a /compact that fails is still sent', async () => {
+    const terminal = new MemoryTerminal()
+    const release = Promise.withResolvers<void>()
+    const { events, compactStarted, promptStarted } = compactingHarness(async () => {
+      await release.promise
+      throw new Error('Nothing to compact')
+    })
+    const running = runHarnessTui(terminal, events.harness)
+    await settleTuiSetup()
+
+    terminal.send('/compact')
+    terminal.send('\r')
+    await compactStarted.promise
+    terminal.send('next task')
+    terminal.send('\r')
+    await terminal.waitForOutput('Queued (1)')
+    release.resolve()
+
+    expect(await promptStarted.promise).toBe('next task')
+    await terminal.waitForOutput('Nothing to compact')
+    terminal.send('\x04')
+    await running
   })
 
   test.each(['high', 'none', undefined] as const)(

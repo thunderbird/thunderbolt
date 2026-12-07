@@ -512,7 +512,9 @@ export class PowerSyncDatabaseImpl implements DatabaseInterface {
   }
 
   private async reconnectNow(trigger: 'visibility' | 'manual', hiddenDurationMs?: number): Promise<void> {
-    if (!this.powerSync || !isSyncEnabled() || isAppVersionUnsupported()) {
+    // Mid-binding nothing has opened yet, and the boot connect that follows the binding
+    // opens the stream, so there is nothing to reconnect and no failure to record.
+    if (!this.powerSync || !isSyncEnabled() || isAppVersionUnsupported() || this.isBindingCredentials) {
       return
     }
     trackSyncEvent('sync_reconnect_start', { trigger })

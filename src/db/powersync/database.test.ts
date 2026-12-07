@@ -13,6 +13,7 @@ import { modelsSecretsTable, modelsTable } from '@/db/tables'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { PowerSyncDatabaseImpl } from './database'
 import { powersyncCredentialsInvalid } from './connector'
+import * as syncTracker from './sync-tracker'
 import * as dbEncryption from '@/db/encryption'
 import { clearAuthToken, setAuthToken } from '@/lib/auth-token'
 import { handleAppVersionUnsupported, resetAppVersionBlockedForTesting } from '@/lib/app-version-unsupported'
@@ -504,6 +505,28 @@ describe('credential binding before sync', () => {
 
     binding.resolve()
     await booting
+    expect(powerSync.connect).toHaveBeenCalledTimes(1)
+  })
+
+  it('skips a reconnect requested mid-binding instead of recording it as failed', async () => {
+    const { database, powerSync, binding } = makeBindingDatabase()
+    const disconnect = mock(async () => {})
+    Object.assign(powerSync, { disconnect })
+    await provisionKeyring()
+    useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
+    const trackSpy = spyOn(syncTracker, 'trackSyncEvent')
+
+    try {
+      const booting = database.connectAfterBindingCredentials()
+      await database.reconnect('manual')
+      expect(disconnect).not.toHaveBeenCalled()
+      expect(trackSpy.mock.calls.map(([eventName]) => eventName)).not.toContain('sync_reconnect_error')
+
+      binding.resolve()
+      await booting
+    } finally {
+      trackSpy.mockRestore()
+    }
     expect(powerSync.connect).toHaveBeenCalledTimes(1)
   })
 

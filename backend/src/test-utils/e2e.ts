@@ -33,6 +33,8 @@ export type TestAppHandle = {
     listen: (port: number | { port: number; hostname?: string }, callback?: () => void) => unknown
     stop: () => Promise<void> | void
     server: { port: number; hostname: string } | null
+    /** The routes it serves, as Elysia lists them. */
+    routes: { method: string; path: string }[]
   }
   db: typeof DbType
   bearerToken: string

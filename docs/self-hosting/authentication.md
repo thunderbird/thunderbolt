@@ -120,20 +120,28 @@ If your provider cannot do that, set `SAML_ALLOW_IDP_INITIATED=true` and restart
 
 ## What single sign-on looks like to the user
 
-There is no Thunderbolt login form. Opening the app with no session sends the browser straight to your identity provider.
+With one identity provider there is no Thunderbolt login form: opening the app with no session sends the browser straight to it. With several, the app asks for a work email. An email whose domain an administrator assigned to one provider goes straight there; any other gets one button per provider. The email step, the provider buttons and the sign-in error page also offer an email code for people no provider manages, such as an invited contractor or a break-glass admin listed in `BOOTSTRAP_ADMIN_EMAILS`; the server refuses it to everyone else. With one provider nothing links to it before the redirect, so give break-glass admins its address in advance: `<APP_URL>/sign-in/email-code`. When the provider is down, the browser never comes back to the error page that links to it.
 
-When someone signs in through your provider with an identity Thunderbolt has not seen before, and a Thunderbolt account with the same email address already exists, they land in that account instead of getting a second one. This happens when either of these is true:
+The provider you configure here is the deployment's first SSO connection. It is saved to the database at startup, and the environment stays its source: change a value and restart to apply it. Further providers are added by an administrator, never by users. Each provider's callback URL names it (`/v1/api/auth/sso/callback/<id>`; this one keeps `sso`), and each provider's origin must be in `TRUSTED_ORIGINS`. Client secrets are stored in plain text in the `sso_provider` table, so protect database backups like the environment file.
+
+When a provider is paired with active SCIM provisioning, only the people it provisioned can sign in through it: a first sign-in from anyone else creates no account. Once that SCIM provisioning starts retiring, the provider behaves like one without SCIM. A provider without SCIM creates the account at first sign-in, and can't offboard anyone automatically: see [Provisioning](./provisioning.md).
+
+People a provider with SCIM manages sign in through it only, so switching `AUTH_MODE` to `consumer` while such connections remain locks them out: their email codes are refused, and there is no SSO left to use. Don't leave SSO while those connections are in use.
+
+When someone signs in through a provider without SCIM with an identity Thunderbolt has not seen before, and a Thunderbolt account with the same email address already exists, they land in that account instead of getting a second one. Accounts a SCIM provider manages are never linked by email. Otherwise it happens when either of these is true:
 
 - The account's email is verified in Thunderbolt, which means its owner signed in with an emailed code.
-- The account already has an identity from your provider. This covers the same person arriving with a new identity: you switched `AUTH_MODE` between `oidc` and `saml`, moved to a different provider, or the provider changed their subject (OIDC) or NameID (SAML).
+- The account already has an identity from that provider. This covers the same person arriving with a new identity: you switched `AUTH_MODE` between `oidc` and `saml`, or the provider changed their subject (OIDC) or NameID (SAML).
 
-An account that meets neither condition is not linked, and that sign-in fails with "account not linked". An address with no account gets a new one.
+An account that meets neither condition is not linked, and that sign-in fails with "account not linked". An address with no account gets a new one, unless the provider reports `email_verified` as false for it, or another provider's connection claims the address's domain. Those sign-ins are refused.
+
+An account that already signs in through another SSO provider is the exception: email never moves it to a second one. It links only when this provider's connection claims the account's domain. Otherwise the sign-in fails with `LINK_REVIEW_PENDING`, and an admin approves or rejects the link in `GET /v1/admin/link-reviews`; after an approval, the next sign-in links.
 
 Automatic linking trusts the email address your provider assigns, so your provider must not let users change their own email to someone else's address.
 
-Under OIDC, a user is also never linked when the provider reports `email_verified` as false for them. The sign-in fails with "account not linked" until you mark the address as verified at the provider. Keycloak marks an address verified only when the realm makes users confirm it ("Verify email") or an admin ticks "Email verified". When Keycloak loads users from LDAP, it sends `email_verified` false unless "Trust Email" is turned on in the LDAP user federation settings, so turn it on. SAML has no such claim, so this does not apply to it.
+Under OIDC, a user is also never linked when the provider reports `email_verified` as false for them. The sign-in fails with "account not linked" (or, for an address with no account yet, `SSO_EMAIL_UNVERIFIED`) until you mark the address as verified at the provider. Keycloak marks an address verified only when the realm makes users confirm it ("Verify email") or an admin ticks "Email verified". When Keycloak loads users from LDAP, it sends `email_verified` false unless "Trust Email" is turned on in the LDAP user federation settings, so turn it on. SAML has no such claim, so this does not apply to it.
 
-If a sign-in fails or the user cancels at the provider, they come back to the app with a message and a "Try again" button, which starts the login again. Only a few failures, such as a login attempt that expired before the provider answered, still end on the API's own plain error page.
+If a sign-in fails or the user cancels at the provider, they come back to the app with a message and a "Try again" button, which starts the login again. A person your organization blocked, deactivated or never provisioned gets a message saying so. Only a few failures, such as a login attempt that expired before the provider answered, still end on the API's own plain error page.
 
 Signing out of Thunderbolt ends the Thunderbolt session and leaves the one your identity provider holds in place, so the next visit may re-authenticate silently. That session ends at the provider.
 
@@ -151,7 +159,7 @@ The AWS stack installs that same chart only when you set `platform` to `k8s`. On
 
 Under `AUTH_MODE=consumer` a user types an email address and receives an 8-digit code, sent both as a code to type and as a link to click. Either works.
 
-An address with no account gets a code only once it is approved; otherwise it is put on a waitlist and sent a waitlist email instead. Approve whole domains with `WAITLIST_AUTO_APPROVE_DOMAINS`, or one address by setting its `waitlist` row to `status = 'approved'`. [Configuration](./configuration.md#first-time-email-sign-in) has the details.
+An address with no account gets a code only once it is approved; otherwise it is put on a waitlist and sent a waitlist email instead. Approve whole domains with `WAITLIST_AUTO_APPROVE_DOMAINS`, or one address by approving it in the admin app (Members, Filters, Waitlist) or by setting its `waitlist` row to `status = 'approved'`. [Configuration](./configuration.md#first-time-email-sign-in) has the details.
 
 | Behaviour            | Value                                                          |
 | -------------------- | -------------------------------------------------------------- |
@@ -199,19 +207,19 @@ A session belongs to the device that created it. With sync on, users see every s
 
 ## Troubleshooting
 
-| Symptom                                                        | Likely cause                                                              | Fix                                                                                                                   |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| The app loads normally instead of redirecting to your provider | The app was built without `VITE_AUTH_MODE=sso`, or a stale session exists | Rebuild the app image, or clear site data in the browser and reload                                                   |
-| An untrusted-origin error during sign-in                       | Your provider's origin is missing from `TRUSTED_ORIGINS`                  | Add it. Container deployments usually need both the public and the internal origin.                                   |
-| A discovery error during sign-in                               | The provider is unreachable from the server                               | Check the provider is running and set `OIDC_DISCOVERY_URL` to an address the server can reach                         |
-| The server will not start, naming an OIDC or SAML variable     | A setting the chosen mode requires is missing or misspelled               | Set every variable listed for that mode above                                                                         |
-| The callback returns 404                                       | The redirect URI registered with the provider does not match              | Register `<BETTER_AUTH_URL>/v1/api/auth/sso/callback/sso` exactly                                                     |
-| SAML rejects the assertion                                     | The wrong assertion consumer URL, or a mismatched entity ID               | Compare the provider's configuration against the service-provider metadata URL above                                  |
-| An invalid certificate error on SAML                           | The certificate still has its PEM header and footer                       | Use the raw base64 body only                                                                                          |
-| Clicking the icon in the provider's dashboard does not sign in | Thunderbolt refuses SAML responses it did not ask for                     | Point the icon at your app's address, or set `SAML_ALLOW_IDP_INITIATED=true` (read the risk)                          |
+| Symptom                                                        | Likely cause                                                                 | Fix                                                                                                                                      |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| The app loads normally instead of redirecting to your provider | The app was built without `VITE_AUTH_MODE=sso`, or a stale session exists    | Rebuild the app image, or clear site data in the browser and reload                                                                      |
+| An untrusted-origin error during sign-in                       | Your provider's origin is missing from `TRUSTED_ORIGINS`                     | Add it. Container deployments usually need both the public and the internal origin.                                                      |
+| A discovery error during sign-in                               | The provider is unreachable from the server                                  | Check the provider is running and set `OIDC_DISCOVERY_URL` to an address the server can reach                                            |
+| The server will not start, naming an OIDC or SAML variable     | A setting the chosen mode requires is missing or misspelled                  | Set every variable listed for that mode above                                                                                            |
+| The callback returns 404                                       | The redirect URI registered with the provider does not match                 | Register `<BETTER_AUTH_URL>/v1/api/auth/sso/callback/sso` exactly                                                                        |
+| SAML rejects the assertion                                     | The wrong assertion consumer URL, or a mismatched entity ID                  | Compare the provider's configuration against the service-provider metadata URL above                                                     |
+| An invalid certificate error on SAML                           | The certificate still has its PEM header and footer                          | Use the raw base64 body only                                                                                                             |
+| Clicking the icon in the provider's dashboard does not sign in | Thunderbolt refuses SAML responses it did not ask for                        | Point the icon at your app's address, or set `SAML_ALLOW_IDP_INITIATED=true` (read the risk)                                             |
 | Many users get `429` at the same time                          | `TRUSTED_PROXY` is empty behind a CDN or proxy, so everyone shares one limit | Set `TRUSTED_PROXY` to `cloudflare`, `akamai`, or a fixed proxy chain's hop count. See [Configuration](./configuration.md#rate-limiting) |
-| Nobody receives a sign-in code                                 | No email service is configured                                            | Check the server logs                                                                                                 |
-| A new user gets a waitlist email instead of a code             | The address has no account and is not approved                            | Add its domain to `WAITLIST_AUTO_APPROVE_DOMAINS` and restart, or approve its `waitlist` row                          |
+| Nobody receives a sign-in code                                 | No email service is configured                                               | Check the server logs                                                                                                                    |
+| A new user gets a waitlist email instead of a code             | The address has no account and is not approved                               | Add its domain to `WAITLIST_AUTO_APPROVE_DOMAINS` and restart, or approve it under Members, Filters, Waitlist                            |
 
 ## Next
 

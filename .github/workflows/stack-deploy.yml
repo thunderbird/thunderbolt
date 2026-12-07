@@ -38,6 +38,10 @@ on:
         description: 'Preview hostname for powersync (e.g. powersync-pr-123.preview.thunderbolt.io)'
         type: string
         required: false
+      admin_hostname:
+        description: 'Preview hostname for the admin server (e.g. admin-pr-123.preview.thunderbolt.io). Required when shared_stack_name is set, unused otherwise: outside shared-stack previews the admin server stays private.'
+        type: string
+        required: false
       cloudflare_zone_id:
         description: 'Cloudflare zone ID. Required when any hostname is set.'
         type: string
@@ -206,6 +210,7 @@ jobs:
           INPUT_API_HOSTNAME: ${{ inputs.api_hostname }}
           INPUT_AUTH_HOSTNAME: ${{ inputs.auth_hostname }}
           INPUT_POWERSYNC_HOSTNAME: ${{ inputs.powersync_hostname }}
+          INPUT_ADMIN_HOSTNAME: ${{ inputs.admin_hostname }}
           INPUT_CLOUDFLARE_ZONE_ID: ${{ inputs.cloudflare_zone_id }}
           INPUT_CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           INPUT_THUNDERBOLT_INFERENCE_URL: ${{ inputs.thunderbolt_inference_url }}
@@ -227,7 +232,7 @@ jobs:
           fi
 
           # Any hostname set implies subdomain routing mode — require zone ID + API token, and set all provided hostnames.
-          ANY_HOSTNAME="$INPUT_MARKETING_HOSTNAME$INPUT_APP_HOSTNAME$INPUT_API_HOSTNAME$INPUT_AUTH_HOSTNAME$INPUT_POWERSYNC_HOSTNAME"
+          ANY_HOSTNAME="$INPUT_MARKETING_HOSTNAME$INPUT_APP_HOSTNAME$INPUT_API_HOSTNAME$INPUT_AUTH_HOSTNAME$INPUT_POWERSYNC_HOSTNAME$INPUT_ADMIN_HOSTNAME"
           if [ -n "$ANY_HOSTNAME" ]; then
             [ -n "$INPUT_CLOUDFLARE_ZONE_ID" ] || { echo "hostname(s) set but cloudflare_zone_id is missing"; exit 1; }
             [ -n "$INPUT_CLOUDFLARE_API_TOKEN" ] || { echo "hostname(s) set but CLOUDFLARE_API_TOKEN secret is missing"; exit 1; }
@@ -238,6 +243,7 @@ jobs:
             [ -n "$INPUT_API_HOSTNAME" ]       && pulumi config set apiHostname       "$INPUT_API_HOSTNAME"       -s "$INPUT_STACK_NAME" --non-interactive
             [ -n "$INPUT_AUTH_HOSTNAME" ]      && pulumi config set authHostname      "$INPUT_AUTH_HOSTNAME"      -s "$INPUT_STACK_NAME" --non-interactive
             [ -n "$INPUT_POWERSYNC_HOSTNAME" ] && pulumi config set powersyncHostname "$INPUT_POWERSYNC_HOSTNAME" -s "$INPUT_STACK_NAME" --non-interactive
+            [ -n "$INPUT_ADMIN_HOSTNAME" ]     && pulumi config set adminHostname     "$INPUT_ADMIN_HOSTNAME"     -s "$INPUT_STACK_NAME" --non-interactive
           fi
 
           # Shared-stack mode (THU-495): when set, the per-PR stack reads VPC, ALB,

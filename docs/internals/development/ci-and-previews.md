@@ -22,6 +22,7 @@ Also part of the same machinery:
 | `previews-shared-deploy.yml`  | Manual, plus Mondays 07:00 UTC                                    |
 | `nightly-images.yml`          | 05:00 UTC                                                         |
 | `ghcr-cleanup.yml`            | Daily 06:30 UTC (+ manual dry run)                                |
+| `nightly-keycloak.yml`        | 05:30 UTC, plus PRs touching `e2e/keycloak/`; gates nothing       |
 | `images-publish.yml`          | Push to `main` under a path filter, or called by `preview-deploy` |
 | `image-scan.yml`              | After `images-publish` or `nightly-images` succeeds, plus manual  |
 | `evals.yml`, `test-build.yml` | Manual only                                                       |
@@ -41,7 +42,7 @@ Release workflows: [RELEASE.md](../../../RELEASE.md).
 
 | Job             | Runs when                                                                                                                                   | What it does                                                                          |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `typescript`    | Always                                                                                                                                      | `tsc --noEmit`, `bun run lint`, `bun run test:ci`                                     |
+| `typescript`    | Always                                                                                                                                      | `tsc --noEmit`, `bun run lint`, `bun run license:check`, `bun run test:ci`             |
 | `office`        | `src/office/**`, the files its suites load eagerly, the build and test config; every push                                                   | `bun run test:office:ci`: the Office script suites, apart from `test:ci`              |
 | `main-metrics`  | Push to `main` only                                                                                                                         | Source-map build and PostHog upload, then the `pr-metrics.yml` coverage/size baseline |
 | `backend`       | Always                                                                                                                                      | Backend type-check, lint, tests, WS suite, `./server` smoke (OTEL off and on)         |
@@ -56,12 +57,15 @@ Only `typescript` and `backend` run on every PR; `main-metrics` never runs on on
 (`dorny/paths-filter`), so **"CI passed" can mean "your job never ran"**. `agent-core` runs
 on `macos-latest`: WebKit's Linux build lacks the OPFS storage API.
 
-### Not in CI: Prettier and MPL license headers
+`license:check` verifies the license notices: the MPL header on community source and the UNLICENSED
+header in `admin/`.
 
-Both run only in the `husky` pre-commit hook via
-[`.lintstagedrc.json`](../../../.lintstagedrc.json) (`bun scripts/license-headers.ts`,
-`make format`), so `--no-verify` can land unformatted code. `bun run check` runs the full
-local set (type-check, lint, format-check, license-check).
+### Not in CI: Prettier
+
+Prettier runs only in the `husky` pre-commit hook via
+[`.lintstagedrc.json`](../../../.lintstagedrc.json) (`make format`), so `--no-verify` can land
+unformatted code. `bun run check` runs the full local set (type-check, lint, format-check,
+license-check).
 
 ## Test jobs repeat runs to catch flakes
 
@@ -278,10 +282,10 @@ Runs the `thunder-deep-review` skill read-only and posts an inline review.
 A PR against `main` gets up to two previews, and they are not equivalent. The Pulumi one
 only deploys for PRs that change a preview input ([Previews are path-gated](#gates-that-surprise-people)).
 
-| Preview                 | URL                                                                           | What it is                                                                                      | Use it for                                                                                                                                               |
-| ----------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Render (auto)           | `https://thunderbolt-pr-<n>.onrender.com`                                     | The web app, deployed by Render                                                                 | Quick UI checks                                                                                                                                          |
-| Pulumi stack on Fargate | `app-pr-<n>.preview.thunderbolt.io` (plus `api-pr-<n>`, `thunderbolt-pr-<n>`) | The PR's own backend, frontend and marketing services, with their own logical Postgres database | Sync, SSO, migrations, cross-device behaviour and signed-out Lighthouse scores; use the [performance harness](performance.md) for signed-in measurements |
+| Preview                 | URL                                                                                           | What it is                                                                                                    | Use it for                                                                                                                                               |
+| ----------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Render (auto)           | `https://thunderbolt-pr-<n>.onrender.com`                                                     | The web app, deployed by Render                                                                               | Quick UI checks                                                                                                                                          |
+| Pulumi stack on Fargate | `app-pr-<n>.preview.thunderbolt.io` (plus `api-pr-<n>`, `admin-pr-<n>`, `thunderbolt-pr-<n>`) | The PR's own backend, admin server, frontend and marketing services, with their own logical Postgres database | Sync, SSO, migrations, cross-device behaviour and signed-out Lighthouse scores; use the [performance harness](performance.md) for signed-in measurements |
 
 Fork PRs get the Pulumi preview only when a maintainer dispatches one (see
 [Preview lifecycle](#preview-lifecycle)).
@@ -305,10 +309,10 @@ after a sync-rule change merges and `images-publish.yml` publishes a new
 ### Pulumi preview
 
 Publishes the PR's images to GHCR under a `pr-<n>-<sha>` tag, deploys the `preview-pr-<n>`
-stack, and comments five URLs (marketing, app, api, auth, powersync). Only the first three
+stack, and comments six URLs (marketing, app, api, auth, powersync, admin). All but Keycloak's
 are per-PR: [per-pr-stack.ts](../../../deploy/pulumi/src/per-pr-stack.ts) creates ALB host
-rules and Cloudflare CNAMEs for those, while Keycloak and PowerSync belong to the shared
-stack on `*.shared.preview.thunderbolt.io`. Sign in to the shared Keycloak realm with
+rules and Cloudflare CNAMEs for those, while Keycloak belongs to the shared stack on
+`*.shared.preview.thunderbolt.io`. The admin URL is the one place the admin server is public. Sign in to the shared Keycloak realm with
 `demo@thunderbolt.io` / `demo`.
 
 Preview image builds reuse layers from a per-image `:buildcache` tag in GHCR. Only the

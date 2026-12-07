@@ -61,7 +61,7 @@ What each setting does is in [Configuration](../../self-hosting/configuration.md
 - you can sign in at `app.thunderbolt.io` and send a chat;
 - the Better Stack monitors and deep health checks are green.
 
-A rollback from the dashboard turns auto-deploy off for that service, so merges to `main` stop reaching it. Fix `main` (revert the bad commit), then turn auto-deploy back on in the service's Settings. If you also restored the database because of a migration, don't re-enable it yet; see [the database](#rolling-back) below. Until then, production stays on the rolled-back version.
+A rollback from the dashboard turns auto-deploy off for that service, so merges to `main` stop reaching it. Unless you also restored the database because of a migration (see **The database** below), fix `main` by reverting the bad commit, then turn auto-deploy back on in the service's Settings. Until then, production stays on the rolled-back version.
 
 **A release with a migration.** Code rolls back; the schema stays. Migrations are forward-only and run at startup, so the older code runs against the newer schema. That's safe only because every migration expands before it contracts (see [the migration rule](release-owner.md#migration-rule-expand-then-contract)). Never hand-edit the schema to undo a migration. If a migration damaged data, restore the database (below).
 

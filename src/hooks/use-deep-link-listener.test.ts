@@ -21,9 +21,9 @@ import { providerAuthorizationDraftKey, providerAuthorizationDraftStorage } from
 import { createQueryTestWrapper } from '@/test-utils/react-query'
 import {
   determineNavigationTarget,
+  isNewChatWidgetLink,
   parseOAuthCallback,
   parseVerifyLinkCallback,
-  parseWidgetLink,
   useDeepLinkListener,
 } from './use-deep-link-listener'
 
@@ -44,6 +44,7 @@ afterEach(() => {
   cancelTinfoilMobileConnection()
   localStorage.removeItem('thunderbolt.otari.authorization')
   clearOtariBrowserReturn('o'.repeat(43))
+  sessionStorage.removeItem('thunderbolt.deep-link.last-handled')
 })
 
 const wrapper = ({ children }: { children: ReactNode }) => {
@@ -251,21 +252,40 @@ describe('parseVerifyLinkCallback', () => {
   })
 })
 
-describe('parseWidgetLink', () => {
-  it('parses the new-chat widget action', () => {
-    expect(parseWidgetLink(new URL('thunderbolt://widget/new-chat'))).toBe('new-chat')
+describe('deep-link parsers on the custom scheme', () => {
+  it('rejects an OAuth callback that arrives over the thunderbolt scheme', () => {
+    expect(parseOAuthCallback(new URL('thunderbolt://app.thunderbolt.io/oauth/callback?code=c&state=s'))).toBeNull()
   })
 
-  it('returns null for an unknown widget action', () => {
-    expect(parseWidgetLink(new URL('thunderbolt://widget/delete-everything'))).toBeNull()
+  it('rejects a verify link that arrives over the thunderbolt scheme', () => {
+    expect(
+      parseVerifyLinkCallback(new URL('thunderbolt://app.thunderbolt.io/auth/verify?email=a%40b.c&otp=1')),
+    ).toBeNull()
   })
 
-  it('returns null for another host on the widget scheme', () => {
-    expect(parseWidgetLink(new URL('thunderbolt://other/new-chat'))).toBeNull()
+  // Android reads the host as `widget` (its authority ends at the backslash), so this
+  // passes the intent filter, while the WHATWG parser reads the host as app.thunderbolt.io.
+  it('rejects a widget-host link crafted to parse as app.thunderbolt.io', () => {
+    const url = new URL('thunderbolt://widget\\@app.thunderbolt.io/auth/verify?email=a%40b.c&otp=1')
+    expect(url.hostname).toBe('app.thunderbolt.io')
+    expect(parseVerifyLinkCallback(url)).toBeNull()
+  })
+})
+
+describe('isNewChatWidgetLink', () => {
+  it('accepts the URL the Android widget opens', () => {
+    expect(isNewChatWidgetLink('thunderbolt://widget/new-chat')).toBe(true)
   })
 
-  it('returns null for an https link with the same host and path', () => {
-    expect(parseWidgetLink(new URL('https://widget/new-chat'))).toBeNull()
+  it.each([
+    'thunderbolt://widget/delete-everything',
+    'thunderbolt://other/new-chat',
+    'https://widget/new-chat',
+    'thunderbolt://widget/new-chat/',
+    'thunderbolt://widget/new-chat?projectId=p1',
+    'thunderbolt://WIDGET/new-chat',
+  ])('rejects %s', (urlString) => {
+    expect(isNewChatWidgetLink(urlString)).toBe(false)
   })
 })
 
@@ -554,47 +574,74 @@ describe('useDeepLinkListener hook', () => {
     unmount()
   })
 
-  it('opens a new chat with the composer focused when launched from the widget', async () => {
-    const { unmount, result } = renderHook(
-      () => {
-        useDeepLinkListener(undefined, {
-          isTauri: () => true,
-          onOpenUrl: async () => () => {},
-          getCurrent: async () => ['thunderbolt://widget/new-chat'],
-        })
-        return { location: useLocation() }
-      },
-      {
-        wrapper: ({ children }: { children: ReactNode }) =>
-          createElement(MemoryRouter, { initialEntries: ['/chats/some-thread'] }, children),
-      },
-    )
-    await act(async () => getClock().runAllAsync())
-    expect(result.current.location.pathname).toBe('/chats/new')
-    expect(result.current.location.state).toMatchObject({ focusComposer: true })
-    unmount()
-  })
+  describe('home-screen widget', () => {
+    const newChatUrl = 'thunderbolt://widget/new-chat'
 
-  it('passes an unknown widget action to the custom handler instead of navigating', async () => {
-    const handler = mock(() => {})
-    const { unmount, result } = renderHook(
-      () => {
-        useDeepLinkListener(handler, {
-          isTauri: () => true,
-          onOpenUrl: async () => () => {},
-          getCurrent: async () => ['thunderbolt://widget/unknown'],
-        })
-        return { location: useLocation() }
-      },
-      {
-        wrapper: ({ children }: { children: ReactNode }) =>
-          createElement(MemoryRouter, { initialEntries: ['/chats/some-thread'] }, children),
-      },
-    )
-    await act(async () => getClock().runAllAsync())
-    expect(result.current.location.pathname).toBe('/chats/some-thread')
-    expect(handler).toHaveBeenCalledWith(['thunderbolt://widget/unknown'])
-    unmount()
+    const renderListener = (dependencies: Parameters<typeof useDeepLinkListener>[1], customHandler?: () => void) =>
+      renderHook(
+        () => {
+          useDeepLinkListener(customHandler, { isTauri: () => true, ...dependencies })
+          return { location: useLocation() }
+        },
+        {
+          wrapper: ({ children }: { children: ReactNode }) =>
+            createElement(MemoryRouter, { initialEntries: ['/chats/some-thread'] }, children),
+        },
+      )
+
+    it('opens a new chat with the composer focused on a cold start', async () => {
+      const { unmount, result } = renderListener({
+        onOpenUrl: async () => () => {},
+        getCurrent: async () => [newChatUrl],
+      })
+      await act(async () => getClock().runAllAsync())
+      expect(result.current.location.pathname).toBe('/chats/new')
+      expect(result.current.location.state).toMatchObject({ focusComposer: true })
+      unmount()
+    })
+
+    it('opens a new chat when tapped while the app is running', async () => {
+      let deliver!: (urls: string[]) => void
+      const { unmount, result } = renderListener({
+        onOpenUrl: async (listener) => {
+          deliver = listener
+          return () => {}
+        },
+        getCurrent: async () => null,
+      })
+      await act(async () => getClock().runAllAsync())
+      expect(result.current.location.pathname).toBe('/chats/some-thread')
+      await act(async () => deliver([newChatUrl]))
+      expect(result.current.location.pathname).toBe('/chats/new')
+      expect(result.current.location.state).toMatchObject({ focusComposer: true })
+      unmount()
+    })
+
+    it('does not replay the startup link after a page reload', async () => {
+      const dependencies = { onOpenUrl: async () => () => {}, getCurrent: async () => [newChatUrl] }
+      const first = renderListener(dependencies)
+      await act(async () => getClock().runAllAsync())
+      expect(first.result.current.location.pathname).toBe('/chats/new')
+      first.unmount()
+
+      // A reload remounts the app while the plugin still reports the same startup link.
+      const reloaded = renderListener(dependencies)
+      await act(async () => getClock().runAllAsync())
+      expect(reloaded.result.current.location.pathname).toBe('/chats/some-thread')
+      reloaded.unmount()
+    })
+
+    it('passes an unknown widget action to the custom handler instead of navigating', async () => {
+      const customHandler = mock(() => {})
+      const { unmount, result } = renderListener(
+        { onOpenUrl: async () => () => {}, getCurrent: async () => ['thunderbolt://widget/unknown'] },
+        customHandler,
+      )
+      await act(async () => getClock().runAllAsync())
+      expect(result.current.location.pathname).toBe('/chats/some-thread')
+      expect(customHandler).toHaveBeenCalledWith(['thunderbolt://widget/unknown'])
+      unmount()
+    })
   })
 
   it('cleans up a listener that finishes registering after unmount', async () => {

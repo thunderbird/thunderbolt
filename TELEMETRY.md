@@ -36,7 +36,7 @@ Events follow the pattern: `<feature>_<action>`
 - `chat_turn_error` - A built-in turn ends in an error (with `kind` — the same stable error class as above, `unknown` when unclassified — plus `error_name`, `status`, `retryable`, and the turn's `trace_id`, `engine` and scalar model/provider identifiers)
 - `tinfoil_attestation` - A Tinfoil client attestation succeeds, fails, or times out (with `outcome`, `duration_ms`, `client`, optional `error_name`, and, for turn acquisitions, `trace_id`, `engine`, `model_id`, and `provider`)
 - `chat_select` - User selects a chat thread
-- `chat_new_clicked` - User creates a new chat
+- `chat_new_clicked` - User creates a new chat (with `source`: `app` for in-app controls, `widget` for the Android home-screen widget)
 - `chat_delete` - User deletes a chat
 - `chat_clear_all` - User clears all chats
 

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_ask_title">Thunderbolt fragen</string>
+    <string name="widget_ask_description">Neuen Chat vom Startbildschirm aus beginnen</string>
+</resources>

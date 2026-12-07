@@ -76,7 +76,11 @@ export const determineNavigationTarget = (
  * Exported for testing
  */
 export const parseOAuthCallback = (url: URL): OAuthCallbackData | null => {
-  if (url.hostname !== 'app.thunderbolt.io' || !url.pathname.startsWith('/oauth/callback')) {
+  if (
+    url.protocol !== 'https:' ||
+    url.hostname !== 'app.thunderbolt.io' ||
+    !url.pathname.startsWith('/oauth/callback')
+  ) {
     return null
   }
 
@@ -100,7 +104,7 @@ export const parseOAuthCallback = (url: URL): OAuthCallbackData | null => {
  * Exported for testing
  */
 export const parseVerifyLinkCallback = (url: URL): VerifyLinkData | null => {
-  if (url.hostname !== 'app.thunderbolt.io' || !url.pathname.startsWith('/auth/verify')) {
+  if (url.protocol !== 'https:' || url.hostname !== 'app.thunderbolt.io' || !url.pathname.startsWith('/auth/verify')) {
     return null
   }
 
@@ -114,21 +118,28 @@ export const parseVerifyLinkCallback = (url: URL): VerifyLinkData | null => {
   return { email, otp, challengeToken: url.searchParams.get('challengeToken') ?? undefined }
 }
 
-/** What a home-screen widget tap asks the app to open. */
-type WidgetAction = 'new-chat'
+/** The link the Android home-screen widget opens (`NEW_CHAT_URL` in `AskWidgetProvider.kt`). */
+const newChatWidgetUrl = 'thunderbolt://widget/new-chat'
 
 /**
- * Parses a home-screen widget link (`thunderbolt://widget/<action>`, sent by
- * `AskWidgetProvider.kt` on Android). Unknown actions return null so a widget
- * from a newer build can't route an older app somewhere unexpected.
+ * Whether a deep link is a home-screen widget tap asking for a new chat.
+ * Any app or web page can open this link, so only the exact URL is accepted.
+ * It is compared as a string because WebViews older than Chromium 130 parse
+ * custom-scheme URLs without a host, which would leave `URL.hostname` empty.
  * Exported for testing
  */
-export const parseWidgetLink = (url: URL): WidgetAction | null => {
-  if (url.protocol !== 'thunderbolt:' || url.hostname !== 'widget') {
-    return null
-  }
-  return url.pathname === '/new-chat' ? 'new-chat' : null
-}
+export const isNewChatWidgetLink = (urlString: string): boolean => urlString === newChatWidgetUrl
+
+/**
+ * Holds the last batch of deep links this WebView acted on. The deep-link
+ * plugin's `getCurrent()` keeps returning the most recent link and never
+ * clears it, so a page reload would otherwise replay it. sessionStorage
+ * survives a reload but not a new app process, which is when `getCurrent()`
+ * carries a genuinely new link.
+ */
+const lastHandledDeepLinksKey = 'thunderbolt.deep-link.last-handled'
+
+const isLastHandledBatch = (urls: string[]) => sessionStorage.getItem(lastHandledDeepLinksKey) === JSON.stringify(urls)
 
 type DeepLinkDependencies = {
   isTauri?: typeof isTauri
@@ -146,7 +157,7 @@ type DeepLinkDependencies = {
  */
 export const useDeepLinkListener = (handler?: DeepLinkHandler, dependencies?: DeepLinkDependencies) => {
   const navigate = useNavigate()
-  const createNewChat = useCreateNewChat()
+  const createNewChat = useCreateNewChat({ source: 'widget' })
 
   // Use injected dependencies or fall back to real implementations
   const {
@@ -174,7 +185,7 @@ export const useDeepLinkListener = (handler?: DeepLinkHandler, dependencies?: De
       unlisten = removeListener
       // Check if app was started via deep link
       const startUrls = await getCurrentUrls()
-      if (!disposed && startUrls && startUrls.length > 0) {
+      if (!disposed && startUrls && startUrls.length > 0 && !isLastHandledBatch(startUrls)) {
         await handleDeepLinks(startUrls)
       }
     }
@@ -183,6 +194,7 @@ export const useDeepLinkListener = (handler?: DeepLinkHandler, dependencies?: De
       if (disposed) {
         return
       }
+      sessionStorage.setItem(lastHandledDeepLinksKey, JSON.stringify(urls))
       const unhandledUrls: string[] = []
 
       for (const urlString of urls) {
@@ -245,8 +257,8 @@ export const useDeepLinkListener = (handler?: DeepLinkHandler, dependencies?: De
             continue
           }
 
-          if (parseWidgetLink(url) === 'new-chat') {
-            // Same path as the in-app New Chat button, so the composer takes focus and the keyboard opens.
+          if (isNewChatWidgetLink(urlString)) {
+            // The same new-chat path as the in-app button, which asks the composer to take focus.
             createNewChat()
             continue
           }

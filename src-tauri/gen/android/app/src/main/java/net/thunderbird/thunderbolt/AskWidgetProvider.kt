@@ -9,14 +9,15 @@ import android.net.Uri
 import android.widget.RemoteViews
 
 /**
- * Home-screen "Ask Thunderbolt" widget. It is launcher-only by design: it renders
- * no account data (that lives encrypted in the WebView) and every tap opens the
- * app at a new chat.
+ * Home-screen "Ask Thunderbolt" widget. It is launcher-only by design: the launcher
+ * draws `RemoteViews` on the home screen, so the widget shows no account data, and
+ * every tap opens the app at a new chat.
  *
  * The tap is an explicit VIEW intent at [MainActivity] carrying [NEW_CHAT_URL].
  * The deep-link plugin forwards it to JS only because that URL matches the
- * `thunderbolt://widget` entry under `plugins.deep-link.mobile` in tauri.conf.json;
- * `src/hooks/use-deep-link-listener.ts` routes it.
+ * `thunderbolt://widget` entry under `plugins.deep-link.mobile` in
+ * tauri.android.conf.json; `src/hooks/use-deep-link-listener.ts` routes it and
+ * holds the same URL.
  */
 class AskWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {

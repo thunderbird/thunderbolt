@@ -27,6 +27,7 @@ const probe = (overrides: Partial<OfferUpdateDependencies> & { readonly answer?:
   const dependencies: OfferUpdateDependencies = {
     interactive: true,
     canSelfUpdate: true,
+    canRestart: true,
     readLine: async (prompt) => {
       prompts.push(prompt)
       return overrides.answer === undefined ? '' : overrides.answer
@@ -72,6 +73,20 @@ describe('offerUpdate', () => {
     const flow = probe({ restart: async () => 7 })
 
     expect(await offerUpdate(rejection, flow.dependencies)).toBe(7)
+  })
+
+  test('installs without restarting once the session has done work a restart would repeat', async () => {
+    const flow = probe({ canRestart: false })
+
+    const exitCode = await offerUpdate(rejection, flow.dependencies)
+
+    expect(flow.prompts).toEqual(['Update available: upgrade to v0.1.200? [Y/n] '])
+    expect(flow.installs).toEqual([available])
+    expect(flow.restarts).toEqual([])
+    expect(exitCode).toBe(1)
+    expect(flow.output()).toContain('Updated to v0.1.200.')
+    expect(flow.output()).toContain('run your command again')
+    expect(flow.output()).not.toContain('Restarting')
   })
 
   test.each([

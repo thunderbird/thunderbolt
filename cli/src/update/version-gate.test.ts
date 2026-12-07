@@ -55,8 +55,17 @@ describe('detectAppVersionRejection', () => {
     expect(second).toBe(first)
   })
 
+  test.each(['0.2.0', '0.2.0-rc.1', '0.2.0+build.7', '1.0.0-beta.2+exp.sha.5114f85'])(
+    'keeps the backend-accepted minimum %s',
+    async (minAppVersion) => {
+      expect((await detectAppVersionRejection(gateResponse(minAppVersion)))?.minAppVersion).toBe(minAppVersion)
+    },
+  )
+
   test.each([
     ['a version with a shell escape', '0.1.170\u001b[2J'],
+    ['a suffix with a shell escape', '0.1.170-rc.1\u001b[2J'],
+    ['a suffix with spaces', '0.1.170-rc 1'],
     ['a null version', null],
     ['a numeric version', 170],
   ])('drops %s from the message', async (_case, minAppVersion) => {

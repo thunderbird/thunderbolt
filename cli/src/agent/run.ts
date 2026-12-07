@@ -26,6 +26,7 @@ import { createPlainProviderManagerIO } from '../ui/provider-manager.ts'
 import { createTerminalIO } from '../ui/prompt.ts'
 import type { TerminalIO } from '../ui/prompt.ts'
 import { runTuiRepl } from '../ui/tui.ts'
+import { trackSessionProgress } from '../update/session-progress.ts'
 import { appVersionRejection, findAppVersionRejection } from '../update/version-gate.ts'
 import { createHarnessRuntime } from './harness.ts'
 import { attachPermissionGate, choosePermissionMode, type PermissionMode } from './permissions.ts'
@@ -257,6 +258,7 @@ const runTuiSession = async (
           dependencies.runProviderManager,
         )
         const connectedHarness = await dependencies.createHarnessRuntime(bootstrapped.config, bootstrapped.binding)
+        trackSessionProgress(connectedHarness)
         harness = connectedHarness
         return { harness: connectedHarness, model: bootstrapped.binding.wireModel }
       },
@@ -291,6 +293,7 @@ const runPlainSession = async (
     )
 
     harness = await dependencies.createHarnessRuntime(bootstrapped.config, bootstrapped.binding)
+    trackSessionProgress(harness)
     const permissionState: PermissionModeState = {
       mode: bootstrapped.config.yolo ? 'yolo' : 'ask',
     }

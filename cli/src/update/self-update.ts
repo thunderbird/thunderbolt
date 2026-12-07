@@ -13,6 +13,7 @@ import { chmod, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { compareSemver } from '../../../shared/compare-semver.ts'
 import { isRecord } from '../../../shared/lib/is-record.ts'
+import { abortable } from '../lib/abort.ts'
 import { cliVersion } from '../version.ts'
 
 const repository = 'thunderbird/thunderbolt'
@@ -20,6 +21,7 @@ const releasesApiUrl = `https://api.github.com/repos/${repository}/releases?per_
 const releasesDownloadUrl = `https://github.com/${repository}/releases/download`
 const checksumsAsset = 'SHA256SUMS'
 const stableTagPattern = /^v?\d+\.\d+\.\d+$/
+const defaultStallTimeoutMs = 30_000
 
 /** The installer one-liner, for installs the CLI cannot replace itself. */
 export const installCommand = `curl -fsSL https://raw.githubusercontent.com/${repository}/main/install.sh | sh`
@@ -61,7 +63,11 @@ export type UpdateOptions = {
   readonly main?: string
   readonly platform?: NodeJS.Platform
   readonly arch?: string
+  /** How long a GitHub request may go without receiving any data before it fails. */
+  readonly stallTimeoutMs?: number
 }
+
+const stallTimeout = (options: UpdateOptions): number => options.stallTimeoutMs ?? defaultStallTimeoutMs
 
 /** Maps a platform to its release asset suffix, matching `install.sh`; null where no binary ships. */
 export const releaseTarget = (platform: NodeJS.Platform = process.platform, arch: string = process.arch) => {
@@ -107,19 +113,46 @@ export const checksumFor = (manifest: string, name: string): string | null => {
   return null
 }
 
-/** Fetches one URL, failing with a readable message on any non-2xx answer. */
-const fetchOk = async (fetchFn: UpdateFetch, url: string, init?: RequestInit): Promise<Response> => {
-  const response = await fetchFn(url, init)
-  if (!response.ok) throw new Error(`could not download ${url} (HTTP ${response.status})`)
-  return response
+/**
+ * Downloads one URL in full, failing with a readable message on a non-2xx answer or when nothing
+ * arrives for `stallMs`. The timer restarts on every chunk, so it covers a hung request and a body
+ * that stops mid-transfer without capping a slow but steady download of the ~100 MB binary.
+ */
+const download = async (
+  fetchFn: UpdateFetch,
+  url: string,
+  stallMs: number,
+  init?: RequestInit,
+): Promise<Uint8Array> => {
+  const controller = new AbortController()
+  const stalled = new Error(`the download from ${new URL(url).host} stopped responding for ${stallMs / 1_000}s`)
+  const timer = setTimeout(() => controller.abort(stalled), stallMs)
+  try {
+    const response = await abortable(fetchFn(url, { ...init, signal: controller.signal }), controller.signal)
+    if (!response.ok) throw new Error(`could not download ${url} (HTTP ${response.status})`)
+    if (response.body === null) return new Uint8Array()
+    const reader = response.body.getReader()
+    const chunks: Uint8Array[] = []
+    while (true) {
+      // Raced against the abort as well, so a body that ignores its signal still times out.
+      const { done, value } = await abortable(reader.read(), controller.signal)
+      if (done) return Buffer.concat(chunks)
+      chunks.push(value)
+      timer.refresh()
+    }
+  } catch (error) {
+    throw controller.signal.aborted ? stalled : error
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 /** Queries GitHub for the newest stable release carrying this platform's binary. */
-const fetchLatestRelease = async (fetchFn: UpdateFetch, binaryName: string): Promise<CliRelease> => {
-  const response = await fetchOk(fetchFn, releasesApiUrl, {
+const fetchLatestRelease = async (fetchFn: UpdateFetch, binaryName: string, stallMs: number): Promise<CliRelease> => {
+  const body = await download(fetchFn, releasesApiUrl, stallMs, {
     headers: { accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' },
   })
-  const release = pickLatestRelease(await response.json(), binaryName)
+  const release = pickLatestRelease(JSON.parse(new TextDecoder().decode(body)), binaryName)
   if (release === null) throw new Error(`no stable release with a ${binaryName} binary was found`)
   return release
 }
@@ -129,11 +162,15 @@ const downloadVerifiedBinary = async (
   fetchFn: UpdateFetch,
   release: CliRelease,
   binaryName: string,
+  stallMs: number,
 ): Promise<Uint8Array> => {
   const base = `${releasesDownloadUrl}/${release.tag}`
-  const downloadBinary = async (): Promise<Uint8Array> => (await fetchOk(fetchFn, `${base}/${binaryName}`)).bytes()
-  const downloadManifest = async (): Promise<string> => (await fetchOk(fetchFn, `${base}/${checksumsAsset}`)).text()
-  const [binary, manifest] = await Promise.all([downloadBinary(), downloadManifest()])
+  const downloadManifest = async (): Promise<string> =>
+    new TextDecoder().decode(await download(fetchFn, `${base}/${checksumsAsset}`, stallMs))
+  const [binary, manifest] = await Promise.all([
+    download(fetchFn, `${base}/${binaryName}`, stallMs),
+    downloadManifest(),
+  ])
   const expected = checksumFor(manifest, binaryName)
   if (expected === null) throw new Error(`${checksumsAsset} has no checksum for ${binaryName}`)
   const actual = new Bun.CryptoHasher('sha256').update(binary).digest('hex')
@@ -179,7 +216,7 @@ export const checkForUpdate = async (options: UpdateOptions = {}): Promise<Updat
   }
 
   const binaryName = `thunderbolt-cli-${target}`
-  const release = await fetchLatestRelease(options.fetchFn ?? fetch, binaryName)
+  const release = await fetchLatestRelease(options.fetchFn ?? fetch, binaryName, stallTimeout(options))
   if (options.minVersion && compareSemver(release.version, options.minVersion) < 0) {
     return { kind: 'none-meets-minimum', latest: release.version, minVersion: options.minVersion }
   }
@@ -193,7 +230,12 @@ export const checkForUpdate = async (options: UpdateOptions = {}): Promise<Updat
  * @returns where the new binary now lives
  */
 export const installUpdate = async (update: AvailableUpdate, options: UpdateOptions = {}): Promise<string> => {
-  const binary = await downloadVerifiedBinary(options.fetchFn ?? fetch, update.release, update.binaryName)
+  const binary = await downloadVerifiedBinary(
+    options.fetchFn ?? fetch,
+    update.release,
+    update.binaryName,
+    stallTimeout(options),
+  )
   return replaceExecutable(binary, options.executablePath ?? process.execPath)
 }
 

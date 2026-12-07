@@ -21,8 +21,12 @@ export const appVersionUnsupportedCode = 'APP_VERSION_UNSUPPORTED'
 /** The command that upgrades a release binary in place. */
 export const updateCommand = 'thunderbolt update'
 
-/** Only a plain `N.N.N` minimum is echoed; the body is server-controlled and goes to a terminal. */
-const versionPattern = /^\d+\.\d+\.\d+$/
+/**
+ * The minimums the backend gate accepts (`N.N.N` plus an optional pre-release or build suffix), with
+ * the suffix limited to semver's own characters: the body is server-controlled and goes to a
+ * terminal. Like the gate, comparisons use only the numeric core (`shared/compare-semver.ts`).
+ */
+const versionPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
 
 /** Thrown (and latched) when our backend refuses this CLI's version. */
 export class AppVersionUnsupportedError extends Error {

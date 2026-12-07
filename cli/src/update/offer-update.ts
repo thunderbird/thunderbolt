@@ -11,12 +11,18 @@ import { canSelfUpdate, checkForUpdate, installCommand, installUpdate, restartCl
 import type { AvailableUpdate, UpdateCheck, UpdateOptions, UpdateResult } from './self-update.ts'
 import type { AppVersionUnsupportedError } from './version-gate.ts'
 import { updateCommand } from './version-gate.ts'
+import { hasSessionProgress } from './session-progress.ts'
 
 export type OfferUpdateDependencies = {
   /** Whether a person can answer: stdin and stdout are both terminals. */
   readonly interactive: boolean
   /** Whether this install is a release binary that can replace itself. */
   readonly canSelfUpdate: boolean
+  /**
+   * Whether re-running the original command is safe: false once the session has run a tool or
+   * completed a turn, which a restart would repeat or lose.
+   */
+  readonly canRestart: boolean
   readonly readLine: (prompt: string) => Promise<string | null>
   readonly write: (text: string) => void
   /** Finds the release to offer, without downloading it. */
@@ -72,8 +78,11 @@ export const offerUpdate = async (
     return 1
   }
 
+  const version = update.release.version
   const answer = await dependencies.readLine(
-    `Update available: upgrade to v${update.release.version} and restart? [Y/n] `,
+    dependencies.canRestart
+      ? `Update available: upgrade to v${version} and restart? [Y/n] `
+      : `Update available: upgrade to v${version}? [Y/n] `,
   )
   if (answer === null || !accepts(answer)) {
     dependencies.write(`Run \`${updateCommand}\` when you are ready.\n`)
@@ -83,7 +92,13 @@ export const offerUpdate = async (
   try {
     dependencies.write('Updating…\n')
     const path = await dependencies.install(update)
-    dependencies.write(`Updated to v${update.release.version}. Restarting…\n\n`)
+    if (!dependencies.canRestart) {
+      dependencies.write(
+        `Updated to v${version}. This session had already done work, so it was not restarted; run your command again.\n`,
+      )
+      return 1
+    }
+    dependencies.write(`Updated to v${version}. Restarting…\n\n`)
     return await dependencies.restart(path)
   } catch (error) {
     dependencies.write(`Update failed: ${toError(error).message}\nUpdate with: ${installCommand}\n`)
@@ -127,6 +142,7 @@ export const createOfferUpdate =
       return await offerUpdate(rejection, {
         interactive: Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY),
         canSelfUpdate: canSelfUpdate(),
+        canRestart: !hasSessionProgress(),
         readLine: (prompt) => {
           terminal ??= createTerminalIOFromStreams(process.stdin, process.stderr)
           return terminal.readLine(prompt)

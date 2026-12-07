@@ -213,6 +213,78 @@ describe('updateCli', () => {
 
     await expect(updateCli(options(offline))).rejects.toThrow('HTTP 403')
   })
+
+  test('compares a pre-release minimum by its numeric core, as the backend gate does', async () => {
+    expect(await checkForUpdate(options(githubFetch(verified), { minVersion: '0.2.0-rc.1' }))).toEqual({
+      kind: 'none-meets-minimum',
+      latest: '0.1.200',
+      minVersion: '0.2.0-rc.1',
+    })
+    expect((await checkForUpdate(options(githubFetch(verified), { minVersion: '0.1.200-rc.1' }))).kind).toBe(
+      'available',
+    )
+  })
+
+  describe('stalled GitHub transfers', () => {
+    const stallTimeoutMs = 50
+
+    /** A response body that asks `chunks` for each piece and ends when it returns null. */
+    const streamedBody = (chunks: () => Promise<Uint8Array | null>): ReadableStream<Uint8Array> =>
+      new ReadableStream({
+        pull: async (controller) => {
+          const chunk = await chunks()
+          if (chunk === null) controller.close()
+          else controller.enqueue(chunk)
+        },
+      })
+
+    test('fails a request that never answers instead of waiting forever', async () => {
+      const hung: UpdateFetch = () => new Promise<Response>(() => {})
+
+      await expect(updateCli(options(hung, { stallTimeoutMs }))).rejects.toThrow(
+        'the download from api.github.com stopped responding for 0.05s',
+      )
+    })
+
+    test('fails a binary download that stops mid-transfer and keeps the old binary', async () => {
+      const serve = githubFetch(verified)
+      const stallsMidBinary: UpdateFetch = async (url, init) => {
+        if (!url.endsWith(binaryName)) return serve(url, init)
+        let sent = false
+        return new Response(
+          streamedBody(async () => {
+            if (sent) return new Promise<never>(() => {})
+            sent = true
+            return new TextEncoder().encode('new ')
+          }),
+        )
+      }
+
+      await expect(updateCli(options(stallsMidBinary, { stallTimeoutMs }))).rejects.toThrow(
+        'the download from github.com stopped responding',
+      )
+      expect(await readFile(executable, 'utf8')).toBe('old binary')
+    })
+
+    test('lets a slow but steady download finish, even past the stall timeout in total', async () => {
+      const serve = githubFetch(verified)
+      const slowBinary: UpdateFetch = async (url, init) => {
+        if (!url.endsWith(binaryName)) return serve(url, init)
+        const pieces = [...'new binary'].map((character) => new TextEncoder().encode(character))
+        return new Response(
+          streamedBody(async () => {
+            await Bun.sleep(stallTimeoutMs / 5)
+            return pieces.shift() ?? null
+          }),
+        )
+      }
+
+      const result = await updateCli(options(slowBinary, { stallTimeoutMs }))
+
+      expect(result.kind).toBe('updated')
+      expect(await readFile(executable, 'utf8')).toBe('new binary')
+    })
+  })
 })
 
 describe('replaceExecutable', () => {

@@ -107,6 +107,8 @@ export type ChatSession = {
   miniAppApprovalQueue: PendingMiniAppApproval[]
   /** Skill edits the agent proposed in this chat and the user has yet to confirm, oldest first. */
   skillChangeQueue: PendingSkillChange[]
+  /** A skill the agent asked to show the user with view_skill, waiting for the chat to open it in the side panel. */
+  skillViewRequest?: { id: string; name: string } | null
   retryCount: number
   retriesExhausted: boolean
   /** The user pressed Stop. Stays set until the next explicit send/regenerate so
@@ -199,6 +201,8 @@ type ChatStoreActions = {
   enqueueSkillChange(id: string, pending: PendingSkillChange): boolean
   dequeueSkillChange(id: string, pending: PendingSkillChange): void
   cancelSkillChanges(id: string): void
+  requestSkillView(id: string, name: string): boolean
+  clearSkillViewRequest(id: string, requestId: string): void
   setSelectedAgent(id: string, agent: Agent): Promise<void>
   setSelectedModel(id: string, modelId: string | null, deps?: SetSelectedModelDeps): Promise<void>
   updateSession(id: string, session: Partial<Omit<ChatSession, 'id'>>): void
@@ -498,6 +502,35 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
     // Snapshotted first: each `decide` writes back through the store.
     const queued = [...(get().sessions.get(id)?.skillChangeQueue ?? [])]
     queued.forEach((pending) => pending.decide('unavailable'))
+  },
+
+  /** Ask the chat to open a skill in the side panel. False when that chat has no live session to show it in. */
+  requestSkillView: (id, name) => {
+    const { sessions } = get()
+    const session = sessions.get(id)
+
+    if (!session) {
+      return false
+    }
+
+    const nextSessions = new Map(sessions)
+    nextSessions.set(id, { ...session, skillViewRequest: { id: crypto.randomUUID(), name } })
+    set({ sessions: nextSessions })
+    return true
+  },
+
+  /** Mark a skill-view request as handled; a newer request made since is kept. */
+  clearSkillViewRequest: (id, requestId) => {
+    const { sessions } = get()
+    const session = sessions.get(id)
+
+    if (session?.skillViewRequest?.id !== requestId) {
+      return
+    }
+
+    const nextSessions = new Map(sessions)
+    nextSessions.set(id, { ...session, skillViewRequest: null })
+    set({ sessions: nextSessions })
   },
 
   setSelectedAgent: async (id, agent) => {

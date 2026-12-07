@@ -103,7 +103,7 @@ describe('create_skill', () => {
   })
 })
 
-describe('a user who edits the proposal in the card', () => {
+describe('a user who edits the proposal in the panel', () => {
   const input = { name: 'weekly-report', label: 'Weekly Report', description: 'When asked', instruction: 'Do it' }
 
   it('saves what the user approved, and tells the model it was edited', async () => {
@@ -145,7 +145,7 @@ describe('a user who edits the proposal in the card', () => {
     expect((await getSkillByName(getDb(), 'notes'))?.instruction).toBe('  indented\n')
   })
 
-  it('checks the slug in the card against the library', async () => {
+  it('checks the slug in the panel against the library', async () => {
     await seed('taken')
     const result = run('create_skill', input)
     while (queueOf().length === 0) {
@@ -199,6 +199,35 @@ describe('a user who edits the proposal in the card', () => {
     })
 
     expect(await result).toMatch(/nothing was saved/i)
+  })
+})
+
+describe('view_skill', () => {
+  const requestOf = () => useChatStore.getState().sessions.get(chatId)?.skillViewRequest
+
+  it('asks the chat to open the skill, without a confirmation card', async () => {
+    await seed('notes')
+
+    const reply = JSON.parse(await run('view_skill', { name: 'notes' }))
+
+    expect(reply).toEqual({ status: 'shown', name: 'notes', label: 'Label notes' })
+    expect(requestOf()?.name).toBe('notes')
+    expect(queueOf()).toEqual([])
+  })
+
+  it('fails for a skill that does not exist or is built in', async () => {
+    await getDb().insert(skillsTable).values(defaultSkillWeather)
+
+    await expect(run('view_skill', { name: 'missing' })).rejects.toThrow('not found')
+    await expect(run('view_skill', { name: 'weather' })).rejects.toThrow('built in')
+    expect(requestOf()).toBeUndefined()
+  })
+
+  it('reports that nothing was shown when the chat is not open', async () => {
+    await seed('notes')
+    useChatStore.setState({ sessions: new Map() })
+
+    expect(await run('view_skill', { name: 'notes' })).toMatch(/could not be shown/)
   })
 })
 

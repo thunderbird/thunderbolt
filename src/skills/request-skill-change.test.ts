@@ -50,7 +50,7 @@ describe('requestSkillChange', () => {
     expect((await second).outcome).toBe('approved')
   })
 
-  it('carries the values the user approved and hands the card its slug check', async () => {
+  it('carries the values the user approved and hands the panel its slug check', async () => {
     const validate = async () => null
     const answer = requestSkillChange('chat-a', change, undefined, validate)
     const [pending] = queueOf('chat-a')

@@ -3,22 +3,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { DependentsDialog } from '@/skills/dependents-dialog'
-import type { Skill } from '@/types'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { fn } from 'storybook/test'
-
-const dep = (id: string, name: string): Skill => ({
-  id,
-  name,
-  label: null,
-  description: 'desc',
-  instruction: 'inst',
-  enabled: 1,
-  pinnedOrder: null,
-  deletedAt: null,
-  defaultHash: null,
-  userId: null,
-})
 
 const meta = {
   title: 'Skills/DependentsDialog',
@@ -41,7 +27,7 @@ export const DisableSingleDependent: Story = {
     open: true,
     action: 'disable',
     targetName: 'meeting-notes',
-    dependents: [dep('1', 'weekly-review')],
+    dependentCount: 1,
   },
 }
 
@@ -50,6 +36,6 @@ export const DeleteMultipleDependents: Story = {
     open: true,
     action: 'delete',
     targetName: 'task-triage',
-    dependents: [dep('1', 'weekly-review'), dep('2', 'planning-session'), dep('3', 'standup-prep')],
+    dependentCount: 3,
   },
 }

@@ -13,7 +13,6 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import type { Skill } from '@/types'
 
 export type DependentsAction = 'disable' | 'delete'
 
@@ -26,7 +25,7 @@ export const DependentsDialog = ({
   onOpenChange,
   action,
   targetName,
-  dependents,
+  dependentCount,
   onConfirm,
 }: {
   open: boolean
@@ -34,10 +33,11 @@ export const DependentsDialog = ({
   action: DependentsAction
   /** Human display name of the skill being disabled/deleted. */
   targetName: string
-  dependents: Skill[]
+  /** How many skills mention the target. */
+  dependentCount: number
   onConfirm: () => void
 }) => {
-  const count = dependents.length
+  const count = dependentCount
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>

@@ -2,11 +2,11 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { ContentViewProvider } from '@/content-view/context'
+import { ContentViewProvider, useContentView } from '@/content-view/context'
 import type { ReasoningGroupItem } from '@/lib/assistant-message'
 import '@testing-library/jest-dom'
 import { getClock } from '@/testing-library'
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import type { ReasoningUIPart, ToolUIPart } from 'ai'
 import { describe, expect, it } from 'bun:test'
 import { ReasoningGroup } from './reasoning-group'
@@ -645,4 +645,54 @@ it('flushes a completed reasoning part and resets a new part with an identical p
   const length = container.querySelector('.hide-scrollbar')!.textContent!.length
   expect(length).toBeGreaterThan(0)
   expect(length).toBeLessThan(1500)
+})
+
+describe('ReasoningGroup tool rows', () => {
+  const View = () => {
+    const { state } = useContentView()
+    return (
+      <p data-testid="view">{state.type === 'skill-view' ? `skill:${state.data.skillName}` : String(state.type)}</p>
+    )
+  }
+
+  const clickRow = (tool: ToolUIPart) => {
+    const parts: ReasoningGroupItem[] = [{ type: 'tool', content: tool, id: tool.toolCallId }]
+    render(
+      <ContentViewProvider trackEvent={() => {}}>
+        <ReasoningGroup
+          parts={parts}
+          isStreaming={false}
+          isLastPartInMessage={false}
+          hasTextPart={false}
+          reasoningTime={testReasoningTime}
+        />
+        <View />
+      </ContentViewProvider>,
+    )
+    // The rows sit in the collapsed group; open it first.
+    fireEvent.click(document.querySelector('button')!)
+    const row = document.querySelector('.max-h-\\[200px\\] button')!
+    fireEvent.click(row)
+    return screen.getByTestId('view').textContent
+  }
+
+  it('opens the skill a finished get_skill call read in the side panel', () => {
+    const tool = { ...createMockToolPart('get_skill'), input: { name: 'notes' } } as ToolUIPart
+
+    expect(clickRow(tool)).toBe('skill:notes')
+  })
+
+  it('opens a failed get_skill call as its raw output', () => {
+    const tool = {
+      ...createMockToolPart('get_skill', 'output-error'),
+      input: { name: 'notes' },
+      errorText: 'x',
+    } as ToolUIPart
+
+    expect(clickRow(tool)).toBe('object-view')
+  })
+
+  it('opens other tool calls as their raw output', () => {
+    expect(clickRow(createMockToolPart('search'))).toBe('object-view')
+  })
 })

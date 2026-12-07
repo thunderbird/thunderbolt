@@ -27,9 +27,9 @@ export const skillChangeTimeoutMs = 120_000
  *
  * @param chatThreadId - the chat that provoked the edit, also its chat-store session key
  * @param change - the edit to show the user
- * @param validate - checks an edited slug before the user can approve it, so a clash is fixed in the card
- * @param signal - the turn's abort signal; aborting settles the request as `unavailable` and takes the card down, so
- *   Stop never leaves a card whose approval would write after the reply has ended
+ * @param validate - checks an edited slug before the user can approve it, so a clash is fixed in the panel
+ * @param signal - the turn's abort signal; aborting settles the request as `unavailable` and takes the card and its panel down,
+ *   so Stop never leaves a review whose approval would write after the reply has ended
  */
 export const requestSkillChange = (
   chatThreadId: string,

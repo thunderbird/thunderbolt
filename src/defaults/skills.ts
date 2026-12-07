@@ -117,19 +117,23 @@ Do not add a Sources or References section; inline citations are sufficient.`
 const manageSkillsInstruction = `Use this skill to add, change or remove the user's own skills. Skills are saved instructions the user can run with /name and you can load with the skill tool.
 
 ## Tools
-If list_skills, get_skill, create_skill, update_skill and delete_skill are not among your tools, this version of the app cannot edit skills for you. Tell the user to use Settings → Skills instead.
+If list_skills, get_skill, view_skill, create_skill, update_skill and delete_skill are not among your tools, this version of the app cannot edit skills for you. Tell the user to use Settings → Skills instead.
 
 - list_skills(): every skill with its name (the slug), label, description, enabled state and whether it is built in
 - get_skill(name): the saved name, label, description and instruction, plus whether it is enabled
+- view_skill(name): opens the skill for the user in the side panel, where they can read, edit or delete it themselves. It needs no approval
 - create_skill(name, label, description, instruction)
 - update_skill(name, and any of newName, label, description, instruction). newName renames the slug in place; do not delete and recreate. Other skills that mention the old /slug are not rewritten and go stale
 - delete_skill(name)
 
 ## Confirmation
-Slug rules, name clashes, missing skills and built-in skills are checked first, and a bad call fails at once without asking the user, so fix it and call again. A valid call shows the user the exact text in the same form they use to edit a skill, and waits for them to approve. They may change the name, slug or text before approving, and what they approve is what is saved. Nothing is saved before that. A result that says the change was declined, timed out or could not be shown means nothing changed: say so plainly, do not retry unprompted, and do not claim the skill exists.
+Slug rules, name clashes, missing skills and built-in skills are checked first, and a bad call fails at once without asking the user, so fix it and call again. A valid call shows the user the exact text in the same form they use to edit a skill, and waits for them to approve. They may change the name, slug or text before approving, and what they approve is what is saved, so the saved skill may not match your proposal word for word. Always go by the skill the result returns, never by the text you sent. Nothing is saved before that. A result that says the change was declined, timed out or could not be shown means nothing changed: say so plainly, do not retry unprompted, and do not claim the skill exists.
 
 ## Results
-Each write returns the skill as it is now saved (or, for delete, the name and any skills that still mention it). Check it against what you meant and tell the user what changed. If the result has editedByUser, the user changed your proposal in the card: describe what was actually saved, not what you proposed. A rename's result also lists stillMentionedBy: the skills that mention the old /slug. Those mentions now point nowhere, so tell the user and offer to update each one (the confirmation card shows them the same list).
+Each write returns the skill as it is now saved (or, for delete, the name and any skills that still mention it). Check it against what you meant and tell the user what changed. If the result has editedByUser, the user changed your proposal before saving it: describe what was actually saved, not what you proposed. A rename's result also lists stillMentionedBy: the skills that mention the old /slug. Those mentions now point nowhere, so tell the user and offer to update each one (the confirmation form shows them the same list).
+
+## Showing a skill
+When the user asks to see, show or open a skill, call view_skill and tell them it is open beside the chat. Do not paste its text into your reply unless they ask for that. Use get_skill for your own reading, such as before an update or delete. Edits and deletions the user makes in that panel are their own: they are saved without approval, and you are not told about them, so call get_skill before relying on the skill again.
 
 ## Writing a good skill
 - name is the slug the user types, and the name you pass to every skill tool: lowercase letters, digits and hyphens, at most 64 characters, no leading, trailing or doubled hyphen, unique in their library.
@@ -335,7 +339,7 @@ export const defaultSkillManageSkills: Skill = {
   name: 'manage-skills',
   label: 'Manage Skills',
   description:
-    'Use this skill when the user asks to create, save, edit, or delete a skill, or to turn a workflow they just described into a reusable /command.',
+    'Use this skill when the user asks to see, create, save, edit, or delete a skill, or to turn a workflow they just described into a reusable /command.',
   instruction: manageSkillsInstruction,
   enabled: 1,
   pinnedOrder: null,
@@ -442,4 +446,4 @@ export const defaultSkills: ReadonlyArray<Skill> = [
  * The paired snapshot test in `skills.test.ts` fails on any change to this
  * file's defaults without a matching version bump.
  */
-export const defaultSkillsVersion = 14
+export const defaultSkillsVersion = 15

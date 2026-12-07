@@ -169,12 +169,15 @@ export const useSkillFormState = ({
     onSlugChange?.()
   }
 
+  // Apply before notifying: `onDirtyChange?.(…)` skips evaluating its argument when no callback is passed.
   const handleDescriptionChange = (value: string) => {
-    onDirtyChange?.(isSkillFormDirty(applyAction({ type: 'DESCRIPTION_CHANGED', value }), initialState))
+    const next = applyAction({ type: 'DESCRIPTION_CHANGED', value })
+    onDirtyChange?.(isSkillFormDirty(next, initialState))
   }
 
   const handleInstructionChange = (value: string) => {
-    onDirtyChange?.(isSkillFormDirty(applyAction({ type: 'INSTRUCTION_CHANGED', value }), initialState))
+    const next = applyAction({ type: 'INSTRUCTION_CHANGED', value })
+    onDirtyChange?.(isSkillFormDirty(next, initialState))
   }
 
   return {

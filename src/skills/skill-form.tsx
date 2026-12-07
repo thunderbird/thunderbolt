@@ -38,7 +38,7 @@ const DiffBox = ({
     aria-labelledby={labelId}
     data-testid="skill-field-diff"
     className={cn(
-      'whitespace-pre-wrap rounded-lg border border-border px-3 py-2 text-[length:var(--font-size-body)] shadow-xs',
+      'whitespace-pre-wrap rounded-lg border border-border bg-background px-3 py-2 dark:bg-input text-[length:var(--font-size-body)] shadow-xs',
       className,
     )}
   >
@@ -67,7 +67,6 @@ export const SkillForm = ({
   initialValues,
   slugError,
   submitError,
-  inline = false,
   allowUnchanged = false,
   labels,
   readOnly = false,
@@ -91,12 +90,10 @@ export const SkillForm = ({
   slugError?: string | null
   /** Generic save-failure message shown next to the submit button. */
   submitError?: string | null
-  /** Lay the fields out at their natural height, for a host that has no bounded panel (the chat's confirmation card). */
-  inline?: boolean
   /** Enable the submit button on an edit that has not changed, for a host that asks the user to confirm values as proposed. */
   allowUnchanged?: boolean
   /** Replacement button text, for a host that decides rather than saves. */
-  labels?: { cancel: string; submit: string; submitting: string }
+  labels?: { submit: string; submitting: string }
   /** Show the values without letting them be edited, for a host that asks the user to confirm what will be removed. */
   readOnly?: boolean
   /** With `readOnly`: the skill as it is saved. A field that differs from it shows as an inline diff in place of its input. */
@@ -165,8 +162,8 @@ export const SkillForm = ({
 
   return (
     // No background of its own: inherits the hosting detail panel's surface.
-    <section className={cn('flex flex-col text-foreground', !inline && 'min-h-full md:h-full md:min-h-0 md:flex-1')}>
-      <div className={cn('flex flex-col gap-5', !inline && 'md:min-h-0 md:flex-1')}>
+    <section className="flex min-h-full flex-col text-foreground md:h-full md:min-h-0 md:flex-1">
+      <div className="flex flex-col gap-5 md:min-h-0 md:flex-1">
         <div className="flex flex-col gap-2">
           <label id="skill-label-text" htmlFor="skill-label" className="text-base text-foreground">
             <Trans>Name</Trans>
@@ -246,7 +243,7 @@ export const SkillForm = ({
           )}
         </div>
 
-        <div className={cn('flex flex-col gap-2', !inline && 'md:min-h-0 md:flex-1')}>
+        <div className="flex flex-col gap-2 md:min-h-0 md:flex-1">
           <label id="skill-instruction-text" htmlFor="skill-instruction" className="text-base text-foreground">
             <Trans>Instructions</Trans>
           </label>
@@ -264,7 +261,7 @@ export const SkillForm = ({
               value={instruction}
               onChange={(e) => handleInstructionChange(e.target.value)}
               readOnly={readOnly}
-              className={cn('min-h-48 resize-y', !inline && 'md:min-h-0 md:flex-1 md:resize-none')}
+              className="min-h-48 resize-y md:min-h-0 md:flex-1 md:resize-none"
             />
           )}
         </div>
@@ -276,9 +273,7 @@ export const SkillForm = ({
             {submitError}
           </p>
         )}
-        <ResponsiveModalCancel onClick={onCancel} className="dark:hover:bg-accent">
-          {labels?.cancel}
-        </ResponsiveModalCancel>
+        <ResponsiveModalCancel onClick={onCancel} className="dark:hover:bg-accent" />
         {footerExtra}
         <Button
           isLoading={isPending}

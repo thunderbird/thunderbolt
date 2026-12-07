@@ -23,7 +23,7 @@ const expectSkillInLibrary = async (page: Page, visible: boolean) => {
 }
 
 /**
- * The fake provider plays a model that calls `create_skill`. The card, the approval queue, the DAL write and the
+ * The fake provider plays a model that calls `create_skill`. The card, the side-panel form, the approval queue, the DAL write and the
  * Settings list are the real app.
  */
 test('denying the confirmation card saves nothing, and approving it adds the skill', async ({ page }) => {
@@ -34,10 +34,11 @@ test('denying the confirmation card saves nothing, and approving it adds the ski
   await sendChatPrompt(page, createSkillPrompt)
   const card = confirmationCard(page)
   await expect(card).toBeVisible({ timeout: 30_000 })
-  await expect(card.getByLabel('Name')).toHaveValue(createdSkill.label)
-  await expect(card.getByLabel('Slug')).toHaveValue(createdSkill.name)
-  await expect(card.getByLabel('Instructions')).toHaveValue(createdSkill.instruction)
-  await card.getByRole('button', { name: 'Deny' }).click()
+  // The proposal opens in the side panel as the form Settings uses.
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue(createdSkill.label)
+  await expect(page.getByLabel('Slug')).toHaveValue(createdSkill.name)
+  await expect(page.getByLabel('Instructions')).toHaveValue(createdSkill.instruction)
+  await card.getByRole('button', { name: 'Cancel' }).click()
   await expect(card).toHaveCount(0)
   await expect(page.locator('[data-quotable-message-id]').last()).toContainText(fakeProviderReply)
   await expectSkillInLibrary(page, false)
@@ -46,7 +47,11 @@ test('denying the confirmation card saves nothing, and approving it adds the ski
   await chooseFakeModel(page)
   await sendChatPrompt(page, createSkillPrompt)
   await expect(card).toBeVisible({ timeout: 30_000 })
-  await card.getByRole('button', { name: 'Approve' }).click()
+  // Every field takes edits, the text areas included.
+  const instructions = page.getByLabel('Instructions')
+  await instructions.fill(`${createdSkill.instruction} Keep it short.`)
+  await expect(instructions).toHaveValue(`${createdSkill.instruction} Keep it short.`)
+  await page.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(card).toHaveCount(0)
   await expect(page.locator('[data-quotable-message-id]').last()).toContainText(fakeProviderReply)
   await expectSkillInLibrary(page, true)

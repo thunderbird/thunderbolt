@@ -96,7 +96,7 @@ msgstr[2] "# herramientas"
 #. placeholder {1}: change.name
 #. placeholder {2}: change.name
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7BAnother+skill+mentions+%2F%7B1%7D+and+will+need+updating%3A+%7BdependentList%7D%7D+other+%7BThese+skills+mention+%2F%7B2%7D+and+will+need+updating%3A+%7BdependentList%7D%7D%7D&pluralize_on=0
-#: src/skills/skill-change-prompt.tsx
+#: src/skills/skill-change-panel.tsx
 msgid "Another skill mentions /{1} and will need updating: {dependentList}"
 msgid_plural "These skills mention /{2} and will need updating: {dependentList}"
 msgstr[0] "Otra skill menciona /{1} y habrá que actualizarla: {dependentList}"
@@ -720,7 +720,6 @@ msgstr "Código de aprobación"
 #: src/components/pending-device-modal.tsx
 #: src/mini-apps/mini-app-approval-prompt.tsx
 #: src/settings/devices.tsx
-#: src/skills/skill-change-prompt.tsx
 msgid "Approve"
 msgstr "Aprobar"
 
@@ -750,7 +749,6 @@ msgstr ""
 
 #: src/components/approve-device/fingerprint-confirmation.tsx
 #: src/settings/devices.tsx
-#: src/skills/skill-change-prompt.tsx
 msgid "Approving…"
 msgstr "Aprobando…"
 
@@ -952,6 +950,7 @@ msgstr "Calendario"
 #: src/settings/models/index.tsx
 #: src/settings/preferences.tsx
 #: src/skills/dependents-dialog.tsx
+#: src/skills/skill-change-prompt.tsx
 msgid "Cancel"
 msgstr "Cancelar"
 
@@ -2220,6 +2219,7 @@ msgstr "Crear proyecto"
 
 #: src/components/create-item/context.tsx
 #: src/search/commands/create-commands.ts
+#: src/skills/skill-change-panel.tsx
 #: src/skills/skills-view.tsx
 msgid "Create Skill"
 msgstr "Crear habilidad"
@@ -2332,6 +2332,8 @@ msgstr "Ajuste predeterminado"
 #: src/projects/project-actions.tsx
 #: src/settings/connections/index.tsx
 #: src/settings/models/index.tsx
+#: src/skills/skill-change-panel.tsx
+#: src/skills/skill-view-panel.tsx
 msgid "Delete"
 msgstr "Eliminar"
 
@@ -2420,6 +2422,10 @@ msgstr "Eliminar servidor"
 msgid "Delete skill"
 msgstr "Eliminar habilidad"
 
+#: src/skills/skill-change-panel.tsx
+msgid "Delete Skill"
+msgstr "Eliminar habilidad"
+
 #. placeholder {0}: change.name
 #: src/skills/skill-change-prompt.tsx
 msgid "Delete the skill /{0}?"
@@ -2457,6 +2463,8 @@ msgstr "¿Eliminar tu cuenta?"
 #: src/settings/account/delete-account-section.tsx
 #: src/settings/connections/index.tsx
 #: src/settings/models/index.tsx
+#: src/skills/skill-change-panel.tsx
+#: src/skills/skill-view-panel.tsx
 msgid "Deleting…"
 msgstr "Eliminando…"
 
@@ -2473,7 +2481,6 @@ msgstr "Llovizna helada densa"
 #: src/components/revoke-device-dialog.tsx
 #: src/mini-apps/mini-app-approval-prompt.tsx
 #: src/settings/devices.tsx
-#: src/skills/skill-change-prompt.tsx
 msgid "Deny"
 msgstr "Denegar"
 
@@ -2776,7 +2783,8 @@ msgstr "Inicio de sesión de acceso anticipado"
 #: src/projects/project-action-menu-items.tsx
 #: src/projects/project-actions.tsx
 #: src/settings/connections/provider-connection-detail.tsx
-#: src/skills/skill-change-prompt.tsx
+#: src/skills/skill-change-panel.tsx
+#: src/skills/skill-view-panel.tsx
 msgid "Edit"
 msgstr "Editar"
 
@@ -2801,6 +2809,7 @@ msgid "Edit skill"
 msgstr "Editar habilidad"
 
 #: src/components/create-item/context.tsx
+#: src/skills/skill-view-panel.tsx
 #: src/skills/skills-view.tsx
 msgid "Edit Skill"
 msgstr "Editar habilidad"
@@ -3534,7 +3543,7 @@ msgstr "Enlace de verificación no válido. Solicita uno nuevo."
 msgid "iOS requires a secure URL (wss://)"
 msgstr "iOS requiere una URL segura (wss://)"
 
-#: src/skills/skill-change-prompt.tsx
+#: src/skills/skill-change-panel.tsx
 msgid "It is removed from your library on every device that syncs."
 msgstr "Se elimina de tu biblioteca en cada dispositivo que sincroniza."
 
@@ -3636,6 +3645,7 @@ msgid "Leave without creating?"
 msgstr "¿Salir sin crear?"
 
 #: src/components/create-item/create-skill-panel.tsx
+#: src/skills/skill-view-panel.tsx
 #: src/skills/skills-view.tsx
 msgid "Leave without saving?"
 msgstr "¿Salir sin guardar?"
@@ -5029,6 +5039,10 @@ msgstr "Cambiar nombre"
 msgid "Rename chat"
 msgstr "Cambiar el nombre del chat"
 
+#: src/skills/skill-change-panel.tsx
+msgid "Rename Skill"
+msgstr "Renombrar habilidad"
+
 #. placeholder {0}: change.name
 #. placeholder {1}: change.rename.to
 #: src/skills/skill-change-prompt.tsx
@@ -5143,6 +5157,10 @@ msgstr "Reintentando…"
 #: src/components/provider-authorization-result.tsx
 msgid "Return to Thunderbolt"
 msgstr ""
+
+#: src/skills/skill-change-prompt.tsx
+msgid "Review"
+msgstr "Revisar"
 
 #: src/components/recovery-continuity/recovery-continuity-banner.tsx
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
@@ -5820,6 +5838,10 @@ msgstr "Iniciando tu sesión…"
 msgid "Simple"
 msgstr "Sencillo"
 
+#: src/skills/skill-view-panel.tsx
+msgid "Skill"
+msgstr "Habilidad"
+
 #: src/components/settings/agents/agent-detail.tsx
 #: src/layout/sidebar/settings-sidebar.tsx
 #: src/search/commands/navigation.ts
@@ -5951,7 +5973,7 @@ msgid "Status"
 msgstr "Estado"
 
 #. placeholder {0}: change.dependents.map((name) => `/${name}`).join(', ')
-#: src/skills/skill-change-prompt.tsx
+#: src/skills/skill-change-panel.tsx
 msgid "Still mentioned by: {0}"
 msgstr "Aún la mencionan: {0}"
 
@@ -6644,6 +6666,10 @@ msgstr ""
 msgid "This sign-in request has expired. Start a new one from your terminal."
 msgstr "Esta solicitud de inicio de sesión ha caducado. Inicia una nueva desde tu terminal."
 
+#: src/skills/skill-view-panel.tsx
+msgid "This skill is no longer in your library."
+msgstr "Esta habilidad ya no está en tu biblioteca."
+
 #: src/components/share-debug-transcript/use-share-debug-transcript-state.ts
 msgid "This transcript is too large to upload."
 msgstr ""
@@ -7080,6 +7106,10 @@ msgstr ""
 #: src/components/upgrade-required.tsx
 msgid "Update required"
 msgstr "Actualización necesaria"
+
+#: src/skills/skill-change-panel.tsx
+msgid "Update Skill"
+msgstr "Actualizar habilidad"
 
 #. placeholder {0}: change.name
 #: src/skills/skill-change-prompt.tsx
@@ -7731,6 +7761,7 @@ msgid "Your call"
 msgstr "Tú decides"
 
 #: src/components/create-item/create-skill-panel.tsx
+#: src/skills/skill-view-panel.tsx
 #: src/skills/skills-view.tsx
 msgid "Your changes won't be saved."
 msgstr "Tus cambios no se guardarán."

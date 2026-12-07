@@ -17,6 +17,7 @@ import { createContext, type ReactNode, useCallback, useContext, useReducer } fr
 import type { SidebarWebviewConfig } from './use-sidebar-webview'
 import { useBackClosesView } from './use-back-closes-view'
 import type { CompactionSummary } from '@/components/context-usage'
+import type { PendingSkillChange } from '@/skills/skill-change'
 
 /** A tool call (built-in or MCP dynamic-tool) or a reasoning part shown in the object view. */
 export type ObjectViewContent = ToolUIPart | DynamicToolUIPart | ReasoningUIPart
@@ -64,6 +65,8 @@ type ContentViewState =
   | { type: 'sideview'; data: SideviewData }
   | { type: 'artifact'; data: ArtifactViewData }
   | { type: 'compaction-summary'; data: CompactionSummary }
+  | { type: 'skill-change'; data: { pending: PendingSkillChange } }
+  | { type: 'skill-view'; data: { skillName: string } }
 
 const closedView: ContentViewState = { type: null, data: null }
 
@@ -72,6 +75,7 @@ type ProviderState = { view: ContentViewState; previewHidden: boolean; sessionId
 type ProviderAction =
   | { type: 'show'; view: ContentViewState }
   | { type: 'hide-preview'; hidden: boolean }
+  | { type: 'hide-skill-change'; pending: PendingSkillChange }
   | { type: 'switch-chat'; sessionId: string | null }
 
 /** The open view, whether its preview is hidden, and the chat it belongs to. Switching chats closes the view. */
@@ -79,6 +83,10 @@ const providerReducer = (state: ProviderState, action: ProviderAction): Provider
   switch (action.type) {
     case 'show':
       return { ...state, view: action.view }
+    case 'hide-skill-change':
+      return state.view.type === 'skill-change' && state.view.data.pending === action.pending
+        ? { ...state, view: closedView }
+        : state
     case 'hide-preview':
       return { ...state, previewHidden: action.hidden }
     case 'switch-chat':
@@ -96,6 +104,12 @@ type ContentViewContextType = {
   showArtifact: (data: ArtifactViewData) => void
   /** Inspect a local or agent-provided summary without changing the conversation. */
   showCompactionSummary: (checkpoint: CompactionSummary) => void
+  /** Open the review of a skill change the agent is waiting on. */
+  showSkillChange: (pending: PendingSkillChange) => void
+  /** Open a skill from the user's library in the side panel. */
+  showSkillView: (skillName: string) => void
+  /** Close that review, if it is the one showing: a different view the user has since opened stays. */
+  closeSkillChange: (pending: PendingSkillChange) => void
   close: () => void
   isOpen: boolean
   previewHidden: boolean
@@ -206,6 +220,27 @@ export const ContentViewProvider = ({
     [trackEvent],
   )
 
+  const showSkillChange = useCallback(
+    (pending: PendingSkillChange) => {
+      trackEvent('content_view_open', { view_type: 'skill-change' })
+      dispatch({ type: 'show', view: { type: 'skill-change', data: { pending } } })
+    },
+    [trackEvent],
+  )
+
+  const showSkillView = useCallback(
+    (skillName: string) => {
+      trackEvent('content_view_open', { view_type: 'skill-view' })
+      dispatch({ type: 'show', view: { type: 'skill-view', data: { skillName } } })
+    },
+    [trackEvent],
+  )
+
+  const closeSkillChange = useCallback(
+    (pending: PendingSkillChange) => dispatch({ type: 'hide-skill-change', pending }),
+    [],
+  )
+
   const close = useCallback(() => {
     if (state.type !== null) {
       trackEvent('content_view_close', { view_type: state.type })
@@ -235,6 +270,9 @@ export const ContentViewProvider = ({
         showSideview,
         showArtifact,
         showCompactionSummary,
+        showSkillChange,
+        showSkillView,
+        closeSkillChange,
         close,
         isOpen: state.type !== null,
         previewHidden,

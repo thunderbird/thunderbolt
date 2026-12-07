@@ -82,7 +82,7 @@ msgstr[0] "# 個のツール"
 #. placeholder {1}: change.name
 #. placeholder {2}: change.name
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7BAnother+skill+mentions+%2F%7B1%7D+and+will+need+updating%3A+%7BdependentList%7D%7D+other+%7BThese+skills+mention+%2F%7B2%7D+and+will+need+updating%3A+%7BdependentList%7D%7D%7D&pluralize_on=0
-#: src/skills/skill-change-prompt.tsx
+#: src/skills/skill-change-panel.tsx
 msgid "Another skill mentions /{1} and will need updating: {dependentList}"
 msgid_plural "These skills mention /{2} and will need updating: {dependentList}"
 msgstr[0] "次のスキルが /{2} を参照しており、更新が必要です: {dependentList}"
@@ -680,7 +680,6 @@ msgstr "承認コード"
 #: src/components/pending-device-modal.tsx
 #: src/mini-apps/mini-app-approval-prompt.tsx
 #: src/settings/devices.tsx
-#: src/skills/skill-change-prompt.tsx
 msgid "Approve"
 msgstr "承認"
 
@@ -710,7 +709,6 @@ msgstr ""
 
 #: src/components/approve-device/fingerprint-confirmation.tsx
 #: src/settings/devices.tsx
-#: src/skills/skill-change-prompt.tsx
 msgid "Approving…"
 msgstr "承認中…"
 
@@ -912,6 +910,7 @@ msgstr "カレンダー"
 #: src/settings/models/index.tsx
 #: src/settings/preferences.tsx
 #: src/skills/dependents-dialog.tsx
+#: src/skills/skill-change-prompt.tsx
 msgid "Cancel"
 msgstr "キャンセル"
 
@@ -2180,6 +2179,7 @@ msgstr "プロジェクトを作成"
 
 #: src/components/create-item/context.tsx
 #: src/search/commands/create-commands.ts
+#: src/skills/skill-change-panel.tsx
 #: src/skills/skills-view.tsx
 msgid "Create Skill"
 msgstr "スキルを作成"
@@ -2292,6 +2292,8 @@ msgstr "既定の設定"
 #: src/projects/project-actions.tsx
 #: src/settings/connections/index.tsx
 #: src/settings/models/index.tsx
+#: src/skills/skill-change-panel.tsx
+#: src/skills/skill-view-panel.tsx
 msgid "Delete"
 msgstr "削除"
 
@@ -2380,6 +2382,10 @@ msgstr "サーバーを削除"
 msgid "Delete skill"
 msgstr "スキルを削除"
 
+#: src/skills/skill-change-panel.tsx
+msgid "Delete Skill"
+msgstr "スキルを削除"
+
 #. placeholder {0}: change.name
 #: src/skills/skill-change-prompt.tsx
 msgid "Delete the skill /{0}?"
@@ -2417,6 +2423,8 @@ msgstr "アカウントを削除しますか？"
 #: src/settings/account/delete-account-section.tsx
 #: src/settings/connections/index.tsx
 #: src/settings/models/index.tsx
+#: src/skills/skill-change-panel.tsx
+#: src/skills/skill-view-panel.tsx
 msgid "Deleting…"
 msgstr "削除しています…"
 
@@ -2433,7 +2441,6 @@ msgstr "強い着氷性の霧雨"
 #: src/components/revoke-device-dialog.tsx
 #: src/mini-apps/mini-app-approval-prompt.tsx
 #: src/settings/devices.tsx
-#: src/skills/skill-change-prompt.tsx
 msgid "Deny"
 msgstr "拒否"
 
@@ -2736,7 +2743,8 @@ msgstr "早期アクセスのログイン"
 #: src/projects/project-action-menu-items.tsx
 #: src/projects/project-actions.tsx
 #: src/settings/connections/provider-connection-detail.tsx
-#: src/skills/skill-change-prompt.tsx
+#: src/skills/skill-change-panel.tsx
+#: src/skills/skill-view-panel.tsx
 msgid "Edit"
 msgstr "編集"
 
@@ -2761,6 +2769,7 @@ msgid "Edit skill"
 msgstr "スキルを編集"
 
 #: src/components/create-item/context.tsx
+#: src/skills/skill-view-panel.tsx
 #: src/skills/skills-view.tsx
 msgid "Edit Skill"
 msgstr "スキルを編集"
@@ -3494,7 +3503,7 @@ msgstr "確認リンクが無効です。新しいリンクをリクエストし
 msgid "iOS requires a secure URL (wss://)"
 msgstr "iOS では安全な URL（wss://）が必要です"
 
-#: src/skills/skill-change-prompt.tsx
+#: src/skills/skill-change-panel.tsx
 msgid "It is removed from your library on every device that syncs."
 msgstr "同期しているすべてのデバイスのライブラリから削除されます。"
 
@@ -3596,6 +3605,7 @@ msgid "Leave without creating?"
 msgstr "作成せずに移動しますか？"
 
 #: src/components/create-item/create-skill-panel.tsx
+#: src/skills/skill-view-panel.tsx
 #: src/skills/skills-view.tsx
 msgid "Leave without saving?"
 msgstr "保存せずに移動しますか？"
@@ -4989,6 +4999,10 @@ msgstr "名前を変更"
 msgid "Rename chat"
 msgstr "チャットの名前を変更"
 
+#: src/skills/skill-change-panel.tsx
+msgid "Rename Skill"
+msgstr "スキル名を変更"
+
 #. placeholder {0}: change.name
 #. placeholder {1}: change.rename.to
 #: src/skills/skill-change-prompt.tsx
@@ -5103,6 +5117,10 @@ msgstr "再試行しています…"
 #: src/components/provider-authorization-result.tsx
 msgid "Return to Thunderbolt"
 msgstr ""
+
+#: src/skills/skill-change-prompt.tsx
+msgid "Review"
+msgstr "確認する"
 
 #: src/components/recovery-continuity/recovery-continuity-banner.tsx
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
@@ -5780,6 +5798,10 @@ msgstr "サインインしています…"
 msgid "Simple"
 msgstr "シンプル"
 
+#: src/skills/skill-view-panel.tsx
+msgid "Skill"
+msgstr "スキル"
+
 #: src/components/settings/agents/agent-detail.tsx
 #: src/layout/sidebar/settings-sidebar.tsx
 #: src/search/commands/navigation.ts
@@ -5911,7 +5933,7 @@ msgid "Status"
 msgstr "ステータス"
 
 #. placeholder {0}: change.dependents.map((name) => `/${name}`).join(', ')
-#: src/skills/skill-change-prompt.tsx
+#: src/skills/skill-change-panel.tsx
 msgid "Still mentioned by: {0}"
 msgstr "次のスキルがまだ参照しています: {0}"
 
@@ -6604,6 +6626,10 @@ msgstr ""
 msgid "This sign-in request has expired. Start a new one from your terminal."
 msgstr "このサインインリクエストは有効期限が切れています。ターミナルから新しく開始してください。"
 
+#: src/skills/skill-view-panel.tsx
+msgid "This skill is no longer in your library."
+msgstr "このスキルはライブラリにありません。"
+
 #: src/components/share-debug-transcript/use-share-debug-transcript-state.ts
 msgid "This transcript is too large to upload."
 msgstr ""
@@ -7040,6 +7066,10 @@ msgstr ""
 #: src/components/upgrade-required.tsx
 msgid "Update required"
 msgstr "更新が必要です"
+
+#: src/skills/skill-change-panel.tsx
+msgid "Update Skill"
+msgstr "スキルを更新"
 
 #. placeholder {0}: change.name
 #: src/skills/skill-change-prompt.tsx
@@ -7691,6 +7721,7 @@ msgid "Your call"
 msgstr "お好みで"
 
 #: src/components/create-item/create-skill-panel.tsx
+#: src/skills/skill-view-panel.tsx
 #: src/skills/skills-view.tsx
 msgid "Your changes won't be saved."
 msgstr "変更は保存されません。"

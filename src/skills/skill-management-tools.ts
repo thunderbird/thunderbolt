@@ -15,6 +15,7 @@ import {
   validateSkillName,
 } from '@/dal/skills'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
+import { useChatStore } from '@/chats/chat-store'
 import { isContractSkillId } from '@/defaults/skills'
 import { i18n } from '@/i18n'
 import type { Skill } from '@/types'
@@ -83,7 +84,7 @@ const hasChangedSince = async (db: AnyDrizzleDatabase, snapshot: Skill): Promise
   )
 }
 
-/** Tells the model when the user changed the proposal in the card, so its account of the result is accurate. */
+/** Tells the model when the user changed the proposal in the panel, so its account of the result is accurate. */
 const userEditedNote = (proposal: SkillChangeValues, final: SkillChangeValues): { editedByUser?: true } =>
   JSON.stringify(trimmed(proposal)) === JSON.stringify(trimmed(final)) ? {} : { editedByUser: true }
 
@@ -123,7 +124,7 @@ const echoSkill = async (
 }
 
 /**
- * Create the tools the agent uses to list, read, add, update, rename and delete skills in the
+ * Create the tools the agent uses to list, read, show, add, update, rename and delete skills in the
  * user's library.
  *
  * Every tool validates first, so the user is never asked about an edit that
@@ -137,8 +138,8 @@ const echoSkill = async (
  */
 export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagementToolsOptions): Record<string, Tool> => {
   /**
-   * Why a slug the user typed in the card cannot be used, or null. `current` is the slug the skill already has, which
-   * stays available to it. Checked in the card so a clash is fixed before approving, and again after approval because
+   * Why a slug the user typed in the panel cannot be used, or null. `current` is the slug the skill already has, which
+   * stays available to it. Checked in the panel so a clash is fixed before approving, and again after approval because
    * another chat may have taken the slug in between.
    */
   const slugProblem = async (slug: string, current?: string, forUser = false): Promise<string | null> => {
@@ -157,7 +158,7 @@ export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagement
 
   /**
    * Ask the user. `declined` is a message for the model when the change must not proceed; otherwise `values` holds
-   * what the user approved, if they edited it in the card. A turn stopped while the card was up settles it as
+   * what the user approved, if they edited it in the panel. A turn stopped while the card was up settles it as
    * unavailable, and one stopped just as the user approved must not write either.
    */
   const confirm = async (
@@ -216,6 +217,19 @@ export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagement
       execute: async ({ name }) => {
         const skill = await getEditableSkill(db, name)
         return JSON.stringify(describeSkill(skill))
+      },
+    }),
+
+    view_skill: tool({
+      description:
+        "Show one of the user's skills to them, opened in the side panel beside the chat in the same form Settings uses, where they can read, edit or delete it themselves. Use it when the user asks to see, show or open a skill, instead of pasting its text into your reply. Changes the user makes there are theirs and need no approval.",
+      inputSchema: z.object({ name: slugSchema }),
+      execute: async ({ name }) => {
+        const skill = await getEditableSkill(db, name)
+        if (!useChatStore.getState().requestSkillView(chatThreadId, skill.name)) {
+          return 'The skill could not be shown, because this chat is not open. Nothing changed.'
+        }
+        return JSON.stringify({ status: 'shown', name: skill.name, label: toContent(skill).label })
       },
     }),
 

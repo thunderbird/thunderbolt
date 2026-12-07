@@ -24,6 +24,7 @@ import { getGreeting } from './chat-ui-greeting'
 import { useLingui } from '@lingui/react/macro'
 import { ChatContentReady } from './chat-content-ready'
 import { SkillChangePrompt } from '@/skills/skill-change-prompt'
+import { useOpenRequestedSkillView } from '@/skills/use-open-requested-skill-view'
 
 const MiniAppApprovalHost = lazy(() =>
   import('@/mini-apps/mini-app-approval-host').then((module) => ({ default: module.MiniAppApprovalHost })),
@@ -50,7 +51,14 @@ const EmptyChatGreeting = () => {
 
 export default function ChatUI() {
   const { i18n, t } = useLingui()
-  const { chatInstance, miniAppApprovalQueue, skillChangeQueue, awaitingSyncedMessages } = useCurrentChatSession()
+  const {
+    id: chatThreadId,
+    chatInstance,
+    miniAppApprovalQueue,
+    skillChangeQueue,
+    awaitingSyncedMessages,
+  } = useCurrentChatSession()
+  useOpenRequestedSkillView(chatThreadId)
   const modelNeedsSetup = useModelNeedsSetup()
 
   // ChatUI only needs the structural "are there any messages" signal (to switch

@@ -3925,7 +3925,7 @@ msgstr ""
 #: src/settings/connections/new-connection-picker.tsx
 #: src/settings/memory/index.tsx
 msgid "Memory"
-msgstr ""
+msgstr "メモリ"
 
 #: src/settings/memory-connections/memory-provider-form.tsx
 msgid "Memory bank ID"

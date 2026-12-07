@@ -3,3 +3,4 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 export { MemoryDefaultNotice } from './memory-default-notice'
+export { MemoryDefaultNoticeProvider, useMemoryDefaultNotice } from './memory-default-notice-provider'

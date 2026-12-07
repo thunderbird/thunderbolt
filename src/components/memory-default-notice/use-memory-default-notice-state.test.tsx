@@ -47,7 +47,7 @@ const noticeSeen = async () =>
 describe('useMemoryDefaultNoticeState', () => {
   beforeAll(setupTestDatabase)
   afterAll(teardownTestDatabase)
-  // Every case starts as an account the version 11 defaults have reached, so Saved memories is on unless it says otherwise.
+  // Every case starts from a reconciled account with no stored `memory_enabled`, which means Saved memories is on.
   beforeEach(async () => {
     await resetTestDatabase()
     await reconcileDefaults(getDb())

@@ -116,7 +116,8 @@ history. The document is intentionally small enough for a person to inspect.
 
 ## Consent and chat access
 
-Saved-memory access requires both `memory_enabled` and an existing, nondeleted chat.
+Saved-memory access requires `memory_enabled` (a missing value means on), a finished first sync when sync is on,
+and an existing, nondeleted chat.
 All chats use the same memory policy regardless of their legacy `isEncrypted` value or selected model.
 The old column remains for sync compatibility, but new chats write zero and no behavior depends on it.
 Model and agent switching, voice, and automation have no chat-level privacy lock. Connection confidentiality,
@@ -139,22 +140,29 @@ Manual compaction uses the synced `selected_model` setting, falling back to the 
 first available model, not the model of any open chat. It has no separate model selector. Every chat shares this one document; the feature
 does not maintain per-chat saved-memory rows.
 
-Memory and session history have independent settings. `memory_enabled` ships `'true'` (settings defaults
-version 11), so reconcile turns Saved memories on for any account with no stored value. A stored value is
-kept, including an explicit `false` from onboarding or Settings. `session_history_enabled` ships `null`, and a
-missing value means off. New-user onboarding explains both and initializes enabled choices unless changed there.
-Installing a new device or seeing an empty local database is not evidence that an existing account is a new user.
+Memory and session history have independent settings. Neither ships a value, so reconcile writes no row for
+them. A missing `memory_enabled` means on (`savedMemoriesDefault` in `src/defaults/settings.ts`, read by the
+notice, the Memory settings page and `canUseSavedMemory`). A value that onboarding or Settings → Memory stored, `true` or `false`, wins. A missing
+`session_history_enabled` means off. New-user onboarding explains both and initializes enabled choices unless
+changed there. Installing a new device or seeing an empty local database is not evidence that an existing account
+is a new user.
 
-A device seeds its own empty database, so a stored `false` reaches it only through sync. With sync off, a new
-device or a new account slot turns Saved memories on even when the user turned it off elsewhere. With sync on, a
-fresh device has it on until its first sync brings the stored value down. One order can lose an explicit `false`:
-a 0.1.177 account that turned Saved memories off with sync off stored it as a new row, and if another device
-seeds `'true'` and uploads it first, the `false` arrives as a create-only write and is dropped (see
-[Create-only writes](./powersync-account-devices.md#create-only-writes-ifabsent)).
+Since no device writes a default row, no seeded `true` can outvote a `false` uploaded by a device that has not
+synced yet. With sync on, `canUseSavedMemory` refuses memory until the device finishes its first sync, like
+analytics (`shouldCapture`): before that, the device may not have received a `false` stored on another device.
+With sync off, a device uses its own value, so a missing value means on. A fresh device runs with sync off between
+sign-in and device approval, so it uses its own value until sync is set up. The device cannot tell that window from
+a choice never to use sync, so gating it would turn memory off for good for people who never use sync. A device
+still on 0.1.177 reads a missing value as off until it updates. A chosen `true` and a missing value stay
+different, so a rollback only has to flip `savedMemoriesDefault`. The onboarding step keeps its own switch
+position, which starts on.
 
 Existing accounts get a one-time notice that Saved memories is now on
-(`src/components/memory-default-notice/`). It shows only when onboarding was already complete when settings loaded,
-`memory_enabled` is on and `memory_default_notice_seen` is unset. A sign-in that marks onboarding complete
+(`src/components/memory-default-notice/`). It is a banner across the top of the content column, like the recovery
+phrase banner, and sits under that banner when both show (`src/layout/top-banner-column.tsx`). Its state lives in a
+provider in the authenticated home shell, so switching between chat and settings does not restart it. It shows only
+when onboarding was already complete when settings loaded, `memory_enabled` is on and `memory_default_notice_seen` is
+unset. A sign-in that marks onboarding complete
 mid-session waits for the next launch, since the device may still be setting up sync. The onboarding memory step and
 the Saved memories switch in Settings → Memory write `memory_default_notice_seen`, so new users, and anyone who
 changes the switch themselves, never see it. A stored `session_history_enabled` hides it too. Nothing seeds that

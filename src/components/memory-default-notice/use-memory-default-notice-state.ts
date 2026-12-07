@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { selectMinimalMode } from '@/api/config-store'
+import { savedMemoriesDefault } from '@/defaults/settings'
 import { useConfigCapability } from '@/hooks/use-config-capability'
 import { usePowerSyncStatus } from '@/hooks/use-powersync-status'
 import { useSettings } from '@/hooks/use-settings'
@@ -24,10 +25,10 @@ export const useMemoryDefaultNoticeState = () => {
   const minimalMode = useConfigCapability(selectMinimalMode)
   const syncEnabled = useLocalSettingsStore((state) => state.syncEnabled)
   const { hasSynced } = usePowerSyncStatus()
-  // The fallbacks are what the hook reads while settings load, so the notice cannot flash before they arrive.
+  // While settings load, `onboardedAtLoad` below stays null, so the notice cannot flash before they arrive.
   const { userHasCompletedOnboarding, memoryEnabled, memoryDefaultNoticeSeen, sessionHistoryEnabled } = useSettings({
     user_has_completed_onboarding: false,
-    memory_enabled: false,
+    memory_enabled: savedMemoriesDefault,
     memory_default_notice_seen: false,
     session_history_enabled: false,
   })
@@ -52,9 +53,10 @@ export const useMemoryDefaultNoticeState = () => {
     !sessionHistoryEnabled.rawSetting?.value &&
     !dismissed
 
+  // Hide only once the flag is stored, so a failed write leaves the notice up instead of losing it silently.
   const markSeen = async () => {
-    setDismissed(true)
     await memoryDefaultNoticeSeen.setValue(true)
+    setDismissed(true)
   }
 
   const openSettings = async () => {

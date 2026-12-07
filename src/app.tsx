@@ -52,7 +52,7 @@ import { getAppVersion, isVersionBelowMinimum } from '@/lib/app-version'
 import { AuthGate } from './components/auth-gate'
 import { OnboardingDialog } from './components/onboarding/onboarding-dialog'
 import { WelcomeDialog } from './components/welcome-dialog'
-import { MemoryDefaultNotice } from './components/memory-default-notice'
+import { MemoryDefaultNoticeProvider } from './components/memory-default-notice'
 import { PendingDeviceModal } from './components/pending-device-modal'
 import { UpdateNotification } from './components/update-notification'
 import { SavedFileNotice } from './components/saved-file-notice'
@@ -212,12 +212,11 @@ const HomeShell = ({ sidebarOpen }: { sidebarOpen: boolean }) => {
     return <Navigate to={deviceReturn} replace />
   }
   return (
-    <>
+    <MemoryDefaultNoticeProvider>
       <Layout initialSidebarOpen={sidebarOpen} />
       <OnboardingDialog />
       <WelcomeDialog />
-      <MemoryDefaultNotice />
-    </>
+    </MemoryDefaultNoticeProvider>
   )
 }
 

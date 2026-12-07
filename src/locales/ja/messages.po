@@ -3513,6 +3513,7 @@ msgstr ""
 
 #: src/components/chat/composer-alert.tsx
 #: src/components/download-app-banner-mobile.tsx
+#: src/components/memory-default-notice/memory-default-notice.tsx
 #: src/components/recovery-continuity/recovery-continuity-banner.tsx
 #: src/components/ui/mobile-blur-backdrop.tsx
 #: src/components/update-notification.tsx
@@ -4385,7 +4386,6 @@ msgstr "こんばんは"
 msgid "Good morning"
 msgstr "おはようございます"
 
-#: src/components/memory-default-notice/memory-default-notice.tsx
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Got it"
 msgstr ""
@@ -5543,6 +5543,10 @@ msgstr ""
 #: src/settings/memory/memory-document-panel.tsx
 #: src/settings/memory/use-memory-settings-state.ts
 msgid "Memory is too long. Shorten it before saving."
+msgstr ""
+
+#: src/components/memory-default-notice/memory-default-notice.tsx
+msgid "Memory notice"
 msgstr ""
 
 #: src/settings/memory-connections/memory-connections.tsx
@@ -7705,7 +7709,7 @@ msgid "Saved memories"
 msgstr ""
 
 #: src/components/memory-default-notice/memory-default-notice.tsx
-msgid "Saved memories is now on"
+msgid "Saved memories is now on."
 msgstr ""
 
 #: admin/screens/identity-providers/sso-settings-section.tsx

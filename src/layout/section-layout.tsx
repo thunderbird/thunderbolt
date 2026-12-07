@@ -4,11 +4,11 @@
 
 import { CreateItemLayout } from '@/components/create-item/create-item-layout'
 import { FloatingHeader } from '@/components/floating-header'
-import { RecoveryContinuityColumn } from '@/components/recovery-continuity'
 import { SidebarInset } from '@/components/ui/sidebar'
 import { PageFallback } from '@/loading'
 import { Suspense, type CSSProperties } from 'react'
 import { Outlet } from 'react-router'
+import { TopBannerColumn } from './top-banner-column'
 
 /** The chrome around the settings and admin pages: floating header, scroll area and page Suspense. */
 export const SectionLayout = () => {
@@ -20,7 +20,7 @@ export const SectionLayout = () => {
   return (
     <>
       <SidebarInset className="h-full overflow-hidden flex flex-col">
-        <RecoveryContinuityColumn>
+        <TopBannerColumn>
           <CreateItemLayout>
             <div
               className="relative flex flex-col h-full"
@@ -39,7 +39,7 @@ export const SectionLayout = () => {
               </div>
             </div>
           </CreateItemLayout>
-        </RecoveryContinuityColumn>
+        </TopBannerColumn>
       </SidebarInset>
     </>
   )

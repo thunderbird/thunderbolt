@@ -3,47 +3,43 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { Trans, useLingui } from '@lingui/react/macro'
-import { Brain } from 'lucide-react'
+import { Brain, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { NotificationCard } from '@/components/ui/notification-card'
+import { TopBanner } from '@/components/ui/top-banner'
 import { useAppName } from '@/lib/branding-selectors'
-import { useMemoryDefaultNoticeState } from './use-memory-default-notice-state'
+import { useMemoryDefaultNotice } from './memory-default-notice-provider'
 
 /** Tells an existing user, once, that Saved memories is now on by default and where to turn it off. */
-export const MemoryDefaultNotice = () => {
+export const MemoryDefaultNotice = ({ stacked }: { stacked?: boolean }) => {
   const { t } = useLingui()
   const appName = useAppName()
-  const { isOpen, dismiss, openSettings } = useMemoryDefaultNoticeState()
-  const message = t`Saved memories is now on`
-  const details = t`${appName} can remember lasting preferences and facts you share. You can turn this off anytime in Settings → Memory.`
+  const { isOpen, dismiss, openSettings } = useMemoryDefaultNotice()
+  if (!isOpen) {
+    return null
+  }
 
   return (
-    <>
-      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-        {isOpen && (
-          <>
-            <p>{message}</p>
-            <p>{details}</p>
-          </>
-        )}
-      </div>
-      <NotificationCard
-        open={isOpen}
-        icon={<Brain className="size-[var(--icon-size-default)] text-primary" />}
-        message={message}
-        details={<p className="mt-1 text-[length:var(--font-size-xs)] text-muted-foreground">{details}</p>}
-        actions={
-          <>
-            <Button size="sm" onClick={openSettings}>
-              <Trans>Memory settings</Trans>
-            </Button>
-            <Button size="sm" variant="ghost" onClick={dismiss}>
-              <Trans>Got it</Trans>
-            </Button>
-          </>
-        }
-        onDismiss={dismiss}
-      />
-    </>
+    <TopBanner
+      label={t`Memory notice`}
+      stacked={stacked}
+      icon={<Brain className="size-[var(--icon-size-default)] text-primary" aria-hidden />}
+      title={<Trans>Saved memories is now on.</Trans>}
+      description={
+        <Trans>
+          {appName} can remember lasting preferences and facts you share. You can turn this off anytime in Settings →
+          Memory.
+        </Trans>
+      }
+      actions={
+        <>
+          <Button variant="outline" size="sm" onClick={() => void openSettings()}>
+            <Trans>Memory settings</Trans>
+          </Button>
+          <Button variant="ghost" size="icon-sm" onClick={() => void dismiss()} aria-label={t`Dismiss`}>
+            <X className="size-[var(--icon-size-sm)]" aria-hidden />
+          </Button>
+        </>
+      }
+    />
   )
 }

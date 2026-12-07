@@ -12,6 +12,7 @@ import { useLingui } from '@lingui/react/macro'
 import { useDatabase } from '@/contexts'
 import { useSettings } from '@/hooks/use-settings'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
+import { savedMemoriesDefault } from '@/defaults/settings'
 import { getAvailableModels, getModel, getModelProfile, updateSettings } from '@/dal'
 import { saveMemoryDocument, MemoryConflictError } from '@/dal/memories'
 import { compactMemories, MemoryCompactionError, type MemoryCompactionFailure } from '@/memory/compact'
@@ -59,7 +60,7 @@ export const useMemorySettingsState = ({ initialEditContent }: { initialEditCont
   const { memoryContent, memoryEnabled, memoryProvider, sessionHistoryEnabled, selectedModel } = useSettings({
     memory_content: '',
     memory_provider: 'builtin',
-    memory_enabled: false,
+    memory_enabled: savedMemoriesDefault,
     session_history_enabled: false,
     selected_model: '',
   })

@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import '@testing-library/jest-dom'
+import { SidebarProvider } from '@/components/ui/sidebar'
 import { getSettings, updateSettings } from '@/dal'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
@@ -13,6 +14,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { MemoryRouter, useLocation } from 'react-router'
 import { MemoryDefaultNotice } from './memory-default-notice'
+import { MemoryDefaultNoticeProvider } from './memory-default-notice-provider'
 
 const Path = () => <span data-testid="path">{useLocation().pathname}</span>
 
@@ -21,8 +23,12 @@ const renderNotice = async () => {
   render(
     <MemoryRouter initialEntries={['/chats/new']}>
       <TestProvider>
-        <MemoryDefaultNotice />
-        <Path />
+        <SidebarProvider>
+          <MemoryDefaultNoticeProvider>
+            <MemoryDefaultNotice />
+            <Path />
+          </MemoryDefaultNoticeProvider>
+        </SidebarProvider>
       </TestProvider>
     </MemoryRouter>,
   )
@@ -30,6 +36,8 @@ const renderNotice = async () => {
     await getClock().runAllAsync()
   })
 }
+
+const banner = () => screen.queryByRole('region', { name: 'Memory notice' })
 
 const noticeSeen = async () =>
   (await getSettings(getDb(), { memory_default_notice_seen: false })).memoryDefaultNoticeSeen
@@ -46,19 +54,19 @@ describe('MemoryDefaultNotice', () => {
 
   it('announces that Saved memories is on and where to turn it off', async () => {
     await renderNotice()
+    expect(banner()).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent(
-      'Saved memories is now on' +
-        'Thunderbolt can remember lasting preferences and facts you share. You can turn this off anytime in Settings → Memory.',
+      'Saved memories is now on. Thunderbolt can remember lasting preferences and facts you share. You can turn this off anytime in Settings → Memory.',
     )
   })
 
-  it.each(['Got it', 'Dismiss notification'])('closes and marks the notice seen from "%s"', async (name) => {
+  it('closes and marks the notice seen from Dismiss', async () => {
     await renderNotice()
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name }))
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
       await getClock().runAllAsync()
     })
-    expect(screen.getByRole('status')).toHaveTextContent('')
+    expect(banner()).toBeNull()
     expect(screen.getByTestId('path')).toHaveTextContent('/chats/new')
     expect(await noticeSeen()).toBe(true)
   })
@@ -70,7 +78,18 @@ describe('MemoryDefaultNotice', () => {
       await getClock().runAllAsync()
     })
     expect(screen.getByTestId('path')).toHaveTextContent('/settings/memory')
-    expect(screen.getByRole('status')).toHaveTextContent('')
+    expect(banner()).toBeNull()
     expect(await noticeSeen()).toBe(true)
+  })
+
+  it('renders nothing outside the provider, as on routes outside the authenticated app', () => {
+    render(
+      <MemoryRouter>
+        <SidebarProvider>
+          <MemoryDefaultNotice />
+        </SidebarProvider>
+      </MemoryRouter>,
+    )
+    expect(banner()).toBeNull()
   })
 })

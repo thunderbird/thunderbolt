@@ -271,7 +271,7 @@ test('built-in preview opens a full memory aside for Markdown, editing, copy, ca
     await expect(descriptionText).toBeVisible()
     expect(await descriptionText.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
   }
-  // Saved memories ships on and Reference earlier chats ships off.
+  // With no stored value, Saved memories reads as on and Reference earlier chats as off.
   await expect(memoryToggle).toBeChecked()
   await expect(historyToggle).not.toBeChecked()
   await memoryToggle.click()

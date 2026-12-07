@@ -60,7 +60,6 @@ import {
   memo,
   useCallback,
   useEffect,
-  useEffectEvent,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -603,8 +602,6 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
     // here); a request from outside the app, like the Android home-screen
     // widget, can arrive with the drawer still open.
     const focusRequested = (location.state as { focusComposer?: boolean } | null)?.focusComposer === true
-    // An effect event, so the drawer's open state changing mid-close doesn't restart the effect.
-    const closeDrawerForFocus = useEffectEvent(() => closeMobileSidebar())
     useEffect(() => {
       if (!focusRequested) {
         return
@@ -612,7 +609,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
       let isCancelled = false
       let frame = 0
       const focusComposer = async () => {
-        await closeDrawerForFocus()
+        await closeMobileSidebar()
         if (isCancelled) {
           return
         }
@@ -636,7 +633,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
         isCancelled = true
         cancelAnimationFrame(frame)
       }
-    }, [focusRequested, navigate, location.pathname, location.search, showAndroidKeyboard])
+    }, [focusRequested, closeMobileSidebar, navigate, location.pathname, location.search, showAndroidKeyboard])
 
     // The enabled skills a `/slug` can resolve to. The overflow estimate below
     // and the send-time resolver in `ai/fetch.ts` resolve tokens through the

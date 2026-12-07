@@ -156,8 +156,14 @@ const SidebarProvider = forwardRef<
       resolvers.forEach((resolve) => resolve())
     }, [])
 
+    // Read through a ref so `closeMobileSidebar` keeps one identity while the drawer
+    // opens and closes: an effect can list it as a dependency without restarting
+    // mid-close, and no caller can hold a copy that still sees the drawer closed.
+    const openMobileRef = useRef(openMobile)
+    openMobileRef.current = openMobile
+
     const closeMobileSidebar = useCallback((): Promise<void> => {
-      if (!isMobile || !openMobile) {
+      if (!isMobile || !openMobileRef.current) {
         return Promise.resolve()
       }
 
@@ -165,7 +171,7 @@ const SidebarProvider = forwardRef<
         mobileCloseResolversRef.current.push(resolve)
         setOpenMobile(false)
       })
-    }, [isMobile, openMobile])
+    }, [isMobile])
 
     // Helper to toggle the sidebar. No-op while the collapse is forced so the
     // keyboard shortcut can't expand a sidebar the window can't fit.

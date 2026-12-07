@@ -121,13 +121,13 @@ export const createPiHarnessRuntime = async (options: PiHarnessRuntimeOptions): 
   const runtimeSubscriptions = new Set<() => void>()
   const compactionListeners = new Set<CompactionStatusListener>()
   // Prompts and manual compactions share one lane: both write the session, and
-  // transitions and disposal wait on whichever is running.
-  let promptActive = false
+  // abort, transitions and disposal wait on whichever is running. A non-null
+  // controller means the lane is taken.
   let operationController: AbortController | null = null
   let transitionActive = false
   let disposed = false
   let disposePromise: Promise<void> | null = null
-  let promptDone: Promise<void> = Promise.resolve()
+  let operationDone: Promise<void> = Promise.resolve()
   let transitionDone: Promise<void> = Promise.resolve()
 
   /** Retire a binding now and retain failed work for the runtime disposal pass. */
@@ -240,24 +240,24 @@ export const createPiHarnessRuntime = async (options: PiHarnessRuntimeOptions): 
     })),
   )
 
-  /** Claim the shared prompt lane for one session-writing operation. */
+  const operationActive = (): boolean => operationController !== null
+
+  /** Claim the shared lane for one session-writing operation. */
   const runExclusive = async <T>(operation: (signal: AbortSignal) => Promise<T>): Promise<T> => {
     if (disposed) throw new Error('Harness runtime is disposed.')
     if (!activeBinding) throw new Error('Harness runtime is deactivated.')
-    if (promptActive) throw new Error('A harness prompt is active.')
+    if (operationActive()) throw new Error('A harness operation is active.')
     if (transitionActive) throw new Error('A harness binding transition is active.')
 
     const completion = Promise.withResolvers<void>()
     const controller = new AbortController()
-    promptActive = true
-    promptDone = completion.promise
+    operationDone = completion.promise
     operationController = controller
 
     try {
       return await operation(controller.signal)
     } finally {
       operationController = null
-      promptActive = false
       completion.resolve()
     }
   }
@@ -279,7 +279,9 @@ export const createPiHarnessRuntime = async (options: PiHarnessRuntimeOptions): 
           onStatus: compactionStatusEmitter('manual'),
         })
       } catch (error) {
-        if (signal.aborted) return null
+        // Only the cancellation itself means the conversation is unchanged; a
+        // failure that raced the abort, such as a partial restore, still surfaces.
+        if (signal.aborted && error === signal.reason) return null
         throw error
       }
     })
@@ -288,6 +290,10 @@ export const createPiHarnessRuntime = async (options: PiHarnessRuntimeOptions): 
     if (disposed) throw new Error('Harness runtime is disposed.')
     operationController?.abort()
     await harness.abort()
+    // A manual compaction runs outside Pi's run, so harness.abort() returns
+    // while it may still be writing the session. Callers such as ACP resume
+    // reopen that history next, so wait for the lane to clear.
+    await operationDone
   }
 
   const currentProviderId = (): string | null => activeBinding?.binding.providerId ?? null
@@ -325,7 +331,7 @@ export const createPiHarnessRuntime = async (options: PiHarnessRuntimeOptions): 
 
   const switchBinding: HarnessRuntime['switchBinding'] = async (binding, transaction, switchOptions) => {
     if (disposed) return rejectOwnedBinding(binding, new Error('Harness runtime is disposed.'))
-    if (promptActive) return rejectOwnedBinding(binding, new Error('A harness prompt is active.'))
+    if (operationActive()) return rejectOwnedBinding(binding, new Error('A harness operation is active.'))
     if (transitionActive) return rejectOwnedBinding(binding, new Error('A harness binding transition is active.'))
     if (!activeBinding) return rejectOwnedBinding(binding, new Error('Harness runtime is deactivated.'))
 
@@ -394,7 +400,7 @@ export const createPiHarnessRuntime = async (options: PiHarnessRuntimeOptions): 
 
   const deactivate: HarnessRuntime['deactivate'] = async (persist, deactivateOptions) => {
     if (disposed) throw new Error('Harness runtime is disposed.')
-    if (promptActive) throw new Error('A harness prompt is active.')
+    if (operationActive()) throw new Error('A harness operation is active.')
     if (transitionActive) throw new Error('A harness binding transition is active.')
     if (!activeBinding) throw new Error('Harness runtime is deactivated.')
 
@@ -441,12 +447,12 @@ export const createPiHarnessRuntime = async (options: PiHarnessRuntimeOptions): 
     disposePromise = (async () => {
       const errors: Error[] = []
 
-      if (promptActive) {
+      if (operationActive()) {
         operationController?.abort()
         await collect(errors, async () => {
           await harness.abort()
         })
-        await promptDone
+        await operationDone
       }
 
       await transitionDone
@@ -480,7 +486,7 @@ export const createPiHarnessRuntime = async (options: PiHarnessRuntimeOptions): 
     current: () => currentReasoningEffort(harness, reasoning.capabilities()),
     set: async (effort: ReasoningEffort): Promise<void> => {
       if (disposed || !activeBinding) throw new Error('Harness runtime is unavailable.')
-      if (promptActive || transitionActive) throw new Error('Wait for the current operation to finish.')
+      if (operationActive() || transitionActive) throw new Error('Wait for the current operation to finish.')
       if (!reasoning.capabilities().efforts.includes(effort)) throw new Error('Unsupported reasoning effort.')
       const finish = beginTransition()
       try {

@@ -58,7 +58,7 @@ import { createHarnessRuntime } from '../agent/harness.ts'
 import type { CommandSyntaxServeConfig, HarnessConfig } from '../agent/types.ts'
 import { isExistingPathInWorkspace } from '../agent/workspace-jail.ts'
 import type { HarnessRuntime, PreparedPiBinding, ProviderRuntime } from '../provider-runtime/types.ts'
-import { parseSlashCommand } from '../provider-runtime/commands.ts'
+import { parseSlashCommand, slashCommands } from '../provider-runtime/commands.ts'
 import { prepareProviderBinding } from '../provider-runtime/provider-stage.ts'
 import { createHarnessToAcpTranslator, toAcpStopReason, toToolKind } from './harness-to-acp.ts'
 import type { SessionStore } from './session-store.ts'
@@ -143,13 +143,9 @@ const permissionOptions: PermissionOption[] = [
  * `/compact` prompt only to agents that list `compact`, and the input hint lets
  * it pass instructions after the command.
  */
-export const serveCommands: AvailableCommand[] = [
-  {
-    name: 'compact',
-    description: 'Summarize earlier conversation to free up context',
-    input: { hint: 'Optional instructions for the summary' },
-  },
-]
+export const serveCommands: AvailableCommand[] = slashCommands.flatMap(({ name, description, serveInputHint }) =>
+  serveInputHint === undefined ? [] : [{ name, description, input: { hint: serveInputHint } }],
+)
 
 /** Flatten an ACP prompt's content blocks into the plain text the harness takes.
  *  Only text blocks are kept — image/audio/resource blocks are not advertised in
@@ -477,9 +473,9 @@ export const createHarnessAgent = (
     }
     const { harness } = requireSession(params.sessionId)
     const text = promptText(params.prompt)
-    const command = parseSlashCommand(text)
-    if (command?.command.mode === 'compact') {
-      const checkpoint = await harness.compact(command.args)
+    const parsed = parseSlashCommand(text)
+    if (parsed?.command.mode === 'compact') {
+      const checkpoint = await harness.compact(parsed.args)
       if (!checkpoint) return { stopReason: 'cancelled' }
       await conn.sessionUpdate({
         sessionId: params.sessionId,

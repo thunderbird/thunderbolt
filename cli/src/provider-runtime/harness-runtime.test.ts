@@ -380,10 +380,10 @@ describe('HarnessRuntime', () => {
     const promptPromise = runtime.prompt('slow')
     let deactivatePersistCalls = 0
 
-    await expect(runtime.prompt('concurrent')).rejects.toThrow('prompt is active')
+    await expect(runtime.prompt('concurrent')).rejects.toThrow('operation is active')
     await expect(
       runtime.switchBinding(candidate.binding, persistenceTransaction([]), { forceReplace: false }),
-    ).rejects.toThrow('prompt is active')
+    ).rejects.toThrow('operation is active')
     await expect(
       runtime.deactivate(
         async () => {
@@ -391,7 +391,7 @@ describe('HarnessRuntime', () => {
         },
         { onPersistFailure: 'restore-binding' },
       ),
-    ).rejects.toThrow('prompt is active')
+    ).rejects.toThrow('operation is active')
 
     expect(candidate.counts.dispose).toBe(1)
     expect(deactivatePersistCalls).toBe(0)
@@ -792,6 +792,62 @@ describe('HarnessRuntime compaction', () => {
     expect((await runtime.prompt('next task')).stopReason).toBe('stop')
   })
 
+  test('abort waits for a /compact that is already writing the session before it returns', async () => {
+    const active = createTestBinding('write', 'model', { responses: conversation('done') })
+    const session = await new InMemorySessionRepo().create({})
+    const runtime = await createRuntime(active.binding, session)
+    await runtime.prompt('first task')
+    await runtime.prompt('second task')
+    const writeStarted = Promise.withResolvers<void>()
+    const releaseWrite = Promise.withResolvers<void>()
+    const appendCompaction = session.appendCompaction.bind(session)
+    session.appendCompaction = async (...args) => {
+      writeStarted.resolve()
+      await releaseWrite.promise
+      return appendCompaction(...args)
+    }
+
+    const compaction = runtime.compact()
+    await writeStarted.promise
+    let abortReturned = false
+    const aborting = (async () => {
+      await runtime.abort()
+      abortReturned = true
+    })()
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(abortReturned).toBe(false)
+
+    releaseWrite.resolve()
+    await aborting
+    // The write finished before abort returned, so a caller reopening the
+    // history (ACP resume) sees the whole compaction, not part of it.
+    expect((await session.getBranch()).some((entry) => entry.type === 'compaction')).toBe(true)
+    await compaction
+  })
+
+  test('a failure that races the abort of a /compact is reported, not treated as a cancel', async () => {
+    const active = createTestBinding('race', 'model', { responses: conversation('done') })
+    const session = await new InMemorySessionRepo().create({})
+    const runtime = await createRuntime(active.binding, session)
+    await runtime.prompt('first task')
+    await runtime.prompt('second task')
+    const writeStarted = Promise.withResolvers<void>()
+    const releaseWrite = Promise.withResolvers<void>()
+    session.appendCompaction = async () => {
+      writeStarted.resolve()
+      await releaseWrite.promise
+      throw new Error('disk full')
+    }
+
+    const compaction = runtime.compact()
+    await writeStarted.promise
+    const aborting = runtime.abort()
+    releaseWrite.resolve()
+
+    await expect(compaction).rejects.toThrow('disk full')
+    await aborting
+  })
+
   test('abort during an automatic compaction stops the turn as aborted', async () => {
     const summaryStarted = Promise.withResolvers<void>()
     const replies: FauxResponseStep[] = Array.from({ length: 6 }, () => (context: Context, options) => {
@@ -828,7 +884,7 @@ describe('HarnessRuntime compaction', () => {
     const runtime = await createRuntime(active.binding)
 
     const turn = runtime.prompt('long task')
-    await expect(runtime.compact()).rejects.toThrow('A harness prompt is active.')
+    await expect(runtime.compact()).rejects.toThrow('A harness operation is active.')
     release.resolve()
     await turn
   })

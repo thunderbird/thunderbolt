@@ -9,6 +9,8 @@ type RoutedSlashCommand = {
   readonly description: string
   readonly mode: ProviderManagerMode | 'permissions' | 'compact'
   readonly argumentHint?: string
+  /** Set on the commands `acp serve` advertises: the hint the client shows for their input. */
+  readonly serveInputHint?: string
 }
 
 /** Reserved commands shared by routing and interactive autocomplete. */
@@ -23,6 +25,7 @@ export const slashCommands = [
     description: 'Summarize earlier conversation to free up context',
     mode: 'compact',
     argumentHint: '[instructions]',
+    serveInputHint: 'Optional instructions for the summary',
   },
 ] satisfies RoutedSlashCommand[]
 

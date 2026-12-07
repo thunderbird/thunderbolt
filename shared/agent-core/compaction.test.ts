@@ -215,6 +215,38 @@ describe('Pi context compaction', () => {
     expect(f.requests).toHaveLength(0)
   })
 
+  it('reports no status when there is nothing to summarize', async () => {
+    const f = await fixture()
+    await f.harness.appendMessage({ role: 'user', content: 'Repeat this exactly: 12345', timestamp: 1 })
+    const { messages } = await f.session.buildContext()
+    const status: CompactionStatus[] = []
+    const onStatus = (value: CompactionStatus) => status.push(value)
+    await expect(f.compaction.prepareRequest(messages, { overheadTokens: 10_000, onStatus })).rejects.toThrow()
+    const empty = await fixture()
+    await expect(empty.compaction.compact({ onStatus })).rejects.toThrow('Nothing to compact')
+    expect(status).toEqual([])
+  })
+
+  it('passes the new checkpoint with the compacted status', async () => {
+    const f = await fixture()
+    await f.seed(8_100)
+    const reported: [CompactionStatus, CompactionCheckpoint | undefined][] = []
+    const checkpoint = await f.compaction.compact({ onStatus: (status, value) => reported.push([status, value]) })
+    expect(reported).toEqual([
+      ['compacting', undefined],
+      ['compacted', checkpoint],
+    ])
+  })
+
+  it('estimates context tokens, adding overhead only until the provider reports usage', async () => {
+    const f = await fixture()
+    await f.harness.appendMessage({ role: 'user', content: 'Hello there', timestamp: 1 })
+    const withoutUsage = await f.compaction.contextTokens(500)
+    expect(withoutUsage).toBe((await f.compaction.contextTokens(0)) + 500)
+    await f.seed(7_900)
+    expect(await f.compaction.contextTokens(500)).toBe(await f.compaction.contextTokens(0))
+  })
+
   it('restores a durable checkpoint and includes its retained context in another compaction', async () => {
     const f = await fixture()
     await f.seed(8_100)

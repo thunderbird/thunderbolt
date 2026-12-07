@@ -188,8 +188,13 @@ messages queued while it runs are sent once it ends. The plain REPL has no Esc
 handling: Ctrl+C cancels the compaction but also ends the session.
 
 `acp serve` advertises the same `compact` command to its client and compacts
-automatically too, so long sessions from the Thunderbolt app keep working. The
-implementation is shared with the app (`shared/agent-core/compaction.ts`).
+automatically too, so long sessions from the Thunderbolt app keep working. A
+client that advertises `clientCapabilities.session.compaction` gets a
+`compaction_update` when a compaction starts and again when it completes, is
+cancelled or fails, with the summary on completion; other clients get the
+`/compact` result as message text. Every client gets a `usage_update` with the
+estimated context size after each turn and each compaction. The implementation
+is shared with the app (`shared/agent-core/compaction.ts`).
 
 ### Tools
 

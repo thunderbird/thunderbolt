@@ -11,11 +11,21 @@ import {
 import { toError } from '@earendil-works/pi-agent-core'
 import type { AgentHarness } from '@earendil-works/pi-agent-core'
 import { isDeepStrictEqual } from 'node:util'
-import type { CompactionStatus, HarnessCompaction } from '../../../shared/agent-core/compaction.ts'
+import type {
+  CompactionCheckpoint,
+  CompactionStatus,
+  HarnessCompaction,
+} from '../../../shared/agent-core/compaction.ts'
 import { clampThinkingLevel } from '@earendil-works/pi-ai'
 import type { MutableModels } from '@earendil-works/pi-ai'
 import { cleanupFailure, collect, withCleanupErrors } from '../agent/cleanup-errors.ts'
-import type { CompactionStatusListener, CompactionTrigger, HarnessRuntime, PreparedPiBinding } from './types.ts'
+import type {
+  CompactionEvent,
+  CompactionStatusListener,
+  CompactionTrigger,
+  HarnessRuntime,
+  PreparedPiBinding,
+} from './types.ts'
 
 type BindingCleanupState = {
   readonly binding: PreparedPiBinding
@@ -105,6 +115,17 @@ const ensureSupportedReasoningEffort = async (
     const effort = efforts.includes('medium') ? 'medium' : (efforts.find((level) => level !== 'none') ?? efforts[0]!)
     await harness.setThinkingLevel(effort === 'none' ? 'off' : effort)
   }
+}
+
+/** Name how a shared compaction status ended: `idle` after `compacting` is a cancellation or a failure. */
+const toCompactionEvent = (
+  status: CompactionStatus,
+  checkpoint: CompactionCheckpoint | undefined,
+  aborted: boolean,
+): CompactionEvent => {
+  if (status === 'compacting') return { status }
+  if (checkpoint) return { status: 'compacted', checkpoint }
+  return { status: aborted ? 'cancelled' : 'failed' }
 }
 
 /**
@@ -213,8 +234,9 @@ export const createPiHarnessRuntime = async (options: PiHarnessRuntimeOptions): 
 
   const compactionStatusEmitter =
     (trigger: CompactionTrigger) =>
-    (status: CompactionStatus): void => {
-      for (const listener of compactionListeners) listener(status, trigger)
+    (status: CompactionStatus, checkpoint?: CompactionCheckpoint): void => {
+      const event = toCompactionEvent(status, checkpoint, operationController?.signal.aborted ?? false)
+      for (const listener of compactionListeners) listener(event, trigger)
     }
 
   const onCompactionStatus: HarnessRuntime['onCompactionStatus'] = (listener) => {
@@ -283,6 +305,11 @@ export const createPiHarnessRuntime = async (options: PiHarnessRuntimeOptions): 
         throw error
       }
     })
+
+  const contextUsage: HarnessRuntime['contextUsage'] = async () => ({
+    used: await options.compaction.contextTokens(options.overheadTokens),
+    size: harness.getModel().contextWindow,
+  })
 
   const abort: HarnessRuntime['abort'] = async () => {
     if (disposed) throw new Error('Harness runtime is disposed.')
@@ -498,6 +525,7 @@ export const createPiHarnessRuntime = async (options: PiHarnessRuntimeOptions): 
     prompt,
     compact,
     onCompactionStatus,
+    contextUsage,
     abort,
     currentProviderId,
     switchBinding,

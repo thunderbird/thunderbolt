@@ -708,7 +708,7 @@ describe('HarnessRuntime compaction', () => {
 
   const statusLog = (runtime: HarnessRuntime): string[] => {
     const statuses: string[] = []
-    runtime.onCompactionStatus((status, trigger) => statuses.push(`${trigger}:${status}`))
+    runtime.onCompactionStatus((event, trigger) => statuses.push(`${trigger}:${event.status}`))
     return statuses
   }
 
@@ -787,7 +787,7 @@ describe('HarnessRuntime compaction', () => {
     await runtime.abort()
 
     expect(await compaction).toBeNull()
-    expect(statuses).toEqual(['manual:compacting', 'manual:idle'])
+    expect(statuses).toEqual(['manual:compacting', 'manual:cancelled'])
     expect(await session.getBranch()).toEqual(before)
     expect((await runtime.prompt('next task')).stopReason).toBe('stop')
   })
@@ -812,7 +812,7 @@ describe('HarnessRuntime compaction', () => {
     await runtime.abort()
 
     expect((await turn).stopReason).toBe('aborted')
-    expect(statuses).toEqual(['automatic:compacting', 'automatic:idle'])
+    expect(statuses).toEqual(['automatic:compacting', 'automatic:cancelled'])
   })
 
   test('/compact shares the prompt lane, so it cannot run during a turn', async () => {
@@ -838,5 +838,33 @@ describe('HarnessRuntime compaction', () => {
     const runtime = await createRuntime(active.binding)
 
     await expect(runtime.compact()).rejects.toThrow('Nothing to compact')
+  })
+
+  test('a summary request that fails reports a failed compaction', async () => {
+    const active = createTestBinding('fail', 'model', {
+      responses: [
+        fauxAssistantMessage('done'),
+        fauxAssistantMessage('', { stopReason: 'error', errorMessage: 'provider down' }),
+      ],
+    })
+    const runtime = await createRuntime(active.binding)
+    const statuses = statusLog(runtime)
+    await runtime.prompt('first task')
+
+    await expect(runtime.compact()).rejects.toThrow()
+    expect(statuses).toEqual(['manual:compacting', 'manual:failed'])
+  })
+
+  test('context usage reports the estimated next request against the model window', async () => {
+    const active = createTestBinding('usage', 'model', { contextWindow: 8_000 })
+    const runtime = await createRuntime(active.binding)
+
+    const empty = await runtime.contextUsage()
+    await runtime.prompt('first task')
+    const after = await runtime.contextUsage()
+
+    expect(empty.size).toBe(8_000)
+    expect(after.used).toBeGreaterThan(0)
+    expect(after.size).toBe(8_000)
   })
 })

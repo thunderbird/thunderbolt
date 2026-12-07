@@ -60,7 +60,12 @@ import { isExistingPathInWorkspace } from '../agent/workspace-jail.ts'
 import type { HarnessRuntime, PreparedPiBinding, ProviderRuntime } from '../provider-runtime/types.ts'
 import { parseSlashCommand } from '../provider-runtime/commands.ts'
 import { prepareProviderBinding } from '../provider-runtime/provider-stage.ts'
-import { createHarnessToAcpTranslator, toAcpStopReason, toToolKind } from './harness-to-acp.ts'
+import {
+  createCompactionToAcpTranslator,
+  createHarnessToAcpTranslator,
+  toAcpStopReason,
+  toToolKind,
+} from './harness-to-acp.ts'
 import type { SessionStore } from './session-store.ts'
 
 /**
@@ -69,7 +74,15 @@ import type { SessionStore } from './session-store.ts'
  */
 export type ServeHarness = Pick<
   HarnessRuntime,
-  'subscribe' | 'registerToolCallGate' | 'prompt' | 'compact' | 'abort' | 'dispose' | 'reasoning'
+  | 'subscribe'
+  | 'registerToolCallGate'
+  | 'prompt'
+  | 'compact'
+  | 'onCompactionStatus'
+  | 'contextUsage'
+  | 'abort'
+  | 'dispose'
+  | 'reasoning'
 >
 
 /** Builds a {@link ServeHarness} for one disk-backed Pi session. */
@@ -289,7 +302,16 @@ export const createHarnessAgent = (
     }
   }
 
-  const initialize = async (_params: InitializeRequest): Promise<InitializeResponse> => ({
+  // ACP lets an agent send `compaction_update` only to a client that advertised it.
+  let clientShowsCompaction = false
+
+  /** Report how full the session's context is, so the client's meter tracks each turn and compaction. */
+  const sendUsage = async (sessionId: SessionId, harness: ServeHarness): Promise<void> => {
+    const usage = await harness.contextUsage()
+    await conn.sessionUpdate({ sessionId, update: { sessionUpdate: 'usage_update', ...usage } })
+  }
+
+  const initializeResponse: InitializeResponse = {
     // We implement exactly one protocol version, so we always answer with it —
     // the only version we could honestly negotiate. A client that can't speak it
     // disconnects (per ACP initialization).
@@ -304,7 +326,12 @@ export const createHarnessAgent = (
       _meta: skillsCapabilityMeta,
     },
     authMethods: [],
-  })
+  }
+
+  const initialize = async (params: InitializeRequest): Promise<InitializeResponse> => {
+    clientShowsCompaction = Boolean(params.clientCapabilities?.session?.compaction)
+    return initializeResponse
+  }
 
   /** Per-session harness config rooted at server-owned launch directory. */
   const harnessConfigFor = (workspaceRoot: string, skills: readonly SkillDefinition[]): HarnessConfig => ({
@@ -344,9 +371,22 @@ export const createHarnessAgent = (
       // real signal that ends the run.
       void conn.sessionUpdate({ sessionId, update }).catch(() => {})
     })
+    const compactionTranslator = createCompactionToAcpTranslator((update) => {
+      void conn.sessionUpdate({ sessionId, update }).catch(() => {})
+    })
     const candidate: Session = { harness, unsubscribe: () => {} }
     try {
-      candidate.unsubscribe = harness.subscribe((event) => translator.handle(event))
+      const unsubscribes = [
+        harness.subscribe((event) => translator.handle(event)),
+        harness.onCompactionStatus((event) => {
+          if (clientShowsCompaction) compactionTranslator.handle(event)
+          // Same teardown race as the translator above: a closed stream is not an error.
+          if (event.status === 'compacted') void sendUsage(sessionId, harness).catch(() => {})
+        }),
+      ]
+      candidate.unsubscribe = () => {
+        for (const unsubscribe of unsubscribes) unsubscribe()
+      }
       attachAcpPermissionGate(harness, conn, sessionId, config.yolo, workspaceRoot)
     } catch (error) {
       return rejectWiring(candidate, toError(error))
@@ -481,6 +521,8 @@ export const createHarnessAgent = (
     if (command?.command.mode === 'compact') {
       const checkpoint = await harness.compact(command.args)
       if (!checkpoint) return { stopReason: 'cancelled' }
+      // A client that shows compaction already has the summary from its compaction_update.
+      if (clientShowsCompaction) return { stopReason: 'end_turn' }
       await conn.sessionUpdate({
         sessionId: params.sessionId,
         update: {
@@ -491,6 +533,7 @@ export const createHarnessAgent = (
       return { stopReason: 'end_turn' }
     }
     const result = await harness.prompt(text)
+    await sendUsage(params.sessionId, harness)
     // A failed turn resolves (it doesn't throw) with `stopReason: 'error'`, which
     // has no ACP equivalent — surface it loudly as a JSON-RPC error instead.
     if (result.stopReason === 'error') throw new Error(result.errorMessage ?? 'the model request failed')

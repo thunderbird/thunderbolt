@@ -264,12 +264,12 @@ export const attachRenderer = (
   }
 
   runtime.onCompactionStatus((compaction, trigger) => {
-    if (compaction === 'compacting') {
+    if (compaction.status === 'compacting') {
       showStatus(compactingStatusText)
       return
     }
     clearStatus()
-    if (compaction === 'compacted' && trigger === 'automatic') streams.stdout.write(`\n${automaticCompactionNotice}\n`)
+    if (compaction.status === 'compacted' && trigger === 'automatic') streams.stdout.write(`\n${automaticCompactionNotice}\n`)
   })
 
   runtime.subscribe((event) => {

@@ -216,14 +216,14 @@ export const subscribeTuiRenderer = (
   }
 
   const unsubscribeCompaction = harness.onCompactionStatus((compaction, trigger) => {
-    if (compaction === 'compacting') {
+    if (compaction.status === 'compacting') {
       showStatus('compacting')
       return
     }
     // An automatic compaction runs inside a turn, which carries on afterwards.
     if (turnActive) showStatus('working')
     else clearStatus()
-    if (compaction === 'compacted' && trigger === 'automatic') {
+    if (compaction.status === 'compacted' && trigger === 'automatic') {
       scrollback.addChild(new Text(`\n${automaticCompactionNotice}`))
       tui.requestRender()
     }

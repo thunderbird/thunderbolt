@@ -9,7 +9,7 @@ import { describe, expect, spyOn, test } from 'bun:test'
 import type { HarnessRuntime, ProviderRuntime, ProviderSnapshot, ProviderStatus } from '../provider-runtime/types.ts'
 import { compactionCancelledText, compactionResultText } from '../agent/compaction-text.ts'
 import { compactingStatusText, workingStatusText } from './render.ts'
-import { assistantMessage, assistantUpdate, MemoryTerminal, rendererEvents } from './test-fixtures.ts'
+import { assistantMessage, assistantUpdate, compactionEvents, MemoryTerminal, rendererEvents } from './test-fixtures.ts'
 import { Footer, formatTuiInputEcho, runTuiRepl, subscribeTuiRenderer } from './tui.ts'
 
 test('sanitizes terminal control sequences in the displayed prompt echo', () => {
@@ -68,6 +68,7 @@ const tuiHarness = (overrides: Partial<HarnessRuntime> = {}) => {
     prompt: async () => assistantMessage(),
     compact: async () => null,
     onCompactionStatus: () => () => {},
+    contextUsage: async () => ({ used: 0, size: 128_000 }),
     abort: async () => {},
     currentProviderId: () => 'thunderbolt',
     switchBinding: async () => {},
@@ -192,10 +193,10 @@ describe('TUI renderer status', () => {
     const cleanup = subscribeTuiRenderer(events.runtime, signedIn, tui, scrollback, status)
 
     events.emit({ type: 'agent_start' })
-    events.emitCompaction('compacting', 'automatic')
+    events.emitCompaction(compactionEvents.compacting, 'automatic')
     expect(status.render(120).join('\n')).toContain(compactingStatusText)
 
-    events.emitCompaction('compacted', 'automatic')
+    events.emitCompaction(compactionEvents.compacted, 'automatic')
     expect(status.render(120).join('\n')).toContain(workingStatusText)
     expect(scrollback.render(120).join('\n')).toContain('earlier conversation was summarized')
     cleanup()
@@ -209,9 +210,9 @@ describe('TUI renderer status', () => {
     spyOn(tui, 'requestRender').mockImplementation(() => {})
     const cleanup = subscribeTuiRenderer(events.runtime, signedIn, tui, scrollback, status)
 
-    events.emitCompaction('compacting', 'manual')
+    events.emitCompaction(compactionEvents.compacting, 'manual')
     expect(status.render(120).join('\n')).toContain(compactingStatusText)
-    events.emitCompaction('compacted', 'manual')
+    events.emitCompaction(compactionEvents.compacted, 'manual')
 
     expect(status.children).toEqual([])
     expect(scrollback.children).toEqual([])

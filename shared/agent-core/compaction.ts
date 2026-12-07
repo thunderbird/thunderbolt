@@ -33,7 +33,8 @@ export type CompactionRequest = {
   signal?: AbortSignal
   instructions?: string
   overheadTokens?: number
-  onStatus?: (status: CompactionStatus) => void
+  /** Reported once a summary is requested; `compacted` carries the new checkpoint. */
+  onStatus?: (status: CompactionStatus, checkpoint?: CompactionCheckpoint) => void
   /** Apply the caller's context policy before any history enters a durable summary. */
   transformMessage?: (message: AgentMessage) => AgentMessage
 }
@@ -43,6 +44,8 @@ export type HarnessCompaction = {
   compact: (request?: CompactionRequest) => Promise<CompactionCheckpoint>
   prepareRequest: (messages: AgentMessage[], request: CompactionRequest) => Promise<AgentMessage[]>
   checkpoint: () => Promise<CompactionCheckpoint | undefined>
+  /** Estimated tokens the next request sends, adding `overheadTokens` until the provider reports usage. */
+  contextTokens: (overheadTokens: number) => Promise<number>
   abort: () => void
 }
 
@@ -188,19 +191,23 @@ export const createHarnessCompaction = (
     revision: 0,
   }
 
+  const estimateContext = (messages: AgentMessage[], overheadTokens: number): number => {
+    const estimate = estimateContextTokens(messages)
+    return estimate.tokens + (estimate.lastUsageIndex === null ? overheadTokens : 0)
+  }
+
   const checkpoint = async (): Promise<CompactionCheckpoint | undefined> => {
     if (state.summary === undefined) {
       return undefined
     }
     const { messages } = await session.buildContext()
     const retainedTail = messages.filter((message) => message.role !== 'compactionSummary').map(toSavedContextMessage)
-    const estimate = estimateContextTokens(messages)
     return {
       version: 1,
       summary: state.summary,
       files: state.files,
       tokensBefore: state.tokensBefore,
-      contextTokens: estimate.tokens + (estimate.lastUsageIndex === null ? state.overheadTokens : 0),
+      contextTokens: estimateContext(messages, state.overheadTokens),
       retainedTail,
     }
   }
@@ -214,9 +221,11 @@ export const createHarnessCompaction = (
     state.controller = controller
     state.overheadTokens = request.overheadTokens ?? state.overheadTokens
     const signal = request.signal ? AbortSignal.any([controller.signal, request.signal]) : controller.signal
-    let status: CompactionStatus = 'idle'
+    // Status is reported only once a summary is requested, so `idle` after
+    // `compacting` always means it was cancelled or failed, never "nothing to do".
+    let started = false
+    let completed: CompactionCheckpoint | undefined
     try {
-      request.onStatus?.('compacting')
       const model = harness.getModel()
       const settings = {
         ...DEFAULT_COMPACTION_SETTINGS,
@@ -266,6 +275,8 @@ export const createHarnessCompaction = (
         ? [...selected.messagesToSummarize, ...selected.turnPrefixMessages]
         : activeMessages
       const tail = hasSummaryInput ? selected.retainedTail : []
+      started = true
+      request.onStatus?.('compacting')
       const result = await generateSummary(
         request.transformMessage ? summaryMessages.map(request.transformMessage) : summaryMessages,
         harness.models,
@@ -301,12 +312,13 @@ export const createHarnessCompaction = (
       state.files = files
       state.tokensBefore = selected.tokensBefore
       state.revision++
-      const nextCheckpoint = (await checkpoint())!
-      status = 'compacted'
-      return nextCheckpoint
+      completed = (await checkpoint())!
+      return completed
     } finally {
       state.controller = null
-      request.onStatus?.(status)
+      if (started) {
+        request.onStatus?.(completed ? 'compacted' : 'idle', completed)
+      }
     }
   }
 
@@ -316,13 +328,13 @@ export const createHarnessCompaction = (
     },
     compact: async (request) => (await run(request))!,
     checkpoint,
+    contextTokens: async (overheadTokens) => estimateContext((await session.buildContext()).messages, overheadTokens),
     abort: () => state.controller?.abort(),
     prepareRequest: async (messages, request) => {
       request.signal?.throwIfAborted()
       const window = harness.getModel().contextWindow
-      const estimate = estimateContextTokens(messages)
       // Provider usage already includes the system prompt and tool schemas.
-      const tokens = estimate.tokens + (estimate.lastUsageIndex === null ? (request.overheadTokens ?? 0) : 0)
+      const tokens = estimateContext(messages, request.overheadTokens ?? 0)
       if (!(window > 0) || tokens < window * 0.8) {
         return messages
       }

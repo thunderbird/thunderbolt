@@ -190,8 +190,10 @@ that fails or completes silently is never automatically retried. Agents without 
 notifications can still describe the result through ordinary messages.
 
 The frontend pins ACP SDK **1.9.0**, which provides native compaction validation while retaining
-the existing `ClientSideConnection` API. SDK 2.x changes that API and needs a separate migration;
-the CLI and backend keep their independent dependencies.
+the existing `ClientSideConnection` API. SDK 2.x changes that API and needs a separate migration.
+The CLI pins its own copy at the same version, because older SDKs strip `clientCapabilities.session`
+during validation, and `acp serve` could not see that the app displays compaction. The backend keeps
+its independent dependency.
 
 ## Transport routing
 

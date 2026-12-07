@@ -23,6 +23,7 @@ import type {
   ToolCallEvent,
   ToolCallResult,
 } from '@earendil-works/pi-agent-core'
+import type { CompactionCheckpoint } from '../../../shared/agent-core/compaction.ts'
 import { buildWireSkillsMeta, skillsCapabilityMeta, type SkillDefinition } from '../../../shared/agent-core/skills.ts'
 import { createHarnessAgent, resolveTrustedWorkspace, serveCommands } from './harness-agent.ts'
 import type { BuildServeHarness } from './harness-agent.ts'
@@ -30,7 +31,12 @@ import { createSessionStore } from './session-store.ts'
 import type { SessionStore } from './session-store.ts'
 import type { ReasoningEffort } from '../../../shared/reasoning-effort.ts'
 import type { CommandSyntaxServeConfig } from '../agent/types.ts'
-import type { PreparedPiBinding, ProviderRuntime } from '../provider-runtime/types.ts'
+import type {
+  CompactionEvent,
+  CompactionStatusListener,
+  PreparedPiBinding,
+  ProviderRuntime,
+} from '../provider-runtime/types.ts'
 import {
   assistantMessage,
   controlledAgent,
@@ -40,7 +46,7 @@ import {
   providerRuntime,
 } from './test-fixtures.ts'
 
-const captureRejection = async (operation: Promise<unknown>): Promise<unknown> => {
+const captureRejection = async (operation: unknown): Promise<unknown> => {
   try {
     await operation
   } catch (error) {
@@ -918,6 +924,105 @@ describe('createHarnessAgent (ACP server)', () => {
     })
     const next = await client.prompt({ sessionId, prompt: [{ type: 'text', text: 'carry on' }] })
     expect(next.stopReason).toBe('end_turn')
+  })
+})
+
+describe('ACP compaction and context usage', () => {
+  const checkpoint: CompactionCheckpoint = {
+    version: 1,
+    summary: 'summary',
+    tokensBefore: 120_000,
+    contextTokens: 9_000,
+    retainedTail: [],
+  }
+
+  /** A harness whose `/compact` reports each step it is given, then resolves the way the last step ended. */
+  const compactingBuilder =
+    (steps: CompactionEvent[]): BuildServeHarness =>
+    async () => {
+      let listener: CompactionStatusListener = () => {}
+      return fakeHarness({
+        onCompactionStatus: (next) => {
+          listener = next
+          return () => {
+            listener = () => {}
+          }
+        },
+        compact: async () => {
+          for (const step of steps) listener(step, 'manual')
+          const last = steps.at(-1)
+          if (last?.status === 'failed') throw new Error('provider down')
+          return last?.status === 'compacted' ? last.checkpoint : null
+        },
+        contextUsage: async () => ({ used: 9_000, size: 128_000 }),
+      })
+    }
+
+  const compactionCapable = { session: { compaction: {} } }
+
+  /** Run `/compact` and return every update the client received, once the trailing usage report lands. */
+  const runCompact = async (steps: CompactionEvent[], clientCapabilities: object) => {
+    const { client, updates } = connectPair(compactingBuilder(steps))
+    await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities })
+    const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
+    const response = await client.prompt({ sessionId, prompt: [{ type: 'text', text: '/compact' }] }).catch(
+      (error: unknown) => error,
+    )
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    return { response, updates: updates.map(({ update }) => update) }
+  }
+
+  const compactionUpdates = (updates: SessionNotification['update'][]) =>
+    updates.filter((update) => update.sessionUpdate === 'compaction_update')
+
+  test('a client that shows compaction gets one entry that starts and completes with the summary', async () => {
+    const { response, updates } = await runCompact(
+      [{ status: 'compacting' }, { status: 'compacted', checkpoint }],
+      compactionCapable,
+    )
+
+    const [started, completed] = compactionUpdates(updates)
+    expect(response).toEqual({ stopReason: 'end_turn' })
+    expect(started).toEqual({ sessionUpdate: 'compaction_update', compactionId: expect.any(String), status: 'in_progress' })
+    expect(completed).toEqual({
+      sessionUpdate: 'compaction_update',
+      compactionId: (started as { compactionId: string }).compactionId,
+      status: 'completed',
+      summary: [{ type: 'text', text: 'summary' }],
+    })
+    expect(updates.filter((update) => update.sessionUpdate === 'agent_message_chunk')).toEqual([])
+    expect(updates).toContainEqual({ sessionUpdate: 'usage_update', used: 9_000, size: 128_000 })
+  })
+
+  test.each([
+    ['cancelled', { stopReason: 'cancelled' }],
+    ['failed', expect.objectContaining({ data: { details: 'provider down' } })],
+  ] as const)('a %s compaction closes its entry with that status', async (status, expected) => {
+    const { response, updates } = await runCompact([{ status: 'compacting' }, { status }], compactionCapable)
+
+    expect(response).toEqual(expected)
+    expect(compactionUpdates(updates).map((update) => update.status)).toEqual(['in_progress', status])
+  })
+
+  test('a client that does not show compaction gets no compaction updates, only the result text', async () => {
+    const { updates } = await runCompact([{ status: 'compacting' }, { status: 'compacted', checkpoint }], {})
+
+    expect(compactionUpdates(updates)).toEqual([])
+    expect(updates).toContainEqual({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: 'Compacted conversation: ~120K → ~9K tokens' },
+    })
+    expect(updates).toContainEqual({ sessionUpdate: 'usage_update', used: 9_000, size: 128_000 })
+  })
+
+  test('each prompt turn ends with a context usage report', async () => {
+    const { client, updates } = connectPair(async () => fakeHarness())
+    await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+    const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
+
+    await client.prompt({ sessionId, prompt: [{ type: 'text', text: 'hello' }] })
+
+    expect(updates.at(-1)?.update).toEqual({ sessionUpdate: 'usage_update', used: 1_000, size: 128_000 })
   })
 })
 

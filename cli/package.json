@@ -21,7 +21,7 @@
     "build:all": "bun run build:darwin-arm64 && bun run build:linux-x64 && bun run build:linux-arm64"
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "0.22.1",
+    "@agentclientprotocol/sdk": "1.9.0",
     "@earendil-works/pi-agent-core": "0.82.1",
     "@earendil-works/pi-ai": "0.82.1",
     "@earendil-works/pi-coding-agent": "0.82.1",

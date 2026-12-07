@@ -24,8 +24,9 @@
 
 import type { StopReason as PiStopReason } from '@earendil-works/pi-ai'
 import type { AgentHarnessEvent } from '@earendil-works/pi-agent-core'
-import type { SessionUpdate, StopReason, ToolCallContent } from '@agentclientprotocol/sdk'
+import type { CompactionUpdate, SessionUpdate, StopReason, ToolCallContent } from '@agentclientprotocol/sdk'
 import { toAcpToolKind } from '../../../shared/agent-tool-permissions.ts'
+import type { CompactionEvent } from '../provider-runtime/types.ts'
 
 /** Map a built-in tool name to its ACP {@link ToolKind}. */
 export const toToolKind = (toolName: string) => (toolName === 'webfetch' ? 'fetch' : toAcpToolKind(toolName))
@@ -123,4 +124,38 @@ export const createHarnessToAcpTranslator = (emit: AcpUpdateSink): { handle: (ev
   }
 
   return { handle }
+}
+
+/** The ACP status, and on completion the summary, for one compaction step. */
+const toCompactionPatch = (event: CompactionEvent): Omit<CompactionUpdate, 'compactionId'> => {
+  switch (event.status) {
+    case 'compacting':
+      return { status: 'in_progress' }
+    case 'compacted':
+      return { status: 'completed', summary: [{ type: 'text', text: event.checkpoint.summary }] }
+    case 'cancelled':
+    case 'failed':
+      return { status: event.status }
+  }
+}
+
+/**
+ * Builds a translator from harness compaction events to ACP `compaction_update`s.
+ * Each compaction that starts gets a fresh `compactionId`, and the step that ends
+ * it patches the same entry, so the client shows one row per compaction.
+ *
+ * @param emit - sink invoked once per compaction step
+ * @param mintId - id source; injected by tests, defaults to `crypto.randomUUID`
+ */
+export const createCompactionToAcpTranslator = (
+  emit: AcpUpdateSink,
+  mintId: () => string = () => crypto.randomUUID(),
+): { handle: (event: CompactionEvent) => void } => {
+  let compactionId = ''
+  return {
+    handle: (event) => {
+      if (event.status === 'compacting') compactionId = mintId()
+      emit({ sessionUpdate: 'compaction_update', compactionId, ...toCompactionPatch(event) })
+    },
+  }
 }

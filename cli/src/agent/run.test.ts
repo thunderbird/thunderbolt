@@ -79,6 +79,7 @@ const harnessRuntime = (overrides: Partial<HarnessRuntime> = {}): HarnessRuntime
   prompt: async () => successMessage,
   compact: async () => null,
   onCompactionStatus: () => () => {},
+  contextUsage: async () => ({ used: 0, size: 128_000 }),
   steer: async () => {},
   abort: async () => {},
   currentProviderId: () => activeProviderId,

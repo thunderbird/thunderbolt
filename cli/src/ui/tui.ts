@@ -718,6 +718,12 @@ export const runTuiRepl = async (
       getMode: () => permissionMode,
       ask: buildTuiPermissionPrompt(tui, scrollback, editor, () => activeController?.signal),
     })
+    const renderError = (error: Error): void => {
+      const detail = sanitizeTerminalText(error.message)
+      scrollback.addChild(new Text(`\n${red(`${symbols.fail} ${detail}`)}`))
+      tui.requestRender()
+    }
+
     const router = createCommandRouter(
       (mode) => runProviderManager(managerIO, runtime, mode, activeController?.signal, connected.harness.currentProviderId),
       {
@@ -728,10 +734,17 @@ export const runTuiRepl = async (
           return { kind: 'handled' }
         },
         compact: async (instructions) => {
-          const checkpoint = await connected.harness.compact(instructions)
-          const line = checkpoint ? formatCompactionResult(checkpoint) : formatCompactionCancelled()
-          scrollback.addChild(new Text(`\n${line}`))
-          tui.requestRender()
+          // A clean cancel resolves null, so a rejection is a real failure even
+          // when it raced Esc. Render it here: the input's catch drops errors
+          // once Esc has cancelled the input.
+          try {
+            const checkpoint = await connected.harness.compact(instructions)
+            const line = checkpoint ? formatCompactionResult(checkpoint) : formatCompactionCancelled()
+            scrollback.addChild(new Text(`\n${line}`))
+            tui.requestRender()
+          } catch (error) {
+            renderError(toError(error))
+          }
           return { kind: 'handled' }
         },
       },
@@ -749,12 +762,6 @@ export const runTuiRepl = async (
     // Only a model turn can be steered. Local commands such as /compact keep
     // the editor free too, but anything queued under them waits for them to end.
     let turnRunning = false
-
-    const renderError = (error: Error): void => {
-      const detail = sanitizeTerminalText(error.message)
-      scrollback.addChild(new Text(`\n${red(`${symbols.fail} ${detail}`)}`))
-      tui.requestRender()
-    }
 
     const runInput = async (text: string, signal: AbortSignal): Promise<void> => {
       scrollback.addChild(new Text(`\n${formatTuiInputEcho(text)}`))

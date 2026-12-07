@@ -189,6 +189,14 @@ progress and leaves the conversation unchanged; messages queued while it runs
 are sent once it ends. The plain REPL has no Esc handling: Ctrl+C cancels the
 compaction but also ends the session.
 
+Managed and built-in BYOK models come with a known window. An `openai-compat`
+endpoint reports none, so the CLI assumes 128K tokens unless you say otherwise.
+Setting up or repairing an OpenAI-compatible profile asks for the window of its
+model and saves it with the profile in `config.json`. `--context-window <tokens>`
+overrides it for one process; pass it with `--model` too, since a different model
+falls back to 128K. Set it for small local models: with a 32K model left at 128K,
+the conversation overflows before compaction starts.
+
 `acp serve` advertises the same `compact` command to its client and compacts
 automatically too, so long sessions from the Thunderbolt app keep working. A
 client that advertises `clientCapabilities.session.compaction` gets a
@@ -306,18 +314,19 @@ The startup banner reports which mode is live:
 
 ### Agent and `acp serve` flags
 
-| Flag                 | Description                                                                |
-| -------------------- | -------------------------------------------------------------------------- |
-| `-m`, `--model <id>` | Provider model id (provider-specific default).                             |
-| `--provider <id>`    | Profile ID or unique provider/label shorthand for this process.            |
-| `--base-url <url>`   | Custom endpoint URL (required for `openai-compat`).                        |
-| `--api-key <key>`    | Compatibility-only provider key override; may leak via shell history.      |
-| `--thinking <level>` | `off`, `minimal`, `low`, `medium`, `high`, or `xhigh` (default: `medium`). |
-| `-y`, `--yolo`       | Start in yolo permission mode (alias: `--dangerously-skip-permissions`).   |
-| `--no-tui`           | Force plain readline REPL (`agent` only).                                  |
-| `--fullscreen`       | Use the alternate screen; native scrollback is unavailable (`agent` only). |
-| `-h`, `--help`       | Show help and exit.                                                        |
-| `-v`, `--version`    | Print version and exit.                                                    |
+| Flag                        | Description                                                                  |
+| --------------------------- | ---------------------------------------------------------------------------- |
+| `-m`, `--model <id>`        | Provider model id (provider-specific default).                               |
+| `--provider <id>`           | Profile ID or unique provider/label shorthand for this process.              |
+| `--base-url <url>`          | Custom endpoint URL (required for `openai-compat`).                          |
+| `--context-window <tokens>` | `openai-compat` context window for this process (default: saved, else 128K). |
+| `--api-key <key>`           | Compatibility-only provider key override; may leak via shell history.        |
+| `--thinking <level>`        | `off`, `minimal`, `low`, `medium`, `high`, or `xhigh` (default: `medium`).   |
+| `-y`, `--yolo`              | Start in yolo permission mode (alias: `--dangerously-skip-permissions`).     |
+| `--no-tui`                  | Force plain readline REPL (`agent` only).                                    |
+| `--fullscreen`              | Use the alternate screen; native scrollback is unavailable (`agent` only).   |
+| `-h`, `--help`              | Show help and exit.                                                          |
+| `-v`, `--version`           | Print version and exit.                                                      |
 
 ACP/MCP bridge commands accept `--transport wss|iroh` (default `wss`) and
 `--port <0-65535>` for WSS (defaults: ACP `8839`, MCP `8840`). Arguments after

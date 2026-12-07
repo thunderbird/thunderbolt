@@ -19,6 +19,7 @@ import type {
   ThinkingLevel,
 } from './agent/types.ts'
 import { defaultCloudUrl } from './auth/config.ts'
+import { parseContextWindow } from './provider-runtime/context-window.ts'
 import { cliVersion } from './version.ts'
 
 export { cliVersion }
@@ -71,6 +72,9 @@ OPTIONS
   -m, --model <id>      per-process model override
       --provider <id>   per-process profile ID or unique provider/label shorthand
       --base-url <url>  per-process OpenAI-compatible base URL override
+      --context-window <tokens>
+                        per-process OpenAI-compatible context window (default: the
+                        profile's saved size, else 128K); sizes automatic compaction
       --api-key <key>   compatibility-only per-process provider key override;
                         command-line keys may appear in shell history or process listings
       --thinking <lvl>  reasoning depth: ${thinkingLevels.join(' | ')} (default: medium)
@@ -148,6 +152,7 @@ type Flags = {
   readonly thinking: ThinkingLevel
   readonly provider?: string
   readonly baseUrl?: string
+  readonly contextWindow?: number
   readonly apiKey?: string
   readonly positionals: readonly string[]
 }
@@ -186,6 +191,14 @@ const scanTokens = (tokens: readonly string[], index: number, flags: Flags): Sca
   if (token === '--base-url') {
     if (next === undefined) return { ok: false, message: 'thunderbolt: --base-url requires a value' }
     return scanTokens(tokens, index + 2, { ...flags, baseUrl: next })
+  }
+
+  if (token === '--context-window') {
+    const contextWindow = next === undefined ? null : parseContextWindow(next)
+    if (contextWindow === null) {
+      return { ok: false, message: 'thunderbolt: --context-window requires a positive number of tokens' }
+    }
+    return scanTokens(tokens, index + 2, { ...flags, contextWindow })
   }
 
   if (token === '--api-key') {
@@ -333,6 +346,7 @@ const buildCommandExecutionConfig = (flags: Flags, cwd: string): CommandSyntaxSe
     model: flags.model,
     apiKey: flags.apiKey,
     baseUrl: flags.baseUrl,
+    contextWindow: flags.contextWindow,
   },
 })
 

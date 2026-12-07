@@ -7,6 +7,7 @@ import type { AssistantMessageEvent } from '@earendil-works/pi-ai'
 import { Container, TUI, visibleWidth } from '@earendil-works/pi-tui'
 import { describe, expect, spyOn, test } from 'bun:test'
 import type { HarnessRuntime, ProviderRuntime, ProviderSnapshot, ProviderStatus } from '../provider-runtime/types.ts'
+import type { CompactionCheckpoint } from '../../../shared/agent-core/compaction.ts'
 import { compactionCancelledText, compactionResultText } from '../agent/compaction-text.ts'
 import { compactingStatusText, workingStatusText } from './render.ts'
 import { assistantMessage, assistantUpdate, compactionEvents, MemoryTerminal, rendererEvents } from './test-fixtures.ts'
@@ -614,6 +615,68 @@ describe('runTuiRepl', () => {
     terminal.send('\r')
     await terminal.waitForOutput(compactionCancelledText)
 
+    terminal.send('\x04')
+    await running
+  })
+
+  /** A harness whose `/compact` settles only when Esc aborts it, the way the real runtime does. */
+  const abortableCompactHarness = (onAbort: () => Promise<CompactionCheckpoint | null>) => {
+    const compactStarted = Promise.withResolvers<void>()
+    const aborted = Promise.withResolvers<void>()
+    const prompts: string[] = []
+    const events = tuiHarness({
+      compact: async () => {
+        compactStarted.resolve()
+        await aborted.promise
+        return onAbort()
+      },
+      abort: async () => {
+        aborted.resolve()
+      },
+      prompt: async (text) => {
+        prompts.push(text)
+        return assistantMessage()
+      },
+    })
+    return { events, compactStarted, prompts }
+  }
+
+  test('Esc cancels a running /compact and keeps the queued text', async () => {
+    const terminal = new MemoryTerminal()
+    const { events, compactStarted, prompts } = abortableCompactHarness(async () => null)
+    const running = runHarnessTui(terminal, events.harness)
+    await settleTuiSetup()
+
+    terminal.send('/compact')
+    terminal.send('\r')
+    await compactStarted.promise
+    terminal.send('kept prompt')
+    terminal.send('\r')
+    await terminal.waitForOutput('Queued (1)')
+    terminal.send('\x1b')
+    await terminal.waitForOutput(compactionCancelledText)
+
+    expect(prompts).toEqual([])
+    expect(terminal.writes.join('')).toContain('1. kept prompt')
+    terminal.send('\x04')
+    await running
+  })
+
+  test('a /compact failure that races Esc is shown rather than dropped', async () => {
+    const terminal = new MemoryTerminal()
+    const { events, compactStarted } = abortableCompactHarness(async () => {
+      throw new Error('Could not restore the compacted session')
+    })
+    const running = runHarnessTui(terminal, events.harness)
+    await settleTuiSetup()
+
+    terminal.send('/compact')
+    terminal.send('\r')
+    await compactStarted.promise
+    terminal.send('\x1b')
+    await terminal.waitForOutput('Could not restore the compacted session')
+
+    expect(terminal.writes.join('')).not.toContain(compactionCancelledText)
     terminal.send('\x04')
     await running
   })

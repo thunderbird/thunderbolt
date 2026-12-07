@@ -644,6 +644,25 @@ describe('runAgent orchestration', () => {
     expect(output).toContain(compactionCancelledText)
   })
 
+  test('plain REPL shows a /compact failure that races Ctrl+C rather than dropping it', async () => {
+    const terminal = terminalIO(['/compact', 'exit'])
+    const state = runtime({ initial: snapshot('thunderbolt') })
+    const runner = makeRunner({
+      createTerminalIO: () => terminal.terminal,
+      createHarnessRuntime: async () =>
+        harnessRuntime({
+          compact: async () => {
+            terminal.abort()
+            throw new Error('Could not restore the compacted session')
+          },
+        }),
+    })
+
+    await runner(repl({ selection: { providerId: activeProviderId } }), state.runtime)
+
+    expect(terminal.writes.join('')).toContain('Error: Could not restore the compacted session')
+  })
+
   test('keeps an initial BYOK override live for /models without replacing the saved Thunderbolt default', async () => {
     const terminal = terminalIO(['/models', '1', 'exit'])
     const state = runtime({ initial: snapshot('thunderbolt') })
@@ -874,7 +893,7 @@ describe('runAgent orchestration', () => {
       }
       const baseUrl = 'https://models.example.test/v1'
       const customProviderChoice = String(builtinProviders.length + 3)
-      const terminal = terminalIO(['2', customProviderChoice, 'Task profile', baseUrl, 'private-key', '2'])
+      const terminal = terminalIO(['2', customProviderChoice, 'Task profile', baseUrl, 'private-key', '2', ''])
       const prompts: string[] = []
       let constructions = 0
       const runner = makeRunner({

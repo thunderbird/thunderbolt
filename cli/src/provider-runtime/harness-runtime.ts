@@ -15,6 +15,7 @@ import type { HarnessCompaction } from '../../../shared/agent-core/compaction.ts
 import { clampThinkingLevel } from '@earendil-works/pi-ai'
 import type { MutableModels } from '@earendil-works/pi-ai'
 import { cleanupFailure, collect, withCleanupErrors } from '../agent/cleanup-errors.ts'
+import { settleBestEffort } from '../lib/abort.ts'
 import type {
   CompactionEvent,
   CompactionStatusListener,
@@ -237,13 +238,20 @@ export const createPiHarnessRuntime = async (options: PiHarnessRuntimeOptions): 
   // Runs before every model request, including each tool step of a long turn,
   // so the context is compacted before it can overflow the model's window.
   runtimeSubscriptions.add(
-    harness.on('context', async ({ messages }) => ({
-      messages: await options.compaction.prepareRequest(messages, {
-        signal: operationController?.signal,
-        overheadTokens: options.overheadTokens,
-        onStatus: compactionStatusEmitter('automatic'),
-      }),
-    })),
+    harness.on('context', async ({ messages }) => {
+      const signal = operationController?.signal
+      // An abort that lands before Pi creates its run controller is a no-op in
+      // Pi, so the run would record this hook's cancellation as an error. Abort
+      // the run now that it exists; awaiting would wait for this very run.
+      if (signal?.aborted) void settleBestEffort(harness.abort())
+      return {
+        messages: await options.compaction.prepareRequest(messages, {
+          signal,
+          overheadTokens: options.overheadTokens,
+          onStatus: compactionStatusEmitter('automatic'),
+        }),
+      }
+    }),
   )
 
   const operationActive = (): boolean => operationController !== null

@@ -873,6 +873,18 @@ describe('HarnessRuntime compaction', () => {
     expect(statuses).toEqual(['automatic:compacting', 'automatic:cancelled'])
   })
 
+  test('abort before Pi starts its run still stops the turn as aborted', async () => {
+    const active = createTestBinding('early-cancel', 'model', { responses: conversation('done') })
+    const runtime = await createRuntime(active.binding)
+
+    // Pi creates its run controller only after building the turn, so this
+    // abort lands while harness.abort() alone would be a no-op.
+    const turn = runtime.prompt('one')
+    await runtime.abort()
+
+    expect((await turn).stopReason).toBe('aborted')
+  })
+
   test('/compact shares the prompt lane, so it cannot run during a turn', async () => {
     const release = Promise.withResolvers<void>()
     const active = createTestBinding('busy', 'model', {

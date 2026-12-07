@@ -71,7 +71,7 @@ describe('provider-manager BYOK prompts', () => {
   test('keeps a new compatible key scoped to the exact entered endpoint', async () => {
     const { io } = managerIO({
       choices: ['compat:custom', 'custom-model'],
-      texts: ['Custom', 'https://models.example/v1'],
+      texts: ['Custom', 'https://models.example/v1', ''],
       secrets: ['compat-secret'],
     })
 
@@ -91,6 +91,68 @@ describe('provider-manager BYOK prompts', () => {
       baseUrl: 'https://models.example/v1',
       apiKey: 'compat-secret',
     })
+    expect(result?.profile).not.toHaveProperty('contextWindow')
+  })
+
+  test('saves the context window entered for a compatible model, re-asking after invalid input', async () => {
+    const { io, output } = managerIO({
+      choices: ['compat:custom', 'llama3.3'],
+      texts: ['Local', 'http://localhost:11434/v1', '32k', '32,768'],
+      secrets: ['local'],
+    })
+
+    const result = await collectByokProfile(io, {
+      list: async () => ({ source: 'live', ids: ['llama3.3'], authenticated: true }),
+    })
+
+    expect(result?.profile).toMatchObject({ provider: 'openai-compat', contextWindow: 32_768 })
+    expect(output.join('')).toContain('Enter a positive number of tokens')
+  })
+
+  test('cancelling the context-window prompt cancels the new profile', async () => {
+    const { io } = managerIO({
+      choices: ['compat:custom', 'llama3.3'],
+      texts: ['Local', 'http://localhost:11434/v1', null],
+      secrets: ['local'],
+    })
+
+    const result = await collectByokProfile(io, {
+      list: async () => ({ source: 'live', ids: ['llama3.3'], authenticated: true }),
+    })
+
+    expect(result).toBeNull()
+  })
+
+  test('repairing a compatible profile keeps its saved window unless a new one is entered', async () => {
+    const selected = {
+      id: 'byok-local',
+      label: 'Local',
+      provider: 'openai-compat',
+      status: 'authentication required',
+      defaultModel: 'llama3.3',
+      contextWindow: 32_768,
+    } as const
+    const listing = { list: async () => ({ source: 'live' as const, ids: ['llama3.3'], authenticated: true }) }
+    const prompts: string[] = []
+    const kept = managerIO({ texts: ['http://localhost:11434/v1', ''], secrets: ['new-key'] })
+    const readText = kept.io.readText
+    const keptResult = await collectByokRepair(
+      {
+        ...kept.io,
+        readText: async (prompt) => {
+          prompts.push(prompt)
+          return readText(prompt)
+        },
+      },
+      selected,
+      listing,
+    )
+    const changed = managerIO({ texts: ['http://localhost:11434/v1', '16384'], secrets: ['new-key'] })
+    const changedResult = await collectByokRepair(changed.io, selected, listing)
+
+    expect(prompts).toContain('Context window in tokens [32768]: ')
+    expect(keptResult?.profile).toMatchObject({ contextWindow: 32_768 })
+    expect(changedResult?.profile).toMatchObject({ contextWindow: 16_384 })
   })
 
   test('collects an authentication-required profile after a second explicit key rejection', async () => {

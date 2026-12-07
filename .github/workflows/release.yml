@@ -81,11 +81,13 @@ jobs:
 
   # The website's download button reads the latest release when the site builds, and Render
   # rebuilds it only for changes under web/, so ask Render to rebuild it once the desktop job has
-  # published the release. Single-platform runs publish nothing the website shows.
+  # published the release. Single-platform runs publish nothing the website shows. The desktop
+  # workflow publishes the release even when one of its builds fails, so this runs whatever the
+  # desktop result; a rebuild when nothing was published is harmless.
   website:
     name: Rebuild the website
     needs: desktop
-    if: inputs.platform == 'all'
+    if: ${{ !cancelled() && inputs.platform == 'all' }}
     runs-on: ubuntu-24.04
     permissions: {}
     steps:

@@ -65,7 +65,7 @@ A rollback from the dashboard turns auto-deploy off for that service, so merges 
 
 **A release with a migration.** Code rolls back; the schema stays. Migrations are forward-only and run at startup, so the older code runs against the newer schema. That's safe only because every migration expands before it contracts (see [the migration rule](release-owner.md#migration-rule-expand-then-contract)). Never hand-edit the schema to undo a migration. If a migration damaged data, restore the database (below).
 
-**The database.** Use **Recovery → Restore database** and pick a time before the problem. Render restores into a new database rather than overwriting the current one, so point `DATABASE_URL` (in the `Production` environment group) and the `powersync` service's `PS_PG_URI` at the restored database and redeploy both services. Anything written after the restore point is lost.
+**The database.** Use **Recovery → Restore database** and pick a time before the problem. Render restores into a new database rather than overwriting the current one, so point `DATABASE_URL` (in the `Production` environment group) and the `powersync` service's `PS_PG_URI` at the restored database and redeploy both services. Anything written after the restore point is lost. **If a migration caused the damage, roll the API back to a version without it first** (or merge a fix that changes it): the restored database no longer records that migration as applied, so the same code would run it again at startup.
 
 **PowerSync.** Set the image tag back to the previous version and deploy.
 
@@ -95,7 +95,7 @@ The fast path, per surface:
 - **API and web app:** merge the fix to `main` and check production after it deploys (see [Hotfixes](#hotfixes)).
 - **Desktop and CLI:** run a release with the fix. Check only that the previous version updates to it.
 - **Mobile:** submit a store build with expedited review, if the issue affects the mobile apps.
-- **Self-hosted images:** tag the release so the images and Helm chart follow, and publish a GitHub security advisory.
+- **Self-hosted images:** run a release. Its version bump on `main` makes `images-publish.yml` publish the images and the Helm chart at the new version; check they appear in the GitHub Container Registry, then publish a GitHub security advisory.
 
 Where the code comes from decides how a fix reaches production:
 

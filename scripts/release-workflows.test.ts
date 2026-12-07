@@ -87,7 +87,7 @@ it('the nightly pipeline runs E2E without releasing', () => {
 it('a full release rebuilds the website after the desktop release is published', () => {
   const { jobs } = loadWorkflow('release.yml')
   expect(jobs.website.needs).toBe('desktop')
-  expect(jobs.website.if).toBe("inputs.platform == 'all'")
+  expect(jobs.website.if).toBe("${{ !cancelled() && inputs.platform == 'all' }}")
   expect(jobs.website.steps?.[0].env?.DEPLOY_HOOK).toBe('${{ secrets.RENDER_MARKETING_DEPLOY_HOOK }}')
   expect([jobs.notify.needs].flat()).toContain('website')
 })

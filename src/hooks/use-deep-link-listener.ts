@@ -131,17 +131,36 @@ const newChatWidgetUrl = 'thunderbolt://widget/new-chat'
 export const isNewChatWidgetLink = (urlString: string): boolean => urlString === newChatWidgetUrl
 
 /**
- * Set once this WebView session has acted on a deep link. The deep-link
- * plugin's `getCurrent()` keeps returning the most recent link and never
- * clears it, and that link was already handled, at startup or through
- * `onOpenUrl`, so a page reload must skip it. sessionStorage survives a
- * reload but not a new app process, which is when `getCurrent()` carries a
- * genuinely new link. Only the flag is stored, never the URLs: they can carry
- * OAuth codes, OTPs and email addresses.
+ * A deep link reduced to what can be kept without exposing credentials: its
+ * scheme, host and path plus the OAuth `state`, which `oauth-state.ts` already
+ * keeps in localStorage. Codes, OTPs, email addresses and tokens are dropped.
  */
-const deepLinksHandledKey = 'thunderbolt.deep-link.handled'
+const deepLinkFingerprint = (urlString: string): string => {
+  try {
+    const url = new URL(urlString)
+    const state = url.searchParams.get('state')
+    return `${url.protocol}//${url.host}${url.pathname}${state ? `?state=${state}` : ''}`
+  } catch {
+    // Never fall back to the raw string, which could hold a credential.
+    return 'unparseable'
+  }
+}
 
-const hasHandledDeepLinks = () => sessionStorage.getItem(deepLinksHandledKey) !== null
+/**
+ * Holds the fingerprints of the last batch of deep links this WebView acted
+ * on. The deep-link plugin's `getCurrent()` keeps returning the most recent
+ * link and never clears it, so a page reload would otherwise replay it, while
+ * a different link that arrived during the reload must still be handled.
+ * sessionStorage survives a reload but not a new app process, which is when
+ * `getCurrent()` carries a genuinely new link. A repeat of an identical link
+ * (a second widget tap) during a reload cannot be told apart and is skipped.
+ */
+const lastHandledDeepLinksKey = 'thunderbolt.deep-link.last-handled'
+
+const batchFingerprint = (urls: string[]) => JSON.stringify(urls.map(deepLinkFingerprint))
+
+const isLastHandledBatch = (urls: string[]) =>
+  sessionStorage.getItem(lastHandledDeepLinksKey) === batchFingerprint(urls)
 
 type DeepLinkDependencies = {
   isTauri?: typeof isTauri
@@ -187,7 +206,7 @@ export const useDeepLinkListener = (handler?: DeepLinkHandler, dependencies?: De
       unlisten = removeListener
       // Check if app was started via deep link
       const startUrls = await getCurrentUrls()
-      if (!disposed && startUrls && startUrls.length > 0 && !hasHandledDeepLinks()) {
+      if (!disposed && startUrls && startUrls.length > 0 && !isLastHandledBatch(startUrls)) {
         await handleDeepLinks(startUrls)
       }
     }
@@ -196,7 +215,7 @@ export const useDeepLinkListener = (handler?: DeepLinkHandler, dependencies?: De
       if (disposed) {
         return
       }
-      sessionStorage.setItem(deepLinksHandledKey, 'true')
+      sessionStorage.setItem(lastHandledDeepLinksKey, batchFingerprint(urls))
       const unhandledUrls: string[] = []
 
       for (const urlString of urls) {

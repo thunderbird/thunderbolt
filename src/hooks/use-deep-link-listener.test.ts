@@ -44,7 +44,7 @@ afterEach(() => {
   cancelTinfoilMobileConnection()
   localStorage.removeItem('thunderbolt.otari.authorization')
   clearOtariBrowserReturn('o'.repeat(43))
-  sessionStorage.removeItem('thunderbolt.deep-link.handled')
+  sessionStorage.removeItem('thunderbolt.deep-link.last-handled')
 })
 
 const wrapper = ({ children }: { children: ReactNode }) => {
@@ -660,8 +660,25 @@ describe('useDeepLinkListener hook', () => {
       })
       await act(async () => getClock().runAllAsync())
       const stored = Object.keys(sessionStorage).map((key) => `${key}=${sessionStorage.getItem(key)}`)
-      expect(stored.join('\n')).not.toMatch(/example|123456|tok|widget/)
+      expect(stored.join('\n')).not.toMatch(/example|123456|tok/)
       unmount()
+    })
+
+    it('handles a different link that arrived during a page reload', async () => {
+      const oauthReturn = (state: string) => `https://app.thunderbolt.io/oauth/callback?code=secret-code&state=${state}`
+      const first = renderListener({ onOpenUrl: async () => () => {}, getCurrent: async () => [oauthReturn('first')] })
+      await act(async () => getClock().runAllAsync())
+      first.unmount()
+
+      // A second OAuth flow returned while the page was reloading.
+      const reloaded = renderListener({
+        onOpenUrl: async () => () => {},
+        getCurrent: async () => [oauthReturn('second')],
+      })
+      await act(async () => getClock().runAllAsync())
+      expect(reloaded.result.current.location.state).toMatchObject({ oauth: { state: 'second' } })
+      expect(sessionStorage.getItem('thunderbolt.deep-link.last-handled')).not.toContain('secret-code')
+      reloaded.unmount()
     })
 
     it('passes an unknown widget action to the custom handler instead of navigating', async () => {

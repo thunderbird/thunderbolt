@@ -31,6 +31,7 @@ extern "C" {
     fn gv_set_frame(session: *mut c_void, x: f64, y: f64, width: f64, height: f64);
     fn gv_load(session: *mut c_void, url: *const c_char);
     fn gv_replay_did_finish_launching();
+    fn gv_request_quit();
 }
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -102,15 +103,25 @@ extern "C" fn on_gecko_event(_session: *mut c_void, kind: *const c_char, value: 
 /// Runs in place of Gecko's `[NSApp run]` (see `GeckoViewMacMain`).
 extern "C" fn run_tauri(_context: *mut c_void) {
     unsafe { gv_replay_did_finish_launching() };
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(Browser::default())
         .invoke_handler(tauri::generate_handler![open_browser, set_browser_frame, load_url])
         .setup(|app| {
             APP.set(app.handle().clone()).ok();
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+    // `run` would `process::exit` when its loop ends, skipping Gecko's
+    // shutdown. `run_return` returns into nsAppShell::Run instead, and Gecko
+    // decides when the loop ends: an exit Tauri wants becomes a Gecko quit,
+    // which stops NSApp once Gecko has closed down.
+    app.run_return(|_, event| {
+        if let tauri::RunEvent::ExitRequested { api, .. } = event {
+            api.prevent_exit();
+            unsafe { gv_request_quit() };
+        }
+    });
 }
 
 fn main() {
@@ -126,5 +137,6 @@ fn main() {
             on_gecko_event,
         )
     };
+    eprintln!("[host] Gecko shut down cleanly; exit code {code}");
     std::process::exit(code);
 }

@@ -21,8 +21,13 @@ int gv_main(int argc, char** argv, gv_run_loop_fn run_loop, void* context,
 
 // Call from run_loop before starting tao: Gecko already finished launching
 // NSApp, so re-send applicationDidFinishLaunching: to the delegate tao
-// installs, which is what starts Tauri.
+// installs, which is what starts Tauri. Also routes Cmd-Q (terminate:) to
+// Gecko's quit.
 void gv_replay_did_finish_launching(void);
+
+// Start Gecko's quit. Gecko stops NSApp when done, so run_loop returns and
+// gv_main finishes Gecko's shutdown; never exit the process directly.
+void gv_request_quit(void);
 
 // Open a session and put its view into the content view of ns_window (an
 // NSWindow*), above the existing subviews (the Tauri webview). Returns an

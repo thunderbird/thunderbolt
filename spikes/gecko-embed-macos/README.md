@@ -105,8 +105,8 @@ frontend or are keyed on "is a mobile build" rather than in Gecko core:
 | `widget/cocoa/moz.build`, `components.conf` | Compile iOS's `EventDispatcher.mm` / `IOSBridge.mm` unchanged; register `Services.geckoviewBridge`; let GeckoView own the file and colour pickers |
 | `widget/cocoa/GeckoViewMac.mm`, `GeckoViewMacBootstrap.h` | `GeckoViewMacMain` entry point and AppKit `GeckoViewOpenWindow` returning the session's `ChildView` |
 | `widget/uikit/GeckoViewSwiftSupport.h` | `GeckoViewNativeView` = `NSView` on macOS, `UIView` on iOS |
-| `widget/cocoa/nsAppShell.mm` | Run the embedder's loop in place of `[NSApp run]`; keep Gecko alive with no windows (`InitGeckoViewEmbedder`) |
-| `toolkit/library/libxul.symbols` | Export `GeckoViewMacMain` and `GeckoViewOpenWindow` |
+| `widget/cocoa/nsAppShell.mm` | Run the embedder's loop in place of `[NSApp run]`; keep Gecko alive with no windows (`InitGeckoViewEmbedder`); leave `terminate:` unswizzled so the host's delegate decides |
+| `toolkit/library/libxul.symbols` | Export `GeckoViewMacMain`, `GeckoViewMacRequestQuit` and `GeckoViewOpenWindow` |
 | `widget/cocoa/nsMenuBarX.mm` | Guard an unconditional include of `browser/`'s `nsIShellService.h` |
 | `dom/push`, `toolkit/components/{passwordmgr,prompts}` `components.conf` | "Is GeckoView" was spelled `toolkit in (android, uikit)`; also exclude `MOZ_GECKOVIEW_MACOS` |
 | `services/settings/dumps/gen_last_modified.py` | Know where `mobile/macos` keeps its dumps |
@@ -200,9 +200,133 @@ How the two event loops share the process:
   spins. A production embedding would want a hook in tao, or tao told it is starting
   mid-life.
 
-Not checked yet: keyboard focus moving between the WKWebView and Gecko, Gecko's main menu vs
-Tauri's, quitting through Tauri (Cmd-Q) running Gecko's shutdown, and the gap under the panel
-(the same sizing hack as stage 2).
+#### Focus, menus, quitting and layout
+
+Driven through the running app (Argent's macOS tools), with window-only captures to check pixels:
+
+| Check | Result |
+|---|---|
+| Panel fills its DOM slot | Yes, measured to the pixel with a page bordered in red |
+| Type in the WKWebView's URL field, Enter navigates Gecko | Yes |
+| Click into a page `<input>`, type | Yes; focus ring and caret in Gecko, the URL field loses focus |
+| Click back to the URL field | Yes; Gecko's input loses focus and keys go to WKWebView only |
+| Panel keeps painting across focus changes | Yes |
+| Cmd-Q and the app menu's Quit | Gecko quits, shuts down, every child exits, exit code 0 |
+| Cmd-A / C / X / V inside Gecko | **No**: Tauri's Edit menu items are disabled while Gecko has focus, and the shortcuts don't reach content |
+| Menu bar | Tauri's. Gecko's `res/MainMenu` nib adds a stray second "Quit" |
+
+What made the first five work, all in `host-tauri/glue/geckoview_glue.m` unless noted:
+
+- **Gecko's own window must never be key.** The session's off-screen `ToolbarWindow` had made
+  itself key, so every keystroke went to an invisible window and typing in Tauri did nothing. The
+  glue swaps it to a subclass that refuses key and main status.
+- **Report the host window's focus to Gecko.** Gecko activates a ChildView (focus, caret, key
+  events into content) when the view's window becomes key with the view as first responder, but it
+  only watches its own windows. `GVFocusTracker` watches the Tauri window's key state and
+  first responder (KVO) and calls the ChildView's `viewsWindowDidBecomeKey` /
+  `viewsWindowDidResignKey`, the path Gecko keeps for Camino-style embedders.
+- **Occlusion.** macOS reports the ordered-out window as occluded and Gecko pauses its compositor,
+  so the panel went blank after the first interaction. The spike sets `MOZ_WINDOW_OCCLUSION=0`.
+- **Geometry.** The DOM rect is in the WKWebView's coordinates, and Tauri's WKWebView runs under
+  the title bar with the page inset by `safeAreaInsets.top` (32pt). Gecko's own window is also
+  full-size-content, and Gecko leaves its title bar out of the page area, so the glue sizes that
+  window by its `contentLayoutRect`. Getting either wrong left a 32pt band.
+- **Quitting** (Gecko changes). Gecko swizzles `-[NSApplication terminate:]` to a no-op and relies on
+  `MacApplicationDelegate.applicationShouldTerminate:` to start its quit, but tao has replaced that
+  delegate, so Quit did nothing. Now:
+  - With `MOZ_GECKOVIEW_MACOS`, Gecko leaves `terminate:` alone, as it already does for Cocoa
+    embedders.
+  - A new export, `GeckoViewMacRequestQuit`, does what Firefox's delegate does. The glue puts it in
+    tao's delegate as `applicationShouldTerminate:`, and Tauri's `ExitRequested` maps to it too.
+  - Tauri runs with `run_return`, not `run`. `run` calls `process::exit` when its loop ends, which
+    would skip Gecko's XPCOM shutdown. With `run_return`, Gecko's quit stops `NSApp`, Tauri returns
+    into `nsAppShell::Run`, and Gecko shuts down normally.
+
+The edit commands are the clear remaining gap. Gecko's `ChildView` doesn't implement AppKit's
+responder actions (`copy:`, `paste:`, `selectAll:`, `undo:`) or validate them. Firefox gets those
+commands from its own XUL menu bar instead, so any host menu bar sees them as unavailable.
+
+## Answer
+
+**Yes.** Thunderbolt's macOS app can host Gecko in its own process. Gecko draws the in-app browser
+into a native view inside the Tauri window, the per-site content processes are Fission-isolated,
+and every child process is under the macOS content sandbox (level 3: no home-folder reads, no
+direct network). All of that was verified on the running app, not inferred from prefs.
+
+This isn't a new browser engine port. It's an embedding layer. Firefox's iOS GeckoView already
+splits Gecko from its host UI, and its JS layer and native event bus work on macOS unchanged. The
+Gecko patch set is about 630 lines across 22 files (`git diff` on the
+`thunderbolt/gecko-embed-macos` branch). The rest is host glue: about 400 lines of Objective-C and
+140 of Rust.
+
+What the spike doesn't settle, and what decides whether to ship it, is the cost of owning a
+Gecko build. The engine work is the easy part.
+
+## What production needs
+
+### In Gecko (upstreamable)
+
+1. **A host-view widget mode for cocoa.** Today the session's `ChildView` is pulled out of a hidden
+   `NSWindow` that Gecko still treats as the real window for size, occlusion and key state. The
+   glue papers over this with five workarounds: resizing the hidden window, turning off occlusion
+   tracking, refusing key status, forwarding focus, and title-bar arithmetic. A proper mode creates
+   the widget with an `NSView` parent and takes size, visibility, occlusion and focus from the
+   host view's window. Every one of those workarounds goes away.
+2. **AppKit edit actions on `ChildView`.** `copy:`, `cut:`, `paste:`, `selectAll:`, `undo:` and
+   `redo:` mapped to Gecko's `cmd_*` commands, with menu validation, so the host's Edit menu and
+   shortcuts work in web content.
+3. **An embedder lifecycle, not just a run-loop hook.** Skip loading `res/MainMenu` (the stray
+   Quit) and the Dock/menu setup Firefox's delegate does. Document the
+   `GeckoViewMacMain` / `GeckoViewMacRequestQuit` contract.
+4. **History and storage.** The spike uses Places for history (`MOZ_PLACES`). For a private
+   in-app browser, `MOZ_GECKOVIEW_HISTORY` with no-op storage is the better fit, which needs a
+   per-window `EventDispatcher` on cocoa first.
+5. **Restated security defaults** (see "Security findings"): keep the desktop sandbox level in
+   `mobile/macos/app/mobile.js`, and bundle the blocklist and `security-state` Remote Settings
+   dumps, which every `mobile/*` app skips today.
+
+### In the host
+
+1. **A Tauri plugin**, `tauri-plugin-gecko`, owning `gv_*` and the session lifecycle. Port the
+   iOS Swift API (`GeckoRuntime` / `GeckoSession` and their delegates) rather than the spike's
+   hand-written dispatcher, for navigation, permissions, downloads, find, popups, file and colour
+   pickers, and crash recovery.
+2. **Tao/Tauri changes.** Upstream a way to start tao inside an `NSApp` that's already launched,
+   which replaces the `applicationDidFinishLaunching:` replay. Also an app-delegate hook for
+   `applicationShouldTerminate:`. Thunderbolt's `src-tauri` would switch to `run_return`.
+3. **Thunderbolt integration.** Replace the child WKWebView in `use-sidebar-webview.ts` with a
+   Gecko session behind the same commands. Android already has GeckoView, so the same plugin API
+   can sit over both.
+4. **App identity and data.** Give Gecko Thunderbolt's vendor and app name. In the spike, the crash
+   reporter client tried `~/Library/Application Support/Firefox` and was denied. Decide on crash
+   reporting and turn telemetry (Glean) off or route it to Thunderbolt. Keep a profile per
+   account, or a throwaway one per launch for private browsing.
+
+### Packaging and release
+
+1. **Bundle layout.** Thunderbolt.app carries XUL and the GRE in `Contents/Resources`, plus
+   `plugin-container.app`, `gpu-helper.app` and `crashhelper` in `Contents/MacOS`, all signed and
+   notarized. Children need Firefox's entitlements, for example JIT for content. Release-build
+   size and startup time weren't measured. The spike's debug runtime is 467 MB unstripped, which
+   says nothing about a release build.
+2. **Security updates on Firefox's cadence.** This is the real cost. To keep Firefox's tab
+   security, Thunderbolt has to ship each Gecko security release within days: a major release
+   every 4 weeks, plus dot releases. That means rebasing the patch set, rebuilding (23 min on an
+   M5 Pro for a full build), running Gecko's tests for the touched areas, and re-signing. A Gecko
+   that lags behind is less safe than WKWebView, which macOS patches itself.
+3. **Upstream or fork.** Carried locally, the patch set is a merge cost every 4 weeks. Proposed
+   upstream as a supported `mobile/macos` GeckoView target (it reuses the iOS work almost as is),
+   it would become Mozilla's to maintain. That needs the Mozilla involvement deliberately left out
+   of this spike.
+4. **Other desktops.** Windows and Linux need the same embedding layer on their widget backends
+   (`widget/windows`, `widget/gtk`). The JS layer and the host API carry over; the native glue
+   and the host-view widget mode don't.
+
+### Suggested next step
+
+If the update cadence is acceptable, the highest-value next piece is the host-view widget mode
+(Gecko item 1). It turns the spike's workarounds into a real API, and it's the part Mozilla
+would most need to agree with before anything is upstreamed.
 
 ## Log
 
@@ -210,4 +334,5 @@ Tauri's, quitting through Tauri (Cmd-Q) running Gecko's shutdown, and the gap un
   renders a page. Stage 1 `mobile/macos` target compiles; working through packaging steps.
 - 2026-12-07: stage 1 builds. Stage 2 renders a page in a host-owned window. Stage 3 verified
   per-site processes and kernel sandboxing. Stage 4: Gecko renders inside a Tauri window, in
-  process, with the sandbox intact. Next: stage 5, the write-up.
+  process, with the sandbox intact. Then focus, painting, layout and quitting fixed and verified
+  in the running app. Edit commands inside Gecko remain open. Stage 5 written up above.

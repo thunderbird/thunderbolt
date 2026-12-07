@@ -563,6 +563,27 @@ describe('ProviderRuntime state and selection', () => {
     expect(runtime.snapshot().providers[0]).toMatchObject({ defaultModel: 'stored-model' })
   })
 
+  test('keeps a --context-window override when the same profile and model is prepared again', async () => {
+    const selected = profile({
+      id: 'custom',
+      label: 'Custom',
+      provider: 'openai-compat',
+      baseUrl: 'https://stored.example/v1',
+      defaultModel: 'stored-model',
+      apiKey: 'stored-key',
+    })
+    const initial = config({ activeProviderId: selected.id, providers: [selected] })
+    const { runtime, saved, byokArguments } = await createRuntimeHarness({ initialConfig: initial })
+
+    await runtime.prepare({ providerId: selected.id, contextWindow: 32_768 })
+    // What /models sends when it re-selects the profile's model: no process flags.
+    await runtime.prepare({ providerId: selected.id, model: 'stored-model' })
+    await runtime.prepare({ providerId: selected.id, model: 'other-model' })
+
+    expect(byokArguments.map(({ selection }) => selection.contextWindow)).toEqual([32_768, 32_768, undefined])
+    expect(saved).toEqual([])
+  })
+
   test('rejects a remote cleartext compatible endpoint before handing any credential to a producer', async () => {
     const selected = profile({
       id: 'custom',

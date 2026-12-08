@@ -608,6 +608,9 @@ describe('ProviderRuntime state and selection', () => {
     const rebuilt = byokArguments.at(-1)
     expect(rebuilt?.selection.contextWindow).toBeUndefined()
     expect(rebuilt?.profile).toMatchObject({ contextWindow: 16_384 })
+    // The repair prompt offers the saved URL; the key never leaves the runtime.
+    expect(runtime.snapshot().providers[0]).toMatchObject({ baseUrl: 'https://stored.example/v1' })
+    expect(JSON.stringify(runtime.snapshot())).not.toContain('stored-key')
   })
 
   test('the binding a staged repair prepares uses the repaired window, not the --context-window override', async () => {

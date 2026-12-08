@@ -142,6 +142,7 @@ export type ProviderSnapshot = {
     readonly defaultModel: string
     readonly models?: readonly ProviderManagerItem[]
     readonly modelApi?: FireworksModelApi
+    readonly baseUrl?: string
     readonly contextWindow?: number
   }[]
 }

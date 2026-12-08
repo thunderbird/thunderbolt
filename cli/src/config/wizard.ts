@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto'
 import { builtinModels as piBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 import { defaultModels } from '../agent/defaults.ts'
+import { isLoopbackUrl } from '../auth/config.ts'
 import { isBuiltinProvider } from '../agent/types.ts'
 import type { BuiltinProvider } from '../agent/types.ts'
 import { minContextWindow, parseContextWindow } from '../provider-runtime/context-window.ts'
@@ -330,6 +331,39 @@ export const collectByokProfile = async (
 }
 
 /** Collects replacement credentials for one snapshot row without reading its old secret. */
+/**
+ * Asks where a repaired OpenAI-compatible profile points, offering the saved URL
+ * as the default.
+ *
+ * @returns the endpoint as a provider choice, or `null` when cancelled
+ */
+const readCompatRepairChoice = async (
+  io: ProviderManagerIO,
+  savedBaseUrl: string | undefined,
+): Promise<ProviderChoice | null> => {
+  const baseUrl =
+    savedBaseUrl === undefined
+      ? await readManagerRequiredText(io, 'Base URL: ')
+      : await readNonblank(io.readText, `Base URL [${savedBaseUrl}]: `, () => savedBaseUrl)
+  if (baseUrl === null) return null
+  return {
+    id: 'compat:custom',
+    kind: 'compat',
+    label: 'Custom OpenAI-compatible endpoint',
+    baseUrl,
+    isLocal: isLoopbackUrl(baseUrl),
+  }
+}
+
+/** The menu choice that repairs a built-in provider's profile. */
+const builtinRepairChoice = (provider: string): BuiltinChoice => {
+  const choice = providerChoices.find(
+    (candidate): candidate is BuiltinChoice => candidate.kind === 'builtin' && candidate.provider === provider,
+  )
+  if (choice === undefined) throw new Error(`Unsupported BYOK provider "${provider}".`)
+  return choice
+}
+
 export const collectByokRepair = async (
   io: ProviderManagerIO,
   selected: ProviderSnapshot['providers'][number],
@@ -340,21 +374,19 @@ export const collectByokRepair = async (
     throw new Error(`Unsupported BYOK provider "${selected.provider}".`)
   }
 
-  const initialApiKey = await readManagerSecret(io, 'Replacement API key: ', false)
-  if (initialApiKey === null) return null
   const choice =
     selected.provider === 'openai-compat'
-      ? ({
-          id: 'compat:custom',
-          kind: 'compat',
-          label: 'Custom OpenAI-compatible endpoint',
-          isLocal: false,
-        } as const)
-      : providerChoices.find(
-          (candidate): candidate is BuiltinChoice =>
-            candidate.kind === 'builtin' && candidate.provider === selected.provider,
-        )
-  if (choice === undefined) throw new Error(`Unsupported BYOK provider "${selected.provider}".`)
+      ? await readCompatRepairChoice(io, selected.baseUrl)
+      : builtinRepairChoice(selected.provider)
+  if (choice === null) return null
+  // A local server ignores the key, so a blank answer keeps the 'local'
+  // placeholder there. A remote endpoint needs a new key: repair never reuses one.
+  const initialApiKey = await readManagerSecret(
+    io,
+    choice.kind === 'compat' && choice.isLocal ? 'API key [local]: ' : 'Replacement API key: ',
+    choice.kind === 'compat' && choice.isLocal,
+  )
+  if (initialApiKey === null) return null
   const resolved = await resolveManagerChoice(io, choice)
   if (resolved === null) return null
   const listed = await listManagerModels(

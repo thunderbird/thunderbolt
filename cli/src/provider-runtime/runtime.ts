@@ -192,6 +192,7 @@ export const createProviderRuntime = async (dependencies: ProviderRuntimeDepende
         status: ephemeralByokStatuses.get(profile.id) ?? toProviderStatus(profile.credentialStatus),
         defaultModel: profile.defaultModel,
         modelApi: profile.provider === 'fireworks' ? profile.modelApi : undefined,
+        baseUrl: profile.provider === 'openai-compat' ? profile.baseUrl : undefined,
         contextWindow: profile.provider === 'openai-compat' ? profile.contextWindow : undefined,
         models:
           profile.provider === 'openai-compat'

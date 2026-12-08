@@ -14,7 +14,7 @@ each Office format, ships as a seeded skill.
 
 ## What ships by default
 
-[`src/defaults/skills.ts`](../../../src/defaults/skills.ts) ships twelve rows, seeded per user by
+[`src/defaults/skills.ts`](../../../src/defaults/skills.ts) ships thirteen rows, seeded per user by
 `reconcileDefaults` during app initialization ([app-initialization.md](app-initialization.md)).
 
 | Slug                  | Label                    | Kind            | Ships enabled | Ships pinned |
@@ -31,14 +31,16 @@ each Office format, ships as a seeded skill.
 | `office-docx`         | Word documents           | Office contract | yes           | no           |
 | `office-xlsx`         | Excel workbooks          | Office contract | yes           | no           |
 | `office-pptx`         | PowerPoint presentations | Office contract | yes           | no           |
+| `about-thunderbolt`   | About Thunderbolt        | FAQ contract    | yes           | no           |
 
-**Any change here requires bumping [`defaultSkillsVersion`](../../../src/defaults/skills.ts#L398)**,
+**Any change here requires bumping [`defaultSkillsVersion`](../../../src/defaults/skills.ts#L434)**,
 the signal reconciliation uses to pick which device owns the newest defaults; an unbumped change
 silently breaks convergence across a sync group. The snapshot test
-([`src/defaults/skills.test.ts:51`](../../../src/defaults/skills.test.ts#L51)) catches it. Algorithm:
+([`src/defaults/skills.test.ts:45`](../../../src/defaults/skills.test.ts#L45)) catches it. Algorithm:
 [reconciled-defaults.md](reconciled-defaults.md); other versioned tables:
-[AGENTS.md](../../../AGENTS.md#reconciled-defaults-and-version-bumps). The Office manuals are not row
-content and need no bump ([below](#the-office-format-skills)).
+[AGENTS.md](../../../AGENTS.md#reconciled-defaults-and-version-bumps). The Office manuals and the
+About Thunderbolt FAQ are not row content and need no bump ([below](#the-office-format-skills),
+[About Thunderbolt](#the-about-thunderbolt-skill)).
 
 Seeded `label` and `description` are **not** localized: they are reconciled by content hash, so a
 translation reads as a user edit on a device running another language.
@@ -129,12 +131,13 @@ transparent rather than removed, so caret alignment against the textarea holds.
 
 ## Why contract skills are locked down
 
-Eight seeded defaults are contracts the app ships and corrects: five model-facing widget rendering
+Nine seeded defaults are contracts the app ships and corrects: five model-facing widget rendering
 contracts, whose `instruction` is imported from a widget's `instructions.ts`
-([`src/defaults/skills.ts:11`](../../../src/defaults/skills.ts#L11)), and the three Office format skills
-(next section). [`isContractSkillId`](../../../src/defaults/skills.ts#L370) covers all eight;
-[`isWidgetSkillId`](../../../src/defaults/skills.ts#L319) and
-[`isOfficeSkillId`](../../../src/defaults/skills.ts#L322) name each group.
+([`src/defaults/skills.ts:16`](../../../src/defaults/skills.ts#L16)), the three Office format skills
+(next section), and About Thunderbolt ([below](#the-about-thunderbolt-skill)).
+[`isContractSkillId`](../../../src/defaults/skills.ts#L405) covers all nine;
+[`isWidgetSkillId`](../../../src/defaults/skills.ts#L360) and
+[`isOfficeSkillId`](../../../src/defaults/skills.ts#L363) name the first two groups.
 
 | Operation         | On a contract skill                                   |
 | ----------------- | ----------------------------------------------------- |
@@ -146,7 +149,7 @@ contracts, whose `instruction` is imported from a widget's `instructions.ts`
 Settings → Skills shows a contract as "Built-in skill · Read-only" with only its toggle, and the
 composer's skills bar never offers one as a pin.
 
-[`hashSkill`](../../../src/defaults/skills.ts#L24) leaves `enabled`, `pinnedOrder` and `deletedAt` out
+[`hashSkill`](../../../src/defaults/skills.ts#L31) leaves `enabled`, `pinnedOrder` and `deletedAt` out
 of a contract id's hash, in for an editable default's.
 
 ```ts
@@ -191,12 +194,12 @@ about 28 KB of it in every new session. The stub is worded for both cases: the b
 tells the user to update, and an external agent that can write the file itself is not told to refuse.
 
 A build with the tool reads its own manual through
-[`skillInstruction`](../../../src/defaults/skills.ts#L338), by stable id. The text therefore always
+[`skillInstruction`](../../../src/defaults/skills.ts#L377), by stable id. The text therefore always
 matches the sandbox it runs in, and a newer build's manual never reaches an older one. Every place a
 body reaches the model or the user goes through it: the `skill` tool, `/slug` resolution at send time
 in the legacy pipeline and the Pi harness (`loadSkillTokenInstructions`), and the skills bar's Add
 instructions. The read-only detail in Settings reads the same cached promise through
-[`officeSkillManual`](../../../src/defaults/skills.ts#L329) with React's `use()`.
+[`skillManual`](../../../src/defaults/skills.ts#L371) with React's `use()`.
 
 Each manual is a chunk of its own, loaded only by one of those actions. The entry bundle and the
 preparation of an ordinary request never carry one. The composer's token estimate stays synchronous:
@@ -214,7 +217,7 @@ hash would need to recognize the row. The manual still comes from this build's c
 **An Office row owns its name.** Names have no unique constraint, and a row created on a build
 without the Office skills or a reconcile insert skips the DAL's name check, so another row can share
 `office-xlsx`. Where the Office skills are offered,
-[`selectOfferedSkillRows`](../../../src/defaults/skills.ts#L355) drops such a row wherever the Office
+[`selectOfferedSkillRows`](../../../src/defaults/skills.ts#L392) drops such a row wherever the Office
 row is in the list, enabled or not, so `resolveSkill`'s first match and the `/slug` maps' last match
 agree on the Office row. Where the Office rows are left out (below), the other row keeps the name.
 
@@ -242,6 +245,45 @@ Every other path takes the default and leaves them out:
 | Composer slash menu, highlight, token estimate and pinned chips           | `chat-prompt-input.tsx`, for any agent but the built-in one, or a model without tools; a chip it does not offer only unpins |
 
 A disabled Office skill is gone from all of these, and the tool's error hints do not point to it.
+
+## The About Thunderbolt skill
+
+Models trained before Thunderbolt existed read the name as Thunderbird or the hardware port. The
+chat prompt's `# Thunderbolt` section ([`src/ai/prompt.ts`](../../../src/ai/prompt.ts)) states the
+facts that never change (who makes it, that it is not part of Thunderbird) and tells the model to
+load `about-thunderbolt` before answering anything else about the product, or to point the user to
+https://thunderbolt.io/docs if it does not load. When the request does not offer the skill (no tools,
+minimal mode, the skill turned off), the section points to the docs site instead. The skill name, the
+docs URL and the identity sentence live in `src/about-thunderbolt/constants.ts`, shared by the prompt
+and the skill row.
+
+**The FAQ is the manual, bundled at build time.** [`src/about-thunderbolt/manual.ts`](../../../src/about-thunderbolt/manual.ts)
+imports [`docs/faq.md`](../../faq.md) with Vite's `?raw`, and `buildAboutThunderboltManual` adds a
+short preamble and turns its relative links into absolute ones: published `docs/` pages to
+thunderbolt.io/docs (the same routes as `computeSlug` in the docs-site loader), and anything else,
+`docs/internals/` included, to GitHub. A test checks that every docs-site link it makes names a page
+that exists. The preamble sends the model only to thunderbolt.io/docs for anything the FAQ lacks,
+never to GitHub or other sites, where anyone can write. Keeping the FAQ
+current is therefore all the upkeep: a docs edit ships with the next build, needs no
+`defaultSkillsVersion` bump, and always describes the version the user runs, which a runtime fetch of
+`main` would not. It works offline and on air-gapped deployments, and loads only when the model asks
+for it. Like an Office manual it is a chunk of its own, served by `skillManual` and
+`skillInstruction`. The composer's estimate, `aboutThunderboltManualLength`, is deliberately
+approximate (the test allows 25%) so a docs-only FAQ change does not fail the frontend suite.
+
+**The row's stub stands on its own.** Unlike the Office skills, About Thunderbolt is not held back
+from external ACP agents, which receive the row's `instruction` rather than the bundled FAQ; the
+hosted agent gets no skill catalog and sees the stub only through a typed `/about-thunderbolt`. So the
+stub carries the fixed facts and sends the agent to https://thunderbolt.io/docs/faq, which it can read
+with its own tools.
+
+**It owns its name**, like an Office row: `selectOfferedSkillRows` drops any other row named
+`about-thunderbolt`, even while the shipped row is turned off, so a user's own skill of that name is
+never loaded as product docs.
+
+**FAQ edits change what the assistant is told.** `docs/faq.md` is model-facing text in every build.
+Review a FAQ change as you would a prompt change: the skill's preamble tells the model to trust it over
+its own memory.
 
 ## How skills reach each agent type
 

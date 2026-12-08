@@ -45,7 +45,7 @@ Changing a slug does not rewrite tokens you have already typed into a draft, so 
 
 ## What ships by default
 
-Every account starts with twelve skills.
+Every account starts with thirteen skills.
 
 | Skill                    | On by default | Pinned | You can edit it |
 | ------------------------ | ------------- | ------ | --------------- |
@@ -61,6 +61,7 @@ Every account starts with twelve skills.
 | Word documents           | Yes           | No     | No              |
 | Excel workbooks          | Yes           | No     | No              |
 | PowerPoint presentations | Yes           | No     | No              |
+| About Thunderbolt        | Yes           | No     | No              |
 
 - **Search** returns web results as a list of link previews rather than a written answer.
 - **Research** runs a multi-source investigation and reports findings with citations.
@@ -73,11 +74,13 @@ Editable defaults behave like your own skills once you change them: your edit is
 
 The other five, Weather, Link Preview, Map, Ask and Connect Integration, are display contracts: wording that tells the assistant how to render a particular kind of answer such as a weather card or a map. You can turn them off, but not rename, edit or delete them, because that wording is what makes the matching card render correctly.
 
-The last three, Word documents, Excel workbooks and PowerPoint presentations, teach the built-in agent how to make and edit those files. You can turn them off, but not edit or delete them. With one turned off the assistant can still make that kind of file, but without the instructions it makes more mistakes. They are offered only to the built-in agent on a model with tool support.
+The three Office skills, Word documents, Excel workbooks and PowerPoint presentations, teach the built-in agent how to make and edit those files. You can turn them off, but not edit or delete them. With one turned off the assistant can still make that kind of file, but without the instructions it makes more mistakes. They are offered only to the built-in agent on a model with tool support.
+
+About Thunderbolt holds the [FAQ](../faq.md), as shipped with your version of the app. The assistant reads it when you ask about Thunderbolt itself, so its answers come from the documentation rather than from what the model remembers. You can turn it off, but not edit or delete it.
 
 ## Skills and external agents
 
-When you connect an external agent, Thunderbolt hands it the full text of every enabled skill at session setup rather than a catalog it fetches from. An agent that does not support that is given the instructions directly in the session instead. The three Office skills are left out, because they teach a tool only the built-in agent has.
+When you connect an external agent, Thunderbolt hands it the full text of every enabled skill at session setup rather than a catalog it fetches from. An agent that does not support that is given the instructions directly in the session instead. The three Office skills are left out, because they teach a tool only the built-in agent has. About Thunderbolt reaches an external agent as a short summary with a link to the online FAQ, rather than the FAQ itself.
 
 ## Privacy and portability
 

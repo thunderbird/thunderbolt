@@ -795,8 +795,10 @@ export const runTuiRepl = async (
         turnRunning = false
         // A model turn drains on agent_end, so a turn that crashed doesn't send
         // queued text. A local command never emits agent_end: it drains once it
-        // ends, failed or not. Cancelling either keeps the queue.
-        const shouldDrain = (startedTurn ? agentEnded : true) && !signal.aborted
+        // ends, failed or not, unless it left no provider to send to (/logout,
+        // removing the active profile). Cancelling either keeps the queue.
+        const canSend = startedTurn ? agentEnded : connected.harness.currentProviderId() !== null
+        const shouldDrain = canSend && !signal.aborted
         agentEnded = false
         if (shouldDrain) {
           const next = messageQueue.dequeue()

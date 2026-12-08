@@ -41,6 +41,14 @@ export type CompactionEvent =
 export const toCompactionStatus = (event: CompactionEvent): CompactionStatus =>
   event.status === 'compacting' || event.status === 'compacted' ? event.status : 'idle'
 
+/** A compaction asked for before the conversation has anything to summarize: an answer for the user, not a failure. */
+export class NothingToCompactError extends Error {
+  constructor() {
+    super('Nothing to compact yet')
+    this.name = 'NothingToCompactError'
+  }
+}
+
 export type CompactionRequest = {
   signal?: AbortSignal
   instructions?: string
@@ -62,6 +70,29 @@ export type HarnessCompaction = {
 }
 
 /**
+ * Compact before every model request on `harness`, including each tool step of
+ * a long turn, so the context is summarized before it can overflow the window.
+ * `request` is read per model request, so a caller can hand over the signal of
+ * whichever operation is running. Returns the unsubscribe.
+ */
+export const compactBeforeEachRequest = (
+  harness: AgentHarness,
+  compaction: HarnessCompaction,
+  request: () => CompactionRequest,
+): (() => void) =>
+  harness.on('context', async ({ messages }) => {
+    const current = request()
+    // An abort that lands before Pi creates its run controller is a no-op in
+    // Pi, so the run would record this hook's cancellation as an error. Abort
+    // the run now that it exists; awaiting would wait for this very run.
+    if (current.signal?.aborted) {
+      void harness.abort().catch(() => {})
+    }
+    const prepared = await compaction.prepareRequest(messages, current)
+    return { messages: current.transformMessage ? prepared.map(current.transformMessage) : prepared }
+  })
+
+/**
  * Estimate the tokens a request spends on the system prompt and tool schemas,
  * which compaction counts as `overheadTokens` until the provider reports real
  * usage and can never summarize away. Divides by 3, not the 4 Pi's
@@ -75,6 +106,24 @@ export const estimatePromptOverhead = (
   const schemas = tools.map(({ name, description, parameters }) => ({ name, description, parameters }))
   return Math.ceil((systemPrompt.length + JSON.stringify(schemas).length) / 3)
 }
+
+/**
+ * The margin Pi's `clampMaxTokensToContext` keeps free when it sizes a reply's
+ * `max_tokens` (pi-ai's `CONTEXT_SAFETY_TOKENS`, which it does not export).
+ */
+const piContextSafetyTokens = 4096
+
+/** Room for the summary itself: 20% of the window, capped by Pi's default reserve. */
+const summaryReserveTokens = (contextWindow: number): number =>
+  Math.max(1, Math.min(DEFAULT_COMPACTION_SETTINGS.reserveTokens, Math.floor(contextWindow * 0.2)))
+
+/**
+ * Compact at 80% of the window, or sooner when the window is small. Pi clamps a
+ * reply to what is left after the prompt and its safety margin, so in a 16K
+ * window an 80% context would leave the model a single output token.
+ */
+const compactionThreshold = (contextWindow: number): number =>
+  Math.min(contextWindow * 0.8, contextWindow - piContextSafetyTokens - summaryReserveTokens(contextWindow))
 
 /** Target 10% of a model's window, capped by Pi's normal retention budget. */
 const recentContextBudget = (contextWindow: number): number =>
@@ -246,10 +295,7 @@ export const createHarnessCompaction = (
       const model = harness.getModel()
       const settings = {
         ...DEFAULT_COMPACTION_SETTINGS,
-        reserveTokens: Math.max(
-          1,
-          Math.min(DEFAULT_COMPACTION_SETTINGS.reserveTokens, Math.floor(model.contextWindow * 0.2)),
-        ),
+        reserveTokens: summaryReserveTokens(model.contextWindow),
         keepRecentTokens: recentContextBudget(model.contextWindow),
       }
       const branch = await session.getBranch()
@@ -261,7 +307,7 @@ export const createHarnessCompaction = (
         if (!manual) {
           return checkpoint()
         }
-        throw new Error('Nothing to compact')
+        throw new NothingToCompactError()
       }
       // Pi includes the message that crosses the retention budget. A single
       // large old message can therefore retain the whole history; try its
@@ -275,9 +321,11 @@ export const createHarnessCompaction = (
       }
       const selected = cut.value ?? prepared.value
       const hasSummaryInput = selected.messagesToSummarize.length || selected.turnPrefixMessages.length
-      const activeMessages = (await session.buildContext()).messages.filter(
-        (message) => message.role !== 'compactionSummary',
-      )
+      const contextMessages = (await session.buildContext()).messages
+      // Count what the request would have sent the same way `contextTokens` counts
+      // the result. Pi's own figure skips prompt overhead without provider usage.
+      const tokensBefore = estimateContext(contextMessages, state.overheadTokens)
+      const activeMessages = contextMessages.filter((message) => message.role !== 'compactionSummary')
       // A fresh prompt has no older history to summarize. Leave the current
       // request intact; the caller checks whether it fits the model window.
       if (!manual && !hasSummaryInput && activeMessages.length <= 1) {
@@ -322,12 +370,12 @@ export const createHarnessCompaction = (
       await restoreCompaction(session, {
         summary,
         files,
-        tokensBefore: selected.tokensBefore,
+        tokensBefore,
         retainedTail,
       })
       state.summary = summary
       state.files = files
-      state.tokensBefore = selected.tokensBefore
+      state.tokensBefore = tokensBefore
       state.revision++
       completed = (await checkpoint())!
     } catch (error) {
@@ -359,7 +407,7 @@ export const createHarnessCompaction = (
       const window = harness.getModel().contextWindow
       // Provider usage already includes the system prompt and tool schemas.
       const tokens = estimateContext(messages, request.overheadTokens ?? 0)
-      if (!(window > 0) || tokens < window * 0.8) {
+      if (!(window > 0) || tokens < compactionThreshold(window)) {
         return messages
       }
       // Prompt and tool overhead cannot be compacted. Preserve already-small

@@ -12,17 +12,17 @@ describe('parseContextWindow', () => {
     expect(parseContextWindow('1,000,000')).toBe(1_000_000)
   })
 
-  test('rejects zero, negatives, fractions, units and other text', () => {
-    for (const text of ['', '0', '-1', '32768.5', '32k', '1e6', 'lots', '99999999999999999999']) {
+  test('rejects windows too small to compact in, fractions, units and other text', () => {
+    for (const text of ['', '0', '-1', '16383', '32768.5', '32k', '1e6', 'lots', '99999999999999999999']) {
       expect(parseContextWindow(text)).toBeNull()
     }
   })
 })
 
 describe('isContextWindow', () => {
-  test('accepts only positive safe integers', () => {
-    expect(isContextWindow(8_192)).toBeTrue()
-    for (const value of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '8192', null]) {
+  test('accepts only safe integers of at least 16K tokens', () => {
+    expect(isContextWindow(16_384)).toBeTrue()
+    for (const value of [0, -1, 8_192, 16_383, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '16384', null]) {
       expect(isContextWindow(value)).toBeFalse()
     }
   })

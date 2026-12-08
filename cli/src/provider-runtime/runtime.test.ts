@@ -584,6 +584,32 @@ describe('ProviderRuntime state and selection', () => {
     expect(saved).toEqual([])
   })
 
+  test('a /providers repair that saves a context window replaces the --context-window override', async () => {
+    const selected = profile({
+      id: 'custom',
+      label: 'Custom',
+      provider: 'openai-compat',
+      baseUrl: 'https://stored.example/v1',
+      defaultModel: 'stored-model',
+      apiKey: 'stored-key',
+    })
+    const initial = config({ activeProviderId: selected.id, providers: [selected] })
+    const { runtime, providerStage, byokArguments } = await createRuntimeHarness({ initialConfig: initial })
+    await runtime.prepare({ providerId: selected.id, contextWindow: 32_768 })
+
+    if (selected.provider !== 'openai-compat') throw new Error('expected a compatible profile')
+    providerStage.stage({ ...selected, contextWindow: 16_384 })
+    await runtime.manage({
+      type: 'commit-persistence',
+      command: { type: 'commit-staged-byok', providerId: selected.id, activate: true },
+    })
+    await runtime.prepare({ providerId: selected.id, model: 'stored-model' })
+
+    const rebuilt = byokArguments.at(-1)
+    expect(rebuilt?.selection.contextWindow).toBeUndefined()
+    expect(rebuilt?.profile).toMatchObject({ contextWindow: 16_384 })
+  })
+
   test('rejects a remote cleartext compatible endpoint before handing any credential to a producer', async () => {
     const selected = profile({
       id: 'custom',

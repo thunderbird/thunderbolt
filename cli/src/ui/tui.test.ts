@@ -729,13 +729,13 @@ describe('runTuiRepl', () => {
     await running
   })
 
-  test('text queued during a provider command such as /logout is sent once the command ends', async () => {
+  test('text queued during /logout stays queued once no provider is left to send it to', async () => {
     const terminal = new MemoryTerminal()
     const logoutStarted = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
+    const deactivated = Promise.withResolvers<void>()
     const applied: string[] = []
-    const forwarded = Promise.withResolvers<string>()
-    const steered: string[] = []
+    let providerId: string | null = 'thunderbolt'
     const running = runTuiRepl(
       {
         ...providerRuntime(),
@@ -749,11 +749,7 @@ describe('runTuiRepl', () => {
       },
       {
         connect: async () => ({
-          harness: tuiHarness({
-            steer: async (text) => {
-              steered.push(text)
-            },
-          }).harness,
+          harness: tuiHarness({ currentProviderId: () => providerId }).harness,
           model: 'managed-default',
         }),
         initialPermissionMode: 'yolo',
@@ -762,7 +758,10 @@ describe('runTuiRepl', () => {
         terminal,
         applyOutcome: async (outcome) => {
           applied.push(outcome.kind)
-          if (outcome.kind === 'forward') forwarded.resolve(outcome.text)
+          if (outcome.kind === 'deactivate') {
+            providerId = null
+            deactivated.resolve()
+          }
           return null
         },
       },
@@ -776,10 +775,11 @@ describe('runTuiRepl', () => {
     terminal.send('\r')
     await terminal.waitForOutput('Queued (1)')
     release.resolve()
+    await deactivated.promise
+    await settleTuiSetup()
 
-    expect(await forwarded.promise).toBe('next task')
-    expect(applied).toEqual(['deactivate', 'forward'])
-    expect(steered).toEqual([])
+    expect(applied).toEqual(['deactivate'])
+    expect(terminal.writes.join('')).not.toContain('Harness runtime is deactivated')
     terminal.send('\x04')
     await running
   })

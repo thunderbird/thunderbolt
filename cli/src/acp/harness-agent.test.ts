@@ -31,6 +31,7 @@ import type {
 } from '@earendil-works/pi-agent-core'
 import type { CompactionCheckpoint } from '../../../shared/agent-core/compaction.ts'
 import { buildWireSkillsMeta, skillsCapabilityMeta, type SkillDefinition } from '../../../shared/agent-core/skills.ts'
+import { NothingToCompactError } from '../../../shared/agent-core/compaction.ts'
 import { createHarnessAgent, resolveTrustedWorkspace, serveCommands } from './harness-agent.ts'
 import type { BuildServeHarness } from './harness-agent.ts'
 import { createSessionStore } from './session-store.ts'
@@ -935,11 +936,31 @@ describe('createHarnessAgent (ACP server)', () => {
     expect(response.stopReason).toBe('cancelled')
   })
 
+  test('/compact with nothing to compact yet answers instead of failing', async () => {
+    const { client, updates } = connectPair(async () =>
+      fakeHarness({
+        compact: async () => {
+          throw new NothingToCompactError()
+        },
+      }),
+    )
+    await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+    const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
+
+    const response = await client.prompt({ sessionId, prompt: [{ type: 'text', text: '/compact' }] })
+
+    expect(response.stopReason).toBe('end_turn')
+    expect(updates.map(({ update }) => update)).toContainEqual({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: 'Nothing to compact yet' },
+    })
+  })
+
   test('a failed /compact surfaces as an error and the session stays usable', async () => {
     const { client } = connectPair(async () =>
       fakeHarness({
         compact: async () => {
-          throw new Error('Nothing to compact')
+          throw new Error('summary provider down')
         },
       }),
     )
@@ -947,7 +968,7 @@ describe('createHarnessAgent (ACP server)', () => {
     const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
 
     await expect(client.prompt({ sessionId, prompt: [{ type: 'text', text: '/compact' }] })).rejects.toMatchObject({
-      data: { details: 'Nothing to compact' },
+      data: { details: 'summary provider down' },
     })
     const next = await client.prompt({ sessionId, prompt: [{ type: 'text', text: 'carry on' }] })
     expect(next.stopReason).toBe('end_turn')
@@ -986,7 +1007,7 @@ describe('ACP compaction and context usage', () => {
         compact: async () => {
           report('manual')
           const last = steps.at(-1)
-          if (!last) throw new Error('Nothing to compact')
+          if (!last) throw new NothingToCompactError()
           if (last.status === 'failed') throw last.error
           return last.status === 'compacted' ? last.checkpoint : null
         },
@@ -1061,11 +1082,32 @@ describe('ACP compaction and context usage', () => {
     ])
   })
 
-  test('a client that shows compaction still gets an error thrown before any summary was requested', async () => {
+  test('a client that shows compaction gets nothing to compact as a reply, with no compaction entry', async () => {
     const { response, updates } = await runCompact([], compactionCapabilities)
 
-    expect(response).toMatchObject({ data: { details: 'Nothing to compact' } })
+    expect(response).toEqual({ stopReason: 'end_turn' })
+    expect(updates).toContainEqual({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: 'Nothing to compact yet' },
+    })
     expect(compactionUpdates(updates)).toEqual([])
+  })
+
+  test('a client that shows compaction still gets an error thrown before any summary was requested', async () => {
+    const { client, updates } = connectPair(async () =>
+      fakeHarness({
+        compact: async () => {
+          throw new Error('Context compaction is already running')
+        },
+      }),
+    )
+    await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: compactionCapabilities })
+    const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
+
+    await expect(client.prompt({ sessionId, prompt: [{ type: 'text', text: '/compact' }] })).rejects.toMatchObject({
+      data: { details: 'Context compaction is already running' },
+    })
+    expect(compactionUpdates(updates.map(({ update }) => update))).toEqual([])
   })
 
   test('an automatic compaction that fails during a prompt shows its reason and lets the turn finish', async () => {

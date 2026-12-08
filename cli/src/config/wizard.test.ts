@@ -97,7 +97,7 @@ describe('provider-manager BYOK prompts', () => {
   test('saves the context window entered for a compatible model, re-asking after invalid input', async () => {
     const { io, output } = managerIO({
       choices: ['compat:custom', 'llama3.3'],
-      texts: ['Local', 'http://localhost:11434/v1', '32k', '32,768'],
+      texts: ['Local', 'http://localhost:11434/v1', '32k', '8192', '32,768'],
       secrets: ['local'],
     })
 
@@ -106,7 +106,7 @@ describe('provider-manager BYOK prompts', () => {
     })
 
     expect(result?.profile).toMatchObject({ provider: 'openai-compat', contextWindow: 32_768 })
-    expect(output.join('')).toContain('Enter a positive number of tokens')
+    expect(output.join('')).toContain('Enter a whole number of tokens, at least 16384')
   })
 
   test('cancelling the context-window prompt cancels the new profile', async () => {

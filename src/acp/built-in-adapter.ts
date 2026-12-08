@@ -828,28 +828,23 @@ const fetchViaHarness = async (
           throw new Error('Web tool budget exhausted. Retry manually to start a new research attempt.')
         }
         const removeBudgetFloor = installWebToolBudgetFloor(harness, context.webToolBudget)
-        const removeContext = harness.on('context', async ({ messages }) => {
-          const prepared = await harness.compaction.prepareRequest(messages, {
-            signal: init.signal ?? undefined,
-            overheadTokens: estimateHarnessOverhead(agentCore, record),
-            onStatus: (event) => {
-              // Stop may close the UI stream before the checkpoint is published.
-              // Rebuild from saved history next time, including after failed saves.
-              if (event.status === 'compacted') {
-                cached.signature = null
-              }
-              // A summary outage lets a prompt that still fits carry on, so this log is its only trace.
-              if (event.status === 'failed') {
-                console.warn('Automatic context compaction failed', event.error)
-              }
-              context.onCompactionStatus?.(agentCore.toCompactionStatus(event))
-            },
-            transformMessage,
-          })
-          return {
-            messages: prepared.map(transformMessage),
-          }
-        })
+        const removeContext = agentCore.compactBeforeEachRequest(harness, harness.compaction, () => ({
+          signal: init.signal ?? undefined,
+          overheadTokens: estimateHarnessOverhead(agentCore, record),
+          onStatus: (event) => {
+            // Stop may close the UI stream before the checkpoint is published.
+            // Rebuild from saved history next time, including after failed saves.
+            if (event.status === 'compacted') {
+              cached.signature = null
+            }
+            // A summary outage lets a prompt that still fits carry on, so this log is its only trace.
+            if (event.status === 'failed') {
+              console.warn('Automatic context compaction failed', event.error)
+            }
+            context.onCompactionStatus?.(agentCore.toCompactionStatus(event))
+          },
+          transformMessage,
+        }))
         const removeCheckpoint = harness.subscribe(async (event) => {
           if (
             (event.type === 'turn_end' || event.type === 'agent_end') &&

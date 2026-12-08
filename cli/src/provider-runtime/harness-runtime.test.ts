@@ -825,6 +825,79 @@ describe('HarnessRuntime compaction', () => {
     await compaction
   })
 
+  test('abort still waits for a writing /compact when the harness abort rejects', async () => {
+    const active = createTestBinding('abort-fails', 'model', {
+      responses: conversation('done'),
+      onAttach: (harness) => {
+        harness.abort = async () => {
+          throw new Error('abort failed')
+        }
+        return undefined
+      },
+    })
+    const session = await new InMemorySessionRepo().create({})
+    const runtime = await createRuntime(active.binding, session)
+    await runtime.prompt('first task')
+    await runtime.prompt('second task')
+    const writeStarted = Promise.withResolvers<void>()
+    const releaseWrite = Promise.withResolvers<void>()
+    const appendCompaction = session.appendCompaction.bind(session)
+    session.appendCompaction = async (...args) => {
+      writeStarted.resolve()
+      await releaseWrite.promise
+      return appendCompaction(...args)
+    }
+
+    const compaction = runtime.compact()
+    await writeStarted.promise
+    let abortSettled = false
+    const aborting = (async () => {
+      try {
+        await runtime.abort()
+      } finally {
+        abortSettled = true
+      }
+    })()
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(abortSettled).toBe(false)
+
+    releaseWrite.resolve()
+    await expect(aborting).rejects.toThrow('abort failed')
+    await compaction
+  })
+
+  test('abort does not wait for an operation that claims the lane after it was called', async () => {
+    const abortGate = Promise.withResolvers<void>()
+    const replyGate = Promise.withResolvers<void>()
+    const active = createTestBinding('abort-race', 'model', {
+      responses: [
+        async () => {
+          await replyGate.promise
+          return fauxAssistantMessage('done')
+        },
+      ],
+      onAttach: (harness) => {
+        // Nothing is running yet, so the stand-in only has to stay unsettled
+        // while the next turn claims the lane.
+        harness.abort = async () => {
+          await abortGate.promise
+          return { clearedSteer: [], clearedFollowUp: [] }
+        }
+        return undefined
+      },
+    })
+    const runtime = await createRuntime(active.binding)
+
+    const aborting = runtime.abort()
+    // A new turn claims the lane while the harness abort is still settling.
+    const turn = runtime.prompt('next task')
+    abortGate.resolve()
+
+    await aborting
+    replyGate.resolve()
+    expect((await turn).stopReason).toBe('stop')
+  })
+
   test('a failure that races the abort of a /compact is reported, not treated as a cancel', async () => {
     const active = createTestBinding('race', 'model', { responses: conversation('done') })
     const session = await new InMemorySessionRepo().create({})
@@ -853,13 +926,14 @@ describe('HarnessRuntime compaction', () => {
   test('abort during an automatic compaction stops the turn as aborted', async () => {
     const summaryStarted = Promise.withResolvers<void>()
     const replies: FauxResponseStep[] = Array.from({ length: 6 }, () => (context: Context, options) => {
-      if (!isSummaryRequest(context)) return fauxAssistantMessage('y'.repeat(6_000))
+      // Two replies stay under the 16K window's compaction threshold; a third crosses it.
+      if (!isSummaryRequest(context)) return fauxAssistantMessage('y'.repeat(16_000))
       summaryStarted.resolve()
       return new Promise((resolve) => {
         options?.signal?.addEventListener('abort', () => resolve(fauxAssistantMessage('', { stopReason: 'aborted' })))
       })
     })
-    const active = createTestBinding('auto-cancel', 'model', { contextWindow: 8_000, responses: replies })
+    const active = createTestBinding('auto-cancel', 'model', { contextWindow: 16_000, responses: replies })
     const runtime = await createRuntime(active.binding)
     const statuses = statusLog(runtime)
     await runtime.prompt('one')

@@ -51,6 +51,7 @@ import { toError } from '@earendil-works/pi-agent-core'
 import type { Session as PiSession, ToolCallResult } from '@earendil-works/pi-agent-core'
 import { isReadOnlyAgentTool, resolveToolPermission } from '../../../shared/agent-tool-permissions.ts'
 import { readWireSkills, skillsCapabilityMeta, type SkillDefinition } from '../../../shared/agent-core/skills.ts'
+import { NothingToCompactError } from '../../../shared/agent-core/compaction.ts'
 import { cliVersion } from '../cli.ts'
 import { cleanupFailure, collectCleanupErrors } from '../agent/cleanup-errors.ts'
 import { compactionResultText } from '../agent/compaction-text.ts'
@@ -523,27 +524,29 @@ export const createHarnessAgent = (
   /**
    * Run `/compact`. A client that shows compaction already has the summary, or
    * the failure with its reason, from the compaction_update, so the prompt just
-   * ends. Errors thrown before a summary is requested (e.g. "Nothing to compact")
-   * were never shown, so they still reject.
+   * ends. A conversation with nothing to summarize yet never requested one, so
+   * every client gets that as a reply: a JSON-RPC error reads as a failure to
+   * retry. Other errors thrown before a summary is requested still reject.
    */
   const compactCommand = async (
     sessionId: SessionId,
     harness: ServeHarness,
     instructions: string | undefined,
   ): Promise<PromptResponse> => {
+    const reply = async (text: string): Promise<PromptResponse> => {
+      await conn.sessionUpdate({
+        sessionId,
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } },
+      })
+      return { stopReason: 'end_turn' }
+    }
     try {
       const checkpoint = await harness.compact(instructions)
       if (!checkpoint) return { stopReason: 'cancelled' }
       if (clientShowsCompaction) return { stopReason: 'end_turn' }
-      await conn.sessionUpdate({
-        sessionId,
-        update: {
-          sessionUpdate: 'agent_message_chunk',
-          content: { type: 'text', text: compactionResultText(checkpoint) },
-        },
-      })
-      return { stopReason: 'end_turn' }
+      return await reply(compactionResultText(checkpoint))
     } catch (error) {
+      if (error instanceof NothingToCompactError) return reply(error.message)
       if (error instanceof Error && shownCompactionFailures.has(error)) return { stopReason: 'end_turn' }
       throw error
     }

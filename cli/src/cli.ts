@@ -19,7 +19,7 @@ import type {
   ThinkingLevel,
 } from './agent/types.ts'
 import { defaultCloudUrl } from './auth/config.ts'
-import { parseContextWindow } from './provider-runtime/context-window.ts'
+import { minContextWindow, parseContextWindow } from './provider-runtime/context-window.ts'
 import { cliVersion } from './version.ts'
 
 export { cliVersion }
@@ -196,7 +196,10 @@ const scanTokens = (tokens: readonly string[], index: number, flags: Flags): Sca
   if (token === '--context-window') {
     const contextWindow = next === undefined ? null : parseContextWindow(next)
     if (contextWindow === null) {
-      return { ok: false, message: 'thunderbolt: --context-window requires a positive number of tokens' }
+      return {
+        ok: false,
+        message: `thunderbolt: --context-window requires a whole number of tokens, at least ${minContextWindow}`,
+      }
     }
     return scanTokens(tokens, index + 2, { ...flags, contextWindow })
   }

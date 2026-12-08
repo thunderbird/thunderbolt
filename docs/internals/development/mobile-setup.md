@@ -117,6 +117,10 @@ on purpose.
 | `app/src/main/java/net/thunderbird/thunderbolt/MainActivity.kt`        | The `onWebViewCreate` override that disables over-scroll and pins the WebView to the top, keeping keyboard layout on the JS `useKeyboardInset` / `--kb` path instead of native scroll-into-view.                                                                                                                                                                                                                                                                                                      |
 | `app/src/main/AndroidManifest.xml`                                     | `RECORD_AUDIO` / `MODIFY_AUDIO_SETTINGS` plus the microphone feature (voice mode), the leanback entries (Android TV), and the `FileProvider` block pointing at `res/xml/file_paths.xml`.                                                                                                                                                                                                                                                                                                              |
 
+`MainActivity.kt` also pads the content view by the keyboard's height above the system bars:
+the edge-to-edge window is not resized for the keyboard, so without it the WebView keeps its
+full height and lays the composer out behind the keyboard.
+
 Regenerable scaffold sits in the same files: the manifest's deep-link `intent-filter` carries
 an `AUTO-GENERATED. DO NOT REMOVE.` marker and is rewritten. Hand-edits to generated content
 do not survive a re-init.

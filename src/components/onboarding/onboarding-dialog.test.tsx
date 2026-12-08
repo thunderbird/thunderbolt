@@ -86,7 +86,15 @@ describe('OnboardingDialog', () => {
         await getClock().runAllAsync()
       })
 
-    it('offers both features on without enabling them until Continue', async () => {
+    /** The stored values, null when missing. A missing `memory_enabled` means Saved memories is on. */
+    const recallSettings = () =>
+      getSettings(getDb(), {
+        memory_enabled: String,
+        session_history_enabled: String,
+        memory_default_notice_seen: String,
+      })
+
+    it('offers both features on, stores them only on Continue, and marks the default notice seen', async () => {
       await updateSettings(getDb(), { onboarding_current_step: '11' })
       render(<OnboardingDialog />, { wrapper: createRouterWrapper() })
       await flush()
@@ -100,16 +108,18 @@ describe('OnboardingDialog', () => {
       expect(
         screen.getByText('Let agents search and read relevant parts of your other chats when useful.'),
       ).toBeVisible()
-      expect(await getSettings(getDb(), { memory_enabled: false, session_history_enabled: false })).toEqual({
-        memoryEnabled: false,
-        sessionHistoryEnabled: false,
+      expect(await recallSettings()).toEqual({
+        memoryEnabled: null,
+        sessionHistoryEnabled: null,
+        memoryDefaultNoticeSeen: null,
       })
       expect(screen.queryByRole('button', { name: 'Skip' })).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
       await flush()
-      expect(await getSettings(getDb(), { memory_enabled: false, session_history_enabled: false })).toEqual({
-        memoryEnabled: true,
-        sessionHistoryEnabled: true,
+      expect(await recallSettings()).toEqual({
+        memoryEnabled: 'true',
+        sessionHistoryEnabled: 'true',
+        memoryDefaultNoticeSeen: 'true',
       })
       expect(screen.getByText("You're all set! 🎉")).toBeVisible()
     })
@@ -128,15 +138,16 @@ describe('OnboardingDialog', () => {
       })
     })
 
-    it('does not enable recall for an existing onboarded account', async () => {
+    it('stores no recall choice for an existing onboarded account', async () => {
       await updateSettings(getDb(), { user_has_completed_onboarding: true })
       await reconcileDefaults(getDb())
       render(<OnboardingDialog />, { wrapper: createRouterWrapper() })
       await flush()
       expect(screen.queryByRole('dialog')).toBeNull()
-      expect(await getSettings(getDb(), { memory_enabled: false, session_history_enabled: false })).toEqual({
-        memoryEnabled: false,
-        sessionHistoryEnabled: false,
+      expect(await recallSettings()).toEqual({
+        memoryEnabled: null,
+        sessionHistoryEnabled: null,
+        memoryDefaultNoticeSeen: null,
       })
     })
 
@@ -157,13 +168,12 @@ describe('OnboardingDialog', () => {
         invalidateIdentityLifetime()
         pending.resolve()
         await flush()
-        expect(
-          await getSettings(getDb(), {
-            memory_enabled: false,
-            session_history_enabled: false,
-            onboarding_current_step: '1',
-          }),
-        ).toEqual({ memoryEnabled: false, sessionHistoryEnabled: false, onboardingCurrentStep: '11' })
+        expect(await recallSettings()).toEqual({
+          memoryEnabled: null,
+          sessionHistoryEnabled: null,
+          memoryDefaultNoticeSeen: null,
+        })
+        expect(await getSettings(getDb(), { onboarding_current_step: '1' })).toEqual({ onboardingCurrentStep: '11' })
         expect(write).toHaveBeenCalledTimes(1)
         expect(screen.queryByText('Could not save setup. Please try again.')).toBeNull()
       } finally {

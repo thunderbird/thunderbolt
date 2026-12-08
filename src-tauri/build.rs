@@ -12,6 +12,10 @@ fn main() {
                     "set_bar_color",
                     "show_keyboard",
                     "save_to_downloads",
+                    "begin_save",
+                    "append_save",
+                    "finish_save",
+                    "abort_save",
                     "copied_files",
                     "read_copied_file",
                 ])

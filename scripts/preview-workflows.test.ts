@@ -8,8 +8,10 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 
 type Step = {
+  name?: string
   uses?: string
   run?: string
+  env?: { [name: string]: string }
   with?: { only_update?: boolean; message?: string; 'persist-credentials'?: boolean }
 }
 
@@ -22,6 +24,7 @@ type Job = {
   uses?: string
   with?: { ref?: string; tag_override?: string }
   concurrency?: Concurrency
+  secrets?: { [name: string]: string }
   steps?: Step[]
 }
 
@@ -348,6 +351,34 @@ describe('preview teardown', () => {
     expect(comment?.steps?.[0]?.with?.message).toContain(
       "needs.destroy.result == 'cancelled' && '**Preview teardown handed to the hourly cleanup**",
     )
+  })
+
+  it('destroys with the current Cloudflare token, not the one saved when the stack was deployed', () => {
+    const steps = loadWorkflow('stack-deploy.yml').jobs.destroy?.steps ?? []
+    const tokenStep = steps.find((step) => step.name === 'Use the current Cloudflare token')
+    expect(tokenStep?.env?.INPUT_CLOUDFLARE_API_TOKEN).toBe('${{ secrets.CLOUDFLARE_API_TOKEN }}')
+    expect(tokenStep?.run).toContain('pulumi config set --secret cloudflareApiToken')
+    expect(tokenStep?.run).toContain('pulumi config refresh --force')
+    expect(tokenStep?.run).toContain('pulumi config get cloudflareZoneId')
+    expect(tokenStep?.run).toContain('pulumi config set adminHostname')
+    const refresh = steps.find((step) => step.name === 'Refresh')
+    const destroy = steps.find((step) => step.name === 'Destroy')
+    expect(refresh?.run).toContain('pulumi refresh')
+    expect(tokenStep?.run).toContain('run_program=true')
+    for (const step of [refresh, destroy]) {
+      expect(step?.run).toContain('${RUN_PROGRAM:+"--run-program"}')
+      expect(step?.env?.RUN_PROGRAM).toBe('${{ steps.config.outputs.run_program }}')
+    }
+    expect(steps.indexOf(tokenStep!)).toBeLessThan(steps.indexOf(refresh!))
+    expect(steps.indexOf(refresh!)).toBeLessThan(steps.indexOf(destroy!))
+
+    const callers = [
+      loadWorkflow('preview-destroy.yml').jobs.destroy,
+      loadWorkflow('preview-cleanup.yml').jobs['destroy-orphans'],
+    ]
+    for (const caller of callers) {
+      expect(caller?.secrets?.CLOUDFLARE_API_TOKEN).toBe('${{ secrets.CLOUDFLARE_API_TOKEN }}')
+    }
   })
 
   it('queues deploys and destroys of the same stack instead of racing them', () => {

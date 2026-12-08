@@ -50,6 +50,7 @@ what you are trying to do onto the page that tells you.
 | Run the AI reviewer locally | [AI code review](dev-tooling/ai-code-review.md#running-it-locally)      |
 | See what CI will run        | [CI and preview environments](development/ci-and-previews.md)           |
 | Run the Monday release      | [Release owner](development/release-owner.md)                           |
+| Roll back production        | [Production](development/production.md#rolling-back)                    |
 
 ## Self-host and operate
 

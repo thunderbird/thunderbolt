@@ -215,3 +215,5 @@ pulumi stack rm acme-prod -y
 ```
 
 > This deletes the database storage along with everything else, and Pulumi does not snapshot it on the way out.
+
+The Cloudflare provider keeps the API token the stack was deployed with in its state, and a plain `pulumi destroy` uses that token. If you have since rotated or revoked it, set the new one with `pulumi config set --secret cloudflareApiToken <token>` and run `pulumi refresh -y --run-program` and `pulumi destroy -y --run-program`, which read the token from the config instead. Running the program means every required config value must still be set.

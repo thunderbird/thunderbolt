@@ -68,6 +68,7 @@ export const createMockChatInstance = (
     regenerate,
     stop: mock(),
     applySyncedMessages: mock(),
+    applySkippedSyncedMessages: mock(),
     append: mock(),
     reload: mock(),
     setMessages: mock(),

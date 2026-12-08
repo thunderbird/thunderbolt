@@ -13,6 +13,7 @@ import { createMockChatInstance, getCurrentSession, hydrateStore, resetStore } f
 import { renderWithReactivity } from '@/test-utils/powersync-reactivity-test'
 import { getClock } from '@/testing-library'
 import type { ChatMessage, ThunderboltUIMessage } from '@/types'
+import { useChatStore } from './chat-store'
 import { useLiveChatMessages } from './use-live-chat-messages'
 
 const threadId = 'thread-1'
@@ -103,6 +104,25 @@ describe('useLiveChatMessages', () => {
     await settle()
 
     expect(heldReply()).toEqual([{ type: 'text', text: 'Hello' }])
+  })
+
+  it('merges skipped rows when the session changes, and stops after unmount', async () => {
+    openChat([prompt])
+    const { rerender } = renderWithReactivity(<Harness />, { tables: ['chat_messages'] })
+    await settle()
+    const applySkipped = getCurrentSession()?.chatInstance.applySkippedSyncedMessages as Mock<() => void>
+
+    act(() => {
+      useChatStore.getState().updateSession(threadId, { compactionStatus: 'idle' })
+    })
+    expect(applySkipped).toHaveBeenCalled()
+
+    rerender(<></>)
+    applySkipped.mockClear()
+    act(() => {
+      useChatStore.getState().updateSession(threadId, { compactionStatus: 'idle' })
+    })
+    expect(applySkipped).not.toHaveBeenCalled()
   })
 
   it('stops after the chat unmounts', async () => {

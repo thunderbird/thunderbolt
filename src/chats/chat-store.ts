@@ -91,6 +91,8 @@ export type ChatSession = {
   chatInstance: Chat<ThunderboltUIMessage> & {
     /** Merge the thread's saved rows into the chat; see `createChatInstance`. */
     applySyncedMessages?: (savedRows: ChatMessage[]) => void
+    /** Merge the rows skipped while the chat was busy, once it has settled. */
+    applySkippedSyncedMessages?: () => void
     compactContext?: (instructions?: string) => Promise<void>
     getAcpCompactions?: AgentAdapterContext['getAcpCompactions']
     onAcpSessionEvent?: AgentAdapterContext['onAcpSessionEvent']

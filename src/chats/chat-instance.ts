@@ -828,6 +828,8 @@ export const createChatInstance = (
   let lastError: Error | null = null
   /** The saved messages as of the last merge, starting with the ones the chat opened with. */
   let savedBase = toSavedSnapshot(messages)
+  /** The latest saved rows that arrived while work was in flight, merged once it settles. */
+  let skippedRows: ChatMessage[] | null = null
   const getAttemptsMade = (): number => attemptsMadeFromCompletedRetries(retryCount)
   const routingState: AgentRoutingState = {
     regenerationRevision: 0,
@@ -1020,6 +1022,7 @@ export const createChatInstance = (
           }
         } finally {
           pendingFinishes.delete(finishing)
+          applySkippedSyncedMessages()
         }
       })
       pendingFinishes.add(finishing)
@@ -1573,8 +1576,10 @@ export const createChatInstance = (
    */
   const applySyncedMessages = (savedRows: ChatMessage[]): void => {
     if (hasWorkInFlight()) {
+      skippedRows = savedRows
       return
     }
+    skippedRows = null
     const saved = savedRows.map(convertDbChatMessageToUIMessage) as ThunderboltUIMessage[]
     const next = mergeSyncedMessages({ current: instance.messages, base: savedBase, saved })
     savedBase = toSavedSnapshot(saved)
@@ -1592,7 +1597,15 @@ export const createChatInstance = (
     instance.messages = next
   }
 
+  /** Merge the rows skipped while this device was busy, if it has settled since. */
+  const applySkippedSyncedMessages = (): void => {
+    if (skippedRows) {
+      applySyncedMessages(skippedRows)
+    }
+  }
+
   return Object.assign(instance, {
+    applySkippedSyncedMessages,
     applySyncedMessages,
     compactContext,
     getAcpCompactions: () => getAcpCompactions(instance.messages),

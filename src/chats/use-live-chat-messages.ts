@@ -23,13 +23,16 @@ export const useLiveChatMessages = (id: string, isReady: boolean) => {
       return
     }
     const controller = new AbortController()
+    const getInstance = () => useChatStore.getState().sessions.get(id)?.chatInstance
+    // Retry, compaction and stop settle through session updates; merge what was skipped meanwhile.
+    const unsubscribe = useChatStore.subscribe(() => getInstance()?.applySkippedSyncedMessages?.())
     compilableQueryWatch(
       powerSync,
       toCompilableQuery(getChatMessages(db, id)),
       {
         onResult: (messages) => {
           if (!controller.signal.aborted) {
-            useChatStore.getState().sessions.get(id)?.chatInstance.applySyncedMessages?.(messages)
+            getInstance()?.applySyncedMessages?.(messages)
           }
         },
         onError: (error) => {
@@ -40,6 +43,9 @@ export const useLiveChatMessages = (id: string, isReady: boolean) => {
       },
       { signal: controller.signal },
     )
-    return () => controller.abort()
+    return () => {
+      unsubscribe()
+      controller.abort()
+    }
   }, [db, powerSync, id, isReady])
 }

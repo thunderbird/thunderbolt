@@ -142,6 +142,33 @@ describe('createChatInstance — applySyncedMessages', () => {
     expect(heldIds()).toEqual(['a'])
   })
 
+  it('merges a reply skipped during compaction once compaction ends', () => {
+    const prompt = userMessage('a')
+    const { instance } = openChat([prompt])
+    useChatStore.getState().updateSession(threadId, { compactionStatus: 'compacting' })
+    instance.applySyncedMessages(toRows([prompt, assistantMessage('b', 'Hello')]))
+
+    instance.applySkippedSyncedMessages()
+    expect(heldIds()).toEqual(['a'])
+
+    useChatStore.getState().updateSession(threadId, { compactionStatus: 'idle' })
+    instance.applySkippedSyncedMessages()
+    expect(heldIds()).toEqual(['a', 'b'])
+  })
+
+  it('merges a reply skipped during retries once they run out', async () => {
+    const prompt = userMessage('a')
+    const { instance, failTurn } = openChat([prompt])
+    await failTurn()
+    instance.applySyncedMessages(toRows([prompt, assistantMessage('b', 'Hello')]))
+    expect(heldIds()).toEqual(['a'])
+
+    useChatStore.getState().updateSession(threadId, { retriesExhausted: true })
+    instance.applySkippedSyncedMessages()
+
+    expect(heldIds()).toEqual(['a', 'b'])
+  })
+
   it('follows another device again once a stopped turn has settled', () => {
     const prompt = userMessage('a')
     const { instance } = openChat([prompt])

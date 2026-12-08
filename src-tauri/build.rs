@@ -23,26 +23,22 @@ fn main() {
     .expect("failed to run tauri-build");
 }
 
-/// Spike: compiles the GeckoView glue from spikes/gecko-embed-macos against the
-/// headers of a `mobile/macos` Gecko objdir (`GECKO_OBJDIR`). XUL isn't linked:
-/// the glue loads it when the in-app browser first opens.
+/// Spike: compiles the host's half of the GeckoView glue from
+/// spikes/gecko-embed-macos. Gecko runs in a helper process next to the
+/// executable (tools/build-helper.sh), so nothing here needs Gecko.
 #[cfg(feature = "gecko")]
 fn build_gecko_glue() {
-    let objdir = std::env::var("GECKO_OBJDIR")
-        .expect("GECKO_OBJDIR must point at a mobile/macos Gecko objdir");
     let glue = "../spikes/gecko-embed-macos/host-tauri/glue";
     cc::Build::new()
         .file(format!("{glue}/geckoview_glue.m"))
-        .include(format!("{objdir}/dist/include"))
+        .file(format!("{glue}/gv_prompts.m"))
+        .file(format!("{glue}/gv_channel.m"))
         .include(glue)
         .flag("-fobjc-arc")
         .flag("-fmodules")
-        .flag("-Wno-macro-redefined")
         .compile("geckoview_glue");
-    // XUL finds its sibling libraries (libnss3, libmozglue...) through the executable's rpath.
-    println!("cargo:rustc-link-arg=-Wl,-rpath,@executable_path");
     println!("cargo:rustc-link-lib=framework=AppKit");
+    println!("cargo:rustc-link-lib=framework=QuartzCore");
     println!("cargo:rustc-link-lib=framework=UniformTypeIdentifiers");
-    println!("cargo:rerun-if-env-changed=GECKO_OBJDIR");
     println!("cargo:rerun-if-changed={glue}");
 }

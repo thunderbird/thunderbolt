@@ -4,7 +4,9 @@
 
 // C API over GeckoView for macOS, so Rust (Tauri) never touches Objective-C.
 // Every function must be called on the main thread, with the host's NSApp
-// already running.
+// already running. Gecko itself runs in a helper process, `gecko-helper`
+// next to the host's executable (see helper/gv_helper.m): the host shows its
+// sessions and sends them their input, but never loads Gecko.
 
 #ifndef geckoview_glue_h
 #define geckoview_glue_h
@@ -20,15 +22,15 @@
 typedef void (*gv_event_fn)(void* session, const char* type, const char* value);
 
 // Set the event callback and the profile folder's name (created in the
-// temporary directory, so each launch's browsing is throwaway). Loads nothing:
-// Gecko starts with the first gv_open.
+// temporary directory, so each launch's browsing is throwaway). Starts
+// nothing: the helper starts with the first gv_open.
 void gv_init(gv_event_fn on_event, const char* profile_name);
 
 // Open a session and put its view into the content view of ns_window (an
 // NSWindow*), above the existing subviews (the Tauri webview). The first call
-// loads XUL and starts Gecko; the view appears once Gecko is ready, and
-// frames and loads given before then are applied then. Returns an opaque
-// session handle at once.
+// starts the helper; the view shows content once Gecko is ready. Returns an
+// opaque session handle at once. If the helper dies, every session reports
+// "crash"; reloading one (gv_reload, gv_load) opens it in a new helper.
 // `from_page`: the page in `opener` asked for it (a link opened in a new tab
 // or window), so it loads with the opener's principal, or a null one when
 // `opener` is NULL. Otherwise the host asked, and it loads as the user's own.
@@ -68,9 +70,8 @@ void gv_set_menu_labels(const char* open_in_new_tab, const char* copy_link);
 // microphone?", locationTitle "Allow this site to see your location?".
 void gv_set_label(const char* key, const char* value);
 
-// If Gecko has started, start its quit and return 1: Gecko shuts down, then
-// stops NSApp, which ends the host's event loop; the host must not exit
-// itself meanwhile. Returns 0 if Gecko never started.
-int gv_quit_if_running(void);
+// Tell the helper to quit. The host can exit at once: the helper also quits
+// when the host is gone.
+void gv_quit(void);
 
 #endif

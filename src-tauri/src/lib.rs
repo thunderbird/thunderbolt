@@ -176,10 +176,8 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|_app, _event| {
             #[cfg(all(target_os = "macos", feature = "gecko"))]
-            if let tauri::RunEvent::ExitRequested { api, .. } = &_event {
-                if gecko::quit_if_running() {
-                    api.prevent_exit();
-                }
+            if let tauri::RunEvent::ExitRequested { .. } = &_event {
+                gecko::quit();
             }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = _event {

@@ -7,6 +7,8 @@
 # Wrap a host executable in an app bundle laid out like Firefox's, so Gecko can
 # find its runtime: Gecko derives the GRE as <executable>/../Resources on macOS.
 # Binaries go in Contents/MacOS, the rest of dist/bin in Contents/Resources.
+# Contents/MacOS also gets gecko-helper (build-helper.sh), the process Gecko's
+# parent runs in: the host starts it and never loads XUL itself.
 #
 #   make-bundle.sh <objdir> <host-executable> <Info.plist> <Out.app>
 #
@@ -18,7 +20,8 @@
 # runtime, as Firefox's release signing does (taskcluster/config.yml,
 # mac-signing). Gecko's helpers get Firefox's own entitlements
 # (security/mac/hardenedruntime/<SIGN>/ in the Gecko checkout); the host gets
-# entitlements/<SIGN>.plist next to its Info.plist. "developer" adds what
+# entitlements/<SIGN>.plist next to its Info.plist, and gecko-helper gets
+# entitlements/gecko-helper-<SIGN>.plist next to this script. "developer" adds what
 # debuggers and test tools need (get-task-allow, DYLD_* variables).
 #
 # SIGN_IDENTITY is the codesign identity, ad hoc ("-") by default. Ad-hoc
@@ -35,6 +38,7 @@ SIGN="${SIGN:-}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 BIN="$OBJDIR/dist/bin"
 SRCDIR="$(cd "$OBJDIR/.." && pwd)"
+TOOLS="$(cd "$(dirname "$0")" && pwd)"
 NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$PLIST")"
 
 case "$SIGN" in
@@ -96,6 +100,8 @@ done
 
 cp "$PLIST" "$APP/Contents/Info.plist"
 cp "$EXE" "$APP/Contents/MacOS/$NAME"
+# Gecko runs in this, not in the host (host-tauri/glue/helper).
+"$TOOLS/build-helper.sh" "$OBJDIR" "$APP/Contents/MacOS/gecko-helper"
 
 if [[ -z "$SIGN" ]]; then
   # Unpackaged: the content sandbox must also allow reads from the source and
@@ -184,6 +190,7 @@ if [[ "$SIGN" == developer ]]; then
 else
   sign "$MACOS/crashhelper"
 fi
+sign "$MACOS/gecko-helper" "$TOOLS/entitlements/gecko-helper-$SIGN.plist"
 
 sign "$APP" "$HOST_ENTITLEMENTS"
 codesign --verify --strict "$APP"

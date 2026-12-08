@@ -5,9 +5,12 @@
 //! Spike (spikes/gecko-embed-macos): the in-app browser as a GeckoView for
 //! macOS session instead of a child WKWebView.
 //!
-//! Gecko runs in this process. The glue loads XUL and starts Gecko the first
-//! time a page opens, inside Tauri's running event loop, and each session's
-//! view sits over the preview pane's DOM rect in the main window.
+//! Gecko never runs in this process: the glue starts it in a helper process
+//! (`gecko-helper`, next to the executable) the first time a page opens, so a
+//! page that exploits Gecko lands there, away from Thunderbolt's tokens and
+//! keys. Each session's content shows over the preview pane's DOM rect in the
+//! main window, through a layer the helper draws into, and the glue sends the
+//! helper the session's input.
 
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
@@ -37,7 +40,7 @@ extern "C" {
     fn gv_close(session: *mut c_void);
     fn gv_set_menu_labels(open_in_new_tab: *const c_char, copy_link: *const c_char);
     fn gv_set_label(key: *const c_char, value: *const c_char);
-    fn gv_quit_if_running() -> c_int;
+    fn gv_quit();
 }
 
 /// A DOM rect in the main webview's page, in CSS pixels.
@@ -246,9 +249,8 @@ pub fn gecko_close<R: Runtime>(app: AppHandle<R>, id: u64) {
     });
 }
 
-/// For `RunEvent::ExitRequested`: once Gecko runs, it decides when the app
-/// ends. It shuts down, then stops `NSApp`, which ends Tauri's loop. Returns
-/// whether Gecko took over, in which case the caller must prevent the exit.
-pub fn quit_if_running() -> bool {
-    unsafe { gv_quit_if_running() != 0 }
+/// For `RunEvent::ExitRequested`: tells Gecko's helper process to quit. The
+/// app exits as usual; the helper also quits once the app is gone.
+pub fn quit() {
+    unsafe { gv_quit() }
 }

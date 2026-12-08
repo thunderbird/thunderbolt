@@ -1,0 +1,33 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+// The host ↔ Gecko helper connection: one socket, each message a property
+// list dictionary prefixed with its length (4 bytes, big endian). Every
+// message has an "op"; the ops are listed in geckoview_glue.m (host) and
+// helper/gv_helper.m (helper).
+
+#ifndef gv_channel_h
+#define gv_channel_h
+
+#import <Foundation/Foundation.h>
+
+// The helper finds its end of the connection at this file descriptor.
+static const int kGVChannelFD = 3;
+
+@interface GVChannel : NSObject
+
+// Messages and the close arrive on the main queue. `onClose` runs once,
+// when the other side exits or closes its end.
+- (instancetype)initWithFD:(int)fd
+                 onMessage:(void (^)(NSDictionary* message))onMessage
+                   onClose:(void (^)(void))onClose;
+
+// Queued, so the caller never waits on the other process.
+- (void)send:(NSDictionary*)message;
+
+- (void)close;
+
+@end
+
+#endif

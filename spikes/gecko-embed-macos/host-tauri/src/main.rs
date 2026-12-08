@@ -99,7 +99,7 @@ mod engine {
         ) -> *mut c_void;
         fn gv_set_frame(session: *mut c_void, x: f64, y: f64, width: f64, height: f64);
         fn gv_load(session: *mut c_void, url: *const c_char);
-        fn gv_quit_if_running() -> c_int;
+        fn gv_quit();
     }
 
     /// The open Gecko session, as an address: Objective-C objects are
@@ -169,11 +169,7 @@ mod engine {
             .run(|_, event| match event {
                 // Once Gecko runs, it decides when the app ends: it shuts
                 // down, then stops NSApp, which ends this loop.
-                tauri::RunEvent::ExitRequested { api, .. } => {
-                    if unsafe { gv_quit_if_running() } != 0 {
-                        api.prevent_exit();
-                    }
-                }
+                tauri::RunEvent::ExitRequested { .. } => unsafe { gv_quit() },
                 tauri::RunEvent::Exit => eprintln!("[host] exiting"),
                 _ => {}
             });

@@ -193,7 +193,7 @@ export const ChatListItem = memo(
       isOpeningDialogRef.current = true
       onMoveToProject(thread.id, thread.projectId ?? null)
     }
-    const startExport = () => onExport(thread.id)
+    const startExport = () => onExport({ id: thread.id, title: thread.title })
     const startDelete = () => {
       isOpeningDialogRef.current = true
       threadIdRef.current = thread.id

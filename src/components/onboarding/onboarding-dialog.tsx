@@ -171,6 +171,8 @@ const OnboardingWizard = ({ isOpen, isMobile }: { isOpen: boolean; isMobile: boo
           {
             memory_enabled: recallDraft.memory ?? memoryEnabled.value,
             session_history_enabled: recallDraft.history ?? sessionHistoryEnabled.value,
+            // This step already showed the choice, so the "now on by default" notice is not for this user.
+            memory_default_notice_seen: true,
           },
           { signal },
         )

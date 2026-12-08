@@ -2,6 +2,23 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+/** What the compression worker answers: the re-saved PDF, or why pdf-lib could not read it. */
+export type CompressPdfReply = { bytes: Uint8Array } | { error: string }
+
+/** The part of a Worker {@link compressPdf} uses, so a test can hand it one that never answers. */
+export type CompressPdfWorker = {
+  onmessage: ((event: MessageEvent<CompressPdfReply>) => void) | null
+  onerror: ((event: ErrorEvent) => void) | null
+  postMessage: (data: ArrayBuffer, transfer: Transferable[]) => void
+  terminate: () => void
+}
+
+/** How long re-saving a PDF may take before its worker is stopped and the original is kept. */
+export const compressPdfTimeoutMs = 15_000
+
+const createCompressPdfWorker = (): CompressPdfWorker =>
+  new Worker(new URL('./compress-pdf.worker.ts', import.meta.url), { type: 'module' })
+
 /**
  * Best-effort, lossless PDF shrink: re-save through pdf-lib with object streams.
  * This drops unreferenced objects and incremental-update cruft and compresses
@@ -11,12 +28,31 @@
  * re-save isn't smaller, so the caller keeps the original. Text, fonts, and
  * images are preserved exactly.
  *
- * pdf-lib is lazy-imported so it stays out of the entry bundle.
+ * pdf-lib inflates each stream in one step with no limit on its output, so a few MB of PDF can hold minutes of work. It
+ * runs in a worker of its own, stopped past {@link compressPdfTimeoutMs}, and the attempt then fails.
  */
-export const compressPdf = async (blob: Blob): Promise<Blob | null> => {
-  const { PDFDocument } = await import('pdf-lib')
-  const doc = await PDFDocument.load(await blob.arrayBuffer())
-  const bytes = await doc.save({ useObjectStreams: true })
-  const out = new Blob([new Uint8Array(bytes)], { type: 'application/pdf' })
-  return out.size < blob.size ? out : null
+export const compressPdf = async (
+  blob: Blob,
+  createWorker: () => CompressPdfWorker = createCompressPdfWorker,
+): Promise<Blob | null> => {
+  const data = await blob.arrayBuffer()
+  const worker = createWorker()
+  const reply = Promise.withResolvers<Uint8Array>()
+  worker.onmessage = ({ data }) => ('bytes' in data ? reply.resolve(data.bytes) : reply.reject(new Error(data.error)))
+  worker.onerror = (event) => reply.reject(new Error(event.message))
+  const timer = setTimeout(
+    () =>
+      reply.reject(
+        new Error(`Compressing this PDF took over ${compressPdfTimeoutMs / 1000} seconds, so it was stopped.`),
+      ),
+    compressPdfTimeoutMs,
+  )
+  try {
+    worker.postMessage(data, [data])
+    const out = new Blob([new Uint8Array(await reply.promise)], { type: 'application/pdf' })
+    return out.size < blob.size ? out : null
+  } finally {
+    clearTimeout(timer)
+    worker.terminate()
+  }
 }

@@ -71,35 +71,28 @@ describe('useSidebarWebview', () => {
     mockWindow.onMoved.mockClear()
   })
 
-  it.each(['http://example.com', 'https://example.com', 'HTTPS://example.com', 'http://127.0.0.1:8000'])(
-    'never creates a Linux native preview for %s',
-    async (url) => {
-      platformSpy.mockReturnValue('linux')
-      const { result } = renderHook(() => useSidebarWebview({ url }, { current: document.createElement('div') }))
-      await act(async () => {
-        await getClock().runAllAsync()
-      })
-      expect(createWebview).not.toHaveBeenCalled()
-      expect(result.current.webview).toBeNull()
-      expect(result.current.isInitialized).toBe(false)
-    },
-  )
+  it.each([
+    'http://example.com',
+    'https://example.com',
+    'HTTPS://example.com',
+    'http://127.0.0.1:8000',
+    '/index.html',
+    'tauri://localhost/index.html',
+  ])('never creates a Linux native preview for %s', async (url) => {
+    platformSpy.mockReturnValue('linux')
+    const { result } = renderHook(() => useSidebarWebview({ url }, { current: document.createElement('div') }))
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    expect(createWebview).not.toHaveBeenCalled()
+    expect(result.current.webview).toBeNull()
+    expect(result.current.isInitialized).toBe(false)
+  })
 
   it.each(['macos', 'windows'] as const)('preserves external native previews on %s', async (os) => {
     platformSpy.mockReturnValue(os)
     const containerRef = { current: document.createElement('div') }
     const { result } = renderHook(() => useSidebarWebview({ url: 'https://example.com' }, containerRef))
-    await act(async () => {
-      await getClock().runAllAsync()
-    })
-    expect(createWebview).toHaveBeenCalledTimes(1)
-    expect(result.current.isInitialized).toBe(true)
-  })
-
-  it.each(['/index.html', 'tauri://localhost/index.html'])('preserves trusted local Linux content %s', async (url) => {
-    platformSpy.mockReturnValue('linux')
-    const containerRef = { current: document.createElement('div') }
-    const { result } = renderHook(() => useSidebarWebview({ url }, containerRef))
     await act(async () => {
       await getClock().runAllAsync()
     })

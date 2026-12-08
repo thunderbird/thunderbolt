@@ -3,8 +3,15 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import 'fake-indexeddb/auto'
-import { describe, expect, it } from 'bun:test'
-import { getAttachment, putAttachment, putAttachments, type StoredFile } from './file-blob-storage'
+import { describe, expect, it, spyOn } from 'bun:test'
+import {
+  getAttachment,
+  hasAttachment,
+  putAttachment,
+  putAttachments,
+  storedAttachmentIds,
+  type StoredFile,
+} from './file-blob-storage'
 import { attachmentDatabaseName } from './local-data-owner'
 
 const makeFile = (id: string): StoredFile => ({
@@ -73,5 +80,36 @@ describe('getAttachment', () => {
     const raw = await rawRecord('old-format')
     expect(raw.blob).toBeDefined()
     expect((await getAttachment('old-format'))?.blob).toEqual(raw.blob!)
+  })
+})
+
+describe('hasAttachment', () => {
+  it('says whether a record is stored', async () => {
+    await putAttachment(makeFile('present-file'))
+
+    expect(await hasAttachment('present-file')).toBe(true)
+    expect(await hasAttachment('absent-file')).toBe(false)
+  })
+})
+
+describe('storedAttachmentIds', () => {
+  it('lists the ids that are stored, in one lookup', async () => {
+    await putAttachment(makeFile('stored-a'))
+    expect(await storedAttachmentIds(['stored-a', 'absent-b'])).toEqual(new Set(['stored-a']))
+    expect(await storedAttachmentIds([])).toEqual(new Set())
+  })
+
+  it('rejects when the transaction aborts', async () => {
+    const getKey = IDBObjectStore.prototype.getKey
+    const spy = spyOn(IDBObjectStore.prototype, 'getKey').mockImplementation(function (this: IDBObjectStore, key) {
+      const request = getKey.call(this, key)
+      this.transaction.abort()
+      return request
+    })
+    try {
+      await expect(storedAttachmentIds(['stored-a'])).rejects.toThrow('Failed to look up attachments')
+    } finally {
+      spy.mockRestore()
+    }
   })
 })

@@ -139,6 +139,13 @@ connection: on the web the image address reaches your server in `X-Proxy-Target-
 Tinfoil search results skip the image request. A browser with no cloud session loads the thumbnail
 directly from the publisher.
 
+Each device keeps a cache of the previews it has shown, in IndexedDB in the signed-in account's local
+data: thumbnail-sized images, page details, and pages or images that failed in the last 12 hours. Reopening
+a chat, or seeing the same link again, makes no request. The cache is never synced, and it is deleted with
+the account's other local data. Deleting a chat also removes what that device cached for the chat's links,
+unless another chat still shows them. Other signed-in devices keep their own cache until the entry is pushed
+out by newer ones or their local data is deleted.
+
 > With debug transcript forwarding on, a user can share one thread at a time from the chat view,
 > after an explicit consent check. A shared transcript carries the whole conversation plus the user id
 > and email your deployment holds. Whoever runs the intake retains it (the share dialog names them,
@@ -241,13 +248,13 @@ own database and logs.
 | Turn sync on or off      | Settings → Preferences → Data | Off keeps everything local to that device                                                                                    |
 | Approve or deny a device | Settings → Devices            | An unapproved device cannot decrypt anything                                                                                 |
 | Revoke a device          | Settings → Devices            | Ends its sessions and replaces the keys it held. Its local data is cleared the next time it connects                         |
-| Export data              | Settings → Preferences → Data | A single JSON file with chats, settings, models, skills, and configuration                                                   |
+| Export data              | Settings → Preferences → Data | One ZIP file with chats, attachments, settings, models, skills, and configuration                                            |
 | Delete account           | Settings → Preferences → Data | Permanently deletes the account record on the server and everything synced with it. Other signed-in devices clear themselves |
 | Delete all local data    | Settings → Preferences → Data | Clears this device only. The account and anything already synced are untouched                                               |
 
-An export file does not include attached file contents.
+An export includes the attached files.
 
-> It does contain the user's provider API keys, tool server credentials and external agent keys in
+> An export contains the user's provider API keys, tool server credentials and external agent keys in
 > plain text, and it is not encrypted at rest. Treat it as a secret. Google and Microsoft tokens are
 > the one credential class left out; the user re-authorizes those on the new device.
 

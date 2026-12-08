@@ -6,6 +6,9 @@ import { and, eq, isNull } from 'drizzle-orm'
 import { getRemoteMcpServers } from '@/dal/mcp-servers'
 import { getSettings } from '@/dal/settings'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
+import { getPowerSyncInstance } from '@/db/powersync/sync-state'
+import { savedMemoriesDefault } from '@/defaults/settings'
+import { getLocalSetting } from '@/stores/local-settings-store'
 import { chatThreadsTable, mcpServersTable } from '@/db/tables'
 import { getMemoryMcpProvider } from './providers'
 import { isSelectedMemoryProvider, pickMemoryConnection, sameMemoryAddress, toMemoryConnections } from './selection'
@@ -39,17 +42,28 @@ export const getSelectedMemoryConnectionId = async (
   return pickMemoryConnection(toMemoryConnections(rows, connectingClients))?.id
 }
 
-/** Saved memory belongs to existing chats with current user consent. */
+type SyncState = { syncEnabled: boolean; hasSynced: boolean }
+
+const currentSyncState = (): SyncState => ({
+  syncEnabled: getLocalSetting('syncEnabled'),
+  hasSynced: getPowerSyncInstance()?.currentStatus.hasSynced ?? false,
+})
+
+/**
+ * Saved memory belongs to existing chats with current user consent. With sync on, a device must finish its first sync
+ * before it uses memory, as for analytics (`shouldCapture`): until then it may not have an 'off' stored on another device.
+ */
 export const canUseSavedMemory = async (
   db: AnyDrizzleDatabase,
   currentThreadId?: string,
   provider?: MemoryProviderTarget,
+  { syncEnabled, hasSynced }: SyncState = currentSyncState(),
 ): Promise<boolean> => {
-  if (!currentThreadId) {
+  if (!currentThreadId || (syncEnabled && !hasSynced)) {
     return false
   }
   const { memoryEnabled, memoryProvider } = await getSettings(db, {
-    memory_enabled: false,
+    memory_enabled: savedMemoriesDefault,
     memory_provider: 'builtin',
   })
   if (!memoryEnabled || !isSelectedMemoryProvider(memoryProvider, provider?.url)) {

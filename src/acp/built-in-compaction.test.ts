@@ -137,6 +137,9 @@ const fixture = (
   return { adapter, context, requests, providerRequests, status, config }
 }
 
+/** About 2,400 tokens: enough history to clear the 2,000-token floor for a manual compaction. */
+const filler = 'Project detail. '.repeat(600)
+
 const user = (text: string): ThunderboltUIMessage => ({
   id: crypto.randomUUID(),
   role: 'user',
@@ -193,7 +196,7 @@ describe('built-in compaction integration', () => {
   it('changes effort after compaction, preserves the checkpoint, and restores Default', async () => {
     const f = fixture()
     const adapter = f.adapter()
-    const first = user('Remember the original task')
+    const first = user(`Remember the original task. ${filler}`)
     try {
       await metadata(await adapter.fetch(body([first]), f.context))
       const checkpoint = await adapter.compact!(body([first, assistant('Done')]), f.context)
@@ -230,7 +233,7 @@ describe('built-in compaction integration', () => {
         },
       })
       const adapter = f.adapter()
-      const first = user('Original task')
+      const first = user(`Original task. ${filler}`)
       const completed = [first, assistant('Finished the task.')]
       const pending = user('Unanswered request')
       const controller = new AbortController()
@@ -282,7 +285,7 @@ describe('built-in compaction integration', () => {
   it.each(['manual', 'send'] as const)('includes intervening agent turns before %s compaction', async (mode) => {
     const f = fixture()
     const adapter = f.adapter()
-    const first = user('Original built-in task')
+    const first = user(`Original built-in task. ${filler}`)
     try {
       await metadata(await adapter.fetch(body([first]), f.context))
       const messages = [
@@ -306,7 +309,7 @@ describe('built-in compaction integration', () => {
   it.each([false, true])('keeps live tool evidence with an unchanged transcript (checkpoint: %s)', async (restored) => {
     const f = fixture({ toolSteps: 1, toolTokens: 120, toolOutput: 'Unique live tool evidence' })
     const adapter = f.adapter()
-    const first = user('Look up the detail')
+    const first = user(`Look up the detail. ${filler}`)
     const history: ThunderboltUIMessage[] = restored
       ? [
           {
@@ -351,7 +354,7 @@ describe('built-in compaction integration', () => {
     }
     const boundary = assistant('Earlier answer')
     boundary.metadata = change === 'added' ? undefined : { contextCompaction: checkpoint }
-    const messages = [user('Original uncompacted fact'), boundary, user('Current task')]
+    const messages = [user('Original uncompacted fact'), boundary, user(`Current task. ${filler}`)]
     try {
       await metadata(await adapter.fetch(body(messages), f.context))
       boundary.metadata =
@@ -384,7 +387,7 @@ describe('built-in compaction integration', () => {
       const adapter = f.adapter()
       const messages = [
         user('Old context'),
-        assistant('Old answer'),
+        assistant(`Old answer. ${filler}`),
         user('Retry this exact request'),
         ...(hasStub ? [{ ...assistant(''), parts: [{ type: 'step-start' as const }] }] : []),
       ]
@@ -431,7 +434,7 @@ describe('built-in compaction integration', () => {
   it.each(['retry', 'send'] as const)('uses durable history after a failed manual save, then %s', async (next) => {
     const f = fixture()
     const adapter = f.adapter()
-    const messages = [user('Original fact'), assistant('Original answer')]
+    const messages = [user(`Original fact. ${filler}`), assistant('Original answer')]
     const save = mock(async (): Promise<void> => {
       throw new Error('disk full')
     })

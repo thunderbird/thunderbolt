@@ -186,10 +186,12 @@ still has room: the model's output is limited to what the conversation leaves
 free. If that summary request fails, the CLI says so and the turn carries on
 with the full context while it still fits. `/compact` summarizes on demand, and
 any text after it tells the summary what to focus on
-(`/compact keep the API decisions`). In the TUI, Esc cancels a compaction in
-progress and leaves the conversation unchanged; messages queued while it runs
-are sent once it ends. The plain REPL has no Esc handling: Ctrl+C cancels the
-compaction but also ends the session.
+(`/compact keep the API decisions`). With under about 2,000 tokens of
+conversation it answers "Nothing to compact yet": the summary would be longer
+than what it replaces. In the TUI, Esc cancels a compaction in progress and
+leaves the conversation unchanged; messages queued while it runs are sent once
+it ends. The plain REPL has no Esc handling: Ctrl+C cancels the compaction but
+also ends the session.
 
 Managed and built-in BYOK models come with a known window. An `openai-compat`
 endpoint reports none, so the CLI assumes 128K tokens unless you say otherwise.

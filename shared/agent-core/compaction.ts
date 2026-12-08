@@ -129,6 +129,16 @@ const compactionThreshold = (contextWindow: number): number =>
 const recentContextBudget = (contextWindow: number): number =>
   Math.min(DEFAULT_COMPACTION_SETTINGS.keepRecentTokens, Math.floor(contextWindow * 0.1))
 
+/**
+ * Pi's structured summary runs to roughly 500–1,000 tokens however little it
+ * covers, so a manual compaction of less history than this would grow the context.
+ */
+const minimumManualHistoryTokens = 2_000
+
+/** Message tokens alone: prompt and tool overhead is the same before and after a compaction. */
+const historyTokens = (messages: readonly AgentMessage[]): number =>
+  messages.reduce((total, message) => total + estimateTokens(message), 0)
+
 /** Old provider usage describes the pre-compaction prompt, not the retained tail. */
 const withoutUsage = (message: AgentMessage): AgentMessage =>
   message.role === 'assistant'
@@ -331,6 +341,9 @@ export const createHarnessCompaction = (
       if (!manual && !hasSummaryInput && activeMessages.length <= 1) {
         return checkpoint()
       }
+      if (manual && historyTokens(activeMessages) < minimumManualHistoryTokens) {
+        throw new NothingToCompactError()
+      }
       // Summarize the cut in one request, including any split-turn prefix. Pi's
       // separate prefix request loses custom instructions and previous summaries,
       // and its separator can disguise an empty model response as a valid summary.
@@ -412,8 +425,7 @@ export const createHarnessCompaction = (
       }
       // Prompt and tool overhead cannot be compacted. Preserve already-small
       // history instead of paying for another summary on every tool step.
-      const historyTokens = messages.reduce((total, message) => total + estimateTokens(message), 0)
-      if (tokens < window && historyTokens <= recentContextBudget(window)) {
+      if (tokens < window && historyTokens(messages) <= recentContextBudget(window)) {
         return messages
       }
       try {

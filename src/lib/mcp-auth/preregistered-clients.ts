@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { googleIssuer } from '@/integrations/google-mcp/endpoints'
+import { findGoogleMcpServiceByUrl } from '@/integrations/google-mcp/services'
 import type { OAuthProvider } from '@/lib/auth'
 
 /**
@@ -21,38 +23,21 @@ type PreregisteredClient = {
 type PreregisteredEntry = Omit<PreregisteredClient, 'scope'> & {
   issuer: string
   /**
-   * Scopes for each MCP server origin the client may be used with. Any other server is refused the
-   * client even when it names this issuer: the token would be minted for the app's own client and
-   * sent to that server, which could then call the provider's APIs with it.
+   * Scopes for an MCP server the client may be used with, or `undefined` for any other server. That
+   * server is refused the client even when it names this issuer: the token would be minted for the
+   * app's own client and sent to that server, which could then call the provider's APIs with it.
    */
-  scopesByOrigin: Readonly<Record<string, readonly string[]>>
+  scopesFor: (serverUrl: string) => readonly string[] | undefined
 }
 
-/** Expands a Google scope name into its full scope URL. */
-const googleScope = (name: string) => `https://www.googleapis.com/auth/${name}`
-
 const google: PreregisteredEntry = {
-  issuer: 'https://accounts.google.com',
+  issuer: googleIssuer,
   relayProvider: 'google',
-  // Google issues a refresh token only for offline access granted on a consent screen, so without
-  // these a reconnect yields a token that cannot be refreshed after an hour. The Google integration
-  // sets the same pair (`src/integrations/google/auth.ts`); docs/internals/development/integrations.md
-  // ("Token refresh") explains it.
+  // Google issues a refresh token only for offline access (`access_type=offline`), and only on a
+  // consent screen (`prompt=consent`); a returning user who skips the screen gets no new one. Without
+  // both, a reconnect yields a token that cannot be refreshed after an hour.
   extraAuthorizationParams: { access_type: 'offline', prompt: 'consent' },
-  // Each product's documented scopes, from its MCP reference (for example
-  // https://developers.google.com/workspace/gmail/api/reference/mcp). The servers advertise far
-  // more, including full `https://mail.google.com/` access, which no tool needs.
-  scopesByOrigin: {
-    'https://gmailmcp.googleapis.com': ['gmail.modify', 'gmail.compose', 'gmail.settings.basic'].map(googleScope),
-    'https://calendarmcp.googleapis.com': [
-      'calendar.calendarlist.readonly',
-      'calendar.events.freebusy',
-      'calendar.events',
-    ].map(googleScope),
-    'https://drivemcp.googleapis.com': ['drive.readonly', 'drive.file'].map(googleScope),
-    'https://docsmcp.googleapis.com': ['drive.readonly', 'drive.file', 'documents'].map(googleScope),
-    'https://sheetsmcp.googleapis.com': ['drive.readonly', 'drive.file', 'spreadsheets'].map(googleScope),
-  },
+  scopesFor: (serverUrl) => findGoogleMcpServiceByUrl(serverUrl)?.scopes,
 }
 
 const preregisteredEntries: readonly PreregisteredEntry[] = [google]
@@ -71,7 +56,7 @@ export const isSameIssuer = (a: string, b: string): boolean => a.replace(/\/+$/,
  */
 export const findPreregisteredClient = (issuer: string, serverUrl: string): PreregisteredClient | undefined => {
   const entry = preregisteredEntries.find((candidate) => isSameIssuer(candidate.issuer, issuer))
-  const scopes = entry?.scopesByOrigin[new URL(serverUrl).origin]
+  const scopes = entry?.scopesFor(serverUrl)
   if (!entry || !scopes) {
     return undefined
   }

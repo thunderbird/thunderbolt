@@ -3,15 +3,18 @@
 An _integration_ is a third-party account the user connects so the model can act on data outside
 Thunderbolt. Three live in [`src/integrations/`](../../../src/integrations):
 
-| Provider                                | Scopes requested                                                                        | Tools                                                                                                                  |
-| --------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| **Google** (Gmail + Calendar)           | `gmail.readonly`, `gmail.compose`, `calendar.readonly`, plus `openid`/`email`/`profile` | `google_check_inbox`, `google_search_emails`, `google_get_email`, `google_draft_email`, `google_check_calendar`        |
-| **Microsoft** (Outlook mail + OneDrive) | `https://graph.microsoft.com/mail.read`, `User.Read`, `offline_access`                  | `microsoft_list_messages`, `microsoft_get_message`, `microsoft_search_onedrive`, `microsoft_get_onedrive_file_content` |
-| **Thunderbolt** (web search + fetch)    | none (backend-hosted, no OAuth account of its own)                                      | `search`, `fetch_content`                                                                                              |
+| Provider                                          | Scopes requested                                                                                    | Tools                                                                                                                        |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| **Google** (Gmail, Calendar, Drive, Docs, Sheets) | Each enabled product's set, plus `openid`/`email`/`profile` ([below](#google-built-in-mcp-servers)) | Whatever Google's MCP servers list, prefixed `gmail_`, `google_calendar_`, `google_drive_`, `google_docs_`, `google_sheets_` |
+| **Microsoft** (Outlook mail + OneDrive)           | `https://graph.microsoft.com/mail.read`, `User.Read`, `offline_access`                              | `microsoft_list_messages`, `microsoft_get_message`, `microsoft_search_onedrive`, `microsoft_get_onedrive_file_content`       |
+| **Thunderbolt** (web search + fetch)              | none (backend-hosted, no OAuth account of its own)                                                  | `search`, `fetch_content`                                                                                                    |
 
-Scopes: [`google/auth.ts:37`](../../../src/integrations/google/auth.ts),
-[`microsoft/auth.ts:37`](../../../src/integrations/microsoft/auth.ts). Tool tables:
-[`google/tools.ts:546`](../../../src/integrations/google/tools.ts),
+Google is not an integration in the code's sense any more: it is a set of built-in MCP servers that
+Settings shows as one entry, covered in [its own section](#google-built-in-mcp-servers). Everything
+else on this page describes the Microsoft-style integration: a REST client of the app's own, behind
+the backend's token relay.
+
+Scopes: [`microsoft/auth.ts:45`](../../../src/integrations/microsoft/auth.ts). Tool tables:
 [`microsoft/tools.ts:335`](../../../src/integrations/microsoft/tools.ts),
 [`thunderbolt-pro/tools.ts`](../../../src/integrations/thunderbolt-pro/tools.ts). That directory
 name is historical; nothing gates on a subscription tier.
@@ -24,21 +27,17 @@ time, whether those configs join a turn. Gating matrix and the connected-vs-enab
 ## What connecting grants
 
 Connecting is not a scoped, per-request permission: the consent screen hands the app a bearer token
-for the mailbox, and every tool above runs against it unprompted. Tell users plainly:
-**enabling the Google integration lets the model read and search their entire Gmail account and
-write drafts into it.**
+for the account, and every tool runs against it unprompted. Tell users plainly:
+**connecting Google lets the model use every tool Google's servers list for the enabled products**,
+which for Gmail means reading, searching, labelling and drafting mail
+([what the token allows](#what-the-google-token-allows)).
 
-Three asymmetries in the table are load-bearing:
+Two asymmetries in the Microsoft tools are load-bearing:
 
-- **Nothing sends mail.** The only write is `google_draft_email`, a POST to
-  `/gmail/v1/users/me/drafts`
-  ([`google/tools.ts:410`](../../../src/integrations/google/tools.ts)); `gmail.compose` would permit
-  sending, but no tool calls a send endpoint.
-- **The Gmail reads are not `cacheable`, the Microsoft ones are.** A Gmail write can mutate state
-  mid-turn, so a deduped read could go stale; Microsoft ships no mail- or drive-mutating tool today,
-  and adding one must revisit those flags
-  ([`microsoft/tools.ts:336`](../../../src/integrations/microsoft/tools.ts)).
-  `google_check_calendar` is `cacheable`: nothing in a turn changes a calendar.
+- **The Microsoft reads are `cacheable`.** Microsoft ships no mail- or drive-mutating tool today, so a
+  deduped read can't go stale within a turn; adding one must revisit those flags
+  ([`microsoft/tools.ts:336`](../../../src/integrations/microsoft/tools.ts)). MCP tools are never
+  cached.
 - **The Microsoft consent request covers mail, not files.** No Files scope is requested, yet
   `searchOneDrive` and `getOneDriveFileContent`
   ([`microsoft/tools.ts:213`](../../../src/integrations/microsoft/tools.ts),
@@ -50,12 +49,11 @@ Three asymmetries in the table are load-bearing:
 
 ### How much payload reaches the model
 
-| Payload                       | Limit                                                                                       |
-| ----------------------------- | ------------------------------------------------------------------------------------------- |
-| Gmail message bodies          | 4,000 chars (`truncateText`'s default, [`src/lib/utils.ts:265`](../../../src/lib/utils.ts)) |
-| Calendar event descriptions   | 200 chars                                                                                   |
-| Microsoft Graph payloads      | untruncated, as they arrive                                                                 |
-| `getOneDriveFileContent` text | 16,000 chars (`llmContentCharLimit`, [`src/lib/utils.ts:260`](../../../src/lib/utils.ts))   |
+| Payload                       | Limit                                                                                     |
+| ----------------------------- | ----------------------------------------------------------------------------------------- |
+| Google MCP tool results       | as Google's servers return them; the app applies no limit of its own                      |
+| Microsoft Graph payloads      | untruncated, as they arrive                                                               |
+| `getOneDriveFileContent` text | 16,000 chars (`llmContentCharLimit`, [`src/lib/utils.ts:260`](../../../src/lib/utils.ts)) |
 
 `getOneDriveFileContent` reads only `text/*`. Other MIME types return metadata with
 `extraction_failed: true`, `failure_reason: 'unsupported_type'` and a `file_category`, so the model
@@ -71,7 +69,7 @@ Primary key is the provider name: Drizzle field `provider`, column `id` (what ra
 The table is registered `localOnly: true`
 ([`src/db/powersync/schema.ts:34`](../../../src/db/powersync/schema.ts)):
 
-- **It never syncs.** Connecting Google on the laptop does not connect it on the phone; each device
+- **It never syncs.** Connecting Microsoft on the laptop does not connect it on the phone; each device
   consents separately. Hence no entry in `encryptedColumnsMap`
   ([`src/db/encryption/config.ts:30`](../../../src/db/encryption/config.ts)), which governs only what
   leaves for the server. See [E2E Encryption](../architecture/e2e-encryption.md).
@@ -157,10 +155,9 @@ while `expires_at` is more than 60 seconds away, refreshes through the backend o
 the new token back. A row with no `refresh_token` throws instead of degrading silently; the user
 reconnects.
 
-Google's authorization URL therefore sets `access_type=offline` **and** `prompt=consent`
-([`google/auth.ts:67`](../../../src/integrations/google/auth.ts)): Google returns a refresh token only
-on a consent grant, so forcing the consent screen keeps a re-connect from producing a token that
-cannot be refreshed once it expires.
+Google refreshes differently: its tokens are MCP credentials, refreshed by
+`ensureValidMcpOAuthToken` through the same relay
+([MCP Connections](../architecture/mcp-connections.md#pre-registered-clients)).
 
 ## The backend's role
 
@@ -169,11 +166,11 @@ The client never holds a client secret. `/v1/auth/google/*` and `/v1/auth/micros
 [`microsoft.ts`](../../../backend/src/auth/microsoft.ts)) are a confidential-client proxy with three
 session-authenticated routes:
 
-| Route       | Purpose                                                                                 |
-| ----------- | --------------------------------------------------------------------------------------- |
-| `/config`   | Returns the public `client_id` and a `configured` boolean; cached client-side once true |
-| `/exchange` | Adds the client secret to the authorization-code exchange                               |
-| `/refresh`  | Same, for refresh-token grants                                                          |
+| Route       | Purpose                                                                                                                              |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `/config`   | Returns the public `client_id` and a `configured` boolean, and for Google `mcp_services`: the products `GOOGLE_MCP_SERVICES` enables |
+| `/exchange` | Adds the client secret to the authorization-code exchange                                                                            |
+| `/refresh`  | Same, for refresh-token grants                                                                                                       |
 
 `/exchange` validates the submitted `redirect_uri` against `isOAuthRedirectUriAllowed`
 ([`settings.ts:313`](../../../backend/src/config/settings.ts)): the CORS origin list plus
@@ -193,6 +190,9 @@ nowhere else. No Better Auth social provider consumes them, so despite sitting i
 they are not sign-in credentials: sign-in is email OTP (the emailed link carries the same code),
 OIDC, or SAML ([Sign-in and waitlist](../architecture/sign-in-and-waitlist.md)).
 
+Google also needs `GOOGLE_MCP_SERVICES` and a Cloud project set up for MCP
+([below](#setting-up-the-google-cloud-project)).
+
 Register redirect URIs with each provider for every platform you ship:
 
 - the web origin's `/oauth/callback`
@@ -205,4 +205,94 @@ Omitting either half of a pair disables that provider: `/config` reports `config
 `buildAuthUrl` throws `MisconfiguredOAuthError`, naming the missing env vars
 ([`src/lib/auth.ts:43`](../../../src/lib/auth.ts)). The UI lists all three providers unconditionally
 ([`use-integrations-controller.tsx:43`](../../../src/settings/connections/use-integrations-controller.tsx)),
-so the user still sees a Connect button, which reports the misconfiguration when pressed.
+so the user still sees a Connect button, which reports the misconfiguration when pressed. For Google,
+`fetchGoogleRelayConfig` throws the same error before the consent starts.
+
+## Google: built-in MCP servers
+
+Google Workspace serves each product as an MCP server at `https://<product>mcp.googleapis.com/mcp/v1`.
+The app ships those servers built in rather than as a REST integration of its own, so their tools
+reach the model through the ordinary MCP path ([MCP Connections](../architecture/mcp-connections.md)).
+The code lives in [`src/integrations/google-mcp/`](../../../src/integrations/google-mcp) and
+[`src/dal/google-mcp.ts`](../../../src/dal/google-mcp.ts).
+
+### One connection, one server per product
+
+- **The deployment picks the products.** `GOOGLE_MCP_SERVICES` (default `gmail,calendar`; also
+  `drive`, `docs`, `sheets`) is parsed by
+  [`shared/google-mcp-services.ts`](../../../shared/google-mcp-services.ts) and returned by
+  `/v1/auth/google/config` as `mcp_services`. The app cannot ask Google which MCP APIs a project
+  enabled, and a product whose API is off answers every call with a 403, hence the setting.
+- **One consent covers every enabled product.** `startGoogleMcpConnect`
+  ([`connect.ts`](../../../src/integrations/google-mcp/connect.ts)) runs the MCP OAuth flow once,
+  against the first product's server, with a `scope` override: the union of each product's
+  documented scopes (`googleProductScopes`) plus `openid email profile`. The client is pre-registered,
+  so the client ID, exchange and refresh go through the relay.
+- **Each product is its own `mcp_servers` row** with a fixed id (`google-gmail`, `google-calendar`, …)
+  and title, which is also the tool prefix the model sees. `saveGoogleMcpConnection` writes every row
+  and its credential in one transaction: the same token, each bound to its own URL through
+  `approvedUrl`. Google does not rotate refresh tokens, so each copy refreshes independently. Products
+  the deployment no longer enables are soft-deleted on the next connect.
+- **Settings shows one Google entry.** The rows are hidden from the MCP server list
+  (`useMcpServersData`); the Google entry's status, account email, enable switch and tool list come
+  from them (`getGoogleMcpStatus`, `setGoogleMcpEnabled`, the live tool names). Disconnecting
+  soft-deletes the rows and deletes their device-local credentials, along with any token the old
+  integration left. As before, no revocation is sent to Google.
+- **Callbacks route as an integration.** The handshake records `integration: 'google'`, so
+  `isMcpOAuthCallback` leaves the callback alone and it routes by `returnContext` like any
+  integration callback, back to Settings, onboarding or the chat widget; `useOAuthConnect` completes
+  it with `completeGoogleMcpConnect`. After a consent the hook redials the Google servers so a
+  connection that failed on the old token picks up the new one.
+
+### What the Google token allows
+
+| Product  | Scopes (`https://www.googleapis.com/auth/…`)                                    |
+| -------- | ------------------------------------------------------------------------------- |
+| Gmail    | `gmail.modify`, `gmail.compose`, `gmail.settings.basic`                         |
+| Calendar | `calendar.calendarlist.readonly`, `calendar.events.freebusy`, `calendar.events` |
+| Drive    | `drive.readonly`, `drive.file`                                                  |
+| Docs     | `drive.readonly`, `drive.file`, `documents`                                     |
+| Sheets   | `drive.readonly`, `drive.file`, `spreadsheets`                                  |
+
+Defined in [`preregistered-clients.ts`](../../../src/lib/mcp-auth/preregistered-clients.ts). These
+are far wider than the old integration's (`gmail.readonly`, `gmail.compose`, `calendar.readonly`):
+`gmail.modify` permits sending and `calendar.events` permits writing events. What the model can
+actually do is whatever tools Google's servers list, which Google can change without an app release.
+
+### Moving connections from the old integration
+
+The old integration kept Google's token in `integrations_secrets`. On launch, once the backend session
+exists, `useLegacyGoogleMigration` ([`migrate-legacy.ts`](../../../src/integrations/google-mcp/migrate-legacy.ts))
+moves such a row onto the product servers (same relay client, so the refresh token still works),
+keeps its enabled state, and deletes the old row. If the relay can't be reached the row stays for the
+next launch.
+
+The migrated token carries the old, narrower scopes, recorded as such, so `getGoogleMcpStatus` reports
+`needsReconnect` and the Google entry offers **Reconnect**. The same prompt appears when any token's
+scopes miss what its product needs, or when a live Google connection fails with
+`McpOAuthNeedsReauthError`.
+
+### Web traffic goes through the backend
+
+Google's MCP hosts refuse CORS preflights, so on web both the discovery fetches and every MCP request
+go through `/v1/proxy` ([the proxy hop](../architecture/mcp-connections.md#the-proxy-hop-http--sse)).
+The old integration called Gmail and Calendar straight from the browser; now the deployment's backend
+relays the user's mail, calendar and Drive traffic, though it does not store it. Desktop calls Google directly
+unless **Use Cloud Proxy** is on.
+
+### Setting up the Google Cloud project
+
+Beyond the OAuth client the old integration needed:
+
+- tick **Use this client for an AI-powered agent** on the OAuth client, or Google answers MCP calls
+  with `invalid token`;
+- enable each product's MCP API (Gmail MCP API, Calendar MCP API, Google Drive MCP API, …) for
+  every product listed in `GOOGLE_MCP_SERVICES`, or calls fail with a 403 naming the API. Drive
+  also needs the Google Drive API itself. The example files list `gmail,calendar,drive`; the code
+  default stays `gmail,calendar`;
+- add the listed products' scopes to the consent screen's **Data access**
+  ([Configuration](../../self-hosting/configuration.md#google-and-microsoft-connections) has the
+  table). `drive.readonly`, like `gmail.modify`, is restricted, so a public app needs Google's
+  verification for it too.
+
+Tokens issued before the agent box was ticked may still be refused; the user reconnects.

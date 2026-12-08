@@ -4404,6 +4404,14 @@ msgstr "Good evening"
 msgid "Good morning"
 msgstr "Good morning"
 
+#: src/integrations/google-mcp/consent.ts
+msgid "Google authorization failed. Please try again."
+msgstr "Google authorization failed. Please try again."
+
+#: src/integrations/google-mcp/consent.ts
+msgid "Google authorization was declined."
+msgstr "Google authorization was declined."
+
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Got it"
 msgstr "Got it"
@@ -7089,6 +7097,14 @@ msgstr "Recent chat options"
 msgid "Recents"
 msgstr "Recents"
 
+#: src/settings/connections/integration-detail.tsx
+msgid "Reconnect {integrationName}"
+msgstr "Reconnect {integrationName}"
+
+#: src/settings/connections/integration-detail.tsx
+msgid "Reconnect {integrationName} so Thunderbolt can use all of its tools."
+msgstr "Reconnect {integrationName} so Thunderbolt can use all of its tools."
+
 #: src/settings/connections/ai-provider-detail.tsx
 #~ msgid "Reconnect {name}"
 #~ msgstr "Reconnect {name}"
@@ -9756,6 +9772,10 @@ msgstr "This review no longer exists."
 #: admin/api/error-messages.ts
 #~ msgid "This SCIM group no longer exists."
 #~ msgstr "This SCIM group no longer exists."
+
+#: src/integrations/google-mcp/consent.ts
+msgid "This server has no Google products enabled."
+msgstr "This server has no Google products enabled."
 
 #: src/settings/connections/mcp-server-form.tsx
 msgid "This server needs a personal access token or API key. Paste it in the Credential field above, then test again."

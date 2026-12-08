@@ -155,11 +155,14 @@ backend_env=(
   "CORS_ORIGINS=$origins"
   "TRUSTED_ORIGINS=$origins"
   RATE_LIMIT_ENABLED=false
-  "TEST_PROXY_ALLOWED_HOSTS=127.0.0.1:$QA_MCP_PORT"
+  # The web app reaches MCP servers, the fake Google's among them, through the backend proxy.
+  "TEST_PROXY_ALLOWED_HOSTS=127.0.0.1:$QA_MCP_PORT,127.0.0.1:$QA_GOOGLE_PORT"
   # Any non-empty client makes the app offer Google; these are the fake's own, not secrets.
   GOOGLE_CLIENT_ID=fake-google-client-id
   GOOGLE_CLIENT_SECRET=fake-google-client-secret
   "GOOGLE_BASE_URL=$fake_google_url"
+  # Every product the fake serves.
+  GOOGLE_MCP_SERVICES=gmail,calendar,drive
 )
 if [ "${QA_REAL_PROVIDERS:-}" != true ]; then
   backend_env+=(ANTHROPIC_API_KEY=e2e-fake-provider-key "ANTHROPIC_BASE_URL=http://localhost:$QA_PROVIDER_PORT")

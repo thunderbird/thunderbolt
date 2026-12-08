@@ -247,6 +247,13 @@ type StartArgs = {
   fetchFn: FetchLike
   origin?: string
   isBackendConnected?: () => boolean
+  /**
+   * Scopes to request instead of the server's own set, for one consent that covers several
+   * servers behind the same authorization server (the built-in Google products).
+   */
+  scope?: string
+  /** Built-in integration starting this flow; its callback then routes through that integration. */
+  integration?: string
 }
 
 type AuthorizationAttempt = StartArgs & { stateNonce: string }
@@ -329,7 +336,18 @@ const registerDynamicClient = async ({
  * opened differs.
  */
 const prepareAuthorization = async (
-  { db, serverId, serverUrl, fetchFn, origin, isBackendConnected, signal, stateNonce }: AuthorizationAttempt,
+  {
+    db,
+    serverId,
+    serverUrl,
+    fetchFn,
+    origin,
+    isBackendConnected,
+    scope: scopeOverride,
+    integration,
+    signal,
+    stateNonce,
+  }: AuthorizationAttempt,
   redirectUri: string,
   deps: WebOAuthDeps,
 ): Promise<{ authorizationUrl: URL }> => {
@@ -354,7 +372,7 @@ const prepareAuthorization = async (
 
   const preregistered = findPreregisteredClient(metadata.issuer, serverUrl)
   const relayRoute = preregistered && { client: preregistered, relayUrl: getRelayUrl() }
-  const scope = preregistered?.scope ?? advertisedScope
+  const scope = scopeOverride ?? preregistered?.scope ?? advertisedScope
 
   // The new client_id rides in the handshake; writing it to the stored credential now would pair it with
   // the old refresh token if the user abandons the flow, breaking every refresh until remove + re-add.
@@ -380,6 +398,7 @@ const prepareAuthorization = async (
     authorizationServerUrl,
     metadata: JSON.stringify(metadata),
     oauthRelayUrl: relayRoute?.relayUrl ?? null,
+    integration: integration ?? null,
     startedAt: Date.now(),
   })
 

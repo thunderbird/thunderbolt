@@ -35,6 +35,7 @@ describe('findPreregisteredClient', () => {
     expect(findPreregisteredClient(googleIssuer, 'https://evil.example/mcp')).toBeUndefined()
     expect(findPreregisteredClient(googleIssuer, 'https://chatmcp.googleapis.com/mcp/v1')).toBeUndefined()
     expect(findPreregisteredClient(googleIssuer, 'http://gmailmcp.googleapis.com/mcp/v1')).toBeUndefined()
+    expect(findPreregisteredClient(googleIssuer, 'https://gmailmcp.googleapis.com/mcp/v2')).toBeUndefined()
   })
 
   it('asks Google for offline access on a consent screen, so a refresh token comes back', () => {

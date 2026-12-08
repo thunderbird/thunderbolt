@@ -20,6 +20,7 @@ import { createQueryTestWrapper } from '@/test-utils/react-query'
 import { getClock } from '@/testing-library'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
+import { GoogleConnectError } from '@/integrations/google-mcp/consent'
 import { useOAuthConnect, type OAuthDependencies } from './use-oauth-connect'
 
 const tokens = {
@@ -41,6 +42,15 @@ const createDependencies = () => ({
   ),
   exchangeCodeForTokens: mock<NonNullable<OAuthDependencies['exchangeCodeForTokens']>>(async () => tokens),
   getUserInfo: mock<NonNullable<OAuthDependencies['getUserInfo']>>(async () => userInfo),
+  startGoogleMcpConnect: mock<NonNullable<OAuthDependencies['startGoogleMcpConnect']>>(async () => ({
+    status: 'completed',
+    profile: { email: userInfo.email, name: userInfo.name },
+  })),
+  completeGoogleMcpConnect: mock<NonNullable<OAuthDependencies['completeGoogleMcpConnect']>>(async () => ({
+    email: userInfo.email,
+    name: userInfo.name,
+  })),
+  isGoogleMcpCallback: mock<NonNullable<OAuthDependencies['isGoogleMcpCallback']>>(() => false),
 })
 
 beforeAll(setupTestDatabase)
@@ -64,7 +74,7 @@ const mount = (options: Parameters<typeof useOAuthConnect>[0] = {}) => {
 }
 
 /** Prepare the PKCE state a redirect or mobile deep link must validate. */
-const prepareCallback = () => setOAuthState({ state: callback.state, provider: 'google', verifier: 'verifier' })
+const prepareCallback = () => setOAuthState({ state: callback.state, provider: 'microsoft', verifier: 'verifier' })
 
 describe('desktop OAuth', () => {
   const createSpies = () => ({
@@ -79,7 +89,7 @@ describe('desktop OAuth', () => {
     Object.values(spies).forEach((spy) => spy.mockRestore())
   })
 
-  it.each(['google', 'microsoft'] as const)(
+  it.each(['microsoft'] as const)(
     'persists %s credentials and the preferred name before announcing success',
     async (provider) => {
       const { result, onSuccess, onError, dependencies } = mount({ setPreferredName: true })
@@ -104,11 +114,11 @@ describe('desktop OAuth', () => {
     const { result, onSuccess } = mount({ dependencies: { startOAuthFlowLoopback: start } })
     let pending: Promise<void>
     act(() => {
-      pending = result.current.connect('google')
+      pending = result.current.connect('microsoft')
     })
     await act(async () => getClock().tickAsync(16_000))
     expect(result.current.isConnecting).toBe(true)
-    await act(async () => result.current.connect('google'))
+    await act(async () => result.current.connect('microsoft'))
     expect(start).toHaveBeenCalledTimes(1)
     await act(async () => {
       response.resolve(null)
@@ -117,43 +127,40 @@ describe('desktop OAuth', () => {
     expect(result.current.isConnecting).toBe(false)
     expect(result.current.error).toBeNull()
     expect(onSuccess).not.toHaveBeenCalled()
-    expect(sessionStorage.getItem('oauth_connecting_google')).toBeNull()
+    expect(sessionStorage.getItem('oauth_connecting_microsoft')).toBeNull()
   })
 
   it('surfaces a native error and allows a retry', async () => {
     const { result, dependencies, onError } = mount()
     dependencies.startOAuthFlowLoopback.mockRejectedValueOnce(new Error('Loopback unavailable'))
-    await act(async () => result.current.connect('google'))
+    await act(async () => result.current.connect('microsoft'))
     expect(result.current.error).toBe('Loopback unavailable')
     expect(result.current.isConnecting).toBe(false)
     expect(onError).toHaveBeenCalledTimes(1)
-    await act(async () => result.current.connect('google'))
+    await act(async () => result.current.connect('microsoft'))
     expect(result.current.error).toBeNull()
-    expect(await getIntegrationCredentials(getDb(), 'google')).not.toBeNull()
+    expect(await getIntegrationCredentials(getDb(), 'microsoft')).not.toBeNull()
   })
 })
 
 describe('web OAuth', () => {
-  it.each(['google', 'microsoft'] as const)(
-    'redirects %s with its security state and return context',
-    async (provider) => {
-      const { result, dependencies, onError } = mount({ returnContext: 'onboarding' })
-      await act(async () => result.current.connect(provider))
-      expect(dependencies.redirectOAuthFlow).toHaveBeenCalledTimes(1)
-      expect(getOAuthState()).toMatchObject({
-        provider,
-        returnContext: 'onboarding',
-        state: 'nonce',
-        oauthRelayUrl: getIntegrationRelayUrl(),
-      })
-      expect(result.current.isConnecting).toBe(true)
-      expect(onError).not.toHaveBeenCalled()
-    },
-  )
+  it.each(['microsoft'] as const)('redirects %s with its security state and return context', async (provider) => {
+    const { result, dependencies, onError } = mount({ returnContext: 'onboarding' })
+    await act(async () => result.current.connect(provider))
+    expect(dependencies.redirectOAuthFlow).toHaveBeenCalledTimes(1)
+    expect(getOAuthState()).toMatchObject({
+      provider,
+      returnContext: 'onboarding',
+      state: 'nonce',
+      oauthRelayUrl: getIntegrationRelayUrl(),
+    })
+    expect(result.current.isConnecting).toBe(true)
+    expect(onError).not.toHaveBeenCalled()
+  })
 
   it('does not restore a stale cosmetic indicator after navigation', () => {
-    sessionStorage.setItem('oauth_connecting_google', 'true')
-    sessionStorage.setItem('oauth_connecting_google_timestamp', String(Date.now()))
+    sessionStorage.setItem('oauth_connecting_microsoft', 'true')
+    sessionStorage.setItem('oauth_connecting_microsoft_timestamp', String(Date.now()))
     const { result } = mount()
     expect(result.current.isConnecting).toBe(false)
   })
@@ -174,22 +181,22 @@ describe('mobile OAuth browser handoff', () => {
 
   it('remains usable if the browser is dismissed, without discarding PKCE state', async () => {
     const { result, onSuccess } = mount()
-    await act(async () => result.current.connect('google'))
+    await act(async () => result.current.connect('microsoft'))
     const pending = getOAuthState()
-    expect(pending).toMatchObject({ provider: 'google', returnContext: 'integrations' })
+    expect(pending).toMatchObject({ provider: 'microsoft', returnContext: 'integrations' })
     expect(pending.state).toBeTruthy()
     expect(pending.verifier).toBeTruthy()
     expect(spies.open).toHaveBeenCalledWith('https://provider.example/authorize')
     expect(result.current.isConnecting).toBe(false)
     expect(onSuccess).not.toHaveBeenCalled()
-    await act(async () => result.current.connect('google'))
+    await act(async () => result.current.connect('microsoft'))
     expect(getOAuthState().state).not.toBe(pending.state)
     expect(spies.open).toHaveBeenCalledTimes(2)
   })
 
   it('handles a returned callback after the app is remounted', async () => {
     const first = mount()
-    await act(async () => first.result.current.connect('google'))
+    await act(async () => first.result.current.connect('microsoft'))
     const pending = getOAuthState()
     first.unmount()
     const returned = mount()
@@ -198,17 +205,17 @@ describe('mobile OAuth browser handoff', () => {
       expect(await returned.result.current.processCallback({ code: 'code', state: pending.state! })).toBe(true),
     )
     expect(returned.onSuccess).toHaveBeenCalledTimes(1)
-    expect(await getIntegrationCredentials(getDb(), 'google')).toMatchObject({ enabled: true })
+    expect(await getIntegrationCredentials(getDb(), 'microsoft')).toMatchObject({ enabled: true })
   })
 
   it('shows a browser-launch failure and permits retry', async () => {
     spies.open.mockRejectedValueOnce(new Error('Unable to open browser'))
     const { result, onError } = mount()
-    await act(async () => result.current.connect('google'))
+    await act(async () => result.current.connect('microsoft'))
     expect(result.current.error).toBe('Unable to open browser')
     expect(result.current.isConnecting).toBe(false)
     expect(onError).toHaveBeenCalledTimes(1)
-    await act(async () => result.current.connect('google'))
+    await act(async () => result.current.connect('microsoft'))
     expect(result.current.error).toBeNull()
     expect(spies.open).toHaveBeenCalledTimes(2)
   })
@@ -219,9 +226,9 @@ describe('OAuth callback ownership', () => {
     prepareCallback()
     const { result, dependencies, onSuccess } = mount()
     await act(async () => expect(await result.current.processCallback(callback)).toBe(true))
-    expect(dependencies.exchangeCodeForTokens).toHaveBeenCalledWith(expect.anything(), 'google', 'code', 'verifier')
-    expect(dependencies.getUserInfo).toHaveBeenCalledWith('google', tokens.access_token)
-    expect(await getIntegrationCredentials(getDb(), 'google')).toMatchObject({ enabled: true })
+    expect(dependencies.exchangeCodeForTokens).toHaveBeenCalledWith(expect.anything(), 'microsoft', 'code', 'verifier')
+    expect(dependencies.getUserInfo).toHaveBeenCalledWith('microsoft', tokens.access_token)
+    expect(await getIntegrationCredentials(getDb(), 'microsoft')).toMatchObject({ enabled: true })
     expect(onSuccess).toHaveBeenCalledTimes(1)
     expect(result.current.isConnecting).toBe(false)
     expect(getOAuthState().state).toBeNull()
@@ -263,13 +270,13 @@ describe('OAuth callback ownership', () => {
       expect(await first.result.current.processCallback(callback)).toBe(false)
       expect(await other.result.current.processCallback(callback)).toBe(false)
       expect(exchange).toHaveBeenCalledTimes(1)
-      setOAuthState({ state: 'new-nonce', provider: 'google', verifier: 'new-verifier' })
+      setOAuthState({ state: 'new-nonce', provider: 'microsoft', verifier: 'new-verifier' })
       response.resolve(tokens)
       expect(await pending).toBe(true)
     })
     expect(first.onSuccess).toHaveBeenCalledTimes(1)
     expect(other.onSuccess).not.toHaveBeenCalled()
-    expect(getOAuthState()).toMatchObject({ state: 'new-nonce', provider: 'google' })
+    expect(getOAuthState()).toMatchObject({ state: 'new-nonce', provider: 'microsoft' })
   })
 
   it('does not read or persist credentials after the callback owner unmounts', async () => {
@@ -282,7 +289,7 @@ describe('OAuth callback ownership', () => {
     response.resolve(tokens)
     expect(await pending).toBe(false)
     expect(dependencies.getUserInfo).not.toHaveBeenCalled()
-    expect(await getIntegrationCredentials(getDb(), 'google')).toBeNull()
+    expect(await getIntegrationCredentials(getDb(), 'microsoft')).toBeNull()
     expect(onSuccess).not.toHaveBeenCalled()
   })
 
@@ -301,7 +308,7 @@ describe('OAuth callback ownership', () => {
       expect(result.current.isConnecting).toBe(false)
       expect(onError).toHaveBeenCalledTimes(1)
       expect(getOAuthState().state).toBeNull()
-      expect(await getIntegrationCredentials(getDb(), 'google')).toBeNull()
+      expect(await getIntegrationCredentials(getDb(), 'microsoft')).toBeNull()
     },
   )
 })
@@ -312,7 +319,7 @@ it.each([undefined, 'old-nonce'])('ignores a provider error with an unrelated no
   await act(async () => expect(await result.current.processCallback({ error: 'access_denied', state })).toBe(false))
   expect(result.current.error).toBeNull()
   expect(onError).not.toHaveBeenCalled()
-  expect(getOAuthState()).toMatchObject({ state: 'nonce', provider: 'google' })
+  expect(getOAuthState()).toMatchObject({ state: 'nonce', provider: 'microsoft' })
 })
 
 describe('OAuth identity isolation', () => {
@@ -321,7 +328,7 @@ describe('OAuth identity isolation', () => {
     mockDeps = createDependencies()
   })
 
-  it.each(['google', 'microsoft'] as const)(
+  it.each(['microsoft'] as const)(
     'forgets a pending %s authorization and its UI markers before a late callback',
     async (provider) => {
       setOAuthState({ state: 'native-return', provider, verifier: 'native-verifier' })
@@ -354,13 +361,9 @@ describe('OAuth identity isolation', () => {
   )
 
   it.each([
-    ['google', 'credentials', 'insert'],
     ['microsoft', 'credentials', 'insert'],
-    ['google', 'credentials', 'update'],
     ['microsoft', 'credentials', 'update'],
-    ['google', 'name', 'insert'],
     ['microsoft', 'name', 'insert'],
-    ['google', 'name', 'update'],
     ['microsoft', 'name', 'update'],
   ] as const)(
     'rolls back %s %s %s when identity cleanup interrupts its database write',
@@ -409,7 +412,7 @@ describe('OAuth identity isolation', () => {
     },
   )
 
-  it.each(['google', 'microsoft'] as const)(
+  it.each(['microsoft'] as const)(
     'does not restore %s credentials when identity cleanup interrupts its profile request',
     async (provider) => {
       const profile = Promise.withResolvers<OAuthUserInfo>()
@@ -431,7 +434,7 @@ describe('OAuth identity isolation', () => {
     },
   )
 
-  it.each(['google', 'microsoft'] as const)(
+  it.each(['microsoft'] as const)(
     'does not restore %s credentials when identity cleanup interrupts its exchange',
     async (provider) => {
       const exchange = Promise.withResolvers<OAuthTokens>()
@@ -456,4 +459,102 @@ describe('OAuth identity isolation', () => {
       expect(onSuccess).not.toHaveBeenCalled()
     },
   )
+})
+
+describe('Google MCP connection', () => {
+  const googleCallback = { code: 'code', state: 'nonce', iss: 'https://accounts.google.com' }
+
+  it('connects inline, sets the preferred name and forgets the pending provider', async () => {
+    const { result, dependencies, onSuccess, onError } = mount({ setPreferredName: true })
+    await act(async () => result.current.connect('google'))
+    expect(dependencies.startGoogleMcpConnect).toHaveBeenCalledTimes(1)
+    expect(dependencies.startOAuthFlowLoopback).not.toHaveBeenCalled()
+    expect(dependencies.redirectOAuthFlow).not.toHaveBeenCalled()
+    expect(await getSettingsRecords(getDb(), ['preferred_name'])).toMatchObject([{ value: 'Test User' }])
+    expect(getOAuthState().provider).toBeNull()
+    expect(result.current.isConnecting).toBe(false)
+    expect(onSuccess).toHaveBeenCalledTimes(1)
+    expect(onError).not.toHaveBeenCalled()
+  })
+
+  it('leaves a redirect pending with its return context so the callback routes back', async () => {
+    const { result, dependencies, onSuccess } = mount({ returnContext: 'onboarding' })
+    dependencies.startGoogleMcpConnect.mockResolvedValueOnce({ status: 'redirected' })
+    await act(async () => result.current.connect('google'))
+    expect(getOAuthState()).toMatchObject({ provider: 'google', returnContext: 'onboarding' })
+    expect(result.current.isConnecting).toBe(true)
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+
+  it('surfaces a failed start and forgets the pending provider', async () => {
+    const { result, dependencies, onError } = mount()
+    dependencies.startGoogleMcpConnect.mockRejectedValueOnce(new Error('No Google products enabled'))
+    await act(async () => result.current.connect('google'))
+    expect(result.current.error).toBe('No Google products enabled')
+    expect(result.current.isConnecting).toBe(false)
+    expect(onError).toHaveBeenCalledTimes(1)
+    expect(getOAuthState().provider).toBeNull()
+  })
+
+  it('completes its own callback through the MCP flow', async () => {
+    setOAuthState({ provider: 'google', returnContext: 'integrations' })
+    const { result, dependencies, onSuccess } = mount({ setPreferredName: true })
+    dependencies.isGoogleMcpCallback.mockReturnValue(true)
+    await act(async () => expect(await result.current.processCallback(googleCallback)).toBe(true))
+    expect(dependencies.completeGoogleMcpConnect).toHaveBeenCalledWith(
+      expect.anything(),
+      googleCallback,
+      expect.any(AbortSignal),
+    )
+    expect(dependencies.exchangeCodeForTokens).not.toHaveBeenCalled()
+    expect(await getSettingsRecords(getDb(), ['preferred_name'])).toMatchObject([{ value: 'Test User' }])
+    expect(getOAuthState().provider).toBeNull()
+    expect(onSuccess).toHaveBeenCalledTimes(1)
+  })
+
+  it('surfaces a failed callback', async () => {
+    const { result, dependencies, onSuccess, onError } = mount()
+    dependencies.isGoogleMcpCallback.mockReturnValue(true)
+    dependencies.completeGoogleMcpConnect.mockRejectedValueOnce(new Error('access_denied'))
+    await act(async () => expect(await result.current.processCallback(googleCallback)).toBe(false))
+    expect(result.current.error).toBe('access_denied')
+    expect(result.current.isConnecting).toBe(false)
+    expect(onError).toHaveBeenCalledTimes(1)
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+  it('shows the translated reason for a Google failure', async () => {
+    const { result, dependencies } = mount()
+    dependencies.startGoogleMcpConnect.mockRejectedValueOnce(new GoogleConnectError('no-products'))
+    await act(async () => result.current.connect('google'))
+    expect(result.current.error).toBe('This server has no Google products enabled.')
+  })
+
+  it('hands the consent the identity signal and settles nothing after a sign-out', async () => {
+    const { result, dependencies, onSuccess, onError } = mount({ setPreferredName: true })
+    dependencies.startGoogleMcpConnect.mockImplementationOnce(async (_db, signal) => {
+      invalidateIdentityLifetime()
+      expect(signal.aborted).toBe(true)
+      signal.throwIfAborted()
+      return { status: 'redirected' }
+    })
+    await act(async () => result.current.connect('google'))
+    expect(onSuccess).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+    expect(result.current.error).toBeNull()
+    expect(await getSettingsRecords(getDb(), ['preferred_name'])).toEqual([])
+  })
+
+  it('drops a callback whose identity signed out while it completed', async () => {
+    const { result, dependencies, onSuccess, onError } = mount({ setPreferredName: true })
+    dependencies.isGoogleMcpCallback.mockReturnValue(true)
+    dependencies.completeGoogleMcpConnect.mockImplementationOnce(async (_db, _callback, signal) => {
+      invalidateIdentityLifetime()
+      signal.throwIfAborted()
+      return { email: userInfo.email, name: userInfo.name }
+    })
+    await act(async () => expect(await result.current.processCallback(googleCallback)).toBe(false))
+    expect(onSuccess).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+    expect(await getSettingsRecords(getDb(), ['preferred_name'])).toEqual([])
+  })
 })

@@ -81,8 +81,13 @@ export type McpServerCredentials = (
       scope?: string
       /** Backend relay that refreshes a pre-registered client's tokens; absent for DCR/CIMD clients. */
       oauthRelayUrl?: string
+      /** The account that granted access, shown in Settings; only built-in connections record it. */
+      profile?: { email: string; name: string }
     }
 ) & { approvedUrl?: string }
+
+/** The OAuth variant of {@link McpServerCredentials}. */
+export type McpOAuthCredentials = Extract<McpServerCredentials, { type: 'oauth' }>
 
 export type McpCredentialSnapshot = { serialized: string; credentials: McpServerCredentials }
 

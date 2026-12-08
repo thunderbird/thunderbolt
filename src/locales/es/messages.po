@@ -4419,6 +4419,14 @@ msgstr "Buenas noches"
 msgid "Good morning"
 msgstr "Buenos días"
 
+#: src/integrations/google-mcp/consent.ts
+msgid "Google authorization failed. Please try again."
+msgstr ""
+
+#: src/integrations/google-mcp/consent.ts
+msgid "Google authorization was declined."
+msgstr ""
+
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Got it"
 msgstr ""
@@ -7096,6 +7104,14 @@ msgstr ""
 msgid "Recents"
 msgstr ""
 
+#: src/settings/connections/integration-detail.tsx
+msgid "Reconnect {integrationName}"
+msgstr ""
+
+#: src/settings/connections/integration-detail.tsx
+msgid "Reconnect {integrationName} so Thunderbolt can use all of its tools."
+msgstr ""
+
 #: src/settings/connections/ai-provider-detail.tsx
 #~ msgid "Reconnect {name}"
 #~ msgstr ""
@@ -9763,6 +9779,10 @@ msgstr ""
 #: admin/api/error-messages.ts
 #~ msgid "This SCIM group no longer exists."
 #~ msgstr ""
+
+#: src/integrations/google-mcp/consent.ts
+msgid "This server has no Google products enabled."
+msgstr ""
 
 #: src/settings/connections/mcp-server-form.tsx
 msgid "This server needs a personal access token or API key. Paste it in the Credential field above, then test again."

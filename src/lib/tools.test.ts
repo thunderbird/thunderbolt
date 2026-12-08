@@ -235,6 +235,7 @@ const integrationStatus = (
   googleConnected: false,
   googleEnabled: false,
   googleEmail: null,
+  googleNeedsReconnect: false,
   microsoftConnected: false,
   microsoftEnabled: false,
   microsoftEmail: null,
@@ -377,7 +378,7 @@ describe('getAvailableTools with injected availability', () => {
     clearAuthToken()
   })
   it.each(['signed-out', 'no-server'] as const)(
-    'keeps connected Google/Microsoft tools, but excludes cloud search with %s',
+    'keeps connected Microsoft tools, but excludes cloud search with %s',
     async (state) => {
       if (state === 'signed-out') {
         clearAuthToken()
@@ -389,10 +390,9 @@ describe('getAvailableTools with injected availability', () => {
         undefined,
         context({
           settings: { experimentalFeatureTasks: false, integrationsProIsEnabled: true },
-          integrationStatus: integrationStatus({ googleEnabled: true, microsoftEnabled: true }),
+          integrationStatus: integrationStatus({ microsoftEnabled: true }),
         }),
       )
-      expect(tools.some(({ name }) => name.startsWith('google'))).toBe(true)
       expect(tools.some(({ name }) => name.startsWith('microsoft'))).toBe(true)
       expect(tools.some(({ name }) => name === 'search' || name === 'fetch_content')).toBe(false)
     },
@@ -412,13 +412,24 @@ describe('getAvailableTools with injected availability', () => {
       ).length,
     ).toBeGreaterThan(1)
   })
-  it.each(['googleEnabled', 'microsoftEnabled'] as const)('includes integration tools only when %s', async (flag) => {
+  it('includes Microsoft tools only when Microsoft is enabled', async () => {
+    const enabled = await getAvailableTools(
+      stubHttpClient,
+      undefined,
+      context({ integrationStatus: integrationStatus({ microsoftEnabled: true }) }),
+    )
+    expect(enabled.some(({ name }) => name.startsWith('microsoft'))).toBe(true)
+    const disabled = await getAvailableTools(stubHttpClient, undefined, context())
+    expect(disabled.some(({ name }) => name.startsWith('microsoft'))).toBe(false)
+  })
+
+  it('leaves Google tools to its built-in MCP servers', async () => {
     const tools = await getAvailableTools(
       stubHttpClient,
       undefined,
-      context({ integrationStatus: integrationStatus({ [flag]: true }) }),
+      context({ integrationStatus: integrationStatus({ googleConnected: true, googleEnabled: true }) }),
     )
-    expect(tools.some(({ name }) => name.startsWith(flag === 'googleEnabled' ? 'google' : 'microsoft'))).toBe(true)
+    expect(tools.some(({ name }) => name.startsWith('google'))).toBe(false)
   })
   it('exposes Tinfoil through Pi with the same private source collector and no extra key', async () => {
     useSearchProviderStore.getState().selectSearchConnection('private')

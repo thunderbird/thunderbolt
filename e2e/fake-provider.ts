@@ -8,7 +8,7 @@ import { setTimeout } from 'node:timers/promises'
 import type { RawMessageStreamEvent } from '@anthropic-ai/sdk/resources/messages'
 import type { JSONValue } from 'ai'
 import { z } from 'zod'
-import { miniAppToolsetName, miniAppTransferPrompt, protectedEmailId } from './mini-app-fixture'
+import { emailReadTool, miniAppToolsetName, miniAppTransferPrompt, protectedEmailId } from './mini-app-fixture'
 import {
   officeChartEditFilename,
   officeChartEditPrompt,
@@ -130,10 +130,10 @@ const streamReply = async (
 
 const emailResultSchema = z.object({ body_text: z.string() })
 
-/** The email body, when the last turn answers the `google_get_email` call this script made. */
+/** The email body, when the last turn answers the {@link emailReadTool} call this script made. */
 const emailBodyFromToolResult = ({ messages }: FakeRequest) => {
   const [call, result] = messages.slice(-2)
-  return call?.content.toolCall === 'google_get_email' && result?.content.toolResult !== undefined
+  return call?.content.toolCall === emailReadTool && result?.content.toolResult !== undefined
     ? emailResultSchema.parse(JSON.parse(result.content.toolResult)).body_text
     : null
 }
@@ -151,7 +151,7 @@ const emailBodyFromToolResult = ({ messages }: FakeRequest) => {
 const scriptedToolCall = (request: FakeRequest): { name: string; input: Record<string, JSONValue> } | null => {
   const text = lastUserContent(request)?.text
   if (text === miniAppTransferPrompt) {
-    return { name: 'google_get_email', input: { id: protectedEmailId } }
+    return { name: emailReadTool, input: { id: protectedEmailId } }
   }
   if (text === officeScriptPrompt) {
     return { name: 'run_office_script', input: { script: officeScript } }

@@ -104,6 +104,10 @@ export const loadPreviewMetadata = async (
       throw new PreviewUnavailableError()
     }
     const html = await readPreviewHtml(response.body, signal)
+    // An empty page would become an all-null preview cached for good; remembered as unavailable, it is tried again.
+    if (html === '') {
+      throw new PreviewUnavailableError()
+    }
     const baseUrl = previewBaseUrl(response, current)
     const metadata = extractLinkPreviewMetadata(html, baseUrl)
     return { ...metadata, previewImageUrl: publicWebMediaUrl(metadata.previewImageUrl) }

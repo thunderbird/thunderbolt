@@ -686,8 +686,8 @@ With Use Cloud Proxy off on desktop and mobile, the card calls `POST /v1/preview
 does. `backend/src/api/preview.ts` validates the target with `validateSafeUrl`, fetches through
 `createSafeFetch` (DNS-checked, blocking SSRF against internal addresses), and extracts the metadata. It is
 a **POST**, not a GET, so target URLs never appear in access logs. When the publisher cannot supply the page
-(a lasting error status such as a 404, a blocked address, a domain that does not exist, a redirect loop, a
-body over the size limit) it answers **502** with
+(a lasting error status such as a 404, a blocked address, a domain that does not exist, a redirect loop, an
+empty body or one over the size limit) it answers **502** with
 `{ error, code: 'PREVIEW_UNAVAILABLE' }` rather than an empty preview, so the message cache never saves a
 brief outage as the page's preview, and the app remembers the failure. A failure that may be ours or brief
 answers without the code, so the app asks again on the next view: **504** when our 10-second deadline

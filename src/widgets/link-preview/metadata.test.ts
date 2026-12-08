@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'bun:test'
 import { finalUrlHeader } from '@shared/proxy-protocol'
 import { loadPreviewMetadata } from './metadata'
+import { PreviewUnavailableError } from './preview-unavailable'
 
 const html = (head: string) => `<!doctype html><html><head>${head}</head></html>`
 
@@ -54,6 +55,12 @@ describe('loadPreviewMetadata', () => {
     )
     expect(seen).toEqual(['https://example.com/old', 'https://example.com/new'])
     expect(metadata.title).toBe('Moved')
+  })
+
+  it('reports an empty page as unavailable, so it is tried again instead of cached as empty', async () => {
+    await expect(
+      loadPreviewMetadata('https://example.com/blank', async () => ok(''), 'en-US,en;q=0.9'),
+    ).rejects.toBeInstanceOf(PreviewUnavailableError)
   })
 
   it('refuses a redirect onto a private address', async () => {

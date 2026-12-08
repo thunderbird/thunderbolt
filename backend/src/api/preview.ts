@@ -146,7 +146,9 @@ export const createPreviewRoutes = (options: CreatePreviewRoutesOptions) => {
               return previewUnavailable(set)
             }
             const buffer = await readCappedBody(response.body, maxHtmlBytes)
-            if (!buffer) {
+            // An empty page would become an all-null preview that the app caches for good, so it is remembered
+            // as unavailable instead and tried again after the app's 12 hours.
+            if (!buffer || buffer.byteLength === 0) {
               return previewUnavailable(set)
             }
             const html = new TextDecoder().decode(buffer)

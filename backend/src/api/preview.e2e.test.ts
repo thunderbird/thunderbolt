@@ -325,6 +325,19 @@ describe('GET /v1/preview — e2e', () => {
     })
   })
 
+  it('answers 502 with the unavailable code for an empty page', async () => {
+    const upstream = createTestUpstream(
+      'preview.test',
+      () => new Response('', { status: 200, headers: { 'content-type': 'text/html' } }),
+    )
+    handle = await createTestApp({ fetchFn: createUpstreamRouter({ 'preview.test': upstream }) })
+
+    const res = await postPreview(handle, 'https://preview.test/blank')
+
+    expect(res.status).toBe(502)
+    expect(await res.json()).toEqual({ error: 'Preview unavailable', code: 'PREVIEW_UNAVAILABLE' })
+  })
+
   it('answers 502 with the unavailable code for a domain that does not exist', async () => {
     handle = await createTestApp({
       dnsLookup: async () => {

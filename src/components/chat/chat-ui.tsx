@@ -23,11 +23,15 @@ import { AppLogo } from '../app-logo'
 import { getGreeting } from './chat-ui-greeting'
 import { useLingui } from '@lingui/react/macro'
 import { ChatContentReady } from './chat-content-ready'
-import { SkillChangePrompt } from '@/skills/skill-change-prompt'
 import { useOpenRequestedSkillView } from '@/skills/use-open-requested-skill-view'
 
 const MiniAppApprovalHost = lazy(() =>
   import('@/mini-apps/mini-app-approval-host').then((module) => ({ default: module.MiniAppApprovalHost })),
+)
+
+// Like the Mini App prompt below: only a chat whose agent asked to delete a skill loads the warning.
+const SkillDeletePrompt = lazy(() =>
+  import('@/skills/skill-delete-prompt').then((module) => ({ default: module.SkillDeletePrompt })),
 )
 
 const ChatMessageList = lazy(() => loadChatMessageList().then((module) => ({ default: module.ChatMessageList })))
@@ -55,7 +59,7 @@ export default function ChatUI() {
     id: chatThreadId,
     chatInstance,
     miniAppApprovalQueue,
-    skillChangeQueue,
+    skillDeleteQueue,
     awaitingSyncedMessages,
   } = useCurrentChatSession()
   useOpenRequestedSkillView(chatThreadId)
@@ -222,7 +226,11 @@ export default function ChatUI() {
             <div className="w-full max-w-[696px] min-w-[268px]">
               <PermissionDialogHost />
               {/* The head of the queue is on screen; the rest wait their turn. */}
-              {skillChangeQueue[0] && <SkillChangePrompt key={skillChangeQueue[0].id} pending={skillChangeQueue[0]} />}
+              {skillDeleteQueue[0] && (
+                <Suspense fallback={null}>
+                  <SkillDeletePrompt key={skillDeleteQueue[0].id} pending={skillDeleteQueue[0]} />
+                </Suspense>
+              )}
               {/* Mini App code is kept out of the chat bundle: `ChatUI` is on the
                   landing path, and a static import put the approval prompt —
                   and everything it reaches — into the entry chunk for every

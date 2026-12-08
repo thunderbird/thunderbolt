@@ -45,7 +45,7 @@ const makeSession = (id: string): ChatSession =>
     id,
     pendingPermission: null,
     miniAppApprovalQueue: [],
-    skillChangeQueue: [],
+    skillDeleteQueue: [],
     retryCount: 0,
     retriesExhausted: false,
     stopping: false,

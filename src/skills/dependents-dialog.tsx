@@ -27,6 +27,7 @@ export const DependentsDialog = ({
   targetName,
   dependentCount,
   onConfirm,
+  confirmDisabled = false,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -36,6 +37,8 @@ export const DependentsDialog = ({
   /** How many skills mention the target. */
   dependentCount: number
   onConfirm: () => void
+  /** Holds the confirm button off, for a host that must not take a click yet. */
+  confirmDisabled?: boolean
 }) => {
   const count = dependentCount
 
@@ -66,7 +69,7 @@ export const DependentsDialog = ({
           <AlertDialogCancel>
             <Trans>Cancel</Trans>
           </AlertDialogCancel>
-          <Button variant="destructive" onClick={onConfirm}>
+          <Button variant="destructive" onClick={onConfirm} disabled={confirmDisabled}>
             {action === 'disable' ? <Trans>Disable skill</Trans> : <Trans>Delete skill</Trans>}
           </Button>
         </AlertDialogFooter>

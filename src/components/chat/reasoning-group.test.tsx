@@ -8,7 +8,8 @@ import '@testing-library/jest-dom'
 import { getClock } from '@/testing-library'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import type { ReasoningUIPart, ToolUIPart } from 'ai'
-import { describe, expect, it } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { useChatStore, type ChatSession } from '@/chats/chat-store'
 import { ReasoningGroup } from './reasoning-group'
 import { type ReactNode } from 'react'
 
@@ -648,13 +649,22 @@ it('flushes a completed reasoning part and resets a new part with an identical p
 })
 
 describe('ReasoningGroup tool rows', () => {
+  const chatId = 'chat-a'
+
+  beforeEach(() => {
+    useChatStore.setState({
+      currentSessionId: chatId,
+      sessions: new Map([[chatId, { id: chatId } as unknown as ChatSession]]),
+    })
+  })
+  afterEach(() => useChatStore.setState({ currentSessionId: null, sessions: new Map() }))
+
   const View = () => {
     const { state } = useContentView()
-    return (
-      <p data-testid="view">{state.type === 'skill-view' ? `skill:${state.data.skillName}` : String(state.type)}</p>
-    )
+    return <p data-testid="view">{String(state.type)}</p>
   }
 
+  /** Click the tool's row; returns the content view opened and the skill the chat was asked to show. */
   const clickRow = (tool: ToolUIPart) => {
     const parts: ReasoningGroupItem[] = [{ type: 'tool', content: tool, id: tool.toolCallId }]
     render(
@@ -673,13 +683,26 @@ describe('ReasoningGroup tool rows', () => {
     fireEvent.click(document.querySelector('button')!)
     const row = document.querySelector('.max-h-\\[200px\\] button')!
     fireEvent.click(row)
-    return screen.getByTestId('view').textContent
+    return {
+      view: screen.getByTestId('view').textContent,
+      skill: useChatStore.getState().sessions.get(chatId)?.skillViewRequest?.name ?? null,
+    }
   }
 
-  it('opens the skill a finished get_skill call read in the side panel', () => {
+  it('opens the skill a finished get_skill call read in the skill panel', () => {
     const tool = { ...createMockToolPart('get_skill'), input: { name: 'notes' } } as ToolUIPart
 
-    expect(clickRow(tool)).toBe('skill:notes')
+    expect(clickRow(tool)).toEqual({ view: 'null', skill: 'notes' })
+  })
+
+  it('opens the skill an update saved under its new slug', () => {
+    const tool = {
+      ...createMockToolPart('update_skill'),
+      input: { name: 'notes', newName: 'memo' },
+      output: JSON.stringify({ status: 'updated', skill: { name: 'memo' } }),
+    } as ToolUIPart
+
+    expect(clickRow(tool)).toEqual({ view: 'null', skill: 'memo' })
   })
 
   it('opens a failed get_skill call as its raw output', () => {
@@ -689,10 +712,10 @@ describe('ReasoningGroup tool rows', () => {
       errorText: 'x',
     } as ToolUIPart
 
-    expect(clickRow(tool)).toBe('object-view')
+    expect(clickRow(tool)).toEqual({ view: 'object-view', skill: null })
   })
 
   it('opens other tool calls as their raw output', () => {
-    expect(clickRow(createMockToolPart('search'))).toBe('object-view')
+    expect(clickRow(createMockToolPart('search'))).toEqual({ view: 'object-view', skill: null })
   })
 })

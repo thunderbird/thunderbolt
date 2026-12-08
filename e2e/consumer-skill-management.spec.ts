@@ -15,46 +15,39 @@ const chooseFakeModel = async (page: Page) => {
   await page.keyboard.press('Escape')
 }
 
-const confirmationCard = (page: Page) => page.getByRole('dialog', { name: `Create the skill /${createdSkill.name}?` })
-
-const expectSkillInLibrary = async (page: Page, visible: boolean) => {
-  await page.goto('/settings/skills')
-  await expect(page.getByText(createdSkill.label, { exact: true })).toHaveCount(visible ? 1 : 0)
-}
-
 /**
- * The fake provider plays a model that calls `create_skill`. The card, the side-panel form, the approval queue, the DAL write and the
+ * The fake provider plays a model that calls `create_skill`. The DAL write, the skill panel over the chat and the
  * Settings list are the real app.
  */
-test('denying the confirmation card saves nothing, and approving it adds the skill', async ({ page }) => {
+test('a skill the agent creates is saved at once and opens for review, where the user can edit it', async ({
+  page,
+}) => {
   const errors = collectPageErrors(page)
   await loginViaEmailCode(page)
   await chooseFakeModel(page)
 
   await sendChatPrompt(page, createSkillPrompt)
-  const card = confirmationCard(page)
-  await expect(card).toBeVisible({ timeout: 30_000 })
-  // The proposal opens in the side panel as the form Settings uses.
-  await expect(page.getByLabel('Name', { exact: true })).toHaveValue(createdSkill.label)
-  await expect(page.getByLabel('Slug')).toHaveValue(createdSkill.name)
-  await expect(page.getByLabel('Instructions')).toHaveValue(createdSkill.instruction)
-  await card.getByRole('button', { name: 'Cancel' }).click()
-  await expect(card).toHaveCount(0)
+  // The saved skill opens read-only, as Settings → Skills shows it.
+  const panelTitle = page.getByRole('heading', { name: createdSkill.label })
+  await expect(panelTitle).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText(createdSkill.instruction, { exact: true })).toBeVisible()
   await expect(page.locator('[data-quotable-message-id]').last()).toContainText(fakeProviderReply)
-  await expectSkillInLibrary(page, false)
 
-  await page.goto('/')
-  await chooseFakeModel(page)
-  await sendChatPrompt(page, createSkillPrompt)
-  await expect(card).toBeVisible({ timeout: 30_000 })
-  // Every field takes edits, the text areas included.
+  // Edit from the ⋯ menu; every field takes edits, the text areas included.
+  const panel = page.locator('section', { has: panelTitle })
+  await panel.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('menuitem', { name: 'Edit' }).click()
   const instructions = page.getByLabel('Instructions')
   await instructions.fill(`${createdSkill.instruction} Keep it short.`)
   await expect(instructions).toHaveValue(`${createdSkill.instruction} Keep it short.`)
-  await page.getByRole('button', { name: 'Create', exact: true }).click()
-  await expect(card).toHaveCount(0)
-  await expect(page.locator('[data-quotable-message-id]').last()).toContainText(fakeProviderReply)
-  await expectSkillInLibrary(page, true)
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText(`${createdSkill.instruction} Keep it short.`, { exact: true })).toBeVisible()
+
+  await panel.getByRole('button', { name: 'Close details' }).click()
+  await expect(panelTitle).toHaveCount(0)
+
+  await page.goto('/settings/skills')
+  await expect(page.getByText(createdSkill.label, { exact: true })).toHaveCount(1)
 
   expect(errors).toEqual([])
 })

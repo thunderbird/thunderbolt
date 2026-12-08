@@ -10,12 +10,15 @@ export const DeleteSkillDialog = ({
   onOpenChange,
   onConfirm,
   skillName,
+  confirmDisabled = false,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   onConfirm: () => void
   /** Human display name of the skill being deleted. */
   skillName: string
+  /** Holds the confirm button off, for a host that must not take a click yet. */
+  confirmDisabled?: boolean
 }) => {
   const { t } = useLingui()
 
@@ -25,6 +28,7 @@ export const DeleteSkillDialog = ({
       title={t`Delete ${skillName}?`}
       description={t`This will permanently delete the skill. Other skills that reference it may no longer resolve.`}
       confirmLabel={t`Delete skill`}
+      confirmDisabled={confirmDisabled}
       onConfirm={onConfirm}
       onCancel={() => onOpenChange(false)}
     />

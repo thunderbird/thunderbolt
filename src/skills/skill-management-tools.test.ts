@@ -12,30 +12,23 @@ import { defaultSkillManageSkills, defaultSkillWeather } from '@/defaults/skills
 import { skillsTable } from '@/db/tables'
 import { getClock } from '@/testing-library'
 import { createSkillManagementTools } from './skill-management-tools'
-import type { SkillChange, SkillChangeOutcome, SkillChangeValues } from './skill-change'
+import type { SkillDelete, SkillDeleteOutcome } from './skill-delete'
 
 const chatId = 'chat-a'
 const options: ToolCallOptions = { toolCallId: 'call', messages: [] }
 
-const queueOf = () => useChatStore.getState().sessions.get(chatId)?.skillChangeQueue ?? []
+const queueOf = () => useChatStore.getState().sessions.get(chatId)?.skillDeleteQueue ?? []
+const requestOf = () => useChatStore.getState().sessions.get(chatId)?.skillViewRequest
 
-/** Wait for the tool to put its confirmation on screen, then answer it. */
-const answer = async (outcome: SkillChangeOutcome, values?: SkillChangeValues): Promise<SkillChange> => {
+/** Wait for the tool to put its warning on screen, optionally let something else change the library, then answer it. */
+const answer = async (outcome: SkillDeleteOutcome, meanwhile?: () => Promise<void>): Promise<SkillDelete> => {
   while (queueOf().length === 0) {
     await getClock().tickAsync(0)
   }
+  await meanwhile?.()
   const [head] = queueOf()
-  head!.decide(outcome, values)
-  return head!.change
-}
-
-/** Wait for the card, let something else change the library, then answer it. */
-const answerAfter = async (change: () => Promise<void>, outcome: SkillChangeOutcome) => {
-  while (queueOf().length === 0) {
-    await getClock().tickAsync(0)
-  }
-  await change()
-  queueOf()[0]!.decide(outcome)
+  head!.decide(outcome)
+  return head!.skill
 }
 
 const tools = () => createSkillManagementTools({ db: getDb(), chatThreadId: chatId })
@@ -62,7 +55,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await resetTestDatabase()
   useChatStore.setState({
-    sessions: new Map([[chatId, { id: chatId, skillChangeQueue: [] } as unknown as ChatSession]]),
+    sessions: new Map([[chatId, { id: chatId, skillDeleteQueue: [] } as unknown as ChatSession]]),
   })
 })
 afterEach(() => useChatStore.setState({ sessions: new Map() }))
@@ -70,152 +63,52 @@ afterEach(() => useChatStore.setState({ sessions: new Map() }))
 describe('create_skill', () => {
   const input = { name: 'weekly-report', label: 'Weekly Report', description: 'When asked', instruction: 'Do it' }
 
-  it('saves nothing until the user approves, then saves the skill', async () => {
-    const result = run('create_skill', input)
-    const change = await answer('approved')
-    await result
+  it('saves the skill at once and opens it for the user to review', async () => {
+    const reply = JSON.parse(await run('create_skill', input))
 
-    expect(change).toEqual({ kind: 'create', ...input })
+    expect(reply).toEqual({
+      status: 'created',
+      skill: {
+        name: 'weekly-report',
+        label: 'Weekly Report',
+        description: 'When asked',
+        instruction: 'Do it',
+        enabled: true,
+      },
+      shownToUser: true,
+    })
     expect((await getSkillByName(getDb(), 'weekly-report'))?.instruction).toBe('Do it')
+    expect(requestOf()?.name).toBe('weekly-report')
+    expect(queueOf()).toHaveLength(0)
   })
 
-  it.each(['denied', 'expired', 'unavailable'] as const)('saves nothing when the outcome is %s', async (outcome) => {
-    const result = run('create_skill', input)
-    await answer(outcome)
+  it('saves the text exactly as sent, whitespace included', async () => {
+    await run('create_skill', { ...input, instruction: 'Do it\n' })
 
-    expect(await result).toMatch(/nothing was saved/i)
-    expect(await getSkillByName(getDb(), 'weekly-report')).toBeNull()
+    expect((await getSkillByName(getDb(), 'weekly-report'))?.instruction).toBe('Do it\n')
   })
 
-  it('rejects an invalid slug and a taken name without asking the user', async () => {
+  it('rejects an invalid slug and a taken name without saving or showing anything', async () => {
     await seed('taken')
 
     await expect(run('create_skill', { ...input, name: 'Bad Slug' })).rejects.toThrow()
     await expect(run('create_skill', { ...input, name: 'taken' })).rejects.toThrow('already exists')
-    expect(queueOf()).toHaveLength(0)
+    expect(await getAllSkills(getDb())).toHaveLength(1)
+    expect(requestOf()).toBeUndefined()
   })
 
-  it('reports unavailable when the chat has no live session', async () => {
+  it('still saves when the chat is not open, and says the skill was not shown', async () => {
     useChatStore.setState({ sessions: new Map() })
 
-    expect(await run('create_skill', input)).toContain('could not be asked')
-    expect(await getSkillByName(getDb(), 'weekly-report')).toBeNull()
-  })
-})
-
-describe('a user who edits the proposal in the panel', () => {
-  const input = { name: 'weekly-report', label: 'Weekly Report', description: 'When asked', instruction: 'Do it' }
-
-  it('saves what the user approved, and tells the model it was edited', async () => {
-    const result = run('create_skill', input)
-    await answer('approved', { ...input, name: 'status-report', instruction: 'Do it briefly' })
-    const reply = JSON.parse(await result)
-
-    expect(reply).toMatchObject({ status: 'created', editedByUser: true, skill: { name: 'status-report' } })
-    expect((await getSkillByName(getDb(), 'status-report'))?.instruction).toBe('Do it briefly')
-    expect(await getSkillByName(getDb(), 'weekly-report')).toBeNull()
-  })
-
-  it('does not flag an approval that kept the proposal as it was', async () => {
-    const result = run('create_skill', input)
-    await answer('approved', input)
-
-    expect(JSON.parse(await result).editedByUser).toBeUndefined()
-  })
-
-  it('does not flag an approval that differs only by the whitespace the form trims', async () => {
-    const result = run('create_skill', { ...input, instruction: 'Do it\n' })
-    await answer('approved', input)
-
-    expect(JSON.parse(await result).editedByUser).toBeUndefined()
-  })
-
-  it('keeps the saved whitespace of a field the user did not touch', async () => {
-    await seed('notes')
-    await updateSkill(getDb(), (await getSkillByName(getDb(), 'notes'))!.id, { instruction: '  indented\n' })
-    const result = run('update_skill', { name: 'notes', description: 'new description' })
-    await answer('approved', {
-      name: 'notes',
-      label: 'Label notes',
-      description: 'new description',
-      instruction: 'indented',
-    })
-
-    expect(JSON.parse(await result)).toMatchObject({ status: 'updated' })
-    expect((await getSkillByName(getDb(), 'notes'))?.instruction).toBe('  indented\n')
-  })
-
-  it("keeps the agent's whitespace change when the user edits another field", async () => {
-    await seed('notes')
-    await updateSkill(getDb(), (await getSkillByName(getDb(), 'notes'))!.id, { instruction: '    Do x' })
-    const result = run('update_skill', { name: 'notes', instruction: 'Do x' })
-    await answer('approved', { name: 'notes', label: 'Renamed label', description: 'desc notes', instruction: 'Do x' })
-
-    expect(JSON.parse(await result)).toMatchObject({ status: 'updated' })
-    expect((await getSkillByName(getDb(), 'notes'))?.instruction).toBe('Do x')
-  })
-
-  it('checks the slug in the panel against the library', async () => {
-    await seed('taken')
-    const result = run('create_skill', input)
-    while (queueOf().length === 0) {
-      await getClock().tickAsync(0)
-    }
-    const { validate } = queueOf()[0]!
-
-    expect(await validate!({ ...input, name: 'taken' })).toMatch(/already exists/)
-    expect(await validate!({ ...input, name: 'Bad Slug' })).not.toBeNull()
-    expect(await validate!({ ...input, name: 'free' })).toBeNull()
-    queueOf()[0]!.decide('denied')
-    await result
-  })
-
-  it('saves nothing when the slug the user chose was taken meanwhile', async () => {
-    const result = run('create_skill', input)
-    while (queueOf().length === 0) {
-      await getClock().tickAsync(0)
-    }
-    await seed('late')
-    queueOf()[0]!.decide('approved', { ...input, name: 'late' })
-
-    expect(await result).toMatch(/already exists.*nothing was saved/i)
-    expect(await getSkillByName(getDb(), 'weekly-report')).toBeNull()
-  })
-
-  it('applies the edits to an update, including a slug the user changed', async () => {
-    await seed('notes')
-    const result = run('update_skill', { name: 'notes', instruction: 'new' })
-    await answer('approved', {
-      name: 'daily-notes',
-      label: 'Label notes',
-      description: 'desc notes',
-      instruction: 'new, edited',
-    })
-    const reply = JSON.parse(await result)
-
-    expect(reply).toMatchObject({ status: 'updated', editedByUser: true, staleMentionsOf: '/notes' })
-    expect(await getSkillByName(getDb(), 'notes')).toBeNull()
-    expect((await getSkillByName(getDb(), 'daily-notes'))?.instruction).toBe('new, edited')
-  })
-
-  it('writes nothing when the user edits an update back to the current skill', async () => {
-    await seed('notes')
-    const result = run('update_skill', { name: 'notes', instruction: 'new' })
-    await answer('approved', {
-      name: 'notes',
-      label: 'Label notes',
-      description: 'desc notes',
-      instruction: 'instruction notes',
-    })
-
-    expect(await result).toMatch(/nothing was saved/i)
+    expect(JSON.parse(await run('create_skill', input)).shownToUser).toBe(false)
+    expect(await getSkillByName(getDb(), 'weekly-report')).not.toBeNull()
   })
 })
 
 describe('view_skill', () => {
   const requestOf = () => useChatStore.getState().sessions.get(chatId)?.skillViewRequest
 
-  it('asks the chat to open the skill, without a confirmation card', async () => {
+  it('asks the chat to open the skill', async () => {
     await seed('notes')
 
     const reply = JSON.parse(await run('view_skill', { name: 'notes' }))
@@ -284,35 +177,26 @@ describe('list_skills', () => {
 })
 
 describe('update_skill', () => {
-  it('shows before and after, and writes only the changed fields', async () => {
+  it('writes only the changed fields at once and opens the skill', async () => {
     await seed('notes')
-    const result = run('update_skill', { name: 'notes', instruction: 'new text', description: 'desc notes' })
-    const change = await answer('approved')
-    await result
 
-    expect(change).toEqual({
-      kind: 'update',
-      name: 'notes',
-      rename: undefined,
-      dependents: [],
-      before: { label: 'Label notes', description: 'desc notes', instruction: 'instruction notes' },
-      after: { label: 'Label notes', description: 'desc notes', instruction: 'new text' },
+    const reply = JSON.parse(
+      await run('update_skill', { name: 'notes', instruction: 'new text', description: 'desc notes' }),
+    )
+
+    expect(reply).toMatchObject({
+      status: 'updated',
+      skill: { name: 'notes', instruction: 'new text' },
+      shownToUser: true,
     })
     const stored = await getSkillByName(getDb(), 'notes')
     expect(stored?.instruction).toBe('new text')
     expect(stored?.label).toBe('Label notes')
+    expect(requestOf()?.name).toBe('notes')
+    expect(queueOf()).toHaveLength(0)
   })
 
-  it('leaves the skill alone when denied', async () => {
-    await seed('notes')
-    const result = run('update_skill', { name: 'notes', instruction: 'new text' })
-    await answer('denied')
-
-    expect(await result).toContain('declined')
-    expect((await getSkillByName(getDb(), 'notes'))?.instruction).toBe('instruction notes')
-  })
-
-  it('refuses a missing skill, a built-in skill and a no-op without asking', async () => {
+  it('refuses a missing skill, a built-in skill and a no-op without writing', async () => {
     await getDb().insert(skillsTable).values(defaultSkillWeather)
 
     await expect(run('update_skill', { name: 'ghost', instruction: 'x' })).rejects.toThrow('not found')
@@ -321,7 +205,7 @@ describe('update_skill', () => {
     await expect(run('update_skill', { name: 'notes', instruction: 'instruction notes' })).rejects.toThrow(
       'Nothing to change',
     )
-    expect(queueOf()).toHaveLength(0)
+    expect(requestOf()).toBeUndefined()
   })
 })
 
@@ -349,22 +233,15 @@ describe('the manage-skills guide', () => {
 })
 
 describe('update_skill renaming', () => {
-  it('renames in place, keeping the id, and warns about skills that mention the old slug', async () => {
+  it('renames in place, keeping the id, opens it under the new slug, and warns about stale mentions', async () => {
     const skill = await seed('old-name')
     await seed('caller', { instruction: 'run /old-name first' })
-    const result = run('update_skill', { name: 'old-name', newName: 'new-name' })
-    const change = await answer('approved')
 
-    expect(change).toMatchObject({
-      kind: 'update',
-      name: 'old-name',
-      rename: { to: 'new-name' },
-      dependents: ['caller'],
-    })
-    expect(JSON.parse(await result)).toEqual({
+    expect(JSON.parse(await run('update_skill', { name: 'old-name', newName: 'new-name' }))).toEqual({
       status: 'updated',
       staleMentionsOf: '/old-name',
       stillMentionedBy: ['caller'],
+      shownToUser: true,
       skill: {
         name: 'new-name',
         label: 'Label old-name',
@@ -375,61 +252,84 @@ describe('update_skill renaming', () => {
     })
     expect(await getSkillByName(getDb(), 'old-name')).toBeNull()
     expect((await getSkillByName(getDb(), 'new-name'))?.id).toBe(skill.id)
+    expect(requestOf()?.name).toBe('new-name')
   })
 
-  it('refuses an invalid or taken new slug without asking', async () => {
+  it('refuses an invalid or taken new slug without writing', async () => {
     await seed('old-name')
     await seed('taken')
 
     await expect(run('update_skill', { name: 'old-name', newName: 'Bad Slug' })).rejects.toThrow()
     await expect(run('update_skill', { name: 'old-name', newName: 'taken' })).rejects.toThrow('already exists')
-    expect(queueOf()).toHaveLength(0)
-  })
-
-  it('keeps the old slug when the rename is denied', async () => {
-    await seed('old-name')
-    const result = run('update_skill', { name: 'old-name', newName: 'new-name' })
-    await answer('denied')
-    await result
-
     expect(await getSkillByName(getDb(), 'old-name')).not.toBeNull()
   })
 })
 
 describe('delete_skill', () => {
-  it('names the skills that mention it, then soft-deletes on approval', async () => {
+  it('asks with the warning, naming the skills that mention it, then soft-deletes on approval', async () => {
     await seed('target')
     await seed('caller', { instruction: 'first run /target' })
     const result = run('delete_skill', { name: 'target' })
-    const change = await answer('approved')
+    const asked = await answer('approved')
 
-    expect(change).toMatchObject({ kind: 'delete', name: 'target', dependents: ['caller'] })
+    expect(asked).toEqual({ name: 'target', label: 'Label target', dependents: ['caller'] })
     expect(JSON.parse(await result)).toEqual({ status: 'deleted', name: 'target', stillMentionedBy: ['caller'] })
     expect(await getSkillByName(getDb(), 'target')).toBeNull()
     expect((await getAllSkills(getDb())).map(({ name }) => name)).toEqual(['caller'])
+    expect(requestOf()).toBeUndefined()
   })
 
-  it('keeps the skill when denied and refuses built-in skills', async () => {
+  it.each(['denied', 'expired', 'unavailable'] as const)('keeps the skill when the outcome is %s', async (outcome) => {
     await seed('target')
-    await getDb().insert(skillsTable).values(defaultSkillWeather)
     const result = run('delete_skill', { name: 'target' })
-    await answer('denied')
-    await result
+    await answer(outcome)
 
+    expect(await result).toMatch(/skill was kept/)
     expect(await getSkillByName(getDb(), 'target')).not.toBeNull()
+  })
+
+  it('refuses a built-in skill without asking', async () => {
+    await getDb().insert(skillsTable).values(defaultSkillWeather)
+
     await expect(run('delete_skill', { name: 'weather' })).rejects.toThrow('built in')
+    expect(queueOf()).toHaveLength(0)
+  })
+
+  it('keeps the skill when the chat has no live session to ask in', async () => {
+    await seed('target')
+    useChatStore.setState({ sessions: new Map() })
+
+    expect(await run('delete_skill', { name: 'target' })).toMatch(/could not be asked/)
+    expect(await getSkillByName(getDb(), 'target')).not.toBeNull()
+  })
+
+  it('does not delete text the user never saw', async () => {
+    const skill = await seed('notes')
+    const result = run('delete_skill', { name: 'notes' })
+    await answer('approved', async () => {
+      await updateSkill(getDb(), skill.id, { description: 'edited elsewhere' })
+    })
+
+    expect(await result).toMatch(/changed or was deleted while waiting/)
+    expect((await getSkillByName(getDb(), 'notes'))?.description).toBe('edited elsewhere')
+  })
+
+  it('reports a skill deleted elsewhere while waiting instead of deleting again', async () => {
+    const skill = await seed('notes')
+    const result = run('delete_skill', { name: 'notes' })
+    await answer('approved', async () => {
+      await softDeleteSkill(getDb(), skill.id)
+    })
+
+    expect(await result).toMatch(/changed or was deleted while waiting/)
   })
 })
 
 describe('a stopped turn', () => {
-  it('takes the card down and writes nothing when the turn aborts while it waits', async () => {
+  it('takes the warning down and deletes nothing when the turn aborts while it waits', async () => {
     await seed('notes')
     const controller = new AbortController()
-    const result = run(
-      'update_skill',
-      { name: 'notes', instruction: 'new text' },
-      { ...options, abortSignal: controller.signal },
-    )
+    const result = run('delete_skill', { name: 'notes' }, { ...options, abortSignal: controller.signal })
     while (queueOf().length === 0) {
       await getClock().tickAsync(0)
     }
@@ -438,10 +338,10 @@ describe('a stopped turn', () => {
 
     await expect(result).rejects.toThrow()
     expect(queueOf()).toHaveLength(0)
-    expect((await getSkillByName(getDb(), 'notes'))?.instruction).toBe('instruction notes')
+    expect(await getSkillByName(getDb(), 'notes')).not.toBeNull()
   })
 
-  it('writes nothing when the turn was stopped just as the user approved', async () => {
+  it('deletes nothing when the turn was stopped just as the user confirmed', async () => {
     await seed('notes')
     const controller = new AbortController()
     const result = run('delete_skill', { name: 'notes' }, { ...options, abortSignal: controller.signal })
@@ -455,58 +355,5 @@ describe('a stopped turn', () => {
 
     await expect(result).rejects.toThrow()
     expect(await getSkillByName(getDb(), 'notes')).not.toBeNull()
-  })
-
-  it('does not ask at all when the turn is already stopped', async () => {
-    const controller = new AbortController()
-    controller.abort()
-
-    await expect(
-      run(
-        'create_skill',
-        { name: 'weekly-report', label: 'W', description: 'd', instruction: 'i' },
-        { ...options, abortSignal: controller.signal },
-      ),
-    ).rejects.toThrow()
-    expect(queueOf()).toHaveLength(0)
-    expect(await getSkillByName(getDb(), 'weekly-report')).toBeNull()
-  })
-})
-
-describe('a skill that changes while the user decides', () => {
-  const changedMessage = /changed or was deleted while waiting/
-
-  it('does not overwrite an edit made meanwhile', async () => {
-    const skill = await seed('notes')
-    const result = run('update_skill', { name: 'notes', instruction: 'agent text' })
-    await answerAfter(async () => {
-      await updateSkill(getDb(), skill.id, { instruction: 'edited elsewhere' })
-    }, 'approved')
-
-    expect(await result).toMatch(changedMessage)
-    expect((await getSkillByName(getDb(), 'notes'))?.instruction).toBe('edited elsewhere')
-  })
-
-  it('does not revive a skill deleted meanwhile', async () => {
-    const skill = await seed('notes')
-    const result = run('update_skill', { name: 'notes', newName: 'renamed', instruction: 'agent text' })
-    await answerAfter(async () => {
-      await softDeleteSkill(getDb(), skill.id)
-    }, 'approved')
-
-    expect(await result).toMatch(changedMessage)
-    expect(await getSkillByName(getDb(), 'renamed')).toBeNull()
-    expect(await getAllSkills(getDb())).toHaveLength(0)
-  })
-
-  it('does not delete text the user never saw', async () => {
-    const skill = await seed('notes')
-    const result = run('delete_skill', { name: 'notes' })
-    await answerAfter(async () => {
-      await updateSkill(getDb(), skill.id, { description: 'edited elsewhere' })
-    }, 'approved')
-
-    expect(await result).toMatch(changedMessage)
-    expect((await getSkillByName(getDb(), 'notes'))?.description).toBe('edited elsewhere')
   })
 })

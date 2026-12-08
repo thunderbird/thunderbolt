@@ -14,7 +14,7 @@ import { create } from 'zustand'
 import type { Chat } from '@ai-sdk/react'
 import type { PermissionOption, RequestPermissionRequest, RequestPermissionResponse } from '@agentclientprotocol/sdk'
 import type { MiniAppApprovalChoice, MiniAppApprovalOutcome } from '@/mini-apps/approval-outcome'
-import type { PendingSkillChange } from '@/skills/skill-change'
+import type { PendingSkillDelete } from '@/skills/skill-delete'
 import type { MiniAppTool } from '@shared/mini-app-protocol'
 import { useShallow } from 'zustand/react/shallow'
 import { resolveSessionAgent, type AgentPreference } from './resolve-session-agent'
@@ -105,9 +105,9 @@ export type ChatSession = {
   /** Mini App write-tool calls this chat is blocked on, oldest first. The head
    *  is the one on screen; the rest wait their turn. */
   miniAppApprovalQueue: PendingMiniAppApproval[]
-  /** Skill edits the agent proposed in this chat and the user has yet to confirm, oldest first. */
-  skillChangeQueue: PendingSkillChange[]
-  /** A skill the agent asked to show the user with view_skill, waiting for the chat to open it in the side panel. */
+  /** Skill deletions the agent asked for in this chat and the user has yet to confirm, oldest first. */
+  skillDeleteQueue: PendingSkillDelete[]
+  /** A skill the agent wrote or asked to show, waiting for the chat to open it in the skill panel. */
   skillViewRequest?: { id: string; name: string } | null
   retryCount: number
   retriesExhausted: boolean
@@ -198,9 +198,9 @@ type ChatStoreActions = {
   enqueueMiniAppApproval(id: string, pending: PendingMiniAppApproval): boolean
   dequeueMiniAppApproval(id: string, pending: PendingMiniAppApproval): void
   cancelMiniAppApprovals(appId: string): void
-  enqueueSkillChange(id: string, pending: PendingSkillChange): boolean
-  dequeueSkillChange(id: string, pending: PendingSkillChange): void
-  cancelSkillChanges(id: string): void
+  enqueueSkillDelete(id: string, pending: PendingSkillDelete): boolean
+  dequeueSkillDelete(id: string, pending: PendingSkillDelete): void
+  cancelSkillDeletes(id: string): void
   requestSkillView(id: string, name: string): boolean
   clearSkillViewRequest(id: string, requestId: string): void
   setSelectedAgent(id: string, agent: Agent): Promise<void>
@@ -457,8 +457,8 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
     queuedForApp.forEach((pending) => pending.decide('unavailable'))
   },
 
-  /** Queue a skill edit on the chat that proposed it. False when that chat has no live session. */
-  enqueueSkillChange: (id, pending) => {
+  /** Queue a skill deletion on the chat that asked for it. False when that chat has no live session. */
+  enqueueSkillDelete: (id, pending) => {
     const { sessions } = get()
     const session = sessions.get(id)
 
@@ -467,13 +467,13 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
     }
 
     const nextSessions = new Map(sessions)
-    nextSessions.set(id, { ...session, skillChangeQueue: [...session.skillChangeQueue, pending] })
+    nextSessions.set(id, { ...session, skillDeleteQueue: [...session.skillDeleteQueue, pending] })
     set({ sessions: nextSessions })
     return true
   },
 
   /** Drop one entry by identity, never by position. */
-  dequeueSkillChange: (id, pending) => {
+  dequeueSkillDelete: (id, pending) => {
     const { sessions } = get()
     const session = sessions.get(id)
 
@@ -484,22 +484,22 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
     const nextSessions = new Map(sessions)
     nextSessions.set(id, {
       ...session,
-      skillChangeQueue: session.skillChangeQueue.filter((entry) => entry !== pending),
+      skillDeleteQueue: session.skillDeleteQueue.filter((entry) => entry !== pending),
     })
     set({ sessions: nextSessions })
   },
 
   /**
-   * Settle every skill edit awaiting an answer on one chat, as the user never being asked. Called when the turn is
-   * stopped: the card would otherwise wait on an answer the cancelled turn will never use.
+   * Settle every skill deletion awaiting an answer on one chat, as the user never being asked. Called when the turn is
+   * stopped: the warning would otherwise wait on an answer the cancelled turn will never use.
    */
-  cancelSkillChanges: (id) => {
+  cancelSkillDeletes: (id) => {
     // Snapshotted first: each `decide` writes back through the store.
-    const queued = [...(get().sessions.get(id)?.skillChangeQueue ?? [])]
+    const queued = [...(get().sessions.get(id)?.skillDeleteQueue ?? [])]
     queued.forEach((pending) => pending.decide('unavailable'))
   },
 
-  /** Ask the chat to open a skill in the side panel. False when that chat has no live session to show it in. */
+  /** Ask the chat to open a skill in the skill panel. False when that chat has no live session to show it in. */
   requestSkillView: (id, name) => {
     const { sessions } = get()
     const session = sessions.get(id)

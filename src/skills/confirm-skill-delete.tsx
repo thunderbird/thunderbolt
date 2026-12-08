@@ -15,6 +15,7 @@ export const ConfirmSkillDelete = ({
   dependentCount,
   onConfirm,
   onCancel,
+  confirmDisabled = false,
 }: {
   open: boolean
   /** Human display name of the skill being deleted. */
@@ -22,6 +23,8 @@ export const ConfirmSkillDelete = ({
   dependentCount: number
   onConfirm: () => void
   onCancel: () => void
+  /** Holds the confirm button off, for a host that must not take a click yet. */
+  confirmDisabled?: boolean
 }) => {
   const onOpenChange = (next: boolean) => {
     if (!next) {
@@ -36,8 +39,15 @@ export const ConfirmSkillDelete = ({
       targetName={skillName}
       dependentCount={dependentCount}
       onConfirm={onConfirm}
+      confirmDisabled={confirmDisabled}
     />
   ) : (
-    <DeleteSkillDialog open={open} onOpenChange={onOpenChange} onConfirm={onConfirm} skillName={skillName} />
+    <DeleteSkillDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      onConfirm={onConfirm}
+      skillName={skillName}
+      confirmDisabled={confirmDisabled}
+    />
   )
 }

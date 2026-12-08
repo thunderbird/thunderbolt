@@ -2,7 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { useContentView, useObjectView } from '@/content-view/context'
+import { useChatStore } from '@/chats/chat-store'
+import { useObjectView } from '@/content-view/context'
 import { useAutoScroll } from '@/hooks/use-auto-scroll'
 import { type ReasoningGroupItem, type ToolOrDynamicToolUIPart } from '@/lib/assistant-message'
 import { computeWallClockTime } from '@/lib/utils'
@@ -14,19 +15,27 @@ import { ReasoningDisplay } from './reasoning-display'
 import { ReasoningGroupTitle } from './reasoning-group-title'
 import { ReasoningItem } from './reasoning-item'
 
-const skillToolNames = new Set(['get_skill', 'view_skill'])
-
-/** The skill a finished get_skill or view_skill call named, which its row opens in the side panel rather than as raw output. */
-const viewedSkillName = (part: ReasoningGroupItem): string | null => {
+/** The skill a finished skill-tool call read or wrote, which its row opens in the skill panel rather than as raw output. */
+const touchedSkillName = (part: ReasoningGroupItem): string | null => {
   if (part.type !== 'tool') {
     return null
   }
   const tool = part.content as ToolOrDynamicToolUIPart
-  if (!skillToolNames.has(getToolName(tool)) || tool.state !== 'output-available') {
+  if (tool.state !== 'output-available') {
     return null
   }
-  const { name } = (tool.input ?? {}) as { name?: unknown }
-  return typeof name === 'string' ? name : null
+  const name = (value: unknown) => (typeof value === 'string' ? value : null)
+  switch (getToolName(tool)) {
+    case 'get_skill':
+    case 'view_skill':
+      return name((tool.input as { name?: unknown } | undefined)?.name)
+    // The saved slug, which after a rename is no longer the one the call named.
+    case 'create_skill':
+    case 'update_skill':
+      return name((JSON.parse(String(tool.output)) as { skill?: { name?: unknown } }).skill?.name)
+    default:
+      return null
+  }
 }
 
 type ReasoningGroupProps = {
@@ -49,7 +58,6 @@ export const ReasoningGroup = ({
   mcpTools,
 }: ReasoningGroupProps) => {
   const { openObjectSidebar } = useObjectView()
-  const { showSkillView } = useContentView()
 
   const tools = parts.filter((part) => part.type === 'tool').map((part) => part.content) as ToolOrDynamicToolUIPart[]
 
@@ -118,9 +126,9 @@ export const ReasoningGroup = ({
                 key={index}
                 part={part}
                 onClick={() => {
-                  const skillName = viewedSkillName(part)
-                  if (skillName) {
-                    showSkillView(skillName)
+                  const skillName = touchedSkillName(part)
+                  const chatId = useChatStore.getState().currentSessionId
+                  if (skillName && chatId && useChatStore.getState().requestSkillView(chatId, skillName)) {
                     return
                   }
                   openObjectSidebar(part.content as ToolOrDynamicToolUIPart | ReasoningUIPart, mcpTools)

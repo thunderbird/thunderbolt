@@ -45,13 +45,15 @@ Changing a slug does not rewrite tokens you have already typed into a draft, so 
 
 ## Letting the assistant manage your skills
 
-Ask the assistant to save a workflow as a skill, to change one, or to delete one, and it proposes the edit instead of making it. A card appears above the composer and the exact text it would save opens in the side panel. A new skill opens in the same form you use in Settings, so you can fix the name, slug or wording before approving; an edit shows the same form read-only, with each changed field showing its old and new wording as a diff in place and an **Edit** button that unlocks it; a deletion shows the skill in the same form, read-only, with any skills that still mention it. What you approve is what is saved, and the assistant is told if you changed it. Nothing changes until you press **Create**, **Save** or **Delete** in the panel. **Cancel** (in the panel or on the card), or two minutes without an answer, leaves your library as it was.
+Ask the assistant to save a workflow as a skill or to change one, and it saves the change straight away, then opens the skill beside the chat so you can review it. The panel is the one Settings → Skills shows: read-only, with **Edit** and **Delete** in the ⋯ menu and the X to close it. Use **Edit** to fix the name, slug or wording, or **Delete** to remove it; these are your own edits, and the assistant is not told about them.
 
-The assistant can also rename a skill's slug without recreating it. The card shows the slug change and names any skills that still mention the old one; they are not rewritten.
+The assistant can also rename a skill's slug without recreating it. It tells you which skills still mention the old slug; they are not rewritten.
 
-Ask the assistant to show you a skill and it opens the skill in the side panel beside the chat. You can also click the step where it read or showed a skill to open it again. It opens read-only with **Cancel**, **Edit** and **Delete**: **Edit** lets you change and **Save** it, and **Delete** asks the same question as Settings. These are your own edits, so they need no approval.
+Ask the assistant to delete a skill and it asks first, with the same warning Settings shows, including any skills that still mention it. Nothing is deleted until you confirm. **Cancel**, or two minutes without an answer, keeps the skill.
 
-Approved edits are ordinary skill edits: they sync, follow the slug rules above, and a deletion removes the skill on every device. The assistant cannot touch the built-in display contracts and Office skills. This needs a model with tool support, and the built-in assistant; external agents manage skills in Settings.
+Ask the assistant to show you a skill and it opens in the same panel. You can also click the step where it read, saved or showed a skill to open it again.
+
+The assistant's edits are ordinary skill edits: they sync, follow the slug rules above, and a deletion removes the skill on every device. The assistant cannot touch the built-in display contracts and Office skills. This needs a model with tool support, and the built-in assistant; external agents manage skills in Settings.
 
 ## What ships by default
 

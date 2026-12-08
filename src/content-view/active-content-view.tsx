@@ -29,15 +29,6 @@ const ArtifactSidebarContent = lazy(() =>
   import('./artifact-sidebar-content').then((module) => ({ default: module.ArtifactSidebarContent })),
 )
 
-// The skill form is off the landing path: the panel opens only when the agent proposes a skill change.
-const SkillChangePanel = lazy(() =>
-  import('@/skills/skill-change-panel').then((module) => ({ default: module.SkillChangePanel })),
-)
-
-const SkillViewPanel = lazy(() =>
-  import('@/skills/skill-view-panel').then((module) => ({ default: module.SkillViewPanel })),
-)
-
 /**
  * Whatever the content view currently holds — an artifact, a tool call or
  * reasoning block, a link preview, a document — or nothing.
@@ -57,16 +48,6 @@ export const ActiveContentView = () => {
       {state.type === 'compaction-summary' && (
         <Suspense fallback={<PageFallback />}>
           <CompactionSummaryContent checkpoint={state.data} onClose={close} />
-        </Suspense>
-      )}
-      {state.type === 'skill-change' && (
-        <Suspense fallback={<PageFallback />}>
-          <SkillChangePanel key={state.data.pending.id} pending={state.data.pending} onClose={close} />
-        </Suspense>
-      )}
-      {state.type === 'skill-view' && (
-        <Suspense fallback={<PageFallback />}>
-          <SkillViewPanel key={state.data.skillName} skillName={state.data.skillName} onClose={close} />
         </Suspense>
       )}
       {state.type === 'artifact' && (

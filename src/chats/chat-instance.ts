@@ -1524,8 +1524,8 @@ export const createChatInstance = (
     // dialog on screen awaiting an answer the cancelled turn will never use.
     // No-ops when nothing is pending.
     useChatStore.getState().resolvePendingPermission(id, { outcome: { outcome: 'cancelled' } })
-    // Likewise a skill edit the agent proposed: approving it after Stop would change the library behind a finished reply.
-    useChatStore.getState().cancelSkillChanges(id)
+    // Likewise a skill deletion the agent asked for: confirming it after Stop would change the library behind a finished reply.
+    useChatStore.getState().cancelSkillDeletes(id)
     if (inFlight) {
       // Tearing the turn down is asynchronous — an ACP `session/cancel` is a
       // round-trip, and the in-browser harness has to unwind its loop — so the

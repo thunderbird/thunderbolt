@@ -156,7 +156,7 @@ describe('chat-store', () => {
               id: 'test-id',
               pendingPermission: null,
               miniAppApprovalQueue: [],
-              skillChangeQueue: [],
+              skillDeleteQueue: [],
               selectedAgent: builtInAgent,
               agentChosenByUser: false,
               retryCount: 0,

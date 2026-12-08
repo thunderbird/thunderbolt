@@ -185,7 +185,7 @@ export const hydrateStore = (state: {
       id: state.id,
       pendingPermission: null,
       miniAppApprovalQueue: [],
-      skillChangeQueue: [],
+      skillDeleteQueue: [],
       retryCount: 0,
       retriesExhausted: false,
       stopping: false,

@@ -13,6 +13,8 @@ type SkillPanelRequestInput =
 /** The id-less input to `openCreateItem`; the provider assigns the id. */
 type CreateItemRequestInput =
   | SkillPanelRequestInput
+  /** A saved skill, by slug, shown read-only first as the Skills screen shows it, with Edit and Delete in its menu. */
+  | { kind: 'skill-detail'; skillName: string }
   | { kind: 'agent' }
   | { kind: 'model' }
   | { kind: 'memory'; initialEditContent?: string }
@@ -32,6 +34,7 @@ export type CreateItemRequest = CreateItemRequestInput & { id: number }
  *  host's Suspense fallback header, so they can never disagree. */
 export const createItemTitles: Record<CreateItemRequest['kind'], MessageDescriptor> = {
   skill: msg`Create Skill`,
+  'skill-detail': msg`Skill`,
   agent: msg`Add Agent`,
   model: msg`Add Model`,
   connection: msg`New Connection`,

@@ -2,36 +2,40 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { useChatStore, type ChatSession } from '@/chats/chat-store'
-import { ContentViewProvider, useContentView } from '@/content-view/context'
+import { CreateItemProvider, useCreateItem } from '@/components/create-item/context'
 import { useOpenRequestedSkillView } from './use-open-requested-skill-view'
+import { skillsQueryKey } from './use-skills'
 
 const chatId = 'chat-a'
 
 const Host = () => {
   useOpenRequestedSkillView(chatId)
-  const { state, close } = useContentView()
+  const { request, closeCreateItem } = useCreateItem()
   return (
     <>
-      <p data-testid="view">{state.type === 'skill-view' ? `skill:${state.data.skillName}` : String(state.type)}</p>
-      <button onClick={close}>Close view</button>
+      <p data-testid="view">{request?.kind === 'skill-detail' ? `skill:${request.skillName}` : 'none'}</p>
+      <button onClick={() => closeCreateItem()}>Close view</button>
     </>
   )
 }
 
-const renderHost = () =>
+const renderHost = (queryClient = new QueryClient()) =>
   render(
-    <ContentViewProvider trackEvent={() => {}}>
-      <Host />
-    </ContentViewProvider>,
+    <QueryClientProvider client={queryClient}>
+      <CreateItemProvider>
+        <Host />
+      </CreateItemProvider>
+    </QueryClientProvider>,
   )
 
 beforeEach(() => {
   useChatStore.setState({
     currentSessionId: null,
-    sessions: new Map([[chatId, { id: chatId, skillChangeQueue: [] } as unknown as ChatSession]]),
+    sessions: new Map([[chatId, { id: chatId, skillDeleteQueue: [] } as unknown as ChatSession]]),
   })
 })
 afterEach(() => {
@@ -50,7 +54,7 @@ describe('useOpenRequestedSkillView', () => {
 
     // Closing it does not reopen the handled request.
     fireEvent.click(screen.getByRole('button', { name: 'Close view' }))
-    expect(screen.getByTestId('view')).toHaveTextContent('null')
+    expect(screen.getByTestId('view')).toHaveTextContent('none')
   })
 
   it('opens each new request, including the same skill again', () => {
@@ -69,5 +73,15 @@ describe('useOpenRequestedSkillView', () => {
     renderHost()
 
     expect(screen.getByTestId('view')).toHaveTextContent('skill:notes')
+  })
+
+  it('marks the cached library stale, so the panel waits for a skill the agent has just written', () => {
+    const queryClient = new QueryClient()
+    queryClient.setQueryData(skillsQueryKey, [])
+    renderHost(queryClient)
+
+    act(() => void useChatStore.getState().requestSkillView(chatId, 'notes'))
+
+    expect(queryClient.getQueryState(skillsQueryKey)?.isInvalidated).toBe(true)
   })
 })

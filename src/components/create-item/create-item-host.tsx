@@ -10,6 +10,9 @@ import { type CreateItemRequest, useCreateItem } from './context'
 const CreateSkillPanel = lazy(() =>
   import('./create-skill-panel').then((module) => ({ default: module.CreateSkillPanel })),
 )
+const SkillDetailPanel = lazy(() =>
+  import('./skill-detail-panel').then((module) => ({ default: module.SkillDetailPanel })),
+)
 const CreateAgentPanel = lazy(() =>
   import('./create-agent-panel').then((module) => ({ default: module.CreateAgentPanel })),
 )
@@ -82,6 +85,8 @@ export const CreateItemHost = () => {
             skillId={renderedRequest.skillId}
           />
         )
+      case 'skill-detail':
+        return <SkillDetailPanel {...sharedProps} skillName={renderedRequest.skillName} />
       case 'agent':
         return <CreateAgentPanel {...sharedProps} />
       case 'connection':

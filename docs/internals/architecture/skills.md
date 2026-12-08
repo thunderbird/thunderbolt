@@ -282,58 +282,50 @@ skills their display title.
 [`createSkillManagementTools`](../../../src/skills/skill-management-tools.ts) registers six tools beside
 the `skill` tool in `prepareAiRequestConfig`: `list_skills`, `get_skill` and `view_skill` read;
 `create_skill`, `update_skill` and `delete_skill` write. They share the `skill` tool's gate (a model that
-uses tools, outside minimal mode) and also need a `chatThreadId`, since confirmations and views appear in
-a chat. Both built-in pipelines share them, so the Pi harness gets them too. External ACP agents and the
-CLI do not; `manage-skills` tells a model without the tools to send the user to Settings.
+uses tools, outside minimal mode) and also need a `chatThreadId`, since the skill panel and the delete
+warning appear in a chat. Both built-in pipelines share them, so the Pi harness gets them too. External ACP
+agents and the CLI do not; `manage-skills` tells a model without the tools to send the user to Settings.
 
-### Writes need confirmation
+### Writes
 
 - **Validate first.** Each write checks the slug, a taken name, a missing skill, a built-in
-  (`isContractSkillId`) and a no-op edit before asking, so the user is never shown an edit that would fail.
-- **Then block.** [`requestSkillChange`](../../../src/skills/request-skill-change.ts) is the sibling of the
-  Mini App approval gate: a per-chat `skillChangeQueue` on the chat session and a 2-minute deadline. It
-  always settles with `{ outcome, values }`, where `outcome` is `approved`, `denied`, `expired` or
-  `unavailable`, and the model is told which (a "you declined" about a prompt the user never saw would be
-  false). There is no "always approve".
-- **Only `approved` writes**, through the DAL Settings uses, so slug rules, name uniqueness, the contract
-  lock and soft delete hold unchanged. If the user edited the proposal, the tool saves their `values` and
-  flags `editedByUser`. Every write echoes the skill as read back from the database.
-- **Renames.** `update_skill` renames a slug in place (`newName`): the row keeps its id. Every update
-  carries the skills that mention the current `/slug`, and the form lists them whenever the slug differs,
-  whether the agent proposed the rename or the user typed it after Edit. They are not rewritten.
+  (`isContractSkillId`) and a no-op edit, and throws before anything changes.
+- **Create and update save at once**, through the DAL Settings uses, so slug rules, name uniqueness and the
+  contract lock hold unchanged. The result echoes the skill as read back from the database, with
+  `shownToUser` saying whether the panel could be opened. The user reviews afterwards, in the skill panel.
+- **Renames.** `update_skill` renames a slug in place (`newName`): the row keeps its id. The result lists the
+  skills that mention the old `/slug` (`stillMentionedBy`); they are not rewritten.
+- **Delete asks first.** [`requestSkillDelete`](../../../src/skills/request-skill-delete.ts) is the sibling
+  of the Mini App approval gate: a per-chat `skillDeleteQueue` on the chat session and a 2-minute deadline.
+  It settles `approved`, `denied`, `expired` or `unavailable`, and the model is told which (a "you
+  declined" about a warning the user never saw would be false). Stop settles it `unavailable`
+  (`cancelSkillDeletes`). After approval the tool re-reads the row and deletes nothing if it changed
+  meanwhile, so a version the user never saw is never removed. The delete is a soft delete that syncs.
 
-### The review UI
+### The skill panel
 
-- **Card.** `SkillChangePrompt`, rendered above the composer by `ChatUI` and keyed per queued entry, shows
-  a heading, Cancel and Review. It opens the `skill-change` content view on mount and closes it on
-  unmount, so the review follows the card through answering, Stop, and leaving and returning to the chat.
-  Closing the panel leaves the change pending; Review reopens it.
-- **Panel.** `SkillChangePanel` (lazy, in `ActiveContentView`) shows the entry in the Settings detail-panel
-  frame, using `SkillForm` with its `allowUnchanged`, `readOnly`, `diffFrom`, `footerExtra` and `labels`
-  props:
-  - a create is editable at once (Cancel/Create);
-  - an update starts `readOnly` with `diffFrom`, each changed field an inline `DiffText` box, and Edit
-    unlocks it (Cancel/Edit/Save);
-  - a delete is `readOnly` (Cancel/Delete).
-- **Arm delay.** The panel's submit button stays disabled for `approvalArmDelayMs` (500 ms) after a proposal
-  opens. Answering one change opens the next in the same place, so without it a double-click could approve a
-  change the user never read.
-- **Slug checks.** The form checks an edited slug through the `validate` callback the tool passes in, and
-  the tool re-checks after approval.
+- **Opening.** `create_skill`, `update_skill` and `view_skill` raise `requestSkillView` on the chat store.
+  `useOpenRequestedSkillView` (mounted in `ChatUI`) invalidates the skills query, because the tool wrote
+  through the DAL and skipped the mutation's invalidation, then opens it once through `openCreateItem` and
+  clears the request. A finished skill-tool row in the reasoning group raises the same request instead of
+  opening the raw output; a create or update row opens the saved slug, which after a rename is the new one.
+- **Panel.** [`SkillDetailPanel`](../../../src/components/create-item/skill-detail-panel.tsx) is the
+  `skill-detail` kind of the route-preserving quick-create surface (`DetailPanelSurface` over the chat). It
+  renders the Skills screen's own `SkillDetail`: read-only, Edit and Delete in the ⋯ menu, the X to close.
+  Edit swaps in `SkillForm`, with the discard question on a dirty Cancel or X. It looks the skill up by slug,
+  then holds its id so a rename made in the panel keeps showing it, and shows a spinner while the library
+  refetches. What the user does here goes straight through `useLibrarySkills`, as in Settings.
 
-### Viewing a skill
+### The delete warning
 
-`view_skill` shows a skill without a card: it raises `requestSkillView` on the chat store, and
-`useOpenRequestedSkillView` (mounted in `ChatUI`) opens it once and clears the request. A finished
-`get_skill` or `view_skill` row in the reasoning group opens the same `skill-view` content view instead of
-the raw tool output. `SkillViewPanel` shows the skill read-only with Cancel/Edit/Delete; edits and deletes
-go straight through `useLibrarySkills`, as in Settings, not through the agent.
+`SkillDeletePrompt` (lazy, mounted by `ChatUI` for the head of the queue and keyed per entry) opens
+`ConfirmSkillDelete`, the question Settings asks: the dependents warning when other skills mention the skill,
+the plain delete question otherwise. Confirming is the approval; Cancel, Escape and the backdrop deny it.
+Its confirm button stays disabled for `deleteArmDelayMs` (500 ms), because answering one deletion opens the
+next in the same place and a double-click could otherwise confirm one the user never read.
 
 ### Shared pieces
 
-- **Deletes.** Every delete path (Settings, the viewed skill, `delete_skill`) confirms through
-  `ConfirmSkillDelete`: the dependents warning when other skills mention it, the plain delete question
-  otherwise. For `delete_skill`, confirming is the approval.
 - **Telemetry** reuses `skill_created`, `skill_edited` and `skill_deleted`.
 - **`manage-skills` is a contract skill** (`isContractSkillId`): it documents these tools, so the app must
   be able to correct it, and the agent could otherwise rewrite its own rules. It is read-only in Settings,
@@ -382,7 +374,7 @@ IDs, skill IDs, account-derived hashes, or authored content.
   or the user: an Office row's `instruction` is the stub meant for older builds. Never import a
   manual from `src/office/skills/<format>.ts` statically in app code: that puts it back in the
   entry bundle.
-- Agent edits to skills never skip `requestSkillChange`. A new write path for the agent goes through it, or a model can change the user's library unasked.
+- An agent write to a skill always opens it in the skill panel (`requestSkillView`), and an agent delete never skips `requestSkillDelete`. A new write path for the agent does the same, or a model can change the user's library unseen.
 - Changing a default without bumping `defaultSkillsVersion` breaks multi-device convergence.
 
 ## Tests
@@ -397,8 +389,8 @@ bun test src/skills src/defaults/skills.test.ts shared/agent-core/skills.test.ts
 | `find-dependents.test.ts`                 | The reference scan                                     |
 | `display.test.ts`                         | Label fallback and ambiguity rules                     |
 | `skill-tool.test.ts`                      | The tool's resolution and error paths                  |
-| `skill-management-tools.test.ts`          | Create/update/delete tools: validation, confirmation   |
-| `request-skill-change.test.ts`            | The confirmation gate: settles once, per chat, expires |
+| `skill-management-tools.test.ts`          | The agent's tools: validation, writes, delete confirm  |
+| `request-skill-delete.test.ts`            | The delete gate: settles once, per chat, expires       |
 | `skills-view-state.test.ts`               | The settings state machine                             |
 | `src/defaults/skills.test.ts`             | Version snapshot, contract-skill carve-out             |
 | `src/office/office-script-skills.test.ts` | Every example in the Office skills, run in the sandbox |

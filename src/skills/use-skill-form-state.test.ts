@@ -180,7 +180,7 @@ describe('isSkillFormDirty', () => {
 })
 
 describe('useSkillFormState without an onDirtyChange callback', () => {
-  // The chat's confirmation panel passes no callback; every field must still update.
+  // A host may pass no callback; every field must still update.
   it('applies every field change', () => {
     const { result } = renderHook(() => useSkillFormState({ mode: 'edit', initialValues: editValues }))
 

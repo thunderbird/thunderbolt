@@ -544,7 +544,7 @@ differently:
 - Debug transcripts keep it, flagged `askAnswers: true` on the turn.
 
 The model-facing history keeps it unchanged. An older app version on another device renders it as an ordinary
-bubble; that is accepted. Chat export (`src/dal/export.ts`) keeps the flag, since `shareableMetadata` strips only debug and MCP URL detail, so an imported chat hides the turn too; any new reader of exported messages must honour it.
+bubble; that is accepted. Chat export (`src/dal/export-rows.ts`) keeps the flag, since `shareableMetadata` strips only debug and MCP URL detail, so an imported chat hides the turn too; any new reader of exported messages must honour it.
 
 When any answer is "Other…", that submit sends nothing. It hands the same lines to the composer instead
 (`composerDraftForAnswers`), with each "Other…" line left open. It goes through `setPendingPrompt(threadId,

@@ -21,6 +21,30 @@ msgstr "„{filename}“ ist zu groß (max. {maxMegabytes} MB)."
 msgid "\"{filename}\" isn't a supported file type."
 msgstr "„{filename}“ ist kein unterstützter Dateityp."
 
+#. placeholder {0}: sensitive.agents
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+agent%7D+other+%7B%23+agents%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/sensitive-list.tsx
+msgid "# agent"
+msgid_plural "# agents"
+msgstr[0] ""
+msgstr[1] ""
+
+#. placeholder {0}: files.alreadyPresent
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+attachment+it+refers+to+is+already+on+this+device+and+will+be+kept+as+it+is.%7D+other+%7B%23+attachments+it+refers+to+are+already+on+this+device+and+will+be+kept+as+they+are.%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/import-confirm-step.tsx
+msgid "# attachment it refers to is already on this device and will be kept as it is."
+msgid_plural "# attachments it refers to are already on this device and will be kept as they are."
+msgstr[0] ""
+msgstr[1] ""
+
+#. placeholder {0}: files.missing
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+attachment+it+refers+to+is+not+in+the+file%2C+so+it+won%27t+open.%7D+other+%7B%23+attachments+it+refers+to+are+not+in+the+file%2C+so+they+won%27t+open.%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/import-confirm-step.tsx
+msgid "# attachment it refers to is not in the file, so it won't open."
+msgid_plural "# attachments it refers to are not in the file, so they won't open."
+msgstr[0] ""
+msgstr[1] ""
+
 #. placeholder {0}: review.attempts
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+attempt%7D+other+%7B%23+attempts%7D%7D&pluralize_on=0
 #: admin/screens/members/link-review-panel.tsx
@@ -87,6 +111,14 @@ msgstr[1] "# ausgeblendete Tabellenblätter"
 #~ msgstr[0] ""
 #~ msgstr[1] ""
 
+#. placeholder {0}: sensitive.mcpServers.count
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+MCP+server%3A+%7BmcpOrigins%7D%7D+other+%7B%23+MCP+servers%3A+%7BmcpOrigins%7D%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/sensitive-list.tsx
+msgid "# MCP server: {mcpOrigins}"
+msgid_plural "# MCP servers: {mcpOrigins}"
+msgstr[0] ""
+msgstr[1] ""
+
 #. placeholder {0}: mcpServers.length
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+MCP+server%7D+other+%7B%23+MCP+servers%7D%7D&pluralize_on=0
 #: src/components/settings/agents/agent-detail.tsx
@@ -101,6 +133,30 @@ msgstr[1] "# MCP-Server"
 #: admin/screens/identity-providers/scim-groups-section.tsx
 msgid "# member"
 msgid_plural "# members"
+msgstr[0] ""
+msgstr[1] ""
+
+#. placeholder {0}: sensitive.modelsWithOwnUrl.count
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+model+with+its+own+address%3A+%7BmodelOrigins%7D%7D+other+%7B%23+models+with+their+own+address%3A+%7BmodelOrigins%7D%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/sensitive-list.tsx
+msgid "# model with its own address: {modelOrigins}"
+msgid_plural "# models with their own address: {modelOrigins}"
+msgstr[0] ""
+msgstr[1] ""
+
+#. placeholder {0}: sensitive.providerConnections
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+provider+connection%7D+other+%7B%23+provider+connections%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/sensitive-list.tsx
+msgid "# provider connection"
+msgid_plural "# provider connections"
+msgstr[0] ""
+msgstr[1] ""
+
+#. placeholder {0}: sensitive.secrets
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+saved+API+key+or+token%7D+other+%7B%23+saved+API+keys+or+tokens%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/sensitive-list.tsx
+msgid "# saved API key or token"
+msgid_plural "# saved API keys or tokens"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -138,9 +194,17 @@ msgstr[1] "# Tools"
 #~ msgstr[0] ""
 #~ msgstr[1] ""
 
+#. placeholder {0}: files.toRestore
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7BIt+also+holds+%23+attachment+%28%7Bsize%7D%29.%7D+other+%7BIt+also+holds+%23+attachments+%28%7Bsize%7D%29.%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/import-confirm-step.tsx
+msgid "It also holds # attachment ({size})."
+msgid_plural "It also holds # attachments ({size})."
+msgstr[0] ""
+msgstr[1] ""
+
 #. placeholder {0}: pendingChat.messageCount
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7BThis+file+contains+the+chat+%E2%80%9C%7BpendingChatTitle%7D%E2%80%9D+with+%23+message.%7D+other+%7BThis+file+contains+the+chat+%E2%80%9C%7BpendingChatTitle%7D%E2%80%9D+with+%23+messages.%7D%7D&pluralize_on=0
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
 msgid "This file contains the chat “{pendingChatTitle}” with # message."
 msgid_plural "This file contains the chat “{pendingChatTitle}” with # messages."
 msgstr[0] ""
@@ -178,6 +242,10 @@ msgstr ""
 msgid "{appName} (hosted, private)"
 msgstr "{appName} (gehostet, privat)"
 
+#: src/components/memory-default-notice/memory-default-notice.tsx
+msgid "{appName} can remember lasting preferences and facts you share. You can turn this off anytime in Settings → Memory."
+msgstr "{appName} kann sich dauerhafte Vorlieben und Fakten merken, die Sie teilen. Sie können das jederzeit unter Einstellungen → Gedächtnis deaktivieren."
+
 #: src/components/settings/agents/agent-detail.tsx
 msgid "{appName} is the agent built into the app — always here, no setup needed. It draws on everything you have enabled in your library (skills, connections, and MCP servers) to help with whatever you are working on."
 msgstr "{appName} ist der in die App integrierte Agent – immer da, keine Einrichtung nötig. Er greift auf alles zurück, was Sie in Ihrer Bibliothek aktiviert haben (Skills, Verbindungen und MCP-Server), um bei Ihrer Arbeit zu helfen."
@@ -214,8 +282,8 @@ msgstr ""
 #: src/settings/memory/memory-document-panel.tsx
 msgid "{formatted} byte of 6 KiB"
 msgid_plural "{formatted} bytes of 6 KiB"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "{formatted} Byte von 6 KiB"
+msgstr[1] "{formatted} Byte von 6 KiB"
 
 #: src/widgets/ask/review.tsx
 msgid "{chosen}, and Other (in your message)"
@@ -321,6 +389,27 @@ msgstr[1] "# Diagramme oder Bilder nicht vollständig angezeigt"
 #~ msgstr[0] ""
 #~ msgstr[1] ""
 
+#. js-lingui:icu=%7Bmissing%2C+plural%2C+one+%7B%23+attachment+wasn%27t+on+this+device%2C+so+it+isn%27t+in+the+file.%7D+other+%7B%23+attachments+weren%27t+on+this+device%2C+so+they+aren%27t+in+the+file.%7D%7D&pluralize_on=missing
+#: src/settings/data-transfer/export-done-step.tsx
+msgid "# attachment wasn't on this device, so it isn't in the file."
+msgid_plural "# attachments weren't on this device, so they aren't in the file."
+msgstr[0] ""
+msgstr[1] ""
+
+#. js-lingui:icu=%7Bmissing%2C+plural%2C+one+%7B%23+file+wasn%27t+in+the+backup%2C+so+it+won%27t+open.%7D+other+%7B%23+files+weren%27t+in+the+backup%2C+so+they+won%27t+open.%7D%7D&pluralize_on=missing
+#: src/settings/data-transfer/import-done-step.tsx
+msgid "# file wasn't in the backup, so it won't open."
+msgid_plural "# files weren't in the backup, so they won't open."
+msgstr[0] ""
+msgstr[1] ""
+
+#. js-lingui:icu=%7Bmissing%2C+plural%2C+one+%7BExported.+%23+attachment+wasn%27t+on+this+device%2C+so+it+isn%27t+in+the+file.%7D+other+%7BExported.+%23+attachments+weren%27t+on+this+device%2C+so+they+aren%27t+in+the+file.%7D%7D&pluralize_on=missing
+#: src/lib/start-archive-export.ts
+msgid "Exported. # attachment wasn't on this device, so it isn't in the file."
+msgid_plural "Exported. # attachments weren't on this device, so they aren't in the file."
+msgstr[0] ""
+msgstr[1] ""
+
 #: src/components/chat/image-support-notice.tsx
 msgid "{modelName} can't read images. Switch to a model that can, or remove the image."
 msgstr "{modelName} kann keine Bilder lesen. Wechseln Sie zu einem Modell, das Bilder lesen kann, oder entfernen Sie das Bild."
@@ -328,6 +417,13 @@ msgstr "{modelName} kann keine Bilder lesen. Wechseln Sie zu einem Modell, das B
 #: admin/screens/domains/domain-enrollment-field.tsx
 #~ msgid "{name} claims this domain, so people on it sign in through that identity provider. Release the claim to open enrollment."
 #~ msgstr ""
+
+#. js-lingui:icu=%7Bothers%2C+plural%2C+one+%7B%23+other%7D+other+%7B%23+others%7D%7D&pluralize_on=others
+#: src/settings/data-transfer/sensitive-list.tsx
+msgid "# other"
+msgid_plural "# others"
+msgstr[0] ""
+msgstr[1] ""
 
 #. js-lingui:icu=%7BrejectedCount%2C+plural%2C+one+%7B%23+rejected%7D+other+%7B%23+rejected%7D%7D&pluralize_on=rejectedCount
 #: admin/screens/members/pending-link-reviews.tsx
@@ -344,32 +440,39 @@ msgstr "{modelName} kann keine Bilder lesen. Wechseln Sie zu einem Modell, das B
 #~ msgstr[1] ""
 
 #. js-lingui:icu=%7Brows%2C+plural%2C+one+%7BThis+file+contains+%23+row+exported+by+%7BimportSourceEmail%7D+on+%7BimportExportedAt%7D.%7D+other+%7BThis+file+contains+%23+rows+exported+by+%7BimportSourceEmail%7D+on+%7BimportExportedAt%7D.%7D%7D&pluralize_on=rows
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
 msgid "This file contains # row exported by {importSourceEmail} on {importExportedAt}."
 msgid_plural "This file contains # rows exported by {importSourceEmail} on {importExportedAt}."
 msgstr[0] "Diese Datei enthält # Zeile, exportiert von {importSourceEmail} am {importExportedAt}."
 msgstr[1] "Diese Datei enthält # Zeilen, exportiert von {importSourceEmail} am {importExportedAt}."
 
 #. js-lingui:icu=%7Brows%2C+plural%2C+one+%7BThis+file+contains+%23+row+exported+by+%7BimportSourceEmail%7D.%7D+other+%7BThis+file+contains+%23+rows+exported+by+%7BimportSourceEmail%7D.%7D%7D&pluralize_on=rows
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
 msgid "This file contains # row exported by {importSourceEmail}."
 msgid_plural "This file contains # rows exported by {importSourceEmail}."
 msgstr[0] "Diese Datei enthält # Zeile, exportiert von {importSourceEmail}."
 msgstr[1] "Diese Datei enthält # Zeilen, exportiert von {importSourceEmail}."
 
 #. js-lingui:icu=%7Brows%2C+plural%2C+one+%7BThis+file+contains+%23+row+on+%7BimportExportedAt%7D.%7D+other+%7BThis+file+contains+%23+rows+on+%7BimportExportedAt%7D.%7D%7D&pluralize_on=rows
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
 msgid "This file contains # row on {importExportedAt}."
 msgid_plural "This file contains # rows on {importExportedAt}."
 msgstr[0] "Diese Datei enthält # Zeile vom {importExportedAt}."
 msgstr[1] "Diese Datei enthält # Zeilen vom {importExportedAt}."
 
 #. js-lingui:icu=%7Brows%2C+plural%2C+one+%7BThis+file+contains+%23+row.%7D+other+%7BThis+file+contains+%23+rows.%7D%7D&pluralize_on=rows
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
 msgid "This file contains # row."
 msgid_plural "This file contains # rows."
 msgstr[0] "Diese Datei enthält # Zeile."
 msgstr[1] "Diese Datei enthält # Zeilen."
+
+#. js-lingui:icu=%7BskippedSecrets%2C+plural%2C+one+%7B%23+saved+key+didn%27t+match+its+connection+and+wasn%27t+imported.%7D+other+%7B%23+saved+keys+didn%27t+match+their+connections+and+weren%27t+imported.%7D%7D&pluralize_on=skippedSecrets
+#: src/settings/data-transfer/import-done-step.tsx
+msgid "# saved key didn't match its connection and wasn't imported."
+msgid_plural "# saved keys didn't match their connections and weren't imported."
+msgstr[0] ""
+msgstr[1] ""
 
 #: admin/screens/members/link-review-panel.tsx
 msgid "{status} · Decided {decidedAt}"
@@ -388,10 +491,10 @@ msgstr "{title} – im Seitenbereich angezeigt"
 
 #. js-lingui:icu=%7Btotal%2C+plural%2C+one+%7BImported+%23+row.+The+app+may+take+a+moment+to+reflect+new+chats.%7D+other+%7BImported+%23+rows.+The+app+may+take+a+moment+to+reflect+new+chats.%7D%7D&pluralize_on=total
 #: src/settings/preferences.tsx
-msgid "Imported # row. The app may take a moment to reflect new chats."
-msgid_plural "Imported # rows. The app may take a moment to reflect new chats."
-msgstr[0] "# Zeile importiert. Die App braucht möglicherweise einen Moment, um neue Chats anzuzeigen."
-msgstr[1] "# Zeilen importiert. Die App braucht möglicherweise einen Moment, um neue Chats anzuzeigen."
+#~ msgid "Imported # row. The app may take a moment to reflect new chats."
+#~ msgid_plural "Imported # rows. The app may take a moment to reflect new chats."
+#~ msgstr[0] "# Zeile importiert. Die App braucht möglicherweise einen Moment, um neue Chats anzuzeigen."
+#~ msgstr[1] "# Zeilen importiert. Die App braucht möglicherweise einen Moment, um neue Chats anzuzeigen."
 
 #. js-lingui:icu=%7BundrawnPictures%2C+plural%2C+one+%7B%23+picture+the+preview+does+not+draw%7D+other+%7B%23+pictures+the+preview+does+not+draw%7D%7D&pluralize_on=undrawnPictures
 #: src/components/xlsx-preview/left-out-banner.tsx
@@ -420,7 +523,7 @@ msgstr ""
 msgid "<0>Connect a model provider</0> or <1>add a model</1> to enable chat."
 msgstr ""
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
 msgid "⚠ This export was made by a different account ({importSourceEmail}). Importing it here will mix that data into your account. Confirm only if you intend to."
 msgstr "⚠ Dieser Export wurde von einem anderen Konto erstellt ({importSourceEmail}). Beim Import werden diese Daten mit Ihrem Konto vermischt. Bestätigen Sie nur, wenn Sie das beabsichtigen."
 
@@ -463,7 +566,7 @@ msgstr ""
 
 #: src/components/onboarding/onboarding-memory-step.tsx
 msgid "A little continuity"
-msgstr ""
+msgstr "Ein wenig Kontinuität"
 
 #: admin/screens/members/email-code-sign-in.tsx
 #~ msgid "A local admin signs in here when the identity provider is down. With one identity provider the sign-in screen goes straight to it, so keep this address somewhere that doesn't depend on it."
@@ -749,7 +852,7 @@ msgstr ""
 
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Add things you want your agent to remember."
-msgstr ""
+msgstr "Fügen Sie hinzu, was sich Ihr Agent merken soll."
 
 #: admin/screens/domains/domain-record-section.tsx
 #~ msgid "Add this TXT record at your DNS provider, then verify the domain."
@@ -901,7 +1004,7 @@ msgstr ""
 
 #: src/settings/memory/index.tsx
 msgid "Allow agents to recall and share info across sessions."
-msgstr ""
+msgstr "Agenten erlauben, sich sitzungsübergreifend an Informationen zu erinnern und sie zu teilen."
 
 #: src/settings/memory/index.tsx
 #~ msgid "Allow agents to recall and share info across sessions. Not used by private chats."
@@ -909,7 +1012,7 @@ msgstr ""
 
 #: src/settings/memory/index.tsx
 msgid "Allow agents to view previous chat sessions."
-msgstr ""
+msgstr "Agenten erlauben, frühere Chatsitzungen einzusehen."
 
 #: src/settings/connections/provider-connection-detail.tsx
 msgid "Allow plan access"
@@ -1007,6 +1110,10 @@ msgstr ""
 msgid "Another device changed the account keys. Refreshing fetches the current key, then the revoke runs again."
 msgstr ""
 
+#: src/lib/start-archive-export.ts
+msgid "Another export or import is still running."
+msgstr ""
+
 #: src/widgets/ask/display.tsx
 msgid "Answer"
 msgstr "Antwort"
@@ -1089,7 +1196,7 @@ msgstr "App-Version"
 
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Apply"
-msgstr ""
+msgstr "Übernehmen"
 
 #: src/components/sync-setup/approval-waiting-step.tsx
 msgid "Approval code"
@@ -1302,6 +1409,10 @@ msgstr "Zurück zur App"
 msgid "Back to organization sign-in"
 msgstr "Zurück zur Anmeldung über Ihre Organisation"
 
+#: src/settings/data-transfer/import-done-step.tsx
+msgid "Backup imported"
+msgstr ""
+
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Bar chart"
 msgstr "Balkendiagramm"
@@ -1394,12 +1505,12 @@ msgstr ""
 
 #: src/settings/memory-connections/built-in-memory-card.tsx
 msgid "Built-in"
-msgstr ""
+msgstr "Integriert"
 
 #: src/components/create-item/context.tsx
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Built-in memory"
-msgstr ""
+msgstr "Integriertes Gedächtnis"
 
 #: src/settings/models/model-detail.tsx
 msgid "Built-in models can't be edited or removed"
@@ -1464,16 +1575,17 @@ msgstr ""
 #: src/components/ui/chat-nav-button.tsx
 #: src/components/ui/confirm-action-dialog.tsx
 #: src/components/ui/responsive-modal.tsx
+#: src/layout/sidebar/export-chat-notice.tsx
 #: src/layout/sidebar/rename-chat-dialog.tsx
 #: src/projects/project-create-form.tsx
 #: src/settings/connections/index.tsx
 #: src/settings/connections/mcp-server-form.tsx
 #: src/settings/connections/provider-connection-form.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
 #: src/settings/encryption/passkey-section.tsx
 #: src/settings/memory/memory-document-panel.tsx
 #: src/settings/models/add-provider-models.tsx
 #: src/settings/models/index.tsx
-#: src/settings/preferences.tsx
 #: src/skills/dependents-dialog.tsx
 msgid "Cancel"
 msgstr "Abbrechen"
@@ -1523,7 +1635,7 @@ msgstr "Die Änderungen wurden gespeichert, aber die Verbindung konnte nicht neu
 
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Characters like angle brackets take extra space."
-msgstr ""
+msgstr "Zeichen wie spitze Klammern belegen zusätzlichen Platz."
 
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Chart"
@@ -1555,6 +1667,7 @@ msgstr ""
 
 #: src/layout/sidebar/nav-toggle.tsx
 #: src/search/palette/entity-meta.ts
+#: src/settings/data-transfer/import-done-step.tsx
 msgid "Chats"
 msgstr "Chats"
 
@@ -1611,6 +1724,10 @@ msgstr "Prüfen Sie Ihre E-Mails"
 #: src/components/sync-setup/approval-waiting-step.tsx
 #~ msgid "Checking automatically…"
 #~ msgstr "Wird automatisch geprüft…"
+
+#: src/settings/data-transfer/data-transfer-section.tsx
+msgid "Checking file…"
+msgstr ""
 
 #: src/components/update-notification.tsx
 #: src/settings/app-version-section.tsx
@@ -1726,7 +1843,7 @@ msgstr "Projekt auswählen"
 
 #: src/components/onboarding/onboarding-memory-step.tsx
 msgid "Choose what your built-in agents can remember. You can change these choices anytime in Settings → Memory."
-msgstr ""
+msgstr "Legen Sie fest, was sich Ihre integrierten Agenten merken dürfen. Sie können diese Auswahl jederzeit unter Einstellungen → Gedächtnis ändern."
 
 #: src/components/onboarding/onboarding-privacy-step.tsx
 msgid "Choose your agents, models, and tools."
@@ -1869,6 +1986,7 @@ msgstr "Zwischenablage nicht verfügbar. Bitte markieren Sie die Phrase oben und
 #: src/components/ui/sheet.tsx
 #: src/components/ui/sidebar-close-button.tsx
 #: src/components/window-controls.tsx
+#: src/settings/data-transfer/transfer-progress-step.tsx
 msgid "Close"
 msgstr "Schließen"
 
@@ -1956,7 +2074,7 @@ msgstr ""
 
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Compact"
-msgstr ""
+msgstr "Verdichten"
 
 #: src/components/context-usage/context-usage-indicator.tsx
 msgid "Compact now"
@@ -1976,7 +2094,7 @@ msgstr ""
 
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Compacting memory. This can take a few minutes."
-msgstr ""
+msgstr "Gedächtnis wird verdichtet. Das kann einige Minuten dauern."
 
 #: src/components/context-usage/compaction-notice.tsx
 #: src/settings/memory/memory-document-panel.tsx
@@ -2064,7 +2182,7 @@ msgstr ""
 #: src/settings/memory-connections/memory-connection-status.tsx
 #: src/settings/memory-connections/memory-provider-form.tsx
 msgid "Connect {0}"
-msgstr ""
+msgstr "{0} verbinden"
 
 #: src/settings/connections/provider-connection-form.tsx
 msgid "Connect {name}"
@@ -2107,7 +2225,7 @@ msgstr ""
 
 #: src/settings/memory-connections/memory-connections.tsx
 msgid "Connect and enable this provider to use memory."
-msgstr ""
+msgstr "Verbinden und aktivieren Sie diesen Anbieter, um das Gedächtnis zu nutzen."
 
 #: src/components/otari-connection/otari-connection.tsx
 #~ msgid "Connect another account"
@@ -2237,7 +2355,7 @@ msgstr "Verbunden – Synthese erfolgreich."
 #. placeholder {0}: provider.name
 #: src/settings/memory-connections/memory-connection-status.tsx
 msgid "Connected to {0}"
-msgstr ""
+msgstr "Mit {0} verbunden"
 
 #: src/widgets/connect-integration/widget.tsx
 msgid "Connected to {connectedProviderName} Calendar"
@@ -2653,7 +2771,7 @@ msgstr ""
 
 #: src/settings/memory/use-memory-settings-state.ts
 msgid "Could not copy memory. Select the text and copy it manually."
-msgstr ""
+msgstr "Das Gedächtnis konnte nicht kopiert werden. Markieren Sie den Text und kopieren Sie ihn manuell."
 
 #: src/projects/use-project-create-state.ts
 msgid "Could not create the project."
@@ -2709,8 +2827,8 @@ msgid "Could not read QR code"
 msgstr "Der QR-Code konnte nicht gelesen werden"
 
 #: src/settings/preferences.tsx
-msgid "Could not read the import file."
-msgstr "Die Importdatei konnte nicht gelesen werden."
+#~ msgid "Could not read the import file."
+#~ msgstr "Die Importdatei konnte nicht gelesen werden."
 
 #: src/components/device-qr-code.tsx
 msgid "Could not render pairing code."
@@ -2722,7 +2840,7 @@ msgstr ""
 
 #: src/components/onboarding/onboarding-dialog.tsx
 msgid "Could not save setup. Please try again."
-msgstr ""
+msgstr "Die Einrichtung konnte nicht gespeichert werden. Bitte versuchen Sie es erneut."
 
 #: src/settings/connections/use-provider-connection-form.ts
 msgid "Could not save the connection. Try again."
@@ -2750,7 +2868,7 @@ msgstr ""
 
 #: src/settings/memory/use-memory-settings-state.ts
 msgid "Could not update memory. Please try again."
-msgstr ""
+msgstr "Das Gedächtnis konnte nicht aktualisiert werden. Bitte versuchen Sie es erneut."
 
 #: src/settings/connections/use-ai-provider-connections.ts
 msgid "Could not update the connection. Try again."
@@ -2838,7 +2956,7 @@ msgstr "Das Update konnte nicht heruntergeladen werden: {error}"
 msgid "Couldn't download the update."
 msgstr "Das Update konnte nicht heruntergeladen werden."
 
-#: src/layout/sidebar/export-chat-error-notice.tsx
+#: src/layout/sidebar/export-chat-notice.tsx
 msgid "Couldn't export the chat: {reason}"
 msgstr ""
 
@@ -3080,7 +3198,7 @@ msgstr ""
 
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Current memory"
-msgstr ""
+msgstr "Aktueller Gedächtnisinhalt"
 
 #: src/settings/app-version-section.tsx
 msgid "Current version"
@@ -3556,6 +3674,7 @@ msgstr ""
 
 #: src/components/chat/composer-alert.tsx
 #: src/components/download-app-banner-mobile.tsx
+#: src/components/memory-default-notice/memory-default-notice.tsx
 #: src/components/recovery-continuity/recovery-continuity-banner.tsx
 #: src/components/ui/mobile-blur-backdrop.tsx
 #: src/components/update-notification.tsx
@@ -3646,6 +3765,7 @@ msgstr ""
 #: src/components/device-approval.tsx
 #: src/components/sync-setup/recovery-key-display-step.tsx
 #: src/components/sync-setup/sync-setup-modal.tsx
+#: src/settings/data-transfer/transfer-done-layout.tsx
 msgid "Done"
 msgstr "Fertig"
 
@@ -4113,18 +4233,34 @@ msgid "Export"
 msgstr ""
 
 #: src/settings/preferences.tsx
-msgid "Export all of your data as JSON."
-msgstr "Exportieren Sie alle Ihre Daten als JSON."
+#~ msgid "Export all of your data as JSON."
+#~ msgstr "Exportieren Sie alle Ihre Daten als JSON."
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/data-transfer-section.tsx
+msgid "Export all of your data, including attachments, as a ZIP file. It holds your chats and saved API keys unencrypted, so keep it somewhere safe."
+msgstr ""
+
+#: src/settings/data-transfer/export-done-step.tsx
+msgid "Export failed"
+msgstr ""
+
+#: src/settings/data-transfer/data-transfer-section.tsx
 msgid "Export My Data"
 msgstr "Meine Daten exportieren"
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/export-done-step.tsx
+msgid "Export saved"
+msgstr ""
+
+#: src/settings/data-transfer/data-transfer-section.tsx
 msgid "Export Your Data"
 msgstr "Daten exportieren"
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/export-dialog.tsx
+msgid "Exporting your data"
+msgstr ""
+
+#: src/settings/data-transfer/data-transfer-section.tsx
 msgid "Exporting…"
 msgstr "Wird exportiert…"
 
@@ -4143,7 +4279,7 @@ msgstr "Fahrenheit"
 
 #: src/settings/connections/index.tsx
 msgid "Failed to add MCP server"
-msgstr ""
+msgstr "MCP-Server konnte nicht hinzugefügt werden"
 
 #: src/settings/encryption/use-change-recovery-key.ts
 msgid "Failed to change the recovery phrase"
@@ -4177,11 +4313,11 @@ msgstr ""
 msgid "Failed to disconnect integration"
 msgstr "Die Integration konnte nicht getrennt werden"
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/use-data-transfer-state.ts
 msgid "Failed to export data."
 msgstr "Die Daten konnten nicht exportiert werden."
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/transfer-messages.ts
 msgid "Failed to import data."
 msgstr "Die Daten konnten nicht importiert werden."
 
@@ -4252,6 +4388,14 @@ msgstr ""
 #: admin/components/audit-event-labels.ts
 #: admin/screens/audit-log/audit-log-filters.tsx
 msgid "Failure"
+msgstr ""
+
+#: src/settings/data-transfer/export-done-step.tsx
+msgid "File"
+msgstr ""
+
+#: src/settings/data-transfer/import-done-step.tsx
+msgid "Files restored"
 msgstr ""
 
 #: src/settings/connections/new-connection-picker.tsx
@@ -4650,7 +4794,11 @@ msgstr ""
 #~ msgid "If the identity provider goes down, nobody can administer this organization. Give admin to someone who signs in by email code."
 #~ msgstr ""
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
+msgid "If the import stops partway, what it has already restored stays, and syncs to your other devices. Import the same file again to finish."
+msgstr ""
+
+#: src/settings/data-transfer/import-confirm-step.tsx
 msgid "If this chat is already here, it's updated with the file's version and synced to your other devices."
 msgstr ""
 
@@ -4678,15 +4826,20 @@ msgstr ""
 msgid "Imperial"
 msgstr "Imperial"
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
 msgid "Import"
 msgstr "Importieren"
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/data-transfer-section.tsx
+msgid "Import a ZIP or JSON file you exported earlier."
+msgstr ""
+
+#: src/settings/data-transfer/data-transfer-section.tsx
 msgid "Import Data"
 msgstr "Daten importieren"
 
 #: src/settings/connections/index.tsx
+#: src/settings/data-transfer/import-done-step.tsx
 msgid "Import failed"
 msgstr "Import fehlgeschlagen"
 
@@ -4694,36 +4847,44 @@ msgstr "Import fehlgeschlagen"
 msgid "Import Servers"
 msgstr "Server importieren"
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
 msgid "Import this backup?"
 msgstr "Dieses Backup importieren?"
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
 msgid "Import this chat?"
 msgstr ""
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/data-transfer-section.tsx
 msgid "Import Your Data"
 msgstr "Daten importieren"
 
 #: src/settings/preferences.tsx
-msgid "Import your data from previously exported JSON."
-msgstr "Importieren Sie Ihre Daten aus einer zuvor exportierten JSON-Datei."
+#~ msgid "Import your data from previously exported JSON."
+#~ msgstr "Importieren Sie Ihre Daten aus einer zuvor exportierten JSON-Datei."
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-done-step.tsx
 msgid "Imported a copy of the chat “{pendingChatTitle}”."
 msgstr ""
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-done-step.tsx
 msgid "Imported the chat “{pendingChatTitle}”."
 msgstr ""
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
 msgid "Importing it adds a copy of this chat."
 msgstr ""
 
+#: src/settings/data-transfer/import-dialog.tsx
+msgid "Importing the chat"
+msgstr ""
+
+#: src/settings/data-transfer/import-dialog.tsx
+msgid "Importing your backup"
+msgstr ""
+
 #: src/settings/connections/mcp-server-form.tsx
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/data-transfer-section.tsx
 msgid "Importing…"
 msgstr "Wird importiert…"
 
@@ -4938,9 +5099,9 @@ msgstr ""
 #~ msgid "Issuing an admin API key needs an admin's signed-in session, not another key."
 #~ msgstr ""
 
-#: src/skills/skill-change-panel.tsx
-#~ msgid "It is removed from your library on every device that syncs."
-#~ msgstr "Er wird auf jedem synchronisierten Gerät aus Ihrer Bibliothek entfernt."
+#: src/settings/data-transfer/sensitive-list.tsx
+msgid "It also changes how the app connects to services:"
+msgstr ""
 
 #: src/components/xlsx-preview/xlsx-preview.tsx
 msgid "It may be damaged or protected with a password. Download the file to open it in a spreadsheet app."
@@ -5053,7 +5214,7 @@ msgstr "Gespeicherte Anmeldedaten behalten"
 
 #: src/components/onboarding/onboarding-memory-step.tsx
 msgid "Keep short facts and preferences for future chats. You can review, edit, or clear them in Settings → Memory."
-msgstr ""
+msgstr "Kurze Fakten und Vorlieben für künftige Chats speichern. Sie können sie unter Einstellungen → Gedächtnis prüfen, bearbeiten oder löschen."
 
 #: src/components/onboarding/onboarding-memory-step.tsx
 #~ msgid "Keep short facts and preferences for future chats. You can review, edit, or clear them. Private chats cannot read or change built-in memory or connected memory services."
@@ -5144,7 +5305,7 @@ msgstr "Verlassen, ohne zu speichern?"
 
 #: src/components/onboarding/onboarding-memory-step.tsx
 msgid "Let agents search and read relevant parts of your other chats when useful."
-msgstr ""
+msgstr "Agenten bei Bedarf relevante Teile Ihrer anderen Chats durchsuchen und lesen lassen."
 
 #: src/components/onboarding/onboarding-memory-step.tsx
 #~ msgid "Let agents search and read relevant parts of your other chats when useful. Private chats stay with confidential models."
@@ -5249,7 +5410,7 @@ msgstr "Emojis werden geladen…"
 #: src/settings/memory-connections/built-in-memory-card.tsx
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Loading memory…"
-msgstr ""
+msgstr "Gedächtnis wird geladen…"
 
 #: src/settings/models/connection-test-section.tsx
 msgid "Loading model…"
@@ -5380,11 +5541,11 @@ msgstr "Überwiegend klar"
 
 #: src/settings/memory-connections/memory-provider-option.tsx
 msgid "Manage"
-msgstr ""
+msgstr "Verwalten"
 
 #: src/settings/memory-connections/memory-provider-option.tsx
 msgid "Manage {name}"
-msgstr ""
+msgstr "{name} verwalten"
 
 #: src/settings/connections/provider-connection-detail.tsx
 msgid "Manage account"
@@ -5546,15 +5707,15 @@ msgstr ""
 #: src/settings/connections/new-connection-picker.tsx
 #: src/settings/memory/index.tsx
 msgid "Memory"
-msgstr ""
+msgstr "Gedächtnis"
 
 #: src/settings/memory-connections/memory-provider-form.tsx
 msgid "Memory bank ID"
-msgstr ""
+msgstr "Memory-Bank-ID"
 
 #: src/settings/memory/use-memory-settings-state.ts
 msgid "Memory changed while you were editing. Copy your changes, cancel, and edit the latest version."
-msgstr ""
+msgstr "Das Gedächtnis wurde während Ihrer Bearbeitung geändert. Kopieren Sie Ihre Änderungen, brechen Sie ab und bearbeiten Sie die neueste Version."
 
 #: src/settings/preferences.tsx
 #~ msgid "Memory is over the 6 KiB limit. To shorten it, use Compact in Settings → Memory."
@@ -5562,7 +5723,7 @@ msgstr ""
 
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Memory is over the limit."
-msgstr ""
+msgstr "Das Gedächtnis überschreitet das Limit."
 
 #: src/settings/preferences.tsx
 #~ msgid "Memory is over the limit. To shorten it, use Compact in Settings → Memory."
@@ -5578,28 +5739,36 @@ msgstr ""
 
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Memory is over the limit. Use Compact or Edit to shorten it."
-msgstr ""
+msgstr "Das Gedächtnis überschreitet das Limit. Kürzen Sie es mit Verdichten oder Bearbeiten."
 
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Memory is over the limit. Use Edit to shorten it."
-msgstr ""
+msgstr "Das Gedächtnis überschreitet das Limit. Kürzen Sie es mit Bearbeiten."
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-done-step.tsx
 msgid "Memory is over the limit. You can shorten it in Settings → Memory."
-msgstr ""
+msgstr "Das Gedächtnis überschreitet das Limit. Sie können es unter Einstellungen → Gedächtnis kürzen."
 
 #: src/settings/memory/memory-document-panel.tsx
 #: src/settings/memory/use-memory-settings-state.ts
 msgid "Memory is too long. Shorten it before saving."
-msgstr ""
+msgstr "Das Gedächtnis ist zu lang. Kürzen Sie es vor dem Speichern."
+
+#: src/components/memory-default-notice/memory-default-notice.tsx
+msgid "Memory notice"
+msgstr "Gedächtnishinweis"
 
 #: src/settings/memory-connections/memory-connections.tsx
 msgid "Memory provider"
-msgstr ""
+msgstr "Gedächtnisanbieter"
+
+#: src/components/memory-default-notice/memory-default-notice.tsx
+msgid "Memory settings"
+msgstr "Gedächtniseinstellungen"
 
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Memory text"
-msgstr ""
+msgstr "Gedächtnistext"
 
 #: src/components/sidebar-footer.tsx
 #: src/search/commands/navigation.ts
@@ -5607,6 +5776,7 @@ msgid "Message Simulator"
 msgstr "Nachrichtensimulator"
 
 #: src/search/palette/entity-meta.ts
+#: src/settings/data-transfer/import-done-step.tsx
 msgid "Messages"
 msgstr "Nachrichten"
 
@@ -6119,7 +6289,7 @@ msgstr ""
 #: src/settings/memory-connections/built-in-memory-card.tsx
 #: src/settings/memory/memory-document-panel.tsx
 msgid "No memory yet. Click Edit or ask your agent to remember something."
-msgstr ""
+msgstr "Das Gedächtnis ist noch leer. Klicken Sie auf Bearbeiten oder bitten Sie Ihren Agenten, sich etwas zu merken."
 
 #: src/settings/models/add-provider-models.tsx
 msgid "No model providers connected."
@@ -6275,7 +6445,7 @@ msgstr "Nicht konfiguriert"
 
 #: src/settings/memory-connections/memory-connections.tsx
 msgid "Not connected"
-msgstr ""
+msgstr "Nicht verbunden"
 
 #: src/components/not-found.tsx
 msgid "Not Found"
@@ -6918,6 +7088,10 @@ msgstr "Einstellungen"
 msgid "Preferred Name"
 msgstr "Gewünschter Name"
 
+#: src/hooks/use-transfer-progress-label.ts
+msgid "Preparing…"
+msgstr ""
+
 #: src/content-view/sidebar-webview.tsx
 msgid "Preview"
 msgstr "Vorschau"
@@ -6987,7 +7161,7 @@ msgstr "Projekte"
 
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Proposed memory"
-msgstr ""
+msgstr "Vorgeschlagener Gedächtnisinhalt"
 
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Protected"
@@ -7071,7 +7245,7 @@ msgstr "Bereit zum Senden"
 
 #: src/settings/memory-connections/memory-connection-status.tsx
 msgid "Ready to use as your memory provider."
-msgstr ""
+msgstr "Bereit zur Nutzung als Ihr Gedächtnisanbieter."
 
 #: admin/screens/members/block-member-dialog.tsx
 msgid "Reason (optional)"
@@ -7160,7 +7334,7 @@ msgstr ""
 #: src/components/onboarding/onboarding-memory-step.tsx
 #: src/settings/memory/index.tsx
 msgid "Reference earlier chats"
-msgstr ""
+msgstr "Frühere Chats einbeziehen"
 
 #: admin/screens/audit-log/audit-log-page.tsx
 #~ msgid "Refresh"
@@ -7467,6 +7641,14 @@ msgstr "Jetzt neu starten"
 msgid "Restart to update"
 msgstr "Zum Aktualisieren neu starten"
 
+#: src/hooks/use-transfer-progress-label.ts
+msgid "Restoring attachments… {done} of {total}"
+msgstr ""
+
+#: src/hooks/use-transfer-progress-label.ts
+msgid "Restoring chats and settings… {done} of {total}"
+msgstr ""
+
 #: src/content-view/object-sidebar-content.tsx
 msgid "Result"
 msgstr "Ergebnis"
@@ -7564,7 +7746,7 @@ msgstr ""
 
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Review compacted memory"
-msgstr ""
+msgstr "Verdichtetes Gedächtnis prüfen"
 
 #: src/components/recovery-continuity/recovery-continuity-banner.tsx
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
@@ -7664,7 +7846,7 @@ msgstr ""
 msgid "Rows after the first {0} in {name}, which has {1}"
 msgstr "Zeilen nach den ersten {0} in {name} (insgesamt {1})"
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
 msgid "Rows that share an ID with existing data will be overwritten with the file's version and synced to your other devices. This can't be undone."
 msgstr "Zeilen, die eine ID mit vorhandenen Daten teilen, werden mit der Version aus der Datei überschrieben und mit Ihren anderen Geräten synchronisiert. Das kann nicht rückgängig gemacht werden."
 
@@ -7760,15 +7942,31 @@ msgstr "{name} wurde in der Dateien-App gespeichert."
 #: src/components/onboarding/onboarding-memory-step.tsx
 #: src/settings/memory/index.tsx
 msgid "Saved memories"
-msgstr ""
+msgstr "Gespeicherte Erinnerungen"
+
+#: src/components/memory-default-notice/memory-default-notice.tsx
+msgid "Saved memories is now on."
+msgstr "Gespeicherte Erinnerungen sind jetzt aktiviert."
 
 #: admin/screens/identity-providers/sso-settings-section.tsx
 #~ msgid "Saved."
 #~ msgstr ""
 
+#: src/hooks/use-transfer-progress-label.ts
+msgid "Saving attachments… {done} of {total}"
+msgstr ""
+
+#: src/hooks/use-transfer-progress-label.ts
+msgid "Saving chats and settings… {done} of {total}"
+msgstr ""
+
 #: src/lib/download.ts
 msgid "Saving files needs Android 10 or later."
 msgstr "Zum Speichern von Dateien ist Android 10 oder höher erforderlich."
+
+#: src/hooks/use-transfer-progress-label.ts
+msgid "Saving the file…"
+msgstr ""
 
 #: admin/screens/groups/group-form-panel.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
@@ -8299,7 +8497,7 @@ msgstr ""
 #: src/settings/memory-connections/memory-connection-status.tsx
 #: src/settings/memory-connections/memory-provider-form.tsx
 msgid "Setup instructions"
-msgstr ""
+msgstr "Einrichtungsanleitung"
 
 #: src/components/xlsx-preview/left-out-banner.tsx
 msgid "Shapes and text boxes"
@@ -8321,6 +8519,10 @@ msgstr "Tabellenblätter"
 msgid "Show"
 msgstr "Anzeigen"
 
+#: src/settings/data-transfer/data-transfer-section.tsx
+msgid "Show export progress"
+msgstr ""
+
 #. placeholder {0}: project.name
 #: src/layout/sidebar/project-tree-row.tsx
 msgid "Show fewer chats in {0}"
@@ -8332,6 +8534,10 @@ msgstr ""
 
 #: src/layout/sidebar/chat-list.tsx
 msgid "Show fewer recent chats"
+msgstr ""
+
+#: src/settings/data-transfer/data-transfer-section.tsx
+msgid "Show import progress"
 msgstr ""
 
 #: src/components/chat/artifact-message-part.tsx
@@ -8423,7 +8629,7 @@ msgstr "Beim nächsten Mal schneller anmelden"
 #. placeholder {0}: provider.name
 #: src/settings/memory-connections/memory-provider-form.tsx
 msgid "Sign in to {0} to let your agent use the memories you authorize there. These memories are stored by the provider."
-msgstr ""
+msgstr "Melden Sie sich bei {0} an, damit Ihr Agent die Erinnerungen nutzen kann, die Sie dort freigeben. Diese Erinnerungen werden vom Anbieter gespeichert."
 
 #: src/components/sign-in-modal.tsx
 msgid "Sign in to {appName}"
@@ -8700,6 +8906,10 @@ msgstr ""
 msgid "Something went wrong"
 msgstr "Etwas ist schiefgelaufen"
 
+#: src/layout/sidebar/use-export-chat.ts
+msgid "Something went wrong while exporting."
+msgstr ""
+
 #: src/lib/download.ts
 msgid "Something went wrong while saving the file."
 msgstr "Beim Speichern der Datei ist etwas schiefgelaufen."
@@ -8795,6 +9005,10 @@ msgstr "Status"
 msgid "Stock chart"
 msgstr "Kursdiagramm"
 
+#: src/settings/data-transfer/transfer-progress-step.tsx
+msgid "Stop"
+msgstr ""
+
 #: src/components/ui/prompt-input.tsx
 msgid "Stop generating"
 msgstr "Generierung stoppen"
@@ -8887,7 +9101,7 @@ msgstr "Synchronisiert {relative}"
 
 #: src/settings/memory-connections/built-in-memory-card.tsx
 msgid "Synced across your devices"
-msgstr ""
+msgstr "Auf Ihren Geräten synchronisiert"
 
 #: admin/screens/groups/group-view-panel.tsx
 #: admin/screens/groups/groups-page.tsx
@@ -9077,8 +9291,8 @@ msgid "The app's web content stopped unexpectedly more than once. Automatic relo
 msgstr ""
 
 #: src/layout/sidebar/use-export-chat.ts
-msgid "The chat could not be read on this device."
-msgstr ""
+#~ msgid "The chat could not be read on this device."
+#~ msgstr ""
 
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
 msgid "The chat will be retained by the {recipient} team."
@@ -9110,7 +9324,7 @@ msgstr "Die Codes stimmten nicht überein, daher wurde das Gerät nicht genehmig
 
 #: src/settings/memory/use-memory-settings-state.ts
 msgid "The compacted memory was still over the limit, so memory was not changed. Use Edit to shorten it yourself."
-msgstr ""
+msgstr "Das verdichtete Gedächtnis lag noch über dem Limit, daher wurde das Gedächtnis nicht geändert. Kürzen Sie es selbst mit Bearbeiten."
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "The connection could not be verified. A verified connection is required before sending to this provider."
@@ -9218,7 +9432,7 @@ msgstr ""
 
 #: src/settings/memory/use-memory-settings-state.ts
 msgid "The model could not make memory shorter. You can edit it directly."
-msgstr ""
+msgstr "Das Modell konnte das Gedächtnis nicht kürzen. Sie können es direkt bearbeiten."
 
 #: src/components/chat/error-message.tsx
 msgid "The model ran out of room before it could answer. Try again, or ask for something smaller."
@@ -9226,15 +9440,15 @@ msgstr "Das Modell hat vor der Antwort sein Ausgabelimit erreicht. Versuchen Sie
 
 #: src/settings/memory/use-memory-settings-state.ts
 msgid "The model request failed. Try again or choose another model."
-msgstr ""
+msgstr "Die Modellanfrage ist fehlgeschlagen. Versuchen Sie es erneut oder wählen Sie ein anderes Modell."
 
 #: src/settings/memory/use-memory-settings-state.ts
 msgid "The model stopped before it finished. Try again or choose another model."
-msgstr ""
+msgstr "Das Modell hat vorzeitig abgebrochen. Versuchen Sie es erneut oder wählen Sie ein anderes Modell."
 
 #: src/settings/memory/use-memory-settings-state.ts
 msgid "The model took too long to answer. Try again or choose another model."
-msgstr ""
+msgstr "Das Modell hat zu lange für die Antwort gebraucht. Versuchen Sie es erneut oder wählen Sie ein anderes Modell."
 
 #: src/components/onboarding/provider-setup-error.ts
 msgid "The model verification request failed. Please try again."
@@ -9300,7 +9514,7 @@ msgstr ""
 
 #: src/settings/memory-connections/memory-connections.tsx
 msgid "The selected provider is not connected on this device. Add it with + to use memory here."
-msgstr ""
+msgstr "Der ausgewählte Anbieter ist auf diesem Gerät nicht verbunden. Fügen Sie ihn mit + hinzu, um das Gedächtnis hier zu nutzen."
 
 #: admin/screens/audit-log/audit-event-panel.tsx
 msgid "The server"
@@ -9353,6 +9567,10 @@ msgstr "Design"
 #: src/lib/download.ts
 msgid "There is not enough free space on this device."
 msgstr "Auf diesem Gerät ist nicht genügend freier Speicherplatz vorhanden."
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "There isn't enough free space to import this file. Free up {size}, then try again."
+msgstr ""
 
 #: admin/screens/link-reviews/link-reviews-page.tsx
 #~ msgid "These identities arrived from an identity provider with the email of an existing account, and no automatic rule could link them. Approve to link one to that account."
@@ -9424,6 +9642,10 @@ msgstr ""
 msgid "This app's address isn't allowed by the server. Ask your administrator to add it to CORS_ORIGINS."
 msgstr ""
 
+#: src/settings/data-transfer/export-done-step.tsx
+msgid "This browser couldn't stage the file, so it was built in memory."
+msgstr ""
+
 #: src/components/storage-unavailable-screen.tsx
 msgid "This can happen in private windows or when site data is blocked. Enable storage for this site and reload."
 msgstr "Das kann in privaten Fenstern passieren oder wenn Websitedaten blockiert werden. Aktivieren Sie den Speicher für diese Website und laden Sie neu."
@@ -9440,7 +9662,7 @@ msgstr ""
 msgid "This chat uses {agentName}, which is not available on this platform."
 msgstr "Dieser Chat nutzt {agentName}, was auf dieser Plattform nicht verfügbar ist."
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
 msgid "This chat was exported by a different account ({importSourceEmail})."
 msgstr ""
 
@@ -9463,11 +9685,11 @@ msgstr ""
 
 #: src/hooks/use-mcp-server-oauth.ts
 msgid "This connection changed during authorization. Please try again."
-msgstr ""
+msgstr "Diese Verbindung hat sich während der Autorisierung geändert. Bitte versuchen Sie es erneut."
 
 #: src/settings/connections/index.tsx
 msgid "This connection changed. Please open it again."
-msgstr ""
+msgstr "Diese Verbindung hat sich geändert. Bitte öffnen Sie sie erneut."
 
 #: src/lib/otari-browser-auth.ts
 msgid "This connection expired. Please connect to Otari again."
@@ -9487,7 +9709,7 @@ msgstr ""
 
 #: src/settings/memory-connections/memory-connection-status.tsx
 msgid "This connection is disabled."
-msgstr ""
+msgstr "Diese Verbindung ist deaktiviert."
 
 #: src/components/provider-authorization-result.tsx
 msgid "This connection link is no longer valid. Return to Thunderbolt and start a new connection."
@@ -9590,9 +9812,25 @@ msgstr ""
 msgid "This field identifies the identity provider and can't be changed."
 msgstr ""
 
-#: src/settings/preferences.tsx
+#: src/settings/data-transfer/import-confirm-step.tsx
+msgid "This file also holds data that isn't part of the chat. It won't be imported."
+msgstr ""
+
+#: src/settings/data-transfer/transfer-messages.ts
 msgid "This file doesn't look like a {appName} export."
 msgstr "Diese Datei scheint kein {appName}-Export zu sein."
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "This file holds something an export never contains, so it wasn't imported."
+msgstr ""
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "This file is incomplete. It may not have finished saving or downloading."
+msgstr ""
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "This file was made by a newer version of {appName}. Update the app, then try again."
+msgstr ""
 
 #: admin/api/error-messages.ts
 #~ msgid "This group already has that role."
@@ -10076,7 +10314,7 @@ msgstr ""
 
 #: src/settings/memory-connections/use-memory-providers-unavailable.ts
 msgid "To use a memory provider in the browser, sign in to a Thunderbolt account or use the desktop or mobile app."
-msgstr ""
+msgstr "Um im Browser einen Gedächtnisanbieter zu nutzen, melden Sie sich bei einem Thunderbolt-Konto an oder verwenden Sie die Desktop- oder Mobil-App."
 
 #: src/lib/encrypted-sync-support.ts
 msgid "To use encrypted sync, open this app over HTTPS and use an up-to-date browser or operating system."
@@ -10497,7 +10735,7 @@ msgstr "System verwenden"
 
 #: src/settings/memory-connections/memory-provider-form.tsx
 msgid "Use the bank ID from Hindsight Cloud's Connect page. Only that bank will be connected."
-msgstr ""
+msgstr "Verwenden Sie die Bank-ID von der Connect-Seite in Hindsight Cloud. Nur diese Bank wird verbunden."
 
 #: src/voice/speakable.ts
 msgid "Use the connection prompt on screen to continue."
@@ -10656,7 +10894,7 @@ msgstr ""
 
 #: src/settings/memory-connections/built-in-memory-card.tsx
 msgid "View full memory"
-msgstr ""
+msgstr "Gesamtes Gedächtnis anzeigen"
 
 #: src/components/chat/markdown-utils.tsx
 msgid "View image"
@@ -11222,7 +11460,7 @@ msgstr ""
 
 #: src/settings/memory-connections/memory-provider-form.tsx
 msgid "Your Hindsight bank ID"
-msgstr ""
+msgstr "Ihre Hindsight-Bank-ID"
 
 #: admin/screens/identity-providers/new-connection-editor.tsx
 #~ msgid "Your identity provider creates and updates people. You can add sign-in later."
@@ -11291,7 +11529,7 @@ msgstr "Ihre Organisation verwaltet dieses Konto, daher kann es hier nicht gelö
 
 #: src/settings/memory-connections/memory-provider-form.tsx
 msgid "Your organization must enable Zep MCP access before you can connect."
-msgstr ""
+msgstr "Ihre Organisation muss den Zep-MCP-Zugriff aktivieren, bevor Sie sich verbinden können."
 
 #: src/lib/otp-error-messages.ts
 msgid "Your organization requires you to sign in with single sign-on."

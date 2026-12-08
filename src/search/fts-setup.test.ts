@@ -441,7 +441,8 @@ describe('FTS SQL end-to-end against real SQLite', () => {
   it('keeps the index in step with synced REPLACE (live → live, live → deleted, deleted → live) and a later delete', () => {
     const db = makeDb()
     insertRow(db, 'm1', { name: 'Alpha', deleted_at: null })
-    // PowerSync applies a synced PUT as REPLACE INTO, which does not fire the DELETE trigger.
+    // PowerSync applies a synced PUT as REPLACE INTO, which does not fire the DELETE trigger
+    // while recursive_triggers is off (SQLite's default).
     db.run(`REPLACE INTO ${internalName}(id, data) VALUES (?, ?)`, ['m1', JSON.stringify({ name: 'Beta' })])
 
     expect(search(db, 'alpha')).toHaveLength(0)
@@ -492,7 +493,7 @@ describe('FTS SQL end-to-end against real SQLite', () => {
 
   // Every write to an indexed row runs these deletes. FTS5 can only seek by rowid
   // or MATCH, so a predicate on an UNINDEXED column scans the whole index — once
-  // per written row, which made soft-deleting a large chat quadratic.
+  // per written row, which made deleting chats scale with the size of the whole index.
   it('finds the index row to remove by rowid instead of scanning the whole index', () => {
     const db = makeDb()
     const planOf = (sql: string) =>
@@ -510,7 +511,7 @@ describe('FTS SQL end-to-end against real SQLite', () => {
   })
 
   it('backfills pre-existing rows, skips soft-deleted ones, then updates/deletes a backfilled row through the key map', () => {
-    const db = makeDb({ installTriggers: false }) // rows pre-exist before any trigger — the backfill must catch them
+    const db = makeDb({ installTriggers: false }) // rows exist before any trigger — the backfill must catch them
     // Another entity's key takes rowid 1, so this entity's keys and the FTS table's
     // own rowids no longer line up: anything that skips the key map hits the wrong row.
     db.run(`INSERT INTO search_index_keys(fts_rowid, entity_type, id) VALUES (1, 'skill', 'unrelated')`)

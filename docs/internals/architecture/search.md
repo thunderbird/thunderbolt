@@ -46,7 +46,7 @@ One FTS5 virtual table, `search_index` (`buildCreateSql`,
 Beside it sits `search_index_keys` (`buildSchemaSql`), a plain table mapping each indexed
 `(entity_type, id)` to its `search_index` rowid. FTS5 finds a row only by rowid or `MATCH`, so a
 `WHERE id = ?` on the `UNINDEXED` column scans the whole index; the triggers remove rows through the
-map instead, so a write costs the same however large the index grows.
+map instead, so a write's cost no longer grows with the size of the index.
 
 One table rather than one per entity lets the palette rank a chat against a skill against a device
 in a single `ORDER BY`. Weights are positional over _every_ column, so the leading no-op `1.0`s in
@@ -66,40 +66,40 @@ fields from its JSON `data` blob with `json_extract`. Each one writes `search_in
 - `UPDATE` is a remove-then-conditional-insert guarded on
   `json_extract(NEW.data, '$.deleted_at') IS NULL`: setting `deleted_at` removes the row, clearing
   it restores the row.
-- `INSERT` removes first as well. PowerSync applies a synced row with `REPLACE INTO`, which deletes
-  the old row without firing the `DELETE` trigger, so its entry is still there. Removing in the
-  `AFTER` trigger, not a `BEFORE` one, leaves the entry alone when an insert never lands
-  (`INSERT OR IGNORE`, or an upsert that resolves to an update).
-- There are exactly three triggers, with the names older builds drop when they rebuild: a fourth
-  trigger would outlive a downgrade and keep firing against renumbered rowids.
 - Tables without that column always index, since `json_extract` yields `NULL`.
 - An entity with `hiddenWhen` also skips rows whose JSON column holds `true` at that path, checked
   only when the column parses as JSON so a malformed value cannot fail the write. Messages use it to
   leave out an ask widget's hidden answer turn (`metadata.askAnswers`), which no hit could lead to.
+- `INSERT` removes first as well. PowerSync applies a synced row with `REPLACE INTO`, which deletes
+  the old row without firing the `DELETE` trigger (with `recursive_triggers` off, SQLite's default),
+  so its entry is still there. Removing in the `AFTER` trigger, not a `BEFORE` one, leaves the entry
+  alone when an insert never lands (`INSERT OR IGNORE`, or an upsert that resolves to an update).
+- There are exactly three triggers, with the names older builds drop when they rebuild: a fourth
+  trigger would outlive a downgrade and keep firing against renumbered rowids.
 
 ### When it rebuilds
 
-`createSearchIndex` ([`src/search/fts-setup.ts:236`](../../../src/search/fts-setup.ts#L236)) runs at
+`createSearchIndex` ([`src/search/fts-setup.ts:237`](../../../src/search/fts-setup.ts#L237)) runs at
 boot as init step `step2d_build_search_index`, before the data steps and best-effort: a failed build
 logs and boot continues with a stale or empty palette (see
 [app-initialization.md](app-initialization.md#the-search-index)). Three gates make it idempotent:
 
-| Gate          | Check                                                                                                                                                                               |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Version       | `searchIndexVersion` ([`src/search/registry.ts:156`](../../../src/search/registry.ts#L156)), recorded in `search_index_meta`; a mismatch drops the previous generation and rebuilds |
-| Tables        | both `search_index` and `search_index_keys` must exist                                                                                                                              |
-| Trigger count | every trigger `buildTriggerSql` installs, by name, must exist                                                                                                                       |
+| Gate     | Check                                                                                                                                                                               |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Version  | `searchIndexVersion` ([`src/search/registry.ts:156`](../../../src/search/registry.ts#L156)), recorded in `search_index_meta`; a mismatch drops the previous generation and rebuilds |
+| Tables   | both `search_index` and `search_index_keys` must exist                                                                                                                              |
+| Triggers | every trigger `buildTriggerSql` installs, by name, must exist                                                                                                                       |
 
 The table gate exists because every trigger reads the key map: without it each indexed write throws
 and sync stalls, so a missing map must rebuild rather than pass the version gate.
 
-The trigger count exists because PowerSync can drop and recreate its internal tables (a resync, a
+The trigger gate exists because PowerSync can drop and recreate its internal tables (a resync, a
 schema update), taking the triggers with them while `search_index` survives; the version gate alone
 would short-circuit and serve a stale index.
 
-Coupling to `table.internalName`, to the `data` blob layout and to synced rows arriving as
-`REPLACE INTO` is the one real hazard: all three are undocumented `@powersync/web` internals, and an
-upgrade that changes them breaks search with no TypeScript error and often no runtime error. Upgrade checklist:
+Coupling to `table.internalName` and to the `data` blob layout is the one real hazard: both are
+undocumented `@powersync/web` internals, and an upgrade that renames or restructures them breaks
+search with no TypeScript error and often no runtime error. Upgrade checklist:
 [AGENTS.md](../../../AGENTS.md#powersync-and-synced-tables).
 
 ### Adding an entity to the index

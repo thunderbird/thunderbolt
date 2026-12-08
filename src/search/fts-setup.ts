@@ -20,8 +20,8 @@ const searchMetaTable = 'search_index_meta'
 /**
  * Maps each indexed `(entity_type, id)` to its {@link searchIndexTable} rowid.
  * FTS5 can only look a row up by rowid or MATCH — a `WHERE id = ?` on an
- * UNINDEXED column scans the whole index — so without this map every update or
- * delete of an indexed row would cost a full scan.
+ * UNINDEXED column scans the whole index — so without this map every write to an
+ * indexed row, since each one removes the row's old entry first, would cost a full scan.
  */
 const searchKeysTable = 'search_index_keys'
 /** Column order shared by the create, trigger, and backfill statements. */
@@ -47,7 +47,7 @@ const triggerNames = (type: SearchEntityType) => ({
 /** Every trigger name this index generation installs, across all entities. */
 const allTriggerNames = (): string[] => searchEntities.flatMap((cfg) => Object.values(triggerNames(cfg.type)))
 
-/** The tables one index generation consists of. */
+/** The tables that make up one index generation. */
 const indexTables = [searchIndexTable, searchKeysTable]
 
 /** `json_extract` of a single field from a row's JSON `data` blob. */
@@ -127,7 +127,7 @@ const buildCreateKeysSql = (): string =>
 
 /**
  * Every table an index generation needs: the FTS5 table and its key map. The
- * triggers write both, so neither works without the other.
+ * triggers write both, so they need both.
  */
 export const buildSchemaSql = (): string[] => [buildCreateSql(), buildCreateKeysSql()]
 
@@ -160,7 +160,8 @@ export const buildRemoveSql = (cfg: SearchEntityConfig, idExpr: string): string[
  *
  * The INSERT trigger removes first too: PowerSync applies synced rows with
  * `REPLACE INTO`, which replaces an existing row without firing the DELETE
- * trigger, so the replaced row's entry is still there. Doing that removal in the
+ * trigger (with `recursive_triggers` off, SQLite's default), so the replaced
+ * row's entry is still there. Doing that removal in the
  * AFTER trigger means an insert that never lands (`INSERT OR IGNORE`, an upsert
  * that resolves to UPDATE) leaves the existing entry alone.
  * @param internalName - The `ps_data__*` / `ps_data_local__*` backing table.
@@ -240,7 +241,7 @@ export const createSearchIndex = async (
     await transaction.execute(`CREATE TABLE IF NOT EXISTS ${searchMetaTable} (version INTEGER)`)
 
     const [meta] = await transaction.getAll<{ version: number }>(`SELECT version FROM ${searchMetaTable} LIMIT 1`)
-    // Every trigger reads the key map, so without it every indexed write throws and sync stalls.
+    // Every trigger reads the key map, so without it every write to an indexed table throws and sync stalls.
     const tableRows = await transaction.getAll(
       `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (${placeholders(indexTables)})`,
       indexTables,

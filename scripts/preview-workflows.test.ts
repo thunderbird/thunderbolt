@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { afterAll, describe, expect, it } from 'bun:test'
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
@@ -357,18 +357,9 @@ describe('preview teardown', () => {
     const steps = loadWorkflow('stack-deploy.yml').jobs.destroy?.steps ?? []
     const tokenStep = steps.find((step) => step.name === 'Use the current Cloudflare token')
     expect(tokenStep?.env?.INPUT_CLOUDFLARE_API_TOKEN).toBe('${{ secrets.CLOUDFLARE_API_TOKEN }}')
-    expect(tokenStep?.run).toContain('pulumi config set --secret cloudflareApiToken')
-    expect(tokenStep?.run).toContain('pulumi stack history')
-    expect(tokenStep?.run).toContain('.kind == "update"')
-    expect(tokenStep?.run).toContain('select(.value.secret | not)')
-    expect(tokenStep?.run).toContain('echo "run_program=" >> "$GITHUB_OUTPUT"')
-    expect(tokenStep?.run).not.toContain('pulumi config refresh --force')
-    expect(tokenStep?.run).toContain('pulumi config get cloudflareZoneId')
-    expect(tokenStep?.run).toContain('pulumi config set adminHostname')
     const refresh = steps.find((step) => step.name === 'Refresh')
     const destroy = steps.find((step) => step.name === 'Destroy')
     expect(refresh?.run).toContain('pulumi refresh')
-    expect(tokenStep?.run).toContain('run_program=true')
     for (const step of [refresh, destroy]) {
       expect(step?.run).toContain('${RUN_PROGRAM:+"--run-program"}')
       expect(step?.env?.RUN_PROGRAM).toBe('${{ steps.config.outputs.run_program }}')
@@ -383,6 +374,101 @@ describe('preview teardown', () => {
     for (const caller of callers) {
       expect(caller?.secrets?.CLOUDFLARE_API_TOKEN).toBe('${{ secrets.CLOUDFLARE_API_TOKEN }}')
     }
+  })
+
+  describe('restoring the config before a destroy', () => {
+    const tokenScript =
+      loadWorkflow('stack-deploy.yml').jobs.destroy?.steps?.find(
+        (step) => step.name === 'Use the current Cloudflare token',
+      )?.run ?? ''
+
+    // Answers `stack history` from FAKE_PULUMI_HISTORY and keeps `config set` values as files in FAKE_PULUMI_STATE.
+    writeFileSync(
+      join(fakeBin, 'pulumi'),
+      `#!/bin/bash
+if [ "$1 $2" = "stack history" ]; then
+  [ -n "$FAKE_PULUMI_HISTORY_FAILS" ] && exit 1
+  cat "$FAKE_PULUMI_HISTORY"
+  exit 0
+fi
+op=$2
+shift 2
+pos=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -s) shift 2 ;;
+    --non-interactive|--secret) shift ;;
+    --) shift; pos+=("$@"); break ;;
+    *) pos+=("$1"); shift ;;
+  esac
+done
+file="$FAKE_PULUMI_STATE/\${pos[0]#thunderbolt-enterprise:}"
+if [ "$op" = get ]; then [ -f "$file" ]; exit; fi
+printf '%s' "\${pos[1]}" > "$file"
+`,
+    )
+    chmodSync(join(fakeBin, 'pulumi'), 0o755)
+
+    const plain = (value: string) => ({ value, secret: false })
+    const branding = '{\n  "name": "Acme\\tCo"\n}'
+
+    /** Runs the step against a stubbed history and returns its outputs and the config it set. */
+    const restore = (history: unknown, env: Record<string, string> = {}) => {
+      const dir = mkdtempSync(join(tmpdir(), 'pulumi-state-'))
+      const historyFile = join(dir, 'history.json')
+      const state = join(dir, 'state')
+      mkdirSync(state)
+      writeFileSync(historyFile, JSON.stringify(history))
+      const result = runScript(tokenScript, {
+        INPUT_STACK_NAME: 'preview-pr-1532',
+        INPUT_CLOUDFLARE_API_TOKEN: 'new-token',
+        FAKE_PULUMI_HISTORY: historyFile,
+        FAKE_PULUMI_STATE: state,
+        ...env,
+      })
+      const config = Object.fromEntries(readdirSync(state).map((key) => [key, readFileSync(join(state, key), 'utf8')]))
+      rmSync(dir, { recursive: true, force: true })
+      return { ...result, config }
+    }
+
+    it('takes the newest deploy past failed destroys, keeps values exact and skips secrets', () => {
+      const { exitCode, outputs, config } = restore([
+        { kind: 'destroy', result: 'failed', config: {} },
+        {
+          kind: 'update',
+          result: 'succeeded',
+          config: {
+            'thunderbolt-enterprise:version': plain('pr-1532-new'),
+            'thunderbolt-enterprise:cloudflareZoneId': plain('zone'),
+            'thunderbolt-enterprise:branding': plain(branding),
+            'thunderbolt-enterprise:ghcrToken': { value: '[secret]', secret: true },
+          },
+        },
+        { kind: 'update', result: 'succeeded', config: { 'thunderbolt-enterprise:version': plain('pr-1532-old') } },
+      ])
+      expect(exitCode).toBe(0)
+      expect(outputs.run_program).toBe('true')
+      expect(config).toEqual({
+        version: 'pr-1532-new',
+        cloudflareZoneId: 'zone',
+        branding,
+        cloudflareApiToken: 'new-token',
+        adminHostname: 'admin-pr-1532.preview.thunderbolt.io',
+      })
+    })
+
+    it('destroys from state alone when the stack never deployed', () => {
+      const { exitCode, outputs, config } = restore([{ kind: 'destroy', result: 'failed', config: {} }])
+      expect(exitCode).toBe(0)
+      expect(outputs.run_program).toBe('')
+      expect(config).toEqual({})
+    })
+
+    it('fails instead of guessing when the history cannot be read', () => {
+      const { exitCode, outputs } = restore([], { FAKE_PULUMI_HISTORY_FAILS: '1' })
+      expect(exitCode).not.toBe(0)
+      expect(outputs.run_program).toBeUndefined()
+    })
   })
 
   it('queues deploys and destroys of the same stack instead of racing them', () => {

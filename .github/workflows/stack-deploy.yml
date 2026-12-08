@@ -383,16 +383,20 @@ jobs:
           # Secrets are skipped; the program only requires the Cloudflare token, set
           # below. A stack that never deployed has nothing to delete, so it is
           # destroyed from state alone, without running the program.
-          config=$(pulumi stack history -s "$INPUT_STACK_NAME" --output json --page-size 1000 \
-            | jq -c 'map(select(.kind == "update" and ((.config // {}) | length) > 0)) | first | .config // empty')
+          # Its own command, so a failed history read fails the step instead of
+          # looking like a stack that never deployed.
+          history=$(pulumi stack history -s "$INPUT_STACK_NAME" --output json --page-size 1000)
+          config=$(jq -c 'map(select(.kind == "update" and ((.config // {}) | length) > 0)) | first | .config // empty' <<< "$history")
           if [ -z "$config" ]; then
             echo "run_program=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "$config" | jq -r 'to_entries[] | select(.value.secret | not) | [.key, .value.value] | @tsv' \
-            | while IFS=$'\t' read -r key value; do
-                pulumi config set -s "$INPUT_STACK_NAME" --non-interactive "$key" -- "$value"
-              done
+          # Base64 keeps multi-line values such as branding JSON intact.
+          for entry in $(jq -r 'to_entries[] | select(.value.secret | not) | {key, value: .value.value} | @base64' <<< "$config"); do
+            key=$(base64 -d <<< "$entry" | jq -r '.key')
+            value=$(base64 -d <<< "$entry" | jq -r '.value')
+            pulumi config set -s "$INPUT_STACK_NAME" --non-interactive "$key" -- "$value"
+          done
           echo "run_program=true" >> "$GITHUB_OUTPUT"
           if [ -n "$INPUT_CLOUDFLARE_API_TOKEN" ] && pulumi config get cloudflareZoneId -s "$INPUT_STACK_NAME" > /dev/null 2>&1; then
             pulumi config set --secret cloudflareApiToken "$INPUT_CLOUDFLARE_API_TOKEN" -s "$INPUT_STACK_NAME" --non-interactive

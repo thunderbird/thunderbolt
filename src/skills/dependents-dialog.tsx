@@ -25,6 +25,7 @@ export const DependentsDialog = ({
   onOpenChange,
   action,
   targetName,
+  slug,
   dependentCount,
   onConfirm,
   confirmDisabled = false,
@@ -34,6 +35,8 @@ export const DependentsDialog = ({
   action: DependentsAction
   /** Human display name of the skill being disabled/deleted. */
   targetName: string
+  /** The target's slug, named in a delete title so two skills with the same display name can be told apart. */
+  slug?: string
   /** How many skills mention the target. */
   dependentCount: number
   onConfirm: () => void
@@ -47,7 +50,15 @@ export const DependentsDialog = ({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>
-            {action === 'disable' ? <Trans>Disable {targetName}?</Trans> : <Trans>Delete {targetName}?</Trans>}
+            {action === 'disable' ? (
+              <Trans>Disable {targetName}?</Trans>
+            ) : slug ? (
+              <Trans>
+                Delete {targetName} (/{slug})?
+              </Trans>
+            ) : (
+              <Trans>Delete {targetName}?</Trans>
+            )}
           </AlertDialogTitle>
           <AlertDialogDescription>
             {action === 'disable' ? (

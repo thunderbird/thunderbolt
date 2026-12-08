@@ -35,7 +35,7 @@ const CreateConnectionPanel = lazy(() =>
 export const CreateItemHost = () => {
   const location = useLocation()
   const navigate = useNavigate()
-  const { request, isSurfaceOpen, closeCreateItem } = useCreateItem()
+  const { request, isSurfaceOpen, closeCreateItem, setCreateItemDirty } = useCreateItem()
   const [renderedRequest, setRenderedRequest] = useState<CreateItemRequest | null>(request)
 
   if (request && request.id !== renderedRequest?.id) {
@@ -86,7 +86,13 @@ export const CreateItemHost = () => {
           />
         )
       case 'skill-detail':
-        return <SkillDetailPanel {...sharedProps} skillName={renderedRequest.skillName} />
+        return (
+          <SkillDetailPanel
+            {...sharedProps}
+            skillName={renderedRequest.skillName}
+            onDirtyChange={(dirty) => setCreateItemDirty(renderedRequest.id, dirty)}
+          />
+        )
       case 'agent':
         return <CreateAgentPanel {...sharedProps} />
       case 'connection':

@@ -11,14 +11,18 @@ import { skillsQueryKey } from './use-skills'
 /**
  * Open the skill the agent just wrote or asked to show in the skill panel, once per request. The request is an event
  * raised by a tool outside React, so this effect hands it to the panel host and marks it handled.
+ *
+ * Opening replaces whatever panel is up, so the request waits while the user has a form open there (any other
+ * quick-create panel, or a skill panel with unsaved edits) and opens once they save, discard or close it.
  */
 export const useOpenRequestedSkillView = (chatThreadId: string) => {
-  const { openCreateItem } = useCreateItem()
+  const { request: openPanel, isDirty, openCreateItem } = useCreateItem()
   const queryClient = useQueryClient()
   const request = useChatStore((store) => store.sessions.get(chatThreadId)?.skillViewRequest ?? null)
+  const panelBusy = openPanel !== null && (openPanel.kind !== 'skill-detail' || isDirty)
 
   useEffect(() => {
-    if (!request) {
+    if (!request || panelBusy) {
       return
     }
     // The tool wrote through the DAL, so the cached library may predate its write; the panel waits for the refetch
@@ -26,5 +30,5 @@ export const useOpenRequestedSkillView = (chatThreadId: string) => {
     void queryClient.invalidateQueries({ queryKey: skillsQueryKey })
     openCreateItem({ kind: 'skill-detail', skillName: request.name })
     useChatStore.getState().clearSkillViewRequest(chatThreadId, request.id)
-  }, [request, chatThreadId, openCreateItem, queryClient])
+  }, [request, panelBusy, chatThreadId, openCreateItem, queryClient])
 }

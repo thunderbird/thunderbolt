@@ -10,6 +10,7 @@ export const DeleteSkillDialog = ({
   onOpenChange,
   onConfirm,
   skillName,
+  slug,
   confirmDisabled = false,
 }: {
   open: boolean
@@ -17,6 +18,8 @@ export const DeleteSkillDialog = ({
   onConfirm: () => void
   /** Human display name of the skill being deleted. */
   skillName: string
+  /** The skill's slug, named in the title so two skills with the same display name can be told apart. */
+  slug?: string
   /** Holds the confirm button off, for a host that must not take a click yet. */
   confirmDisabled?: boolean
 }) => {
@@ -25,7 +28,7 @@ export const DeleteSkillDialog = ({
   return (
     <ConfirmActionDialog
       open={open}
-      title={t`Delete ${skillName}?`}
+      title={slug ? t`Delete ${skillName} (/${slug})?` : t`Delete ${skillName}?`}
       description={t`This will permanently delete the skill. Other skills that reference it may no longer resolve.`}
       confirmLabel={t`Delete skill`}
       confirmDisabled={confirmDisabled}

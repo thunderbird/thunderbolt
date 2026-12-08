@@ -307,8 +307,11 @@ agents and the CLI do not; `manage-skills` tells a model without the tools to se
 - **Opening.** `create_skill`, `update_skill` and `view_skill` raise `requestSkillView` on the chat store.
   `useOpenRequestedSkillView` (mounted in `ChatUI`) invalidates the skills query, because the tool wrote
   through the DAL and skipped the mutation's invalidation, then opens it once through `openCreateItem` and
-  clears the request. A finished skill-tool row in the reasoning group raises the same request instead of
-  opening the raw output; a create or update row opens the saved slug, which after a rename is the new one.
+  clears the request. The request waits while the user has a form open there (another quick-create panel, or a
+  skill panel that reports unsaved edits through `setCreateItemDirty`), since opening would replace it, and
+  opens once they save, discard or close. A finished skill-tool row in the reasoning group raises the same request instead of
+  opening the raw output; a create or update row opens the saved slug, which after a rename is the new one,
+  read through `parseToolOutput` because the Pi harness wraps results in its `{ content, details }` envelope.
 - **Panel.** [`SkillDetailPanel`](../../../src/components/create-item/skill-detail-panel.tsx) is the
   `skill-detail` kind of the route-preserving quick-create surface (`DetailPanelSurface` over the chat). It
   renders the Skills screen's own `SkillDetail`: read-only, Edit and Delete in the ⋯ menu, the X to close.
@@ -320,7 +323,8 @@ agents and the CLI do not; `manage-skills` tells a model without the tools to se
 
 `SkillDeletePrompt` (lazy, mounted by `ChatUI` for the head of the queue and keyed per entry) opens
 `ConfirmSkillDelete`, the question Settings asks: the dependents warning when other skills mention the skill,
-the plain delete question otherwise. Confirming is the approval; Cancel, Escape and the backdrop deny it.
+the plain delete question otherwise. Its title names the slug beside the label, since labels can repeat.
+Confirming is the approval; Cancel, Escape and the backdrop deny it.
 Its confirm button stays disabled for `deleteArmDelayMs` (500 ms), because answering one deletion opens the
 next in the same place and a double-click could otherwise confirm one the user never read.
 

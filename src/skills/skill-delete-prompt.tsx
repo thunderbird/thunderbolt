@@ -28,6 +28,8 @@ export const SkillDeletePrompt = ({ pending }: { pending: PendingSkillDelete }) 
     <ConfirmSkillDelete
       open
       skillName={pending.skill.label}
+      // Labels can repeat; the slug says which skill the agent picked.
+      slug={pending.skill.name}
       dependentCount={pending.skill.dependents.length}
       confirmDisabled={!armed}
       onConfirm={() => pending.decide('approved')}

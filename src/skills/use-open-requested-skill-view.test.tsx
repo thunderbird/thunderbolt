@@ -14,11 +14,16 @@ const chatId = 'chat-a'
 
 const Host = () => {
   useOpenRequestedSkillView(chatId)
-  const { request, closeCreateItem } = useCreateItem()
+  const { request, closeCreateItem, openCreateItem, setCreateItemDirty } = useCreateItem()
   return (
     <>
-      <p data-testid="view">{request?.kind === 'skill-detail' ? `skill:${request.skillName}` : 'none'}</p>
+      <p data-testid="view">
+        {request?.kind === 'skill-detail' ? `skill:${request.skillName}` : (request?.kind ?? 'none')}
+      </p>
       <button onClick={() => closeCreateItem()}>Close view</button>
+      <button onClick={() => openCreateItem({ kind: 'agent' })}>Open agent form</button>
+      <button onClick={() => request && setCreateItemDirty(request.id, true)}>Type in panel</button>
+      <button onClick={() => request && setCreateItemDirty(request.id, false)}>Save panel</button>
     </>
   )
 }
@@ -83,5 +88,36 @@ describe('useOpenRequestedSkillView', () => {
     act(() => void useChatStore.getState().requestSkillView(chatId, 'notes'))
 
     expect(queryClient.getQueryState(skillsQueryKey)?.isInvalidated).toBe(true)
+  })
+
+  it('waits while another quick-create form is open, and opens once it closes', () => {
+    renderHost()
+    fireEvent.click(screen.getByRole('button', { name: 'Open agent form' }))
+
+    act(() => void useChatStore.getState().requestSkillView(chatId, 'notes'))
+    expect(screen.getByTestId('view')).toHaveTextContent('agent')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close view' }))
+    expect(screen.getByTestId('view')).toHaveTextContent('skill:notes')
+  })
+
+  it('never replaces a skill panel holding unsaved edits, and opens once they are saved', () => {
+    renderHost()
+    act(() => void useChatStore.getState().requestSkillView(chatId, 'notes'))
+    fireEvent.click(screen.getByRole('button', { name: 'Type in panel' }))
+
+    act(() => void useChatStore.getState().requestSkillView(chatId, 'memo'))
+    expect(screen.getByTestId('view')).toHaveTextContent('skill:notes')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save panel' }))
+    expect(screen.getByTestId('view')).toHaveTextContent('skill:memo')
+  })
+
+  it('replaces a skill panel with no unsaved edits', () => {
+    renderHost()
+    act(() => void useChatStore.getState().requestSkillView(chatId, 'notes'))
+    act(() => void useChatStore.getState().requestSkillView(chatId, 'memo'))
+
+    expect(screen.getByTestId('view')).toHaveTextContent('skill:memo')
   })
 })

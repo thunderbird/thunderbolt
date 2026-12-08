@@ -86,6 +86,8 @@ type SkillDetailPanelProps = {
   onClose: () => void
   onCloseComplete: () => void
   skillName: string
+  /** Reports whether the panel holds unsaved edits, so a skill the agent opens next waits rather than replace them. */
+  onDirtyChange?: (dirty: boolean) => void
 }
 
 /**
@@ -93,7 +95,13 @@ type SkillDetailPanelProps = {
  * and the X to close. The chat opens it after the agent creates, updates or shows a skill, so the user can review the
  * result and change or remove it themselves; what they do here goes straight to the library, as in Settings.
  */
-export const SkillDetailPanel = ({ open, onClose, onCloseComplete, skillName }: SkillDetailPanelProps) => {
+export const SkillDetailPanel = ({
+  open,
+  onClose,
+  onCloseComplete,
+  skillName,
+  onDirtyChange,
+}: SkillDetailPanelProps) => {
   const { t } = useLingui()
   const { skills, isLoading, isFetching, updateSkill, softDeleteSkill } = useLibrarySkills()
   const [state, dispatch] = useReducer(skillDetailReducer, initialState)
@@ -102,6 +110,16 @@ export const SkillDetailPanel = ({ open, onClose, onCloseComplete, skillName }: 
     : skills.find(({ name }) => name === skillName)
   if (skill && state.skillId === null) {
     dispatch({ type: 'FOUND', skillId: skill.id })
+  }
+
+  const markDirty = (dirty: boolean) => {
+    dispatch({ type: 'DIRTY_CHANGED', dirty })
+    onDirtyChange?.(dirty)
+  }
+
+  const leaveEditNow = () => {
+    dispatch({ type: 'LEAVE_EDIT' })
+    onDirtyChange?.(false)
   }
 
   const close = () => {
@@ -117,7 +135,7 @@ export const SkillDetailPanel = ({ open, onClose, onCloseComplete, skillName }: 
       dispatch({ type: 'DISCARD_OPENED', to: 'view' })
       return
     }
-    dispatch({ type: 'LEAVE_EDIT' })
+    leaveEditNow()
   }
 
   const confirmDiscard = () => {
@@ -125,7 +143,7 @@ export const SkillDetailPanel = ({ open, onClose, onCloseComplete, skillName }: 
       onClose()
       return
     }
-    dispatch({ type: 'LEAVE_EDIT' })
+    leaveEditNow()
   }
 
   const renderBody = () => {
@@ -164,7 +182,7 @@ export const SkillDetailPanel = ({ open, onClose, onCloseComplete, skillName }: 
       try {
         await updateSkill({ id: skill.id, patch: edited })
         trackSkillEvent('skill_edited', { renamed: edited.name !== skill.name })
-        dispatch({ type: 'LEAVE_EDIT' })
+        leaveEditNow()
       } catch (error) {
         handleSkillSaveError(error, {
           onSlugRejected: (message) => dispatch({ type: 'SLUG_REJECTED', message }),
@@ -186,7 +204,7 @@ export const SkillDetailPanel = ({ open, onClose, onCloseComplete, skillName }: 
           }}
           onCancel={leaveEdit}
           onSubmit={handleSave}
-          onDirtyChange={(dirty) => dispatch({ type: 'DIRTY_CHANGED', dirty })}
+          onDirtyChange={markDirty}
           onSlugChange={() => dispatch({ type: 'SLUG_CHANGED' })}
           slugError={state.slugError}
           submitError={state.submitError}

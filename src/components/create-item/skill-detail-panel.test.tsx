@@ -88,6 +88,30 @@ describe('SkillDetailPanel', () => {
     expect(await waitForElement(() => screen.queryByText('Write the notes.'))).toBeInTheDocument()
   })
 
+  it('reports unsaved edits while editing, and clears the report once saved', async () => {
+    await seed('notes')
+    const onDirtyChange = mock((_dirty: boolean) => {})
+    render(
+      <SkillDetailPanel
+        open
+        skillName="notes"
+        onClose={() => {}}
+        onCloseComplete={() => {}}
+        onDirtyChange={onDirtyChange}
+      />,
+      { wrapper: createTestProvider() },
+    )
+    await waitForElement(() => screen.queryByText('When asked for notes'))
+
+    await openMenuItem('Edit')
+    fireEvent.change(screen.getByLabelText('Instructions'), { target: { value: 'Write short notes.' } })
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await flush()
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+  })
+
   it('asks before the X drops unsaved edits, and closes once confirmed', async () => {
     await seed('notes')
     const onClose = await renderPanel()

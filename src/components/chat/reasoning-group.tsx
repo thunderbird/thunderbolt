@@ -6,14 +6,34 @@ import { useChatStore } from '@/chats/chat-store'
 import { useObjectView } from '@/content-view/context'
 import { useAutoScroll } from '@/hooks/use-auto-scroll'
 import { type ReasoningGroupItem, type ToolOrDynamicToolUIPart } from '@/lib/assistant-message'
+import { parseToolOutput } from '@/lib/tool-output'
 import { computeWallClockTime } from '@/lib/utils'
 import type { UIMessageMetadata } from '@/types'
 import { getToolName, type ReasoningUIPart } from 'ai'
 import { CheckIcon, Loader2 } from 'lucide-react'
+import { z } from 'zod'
 import { Expandable } from '../ui/expandable'
 import { ReasoningDisplay } from './reasoning-display'
 import { ReasoningGroupTitle } from './reasoning-group-title'
 import { ReasoningItem } from './reasoning-item'
+
+const savedSkill = z.object({ skill: z.object({ name: z.string() }) })
+
+/** A create or update result: the tool returns it as JSON text, which the Pi harness wraps in its result envelope. */
+const savedSkillOutput = z.union([
+  savedSkill,
+  z
+    .string()
+    .transform((text, ctx) => {
+      try {
+        return JSON.parse(text) as unknown
+      } catch {
+        ctx.addIssue({ code: 'custom', message: 'not JSON' })
+        return z.NEVER
+      }
+    })
+    .pipe(savedSkill),
+])
 
 /** The skill a finished skill-tool call read or wrote, which its row opens in the skill panel rather than as raw output. */
 const touchedSkillName = (part: ReasoningGroupItem): string | null => {
@@ -32,7 +52,7 @@ const touchedSkillName = (part: ReasoningGroupItem): string | null => {
     // The saved slug, which after a rename is no longer the one the call named.
     case 'create_skill':
     case 'update_skill':
-      return name((JSON.parse(String(tool.output)) as { skill?: { name?: unknown } }).skill?.name)
+      return parseToolOutput(savedSkillOutput, tool)?.skill.name ?? null
     default:
       return null
   }

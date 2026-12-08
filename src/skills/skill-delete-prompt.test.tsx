@@ -24,7 +24,7 @@ describe('SkillDeletePrompt', () => {
     render(<SkillDeletePrompt pending={pending} />)
     arm()
 
-    expect(screen.getByRole('alertdialog', { name: 'Delete Notes?' })).toBeInTheDocument()
+    expect(screen.getByRole('alertdialog', { name: 'Delete Notes (/notes)?' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Delete skill' }))
 
     expect(pending.decide).toHaveBeenCalledWith('approved')
@@ -42,6 +42,7 @@ describe('SkillDeletePrompt', () => {
   it('warns about the skills that mention it', () => {
     render(<SkillDeletePrompt pending={pendingFor(['caller'])} />)
 
+    expect(screen.getByRole('alertdialog', { name: 'Delete Notes (/notes)?' })).toBeInTheDocument()
     expect(screen.getByText(/One skill references this/)).toBeInTheDocument()
   })
 

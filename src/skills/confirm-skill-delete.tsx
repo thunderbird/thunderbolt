@@ -12,6 +12,7 @@ import { DependentsDialog } from './dependents-dialog'
 export const ConfirmSkillDelete = ({
   open,
   skillName,
+  slug,
   dependentCount,
   onConfirm,
   onCancel,
@@ -20,6 +21,8 @@ export const ConfirmSkillDelete = ({
   open: boolean
   /** Human display name of the skill being deleted. */
   skillName: string
+  /** The skill's slug, shown beside the name in the title. */
+  slug?: string
   dependentCount: number
   onConfirm: () => void
   onCancel: () => void
@@ -37,6 +40,7 @@ export const ConfirmSkillDelete = ({
       onOpenChange={onOpenChange}
       action="delete"
       targetName={skillName}
+      slug={slug}
       dependentCount={dependentCount}
       onConfirm={onConfirm}
       confirmDisabled={confirmDisabled}
@@ -47,6 +51,7 @@ export const ConfirmSkillDelete = ({
       onOpenChange={onOpenChange}
       onConfirm={onConfirm}
       skillName={skillName}
+      slug={slug}
       confirmDisabled={confirmDisabled}
     />
   )

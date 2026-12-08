@@ -705,6 +705,23 @@ describe('ReasoningGroup tool rows', () => {
     expect(clickRow(tool)).toEqual({ view: 'null', skill: 'memo' })
   })
 
+  it('opens the saved skill from a result the Pi harness wrapped in its envelope', () => {
+    const text = JSON.stringify({ status: 'created', skill: { name: 'memo' } })
+    const tool = {
+      ...createMockToolPart('create_skill'),
+      input: { name: 'memo' },
+      output: { content: [{ type: 'text', text }], details: text },
+    } as ToolUIPart
+
+    expect(clickRow(tool)).toEqual({ view: 'null', skill: 'memo' })
+  })
+
+  it('falls back to the raw output when a write result names no saved skill', () => {
+    const tool = { ...createMockToolPart('create_skill'), input: { name: 'memo' }, output: 'not json' } as ToolUIPart
+
+    expect(clickRow(tool)).toEqual({ view: 'object-view', skill: null })
+  })
+
   it('opens a failed get_skill call as its raw output', () => {
     const tool = {
       ...createMockToolPart('get_skill', 'output-error'),

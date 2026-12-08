@@ -3320,8 +3320,16 @@ msgid "Delete {removingName}?"
 msgstr ""
 
 #: src/skills/delete-skill-dialog.tsx
+msgid "Delete {skillName} (/{slug})?"
+msgstr "¿Eliminar {skillName} (/{slug})?"
+
+#: src/skills/delete-skill-dialog.tsx
 msgid "Delete {skillName}?"
 msgstr "¿Eliminar {skillName}?"
+
+#: src/skills/dependents-dialog.tsx
+msgid "Delete {targetName} (/{slug})?"
+msgstr "¿Eliminar {targetName} (/{slug})?"
 
 #: src/skills/dependents-dialog.tsx
 msgid "Delete {targetName}?"

@@ -51,8 +51,12 @@ export const createItemTitle = (request: CreateItemRequest): MessageDescriptor =
 type CreateItemContextValue = {
   request: CreateItemRequest | null
   isSurfaceOpen: boolean
+  /** Whether the open panel holds edits the user has not saved, as the panel last reported. */
+  isDirty: boolean
   openCreateItem: (request: CreateItemRequestInput) => void
   closeCreateItem: (requestId?: number) => void
+  /** Report the open panel's unsaved edits; a report from a retired panel is ignored. */
+  setCreateItemDirty: (requestId: number, dirty: boolean) => void
 }
 
 const CreateItemContext = createContext<CreateItemContextValue | null>(null)
@@ -61,6 +65,7 @@ type CreateItemState = {
   pathname: string | undefined
   request: CreateItemRequest | null
   isSurfaceOpen: boolean
+  isDirty: boolean
 }
 
 /**
@@ -68,12 +73,12 @@ type CreateItemState = {
  * Changing pages clears the panel without remounting the surrounding layout.
  */
 export const CreateItemProvider = ({ children, pathname }: { children: ReactNode; pathname?: string }) => {
-  const [state, setState] = useState<CreateItemState>({ pathname, request: null, isSurfaceOpen: false })
+  const [state, setState] = useState<CreateItemState>({ pathname, request: null, isSurfaceOpen: false, isDirty: false })
   const requestIdCounter = useRef(0)
   const openFrameId = useRef<number | null>(null)
 
   if (state.pathname !== pathname) {
-    setState({ pathname, request: null, isSurfaceOpen: false })
+    setState({ pathname, request: null, isSurfaceOpen: false, isDirty: false })
   }
 
   const openCreateItem = useCallback(
@@ -82,7 +87,7 @@ export const CreateItemProvider = ({ children, pathname }: { children: ReactNode
         cancelAnimationFrame(openFrameId.current)
       }
       const id = ++requestIdCounter.current
-      setState({ pathname, request: { ...nextRequest, id }, isSurfaceOpen: false })
+      setState({ pathname, request: { ...nextRequest, id }, isSurfaceOpen: false, isDirty: false })
       // Commit the panel once in its closed geometry before changing the open
       // state — a transition cannot run when the panel first mounts already
       // open. Double rAF: the first callback can still coalesce into the same
@@ -104,8 +109,14 @@ export const CreateItemProvider = ({ children, pathname }: { children: ReactNode
       if (requestId !== undefined && current.request?.id !== requestId) {
         return current
       }
-      return { ...current, request: null, isSurfaceOpen: false }
+      return { ...current, request: null, isSurfaceOpen: false, isDirty: false }
     })
+  }, [])
+
+  const setCreateItemDirty = useCallback((requestId: number, dirty: boolean) => {
+    setState((current) =>
+      current.request?.id === requestId && current.isDirty !== dirty ? { ...current, isDirty: dirty } : current,
+    )
   }, [])
 
   useEffect(
@@ -119,10 +130,10 @@ export const CreateItemProvider = ({ children, pathname }: { children: ReactNode
 
   // Memoized so sidebar/layout re-renders don't invalidate every consumer
   // (the chat composer and header both read this context).
-  const { request, isSurfaceOpen } = state
+  const { request, isSurfaceOpen, isDirty } = state
   const value = useMemo(
-    () => ({ request, isSurfaceOpen, openCreateItem, closeCreateItem }),
-    [request, isSurfaceOpen, openCreateItem, closeCreateItem],
+    () => ({ request, isSurfaceOpen, isDirty, openCreateItem, closeCreateItem, setCreateItemDirty }),
+    [request, isSurfaceOpen, isDirty, openCreateItem, closeCreateItem, setCreateItemDirty],
   )
 
   return <CreateItemContext.Provider value={value}>{children}</CreateItemContext.Provider>

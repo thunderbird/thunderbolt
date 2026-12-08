@@ -111,7 +111,7 @@ describe('ChatListItem', () => {
     renderWithProviders(createProps({ onExport }))
     fireEvent.keyDown(screen.getByRole('button', { name: 'More' }), { key: 'Enter' })
     fireEvent.click(await waitForElement(() => screen.queryByText('Export')))
-    expect(onExport).toHaveBeenCalledWith('thread-1')
+    expect(onExport).toHaveBeenCalledWith({ id: 'thread-1', title: 'My Chat' })
   })
 
   it('exports the chat from the right-click context menu', async () => {
@@ -119,7 +119,7 @@ describe('ChatListItem', () => {
     renderWithProviders(createProps({ onExport }))
     fireEvent.contextMenu(screen.getByText('My Chat'))
     fireEvent.click(await waitForElement(() => screen.queryByText('Export')))
-    expect(onExport).toHaveBeenCalledWith('thread-1')
+    expect(onExport).toHaveBeenCalledWith({ id: 'thread-1', title: 'My Chat' })
   })
 
   it('exports the chat from the mobile action sheet', async () => {
@@ -128,7 +128,7 @@ describe('ChatListItem', () => {
     renderWithProviders(createProps({ isMobile: true, onExport }))
     fireEvent.contextMenu(screen.getByText('My Chat'))
     fireEvent.click(await waitForElement(() => screen.queryByText('Export')))
-    expect(onExport).toHaveBeenCalledWith('thread-1')
+    expect(onExport).toHaveBeenCalledWith({ id: 'thread-1', title: 'My Chat' })
   })
 
   it('keeps the rename input focused after the mobile context menu closes', async () => {

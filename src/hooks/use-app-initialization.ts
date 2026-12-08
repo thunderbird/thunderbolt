@@ -22,9 +22,10 @@ import { createHandleError } from '@/lib/error-utils'
 import { createAppDir, resetAppDir, runAppStorageOperation } from '@/lib/fs'
 import { isSsoMode } from '@/lib/auth-mode'
 import { createAuthenticatedClient } from '@/lib/http'
+import { clearStagedExports } from '@/lib/save-sink'
 import { beginInitRun, getInitRun, getInitTimingPayload, recordInitStep } from '@/lib/init-timing'
 import { pickModelsDefaults } from '@/lib/pick-defaults'
-import { getDatabasePath, getDatabaseType, getPlatform, isIndexedDbAvailable } from '@/lib/platform'
+import { getDatabasePath, getDatabaseType, getPlatform, isIndexedDbAvailable, isTauri } from '@/lib/platform'
 import { initPosthog, trackError, trackEvent } from '@/lib/posthog'
 import { withTimeout } from '@/lib/timeout'
 import { normalizeBackendUrl } from '@/lib/url-utils'
@@ -554,6 +555,9 @@ export const useAppInitialization = (httpClient?: HttpClient) => {
       console.info(`[init] complete (total ${initCoreMs}ms)`)
       performance.mark('thunderbolt:core-ready')
       setState({ success: true, data: initData })
+      if (!isTauri()) {
+        clearStagedExports().catch((error: unknown) => console.error('Failed to clear staged exports:', error))
+      }
       cancelAnalytics.current = afterPaint(async () => {
         const posthogClient = await initializePostHogSafely(initData.httpClient)
         if (!isCurrent()) {

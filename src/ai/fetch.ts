@@ -19,6 +19,13 @@ import { getMiniAppSnapshot, useMiniAppStore } from '@/mini-apps/mini-app-store'
 import { buildMiniAppToolsPromptSection, createMiniAppTools, toToolsetName } from '@/mini-apps/mini-app-tools'
 import { buildProjectPromptSection } from '@/projects/project-prompt'
 import { createProjectSearchTool } from '@/projects/project-search-tool'
+import { createSessionHistoryTools } from '@/session-history/tools'
+import { createMemoryTools } from '@/memory/tools'
+import { getMemoryDocument } from '@/dal/memories'
+import { buildMemoryContext } from '@/memory/context'
+import { createMemoryMcpAccess, type MemoryMcpAccess } from '@/memory/mcp-access'
+import { getMemoryMcpProvider } from '@/memory/providers'
+import { getSelectedMemoryConnectionId, type MemoryProviderTarget } from '@/memory/access'
 import { createTurnBudget, createTurnBudgetExhaustedError, type TurnBudgetConsumer } from '@/ai/retry-budget'
 import type { TurnTelemetry } from '@/ai/turn-telemetry'
 import { selectMinimalMode, useConfigStore } from '@/api/config-store'
@@ -89,11 +96,19 @@ import {
   type ToolSet,
 } from 'ai'
 import type { MCPClient, NamedMCPClient, ReconnectClient } from '@/lib/mcp-provider'
+import { getDialedMcpClients, getMcpClientEndpoint } from '@/lib/mcp-client-identity'
 import { isMcpDiscoveryError } from '@/lib/mcp-errors'
 import { withTimeout } from '@/lib/timeout'
 import { smoothStreamWordDelayMs } from '@/chats/chat-throttle'
 import type { SkillDefinition } from '@shared/agent-core/skills'
-import { sanitizeToolPrefix } from '@shared/mcp-tool-names'
+import { isProviderSafeToolName, sanitizeToolPrefix } from '@shared/mcp-tool-names'
+import {
+  createLoadToolsTool,
+  loadedToolNamesFromHistory,
+  loadedToolNamesFromSteps,
+  loadToolsToolName,
+  selectStepActiveToolNames,
+} from './load-tools-tool'
 import { detectStreamChunk } from './smooth-chunking'
 import { createMessageMetadata } from './message-metadata'
 
@@ -195,8 +210,12 @@ const defaultMcpReconnectTimeoutMs = 3_000
  * Programming errors propagate, unless the server's wait has already timed out.
  * After prefixing, a name that still collides with an already-registered tool is
  * skipped (first-registered wins) as a safety net. The returned `summary` lists
- * `- <prefix> (<n> tools)` per server (undefined when no MCP tools were added),
- * injected into the system prompt.
+ * `- <prefix>: <tool>, <tool>, …` per server (undefined when no connection tools
+ * were added), injected into the system prompt so the model can load tools by name.
+ *
+ * `connectionToolNames` lists every merged tool except memory-provider tools,
+ * which stay active and are returned in `memoryTools`. `load_tools` is reserved:
+ * no MCP tool may take that name, so the caller can register it afterwards.
  *
  * Also returns `mcpTools`, mapping each namespaced tool name (`<prefix>_<tool>`)
  * to its owning server's `{ name, url }` plus the bare `toolName`. This is the
@@ -210,29 +229,51 @@ export const mergeMcpTools = async (
   toolset: Record<string, Tool>,
   mcpClients: NamedMCPClient[],
   reconnectClient: ReconnectClient,
-  { reconnectTimeoutMs = defaultMcpReconnectTimeoutMs }: { reconnectTimeoutMs?: number } = {},
-): Promise<{ toolset: Record<string, Tool>; summary?: string; mcpTools: UIMessageMetadata['mcpTools'] }> => {
+  {
+    reconnectTimeoutMs = defaultMcpReconnectTimeoutMs,
+    memoryAccess,
+  }: { reconnectTimeoutMs?: number; memoryAccess?: MemoryMcpAccess } = {},
+): Promise<{
+  toolset: Record<string, Tool>
+  summary?: string
+  mcpTools: UIMessageMetadata['mcpTools']
+  connectionToolNames: ReadonlySet<string>
+  memoryTools: Record<string, MemoryProviderTarget>
+}> => {
   const takenPrefixes = new Set<string>()
   const mcpServerEntries: string[] = []
   const mcpTools: NonNullable<UIMessageMetadata['mcpTools']> = {}
+  const memoryTools: Record<string, MemoryProviderTarget> = {}
+  type DiscoveredTools = { url: string; tools: Awaited<ReturnType<MCPClient['tools']>> }
+  const emptyDiscovery = (url: string): DiscoveredTools => ({ url, tools: {} })
 
   /** Prefix and merge one server's tools, recording each into `mcpTools` and
-   *  returning how many were added. */
+   *  returning the names added. */
   const addTools = (
     prefix: string,
-    server: { name: string; url: string },
+    server: { id: string; name: string; url: string },
     tools: Awaited<ReturnType<MCPClient['tools']>>,
-  ): number => {
-    let added = 0
+  ): string[] => {
+    const added: string[] = []
     for (const [name, tool] of Object.entries(tools)) {
       const prefixedName = `${prefix}_${name}`
-      if (toolset[prefixedName]) {
+      // The name reaches the system prompt, so a server can't be allowed to put arbitrary text there.
+      if (!isProviderSafeToolName(prefixedName)) {
+        console.warn(`MCP tool ${JSON.stringify(name)} from "${server.name}" has an invalid name and was skipped`)
+        continue
+      }
+      if (toolset[prefixedName] || prefixedName === loadToolsToolName) {
         console.warn(`MCP tool "${prefixedName}" from "${server.name}" conflicts with an existing tool and was skipped`)
         continue
       }
-      toolset[prefixedName] = tool as Tool
+      toolset[prefixedName] = getMemoryMcpProvider(server.url)
+        ? memoryAccess!.protectTool(server, tool as Tool)
+        : (tool as Tool)
+      if (getMemoryMcpProvider(server.url)) {
+        memoryTools[prefixedName] = { id: server.id, url: server.url }
+      }
       mcpTools[prefixedName] = { name: server.name, url: server.url, toolName: name }
-      added++
+      added.push(prefixedName)
     }
     return added
   }
@@ -250,50 +291,76 @@ export const mergeMcpTools = async (
     return prefix
   }
 
-  /** Wait for a connect, then run discovery once on the client it produced.
-   *  Returns `{}` when the connect fails or the fresh client fails discovery too. */
-  const discoverOnConnect = async (serverName: string, connecting: Promise<MCPClient | null>) => {
+  const canDiscover = async (entry: Pick<NamedMCPClient, 'id' | 'url'>) =>
+    !getMemoryMcpProvider(entry.url) || Boolean(await memoryAccess?.isAllowed(entry))
+
+  /** Classify the transport that will actually receive calls, not an older server-row snapshot. */
+  const discoverClient = async (
+    entry: Pick<NamedMCPClient, 'id' | 'url'>,
+    client: MCPClient,
+  ): Promise<DiscoveredTools> => {
+    const url = getMcpClientEndpoint(client) ?? entry.url
+    if (!(await canDiscover({ id: entry.id, url }))) {
+      return emptyDiscovery(url)
+    }
+    return { url, tools: await client.tools() }
+  }
+
+  /** Wait for a connect, then rediscover only within that fresh client's own endpoint policy. */
+  const discoverOnConnect = async (
+    entry: Pick<NamedMCPClient, 'id' | 'name' | 'url'>,
+    connecting: Promise<MCPClient | null>,
+  ): Promise<DiscoveredTools> => {
     const fresh = await connecting
+    if (!(await canDiscover(entry))) {
+      return emptyDiscovery(entry.url)
+    }
     if (!fresh) {
-      console.warn(`MCP server "${serverName}" did not connect; skipping its tools for this send`)
-      return {}
+      console.warn(`MCP server "${entry.name}" did not connect; skipping its tools for this send`)
+      return emptyDiscovery(entry.url)
     }
     try {
-      return await fresh.tools()
+      return await discoverClient(entry, fresh)
     } catch (err) {
       if (!isMcpDiscoveryError(err)) {
         throw err
       }
       console.warn(
-        `MCP tool discovery failed for "${serverName}" after reconnect; skipping its tools for this send`,
+        `MCP tool discovery failed for "${entry.name}" after reconnect; skipping its tools for this send`,
         err,
       )
-      return {}
+      return emptyDiscovery(getMcpClientEndpoint(fresh) ?? entry.url)
     }
   }
 
   /** {@link discoverOnConnect} under one bound, so a server that reconnects but
    *  never answers discovery can't hold up the send. `withTimeout` warns when it
    *  fires; the connect keeps running for the next send. */
-  const discoverAfterConnect = async (serverName: string, connecting: Promise<MCPClient | null>) =>
+  const discoverAfterConnect = async (entry: NamedMCPClient, connecting: Promise<MCPClient | null>) =>
     (await withTimeout(
-      discoverOnConnect(serverName, connecting),
+      discoverOnConnect(entry, connecting),
       reconnectTimeoutMs,
-      `MCP connect and discovery for ${serverName}`,
-    )) ?? {}
+      `MCP connect and discovery for ${entry.name}`,
+    )) ?? emptyDiscovery(entry.url)
 
   const discover = async (entry: NamedMCPClient) => {
+    if (!(await canDiscover(entry))) {
+      return emptyDiscovery(entry.url)
+    }
     if (!entry.client) {
-      return discoverAfterConnect(entry.name, entry.connecting)
+      return discoverAfterConnect(entry, entry.connecting)
     }
     try {
-      return await entry.client.tools()
+      return await discoverClient(entry, entry.client)
     } catch (err) {
       if (!isMcpDiscoveryError(err)) {
         throw err
       }
+      if (!(await canDiscover(entry))) {
+        return emptyDiscovery(entry.url)
+      }
       console.warn(`MCP tool discovery failed for "${entry.name}"; reconnecting and retrying once`, err)
-      return discoverAfterConnect(entry.name, reconnectClient(entry.client, err))
+      return discoverAfterConnect(entry, reconnectClient(entry.client, err))
     }
   }
 
@@ -301,17 +368,26 @@ export const mergeMcpTools = async (
   // tools merge in that same order so collisions resolve first-registered-wins.
   const servers = mcpClients.map((entry) => ({ entry, prefix: reservePrefix(entry.name) }))
   const discovered = await Promise.all(servers.map(({ entry }) => discover(entry)))
-  servers.forEach(({ entry, prefix }, i) => {
-    const added = addTools(prefix, { name: entry.name, url: entry.url }, discovered[i])
-    if (added > 0) {
-      mcpServerEntries.push(`- ${prefix} (${added} ${added === 1 ? 'tool' : 'tools'})`)
+  for (const [i, { entry, prefix }] of servers.entries()) {
+    const { url, tools } = discovered[i]
+    const isMemoryProvider = Boolean(getMemoryMcpProvider(url))
+    if (isMemoryProvider && !(await memoryAccess?.isAllowed({ id: entry.id, url }))) {
+      continue
     }
-  })
+    const added = addTools(prefix, { id: entry.id, name: entry.name, url }, tools)
+    // Memory-provider tools stay active, so they are not listed for loading.
+    if (added.length > 0 && !isMemoryProvider) {
+      mcpServerEntries.push(`- ${prefix}: ${added.join(', ')}`)
+    }
+  }
 
+  const connectionToolNames = new Set(Object.keys(mcpTools).filter((name) => !memoryTools[name]))
   return {
     toolset,
     summary: mcpServerEntries.length > 0 ? mcpServerEntries.join('\n') : undefined,
     mcpTools: Object.keys(mcpTools).length > 0 ? mcpTools : undefined,
+    connectionToolNames,
+    memoryTools,
   }
 }
 
@@ -563,6 +639,8 @@ export type PreparedAiRequestConfig = {
   readonly toolset: Record<string, Tool>
   readonly skills: readonly RequestSkillDefinition[]
   readonly mcpToolsMetadata: UIMessageMetadata['mcpTools']
+  /** MCP connection tools: registered in `toolset` but inactive until `load_tools` loads them. */
+  readonly connectionToolNames: ReadonlySet<string>
   readonly stableSystemPrompt: string
   /** Per-send tail of the system prompt: the date/time, plus the open Mini App's
    *  current view when that is the surface the model is answering about. */
@@ -648,6 +726,8 @@ export const prepareAiRequestConfig = async ({
     integrations_do_not_ask_again: false,
     experimental_feature_tasks: false,
     integrations_pro_is_enabled: false,
+    memory_provider: 'builtin',
+    session_history_enabled: false,
   })
   const integrationStatus = await getIntegrationStatus(db)
   const model = await getModel(db, modelId)
@@ -688,10 +768,30 @@ export const prepareAiRequestConfig = async ({
     webToolBudget,
     loadedSkills,
   )
-  // Cross-chat recall is a tool, not an injection: it costs nothing when unused
-  // and leaves the cacheable stable prompt untouched. Only registered when there
-  // is actually something to search.
-  if (supportsTools && projectContext && projectContext.siblingThreadIds.length > 0) {
+  const memoryAccess = createMemoryMcpAccess(
+    db,
+    chatThreadId,
+    settings.memoryProvider,
+    await getSelectedMemoryConnectionId(
+      db,
+      settings.memoryProvider,
+      getDialedMcpClients(mcpClients),
+      mcpClients.filter(({ client }) => !client),
+    ),
+  )
+  const memoryAllowed = await memoryAccess.isAllowed()
+  if (supportsTools && memoryAllowed && chatThreadId) {
+    Object.assign(appToolset, createMemoryTools({ db, currentThreadId: chatThreadId }))
+  }
+  const sessionHistoryThreadId = supportsTools && settings.sessionHistoryEnabled ? chatThreadId : undefined
+  if (sessionHistoryThreadId) {
+    Object.assign(appToolset, createSessionHistoryTools({ db, currentThreadId: sessionHistoryThreadId }))
+  }
+  // Session recall already reaches project chats, so the project search only
+  // fills in while Reference earlier chats is off.
+  const hasSearchableChats =
+    !sessionHistoryThreadId && supportsTools && (projectContext?.siblingThreadIds.length ?? 0) > 0
+  if (hasSearchableChats && projectContext) {
     appToolset.search_project_chats = createProjectSearchTool({
       db,
       projectName: projectContext.prompt.name,
@@ -758,9 +858,18 @@ export const prepareAiRequestConfig = async ({
   }
   telemetry?.startPhase('mcp_discovery')
   const merged = supportsTools
-    ? await mergeMcpTools(appToolset, mcpClients, reconnectClient)
-    : { toolset: appToolset, summary: undefined, mcpTools: undefined }
+    ? await mergeMcpTools(appToolset, mcpClients, reconnectClient, { memoryAccess })
+    : {
+        toolset: appToolset,
+        summary: undefined,
+        mcpTools: undefined,
+        connectionToolNames: new Set<string>(),
+        memoryTools: {},
+      }
   telemetry?.endPhase('mcp_discovery')
+  if (merged.connectionToolNames.size > 0) {
+    merged.toolset[loadToolsToolName] = createLoadToolsTool(merged.connectionToolNames)
+  }
   const miniAppContextNote =
     miniAppContextPromise && miniApp ? buildMiniAppContextNote(miniApp, await miniAppContextPromise) : null
 
@@ -769,12 +878,41 @@ export const prepareAiRequestConfig = async ({
     integrationStatus.microsoftConnected && !integrationStatus.microsoftEnabled ? 'MICROSOFT_DISABLED' : null,
     settings.integrationsDoNotAskAgain ? 'PROMPTS_DISABLED' : null,
   ].filter((status): status is string => status !== null)
+  const memoryStillAllowed = await memoryAccess.isAllowed()
+  if (!memoryStillAllowed) {
+    delete merged.toolset.read_memory
+    delete merged.toolset.save_memory
+  }
+  const selectedMemoryToolNames: string[] = []
+  for (const [name, provider] of Object.entries(merged.memoryTools)) {
+    // Reconcile routing again after parallel discovery; queued calls also enforce it live.
+    if (!memoryStillAllowed && (await memoryAccess.isAllowed(provider))) {
+      selectedMemoryToolNames.push(name)
+    } else {
+      delete merged.toolset[name]
+      if (merged.mcpTools) {
+        delete merged.mcpTools[name]
+      }
+    }
+  }
+  if (merged.mcpTools && Object.keys(merged.mcpTools).length === 0) {
+    merged.mcpTools = undefined
+  }
+  const memorySection =
+    chatThreadId && memoryStillAllowed
+      ? buildMemoryContext(
+          (await getMemoryDocument(db, { currentThreadId: chatThreadId, requireEnabled: true })).content,
+          supportsTools,
+        )
+      : null
   const prompt = createPromptParts({
     modelName: model.name,
     profile,
+    memorySection,
+    selectedMemoryToolNames,
     projectSection: buildProjectPromptSection(projectContext?.prompt ?? null, {
       // Only advertise the tool when it was actually registered above.
-      hasSearchableChats: supportsTools && (projectContext?.siblingThreadIds.length ?? 0) > 0,
+      hasSearchableChats,
     }),
     // Same rule: only describe the app when `get_app_context` actually exists,
     // and only advertise the actions that survived the merge above.
@@ -822,6 +960,7 @@ export const prepareAiRequestConfig = async ({
     toolset: merged.toolset,
     skills,
     mcpToolsMetadata: merged.mcpTools,
+    connectionToolNames: merged.connectionToolNames,
     stableSystemPrompt: prompt.stablePrompt,
     // The note rides the volatile prompt rather than a separate field so every
     // engine that composes stable + volatile (this file and the ACP harness)
@@ -905,6 +1044,7 @@ export const aiFetchStreamingResponse = async ({
     toolset,
     skills,
     mcpToolsMetadata,
+    connectionToolNames,
     stableSystemPrompt,
     volatileSystemPrompt,
     embeddedSurface,
@@ -924,6 +1064,8 @@ export const aiFetchStreamingResponse = async ({
   }
 
   const activeNudges = getNudgeMessagesFromProfile(profile)
+  const toolNames = Object.keys(toolset)
+  const historyLoadedTools = loadedToolNamesFromHistory(messages, connectionToolNames)
 
   try {
     const baseModel = await createModel(model, getProxyFetch)
@@ -972,9 +1114,10 @@ export const aiFetchStreamingResponse = async ({
     }
 
     /**
-     * Run a single streamText attempt and return the result along with metadata
+     * Run a single streamText attempt and return the result along with metadata.
+     * `loadedTools` are the connection tools loaded before this attempt started.
      */
-    const runStreamText = (input: BuiltInModelInput) => {
+    const runStreamText = (input: BuiltInModelInput, loadedTools: readonly string[]) => {
       return streamText({
         // SDK-internal retries are invisible to the shared per-turn request budget.
         // Keep retries in the app layers where every request is counted.
@@ -1002,6 +1145,7 @@ export const aiFetchStreamingResponse = async ({
           }
           return buildStepOverrides({
             steps,
+            activeTools: selectStepActiveToolNames(toolNames, connectionToolNames, loadedTools, steps),
             messages: stepMessages,
             currentSystemPrompt: input.system,
             profile,
@@ -1132,6 +1276,8 @@ export const aiFetchStreamingResponse = async ({
         // Track tool calls across ALL attempts — a retry may produce no tool calls
         // but the data from attempt 1's tools is still there to synthesize
         let anyAttemptHadToolCalls = false
+        // A retry starts with no steps, so tools loaded by earlier attempts carry over here.
+        let loadedTools = historyLoadedTools
 
         while (attemptNumber <= maxAttempts) {
           if (attemptNumber > 1 && !requestBudget.tryConsumeRequest()) {
@@ -1141,7 +1287,7 @@ export const aiFetchStreamingResponse = async ({
             throw createTurnBudgetExhaustedError()
           }
 
-          const result = runStreamText(currentInput)
+          const result = runStreamText(currentInput, loadedTools)
           const messageMetadata = createMessageMetadata(
             modelId,
             sourceCollector,
@@ -1192,6 +1338,7 @@ export const aiFetchStreamingResponse = async ({
                 ],
               }
 
+              loadedTools = [...loadedTools, ...loadedToolNamesFromSteps(await result.steps, connectionToolNames)]
               isRetry = true
               attemptNumber++
               continue

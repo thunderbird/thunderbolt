@@ -285,7 +285,7 @@ const runPlainSession = async (
       mode: bootstrapped.config.yolo ? 'yolo' : 'ask',
     }
 
-    dependencies.attachRenderer(harness)
+    dependencies.attachRenderer(harness, () => runtime.snapshot().thunderbolt.status)
     dependencies.attachPermissionGate(harness, { getMode: () => permissionState.mode, ask: terminal.ask })
     if (bootstrapped.config.mode === 'oneshot') {
       const result = await promptOneShot(harness, bootstrapped.config.prompt, terminal.signal)

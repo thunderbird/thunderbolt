@@ -36,6 +36,7 @@ const routePatterns = [
   '/apps/:appId',
   '/oauth/openrouter/:flowId',
   '/oauth/tinfoil/:flowId',
+  '/invite/:token',
 ] as const
 
 /**

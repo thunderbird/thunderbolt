@@ -16,7 +16,7 @@
  * back to the manual file — it must never surface an error there.
  */
 
-import { apiBaseUrl } from '../auth/config.ts'
+import { apiBaseUrl, backendHeaders } from '../auth/config.ts'
 import type { BridgeCredential } from '../auth/token-store.ts'
 
 /** The subset of `fetch` this client uses; injected so the wire contract is
@@ -84,7 +84,8 @@ export const fetchAccountAllowlist = async (
   timeoutMs: number = allowlistFetchTimeoutMs,
 ): Promise<AllowlistEntry[]> => {
   const res = await fetchFn(`${apiBaseUrl(credential.cloudUrl)}/devices/allowlist`, {
-    headers: authHeader(credential),
+    headers: backendHeaders(authHeader(credential)),
+    redirect: 'error',
     signal: AbortSignal.timeout(timeoutMs),
   })
   if (!res.ok) {
@@ -115,8 +116,9 @@ export const registerBridgeWithBackend = async (
 ): Promise<void> => {
   const res = await fetchFn(`${apiBaseUrl(credential.cloudUrl)}/devices/bridge`, {
     method: 'POST',
-    headers: { ...authHeader(credential), 'content-type': 'application/json' },
+    headers: backendHeaders({ ...authHeader(credential), 'content-type': 'application/json' }),
     body: JSON.stringify({ nodeId, name }),
+    redirect: 'error',
     signal: AbortSignal.timeout(timeoutMs),
   })
   if (res.status === 409) throw new BridgeDeviceRevokedError()

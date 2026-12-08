@@ -18,6 +18,8 @@ type EksArgs = {
   ghcrToken?: pulumi.Output<string>
   betterAuthSecretBase64: pulumi.Output<string>
   branding: string
+  /** The chart's `admin.publicUrl` and `admin.trustedProxy`; empty keeps the chart defaults. */
+  admin: { apiUrl: string; trustedProxy: string }
 }
 
 export const createEksCluster = (args: EksArgs) => {
@@ -151,6 +153,10 @@ export const createEksCluster = (args: EksArgs) => {
           env: {
             branding: args.branding,
           },
+        },
+        admin: {
+          publicUrl: args.admin.apiUrl,
+          trustedProxy: args.admin.trustedProxy,
         },
         postgres: {
           image: { repository: `${imagePrefix}/thunderbolt-postgres`, tag: version },

@@ -37,7 +37,8 @@ test('history maps initialize near the viewport and retain their instance after 
   await expect.poll(() => styleRequests.length).toBe(1)
   const after = (await first.boundingBox())!
   expect(after.width).toBe(before.width)
-  expect(after.height).toBe(before.height)
+  // Layout can differ by a fraction of a pixel (347 vs 347.0009765625), which is not a shift.
+  expect(after.height).toBeCloseTo(before.height, 0)
   await expect(second.locator('.maplibregl-canvas')).toHaveCount(0)
   // An unchanged canvas identity proves scrolling did not replace the map and reset its pan/zoom.
   await canvas.evaluate((element) => element.setAttribute('data-retained-map', 'original'))

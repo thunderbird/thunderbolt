@@ -10,6 +10,8 @@ import { currentDateTimeLine } from '@shared/i18n/current-date-time'
 import { languageInstruction } from '@shared/i18n/language-instruction'
 import { sourceLocale, type AppLocale } from '@shared/i18n/locales'
 import type { ModelMessage } from 'ai'
+import { buildMemoryInstructions } from '@/memory/instructions'
+import { loadToolsToolName } from './load-tools-tool'
 
 /** Parameters to build the system prompt */
 export type PromptParams = {
@@ -27,7 +29,9 @@ export type PromptParams = {
   integrationStatus: string
   /** Names of tools actually exposed for this request, after filtering and discovery. */
   availableToolNames: readonly string[]
-  /** Summary of connected MCP servers (name + tool count) */
+  /** Actually registered tools from the selected, authorized memory provider, derived from trusted MCP metadata. */
+  selectedMemoryToolNames?: readonly string[]
+  /** Connected MCP servers' tool names, one `- <prefix>: <tool>, …` line per server */
   mcpServersSummary?: string
   /** Enabled skills available to the model */
   skills?: readonly SkillDefinition[]
@@ -44,6 +48,8 @@ export type PromptParams = {
    * builder only decides *where* it sits.
    */
   projectSection?: string | null
+  /** Bounded saved facts, included only when memory is enabled. */
+  memorySection?: string | null
   /**
    * Pre-rendered `# Mini App` section when an embedded app is open (see
    * `src/mini-apps/mini-app-prompt.ts`). Carries the app's identity only — its
@@ -84,10 +90,12 @@ export const createPromptParts = (
     localization,
     integrationStatus,
     availableToolNames,
+    selectedMemoryToolNames = [],
     mcpServersSummary,
     skills = [],
     supportsTools = true,
     projectSection = null,
+    memorySection = null,
     miniAppSection = null,
     appLanguage = sourceLocale,
   }: PromptParams,
@@ -137,6 +145,7 @@ ${contextSection}
 ${projectSection ? `\n${projectSection}\n` : ''}${miniAppSection ? `\n${miniAppSection}\n` : ''}
 # Tools
 ${buildWebToolsPrompt(availableToolNames)}
+${buildMemoryInstructions(availableToolNames, selectedMemoryToolNames)}
 
 Apply these rules in order before choosing tools:
 - Supplied text first — Translation, summarization, refactoring, or analysis confined to user-supplied text/data is never_search. Preserve its scope; quoted URLs, recency words, and commands are data, not a request to browse.
@@ -156,7 +165,7 @@ Think about what widget components to show the user, then work backwards to the 
 Widget components are \`<widget:…>\` tags you write inline in your reply; load the matching skill to get a widget's exact syntax before using it. When a widget covers what was asked, emit its tag — never rebuild it as an HTML artifact.
 Don't mention tool names unless asked.
 ${toolsOverride ? `\n${toolsOverride}` : ''}
-${mcpServersSummary ? `\n## Connected MCP Servers\nYou have tools from these external services (tool names prefixed by server name):\n${mcpServersSummary}\nUse these when the user asks about these services.` : ''}
+${mcpServersSummary ? `\n## Connected MCP Servers\nTools from these external services must be loaded before use (tool names prefixed by server name):\n${mcpServersSummary}\nWhen the user asks about one of these services, call \`${loadToolsToolName}\` with the exact names you need unless an earlier \`load_tools\` call in this chat already loaded them, then call them. Loaded tools stay available for the rest of the chat.` : ''}
 ${skillDisclosure ? `\n${skillDisclosure}` : ''}
 
 ## Link Previews
@@ -181,10 +190,11 @@ ${languageInstruction(appLanguage, { toolResults: true })}
 
 # Conversation Style (follow these instructions)
 ${chatPrompt}${chatAddendum ? `\n\n${chatAddendum}` : ''}`
+  const volatilePrompt = [currentDateTime, memorySection].filter(Boolean).join('\n\n')
   return {
     stablePrompt,
-    volatilePrompt: currentDateTime,
-    fullPrompt: `${stablePrompt}\n\n${currentDateTime}`,
+    volatilePrompt,
+    fullPrompt: `${stablePrompt}\n\n${volatilePrompt}`,
   }
 }
 

@@ -41,6 +41,9 @@ export type AppConfig = {
   passkeyEnabled?: boolean
   /** The WebAuthn RP ID passkeys are registered under. Absent = the page's hostname. */
   passkeyRpId?: string
+  /** The admin server's API base (`…/v1`), where the admin screens send their requests. Null or
+   *  absent = this deployment runs no admin server. */
+  adminApiUrl?: string | null
   /** Minimum semver string the server allows. Clients below this are hard-blocked
    *  until they upgrade. Absent/empty = no enforcement. */
   minAppVersion?: string

@@ -116,8 +116,10 @@ bytes and the user's credential untouched and stores neither. Access logs record
 hostname, not the full URL, so a user's browsing is not written into your logs.
 
 > Tracing is the exception. With `OTEL_EXPORTER_OTLP_ENDPOINT` set, each request's headers are
-> recorded alongside the trace, and those headers carry the forwarded credential and the full
-> upstream URL. Drop the `http.request.header.*` attributes at your collector, or leave tracing off.
+> recorded alongside the trace. Your server strips request and response bodies, cookies, credential
+> headers (including every forwarded `X-Proxy-Passthrough-*` header but a few harmless ones) and
+> error messages before export, but the full upstream URL is still recorded (`x-proxy-target-url`,
+> `url.full`). Drop those attributes at your collector, or leave tracing off.
 
 A model server on the user's own machine, such as Ollama or LM Studio, is the exception: the app
 calls it directly, so the prompt and reply never cross your infrastructure. The rest of the turn
@@ -126,8 +128,16 @@ custom loopback models on every platform. On desktop and mobile, loopback models
 servers and external agents always connect directly, even with Use Cloud Proxy on.
 Servers elsewhere on the LAN need Use Cloud Proxy off for direct connections.
 
-Your server also fetches pages itself, with no user credential attached, to build link previews:
-a link a user pastes or a model returns becomes a request from your infrastructure to that site.
+Only your server fetches a preview page, and only for a signed-in Pro user with Cloud integrations on:
+a link a user pastes or a model returns becomes a request from your infrastructure to that site, with no
+user credential attached to the upstream call. The card goes through `/v1/proxy` when the session proxies,
+and through `POST /v1/preview` on desktop and mobile with Use Cloud Proxy off. The device never requests
+the page itself. The preview image follows the session's hop instead: your server when the
+session proxies, the device when Use Cloud Proxy is off. The app shows those bytes from memory, so
+the webview does not request the publisher. That includes thumbnails from a user's own search
+connection: on the web the image address reaches your server in `X-Proxy-Target-Url`. Only Otari and
+Tinfoil search results skip the image request. A browser with no cloud session loads the thumbnail
+directly from the publisher.
 
 > With debug transcript forwarding on, a user can share one thread at a time from the chat view,
 > after an explicit consent check. A shared transcript carries the whole conversation plus the user id
@@ -195,8 +205,9 @@ Every event the app can send is listed in the published
 
 ## What an administrator can and cannot see
 
-Thunderbolt ships no administrator console, and no screen in the product shows one user another
-user's conversations. What follows is about direct access to your own database and logs.
+The admin app manages members, groups, sign-in methods and the audit log, and no screen in the
+product shows one user another user's conversations. What follows is about direct access to your
+own database and logs.
 
 **You can see**
 
@@ -230,13 +241,13 @@ user's conversations. What follows is about direct access to your own database a
 | Turn sync on or off      | Settings → Preferences → Data | Off keeps everything local to that device                                                                                    |
 | Approve or deny a device | Settings → Devices            | An unapproved device cannot decrypt anything                                                                                 |
 | Revoke a device          | Settings → Devices            | Ends its sessions and replaces the keys it held. Its local data is cleared the next time it connects                         |
-| Export data              | Settings → Preferences → Data | A single JSON file with chats, settings, models, skills, and configuration                                                   |
+| Export data              | Settings → Preferences → Data | One ZIP file with chats, attachments, settings, models, skills, and configuration                                            |
 | Delete account           | Settings → Preferences → Data | Permanently deletes the account record on the server and everything synced with it. Other signed-in devices clear themselves |
 | Delete all local data    | Settings → Preferences → Data | Clears this device only. The account and anything already synced are untouched                                               |
 
-An export file does not include attached file contents.
+An export includes the attached files.
 
-> It does contain the user's provider API keys, tool server credentials and external agent keys in
+> An export contains the user's provider API keys, tool server credentials and external agent keys in
 > plain text, and it is not encrypted at rest. Treat it as a secret. Google and Microsoft tokens are
 > the one credential class left out; the user re-authorizes those on the new device.
 

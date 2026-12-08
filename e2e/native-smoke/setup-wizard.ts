@@ -82,6 +82,8 @@ export const completeSetup = async (browser: Browser, setup: 'local' | 'cloud') 
   }
   await waitForStep(browser, 'Which language do you prefer?')
   await clickButton(browser, 'Continue')
+  await waitForStep(browser, 'A little continuity')
+  await clickButton(browser, 'Continue')
   await waitForStep(browser, "You're all set!")
   await clickButton(browser, 'Continue')
   await (await browser.$('textarea')).waitForDisplayed({ timeout: 60_000 })

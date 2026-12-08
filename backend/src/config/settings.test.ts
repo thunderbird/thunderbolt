@@ -212,6 +212,44 @@ describe('Config Settings', () => {
     })
   })
 
+  describe('Google MCP products', () => {
+    let savedEnv: string | undefined
+
+    beforeEach(() => {
+      savedEnv = process.env.GOOGLE_MCP_SERVICES
+      clearSettingsCache()
+    })
+
+    afterEach(() => {
+      if (savedEnv === undefined) {
+        delete process.env.GOOGLE_MCP_SERVICES
+      } else {
+        process.env.GOOGLE_MCP_SERVICES = savedEnv
+      }
+      clearSettingsCache()
+    })
+
+    it('connects mail and calendar when unset', () => {
+      delete process.env.GOOGLE_MCP_SERVICES
+      expect(getSettings().googleMcpServices).toEqual(['gmail', 'calendar'])
+    })
+
+    it('connects no product when set to an empty value', () => {
+      process.env.GOOGLE_MCP_SERVICES = ''
+      expect(getSettings().googleMcpServices).toEqual([])
+    })
+
+    it('reads the listed products', () => {
+      process.env.GOOGLE_MCP_SERVICES = 'gmail, Drive,sheets'
+      expect(getSettings().googleMcpServices).toEqual(['gmail', 'drive', 'sheets'])
+    })
+
+    it('fails startup on a product the app does not know', () => {
+      process.env.GOOGLE_MCP_SERVICES = 'gmail,chat'
+      expect(() => getSettings()).toThrow()
+    })
+  })
+
   describe('Microsoft base URL', () => {
     let savedEnv: string | undefined
 

@@ -85,7 +85,9 @@ export const createIntegrationOAuthRoutes = (
         app
           .get('/config', () => {
             const { clientId, clientSecret } = providerConfig()
-            return { client_id: clientId, configured: Boolean(clientId && clientSecret) }
+            const config = { client_id: clientId, configured: Boolean(clientId && clientSecret) }
+            // Which Google Workspace MCP products to connect, and so which scopes to ask for in one consent.
+            return provider === 'google' ? { ...config, mcp_services: getSettings().googleMcpServices } : config
           })
           .post(
             '/exchange',

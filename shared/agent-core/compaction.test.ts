@@ -15,6 +15,7 @@ import { buildOpenAiCompatModel, type OpenAiCompatFetch } from './openai-compat-
 import {
   createHarnessCompaction,
   estimatePromptOverhead,
+  NothingToCompactError,
   restoreCompaction,
   toCompactionStatus,
   type CompactionCheckpoint,
@@ -26,6 +27,9 @@ import {
  * reply margin and the 2,000-token (20%) summary reserve, well below 80%.
  */
 const fixtureThreshold = 10_000 - 4_096 - 2_000
+
+/** About 2,400 tokens: enough history to clear the manual compaction floor on its own. */
+const filler = 'Project detail. '.repeat(600)
 
 /** Exercise Pi's real summarizer, serialization and session storage through a local provider fixture. */
 const fixture = async (
@@ -235,9 +239,23 @@ describe('Pi context compaction', () => {
     expect(checkpoint.contextTokens).toBeLessThan(checkpoint.tokensBefore)
   })
 
-  it('can compact a short conversation manually, including the custom instructions', async () => {
+  it('answers nothing to compact for a manual request below 2,000 tokens of history', async () => {
     const f = await fixture()
-    await f.harness.appendMessage({ role: 'user', content: 'Remember my preference', timestamp: 1 })
+    await f.harness.appendMessage({ role: 'user', content: 'x'.repeat(7_900), timestamp: 1 })
+    await f.harness.appendMessage(fauxAssistantMessage('I will.'))
+    const events: CompactionEvent[] = []
+    await expect(
+      f.compaction.compact({ overheadTokens: 50_000, onStatus: (event) => events.push(event) }),
+    ).rejects.toThrow(NothingToCompactError)
+    expect(f.requests).toHaveLength(0)
+    expect(events).toEqual([])
+    expect(f.compaction.revision).toBe(0)
+  })
+
+  it('can compact a short conversation manually, including the custom instructions', async () => {
+    const f = await fixture(undefined, undefined, { contextWindow: 40_000 })
+    await f.harness.appendMessage({ role: 'user', content: 'x'.repeat(8_000), timestamp: 1 })
+    await f.harness.appendMessage({ role: 'user', content: 'Remember my preference', timestamp: 2 })
     await f.harness.appendMessage(fauxAssistantMessage('I will.'))
     const checkpoint = await f.compaction.compact({ instructions: 'Keep preferences' })
     expect(f.requests.join('\n')).toContain('Remember my preference')
@@ -299,10 +317,10 @@ describe('Pi context compaction', () => {
     const f = await fixture()
     await f.seed(8_100)
     const checkpoint = JSON.parse(JSON.stringify(await f.compaction.compact()))
-    const restored = await fixture()
+    const restored = await fixture(undefined, undefined, { contextWindow: 40_000 })
     await restoreCompaction(restored.session, checkpoint)
     const controller = createHarnessCompaction(restored.harness, restored.session, checkpoint)
-    await restored.harness.appendMessage({ role: 'user', content: 'Continue tomorrow', timestamp: 5 })
+    await restored.harness.appendMessage({ role: 'user', content: `Continue tomorrow. ${filler}`, timestamp: 5 })
     await restored.harness.appendMessage(fauxAssistantMessage('Of course.'))
     await controller.compact()
     expect(restored.requests.join('\n')).toContain('Keep the project decisions')
@@ -396,8 +414,8 @@ describe('Pi context compaction', () => {
   })
 
   it('preserves the exact file inventory when a short manual conversation is summarized whole', async () => {
-    const f = await fixture()
-    await f.harness.appendMessage({ role: 'user', content: 'Read and update the files.', timestamp: 1 })
+    const f = await fixture(undefined, undefined, { contextWindow: 40_000 })
+    await f.harness.appendMessage({ role: 'user', content: `Read and update the files. ${filler}`, timestamp: 1 })
     await f.harness.appendMessage({
       ...fauxAssistantMessage(''),
       content: [
@@ -435,12 +453,12 @@ describe('Pi context compaction', () => {
       ...fauxAssistantMessage(''),
       content: [{ type: 'toolCall', id: 'edit', name: 'edit', arguments: { path: 'original.ts' } }],
     })
-    await current.harness.appendMessage(fauxAssistantMessage('Updated'))
+    await current.harness.appendMessage(fauxAssistantMessage(`Updated. ${filler}`))
     const second = await controller.compact()
     expect(second.files).toEqual({ readFiles: [], modifiedFiles: ['original.ts'] })
     expect(second.summary).toEndWith('<modified-files>\noriginal.ts\n</modified-files>')
     await current.harness.appendMessage({ role: 'user', content: 'Continue', timestamp: 6 })
-    await current.harness.appendMessage(fauxAssistantMessage('Finished'))
+    await current.harness.appendMessage(fauxAssistantMessage(`Finished. ${filler}`))
     const third = await controller.compact()
     expect(third.files).toEqual(second.files)
     expect(third.summary).toEndWith('<modified-files>\noriginal.ts\n</modified-files>')
@@ -567,7 +585,7 @@ describe('Pi context compaction', () => {
     }
     await restoreCompaction(f.session, checkpoint)
     await f.harness.appendMessage({ role: 'user', content: 'Implement the next step.', timestamp: 1 })
-    await f.harness.appendMessage(fauxAssistantMessage('Recent implementation detail. '.repeat(200)))
+    await f.harness.appendMessage(fauxAssistantMessage('Recent implementation detail. '.repeat(300)))
     const controller = createHarnessCompaction(f.harness, f.session, checkpoint)
     const next = await controller.compact()
     expect(f.requests).toHaveLength(1)

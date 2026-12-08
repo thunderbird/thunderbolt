@@ -706,6 +706,9 @@ describe('HarnessRuntime compaction', () => {
       return fauxAssistantMessage('Summary of earlier work.')
     })
 
+  /** About 2,500 tokens, so one turn clears the 2,000-token floor for a manual compaction. */
+  const longReply = 'done '.repeat(2_000)
+
   const statusLog = (runtime: HarnessRuntime): string[] => {
     const statuses: string[] = []
     runtime.onCompactionStatus((event, trigger) => statuses.push(`${trigger}:${event.status}`))
@@ -714,7 +717,7 @@ describe('HarnessRuntime compaction', () => {
 
   test('/compact summarizes earlier turns with the given instructions and the session keeps working', async () => {
     const summaryRequests: Context[] = []
-    const active = createTestBinding('compact', 'model', { responses: conversation('done', summaryRequests) })
+    const active = createTestBinding('compact', 'model', { responses: conversation(longReply, summaryRequests) })
     const runtime = await createRuntime(active.binding)
     const statuses = statusLog(runtime)
     await runtime.prompt('first task')
@@ -764,7 +767,7 @@ describe('HarnessRuntime compaction', () => {
     const summaryStarted = Promise.withResolvers<void>()
     const active = createTestBinding('cancel', 'model', {
       responses: [
-        fauxAssistantMessage('done'),
+        fauxAssistantMessage(longReply),
         (_context, options) => {
           summaryStarted.resolve()
           return new Promise((resolve) => {
@@ -793,7 +796,7 @@ describe('HarnessRuntime compaction', () => {
   })
 
   test('abort waits for a /compact that is already writing the session before it returns', async () => {
-    const active = createTestBinding('write', 'model', { responses: conversation('done') })
+    const active = createTestBinding('write', 'model', { responses: conversation(longReply) })
     const session = await new InMemorySessionRepo().create({})
     const runtime = await createRuntime(active.binding, session)
     await runtime.prompt('first task')
@@ -827,7 +830,7 @@ describe('HarnessRuntime compaction', () => {
 
   test('abort still waits for a writing /compact when the harness abort rejects', async () => {
     const active = createTestBinding('abort-fails', 'model', {
-      responses: conversation('done'),
+      responses: conversation(longReply),
       onAttach: (harness) => {
         harness.abort = async () => {
           throw new Error('abort failed')
@@ -899,7 +902,7 @@ describe('HarnessRuntime compaction', () => {
   })
 
   test('a failure that races the abort of a /compact is reported, not treated as a cancel', async () => {
-    const active = createTestBinding('race', 'model', { responses: conversation('done') })
+    const active = createTestBinding('race', 'model', { responses: conversation(longReply) })
     const session = await new InMemorySessionRepo().create({})
     const runtime = await createRuntime(active.binding, session)
     const statuses = statusLog(runtime)
@@ -987,7 +990,7 @@ describe('HarnessRuntime compaction', () => {
   test('a summary request that fails reports a failed compaction', async () => {
     const active = createTestBinding('fail', 'model', {
       responses: [
-        fauxAssistantMessage('done'),
+        fauxAssistantMessage(longReply),
         fauxAssistantMessage('', { stopReason: 'error', errorMessage: 'provider down' }),
       ],
     })

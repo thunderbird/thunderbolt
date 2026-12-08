@@ -184,7 +184,9 @@ window; at about 80% it summarizes the earlier conversation and keeps the recent
 messages verbatim. Windows under about 100K tokens compact sooner, so the reply
 still has room: the model's output is limited to what the conversation leaves
 free. `/compact` does the same on demand, and any text after it
-tells the summary what to focus on (`/compact keep the API decisions`). In the
+tells the summary what to focus on (`/compact keep the API decisions`). With
+under about 2,000 tokens of conversation it answers "Nothing to compact yet": the
+summary would be longer than what it replaces. In the
 TUI, Esc cancels a compaction in progress and leaves the conversation unchanged;
 messages queued while it runs are sent once it ends. The plain REPL has no Esc
 handling: Ctrl+C cancels the compaction but also ends the session.

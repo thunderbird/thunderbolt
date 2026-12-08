@@ -590,8 +590,10 @@ export const createProviderRuntime = async (dependencies: ProviderRuntimeDepende
           )
         }
         const overrideKey = `${selected.id}\u0000${selection.model ?? selected.defaultModel}`
+        // A staged repair has just stated its window, so the binding that replaces
+        // the live one uses it rather than a flag given at startup.
         const contextWindow =
-          selected.provider === 'openai-compat'
+          selected.provider === 'openai-compat' && !stage
             ? (selection.contextWindow ?? contextWindowOverrides.get(overrideKey))
             : selection.contextWindow
         const binding = await dependencies.createByokBinding(

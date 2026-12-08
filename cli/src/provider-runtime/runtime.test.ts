@@ -610,6 +610,29 @@ describe('ProviderRuntime state and selection', () => {
     expect(rebuilt?.profile).toMatchObject({ contextWindow: 16_384 })
   })
 
+  test('the binding a staged repair prepares uses the repaired window, not the --context-window override', async () => {
+    const selected = profile({
+      id: 'custom',
+      label: 'Custom',
+      provider: 'openai-compat',
+      baseUrl: 'https://stored.example/v1',
+      defaultModel: 'stored-model',
+      apiKey: 'stored-key',
+    })
+    const initial = config({ activeProviderId: selected.id, providers: [selected] })
+    const { runtime, providerStage, byokArguments } = await createRuntimeHarness({ initialConfig: initial })
+    await runtime.prepare({ providerId: selected.id, contextWindow: 131_072 })
+
+    if (selected.provider !== 'openai-compat') throw new Error('expected a compatible profile')
+    providerStage.stage({ ...selected, contextWindow: 32_768 })
+    // A repair of the active profile prepares its replacement before saving it.
+    await runtime.prepare({ providerId: selected.id })
+
+    const replacement = byokArguments.at(-1)
+    expect(replacement?.selection.contextWindow).toBeUndefined()
+    expect(replacement?.profile).toMatchObject({ contextWindow: 32_768 })
+  })
+
   test('rejects a remote cleartext compatible endpoint before handing any credential to a producer', async () => {
     const selected = profile({
       id: 'custom',

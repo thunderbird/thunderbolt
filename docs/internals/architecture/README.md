@@ -202,6 +202,7 @@ Both run the transformer in a worker and end with decrypted data in local SQLite
 - [Identity and Access](identity-and-access.md): organization membership, how each member got in, the access check, roles, the audit log and the first admin.
 - [Widgets](../widgets.md): assistant output as interactive components.
 - [Mini Apps](mini-apps.md): customer web apps beside the chat, the bridge protocol, and the security posture.
+- [Embedded Surface Protocol](embedded-surface-protocol.md): the one wire format for Mini Apps, artifacts and browser pages.
 
 ### Data and sync
 

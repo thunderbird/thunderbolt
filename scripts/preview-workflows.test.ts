@@ -464,6 +464,14 @@ printf '%s' "\${pos[1]}" > "$file"
       expect(config).toEqual({})
     })
 
+    it('fails instead of restoring part of the config when an entry cannot be read', () => {
+      const { exitCode, outputs } = restore([
+        { kind: 'update', result: 'succeeded', config: { 'thunderbolt-enterprise:version': 'not-an-object' } },
+      ])
+      expect(exitCode).not.toBe(0)
+      expect(outputs.run_program).toBeUndefined()
+    })
+
     it('fails instead of guessing when the history cannot be read', () => {
       const { exitCode, outputs } = restore([], { FAKE_PULUMI_HISTORY_FAILS: '1' })
       expect(exitCode).not.toBe(0)

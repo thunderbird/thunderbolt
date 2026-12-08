@@ -391,8 +391,10 @@ jobs:
             echo "run_program=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # Base64 keeps multi-line values such as branding JSON intact.
-          for entry in $(jq -r 'to_entries[] | select(.value.secret | not) | {key, value: .value.value} | @base64' <<< "$config"); do
+          # Base64 keeps multi-line values such as branding JSON intact. Assigned
+          # first so a jq error fails the step, as above.
+          entries=$(jq -r 'to_entries[] | select(.value.secret | not) | {key, value: .value.value} | @base64' <<< "$config")
+          for entry in $entries; do
             key=$(base64 -d <<< "$entry" | jq -r '.key')
             value=$(base64 -d <<< "$entry" | jq -r '.value')
             pulumi config set -s "$INPUT_STACK_NAME" --non-interactive "$key" -- "$value"

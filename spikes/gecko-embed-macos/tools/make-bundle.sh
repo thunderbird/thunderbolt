@@ -6,41 +6,167 @@
 
 # Wrap a host executable in an app bundle laid out like Firefox's, so Gecko can
 # find its runtime: Gecko derives the GRE as <executable>/../Resources on macOS.
-# Binaries go in Contents/MacOS, the rest of dist/bin in Contents/Resources,
-# all as symlinks so a Gecko rebuild needs no re-copy.
+# Binaries go in Contents/MacOS, the rest of dist/bin in Contents/Resources.
 #
 #   make-bundle.sh <objdir> <host-executable> <Info.plist> <Out.app>
+#
+# By default the bundle is for development: unsigned, and every entry is a
+# symlink into dist/bin so a Gecko rebuild needs no re-copy.
+#
+# SIGN=production or SIGN=developer makes a packaged bundle instead: the
+# packaged runtime (dist/firefox, from `./mach package`) is copied in, and everything is signed inside-out with the hardened
+# runtime, as Firefox's release signing does (taskcluster/config.yml,
+# mac-signing). Gecko's helpers get Firefox's own entitlements
+# (security/mac/hardenedruntime/<SIGN>/ in the Gecko checkout); the host gets
+# entitlements/<SIGN>.plist next to its Info.plist. "developer" adds what
+# debuggers and test tools need (get-task-allow, DYLD_* variables).
+#
+# SIGN_IDENTITY is the codesign identity, ad hoc ("-") by default. Ad-hoc
+# signatures carry no team ID, so library validation would stop every process
+# from loading XUL; ad-hoc bundles therefore add disable-library-validation to
+# each entitlement set. A Developer ID identity doesn't need it.
 set -euo pipefail
 
 OBJDIR="$1"
 EXE="$2"
 PLIST="$3"
 APP="$4"
+SIGN="${SIGN:-}"
+SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 BIN="$OBJDIR/dist/bin"
+SRCDIR="$(cd "$OBJDIR/.." && pwd)"
 NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$PLIST")"
+
+case "$SIGN" in
+  "" | developer | production) ;;
+  *) echo "SIGN must be developer or production, not '$SIGN'" >&2; exit 1 ;;
+esac
+
+# A packaged bundle needs the packaged runtime (`./mach package`): Gecko only
+# treats itself as packaged when the GRE holds omni.ja
+# (mozilla::IsPackagedBuild), and an unpackaged Gecko insists on the
+# MozillaDeveloper* paths a packaged bundle leaves out.
+if [[ -n "$SIGN" ]]; then
+  BIN="$OBJDIR/dist/firefox/GeckoView.app/Contents/MacOS"
+  [[ -f "$BIN/omni.ja" ]] || { echo "no packaged runtime in $BIN: run ./mach package" >&2; exit 1; }
+fi
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
+
+# place <entry> <dir>: link it in for development, copy it (following the
+# symlinks dist/bin is made of) for a packaged bundle.
+place() {
+  if [[ -z "$SIGN" ]]; then
+    ln -s "$1" "$2/$(basename "$1")"
+  else
+    cp -RL "$1" "$2/"
+  fi
+}
 
 for entry in "$BIN"/*; do
   name="$(basename "$entry")"
   case "$name" in
     XUL | *.dylib | *.app | crashhelper | plugin-container)
-      ln -s "$entry" "$APP/Contents/MacOS/$name" ;;
+      place "$entry" "$APP/Contents/MacOS" ;;
     *.framework)
-      ln -s "$entry" "$APP/Contents/Frameworks/$name" ;;
+      place "$entry" "$APP/Contents/Frameworks" ;;
     *)
-      ln -s "$entry" "$APP/Contents/Resources/$name" ;;
+      place "$entry" "$APP/Contents/Resources" ;;
   esac
 done
 
 cp "$PLIST" "$APP/Contents/Info.plist"
-# Unpackaged (dev) builds: the content sandbox must also allow reads from the
-# source and object dirs, because dist/bin entries are symlinks into them.
-# Gecko reads both from Info.plist (nsMacUtilsImpl::GetRepoDir/GetObjDir).
-SRCDIR="$(cd "$OBJDIR/.." && pwd)"
-plutil -insert MozillaDeveloperRepoPath -string "$SRCDIR" "$APP/Contents/Info.plist"
-plutil -insert MozillaDeveloperObjPath -string "$OBJDIR" "$APP/Contents/Info.plist"
-
 cp "$EXE" "$APP/Contents/MacOS/$NAME"
-echo "built $APP"
+
+if [[ -z "$SIGN" ]]; then
+  # Unpackaged: the content sandbox must also allow reads from the source and
+  # object dirs, because dist/bin entries are symlinks into them. Gecko reads
+  # both from Info.plist (nsMacUtilsImpl::GetRepoDir/GetObjDir). A packaged
+  # bundle leaves them out, so content can't read the source tree.
+  plutil -insert MozillaDeveloperRepoPath -string "$SRCDIR" "$APP/Contents/Info.plist"
+  plutil -insert MozillaDeveloperObjPath -string "$OBJDIR" "$APP/Contents/Info.plist"
+  echo "built $APP"
+  exit 0
+fi
+
+GECKO_ENTITLEMENTS="$SRCDIR/security/mac/hardenedruntime/$SIGN"
+HOST_ENTITLEMENTS="$(cd "$(dirname "$PLIST")" && pwd)/entitlements/$SIGN.plist"
+[[ -f "$HOST_ENTITLEMENTS" ]] || { echo "missing $HOST_ENTITLEMENTS" >&2; exit 1; }
+SCRATCH="$(mktemp -d)"
+trap 'rm -rf "$SCRATCH"' EXIT
+
+# entitlements <file or empty>: the path to sign with, adjusted for ad hoc.
+entitlements() {
+  if [[ "$SIGN_IDENTITY" != - ]]; then
+    echo "$1"
+    return
+  fi
+  local out
+  out="$SCRATCH/$(basename "${1:-none}").$RANDOM.plist"
+  if [[ -n "$1" ]]; then
+    cp "$1" "$out"
+  else
+    plutil -create xml1 "$out"
+  fi
+  /usr/libexec/PlistBuddy -c 'Add :com.apple.security.cs.disable-library-validation bool true' \
+    "$out" 2>/dev/null || true
+  echo "$out"
+}
+
+# sign <path> [entitlements file]
+sign() {
+  local args=(--force --options runtime --sign "$SIGN_IDENTITY")
+  [[ "$SIGN_IDENTITY" != - ]] && args+=(--timestamp)
+  local file
+  file="$(entitlements "${2:-}")"
+  [[ -n "$file" ]] && args+=(--entitlements "$file")
+  codesign "${args[@]}" "$1"
+}
+
+is_macho() {
+  file -b "$1" | grep -q '^Mach-O'
+}
+
+MACOS="$APP/Contents/MacOS"
+
+# Inside-out: loose Mach-O files first, then the frameworks and helper apps
+# that contain them, then the app.
+while IFS= read -r -d '' file; do
+  is_macho "$file" && sign "$file"
+done < <(find "$APP/Contents/Resources" -type f -print0)
+for lib in "$MACOS"/XUL "$MACOS"/*.dylib; do
+  sign "$lib"
+done
+for framework in "$APP/Contents/Frameworks"/*.framework; do
+  [[ -e "$framework" ]] && sign "$framework"
+done
+
+for helper in "$MACOS"/*.app; do
+  name="$(basename "$helper" .app)"
+  while IFS= read -r -d '' nested; do
+    sign "$nested"
+  done < <(find "$helper/Contents" -mindepth 2 \( -name '*.framework' -o -name '*.dylib' \) -prune -print0)
+  case "$name" in
+    plugin-container | media-plugin-helper | security-module-helper)
+      sign "$helper" "$GECKO_ENTITLEMENTS/$name.xml" ;;
+    *)
+      # Firefox signs its other helpers (gpu-helper, crash reporter, updater)
+      # with none in production and utility.xml for developers.
+      if [[ "$SIGN" == developer ]]; then
+        sign "$helper" "$GECKO_ENTITLEMENTS/utility.xml"
+      else
+        sign "$helper"
+      fi ;;
+  esac
+done
+sign "$MACOS/plugin-container" "$GECKO_ENTITLEMENTS/plugin-container.xml"
+if [[ "$SIGN" == developer ]]; then
+  sign "$MACOS/crashhelper" "$GECKO_ENTITLEMENTS/utility.xml"
+else
+  sign "$MACOS/crashhelper"
+fi
+
+sign "$APP" "$HOST_ENTITLEMENTS"
+codesign --verify --strict "$APP"
+echo "built and signed ($SIGN, identity $SIGN_IDENTITY) $APP"

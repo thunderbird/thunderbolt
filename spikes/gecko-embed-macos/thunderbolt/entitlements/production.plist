@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+     This Source Code Form is subject to the terms of the Mozilla Public
+     License, v. 2.0. If a copy of the MPL was not distributed with this
+     file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+     Thunderbolt's own entitlements when it hosts Gecko, for packaged builds
+     (tools/make-bundle.sh SIGN=production). Modelled on Firefox's
+     security/mac/hardenedruntime/production/firefox.browser.xml, minus what a
+     browser needs and Thunderbolt doesn't (USB, smartcard, location, passkeys,
+     Mozilla's application identifier).
+-->
+<plist version="1.0">
+  <dict>
+    <!-- Gecko's JavaScript runs in this (parent) process and needs MAP_JIT. -->
+    <key>com.apple.security.cs.allow-jit</key><true/>
+    <!-- As in Firefox: XUL and system libraries signed by other teams load
+         into this process. -->
+    <key>com.apple.security.cs.disable-library-validation</key><true/>
+    <!-- Voice mode, and pages the user lets use the microphone or camera. -->
+    <key>com.apple.security.device.audio-input</key><true/>
+    <key>com.apple.security.device.camera</key><true/>
+  </dict>
+</plist>

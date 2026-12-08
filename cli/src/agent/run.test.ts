@@ -2,8 +2,9 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { AgentHarnessEvent } from '@earendil-works/pi-agent-core'
 import type { Api, AssistantMessage, Model } from '@earendil-works/pi-ai'
-import { afterEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { getEventListeners } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { bundledManagedCatalog } from '../provider-runtime/catalog.ts'
@@ -23,6 +24,7 @@ import type {
 } from '../provider-runtime/types.ts'
 import { providerRuntimeError } from '../provider-runtime/types.ts'
 import { createTerminalIOFromStreams, type TerminalIO } from '../ui/prompt.ts'
+import { hasSessionProgress, resetSessionProgressForTesting } from '../update/session-progress.ts'
 import { appVersionGateResponse } from '../update/test-fixtures.ts'
 import {
   AppVersionUnsupportedError,
@@ -1259,9 +1261,7 @@ describe('runAgent orchestration', () => {
         createHarnessRuntime: async () => rejectedHarness(prompts),
       })
 
-      await expect(runner(repl({ noTui: true }), runtime().runtime)).rejects.toBeInstanceOf(
-        AppVersionUnsupportedError,
-      )
+      await expect(runner(repl({ noTui: true }), runtime().runtime)).rejects.toBeInstanceOf(AppVersionUnsupportedError)
       expect(prompts).toEqual(['first prompt'])
     })
 
@@ -1276,6 +1276,66 @@ describe('runAgent orchestration', () => {
 
       await expect(runner(repl({ noTui: true }), state.runtime)).rejects.toBeInstanceOf(AppVersionUnsupportedError)
       expect(terminal.writes.join('')).not.toContain('Error:')
+    })
+  })
+
+  describe('session progress', () => {
+    beforeEach(resetSessionProgressForTesting)
+    afterEach(resetSessionProgressForTesting)
+
+    const toolStarted: AgentHarnessEvent = {
+      type: 'tool_execution_start',
+      toolCallId: 't1',
+      toolName: 'bash',
+      args: {},
+    }
+
+    /** A harness that hands its subscribers to the test, so it can emit what a real turn would. */
+    const observableHarness = () => {
+      const listeners: ((event: AgentHarnessEvent) => void)[] = []
+      const emit = (event: AgentHarnessEvent): void => {
+        for (const listener of listeners) listener(event)
+      }
+      const harness = harnessRuntime({
+        subscribe: (listener) => {
+          listeners.push(listener)
+          return () => {}
+        },
+        prompt: async () => {
+          emit(toolStarted)
+          return successMessage
+        },
+      })
+      return { harness, emit }
+    }
+
+    // Without tracking, an accepted update would restart a session whose tools already ran.
+    test('a plain session records a tool run, so the update offer will not restart it', async () => {
+      const observed = observableHarness()
+      const runner = makeRunner({
+        createHarnessRuntime: async () => observed.harness,
+        terminalEnvironment: () => ({ interactive: false, stdoutIsTty: false, noTuiEnv: false }),
+      })
+
+      await runner(oneshot(), runtime().runtime)
+
+      expect(hasSessionProgress()).toBe(true)
+    })
+
+    test('a TUI session records a tool run, so the update offer will not restart it', async () => {
+      const observed = observableHarness()
+      const runner = makeRunner({
+        createHarnessRuntime: async () => observed.harness,
+        runTuiRepl: async (_runtime, options) => {
+          await options.connect(managerIO(), new AbortController().signal)
+          observed.emit(toolStarted)
+        },
+        terminalEnvironment: () => ({ interactive: true, stdoutIsTty: true, noTuiEnv: false }),
+      })
+
+      await runner(repl(), runtime().runtime)
+
+      expect(hasSessionProgress()).toBe(true)
     })
   })
 

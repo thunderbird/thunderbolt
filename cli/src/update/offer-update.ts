@@ -14,7 +14,7 @@ import { updateCommand } from './version-gate.ts'
 import { hasSessionProgress } from './session-progress.ts'
 
 export type OfferUpdateDependencies = {
-  /** Whether a person can answer: stdin and stdout are both terminals. */
+  /** Whether a person can answer: stdin and stderr, where the prompt goes, are both terminals. */
   readonly interactive: boolean
   /** Whether this install is a release binary that can replace itself. */
   readonly canSelfUpdate: boolean
@@ -30,6 +30,15 @@ export type OfferUpdateDependencies = {
   /** Installs the offered release and returns the new binary's path. */
   readonly install: (update: AvailableUpdate) => Promise<string>
   readonly restart: (executablePath: string) => Promise<number>
+}
+
+/** Resolves to the operation's value, or to its failure as an `Error`, so a caller can branch flat. */
+const settle = async <Value>(operation: () => Promise<Value>): Promise<Value | Error> => {
+  try {
+    return await operation()
+  } catch (error) {
+    return toError(error)
+  }
 }
 
 /** Whether a Y/n answer accepts; an empty answer takes the default, yes. */
@@ -55,13 +64,7 @@ export const offerUpdate = async (
   }
 
   dependencies.write(`thunderbolt: ${rejection.headline}\n`)
-  const update = await (async (): Promise<UpdateCheck | Error> => {
-    try {
-      return await dependencies.check(rejection.minAppVersion)
-    } catch (error) {
-      return toError(error)
-    }
-  })()
+  const update = await settle(() => dependencies.check(rejection.minAppVersion))
   if (update instanceof Error) {
     dependencies.write(`Could not check for updates: ${update.message}\nUpdate with: ${installCommand}\n`)
     return 1
@@ -89,19 +92,26 @@ export const offerUpdate = async (
     return 1
   }
 
+  dependencies.write('Updating…\n')
+  const path = await settle(() => dependencies.install(update))
+  if (path instanceof Error) {
+    dependencies.write(`Update failed: ${path.message}\nUpdate with: ${installCommand}\n`)
+    return 1
+  }
+  if (!dependencies.canRestart) {
+    dependencies.write(
+      `Updated to v${version}. This session had already done work, so it was not restarted; run your command again.\n`,
+    )
+    return 1
+  }
+  dependencies.write(`Updated to v${version}. Restarting…\n\n`)
   try {
-    dependencies.write('Updating…\n')
-    const path = await dependencies.install(update)
-    if (!dependencies.canRestart) {
-      dependencies.write(
-        `Updated to v${version}. This session had already done work, so it was not restarted; run your command again.\n`,
-      )
-      return 1
-    }
-    dependencies.write(`Updated to v${version}. Restarting…\n\n`)
     return await dependencies.restart(path)
   } catch (error) {
-    dependencies.write(`Update failed: ${toError(error).message}\nUpdate with: ${installCommand}\n`)
+    // The new binary is already in place, so reinstalling would not help.
+    dependencies.write(
+      `Updated to v${version}, but could not restart: ${toError(error).message}\nRun your command again.\n`,
+    )
     return 1
   }
 }
@@ -129,31 +139,58 @@ export const runUpdateCommand = async (
   }
 }
 
+/** The process this flow runs in, injectable so the terminal wiring can be tested. */
+export type TerminalUpdateEnvironment = {
+  /** Whether a person can answer: stdin is a terminal and so is stderr, where the prompt is written. */
+  readonly isInteractive: () => boolean
+  readonly openTerminal: () => Pick<TerminalIO, 'readLine' | 'close'>
+  readonly write: (text: string) => void
+  readonly canSelfUpdate: () => boolean
+  readonly hasSessionProgress: () => boolean
+  readonly check: OfferUpdateDependencies['check']
+  readonly install: OfferUpdateDependencies['install']
+  readonly restart: (executablePath: string, argv: readonly string[]) => Promise<number>
+}
+
+const processEnvironment: TerminalUpdateEnvironment = {
+  isInteractive: () => Boolean(process.stdin.isTTY) && Boolean(process.stderr.isTTY),
+  openTerminal: () => createTerminalIOFromStreams(process.stdin, process.stderr),
+  write: (text) => process.stderr.write(text),
+  canSelfUpdate,
+  hasSessionProgress,
+  check: (minVersion) => checkForUpdate({ minVersion }),
+  install: (update) => installUpdate(update),
+  restart: restartCli,
+}
+
 /**
  * Builds the production prompt flow over this process's terminal, re-running it with `argv`. The
  * terminal is opened only when a question is asked, so a piped stdin (`acp serve`) is never read.
  */
 export const createOfferUpdate =
-  (argv: readonly string[]) =>
+  (argv: readonly string[], environment: TerminalUpdateEnvironment = processEnvironment) =>
   async (rejection: AppVersionUnsupportedError): Promise<number> => {
-    let terminal: TerminalIO | undefined
-    const closeTerminal = (): void => terminal?.close()
+    let terminal: Pick<TerminalIO, 'readLine' | 'close'> | undefined
+    const closeTerminal = (): void => {
+      terminal?.close()
+      terminal = undefined
+    }
     try {
       return await offerUpdate(rejection, {
-        interactive: Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY),
-        canSelfUpdate: canSelfUpdate(),
-        canRestart: !hasSessionProgress(),
+        interactive: environment.isInteractive(),
+        canSelfUpdate: environment.canSelfUpdate(),
+        canRestart: !environment.hasSessionProgress(),
         readLine: (prompt) => {
-          terminal ??= createTerminalIOFromStreams(process.stdin, process.stderr)
+          terminal ??= environment.openTerminal()
           return terminal.readLine(prompt)
         },
-        write: (text) => process.stderr.write(text),
-        check: (minVersion) => checkForUpdate({ minVersion }),
-        install: (update) => installUpdate(update),
+        write: environment.write,
+        check: environment.check,
+        install: environment.install,
         restart: (executablePath) => {
           // Release the terminal before the new process takes it over.
           closeTerminal()
-          return restartCli(executablePath, argv)
+          return environment.restart(executablePath, argv)
         },
       })
     } finally {

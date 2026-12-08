@@ -158,6 +158,21 @@ describe('updateCli', () => {
     await expect(updateCli(options(githubFetch(unlisted)))).rejects.toThrow('SHA256SUMS has no checksum')
   })
 
+  test('cancels the binary download when the checksum manifest fails, so nothing keeps the process alive', async () => {
+    const serve = githubFetch(verified)
+    const binaryCancelled = Promise.withResolvers<void>()
+    const manifestMissing: UpdateFetch = async (url, init) => {
+      if (url.endsWith('SHA256SUMS')) return new Response(null, { status: 404 })
+      if (!url.endsWith(binaryName)) return serve(url, init)
+      init?.signal?.addEventListener('abort', () => binaryCancelled.resolve(), { once: true })
+      return new Promise<Response>(() => {})
+    }
+
+    await expect(updateCli(options(manifestMissing))).rejects.toThrow('HTTP 404')
+    await binaryCancelled.promise
+    expect(await readFile(executable, 'utf8')).toBe('old binary')
+  })
+
   test('refuses a newest release older than the server minimum', async () => {
     await expect(updateCli(options(githubFetch(verified), { minVersion: '0.1.300' }))).rejects.toThrow(
       'no release meets v0.1.300 yet; the newest is v0.1.200',

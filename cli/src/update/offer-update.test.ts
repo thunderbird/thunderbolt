@@ -3,7 +3,13 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, test } from 'bun:test'
-import { offerUpdate, runUpdateCommand, type OfferUpdateDependencies } from './offer-update.ts'
+import {
+  createOfferUpdate,
+  offerUpdate,
+  runUpdateCommand,
+  type OfferUpdateDependencies,
+  type TerminalUpdateEnvironment,
+} from './offer-update.ts'
 import { installCommand, type AvailableUpdate, type UpdateCheck, type UpdateResult } from './self-update.ts'
 import { AppVersionUnsupportedError } from './version-gate.ts'
 
@@ -166,6 +172,70 @@ describe('offerUpdate', () => {
     expect(flow.output()).toContain(
       `Update failed: checksum mismatch for thunderbolt-cli-linux-x64; nothing was installed\nUpdate with: ${installCommand}\n`,
     )
+  })
+
+  test('says the update landed when only the restart fails, instead of pointing at the installer', async () => {
+    const flow = probe({
+      restart: async () => {
+        throw new Error('spawn ENOEXEC')
+      },
+    })
+
+    expect(await offerUpdate(rejection, flow.dependencies)).toBe(1)
+    expect(flow.installs).toEqual([available])
+    expect(flow.output()).toEndWith(
+      'Updated to v0.1.200, but could not restart: spawn ENOEXEC\nRun your command again.\n',
+    )
+    expect(flow.output()).not.toContain('Update failed')
+  })
+})
+
+describe('createOfferUpdate', () => {
+  /** A process environment that records when the terminal opens and closes, and when the CLI restarts. */
+  const environment = (overrides: Partial<TerminalUpdateEnvironment> = {}) => {
+    const events: string[] = []
+    const value: TerminalUpdateEnvironment = {
+      isInteractive: () => true,
+      openTerminal: () => {
+        events.push('open')
+        return {
+          readLine: async () => '',
+          close: () => events.push('close'),
+        }
+      },
+      write: () => {},
+      canSelfUpdate: () => true,
+      hasSessionProgress: () => false,
+      check: async () => available,
+      install: async () => installedPath,
+      restart: async (path, argv) => {
+        events.push(`restart ${path} ${argv.join(' ')}`)
+        return 0
+      },
+      ...overrides,
+    }
+    return { value, events }
+  }
+
+  test('releases the terminal before the restarted CLI takes it over, with the original arguments', async () => {
+    const process = environment()
+
+    expect(await createOfferUpdate(['--model', 'x'], process.value)(rejection)).toBe(0)
+    expect(process.events).toEqual(['open', 'close', `restart ${installedPath} --model x`])
+  })
+
+  test('never opens the terminal when nobody can answer, so a piped stdin is left unread', async () => {
+    const process = environment({ isInteractive: () => false })
+
+    expect(await createOfferUpdate([], process.value)(rejection)).toBe(1)
+    expect(process.events).toEqual([])
+  })
+
+  test('installs without restarting once the session has made progress', async () => {
+    const process = environment({ hasSessionProgress: () => true })
+
+    expect(await createOfferUpdate([], process.value)(rejection)).toBe(1)
+    expect(process.events).toEqual(['open', 'close'])
   })
 })
 

@@ -116,26 +116,29 @@ export const checksumFor = (manifest: string, name: string): string | null => {
 /**
  * Downloads one URL in full, failing with a readable message on a non-2xx answer or when nothing
  * arrives for `stallMs`. The timer restarts on every chunk, so it covers a hung request and a body
- * that stops mid-transfer without capping a slow but steady download of the ~100 MB binary.
+ * that stops mid-transfer without capping a slow but steady download of the ~100 MB binary. The
+ * request is aborted once it settles, so an unread error body or a cancelled sibling download never
+ * keeps the process alive.
  */
 const download = async (
   fetchFn: UpdateFetch,
   url: string,
   stallMs: number,
-  init?: RequestInit,
+  init: RequestInit = {},
 ): Promise<Uint8Array> => {
   const controller = new AbortController()
+  const signal = init.signal ? AbortSignal.any([controller.signal, init.signal]) : controller.signal
   const stalled = new Error(`the download from ${new URL(url).host} stopped responding for ${stallMs / 1_000}s`)
   const timer = setTimeout(() => controller.abort(stalled), stallMs)
   try {
-    const response = await abortable(fetchFn(url, { ...init, signal: controller.signal }), controller.signal)
+    const response = await abortable(fetchFn(url, { ...init, signal }), signal)
     if (!response.ok) throw new Error(`could not download ${url} (HTTP ${response.status})`)
     if (response.body === null) return new Uint8Array()
     const reader = response.body.getReader()
     const chunks: Uint8Array[] = []
     while (true) {
       // Raced against the abort as well, so a body that ignores its signal still times out.
-      const { done, value } = await abortable(reader.read(), controller.signal)
+      const { done, value } = await abortable(reader.read(), signal)
       if (done) return Buffer.concat(chunks)
       chunks.push(value)
       timer.refresh()
@@ -144,6 +147,7 @@ const download = async (
     throw controller.signal.aborted ? stalled : error
   } finally {
     clearTimeout(timer)
+    controller.abort()
   }
 }
 
@@ -165,17 +169,21 @@ const downloadVerifiedBinary = async (
   stallMs: number,
 ): Promise<Uint8Array> => {
   const base = `${releasesDownloadUrl}/${release.tag}`
-  const downloadManifest = async (): Promise<string> =>
-    new TextDecoder().decode(await download(fetchFn, `${base}/${checksumsAsset}`, stallMs))
-  const [binary, manifest] = await Promise.all([
-    download(fetchFn, `${base}/${binaryName}`, stallMs),
-    downloadManifest(),
-  ])
-  const expected = checksumFor(manifest, binaryName)
-  if (expected === null) throw new Error(`${checksumsAsset} has no checksum for ${binaryName}`)
-  const actual = new Bun.CryptoHasher('sha256').update(binary).digest('hex')
-  if (actual !== expected) throw new Error(`checksum mismatch for ${binaryName}; nothing was installed`)
-  return binary
+  // When either download fails, cancel the other rather than finish a binary nobody will install.
+  const sibling = new AbortController()
+  try {
+    const [binary, manifest] = await Promise.all([
+      download(fetchFn, `${base}/${binaryName}`, stallMs, { signal: sibling.signal }),
+      download(fetchFn, `${base}/${checksumsAsset}`, stallMs, { signal: sibling.signal }),
+    ])
+    const expected = checksumFor(new TextDecoder().decode(manifest), binaryName)
+    if (expected === null) throw new Error(`${checksumsAsset} has no checksum for ${binaryName}`)
+    const actual = new Bun.CryptoHasher('sha256').update(binary).digest('hex')
+    if (actual !== expected) throw new Error(`checksum mismatch for ${binaryName}; nothing was installed`)
+    return binary
+  } finally {
+    sibling.abort()
+  }
 }
 
 /**

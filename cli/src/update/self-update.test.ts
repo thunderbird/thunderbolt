@@ -9,7 +9,8 @@ import { join } from 'node:path'
 import {
   checkForUpdate,
   checksumFor,
-  isCompiledBinary,
+  installUpdate,
+  isReleaseBinary,
   pickLatestRelease,
   releaseTarget,
   replaceExecutable,
@@ -43,10 +44,16 @@ describe('releaseTarget', () => {
   })
 })
 
-describe('isCompiledBinary', () => {
-  test('recognizes the compiled virtual filesystem and rejects a source checkout', () => {
-    expect(isCompiledBinary('/$bunfs/root/thunderbolt')).toBe(true)
-    expect(isCompiledBinary('/home/me/thunderbolt/cli/src/index.ts')).toBe(false)
+describe('isReleaseBinary', () => {
+  test('accepts only a compiled binary that the release workflow flagged', () => {
+    expect(isReleaseBinary('/$bunfs/root/thunderbolt', '1')).toBe(true)
+  })
+
+  test.each([
+    ['a source checkout, which runs on Bun itself', '/home/me/thunderbolt/cli/src/index.ts', '1'],
+    ['a binary compiled locally with `bun run build`', '/$bunfs/root/thunderbolt', ''],
+  ])('rejects %s', (_case, main, releaseFlag) => {
+    expect(isReleaseBinary(main, releaseFlag)).toBe(false)
   })
 })
 
@@ -129,6 +136,7 @@ describe('updateCli', () => {
     currentVersion: '0.1.150',
     executablePath: executable,
     main: '/$bunfs/root/thunderbolt',
+    releaseFlag: '1',
     platform: 'linux',
     arch: 'x64',
     ...overrides,
@@ -213,7 +221,35 @@ describe('updateCli', () => {
   test('refuses to replace the runtime of a source checkout', async () => {
     await expect(
       updateCli(options(githubFetch(verified), { main: '/home/me/thunderbolt/cli/src/index.ts' })),
-    ).rejects.toThrow('not a release binary')
+    ).rejects.toThrow('built from source')
+    expect(await readFile(executable, 'utf8')).toBe('old binary')
+  })
+
+  test('refuses to swap a locally compiled binary for an upstream release', async () => {
+    await expect(updateCli(options(githubFetch(verified), { releaseFlag: '' }))).rejects.toThrow(
+      'built from source, so it cannot update itself',
+    )
+    expect(await readFile(executable, 'utf8')).toBe('old binary')
+  })
+
+  test('installs nothing when cancelled during the download', async () => {
+    const serve = githubFetch(verified)
+    const cancellation = new AbortController()
+    const binaryRequested = Promise.withResolvers<void>()
+    const hangsOnBinary: UpdateFetch = async (url, init) => {
+      if (!url.endsWith(binaryName)) return serve(url, init)
+      binaryRequested.resolve()
+      return new Promise<Response>(() => {})
+    }
+    const check = await checkForUpdate(options(hangsOnBinary))
+    if (check.kind !== 'available') throw new Error(`expected an available update, got ${check.kind}`)
+
+    const installing = installUpdate(check, options(hangsOnBinary, { signal: cancellation.signal }))
+    await binaryRequested.promise
+    cancellation.abort(new Error('the update was cancelled'))
+
+    await expect(installing).rejects.toThrow('the update was cancelled')
+    expect(await readdir(directory)).toEqual(['thunderbolt'])
     expect(await readFile(executable, 'utf8')).toBe('old binary')
   })
 

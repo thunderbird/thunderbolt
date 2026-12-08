@@ -6,7 +6,7 @@
 
 import { toError } from '@earendil-works/pi-agent-core'
 import { createTerminalIOFromStreams } from '../ui/prompt.ts'
-import type { TerminalIO } from '../ui/prompt.ts'
+import type { SignalSource, TerminalIO } from '../ui/prompt.ts'
 import { canSelfUpdate, checkForUpdate, installCommand, installUpdate, restartCli, updateCli } from './self-update.ts'
 import type { AvailableUpdate, UpdateCheck, UpdateOptions, UpdateResult } from './self-update.ts'
 import type { AppVersionUnsupportedError } from './version-gate.ts'
@@ -25,12 +25,17 @@ export type OfferUpdateDependencies = {
   readonly canRestart: boolean
   readonly readLine: (prompt: string) => Promise<string | null>
   readonly write: (text: string) => void
+  /** Aborted when the user presses Ctrl-C while the update is being checked or installed. */
+  readonly cancellation: AbortSignal
   /** Finds the release to offer, without downloading it. */
-  readonly check: (minVersion: string | null) => Promise<UpdateCheck>
+  readonly check: (minVersion: string | null, signal: AbortSignal) => Promise<UpdateCheck>
   /** Installs the offered release and returns the new binary's path. */
-  readonly install: (update: AvailableUpdate) => Promise<string>
+  readonly install: (update: AvailableUpdate, signal: AbortSignal) => Promise<string>
   readonly restart: (executablePath: string) => Promise<number>
 }
+
+/** The exit code for an update the user cancelled with Ctrl-C, as for any interrupted command. */
+const interruptedExitCode = 130
 
 /** Resolves to the operation's value, or to its failure as an `Error`, so a caller can branch flat. */
 const settle = async <Value>(operation: () => Promise<Value>): Promise<Value | Error> => {
@@ -64,7 +69,11 @@ export const offerUpdate = async (
   }
 
   dependencies.write(`thunderbolt: ${rejection.headline}\n`)
-  const update = await settle(() => dependencies.check(rejection.minAppVersion))
+  const update = await settle(() => dependencies.check(rejection.minAppVersion, dependencies.cancellation))
+  if (dependencies.cancellation.aborted) {
+    dependencies.write('Update cancelled.\n')
+    return interruptedExitCode
+  }
   if (update instanceof Error) {
     dependencies.write(`Could not check for updates: ${update.message}\nUpdate with: ${installCommand}\n`)
     return 1
@@ -93,7 +102,17 @@ export const offerUpdate = async (
   }
 
   dependencies.write('Updating…\n')
-  const path = await settle(() => dependencies.install(update))
+  const path = await settle(() => dependencies.install(update, dependencies.cancellation))
+  if (dependencies.cancellation.aborted) {
+    // A Ctrl-C while the new binary was already being written lets the install finish, but the
+    // command the user tried to stop must not run again.
+    dependencies.write(
+      path instanceof Error
+        ? 'Update cancelled; nothing was installed.\n'
+        : `Updated to v${version}. Not restarting, since you pressed Ctrl-C.\n`,
+    )
+    return interruptedExitCode
+  }
   if (path instanceof Error) {
     dependencies.write(`Update failed: ${path.message}\nUpdate with: ${installCommand}\n`)
     return 1
@@ -144,6 +163,8 @@ export type TerminalUpdateEnvironment = {
   /** Whether a person can answer: stdin is a terminal and so is stderr, where the prompt is written. */
   readonly isInteractive: () => boolean
   readonly openTerminal: () => Pick<TerminalIO, 'readLine' | 'close'>
+  /** Where Ctrl-C arrives once the prompt's terminal has released raw mode. */
+  readonly signalSource: SignalSource
   readonly write: (text: string) => void
   readonly canSelfUpdate: () => boolean
   readonly hasSessionProgress: () => boolean
@@ -155,11 +176,12 @@ export type TerminalUpdateEnvironment = {
 const processEnvironment: TerminalUpdateEnvironment = {
   isInteractive: () => Boolean(process.stdin.isTTY) && Boolean(process.stderr.isTTY),
   openTerminal: () => createTerminalIOFromStreams(process.stdin, process.stderr),
+  signalSource: process,
   write: (text) => process.stderr.write(text),
   canSelfUpdate,
   hasSessionProgress,
-  check: (minVersion) => checkForUpdate({ minVersion }),
-  install: (update) => installUpdate(update),
+  check: (minVersion, signal) => checkForUpdate({ minVersion, signal }),
+  install: (update, signal) => installUpdate(update, { signal }),
   restart: restartCli,
 }
 
@@ -170,30 +192,36 @@ const processEnvironment: TerminalUpdateEnvironment = {
 export const createOfferUpdate =
   (argv: readonly string[], environment: TerminalUpdateEnvironment = processEnvironment) =>
   async (rejection: AppVersionUnsupportedError): Promise<number> => {
-    let terminal: Pick<TerminalIO, 'readLine' | 'close'> | undefined
-    const closeTerminal = (): void => {
-      terminal?.close()
-      terminal = undefined
-    }
+    const cancellation = new AbortController()
+    const cancel = (): void => cancellation.abort(new Error('the update was cancelled'))
+    const stopListening = (): void => environment.signalSource.off('SIGINT', cancel)
+    environment.signalSource.on('SIGINT', cancel)
     try {
       return await offerUpdate(rejection, {
         interactive: environment.isInteractive(),
         canSelfUpdate: environment.canSelfUpdate(),
         canRestart: !environment.hasSessionProgress(),
-        readLine: (prompt) => {
-          terminal ??= environment.openTerminal()
-          return terminal.readLine(prompt)
+        readLine: async (prompt) => {
+          // Closed as soon as it answers: an open terminal keeps raw mode, which swallows the Ctrl-C
+          // meant to cancel the download, and the restarted CLI needs the terminal to itself.
+          const terminal = environment.openTerminal()
+          try {
+            return await terminal.readLine(prompt)
+          } finally {
+            terminal.close()
+          }
         },
         write: environment.write,
+        cancellation: cancellation.signal,
         check: environment.check,
         install: environment.install,
         restart: (executablePath) => {
-          // Release the terminal before the new process takes it over.
-          closeTerminal()
+          // The restarted CLI handles its own Ctrl-C from here on.
+          stopListening()
           return environment.restart(executablePath, argv)
         },
       })
     } finally {
-      closeTerminal()
+      stopListening()
     }
   }

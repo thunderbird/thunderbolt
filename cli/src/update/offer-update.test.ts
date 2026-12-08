@@ -39,6 +39,7 @@ const probe = (overrides: Partial<OfferUpdateDependencies> & { readonly answer?:
       return overrides.answer === undefined ? '' : overrides.answer
     },
     write: (text) => output.push(text),
+    cancellation: new AbortController().signal,
     check: async (minVersion) => {
       checks.push(minVersion)
       return available
@@ -188,12 +189,58 @@ describe('offerUpdate', () => {
     )
     expect(flow.output()).not.toContain('Update failed')
   })
+
+  test('stops on Ctrl-C during the download, installing and restarting nothing', async () => {
+    const cancellation = new AbortController()
+    const flow = probe({
+      cancellation: cancellation.signal,
+      install: async (_update, signal) => {
+        cancellation.abort(new Error('the update was cancelled'))
+        throw signal.reason
+      },
+    })
+
+    expect(await offerUpdate(rejection, flow.dependencies)).toBe(130)
+    expect(flow.restarts).toEqual([])
+    expect(flow.output()).toEndWith('Update cancelled; nothing was installed.\n')
+  })
+
+  test('does not re-run the command when Ctrl-C lands while the new binary is being written', async () => {
+    const cancellation = new AbortController()
+    const flow = probe({
+      cancellation: cancellation.signal,
+      install: async () => {
+        cancellation.abort(new Error('the update was cancelled'))
+        return installedPath
+      },
+    })
+
+    expect(await offerUpdate(rejection, flow.dependencies)).toBe(130)
+    expect(flow.restarts).toEqual([])
+    expect(flow.output()).toEndWith('Updated to v0.1.200. Not restarting, since you pressed Ctrl-C.\n')
+  })
+
+  test('stops on Ctrl-C while looking for the release, without asking', async () => {
+    const cancellation = new AbortController()
+    const flow = probe({
+      cancellation: cancellation.signal,
+      check: async (_minVersion, signal) => {
+        cancellation.abort(new Error('the update was cancelled'))
+        throw signal.reason
+      },
+    })
+
+    expect(await offerUpdate(rejection, flow.dependencies)).toBe(130)
+    expect(flow.prompts).toEqual([])
+    expect(flow.output()).toEndWith('Update cancelled.\n')
+  })
 })
 
 describe('createOfferUpdate', () => {
-  /** A process environment that records when the terminal opens and closes, and when the CLI restarts. */
+  /** A process environment that records the terminal, the install and the restart, in order. */
   const environment = (overrides: Partial<TerminalUpdateEnvironment> = {}) => {
     const events: string[] = []
+    const interruptListeners = new Set<() => void>()
     const value: TerminalUpdateEnvironment = {
       isInteractive: () => true,
       openTerminal: () => {
@@ -203,39 +250,66 @@ describe('createOfferUpdate', () => {
           close: () => events.push('close'),
         }
       },
+      signalSource: {
+        on: (_event, listener) => interruptListeners.add(listener),
+        off: (_event, listener) => interruptListeners.delete(listener),
+      },
       write: () => {},
       canSelfUpdate: () => true,
       hasSessionProgress: () => false,
       check: async () => available,
-      install: async () => installedPath,
+      install: async () => {
+        events.push('install')
+        return installedPath
+      },
       restart: async (path, argv) => {
         events.push(`restart ${path} ${argv.join(' ')}`)
         return 0
       },
       ...overrides,
     }
-    return { value, events }
+    const pressCtrlC = (): void => {
+      for (const listener of interruptListeners) listener()
+    }
+    return { value, events, pressCtrlC, interruptListeners }
   }
 
-  test('releases the terminal before the restarted CLI takes it over, with the original arguments', async () => {
-    const process = environment()
+  // An open terminal keeps raw mode, which would swallow the Ctrl-C meant to cancel the download.
+  test('releases the terminal as soon as the question is answered, then restarts with the original arguments', async () => {
+    const env = environment()
 
-    expect(await createOfferUpdate(['--model', 'x'], process.value)(rejection)).toBe(0)
-    expect(process.events).toEqual(['open', 'close', `restart ${installedPath} --model x`])
+    expect(await createOfferUpdate(['--model', 'x'], env.value)(rejection)).toBe(0)
+    expect(env.events).toEqual(['open', 'close', 'install', `restart ${installedPath} --model x`])
+    expect(env.interruptListeners.size).toBe(0)
+  })
+
+  test('cancels the download on Ctrl-C instead of installing and re-running the command', async () => {
+    const env = environment()
+    env.value = {
+      ...env.value,
+      install: async (_update, signal) => {
+        env.pressCtrlC()
+        throw signal.reason
+      },
+    }
+
+    expect(await createOfferUpdate([], env.value)(rejection)).toBe(130)
+    expect(env.events).toEqual(['open', 'close'])
+    expect(env.interruptListeners.size).toBe(0)
   })
 
   test('never opens the terminal when nobody can answer, so a piped stdin is left unread', async () => {
-    const process = environment({ isInteractive: () => false })
+    const env = environment({ isInteractive: () => false })
 
-    expect(await createOfferUpdate([], process.value)(rejection)).toBe(1)
-    expect(process.events).toEqual([])
+    expect(await createOfferUpdate([], env.value)(rejection)).toBe(1)
+    expect(env.events).toEqual([])
   })
 
   test('installs without restarting once the session has made progress', async () => {
-    const process = environment({ hasSessionProgress: () => true })
+    const env = environment({ hasSessionProgress: () => true })
 
-    expect(await createOfferUpdate([], process.value)(rejection)).toBe(1)
-    expect(process.events).toEqual(['open', 'close'])
+    expect(await createOfferUpdate([], env.value)(rejection)).toBe(1)
+    expect(env.events).toEqual(['open', 'close', 'install'])
   })
 })
 

@@ -23,6 +23,13 @@ const checksumsAsset = 'SHA256SUMS'
 const stableTagPattern = /^v?\d+\.\d+\.\d+$/
 const defaultStallTimeoutMs = 30_000
 
+/**
+ * Baked in as `"1"` by `cli-release.yml` (`--define`), the way the cloud URL is. A binary compiled
+ * locally with `bun run build` runs from `/$bunfs/` too, but must not be swapped for an upstream
+ * release, so the compiled-filesystem check alone cannot tell the two apart.
+ */
+const bakedReleaseFlag = process.env.THUNDERBOLT_BUILD_RELEASE
+
 /** The installer one-liner, for installs the CLI cannot replace itself. */
 export const installCommand = `curl -fsSL https://raw.githubusercontent.com/${repository}/main/install.sh | sh`
 
@@ -60,11 +67,16 @@ export type UpdateOptions = {
   readonly fetchFn?: UpdateFetch
   readonly currentVersion?: string
   readonly executablePath?: string
+  /** The entry module's path (`Bun.main`), which tells a compiled binary from a source checkout. */
   readonly main?: string
+  /** The release flag baked in at build time; see {@link isReleaseBinary}. */
+  readonly releaseFlag?: string
   readonly platform?: NodeJS.Platform
   readonly arch?: string
   /** How long a GitHub request may go without receiving any data before it fails. */
   readonly stallTimeoutMs?: number
+  /** Cancels the GitHub requests; once the new binary is being written, the install finishes. */
+  readonly signal?: AbortSignal
 }
 
 const stallTimeout = (options: UpdateOptions): number => options.stallTimeoutMs ?? defaultStallTimeoutMs
@@ -78,13 +90,16 @@ export const releaseTarget = (platform: NodeJS.Platform = process.platform, arch
 }
 
 /**
- * Whether this process is a compiled release binary. `bun build --compile` serves its sources from
- * `/$bunfs/`; from source, `process.execPath` is Bun itself and must never be replaced.
+ * Whether this process is a binary published by `cli-release.yml`. It must be compiled: `bun build
+ * --compile` serves its sources from `/$bunfs/`, while from source `process.execPath` is Bun itself
+ * and must never be replaced. And it must carry the release flag, so a local build is never swapped
+ * for an upstream release.
  */
-export const isCompiledBinary = (main: string = Bun.main): boolean => main.startsWith('/$bunfs/')
+export const isReleaseBinary = (main: string = Bun.main, releaseFlag: string | undefined = bakedReleaseFlag): boolean =>
+  main.startsWith('/$bunfs/') && releaseFlag === '1'
 
-/** Whether this install can replace itself: a compiled binary on a platform with a release asset. */
-export const canSelfUpdate = (main: string = Bun.main): boolean => isCompiledBinary(main) && releaseTarget() !== null
+/** Whether this install can replace itself: a release binary on a platform with a release asset. */
+export const canSelfUpdate = (): boolean => isReleaseBinary() && releaseTarget() !== null
 
 /**
  * Picks the newest stable release that already carries `binaryName` and `SHA256SUMS`. CLI assets
@@ -152,9 +167,15 @@ const download = async (
 }
 
 /** Queries GitHub for the newest stable release carrying this platform's binary. */
-const fetchLatestRelease = async (fetchFn: UpdateFetch, binaryName: string, stallMs: number): Promise<CliRelease> => {
+const fetchLatestRelease = async (
+  fetchFn: UpdateFetch,
+  binaryName: string,
+  stallMs: number,
+  signal?: AbortSignal,
+): Promise<CliRelease> => {
   const body = await download(fetchFn, releasesApiUrl, stallMs, {
     headers: { accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' },
+    signal,
   })
   const release = pickLatestRelease(JSON.parse(new TextDecoder().decode(body)), binaryName)
   if (release === null) throw new Error(`no stable release with a ${binaryName} binary was found`)
@@ -167,14 +188,16 @@ const downloadVerifiedBinary = async (
   release: CliRelease,
   binaryName: string,
   stallMs: number,
+  cancellation?: AbortSignal,
 ): Promise<Uint8Array> => {
   const base = `${releasesDownloadUrl}/${release.tag}`
   // When either download fails, cancel the other rather than finish a binary nobody will install.
   const sibling = new AbortController()
+  const signal = cancellation ? AbortSignal.any([sibling.signal, cancellation]) : sibling.signal
   try {
     const [binary, manifest] = await Promise.all([
-      download(fetchFn, `${base}/${binaryName}`, stallMs, { signal: sibling.signal }),
-      download(fetchFn, `${base}/${checksumsAsset}`, stallMs, { signal: sibling.signal }),
+      download(fetchFn, `${base}/${binaryName}`, stallMs, { signal }),
+      download(fetchFn, `${base}/${checksumsAsset}`, stallMs, { signal }),
     ])
     const expected = checksumFor(new TextDecoder().decode(manifest), binaryName)
     if (expected === null) throw new Error(`${checksumsAsset} has no checksum for ${binaryName}`)
@@ -211,9 +234,9 @@ export const replaceExecutable = async (binary: Uint8Array, executablePath: stri
  */
 export const checkForUpdate = async (options: UpdateOptions = {}): Promise<UpdateCheck> => {
   const currentVersion = options.currentVersion ?? cliVersion
-  if (!isCompiledBinary(options.main)) {
+  if (!isReleaseBinary(options.main, options.releaseFlag)) {
     throw new Error(
-      `this thunderbolt is not a release binary, so it cannot update itself. Install one with: ${installCommand}`,
+      `this thunderbolt was built from source, so it cannot update itself. Pull and rebuild it, or install a release with: ${installCommand}`,
     )
   }
   const target = releaseTarget(options.platform, options.arch)
@@ -224,7 +247,7 @@ export const checkForUpdate = async (options: UpdateOptions = {}): Promise<Updat
   }
 
   const binaryName = `thunderbolt-cli-${target}`
-  const release = await fetchLatestRelease(options.fetchFn ?? fetch, binaryName, stallTimeout(options))
+  const release = await fetchLatestRelease(options.fetchFn ?? fetch, binaryName, stallTimeout(options), options.signal)
   if (options.minVersion && compareSemver(release.version, options.minVersion) < 0) {
     return { kind: 'none-meets-minimum', latest: release.version, minVersion: options.minVersion }
   }
@@ -243,7 +266,9 @@ export const installUpdate = async (update: AvailableUpdate, options: UpdateOpti
     update.release,
     update.binaryName,
     stallTimeout(options),
+    options.signal,
   )
+  options.signal?.throwIfAborted()
   return replaceExecutable(binary, options.executablePath ?? process.execPath)
 }
 

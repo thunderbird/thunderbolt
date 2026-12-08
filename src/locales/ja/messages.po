@@ -803,6 +803,7 @@ msgid "Available tools:"
 msgstr "利用できるツール:"
 
 #: src/components/onboarding/onboarding-action-buttons.tsx
+#: src/content-view/preview-navigation-buttons.tsx
 msgid "Back"
 msgstr ""
 
@@ -1619,6 +1620,14 @@ msgstr "接続エラー"
 #: src/settings/connections/mcp-server-form.tsx
 msgid "Connection failed"
 msgstr "接続に失敗しました"
+
+#: src/content-view/preview-security-indicator.tsx
+msgid "Connection is not secure"
+msgstr ""
+
+#: src/content-view/preview-security-indicator.tsx
+msgid "Connection is secure"
+msgstr ""
 
 #: src/components/provider-authorization-result.tsx
 msgid "Connection not completed"
@@ -3145,6 +3154,10 @@ msgstr "霧"
 msgid "Food & drink"
 msgstr "食べ物と飲み物"
 
+#: src/content-view/preview-navigation-buttons.tsx
+msgid "Forward"
+msgstr ""
+
 #. placeholder {0}: app.name
 #: src/mini-apps/mini-app-chat-badge.tsx
 msgid "From {0}"
@@ -3433,6 +3446,10 @@ msgstr ""
 msgid "Include the version prefix (e.g. /v1). Then hit “Load models” to populate the pickers below."
 msgstr "バージョンのプレフィックス（例: /v1）を含めてください。その後「モデルを読み込む」を押すと、下の選択肢が設定されます。"
 
+#: src/content-view/use-sidebar-gecko.ts
+#~ msgid "Information you’ve entered may not be saved."
+#~ msgstr ""
+
 #: src/content-view/object-sidebar-content.tsx
 msgid "Input"
 msgstr "入力"
@@ -3578,6 +3595,14 @@ msgstr ""
 #: src/components/logout-modal.tsx
 msgid "Leave data on device"
 msgstr "データをデバイスに残す"
+
+#: src/content-view/use-sidebar-gecko.ts
+#~ msgid "Leave Page"
+#~ msgstr ""
+
+#: src/content-view/use-sidebar-gecko.ts
+#~ msgid "Leave this page?"
+#~ msgstr ""
 
 #: src/skills/discard-create-dialog.tsx
 #: src/skills/skills-view.tsx
@@ -4035,6 +4060,10 @@ msgstr "次へ"
 msgid "Next question"
 msgstr "次の質問"
 
+#: src/content-view/use-sidebar-gecko.ts
+#~ msgid "No"
+#~ msgstr ""
+
 #: src/components/ui/agent-selector/agent-selector.tsx
 msgid "No agents found"
 msgstr "エージェントが見つかりません"
@@ -4302,6 +4331,10 @@ msgstr "オフにすると、独自キーのモデルと MCP のリクエスト�
 msgid "Offline. Changes will sync when back online."
 msgstr "オフラインです。オンラインに戻ると変更が同期されます。"
 
+#: src/content-view/use-sidebar-gecko.ts
+#~ msgid "OK"
+#~ msgstr ""
+
 #: src/components/chat/effort-selector/use-effort-selector-state.ts
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "On"
@@ -4552,6 +4585,10 @@ msgstr "Outlook とカレンダー"
 msgid "Overcast"
 msgstr "曇り"
 
+#: src/content-view/preview-load-progress.tsx
+msgid "Page loading"
+msgstr ""
+
 #: src/components/set-node-id-dialog.tsx
 msgid "Pair {deviceName}"
 msgstr "{deviceName} をペアリング"
@@ -4602,6 +4639,10 @@ msgstr ""
 
 #: src/settings/passkeys.tsx
 #~ msgid "Passkeys aren't available on this device."
+#~ msgstr ""
+
+#: src/content-view/use-sidebar-gecko.ts
+#~ msgid "Password"
 #~ msgstr ""
 
 #: src/components/set-node-id-dialog.tsx
@@ -4915,6 +4956,7 @@ msgstr ""
 #: src/components/local-data-switch-screen.tsx
 #: src/components/storage-unavailable-screen.tsx
 #: src/components/upgrade-required.tsx
+#: src/content-view/preview-navigation-buttons.tsx
 msgid "Reload"
 msgstr "再読み込み"
 
@@ -5016,6 +5058,10 @@ msgstr "リクエストの有効期限が切れました"
 msgid "Requested by {appName}"
 msgstr ""
 
+#: src/content-view/use-sidebar-gecko.ts
+#~ msgid "Resend"
+#~ msgstr ""
+
 #: src/components/chat/file-card.tsx
 msgid "Resend as images"
 msgstr "画像として再送信"
@@ -5031,6 +5077,10 @@ msgstr ""
 #: src/components/sign-in/sign-in-otp-step.tsx
 msgid "Resend Email"
 msgstr "メールを再送信"
+
+#: src/content-view/use-sidebar-gecko.ts
+#~ msgid "Resend information?"
+#~ msgstr ""
 
 #: src/settings/preferences.tsx
 msgid "Reset Database"
@@ -5902,6 +5952,10 @@ msgstr "開始しています…"
 msgid "Status"
 msgstr "ステータス"
 
+#: src/content-view/use-sidebar-gecko.ts
+#~ msgid "Stay on Page"
+#~ msgstr ""
+
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Stock chart"
 msgstr "株価チャート"
@@ -5909,6 +5963,10 @@ msgstr "株価チャート"
 #: src/components/ui/prompt-input.tsx
 msgid "Stop generating"
 msgstr "生成を停止"
+
+#: src/content-view/preview-navigation-buttons.tsx
+msgid "Stop loading"
+msgstr ""
 
 #: src/components/ui/prompt-input.tsx
 msgid "Stopping"
@@ -6786,6 +6844,10 @@ msgstr ""
 msgid "To continue, we’ll email you a verification code."
 msgstr "続行するには、確認コードをメールでお送りします。"
 
+#: src/content-view/use-sidebar-gecko.ts
+#~ msgid "To show this page, the information you sent before must be sent again, which repeats any action it took, such as a purchase."
+#~ msgstr ""
+
 #: src/lib/encrypted-sync-support.ts
 msgid "To use encrypted sync, open this app over HTTPS and use an up-to-date browser or operating system."
 msgstr ""
@@ -7199,6 +7261,10 @@ msgstr ""
 msgid "User Experience"
 msgstr "ユーザー体験"
 
+#: src/content-view/use-sidebar-gecko.ts
+#~ msgid "Username"
+#~ msgstr ""
+
 #: src/components/context-usage/context-usage-indicator.tsx
 msgid "Using {usedTokensLabel} of {maxTokensLabel} Context Window"
 msgstr "コンテキストウィンドウ {maxTokensLabel} のうち {usedTokensLabel} を使用中"
@@ -7512,6 +7578,10 @@ msgstr "この 24 語を順番どおりに書き留めて、安全な場所に�
 #: src/components/settings/agents/add-custom-agent-form.tsx
 msgid "wss://example.com/ws or paste an iroh ticket"
 msgstr "wss://example.com/ws または iroh チケットを貼り付け"
+
+#: src/content-view/use-sidebar-gecko.ts
+#~ msgid "Yes"
+#~ msgstr ""
 
 #: src/components/context-usage/retained-context-message.tsx
 msgid "You"

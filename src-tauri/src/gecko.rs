@@ -25,6 +25,10 @@ extern "C" {
     fn gv_set_frame(session: *mut c_void, x: f64, y: f64, width: f64, height: f64);
     fn gv_load(session: *mut c_void, url: *const c_char);
     fn gv_set_hidden(session: *mut c_void, hidden: c_int);
+    fn gv_go_back(session: *mut c_void);
+    fn gv_go_forward(session: *mut c_void);
+    fn gv_reload(session: *mut c_void);
+    fn gv_stop(session: *mut c_void);
     fn gv_close(session: *mut c_void);
     fn gv_set_menu_labels(open_in_new_tab: *const c_char, copy_link: *const c_char);
     fn gv_quit_if_running() -> c_int;
@@ -157,6 +161,28 @@ pub fn gecko_load<R: Runtime>(app: AppHandle<R>, id: u64, url: String) -> Result
         gv_load(session, url.as_ptr())
     });
     Ok(())
+}
+
+/// A browser toolbar's history and loading commands.
+#[derive(serde::Deserialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum Navigation {
+    Back,
+    Forward,
+    Reload,
+    Stop,
+}
+
+#[tauri::command]
+pub fn gecko_navigate<R: Runtime>(app: AppHandle<R>, id: u64, action: Navigation) {
+    with_session(&app, id, move |session| unsafe {
+        match action {
+            Navigation::Back => gv_go_back(session),
+            Navigation::Forward => gv_go_forward(session),
+            Navigation::Reload => gv_reload(session),
+            Navigation::Stop => gv_stop(session),
+        }
+    });
 }
 
 #[tauri::command]

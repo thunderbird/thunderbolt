@@ -6,6 +6,8 @@ import { useLingui } from '@lingui/react/macro'
 import { Input } from '@/components/ui/input'
 import { type KeyboardEvent, useRef, useState } from 'react'
 import { toAddressUrl } from './address-url'
+import { PreviewSecurityIndicator } from './preview-security-indicator'
+import type { PreviewSecurity } from './preview-tabs'
 
 type PreviewAddressBarProps = {
   /** The page shown, which the field displays while the user isn't editing it. */
@@ -13,13 +15,15 @@ type PreviewAddressBarProps = {
   onNavigate: (url: string) => void
   /** Focus the field on mount, as for a new blank tab. */
   autoFocus?: boolean
+  /** The page's connection security, shown at the start of the field while the user isn't editing it. */
+  security?: PreviewSecurity
 }
 
 /**
  * The preview's editable address. Enter loads what was typed (a bare host gets
  * https://); Escape or leaving the field puts the current page's URL back.
  */
-export const PreviewAddressBar = ({ url, onNavigate, autoFocus = false }: PreviewAddressBarProps) => {
+export const PreviewAddressBar = ({ url, onNavigate, autoFocus = false, security }: PreviewAddressBarProps) => {
   const { t } = useLingui()
   const [draft, setDraft] = useState<string | null>(null)
   const [invalid, setInvalid] = useState(false)
@@ -50,35 +54,41 @@ export const PreviewAddressBar = ({ url, onNavigate, autoFocus = false }: Previe
     onNavigate(target)
   }
 
+  const shownSecurity = draft === null ? security : undefined
+
   return (
-    <Input
-      inputSize="sm"
-      variant="filled"
-      state="error"
-      aria-label={t`Address`}
-      placeholder={t`Enter an address`}
-      autoFocus={autoFocus}
-      aria-invalid={invalid}
-      spellCheck={false}
-      autoCapitalize="off"
-      autoCorrect="off"
-      value={draft ?? url}
-      onChange={(event) => {
-        setDraft(event.target.value)
-        setInvalid(false)
-      }}
-      onMouseDown={(event) => {
-        selectOnMouseUpRef.current = document.activeElement !== event.currentTarget
-      }}
-      onMouseUp={(event) => {
-        if (selectOnMouseUpRef.current) {
-          event.preventDefault()
-          selectOnMouseUpRef.current = false
-        }
-      }}
-      onFocus={(event) => event.currentTarget.select()}
-      onBlur={reset}
-      onKeyDown={handleKeyDown}
-    />
+    <div className="relative min-w-0 flex-1">
+      {shownSecurity && <PreviewSecurityIndicator security={shownSecurity} className="absolute inset-y-0 left-2" />}
+      <Input
+        inputSize="sm"
+        variant="filled"
+        state="error"
+        aria-label={t`Address`}
+        placeholder={t`Enter an address`}
+        autoFocus={autoFocus}
+        aria-invalid={invalid}
+        spellCheck={false}
+        autoCapitalize="off"
+        autoCorrect="off"
+        value={draft ?? url}
+        onChange={(event) => {
+          setDraft(event.target.value)
+          setInvalid(false)
+        }}
+        onMouseDown={(event) => {
+          selectOnMouseUpRef.current = document.activeElement !== event.currentTarget
+        }}
+        onMouseUp={(event) => {
+          if (selectOnMouseUpRef.current) {
+            event.preventDefault()
+            selectOnMouseUpRef.current = false
+          }
+        }}
+        onFocus={(event) => event.currentTarget.select()}
+        onBlur={reset}
+        onKeyDown={handleKeyDown}
+        className={shownSecurity && 'pl-7'}
+      />
+    </div>
   )
 }

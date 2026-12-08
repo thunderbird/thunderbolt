@@ -10,9 +10,12 @@
 #define geckoview_glue_h
 
 // Gecko → host events: type is "ready" (session is NULL), "location",
-// "title", "security", "pagestop", "crash" or "newtab"; value is the URL,
-// title, "secure"/"insecure", the link to open in a new tab (Command-click,
-// middle click, or the link menu), or empty.
+// "title", "security", "pagestart", "progress", "pagestop", "cangoback",
+// "cangoforward", "crash" or "newtab"; value is the URL, title,
+// "secure"/"insecure", the load's progress from 0 to 100, "true"/"false" for
+// whether the session's history can go that way (sent with every location
+// change), the link to open in a new tab (Command-click, middle click, or the
+// link menu), or empty.
 typedef void (*gv_event_fn)(void* session, const char* type, const char* value);
 
 // Set the event callback and the profile folder's name (created in the
@@ -34,6 +37,12 @@ void gv_set_frame(void* session, double x, double y, double width,
 
 void gv_load(void* session, const char* url);
 void gv_set_hidden(void* session, int hidden);
+
+// History and loading, as a browser's toolbar buttons do them.
+void gv_go_back(void* session);
+void gv_go_forward(void* session);
+void gv_reload(void* session);
+void gv_stop(void* session);
 
 // Close the session, remove its view and free the handle.
 void gv_close(void* session);

@@ -9,12 +9,26 @@ export type PreviewTab = {
   url: string
   /** The page's title, once the engine reports one. */
   title?: string
+  // What the engine reports about the page for the toolbar. Only Gecko reports these; with a Tauri webview they stay unset.
+  canGoBack?: boolean
+  canGoForward?: boolean
+  /** Between the page's start and its stop. */
+  loading?: boolean
+  /** How far the load has come, from 0 to 100. */
+  progress?: number
+  /** Whether the connection is secure, once the engine has checked it. */
+  security?: PreviewSecurity
 }
+
+export type PreviewSecurity = 'secure' | 'insecure'
+
+/** A browser toolbar's history and loading commands. */
+export type PreviewNavigation = 'back' | 'forward' | 'reload' | 'stop'
 
 export type PreviewTabs = { tabs: PreviewTab[]; activeTabId: string }
 
 /** What a tab's engine reports about its page. */
-export type PreviewPageChange = Partial<Pick<PreviewTab, 'url' | 'title'>>
+export type PreviewPageChange = Partial<Omit<PreviewTab, 'id'>>
 
 /**
  * Opens `url` in a new active tab, or switches to the tab already showing it.

@@ -822,6 +822,7 @@ msgid "Available tools:"
 msgstr "Available tools:"
 
 #: src/components/onboarding/onboarding-action-buttons.tsx
+#: src/content-view/preview-navigation-buttons.tsx
 msgid "Back"
 msgstr "Back"
 
@@ -1638,6 +1639,14 @@ msgstr "Connection error"
 #: src/settings/connections/mcp-server-form.tsx
 msgid "Connection failed"
 msgstr "Connection failed"
+
+#: src/content-view/preview-security-indicator.tsx
+msgid "Connection is not secure"
+msgstr "Connection is not secure"
+
+#: src/content-view/preview-security-indicator.tsx
+msgid "Connection is secure"
+msgstr "Connection is secure"
 
 #: src/components/provider-authorization-result.tsx
 msgid "Connection not completed"
@@ -3164,6 +3173,10 @@ msgstr "Foggy"
 msgid "Food & drink"
 msgstr "Food & drink"
 
+#: src/content-view/preview-navigation-buttons.tsx
+msgid "Forward"
+msgstr "Forward"
+
 #. placeholder {0}: app.name
 #: src/mini-apps/mini-app-chat-badge.tsx
 msgid "From {0}"
@@ -3452,6 +3465,10 @@ msgstr "In your own words: what were you trying to do, and what did the agent do
 msgid "Include the version prefix (e.g. /v1). Then hit “Load models” to populate the pickers below."
 msgstr "Include the version prefix (e.g. /v1). Then hit “Load models” to populate the pickers below."
 
+#: src/content-view/use-sidebar-gecko.ts
+#~ msgid "Information you’ve entered may not be saved."
+#~ msgstr "Information you’ve entered may not be saved."
+
 #: src/content-view/object-sidebar-content.tsx
 msgid "Input"
 msgstr "Input"
@@ -3597,6 +3614,14 @@ msgstr "Later calls run without asking, with whatever details the model sends, u
 #: src/components/logout-modal.tsx
 msgid "Leave data on device"
 msgstr "Leave data on device"
+
+#: src/content-view/use-sidebar-gecko.ts
+#~ msgid "Leave Page"
+#~ msgstr "Leave Page"
+
+#: src/content-view/use-sidebar-gecko.ts
+#~ msgid "Leave this page?"
+#~ msgstr "Leave this page?"
 
 #: src/skills/discard-create-dialog.tsx
 #: src/skills/skills-view.tsx
@@ -4054,6 +4079,10 @@ msgstr "Next"
 msgid "Next question"
 msgstr "Next question"
 
+#: src/content-view/use-sidebar-gecko.ts
+#~ msgid "No"
+#~ msgstr "No"
+
 #: src/components/ui/agent-selector/agent-selector.tsx
 msgid "No agents found"
 msgstr "No agents found"
@@ -4321,6 +4350,10 @@ msgstr "Off sends own-key model and MCP requests directly from this device. On r
 msgid "Offline. Changes will sync when back online."
 msgstr "Offline. Changes will sync when back online."
 
+#: src/content-view/use-sidebar-gecko.ts
+#~ msgid "OK"
+#~ msgstr "OK"
+
 #: src/components/chat/effort-selector/use-effort-selector-state.ts
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "On"
@@ -4571,6 +4604,10 @@ msgstr "Outlook & Calendar"
 msgid "Overcast"
 msgstr "Overcast"
 
+#: src/content-view/preview-load-progress.tsx
+msgid "Page loading"
+msgstr "Page loading"
+
 #: src/components/set-node-id-dialog.tsx
 msgid "Pair {deviceName}"
 msgstr "Pair {deviceName}"
@@ -4622,6 +4659,10 @@ msgstr "Passkey updates aren't available yet. Try again later."
 #: src/settings/passkeys.tsx
 #~ msgid "Passkeys aren't available on this device."
 #~ msgstr "Passkeys aren't available on this device."
+
+#: src/content-view/use-sidebar-gecko.ts
+#~ msgid "Password"
+#~ msgstr "Password"
 
 #: src/components/set-node-id-dialog.tsx
 msgid "Paste a pairing code or upload its QR image to bind this device to its peer-to-peer identity."
@@ -4934,6 +4975,7 @@ msgstr "Release digest"
 #: src/components/local-data-switch-screen.tsx
 #: src/components/storage-unavailable-screen.tsx
 #: src/components/upgrade-required.tsx
+#: src/content-view/preview-navigation-buttons.tsx
 msgid "Reload"
 msgstr "Reload"
 
@@ -5035,6 +5077,10 @@ msgstr "Request expired"
 msgid "Requested by {appName}"
 msgstr "Requested by {appName}"
 
+#: src/content-view/use-sidebar-gecko.ts
+#~ msgid "Resend"
+#~ msgstr "Resend"
+
 #: src/components/chat/file-card.tsx
 msgid "Resend as images"
 msgstr "Resend as images"
@@ -5050,6 +5096,10 @@ msgstr "Resend code"
 #: src/components/sign-in/sign-in-otp-step.tsx
 msgid "Resend Email"
 msgstr "Resend Email"
+
+#: src/content-view/use-sidebar-gecko.ts
+#~ msgid "Resend information?"
+#~ msgstr "Resend information?"
 
 #: src/settings/preferences.tsx
 msgid "Reset Database"
@@ -5921,6 +5971,10 @@ msgstr "Starting…"
 msgid "Status"
 msgstr "Status"
 
+#: src/content-view/use-sidebar-gecko.ts
+#~ msgid "Stay on Page"
+#~ msgstr "Stay on Page"
+
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Stock chart"
 msgstr "Stock chart"
@@ -5928,6 +5982,10 @@ msgstr "Stock chart"
 #: src/components/ui/prompt-input.tsx
 msgid "Stop generating"
 msgstr "Stop generating"
+
+#: src/content-view/preview-navigation-buttons.tsx
+msgid "Stop loading"
+msgstr "Stop loading"
 
 #: src/components/ui/prompt-input.tsx
 msgid "Stopping"
@@ -6805,6 +6863,10 @@ msgstr "Tinfoil web search failed. Check your connection and subscription, then 
 msgid "To continue, we’ll email you a verification code."
 msgstr "To continue, we’ll email you a verification code."
 
+#: src/content-view/use-sidebar-gecko.ts
+#~ msgid "To show this page, the information you sent before must be sent again, which repeats any action it took, such as a purchase."
+#~ msgstr "To show this page, the information you sent before must be sent again, which repeats any action it took, such as a purchase."
+
 #: src/lib/encrypted-sync-support.ts
 msgid "To use encrypted sync, open this app over HTTPS and use an up-to-date browser or operating system."
 msgstr "To use encrypted sync, open this app over HTTPS and use an up-to-date browser or operating system."
@@ -7218,6 +7280,10 @@ msgstr "Use your own API keys without a server."
 msgid "User Experience"
 msgstr "User Experience"
 
+#: src/content-view/use-sidebar-gecko.ts
+#~ msgid "Username"
+#~ msgstr "Username"
+
 #: src/components/context-usage/context-usage-indicator.tsx
 msgid "Using {usedTokensLabel} of {maxTokensLabel} Context Window"
 msgstr "Using {usedTokensLabel} of {maxTokensLabel} Context Window"
@@ -7531,6 +7597,10 @@ msgstr "Write down these 24 words in order and store them somewhere safe. You'll
 #: src/components/settings/agents/add-custom-agent-form.tsx
 msgid "wss://example.com/ws or paste an iroh ticket"
 msgstr "wss://example.com/ws or paste an iroh ticket"
+
+#: src/content-view/use-sidebar-gecko.ts
+#~ msgid "Yes"
+#~ msgstr "Yes"
 
 #: src/components/context-usage/retained-context-message.tsx
 msgid "You"

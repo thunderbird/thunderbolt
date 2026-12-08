@@ -9,7 +9,7 @@ import { type RefObject, useEffect, useRef, useState } from 'react'
 import { getPlatform } from '@/lib/platform'
 import { isSafeUrl } from '@/lib/url-utils'
 import { borderOffset, coordinateOffset } from './constants'
-import type { PreviewPageChange } from './preview-tabs'
+import type { PreviewNavigation, PreviewPageChange } from './preview-tabs'
 import { useSidebarGecko } from './use-sidebar-gecko'
 
 export type SidebarWebviewConfig = {
@@ -21,12 +21,27 @@ export type SidebarWebviewConfig = {
   onOpenInNewTab?: (url: string) => void
 }
 
+export type SidebarWebviewHandle = {
+  webview: Webview | null
+  isInitialized: boolean
+  closeWebview: () => Promise<void>
+  /** Goes back, forward, reloads or stops the page. Gecko only; see {@link previewReportsNavigation}. */
+  navigate?: (action: PreviewNavigation) => Promise<void>
+}
+
+/**
+ * Whether the engine reports the page's history, loading and security and
+ * takes {@link SidebarWebviewHandle.navigate}. Gecko does. A Tauri child webview
+ * reports none of it, so the preview shows no toolbar for it.
+ */
+export const previewReportsNavigation = import.meta.env.VITE_BROWSER_ENGINE === 'gecko'
+
 /** The preview as a Tauri child webview filling `containerRef`, the shipping implementation. */
 const useTauriSidebarWebview = (
   config: SidebarWebviewConfig | null,
   containerRef: RefObject<HTMLElement | null>,
   hidden = false,
-) => {
+): SidebarWebviewHandle => {
   const [isInitialized, setIsInitialized] = useState(false)
   const webviewRef = useRef<Webview | null>(null)
   const closingWebviewRef = useRef<Webview | null>(null)
@@ -275,5 +290,4 @@ const useTauriSidebarWebview = (
  * repositions when the window moves. With `VITE_BROWSER_ENGINE=gecko` (the
  * spikes/gecko-embed-macos build) it is a Gecko session instead.
  */
-export const useSidebarWebview =
-  import.meta.env.VITE_BROWSER_ENGINE === 'gecko' ? useSidebarGecko : useTauriSidebarWebview
+export const useSidebarWebview = previewReportsNavigation ? useSidebarGecko : useTauriSidebarWebview

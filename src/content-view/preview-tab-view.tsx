@@ -3,9 +3,12 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { Trans } from '@lingui/react/macro'
-import { type RefObject } from 'react'
-import type { PreviewPageChange, PreviewTab } from './preview-tabs'
+import { type Ref, type RefObject, useImperativeHandle } from 'react'
+import type { PreviewNavigation, PreviewPageChange, PreviewTab } from './preview-tabs'
 import { useSidebarWebview } from './use-sidebar-webview'
+
+/** What the toolbar can do to a tab's page. `navigate` is missing where the engine can't (a Tauri webview). */
+export type PreviewTabHandle = { navigate?: (action: PreviewNavigation) => Promise<void> }
 
 type PreviewTabViewProps = {
   tab: PreviewTab
@@ -15,6 +18,7 @@ type PreviewTabViewProps = {
   containerRef: RefObject<HTMLElement | null>
   onPageChange: (id: string, change: PreviewPageChange) => void
   onOpenInNewTab: (url: string, openerId: string) => void
+  ref?: Ref<PreviewTabHandle>
 }
 
 /**
@@ -28,8 +32,9 @@ export const PreviewTabView = ({
   containerRef,
   onPageChange,
   onOpenInNewTab,
+  ref,
 }: PreviewTabViewProps) => {
-  const { isInitialized } = useSidebarWebview(
+  const { isInitialized, navigate } = useSidebarWebview(
     {
       url: tab.url,
       onPageChange: (change) => onPageChange(tab.id, change),
@@ -38,6 +43,7 @@ export const PreviewTabView = ({
     containerRef,
     hidden || !active,
   )
+  useImperativeHandle(ref, () => ({ navigate }), [navigate])
 
   if (!active || isInitialized) {
     return null

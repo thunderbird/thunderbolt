@@ -77,6 +77,8 @@ pub fn create_app() -> tauri::Builder<tauri::Wry> {
             #[cfg(all(target_os = "macos", feature = "gecko"))]
             gecko::gecko_load,
             #[cfg(all(target_os = "macos", feature = "gecko"))]
+            gecko::gecko_navigate,
+            #[cfg(all(target_os = "macos", feature = "gecko"))]
             gecko::gecko_set_hidden,
             #[cfg(all(target_os = "macos", feature = "gecko"))]
             gecko::gecko_close,

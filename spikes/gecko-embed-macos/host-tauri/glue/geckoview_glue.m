@@ -227,6 +227,12 @@ static NSDictionary* SessionInitData(void) {
     if ([message[@"isTopLevel"] boolValue]) {
       [self emit:"location" value:message[@"uri"]];
     }
+    [self emit:"cangoback" value:[message[@"canGoBack"] boolValue] ? @"true" : @"false"];
+    [self emit:"cangoforward" value:[message[@"canGoForward"] boolValue] ? @"true" : @"false"];
+  } else if ([type isEqualToString:@"GeckoView:PageStart"]) {
+    [self emit:"pagestart" value:nil];
+  } else if ([type isEqualToString:@"GeckoView:ProgressChanged"]) {
+    [self emit:"progress" value:[message[@"progress"] stringValue]];
   } else if ([type isEqualToString:@"GeckoView:PageStop"]) {
     [self emit:"pagestop" value:nil];
   } else if ([type isEqualToString:@"GeckoView:PageTitleChanged"]) {
@@ -476,4 +482,24 @@ void gv_close(void* handle) {
 void gv_set_menu_labels(const char* open_in_new_tab, const char* copy_link) {
   gOpenInNewTabLabel = @(open_in_new_tab);
   gCopyLinkLabel = @(copy_link);
+}
+
+void gv_go_back(void* handle) {
+  GVSession* session = (__bridge GVSession*)handle;
+  [session.dispatcher dispatch:@"GeckoView:GoBack" message:@{@"userInteraction" : @YES}];
+}
+
+void gv_go_forward(void* handle) {
+  GVSession* session = (__bridge GVSession*)handle;
+  [session.dispatcher dispatch:@"GeckoView:GoForward" message:@{@"userInteraction" : @YES}];
+}
+
+void gv_reload(void* handle) {
+  GVSession* session = (__bridge GVSession*)handle;
+  [session.dispatcher dispatch:@"GeckoView:Reload" message:@{@"flags" : @0}];
+}
+
+void gv_stop(void* handle) {
+  GVSession* session = (__bridge GVSession*)handle;
+  [session.dispatcher dispatch:@"GeckoView:Stop" message:@{}];
 }

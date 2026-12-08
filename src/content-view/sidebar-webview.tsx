@@ -14,10 +14,13 @@ import { useRef } from 'react'
 import { useContentView } from './context'
 import { ContentViewHeader } from './header'
 import { PreviewAddressBar } from './preview-address-bar'
+import { PreviewLoadProgress } from './preview-load-progress'
+import { PreviewNavigationButtons } from './preview-navigation-buttons'
 import { PreviewTabStrip } from './preview-tab-strip'
-import { PreviewTabView } from './preview-tab-view'
-import type { PreviewTabs } from './preview-tabs'
+import { type PreviewTabHandle, PreviewTabView } from './preview-tab-view'
+import type { PreviewNavigation, PreviewTabs } from './preview-tabs'
 import { useCoveredByModal } from './use-covered-by-modal'
+import { previewReportsNavigation } from './use-sidebar-webview'
 
 type SidebarWebviewProps = {
   tabs: PreviewTabs
@@ -36,6 +39,7 @@ export const SidebarWebview = ({ tabs, onClose, hidden = false }: SidebarWebview
     useContentView()
   const panelRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
+  const activeTabViewRef = useRef<PreviewTabHandle>(null)
   const coveredByModal = useCoveredByModal(panelRef)
   const { copy, isCopied } = useCopyToClipboard()
   const activeTab = tabs.tabs.find((tab) => tab.id === tabs.activeTabId)
@@ -53,6 +57,8 @@ export const SidebarWebview = ({ tabs, onClose, hidden = false }: SidebarWebview
     await copy(activeUrl)
     trackEvent('preview_copy_url')
   }
+
+  const handleNavigate = (action: PreviewNavigation) => activeTabViewRef.current?.navigate?.(action)
 
   const handleOpenExternal = async () => {
     if (!isSafeUrl(activeUrl)) {
@@ -113,13 +119,16 @@ export const SidebarWebview = ({ tabs, onClose, hidden = false }: SidebarWebview
         }
       />
       {activeTab && (
-        <div className="border-b border-border px-2 py-1.5 md:bg-background">
+        <div className="relative flex items-center gap-1 border-b border-border px-2 py-1.5 md:bg-background">
+          {previewReportsNavigation && <PreviewNavigationButtons tab={activeTab} onNavigate={handleNavigate} />}
           <PreviewAddressBar
             key={activeTab.id}
             url={activeUrl}
             autoFocus={!activeUrl}
+            security={activeTab.security}
             onNavigate={(url) => updatePreviewTab(activeTab.id, { url, title: undefined })}
           />
+          {activeTab.loading && <PreviewLoadProgress progress={activeTab.progress} />}
         </div>
       )}
 
@@ -129,6 +138,7 @@ export const SidebarWebview = ({ tabs, onClose, hidden = false }: SidebarWebview
           <PreviewTabView
             key={tab.id}
             tab={tab}
+            ref={tab.id === tabs.activeTabId ? activeTabViewRef : undefined}
             active={tab.id === tabs.activeTabId}
             hidden={hidden || coveredByModal}
             containerRef={contentRef}

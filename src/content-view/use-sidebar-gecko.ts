@@ -8,13 +8,12 @@ import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { type RefObject, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { borderOffset } from './constants'
-import type { SidebarWebviewConfig } from './use-sidebar-webview'
+import { type GeckoEvent, toPageChange } from './gecko-events'
+import type { PreviewNavigation } from './preview-tabs'
+import type { SidebarWebviewConfig, SidebarWebviewHandle } from './use-sidebar-webview'
 
 /** A DOM rect in the main webview's page; the native side maps it to the window. */
 type GeckoFrame = { x: number; y: number; width: number; height: number }
-
-/** What `src-tauri/src/gecko.rs` emits; `id` is null for runtime-wide events such as `ready`. */
-type GeckoEvent = { id: number | null; type: string; value: string }
 
 const frameOf = (container: HTMLElement): GeckoFrame => {
   const rect = container.getBoundingClientRect()
@@ -41,7 +40,7 @@ export const useSidebarGecko = (
   config: SidebarWebviewConfig | null,
   containerRef: RefObject<HTMLElement | null>,
   hidden = false,
-) => {
+): SidebarWebviewHandle => {
   const { t } = useLingui()
   const [sessionId, setSessionId] = useState<number | null>(null)
   const sessionRef = useRef<Promise<number> | null>(null)
@@ -123,14 +122,18 @@ export const useSidebarGecko = (
   }, [sessionId, hidden])
 
   const reportPageChange = useEffectEvent((event: GeckoEvent) => {
-    if (event.type === 'location') {
-      locationRef.current = event.value
-      config?.onPageChange?.({ url: event.value })
-    } else if (event.type === 'title') {
-      config?.onPageChange?.({ title: event.value })
-    } else if (event.type === 'newtab') {
+    if (event.type === 'newtab') {
       config?.onOpenInNewTab?.(event.value)
+      return
     }
+    const change = toPageChange(event)
+    if (!change) {
+      return
+    }
+    if (change.url !== undefined) {
+      locationRef.current = change.url
+    }
+    config?.onPageChange?.(change)
   })
   useEffect(() => {
     if (sessionId === null) {
@@ -158,9 +161,16 @@ export const useSidebarGecko = (
     config?.onClose?.()
   }
 
+  const navigate = async (action: PreviewNavigation) => {
+    if (sessionId !== null) {
+      await invoke('gecko_navigate', { id: sessionId, action })
+    }
+  }
+
   return {
     webview: null,
     isInitialized: sessionId !== null,
     closeWebview,
+    navigate,
   }
 }

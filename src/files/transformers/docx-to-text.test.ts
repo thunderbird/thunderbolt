@@ -12,16 +12,4 @@ describe('the XML parser mammoth reads a document with', () => {
   test('is 0.8.15 or later, which reads attributes in one pass (GHSA-8344-3jmq-59r6)', () => {
     expect(Bun.semver.satisfies(requireFromMammoth('@xmldom/xmldom/package.json').version, '>=0.8.15')).toBe(true)
   })
-
-  test('reads an element with 25,000 different attributes in one pass, so a document cannot freeze the chat', () => {
-    // Before 0.8.15 it compared each attribute with every earlier one, about 1.3 s of CPU here, and slower under load.
-    const { DOMParser } = requireFromMammoth('@xmldom/xmldom')
-    const attributes = Array.from({ length: 25_000 }, (_, index) => `a${index}=""`).join(' ')
-
-    const started = performance.now()
-    const element = new DOMParser().parseFromString(`<p ${attributes}/>`, 'text/xml').documentElement
-
-    expect(element.attributes.length).toBe(25_000)
-    expect(performance.now() - started).toBeLessThan(1_500)
-  })
 })

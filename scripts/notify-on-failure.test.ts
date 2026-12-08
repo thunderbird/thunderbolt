@@ -263,9 +263,11 @@ describe('notify-on-failure', () => {
     const calls: Call[] = []
     const state: FakeState = { created: false, description: '', failEmailCount: 0, failMarkCount: 0 }
     const fetchFn = await seededIssue(state, calls)
-    const escaped = state.description?.replace(/[_-]/g, '\\$&') ?? ''
-    expect(escaped).not.toBe(state.description)
-    state.description = escaped
+    const [message, stored] = (state.description ?? '').split('CI notifier state: ')
+    // Escape the way Linear stored THU-1452's state, in the part readState reads.
+    const escaped = stored.split('_').join('\\_').split('-').join('\\-')
+    expect(escaped).not.toBe(stored)
+    state.description = `${message}CI notifier state: ${escaped}`
     await notify({ ...input, conclusion: 'success', runId: 43 }, fetchFn)
     expect(calls.find((call) => call.body.includes('mutation CloseIssue'))?.body).toContain('"stateId":"done-id"')
   })

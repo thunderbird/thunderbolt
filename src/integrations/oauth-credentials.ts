@@ -4,7 +4,7 @@
 
 import { getIntegrationCredentials, updateIntegrationCredentials } from '@/dal'
 import { getDb } from '@/db/database'
-import { refreshAccessToken, type OAuthProvider } from '@/lib/auth'
+import { refreshAccessToken, type ApiOAuthProvider } from '@/lib/auth'
 import { createIntegrationOAuthClient } from '@/lib/integration-oauth-client'
 import type { HttpClient } from '@/lib/http'
 import { getIdentitySignal } from '@/lib/identity-lifetime'
@@ -21,7 +21,7 @@ export type OAuthCredentials = {
  * Retrieve stored OAuth credentials for the given provider.
  * Throws if the integration has not been connected yet.
  */
-export const getOAuthCredentials = async (provider: OAuthProvider): Promise<OAuthCredentials> => {
+export const getOAuthCredentials = async (provider: ApiOAuthProvider): Promise<OAuthCredentials> => {
   const signal = getIdentitySignal()
   const db = getDb()
   const row = await getIntegrationCredentials(db, provider)
@@ -45,7 +45,7 @@ export const isTokenFresh = (expiresAt: number | undefined, now: number = Date.n
  */
 export const ensureValidOAuthToken = async (
   httpClient: HttpClient,
-  provider: OAuthProvider,
+  provider: ApiOAuthProvider,
   credentials: OAuthCredentials,
 ): Promise<string> => {
   const signal = getIdentitySignal()

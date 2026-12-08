@@ -8,7 +8,7 @@ import { msg } from '@lingui/core/macro'
 import type { ToolConfig } from '@/types'
 import { http } from './http'
 import { memoize } from './memoize'
-import { Calendar, CloudSun, Globe, Inbox, Mail, MailSearch, Search } from 'lucide-react'
+import { CloudSun, Globe, Search } from 'lucide-react'
 
 export type ToolCategory = 'search' | 'data' | 'action' | 'analysis' | 'communication' | 'weather' | 'unknown'
 
@@ -205,18 +205,6 @@ const getToolIcon = (toolName: string) => {
 
     case 'search':
       return Search
-
-    case 'google_check_inbox':
-      return Inbox
-
-    case 'google_search_emails':
-      return MailSearch
-
-    case 'google_get_email':
-      return Mail
-
-    case 'google_check_calendar':
-      return Calendar
 
     case 'fetch_content':
       return Globe

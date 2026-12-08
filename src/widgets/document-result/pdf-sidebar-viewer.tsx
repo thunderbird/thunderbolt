@@ -7,20 +7,32 @@ import { msg } from '@lingui/core/macro'
 import { Trans, useLingui } from '@lingui/react/macro'
 import { PreviewNotice } from '@/components/preview-notice'
 import { useHttpClient } from '@/contexts'
+import { maxPreviewCanvasPixels } from '@/files/pdf-limits'
+import { useFormatters } from '@/i18n/use-formatters'
 import { FileText, type LucideIcon, Presentation } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { Document, Page, pdfjs } from 'react-pdf'
 import 'react-pdf/dist/Page/AnnotationLayer.css'
 import 'react-pdf/dist/Page/TextLayer.css'
+import { BoundedPdfPage } from './bounded-pdf-page'
 import { DocumentPreviewFrame } from './document-preview-frame'
+import { PdfDocument } from './pdf-document'
 import { type FileType, getFileType } from './file-type'
 import type { DocumentSnapshot } from './snapshot'
 import { SnapshotPages } from './snapshot-pages'
 import { useDocumentBlob, useLocalDocumentBlob, type DocumentBlobState } from './use-document-blob'
 
-// Configure the pdfjs worker via Vite's `new URL(..., import.meta.url)` pattern
-// so the worker ships as its own bundle and is resolved relative to the build.
-pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString()
+/** Pages the panel draws at once. Each holds a canvas and a text layer, and a small PDF can claim any number of pages. */
+export const maxPreviewPages = 50
+
+/**
+ * The pages the panel draws: the first ones or, for a later page it opens at, that page and the ones after it. A page
+ * the PDF does not have opens at the start.
+ */
+export const previewPageNumbers = (numPages: number, initialPage = 1): number[] => {
+  const first =
+    initialPage > maxPreviewPages && initialPage <= numPages ? Math.min(initialPage, numPages - maxPreviewPages + 1) : 1
+  return Array.from({ length: Math.min(numPages, maxPreviewPages) }, (_, index) => first + index)
+}
 
 type Refusal = Exclude<DocumentSnapshot['kind'], 'pages'>
 
@@ -121,19 +133,14 @@ const DocumentPreview = ({ fileName, fileType, state, initialPage }: DocumentPre
           <div className="flex-1 overflow-auto p-4">
             {fileType === 'pdf' ? (
               // The file's links land in the app document. Like every other external link, they must not open in it.
-              <Document
+              <PdfDocument
                 file={ready.blobUrl}
                 onLoadSuccess={onDocumentLoadSuccess}
                 loading={null}
                 externalLinkTarget="_blank"
               >
-                {numPages &&
-                  Array.from({ length: numPages }, (_, i) => (
-                    <div key={i + 1} data-page-number={i + 1}>
-                      <Page pageNumber={i + 1} width={500} className="mb-4" />
-                    </div>
-                  ))}
-              </Document>
+                {numPages && <PreviewPages numPages={numPages} initialPage={initialPage} />}
+              </PdfDocument>
             ) : (
               // A workbook from Haystack has no grid here: only a local one opens in the spreadsheet preview.
               <div className="flex h-full items-center justify-center">
@@ -146,6 +153,42 @@ const DocumentPreview = ({ fileName, fileType, state, initialPage }: DocumentPre
         )
       }}
     </DocumentPreviewFrame>
+  )
+}
+
+type PreviewPagesProps = {
+  numPages: number
+  initialPage?: number
+}
+
+/** The PDF's pages within {@link maxPreviewPages}, saying which ones when that is not all of them. */
+const PreviewPages = ({ numPages: pageCount, initialPage }: PreviewPagesProps) => {
+  const formatters = useFormatters()
+  const pageNumbers = previewPageNumbers(pageCount, initialPage)
+  // The notice's placeholders keep their names so its catalog entry and translations stay the same.
+  const first = formatters.number(pageNumbers[0])
+  const last = formatters.number(pageNumbers[pageNumbers.length - 1])
+  const numPages = formatters.number(pageCount)
+  return (
+    <>
+      {pageNumbers.length < pageCount && (
+        <p className="mb-4 text-center text-sm text-muted-foreground">
+          <Trans>
+            Showing pages {first}–{last} of {numPages}. Download the file to see them all.
+          </Trans>
+        </p>
+      )}
+      {pageNumbers.map((pageNumber) => (
+        <div key={pageNumber} data-page-number={pageNumber}>
+          <BoundedPdfPage
+            pageNumber={pageNumber}
+            width={500}
+            maxPixels={maxPreviewCanvasPixels / pageNumbers.length}
+            className="mb-4"
+          />
+        </div>
+      ))}
+    </>
   )
 }
 

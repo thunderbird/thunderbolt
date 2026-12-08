@@ -8545,6 +8545,10 @@ msgstr "QR-Code für {deviceName} anzeigen"
 msgid "Showing 50 of {totalCount} tasks"
 msgstr "50 von {totalCount} Aufgaben werden angezeigt"
 
+#: src/widgets/document-result/pdf-sidebar-viewer.tsx
+msgid "Showing pages {first}–{last} of {numPages}. Download the file to see them all."
+msgstr "Seiten {first}–{last} von {numPages} werden angezeigt. Laden Sie die Datei herunter, um alle zu sehen."
+
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
 #~ msgid "Shown on the sign-in screen."

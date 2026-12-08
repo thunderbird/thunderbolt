@@ -8545,6 +8545,10 @@ msgstr ""
 msgid "Showing 50 of {totalCount} tasks"
 msgstr ""
 
+#: src/widgets/document-result/pdf-sidebar-viewer.tsx
+msgid "Showing pages {first}–{last} of {numPages}. Download the file to see them all."
+msgstr ""
+
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
 #~ msgid "Shown on the sign-in screen."

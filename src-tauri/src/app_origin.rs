@@ -14,6 +14,20 @@ pub const BUNDLED_APP_ORIGINS: [&str; 3] = [
     "https://tauri.localhost",
 ];
 
+/// The bundled frontend's entry page on this platform (Tauri's default, non-https scheme).
+const BUNDLED_ENTRY_URL: &str = if cfg!(any(windows, target_os = "android")) {
+    "http://tauri.localhost/"
+} else {
+    "tauri://localhost/"
+};
+
+/// Where the app starts: the dev server under `tauri dev`, the bundled frontend otherwise.
+pub fn app_entry_url<R: Runtime>(webview: &Webview<R>) -> Url {
+    dev_server_url(webview)
+        .cloned()
+        .unwrap_or_else(|| Url::parse(BUNDLED_ENTRY_URL).expect("valid entry URL"))
+}
+
 /// The configured dev server URL, only while running under `tauri dev`. Any other build,
 /// including `tauri build --debug`, must not trust a separate service on the dev port.
 pub fn dev_server_url<R: Runtime>(webview: &Webview<R>) -> Option<&Url> {

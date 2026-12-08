@@ -120,7 +120,13 @@ const DocumentPreview = ({ fileName, fileType, state, initialPage }: DocumentPre
         return (
           <div className="flex-1 overflow-auto p-4">
             {fileType === 'pdf' ? (
-              <Document file={ready.blobUrl} onLoadSuccess={onDocumentLoadSuccess} loading={null}>
+              // The file's links land in the app document. Like every other external link, they must not open in it.
+              <Document
+                file={ready.blobUrl}
+                onLoadSuccess={onDocumentLoadSuccess}
+                loading={null}
+                externalLinkTarget="_blank"
+              >
                 {numPages &&
                   Array.from({ length: numPages }, (_, i) => (
                     <div key={i + 1} data-page-number={i + 1}>

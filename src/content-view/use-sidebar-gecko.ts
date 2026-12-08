@@ -31,6 +31,12 @@ type GeckoDialogLabel =
   | 'resend'
   | 'repostTitle'
   | 'repostMessage'
+  | 'allow'
+  | 'dontAllow'
+  | 'cameraAndMicrophoneTitle'
+  | 'cameraTitle'
+  | 'microphoneTitle'
+  | 'locationTitle'
 
 const frameOf = (container: HTMLElement): GeckoFrame => {
   const rect = container.getBoundingClientRect()
@@ -68,8 +74,8 @@ export const useSidebarGecko = (
   const hasUrl = Boolean(url)
   const readUrl = useEffectEvent(() => url)
   const readOpener = useEffectEvent(() => config?.openerSession ?? null)
-  // Gecko leaves the link menu and page dialogs to the embedder, which draws
-  // them natively; AppKit doesn't translate custom button titles.
+  // Gecko leaves the link menu, page dialogs and permission requests to the
+  // embedder, which draws them natively; AppKit doesn't translate custom button titles.
   const readLabels = useEffectEvent(() => ({
     openInNewTab: t`Open Link in New Tab`,
     copyLink: t`Copy Link`,
@@ -88,6 +94,12 @@ export const useSidebarGecko = (
       resend: t`Resend`,
       repostTitle: t`Resend information?`,
       repostMessage: t`To show this page, the information you sent before must be sent again, which repeats any action it took, such as a purchase.`,
+      allow: t`Allow`,
+      dontAllow: t`Don’t Allow`,
+      cameraAndMicrophoneTitle: t`Allow this site to use your camera and microphone?`,
+      cameraTitle: t`Allow this site to use your camera?`,
+      microphoneTitle: t`Allow this site to use your microphone?`,
+      locationTitle: t`Allow this site to see your location?`,
     } satisfies Record<GeckoDialogLabel, string>,
   }))
   useEffect(() => {

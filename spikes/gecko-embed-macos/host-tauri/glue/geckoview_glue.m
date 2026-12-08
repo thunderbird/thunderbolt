@@ -6,6 +6,7 @@
 // same Objective-C port of the iOS Swift EventDispatcher as host-appkit.
 
 #import <AppKit/AppKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <dlfcn.h>
 #import <objc/runtime.h>
 
@@ -188,7 +189,8 @@ static NSDictionary* SessionInitData(void) {
   return @{@"settings" : settings, @"modules" : modules};
 }
 
-// Prompts, <select> and new windows; see "Prompts" at the end of the file.
+// Prompts, <select>, file pickers, permissions and new windows; see "Prompts"
+// at the end of the file.
 @interface GVSession (Prompts)
 - (BOOL)handlePrompt:(NSString*)type
              message:(NSDictionary*)message
@@ -439,7 +441,9 @@ void* gv_open(void* ns_window, const char* url, void* opener, int from_page) {
     @"GeckoView:PageTitleChanged", @"GeckoView:ContentCrash",
     @"GeckoView:ContentKill", @"GeckoView:ContextMenu",
     @"GeckoView:OpenInNewTab", @"GeckoView:Prompt",
-    @"GeckoView:Prompt:Dismiss"
+    @"GeckoView:Prompt:Dismiss", @"GeckoView:ContentPermission",
+    @"GeckoView:MediaPermission", @"GeckoView:AndroidPermission",
+    @"GeckoView:MediaRecordingStatusChanged"
   ]];
   __weak GVSession* weakSession = session;
   session.dispatcher.handler =
@@ -560,6 +564,9 @@ void gv_set_label(const char* key, const char* value) {
   gLabels[@(key)] = @(value);
 }
 
+static NSArray<UTType*>* ContentTypes(NSArray* accept);
+static NSString* OriginOf(id uri);
+
 static NSString* NonEmptyString(id value) {
   return [value isKindOfClass:NSString.class] && [value length] ? value : nil;
 }
@@ -634,8 +641,8 @@ static NSMenuItem* AddChoices(NSMenu* menu, NSArray* items, NSInteger indent,
     // The page navigated, or the <select> lost focus.
     NSArray* open = gOpenPrompts[message[@"id"]];
     id ui = open.firstObject;
-    if ([ui isKindOfClass:NSAlert.class]) {
-      NSWindow* sheet = [ui window];
+    if ([ui isKindOfClass:NSAlert.class] || [ui isKindOfClass:NSWindow.class]) {
+      NSWindow* sheet = [ui isKindOfClass:NSAlert.class] ? [ui window] : ui;
       [sheet.sheetParent endSheet:sheet returnCode:NSModalResponseAbort];
     } else if ([ui isKindOfClass:NSMenu.class]) {
       [ui cancelTracking];
@@ -649,7 +656,7 @@ static NSMenuItem* AddChoices(NSMenu* menu, NSArray* items, NSInteger indent,
   if ([type isEqualToString:@"GeckoView:OnLoadRequest"]) {
     return [self handleNewWindowRequest:message callback:callback];
   }
-  return NO;
+  return [self handlePermission:type message:message callback:callback];
 }
 
 // window.open, target=_blank and other loads into a new window ask here first
@@ -696,10 +703,191 @@ static NSMenuItem* AddChoices(NSMenu* menu, NSArray* items, NSInteger indent,
   } else if ([@[ @"alert", @"button", @"text", @"auth", @"beforeUnload", @"repost" ]
                  containsObject:kind]) {
     [self showAlert:prompt promptId:promptId reply:reply];
+  } else if ([kind isEqualToString:@"file"]) {
+    [self showFilePanel:prompt promptId:promptId reply:reply];
   } else {
-    // datetime, color, file, share, ...: not implemented, so dismissed.
+    // datetime, color, share, ...: not implemented, so dismissed.
     reply(nil);
   }
+}
+
+// <input type=file>, as an open panel on the host window. Gecko only asks
+// after a user click (FilePickerDelegate checks canOpenModalPicker) and reads
+// the chosen paths itself, in this process; the page gets File objects for
+// exactly what the user picked, never a path it chose.
+- (void)showFilePanel:(NSDictionary*)prompt promptId:(NSString*)promptId reply:(GVReply)reply {
+  NSString* mode = prompt[@"mode"];
+  NSOpenPanel* panel = [NSOpenPanel openPanel];
+  panel.canChooseFiles = ![mode isEqualToString:@"folder"];
+  panel.canChooseDirectories = [mode isEqualToString:@"folder"];
+  panel.allowsMultipleSelection = [mode isEqualToString:@"multiple"];
+  panel.message = NonEmptyString(prompt[@"title"]) ?: @"";
+  NSArray<UTType*>* types = ContentTypes(prompt[@"mimeTypes"]);
+  if (types.count && panel.canChooseFiles) {
+    panel.allowedContentTypes = types;
+  }
+
+  TrackPrompt(promptId, panel, reply);
+  NSWindow* window = self.hostWindow;
+  PerformOnRunLoop(^{
+    if (!gOpenPrompts[promptId]) {
+      return;
+    }
+    [panel beginSheetModalForWindow:window
+                  completionHandler:^(NSModalResponse response) {
+                    if (response != NSModalResponseOK) {
+                      reply(nil);
+                      return;
+                    }
+                    NSMutableArray* files = [NSMutableArray array];
+                    for (NSURL* url in panel.URLs) {
+                      [files addObject:url.path];
+                    }
+                    reply(@{@"files" : files});
+                  }];
+  });
+}
+
+/// The panel's file types for an `accept` list ("image/*", ".pdf",
+/// "application/pdf"); empty when any entry has no known type, so the panel
+/// doesn't hide files the page meant to allow.
+static NSArray<UTType*>* ContentTypes(NSArray* accept) {
+  if (![accept isKindOfClass:NSArray.class]) {
+    return @[];
+  }
+  NSDictionary* wildcards = @{
+    @"image/*" : UTTypeImage,
+    @"audio/*" : UTTypeAudio,
+    @"video/*" : UTTypeMovie,
+    @"text/*" : UTTypeText,
+  };
+  NSMutableArray<UTType*>* types = [NSMutableArray array];
+  for (NSString* entry in accept) {
+    if (![entry isKindOfClass:NSString.class]) {
+      return @[];
+    }
+    NSString* token = entry.lowercaseString;
+    UTType* type = wildcards[token];
+    if (!type) {
+      type = [token hasPrefix:@"."] ? [UTType typeWithFilenameExtension:[token substringFromIndex:1]]
+                                    : [UTType typeWithMIMEType:token];
+    }
+    if (!type) {
+      return @[];
+    }
+    [types addObject:type];
+  }
+  return types;
+}
+
+// MARK: Permissions
+//
+// Gecko asks the embedder before a page gets a device or a capability:
+// GeckoView:ContentPermission (location, notifications, storage access, ...;
+// reply nsIPermissionManager ALLOW_ACTION 1 or DENY_ACTION 2, which Gecko
+// remembers for the site), GeckoView:MediaPermission (camera and microphone,
+// asked on every getUserMedia; reply the chosen {video, audio} device ids or
+// nil), and GeckoView:AndroidPermission (the app-level grant; on macOS the
+// system asks the user itself, through TCC, on first use). Camera, microphone
+// and location are asked of the user, with the site's origin shown; anything
+// else is denied without asking, so no capability reaches a page unless the
+// user agreed to it here.
+
+static const NSInteger kPermissionAllow = 1;
+static const NSInteger kPermissionDeny = 2;
+
+/// "scheme://host[:port]" for a page URL, the part a permission belongs to.
+static NSString* OriginOf(id uri) {
+  NSURL* url = [uri isKindOfClass:NSString.class] ? [NSURL URLWithString:uri] : nil;
+  if (!url.scheme || !url.host) {
+    return NonEmptyString(uri) ?: @"";
+  }
+  NSString* port = url.port ? [NSString stringWithFormat:@":%@", url.port] : @"";
+  return [NSString stringWithFormat:@"%@://%@%@", url.scheme, url.host, port];
+}
+
+- (BOOL)handlePermission:(NSString*)type
+                 message:(NSDictionary*)message
+                callback:(id<EventCallback>)callback {
+  if ([type isEqualToString:@"GeckoView:ContentPermission"]) {
+    if (![message[@"perm"] isEqual:@"geolocation"]) {
+      [callback sendSuccess:@(kPermissionDeny)];
+      return YES;
+    }
+    [self askPermission:Label(@"locationTitle", @"Allow this site to see your location?")
+                 origin:OriginOf(message[@"uri"])
+                  reply:^(BOOL allowed) {
+                    [callback sendSuccess:@(allowed ? kPermissionAllow : kPermissionDeny)];
+                  }];
+    return YES;
+  }
+  if ([type isEqualToString:@"GeckoView:MediaPermission"]) {
+    [self askMediaPermission:message callback:callback];
+    return YES;
+  }
+  if ([type isEqualToString:@"GeckoView:AndroidPermission"]) {
+    NSSet* osGated = [NSSet setWithArray:@[
+      @"android.permission.CAMERA", @"android.permission.RECORD_AUDIO",
+      @"android.permission.ACCESS_FINE_LOCATION"
+    ]];
+    NSArray* perms = message[@"perms"];
+    BOOL granted = [perms isKindOfClass:NSArray.class] &&
+                   [[NSSet setWithArray:perms] isSubsetOfSet:osGated];
+    [callback sendSuccess:@(granted)];
+    return YES;
+  }
+  if ([type isEqualToString:@"GeckoView:MediaRecordingStatusChanged"]) {
+    // macOS shows its own camera and microphone indicators in the menu bar.
+    [callback sendSuccess:nil];
+    return YES;
+  }
+  return NO;
+}
+
+- (void)askMediaPermission:(NSDictionary*)message callback:(id<EventCallback>)callback {
+  NSArray* video = [message[@"video"] isKindOfClass:NSArray.class] ? message[@"video"] : nil;
+  NSArray* audio = [message[@"audio"] isKindOfClass:NSArray.class] ? message[@"audio"] : nil;
+  if (!video.count && !audio.count) {
+    [callback sendSuccess:nil];
+    return;
+  }
+  NSString* title = video.count && audio.count
+                        ? Label(@"cameraAndMicrophoneTitle",
+                                @"Allow this site to use your camera and microphone?")
+                    : video.count ? Label(@"cameraTitle", @"Allow this site to use your camera?")
+                                  : Label(@"microphoneTitle",
+                                          @"Allow this site to use your microphone?");
+  [self askPermission:title
+               origin:OriginOf(message[@"uri"])
+                reply:^(BOOL allowed) {
+                  if (!allowed) {
+                    [callback sendSuccess:nil];
+                    return;
+                  }
+                  // The system's default device is first; there's no device picker.
+                  NSMutableDictionary* devices = [NSMutableDictionary dictionary];
+                  devices[@"video"] = video.firstObject[@"rawId"];
+                  devices[@"audio"] = audio.firstObject[@"rawId"];
+                  [callback sendSuccess:devices];
+                }];
+}
+
+/// A sheet on the host window naming the site; "Don't Allow" is the default
+/// button, so Return or Escape never grants anything.
+- (void)askPermission:(NSString*)title origin:(NSString*)origin reply:(void (^)(BOOL))reply {
+  NSAlert* alert = [NSAlert new];
+  alert.messageText = title;
+  alert.informativeText = origin;
+  NSButton* deny = [alert addButtonWithTitle:Label(@"dontAllow", @"Don’t Allow")];
+  deny.keyEquivalent = @"\r";
+  [alert addButtonWithTitle:Label(@"allow", @"Allow")].keyEquivalent = @"";
+  NSWindow* window = self.hostWindow;
+  PerformOnRunLoop(^{
+    [alert beginSheetModalForWindow:window
+                  completionHandler:^(NSModalResponse response) {
+                    reply(response == NSAlertSecondButtonReturn);
+                  }];
+  });
 }
 
 - (void)showAlert:(NSDictionary*)prompt promptId:(NSString*)promptId reply:(GVReply)reply {

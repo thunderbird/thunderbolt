@@ -558,6 +558,10 @@ msgstr "All agents"
 msgid "All skills are pinned"
 msgstr "All skills are pinned"
 
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Allow"
+msgstr "Allow"
+
 #: src/settings/connections/provider-connection-summary.tsx
 msgid "Allow access to your ChatGPT plan to use its models. You can also add an API-key connection."
 msgstr "Allow access to your ChatGPT plan to use its models. You can also add an API-key connection."
@@ -569,6 +573,22 @@ msgstr "Allow plan access"
 #: src/lib/openrouter-auth.ts
 #~ msgid "Allow popups to connect to OpenRouter, then try again."
 #~ msgstr "Allow popups to connect to OpenRouter, then try again."
+
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Allow this site to see your location?"
+msgstr "Allow this site to see your location?"
+
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Allow this site to use your camera and microphone?"
+msgstr "Allow this site to use your camera and microphone?"
+
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Allow this site to use your camera?"
+msgstr "Allow this site to use your camera?"
+
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Allow this site to use your microphone?"
+msgstr "Allow this site to use your microphone?"
 
 #: src/settings/connections/provider-connected-state.tsx
 #~ msgid "Already connected to {name}"
@@ -2651,6 +2671,10 @@ msgstr "Do not ask again"
 #: src/widgets/ask/review.tsx
 msgid "Doesn't match the answer"
 msgstr "Doesn't match the answer"
+
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Don’t Allow"
+msgstr "Don’t Allow"
 
 #: src/components/onboarding/onboarding-celebration-step.tsx
 msgid "Donate anonymous usage data"

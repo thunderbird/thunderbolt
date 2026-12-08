@@ -558,6 +558,10 @@ msgstr "Alle Agenten"
 msgid "All skills are pinned"
 msgstr "Alle Skills sind angepinnt"
 
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Allow"
+msgstr ""
+
 #: src/settings/connections/provider-connection-summary.tsx
 msgid "Allow access to your ChatGPT plan to use its models. You can also add an API-key connection."
 msgstr ""
@@ -569,6 +573,22 @@ msgstr ""
 #: src/lib/openrouter-auth.ts
 #~ msgid "Allow popups to connect to OpenRouter, then try again."
 #~ msgstr ""
+
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Allow this site to see your location?"
+msgstr ""
+
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Allow this site to use your camera and microphone?"
+msgstr ""
+
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Allow this site to use your camera?"
+msgstr ""
+
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Allow this site to use your microphone?"
+msgstr ""
 
 #: src/settings/connections/provider-connected-state.tsx
 #~ msgid "Already connected to {name}"
@@ -2651,6 +2671,10 @@ msgstr "Nicht mehr fragen"
 #: src/widgets/ask/review.tsx
 msgid "Doesn't match the answer"
 msgstr "Entspricht nicht der Antwort"
+
+#: src/content-view/use-sidebar-gecko.ts
+msgid "Don’t Allow"
+msgstr ""
 
 #: src/components/onboarding/onboarding-celebration-step.tsx
 msgid "Donate anonymous usage data"

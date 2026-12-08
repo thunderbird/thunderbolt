@@ -55,13 +55,17 @@ void gv_close(void* session);
 void gv_set_menu_labels(const char* open_in_new_tab, const char* copy_link);
 
 // A text of the native dialogs (alert, confirm, prompt, sign-in, leave page,
-// resend), in the host's language; AppKit doesn't translate custom button
-// titles. Keys and their English defaults: ok "OK", cancel "Cancel", yes
-// "Yes", no "No", signIn "Sign In", username "Username", password
-// "Password", leavePage "Leave Page", stayOnPage "Stay on Page",
-// beforeUnloadTitle "Leave this page?", beforeUnloadMessage "Information
-// you’ve entered may not be saved.", resend "Resend", repostTitle "Resend
-// information?", repostMessage (see geckoview_glue.m).
+// resend, permission requests), in the host's language; AppKit doesn't
+// translate custom button titles. Keys and their English defaults: ok "OK",
+// cancel "Cancel", yes "Yes", no "No", signIn "Sign In", username
+// "Username", password "Password", leavePage "Leave Page", stayOnPage "Stay
+// on Page", beforeUnloadTitle "Leave this page?", beforeUnloadMessage
+// "Information you’ve entered may not be saved.", resend "Resend",
+// repostTitle "Resend information?", repostMessage (see geckoview_glue.m),
+// allow "Allow", dontAllow "Don’t Allow", cameraAndMicrophoneTitle "Allow
+// this site to use your camera and microphone?", cameraTitle "Allow this site
+// to use your camera?", microphoneTitle "Allow this site to use your
+// microphone?", locationTitle "Allow this site to see your location?".
 void gv_set_label(const char* key, const char* value);
 
 // If Gecko has started, start its quit and return 1: Gecko shuts down, then

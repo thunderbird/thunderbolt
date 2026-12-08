@@ -36,5 +36,6 @@ fn build_glue() {
     // executable's rpath.
     println!("cargo:rustc-link-arg=-Wl,-rpath,@executable_path");
     println!("cargo:rustc-link-lib=framework=AppKit");
+    println!("cargo:rustc-link-lib=framework=UniformTypeIdentifiers");
     println!("cargo:rerun-if-changed=glue");
 }

@@ -42,6 +42,7 @@ fn build_gecko_glue() {
     // XUL finds its sibling libraries (libnss3, libmozglue...) through the executable's rpath.
     println!("cargo:rustc-link-arg=-Wl,-rpath,@executable_path");
     println!("cargo:rustc-link-lib=framework=AppKit");
+    println!("cargo:rustc-link-lib=framework=UniformTypeIdentifiers");
     println!("cargo:rerun-if-env-changed=GECKO_OBJDIR");
     println!("cargo:rerun-if-changed={glue}");
 }

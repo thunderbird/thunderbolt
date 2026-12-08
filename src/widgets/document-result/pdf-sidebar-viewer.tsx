@@ -8,6 +8,7 @@ import { Trans, useLingui } from '@lingui/react/macro'
 import { PreviewNotice } from '@/components/preview-notice'
 import { useHttpClient } from '@/contexts'
 import { maxPreviewCanvasPixels } from '@/files/pdf-limits'
+import { useFormatters } from '@/i18n/use-formatters'
 import { FileText, type LucideIcon, Presentation } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import 'react-pdf/dist/Page/AnnotationLayer.css'
@@ -161,13 +162,16 @@ type PreviewPagesProps = {
 }
 
 /** The PDF's pages within {@link maxPreviewPages}, saying which ones when that is not all of them. */
-const PreviewPages = ({ numPages, initialPage }: PreviewPagesProps) => {
-  const pageNumbers = previewPageNumbers(numPages, initialPage)
-  const first = pageNumbers[0]
-  const last = pageNumbers[pageNumbers.length - 1]
+const PreviewPages = ({ numPages: pageCount, initialPage }: PreviewPagesProps) => {
+  const formatters = useFormatters()
+  const pageNumbers = previewPageNumbers(pageCount, initialPage)
+  // The notice's placeholders keep their names so its catalog entry and translations stay the same.
+  const first = formatters.number(pageNumbers[0])
+  const last = formatters.number(pageNumbers[pageNumbers.length - 1])
+  const numPages = formatters.number(pageCount)
   return (
     <>
-      {pageNumbers.length < numPages && (
+      {pageNumbers.length < pageCount && (
         <p className="mb-4 text-center text-sm text-muted-foreground">
           <Trans>
             Showing pages {first}–{last} of {numPages}. Download the file to see them all.

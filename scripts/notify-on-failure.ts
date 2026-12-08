@@ -184,8 +184,9 @@ const parseState = (payload: string): AlertState => {
 const readState = (issue: Incident, input: NotificationInput) => {
   const description = issue.description ?? ''
   const markerAt = description.lastIndexOf(stateMarker)
-  const match =
-    markerAt < 0 ? null : /^([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(description.slice(markerAt + stateMarker.length))
+  // Linear's Markdown rewrite can escape `_` and `-` in the stored state (`q-\_51h`).
+  const stored = description.slice(markerAt + stateMarker.length).replace(/\\([_-])/g, '$1')
+  const match = markerAt < 0 ? null : /^([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(stored)
   if (!match) {throw new Error('Invalid incident state; manual repair required')}
   const expected = createHmac('sha256', input.linearApiKey).update(match[1]).digest()
   const actual = Buffer.from(match[2], 'base64url')

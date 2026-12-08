@@ -259,6 +259,17 @@ describe('notify-on-failure', () => {
     expect(calls.some((call) => call.url.endsWith('/actions/runs/43'))).toBe(true)
   })
 
+  test('recovery reads state that Linear stored with escaped underscores and dashes', async () => {
+    const calls: Call[] = []
+    const state: FakeState = { created: false, description: '', failEmailCount: 0, failMarkCount: 0 }
+    const fetchFn = await seededIssue(state, calls)
+    const escaped = state.description?.replace(/[_-]/g, '\\$&') ?? ''
+    expect(escaped).not.toBe(state.description)
+    state.description = escaped
+    await notify({ ...input, conclusion: 'success', runId: 43 }, fetchFn)
+    expect(calls.find((call) => call.body.includes('mutation CloseIssue'))?.body).toContain('"stateId":"done-id"')
+  })
+
   test('success without an open incident makes no writes', async () => {
     const calls: Call[] = []
     await notify({ ...input, conclusion: 'success' }, fakeFetch(false, calls))

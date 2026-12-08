@@ -892,6 +892,7 @@ msgstr "カレンダー"
 #: src/components/ui/chat-nav-button.tsx
 #: src/components/ui/confirm-action-dialog.tsx
 #: src/components/ui/responsive-modal.tsx
+#: src/content-view/use-sidebar-gecko.ts
 #: src/layout/sidebar/rename-chat-dialog.tsx
 #: src/projects/project-create-form.tsx
 #: src/settings/connections/index.tsx
@@ -3447,8 +3448,8 @@ msgid "Include the version prefix (e.g. /v1). Then hit “Load models” to popu
 msgstr "バージョンのプレフィックス（例: /v1）を含めてください。その後「モデルを読み込む」を押すと、下の選択肢が設定されます。"
 
 #: src/content-view/use-sidebar-gecko.ts
-#~ msgid "Information you’ve entered may not be saved."
-#~ msgstr ""
+msgid "Information you’ve entered may not be saved."
+msgstr ""
 
 #: src/content-view/object-sidebar-content.tsx
 msgid "Input"
@@ -3597,12 +3598,12 @@ msgid "Leave data on device"
 msgstr "データをデバイスに残す"
 
 #: src/content-view/use-sidebar-gecko.ts
-#~ msgid "Leave Page"
-#~ msgstr ""
+msgid "Leave Page"
+msgstr ""
 
 #: src/content-view/use-sidebar-gecko.ts
-#~ msgid "Leave this page?"
-#~ msgstr ""
+msgid "Leave this page?"
+msgstr ""
 
 #: src/skills/discard-create-dialog.tsx
 #: src/skills/skills-view.tsx
@@ -4061,8 +4062,8 @@ msgid "Next question"
 msgstr "次の質問"
 
 #: src/content-view/use-sidebar-gecko.ts
-#~ msgid "No"
-#~ msgstr ""
+msgid "No"
+msgstr ""
 
 #: src/components/ui/agent-selector/agent-selector.tsx
 msgid "No agents found"
@@ -4332,8 +4333,8 @@ msgid "Offline. Changes will sync when back online."
 msgstr "オフラインです。オンラインに戻ると変更が同期されます。"
 
 #: src/content-view/use-sidebar-gecko.ts
-#~ msgid "OK"
-#~ msgstr ""
+msgid "OK"
+msgstr ""
 
 #: src/components/chat/effort-selector/use-effort-selector-state.ts
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
@@ -4642,8 +4643,8 @@ msgstr ""
 #~ msgstr ""
 
 #: src/content-view/use-sidebar-gecko.ts
-#~ msgid "Password"
-#~ msgstr ""
+msgid "Password"
+msgstr ""
 
 #: src/components/set-node-id-dialog.tsx
 msgid "Paste a pairing code or upload its QR image to bind this device to its peer-to-peer identity."
@@ -5059,8 +5060,8 @@ msgid "Requested by {appName}"
 msgstr ""
 
 #: src/content-view/use-sidebar-gecko.ts
-#~ msgid "Resend"
-#~ msgstr ""
+msgid "Resend"
+msgstr ""
 
 #: src/components/chat/file-card.tsx
 msgid "Resend as images"
@@ -5079,8 +5080,8 @@ msgid "Resend Email"
 msgstr "メールを再送信"
 
 #: src/content-view/use-sidebar-gecko.ts
-#~ msgid "Resend information?"
-#~ msgstr ""
+msgid "Resend information?"
+msgstr ""
 
 #: src/settings/preferences.tsx
 msgid "Reset Database"
@@ -5690,6 +5691,7 @@ msgstr "サインイン"
 
 #: src/components/onboarding/onboarding-server-step.tsx
 #: src/components/sign-in-modal.tsx
+#: src/content-view/use-sidebar-gecko.ts
 #: src/settings/preferences.tsx
 msgid "Sign In"
 msgstr "サインイン"
@@ -5953,8 +5955,8 @@ msgid "Status"
 msgstr "ステータス"
 
 #: src/content-view/use-sidebar-gecko.ts
-#~ msgid "Stay on Page"
-#~ msgstr ""
+msgid "Stay on Page"
+msgstr ""
 
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Stock chart"
@@ -6845,8 +6847,8 @@ msgid "To continue, we’ll email you a verification code."
 msgstr "続行するには、確認コードをメールでお送りします。"
 
 #: src/content-view/use-sidebar-gecko.ts
-#~ msgid "To show this page, the information you sent before must be sent again, which repeats any action it took, such as a purchase."
-#~ msgstr ""
+msgid "To show this page, the information you sent before must be sent again, which repeats any action it took, such as a purchase."
+msgstr ""
 
 #: src/lib/encrypted-sync-support.ts
 msgid "To use encrypted sync, open this app over HTTPS and use an up-to-date browser or operating system."
@@ -7262,8 +7264,8 @@ msgid "User Experience"
 msgstr "ユーザー体験"
 
 #: src/content-view/use-sidebar-gecko.ts
-#~ msgid "Username"
-#~ msgstr ""
+msgid "Username"
+msgstr ""
 
 #: src/components/context-usage/context-usage-indicator.tsx
 msgid "Using {usedTokensLabel} of {maxTokensLabel} Context Window"
@@ -7580,8 +7582,8 @@ msgid "wss://example.com/ws or paste an iroh ticket"
 msgstr "wss://example.com/ws または iroh チケットを貼り付け"
 
 #: src/content-view/use-sidebar-gecko.ts
-#~ msgid "Yes"
-#~ msgstr ""
+msgid "Yes"
+msgstr ""
 
 #: src/components/context-usage/retained-context-message.tsx
 msgid "You"

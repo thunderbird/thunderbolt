@@ -186,6 +186,13 @@ static NSDictionary* SessionInitData(void) {
   return @{@"settings" : settings, @"modules" : modules};
 }
 
+// Prompts, <select> and new windows; see "Prompts" at the end of the file.
+@interface GVSession (Prompts)
+- (BOOL)handlePrompt:(NSString*)type
+             message:(NSDictionary*)message
+            callback:(id<EventCallback>)callback;
+@end
+
 @implementation GVSession
 
 // GeckoView leaves the context menu to the embedder. Shown from the run loop,
@@ -219,8 +226,11 @@ static NSDictionary* SessionInitData(void) {
 - (void)handle:(NSString*)type
        message:(NSDictionary*)message
       callback:(id<EventCallback>)callback {
+  if ([self handlePrompt:type message:message callback:callback]) {
+    return;
+  }
   if ([type isEqualToString:@"GeckoView:OnLoadRequest"]) {
-    [callback sendSuccess:@YES];  // allow every load
+    [callback sendSuccess:@NO];  // allow every load: the reply is "handled"
     return;
   }
   if ([type isEqualToString:@"GeckoView:LocationChange"]) {
@@ -423,7 +433,8 @@ void* gv_open(void* ns_window, const char* url) {
     @"GeckoView:ProgressChanged", @"GeckoView:SecurityChanged",
     @"GeckoView:PageTitleChanged", @"GeckoView:ContentCrash",
     @"GeckoView:ContentKill", @"GeckoView:ContextMenu",
-    @"GeckoView:OpenInNewTab"
+    @"GeckoView:OpenInNewTab", @"GeckoView:Prompt",
+    @"GeckoView:Prompt:Dismiss"
   ]];
   __weak GVSession* weakSession = session;
   session.dispatcher.handler =
@@ -503,3 +514,328 @@ void gv_stop(void* handle) {
   GVSession* session = (__bridge GVSession*)handle;
   [session.dispatcher dispatch:@"GeckoView:Stop" message:@{}];
 }
+
+// MARK: - Prompts
+//
+// GeckoView leaves dialogs to the embedder: GeckoViewPrompter sends
+// "GeckoView:Prompt" with {prompt: {id, type, title, msg, ...}} and waits for
+// the reply (GeckoViewPrompt.sys.mjs, PromptCollection.sys.mjs). A nil reply
+// dismisses. Dialogs are sheets on the host window and <select> is a menu at
+// the pointer, both shown from the run loop, never inside Gecko's dispatch.
+
+static NSMutableDictionary<NSString*, NSString*>* gLabels;
+typedef void (^GVReply)(id result);
+
+// Open prompts by id, for GeckoView:Prompt:Dismiss: @[NSAlert or NSMenu, GVReply].
+static NSMutableDictionary<NSString*, NSArray*>* gOpenPrompts;
+
+static NSString* Label(NSString* key, NSString* fallback) {
+  return gLabels[key] ?: fallback;
+}
+
+void gv_set_label(const char* key, const char* value) {
+  if (!gLabels) {
+    gLabels = [NSMutableDictionary dictionary];
+  }
+  gLabels[@(key)] = @(value);
+}
+
+static NSString* NonEmptyString(id value) {
+  return [value isKindOfClass:NSString.class] && [value length] ? value : nil;
+}
+
+static void PerformOnRunLoop(void (^block)(void)) {
+  CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, block);
+  CFRunLoopWakeUp(CFRunLoopGetMain());
+}
+
+static void TrackPrompt(NSString* promptId, id ui, GVReply reply) {
+  if (!gOpenPrompts) {
+    gOpenPrompts = [NSMutableDictionary dictionary];
+  }
+  gOpenPrompts[promptId] = @[ ui, reply ];
+}
+
+static NSTextField* PromptField(BOOL secure, NSString* value, NSString* placeholder) {
+  NSTextField* field = secure ? [NSSecureTextField new] : [NSTextField new];
+  field.stringValue = value ?: @"";
+  field.placeholderString = placeholder;
+  field.translatesAutoresizingMaskIntoConstraints = NO;
+  [field.widthAnchor constraintEqualToConstant:260].active = YES;
+  return field;
+}
+
+/// Adds a <select>'s items (GeckoViewPrompt _generateSelectItems) to `menu`;
+/// returns the selected option's item.
+static NSMenuItem* AddChoices(NSMenu* menu, NSArray* items, NSInteger indent,
+                              void (^pick)(NSString* choiceId)) {
+  NSMenuItem* selected = nil;
+  for (NSDictionary* item in items) {
+    if ([item[@"separator"] boolValue]) {
+      [menu addItem:NSMenuItem.separatorItem];
+      continue;
+    }
+    NSString* title = NonEmptyString(item[@"label"]) ?: @" ";
+    NSArray* children = item[@"items"];
+    if ([children isKindOfClass:NSArray.class]) {
+      NSMenuItem* header = [[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""];
+      header.enabled = NO;
+      header.indentationLevel = indent;
+      [menu addItem:header];
+      selected = AddChoices(menu, children, indent + 1, pick) ?: selected;
+      continue;
+    }
+    NSString* choiceId = item[@"id"];
+    GVBlockMenuItem* option = [[GVBlockMenuItem alloc] initWithTitle:title
+                                                             handler:^{
+                                                               pick(choiceId);
+                                                             }];
+    option.enabled = ![item[@"disabled"] boolValue];
+    option.indentationLevel = indent;
+    if ([item[@"selected"] boolValue]) {
+      option.state = NSControlStateValueOn;
+      selected = option;
+    }
+    [menu addItem:option];
+  }
+  return selected;
+}
+
+@implementation GVSession (Prompts)
+
+- (BOOL)handlePrompt:(NSString*)type
+             message:(NSDictionary*)message
+            callback:(id<EventCallback>)callback {
+  if ([type isEqualToString:@"GeckoView:Prompt"]) {
+    [self showPrompt:message[@"prompt"] callback:callback];
+    return YES;
+  }
+  if ([type isEqualToString:@"GeckoView:Prompt:Dismiss"]) {
+    // The page navigated, or the <select> lost focus.
+    NSArray* open = gOpenPrompts[message[@"id"]];
+    id ui = open.firstObject;
+    if ([ui isKindOfClass:NSAlert.class]) {
+      NSWindow* sheet = [ui window];
+      [sheet.sheetParent endSheet:sheet returnCode:NSModalResponseAbort];
+    } else if ([ui isKindOfClass:NSMenu.class]) {
+      [ui cancelTracking];
+    }
+    if (open) {
+      ((GVReply)open.lastObject)(nil);  // no-op if the sheet already replied
+    }
+    [callback sendSuccess:nil];
+    return YES;
+  }
+  if ([type isEqualToString:@"GeckoView:OnLoadRequest"]) {
+    return [self handleNewWindowRequest:message callback:callback];
+  }
+  return NO;
+}
+
+// window.open, target=_blank and other loads into a new window ask here first
+// (LoadURIDelegate). The host's tabs are its own, so the URL opens in a new
+// tab the way Command-click does, and the reply "handled" makes the page's
+// window.open return null. Same-window loads are left to the caller.
+- (BOOL)handleNewWindowRequest:(NSDictionary*)message
+                      callback:(id<EventCallback>)callback {
+  // nsIBrowserDOMWindow: OPEN_NEWWINDOW 2, OPEN_NEWTAB 3,
+  // OPEN_NEWTAB_BACKGROUND 5, OPEN_NEWTAB_FOREGROUND 6.
+  NSInteger where = [message[@"where"] integerValue];
+  if (where != 2 && where != 3 && where != 5 && where != 6) {
+    return NO;
+  }
+  NSString* uri = NonEmptyString(message[@"uri"]);
+  // A blank window the opener means to script has nothing to show in a tab.
+  if (uri && ![uri isEqualToString:@"about:blank"]) {
+    [self emit:"newtab" value:uri];
+  }
+  [callback sendSuccess:@YES];
+  return YES;
+}
+
+- (void)showPrompt:(NSDictionary*)prompt callback:(id<EventCallback>)callback {
+  NSString* promptId = prompt[@"id"];
+  NSString* kind = prompt[@"type"];
+  __block id<EventCallback> pending = callback;
+  GVReply reply = ^(id result) {
+    if (!pending) {
+      return;
+    }
+    [pending sendSuccess:result];
+    pending = nil;
+    [gOpenPrompts removeObjectForKey:promptId];
+  };
+
+  if ([kind isEqualToString:@"choice"]) {
+    [self showChoiceMenu:prompt promptId:promptId reply:reply];
+  } else if ([kind isEqualToString:@"popup"] || [kind isEqualToString:@"redirect"]) {
+    // Gecko only asks about popups its blocker stopped: ones the user didn't
+    // start. Keep them blocked, as Firefox does until the user opts in.
+    [self emit:"popupblocked" value:prompt[@"targetUri"]];
+    reply(@{@"response" : @NO});
+  } else if ([@[ @"alert", @"button", @"text", @"auth", @"beforeUnload", @"repost" ]
+                 containsObject:kind]) {
+    [self showAlert:prompt promptId:promptId reply:reply];
+  } else {
+    // datetime, color, file, share, ...: not implemented, so dismissed.
+    reply(nil);
+  }
+}
+
+- (void)showAlert:(NSDictionary*)prompt promptId:(NSString*)promptId reply:(GVReply)reply {
+  NSString* kind = prompt[@"type"];
+  NSString* title = NonEmptyString(prompt[@"title"]);
+  NSString* text = NonEmptyString(prompt[@"msg"]);
+  NSAlert* alert = [NSAlert new];
+  alert.messageText = title ?: text ?: @"";
+  alert.informativeText = title ? text ?: @"" : @"";
+
+  NSString* ok = Label(@"ok", @"OK");
+  NSString* cancel = Label(@"cancel", @"Cancel");
+  // The Gecko answer for each button, in the order they are added.
+  NSMutableArray* answers = [NSMutableArray array];
+  NSArray<NSTextField*>* fields = @[];
+  // The reply when the alert is closed without a button.
+  id cancelled = nil;
+
+  if ([kind isEqualToString:@"alert"]) {
+    [alert addButtonWithTitle:ok];
+    [answers addObject:@{}];
+    cancelled = @{};
+  } else if ([kind isEqualToString:@"button"]) {
+    // btnTitle[i] is the positive (0), neutral (1) and negative (2) button:
+    // "ok", "cancel", "yes", "no", "custom" (btnCustomTitle[i]) or null.
+    NSArray* titles = prompt[@"btnTitle"];
+    NSArray* customTitles = prompt[@"btnCustomTitle"];
+    NSDictionary* standard = @{
+      @"ok" : ok,
+      @"cancel" : cancel,
+      @"yes" : Label(@"yes", @"Yes"),
+      @"no" : Label(@"no", @"No"),
+    };
+    for (NSNumber* index in @[ @0, @1, @2 ]) {
+      NSString* name = NonEmptyString(titles[index.integerValue]);
+      NSString* buttonTitle = [name isEqualToString:@"custom"]
+                                  ? NonEmptyString(customTitles[index.integerValue])
+                                  : name ? standard[name] : nil;
+      if (!buttonTitle) {
+        continue;
+      }
+      NSButton* button = [alert addButtonWithTitle:buttonTitle];
+      if (index.integerValue == 2) {
+        button.keyEquivalent = @"\e";
+      }
+      [answers addObject:@{@"button" : index}];
+    }
+  } else if ([kind isEqualToString:@"text"]) {
+    fields = @[ PromptField(NO, NonEmptyString(prompt[@"value"]), nil) ];
+    [alert addButtonWithTitle:ok];
+    [alert addButtonWithTitle:cancel].keyEquivalent = @"\e";
+    [answers addObjectsFromArray:@[ @"text", @{} ]];
+    cancelled = @{};
+  } else if ([kind isEqualToString:@"auth"]) {
+    NSDictionary* options = prompt[@"options"];
+    BOOL passwordOnly = [prompt[@"mode"] isEqualToString:@"password"];
+    NSTextField* password = PromptField(YES, NonEmptyString(options[@"password"]),
+                                        Label(@"password", @"Password"));
+    fields = passwordOnly ? @[ password ]
+                          : @[ PromptField(NO, NonEmptyString(options[@"username"]),
+                                           Label(@"username", @"Username")),
+                               password ];
+    [alert addButtonWithTitle:Label(@"signIn", @"Sign In")];
+    [alert addButtonWithTitle:cancel].keyEquivalent = @"\e";
+    [answers addObjectsFromArray:@[ @"auth", @{} ]];
+    cancelled = @{};
+  } else {
+    BOOL unload = [kind isEqualToString:@"beforeUnload"];
+    alert.messageText = unload ? Label(@"beforeUnloadTitle", @"Leave this page?")
+                               : Label(@"repostTitle", @"Resend information?");
+    alert.informativeText =
+        unload ? Label(@"beforeUnloadMessage", @"Information you’ve entered may not be saved.")
+               : Label(@"repostMessage",
+                       @"To show this page, the information you sent before must be sent "
+                       @"again, which repeats any action it took, such as a purchase.");
+    [alert addButtonWithTitle:unload ? Label(@"leavePage", @"Leave Page")
+                                     : Label(@"resend", @"Resend")];
+    [alert addButtonWithTitle:unload ? Label(@"stayOnPage", @"Stay on Page") : cancel]
+        .keyEquivalent = @"\e";
+    [answers addObjectsFromArray:@[ @{@"allow" : @YES}, @{@"allow" : @NO} ]];
+    cancelled = @{@"allow" : @NO};
+  }
+
+  if (fields.count) {
+    NSStackView* stack = [NSStackView stackViewWithViews:fields];
+    stack.orientation = NSUserInterfaceLayoutOrientationVertical;
+    stack.spacing = 8;
+    [stack setFrameSize:stack.fittingSize];
+    alert.accessoryView = stack;
+    alert.window.initialFirstResponder = fields.firstObject;
+  }
+  BOOL hasCheck = [prompt[@"hasCheck"] boolValue];
+  if (hasCheck) {
+    alert.showsSuppressionButton = YES;
+    alert.suppressionButton.title = NonEmptyString(prompt[@"checkMsg"]) ?: @"";
+    alert.suppressionButton.state =
+        [prompt[@"checkValue"] boolValue] ? NSControlStateValueOn : NSControlStateValueOff;
+  }
+
+  TrackPrompt(promptId, alert, reply);
+  NSWindow* window = self.hostWindow;
+  PerformOnRunLoop(^{
+    if (!gOpenPrompts[promptId]) {
+      return;  // dismissed before it showed
+    }
+    [alert beginSheetModalForWindow:window
+                  completionHandler:^(NSModalResponse response) {
+                    if (response == NSModalResponseAbort) {
+                      reply(nil);
+                      return;
+                    }
+                    NSInteger index = response - NSAlertFirstButtonReturn;
+                    id answer = index >= 0 && index < (NSInteger)answers.count ? answers[index]
+                                                                              : cancelled;
+                    if ([answer isEqual:@"text"]) {
+                      answer = @{@"text" : fields[0].stringValue};
+                    } else if ([answer isEqual:@"auth"]) {
+                      answer = @{
+                        @"username" : fields.count > 1 ? fields[0].stringValue : @"",
+                        @"password" : fields.lastObject.stringValue,
+                      };
+                    }
+                    if (hasCheck && answer) {
+                      NSMutableDictionary* withCheck = [answer mutableCopy];
+                      withCheck[@"checkValue"] =
+                          @(alert.suppressionButton.state == NSControlStateValueOn);
+                      answer = withCheck;
+                    }
+                    reply(answer);
+                  }];
+  });
+}
+
+// A <select> dropdown, as a native menu with the selected option under the
+// pointer. GeckoView also sends choice prompts for clicks on a list box
+// (size > 1 or multiple) outside its options, which desktop Gecko handles
+// inline; a multiple select never drops down, so its prompt is dismissed.
+- (void)showChoiceMenu:(NSDictionary*)prompt promptId:(NSString*)promptId reply:(GVReply)reply {
+  if ([prompt[@"mode"] isEqualToString:@"multiple"]) {
+    reply(nil);
+    return;
+  }
+  NSMenu* menu = [[NSMenu alloc] initWithTitle:@""];
+  menu.autoenablesItems = NO;
+  NSMenuItem* selected = AddChoices(menu, prompt[@"choices"], 0, ^(NSString* choiceId) {
+    reply(@{@"choices" : @[ choiceId ]});
+  });
+  TrackPrompt(promptId, menu, reply);
+  NSPoint where = NSEvent.mouseLocation;
+  PerformOnRunLoop(^{
+    if (!gOpenPrompts[promptId]) {
+      return;
+    }
+    if (![menu popUpMenuPositioningItem:selected atLocation:where inView:nil]) {
+      reply(nil);
+    }
+  });
+}
+@end

@@ -11,11 +11,12 @@
 
 // Gecko → host events: type is "ready" (session is NULL), "location",
 // "title", "security", "pagestart", "progress", "pagestop", "cangoback",
-// "cangoforward", "crash" or "newtab"; value is the URL, title,
+// "cangoforward", "crash", "newtab" or "popupblocked"; value is the URL, title,
 // "secure"/"insecure", the load's progress from 0 to 100, "true"/"false" for
 // whether the session's history can go that way (sent with every location
-// change), the link to open in a new tab (Command-click, middle click, or the
-// link menu), or empty.
+// change), the link to open in a new tab (Command-click, middle click, the
+// link menu, target=_blank or window.open), the URL of a popup Gecko's
+// blocker stopped, or empty.
 typedef void (*gv_event_fn)(void* session, const char* type, const char* value);
 
 // Set the event callback and the profile folder's name (created in the
@@ -49,6 +50,16 @@ void gv_close(void* session);
 
 // The titles of the link menu shown on right-click, in the host's language.
 void gv_set_menu_labels(const char* open_in_new_tab, const char* copy_link);
+
+// A text of the native dialogs (alert, confirm, prompt, sign-in, leave page,
+// resend), in the host's language; AppKit doesn't translate custom button
+// titles. Keys and their English defaults: ok "OK", cancel "Cancel", yes
+// "Yes", no "No", signIn "Sign In", username "Username", password
+// "Password", leavePage "Leave Page", stayOnPage "Stay on Page",
+// beforeUnloadTitle "Leave this page?", beforeUnloadMessage "Information
+// you’ve entered may not be saved.", resend "Resend", repostTitle "Resend
+// information?", repostMessage (see geckoview_glue.m).
+void gv_set_label(const char* key, const char* value);
 
 // If Gecko has started, start its quit and return 1: Gecko shuts down, then
 // stops NSApp, which ends the host's event loop; the host must not exit

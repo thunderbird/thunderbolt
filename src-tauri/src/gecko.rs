@@ -31,6 +31,7 @@ extern "C" {
     fn gv_stop(session: *mut c_void);
     fn gv_close(session: *mut c_void);
     fn gv_set_menu_labels(open_in_new_tab: *const c_char, copy_link: *const c_char);
+    fn gv_set_label(key: *const c_char, value: *const c_char);
     fn gv_quit_if_running() -> c_int;
 }
 
@@ -43,12 +44,15 @@ pub struct Frame {
     height: f64,
 }
 
-/// The link menu's titles, translated by the frontend.
+/// The text of the native link menu and page dialogs, translated by the
+/// frontend. `dialog` is keyed as `gv_set_label` documents in
+/// spikes/gecko-embed-macos/host-tauri/glue/geckoview_glue.h.
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct MenuLabels {
+pub struct Labels {
     open_in_new_tab: String,
     copy_link: String,
+    dialog: HashMap<String, String>,
 }
 
 /// Open sessions by id, each as the glue's handle address. The handles are
@@ -114,13 +118,13 @@ fn with_session<R: Runtime>(
 
 /// Opens `url` in a new Gecko session over `frame` and returns its id. The
 /// first call starts Gecko; the view appears once Gecko is ready. `labels`
-/// titles the link menu, in the app's current language.
+/// is the native menu and dialog text, in the app's current language.
 #[tauri::command]
 pub fn gecko_open<R: Runtime>(
     app: AppHandle<R>,
     url: String,
     frame: Frame,
-    labels: MenuLabels,
+    labels: Labels,
 ) -> Result<u64, String> {
     let sessions = app.state::<Sessions>();
     let id = sessions.next_id.fetch_add(1, Ordering::Relaxed);
@@ -130,9 +134,18 @@ pub fn gecko_open<R: Runtime>(
     let open_in_new_tab =
         CString::new(labels.open_in_new_tab).map_err(|error| error.to_string())?;
     let copy_link = CString::new(labels.copy_link).map_err(|error| error.to_string())?;
+    let dialog = labels
+        .dialog
+        .into_iter()
+        .map(|(key, value)| Ok((CString::new(key)?, CString::new(value)?)))
+        .collect::<Result<Vec<_>, std::ffi::NulError>>()
+        .map_err(|error| error.to_string())?;
     let handle = app.clone();
     app.run_on_main_thread(move || {
         unsafe { gv_set_menu_labels(open_in_new_tab.as_ptr(), copy_link.as_ptr()) };
+        for (key, value) in &dialog {
+            unsafe { gv_set_label(key.as_ptr(), value.as_ptr()) };
+        }
         let session = unsafe { gv_open(ns_window as *mut c_void, url.as_ptr()) };
         handle
             .state::<Sessions>()

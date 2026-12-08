@@ -15,6 +15,23 @@ import type { SidebarWebviewConfig, SidebarWebviewHandle } from './use-sidebar-w
 /** A DOM rect in the main webview's page; the native side maps it to the window. */
 type GeckoFrame = { x: number; y: number; width: number; height: number }
 
+/** The native dialog texts the glue takes (`gv_set_label` in geckoview_glue.h). */
+type GeckoDialogLabel =
+  | 'ok'
+  | 'cancel'
+  | 'yes'
+  | 'no'
+  | 'signIn'
+  | 'username'
+  | 'password'
+  | 'leavePage'
+  | 'stayOnPage'
+  | 'beforeUnloadTitle'
+  | 'beforeUnloadMessage'
+  | 'resend'
+  | 'repostTitle'
+  | 'repostMessage'
+
 const frameOf = (container: HTMLElement): GeckoFrame => {
   const rect = container.getBoundingClientRect()
   return {
@@ -50,8 +67,28 @@ export const useSidebarGecko = (
 
   const hasUrl = Boolean(url)
   const readUrl = useEffectEvent(() => url)
-  // Gecko leaves the link menu to the embedder, which draws it natively.
-  const readMenuLabels = useEffectEvent(() => ({ openInNewTab: t`Open Link in New Tab`, copyLink: t`Copy Link` }))
+  // Gecko leaves the link menu and page dialogs to the embedder, which draws
+  // them natively; AppKit doesn't translate custom button titles.
+  const readLabels = useEffectEvent(() => ({
+    openInNewTab: t`Open Link in New Tab`,
+    copyLink: t`Copy Link`,
+    dialog: {
+      ok: t`OK`,
+      cancel: t`Cancel`,
+      yes: t`Yes`,
+      no: t`No`,
+      signIn: t`Sign In`,
+      username: t`Username`,
+      password: t`Password`,
+      leavePage: t`Leave Page`,
+      stayOnPage: t`Stay on Page`,
+      beforeUnloadTitle: t`Leave this page?`,
+      beforeUnloadMessage: t`Information you’ve entered may not be saved.`,
+      resend: t`Resend`,
+      repostTitle: t`Resend information?`,
+      repostMessage: t`To show this page, the information you sent before must be sent again, which repeats any action it took, such as a purchase.`,
+    } satisfies Record<GeckoDialogLabel, string>,
+  }))
   useEffect(() => {
     const container = containerRef.current
     const initialUrl = readUrl()
@@ -63,7 +100,7 @@ export const useSidebarGecko = (
     const session = invoke<number>('gecko_open', {
       url: initialUrl,
       frame: frameOf(container),
-      labels: readMenuLabels(),
+      labels: readLabels(),
     })
     sessionRef.current = session
 

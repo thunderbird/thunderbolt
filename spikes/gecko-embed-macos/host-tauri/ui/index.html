@@ -55,6 +55,13 @@
         if (payload.type === "security")
           document.getElementById("lock").textContent = payload.value === "secure" ? "🔒" : "⚠️";
         if (payload.type === "crash") document.getElementById("title").textContent = "Content process crashed";
+        // One session here, so a new tab only shows as a bubble.
+        if (payload.type === "newtab" || payload.type === "popupblocked") {
+          const bubble = document.createElement("div");
+          bubble.className = "bubble";
+          bubble.textContent = `${payload.type}: ${payload.value}`;
+          document.getElementById("chat").append(bubble);
+        }
       });
 
       url.addEventListener("keydown", (e) => {

@@ -726,7 +726,6 @@ export const prepareAiRequestConfig = async ({
     integrations_do_not_ask_again: false,
     experimental_feature_tasks: false,
     integrations_pro_is_enabled: false,
-    memory_enabled: false,
     memory_provider: 'builtin',
     session_history_enabled: false,
   })

@@ -175,6 +175,10 @@ msgstr ""
 msgid "{appName} (hosted, private)"
 msgstr "{appName} (hospedado, privado)"
 
+#: src/components/memory-default-notice/memory-default-notice.tsx
+msgid "{appName} can remember lasting preferences and facts you share. You can turn this off anytime in Settings → Memory."
+msgstr "O {appName} pode lembrar preferências duradouras e fatos que você compartilha. Você pode desativar isso quando quiser em Configurações → Memória."
+
 #: src/components/settings/agents/agent-detail.tsx
 msgid "{appName} is the agent built into the app — always here, no setup needed. It draws on everything you have enabled in your library (skills, connections, and MCP servers) to help with whatever you are working on."
 msgstr "O {appName} é o agente embutido no app — sempre presente, sem configuração. Ele usa tudo o que você ativou na sua biblioteca (habilidades, conexões e servidores MCP) para ajudar no que você estiver fazendo."
@@ -211,8 +215,9 @@ msgstr ""
 #: src/settings/memory/memory-document-panel.tsx
 msgid "{formatted} byte of 6 KiB"
 msgid_plural "{formatted} bytes of 6 KiB"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "{formatted} byte de 6 KiB"
+msgstr[1] "{formatted} bytes de 6 KiB"
+msgstr[2] "{formatted} bytes de 6 KiB"
 
 #: src/widgets/ask/review.tsx
 msgid "{chosen}, and Other (in your message)"
@@ -472,7 +477,7 @@ msgstr ""
 
 #: src/components/onboarding/onboarding-memory-step.tsx
 msgid "A little continuity"
-msgstr ""
+msgstr "Um pouco de continuidade"
 
 #: admin/screens/members/email-code-sign-in.tsx
 #~ msgid "A local admin signs in here when the identity provider is down. With one identity provider the sign-in screen goes straight to it, so keep this address somewhere that doesn't depend on it."
@@ -754,7 +759,7 @@ msgstr ""
 
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Add things you want your agent to remember."
-msgstr ""
+msgstr "Adicione o que você quer que seu agente lembre."
 
 #: admin/screens/domains/domain-record-section.tsx
 #~ msgid "Add this TXT record at your DNS provider, then verify the domain."
@@ -906,7 +911,7 @@ msgstr ""
 
 #: src/settings/memory/index.tsx
 msgid "Allow agents to recall and share info across sessions."
-msgstr ""
+msgstr "Permita que os agentes lembrem e compartilhem informações entre sessões."
 
 #: src/settings/memory/index.tsx
 #~ msgid "Allow agents to recall and share info across sessions. Not used by private chats."
@@ -914,7 +919,7 @@ msgstr ""
 
 #: src/settings/memory/index.tsx
 msgid "Allow agents to view previous chat sessions."
-msgstr ""
+msgstr "Permita que os agentes vejam conversas anteriores."
 
 #: src/settings/connections/provider-connection-detail.tsx
 msgid "Allow plan access"
@@ -1094,7 +1099,7 @@ msgstr "Versão do app"
 
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Apply"
-msgstr ""
+msgstr "Aplicar"
 
 #: src/components/sync-setup/approval-waiting-step.tsx
 msgid "Approval code"
@@ -1399,12 +1404,12 @@ msgstr ""
 
 #: src/settings/memory-connections/built-in-memory-card.tsx
 msgid "Built-in"
-msgstr ""
+msgstr "Memória integrada"
 
 #: src/components/create-item/context.tsx
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Built-in memory"
-msgstr ""
+msgstr "Memória integrada"
 
 #: src/settings/models/model-detail.tsx
 msgid "Built-in models can't be edited or removed"
@@ -1528,7 +1533,7 @@ msgstr "As alterações foram salvas, mas a reconexão falhou. Tente novamente."
 
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Characters like angle brackets take extra space."
-msgstr ""
+msgstr "Caracteres como sinais de menor e maior ocupam mais espaço."
 
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Chart"
@@ -1731,7 +1736,7 @@ msgstr "Escolher projeto"
 
 #: src/components/onboarding/onboarding-memory-step.tsx
 msgid "Choose what your built-in agents can remember. You can change these choices anytime in Settings → Memory."
-msgstr ""
+msgstr "Escolha o que seus agentes integrados podem lembrar. Você pode mudar essas escolhas quando quiser em Configurações → Memória."
 
 #: src/components/onboarding/onboarding-privacy-step.tsx
 msgid "Choose your agents, models, and tools."
@@ -1961,7 +1966,7 @@ msgstr ""
 
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Compact"
-msgstr ""
+msgstr "Compactar"
 
 #: src/components/context-usage/context-usage-indicator.tsx
 msgid "Compact now"
@@ -1981,7 +1986,7 @@ msgstr ""
 
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Compacting memory. This can take a few minutes."
-msgstr ""
+msgstr "Compactando a memória. Isso pode levar alguns minutos."
 
 #: src/components/context-usage/compaction-notice.tsx
 #: src/settings/memory/memory-document-panel.tsx
@@ -2069,7 +2074,7 @@ msgstr ""
 #: src/settings/memory-connections/memory-connection-status.tsx
 #: src/settings/memory-connections/memory-provider-form.tsx
 msgid "Connect {0}"
-msgstr ""
+msgstr "Conectar {0}"
 
 #: src/settings/connections/provider-connection-form.tsx
 msgid "Connect {name}"
@@ -2112,7 +2117,7 @@ msgstr ""
 
 #: src/settings/memory-connections/memory-connections.tsx
 msgid "Connect and enable this provider to use memory."
-msgstr ""
+msgstr "Conecte e ative este provedor para usar a memória."
 
 #: src/components/otari-connection/otari-connection.tsx
 #~ msgid "Connect another account"
@@ -2242,7 +2247,7 @@ msgstr "Conectado — a síntese funcionou."
 #. placeholder {0}: provider.name
 #: src/settings/memory-connections/memory-connection-status.tsx
 msgid "Connected to {0}"
-msgstr ""
+msgstr "Conectado a {0}"
 
 #: src/widgets/connect-integration/widget.tsx
 msgid "Connected to {connectedProviderName} Calendar"
@@ -2658,7 +2663,7 @@ msgstr ""
 
 #: src/settings/memory/use-memory-settings-state.ts
 msgid "Could not copy memory. Select the text and copy it manually."
-msgstr ""
+msgstr "Não foi possível copiar a memória. Selecione o texto e copie manualmente."
 
 #: src/projects/use-project-create-state.ts
 msgid "Could not create the project."
@@ -2727,7 +2732,7 @@ msgstr ""
 
 #: src/components/onboarding/onboarding-dialog.tsx
 msgid "Could not save setup. Please try again."
-msgstr ""
+msgstr "Não foi possível salvar a configuração. Tente novamente."
 
 #: src/settings/connections/use-provider-connection-form.ts
 msgid "Could not save the connection. Try again."
@@ -2755,7 +2760,7 @@ msgstr ""
 
 #: src/settings/memory/use-memory-settings-state.ts
 msgid "Could not update memory. Please try again."
-msgstr ""
+msgstr "Não foi possível atualizar a memória. Tente novamente."
 
 #: src/settings/connections/use-ai-provider-connections.ts
 msgid "Could not update the connection. Try again."
@@ -3080,7 +3085,7 @@ msgstr ""
 
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Current memory"
-msgstr ""
+msgstr "Memória atual"
 
 #: src/settings/app-version-section.tsx
 msgid "Current version"
@@ -3547,6 +3552,7 @@ msgstr ""
 
 #: src/components/chat/composer-alert.tsx
 #: src/components/download-app-banner-mobile.tsx
+#: src/components/memory-default-notice/memory-default-notice.tsx
 #: src/components/recovery-continuity/recovery-continuity-banner.tsx
 #: src/components/ui/mobile-blur-backdrop.tsx
 #: src/components/update-notification.tsx
@@ -4133,7 +4139,7 @@ msgstr "Fahrenheit"
 
 #: src/settings/connections/index.tsx
 msgid "Failed to add MCP server"
-msgstr ""
+msgstr "Não foi possível adicionar o servidor MCP"
 
 #: src/settings/encryption/use-change-recovery-key.ts
 msgid "Failed to change the recovery phrase"
@@ -5039,7 +5045,7 @@ msgstr "Manter a credencial salva"
 
 #: src/components/onboarding/onboarding-memory-step.tsx
 msgid "Keep short facts and preferences for future chats. You can review, edit, or clear them in Settings → Memory."
-msgstr ""
+msgstr "Guarde notas breves sobre fatos e preferências para conversas futuras. Você pode revisar, editar ou apagar essas notas em Configurações → Memória."
 
 #: src/components/onboarding/onboarding-memory-step.tsx
 #~ msgid "Keep short facts and preferences for future chats. You can review, edit, or clear them. Private chats cannot read or change built-in memory or connected memory services."
@@ -5129,7 +5135,7 @@ msgstr "Sair sem salvar?"
 
 #: src/components/onboarding/onboarding-memory-step.tsx
 msgid "Let agents search and read relevant parts of your other chats when useful."
-msgstr ""
+msgstr "Permita que os agentes pesquisem e leiam partes relevantes das suas outras conversas quando for útil."
 
 #: src/components/onboarding/onboarding-memory-step.tsx
 #~ msgid "Let agents search and read relevant parts of your other chats when useful. Private chats stay with confidential models."
@@ -5234,7 +5240,7 @@ msgstr "Carregando emojis…"
 #: src/settings/memory-connections/built-in-memory-card.tsx
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Loading memory…"
-msgstr ""
+msgstr "Carregando a memória…"
 
 #: src/settings/models/connection-test-section.tsx
 msgid "Loading model…"
@@ -5365,11 +5371,11 @@ msgstr "Predominantemente limpo"
 
 #: src/settings/memory-connections/memory-provider-option.tsx
 msgid "Manage"
-msgstr ""
+msgstr "Gerenciar"
 
 #: src/settings/memory-connections/memory-provider-option.tsx
 msgid "Manage {name}"
-msgstr ""
+msgstr "Gerenciar {name}"
 
 #: src/settings/connections/provider-connection-detail.tsx
 msgid "Manage account"
@@ -5531,15 +5537,15 @@ msgstr ""
 #: src/settings/connections/new-connection-picker.tsx
 #: src/settings/memory/index.tsx
 msgid "Memory"
-msgstr ""
+msgstr "Memória"
 
 #: src/settings/memory-connections/memory-provider-form.tsx
 msgid "Memory bank ID"
-msgstr ""
+msgstr "ID do banco de memória"
 
 #: src/settings/memory/use-memory-settings-state.ts
 msgid "Memory changed while you were editing. Copy your changes, cancel, and edit the latest version."
-msgstr ""
+msgstr "A memória mudou enquanto você editava. Copie suas alterações, cancele e edite a versão mais recente."
 
 #: src/settings/preferences.tsx
 #~ msgid "Memory is over the 6 KiB limit. To shorten it, use Compact in Settings → Memory."
@@ -5547,7 +5553,7 @@ msgstr ""
 
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Memory is over the limit."
-msgstr ""
+msgstr "A memória passou do limite."
 
 #: src/settings/preferences.tsx
 #~ msgid "Memory is over the limit. To shorten it, use Compact in Settings → Memory."
@@ -5563,28 +5569,36 @@ msgstr ""
 
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Memory is over the limit. Use Compact or Edit to shorten it."
-msgstr ""
+msgstr "A memória passou do limite. Use Compactar ou Editar para encurtá-la."
 
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Memory is over the limit. Use Edit to shorten it."
-msgstr ""
+msgstr "A memória passou do limite. Use Editar para encurtá-la."
 
 #: src/settings/preferences.tsx
 msgid "Memory is over the limit. You can shorten it in Settings → Memory."
-msgstr ""
+msgstr "A memória passou do limite. Você pode encurtá-la em Configurações → Memória."
 
 #: src/settings/memory/memory-document-panel.tsx
 #: src/settings/memory/use-memory-settings-state.ts
 msgid "Memory is too long. Shorten it before saving."
-msgstr ""
+msgstr "A memória está longa demais. Encurte-a antes de salvar."
+
+#: src/components/memory-default-notice/memory-default-notice.tsx
+msgid "Memory notice"
+msgstr "Aviso sobre a memória"
 
 #: src/settings/memory-connections/memory-connections.tsx
 msgid "Memory provider"
-msgstr ""
+msgstr "Provedor de memória"
+
+#: src/components/memory-default-notice/memory-default-notice.tsx
+msgid "Memory settings"
+msgstr "Configurações de memória"
 
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Memory text"
-msgstr ""
+msgstr "Texto da memória"
 
 #: src/components/sidebar-footer.tsx
 #: src/search/commands/navigation.ts
@@ -6104,7 +6118,7 @@ msgstr ""
 #: src/settings/memory-connections/built-in-memory-card.tsx
 #: src/settings/memory/memory-document-panel.tsx
 msgid "No memory yet. Click Edit or ask your agent to remember something."
-msgstr ""
+msgstr "Ainda não há memória. Clique em Editar ou peça ao seu agente para lembrar algo."
 
 #: src/settings/models/add-provider-models.tsx
 msgid "No model providers connected."
@@ -6260,7 +6274,7 @@ msgstr "Não configurado"
 
 #: src/settings/memory-connections/memory-connections.tsx
 msgid "Not connected"
-msgstr ""
+msgstr "Não conectado"
 
 #: src/components/not-found.tsx
 msgid "Not Found"
@@ -6972,7 +6986,7 @@ msgstr "Projetos"
 
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Proposed memory"
-msgstr ""
+msgstr "Memória proposta"
 
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Protected"
@@ -7056,7 +7070,7 @@ msgstr "Pronto para enviar"
 
 #: src/settings/memory-connections/memory-connection-status.tsx
 msgid "Ready to use as your memory provider."
-msgstr ""
+msgstr "Pronto para usar como seu provedor de memória."
 
 #: admin/screens/members/block-member-dialog.tsx
 msgid "Reason (optional)"
@@ -7145,7 +7159,7 @@ msgstr ""
 #: src/components/onboarding/onboarding-memory-step.tsx
 #: src/settings/memory/index.tsx
 msgid "Reference earlier chats"
-msgstr ""
+msgstr "Consultar conversas anteriores"
 
 #: admin/screens/audit-log/audit-log-page.tsx
 #~ msgid "Refresh"
@@ -7535,7 +7549,7 @@ msgstr ""
 
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Review compacted memory"
-msgstr ""
+msgstr "Revisar a memória compactada"
 
 #: src/components/recovery-continuity/recovery-continuity-banner.tsx
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
@@ -7731,7 +7745,11 @@ msgstr "{name} foi salvo no app Arquivos."
 #: src/components/onboarding/onboarding-memory-step.tsx
 #: src/settings/memory/index.tsx
 msgid "Saved memories"
-msgstr ""
+msgstr "Memórias salvas"
+
+#: src/components/memory-default-notice/memory-default-notice.tsx
+msgid "Saved memories is now on."
+msgstr "A opção “Memórias salvas” agora está ativada."
 
 #: admin/screens/identity-providers/sso-settings-section.tsx
 #~ msgid "Saved."
@@ -8270,7 +8288,7 @@ msgstr ""
 #: src/settings/memory-connections/memory-connection-status.tsx
 #: src/settings/memory-connections/memory-provider-form.tsx
 msgid "Setup instructions"
-msgstr ""
+msgstr "Instruções de configuração"
 
 #: src/components/xlsx-preview/left-out-banner.tsx
 msgid "Shapes and text boxes"
@@ -8394,7 +8412,7 @@ msgstr "Entre mais rápido da próxima vez"
 #. placeholder {0}: provider.name
 #: src/settings/memory-connections/memory-provider-form.tsx
 msgid "Sign in to {0} to let your agent use the memories you authorize there. These memories are stored by the provider."
-msgstr ""
+msgstr "Entre no {0} para que seu agente use as memórias que você autorizar lá. Essas memórias ficam guardadas no provedor."
 
 #: src/components/sign-in-modal.tsx
 msgid "Sign in to {appName}"
@@ -8848,7 +8866,7 @@ msgstr "Sincronizado {relative}"
 
 #: src/settings/memory-connections/built-in-memory-card.tsx
 msgid "Synced across your devices"
-msgstr ""
+msgstr "Sincronizada em todos os seus dispositivos"
 
 #: admin/screens/groups/group-view-panel.tsx
 #: admin/screens/groups/groups-page.tsx
@@ -9071,7 +9089,7 @@ msgstr "Os códigos não conferiram, então o dispositivo não foi aprovado."
 
 #: src/settings/memory/use-memory-settings-state.ts
 msgid "The compacted memory was still over the limit, so memory was not changed. Use Edit to shorten it yourself."
-msgstr ""
+msgstr "A memória compactada ainda ficou acima do limite, então a memória não foi alterada. Use Editar para encurtá-la você mesmo."
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "The connection could not be verified. A verified connection is required before sending to this provider."
@@ -9179,7 +9197,7 @@ msgstr ""
 
 #: src/settings/memory/use-memory-settings-state.ts
 msgid "The model could not make memory shorter. You can edit it directly."
-msgstr ""
+msgstr "O modelo não conseguiu encurtar a memória. Você pode editá-la diretamente."
 
 #: src/components/chat/error-message.tsx
 msgid "The model ran out of room before it could answer. Try again, or ask for something smaller."
@@ -9187,15 +9205,15 @@ msgstr "O modelo atingiu o limite de saída antes de conseguir responder. Tente 
 
 #: src/settings/memory/use-memory-settings-state.ts
 msgid "The model request failed. Try again or choose another model."
-msgstr ""
+msgstr "A solicitação ao modelo falhou. Tente novamente ou escolha outro modelo."
 
 #: src/settings/memory/use-memory-settings-state.ts
 msgid "The model stopped before it finished. Try again or choose another model."
-msgstr ""
+msgstr "O modelo parou antes de terminar. Tente novamente ou escolha outro modelo."
 
 #: src/settings/memory/use-memory-settings-state.ts
 msgid "The model took too long to answer. Try again or choose another model."
-msgstr ""
+msgstr "O modelo demorou demais para responder. Tente novamente ou escolha outro modelo."
 
 #: src/components/onboarding/provider-setup-error.ts
 msgid "The model verification request failed. Please try again."
@@ -9261,7 +9279,7 @@ msgstr ""
 
 #: src/settings/memory-connections/memory-connections.tsx
 msgid "The selected provider is not connected on this device. Add it with + to use memory here."
-msgstr ""
+msgstr "O provedor selecionado não está conectado neste dispositivo. Adicione-o com + para usar a memória aqui."
 
 #: admin/screens/audit-log/audit-event-panel.tsx
 msgid "The server"
@@ -9418,11 +9436,11 @@ msgstr ""
 
 #: src/hooks/use-mcp-server-oauth.ts
 msgid "This connection changed during authorization. Please try again."
-msgstr ""
+msgstr "Esta conexão mudou durante a autorização. Tente novamente."
 
 #: src/settings/connections/index.tsx
 msgid "This connection changed. Please open it again."
-msgstr ""
+msgstr "Esta conexão mudou. Abra-a novamente."
 
 #: src/lib/otari-browser-auth.ts
 msgid "This connection expired. Please connect to Otari again."
@@ -9442,7 +9460,7 @@ msgstr ""
 
 #: src/settings/memory-connections/memory-connection-status.tsx
 msgid "This connection is disabled."
-msgstr ""
+msgstr "Esta conexão está desativada."
 
 #: src/components/provider-authorization-result.tsx
 msgid "This connection link is no longer valid. Return to Thunderbolt and start a new connection."
@@ -10027,7 +10045,7 @@ msgstr ""
 
 #: src/settings/memory-connections/use-memory-providers-unavailable.ts
 msgid "To use a memory provider in the browser, sign in to a Thunderbolt account or use the desktop or mobile app."
-msgstr ""
+msgstr "Para usar um provedor de memória no navegador, entre em uma conta do Thunderbolt ou use o app para desktop ou celular."
 
 #: src/lib/encrypted-sync-support.ts
 msgid "To use encrypted sync, open this app over HTTPS and use an up-to-date browser or operating system."
@@ -10439,7 +10457,7 @@ msgstr "Usar o do sistema"
 
 #: src/settings/memory-connections/memory-provider-form.tsx
 msgid "Use the bank ID from Hindsight Cloud's Connect page. Only that bank will be connected."
-msgstr ""
+msgstr "Use o ID do banco na página Connect do Hindsight Cloud. Só esse banco será conectado."
 
 #: src/voice/speakable.ts
 msgid "Use the connection prompt on screen to continue."
@@ -10598,7 +10616,7 @@ msgstr ""
 
 #: src/settings/memory-connections/built-in-memory-card.tsx
 msgid "View full memory"
-msgstr ""
+msgstr "Ver a memória completa"
 
 #: src/components/chat/markdown-utils.tsx
 msgid "View image"
@@ -11163,7 +11181,7 @@ msgstr ""
 
 #: src/settings/memory-connections/memory-provider-form.tsx
 msgid "Your Hindsight bank ID"
-msgstr ""
+msgstr "O ID do seu banco no Hindsight"
 
 #: admin/screens/identity-providers/new-connection-editor.tsx
 #~ msgid "Your identity provider creates and updates people. You can add sign-in later."
@@ -11232,7 +11250,7 @@ msgstr "Sua organização gerencia esta conta, por isso ela não pode ser exclu�
 
 #: src/settings/memory-connections/memory-provider-form.tsx
 msgid "Your organization must enable Zep MCP access before you can connect."
-msgstr ""
+msgstr "Sua organização precisa ativar o acesso MCP do Zep antes que você possa se conectar."
 
 #: src/lib/otp-error-messages.ts
 msgid "Your organization requires you to sign in with single sign-on."

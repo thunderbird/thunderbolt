@@ -168,6 +168,10 @@ msgstr ""
 msgid "{appName} (hosted, private)"
 msgstr ""
 
+#: src/components/memory-default-notice/memory-default-notice.tsx
+msgid "{appName} can remember lasting preferences and facts you share. You can turn this off anytime in Settings → Memory."
+msgstr ""
+
 #: src/components/settings/agents/agent-detail.tsx
 msgid "{appName} is the agent built into the app — always here, no setup needed. It draws on everything you have enabled in your library (skills, connections, and MCP servers) to help with whatever you are working on."
 msgstr ""
@@ -3528,6 +3532,7 @@ msgstr ""
 
 #: src/components/chat/composer-alert.tsx
 #: src/components/download-app-banner-mobile.tsx
+#: src/components/memory-default-notice/memory-default-notice.tsx
 #: src/components/recovery-continuity/recovery-continuity-banner.tsx
 #: src/components/ui/mobile-blur-backdrop.tsx
 #: src/components/update-notification.tsx
@@ -5559,8 +5564,16 @@ msgstr ""
 msgid "Memory is too long. Shorten it before saving."
 msgstr ""
 
+#: src/components/memory-default-notice/memory-default-notice.tsx
+msgid "Memory notice"
+msgstr ""
+
 #: src/settings/memory-connections/memory-connections.tsx
 msgid "Memory provider"
+msgstr ""
+
+#: src/components/memory-default-notice/memory-default-notice.tsx
+msgid "Memory settings"
 msgstr ""
 
 #: src/settings/memory/memory-document-panel.tsx
@@ -7712,6 +7725,10 @@ msgstr ""
 #: src/components/onboarding/onboarding-memory-step.tsx
 #: src/settings/memory/index.tsx
 msgid "Saved memories"
+msgstr ""
+
+#: src/components/memory-default-notice/memory-default-notice.tsx
+msgid "Saved memories is now on."
 msgstr ""
 
 #: admin/screens/identity-providers/sso-settings-section.tsx

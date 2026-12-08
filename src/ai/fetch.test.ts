@@ -1346,7 +1346,7 @@ describe('prepareAiRequestConfig — web search availability', () => {
     await teardownTestDatabase()
   })
 
-  it('keeps recall off by default and searches project chats until recall is enabled', async () => {
+  it('reads a missing Saved memories value as on and an explicit off as off, keeps earlier chats off, and searches project chats until it is enabled', async () => {
     await getDb().insert(projectsTable).values({ id: 'recall-project', name: 'Planning' })
     await getDb()
       .insert(chatThreadsTable)
@@ -1359,9 +1359,16 @@ describe('prepareAiRequestConfig — web search availability', () => {
     expect(config.toolset.search_sessions).toBeUndefined()
     expect(config.toolset.read_session).toBeUndefined()
     expect(config.toolset.search_project_chats).toBeDefined()
-    expect(config.toolset.save_memory).toBeUndefined()
-    expect(config.volatileSystemPrompt).not.toContain('Prefers concise answers.')
+    // No stored `memory_enabled` value: Saved memories is on.
+    expect(config.toolset.save_memory).toBeDefined()
+    expect(config.volatileSystemPrompt).toContain('Prefers concise answers.')
     expect(config.stableSystemPrompt).toContain('search_project_chats')
+
+    await updateSettings(getDb(), { memory_enabled: false })
+    const memoryOff = await prepareAiRequestConfig({ modelId, httpClient, chatThreadId: 'current' })
+    expect(memoryOff.toolset.save_memory).toBeUndefined()
+    expect(memoryOff.volatileSystemPrompt).not.toContain('Prefers concise answers.')
+    expect(memoryOff.toolset.search_sessions).toBeUndefined()
 
     await updateSettings(getDb(), { session_history_enabled: true })
     const recall = await prepareAiRequestConfig({ modelId, httpClient, chatThreadId: 'current' })

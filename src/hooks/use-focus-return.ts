@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useRef } from 'react'
 
 /**
  * For surfaces opened without a trigger element of their own (detail panels opened from a "+" or a row):
@@ -18,10 +18,7 @@ export const useFocusReturn = (open: boolean) => {
   if (open && !previousOpenRef.current) {
     openerRef.current = document.activeElement
   }
-
-  useEffect(() => {
-    previousOpenRef.current = open
-  }, [open])
+  previousOpenRef.current = open
 
   return useCallback(() => {
     const opener = openerRef.current

@@ -160,6 +160,8 @@ export const checkKeyboardFocus = async (page: Page, state: string, maxStops = 4
         style.textDecorationLine,
       ].join('|')
     }
+    // Blur first so an autofocused control (the chat composer) is recorded without its focus styles.
+    ;(document.activeElement as HTMLElement | null)?.blur()
     // Some controls show focus on a wrapper instead, so its look counts too.
     const surface = (element: Element) => element.parentElement?.closest(surfaceSelector)
     document.querySelectorAll(focusable).forEach((element, index) => {
@@ -167,7 +169,6 @@ export const checkKeyboardFocus = async (page: Page, state: string, maxStops = 4
       element.setAttribute('data-a11y-id', String(index))
       element.setAttribute('data-a11y-look', [look(element), wrapper ? look(wrapper) : ''].join('#'))
     })
-    ;(document.activeElement as HTMLElement | null)?.blur()
   }, focusSurfaceSelector)
   const invisible: string[] = []
   const unnamed: string[] = []

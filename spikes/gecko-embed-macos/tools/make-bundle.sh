@@ -64,8 +64,26 @@ place() {
   fi
 }
 
+# shipped <name>: whether a packaged bundle carries this runtime entry. This
+# Gecko port has no package manifest, so `./mach package` copies all of
+# dist/bin: test programs, test servers, xpcshell, and Firefox's updater, crash
+# reporter UI and telemetry pinger, none of which an embedder runs. Keeping a
+# list (rather than dropping known extras) means nothing new ships unreviewed;
+# a missing entry fails loudly when Gecko starts.
+shipped() {
+  case "$1" in
+    XUL | *.dylib | omni.ja | application.ini | platform.ini | dependentlibs.list | res) ;;
+    ChannelPrefs | ChannelPrefs.framework) ;;
+    plugin-container | plugin-container.app | crashhelper) ;;
+    gpu-helper.app | media-plugin-helper.app | security-module-helper.app) ;;
+    gmp-clearkey) ;;
+    *) return 1 ;;
+  esac
+}
+
 for entry in "$BIN"/*; do
   name="$(basename "$entry")"
+  [[ -n "$SIGN" ]] && ! shipped "$name" && continue
   case "$name" in
     XUL | *.dylib | *.app | crashhelper | plugin-container)
       place "$entry" "$APP/Contents/MacOS" ;;

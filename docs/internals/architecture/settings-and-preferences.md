@@ -182,6 +182,10 @@ one device takes effect on the others as soon as it syncs. With sync on, a devic
 its first sync (`shouldCapture`): until then its settings are defaults it seeded itself. A missing row
 reads as off.
 
+`memory_enabled` ships no value. A missing value reads as on (`savedMemoriesDefault`), and a stored value wins.
+Like analytics, Saved memories waits for the first sync when sync is on; see
+[Memory and session recall](./memory-and-session-recall.md).
+
 ## Map of the Preferences page
 
 | Section (line)                 | Controls                                                                                | Store                                                                                     |

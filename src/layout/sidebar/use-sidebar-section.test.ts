@@ -61,4 +61,17 @@ describe('useSidebarSection', () => {
 
     expect(result.current.activeSection).toBe('settings')
   })
+
+  it('keeps an override picked on / across its redirect to /chats/new', () => {
+    const { result, rerender } = renderHook(({ pathname }) => useSidebarSection(pathname), {
+      initialProps: { pathname: '/' },
+    })
+
+    act(() => result.current.setActiveSection('admin'))
+    rerender({ pathname: '/chats/new' })
+    expect(result.current.activeSection).toBe('admin')
+
+    rerender({ pathname: '/chats/123' })
+    expect(result.current.activeSection).toBe('chats')
+  })
 })

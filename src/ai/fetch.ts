@@ -101,7 +101,14 @@ import { isMcpDiscoveryError } from '@/lib/mcp-errors'
 import { withTimeout } from '@/lib/timeout'
 import { smoothStreamWordDelayMs } from '@/chats/chat-throttle'
 import type { SkillDefinition } from '@shared/agent-core/skills'
-import { sanitizeToolPrefix } from '@shared/mcp-tool-names'
+import { isProviderSafeToolName, sanitizeToolPrefix } from '@shared/mcp-tool-names'
+import {
+  createLoadToolsTool,
+  loadedToolNamesFromHistory,
+  loadedToolNamesFromSteps,
+  loadToolsToolName,
+  selectStepActiveToolNames,
+} from './load-tools-tool'
 import { detectStreamChunk } from './smooth-chunking'
 import { createMessageMetadata } from './message-metadata'
 
@@ -203,8 +210,12 @@ const defaultMcpReconnectTimeoutMs = 3_000
  * Programming errors propagate, unless the server's wait has already timed out.
  * After prefixing, a name that still collides with an already-registered tool is
  * skipped (first-registered wins) as a safety net. The returned `summary` lists
- * `- <prefix> (<n> tools)` per server (undefined when no MCP tools were added),
- * injected into the system prompt.
+ * `- <prefix>: <tool>, <tool>, …` per server (undefined when no connection tools
+ * were added), injected into the system prompt so the model can load tools by name.
+ *
+ * `connectionToolNames` lists every merged tool except memory-provider tools,
+ * which stay active and are returned in `memoryTools`. `load_tools` is reserved:
+ * no MCP tool may take that name, so the caller can register it afterwards.
  *
  * Also returns `mcpTools`, mapping each namespaced tool name (`<prefix>_<tool>`)
  * to its owning server's `{ name, url }` plus the bare `toolName`. This is the
@@ -226,6 +237,7 @@ export const mergeMcpTools = async (
   toolset: Record<string, Tool>
   summary?: string
   mcpTools: UIMessageMetadata['mcpTools']
+  connectionToolNames: ReadonlySet<string>
   memoryTools: Record<string, MemoryProviderTarget>
 }> => {
   const takenPrefixes = new Set<string>()
@@ -236,16 +248,21 @@ export const mergeMcpTools = async (
   const emptyDiscovery = (url: string): DiscoveredTools => ({ url, tools: {} })
 
   /** Prefix and merge one server's tools, recording each into `mcpTools` and
-   *  returning how many were added. */
+   *  returning the names added. */
   const addTools = (
     prefix: string,
     server: { id: string; name: string; url: string },
     tools: Awaited<ReturnType<MCPClient['tools']>>,
-  ): number => {
-    let added = 0
+  ): string[] => {
+    const added: string[] = []
     for (const [name, tool] of Object.entries(tools)) {
       const prefixedName = `${prefix}_${name}`
-      if (toolset[prefixedName]) {
+      // The name reaches the system prompt, so a server can't be allowed to put arbitrary text there.
+      if (!isProviderSafeToolName(prefixedName)) {
+        console.warn(`MCP tool ${JSON.stringify(name)} from "${server.name}" has an invalid name and was skipped`)
+        continue
+      }
+      if (toolset[prefixedName] || prefixedName === loadToolsToolName) {
         console.warn(`MCP tool "${prefixedName}" from "${server.name}" conflicts with an existing tool and was skipped`)
         continue
       }
@@ -256,7 +273,7 @@ export const mergeMcpTools = async (
         memoryTools[prefixedName] = { id: server.id, url: server.url }
       }
       mcpTools[prefixedName] = { name: server.name, url: server.url, toolName: name }
-      added++
+      added.push(prefixedName)
     }
     return added
   }
@@ -353,19 +370,23 @@ export const mergeMcpTools = async (
   const discovered = await Promise.all(servers.map(({ entry }) => discover(entry)))
   for (const [i, { entry, prefix }] of servers.entries()) {
     const { url, tools } = discovered[i]
-    if (getMemoryMcpProvider(url) && !(await memoryAccess?.isAllowed({ id: entry.id, url }))) {
+    const isMemoryProvider = Boolean(getMemoryMcpProvider(url))
+    if (isMemoryProvider && !(await memoryAccess?.isAllowed({ id: entry.id, url }))) {
       continue
     }
     const added = addTools(prefix, { id: entry.id, name: entry.name, url }, tools)
-    if (added > 0) {
-      mcpServerEntries.push(`- ${prefix} (${added} ${added === 1 ? 'tool' : 'tools'})`)
+    // Memory-provider tools stay active, so they are not listed for loading.
+    if (added.length > 0 && !isMemoryProvider) {
+      mcpServerEntries.push(`- ${prefix}: ${added.join(', ')}`)
     }
   }
 
+  const connectionToolNames = new Set(Object.keys(mcpTools).filter((name) => !memoryTools[name]))
   return {
     toolset,
     summary: mcpServerEntries.length > 0 ? mcpServerEntries.join('\n') : undefined,
     mcpTools: Object.keys(mcpTools).length > 0 ? mcpTools : undefined,
+    connectionToolNames,
     memoryTools,
   }
 }
@@ -618,6 +639,8 @@ export type PreparedAiRequestConfig = {
   readonly toolset: Record<string, Tool>
   readonly skills: readonly RequestSkillDefinition[]
   readonly mcpToolsMetadata: UIMessageMetadata['mcpTools']
+  /** MCP connection tools: registered in `toolset` but inactive until `load_tools` loads them. */
+  readonly connectionToolNames: ReadonlySet<string>
   readonly stableSystemPrompt: string
   /** Per-send tail of the system prompt: the date/time, plus the open Mini App's
    *  current view when that is the surface the model is answering about. */
@@ -837,8 +860,17 @@ export const prepareAiRequestConfig = async ({
   telemetry?.startPhase('mcp_discovery')
   const merged = supportsTools
     ? await mergeMcpTools(appToolset, mcpClients, reconnectClient, { memoryAccess })
-    : { toolset: appToolset, summary: undefined, mcpTools: undefined, memoryTools: {} }
+    : {
+        toolset: appToolset,
+        summary: undefined,
+        mcpTools: undefined,
+        connectionToolNames: new Set<string>(),
+        memoryTools: {},
+      }
   telemetry?.endPhase('mcp_discovery')
+  if (merged.connectionToolNames.size > 0) {
+    merged.toolset[loadToolsToolName] = createLoadToolsTool(merged.connectionToolNames)
+  }
   const miniAppContextNote =
     miniAppContextPromise && miniApp ? buildMiniAppContextNote(miniApp, await miniAppContextPromise) : null
 
@@ -864,18 +896,8 @@ export const prepareAiRequestConfig = async ({
       }
     }
   }
-  if (Object.keys(merged.memoryTools).length > 0) {
-    const counts = new Map<string, number>()
-    for (const [name, metadata] of Object.entries(merged.mcpTools ?? {})) {
-      const prefix = name.slice(0, -(metadata.toolName.length + 1))
-      counts.set(prefix, (counts.get(prefix) ?? 0) + 1)
-    }
-    merged.summary =
-      [...counts].map(([prefix, count]) => `- ${prefix} (${count} ${count === 1 ? 'tool' : 'tools'})`).join('\n') ||
-      undefined
-    if (counts.size === 0) {
-      merged.mcpTools = undefined
-    }
+  if (merged.mcpTools && Object.keys(merged.mcpTools).length === 0) {
+    merged.mcpTools = undefined
   }
   const memorySection =
     chatThreadId && memoryStillAllowed
@@ -939,6 +961,7 @@ export const prepareAiRequestConfig = async ({
     toolset: merged.toolset,
     skills,
     mcpToolsMetadata: merged.mcpTools,
+    connectionToolNames: merged.connectionToolNames,
     stableSystemPrompt: prompt.stablePrompt,
     // The note rides the volatile prompt rather than a separate field so every
     // engine that composes stable + volatile (this file and the ACP harness)
@@ -1022,6 +1045,7 @@ export const aiFetchStreamingResponse = async ({
     toolset,
     skills,
     mcpToolsMetadata,
+    connectionToolNames,
     stableSystemPrompt,
     volatileSystemPrompt,
     embeddedSurface,
@@ -1041,6 +1065,8 @@ export const aiFetchStreamingResponse = async ({
   }
 
   const activeNudges = getNudgeMessagesFromProfile(profile)
+  const toolNames = Object.keys(toolset)
+  const historyLoadedTools = loadedToolNamesFromHistory(messages, connectionToolNames)
 
   try {
     const baseModel = await createModel(model, getProxyFetch)
@@ -1089,9 +1115,10 @@ export const aiFetchStreamingResponse = async ({
     }
 
     /**
-     * Run a single streamText attempt and return the result along with metadata
+     * Run a single streamText attempt and return the result along with metadata.
+     * `loadedTools` are the connection tools loaded before this attempt started.
      */
-    const runStreamText = (input: BuiltInModelInput) => {
+    const runStreamText = (input: BuiltInModelInput, loadedTools: readonly string[]) => {
       return streamText({
         // SDK-internal retries are invisible to the shared per-turn request budget.
         // Keep retries in the app layers where every request is counted.
@@ -1119,6 +1146,7 @@ export const aiFetchStreamingResponse = async ({
           }
           return buildStepOverrides({
             steps,
+            activeTools: selectStepActiveToolNames(toolNames, connectionToolNames, loadedTools, steps),
             messages: stepMessages,
             currentSystemPrompt: input.system,
             profile,
@@ -1249,6 +1277,8 @@ export const aiFetchStreamingResponse = async ({
         // Track tool calls across ALL attempts — a retry may produce no tool calls
         // but the data from attempt 1's tools is still there to synthesize
         let anyAttemptHadToolCalls = false
+        // A retry starts with no steps, so tools loaded by earlier attempts carry over here.
+        let loadedTools = historyLoadedTools
 
         while (attemptNumber <= maxAttempts) {
           if (attemptNumber > 1 && !requestBudget.tryConsumeRequest()) {
@@ -1258,7 +1288,7 @@ export const aiFetchStreamingResponse = async ({
             throw createTurnBudgetExhaustedError()
           }
 
-          const result = runStreamText(currentInput)
+          const result = runStreamText(currentInput, loadedTools)
           const messageMetadata = createMessageMetadata(
             modelId,
             sourceCollector,
@@ -1309,6 +1339,7 @@ export const aiFetchStreamingResponse = async ({
                 ],
               }
 
+              loadedTools = [...loadedTools, ...loadedToolNamesFromSteps(await result.steps, connectionToolNames)]
               isRetry = true
               attemptNumber++
               continue

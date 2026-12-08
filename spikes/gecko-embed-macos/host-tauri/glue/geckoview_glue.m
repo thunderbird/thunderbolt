@@ -157,6 +157,8 @@ typedef void (^GVHandler)(NSString* type, NSDictionary* message,
 @property(nonatomic) NSRect frame;  // DOM rect; kept until the view exists
 @property(nonatomic) BOOL hasFrame;
 @property(nonatomic, strong) GVContainerView* container;
+// The id Gecko knows the session by, and names its window after.
+@property(nonatomic, copy) NSString* geckoSessionId;
 @end
 
 static NSDictionary* SessionInitData(void) {
@@ -406,20 +408,23 @@ static void OpenInGecko(GVSession* session) {
   NSLog(@"[host] window id %ld, NSApp is %@, delegate %@",
         (long)window.windowNumber, NSApp.className,
         NSStringFromClass([(id)NSApp.delegate class]));
-  NSString* sessionId =
-      [[NSUUID UUID].UUIDString stringByReplacingOccurrencesOfString:@"-"
-                                                          withString:@""];
   // Private: like Thunderbolt's current in-app browser, nothing persists.
-  session.geckoWindow = pOpenWindow(sessionId, session.dispatcher,
+  session.geckoWindow = pOpenWindow(session.geckoSessionId, session.dispatcher,
                                     SessionInitData(), true);
   pEmbedView(session.geckoWindow, session.container);
   ApplyFrame(session);
   [session.dispatcher dispatch:@"GeckoView:SetActive" message:@{@"active" : @YES}];
 }
 
-void* gv_open(void* ns_window, const char* url) {
+// LoadUri's flags bit for GeckoSession.LOAD_FLAGS_EXTERNAL.
+static const NSInteger kLoadFlagsExternal = 1 << 2;
+
+void* gv_open(void* ns_window, const char* url, void* opener, int from_page) {
   NSWindow* window = (__bridge NSWindow*)ns_window;
   GVSession* session = [GVSession new];
+  session.geckoSessionId =
+      [[NSUUID UUID].UUIDString stringByReplacingOccurrencesOfString:@"-"
+                                                          withString:@""];
   session.hostWindow = window;
   session.webview = FindWebView(window.contentView);
   NSView* content = window.contentView;
@@ -441,8 +446,23 @@ void* gv_open(void* ns_window, const char* url) {
       ^(NSString* type, NSDictionary* message, id<EventCallback> callback) {
         [weakSession handle:type message:message callback:callback];
       };
-  // Queued in the dispatcher until Gecko activates the session.
-  gv_load((__bridge void*)session, url);
+  // Queued in the dispatcher until Gecko activates the session. A load with
+  // no referrer gets the system principal (GeckoViewNavigation), which is
+  // right for what the user or the host asked for, but a page asking for a new
+  // tab must not get it: its tab loads with the opener's principal, or, the
+  // opener gone, a null one, so Gecko's usual checks (no file:, about: or
+  // chrome: from the web) still apply.
+  NSMutableDictionary* load = [@{
+    @"uri" : @(url),
+    @"flags" : @0,
+    @"headerFilter" : @1,  // HEADER_FILTER_CORS_SAFELISTED
+  } mutableCopy];
+  if (opener) {
+    load[@"referrerSessionId"] = ((__bridge GVSession*)opener).geckoSessionId;
+  } else if (from_page) {
+    load[@"flags"] = @(kLoadFlagsExternal);
+  }
+  [session.dispatcher dispatch:@"GeckoView:LoadUri" message:load];
 
   switch (gState) {
     case GVRunning:

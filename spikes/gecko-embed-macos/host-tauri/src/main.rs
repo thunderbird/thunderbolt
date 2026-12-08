@@ -91,7 +91,12 @@ mod engine {
 
     extern "C" {
         fn gv_init(on_event: EventFn, profile_name: *const c_char);
-        fn gv_open(ns_window: *mut c_void, url: *const c_char) -> *mut c_void;
+        fn gv_open(
+            ns_window: *mut c_void,
+            url: *const c_char,
+            opener: *mut c_void,
+            from_page: c_int,
+        ) -> *mut c_void;
         fn gv_set_frame(session: *mut c_void, x: f64, y: f64, width: f64, height: f64);
         fn gv_load(session: *mut c_void, url: *const c_char);
         fn gv_quit_if_running() -> c_int;
@@ -115,7 +120,7 @@ mod engine {
             let ns_window = window.ns_window().expect("ns_window");
             let url = CString::new(start_url(url)).unwrap();
             // Starts Gecko the first time; the view appears once it's ready.
-            let handle = unsafe { gv_open(ns_window, url.as_ptr()) };
+            let handle = unsafe { gv_open(ns_window, url.as_ptr(), std::ptr::null_mut(), 0) };
             unsafe { gv_set_frame(handle, frame.x, frame.y, frame.width, frame.height) };
             *session = Some(handle as usize);
         });

@@ -17,8 +17,13 @@ export type SidebarWebviewConfig = {
   onClose?: () => void
   /** The page navigated or retitled itself. Only Gecko reports this; a Tauri child webview can't. */
   onPageChange?: (change: PreviewPageChange) => void
-  /** The page asked to open a link in a new tab (Command-click, middle click, the link menu). Gecko only. */
-  onOpenInNewTab?: (url: string) => void
+  /**
+   * The page asked to open a link in a new tab (Command-click, middle click, the link menu, target=_blank,
+   * window.open), from the engine session `openerSession`. Gecko only. The page chose `url`, so it is untrusted.
+   */
+  onOpenInNewTab?: (url: string, openerSession: number) => void
+  /** The session whose page opened this one, so the page loads with that page's permissions. Gecko only. */
+  openerSession?: number
 }
 
 export type SidebarWebviewHandle = {

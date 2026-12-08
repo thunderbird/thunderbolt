@@ -67,6 +67,7 @@ export const useSidebarGecko = (
 
   const hasUrl = Boolean(url)
   const readUrl = useEffectEvent(() => url)
+  const readOpener = useEffectEvent(() => config?.openerSession ?? null)
   // Gecko leaves the link menu and page dialogs to the embedder, which draws
   // them natively; AppKit doesn't translate custom button titles.
   const readLabels = useEffectEvent(() => ({
@@ -101,6 +102,7 @@ export const useSidebarGecko = (
       url: initialUrl,
       frame: frameOf(container),
       labels: readLabels(),
+      opener: readOpener(),
     })
     sessionRef.current = session
 
@@ -159,8 +161,8 @@ export const useSidebarGecko = (
   }, [sessionId, hidden])
 
   const reportPageChange = useEffectEvent((event: GeckoEvent) => {
-    if (event.type === 'newtab') {
-      config?.onOpenInNewTab?.(event.value)
+    if (event.type === 'newtab' && event.id !== null) {
+      config?.onOpenInNewTab?.(event.value, event.id)
       return
     }
     const change = toPageChange(event)

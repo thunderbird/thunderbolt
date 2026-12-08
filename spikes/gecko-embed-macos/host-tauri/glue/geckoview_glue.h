@@ -29,7 +29,10 @@ void gv_init(gv_event_fn on_event, const char* profile_name);
 // loads XUL and starts Gecko; the view appears once Gecko is ready, and
 // frames and loads given before then are applied then. Returns an opaque
 // session handle at once.
-void* gv_open(void* ns_window, const char* url);
+// `from_page`: the page in `opener` asked for it (a link opened in a new tab
+// or window), so it loads with the opener's principal, or a null one when
+// `opener` is NULL. Otherwise the host asked, and it loads as the user's own.
+void* gv_open(void* ns_window, const char* url, void* opener, int from_page);
 
 // Position the session's view, in points, as a DOM rect in the Tauri
 // webview's page.

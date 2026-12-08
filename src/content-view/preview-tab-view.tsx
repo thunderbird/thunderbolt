@@ -4,7 +4,7 @@
 
 import { Trans } from '@lingui/react/macro'
 import { type Ref, type RefObject, useImperativeHandle } from 'react'
-import type { PreviewNavigation, PreviewPageChange, PreviewTab } from './preview-tabs'
+import type { PreviewNavigation, PreviewNewTabRequest, PreviewPageChange, PreviewTab } from './preview-tabs'
 import { useSidebarWebview } from './use-sidebar-webview'
 
 /** What the toolbar can do to a tab's page. `navigate` is missing where the engine can't (a Tauri webview). */
@@ -17,7 +17,7 @@ type PreviewTabViewProps = {
   hidden: boolean
   containerRef: RefObject<HTMLElement | null>
   onPageChange: (id: string, change: PreviewPageChange) => void
-  onOpenInNewTab: (url: string, openerId: string) => void
+  onOpenInNewTab: (request: PreviewNewTabRequest) => void
   ref?: Ref<PreviewTabHandle>
 }
 
@@ -38,7 +38,8 @@ export const PreviewTabView = ({
     {
       url: tab.url,
       onPageChange: (change) => onPageChange(tab.id, change),
-      onOpenInNewTab: (url) => onOpenInNewTab(url, tab.id),
+      onOpenInNewTab: (url, openerSession) => onOpenInNewTab({ url, openerId: tab.id, openerSession }),
+      openerSession: tab.openerSession,
     },
     containerRef,
     hidden || !active,

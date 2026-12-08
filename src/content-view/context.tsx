@@ -21,6 +21,7 @@ import {
   openTab,
   selectTab,
   updateTab,
+  type PreviewNewTabRequest,
   type PreviewPageChange,
   type PreviewTabs,
 } from './preview-tabs'
@@ -106,8 +107,8 @@ type ContentViewContextType = {
   showObjectView: (content: ObjectViewContent, mcpTools?: UIMessageMetadata['mcpTools']) => void
   /** Opens `url` in a new preview tab, or switches to the tab showing it. An empty `url` opens a blank tab. */
   showPreview: (url: string) => void
-  /** Opens a link from `openerId`'s page in a new tab beside it, staying on the current tab. */
-  openPreviewTabInBackground: (url: string, openerId: string) => void
+  /** Opens a link a tab's page asked for in a new tab beside it, staying on the current tab. */
+  openPreviewTabInBackground: (request: PreviewNewTabRequest) => void
   selectPreviewTab: (id: string) => void
   closePreviewTab: (id: string) => void
   /** Records a tab's page as its engine reports it, or a new address the user entered. */
@@ -203,9 +204,9 @@ export const ContentViewProvider = ({
     [trackEvent],
   )
 
-  const openPreviewTabInBackground = useCallback((url: string, openerId: string) => {
+  const openPreviewTabInBackground = useCallback((request: PreviewNewTabRequest) => {
     const id = crypto.randomUUID()
-    dispatch({ type: 'update-preview', update: (tabs) => tabs && openBackgroundTab(tabs, url, openerId, id) })
+    dispatch({ type: 'update-preview', update: (tabs) => tabs && openBackgroundTab(tabs, request, id) })
   }, [])
 
   const selectPreviewTab = useCallback(

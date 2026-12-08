@@ -40,14 +40,25 @@ describe('openTab', () => {
 
 describe('openBackgroundTab', () => {
   test('inserts the tab after its opener and stays on the active tab', () => {
-    const next = openBackgroundTab(threeTabs, 'https://d.example/', 'a', 'd')
+    const next = openBackgroundTab(threeTabs, { url: 'https://d.example/', openerId: 'a', openerSession: 7 }, 'd')
     expect(next.tabs.map((tab) => tab.id)).toEqual(['a', 'd', 'b', 'c'])
     expect(next.activeTabId).toBe('b')
+    expect(next.tabs[1]).toEqual({ id: 'd', url: 'https://d.example/', openerSession: 7 })
   })
 
   test('opens another tab even when one already shows the url', () => {
-    const next = openBackgroundTab(threeTabs, 'https://c.example/', 'c', 'd')
+    const next = openBackgroundTab(threeTabs, { url: 'https://c.example/', openerId: 'c' }, 'd')
     expect(next.tabs.map((tab) => tab.id)).toEqual(['a', 'b', 'c', 'd'])
+  })
+
+  test.each([
+    'file:///etc/passwd',
+    'about:config',
+    'chrome://browser/content/',
+    'javascript:alert(1)',
+    'data:text/html,x',
+  ])('ignores a page asking to open %s', (url) => {
+    expect(openBackgroundTab(threeTabs, { url, openerId: 'a' }, 'd')).toBe(threeTabs)
   })
 })
 

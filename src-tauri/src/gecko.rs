@@ -21,7 +21,12 @@ type EventFn = extern "C" fn(*mut c_void, *const c_char, *const c_char);
 
 extern "C" {
     fn gv_init(on_event: EventFn, profile_name: *const c_char);
-    fn gv_open(ns_window: *mut c_void, url: *const c_char) -> *mut c_void;
+    fn gv_open(
+        ns_window: *mut c_void,
+        url: *const c_char,
+        opener: *mut c_void,
+        from_page: c_int,
+    ) -> *mut c_void;
     fn gv_set_frame(session: *mut c_void, x: f64, y: f64, width: f64, height: f64);
     fn gv_load(session: *mut c_void, url: *const c_char);
     fn gv_set_hidden(session: *mut c_void, hidden: c_int);
@@ -116,7 +121,10 @@ fn with_session<R: Runtime>(
     });
 }
 
-/// Opens `url` in a new Gecko session over `frame` and returns its id. The
+/// Opens `url` in a new Gecko session over `frame` and returns its id.
+/// `opener` is the session whose page asked for this one (a link opened in a
+/// new tab): the load then gets that page's principal, or a null one if the
+/// opener has closed, never the user's own. The
 /// first call starts Gecko; the view appears once Gecko is ready. `labels`
 /// is the native menu and dialog text, in the app's current language.
 #[tauri::command]
@@ -125,6 +133,7 @@ pub fn gecko_open<R: Runtime>(
     url: String,
     frame: Frame,
     labels: Labels,
+    opener: Option<u64>,
 ) -> Result<u64, String> {
     let sessions = app.state::<Sessions>();
     let id = sessions.next_id.fetch_add(1, Ordering::Relaxed);
@@ -146,7 +155,23 @@ pub fn gecko_open<R: Runtime>(
         for (key, value) in &dialog {
             unsafe { gv_set_label(key.as_ptr(), value.as_ptr()) };
         }
-        let session = unsafe { gv_open(ns_window as *mut c_void, url.as_ptr()) };
+        let opener_address = opener.and_then(|opener| {
+            handle
+                .state::<Sessions>()
+                .handles
+                .lock()
+                .unwrap()
+                .get(&opener)
+                .copied()
+        });
+        let session = unsafe {
+            gv_open(
+                ns_window as *mut c_void,
+                url.as_ptr(),
+                opener_address.unwrap_or(0) as *mut c_void,
+                opener.is_some().into(),
+            )
+        };
         handle
             .state::<Sessions>()
             .handles

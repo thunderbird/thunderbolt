@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { isSafeUrl } from '@/lib/url-utils'
+
 /** One page in the preview's in-app browser. An empty `url` is a new tab waiting for an address. */
 export type PreviewTab = {
   id: string
@@ -18,7 +20,15 @@ export type PreviewTab = {
   progress?: number
   /** Whether the connection is secure, once the engine has checked it. */
   security?: PreviewSecurity
+  /**
+   * The engine session whose page opened this tab. Gecko loads the tab with that page's permissions, never the app's,
+   * so a page can't use a new tab to reach what it couldn't navigate to itself.
+   */
+  openerSession?: number
 }
+
+/** A page's request to open a link in a new tab: the link and the tab (and its engine session) it came from. */
+export type PreviewNewTabRequest = { url: string; openerId: string; openerSession?: number }
 
 export type PreviewSecurity = 'secure' | 'insecure'
 
@@ -43,18 +53,20 @@ export const openTab = (current: PreviewTabs | null, url: string, id: string = c
 }
 
 /**
- * Opens `url` in a new tab right after `openerId` without switching to it, as a
- * browser does for a link opened in a new tab. Never reuses an open tab: the
- * user asked for another one.
+ * Opens a page's link in a new tab right after its opener without switching to it, as a browser does for a link
+ * opened in a new tab. Never reuses an open tab: the user asked for another one. The page chose the URL, so anything
+ * but http and https is ignored.
  */
 export const openBackgroundTab = (
   current: PreviewTabs,
-  url: string,
-  openerId: string,
+  { url, openerId, openerSession }: PreviewNewTabRequest,
   id: string = crypto.randomUUID(),
 ): PreviewTabs => {
+  if (!isSafeUrl(url)) {
+    return current
+  }
   const tabs = [...current.tabs]
-  tabs.splice(tabs.findIndex((tab) => tab.id === openerId) + 1, 0, { id, url })
+  tabs.splice(tabs.findIndex((tab) => tab.id === openerId) + 1, 0, { id, url, openerSession })
   return { ...current, tabs }
 }
 

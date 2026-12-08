@@ -29,11 +29,12 @@ const toOAuthTokens = (tokens: RelayTokens): OAuthTokens => ({
 /** Token operations for a confidential client whose secret only the backend relay holds. */
 export type OAuthRelay = {
   /** Reads the public client ID; throws `MisconfiguredOAuthError` when the deployment has no client. */
-  getClientId: (relayUrl: string, provider: OAuthProvider) => Promise<string>
+  getClientId: (relayUrl: string, provider: OAuthProvider, signal?: AbortSignal) => Promise<string>
   exchangeCode: (
     relayUrl: string,
     provider: OAuthProvider,
     params: { code: string; codeVerifier: string; redirectUri: string },
+    signal?: AbortSignal,
   ) => Promise<OAuthTokens>
   /** Throws the SDK's `InvalidGrantError` when the provider rejects the refresh token. */
   refresh: (
@@ -55,18 +56,19 @@ type RelayFetch = Parameters<typeof createIntegrationOAuthClient>[1]
 export const createBackendOAuthRelay = (fetchFn?: RelayFetch): OAuthRelay => {
   const client = (relayUrl: string) => createIntegrationOAuthClient(relayUrl, fetchFn)
   return {
-    getClientId: async (relayUrl, provider) => {
-      const config = await client(relayUrl).get(`auth/${provider}/config`).json<AuthProviderBackendConfig>()
+    getClientId: async (relayUrl, provider, signal) => {
+      const config = await client(relayUrl).get(`auth/${provider}/config`, { signal }).json<AuthProviderBackendConfig>()
       if (!config.configured) {
         throw new MisconfiguredOAuthError(provider, config.client_id === '' ? 'both' : 'secret')
       }
       return config.client_id
     },
-    exchangeCode: async (relayUrl, provider, { code, codeVerifier, redirectUri }) =>
+    exchangeCode: async (relayUrl, provider, { code, codeVerifier, redirectUri }, signal) =>
       toOAuthTokens(
         await client(relayUrl)
           .post(`auth/${provider}/exchange`, {
             json: { code, code_verifier: codeVerifier, redirect_uri: redirectUri },
+            signal,
           })
           .json<RelayTokens>(),
       ),

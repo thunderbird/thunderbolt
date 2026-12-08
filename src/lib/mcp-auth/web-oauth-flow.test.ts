@@ -1165,6 +1165,84 @@ describe('pre-registered clients (Google)', () => {
     expect(getMcpOAuthState().serverId).toBeNull()
   })
 
+  it("cancels a stalled relay request with the attempt's signal, so a retry is not blocked", async () => {
+    const controller = new AbortController()
+    const { promise: relayReached, resolve: reachRelay } = Promise.withResolvers<void>()
+    const attempt = startMcpOAuthFlow(
+      {
+        db: getDb(),
+        serverId,
+        serverUrl: gmailUrl,
+        fetchFn: noFetch,
+        origin,
+        isBackendConnected: () => false,
+        signal: controller.signal,
+      },
+      {
+        ...googleDiscovery,
+        relay: {
+          ...relay,
+          getClientId: (_url, _provider, signal) =>
+            new Promise((_resolve, reject) => {
+              if (!signal) {
+                reject(new Error('the relay request has no signal to cancel it'))
+                return
+              }
+              signal.addEventListener('abort', () => reject(signal.reason))
+              reachRelay()
+            }),
+        },
+        getRelayUrl: () => relayUrl,
+      },
+    )
+
+    await Promise.race([relayReached, attempt.catch(() => {})])
+    controller.abort()
+
+    await expect(attempt).rejects.toMatchObject({ name: 'AbortError' })
+    expect(redirectedTo).toBeUndefined()
+  })
+
+  it('exchanges the code with the signal of the attempt that started it', async () => {
+    setMcpOAuthState({
+      serverId,
+      serverUrl: gmailUrl,
+      stateNonce: 'nonce-g',
+      issuer: googleIssuer,
+      codeVerifier: 'verifier-g',
+      redirectUrl: `${origin}/oauth/callback`,
+      clientInfo: JSON.stringify({ client_id: 'google-client' }),
+      authorizationServerUrl: `${googleIssuer}/`,
+      metadata: JSON.stringify(googleMetadata),
+      oauthRelayUrl: relayUrl,
+    })
+    const controller = new AbortController()
+    let exchangeSignal: AbortSignal | undefined
+
+    await completeMcpOAuthFlow(
+      {
+        db: getDb(),
+        serverId,
+        code: 'code-g',
+        returnedState: 'nonce-g',
+        returnedIss: googleIssuer,
+        fetchFn: noFetch,
+        signal: controller.signal,
+      },
+      {
+        relay: {
+          ...relay,
+          exchangeCode: async (url, provider, params, signal) => {
+            exchangeSignal = signal
+            return relay.exchangeCode(url, provider, params)
+          },
+        },
+      },
+    )
+
+    expect(exchangeSignal).toBe(controller.signal)
+  })
+
   it('saves no credential when the relay fails to exchange the code', async () => {
     setMcpOAuthState({
       serverId,

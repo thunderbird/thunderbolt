@@ -37,11 +37,14 @@ const googleTokens = {
 }
 
 describe('createBackendOAuthRelay', () => {
-  it("reads the deployment's public client ID", async () => {
+  it("reads the deployment's public client ID, forwarding the caller signal", async () => {
     const { relay, requests } = relayAnswering(() => Response.json({ client_id: 'google-client', configured: true }))
+    const controller = new AbortController()
 
-    expect(await relay.getClientId(relayUrl, 'google')).toBe('google-client')
+    expect(await relay.getClientId(relayUrl, 'google', controller.signal)).toBe('google-client')
     expect(requests.map(({ method, url }) => `${method} ${url}`)).toEqual([`GET ${relayUrl}/auth/google/config`])
+    controller.abort()
+    expect(requests[0].signal.aborted).toBe(true)
   })
 
   it('names the missing backend setting when the deployment has no Google client', async () => {
@@ -59,12 +62,14 @@ describe('createBackendOAuthRelay', () => {
 
   it('exchanges a code with its PKCE verifier and redirect URI, dropping the fields the provider left out', async () => {
     const { relay, requests } = relayAnswering(() => Response.json(googleTokens))
+    const controller = new AbortController()
 
-    const tokens = await relay.exchangeCode(relayUrl, 'google', {
-      code: 'the-code',
-      codeVerifier: 'the-verifier',
-      redirectUri: 'http://localhost:17421',
-    })
+    const tokens = await relay.exchangeCode(
+      relayUrl,
+      'google',
+      { code: 'the-code', codeVerifier: 'the-verifier', redirectUri: 'http://localhost:17421' },
+      controller.signal,
+    )
 
     expect(tokens).toEqual({ access_token: 'access', token_type: 'Bearer', expires_in: 3599 })
     expect(requests).toMatchObject([
@@ -74,6 +79,8 @@ describe('createBackendOAuthRelay', () => {
         body: { code: 'the-code', code_verifier: 'the-verifier', redirect_uri: 'http://localhost:17421' },
       },
     ])
+    controller.abort()
+    expect(requests[0].signal.aborted).toBe(true)
   })
 
   it('refreshes with the refresh token, keeping a rotated one and forwarding the caller signal', async () => {

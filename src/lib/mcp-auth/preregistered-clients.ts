@@ -28,6 +28,7 @@ type PreregisteredEntry = Omit<PreregisteredClient, 'scope'> & {
   scopesByOrigin: Readonly<Record<string, readonly string[]>>
 }
 
+/** Expands a Google scope name into its full scope URL. */
 const googleScope = (name: string) => `https://www.googleapis.com/auth/${name}`
 
 const google: PreregisteredEntry = {

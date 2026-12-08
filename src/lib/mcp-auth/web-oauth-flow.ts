@@ -359,7 +359,7 @@ const prepareAuthorization = async (
   // The new client_id rides in the handshake; writing it to the stored credential now would pair it with
   // the old refresh token if the user abandons the flow, breaking every refresh until remove + re-add.
   const clientInformation: McpClientInformation = relayRoute
-    ? { client_id: await relay.getClientId(relayRoute.relayUrl, relayRoute.client.relayProvider) }
+    ? { client_id: await relay.getClientId(relayRoute.relayUrl, relayRoute.client.relayProvider, signal) }
     : await registerDynamicClient({ authorizationServerUrl, metadata, provider, scope, fetchFn, register })
   signal?.throwIfAborted()
 
@@ -597,11 +597,12 @@ export const completeMcpOAuthFlow = async (
 
   signal?.throwIfAborted()
   const tokens = relayRoute
-    ? await relay.exchangeCode(relayRoute.relayUrl, relayRoute.client.relayProvider, {
-        code,
-        codeVerifier,
-        redirectUri: redirectUrl,
-      })
+    ? await relay.exchangeCode(
+        relayRoute.relayUrl,
+        relayRoute.client.relayProvider,
+        { code, codeVerifier, redirectUri: redirectUrl },
+        signal,
+      )
     : await exchange(authorizationServerUrl, {
         metadata,
         clientInformation,

@@ -7,7 +7,8 @@ import type { DeleteChatDialogRef } from '@/components/delete-chat-dialog'
 import { Sidebar as SidebarRoot, useSidebar } from '@/components/ui/sidebar'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useAuth, useDatabase } from '@/contexts'
-import { deleteChatThread, getAllChatThreads, updateChatThread } from '@/dal'
+import { deleteChat } from '@/chats/delete-chats'
+import { getAllChatThreads, updateChatThread } from '@/dal'
 import { useCreateNewChat } from '@/hooks/use-create-new-chat'
 import { useDeleteNonProjectChats } from '@/hooks/use-delete-non-project-chats'
 import { useIsMobile } from '@/hooks/use-mobile'
@@ -74,7 +75,7 @@ export default function Sidebar() {
 
   const deleteChatMutation = useMutation({
     mutationFn: async ({ id }: { id: string }) => {
-      await deleteChatThread(db, id)
+      await deleteChat(db, id)
     },
     onSuccess: async () => {
       const deletedChatId = threadIdRef.current

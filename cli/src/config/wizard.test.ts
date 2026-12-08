@@ -155,6 +155,63 @@ describe('provider-manager BYOK prompts', () => {
     expect(changedResult?.profile).toMatchObject({ contextWindow: 16_384 })
   })
 
+  test('repairing a local compatible profile can keep its saved URL and needs no key', async () => {
+    const selected = {
+      id: 'byok-ollama',
+      label: 'Ollama',
+      provider: 'openai-compat',
+      status: 'authenticated',
+      defaultModel: 'qwen3:latest',
+      baseUrl: 'http://localhost:11434/v1',
+      contextWindow: 32_768,
+    } as const
+    const prompts: string[] = []
+    const { io } = managerIO({ texts: ['', ''], secrets: [''] })
+    const record =
+      (read: (prompt: string) => Promise<string | null>) =>
+      async (prompt: string): Promise<string | null> => {
+        prompts.push(prompt)
+        return read(prompt)
+      }
+
+    const result = await collectByokRepair(
+      { ...io, readText: record(io.readText), readSecret: record(io.readSecret) },
+      selected,
+      { list: async () => ({ source: 'live', ids: ['qwen3:latest'], authenticated: true }) },
+    )
+
+    expect(prompts).toEqual([
+      'Base URL [http://localhost:11434/v1]: ',
+      'API key [local]: ',
+      'Context window in tokens [32768]: ',
+    ])
+    expect(result?.profile).toMatchObject({
+      baseUrl: 'http://localhost:11434/v1',
+      apiKey: 'local',
+      contextWindow: 32_768,
+    })
+  })
+
+  test('repairing a remote compatible profile keeps its URL but still asks for a new key', async () => {
+    const { io, output } = managerIO({ texts: ['', ''], secrets: ['', 'replacement-key'] })
+
+    const result = await collectByokRepair(
+      io,
+      {
+        id: 'byok-remote',
+        label: 'Remote',
+        provider: 'openai-compat',
+        status: 'authentication required',
+        defaultModel: 'custom-model',
+        baseUrl: 'https://compat.example/v1',
+      },
+      { list: async () => ({ source: 'live', ids: ['custom-model'], authenticated: true }) },
+    )
+
+    expect(output.join('')).toContain('API key required.')
+    expect(result?.profile).toMatchObject({ baseUrl: 'https://compat.example/v1', apiKey: 'replacement-key' })
+  })
+
   test('collects an authentication-required profile after a second explicit key rejection', async () => {
     const { io, output } = managerIO({
       choices: ['builtin:openai', 'gpt-test'],

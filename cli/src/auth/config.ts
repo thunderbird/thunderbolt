@@ -70,18 +70,19 @@ export const patRemainsActiveNote = 'THUNDERBOLT_TOKEN remains active until it i
 const loopbackHosts = new Set(['localhost', '::1', '[::1]'])
 const ipv4LoopbackPattern = /^127(?:\.\d{1,3}){3}$/
 
+const isLoopbackHost = (hostname: string): boolean =>
+  loopbackHosts.has(hostname) || ipv4LoopbackPattern.test(hostname) || hostname.endsWith('.localhost')
+
+/** Whether a URL points at this machine (`localhost`, `127.x.x.x`, `::1` or a `.localhost` name), over any protocol. */
+export const isLoopbackUrl = (url: string): boolean => URL.canParse(url) && isLoopbackHost(new URL(url).hostname)
+
 /** Parses only backend URLs that are safe to use for account credentials. */
 const parseSecureCloudUrl = (cloudUrl: string): URL | null => {
   if (!URL.canParse(cloudUrl)) return null
   const url = new URL(cloudUrl)
   if (url.username !== '' || url.password !== '' || url.search !== '' || url.hash !== '') return null
   if (url.protocol === 'https:') return url
-  if (
-    url.protocol === 'http:' &&
-    (loopbackHosts.has(url.hostname) || ipv4LoopbackPattern.test(url.hostname) || url.hostname.endsWith('.localhost'))
-  ) {
-    return url
-  }
+  if (url.protocol === 'http:' && isLoopbackHost(url.hostname)) return url
   return null
 }
 

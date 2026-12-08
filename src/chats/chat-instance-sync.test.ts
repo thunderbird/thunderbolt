@@ -109,6 +109,29 @@ describe('createChatInstance — applySyncedMessages', () => {
     expect(heldIds()).toEqual(['a'])
   })
 
+  it('leaves a chat alone between a retry firing and its request starting', async () => {
+    const prompt = userMessage('a')
+    const { instance, failTurn } = openChat([prompt])
+    const timers: (() => void)[] = []
+    const realSetTimeout = globalThis.setTimeout
+    globalThis.setTimeout = ((callback: () => void) => {
+      timers.push(callback)
+      return 0
+    }) as unknown as typeof setTimeout
+    try {
+      await failTurn()
+    } finally {
+      globalThis.setTimeout = realSetTimeout
+    }
+    // Fire the retry; the stub's request never starts, so the turn stays in that gap.
+    timers.forEach((fire) => fire())
+
+    instance.applySyncedMessages(toRows([prompt, emptyReply('failed')]))
+
+    expect(heldIds()).toEqual(['a'])
+    expect(getCurrentSession()?.retryCount).toBe(1)
+  })
+
   it('leaves a chat alone while its context is compacted', () => {
     const prompt = userMessage('a')
     const { instance } = openChat([prompt])

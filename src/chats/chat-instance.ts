@@ -1549,14 +1549,22 @@ export const createChatInstance = (
 
   /**
    * Work in flight on this device: a live request (including one unwinding after
-   * Stop), an auto-retry waiting to fire, or a compaction. A settled turn, stopped
-   * or failed, is not.
+   * Stop), a turn still finishing, an auto-retry that has not settled, or a
+   * compaction. A settled turn, stopped or failed for good, is not.
    */
-  const hasWorkInFlight = () =>
-    instance.status === 'submitted' ||
-    instance.status === 'streaming' ||
-    retryTimeout !== null ||
-    useChatStore.getState().sessions.get(id)?.compactionStatus === 'compacting'
+  const hasWorkInFlight = () => {
+    const session = useChatStore.getState().sessions.get(id)
+    // From the first retry until the turn succeeds or gives up, including the gap
+    // between the retry timer firing and the next request starting.
+    const isRetrying = retryCount > 0 && !session?.retriesExhausted
+    return (
+      instance.status === 'submitted' ||
+      instance.status === 'streaming' ||
+      pendingFinishes.size > 0 ||
+      isRetrying ||
+      session?.compactionStatus === 'compacting'
+    )
+  }
 
   /**
    * Bring the chat up to date with its saved rows: turns another device runs, or

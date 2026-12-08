@@ -21,17 +21,18 @@ Both targets get the same network: a VPC on `10.0.0.0/16` across two availabilit
 
 Fargate adds an ECS cluster, one task per service, an Application Load Balancer, internal service discovery so the services can find each other by name, an EFS filesystem for the database, CloudWatch logs with 7-day retention, and AWS Secrets Manager entries for the database, session, sync, and AI provider credentials.
 
-EKS adds the cluster (two `t3.medium` nodes, in a group sized between one and three), the EBS CSI driver with `gp3` as the default storage class, an nginx ingress controller, and the Thunderbolt Helm release.
+EKS adds the cluster (two `t3.medium` nodes, in a group sized between one and three), the EBS CSI driver with `gp3` as the default storage class, a Traefik ingress controller, and the Thunderbolt Helm release.
 
-Six services run either way: the app, the API, PostgreSQL, the sync service, Keycloak, and the marketing and docs site.
+Seven services run either way: the app, the API, the [admin server](#admin-server), PostgreSQL, the sync service, Keycloak, and the marketing and docs site.
 
 ### Fargate sizing
 
-Each service runs a single copy with no standby, and the six together come to 4 vCPU and 8 GB running continuously.
+Each service runs a single copy with no standby, and the seven together come to 4.5 vCPU and 9 GB running continuously.
 
 | Service      | vCPU | Memory |
 | ------------ | ---- | ------ |
 | API          | 1    | 2 GB   |
+| Admin server | 0.5  | 1 GB   |
 | PostgreSQL   | 1    | 2 GB   |
 | Keycloak     | 1    | 2 GB   |
 | Sync service | 0.5  | 1 GB   |
@@ -74,7 +75,7 @@ On Fargate, the stack reports a `url` (your hostname if you configured one, othe
 On EKS the stack reports only a kubeconfig, because the address belongs to the ingress controller:
 
 ```bash
-kubectl get svc -n ingress-nginx ingress-nginx-controller \
+kubectl get svc -n traefik traefik \
   -o jsonpath="{.status.loadBalancer.ingress[0].hostname}"
 ```
 
@@ -119,6 +120,20 @@ When all five service hostnames are distinct, the ALB also routes only those hos
 
 Cloudflare's IP ranges are shared across accounts, so the source-range rule is not proof that a request came through your own zone. A malicious Cloudflare Worker can send a subrequest toward this origin and control `CF-Connecting-IP` in some circumstances. Five-distinct-host stacks reject requests addressed to the raw ALB hostname; shared-host stacks retain path routing. Zone-specific origin authentication would require an HTTPS origin and [zone-level Authenticated Origin Pulls](https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/).
 
+## Admin server
+
+The admin screens call a second API, the admin server, run from the API's image with the API's full settings, deliberately. On Fargate it gets a task in the private subnets, a security group of its own and the internal name `admin.thunderbolt.local`, and no route on the load balancer, so nothing on the internet reaches it. Its security group admits port `8001` only from `adminAllowedCidrs`, which is empty by default: list the ranges of a VPN or peered network your admins use.
+
+`adminApiUrl` is the address admins' browsers use. It must be `https://` unless it is on `localhost` or the app itself is plain HTTP, otherwise the servers refuse to start, so put a TLS proxy of your own on the VPN in front of port `8001`. Set `adminTrustedProxy` for that proxy, for example `1` for one hop; it is empty by default and never inherits the API's.
+
+```bash
+pulumi config set --path 'adminAllowedCidrs[0]' 10.8.0.0/16
+pulumi config set adminApiUrl https://admin.internal.example.com/v1
+pulumi config set adminTrustedProxy 1
+```
+
+On EKS, `adminApiUrl` and `adminTrustedProxy` set the chart's [`admin.publicUrl` and `admin.trustedProxy`](./kubernetes.md#admin-server), and `adminAllowedCidrs` is refused because the chart's ClusterIP Service has no security group. [Admin server](./configuration.md#admin-server) has the URL rules and the browser's one-time prompt for a private address.
+
 ## Settings
 
 The Target column says which compute target reads the value; anything marked Fargate is ignored on EKS, where the equivalent is a Helm chart value instead.
@@ -146,6 +161,9 @@ The Target column says which compute target reads the value; anything marked Far
 | `cloudflareApiToken`           | Fargate | yes    | Required whenever any hostname is set.                                           |
 | `minAppVersion`                | Fargate |        | Refuse requests from clients older than this version. Off when unset.            |
 | `cliDeviceRegistrationEnabled` | Fargate |        | Allow command-line clients to register devices. Off by default.                  |
+| `adminAllowedCidrs`            | Fargate |        | CIDRs that may reach the [admin server](#admin-server). Empty by default.        |
+| `adminApiUrl`                  | Both    |        | Admin server URL in admins' browsers, ending in `/v1`. Unset: no admin screens.  |
+| `adminTrustedProxy`            | Both    |        | Proxy trust for the TLS proxy in front of the admin server. Empty by default.    |
 | `branding`                     | Both    |        | [Branding](./configuration.md#branding) as a JSON string. See below.             |
 
 Provider keys are optional. Leave them unset if your users will supply their own keys in the app. Everything else the services read is in the [Configuration reference](./configuration.md).
@@ -162,11 +180,11 @@ Two repository secrets are the minimum. `PULUMI_ACCESS_TOKEN` is a Pulumi Cloud 
 
 Costs depend on region and usage. EKS costs more at rest than Fargate because of the control plane and the always-on nodes, so Fargate is the cheaper of the two for a single deployment. These are the parts that bill continuously, so price them in the AWS calculator before you commit:
 
-| Applies to   | Billed continuously                                                                                             |
-| ------------ | --------------------------------------------------------------------------------------------------------------- |
-| Both targets | NAT gateway (hourly plus data processed), data transfer out                                                     |
-| Fargate      | 4 vCPU and 8 GB of tasks running 24/7, the load balancer, EFS storage, CloudWatch logs, Secrets Manager entries |
-| EKS          | Cluster control plane (hourly), two `t3.medium` nodes, EBS volumes, the ingress load balancer                   |
+| Applies to   | Billed continuously                                                                                               |
+| ------------ | ----------------------------------------------------------------------------------------------------------------- |
+| Both targets | NAT gateway (hourly plus data processed), data transfer out                                                       |
+| Fargate      | 4.5 vCPU and 9 GB of tasks running 24/7, the load balancer, EFS storage, CloudWatch logs, Secrets Manager entries |
+| EKS          | Cluster control plane (hourly), two `t3.medium` nodes, EBS volumes, the ingress load balancer                     |
 
 ## Limits to know about
 

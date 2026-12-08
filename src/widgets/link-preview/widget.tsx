@@ -7,13 +7,23 @@ import { Card, CardHeader } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useHttpClient } from '@/contexts'
 import { useMessageCache } from '@/hooks/use-message-cache'
-import { fetchLinkPreview } from '@/integrations/thunderbolt-pro/api'
-import { useServerAuthentication } from '@/hooks/use-local-providers'
+import { publicWebMediaUrl } from '@/integrations/standalone-search/url-policy'
+import { getActiveLocale } from '@/i18n/active-locale'
+import { acceptLanguageFor } from '@shared/i18n/accept-language'
+import { loadPreviewMetadata } from './metadata'
+import { useLocalProviders, useServerAuthentication } from '@/hooks/use-local-providers'
+import { useLocalStorage } from '@/hooks/use-local-storage'
 import { useSettings } from '@/hooks/use-settings'
 import { useQuery } from '@tanstack/react-query'
+import { fetchLinkPreview } from '@/integrations/thunderbolt-pro/api'
 import { hasProAccess } from '@/integrations/thunderbolt-pro/utils'
 import { findSourceByIndex } from '@/lib/source-utils'
+import { isTauri } from '@/lib/platform'
+import { computeEffectiveProxyEnabled } from '@/lib/proxy-fetch'
+import { useFetch } from '@/lib/proxy-fetch-context'
 import { useSearchProviderStore } from '@/stores/search-provider-store'
+import { useEffect, useState } from 'react'
+import { loadDevicePreviewImage } from './device-image'
 import type { LinkPreviewData } from '@/integrations/thunderbolt-pro/schemas'
 import type { SourceMetadata } from '@/types/source'
 import { LinkPreview } from './display'
@@ -41,15 +51,106 @@ export const LinkPreviewSkeleton = () => {
   )
 }
 
+/**
+ * Whether this session sends non-loopback fetches through the universal proxy.
+ * The same rule `createProxyFetch` uses for the session: local providers stay off it, web is on,
+ * and desktop and mobile follow Use Cloud Proxy. Loopback is decided per URL inside the fetch,
+ * and a preview URL is refused earlier when it is not a public page.
+ */
+const useProxyHop = (): boolean => {
+  const localProviders = useLocalProviders()
+  const [storedProxy] = useLocalStorage('proxy_enabled', 'false')
+  return !localProviders && computeEffectiveProxyEnabled(isTauri, () => storedProxy)
+}
+
+type PreviewFetchMode = 'universal-proxy' | 'preview-endpoint' | 'off'
+
+/**
+ * How a card with no stored metadata may read the page. The device never fetches it itself.
+ * Every mode needs a signed-in session, Pro access, and Cloud integrations on.
+ * - `universal-proxy`: this session proxies, so the page loads through `/v1/proxy`.
+ * - `preview-endpoint`: Use Cloud Proxy is off. As on main, the page is fetched by
+ *   `POST /v1/preview`, and only when the search selection is Thunderbolt's (`auto` or `cloud`).
+ *   A link the model invents must not make the device contact that address.
+ * - `off`: a check failed, errored, or has not settled. The card shows the hostname.
+ */
+const usePreviewFetchMode = (): PreviewFetchMode => {
+  const authenticated = useServerAuthentication()
+  const proxyHop = useProxyHop()
+  const selection = useSearchProviderStore((state) => state.selection)
+  const { integrationsProIsEnabled } = useSettings({ integrations_pro_is_enabled: false })
+  const proAccess = useQuery({ queryKey: ['pro-access'], queryFn: hasProAccess })
+  const settings = integrationsProIsEnabled.query
+  const mayFetch = authenticated && (proxyHop || selection === 'auto' || selection === 'cloud')
+  const settledOff = (proAccess.isSuccess && !proAccess.data) || (settings.isSuccess && !integrationsProIsEnabled.value)
+  const gateError = proAccess.isError || settings.isError
+  const logGateFailure = mayFetch && !settledOff && gateError && !proAccess.isPending && !settings.isPending
+  useEffect(() => {
+    if (logGateFailure) {
+      console.error('Link preview gate failed', proAccess.error ?? settings.error)
+    }
+  }, [logGateFailure, proAccess.error, settings.error])
+  if (!mayFetch || !proAccess.data || !settings.isSuccess || !integrationsProIsEnabled.value) {
+    return 'off'
+  }
+  return proxyHop ? 'universal-proxy' : 'preview-endpoint'
+}
+
+/**
+ * Load a preview image and expose it as a blob URL.
+ * The universal fetch chooses the hop: the backend proxy when this session uses it, native HTTP
+ * on desktop and mobile when Use Cloud Proxy is off. That choice does not depend on which search
+ * provider found the link, and it does not wait on Pro or the integrations setting. Those checks
+ * gate the page fetch, which opens a URL on the user's behalf. The thumbnail is an address the
+ * card already has. The card shows the bytes from a blob URL, so the webview never has to
+ * allow the publisher. A browser with no cloud session cannot read those bytes across origins, so
+ * it keeps the publisher URL, which an image tag can load. A missing or unsafe URL, and a failed
+ * fetch, leave the placeholder. The object URL is revoked when the bytes change or the card unmounts.
+ */
+const useProxiedPreviewImage = (remoteUrl: string | null): string | null => {
+  const fetchImage = useFetch()
+  const localProviders = useLocalProviders()
+  const authenticated = useServerAuthentication()
+  const safeUrl = publicWebMediaUrl(remoteUrl)
+  const directPublisher = !isTauri() && (localProviders || !authenticated)
+  const { data: blob } = useQuery({
+    queryKey: ['link-preview-image', safeUrl],
+    enabled: safeUrl !== null && !directPublisher,
+    retry: false,
+    staleTime: 10 * 60 * 1000,
+    queryFn: ({ signal }) => {
+      if (!safeUrl) {
+        throw new Error('Missing preview image URL')
+      }
+      return loadDevicePreviewImage(safeUrl, fetchImage, signal)
+    },
+  })
+  const [src, setSrc] = useState<string | null>(null)
+  useEffect(() => {
+    if (directPublisher || !blob) {
+      setSrc(null)
+      return
+    }
+    const objectUrl = URL.createObjectURL(blob)
+    setSrc(objectUrl)
+    return () => URL.revokeObjectURL(objectUrl)
+  }, [blob, directPublisher])
+  if (directPublisher) {
+    return safeUrl
+  }
+  return src
+}
+
 /** Renders collected metadata while preserving the source's passive-image policy. */
 const InstantLinkPreview = ({ sourceData }: { sourceData: SourceMetadata }) => {
   const privateSources = usePrivateSources([sourceData])
+  const image = useProxiedPreviewImage(privateSources ? null : (sourceData.image ?? null))
   return (
     <LinkPreview
       title={sourceData.title || getHostname(sourceData.url)}
       description={sourceData.description ?? null}
       url={sourceData.url}
-      image={privateSources ? null : (sourceData.image ?? null)}
+      image={image}
     />
   )
 }
@@ -89,19 +190,21 @@ export const LinkPreviewWidget = ({
   return <ProviderLinkPreview url={url} messageId={messageId} />
 }
 
-/** Passive previews follow the same provider choice as web tools and never silently use a different server. */
+/** Passive metadata follows the session's hop, not the search provider that found the link. */
 const ProviderLinkPreview = ({ url, messageId }: Pick<LinkPreviewWidgetProps, 'url' | 'messageId'>) => {
-  const authenticated = useServerAuthentication()
-  const { integrationsProIsEnabled } = useSettings({ integrations_pro_is_enabled: false })
-  const { data: proAccess } = useQuery({ queryKey: ['pro-access'], queryFn: hasProAccess })
-  const selection = useSearchProviderStore((state) => state.selection)
-  const useCloudPreview =
-    (selection === 'auto' || selection === 'cloud') &&
-    authenticated &&
-    Boolean(proAccess) &&
-    integrationsProIsEnabled.value
-  if (!useCloudPreview) {
+  const mode = usePreviewFetchMode()
+  const httpClient = useHttpClient()
+  if (mode === 'off') {
     return <LinkPreview title={getHostname(url)} description={null} url={url} image={null} />
+  }
+  if (mode === 'preview-endpoint') {
+    return (
+      <FetchLinkPreview
+        url={url}
+        messageId={messageId}
+        fetchPreviewFn={(params) => fetchLinkPreview(params, httpClient)}
+      />
+    )
   }
   return <FetchLinkPreview url={url} messageId={messageId} />
 }
@@ -116,7 +219,7 @@ const FetchLinkPreview = ({
   messageId: string
   fetchPreviewFn?: (params: { url: string }) => Promise<LinkPreviewData>
 }) => {
-  const httpClient = useHttpClient()
+  const fetchPage = useFetch()
   const { data, isLoading, error } = useMessageCache<LinkPreviewData>({
     messageId,
     cacheKey: ['linkPreview', url],
@@ -124,9 +227,10 @@ const FetchLinkPreview = ({
       if (fetchPreviewFn) {
         return fetchPreviewFn({ url })
       }
-      return fetchLinkPreview({ url }, httpClient)
+      return loadPreviewMetadata(url, fetchPage, acceptLanguageFor(getActiveLocale()))
     },
   })
+  const image = useProxiedPreviewImage(data?.previewImageUrl ?? null)
 
   if (isLoading) {
     return <LinkPreviewSkeleton />
@@ -146,5 +250,5 @@ const FetchLinkPreview = ({
 
   const displayTitle = data.title || data.siteName || getHostname(url)
 
-  return <LinkPreview title={displayTitle} description={data.summary} url={url} image={data.previewImageUrl} />
+  return <LinkPreview title={displayTitle} description={data.summary} url={url} image={image} />
 }

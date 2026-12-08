@@ -5,18 +5,45 @@
 import * as aws from '@pulumi/aws'
 import * as cloudflare from '@pulumi/cloudflare'
 import * as pulumi from '@pulumi/pulumi'
+import { adminPort } from './admin'
 import { albIngress } from './alb-ingress'
 
-export const createVpc = (
-  name: string,
-  behindCloudflare = false,
-): {
+/**
+ * Ingress for the admin server's security group: the admin port from the listed
+ * ranges only, so an empty list admits nobody.
+ */
+export const adminIngress = (adminAllowedCidrs: string[]) =>
+  adminAllowedCidrs.length > 0
+    ? [{ protocol: 'tcp', fromPort: adminPort, toPort: adminPort, cidrBlocks: adminAllowedCidrs }]
+    : []
+
+type Vpc = {
   vpc: aws.ec2.Vpc
   publicSubnets: aws.ec2.Subnet[]
   privateSubnets: aws.ec2.Subnet[]
   albSg: aws.ec2.SecurityGroup
   servicesSg: aws.ec2.SecurityGroup
-} => {
+}
+
+/**
+ * Pass `adminAllowedCidrs` for a stack that runs the private admin server: it
+ * gets a security group of its own, admitting only those ranges, and may reach
+ * Postgres. The shared preview stack and EKS run none and omit it.
+ *
+ * Declared with overloads, not as an arrow, so the result has an `adminSg`
+ * exactly when the call passes the ranges.
+ */
+export function createVpc(name: string, behindCloudflare?: boolean): Vpc
+export function createVpc(
+  name: string,
+  behindCloudflare: boolean,
+  adminAllowedCidrs: string[],
+): Vpc & { adminSg: aws.ec2.SecurityGroup }
+export function createVpc(
+  name: string,
+  behindCloudflare = false,
+  adminAllowedCidrs?: string[],
+): Vpc & { adminSg?: aws.ec2.SecurityGroup } {
   const vpc = new aws.ec2.Vpc(`${name}-vpc`, {
     cidrBlock: '10.0.0.0/16',
     enableDnsHostnames: true,
@@ -100,15 +127,26 @@ export const createVpc = (
     tags: { Name: `${name}-alb-sg` },
   })
 
+  const adminSg =
+    adminAllowedCidrs &&
+    new aws.ec2.SecurityGroup(`${name}-admin-sg`, {
+      vpcId: vpc.id,
+      ingress: adminIngress(adminAllowedCidrs),
+      egress: [{ protocol: '-1', fromPort: 0, toPort: 0, cidrBlocks: ['0.0.0.0/0'] }],
+      tags: { Name: `${name}-admin-sg` },
+    })
+
   const servicesSg = new aws.ec2.SecurityGroup(`${name}-services-sg`, {
     vpcId: vpc.id,
     ingress: [
       { protocol: '-1', fromPort: 0, toPort: 0, self: true },
       { protocol: 'tcp', fromPort: 0, toPort: 65535, securityGroups: [albSg.id] },
+      // Inline, like the rules above: a standalone rule on this group would be dropped on the next update.
+      ...(adminSg ? [{ protocol: 'tcp', fromPort: 5432, toPort: 5432, securityGroups: [adminSg.id] }] : []),
     ],
     egress: [{ protocol: '-1', fromPort: 0, toPort: 0, cidrBlocks: ['0.0.0.0/0'] }],
     tags: { Name: `${name}-services-sg` },
   })
 
-  return { vpc, publicSubnets, privateSubnets, albSg, servicesSg }
+  return { vpc, publicSubnets, privateSubnets, albSg, servicesSg, adminSg }
 }

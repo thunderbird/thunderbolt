@@ -18,7 +18,7 @@ Self-hosted Thunderbolt with OIDC or SAML authentication via Keycloak. Three dep
 
 ## Architecture
 
-The stack is six services. Docker Compose runs five of them — the marketing site (the Astro landing page, blog and docs) is only wired into the Helm chart and the Pulumi stacks.
+The stack is seven services. Docker Compose runs six of them — the marketing site (the Astro landing page, blog and docs) is only wired into the Helm chart and the Pulumi stacks.
 
 The path-based routing below describes the Kubernetes Ingress (`k8s/templates/ingress.yaml`) and the Fargate ALB (`pulumi/src/alb.ts`). Docker Compose has no shared ingress: each service is published on its own host port and the frontend's nginx proxies `/v1/` only.
 
@@ -47,20 +47,23 @@ The path-based routing below describes the Kubernetes Ingress (`k8s/templates/in
         └──────────┘
 ```
 
+The admin server is absent from the routing on purpose: no shared ingress, ALB or nginx route reaches it. It is private by default on every target. Only per-PR previews publish it, and the Helm chart's `admin.ingress` is opt-in (see [Admin server](#admin-server)).
+
 Path rules are the fallback. When per-service hostnames are configured — the preview stacks do this — host-header rules take precedence and every service, marketing included, gets its own subdomain (`pulumi/src/alb.ts`, `k8s/templates/ingress.yaml`).
 
 ## Services
 
 The Helm chart and the Pulumi stacks run the published images built from these Dockerfiles. Docker Compose builds only the frontend and backend from them — Postgres, PowerSync and Keycloak run their upstream images directly with the same config files bind-mounted (`docker-compose.yml`).
 
-| Service        | Image                         | Purpose                                                                                                        | Port |
-| -------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------- | ---- |
-| **Frontend**   | `docker/frontend.Dockerfile`  | Vite SPA served by nginx with COEP/COOP headers for PowerSync WASM                                             | 8080 |
-| **Backend**    | `docker/backend.Dockerfile`   | Bun + Elysia API server with auto-migrations on startup                                                        | 8000 |
-| **PostgreSQL** | `docker/postgres.Dockerfile`  | Database with WAL logical replication for PowerSync; hosts both app data and the `powersync_storage` bucket DB | 5432 |
-| **Keycloak**   | `docker/keycloak.Dockerfile`  | OIDC identity provider with pre-configured realm                                                               | 8080 |
-| **PowerSync**  | `docker/powersync.Dockerfile` | Real-time sync between Postgres and client devices                                                             | 8080 |
-| **Marketing**  | `docker/marketing.Dockerfile` | Astro static site (landing page, blog, and the repo's `docs/`) served by nginx; not in Docker Compose          | 8080 |
+| Service          | Image                                                     | Purpose                                                                                                        | Port |
+| ---------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---- |
+| **Frontend**     | `docker/frontend.Dockerfile`                              | Vite SPA served by nginx with COEP/COOP headers for PowerSync WASM                                             | 8080 |
+| **Backend**      | `docker/backend.Dockerfile`                               | Bun + Elysia API server with auto-migrations on startup                                                        | 8000 |
+| **Admin server** | `docker/backend.Dockerfile`, run as `entrypoint.sh admin` | The admin API. No migrations (the backend applies them); private by default, public on PR previews only        | 8001 |
+| **PostgreSQL**   | `docker/postgres.Dockerfile`                              | Database with WAL logical replication for PowerSync; hosts both app data and the `powersync_storage` bucket DB | 5432 |
+| **Keycloak**     | `docker/keycloak.Dockerfile`                              | OIDC identity provider with pre-configured realm                                                               | 8080 |
+| **PowerSync**    | `docker/powersync.Dockerfile`                             | Real-time sync between Postgres and client devices                                                             | 8080 |
+| **Marketing**    | `docker/marketing.Dockerfile`                             | Astro static site (landing page, blog, and the repo's `docs/`) served by nginx; not in Docker Compose          | 8080 |
 
 ### Data Flow
 
@@ -80,7 +83,7 @@ deploy/
     keycloak.Dockerfile
     powersync.Dockerfile
     marketing.Dockerfile
-    backend-entrypoint.sh   # Waits for Postgres, starts server (which migrates)
+    backend-entrypoint.sh   # Waits for Postgres, starts the server (which migrates), or the admin server with `admin`
     postgres-init/          # 01-powersync.sh — replication role, publication, storage DB
   config/                   # Shared config files
     nginx.conf.template     # Frontend nginx with COEP/COOP headers; ${THUNDERBOLT_BACKEND_HOST}/${THUNDERBOLT_BACKEND_PORT} substituted at container start
@@ -92,6 +95,9 @@ deploy/
     Chart.yaml
     values.yaml
     templates/
+  render/                   # Render Blueprints
+    public-agent.yaml       # Public, anonymous agent deployment
+    admin-tailscale/        # The admin server as a worker, reachable only over Tailscale
   pulumi/                   # AWS infrastructure as code
     index.ts                # Entry point (branches on platform config)
     src/
@@ -138,17 +144,18 @@ First boot takes a few minutes as images build and Keycloak initializes.
 
 ### Access
 
-| Service        | URL                         | Credentials                |
-| -------------- | --------------------------- | -------------------------- |
-| App            | http://localhost:3000       | Sign in via Keycloak       |
-| Keycloak Admin | http://localhost:8180/admin | admin / admin              |
-| Demo User      | (Keycloak login)            | demo@thunderbolt.io / demo |
-| Postgres       | localhost:5434              | postgres / postgres        |
-| PowerSync      | http://localhost:8081       |                            |
+| Service        | URL                         | Credentials                     |
+| -------------- | --------------------------- | ------------------------------- |
+| App            | http://localhost:3000       | Sign in via Keycloak            |
+| Admin API      | http://localhost:8001/v1    | Admins only; bound to 127.0.0.1 |
+| Keycloak Admin | http://localhost:8180/admin | admin / admin                   |
+| Demo User      | (Keycloak login)            | demo@thunderbolt.io / demo      |
+| Postgres       | localhost:5434              | postgres / postgres             |
+| PowerSync      | http://localhost:8081       |                                 |
 
 ### Customizing Ports
 
-Ports come from `deploy/.env` (`FRONTEND_PORT`, `BACKEND_PORT`, `KEYCLOAK_PORT`, `POSTGRES_PORT`, `POWERSYNC_PORT`). Override them there, or inline:
+Ports come from `deploy/.env` (`FRONTEND_PORT`, `BACKEND_PORT`, `ADMIN_PORT`, `KEYCLOAK_PORT`, `POSTGRES_PORT`, `POWERSYNC_PORT`). Override them there, or inline:
 
 ```bash
 FRONTEND_PORT=4000 KEYCLOAK_PORT=9090 docker compose up --build
@@ -165,6 +172,7 @@ docker compose down -v       # Stop containers + delete volumes (full reset)
 
 - **Startup order**: Postgres and Keycloak start first (with health checks). Backend waits for both. PowerSync waits for Postgres (it uses the `powersync_storage` database on the same instance for bucket storage).
 - **Backend entrypoint**: `docker/backend-entrypoint.sh` polls Postgres until it's ready, then starts the server, which applies pending migrations before it accepts traffic.
+- **Admin server**: `admin-backend` runs the same image as `entrypoint.sh admin`. It applies no migrations, so it waits for the backend's health check, which passes only once the server listens, after migrating.
 - **Keycloak**: Auto-imports `config/keycloak-realm.json` on first boot, creating the `thunderbolt` realm, `thunderbolt-app` OIDC client, and a demo user.
 - **PowerSync**: Uses `config/powersync-config.yaml` for sync rules. Connects to Postgres via a dedicated `powersync_role` with replication privileges.
 
@@ -179,7 +187,7 @@ Deploy to any Kubernetes cluster using the Helm chart in `deploy/k8s/`.
 - A running Kubernetes cluster
 - `kubectl` configured to talk to it
 - `helm` v3 installed
-- An nginx-ingress controller (the chart creates an Ingress resource expecting the `nginx` class)
+- A maintained ingress controller that supports the PowerSync path rewrite
 
 ### Local Cluster Setup
 
@@ -193,33 +201,8 @@ Settings → Kubernetes → Enable Kubernetes → Apply & Restart.
 ```bash
 brew install kind
 
-cat > /tmp/kind-thunderbolt.yaml <<'EOF'
-kind: Cluster
-apiVersion: kind.x-k8s.io/v1alpha4
-nodes:
-  - role: control-plane
-    kubeadmConfigPatches:
-      - |
-        kind: InitConfiguration
-        nodeRegistration:
-          kubeletExtraArgs:
-            node-labels: "ingress-ready=true"
-    extraPortMappings:
-      - containerPort: 80
-        hostPort: 80
-        protocol: TCP
-      - containerPort: 443
-        hostPort: 443
-        protocol: TCP
-EOF
-
-kind create cluster --name thunderbolt --config /tmp/kind-thunderbolt.yaml
+kind create cluster --name thunderbolt
 ```
-
-The `extraPortMappings` and `ingress-ready` label are required for the chart's
-ingress to be reachable at `http://localhost`. A bare `kind create cluster`
-boots a cluster with no host port mappings, and the ingress install in the next
-step will succeed but be unreachable.
 
 **Minikube**:
 
@@ -228,26 +211,15 @@ brew install minikube
 minikube start
 ```
 
-### Install nginx-ingress
+### Install Traefik
 
-For **kind**, use the kind-flavored manifest (binds to the labeled node):
-
-```bash
-kubectl apply -f https://kind.sigs.k8s.io/examples/ingress/deploy-ingress-nginx.yaml
-
-kubectl wait --namespace ingress-nginx \
-  --for=condition=ready pod \
-  --selector=app.kubernetes.io/component=controller \
-  --timeout=120s
-```
-
-For **Docker Desktop / Minikube**, use the standard chart:
+Run this from the repository root:
 
 ```bash
-helm repo add ingress-nginx https://kubernetes.github.io/ingress-nginx
-helm install ingress-nginx ingress-nginx/ingress-nginx \
-  --create-namespace -n ingress-nginx \
-  --set controller.service.type=LoadBalancer
+helm upgrade --install traefik traefik \
+  --repo https://traefik.github.io/charts --version 42.4.1 \
+  --namespace traefik --create-namespace --skip-crds \
+  -f deploy/config/traefik-values.yaml
 ```
 
 ### Build Local Images
@@ -282,6 +254,8 @@ cd deploy/k8s
 BETTER_AUTH_SECRET=$(openssl rand -base64 32 | tr -d '\n' | base64)
 
 helm install thunderbolt . -n thunderbolt --create-namespace \
+  --set ingress.className=traefik-nginx \
+  --set appUrl=http://localhost:8080 \
   --set backend.betterAuthSecretBase64="$BETTER_AUTH_SECRET"
 ```
 
@@ -292,6 +266,7 @@ To customize for a production deploy:
 
 ```bash
 helm install thunderbolt . -n thunderbolt --create-namespace \
+  --set ingress.className=traefik-nginx \
   --set backend.betterAuthSecretBase64="$BETTER_AUTH_SECRET" \
   --set appUrl=https://thunderbolt.your-domain.com \
   --set ingress.host=thunderbolt.your-domain.com \
@@ -310,11 +285,8 @@ Wait for all pods to reach `Running 1/1`. Postgres starts first (StatefulSet wit
 ### Access
 
 ```bash
-# Docker Desktop / Minikube tunnel — app is at http://localhost
-minikube tunnel  # if using minikube
-
-# Get ingress IP/hostname
-kubectl get ingress -n thunderbolt
+# Local app is at http://localhost:8080
+kubectl port-forward -n traefik svc/traefik 8080:80
 ```
 
 | Path           | Service        |
@@ -353,6 +325,7 @@ kubectl create secret docker-registry ghcr-pull \
 
 # Install with pull secret and GHCR images
 helm install thunderbolt . -n thunderbolt --create-namespace \
+  --set ingress.className=traefik-nginx \
   --set imagePullSecrets[0].name=ghcr-pull \
   --set frontend.image.repository=ghcr.io/thunderbird/thunderbolt/thunderbolt-frontend \
   --set frontend.image.tag=0.1.85 \
@@ -365,16 +338,19 @@ helm install thunderbolt . -n thunderbolt --create-namespace \
 
 See `deploy/k8s/values.yaml` for all configurable values. Key ones:
 
-| Value               | Default            | Description                                  |
-| ------------------- | ------------------ | -------------------------------------------- |
-| `appUrl`            | `http://localhost` | Base URL for CORS, auth callbacks, redirects |
-| `imagePullSecrets`  | `[]`               | Registry pull secrets                        |
-| `frontend.replicas` | `1`                | Frontend replica count                       |
-| `backend.replicas`  | `1`                | Backend replica count                        |
-| `postgres.storage`  | `5Gi`              | Postgres PVC size                            |
-| `ingress.enabled`   | `true`             | Create Ingress resource                      |
-| `ingress.className` | `nginx`            | Ingress class                                |
-| `ingress.host`      | `""`               | Set for production (empty = default rule)    |
+| Value               | Default            | Description                                                                                              |
+| ------------------- | ------------------ | -------------------------------------------------------------------------------------------------------- |
+| `appUrl`            | `http://localhost` | Base URL for CORS, auth callbacks, redirects                                                             |
+| `imagePullSecrets`  | `[]`               | Registry pull secrets                                                                                    |
+| `frontend.replicas` | `1`                | Frontend replica count                                                                                   |
+| `backend.replicas`  | `1`                | Backend replica count                                                                                    |
+| `postgres.storage`  | `5Gi`              | Postgres PVC size                                                                                        |
+| `ingress.enabled`   | `true`             | Create Ingress resource                                                                                  |
+| `ingress.className` | `nginx`            | Defaults to `nginx` for existing installations. Set `traefik-nginx` for the supplied Traefik controller. |
+| `ingress.host`      | `""`               | Set for production (empty = default rule)                                                                |
+| `admin.enabled`     | `true`             | Deploy the admin server (ClusterIP Service `thunderbolt-admin`, port 8001, no route on the main Ingress)  |
+| `admin.publicUrl`   | `""`               | Admin server URL in admins' browsers, ending in `/v1`; sets the backend's `ADMIN_API_URL`                |
+| `admin.ingress.*`   | disabled           | Optional Ingress of its own (`enabled`, `host`, `className`, `annotations`). Restrict who reaches it.    |
 
 ### Known caveats
 
@@ -391,7 +367,7 @@ Deploy to AWS using Pulumi. Supports two platforms from the same project:
 | Platform    | Infrastructure                | Persistence    | Best For                          |
 | ----------- | ----------------------------- | -------------- | --------------------------------- |
 | **fargate** | ECS Fargate + ALB + Cloud Map | EFS            | Serverless, no cluster management |
-| **k8s**     | EKS + nginx-ingress           | EBS (gp3 PVCs) | Teams with Kubernetes expertise   |
+| **k8s**     | EKS + Traefik                 | EBS (gp3 PVCs) | Teams with Kubernetes expertise   |
 
 ### Prerequisites
 
@@ -434,7 +410,7 @@ This creates all infrastructure from scratch: VPC, subnets, NAT gateway, securit
 
 **Fargate** creates: ECS cluster, ALB with path-based routing, EFS for database persistence, Cloud Map for service discovery, and 6 Fargate services.
 
-**EKS** creates: EKS cluster (2x t3.medium nodes), EBS CSI driver + gp3 StorageClass, Helm chart deployment, and an nginx-ingress controller with an AWS LoadBalancer.
+**EKS** creates: EKS cluster (2x t3.medium nodes), EBS CSI driver + gp3 StorageClass, Helm chart deployment, and a Traefik ingress controller with an AWS LoadBalancer.
 
 ### Get the URL
 
@@ -453,7 +429,7 @@ pulumi stack output kubeconfig > /tmp/kubeconfig.json
 export KUBECONFIG=/tmp/kubeconfig.json
 
 # Get the LoadBalancer hostname
-kubectl get svc -n ingress-nginx -o jsonpath="{.items[0].status.loadBalancer.ingress[0].hostname}"
+kubectl get svc -n traefik traefik -o jsonpath="{.status.loadBalancer.ingress[0].hostname}"
 ```
 
 ### Custom Secrets
@@ -502,16 +478,16 @@ pulumi/
     vpc.ts              # VPC (10.0.0.0/16), 2 AZs, public + private subnets, NAT
     # -- Fargate --
     cluster.ts          # ECS cluster + CloudWatch log group
-    services.ts         # 6 Fargate task definitions + ECS services
+    services.ts         # 7 Fargate task definitions + ECS services (admin: private, no ALB target)
     alb.ts              # ALB + target groups + path-based listener rules
     storage.ts          # EFS + postgres access point (uid:70)
     discovery.ts        # Cloud Map private DNS (thunderbolt.local)
     dns.ts              # Cloudflare CNAMEs for the configured hostnames
     # -- Shared-stack previews (see SHARED.md) --
     shared.ts           # previews-shared: VPC, EFS, cluster, ALB, postgres/keycloak
-    per-pr-stack.ts     # preview-pr-*: backend/frontend/marketing/powersync + per-PR routing, Keycloak client, secrets
+    per-pr-stack.ts     # preview-pr-*: backend/admin/frontend/marketing/powersync + per-PR routing, Keycloak client, secrets
     # -- EKS --
-    eks.ts              # EKS cluster, EBS CSI driver, Helm chart, nginx-ingress
+    eks.ts              # EKS cluster, EBS CSI driver, Helm chart, Traefik
 ```
 
 ---
@@ -540,6 +516,8 @@ Builds and pushes all Docker images + the Helm chart to GHCR.
 4. Packages the Helm chart and pushes to `oci://ghcr.io/<owner>/charts`
 
 A caller can pass `tag_override` to tag the images with something other than the `package.json` version — the preview deploys use `pr-<n>-<sha>`. Setting it also skips the `:latest` tag and the Helm chart push, so a preview build never moves the pointers a real release owns.
+
+Builds that publish `:latest` never use a layer cache. Preview builds (those with `tag_override`) reuse layers from a per-image `:buildcache` tag that only Nightly Images writes, so a preview build never feeds another build.
 
 ### Stack Deploy
 
@@ -583,6 +561,7 @@ After this one-time setup, trigger the workflow with `stack_name: prod-acme` and
 | `api_hostname`                  | (string)                        | —            | Hostname for the backend API                                                      |
 | `auth_hostname`                 | (string)                        | —            | Hostname for Keycloak                                                             |
 | `powersync_hostname`            | (string)                        | —            | Hostname for PowerSync                                                            |
+| `admin_hostname`                | (string)                        | —            | Hostname for the admin server; required with `shared_stack_name`                  |
 | `cloudflare_zone_id`            | (string)                        | —            | Required when any hostname is set                                                 |
 | `thunderbolt_inference_url`     | (string)                        | —            | Inference gateway URL (non-secret, passed as plain config)                        |
 | `confidential_api_keys_enabled` | (boolean)                       | false        | Let a personal access token reach the confidential (Tinfoil) routes on this stack |
@@ -590,7 +569,7 @@ After this one-time setup, trigger the workflow with `stack_name: prod-acme` and
 
 Hostnames add host-header rules that take precedence over the path-based fallback. `cloudflare_zone_id` is mandatory alongside them because the stack creates the DNS records itself — `deploy/pulumi/index.ts` fails fast if subdomain routing is configured without a zone ID and API token.
 
-`shared_stack_name` switches a per-PR deploy into shared-stack mode (THU-495): it deploys backend, frontend, marketing and PowerSync only, and reads the VPC, ALB, Postgres and Keycloak from the named stack via a Pulumi `StackReference`. Leave it empty for a standalone deploy. See `deploy/pulumi/SHARED.md`.
+`shared_stack_name` switches a per-PR deploy into shared-stack mode: it deploys backend, admin server, frontend, marketing and PowerSync only, and reads the VPC, ALB, Postgres and Keycloak from the named stack via a Pulumi `StackReference`. Leave it empty for a standalone deploy. See `deploy/pulumi/SHARED.md`.
 
 **Secrets**: all are declared optional. An enterprise deploy needs the first three; the rest are for preview DNS and for provisioning provider keys into the stack.
 
@@ -611,21 +590,21 @@ The deploy job runs under GitHub's `preview` environment so that env-scoped secr
 
 ### Preview Environments
 
-Four workflows give every pull request a disposable stack on Fargate, reachable at five Cloudflare subdomains under `preview.thunderbolt.io` (marketing, app, api, auth, powersync).
+Four workflows give each pull request that changes a preview input (the image sources, `deploy/pulumi/`, `preview-deploy.yml`, `images-publish.yml` and `stack-deploy.yml`; see `paths` in `preview-deploy.yml`) a disposable stack on Fargate, reachable at six Cloudflare subdomains under `preview.thunderbolt.io` (marketing, app, api, auth, powersync, admin). Previews are the only deployment where the admin server is public.
 
-**`preview-deploy.yml`** builds the PR's images through `images-publish.yml` with a `pr-<n>-<sha>` tag, then calls `stack-deploy.yml` with `stack_name: preview-pr-<n>` and `shared_stack_name: previews-shared`, and leaves a sticky comment carrying the URL. Same-repo PRs deploy on `pull_request` with no human gate, because only collaborators with write access can push a branch to this repository. Fork PRs go through `pull_request_target` behind the `fork-preview-approval` environment, so a maintainer approves every push: under that trigger the workflow file and the Pulumi program are both read from `main`, meaning a fork can change the images but never the infrastructure code that deploys them. The approval job fails unless that environment has required reviewers, so a fork preview cannot deploy through an unprotected or missing environment.
+**`preview-deploy.yml`** builds the PR's images through `images-publish.yml` with a `pr-<n>-<sha>` tag, then calls `stack-deploy.yml` with `stack_name: preview-pr-<n>` and `shared_stack_name: previews-shared`, and leaves a sticky comment carrying the URL. Same-repo PRs deploy on `pull_request` with no human gate, because only collaborators with write access can push a branch to this repository. A fork PR's `pull_request` run has no secrets and deploys nothing; after reading the change, a maintainer dispatches `preview-deploy.yml` from `main` with the PR's `pr_number` and the `head_sha` they reviewed, and the run fails if the PR has moved past it. That commit goes into the images, but `main`'s workflow and Pulumi program deploy them, so a fork can change the images but never the infrastructure code. Each new fork push needs a new review and dispatch.
 
-**`preview-destroy.yml`** tears the stack down on `pull_request_target: closed`. It uses `pull_request_target` rather than `pull_request` so credentials are available when a fork PR closes; no approval gate is needed because nothing from the fork is checked out.
+**`preview-destroy.yml`** tears the stack down when a same-repo PR closes. A fork PR's close event gets no secrets, so `preview-cleanup.yml` removes a fork's stack within the hour.
 
 **`preview-cleanup.yml`** is the hourly safety net for stacks the destroy path missed — a failed teardown, a PR closed out of band, or an open PR idle past `max_age_days` (default 3). The `preview:persist` label opts a PR's stack out, and `workflow_dispatch` takes a `dry_run` input that lists what would go without destroying it.
 
-**`previews-shared-deploy.yml`** owns `previews-shared`, the long-lived stack holding the VPC, EFS, ECS cluster, Cloud Map namespace, ALB, and the shared Postgres and Keycloak services. Per-PR stacks read it through a Pulumi `StackReference` and so only pay for backend, frontend, marketing and their own PowerSync. It runs on manual dispatch and weekly (Mondays 07:00 UTC) to catch drift. See `deploy/pulumi/SHARED.md`.
+**`previews-shared-deploy.yml`** owns `previews-shared`, the long-lived stack holding the VPC, EFS, ECS cluster, Cloud Map namespace, ALB, and the shared Postgres and Keycloak services. Per-PR stacks read it through a Pulumi `StackReference` and so only pay for backend, admin server, frontend, marketing and their own PowerSync. It runs on manual dispatch and weekly (Mondays 07:00 UTC) to catch drift. See `deploy/pulumi/SHARED.md`.
 
 ### Nightly Images
 
 **File**: `.github/workflows/nightly-images.yml`
 
-Nightly at 5:00 UTC (midnight EST), rebuilds and publishes the `main`-branch images to GHCR (version tag, `:latest`, and Helm chart) by calling `images-publish.yml`. Since `images-publish.yml` also runs on every push to `main` touching the paths listed above, this scheduled run only adds value on quiet days — refreshing images when the source hasn't changed (e.g. upstream base-image / security updates).
+Nightly at 5:00 UTC (midnight EST), rebuilds and publishes the `main`-branch images to GHCR (version tag, `:latest`, and Helm chart) by calling `images-publish.yml`. Like every build that publishes `:latest`, it ignores the layer cache, and it is the only build that refreshes the `:buildcache` tags preview builds read.
 
 **Triggers**:
 
@@ -633,6 +612,21 @@ Nightly at 5:00 UTC (midnight EST), rebuilds and publishes the `main`-branch ima
 - Manual dispatch
 
 ---
+
+## Admin server
+
+The admin screens call a second API, the admin server: the backend image started as `entrypoint.sh admin` (`bun run src/admin-server.ts`), listening on `ADMIN_PORT` (8001). It gets the backend's full environment on every target, deliberately, because it reads the same settings. Only the backend migrates; the admin server waits up to 5 minutes for the latest migration, then exits. The backend tells the app where it is through `ADMIN_API_URL`, served in `/v1/config`. [The configuration reference](../docs/self-hosting/configuration.md#admin-server) has the URL rules and the browser's local-network prompt.
+
+| Target           | How it is reached                                                                                                      | `ADMIN_API_URL` from                                | Its `TRUSTED_PROXY`                        |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | ------------------------------------------ |
+| Docker Compose   | `127.0.0.1:8001` only (`ADMIN_BIND` overrides the interface)                                                           | `ADMIN_API_URL`, default `http://localhost:8001/v1` | `""`, pinned                               |
+| Helm             | ClusterIP `thunderbolt-admin:8001`; opt-in `admin.ingress` on an internal class                                        | `admin.publicUrl`                                   | `admin.trustedProxy`                       |
+| Pulumi (Fargate) | Private subnets, own security group admitting `adminAllowedCidrs` on 8001 (none by default), `admin.thunderbolt.local` | `adminApiUrl`                                       | `adminTrustedProxy`                        |
+| Pulumi (EKS)     | The Helm chart                                                                                                         | `adminApiUrl` → `admin.publicUrl`                   | `adminTrustedProxy` → `admin.trustedProxy` |
+| Pulumi previews  | Public at `admin-pr-<n>.preview.thunderbolt.io`                                                                        | Set by `per-pr-stack.ts`                            | `cloudflare`                               |
+| Render           | A worker on the tailnet, over `tailscale serve` ([guide](render/admin-tailscale/README.md))                            | Set by hand on the public API                       | `1`                                        |
+
+Give admins a VPN, a tailnet or an SSH tunnel to it. Its proxy trust is its own setting, never the backend's, because admins don't reach it through the backend's proxy.
 
 ## Configuration Reference
 

@@ -6,6 +6,7 @@ import * as aws from '@pulumi/aws'
 import * as cloudflare from '@pulumi/cloudflare'
 import * as keycloak from '@pulumi/keycloak'
 import * as pulumi from '@pulumi/pulumi'
+import { adminPort } from './admin'
 import { createBackendEmail, type EmailConfig } from './email'
 import * as random from '@pulumi/random'
 import { previewCloudflareProxy } from './alb-ingress'
@@ -32,6 +33,8 @@ export type PerPrStackArgs = {
     app: pulumi.Input<string>
     api: pulumi.Input<string>
     powersync: pulumi.Input<string>
+    /** Previews are the one place the admin server is public, so reviewers can reach it. */
+    admin: pulumi.Input<string>
   }
   /** Cloudflare zone + token for CNAMEs. */
   cloudflareZoneId: pulumi.Input<string>
@@ -50,6 +53,8 @@ export type PerPrStackArgs = {
   cliDeviceRegistrationEnabled: boolean
   /** Lets a personal access token reach the confidential (Tinfoil) routes. */
   confidentialApiKeysEnabled: boolean
+  /** A maintainer-dispatched fork PR: its backend gets no Exa or Tinfoil key. */
+  forkPreview: boolean
   /** Operator branding JSON (env: BRANDING). Empty ships the default look. */
   branding: string
   /** Optional transactional email delivery, configured per stack. */
@@ -64,17 +69,52 @@ export type PerPrStackOutputs = {
     api: pulumi.Output<string>
     auth: pulumi.Output<string>
     powersync: pulumi.Output<string>
+    admin: pulumi.Output<string>
   }
 }
 
 /** Stable priority offset for per-PR listener rules. Shared stack uses 1-99. */
 const PR_RULE_PRIORITY_BASE = 100
 
-/** Derive a per-stack DB name from the Pulumi stack name (`preview-pr-846` → `preview_pr_846`). */
+/** Derive a per-stack DB (and role) name from the Pulumi stack name (`preview-pr-846` → `preview_pr_846`). */
 const dbNameFromStack = (stackName: string): string => stackName.replace(/[^a-z0-9]/gi, '_').toLowerCase()
 
-/** PowerSync bucket storage DB for a per-stack DB. Must match `backend-entrypoint.sh` and `drop-preview-db.sh`. */
+/** PowerSync bucket storage DB for a per-stack DB. Must match `dbInitScript` and `drop-preview-db.sh`. */
 const powersyncStorageDbName = (dbName: string): string => `${dbName}_ps_storage`
+
+/** Same major as the shared Postgres; pinned to the multi-arch index digest. */
+const postgresClientImage =
+  'public.ecr.aws/docker/library/postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71'
+
+/**
+ * Creates the preview's role (named after its DB) and both of its databases, owned by that
+ * role, then the `powersync` publication. Runs as the superuser in the backend task's
+ * `db-init` container, the only place the superuser password reaches. The role owns the database
+ * it connects into, so `PGOPTIONS` pins `search_path` past any objects or defaults it planted there.
+ */
+const dbInitScript = String.raw`set -eu
+until pg_isready -q; do sleep 2; done
+psql -v ON_ERROR_STOP=1 -v db="$PREVIEW_DB" -v pw="$PREVIEW_DB_PASSWORD" <<'SQL'
+-- Previews deploying at once would otherwise race on the same catalog rows below.
+SELECT pg_advisory_lock(hashtext('preview-db-init'));
+SELECT format('CREATE ROLE %I LOGIN REPLICATION', :'db') WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'db') \gexec
+ALTER ROLE :"db" WITH LOGIN REPLICATION NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD :'pw';
+-- Databases the superuser created before per-preview roles: preview data is disposable, so start over.
+SELECT EXISTS (SELECT FROM pg_database WHERE datname IN (:'db', :'db' || '_ps_storage') AND datdba <> (SELECT oid FROM pg_roles WHERE rolname = :'db')) AS stale \gset
+\if :stale
+SELECT pg_terminate_backend(active_pid, 5000) FROM pg_replication_slots WHERE database = :'db' AND active_pid IS NOT NULL;
+SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE database = :'db';
+SELECT format('DROP DATABASE IF EXISTS %I WITH (FORCE)', d) FROM unnest(ARRAY[:'db', :'db' || '_ps_storage']) AS d \gexec
+\endif
+SELECT format('CREATE DATABASE %I OWNER %I', d, :'db') FROM unnest(ARRAY[:'db', :'db' || '_ps_storage']) AS d WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = d) \gexec
+-- Only a database's owner and superusers may connect, so no preview reaches another's data.
+-- Keycloak connects as the superuser, which bypasses this.
+SELECT format('REVOKE CONNECT, TEMPORARY ON DATABASE %I FROM PUBLIC', datname) FROM pg_database WHERE NOT datistemplate \gexec
+\connect :"db"
+-- FOR ALL TABLES needs a superuser, so the role cannot create it; it also covers tables migrations add later.
+SELECT 'CREATE PUBLICATION powersync FOR ALL TABLES' WHERE NOT EXISTS (SELECT FROM pg_catalog.pg_publication WHERE pubname = 'powersync') \gexec
+SQL
+`
 
 /**
  * Hash the stack name to a small offset for ALB rule priorities. Pulumi-managed
@@ -101,10 +141,24 @@ const POWERSYNC_RULE_PRIORITY_SPAN = 50000 - POWERSYNC_RULE_PRIORITY_BASE
  * narrow recent range, so two only collide if their numbers differ by a multiple
  * of the span, where a hash in a band this small would collide routinely.
  */
-const powersyncRulePriority = (stackName: string): number => {
+export const powersyncRulePriority = (stackName: string): number => {
   const prNumber = stackName.match(/(\d+)$/)?.[1]
   const offset = prNumber ? Number(prNumber) : stableOffset(stackName, POWERSYNC_RULE_PRIORITY_SPAN)
   return POWERSYNC_RULE_PRIORITY_BASE + (offset % POWERSYNC_RULE_PRIORITY_SPAN)
+}
+
+/**
+ * Priority for a stack's admin rule: the PowerSync band again, half a span along,
+ * since no band is left and this moves no existing rule. The cost is a shorter
+ * safe distance: PR n's admin rule takes the priority of the PowerSync rule of
+ * PR n + 950 (mod 1900), so two previews 950 PR numbers apart can't both run. The
+ * later deploy fails with PriorityInUse rather than misrouting, which in practice
+ * means a `preview:persist` stack left up while the PR count moves on by 950.
+ */
+export const adminRulePriority = (stackName: string): number => {
+  const powersyncOffset = powersyncRulePriority(stackName) - POWERSYNC_RULE_PRIORITY_BASE
+  const offset = (powersyncOffset + Math.floor(POWERSYNC_RULE_PRIORITY_SPAN / 2)) % POWERSYNC_RULE_PRIORITY_SPAN
+  return POWERSYNC_RULE_PRIORITY_BASE + offset
 }
 
 export const createPerPrStack = (args: PerPrStackArgs): PerPrStackOutputs => {
@@ -152,7 +206,7 @@ export const createPerPrStack = (args: PerPrStackArgs): PerPrStackOutputs => {
     } satisfies Record<string, pulumi.Input<string>>,
   })
 
-  // -------- 3. Per-PR target groups (4: frontend, backend, marketing, powersync) --------
+  // -------- 3. Per-PR target groups (5: frontend, backend, marketing, powersync, admin) --------
   // Keycloak's TG lives in the shared stack. PowerSync is per-PR: it replicates
   // this PR's own database, which a shared instance can't (one source DB each).
   const frontendTg = new aws.lb.TargetGroup(`${name}-frontend-tg`, {
@@ -195,6 +249,16 @@ export const createPerPrStack = (args: PerPrStackArgs): PerPrStackOutputs => {
     tags: { Name: `${name}-powersync` },
   })
 
+  const adminTg = new aws.lb.TargetGroup(`${name}-admin-tg`, {
+    namePrefix: 'tb-ad',
+    port: adminPort,
+    protocol: 'HTTP',
+    targetType: 'ip',
+    vpcId: shared.vpcId,
+    healthCheck: { path: '/v1/health', healthyThreshold: 2, interval: 30 },
+    tags: { Name: `${name}-admin` },
+  })
+
   // -------- 4. Per-PR listener rules on shared ALB listener --------
   // ALB rule priorities must be unique per listener; derive a deterministic offset
   // from the stack name so a stack always claims the same trio of priorities.
@@ -231,6 +295,13 @@ export const createPerPrStack = (args: PerPrStackArgs): PerPrStackOutputs => {
     actions: [{ type: 'forward', targetGroupArn: powersyncTg.arn }],
   })
 
+  const adminRule = new aws.lb.ListenerRule(`${name}-host-admin-rule`, {
+    listenerArn: shared.listenerArn,
+    priority: adminRulePriority(args.stackName),
+    conditions: [{ hostHeader: { values: [args.hostnames.admin] } }],
+    actions: [{ type: 'forward', targetGroupArn: adminTg.arn }],
+  })
+
   // -------- 5. Cloudflare CNAMEs for the per-PR subdomains --------
   // auth.shared.* is owned by the shared stack.
   const cloudflareProvider = new cloudflare.Provider(`${name}-cf`, { apiToken: args.cloudflareApiToken })
@@ -241,6 +312,7 @@ export const createPerPrStack = (args: PerPrStackArgs): PerPrStackOutputs => {
     { name: 'app', hostname: args.hostnames.app },
     { name: 'api', hostname: args.hostnames.api },
     { name: 'powersync', hostname: args.hostnames.powersync },
+    { name: 'admin', hostname: args.hostnames.admin },
   ]
   for (const { name: subdomain, hostname } of cnameSpecs) {
     new cloudflare.Record(
@@ -330,32 +402,34 @@ export const createPerPrStack = (args: PerPrStackArgs): PerPrStackOutputs => {
     return s.arn
   })()
 
-  // DATABASE_URL points at the per-PR DB on shared Postgres. The backend's entrypoint
-  // (deploy/docker/backend-entrypoint.sh) creates the DB on first run if it doesn't
-  // exist using POSTGRES_ADMIN_URL.
+  // The backend and PowerSync connect as the preview's own role, never the superuser.
+  const dbRolePassword = new random.RandomPassword(`${name}-db-role-password`, {
+    length: 48,
+    special: false,
+  }).result
+  const dbRolePasswordSecret = new aws.secretsmanager.Secret(`${name}-db-role-password`, {
+    tags: { Name: `${name}-db-role-password` },
+  })
+  new aws.secretsmanager.SecretVersion(`${name}-db-role-password-version`, {
+    secretId: dbRolePasswordSecret.id,
+    secretString: dbRolePassword,
+  })
+
   const databaseUrlSecret = new aws.secretsmanager.Secret(`${name}-database-url`, {
     tags: { Name: `${name}-database-url` },
   })
   new aws.secretsmanager.SecretVersion(`${name}-database-url-version`, {
     secretId: databaseUrlSecret.id,
-    secretString: pulumi.interpolate`postgresql://postgres:${shared.postgresPassword}@${shared.postgresHost}:${shared.postgresPort}/${dbName}`,
+    secretString: pulumi.interpolate`postgresql://${dbName}:${dbRolePassword}@${shared.postgresHost}:${shared.postgresPort}/${dbName}`,
   })
 
-  const postgresAdminUrlSecret = new aws.secretsmanager.Secret(`${name}-postgres-admin-url`, {
-    tags: { Name: `${name}-postgres-admin-url` },
-  })
-  new aws.secretsmanager.SecretVersion(`${name}-postgres-admin-url-version`, {
-    secretId: postgresAdminUrlSecret.id,
-    secretString: pulumi.interpolate`postgresql://postgres:${shared.postgresPassword}@${shared.postgresHost}:${shared.postgresPort}/postgres`,
-  })
-
-  // PowerSync's bucket storage DB, created by the backend entrypoint.
+  // PowerSync's bucket storage DB, created by the backend task's db-init container.
   const powersyncStorageUrlSecret = new aws.secretsmanager.Secret(`${name}-powersync-storage-url`, {
     tags: { Name: `${name}-powersync-storage-url` },
   })
   new aws.secretsmanager.SecretVersion(`${name}-powersync-storage-url-version`, {
     secretId: powersyncStorageUrlSecret.id,
-    secretString: pulumi.interpolate`postgresql://postgres:${shared.postgresPassword}@${shared.postgresHost}:${shared.postgresPort}/${powersyncStorageDbName(dbName)}`,
+    secretString: pulumi.interpolate`postgresql://${dbName}:${dbRolePassword}@${shared.postgresHost}:${shared.postgresPort}/${powersyncStorageDbName(dbName)}`,
   })
 
   // PowerSync takes the shared JWT secret base64-encoded, which ECS can't do on
@@ -384,7 +458,7 @@ export const createPerPrStack = (args: PerPrStackArgs): PerPrStackOutputs => {
             betterAuthSecretArn,
             debugTranscriptKeySecret.arn,
             databaseUrlSecret.arn,
-            postgresAdminUrlSecret.arn,
+            dbRolePasswordSecret.arn,
             powersyncStorageUrlSecret.arn,
             powersyncJwtKeySecret.arn,
             oidcClientSecretArn,
@@ -393,8 +467,8 @@ export const createPerPrStack = (args: PerPrStackArgs): PerPrStackOutputs => {
             shared.anthropicApiKeySecretArn,
             shared.fireworksApiKeySecretArn,
             shared.thunderboltInferenceApiKeySecretArn,
-            shared.exaApiKeySecretArn,
-            shared.tinfoilApiKeySecretArn,
+            shared.postgresAdminPasswordSecretArn,
+            ...(args.forkPreview ? [] : [shared.exaApiKeySecretArn, shared.tinfoilApiKeySecretArn]),
           ],
         },
       ],
@@ -411,8 +485,70 @@ export const createPerPrStack = (args: PerPrStackArgs): PerPrStackOutputs => {
   const appUrl = pulumi.interpolate`https://${args.hostnames.app}`
   const marketingUrl = pulumi.interpolate`https://${args.hostnames.marketing}`
   const powersyncUrl = pulumi.interpolate`https://${args.hostnames.powersync}`
+  const adminUrl = pulumi.interpolate`https://${args.hostnames.admin}`
 
-  const email = createBackendEmail(name, execRole.name, args.email)
+  // A fork preview runs fork-built code, so it gets no key to send mail from our domain.
+  const email = createBackendEmail(name, execRole.name, args.forkPreview ? undefined : args.email)
+  // The backend and the admin server run the same image with the same settings and secrets,
+  // deliberately: the admin server reads the same configuration as the API it serves beside.
+  const serverEnvironment = [
+    ...email.environment,
+    { name: 'NODE_ENV', value: 'production' },
+    { name: 'AUTH_MODE', value: 'oidc' },
+    { name: 'WAITLIST_ENABLED', value: 'false' },
+    { name: 'DATABASE_DRIVER', value: 'postgres' },
+    { name: 'OIDC_ISSUER', value: shared.keycloakIssuerUrl },
+    { name: 'OIDC_CLIENT_ID', value: oidcClient.clientId },
+    { name: 'BETTER_AUTH_URL', value: apiUrl },
+    { name: 'APP_URL', value: appUrl },
+    // TRUSTED_ORIGINS includes the shared auth subdomain (Better Auth's SSO
+    // plugin validates the OIDC discovery URL's origin is trusted before
+    // fetching the .well-known doc).
+    {
+      name: 'TRUSTED_ORIGINS',
+      value: pulumi.interpolate`${appUrl},${marketingUrl},https://${args.hostnames.api},${shared.keycloakIssuerUrl.apply((u) => u.replace(/\/realms\/.*$/, ''))}`,
+    },
+    { name: 'CORS_ORIGINS', value: pulumi.interpolate`${appUrl},${marketingUrl}` },
+    { name: 'CORS_ORIGIN_REGEX', value: '' },
+    { name: 'POWERSYNC_URL', value: powersyncUrl },
+    { name: 'POWERSYNC_JWT_KID', value: 'enterprise-powersync' },
+    { name: 'RATE_LIMIT_ENABLED', value: 'true' },
+    { name: 'MIN_APP_VERSION', value: args.minAppVersion },
+    {
+      name: 'CLI_DEVICE_REGISTRATION_ENABLED',
+      value: args.cliDeviceRegistrationEnabled ? 'true' : 'false',
+    },
+    {
+      name: 'CONFIDENTIAL_API_KEYS_ENABLED',
+      value: args.confidentialApiKeysEnabled ? 'true' : 'false',
+    },
+    // Each preview is both relay and intake for itself, so the full flow runs end to end.
+    { name: 'DEBUG_TRANSCRIPT_INTAKE_ENABLED', value: 'true' },
+    { name: 'DEBUG_TRANSCRIPT_UPSTREAM_URL', value: apiUrl },
+    { name: 'THUNDERBOLT_INFERENCE_URL', value: args.thunderboltInferenceUrl ?? '' },
+    { name: 'TINFOIL_ENCLAVE_URL', value: args.tinfoilEnclaveUrl ?? '' },
+    // Omitted when empty so the backend applies its own defaults.
+    ...(args.branding ? [{ name: 'BRANDING', value: args.branding }] : []),
+    { name: 'TRUSTED_PROXY', value: previewCloudflareProxy.trustedProxy },
+  ]
+  const serverSecrets = [
+    ...email.secrets,
+    { name: 'DATABASE_URL', valueFrom: databaseUrlSecret.arn },
+    { name: 'OIDC_CLIENT_SECRET', valueFrom: oidcClientSecretArn },
+    { name: 'BETTER_AUTH_SECRET', valueFrom: betterAuthSecretArn },
+    { name: 'DEBUG_TRANSCRIPT_UPSTREAM_KEY', valueFrom: debugTranscriptKeySecret.arn },
+    { name: 'POWERSYNC_JWT_SECRET', valueFrom: shared.powersyncJwtSecretArn },
+    { name: 'ANTHROPIC_API_KEY', valueFrom: shared.anthropicApiKeySecretArn },
+    { name: 'FIREWORKS_API_KEY', valueFrom: shared.fireworksApiKeySecretArn },
+    { name: 'THUNDERBOLT_INFERENCE_API_KEY', valueFrom: shared.thunderboltInferenceApiKeySecretArn },
+    ...(args.forkPreview
+      ? []
+      : [
+          { name: 'EXA_API_KEY', valueFrom: shared.exaApiKeySecretArn },
+          { name: 'TINFOIL_API_KEY', valueFrom: shared.tinfoilApiKeySecretArn },
+        ]),
+  ]
+
   const beTaskDef = new aws.ecs.TaskDefinition(`${name}-be-task`, {
     family: `${name}-backend`,
     requiresCompatibilities: ['FARGATE'],
@@ -423,64 +559,36 @@ export const createPerPrStack = (args: PerPrStackArgs): PerPrStackOutputs => {
     taskRoleArn: taskRole.arn,
     containerDefinitions: pulumi.jsonStringify([
       {
+        name: 'db-init',
+        image: postgresClientImage,
+        essential: false,
+        entryPoint: ['sh', '-c'],
+        command: [dbInitScript],
+        environment: [
+          { name: 'PGHOST', value: shared.postgresHost },
+          { name: 'PGPORT', value: pulumi.interpolate`${shared.postgresPort}` },
+          { name: 'PGUSER', value: 'postgres' },
+          { name: 'PGDATABASE', value: 'postgres' },
+          { name: 'PREVIEW_DB', value: dbName },
+          { name: 'PGOPTIONS', value: '-c search_path=pg_catalog,pg_temp' },
+        ],
+        secrets: [
+          { name: 'PGPASSWORD', valueFrom: shared.postgresAdminPasswordSecretArn },
+          { name: 'PREVIEW_DB_PASSWORD', valueFrom: dbRolePasswordSecret.arn },
+        ],
+        logConfiguration: logConfig('db-init'),
+      },
+      {
         name: 'backend',
         image: beImage,
         essential: true,
+        dependsOn: [{ containerName: 'db-init', condition: 'SUCCESS' }],
         environment: [
-          ...email.environment,
-          { name: 'NODE_ENV', value: 'production' },
+          ...serverEnvironment,
           { name: 'PORT', value: '8000' },
-          { name: 'AUTH_MODE', value: 'oidc' },
-          { name: 'WAITLIST_ENABLED', value: 'false' },
-          { name: 'DATABASE_DRIVER', value: 'postgres' },
-          { name: 'OIDC_ISSUER', value: shared.keycloakIssuerUrl },
-          { name: 'OIDC_CLIENT_ID', value: oidcClient.clientId },
-          { name: 'BETTER_AUTH_URL', value: apiUrl },
-          { name: 'APP_URL', value: appUrl },
-          // TRUSTED_ORIGINS includes the shared auth subdomain (Better Auth's SSO
-          // plugin validates the OIDC discovery URL's origin is trusted before
-          // fetching the .well-known doc).
-          {
-            name: 'TRUSTED_ORIGINS',
-            value: pulumi.interpolate`${appUrl},${marketingUrl},https://${args.hostnames.api},${shared.keycloakIssuerUrl.apply((u) => u.replace(/\/realms\/.*$/, ''))}`,
-          },
-          { name: 'CORS_ORIGINS', value: pulumi.interpolate`${appUrl},${marketingUrl}` },
-          { name: 'CORS_ORIGIN_REGEX', value: '' },
-          { name: 'POWERSYNC_URL', value: powersyncUrl },
-          { name: 'POWERSYNC_JWT_KID', value: 'enterprise-powersync' },
-          { name: 'RATE_LIMIT_ENABLED', value: 'true' },
-          { name: 'MIN_APP_VERSION', value: args.minAppVersion },
-          {
-            name: 'CLI_DEVICE_REGISTRATION_ENABLED',
-            value: args.cliDeviceRegistrationEnabled ? 'true' : 'false',
-          },
-          {
-            name: 'CONFIDENTIAL_API_KEYS_ENABLED',
-            value: args.confidentialApiKeysEnabled ? 'true' : 'false',
-          },
-          // Each preview is both relay and intake for itself, so the full flow runs end to end.
-          { name: 'DEBUG_TRANSCRIPT_INTAKE_ENABLED', value: 'true' },
-          { name: 'DEBUG_TRANSCRIPT_UPSTREAM_URL', value: apiUrl },
-          { name: 'THUNDERBOLT_INFERENCE_URL', value: args.thunderboltInferenceUrl ?? '' },
-          { name: 'TINFOIL_ENCLAVE_URL', value: args.tinfoilEnclaveUrl ?? '' },
-          // Omitted when empty so the backend applies its own defaults.
-          ...(args.branding ? [{ name: 'BRANDING', value: args.branding }] : []),
-          { name: 'TRUSTED_PROXY', value: previewCloudflareProxy.trustedProxy },
+          { name: 'ADMIN_API_URL', value: pulumi.interpolate`${adminUrl}/v1` },
         ],
-        secrets: [
-          ...email.secrets,
-          { name: 'DATABASE_URL', valueFrom: databaseUrlSecret.arn },
-          { name: 'POSTGRES_ADMIN_URL', valueFrom: postgresAdminUrlSecret.arn },
-          { name: 'OIDC_CLIENT_SECRET', valueFrom: oidcClientSecretArn },
-          { name: 'BETTER_AUTH_SECRET', valueFrom: betterAuthSecretArn },
-          { name: 'DEBUG_TRANSCRIPT_UPSTREAM_KEY', valueFrom: debugTranscriptKeySecret.arn },
-          { name: 'POWERSYNC_JWT_SECRET', valueFrom: shared.powersyncJwtSecretArn },
-          { name: 'ANTHROPIC_API_KEY', valueFrom: shared.anthropicApiKeySecretArn },
-          { name: 'FIREWORKS_API_KEY', valueFrom: shared.fireworksApiKeySecretArn },
-          { name: 'THUNDERBOLT_INFERENCE_API_KEY', valueFrom: shared.thunderboltInferenceApiKeySecretArn },
-          { name: 'EXA_API_KEY', valueFrom: shared.exaApiKeySecretArn },
-          { name: 'TINFOIL_API_KEY', valueFrom: shared.tinfoilApiKeySecretArn },
-        ],
+        secrets: serverSecrets,
         portMappings: [{ containerPort: 8000 }],
         logConfiguration: logConfig('backend'),
         ...(repositoryCredentials && { repositoryCredentials }),
@@ -488,7 +596,7 @@ export const createPerPrStack = (args: PerPrStackArgs): PerPrStackOutputs => {
     ]),
   }, { dependsOn: email.dependencies })
 
-  new aws.ecs.Service(
+  const beService = new aws.ecs.Service(
     `${name}-be-svc`,
     {
       cluster: shared.clusterArn,
@@ -500,6 +608,48 @@ export const createPerPrStack = (args: PerPrStackArgs): PerPrStackOutputs => {
       loadBalancers: [{ targetGroupArn: backendTg.arn, containerName: 'backend', containerPort: 8000 }],
     },
     { dependsOn: [apiRule] },
+  )
+
+  // Public on its own preview host, unlike every other deployment of the admin server.
+  // `dependsOn` orders only creation: until the backend's db-init container has made the
+  // database, the entrypoint's 90 s wait can run out and ECS restarts the task.
+  const adminTaskDef = new aws.ecs.TaskDefinition(`${name}-admin-task`, {
+    family: `${name}-admin`,
+    requiresCompatibilities: ['FARGATE'],
+    networkMode: 'awsvpc',
+    cpu: '512',
+    memory: '1024',
+    executionRoleArn: execRole.arn,
+    taskRoleArn: taskRole.arn,
+    containerDefinitions: pulumi.jsonStringify([
+      {
+        name: 'admin',
+        image: beImage,
+        essential: true,
+        // The entrypoint's admin mode: no migrations, which the backend applies.
+        command: ['admin'],
+        environment: [...serverEnvironment, { name: 'ADMIN_PORT', value: String(adminPort) }],
+        secrets: serverSecrets,
+        portMappings: [{ containerPort: adminPort }],
+        logConfiguration: logConfig('admin'),
+        ...(repositoryCredentials && { repositoryCredentials }),
+      },
+    ]),
+  }, { dependsOn: email.dependencies })
+
+  new aws.ecs.Service(
+    `${name}-admin-svc`,
+    {
+      cluster: shared.clusterArn,
+      taskDefinition: adminTaskDef.arn,
+      desiredCount: 1,
+      launchType: 'FARGATE',
+      // It serves only once the backend has applied the latest migration, waiting up to 5 minutes.
+      healthCheckGracePeriodSeconds: 300,
+      networkConfiguration: { subnets: shared.privateSubnetIds, securityGroups: [shared.servicesSgId] },
+      loadBalancers: [{ targetGroupArn: adminTg.arn, containerName: 'admin', containerPort: adminPort }],
+    },
+    { dependsOn: [adminRule, beService] },
   )
 
   const feTaskDef = new aws.ecs.TaskDefinition(`${name}-fe-task`, {
@@ -571,10 +721,9 @@ export const createPerPrStack = (args: PerPrStackArgs): PerPrStackOutputs => {
   )
 
   // Built from this PR's commit, so a sync-config change is exercised by its own
-  // preview. Replicates the per-PR DB as the postgres superuser, which already
-  // holds REPLICATION and reads every table; the backend entrypoint creates the
-  // storage DB and the `powersync` publication. Until it has, PowerSync exits
-  // and ECS restarts it.
+  // preview. Replicates the per-PR DB as the preview's role, which owns it and
+  // holds REPLICATION; the backend task's db-init container creates both DBs and
+  // the `powersync` publication. Until it has, PowerSync exits and ECS restarts it.
   const psTaskDef = new aws.ecs.TaskDefinition(`${name}-ps-task`, {
     family: `${name}-powersync`,
     requiresCompatibilities: ['FARGATE'],
@@ -630,6 +779,7 @@ export const createPerPrStack = (args: PerPrStackArgs): PerPrStackOutputs => {
       api: apiUrl,
       auth: authUrl,
       powersync: powersyncUrl,
+      admin: adminUrl,
     },
   }
 }

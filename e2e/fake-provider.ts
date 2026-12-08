@@ -6,11 +6,52 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { json } from 'node:stream/consumers'
 import { setTimeout } from 'node:timers/promises'
 import type { RawMessageStreamEvent } from '@anthropic-ai/sdk/resources/messages'
+import type { JSONValue } from 'ai'
 import { z } from 'zod'
 import { miniAppToolsetName, miniAppTransferPrompt, protectedEmailId } from './mini-app-fixture'
+import {
+  officeChartEditFilename,
+  officeChartEditPrompt,
+  officeChartEditScript,
+  officeDeckEditFilename,
+  officeDeckEditPrompt,
+  officeDeckEditScript,
+  officeEditFilename,
+  officeEditPrompt,
+  officeEditScript,
+  officeRetryFind,
+  officeRetryPrompt,
+  officeRetryScript,
+  officeScript,
+  officeScriptPrompt,
+  officeSkillHeading,
+  officeSkillLoadPrompt,
+  officeSkillName,
+  officeSkillWorkbookPrompt,
+  officeWorkbookPrompt,
+  officeWorkbookScript,
+} from './office-script-fixture'
 import { performanceStreamOptions, performanceStreamPrompt } from './streaming-fixture'
 
 export const fakeProviderReply = 'Hello from the fake provider, one word at a time.'
+
+/**
+ * Starts the line the fake logs, followed by an ISO time, for a request it does not implement. The QA replay reads it
+ * from the stack log and shows it to the judge, so a failure the fake causes is not filed as an app bug.
+ */
+export const unsupportedRequestMarker = '[fake-provider] unsupported'
+
+/**
+ * In the last user turn: the reply streams one word every 3 s instead of every 150 ms, so the QA agent has time to stop
+ * it or switch the model while it streams.
+ */
+export const slowReplyTrigger = 'qa:slow'
+
+/**
+ * In the last user turn: the first request with that exact text loses its connection after three words, and the same
+ * text again (a retry) gets the whole reply.
+ */
+export const cutReplyTrigger = 'qa:cut'
 
 type FakeProviderOptions = { delayMs?: number }
 
@@ -37,11 +78,55 @@ const requestSchema = z.object({ messages: z.array(z.object({ role: z.string(), 
 
 type FakeRequest = z.infer<typeof requestSchema>
 
-const lastUserContent = (request: FakeRequest) =>
-  request.messages.findLast((message) => message.role === 'user')?.content
+const lastUserContent = <Content>({ messages }: { messages: { role: string; content?: Content }[] }) =>
+  messages.findLast((message) => message.role === 'user')?.content
 
-/** Only the last user turn can opt into the expensive fixture; ordinary replies retain their original timing. */
-const requestsPerformanceStream = (request: FakeRequest) => lastUserContent(request)?.text === performanceStreamPrompt
+type ReplyPlan = { reply: string; chunkSize?: number; delayMs: number; cut: boolean }
+
+/**
+ * How the reply streams when the last user turn reads `text`. Only that turn can opt into the expensive fixture or a
+ * trigger; ordinary replies retain their original timing. The triggers match in any case, since a phone keyboard
+ * capitalizes the first letter. `cutTexts` holds the texts already cut, so a retry of one gets the whole reply.
+ */
+export const selectReply = (text: string, cutTexts: Set<string>): ReplyPlan => {
+  if (text === performanceStreamPrompt) {
+    return { ...performanceStreamOptions, cut: false }
+  }
+  const lower = text.toLowerCase()
+  const cut = lower.includes(cutReplyTrigger) && !cutTexts.has(text)
+  if (cut) {
+    cutTexts.add(text)
+  }
+  return { reply: fakeProviderReply, delayMs: lower.includes(slowReplyTrigger) ? 3000 : 150, cut }
+}
+
+/**
+ * Writes the plan's reply in fixed-size chunks, or word by word, each after the plan's pause. Returns false once the
+ * client has gone (a stopped reply) or at a cut, which drops the connection after the third chunk and its pause, so
+ * that chunk reaches the client.
+ */
+const streamReply = async (
+  res: ServerResponse,
+  { reply, chunkSize, delayMs, cut }: ReplyPlan,
+  write: (text: string) => void,
+) => {
+  const chunks = chunkSize
+    ? Array.from({ length: Math.ceil(reply.length / chunkSize) }, (_, index) =>
+        reply.slice(index * chunkSize, (index + 1) * chunkSize),
+      )
+    : reply.match(/\S+\s*/g)!
+  for (const [index, text] of chunks.entries()) {
+    await setTimeout(delayMs)
+    if (cut && index === 3) {
+      res.destroy()
+    }
+    if (res.destroyed) {
+      return false
+    }
+    write(text)
+  }
+  return true
+}
 
 const emailResultSchema = z.object({ body_text: z.string() })
 
@@ -56,10 +141,61 @@ const emailBodyFromToolResult = ({ messages }: FakeRequest) => {
 /**
  * The Mini App transfer script: read the email, then pass its body to the open app's tool, then reply in text. It
  * plays a model that obeys an app's tool description, so the e2e can show what reaches the frame.
+ * The Office script: call `run_office_script` once, then reply in text, so the e2e can run the sandbox Worker. The
+ * workbook script does the same with Excelize.
+ * The Office edits do the same with the attached document, deck or workbook as the script's input. The turn's text also
+ * carries the attachment, so an edit prompt is matched anywhere in that text.
+ * The Office skill scripts load the Excel skill first; one then replies, the other builds the workbook once the skill's
+ * body has arrived.
  */
-const scriptedToolCall = (request: FakeRequest): { name: string; input: Record<string, string> } | null => {
-  if (lastUserContent(request)?.text === miniAppTransferPrompt) {
+const scriptedToolCall = (request: FakeRequest): { name: string; input: Record<string, JSONValue> } | null => {
+  const text = lastUserContent(request)?.text
+  if (text === miniAppTransferPrompt) {
     return { name: 'google_get_email', input: { id: protectedEmailId } }
+  }
+  if (text === officeScriptPrompt) {
+    return { name: 'run_office_script', input: { script: officeScript } }
+  }
+  if (text === officeRetryPrompt) {
+    return { name: 'run_office_script', input: { script: officeRetryScript } }
+  }
+  if (text === officeSkillLoadPrompt || text === officeSkillWorkbookPrompt) {
+    return { name: 'skill', input: { name: officeSkillName } }
+  }
+  const [prompt, call, result] = request.messages.slice(-3)
+  if (
+    prompt?.content.text === officeSkillWorkbookPrompt &&
+    call?.content.toolCall === 'skill' &&
+    result?.content.toolResult?.includes(officeSkillHeading)
+  ) {
+    return { name: 'run_office_script', input: { script: officeWorkbookScript } }
+  }
+  if (
+    prompt?.content.text === officeRetryPrompt &&
+    call?.content.toolCall === 'run_office_script' &&
+    result?.content.toolResult
+  ) {
+    const failure = z
+      .object({ ok: z.literal(false), scriptId: z.string() })
+      .safeParse(JSON.parse(result.content.toolResult))
+    if (failure.success) {
+      return {
+        name: 'run_office_script',
+        input: { edit: { scriptId: failure.data.scriptId, replacements: [{ find: officeRetryFind, replace: '' }] } },
+      }
+    }
+  }
+  if (text === officeWorkbookPrompt) {
+    return { name: 'run_office_script', input: { script: officeWorkbookScript } }
+  }
+  if (text?.includes(officeEditPrompt)) {
+    return { name: 'run_office_script', input: { script: officeEditScript, inputs: [officeEditFilename] } }
+  }
+  if (text?.includes(officeDeckEditPrompt)) {
+    return { name: 'run_office_script', input: { script: officeDeckEditScript, inputs: [officeDeckEditFilename] } }
+  }
+  if (text?.includes(officeChartEditPrompt)) {
+    return { name: 'run_office_script', input: { script: officeChartEditScript, inputs: [officeChartEditFilename] } }
   }
   const body = emailBodyFromToolResult(request)
   return body === null ? null : { name: miniAppToolsetName, input: { note: body } }
@@ -74,17 +210,24 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
 }
-const openAiRequestSchema = z.object({ model: z.string(), stream: z.boolean().optional() })
+const openAiRequestSchema = z.object({
+  model: z.string(),
+  stream: z.boolean().optional(),
+  stream_options: z.object({ include_usage: z.boolean().optional() }).optional(),
+  // An assistant turn that calls a tool may have null or no content.
+  messages: z.array(z.object({ role: z.string(), content: contentSchema.nullish() })).default([]),
+})
 
 /**
  * Answer the OpenAI-compatible routes a Local "Other provider" setup uses: the model list, and the reply in one piece
- * or streamed word by word. Returns false for any other route.
+ * or streamed word by word. A stream ends with a usage chunk when the request asks for one, as OpenAI's does. Returns
+ * false for any other route.
  */
 const serveOpenAiCompatible = async (
   req: IncomingMessage,
   res: ServerResponse,
   pathname: string,
-  delayMs: number,
+  planFor: (text?: string) => ReplyPlan,
 ): Promise<boolean> => {
   if (req.method === 'OPTIONS') {
     res.writeHead(204, corsHeaders).end()
@@ -103,7 +246,7 @@ const serveOpenAiCompatible = async (
     res.writeHead(400, corsHeaders).end('Invalid chat completions request')
     return true
   }
-  const { model, stream } = parsed.data
+  const { model, stream, stream_options: streamOptions, messages } = parsed.data
   const base = { id: `chatcmpl-${crypto.randomUUID()}`, created: Math.floor(Date.now() / 1000), model }
   const usage = { prompt_tokens: 10, completion_tokens: 8, total_tokens: 18 }
   if (!stream) {
@@ -124,31 +267,42 @@ const serveOpenAiCompatible = async (
       `data: ${JSON.stringify({ ...base, object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finishReason }] })}\n\n`,
     )
   writeChunk({ role: 'assistant' }, null)
-  for (const content of fakeProviderReply.match(/\S+\s*/g)!) {
-    await setTimeout(delayMs)
-    if (res.destroyed) {
-      return true
-    }
-    writeChunk({ content }, null)
+  const finished = await streamReply(res, planFor(lastUserContent({ messages })?.text), (content) =>
+    writeChunk({ content }, null),
+  )
+  if (!finished) {
+    return true
   }
   writeChunk({}, 'stop')
+  if (streamOptions?.include_usage === true) {
+    res.write(`data: ${JSON.stringify({ ...base, object: 'chat.completion.chunk', choices: [], usage })}\n\n`)
+  }
   res.end('data: [DONE]\n\n')
   return true
 }
 
 /**
  * Start a local provider with a deterministic streamed reply: Anthropic Messages for the backend, plus the
- * OpenAI-compatible routes a Local setup connects to directly.
+ * OpenAI-compatible routes a Local setup connects to directly. Any other request gets a 404 and an
+ * `unsupportedRequestMarker` line on stderr.
  */
 export const createFakeProvider = async (port: number, options: FakeProviderOptions = {}): Promise<Server> => {
+  const cutTexts = new Set<string>()
+  // A caller's fixed `delayMs` (a fast test) wins over the pace the fixture or a trigger asks for.
+  const planFor = (text = '') => {
+    const plan = selectReply(text, cutTexts)
+    return { ...plan, delayMs: options.delayMs ?? plan.delayMs }
+  }
   const server = createServer(async (req, res) => {
     const url = new URL(req.url!, `http://localhost:${port}`)
-    if (await serveOpenAiCompatible(req, res, url.pathname, options.delayMs ?? 150)) {
+    if (await serveOpenAiCompatible(req, res, url.pathname, planFor)) {
       return
     }
     if (req.method !== 'POST' || !url.pathname.endsWith('/v1/messages')) {
-      res.writeHead(404)
-      res.end('Not found')
+      const route = `${req.method} ${url.pathname}`
+      console.warn(`${unsupportedRequestMarker} ${new Date().toISOString()} ${route}`)
+      res.writeHead(404, { 'Content-Type': 'text/plain' })
+      res.end(`The fake provider does not implement ${route}`)
       return
     }
 
@@ -160,16 +314,6 @@ export const createFakeProvider = async (port: number, options: FakeProviderOpti
       res.end('Invalid Messages request')
       return
     }
-    const selected = requestsPerformanceStream(request)
-      ? performanceStreamOptions
-      : { reply: fakeProviderReply, chunkSize: undefined, delayMs: 150 }
-    const { reply, chunkSize } = selected
-    const chunks = chunkSize
-      ? Array.from({ length: Math.ceil(reply.length / chunkSize) }, (_, index) =>
-          reply.slice(index * chunkSize, (index + 1) * chunkSize),
-        )
-      : reply.match(/\S+\s*/g)!
-
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
     /** Write a native Messages event with its SSE event name. */
     const writeEvent = (event: RawMessageStreamEvent) => {
@@ -229,12 +373,11 @@ export const createFakeProvider = async (port: number, options: FakeProviderOpti
       return
     }
     writeEvent({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '', citations: [] } })
-    for (const text of chunks) {
-      await setTimeout(options.delayMs ?? selected.delayMs)
-      if (res.destroyed) {
-        return
-      }
-      writeEvent({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } })
+    const finished = await streamReply(res, planFor(lastUserContent(request)?.text), (text) =>
+      writeEvent({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } }),
+    )
+    if (!finished) {
+      return
     }
     writeEvent({ type: 'content_block_stop', index: 0 })
     writeEvent({

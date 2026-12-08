@@ -63,8 +63,9 @@ test.beforeEach(async ({ context }) => {
   })
 })
 
-test.afterEach(() => {
-  expect(offMachine.seen.filter((url) => !offMachine.answered.includes(url))).toEqual([])
+test.afterEach(async () => {
+  // A request can be seen a moment before the route handler answers it, so poll rather than read once.
+  await expect.poll(() => offMachine.seen.filter((url) => !offMachine.answered.includes(url))).toEqual([])
   console.warn(`[THU-963] off-machine requests answered locally: ${JSON.stringify(offMachine.answered)}`)
 })
 
@@ -199,6 +200,9 @@ test('a magic link switches accounts without redeeming its code twice', async ({
 
 // Without OPFS, Chromium and Firefox persist each slot in IndexedDB. WebKit keeps it in memory per tab.
 test.describe('without OPFS', () => {
+  // Three sign-ins with a second app tab open run close to the 60 s default on a CI runner.
+  test.describe.configure({ timeout: 120_000 })
+
   test.beforeEach(async ({ page }) => {
     // The persistent WebKit page fixture clears OPFS before this hook disables it.
     await page.context().addInitScript(() => {

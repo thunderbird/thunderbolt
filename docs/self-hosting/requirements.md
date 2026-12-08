@@ -4,12 +4,13 @@ Before you deploy Thunderbolt you need a host or cluster, a PostgreSQL database,
 
 ## What gets deployed
 
-Thunderbolt is six services. The Kubernetes and AWS deployments run all six; the Docker Compose stack runs five, leaving out the marketing site.
+Thunderbolt is seven services. The Kubernetes and AWS deployments run all seven; the Docker Compose stack runs six, leaving out the marketing site.
 
 | Service        | Purpose                                                            | Required                   |
 | -------------- | ------------------------------------------------------------------ | -------------------------- |
 | Frontend       | Serves the web app and proxies API calls to the backend            | Yes                        |
 | Backend        | API, authentication, AI provider access, sync tokens               | Yes                        |
+| Admin server   | The admin API behind the admin screens, kept off the internet      | For the admin screens      |
 | PostgreSQL     | Application data, and the staging area the sync service reads from | Yes                        |
 | PowerSync      | The sync service. Replicates data to each signed-in device         | Yes, for multi-device sync |
 | Keycloak       | Bundled identity provider for OIDC and SAML sign-in                | No, with your own provider |
@@ -23,7 +24,7 @@ Thunderbolt is six services. The Kubernetes and AWS deployments run all six; the
 | Kubernetes     | A conformant cluster, Helm 3, an ingress controller, and a default StorageClass for the database disk | Teams with an existing cluster         |
 | AWS (Pulumi)   | An AWS account, the Pulumi CLI, and AWS credentials. Creates ECS Fargate or EKS                       | Green-field AWS deployments            |
 
-The Helm chart assumes an nginx ingress controller by default, and any other controller works once you set the ingress class to match.
+The [Kubernetes guide](./kubernetes.md) uses Traefik. If you supply another maintained controller, set `ingress.className` to match and ensure it strips the `/powersync` prefix before forwarding sync requests.
 
 ## CPU, memory and disk
 
@@ -32,6 +33,7 @@ The figures below are what the reference AWS deployment reserves for each servic
 | Service        | vCPU | Memory |
 | -------------- | ---: | -----: |
 | Backend        |  1.0 |   2 GB |
+| Admin server   |  0.5 |   1 GB |
 | PostgreSQL     |  1.0 |   2 GB |
 | Keycloak       |  1.0 |   2 GB |
 | PowerSync      |  0.5 |   1 GB |
@@ -60,7 +62,7 @@ Disk grows with message and attachment volume, and the sync service keeps its ow
 
 Thunderbolt does not store uploaded files on the server. Attachments stay on the device that added them and travel only inside the request that answers a message, so there is no S3 or blob-storage bucket to provision.
 
-You can skip PostgreSQL entirely with `DATABASE_DRIVER=pglite`, which runs the server against an embedded database file and expects `DATABASE_URL` to point at a directory rather than a connection string. Use it for a first look and nothing else. The sync service cannot replicate from it, so multi-device sync does not work.
+You can skip PostgreSQL entirely with `DATABASE_DRIVER=pglite`, which runs the server against an embedded database file and expects `DATABASE_URL` to point at a directory rather than a connection string. Use it for a first look and nothing else. The sync service cannot replicate from it, so multi-device sync does not work. The admin server runs as its own process and cannot share the embedded database either, so the admin app needs PostgreSQL.
 
 ## TLS and DNS
 
@@ -93,11 +95,12 @@ On the Docker Compose stack each service is published on a host port, at the val
 | ---------- | --------: | ---------------- |
 | Frontend   |      3000 | `FRONTEND_PORT`  |
 | Backend    |      8000 | `BACKEND_PORT`   |
+| Admin API  |      8001 | `ADMIN_PORT`     |
 | Keycloak   |      8180 | `KEYCLOAK_PORT`  |
 | PowerSync  |      8081 | `POWERSYNC_PORT` |
 | PostgreSQL |      5434 | `POSTGRES_PORT`  |
 
-Kubernetes and AWS publish no host ports. Traffic arrives at the ingress or load balancer and is routed by path.
+Compose publishes the admin API on `127.0.0.1` only (`ADMIN_BIND` changes the interface). Kubernetes and AWS publish no host ports. Traffic arrives at the ingress or load balancer and is routed by path, except to the admin server, which nothing routes to: admins reach it over a private network. See [Admin server](./configuration.md#admin-server).
 
 ## Outbound network access
 

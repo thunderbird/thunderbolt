@@ -208,29 +208,13 @@ export const createPiHarnessRuntime = async (options: PiHarnessRuntimeOptions): 
     if (promptActive) throw new Error('A harness prompt is active.')
     if (transitionActive) throw new Error('A harness binding transition is active.')
 
-    const binding = activeBinding.binding
     const completion = Promise.withResolvers<void>()
     promptActive = true
     promptDone = completion.promise
 
-    const runPrompt = async () => {
-      try {
-        const message = await harness.prompt(text)
-        await harness.waitForIdle()
-        return message
-      } catch (error) {
-        try {
-          await binding.observePromptError(toError(error))
-        } catch (observationError) {
-          throw withCleanupErrors(toError(error), [toError(observationError)])
-        }
-        throw error
-      }
-    }
-
     try {
-      const message = await runPrompt()
-      if (message.stopReason === 'error') await binding.observePromptError(message)
+      const message = await harness.prompt(text)
+      await harness.waitForIdle()
       return message
     } finally {
       promptActive = false

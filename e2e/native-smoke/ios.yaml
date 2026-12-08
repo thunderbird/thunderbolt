@@ -111,6 +111,16 @@ env:
     visible: Which language do you prefer?
     timeout: 60000
 - tapOn: Continue
+# Continue waits for the memory settings to load before it accepts a tap.
+- extendedWaitUntil:
+    visible: A little continuity
+    timeout: 60000
+- extendedWaitUntil:
+    visible:
+      text: Continue
+      enabled: true
+    timeout: 60000
+- tapOn: Continue
 - extendedWaitUntil:
     visible: You're all set!.*
     timeout: 60000
@@ -211,6 +221,16 @@ env:
 - tapOn: Skip
 - extendedWaitUntil:
     visible: Which language do you prefer?
+    timeout: 60000
+- tapOn: Continue
+# Continue waits for the memory settings to load before it accepts a tap.
+- extendedWaitUntil:
+    visible: A little continuity
+    timeout: 60000
+- extendedWaitUntil:
+    visible:
+      text: Continue
+      enabled: true
     timeout: 60000
 - tapOn: Continue
 - extendedWaitUntil:

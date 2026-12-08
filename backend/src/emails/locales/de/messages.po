@@ -50,6 +50,21 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/security-notifications.tsx
+msgid "Confirm your account recovery"
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/lib/security-notifications.tsx
+msgid "Device “{deviceName}” asked to recover your account and upgrade its encryption. Enter this code in the app to continue. That device will get access to your encrypted data, a new recovery phrase will replace the old one, and your other app devices will need to be approved again."
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/lib/security-notifications.tsx
+msgid "If this wasn’t you, don’t enter the code — someone may be trying to take over your account. Sign out of that device and change your sign-in method immediately."
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/lib/security-notifications.tsx
 msgid "Your recovery phrase was changed"
 msgstr ""
 
@@ -132,6 +147,26 @@ msgstr "Fragen?"
 #: src/emails/email-layout.tsx
 msgid "You can reply to this email"
 msgstr "Sie können auf diese E-Mail antworten"
+
+#. js-lingui-explicit-id
+#: src/emails/invitation.tsx
+msgid "You're invited to {appName}"
+msgstr "Sie wurden zu {appName} eingeladen"
+
+#. js-lingui-explicit-id
+#: src/emails/invitation.tsx
+msgid "You've been invited to join {appName}. Accept the invitation to sign in with this email address."
+msgstr "Sie wurden eingeladen, {appName} beizutreten. Nehmen Sie die Einladung an, um sich mit dieser E-Mail-Adresse anzumelden."
+
+#. js-lingui-explicit-id
+#: src/emails/invitation.tsx
+msgid "Accept invitation"
+msgstr "Einladung annehmen"
+
+#. js-lingui-explicit-id
+#: src/emails/invitation.tsx
+msgid "This invitation expires in one week. If you weren't expecting it, you can ignore this email."
+msgstr "Diese Einladung läuft in einer Woche ab. Wenn Sie sie nicht erwartet haben, können Sie diese E-Mail ignorieren."
 
 #. js-lingui-explicit-id
 #: src/emails/magic-link.tsx

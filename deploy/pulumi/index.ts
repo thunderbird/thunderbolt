@@ -29,6 +29,7 @@ const version = config.require('version')
 const minAppVersion = config.get('minAppVersion') ?? ''
 const cliDeviceRegistrationEnabled = config.getBoolean('cliDeviceRegistrationEnabled') ?? false
 const confidentialApiKeysEnabled = config.getBoolean('confidentialApiKeysEnabled') ?? false
+const forkPreview = config.getBoolean('forkPreview') ?? false
 const branding = config.get('branding') ?? ''
 const email = {
   from: config.get('emailFrom'),
@@ -139,6 +140,7 @@ if (isSharedStack) {
       app: config.require('appHostname'),
       api: config.require('apiHostname'),
       powersync: config.require('powersyncHostname'),
+      admin: config.require('adminHostname'),
     },
     cloudflareZoneId: cloudflareZoneIdInput,
     cloudflareApiToken: cloudflareApiTokenInput,
@@ -149,6 +151,7 @@ if (isSharedStack) {
     minAppVersion,
     cliDeviceRegistrationEnabled,
     confidentialApiKeysEnabled,
+    forkPreview,
     branding,
     email,
   })
@@ -270,11 +273,22 @@ if (isSharedStack) {
   // Tinfoil confidential-inference enclave URL (not a secret; set per-stack)
   const tinfoilEnclaveUrl = config.get('tinfoilEnclaveUrl') ?? ''
 
-  // Shared: VPC (both platforms need this)
-  const { vpc, publicSubnets, privateSubnets, albSg, servicesSg } = createVpc(name, behindCloudflareProxy)
+  // The admin server is private. `adminApiUrl` is the address admins' browsers use, and
+  // `adminTrustedProxy` describes whatever proxy fronts it, which is not the API's.
+  // On Fargate only `adminAllowedCidrs` (a VPN or peered network) reach the admin port,
+  // and none do by default; on EKS it is a ClusterIP Service and the list means nothing.
+  const adminAllowedCidrs = config.getObject<string[]>('adminAllowedCidrs')
+  const admin = { apiUrl: config.get('adminApiUrl') ?? '', trustedProxy: config.get('adminTrustedProxy') ?? '' }
 
   if (platform === 'k8s') {
     // ---------- Kubernetes (EKS) ----------
+    if (adminAllowedCidrs !== undefined) {
+      throw new Error(
+        'adminAllowedCidrs applies to Fargate only: on EKS the admin server is a ClusterIP Service, ' +
+          'so reach it over the cluster network (see docs/self-hosting/kubernetes.md#admin-server)',
+      )
+    }
+    const { vpc, publicSubnets, privateSubnets } = createVpc(name, behindCloudflareProxy)
     const appUrl = config.get('appUrl') || 'http://localhost'
     const { cluster } = createEksCluster({
       name,
@@ -287,12 +301,13 @@ if (isSharedStack) {
       ghcrToken: config.getSecret('ghcrToken'),
       betterAuthSecretBase64: secrets.betterAuthSecret.apply((s) => Buffer.from(s).toString('base64')),
       branding,
+      admin,
     })
 
     module.exports = {
       platform: 'k8s',
       kubeconfig: cluster.kubeconfigJson,
-      note: 'Run: kubectl get svc -n ingress-nginx ingress-nginx-controller -o jsonpath="{.status.loadBalancer.ingress[0].hostname}" to get the URL',
+      note: 'Run: kubectl get svc -n traefik traefik -o jsonpath="{.status.loadBalancer.ingress[0].hostname}" to get the URL',
       stackInfo: {
         name: stackName,
         destroy: `pulumi destroy -s ${stackName} -y`,
@@ -300,6 +315,11 @@ if (isSharedStack) {
     }
   } else {
     // ---------- Fargate (ECS) ----------
+    const { vpc, publicSubnets, privateSubnets, albSg, servicesSg, adminSg } = createVpc(
+      name,
+      behindCloudflareProxy,
+      adminAllowedCidrs ?? [],
+    )
     const storage = createStorage(
       name,
       vpc.id,
@@ -372,6 +392,7 @@ if (isSharedStack) {
       branding,
       email,
       behindCloudflareProxy,
+      admin: { sgId: adminSg.id, ...admin },
       albListener: listener,
       targetGroups: {
         frontend: frontendTg,

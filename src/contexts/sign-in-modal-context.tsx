@@ -18,6 +18,8 @@ import { getLocalSetting } from '@/stores/local-settings-store'
 
 type SignInModalContextValue = {
   openSignInModal: () => void
+  /** Pages close their own modal dialog while this is true: Radix stacks modals in mount order, so a later one would cover the sign-in modal. */
+  isSignInModalOpen: boolean
 }
 
 export type ReEnrollmentCheckDeps = {
@@ -165,7 +167,7 @@ export const SignInModalProvider = ({ children }: SignInModalProviderProps) => {
   }
 
   return (
-    <SignInModalContext.Provider value={{ openSignInModal }}>
+    <SignInModalContext.Provider value={{ openSignInModal, isSignInModalOpen: signInOpen }}>
       {children}
       <SignInModal open={signInOpen} onOpenChange={handleOpenChange} onSuccess={handleSignInSuccess} />
       <SyncSetupModal open={syncSetupOpen} onOpenChange={setSyncSetupOpen} onComplete={handleSyncSetupComplete} />

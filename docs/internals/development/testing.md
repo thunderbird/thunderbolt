@@ -3,8 +3,11 @@
 ## Running Tests
 
 ```sh
-# Run frontend tests (src/ + shared/ non-agent-core tests + selected scripts and .github script tests)
+# Run frontend tests (src/ + admin/ + shared/ non-agent-core tests + selected scripts and .github script tests)
 bun run test
+
+# Run only the admin screens' tests (admin/, preloaded by admin/bunfig.toml)
+bun run test:admin
 
 # Run the isolated shared/agent-core module's unit tests (NOT part of `bun run test`)
 bun run test:agent-core
@@ -33,13 +36,22 @@ bun run test:backend:watch
 bun run e2e
 bun run e2e:headed   # with a visible browser
 
+# Run the app's nginx test in a container (needs a local Docker, see "Frontend HTTP serving")
+bun run test:docker
+
 # Run the Helm chart tests (needs Helm and the helm-unittest plugin, see "Helm chart tests")
 helm unittest deploy/k8s
+
+# Run SSO and SCIM against real Keycloak realms (local only, see keycloak-validation.md)
+bun run test:keycloak
+
+# Load-test an initial SCIM sync of 5,000 users (local only, needs TEST_POSTGRES_URL)
+bun run test:scim-load
 ```
 
 **Never run `bun test` from the project root.** [`bunfig.toml`](../../../bunfig.toml)'s `pathIgnorePatterns = ["backend/**", "e2e/**"]` keeps root discovery off the backend suite and the Playwright specs, but is a silent no-op on Bun below 1.3.11, and a root run has no per-test timeout, no `--randomize`, and walks `shared/agent-core/` (own runner).
 
-`bun run test` is `bun test --cwd=src` plus explicit paths: `shared/*.test.ts`, `shared/defaults/`, `shared/i18n/`, `scripts/create-release.test.ts`, `scripts/release-workflows.test.ts`, `scripts/preview-workflows.test.ts`, `scripts/chrome.test.ts`, `scripts/install-chrome.test.ts`, `scripts/check-e2e-specs-collected.test.ts`, `scripts/notify-on-failure.test.ts`, `scripts/sanitize-nightly-artifacts.test.ts`, `scripts/copy-powersync-assets.test.ts`, and selected `.github/scripts/*.test.*`. They must be explicit: `shared/` is outside `--cwd=src`, and Bun skips hidden dirs. `bun test --cwd=e2e db-diagnostic.test.ts fake-provider.test.ts helpers.test.ts` runs as a separate step, because root `bunfig.toml` excludes `e2e/**` from discovery and Playwright collects only `*.spec.ts`.
+`bun run test` is `bun test --cwd=src` plus explicit paths: `shared/*.test.ts`, `shared/defaults/`, `shared/i18n/`, `scripts/create-release.test.ts`, `scripts/release-workflows.test.ts`, `scripts/preview-workflows.test.ts`, `scripts/chrome.test.ts`, `scripts/install-chrome.test.ts`, `scripts/check-e2e-specs-collected.test.ts`, `scripts/notify-on-failure.test.ts`, `scripts/sanitize-nightly-artifacts.test.ts`, `scripts/copy-powersync-assets.test.ts`, `deploy/docker/backend-image.test.ts`, and selected `.github/scripts/*.test.*`. They must be explicit: `shared/` is outside `--cwd=src`, and Bun skips hidden dirs. `bun test --cwd=e2e db-diagnostic.test.ts fake-provider.test.ts helpers.test.ts` runs as a separate step, because root `bunfig.toml` excludes `e2e/**` from discovery and Playwright collects only `*.spec.ts`.
 
 ### AWS deployment routing
 
@@ -58,7 +70,8 @@ then runs `bun run test:demo-videos`; see the [editing guide](../../../.agents/s
 All Chrome-based tests use Google’s current **Chrome for Testing Stable**, downloaded separately from
 Playwright with `bun run browsers:install`. Run it after setting up a checkout and regularly before browser
 work. CI refreshes Stable on every run, including after restoring a cache. Installing Playwright alone, or
-running `playwright install chromium`, does not refresh this browser. On Linux, `--with-deps` also installs
+running `playwright install chromium`, does not refresh this browser. `bun run browsers:install` also installs
+Playwright's own FFmpeg, which Playwright needs to record video in Chrome. On Linux, `--with-deps` also installs
 the system libraries Playwright lists for its own Chromium. We install with `@puppeteer/browsers` because
 Playwright's `channel: 'chrome'` launches the system Google Chrome, and `playwright install chrome` replaces
 that installation on macOS and Linux. Its Linux installer also does not support Arm64.
@@ -237,6 +250,7 @@ Check [`src/test-utils/`](../../../src/test-utils) first; most cases that tempt 
 | `@/test-utils/fake-timers`                | `installFakeTimers`                                                                               | What the preload calls; in a test use `getClock()` rather than installing your own                       |
 | `@/test-utils/chat-store-mocks`           | `createMockModel`, `createMockChatThread`, `createMockChatInstance`, `hydrateStore`, `resetStore` | Chat-store fixtures and a seeded/reset store                                                             |
 | `@/test-utils/create-request-probe`       | `CreateRequestProbe`                                                                              | Asserting a quick-create entry point opened a surface without changing routes                            |
+| `@/test-utils/xlsx-workbook`              | `workbook`                                                                                        | A real `.xlsx` for the real sheet reader, instead of mocking `read-excel-file`                           |
 
 ### What Runs Before Your Test
 
@@ -253,41 +267,53 @@ The Playwright suite in [`e2e/`](../../../e2e) covers what a unit test cannot: b
 
 ### Projects
 
-[`playwright.config.ts`](../../../playwright.config.ts) splits the suite into four projects, and **a spec's filename decides which one it joins**, along with its servers and `baseURL`. Run one with `bunx playwright test --project=oidc`.
+[`playwright.config.ts`](../../../playwright.config.ts) splits the suite into seven projects, and **a spec's filename decides which one it joins**, along with its servers and `baseURL`. Run one with `bunx playwright test --project=oidc`.
 
-| Project            | `testMatch`                             | `baseURL`               | Backing servers                                            |
-| ------------------ | --------------------------------------- | ----------------------- | ---------------------------------------------------------- |
-| `oidc`             | `/(?:oidc\|acp-\|proxy-).*\.spec\.ts$/` | `http://localhost:1421` | OIDC frontend + backend, mock OIDC IdP                     |
-| `saml`             | `/saml.*\.spec\.ts$/`                   | `http://localhost:1422` | SAML frontend + backend, mock SAML IdP                     |
-| `min-version-gate` | `/min-version-gate\.spec\.ts$/`         | `http://localhost:1421` | Both the ungated OIDC pair and the gated pair on 1423/8004 |
-| `artifact`         | `/\/artifact-[^/]*\.spec\.ts$/`         | none                    | none, sandboxed iframes on `about:blank`                   |
+| Project            | `testMatch`                             | `baseURL`               | Backing servers                                                  |
+| ------------------ | --------------------------------------- | ----------------------- | ---------------------------------------------------------------- |
+| `consumer`         | `/consumer-.*\.spec\.ts$/`              | `http://localhost:1424` | Email-code frontend + backend, fake model provider               |
+| `oidc`             | `/(?:oidc\|acp-\|proxy-).*\.spec\.ts$/` | `http://localhost:1421` | OIDC frontend + backend, mock OIDC IdP                           |
+| `saml`             | `/saml.*\.spec\.ts$/`                   | `http://localhost:1422` | SAML frontend + backend, mock SAML IdP                           |
+| `min-version-gate` | `/min-version-gate\.spec\.ts$/`         | `http://localhost:1421` | Both the ungated OIDC pair and the gated pair on 1423/8004       |
+| `admin`            | `/\/admin-[^/]*\.spec\.ts$/`            | `http://localhost:1427` | Admin frontend + backend, two login-hint IdPs                    |
+| `admin-narrow`     | the same                                | `http://localhost:1427` | The same, in a 400 x 860 viewport                                |
+| `artifact`         | `/\/artifact-[^/]*\.spec\.ts$/`         | none                    | Playwright serves the host page at `https://artifact-host.test/` |
 
 Each anchor records a breakage:
 
 - `.spec.ts$` stops the non-spec files under `e2e/` (`helpers.ts`, `mock-saml-idp.ts`, `saml-test-certs.ts`) being collected as tests. A bare `/saml/` matched them and broke `playwright test --list` with "test file should not import test file".
 - The `artifact` pattern requires a leading `/` and forbids `/` inside the name, so it matches the _filename_, not a worktree directory containing `artifact-`.
+- Every other project ignores `admin-*.spec.ts` (`testIgnore`), so an admin spec runs only in `admin` and `admin-narrow`: once at desktop width and once at phone width.
 - `min-version-gate` points `baseURL` at the **ungated** frontend on 1421 so `loginViaOidc` drives the run-normally, runtime-flip and header-coverage scenarios. Hard-block navigates to 1423 by absolute URL; exempt-route probes the gated backend on 8004 directly.
 
 ### What the Config Spins Up
 
-[`e2e/global-setup.ts`](../../../e2e/global-setup.ts) starts two mock identity providers; the config declares six web servers.
+[`e2e/global-setup.ts`](../../../e2e/global-setup.ts) starts four mock identity providers, a mock DNS server and a fake model provider; the config declares ten web servers.
 
-| Component                 | Port   | Notes                                                                                                                                                         |
-| ------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Mock OIDC IdP             | `9876` | [`oauth2-mock-server`](https://www.npmjs.com/package/oauth2-mock-server); every issued token is signed for `sub=e2e-test-user` / `email=e2e@thunderbolt.test` |
-| Mock SAML IdP             | `9877` | [`e2e/mock-saml-idp.ts`](../../../e2e/mock-saml-idp.ts), with self-signed certs from [`e2e/saml-test-certs.ts`](../../../e2e/saml-test-certs.ts)              |
-| OIDC frontend             | `1421` | `bun run dev -- --port 1421`, `VITE_AUTH_MODE=sso`, `VITE_SKIP_ONBOARDING=true`                                                                               |
-| OIDC backend              | `8002` | `cd backend && bun run --watch src/index.ts`, `AUTH_MODE=oidc`, rate limiting off, `DATABASE_DRIVER=pglite`                                                   |
-| SAML frontend             | `1422` | as above, pointed at the SAML backend                                                                                                                         |
-| SAML backend              | `8003` | `AUTH_MODE=saml`, `SAML_ENTRY_POINT` at the mock IdP                                                                                                          |
-| Min-version-gate frontend | `1423` | pointed at the gated backend, so its `/config` fetch returns a `minAppVersion`                                                                                |
-| Min-version-gate backend  | `8004` | `MIN_APP_VERSION=99.0.0`, pinned above the build-fixed `VITE_APP_VERSION`                                                                                     |
+| Component                 | Port   | Notes                                                                                                                                                                                                                                                                                                                            |
+| ------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Mock OIDC IdP             | `9876` | [`oauth2-mock-server`](https://www.npmjs.com/package/oauth2-mock-server); with one worker every token is signed for `sub=e2e-test-user` / `email=e2e@thunderbolt.test`; with more (CI's 3, or `E2E_EXTENDED_UNIQUE_USERS=true`) each login gets its own user, so parallel specs never share an account                           |
+| Mock SAML IdP             | `9877` | [`e2e/mock-saml-idp.ts`](../../../e2e/mock-saml-idp.ts), with self-signed certs from [`e2e/saml-test-certs.ts`](../../../e2e/saml-test-certs.ts); same rule as OIDC: one worker shares `e2e-saml@thunderbolt.test`, more give each login its own user; admin specs sign in through it by login hint and read its cert at `/cert` |
+| Fake model provider       | `9878` | [`e2e/fake-provider.ts`](../../../e2e/fake-provider.ts), the Anthropic API root of the consumer backend                                                                                                                                                                                                                          |
+| Admin env IdP             | `9882` | [`e2e/admin/mock-idp.ts`](../../../e2e/admin/mock-idp.ts); signs in whoever the login hint names, backs the admin backend's `sso` connection                                                                                                                                                                                     |
+| Admin spare IdP           | `9883` | the same, free for a spec to register as a new connection; accepts only client secrets starting `e2e-valid-`                                                                                                                                                                                                                     |
+| Admin mock DNS            | `9884` | [`e2e/admin/mock-dns.ts`](../../../e2e/admin/mock-dns.ts), UDP; answers the TXT records specs publish on its control port `9885` (`publishTxtRecord`), NXDOMAIN otherwise                                                                                                                                                        |
+| OIDC frontend             | `1421` | `bun run dev -- --port 1421` locally, a prebuilt bundle in CI (below), `VITE_AUTH_MODE=sso`, `VITE_SKIP_ONBOARDING=true`                                                                                                                                                                                                         |
+| OIDC backend              | `8002` | `cd backend && bun run --watch src/index.ts` (no `--watch` in CI), `AUTH_MODE=oidc`, rate limiting off, `DATABASE_DRIVER=pglite`                                                                                                                                                                                                 |
+| SAML frontend             | `1422` | as above, pointed at the SAML backend                                                                                                                                                                                                                                                                                            |
+| SAML backend              | `8003` | `AUTH_MODE=saml`, `SAML_ENTRY_POINT` at the mock IdP                                                                                                                                                                                                                                                                             |
+| Min-version-gate frontend | `1423` | pointed at the gated backend, so its `/config` fetch returns a `minAppVersion`                                                                                                                                                                                                                                                   |
+| Min-version-gate backend  | `8004` | `MIN_APP_VERSION=99.0.0`, pinned above the build-fixed `VITE_APP_VERSION`                                                                                                                                                                                                                                                        |
+| Consumer frontend         | `1424` | `VITE_AUTH_MODE=thunderbolt`, email-code sign-in, no anonymous session                                                                                                                                                                                                                                                           |
+| Consumer backend          | `8005` | `AUTH_MODE=consumer`, `NODE_ENV=test` for the fixed sign-in code, managed Anthropic requests pointed at the fake model provider on `9878` (`FAKE_PROVIDER_PORT`)                                                                                                                                                                                                                                                                 |
+| Admin frontend            | `1427` | `VITE_AUTH_MODE=sso`, pointed at the admin backend                                                                                                                                                                                                                                                                               |
+| Admin backend             | `8008` | `AUTH_MODE=oidc` on the admin env IdP, open sign-up, a bootstrap admin per project and worker, domain checks against the mock DNS (`TEST_DNS_SERVERS`, honoured only with `NODE_ENV=test`); its log is teed to `e2e/admin/backend.log`. Runs `src/dev.ts`, so the admin server listens on `8009` in the same process (`ADMIN_API_URL`), and Playwright waits for its health check |
 
 - **The 800x band is deliberate.** 8002 is off :8000 so e2e doesn't collide with `make dev`. Locally a warm e2e backend is reused across runs (`reuseExistingServer: !isCI`), safe only because :8000 can never be the one reused.
 - **The gate needs its own backend.** Backend env is per-`webServer` and fixed for its life, so an out-of-date client cannot be simulated by flipping a variable mid-run.
-- **No shared state.** Every PR test gets a fresh context and `use.storageState` is `undefined`, so each spec drives the SSO flow itself and no IndexedDB / OPFS data survives. Nightly WebKit is the exception: it needs persistent profiles for OPFS, so it clears OPFS on the test frontend origins before each case, because WebKit can share OPFS across separate profiles. Both mock IdPs stop in [`e2e/global-teardown.ts`](../../../e2e/global-teardown.ts).
-- **`workers: 1` is intentional.** A CI runner already hosts several Vite and backend servers on 4 vCPUs; a second browser worker oversubscribes it and starves the cold first-navigation transpile. The 60s per-test timeout and 10s `expect` floor share that cause.
-- **Parallelism comes from sharding.** [`e2e.yml`](../../../.github/workflows/e2e.yml) runs `--shard=1/2` and `--shard=2/2` as separate jobs with the `blob` reporter, then merges them into an HTML report published as the `e2e-report` artifact.
+- **No shared state.** Every PR test gets a fresh context and `use.storageState` is `undefined`, so each spec that needs an account signs in itself (SSO, or an email code in `consumer`) and no IndexedDB / OPFS data survives. Nightly WebKit is the exception: it needs persistent profiles for OPFS, so it clears OPFS on the test frontend origins before each case, because WebKit can share OPFS across separate profiles. Both mock IdPs stop in [`e2e/global-teardown.ts`](../../../e2e/global-teardown.ts).
+- **CI serves prebuilt frontends.** With `E2E_PREBUILT` (default: on in CI) each frontend runs `vite build --mode development --outDir dist-e2e/<name>` with its own `VITE_*` env, then `vite preview`. A dev server transpiles on first request, and on a 4-vCPU runner with 10 app servers a second browser worker starved that transpile, so dev-server runs keep `workers: 1` and prebuilt runs use 3. It is a development build (`NODE_ENV=development`), which keeps the `import.meta.env.DEV` surfaces specs use (Dev Settings, en-XA). Specs that `import('/src/...')` inside the page get those modules from [`scripts/e2e-source-modules.ts`](../../../scripts/e2e-source-modules.ts), which builds each quoted `/src/` or `/node_modules/` path found under `e2e/` as an extra entry and serves it at that URL. Run `E2E_PREBUILT=true bunx playwright test` to reproduce CI locally. The nightly extended suite (WebKit, Firefox) sets `E2E_PREBUILT=false` and keeps the dev servers.
+- **Parallelism comes from sharding.** [`e2e.yml`](../../../.github/workflows/e2e.yml) runs `--shard=1/3` to `--shard=3/3` as separate jobs with the `blob` reporter, then merges them into an HTML report published as the `e2e-report` artifact.
 
 ### Helpers
 
@@ -300,9 +326,23 @@ Each anchor records a breakage:
 - **`openSidebarOnMobile(page)`**: opens the mobile drawer before a test selects sidebar content; a no-op on desktop, which already renders it.
 - **`collectPageErrors(page)`**: subscribes to `pageerror` and returns an errors array, filtering harmless Tauri-only noise (`__TAURI__`, `convertFileSrc`).
 
+`e2e/admin/helpers.ts` does the same for the admin specs. Every admin spec, in every worker, shares one organization, so use unique names and emails and never assert counts or positions.
+
+- **`adminTest`**: signs this worker's bootstrap admin in once; each test gets a `page` signed in as that admin, `memberPage` for a fresh member, and `adminApi`, which seeds over HTTP (`seedMember`, `seedGroup`, `seedOidcConnection`, `seedScimConnection`, `grantAdmin`, `request` for anything else).
+- **`retireConnection(adminApi, id)`**: retires a connection a test created, SCIM side first, so the shared org keeps only live connections.
+- **`signInByEmailCode(page, email)`** and **`requestEmailCodeSignIn(request, email)`**: sign in with the fixed code `e2eSignInCode`, in the browser or over HTTP. The browser one waits out the code cooldown (`otpCooldownMs`) once; the HTTP one never retries.
+- **`adminRouteStatus(request, token)`**: 200 while a member's token is an admin's, 403 once it isn't.
+- **`routeIdpIdentity(page, identity)`**, **`readInviteUrl(email)`**, **`openAdminSection(page)`**: pick who the mock IdP signs in, read an invitation's link from the backend log, open the admin sidebar section.
+
 For a German browser, use `deTest` from `e2e/test.ts` instead of `test.use({ locale: 'de-DE' })`. Chromium applies `locale` only to pages Playwright is attached to, so the page a redirect leaves reads the host's languages (`en-US` on CI) and can write them into storage for the next page. `deTest` also passes `--accept-lang=de-DE,de`, which makes the browser itself German. A test for another non-English locale needs the same launch option.
 
 ### Current Specs
+
+`consumer` project, memory specs (sign in with `loginViaEmailCode`):
+
+| Spec                                                              | What it verifies                                                                                                                                                                                                                                                                                            |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`consumer-memory.spec.ts`](../../../e2e/consumer-memory.spec.ts) | Settings → Memory: the built-in preview and full-document aside (read, edit, copy, cancel, clear), the Compact review dialog at desktop and mobile widths, the aside's open and close motion, one provider staying selected across reloads, and the filtered provider picker with Hindsight bank validation |
 
 `oidc` project:
 
@@ -339,17 +379,20 @@ For a German browser, use `deTest` from `e2e/test.ts` instead of `test.use({ loc
 
 ### Writing New Specs
 
-- Name the file to match its project: `oidc-*`, `acp-*`, `proxy-*`, `saml-*`, `min-version-gate`, `artifact-*`. A file matching no pattern is silently never run.
+- Name the file to match its project: `consumer-*`, `oidc-*`, `acp-*`, `proxy-*`, `saml-*`, `min-version-gate`, `admin-*`, `artifact-*`. A file matching no pattern is silently never run.
 - Start any test needing an authenticated user with `loginViaOidc(page)`, `loginViaSaml(page)` or `loginViaEmailCode(page)`.
 - Run `bun run e2e:check-collected` after adding a spec. [`scripts/check-e2e-specs-collected.ts`](../../../scripts/check-e2e-specs-collected.ts) checks the union of [`playwright.config.ts`](../../../playwright.config.ts), [`playwright.preview.config.ts`](../../../playwright.preview.config.ts) and [`playwright.extended.config.ts`](../../../playwright.extended.config.ts), and CI fails on an uncollected spec, which is what stops a silently-never-run file from shipping.
 - Call `collectPageErrors(page)` and assert the array is empty at the end; some regressions surface only as uncaught exceptions.
+- A test that sets no viewport runs only at desktop width in PR CI (the admin specs also get the `admin-narrow` project). The [nightly](#nightly-e2e) runs it at phone size too, on Pixel 7 Chromium, Firefox at 390 × 844 and iPhone 13 WebKit; only the `real-*` and `sync-*` specs stay on desktop. A test that assumes the desktop layout therefore passes on its PR and fails the next night. Below 768px a detail panel opens as a full-screen dialog that covers the page, and its close control is named Close where the aside's is Close details. Branch on `(page.viewportSize()?.width ?? 1280) < 768` as [`consumer-memory.spec.ts`](../../../e2e/consumer-memory.spec.ts) does, or skip with a reason when the behavior exists only on desktop.
 - Keep each spec to one user-visible flow. The suite is a smoke test, not a regression matrix: unit-test branching logic, use e2e for "does the whole thing boot".
 
 ### Nightly E2E
 
-It runs inside [`nightly-pipeline.yml`](../../../.github/workflows/nightly-pipeline.yml) at 04:00 UTC and gates the release.
+It runs inside [`nightly-pipeline.yml`](../../../.github/workflows/nightly-pipeline.yml) at 04:00 UTC. It no longer gates a release: releases are dispatched by hand (see [RELEASE.md](../../../RELEASE.md#publishing-a-release)).
 
 [`nightly.yml`](../../../.github/workflows/nightly.yml) runs the Playwright suite on Linux in desktop and mobile Chromium and Firefox, against PostgreSQL and PowerSync containers. On macOS it runs desktop and iPhone WebKit against in-memory test backends. The PR workflow, [`e2e.yml`](../../../.github/workflows/e2e.yml), runs Chromium only.
+
+The macOS WebKit projects run each test in a saved profile. Safari's private browsing keeps storage in memory instead, so a test that needs that behavior opens its own context with `browser.newContext()`, like the private-window test in [`consumer-docx-preview.spec.ts`](../../../e2e/consumer-docx-preview.spec.ts) does.
 
 On a Mac, install WebKit and run the extended config from the repository root:
 
@@ -362,7 +405,7 @@ On Linux, start and migrate PostgreSQL first, then start PowerSync using [`night
 
 ### Native app smoke
 
-The native jobs install a Tauri app and take its first-run setup wizard twice, each time from a fresh install. The **Local** pass connects the fake provider's OpenAI-compatible routes as the user's own model. The **Cloud** pass joins the waitlist and signs in with the fixed test code. Both end by sending one message to the fake provider. **Enterprise** is left out, because it would reach the same backend as Cloud. To reproduce by hand, start [`services.sh`](../../../e2e/native-smoke/services.sh), then follow the build and install steps in the `native-ios` or `native-linux` workflow job. Run [`ios.sh`](../../../e2e/native-smoke/ios.sh) with Maestro and a booted iPhone simulator, or [`linux.sh`](../../../e2e/native-smoke/linux.sh) with `tauri-driver`, WebKitWebDriver, Xvfb and ffmpeg. Recordings land in `/tmp/native-smoke/`, and service logs are kept as failure artifacts.
+The native jobs install a Tauri app and take its first-run setup wizard twice, each time from a fresh install. The **Local** pass connects the fake provider's OpenAI-compatible routes as the user's own model. The **Cloud** pass joins the waitlist and signs in with the fixed test code. Both end by sending one message to the fake provider. **Enterprise** is left out, because it would reach the same backend as Cloud. To reproduce by hand, start [`services.sh`](../../../e2e/native-smoke/services.sh), then follow the build and install steps in the `native-ios` or `native-linux` workflow job. Run [`ios.sh`](../../../e2e/native-smoke/ios.sh) with Maestro and a booted iPhone simulator, or [`linux.sh`](../../../e2e/native-smoke/linux.sh) with `tauri-driver`, WebKitWebDriver, Xvfb, ffmpeg, xdotool and python3-gi. Recordings land in `/tmp/native-smoke/`, and service logs are kept as failure artifacts. The Linux pass also drags and pastes files into the composer from [`file-source.py`](../../../e2e/native-smoke/file-source.py), which offers them the way a file manager does. It must run as a user that file permissions apply to (not root), because it checks that an unreadable file is reported.
 
 Fresh consumer native installs start locally even when `VITE_THUNDERBOLT_CLOUD_URL` is set, so the builds leave `VITE_SKIP_ONBOARDING` unset and the wizard opens as it does for a user. Build with `VITE_THUNDERBOLT_CLOUD_SERVICE_URL=http://localhost:8000/v1` so the Cloud choice reaches the smoke backend rather than the public service; this setting does not connect the app automatically. Keep the backend on port 8000: the app's content security policy allows `http://localhost:8000`, and a request to another port fails before it leaves the webview.
 
@@ -388,7 +431,9 @@ The fake provider binds to IPv4 loopback (`127.0.0.1`). Binding to `localhost`
 can select `::1` on Linux while the Bun backend connects over IPv4. The scoped
 `fake-provider.test.ts` opens a real socket and consumes the complete Messages
 stream through the Anthropic SDK; `bun run test` runs it without the frontend's
-DOM or timer mocks. A passing native smoke checks runtime compatibility; it does
+DOM or timer mocks. A request the fake cannot answer gets a 404 and a
+`[fake-provider] unsupported` line in the runner output. A passing native smoke
+checks runtime compatibility; it does
 not exercise or fix RUSTSEC-2024-0429.
 
 The Linux glib risk check and its negative fixtures run with:
@@ -427,7 +472,7 @@ These errors in CI while tests pass locally mean a new test file mocked a shared
 
 ## Helm chart tests
 
-The chart in `deploy/k8s/` has [helm-unittest](https://github.com/helm-unittest/helm-unittest) suites in `deploy/k8s/tests/`. They render the templates and assert on the output, so they need Helm but no cluster. CI runs them, plus `helm lint`, in the `helm` job of [`ci.yml`](../../../.github/workflows/ci.yml) whenever `deploy/k8s/**` changes.
+The chart in `deploy/k8s/` has [helm-unittest](https://github.com/helm-unittest/helm-unittest) suites in `deploy/k8s/tests/`. They render the templates and assert on the output, so they need Helm but no cluster. CI runs them, plus `helm lint`, in the `small-checks` job of [`ci.yml`](../../../.github/workflows/ci.yml) whenever `deploy/k8s/**` changes.
 
 ### Install the plugin
 
@@ -456,7 +501,7 @@ Then run `helm unittest deploy/k8s`.
 
 The `Frontend Serving` workflow runs the deployed nginx configurations in isolated containers:
 
-- `nginx.test.ts` covers the app: missing-chunk recovery, immutable asset caching, app-shell revalidation, cross-origin isolation headers, and source-map blocking. It is also part of `bun run test`.
+- `nginx.test.ts` covers the app: missing-chunk recovery, immutable asset caching, app-shell revalidation, cross-origin isolation headers, and source-map blocking. It needs Docker on the same machine, so `bun run test` leaves it out. Run it with `bun run test:docker`, which CI's `typescript` job runs as its own step.
 - `marketing-nginx.test.ts` covers the website's release endpoint against a stand-in for GitHub: starting without DNS, one shared lookup, what reaches GitHub and what comes back, background refresh, and each way a lookup can fail. It takes about half a minute, so it runs only here.
 
 Run both locally with Docker available:

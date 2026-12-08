@@ -15,6 +15,7 @@ import type { Model, ThunderboltUIMessage } from '@/types'
 import { defaultModelOpus55 } from '@shared/defaults/models'
 import { buildJudgePrompt, type JudgeVerdict } from './judge'
 import { acceptEval, aggregateEvalMetrics } from './stats'
+import { parseStream } from './stream-parser'
 import { fixtureAttempt, fixtureManifest, fixtureScenario } from './test-fixtures'
 import {
   createEvalAdapterContext,
@@ -53,6 +54,28 @@ const contextFor = (messages: ThunderboltUIMessage[]) =>
     httpClient: http,
     getProxyFetch: () => proxyFetch,
   })
+
+test('partial app-tool traces prove excess calls but cannot prove a missing required call', () => {
+  const scenario = {
+    ...fixtureScenario(),
+    criteria: { mustProduceOutput: true, toolCallLimits: { save_memory: { min: 1, max: 1 } } },
+  }
+  const stream = fixtureAttempt().streams[0]
+  expect(deterministicVerdicts(scenario, stream, false).toolCallLimits).toBe('unknown')
+  expect(
+    deterministicVerdicts(
+      scenario,
+      {
+        ...stream,
+        toolCalls: [
+          { toolName: 'save_memory', toolCallId: 'a' },
+          { toolName: 'save_memory', toolCallId: 'b' },
+        ],
+      },
+      false,
+    ).toolCallLimits,
+  ).toBe('fail')
+})
 
 /** Create a deterministic timeout scheduler controlled directly by each test. */
 const manualTimeout = () => {
@@ -231,6 +254,34 @@ test('generation retries never exceed two attempts', async () => {
   const attempt = fixtureAttempt(undefined, false, 'infra_error')
   expect((await runTrial(fixtureScenario(), 0, async () => attempt)).attempts).toHaveLength(2)
 })
+
+test.each(['Provider finish_reason: network_error', 'AbortError', 'User stopped generation'])(
+  'excludes %s while retaining real invalid input in the same stream',
+  async (errorText) => {
+    const invalid = {
+      type: 'tool-input-error',
+      toolCallId: 'invalid',
+      toolName: 'search',
+      input: {},
+      errorText: 'Invalid arguments: query required',
+    }
+    const events = [
+      invalid,
+      {
+        ...invalid,
+        toolCallId: 'pending',
+        errorText,
+        toolMetadata: { interrupted: true },
+      },
+      { type: 'error', errorText: invalid.errorText },
+      { type: 'finish' },
+    ]
+    const stream = await parseStream(
+      new Response(events.map((event) => 'data: ' + JSON.stringify(event) + '\n\n').join('')),
+    )
+    expect(recoveredToolEvents([stream])).toEqual({ toolInfraError: 0, toolMisuse: 1, budgetDenial: 0 })
+  },
+)
 
 test('recovered errors distinguish invalid inputs, infrastructure problems and budget denial', () => {
   const stream = fixtureAttempt().streams[0]

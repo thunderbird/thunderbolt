@@ -38,6 +38,10 @@ on:
         description: 'Preview hostname for powersync (e.g. powersync-pr-123.preview.thunderbolt.io)'
         type: string
         required: false
+      admin_hostname:
+        description: 'Preview hostname for the admin server (e.g. admin-pr-123.preview.thunderbolt.io). Required when shared_stack_name is set, unused otherwise: outside shared-stack previews the admin server stays private.'
+        type: string
+        required: false
       cloudflare_zone_id:
         description: 'Cloudflare zone ID. Required when any hostname is set.'
         type: string
@@ -48,6 +52,11 @@ on:
         required: false
       confidential_api_keys_enabled:
         description: 'Let a personal access token reach the confidential (Tinfoil) routes on this stack. Off unless explicitly set.'
+        type: boolean
+        default: false
+        required: false
+      fork_preview:
+        description: 'A maintainer-dispatched fork PR preview: its backend gets no Exa or Tinfoil key.'
         type: boolean
         default: false
         required: false
@@ -132,6 +141,11 @@ jobs:
   deploy:
     if: inputs.action == 'deploy'
     runs-on: ubuntu-26.04
+    # One Pulumi operation per stack: a close-time destroy, the hourly cleanup and a
+    # deploy still running would otherwise collide on the stack lock (409 Conflict).
+    concurrency:
+      group: pulumi-stack-${{ inputs.stack_name }}
+      cancel-in-progress: false
     # Tag deploys with the `preview` environment so env-scoped secrets (EXA_API_KEY)
     # flow through alongside repo-level secrets. No required reviewers configured,
     # so enterprise workflow_dispatch deploys are unaffected. The dynamic lookup
@@ -144,6 +158,8 @@ jobs:
       url: ${{ steps.outputs.outputs.url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -194,10 +210,12 @@ jobs:
           INPUT_API_HOSTNAME: ${{ inputs.api_hostname }}
           INPUT_AUTH_HOSTNAME: ${{ inputs.auth_hostname }}
           INPUT_POWERSYNC_HOSTNAME: ${{ inputs.powersync_hostname }}
+          INPUT_ADMIN_HOSTNAME: ${{ inputs.admin_hostname }}
           INPUT_CLOUDFLARE_ZONE_ID: ${{ inputs.cloudflare_zone_id }}
           INPUT_CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           INPUT_THUNDERBOLT_INFERENCE_URL: ${{ inputs.thunderbolt_inference_url }}
           INPUT_CONFIDENTIAL_API_KEYS_ENABLED: ${{ inputs.confidential_api_keys_enabled }}
+          INPUT_FORK_PREVIEW: ${{ inputs.fork_preview }}
           INPUT_SHARED_STACK_NAME: ${{ inputs.shared_stack_name }}
           INPUT_ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           INPUT_FIREWORKS_API_KEY: ${{ secrets.FIREWORKS_API_KEY }}
@@ -214,7 +232,7 @@ jobs:
           fi
 
           # Any hostname set implies subdomain routing mode — require zone ID + API token, and set all provided hostnames.
-          ANY_HOSTNAME="$INPUT_MARKETING_HOSTNAME$INPUT_APP_HOSTNAME$INPUT_API_HOSTNAME$INPUT_AUTH_HOSTNAME$INPUT_POWERSYNC_HOSTNAME"
+          ANY_HOSTNAME="$INPUT_MARKETING_HOSTNAME$INPUT_APP_HOSTNAME$INPUT_API_HOSTNAME$INPUT_AUTH_HOSTNAME$INPUT_POWERSYNC_HOSTNAME$INPUT_ADMIN_HOSTNAME"
           if [ -n "$ANY_HOSTNAME" ]; then
             [ -n "$INPUT_CLOUDFLARE_ZONE_ID" ] || { echo "hostname(s) set but cloudflare_zone_id is missing"; exit 1; }
             [ -n "$INPUT_CLOUDFLARE_API_TOKEN" ] || { echo "hostname(s) set but CLOUDFLARE_API_TOKEN secret is missing"; exit 1; }
@@ -225,6 +243,7 @@ jobs:
             [ -n "$INPUT_API_HOSTNAME" ]       && pulumi config set apiHostname       "$INPUT_API_HOSTNAME"       -s "$INPUT_STACK_NAME" --non-interactive
             [ -n "$INPUT_AUTH_HOSTNAME" ]      && pulumi config set authHostname      "$INPUT_AUTH_HOSTNAME"      -s "$INPUT_STACK_NAME" --non-interactive
             [ -n "$INPUT_POWERSYNC_HOSTNAME" ] && pulumi config set powersyncHostname "$INPUT_POWERSYNC_HOSTNAME" -s "$INPUT_STACK_NAME" --non-interactive
+            [ -n "$INPUT_ADMIN_HOSTNAME" ]     && pulumi config set adminHostname     "$INPUT_ADMIN_HOSTNAME"     -s "$INPUT_STACK_NAME" --non-interactive
           fi
 
           # Shared-stack mode (THU-495): when set, the per-PR stack reads VPC, ALB,
@@ -238,9 +257,10 @@ jobs:
           # so they propagate into AWS Secrets Manager via services.ts. Only set when
           # non-empty — lets enterprise stacks skip these entirely.
           [ -n "$INPUT_THUNDERBOLT_INFERENCE_URL" ] && pulumi config set thunderboltInferenceUrl "$INPUT_THUNDERBOLT_INFERENCE_URL" -s "$INPUT_STACK_NAME" --non-interactive
-          # Set unconditionally, unlike the values above: this one is a gate, so an
+          # Set unconditionally, unlike the values above: these are gates, so an
           # explicit `false` must be able to turn a previously-enabled stack back off.
           pulumi config set confidentialApiKeysEnabled "${INPUT_CONFIDENTIAL_API_KEYS_ENABLED:-false}" -s "$INPUT_STACK_NAME" --non-interactive
+          pulumi config set forkPreview "${INPUT_FORK_PREVIEW:-false}" -s "$INPUT_STACK_NAME" --non-interactive
           [ -n "$INPUT_TINFOIL_ENCLAVE_URL" ] && pulumi config set tinfoilEnclaveUrl "$INPUT_TINFOIL_ENCLAVE_URL" -s "$INPUT_STACK_NAME" --non-interactive
           [ -n "$INPUT_ANTHROPIC_API_KEY" ]             && pulumi config set --secret anthropicApiKey             "$INPUT_ANTHROPIC_API_KEY"             -s "$INPUT_STACK_NAME" --non-interactive
           [ -n "$INPUT_FIREWORKS_API_KEY" ]             && pulumi config set --secret fireworksApiKey             "$INPUT_FIREWORKS_API_KEY"             -s "$INPUT_STACK_NAME" --non-interactive
@@ -280,11 +300,18 @@ jobs:
   destroy:
     if: inputs.action == 'destroy'
     runs-on: ubuntu-26.04
+    # One Pulumi operation per stack: a close-time destroy, the hourly cleanup and a
+    # deploy still running would otherwise collide on the stack lock (409 Conflict).
+    concurrency:
+      group: pulumi-stack-${{ inputs.stack_name }}
+      cancel-in-progress: false
     permissions:
       id-token: write
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:

@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { z } from 'zod'
-import { managedAnthropicCatalogId } from './managed-model-id'
+import { managedAnthropicCatalog } from './managed-model-id'
 import { http } from '@/lib/http'
 import type { Model } from '@/types'
 import { getSettings } from '@/dal/settings'
@@ -20,6 +20,7 @@ import {
   preferredReasoningEffort,
   resolveReasoningEffort,
   type ReasoningCapabilities,
+  type ReasoningEffort,
 } from '@shared/reasoning-effort'
 import {
   createReasoningCatalogLoader,
@@ -65,12 +66,12 @@ export const createReasoningCapabilitiesLoader = () => {
     if (provider !== 'openai' && provider !== 'anthropic') {
       return noReasoningEffort
     }
-    const modelId =
+    const { catalogModelId, thinkingLevelMap } =
       model.provider === 'thunderbolt' && provider === 'anthropic'
-        ? managedAnthropicCatalogId(model.model)
-        : model.model
+        ? managedAnthropicCatalog(model.model)
+        : { catalogModelId: model.model, thinkingLevelMap: undefined }
     const { catalogReasoningCapabilities } = await import('@shared/agent-core/reasoning-capabilities')
-    return catalogReasoningCapabilities(provider, modelId)
+    return catalogReasoningCapabilities(provider, catalogModelId, thinkingLevelMap)
   }
 }
 
@@ -121,22 +122,40 @@ export const getChatReasoningEffort = async (
     getModelProviderOptionsQuery(db, model.id).get(),
   ])
   const saved = savedModel?.reasoningEffort ?? settings[legacyKey]
+  return resolveReasoningEffortFromCatalog(
+    model,
+    (capabilities) => {
+      const preference = resolveReasoningEffort(saved, capabilities)
+      const profileEffort = resolveProfileReasoningEffort(profile?.providerOptions, capabilities)
+      // Leave configured profile options untouched unless the user chose an override.
+      // This preserves native options such as an exact Anthropic thinking budget.
+      if (preference !== undefined || profileEffort !== undefined) {
+        return preference
+      }
+      return preferredReasoningEffort(undefined, capabilities)
+    },
+    saved,
+    loadCapabilities,
+  )
+}
+
+/**
+ * Pick an effort from the model's capabilities. Discovery is advisory: when the OpenRouter or Tinfoil catalog
+ * cannot load, preserve the user's explicit choice (if any) during the outage and let the inference endpoint
+ * validate it. Only those two catalogs are fetched, so any other failure is rethrown.
+ */
+export const resolveReasoningEffortFromCatalog = async (
+  model: Model,
+  pick: (capabilities: ReasoningCapabilities) => ReasoningEffort | undefined,
+  saved?: string | null,
+  loadCapabilities = loadReasoningCapabilities,
+): Promise<ReasoningEffort | undefined> => {
   try {
-    const capabilities = await loadCapabilities(model)
-    const preference = resolveReasoningEffort(saved, capabilities)
-    const profileEffort = resolveProfileReasoningEffort(profile?.providerOptions, capabilities)
-    // Leave configured profile options untouched unless the user chose an override.
-    // This preserves native options such as an exact Anthropic thinking budget.
-    if (preference !== undefined || profileEffort !== undefined) {
-      return preference
-    }
-    return preferredReasoningEffort(undefined, capabilities)
+    return pick(await loadCapabilities(model))
   } catch (error) {
     if (model.provider !== 'openrouter' && model.provider !== 'tinfoil') {
       throw error
     }
-    // Discovery is advisory: preserve the user's explicit choice during a cold
-    // catalog outage and let the inference endpoint validate it.
     console.warn(
       `Could not discover ${model.provider} reasoning capabilities; using the saved effort if available`,
       error,

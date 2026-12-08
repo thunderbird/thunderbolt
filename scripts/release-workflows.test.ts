@@ -11,13 +11,15 @@ type Step = {
   uses?: string
   run?: string
   with?: { ref?: string; tag_name?: string; files?: string }
-  env?: { PRERELEASE?: string; LATEST?: string }
+  env?: { PRERELEASE?: string; LATEST?: string; DEPLOY_HOOK?: string }
 }
 
 type Workflow = {
   on: { workflow_call: { inputs: object }; workflow_dispatch: { inputs: object } }
   env?: { RELEASE_TAG?: string }
-  jobs: { [name: string]: { needs?: string | string[]; with?: { tag?: string }; steps?: Step[] } }
+  jobs: {
+    [name: string]: { uses?: string; needs?: string | string[]; if?: string; with?: { tag?: string }; steps?: Step[] }
+  }
 }
 
 /** Parses a workflow file from `.github/workflows/`. */
@@ -73,6 +75,23 @@ describe('release tag wiring', () => {
   })
 })
 
+// A green night used to ship to every desktop user; releases are dispatched by hand now (THU-1126).
+it('the nightly pipeline runs E2E without releasing', () => {
+  const callees = Object.values(loadWorkflow('nightly-pipeline.yml').jobs).map((job) => job.uses)
+  expect(callees).toContain('./.github/workflows/nightly.yml')
+  expect(callees.filter((uses) => uses && /release|version-bump/.test(uses))).toEqual([])
+})
+
+// The website embeds the latest release at build time and Render rebuilds it only for web/ changes,
+// so a release left its download button on the previous version (THU-1125).
+it('a full release rebuilds the website after the desktop release is published', () => {
+  const { jobs } = loadWorkflow('release.yml')
+  expect(jobs.website.needs).toBe('desktop')
+  expect(jobs.website.if).toBe("${{ !cancelled() && inputs.platform == 'all' }}")
+  expect(jobs.website.steps?.[0].env?.DEPLOY_HOOK).toBe('${{ secrets.RENDER_MARKETING_DEPLOY_HOOK }}')
+  expect([jobs.notify.needs].flat()).toContain('website')
+})
+
 it('preview marketing builds never send contact inquiries to the AI backend', () => {
   const preview = Bun.YAML.parse(
     readFileSync(join(import.meta.dir, '../.github/workflows/preview-deploy.yml'), 'utf8'),
@@ -100,6 +119,27 @@ it('publishes marketing images when the website, its docs, or its build workflow
   for (const source of ['web/**', 'docs/**', 'deploy/**', '.github/workflows/images-publish.yml']) {
     expect(images.on.push.paths).toContain(source)
   }
+})
+
+it('builds production images without a cache, and only nightly writes the preview cache', () => {
+  const images = Bun.YAML.parse(
+    readFileSync(join(import.meta.dir, '../.github/workflows/images-publish.yml'), 'utf8'),
+  ) as { jobs: { publish: { steps: { name?: string; with?: Record<string, string> }[] } } }
+  const builds = images.jobs.publish.steps.filter((step) => step.name?.startsWith('Build and push '))
+  expect(builds).toHaveLength(6)
+  for (const build of builds) {
+    const cache = `thunderbolt-${build.name?.replace('Build and push ', '')}:buildcache`
+    expect(build.with?.['no-cache']).toBe("${{ steps.version.outputs.publish_latest == 'true' }}")
+    expect(build.with?.['cache-from']).toBe(`type=registry,ref=\${{ env.IMAGE_PREFIX }}/${cache}`)
+    expect(build.with?.['cache-to']).toStartWith(
+      "${{ inputs.write_cache && steps.version.outputs.publish_latest == 'true' && ",
+    )
+    expect(build.with?.['cache-to']).toContain(`ref={0}/${cache},`)
+  }
+  const nightly = Bun.YAML.parse(
+    readFileSync(join(import.meta.dir, '../.github/workflows/nightly-images.yml'), 'utf8'),
+  ) as { jobs: { publish: { with?: object } } }
+  expect(nightly.jobs.publish.with).toEqual({ write_cache: true })
 })
 
 it('checks both serving images when their Dockerfile changes', () => {

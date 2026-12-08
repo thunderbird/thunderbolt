@@ -26,10 +26,11 @@ import { updateChatThread as defaultUpdateChatThread } from '@/dal/chat-threads'
 import { getAllSkills as defaultGetAllSkills, getAvailableModels as defaultGetAvailableModels } from '@/dal'
 import { isAgentActive as defaultIsAgentActive } from '@/dal/agents'
 import { isBuiltInAgent, isHostedAgent } from '@/defaults/agents'
-import { isModelReady, matchesThreadConfidentiality } from '@/settings/models/model-policy'
+import { isModelReady } from '@/settings/models/model-policy'
 import { loadProjectContextForThread as defaultLoadProjectContext } from '@/projects/load-project-context'
 import { buildProjectPromptSection } from '@/projects/project-prompt'
 import { extractLastUserText, resolveSkillTokenInstructions } from '@/skills/resolve-skill-system-messages'
+import { selectEnabledSkillDefinitions } from '@/skills/skill-tool'
 import { getDb as defaultGetDb } from '@/db/database'
 import {
   beginDebugTranscriptTurn,
@@ -57,7 +58,7 @@ import {
   isToolSupportRejectionError,
 } from '@/lib/error-utils'
 import type { HttpClient } from '@/lib/http'
-import { hasAssistantContent } from '@/lib/message-utils'
+import { hasAssistantContent, withoutPendingPiHeaders } from '@/lib/message-utils'
 import { trackEvent as defaultTrackEvent } from '@/lib/posthog'
 import { collectThreadSources } from '@/lib/source-utils'
 import type { FetchFn } from '@/lib/proxy-fetch'
@@ -342,6 +343,8 @@ export const createAgentRoutingFetch = (
   /** Resolve user-skill (`/slug`) instructions from the latest user message, so
    *  ACP agents can receive them in the prompt (the built-in pipeline injects
    *  these itself in `ai/fetch.ts`, so this only runs for non-built-in agents).
+   *  The Office skills are left out by default: they teach the app's
+   *  `run_office_script`, which neither an ACP agent nor the hosted agent has.
    *  Cheap-exits before touching the DB when there's no message or no `/` token. */
   const resolveAcpSkillInstructions = async (messages: ThunderboltUIMessage[] | undefined): Promise<string[]> => {
     if (!messages?.length) {
@@ -351,12 +354,9 @@ export const createAgentRoutingFetch = (
     if (!lastUserText.includes('/')) {
       return []
     }
-    const instructionBySlug = new Map<string, string>()
-    for (const skill of await getAllSkills(getDb())) {
-      if (skill.enabled === 1 && skill.name && skill.instruction) {
-        instructionBySlug.set(skill.name, skill.instruction)
-      }
-    }
+    const instructionBySlug = new Map(
+      selectEnabledSkillDefinitions(await getAllSkills(getDb())).map(({ name, instruction }) => [name, instruction]),
+    )
     return resolveSkillTokenInstructions(lastUserText, instructionBySlug)
   }
 
@@ -443,7 +443,7 @@ export const createAgentRoutingFetch = (
       // Hydration supplies a durable prefix, and historical edits save themselves.
       // Keep the predecessor too: the SDK does not await the previous onFinish,
       // so its assistant row may still need inserting before the new user's parent is set.
-      await saveMessages({ id, messages: requestMessages.slice(-2) })
+      await saveMessages({ id, messages: requestMessages.slice(-2).map(withoutPendingPiHeaders) })
       telemetry?.endPhase('persist_user_message')
     }
 
@@ -527,9 +527,6 @@ export const createAgentRoutingFetch = (
     }
     const runnableModel = requireRunnableModel(selectedAgent, selectedModel)
     const currentThread = useChatStore.getState().sessions.get(id)?.chatThread ?? chatThread
-    if (isBuiltInAgent(selectedAgent) && !matchesThreadConfidentiality(runnableModel, currentThread)) {
-      throw new ModelAccessError(t`This model no longer matches the conversation’s privacy setting.`)
-    }
     const context: AgentAdapterContext = {
       threadId: id,
       chatThread: currentThread,
@@ -1416,9 +1413,6 @@ export const createChatInstance = (
     if (!lastMessage) {
       throw new Error('Nothing to compact')
     }
-    if (session.chatThread && !matchesThreadConfidentiality(session.selectedModel, session.chatThread)) {
-      throw new Error('The selected model does not match the conversation confidentiality')
-    }
     const controller = new AbortController()
     compaction.controller = controller
     useChatStore.getState().updateSession(id, { compactionStatus: 'compacting' })
@@ -1445,7 +1439,7 @@ export const createChatInstance = (
 
   const originalSendMessage = instance.sendMessage.bind(instance)
 
-  // Override the sendMessage method to check if the model is available for the chat thread
+  // Override sendMessage to start a fresh turn and check that the selected model can still run
   instance.sendMessage = async function (message, options) {
     assertNotCompacting()
     await waitForSessionUpdates()
@@ -1461,21 +1455,13 @@ export const createChatInstance = (
       throw new Error('No session found')
     }
 
-    const { chatThread, selectedAgent, selectedModel } = session
+    const { selectedAgent, selectedModel } = session
 
     if (!selectedModel) {
       throw new Error('No selected model')
     }
 
     requireRunnableModel(selectedAgent, selectedModel)
-
-    // The hosted agent doesn't use the selected model, and its threads are never
-    // private, so the model/thread confidentiality lock doesn't apply to it.
-    if (chatThread && !isHostedAgent(selectedAgent) && !matchesThreadConfidentiality(selectedModel, chatThread)) {
-      throw new Error(
-        `This model is not available for ${chatThread.isEncrypted === 1 ? 'encrypted' : 'unencrypted'} conversations.`,
-      )
-    }
 
     const telemetry = getOrCreateTurnTelemetry()
     getOrCreateDebugTranscriptTraceId()

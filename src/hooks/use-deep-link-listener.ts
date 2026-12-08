@@ -150,9 +150,10 @@ const sha256Hex = (value: string): string => bytesToHex(sha256(utf8ToBytes(value
  * That hash tells apart verify links that differ only in their code (the
  * backend reuses a challenge for a resent code), and it cannot be reversed or
  * guessed because the query includes the random `challengeToken`. Without that
- * token the email and 6-digit OTP alone could be brute-forced from a hash, so
- * no other link's query is hashed. Codes, OTPs, email addresses and tokens are
- * never stored as they arrived.
+ * token the email and short numeric OTP (`otpLength` in
+ * `backend/src/auth/auth.ts`) could be brute-forced from a hash, so no other
+ * link's query is hashed. Codes, OTPs, email addresses and tokens are never
+ * stored as they arrived.
  */
 const deepLinkFingerprint = (urlString: string): string => {
   const url = parseUrl(urlString)

@@ -293,6 +293,9 @@ agents and the CLI do not; `manage-skills` tells a model without the tools to se
 - **Create and update save at once**, through the DAL Settings uses, so slug rules, name uniqueness and the
   contract lock hold unchanged. The result echoes the skill as read back from the database, with
   `shownToUser` saying whether the panel could be opened. The user reviews afterwards, in the skill panel.
+- **One write at a time.** The name check and the write are separate queries and names are not unique in the
+  table, while a model may call several tools at once, so `serializedWrite` runs each create and update
+  (check and write together) after the previous one, and two calls cannot save one slug twice.
 - **Renames.** `update_skill` renames a slug in place (`newName`): the row keeps its id. The result lists the
   skills that mention the old `/slug` (`stillMentionedBy`); they are not rewritten.
 - **Delete asks first.** [`requestSkillDelete`](../../../src/skills/request-skill-delete.ts) is the sibling

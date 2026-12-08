@@ -97,6 +97,30 @@ describe('create_skill', () => {
     expect(requestOf()).toBeUndefined()
   })
 
+  it('saves one skill when two calls race for the same slug', async () => {
+    const results = await Promise.allSettled([run('create_skill', input), run('create_skill', input)])
+
+    expect(results.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected'])
+    expect((await getAllSkills(getDb())).filter(({ name }) => name === 'weekly-report')).toHaveLength(1)
+  })
+
+  it('lets a rename and a create racing for one slug take it only once', async () => {
+    await seed('notes')
+    const results = await Promise.allSettled([
+      run('update_skill', { name: 'notes', newName: 'weekly-report' }),
+      run('create_skill', input),
+    ])
+
+    expect(results.map(({ status }) => status)).toEqual(['fulfilled', 'rejected'])
+    expect((await getAllSkills(getDb())).filter(({ name }) => name === 'weekly-report')).toHaveLength(1)
+  })
+
+  it('keeps writing after a call fails', async () => {
+    await expect(run('create_skill', { ...input, name: 'Bad Slug' })).rejects.toThrow()
+
+    expect(JSON.parse(await run('create_skill', input)).status).toBe('created')
+  })
+
   it('still saves when the chat is not open, and says the skill was not shown', async () => {
     useChatStore.setState({ sessions: new Map() })
 

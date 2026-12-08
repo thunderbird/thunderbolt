@@ -72,6 +72,20 @@ const toContent = ({ name, label, description, instruction }: Skill): SkillConte
   instruction,
 })
 
+/** The tail of the agent's pending skill writes, shared by every chat's tools. */
+let writeQueue: Promise<unknown> = Promise.resolve()
+
+/**
+ * Run a write after every earlier one has finished. The name check and the write are separate queries, names are not
+ * unique in the table, and a model may call several tools at once, so two creates or renames run side by side could
+ * both pass the check and save one slug twice. Holding the check and the write together closes that window.
+ */
+const serializedWrite = <T>(run: () => Promise<T>): Promise<T> => {
+  const result = writeQueue.then(run)
+  writeQueue = result.catch(() => undefined)
+  return result
+}
+
 /** Throw when a slug cannot be used: malformed, or already taken by another skill. */
 const assertSlugAvailable = async (db: AnyDrizzleDatabase, slug: string, hint = '') => {
   const invalid = validateSkillName(slug)
@@ -137,12 +151,13 @@ export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagement
           .describe('When to use this skill. This is all the model sees before loading it, so be specific'),
         instruction: z.string().min(1).describe('What to do once the skill is loaded'),
       }),
-      execute: async (input) => {
-        await assertSlugAvailable(db, input.name, ' Use update_skill to change it.')
-        const created = await createSkill(db, input)
-        trackSkillEvent('skill_created', { instruction_length: input.instruction.length })
-        return echoWrite('created', created.id)
-      },
+      execute: (input) =>
+        serializedWrite(async () => {
+          await assertSlugAvailable(db, input.name, ' Use update_skill to change it.')
+          const created = await createSkill(db, input)
+          trackSkillEvent('skill_created', { instruction_length: input.instruction.length })
+          return echoWrite('created', created.id)
+        }),
     }),
 
     get_skill: tool({
@@ -194,30 +209,31 @@ export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagement
         description: z.string().min(1).optional(),
         instruction: z.string().min(1).optional(),
       }),
-      execute: async ({ name, newName, ...patch }) => {
-        const skill = await getEditableSkill(db, name)
-        const before = toContent(skill)
-        const renamed = newName !== undefined && newName !== name
-        if (renamed) {
-          await assertSlugAvailable(db, newName)
-        }
-        const changes = Object.fromEntries(
-          Object.entries(patch).filter(
-            ([field, value]) => value !== undefined && value !== before[field as keyof SkillContent],
-          ),
-        )
-        if (!renamed && Object.keys(changes).length === 0) {
-          throw new Error('Nothing to change: the supplied fields match the current skill.')
-        }
-        await updateSkill(db, skill.id, renamed ? { ...changes, name: newName } : changes)
-        trackSkillEvent('skill_edited', { renamed })
-        const dependents = renamed ? findDependents(name, await getAllSkills(db)).map(({ name: other }) => other) : []
-        return echoWrite(
-          'updated',
-          skill.id,
-          renamed ? { staleMentionsOf: `/${name}`, stillMentionedBy: dependents } : {},
-        )
-      },
+      execute: ({ name, newName, ...patch }) =>
+        serializedWrite(async () => {
+          const skill = await getEditableSkill(db, name)
+          const before = toContent(skill)
+          const renamed = newName !== undefined && newName !== name
+          if (renamed) {
+            await assertSlugAvailable(db, newName)
+          }
+          const changes = Object.fromEntries(
+            Object.entries(patch).filter(
+              ([field, value]) => value !== undefined && value !== before[field as keyof SkillContent],
+            ),
+          )
+          if (!renamed && Object.keys(changes).length === 0) {
+            throw new Error('Nothing to change: the supplied fields match the current skill.')
+          }
+          await updateSkill(db, skill.id, renamed ? { ...changes, name: newName } : changes)
+          trackSkillEvent('skill_edited', { renamed })
+          const dependents = renamed ? findDependents(name, await getAllSkills(db)).map(({ name: other }) => other) : []
+          return echoWrite(
+            'updated',
+            skill.id,
+            renamed ? { staleMentionsOf: `/${name}`, stillMentionedBy: dependents } : {},
+          )
+        }),
     }),
 
     delete_skill: tool({

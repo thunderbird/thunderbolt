@@ -71,6 +71,7 @@ describe('memory document', () => {
   it('applies the same live consent and cancellation guards to revision writes', async () => {
     await database.db.insert(chatThreadsTable).values({ id: 'public', isEncrypted: 0 })
     const options = { expectedRevision: await getMemoryRevision(''), currentThreadId: 'public', requireEnabled: true }
+    await updateSettings(database.db, { memory_enabled: false })
     await expect(saveMemoryDocument(database.db, 'Denied.', options)).rejects.toBeInstanceOf(MemoryDisabledError)
     await updateSettings(database.db, { memory_enabled: true })
     await expect(
@@ -91,6 +92,7 @@ describe('memory document', () => {
 
   it('allows user editing while disabled but rejects agent reads and writes', async () => {
     await database.db.insert(chatThreadsTable).values({ id: 'public', isEncrypted: 0 })
+    await updateSettings(database.db, { memory_enabled: false })
     await saveMemoryDocument(database.db, 'Manual note.', { expectedContent: '' })
     const options = { requireEnabled: true, currentThreadId: 'public' }
     await expect(getMemoryDocument(database.db, options)).rejects.toBeInstanceOf(MemoryDisabledError)

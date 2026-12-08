@@ -75,29 +75,33 @@ const hasCanaryCiphertext = (body: unknown): boolean =>
   typeof body === 'object' && body !== null && typeof (body as { canary_ctext?: unknown }).canary_ctext === 'string'
 
 test.describe.serial('THU-872 (metadata half) — canary route not device-gated', () => {
-  test('a session with no trusted device still receives the canary ciphertext', async ({ browser, page }) => {
-    // Expected-failure while the vuln is open — see the file header (Option C).
-    test.fail()
+  test(
+    'a session with no trusted device still receives the canary ciphertext',
+    { annotation: { type: 'severity', description: 'low' } },
+    async ({ browser, page }) => {
+      // Expected-failure while the vuln is open — see the file header (Option C).
+      test.fail()
 
-    const email = createE2eeEmail()
+      const email = createE2eeEmail()
 
-    // Victim sets up E2EE, so a canary exists on the server.
-    await loginViaConsumerOtp(page, email)
-    await waitForUserId(email)
-    await completeFirstDeviceSetup(page)
+      // Victim sets up E2EE, so a canary exists on the server.
+      await loginViaConsumerOtp(page, email)
+      await waitForUserId(email)
+      await completeFirstDeviceSetup(page)
 
-    // A session that is not bound to any trusted device (A5). NOT a stand-in for
-    // a revoked A4: revocation deletes A4's session, and A5 holds no DEK-0.
-    const attacker = await stolenSessionContext(browser, email)
-    try {
-      const response = await encryptionApiRequest(attacker.page, '/encryption/canary')
+      // A session that is not bound to any trusted device (A5). NOT a stand-in for
+      // a revoked A4: revocation deletes A4's session, and A5 holds no DEK-0.
+      const attacker = await stolenSessionContext(browser, email)
+      try {
+        const response = await encryptionApiRequest(attacker.page, '/encryption/canary')
 
-      // SECURE assertion: a device-less session must NOT be handed the canary
-      // ciphertext. Fails today (the route has no device gate); passes once the
-      // route is gated — which closes the metadata leak and NOT THU-872 itself.
-      expect(hasCanaryCiphertext(response.body)).toBe(false)
-    } finally {
-      await attacker.context.close()
-    }
-  })
+        // SECURE assertion: a device-less session must NOT be handed the canary
+        // ciphertext. Fails today (the route has no device gate); passes once the
+        // route is gated — which closes the metadata leak and NOT THU-872 itself.
+        expect(hasCanaryCiphertext(response.body)).toBe(false)
+      } finally {
+        await attacker.context.close()
+      }
+    },
+  )
 })

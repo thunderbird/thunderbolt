@@ -347,6 +347,7 @@ describe('Config Settings', () => {
       const settings = getSettings()
 
       expect(settings.corsExposeHeaders.split(',')).toContain('X-Proxy-Timing')
+      expect(settings.corsExposeHeaders.split(',')).toContain('X-Proxy-Target-Error')
       expect(settings.corsExposeHeaders.split(',')).toContain('Server-Timing')
       expect(settings.corsExposeHeaders.split(',')).not.toContain('Timing-Allow-Origin')
     })

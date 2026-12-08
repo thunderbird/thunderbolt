@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { encodeWebp } from '@/lib/encode-webp'
+
 /**
  * Longest-edge ceiling. A >10MB image is almost always a phone photo or huge
  * screenshot far larger than any model needs; 2048px keeps fine detail (small
@@ -12,32 +14,6 @@ const maxDimension = 2048
 /** WebP quality — high enough to be visually lossless for photos, low enough
  *  to win big on size. WebP also preserves alpha, so PNG transparency survives. */
 const quality = 0.82
-
-/** Encode a canvas to a WebP blob, preferring OffscreenCanvas and falling back
- *  to a detached `<canvas>` element for browsers without it. */
-const encodeWebp = async (bitmap: ImageBitmap, width: number, height: number): Promise<Blob> => {
-  if (typeof OffscreenCanvas !== 'undefined') {
-    const canvas = new OffscreenCanvas(width, height)
-    const ctx = canvas.getContext('2d')
-    if (!ctx) {
-      throw new Error('2D context unavailable')
-    }
-    ctx.drawImage(bitmap, 0, 0, width, height)
-    return canvas.convertToBlob({ type: 'image/webp', quality })
-  }
-
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  const ctx = canvas.getContext('2d')
-  if (!ctx) {
-    throw new Error('2D context unavailable')
-  }
-  ctx.drawImage(bitmap, 0, 0, width, height)
-  return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('toBlob returned null'))), 'image/webp', quality)
-  })
-}
 
 /**
  * Downscale (to {@link maxDimension}) and re-encode a raster image to WebP.
@@ -56,7 +32,7 @@ export const compressImage = async (blob: Blob): Promise<Blob | null> => {
   const width = Math.round(bitmap.width * scale)
   const height = Math.round(bitmap.height * scale)
   try {
-    const out = await encodeWebp(bitmap, width, height)
+    const out = await encodeWebp(bitmap, width, height, quality)
     return out.size < blob.size ? out : null
   } finally {
     bitmap.close()

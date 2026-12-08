@@ -62,7 +62,7 @@ import type {
 } from '../provider-runtime/types.ts'
 import { settleBestEffort } from '../lib/abort.ts'
 import {
-  automaticCompactionNotice,
+  automaticCompactionOutcomeNotice,
   formatCompactionCancelled,
   formatCompactionResult,
   formatToolEnd,
@@ -216,15 +216,16 @@ export const subscribeTuiRenderer = (
   }
 
   const unsubscribeCompaction = harness.onCompactionStatus((compaction, trigger) => {
-    if (compaction === 'compacting') {
+    if (compaction.status === 'compacting') {
       showStatus('compacting')
       return
     }
     // An automatic compaction runs inside a turn, which carries on afterwards.
     if (turnActive) showStatus('working')
     else clearStatus()
-    if (compaction === 'compacted' && trigger === 'automatic') {
-      scrollback.addChild(new Text(`\n${automaticCompactionNotice}`))
+    const notice = trigger === 'automatic' ? automaticCompactionOutcomeNotice(compaction.status) : undefined
+    if (notice) {
+      scrollback.addChild(new Text(`\n${notice}`))
       tui.requestRender()
     }
   })
@@ -794,8 +795,10 @@ export const runTuiRepl = async (
         turnRunning = false
         // A model turn drains on agent_end, so a turn that crashed doesn't send
         // queued text. A local command never emits agent_end: it drains once it
-        // ends, failed or not. Cancelling either keeps the queue.
-        const shouldDrain = (startedTurn ? agentEnded : true) && !signal.aborted
+        // ends, failed or not, unless it left no provider to send to (/logout,
+        // removing the active profile). Cancelling either keeps the queue.
+        const canSend = startedTurn ? agentEnded : connected.harness.currentProviderId() !== null
+        const shouldDrain = canSend && !signal.aborted
         agentEnded = false
         if (shouldDrain) {
           const next = messageQueue.dequeue()

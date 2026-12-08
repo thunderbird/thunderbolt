@@ -155,6 +155,12 @@ export const createProviderRuntime = async (dependencies: ProviderRuntimeDepende
   // process, so a later rebuild of the same profile and model (such as /models
   // re-selecting it) keeps it rather than falling back to the saved size.
   const contextWindowOverrides = new Map<string, number>()
+  /** Saving a profile states its window afresh, so it outranks a flag given at startup. */
+  const clearContextWindowOverrides = (profileId: string): void => {
+    for (const key of contextWindowOverrides.keys()) {
+      if (key.startsWith(`${profileId}\u0000`)) contextWindowOverrides.delete(key)
+    }
+  }
   const mutationQueue = createSerialQueue()
   let pendingPersistence: PendingPersistence | null = null
 
@@ -481,6 +487,7 @@ export const createProviderRuntime = async (dependencies: ProviderRuntimeDepende
           dependencies.providerStage.clear(stage)
         }
         ephemeralByokStatuses.delete(candidateProfile.id)
+        clearContextWindowOverrides(candidateProfile.id)
         profileGenerations.set(candidateProfile.id, (profileGenerations.get(candidateProfile.id) ?? 0) + 1)
         return snapshot()
       }
@@ -495,6 +502,7 @@ export const createProviderRuntime = async (dependencies: ProviderRuntimeDepende
           providers,
         })
         ephemeralByokStatuses.delete(requested.providerId)
+        clearContextWindowOverrides(requested.providerId)
         profileGenerations.delete(requested.providerId)
         return snapshot()
       }

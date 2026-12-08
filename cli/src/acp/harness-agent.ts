@@ -51,6 +51,7 @@ import { toError } from '@earendil-works/pi-agent-core'
 import type { Session as PiSession, ToolCallResult } from '@earendil-works/pi-agent-core'
 import { isReadOnlyAgentTool, resolveToolPermission } from '../../../shared/agent-tool-permissions.ts'
 import { readWireSkills, skillsCapabilityMeta, type SkillDefinition } from '../../../shared/agent-core/skills.ts'
+import { NothingToCompactError } from '../../../shared/agent-core/compaction.ts'
 import { cliVersion } from '../cli.ts'
 import { cleanupFailure, collectCleanupErrors } from '../agent/cleanup-errors.ts'
 import { compactionResultText } from '../agent/compaction-text.ts'
@@ -467,6 +468,21 @@ export const createHarnessAgent = (
     })
   }
 
+  /**
+   * Run `/compact` and say how it went, or return `null` when it was cancelled.
+   * A conversation with nothing to summarize yet is a reply, not an error: a
+   * client treats a JSON-RPC error as a failure to retry.
+   */
+  const compactReply = async (harness: ServeHarness, instructions: string | undefined): Promise<string | null> => {
+    try {
+      const checkpoint = await harness.compact(instructions)
+      return checkpoint && compactionResultText(checkpoint)
+    } catch (error) {
+      if (error instanceof NothingToCompactError) return error.message
+      throw error
+    }
+  }
+
   const prompt = async (params: PromptRequest): Promise<PromptResponse> => {
     if (pendingSessionChanges.has(params.sessionId)) {
       throw RequestError.invalidParams(undefined, `session '${params.sessionId}' is changing`)
@@ -475,14 +491,11 @@ export const createHarnessAgent = (
     const text = promptText(params.prompt)
     const parsed = parseSlashCommand(text)
     if (parsed?.command.mode === 'compact') {
-      const checkpoint = await harness.compact(parsed.args)
-      if (!checkpoint) return { stopReason: 'cancelled' }
+      const reply = await compactReply(harness, parsed.args)
+      if (reply === null) return { stopReason: 'cancelled' }
       await conn.sessionUpdate({
         sessionId: params.sessionId,
-        update: {
-          sessionUpdate: 'agent_message_chunk',
-          content: { type: 'text', text: compactionResultText(checkpoint) },
-        },
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply } },
       })
       return { stopReason: 'end_turn' }
     }

@@ -16,12 +16,23 @@ import {
   createHarnessCompaction,
   estimatePromptOverhead,
   restoreCompaction,
+  toCompactionStatus,
   type CompactionCheckpoint,
-  type CompactionStatus,
+  type CompactionEvent,
 } from './compaction.ts'
 
+/**
+ * Where the fixture's 10K window compacts: the window less Pi's 4,096-token
+ * reply margin and the 2,000-token (20%) summary reserve, well below 80%.
+ */
+const fixtureThreshold = 10_000 - 4_096 - 2_000
+
 /** Exercise Pi's real summarizer, serialization and session storage through a local provider fixture. */
-const fixture = async (fetchOverride?: OpenAiCompatFetch, summaryText = '## Goal\nKeep the project decisions.') => {
+const fixture = async (
+  fetchOverride?: OpenAiCompatFetch,
+  summaryText = '## Goal\nKeep the project decisions.',
+  { contextWindow = 10_000, historyScale = 1 } = {},
+) => {
   const requests: string[] = []
   const response = () =>
     new Response(
@@ -40,7 +51,7 @@ const fixture = async (fetchOverride?: OpenAiCompatFetch, summaryText = '## Goal
     apiKey: 'test',
     reasoning: false,
     supportsImages: true,
-    contextWindow: 10_000,
+    contextWindow,
     fetch: async (input, init) => {
       requests.push(String(init?.body))
       return fetchOverride ? fetchOverride(input, init) : response()
@@ -50,8 +61,12 @@ const fixture = async (fetchOverride?: OpenAiCompatFetch, summaryText = '## Goal
   const harness = new AgentHarness({ session, models, model, thinkingLevel: 'off', systemPrompt: 'Help.' })
   const compaction = createHarnessCompaction(harness, session)
   const seed = async (tokens: number) => {
-    await harness.appendMessage({ role: 'user', content: 'Old project detail. '.repeat(800), timestamp: 1 })
-    await harness.appendMessage(fauxAssistantMessage('Old decisions. '.repeat(500)))
+    await harness.appendMessage({
+      role: 'user',
+      content: 'Old project detail. '.repeat(800 * historyScale),
+      timestamp: 1,
+    })
+    await harness.appendMessage(fauxAssistantMessage('Old decisions. '.repeat(500 * historyScale)))
     await harness.appendMessage({ role: 'user', content: 'Keep working on the current task.', timestamp: 3 })
     const assistant = fauxAssistantMessage('Current response.')
     assistant.usage = {
@@ -124,19 +139,30 @@ describe('Pi context compaction', () => {
     expect(JSON.stringify(context.messages)).not.toContain('Old project detail.')
   })
 
-  it.each([7_999, 8_000, 8_001])('checks the 80%% boundary at %i tokens', async (tokens) => {
-    const f = await fixture()
+  it.each([fixtureThreshold - 1, fixtureThreshold, fixtureThreshold + 1])(
+    'leaves a small window room for the reply, compacting at %i tokens only from the threshold',
+    async (tokens) => {
+      const f = await fixture()
+      await f.seed(tokens)
+      const { messages } = await f.session.buildContext()
+      await f.compaction.prepareRequest(messages, {})
+      expect(f.requests.length > 0).toBe(tokens >= fixtureThreshold)
+    },
+  )
+
+  it.each([102_399, 102_400])('checks the 80%% boundary of a 128K window at %i tokens', async (tokens) => {
+    const f = await fixture(undefined, undefined, { contextWindow: 128_000, historyScale: 4 })
     await f.seed(tokens)
     const { messages } = await f.session.buildContext()
     await f.compaction.prepareRequest(messages, {})
-    expect(f.requests.length > 0).toBe(tokens >= 8_000)
+    expect(f.requests.length > 0).toBe(tokens >= 102_400)
   })
 
   it('counts system and tool overhead and does not immediately recompact retained usage', async () => {
     const f = await fixture()
     await f.seed(0)
     const { messages } = await f.session.buildContext()
-    const overheadTokens = 8_000 - estimateContextTokens(messages).tokens
+    const overheadTokens = fixtureThreshold - estimateContextTokens(messages).tokens
     const compacted = await f.compaction.prepareRequest(messages, { overheadTokens })
     const calls = f.requests.length
     await f.compaction.prepareRequest(compacted, { overheadTokens })
@@ -189,9 +215,24 @@ describe('Pi context compaction', () => {
 
   it('does not double-count overhead already included in provider usage', async () => {
     const f = await fixture()
-    await f.seed(7_900)
+    await f.seed(fixtureThreshold - 100)
     await f.compaction.prepareRequest((await f.session.buildContext()).messages, { overheadTokens: 2_000 })
     expect(f.requests).toHaveLength(0)
+  })
+
+  it('counts prompt overhead before and after alike when the provider reports no usage', async () => {
+    const f = await fixture()
+    await f.harness.appendMessage({ role: 'user', content: 'Old project detail. '.repeat(800), timestamp: 1 })
+    await f.harness.appendMessage(fauxAssistantMessage('Old decisions. '.repeat(500)))
+    await f.harness.appendMessage({ role: 'user', content: 'Keep working.', timestamp: 3 })
+    const { messages } = await f.session.buildContext()
+    const overheadTokens = 2_000
+
+    const checkpoint = await f.compaction.compact({ overheadTokens })
+
+    expect(checkpoint.tokensBefore).toBe(estimateContextTokens(messages).tokens + overheadTokens)
+    expect(checkpoint.contextTokens).toBeGreaterThan(overheadTokens)
+    expect(checkpoint.contextTokens).toBeLessThan(checkpoint.tokensBefore)
   })
 
   it('can compact a short conversation manually, including the custom instructions', async () => {
@@ -215,6 +256,45 @@ describe('Pi context compaction', () => {
     expect(f.requests).toHaveLength(0)
   })
 
+  it('reports no status when there is nothing to summarize', async () => {
+    const f = await fixture()
+    await f.harness.appendMessage({ role: 'user', content: 'Repeat this exactly: 12345', timestamp: 1 })
+    const { messages } = await f.session.buildContext()
+    const events: CompactionEvent[] = []
+    const onStatus = (event: CompactionEvent) => events.push(event)
+    await expect(f.compaction.prepareRequest(messages, { overheadTokens: 10_000, onStatus })).rejects.toThrow(
+      'Context length still exceeds',
+    )
+    const empty = await fixture()
+    await expect(empty.compaction.compact({ onStatus })).rejects.toThrow('Nothing to compact')
+    expect(events).toEqual([])
+  })
+
+  it('passes the new checkpoint with the compacted event', async () => {
+    const f = await fixture()
+    await f.seed(8_100)
+    const events: CompactionEvent[] = []
+    const checkpoint = await f.compaction.compact({ onStatus: (event) => events.push(event) })
+    expect(events).toEqual([{ status: 'compacting' }, { status: 'compacted', checkpoint }])
+  })
+
+  it('maps each event to the status a progress indicator shows', () => {
+    const checkpoint: CompactionCheckpoint = {
+      version: 1,
+      summary: '',
+      tokensBefore: 0,
+      contextTokens: 0,
+      retainedTail: [],
+    }
+    const events: CompactionEvent[] = [
+      { status: 'compacting' },
+      { status: 'compacted', checkpoint },
+      { status: 'cancelled' },
+      { status: 'failed', error: new Error('down') },
+    ]
+    expect(events.map(toCompactionStatus)).toEqual(['compacting', 'compacted', 'idle', 'idle'])
+  })
+
   it('restores a durable checkpoint and includes its retained context in another compaction', async () => {
     const f = await fixture()
     await f.seed(8_100)
@@ -235,11 +315,11 @@ describe('Pi context compaction', () => {
     const f = await fixture(async () => new Response('unavailable', { status: 503 }))
     await f.seed(8_100)
     const before = await f.session.getEntries()
-    const status: CompactionStatus[] = []
-    await expect(f.compaction.compact({ onStatus: (value) => status.push(value) })).rejects.toThrow()
+    const events: CompactionEvent[] = []
+    await expect(f.compaction.compact({ onStatus: (event) => events.push(event) })).rejects.toThrow()
     expect(await f.session.getEntries()).toEqual(before)
     expect(await f.compaction.checkpoint()).toBeUndefined()
-    expect(status).toEqual(['compacting', 'idle'])
+    expect(events).toEqual([{ status: 'compacting' }, { status: 'failed', error: expect.any(Error) }])
   })
 
   it('continues with unchanged context when a proactive summary fails below the window limit', async () => {
@@ -247,11 +327,13 @@ describe('Pi context compaction', () => {
     await f.seed(8_100)
     const before = await f.session.getEntries()
     const { messages } = await f.session.buildContext()
-    const status: CompactionStatus[] = []
-    expect(await f.compaction.prepareRequest(messages, { onStatus: (value) => status.push(value) })).toBe(messages)
+    const events: CompactionEvent[] = []
+    expect(await f.compaction.prepareRequest(messages, { onStatus: (event) => events.push(event) })).toBe(messages)
     expect(await f.session.getEntries()).toEqual(before)
     expect(f.compaction.revision).toBe(0)
-    expect(status).toEqual(['compacting', 'idle'])
+    // The prompt carries on, so this failed event is the only report of the outage.
+    expect(events.map(({ status }) => status)).toEqual(['compacting', 'failed'])
+    expect(events.at(-1)).toMatchObject({ error: expect.any(Error) })
   })
 
   it.each(['manual', 'automatic'] as const)('keeps context intact for an empty %s summary', async (mode) => {
@@ -424,7 +506,7 @@ describe('Pi context compaction', () => {
     await f.seed(8_100)
     await expect(
       f.compaction.compact({
-        onStatus: (status) => {
+        onStatus: ({ status }) => {
           if (status === 'compacting') {
             throw new Error('Subscriber failed')
           }
@@ -439,15 +521,18 @@ describe('Pi context compaction', () => {
     const f = await fixture()
     await f.seed(8_100)
     const failure = new Error('Could not publish checkpoint')
+    const events: CompactionEvent['status'][] = []
     await expect(
       f.compaction.prepareRequest((await f.session.buildContext()).messages, {
-        onStatus: (status) => {
+        onStatus: ({ status }) => {
+          events.push(status)
           if (status === 'compacted') {
             throw failure
           }
         },
       }),
     ).rejects.toBe(failure)
+    expect(events).toEqual(['compacting', 'compacted'])
     expect(f.compaction.revision).toBe(1)
     expect((await f.session.buildContext()).messages[0].role).toBe('compactionSummary')
   })
@@ -511,8 +596,8 @@ describe('Pi context compaction', () => {
     })
     await f.seed(8_100)
     const before = await f.session.getEntries()
-    const status: CompactionStatus[] = []
-    const pending = f.compaction.compact({ onStatus: (value) => status.push(value) })
+    const events: CompactionEvent[] = []
+    const pending = f.compaction.compact({ onStatus: (event) => events.push(event) })
     await started.promise
     await expect(f.compaction.compact()).rejects.toThrow('already running')
     await expect(f.compaction.prepareRequest((await f.session.buildContext()).messages, {})).rejects.toThrow(
@@ -521,7 +606,7 @@ describe('Pi context compaction', () => {
     f.compaction.abort()
     await expect(pending).rejects.toThrow()
     expect(await f.session.getEntries()).toEqual(before)
-    expect(status).toEqual(['compacting', 'idle'])
+    expect(events).toEqual([{ status: 'compacting' }, { status: 'cancelled' }])
   })
 
   it('refuses an empty session without sending a summary request', async () => {

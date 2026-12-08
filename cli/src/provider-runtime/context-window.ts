@@ -8,14 +8,21 @@
  * unset window falls back to the shared 128K default.
  */
 
-/** Whether a value is a usable context window: a positive whole number of tokens. */
+/**
+ * The smallest window compaction can work in. Pi keeps 4,096 tokens free when it
+ * sizes a reply, and the summary needs room of its own, so a smaller window
+ * leaves the model one output token long before the conversation fills it.
+ */
+export const minContextWindow = 16_384
+
+/** Whether a value is a usable context window: a whole number of tokens, at least {@link minContextWindow}. */
 export const isContextWindow = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= minContextWindow
 
 /**
  * Parse a typed context window, accepting `_` or `,` digit separators (`32_768`, `32,768`).
  *
- * @returns the token count, or `null` when the text is not a positive whole number
+ * @returns the token count, or `null` when the text is not a whole number of at least {@link minContextWindow}
  */
 export const parseContextWindow = (text: string): number | null => {
   const digits = text.trim().replace(/[_,]/g, '')

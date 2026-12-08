@@ -9,6 +9,7 @@ import {
   estimateContextTokens,
   estimateTokens,
   prepareCompaction,
+  toError,
   type AgentHarness,
   type AgentTool,
   type AgentMessage,
@@ -29,11 +30,31 @@ export type CompactionCheckpoint = {
 
 export type CompactionStatus = 'idle' | 'compacting' | 'compacted'
 
+/** One step of a compaction that requested a summary: it starts, then completes, is cancelled or fails. */
+export type CompactionEvent =
+  | { readonly status: 'compacting' }
+  | { readonly status: 'compacted'; readonly checkpoint: CompactionCheckpoint }
+  | { readonly status: 'cancelled' }
+  | { readonly status: 'failed'; readonly error: Error }
+
+/** The status a progress indicator shows for an event: a cancelled or failed compaction is back to `idle`. */
+export const toCompactionStatus = (event: CompactionEvent): CompactionStatus =>
+  event.status === 'compacting' || event.status === 'compacted' ? event.status : 'idle'
+
+/** A compaction asked for before the conversation has anything to summarize: an answer for the user, not a failure. */
+export class NothingToCompactError extends Error {
+  constructor() {
+    super('Nothing to compact yet')
+    this.name = 'NothingToCompactError'
+  }
+}
+
 export type CompactionRequest = {
   signal?: AbortSignal
   instructions?: string
   overheadTokens?: number
-  onStatus?: (status: CompactionStatus) => void
+  /** Reported once a summary is requested, then once more with how it ended. */
+  onStatus?: (event: CompactionEvent) => void
   /** Apply the caller's context policy before any history enters a durable summary. */
   transformMessage?: (message: AgentMessage) => AgentMessage
 }
@@ -45,6 +66,29 @@ export type HarnessCompaction = {
   checkpoint: () => Promise<CompactionCheckpoint | undefined>
   abort: () => void
 }
+
+/**
+ * Compact before every model request on `harness`, including each tool step of
+ * a long turn, so the context is summarized before it can overflow the window.
+ * `request` is read per model request, so a caller can hand over the signal of
+ * whichever operation is running. Returns the unsubscribe.
+ */
+export const compactBeforeEachRequest = (
+  harness: AgentHarness,
+  compaction: HarnessCompaction,
+  request: () => CompactionRequest,
+): (() => void) =>
+  harness.on('context', async ({ messages }) => {
+    const current = request()
+    // An abort that lands before Pi creates its run controller is a no-op in
+    // Pi, so the run would record this hook's cancellation as an error. Abort
+    // the run now that it exists; awaiting would wait for this very run.
+    if (current.signal?.aborted) {
+      void harness.abort().catch(() => {})
+    }
+    const prepared = await compaction.prepareRequest(messages, current)
+    return { messages: current.transformMessage ? prepared.map(current.transformMessage) : prepared }
+  })
 
 /**
  * Estimate the tokens a request spends on the system prompt and tool schemas,
@@ -60,6 +104,24 @@ export const estimatePromptOverhead = (
   const schemas = tools.map(({ name, description, parameters }) => ({ name, description, parameters }))
   return Math.ceil((systemPrompt.length + JSON.stringify(schemas).length) / 3)
 }
+
+/**
+ * The margin Pi's `clampMaxTokensToContext` keeps free when it sizes a reply's
+ * `max_tokens` (pi-ai's `CONTEXT_SAFETY_TOKENS`, which it does not export).
+ */
+const piContextSafetyTokens = 4096
+
+/** Room for the summary itself: 20% of the window, capped by Pi's default reserve. */
+const summaryReserveTokens = (contextWindow: number): number =>
+  Math.max(1, Math.min(DEFAULT_COMPACTION_SETTINGS.reserveTokens, Math.floor(contextWindow * 0.2)))
+
+/**
+ * Compact at 80% of the window, or sooner when the window is small. Pi clamps a
+ * reply to what is left after the prompt and its safety margin, so in a 16K
+ * window an 80% context would leave the model a single output token.
+ */
+const compactionThreshold = (contextWindow: number): number =>
+  Math.min(contextWindow * 0.8, contextWindow - piContextSafetyTokens - summaryReserveTokens(contextWindow))
 
 /** Target 10% of a model's window, capped by Pi's normal retention budget. */
 const recentContextBudget = (contextWindow: number): number =>
@@ -188,19 +250,28 @@ export const createHarnessCompaction = (
     revision: 0,
   }
 
+  /**
+   * Estimate the next request's tokens. Once the provider has reported usage, that
+   * count already includes the system prompt and tool schemas, so `overheadTokens`
+   * is added only while every message is still a local estimate.
+   */
+  const estimateContext = (messages: AgentMessage[], overheadTokens: number): number => {
+    const estimate = estimateContextTokens(messages)
+    return estimate.tokens + (estimate.lastUsageIndex === null ? overheadTokens : 0)
+  }
+
   const checkpoint = async (): Promise<CompactionCheckpoint | undefined> => {
     if (state.summary === undefined) {
       return undefined
     }
     const { messages } = await session.buildContext()
     const retainedTail = messages.filter((message) => message.role !== 'compactionSummary').map(toSavedContextMessage)
-    const estimate = estimateContextTokens(messages)
     return {
       version: 1,
       summary: state.summary,
       files: state.files,
       tokensBefore: state.tokensBefore,
-      contextTokens: estimate.tokens + (estimate.lastUsageIndex === null ? state.overheadTokens : 0),
+      contextTokens: estimateContext(messages, state.overheadTokens),
       retainedTail,
     }
   }
@@ -214,16 +285,15 @@ export const createHarnessCompaction = (
     state.controller = controller
     state.overheadTokens = request.overheadTokens ?? state.overheadTokens
     const signal = request.signal ? AbortSignal.any([controller.signal, request.signal]) : controller.signal
-    let status: CompactionStatus = 'idle'
+    // Status is reported only once a summary is requested, so an error thrown
+    // before then (e.g. "Nothing to compact") reports nothing.
+    let started = false
+    let completed: CompactionCheckpoint
     try {
-      request.onStatus?.('compacting')
       const model = harness.getModel()
       const settings = {
         ...DEFAULT_COMPACTION_SETTINGS,
-        reserveTokens: Math.max(
-          1,
-          Math.min(DEFAULT_COMPACTION_SETTINGS.reserveTokens, Math.floor(model.contextWindow * 0.2)),
-        ),
+        reserveTokens: summaryReserveTokens(model.contextWindow),
         keepRecentTokens: recentContextBudget(model.contextWindow),
       }
       const branch = await session.getBranch()
@@ -235,7 +305,7 @@ export const createHarnessCompaction = (
         if (!manual) {
           return checkpoint()
         }
-        throw new Error('Nothing to compact')
+        throw new NothingToCompactError()
       }
       // Pi includes the message that crosses the retention budget. A single
       // large old message can therefore retain the whole history; try its
@@ -249,9 +319,11 @@ export const createHarnessCompaction = (
       }
       const selected = cut.value ?? prepared.value
       const hasSummaryInput = selected.messagesToSummarize.length || selected.turnPrefixMessages.length
-      const activeMessages = (await session.buildContext()).messages.filter(
-        (message) => message.role !== 'compactionSummary',
-      )
+      const contextMessages = (await session.buildContext()).messages
+      // Count what the request would have sent the same way `contextTokens` counts
+      // the result. Pi's own figure skips prompt overhead without provider usage.
+      const tokensBefore = estimateContext(contextMessages, state.overheadTokens)
+      const activeMessages = contextMessages.filter((message) => message.role !== 'compactionSummary')
       // A fresh prompt has no older history to summarize. Leave the current
       // request intact; the caller checks whether it fits the model window.
       if (!manual && !hasSummaryInput && activeMessages.length <= 1) {
@@ -266,6 +338,8 @@ export const createHarnessCompaction = (
         ? [...selected.messagesToSummarize, ...selected.turnPrefixMessages]
         : activeMessages
       const tail = hasSummaryInput ? selected.retainedTail : []
+      started = true
+      request.onStatus?.({ status: 'compacting' })
       const result = await generateSummary(
         request.transformMessage ? summaryMessages.map(request.transformMessage) : summaryMessages,
         harness.models,
@@ -294,20 +368,28 @@ export const createHarnessCompaction = (
       await restoreCompaction(session, {
         summary,
         files,
-        tokensBefore: selected.tokensBefore,
+        tokensBefore,
         retainedTail,
       })
       state.summary = summary
       state.files = files
-      state.tokensBefore = selected.tokensBefore
+      state.tokensBefore = tokensBefore
       state.revision++
-      const nextCheckpoint = (await checkpoint())!
-      status = 'compacted'
-      return nextCheckpoint
+      completed = (await checkpoint())!
+    } catch (error) {
+      // Only the cancellation itself leaves the conversation unchanged; a failure
+      // that raced the abort, such as a partial restore, is still a failure.
+      if (started) {
+        const cancelled = signal.aborted && error === signal.reason
+        request.onStatus?.(cancelled ? { status: 'cancelled' } : { status: 'failed', error: toError(error) })
+      }
+      throw error
     } finally {
       state.controller = null
-      request.onStatus?.(status)
     }
+    // Outside the try, so a listener that throws here can't also report the compaction as failed.
+    request.onStatus?.({ status: 'compacted', checkpoint: completed })
+    return completed
   }
 
   return {
@@ -320,10 +402,9 @@ export const createHarnessCompaction = (
     prepareRequest: async (messages, request) => {
       request.signal?.throwIfAborted()
       const window = harness.getModel().contextWindow
-      const estimate = estimateContextTokens(messages)
       // Provider usage already includes the system prompt and tool schemas.
-      const tokens = estimate.tokens + (estimate.lastUsageIndex === null ? (request.overheadTokens ?? 0) : 0)
-      if (!(window > 0) || tokens < window * 0.8) {
+      const tokens = estimateContext(messages, request.overheadTokens ?? 0)
+      if (!(window > 0) || tokens < compactionThreshold(window)) {
         return messages
       }
       // Prompt and tool overhead cannot be compacted. Preserve already-small
@@ -340,8 +421,7 @@ export const createHarnessCompaction = (
           throw error
         }
         // Automatic compaction is proactive. A summary outage must not block a
-        // prompt that still fits; manual compaction continues to report failures.
-        console.warn('Automatic context compaction failed; keeping the current context', error)
+        // prompt that still fits; the `failed` event tells listeners, with the reason.
         return messages
       }
       const context = await session.buildContext()

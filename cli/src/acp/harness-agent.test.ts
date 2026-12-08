@@ -24,6 +24,7 @@ import type {
   ToolCallResult,
 } from '@earendil-works/pi-agent-core'
 import { buildWireSkillsMeta, skillsCapabilityMeta, type SkillDefinition } from '../../../shared/agent-core/skills.ts'
+import { NothingToCompactError } from '../../../shared/agent-core/compaction.ts'
 import { createHarnessAgent, resolveTrustedWorkspace, serveCommands } from './harness-agent.ts'
 import type { BuildServeHarness } from './harness-agent.ts'
 import { createSessionStore } from './session-store.ts'
@@ -922,11 +923,31 @@ describe('createHarnessAgent (ACP server)', () => {
     expect(response.stopReason).toBe('cancelled')
   })
 
+  test('/compact with nothing to compact yet answers instead of failing', async () => {
+    const { client, updates } = connectPair(async () =>
+      fakeHarness({
+        compact: async () => {
+          throw new NothingToCompactError()
+        },
+      }),
+    )
+    await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+    const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
+
+    const response = await client.prompt({ sessionId, prompt: [{ type: 'text', text: '/compact' }] })
+
+    expect(response.stopReason).toBe('end_turn')
+    expect(updates.map(({ update }) => update)).toContainEqual({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: 'Nothing to compact yet' },
+    })
+  })
+
   test('a failed /compact surfaces as an error and the session stays usable', async () => {
     const { client } = connectPair(async () =>
       fakeHarness({
         compact: async () => {
-          throw new Error('Nothing to compact')
+          throw new Error('summary provider down')
         },
       }),
     )
@@ -934,7 +955,7 @@ describe('createHarnessAgent (ACP server)', () => {
     const { sessionId } = await client.newSession({ cwd: process.cwd(), mcpServers: [] })
 
     await expect(client.prompt({ sessionId, prompt: [{ type: 'text', text: '/compact' }] })).rejects.toMatchObject({
-      data: { details: 'Nothing to compact' },
+      data: { details: 'summary provider down' },
     })
     const next = await client.prompt({ sessionId, prompt: [{ type: 'text', text: 'carry on' }] })
     expect(next.stopReason).toBe('end_turn')

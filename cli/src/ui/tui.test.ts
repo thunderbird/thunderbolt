@@ -10,7 +10,7 @@ import type { HarnessRuntime, ProviderRuntime, ProviderSnapshot, ProviderStatus 
 import type { CompactionCheckpoint } from '../../../shared/agent-core/compaction.ts'
 import { compactionCancelledText, compactionResultText } from '../agent/compaction-text.ts'
 import { compactingStatusText, workingStatusText } from './render.ts'
-import { assistantMessage, assistantUpdate, MemoryTerminal, rendererEvents } from './test-fixtures.ts'
+import { assistantMessage, assistantUpdate, compactionEvents, MemoryTerminal, rendererEvents } from './test-fixtures.ts'
 import { Footer, formatTuiInputEcho, runTuiRepl, subscribeTuiRenderer } from './tui.ts'
 
 test('sanitizes terminal control sequences in the displayed prompt echo', () => {
@@ -193,12 +193,29 @@ describe('TUI renderer status', () => {
     const cleanup = subscribeTuiRenderer(events.runtime, signedIn, tui, scrollback, status)
 
     events.emit({ type: 'agent_start' })
-    events.emitCompaction('compacting', 'automatic')
+    events.emitCompaction(compactionEvents.compacting, 'automatic')
     expect(status.render(120).join('\n')).toContain(compactingStatusText)
 
-    events.emitCompaction('compacted', 'automatic')
+    events.emitCompaction(compactionEvents.compacted, 'automatic')
     expect(status.render(120).join('\n')).toContain(workingStatusText)
     expect(scrollback.render(120).join('\n')).toContain('earlier conversation was summarized')
+    cleanup()
+  })
+
+  test('notes an automatic compaction that failed and resumes the turn status', () => {
+    const events = rendererEvents()
+    const tui = new TUI(new MemoryTerminal())
+    const scrollback = new Container()
+    const status = new Container()
+    spyOn(tui, 'requestRender').mockImplementation(() => {})
+    const cleanup = subscribeTuiRenderer(events.runtime, signedIn, tui, scrollback, status)
+
+    events.emit({ type: 'agent_start' })
+    events.emitCompaction(compactionEvents.compacting, 'automatic')
+    events.emitCompaction(compactionEvents.failed, 'automatic')
+
+    expect(status.render(120).join('\n')).toContain(workingStatusText)
+    expect(scrollback.render(120).join('\n')).toContain("earlier conversation couldn't be summarized")
     cleanup()
   })
 
@@ -210,9 +227,9 @@ describe('TUI renderer status', () => {
     spyOn(tui, 'requestRender').mockImplementation(() => {})
     const cleanup = subscribeTuiRenderer(events.runtime, signedIn, tui, scrollback, status)
 
-    events.emitCompaction('compacting', 'manual')
+    events.emitCompaction(compactionEvents.compacting, 'manual')
     expect(status.render(120).join('\n')).toContain(compactingStatusText)
-    events.emitCompaction('compacted', 'manual')
+    events.emitCompaction(compactionEvents.compacted, 'manual')
 
     expect(status.children).toEqual([])
     expect(scrollback.children).toEqual([])
@@ -711,13 +728,13 @@ describe('runTuiRepl', () => {
     await running
   })
 
-  test('text queued during a provider command such as /logout is sent once the command ends', async () => {
+  test('text queued during /logout stays queued once no provider is left to send it to', async () => {
     const terminal = new MemoryTerminal()
     const logoutStarted = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
+    const deactivated = Promise.withResolvers<void>()
     const applied: string[] = []
-    const forwarded = Promise.withResolvers<string>()
-    const steered: string[] = []
+    let providerId: string | null = 'thunderbolt'
     const running = runTuiRepl(
       {
         ...providerRuntime(),
@@ -731,11 +748,7 @@ describe('runTuiRepl', () => {
       },
       {
         connect: async () => ({
-          harness: tuiHarness({
-            steer: async (text) => {
-              steered.push(text)
-            },
-          }).harness,
+          harness: tuiHarness({ currentProviderId: () => providerId }).harness,
           model: 'managed-default',
         }),
         initialPermissionMode: 'yolo',
@@ -744,7 +757,10 @@ describe('runTuiRepl', () => {
         terminal,
         applyOutcome: async (outcome) => {
           applied.push(outcome.kind)
-          if (outcome.kind === 'forward') forwarded.resolve(outcome.text)
+          if (outcome.kind === 'deactivate') {
+            providerId = null
+            deactivated.resolve()
+          }
           return null
         },
       },
@@ -758,10 +774,11 @@ describe('runTuiRepl', () => {
     terminal.send('\r')
     await terminal.waitForOutput('Queued (1)')
     release.resolve()
+    await deactivated.promise
+    await settleTuiSetup()
 
-    expect(await forwarded.promise).toBe('next task')
-    expect(applied).toEqual(['deactivate', 'forward'])
-    expect(steered).toEqual([])
+    expect(applied).toEqual(['deactivate'])
+    expect(terminal.writes.join('')).not.toContain('Harness runtime is deactivated')
     terminal.send('\x04')
     await running
   })

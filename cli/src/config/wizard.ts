@@ -9,7 +9,7 @@ import { builtinModels as piBuiltinModels } from '@earendil-works/pi-ai/provider
 import { defaultModels } from '../agent/defaults.ts'
 import { isBuiltinProvider } from '../agent/types.ts'
 import type { BuiltinProvider } from '../agent/types.ts'
-import { parseContextWindow } from '../provider-runtime/context-window.ts'
+import { minContextWindow, parseContextWindow } from '../provider-runtime/context-window.ts'
 import type { ByokProfile, ProviderManagerIO, ProviderSnapshot } from '../provider-runtime/types.ts'
 import { listModels } from './model-listing.ts'
 import type { ModelListingResult } from './model-listing.ts'
@@ -190,7 +190,7 @@ const readContextWindow = async (
     if (answer.trim() === '') return { contextWindow: current }
     const contextWindow = parseContextWindow(answer)
     if (contextWindow !== null) return { contextWindow }
-    io.write('Enter a positive number of tokens, such as 32768.\n')
+    io.write(`Enter a whole number of tokens, at least ${minContextWindow}, such as 32768.\n`)
   }
 }
 

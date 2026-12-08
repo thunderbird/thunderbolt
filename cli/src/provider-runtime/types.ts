@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import type { CompactionCheckpoint, CompactionStatus } from '../../../shared/agent-core/compaction.ts'
+import type { CompactionCheckpoint, CompactionEvent } from '../../../shared/agent-core/compaction.ts'
 import type { ReasoningCapabilities, ReasoningEffort } from '../../../shared/reasoning-effort.ts'
 import type { AgentHarness, AgentHarnessEvent, ToolCallEvent, ToolCallResult } from '@earendil-works/pi-agent-core'
 import type { Api, AssistantMessage, Model, MutableModels } from '@earendil-works/pi-ai'
@@ -194,7 +194,9 @@ export const noopBindingLifecycle = {
 /** Whether `/compact` asked for a compaction or the context filled up mid-prompt. */
 export type CompactionTrigger = 'manual' | 'automatic'
 
-export type CompactionStatusListener = (status: CompactionStatus, trigger: CompactionTrigger) => void
+export type { CompactionEvent }
+
+export type CompactionStatusListener = (event: CompactionEvent, trigger: CompactionTrigger) => void
 
 export type HarnessRuntime = {
   readonly reasoning: {

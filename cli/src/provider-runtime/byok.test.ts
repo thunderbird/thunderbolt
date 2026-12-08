@@ -288,7 +288,7 @@ describe('createByokBinding openai-compat profiles', () => {
   test('lets a per-process --context-window override the saved window, also for a --model override', async () => {
     const profile = openAiCompatProfile({ contextWindow: 32_768 })
 
-    expect((await prepare(profile, { contextWindow: 8_192 })).piModel.contextWindow).toBe(8_192)
+    expect((await prepare(profile, { contextWindow: 16_384 })).piModel.contextWindow).toBe(16_384)
     expect((await prepare(profile, { model: 'qwen3', contextWindow: 40_960 })).piModel.contextWindow).toBe(40_960)
   })
 

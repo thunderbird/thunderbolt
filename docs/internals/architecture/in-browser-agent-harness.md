@@ -189,6 +189,11 @@ and the browser check fails unless the build emits exactly one `agent-core-*.js`
 The context circle opens a menu with manual compaction and optional summary instructions.
 The built-in Pi adapter also checks usage before each provider request, including requests
 between tool steps, and considers compaction at 80% of the selected model's context window.
+Windows under about 100K tokens are compacted sooner, once the context leaves less than Pi's
+4,096-token output margin plus the summary reserve (20% of the window, capped by Pi's default
+`reserveTokens`): Pi clamps each reply to the room left, so a small window would otherwise
+reach 80% with a one-token reply budget. Both the app and the CLI install this check through
+`compactBeforeEachRequest` (`shared/agent-core/compaction.ts`).
 Below the hard limit, it keeps history that already fits the retention budget (10% of the
 window, capped by Pi's normal budget), including any previous summary. This avoids repeated
 summaries when system/tool overhead dominates; that overhead cannot be compacted. Manual

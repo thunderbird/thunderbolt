@@ -37,7 +37,7 @@ export const useViewportLock = (): void => {
     // (iOS: lockWebViewScrollPosition in main.mm, Android: MainActivity.kt).
     // We only scroll the focused input into view after --kb reflows layout.
     if (isTauri()) {
-      // On Android with adjustNothing, --kb padding already repositions the input.
+      // On Android, MainActivity shrinks the WebView above the keyboard, which repositions the input.
       // scrollIntoView during the keyboard animation causes visible flickering.
       // Only run on iOS where the native scroll lock needs this assist.
       if (getPlatform() !== 'ios') {

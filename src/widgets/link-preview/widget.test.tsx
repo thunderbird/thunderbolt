@@ -597,7 +597,7 @@ describe('LinkPreviewWidget', () => {
           prefixUrl: 'http://backend.test',
           fetch: async (input) => {
             requests.push(new URL(input instanceof Request ? input.url : input).pathname.slice(1))
-            return Response.json({ error: 'Preview unavailable', code: 'PREVIEW_UNAVAILABLE' }, { status: 502 })
+            return Response.json({ error: 'Preview unavailable', code: 'PREVIEW_UNAVAILABLE' }, { status: 422 })
           },
         })
         const card = <LinkPreviewWidget url="https://example.com/down" messageId="msg-1" />

@@ -11,7 +11,7 @@ export type LinkPreviewMetadata = {
 }
 
 /**
- * The `code` `POST /v1/preview` returns with a 502 when the page itself could not be read: the publisher
+ * The `code` `POST /v1/preview` returns with a 422 when the page itself could not be read: the publisher
  * answered with a lasting error status, its address is blocked or its domain does not exist, its redirects
  * loop, or it sent an empty body or more than the size limit. The app remembers that for a while instead of
  * saving an empty preview for good. Our own deadline and brief failures answer without it.

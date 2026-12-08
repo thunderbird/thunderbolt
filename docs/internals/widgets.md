@@ -335,7 +335,7 @@ Both requests count against the per-user `pro` rate limit, so the card avoids re
   tried again. Only the publisher's failures count (`PreviewUnavailableError` in `preview-unavailable.ts`): a
   non-OK response the proxy relayed (it carries `X-Proxy-Final-Url`) other than a 5xx or 429, a proxy error the target caused (it
   carries `X-Proxy-Target-Error`: a domain that does not exist, a blocked address, a redirect loop), a body
-  that is too large, empty, or not an image, a refused redirect, or `POST /v1/preview` answering 502 with
+  that is too large, empty, or not an image, a refused redirect, or `POST /v1/preview` answering 422 with
   `code: 'PREVIEW_UNAVAILABLE'`. Invented domains matter here: the model writes some of its links itself.
   Our backend's own errors (a 429, an expired session, an outage), a publisher's brief failure (a 5xx such as
   a 503 during a deploy, or a 429 when it throttles us; `isBriefUpstreamStatus`), network errors and
@@ -687,9 +687,10 @@ does. `backend/src/api/preview.ts` validates the target with `validateSafeUrl`, 
 `createSafeFetch` (DNS-checked, blocking SSRF against internal addresses), and extracts the metadata. It is
 a **POST**, not a GET, so target URLs never appear in access logs. When the publisher cannot supply the page
 (a lasting error status such as a 404, a blocked address, a domain that does not exist, a redirect loop, an
-empty body or one over the size limit) it answers **502** with
-`{ error, code: 'PREVIEW_UNAVAILABLE' }` rather than an empty preview, so the message cache never saves a
-brief outage as the page's preview, and the app remembers the failure. A failure that may be ours or brief
+empty body or one over the size limit) it answers **422** with
+`{ error, code: 'PREVIEW_UNAVAILABLE' }` rather than an empty preview, so the message cache never saves it as
+the page's preview, and the app remembers the failure. It is a 4xx so a publisher's failure stays out of our
+5xx error rate. A failure that may be ours or brief
 answers without the code, so the app asks again on the next view: **504** when our 10-second deadline
 passes, **502** for a publisher's 5xx or 429, a DNS timeout or failing resolver, a reset connection or
 anything unexpected.

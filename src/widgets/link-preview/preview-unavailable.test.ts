@@ -81,10 +81,18 @@ describe('withPreviewEndpointErrors', () => {
 
   it('turns the endpoint’s unavailable answer into a PreviewUnavailableError', async () => {
     const load = failingWith(
-      Response.json({ error: 'Preview unavailable', code: 'PREVIEW_UNAVAILABLE' }, { status: 502 }),
+      Response.json({ error: 'Preview unavailable', code: 'PREVIEW_UNAVAILABLE' }, { status: 422 }),
     )
 
     await expect(load({ url: 'https://example.com' })).rejects.toBeInstanceOf(PreviewUnavailableError)
+  })
+
+  it('keeps a 502 carrying the code a plain error, since only a 422 is the endpoint’s answer', async () => {
+    const load = failingWith(
+      Response.json({ error: 'Preview unavailable', code: 'PREVIEW_UNAVAILABLE' }, { status: 502 }),
+    )
+
+    await expect(load({ url: 'https://example.com' })).rejects.not.toBeInstanceOf(PreviewUnavailableError)
   })
 
   it('keeps a 502 without the code, such as a gateway outage, a plain error', async () => {

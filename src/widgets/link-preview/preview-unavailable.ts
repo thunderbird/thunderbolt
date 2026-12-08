@@ -54,7 +54,7 @@ export const publisherFetch =
 /** Whether `error` is `POST /v1/preview` reporting that the page itself could not be read. */
 const isPreviewEndpointUnavailable = async (error: unknown): Promise<boolean> => {
   const httpError = error instanceof Error && error.cause instanceof HttpError ? error.cause : error
-  if (!(httpError instanceof HttpError) || httpError.response.status !== 502) {
+  if (!(httpError instanceof HttpError) || httpError.response.status !== 422) {
     return false
   }
   const body = (await httpError.response.json().catch(() => ({}))) as { code?: string }
@@ -63,7 +63,7 @@ const isPreviewEndpointUnavailable = async (error: unknown): Promise<boolean> =>
 
 /**
  * Wrap a `POST /v1/preview` call so its "page unavailable" answer becomes a `PreviewUnavailableError`.
- * A 502 without that code is a gateway or backend failure, and stays a plain error.
+ * Anything else, such as a 502 or 504 from a gateway or a publisher's brief failure, stays a plain error.
  */
 export const withPreviewEndpointErrors =
   <T>(load: (params: { url: string }) => Promise<T>) =>

@@ -36,12 +36,14 @@ const userAgent =
 type PreviewUnavailable = { error: string; code: typeof previewUnavailableCode }
 
 /**
- * The publisher could not supply the page. A 502 rather than an empty preview, so the app does not save a
- * publisher's brief outage as the page's preview for good. Never cached here. The code tells the app it may
- * remember the failure for a while, so only failures that say something about the URL itself answer with it.
+ * The publisher's page cannot be previewed (a lasting error status, a blocked address, a domain that does not
+ * exist, a redirect loop, an empty or oversized body). An error status rather than an empty preview, so the app
+ * never saves it as the page's preview for good; never cached here. A 422 rather than a 5xx: the failure is the
+ * publisher's, so it stays out of our error rate. The code tells the app it may remember the failure for a
+ * while, so only failures that say something about the URL itself answer with it.
  */
 const previewUnavailable = (set: { status?: number | string }): PreviewUnavailable => {
-  set.status = 502
+  set.status = 422
   return { error: 'Preview unavailable', code: previewUnavailableCode }
 }
 

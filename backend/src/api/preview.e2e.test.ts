@@ -104,7 +104,7 @@ describe('GET /v1/preview — e2e', () => {
     expect(data.siteName).toBeNull()
   })
 
-  it('returns an uncached 502 with the unavailable code when upstream returns a lasting error status', async () => {
+  it('returns an uncached 422 with the unavailable code when upstream returns a lasting error status', async () => {
     const upstream = createTestUpstream('preview.test', () => new Response('gone', { status: 410 }))
     handle = await createTestApp({ fetchFn: createUpstreamRouter({ 'preview.test': upstream }) })
 
@@ -115,8 +115,8 @@ describe('GET /v1/preview — e2e', () => {
         body: JSON.stringify({ url: 'https://preview.test/down' }),
       }),
     )
-    // A 502, not an empty preview, so the app never saves the outage as the page's preview.
-    expect(res.status).toBe(502)
+    // A 422, not an empty preview, so the app never saves the outage as the page's preview.
+    expect(res.status).toBe(422)
     // Transient upstream failures must not stick in the per-user cache for 10 minutes.
     expect(res.headers.get('cache-control')).not.toBe('private, max-age=600')
     expect(await res.json()).toEqual({ error: 'Preview unavailable', code: 'PREVIEW_UNAVAILABLE' })
@@ -254,7 +254,7 @@ describe('GET /v1/preview — e2e', () => {
       }),
     )
     // Blocked safe-fetch surfaces as an unavailable page, never cached.
-    expect(res.status).toBe(502)
+    expect(res.status).toBe(422)
     expect(res.headers.get('cache-control')).not.toBe('private, max-age=600')
     expect(await res.json()).toEqual({ error: 'Preview unavailable', code: 'PREVIEW_UNAVAILABLE' })
   })
@@ -325,7 +325,7 @@ describe('GET /v1/preview — e2e', () => {
     })
   })
 
-  it('answers 502 with the unavailable code for an empty page', async () => {
+  it('answers 422 with the unavailable code for an empty page', async () => {
     const upstream = createTestUpstream(
       'preview.test',
       () => new Response('', { status: 200, headers: { 'content-type': 'text/html' } }),
@@ -334,11 +334,11 @@ describe('GET /v1/preview — e2e', () => {
 
     const res = await postPreview(handle, 'https://preview.test/blank')
 
-    expect(res.status).toBe(502)
+    expect(res.status).toBe(422)
     expect(await res.json()).toEqual({ error: 'Preview unavailable', code: 'PREVIEW_UNAVAILABLE' })
   })
 
-  it('answers 502 with the unavailable code for a domain that does not exist', async () => {
+  it('answers 422 with the unavailable code for a domain that does not exist', async () => {
     handle = await createTestApp({
       dnsLookup: async () => {
         throw Object.assign(new Error('getaddrinfo ENOTFOUND invented.test'), { code: 'ENOTFOUND' })
@@ -347,11 +347,11 @@ describe('GET /v1/preview — e2e', () => {
 
     const res = await postPreview(handle, 'https://invented.test/page')
 
-    expect(res.status).toBe(502)
+    expect(res.status).toBe(422)
     expect(await res.json()).toEqual({ error: 'Preview unavailable', code: 'PREVIEW_UNAVAILABLE' })
   })
 
-  it('answers 502 with the unavailable code for a redirect loop', async () => {
+  it('answers 422 with the unavailable code for a redirect loop', async () => {
     const upstream = createTestUpstream(
       'preview.test',
       () => new Response(null, { status: 302, headers: { location: 'https://preview.test/loop' } }),
@@ -360,7 +360,7 @@ describe('GET /v1/preview — e2e', () => {
 
     const res = await postPreview(handle, 'https://preview.test/loop')
 
-    expect(res.status).toBe(502)
+    expect(res.status).toBe(422)
     expect(await res.json()).toEqual({ error: 'Preview unavailable', code: 'PREVIEW_UNAVAILABLE' })
   })
 })

@@ -18,7 +18,7 @@ import { createBashTool, createEditTool, createReadTool, createWriteTool } from 
 import { createPiHarnessRuntime, installPreparedBinding } from '../provider-runtime/harness-runtime.ts'
 import type { HarnessRuntime, PreparedPiBinding } from '../provider-runtime/types.ts'
 import { cleanupFailure, collectCleanupErrors } from './cleanup-errors.ts'
-import { configureNativeWebSearch } from './model.ts'
+import { configureNativeWebSearch, hasNativeWebSearch } from './model.ts'
 import { createSkillTool } from './skill-tool.ts'
 import { buildSystemPrompt } from './system-prompt.ts'
 import type { HarnessConfig } from './types.ts'
@@ -56,12 +56,14 @@ export const createHarnessRuntime = async (
       tools,
       activeToolNames: tools.map((tool) => tool.name),
       thinkingLevel,
-      systemPrompt: buildSystemPrompt({
-        cwd: config.cwd,
-        modelId: config.announceModel ? binding.wireModel : undefined,
-        bashEnabled: tools.some((tool) => tool.name === 'bash'),
-        skills: config.skills,
-      }),
+      systemPrompt: ({ model, activeTools }) =>
+        buildSystemPrompt({
+          cwd: config.cwd,
+          modelId: config.announceModel ? binding.wireModel : undefined,
+          tools: activeTools,
+          webSearch: hasNativeWebSearch(model),
+          skills: config.skills,
+        }),
     })
     const unsubscribeWebSearch = harness.on('before_provider_payload', ({ model: requestModel, payload }) => ({
       payload: configureNativeWebSearch(requestModel, payload),

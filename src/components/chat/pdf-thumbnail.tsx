@@ -31,7 +31,7 @@ const PdfThumbnail = ({ localFileId }: PdfThumbnailProps) => {
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden bg-white">
       <div className="origin-top-left" style={{ transform: 'scale(var(--thumb-scale, 0.3))' }}>
-        <Document file={state.blobUrl} loading={null} error={null}>
+        <Document file={state.blob} loading={null} error={null}>
           <Page
             pageNumber={1}
             width={baseWidthPx}

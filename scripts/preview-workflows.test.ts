@@ -358,13 +358,17 @@ describe('preview teardown', () => {
     const tokenStep = steps.find((step) => step.name === 'Use the current Cloudflare token')
     expect(tokenStep?.env?.INPUT_CLOUDFLARE_API_TOKEN).toBe('${{ secrets.CLOUDFLARE_API_TOKEN }}')
     expect(tokenStep?.run).toContain('pulumi config set --secret cloudflareApiToken')
+    expect(tokenStep?.run).toContain('pulumi config refresh --force')
     expect(tokenStep?.run).toContain('pulumi config get cloudflareZoneId')
     expect(tokenStep?.run).toContain('pulumi config set adminHostname')
     const refresh = steps.find((step) => step.name === 'Refresh')
     const destroy = steps.find((step) => step.name === 'Destroy')
     expect(refresh?.run).toContain('pulumi refresh')
-    expect(refresh?.run).toContain('--run-program')
-    expect(destroy?.run).toContain('--run-program')
+    expect(tokenStep?.run).toContain('run_program=true')
+    for (const step of [refresh, destroy]) {
+      expect(step?.run).toContain('${RUN_PROGRAM:+"--run-program"}')
+      expect(step?.env?.RUN_PROGRAM).toBe('${{ steps.config.outputs.run_program }}')
+    }
     expect(steps.indexOf(tokenStep!)).toBeLessThan(steps.indexOf(refresh!))
     expect(steps.indexOf(refresh!)).toBeLessThan(steps.indexOf(destroy!))
 

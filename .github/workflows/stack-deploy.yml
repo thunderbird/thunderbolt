@@ -369,6 +369,7 @@ jobs:
       # left alone. Running the program also reads the previews-shared stack, so a
       # broken shared stack now blocks teardown too.
       - name: Use the current Cloudflare token
+        id: config
         if: steps.stack_check.outputs.exists == 'true'
         working-directory: deploy/pulumi
         env:
@@ -376,6 +377,14 @@ jobs:
           INPUT_CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           PULUMI_ACCESS_TOKEN: ${{ secrets.PULUMI_ACCESS_TOKEN }}
         run: |
+          # Stack config files are gitignored, so pull the config of the stack's last
+          # deployment. A stack that never deployed has none and nothing to delete;
+          # destroy it from state alone, without running the program.
+          if ! pulumi config refresh --force -s "$INPUT_STACK_NAME"; then
+            echo "run_program=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "run_program=true" >> "$GITHUB_OUTPUT"
           if [ -n "$INPUT_CLOUDFLARE_API_TOKEN" ] && pulumi config get cloudflareZoneId -s "$INPUT_STACK_NAME" > /dev/null 2>&1; then
             pulumi config set --secret cloudflareApiToken "$INPUT_CLOUDFLARE_API_TOKEN" -s "$INPUT_STACK_NAME" --non-interactive
           fi
@@ -400,16 +409,18 @@ jobs:
         working-directory: deploy/pulumi
         env:
           INPUT_STACK_NAME: ${{ inputs.stack_name }}
+          RUN_PROGRAM: ${{ steps.config.outputs.run_program }}
           PULUMI_ACCESS_TOKEN: ${{ secrets.PULUMI_ACCESS_TOKEN }}
-        run: pulumi refresh --yes --non-interactive --run-program -s "$INPUT_STACK_NAME"
+        run: pulumi refresh --yes --non-interactive ${RUN_PROGRAM:+"--run-program"} -s "$INPUT_STACK_NAME"
 
       - name: Destroy
         if: steps.stack_check.outputs.exists == 'true'
         working-directory: deploy/pulumi
         env:
           INPUT_STACK_NAME: ${{ inputs.stack_name }}
+          RUN_PROGRAM: ${{ steps.config.outputs.run_program }}
           PULUMI_ACCESS_TOKEN: ${{ secrets.PULUMI_ACCESS_TOKEN }}
-        run: pulumi destroy --yes --non-interactive --run-program --remove -s "$INPUT_STACK_NAME"
+        run: pulumi destroy --yes --non-interactive ${RUN_PROGRAM:+"--run-program"} --remove -s "$INPUT_STACK_NAME"
 
       # The destroy removes what the script needs to find the databases, so a failed
       # drop can't be retried. Fail the job to make it visible: the hourly cleanup

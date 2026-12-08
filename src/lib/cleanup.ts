@@ -13,6 +13,7 @@ import { clearAuthToken, clearDeviceId, clearUserCacheSecret, invalidateAuthRequ
 import { resetAppDir } from '@/lib/fs'
 import { clearIdentityScopedMemory } from '@/lib/identity-memory'
 import { clearCachedSession } from '@/lib/session-cache'
+import { stopTransferJobAndWait } from '@/lib/transfer-job'
 import { handleFullWipe } from '@/services/encryption'
 import { initialLocalSettings, useLocalSettingsStore } from '@/stores/local-settings-store'
 import { useSearchProviderStore } from '@/stores/search-provider-store'
@@ -109,6 +110,13 @@ const clearLocalDataLocked = async (
   }
 
   if (clearDatabase) {
+    // A running export's staging worker holds its file open, which would fail the OPFS wipe below.
+    try {
+      await stopTransferJobAndWait()
+    } catch (error) {
+      report(new Error('Failed to stop the running export', { cause: error }))
+    }
+
     // Deletes every slot's attachment store too (see `appIndexedDbNames`).
     try {
       await resetAppDir()

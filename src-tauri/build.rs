@@ -11,6 +11,10 @@ fn main() {
                     "get_android_insets",
                     "set_bar_color",
                     "save_to_downloads",
+                    "begin_save",
+                    "append_save",
+                    "finish_save",
+                    "abort_save",
                     "copied_files",
                     "read_copied_file",
                 ])

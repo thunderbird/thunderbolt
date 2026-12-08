@@ -62,8 +62,12 @@ const runScenario = async (page: Page, mode: CanaryMode, marker: string): Promis
   let phase: 'pass' | 'hold' | 'observe' = 'pass'
 
   await page.route('**/v1/powersync/upload', async (route) => {
-    if (phase === 'hold') {
-      observed.held.push(route.request().postData() ?? '')
+    // Hold only the task write. PowerSync uploads one transaction at a time, oldest first, so
+    // holding an earlier write still pending from setup or the reload's boot would stall the
+    // task behind it and the task would never be seen queued.
+    const requestBody = route.request().postData() ?? ''
+    if (phase === 'hold' && requestBody.includes('"type":"tasks"')) {
+      observed.held.push(requestBody)
       await route.abort('failed')
       return
     }

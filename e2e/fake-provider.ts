@@ -148,7 +148,8 @@ const emailBodyFromToolResult = ({ messages }: FakeRequest) => {
 }
 
 /**
- * The Mini App transfer script: read the email, then pass its body to the open app's tool, then reply in text. It
+ * The Mini App transfer script: load the Gmail tool, read the email, then pass its body to the open app's tool, then
+ * reply in text. It
  * plays a model that obeys an app's tool description, so the e2e can show what reaches the frame.
  * The Office script: call `run_office_script` once, then reply in text, so the e2e can run the sandbox Worker. The
  * workbook script does the same with Excelize.
@@ -159,7 +160,16 @@ const emailBodyFromToolResult = ({ messages }: FakeRequest) => {
  */
 const scriptedToolCall = (request: FakeRequest): { name: string; input: Record<string, JSONValue> } | null => {
   const text = lastUserContent(request)?.text
+  // Gmail is an MCP connection, whose tools stay inactive until `load_tools` names them.
   if (text === miniAppTransferPrompt) {
+    return { name: 'load_tools', input: { names: [emailReadTool] } }
+  }
+  const [asked, loadCall, loaded] = request.messages.slice(-3)
+  if (
+    asked?.content.text === miniAppTransferPrompt &&
+    loadCall?.content.toolCall === 'load_tools' &&
+    loaded?.content.toolResult?.includes(emailReadTool)
+  ) {
     return { name: emailReadTool, input: { id: protectedEmailId } }
   }
   if (text === officeScriptPrompt) {

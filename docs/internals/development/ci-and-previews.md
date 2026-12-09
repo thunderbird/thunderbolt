@@ -42,7 +42,7 @@ Release workflows: [RELEASE.md](../../../RELEASE.md).
 
 | Job             | Runs when                                                                                                                                   | What it does                                                                          |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `typescript`    | Always                                                                                                                                      | `tsc --noEmit`, `bun run lint`, `bun run license:check`, `bun run test:ci`             |
+| `typescript`    | Always                                                                                                                                      | `tsc --noEmit`, `bun run lint`, `bun run license:check`, `bun run test:ci`            |
 | `office`        | `src/office/**`, the files its suites load eagerly, the build and test config; every push                                                   | `bun run test:office:ci`: the Office script suites, apart from `test:ci`              |
 | `main-metrics`  | Push to `main` only                                                                                                                         | Source-map build and PostHog upload, then the `pr-metrics.yml` coverage/size baseline |
 | `backend`       | Always                                                                                                                                      | Backend type-check, lint, tests, WS suite, `./server` smoke (OTEL off and on)         |
@@ -69,20 +69,20 @@ license-check).
 
 ## Test jobs repeat runs to catch flakes
 
-| Suite        | CI command                                               | Per-test timeout in CI         |
-| ------------ | -------------------------------------------------------- | ------------------------------ |
-| Frontend     | `bun run test:ci` (`RERUN_EACH` = 1 on PRs, 5 on `main`) | Disabled (`--timeout 3600000`) |
-| Docker       | `bun run test:docker` (same)                             | Disabled (`--timeout 3600000`) |
-| Office       | `bun run test:office:ci` (same)                          | Disabled (`--timeout 3600000`) |
-| Backend      | `bun test … --rerun-each ${RERUN_EACH:-1}` (same)        | Disabled (`--timeout 3600000`) |
-| `agent-core` | `bun run test:agent-core:5x`                             | 5s                             |
-| CLI          | `cd cli && bun run test:5x`                              | 5s                             |
-| Backend WS   | `bun run test:backend:ws` (once, ≤5 attempts)            | Disabled (`--timeout 3600000`) |
+| Suite        | CI command                                                                  | Per-test timeout in CI         |
+| ------------ | --------------------------------------------------------------------------- | ------------------------------ |
+| Frontend     | `bun run test:ci` (`RERUN_EACH` = 1 on PRs, 5 on `main`)                    | Disabled (`--timeout 3600000`) |
+| Docker       | `bun run test:docker` (same)                                                | Disabled (`--timeout 3600000`) |
+| Office       | `bun run test:office:ci` (same)                                             | Disabled (`--timeout 3600000`) |
+| Backend      | `bun test … --randomize` once; on `main`, 5 shards in `backend-flake-sweep` | Disabled (`--timeout 3600000`) |
+| `agent-core` | `bun run test:agent-core:5x`                                                | 5s                             |
+| CLI          | `cd cli && bun run test:5x`                                                 | 5s                             |
+| Backend WS   | `bun run test:backend:ws` (once, ≤5 attempts)                               | Disabled (`--timeout 3600000`) |
 
 - On pull requests the frontend, Docker, Office and backend suites run once, then
   `bun scripts/rerun-changed-tests.ts <frontend|docker|office|backend>` re-runs only the test files the
   PR changed, 5x. A new flake almost always lives in a changed test, and running everything 5x
-  was most of the critical path. Push to `main` still runs every suite 5x.
+  was most of the critical path. Push to `main` still runs every suite 5x; the backend does it as five parallel `backend-flake-sweep` shards, each a randomized run on its own runner, rather than `--rerun-each 5` in one process.
 - `bun run test` is not what CI runs: `--randomize` plus the 5x repeat catches
   order-dependent and one-in-fifty failures. Reproduce with the `:5x` script.
 - The disabled timeout (Bun's `--timeout 0` hangs async tests) leans on step and job caps:

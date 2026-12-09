@@ -23,7 +23,7 @@ import { useReducer } from 'react'
 import type { completeGoogleMcpConnect, startGoogleMcpConnect } from '@/integrations/google-mcp/connect'
 import { getGoogleConnectErrorMessage, isGoogleMcpCallback } from '@/integrations/google-mcp/consent'
 import { googleMcpServices } from '@/integrations/google-mcp/services'
-import { useMcpReconnectServer } from '@/lib/mcp-provider'
+import { useMcpRedialServer } from '@/lib/mcp-provider'
 import { useAsyncAttempt } from './use-async-attempt'
 import { v4 as uuidv4 } from 'uuid'
 import { useReportConnectionEvent } from '@/lib/report-connection-event'
@@ -104,7 +104,7 @@ export const useOAuthConnect = (options: UseOAuthConnectOptions = {}): UseOAuthC
   const { onSuccess, onError, setPreferredName = false, returnContext = 'integrations', dependencies } = options
   const [state, dispatch] = useReducer(oauthUiReducer, { phase: 'idle' })
   const operation = useAsyncAttempt()
-  const reconnectMcpServer = useMcpReconnectServer()
+  const redialMcpServer = useMcpRedialServer()
 
   // Use injected dependencies or fall back to real implementations
   const {
@@ -178,7 +178,7 @@ export const useOAuthConnect = (options: UseOAuthConnectOptions = {}): UseOAuthC
   /** A live Google connection refused the old token stays failed until it is redialed with the new one. */
   const redialGoogle = () => {
     for (const service of Object.values(googleMcpServices)) {
-      void reconnectMcpServer?.(service.serverId)
+      void redialMcpServer?.(service.serverId)
     }
   }
 

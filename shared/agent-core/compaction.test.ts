@@ -396,7 +396,8 @@ describe('Pi context compaction', () => {
 
   it('waits for the context to grow by 5% of the window before retrying a failed proactive summary', async () => {
     const f = await fixture(async () => new Response('unavailable', { status: 503 }))
-    await f.seed(8_100)
+    // Low enough that a full growth step stays inside the reply-budget cap.
+    await f.seed(4_500)
     const events: CompactionEvent[] = []
     const onStatus = (event: CompactionEvent) => events.push(event)
     await f.compaction.prepareRequest((await f.session.buildContext()).messages, { onStatus })
@@ -413,6 +414,19 @@ describe('Pi context compaction', () => {
     await f.compaction.prepareRequest((await f.session.buildContext()).messages, { onStatus })
     expect(f.requests).toHaveLength(2)
     expect(events.map(({ status }) => status)).toEqual(['compacting', 'failed', 'compacting', 'failed'])
+  })
+
+  it('retries a failed proactive summary before the backoff would starve the reply budget', async () => {
+    const f = await fixture(async () => new Response('unavailable', { status: 503 }))
+    // A failure at 5,400 would wait for 5,900, past the 5,648 (10,000 - 4,096 - 256)
+    // where Pi leaves the reply fewer than 256 tokens.
+    await f.seed(5_400)
+    await f.compaction.prepareRequest((await f.session.buildContext()).messages, {})
+    expect(f.requests).toHaveLength(1)
+
+    await f.harness.appendMessage({ role: 'user', content: 'Small step. '.repeat(100), timestamp: 5 })
+    await f.compaction.prepareRequest((await f.session.buildContext()).messages, {})
+    expect(f.requests).toHaveLength(2)
   })
 
   it('retries a failed proactive summary once the prompt no longer fits the window', async () => {

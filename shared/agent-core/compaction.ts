@@ -163,6 +163,14 @@ const minimumReplyTokens = 256
 const compactionRetryGrowth = (contextWindow: number): number => Math.floor(contextWindow * 0.05)
 
 /**
+ * Where automatic compaction tries again after an attempt that left `tokens` in
+ * context: one growth step further, but no further than Pi's reply budget allows,
+ * since it sizes replies to what is left of the window after its safety margin.
+ */
+const compactionRetryAt = (tokens: number, contextWindow: number): number =>
+  Math.min(tokens + compactionRetryGrowth(contextWindow), contextWindow - piContextSafetyTokens - minimumReplyTokens)
+
+/**
  * Pi's structured summary runs to roughly 500–1,000 tokens however little it
  * covers, so a manual compaction of less history than this would grow the context.
  */
@@ -493,7 +501,7 @@ export const createHarnessCompaction = (
         if (!absorbsFailure(error)) {
           throw error
         }
-        state.retryAtTokens = tokens + compactionRetryGrowth(window)
+        state.retryAtTokens = compactionRetryAt(tokens, window)
         return messages
       }
       const context = await session.buildContext()
@@ -506,14 +514,9 @@ export const createHarnessCompaction = (
         )
       }
       // In a small window the summary, retained tail and prompt overhead can stay
-      // above the threshold, so every later request would summarize again. Back off
-      // by a growth step, but no further than Pi's reply budget allows: it sizes
-      // replies to what is left of the window after its safety margin.
+      // above the threshold, so every later request would summarize again.
       if (remaining >= compactionThreshold(window)) {
-        state.retryAtTokens = Math.min(
-          remaining + compactionRetryGrowth(window),
-          window - piContextSafetyTokens - minimumReplyTokens,
-        )
+        state.retryAtTokens = compactionRetryAt(remaining, window)
       }
       return context.messages
     },

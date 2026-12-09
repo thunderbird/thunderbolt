@@ -41,6 +41,7 @@ USAGE
   thunderbolt config
   thunderbolt login
   thunderbolt logout
+  thunderbolt update
   thunderbolt acp serve [options]
   thunderbolt acp --transport <wss|iroh> [--port N] -- <agent-cmd...>
   thunderbolt mcp --transport <wss|iroh> [--port N] -- <server-cmd...>
@@ -56,6 +57,7 @@ SUBCOMMANDS
   config      manage Thunderbolt and provider profiles
   login       authenticate this CLI with your Thunderbolt account in the browser
   logout      revoke and clear the stored Thunderbolt web session
+  update      replace this release binary with the latest release
   acp serve   expose THIS coding agent, rooted at current directory, as a stdio ACP server
   acp         bridge a local stdio ACP agent over the network the app can reach
   mcp         bridge a local stdio MCP server over the network the app can reach
@@ -420,6 +422,12 @@ const parseIrohAdminArgs = (rest: string[]): ParsedSyntaxKind<'iroh-admin'> | Sy
 export const parseCommandSyntax = (argv: string[], cwd?: string): ParsedCommandSyntax => {
   const subcommand = argv[0]
   if (subcommand === 'login' || subcommand === 'logout') return parseAccountArgs(subcommand, argv.slice(1))
+  if (subcommand === 'update') {
+    const argument = argv[1]
+    if (argument === undefined) return { kind: 'update' }
+    if (argument === '--help' || argument === '-h') return { kind: 'help' }
+    return { kind: 'error', message: `thunderbolt update: unexpected argument '${argument}'` }
+  }
   if (subcommand === 'config') {
     const argument = argv[1]
     if (argument === undefined) return { kind: 'config' }

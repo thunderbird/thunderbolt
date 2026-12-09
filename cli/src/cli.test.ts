@@ -11,6 +11,7 @@ import { cliVersion, helpText, parseCommandSyntax } from './cli.ts'
 import { runCli, type RunCliDependencies } from './index.ts'
 import type { CommandSyntaxRunConfig, CommandSyntaxServeConfig } from './agent/types.ts'
 import { providerRuntimeError } from './provider-runtime/types.ts'
+import { AppVersionUnsupportedError } from './update/version-gate.ts'
 import type { CommandOutcome, ProviderManagerIO, ProviderRuntime } from './provider-runtime/types.ts'
 import type { Api, Model } from '@earendil-works/pi-ai'
 
@@ -131,6 +132,8 @@ const dispatchProbe = (outcome: CommandOutcome = { kind: 'handled' }): DispatchP
       managerModes.push(mode)
       return outcome
     },
+    runUpdateCommand: async () => 0,
+    offerUpdate: async () => 1,
     log: () => {},
     writeError: (text) => errors.push(text),
     setExitCode: (code) => exitCodes.push(code),
@@ -550,7 +553,54 @@ describe('parseCommandSyntax — primary command and agent alias', () => {
   })
 })
 
+describe('runCli app-version rejection and update', () => {
+  test('runs the update command without creating a provider runtime', async () => {
+    const probe = dispatchProbe()
+    const dependencies: RunCliDependencies = { ...probe.dependencies, runUpdateCommand: async () => 3 }
+
+    await runCli(['update'], dependencies)
+
+    expect(probe.runtimeCreations()).toBe(0)
+    expect(probe.exitCodes).toEqual([3])
+  })
+
+  test.each([
+    ['thrown directly', (rejection: Error) => rejection],
+    ['inside an aggregate', (rejection: Error) => new AggregateError([new Error('other'), rejection], 'both failed')],
+    ['as a cause', (rejection: Error) => new Error('wrapped', { cause: rejection })],
+  ])('offers the update for a rejection %s, with the original arguments', async (_case, wrap) => {
+    const probe = dispatchProbe()
+    const rejection = new AppVersionUnsupportedError('9.9.9')
+    const offers: { readonly rejection: AppVersionUnsupportedError; readonly argv: readonly string[] }[] = []
+    const dependencies: RunCliDependencies = {
+      ...probe.dependencies,
+      runAgent: async () => {
+        throw wrap(rejection)
+      },
+      offerUpdate: async (offered, argv) => {
+        offers.push({ rejection: offered, argv })
+        return 42
+      },
+    }
+
+    await runCli(['--yolo', 'fix it'], dependencies)
+
+    expect(offers).toEqual([{ rejection, argv: ['--yolo', 'fix it'] }])
+    expect(probe.errors).toEqual([])
+    expect(probe.exitCodes).toEqual([42])
+  })
+})
+
 describe('parseCommandSyntax — account and config subcommands', () => {
+  test('routes update, its help, and rejects stray arguments', () => {
+    expect(parseCommandSyntax(['update'])).toEqual({ kind: 'update' })
+    expect(parseCommandSyntax(['update', '--help']).kind).toBe('help')
+    expect(parseCommandSyntax(['update', 'now'])).toEqual({
+      kind: 'error',
+      message: "thunderbolt update: unexpected argument 'now'",
+    })
+  })
+
   test('routes login and logout actions', () => {
     expect(parseCommandSyntax(['login'])).toEqual({ kind: 'login' })
     expect(parseCommandSyntax(['logout'])).toEqual({ kind: 'logout' })

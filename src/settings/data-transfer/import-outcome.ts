@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { isMadeWithoutAttachments } from '@/dal/archive-format'
 import type { ArchiveImportResult } from '@/dal/archive-import'
 import type { ChatFileImport, ImportResult } from '@/dal/import'
 import { fitsMemoryContext } from '@/memory/context'
@@ -16,6 +17,8 @@ export type ImportOutcome = {
   messages: number
   /** Null for a JSON file, which holds no attachments. */
   files: ArchiveImportResult['files'] | null
+  /** The backup was made without attachments, so its files are absent on purpose. */
+  attachmentsExcluded: boolean
   /** Saved keys left out because they didn't match their connection. */
   skippedSecrets: number
   /** The imported memory is over the limit; it is kept intact and can be shortened in Settings. */
@@ -35,6 +38,7 @@ export const importOutcomeOf = (job: TransferJob): ImportOutcome | null => {
       chats: 0,
       messages: 0,
       files: null,
+      attachmentsExcluded: false,
       skippedSecrets: 0,
       memoryOverLimit: false,
       error: job.message,
@@ -55,12 +59,16 @@ export const importOutcomeOf = (job: TransferJob): ImportOutcome | null => {
     chats,
     messages,
     files,
+    attachmentsExcluded: preview.source === 'archive' && isMadeWithoutAttachments(preview.archive.manifest),
     skippedSecrets: result.skippedSecrets,
     memoryOverLimit: memoryContent !== null && !fitsMemoryContext(memoryContent),
     error: null,
   }
 }
 
-/** Whether the outcome needs the user's attention: it failed, or left files or saved keys out. */
+/** Whether the outcome needs the user's attention: it failed, or left files (that were in the backup) or saved keys out. */
 export const importNeedsAttention = (outcome: ImportOutcome): boolean =>
-  outcome.state !== 'done' || (outcome.files?.missing ?? 0) > 0 || outcome.skippedSecrets > 0 || outcome.memoryOverLimit
+  outcome.state !== 'done' ||
+  (!outcome.attachmentsExcluded && (outcome.files?.missing ?? 0) > 0) ||
+  outcome.skippedSecrets > 0 ||
+  outcome.memoryOverLimit

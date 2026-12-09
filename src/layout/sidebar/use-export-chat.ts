@@ -22,7 +22,7 @@ export type ExportedChat = { id: string; title: string | null }
 const exportFailed = msg`Something went wrong while exporting.`
 
 /**
- * Saves one chat, with its attachments, as a ZIP that Settings → Preferences → Data → Import Data reads back. The
+ * Saves one chat, with its attachments if the user keeps them, as a ZIP that Settings → Preferences → Data → Import Data reads back. The
  * export runs as the tab's transfer job, which `ExportChatNotice` shows. A refusal because another job is running is
  * kept here for the sidebar to show, since the menu that started the export has closed by then. Error text is
  * translated when it is stored, so it stays in the language the user had at that moment.
@@ -33,11 +33,17 @@ export const useExportChat = (
   deps: ExportPlatformDeps = defaultExportPlatformDeps,
 ) => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [pendingChat, setPendingChat] = useState<ExportedChat | null>(null)
   const { id, email } = attributedTo
 
+  /** Opens the options step for `chat`. */
+  const requestExport = useCallback((chat: ExportedChat) => setPendingChat(chat), [])
+  const cancelExport = useCallback(() => setPendingChat(null), [])
+
   /** Runs synchronously up to the save picker, which needs the click's activation. */
-  const exportChat = useCallback(
-    (chat: ExportedChat) => {
+  const startExport = useCallback(
+    (chat: ExportedChat, includeFiles: boolean) => {
+      setPendingChat(null)
       const refused = startArchiveExport({
         kind: 'chat-export',
         filename: chatExportFilenameFor(chat.title, new Date()),
@@ -53,6 +59,7 @@ export const useExportChat = (
             sink,
             report,
             signal,
+            { includeFiles },
           )
           trackEvent('chat_export')
           return result
@@ -66,5 +73,5 @@ export const useExportChat = (
 
   const dismissError = useCallback(() => setErrorMessage(null), [])
 
-  return { exportChat, errorMessage, dismissError }
+  return { pendingChat, requestExport, cancelExport, startExport, errorMessage, dismissError }
 }

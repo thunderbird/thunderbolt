@@ -13,6 +13,7 @@ import type { CompactionCheckpoint } from '../../../shared/agent-core/compaction
 import { type CompactionOutcome, settleCompaction } from '../agent/compaction-text.ts'
 import type { AssistantMessageEvent } from '@earendil-works/pi-ai'
 import type { CompactionEvent, CompactionTrigger, HarnessRuntime, ProviderStatus } from '../provider-runtime/types.ts'
+import { appVersionRejection } from '../update/version-gate.ts'
 import { amber, dim, gray, green, red, spark, symbols } from './theme.ts'
 
 export const workingStatusText = 'Working…'
@@ -158,11 +159,7 @@ const summarizeArgs = (args: ToolArguments): string => {
 const previewResult = (result: ToolResultPreview | null, max: number): string => {
   const content = result?.content
   if (content === undefined) return ''
-  const text = sanitizeTerminalText(
-    content
-      .map((block) => block.text ?? '')
-      .join(''),
-  ).trim()
+  const text = sanitizeTerminalText(content.map((block) => block.text ?? '').join('')).trim()
   return truncate(text.split('\n').slice(0, previewLines).join('\n'), max)
 }
 
@@ -212,7 +209,8 @@ export const formatToolEnd = (
  * @param message - the assistant message attached to a `turn_end` event
  * @param providerId - the provider that produced the turn
  * @param accountStatus - the managed account's status when the turn ended
- * @returns the styled error line, or `undefined` when the turn did not error
+ * @returns the styled error line, or `undefined` when the turn did not error or the backend
+ *   refused this CLI's version, which the entrypoint explains once the session ends
  */
 export const formatTurnError = (
   message: AgentMessage,
@@ -221,6 +219,9 @@ export const formatTurnError = (
 ): string | undefined => {
   if (!('stopReason' in message) || message.stopReason !== 'error') return undefined
   const detail = sanitizeTerminalText(message.errorMessage ?? 'the request failed')
+  // The SDK error carries the message `translateAppVersionRejection` put in the 426 body.
+  const rejection = appVersionRejection()
+  if (rejection && detail.includes(rejection.headline)) return undefined
   const [headline, recovery] = turnErrorPresentation(detail, providerId, accountStatus)
   return `${red(`${symbols.fail} ${headline}`)}\n${dim(`  ${recovery}`)}`
 }

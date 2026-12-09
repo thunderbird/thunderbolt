@@ -12,7 +12,6 @@
 -->
 <plist version="1.0">
   <dict>
-    <key>com.apple.security.cs.allow-jit</key><true/>
     <key>com.apple.security.device.audio-input</key><true/>
     <key>com.apple.security.device.camera</key><true/>
     <key>com.apple.security.get-task-allow</key><true/>

@@ -20,7 +20,6 @@
 
 #include "geckoview_glue.h"
 
-extern char** environ;
 
 // The private Core Animation API WebKit and Chromium use to show another
 // process's layers.
@@ -488,6 +487,28 @@ static void HelperDied(void) {
   }
 }
 
+/// The host's environment, cut down to what Gecko needs. Anything else could
+/// carry the host's secrets into Gecko, or switch off its sandboxes
+/// (MOZ_DISABLE_CONTENT_SANDBOX and friends).
+static NSArray<NSString*>* HelperEnvironment(void) {
+  static NSSet<NSString*>* allowed;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    allowed = [NSSet setWithArray:@[
+      @"HOME", @"USER", @"LOGNAME", @"SHELL", @"PATH", @"TMPDIR", @"LANG",
+      @"__CF_USER_TEXT_ENCODING"
+    ]];
+  });
+  NSMutableArray<NSString*>* environment = [NSMutableArray array];
+  [NSProcessInfo.processInfo.environment
+      enumerateKeysAndObjectsUsingBlock:^(NSString* name, NSString* value, BOOL* stop) {
+        if ([allowed containsObject:name] || [name hasPrefix:@"LC_"]) {
+          [environment addObject:[NSString stringWithFormat:@"%@=%@", name, value]];
+        }
+      }];
+  return environment;
+}
+
 static void StartHelperIfNeeded(void) {
   if (gChannel) {
     return;
@@ -514,8 +535,14 @@ static void StartHelperIfNeeded(void) {
 
   char* argv[] = {(char*)helper.fileSystemRepresentation,
                   (char*)gProfileName.fileSystemRepresentation, NULL};
+  NSArray<NSString*>* environment = HelperEnvironment();
+  char* envp[environment.count + 1];
+  for (NSUInteger i = 0; i < environment.count; i++) {
+    envp[i] = (char*)environment[i].UTF8String;
+  }
+  envp[environment.count] = NULL;
   pid_t pid;
-  int error = posix_spawn(&pid, argv[0], &actions, &attributes, argv, environ);
+  int error = posix_spawn(&pid, argv[0], &actions, &attributes, argv, envp);
   posix_spawn_file_actions_destroy(&actions);
   posix_spawnattr_destroy(&attributes);
   close(fds[1]);

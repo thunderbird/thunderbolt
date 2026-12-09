@@ -12,13 +12,15 @@
      passkeys, Mozilla's application identifier), and minus
      disable-library-validation: XUL is signed by the same team as the helper
      (make-bundle.sh adds it for ad-hoc signatures, which have no team). No
-     keychain access groups: the helper reads none of the host's secrets.
+     keychain access groups: the helper reads none of the host's secrets. No
+     allow-jit either: GeckoView for macOS runs its parent process without a
+     JIT (javascript.options.main_process_disable_jit); pages run in
+     plugin-container, which keeps its own.
 -->
 <plist version="1.0">
   <dict>
-    <!-- Gecko's privileged JavaScript runs in its parent process. -->
-    <key>com.apple.security.cs.allow-jit</key><true/>
-    <!-- Pages the user lets use the microphone or camera (getUserMedia). -->
+    <!-- Gecko captures from the camera and microphone in this process, for
+         pages the user lets use the microphone or camera (getUserMedia). -->
     <key>com.apple.security.device.audio-input</key><true/>
     <key>com.apple.security.device.camera</key><true/>
   </dict>

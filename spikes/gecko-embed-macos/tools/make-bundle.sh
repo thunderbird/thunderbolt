@@ -138,14 +138,14 @@ entitlements() {
   echo "$out"
 }
 
-# sign <path> [entitlements file]
+# sign <path> [entitlements file] [more codesign arguments...]
 sign() {
   local args=(--force --options runtime --sign "$SIGN_IDENTITY")
   [[ "$SIGN_IDENTITY" != - ]] && args+=(--timestamp)
   local file
   file="$(entitlements "${2:-}")"
   [[ -n "$file" ]] && args+=(--entitlements "$file")
-  codesign "${args[@]}" "$1"
+  codesign "${args[@]}" "${@:3}" "$1"
 }
 
 is_macho() {
@@ -190,7 +190,24 @@ if [[ "$SIGN" == developer ]]; then
 else
   sign "$MACOS/crashhelper"
 fi
-sign "$MACOS/gecko-helper" "$TOOLS/entitlements/gecko-helper-$SIGN.plist"
+
+# Only the host may start gecko-helper: a launch constraint on its parent
+# (macOS 13+), so no other program can run it and borrow its entitlements. The
+# constraint names the host by team and identifier; ad-hoc signatures have no
+# team, and anyone can claim an ad-hoc identifier, so ad-hoc bundles go without.
+TEAM="$(codesign -dv "$MACOS/XUL" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+if [[ -n "$TEAM" && "$TEAM" != "not set" ]]; then
+  PARENT="$SCRATCH/gecko-helper-parent.plist"
+  plutil -create xml1 "$PARENT"
+  plutil -insert team-identifier -string "$TEAM" "$PARENT"
+  plutil -insert signing-identifier \
+    -string "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")" "$PARENT"
+  sign "$MACOS/gecko-helper" "$TOOLS/entitlements/gecko-helper-$SIGN.plist" \
+    --launch-constraint-parent "$PARENT"
+else
+  echo "ad-hoc signature: gecko-helper gets no launch constraint" >&2
+  sign "$MACOS/gecko-helper" "$TOOLS/entitlements/gecko-helper-$SIGN.plist"
+fi
 
 sign "$APP" "$HOST_ENTITLEMENTS"
 codesign --verify --strict "$APP"

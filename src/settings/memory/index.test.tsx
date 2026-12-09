@@ -9,7 +9,9 @@ import { Link, Route, Routes } from 'react-router'
 import { defaultModelId, defaultModels } from '@shared/defaults/models'
 import { getClock } from '@/testing-library'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
+import { eq } from 'drizzle-orm'
 import { getDb } from '@/db/database'
+import { settingsTable } from '@/db/tables'
 import { getMemoryDocument, saveMemoryDocument } from '@/dal/memories'
 import * as memories from '@/dal/memories'
 import { QueryClient } from '@tanstack/react-query'
@@ -29,7 +31,11 @@ import MemorySettingsPage from './index'
 
 beforeAll(setupTestDatabase)
 afterAll(teardownTestDatabase)
-beforeEach(resetTestDatabase)
+beforeEach(async () => {
+  await resetTestDatabase()
+  // Most tests start from an account that turned Saved memories off; a missing value means on.
+  await updateSettings(getDb(), { memory_enabled: false })
+})
 const flush = () =>
   act(async () => {
     await getClock().runAllAsync()
@@ -91,6 +97,15 @@ const enableMemory = async () => {
 }
 
 describe('Memory settings document', () => {
+  it('shows Saved memories on, and earlier chats off, when no value is stored', async () => {
+    await getDb().delete(settingsTable).where(eq(settingsTable.key, 'memory_enabled'))
+    mount()
+    await flush()
+    expect(screen.getByRole('switch', { name: 'Saved memories' })).toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Reference earlier chats' })).not.toBeChecked()
+    expect(screen.getByRole('radio', { name: 'Built-in' })).toBeEnabled()
+  })
+
   it('starts read-only with consent off, saves a multiline document, and copies the visible block', async () => {
     const copy = spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
     try {
@@ -361,7 +376,11 @@ describe('Memory settings document', () => {
     await flush()
     fireEvent.click(screen.getByRole('switch', { name: 'Saved memories' }))
     await flush()
-    expect((await getSettings(getDb(), { memory_enabled: false })).memoryEnabled).toBe(true)
+    // The switch also answers the one-time "now on by default" notice.
+    expect(await getSettings(getDb(), { memory_enabled: false, memory_default_notice_seen: false })).toEqual({
+      memoryEnabled: true,
+      memoryDefaultNoticeSeen: true,
+    })
     expect(screen.getByRole('switch', { name: 'Reference earlier chats' })).not.toBeChecked()
     fireEvent.click(screen.getByRole('switch', { name: 'Saved memories' }))
     await flush()

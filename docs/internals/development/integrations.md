@@ -76,7 +76,7 @@ The table is registered `localOnly: true`
   ([`src/db/encryption/config.ts:30`](../../../src/db/encryption/config.ts)), which governs only what
   leaves for the server. See [E2E Encryption](../architecture/e2e-encryption.md).
 - **It is excluded from export** by `excludedFromExport`
-  ([`src/dal/export.ts:25`](../../../src/dal/export.ts)); import records an `integrations_secrets` key
+  ([`src/dal/table-specs.ts`](../../../src/dal/table-specs.ts)); import records an `integrations_secrets` key
   in `ignoredTableNames` ([`src/dal/import.ts:229`](../../../src/dal/import.ts)) and the importing
   user re-authenticates. See [Export Format](../architecture/export-format.md).
 - **Writes go through select-then-insert, not upsert.** PowerSync exposes local-only tables as

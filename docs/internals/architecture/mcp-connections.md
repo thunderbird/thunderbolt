@@ -2,7 +2,7 @@
 
 Thunderbolt is an MCP **client**. A Model Context Protocol server added in Settings → Connections
 (`/settings/connections`, routed in [src/app.tsx](../../../src/app.tsx)) has its tools merged into the
-model's toolset on every send. This page covers that client, in the app. The hosted agent has a second,
+model's toolset on every send and loaded into the active set on demand. This page covers that client, in the app. The hosted agent has a second,
 server-side client for the operator's `AGENT_MCP_SERVERS` ([acp-agents.md](acp-agents.md#hosted-agent)).
 
 ## Transports
@@ -315,8 +315,26 @@ Tools merge as `<prefix>_<toolName>`; the prefix is the server name through `san
 
 - Colliding prefixes disambiguate upward (`render`, `render_2`), with every final prefix reserved so a
   later server that itself sanitizes to `render_2` is bumped again.
-- A tool name that still collides with a registered tool is skipped; first registration wins.
-- Per-server tool counts are summarized into the system prompt.
+- A tool name that still collides with a registered tool, or with `load_tools`, is skipped; first
+  registration wins.
+- A prefixed name outside `^[a-zA-Z0-9_-]{1,64}$` (`isProviderSafeToolName`) is skipped. Names reach
+  the system prompt, so a server cannot put arbitrary text there.
+- Each server's tool names are listed under `## Connected MCP Servers` in the system prompt.
+
+## On-demand loading
+
+Connection tools are registered on every send but start outside the active set, so their definitions
+do not ride every request. The model calls `load_tools` with names from the system prompt to activate
+them ([src/ai/load-tools-tool.ts](../../../src/ai/load-tools-tool.ts)). No state is stored: the loaded
+set is derived from the chat history, as every finished `load_tools` call plus every finished call to
+a connection tool. The second rule keeps tools working in chats that used them before `load_tools`
+existed. Both engines apply it: the AI SDK path in `prepareStep` (`selectStepActiveToolNames`, with the
+final step's empty set decided by `buildStepOverrides`; an empty-response retry starts with no steps, so
+it carries over the tools earlier attempts loaded), and Pi through `setTools` per send plus a
+`tool_result` listener that activates tools mid-turn (`src/acp/built-in-adapter.ts`).
+
+Memory-provider tools are the exception. The memory instructions tell the model they are available, so
+they stay active, and the `## Connected MCP Servers` list leaves them out.
 
 `mergeMcpTools` owns the name→server mapping and returns an `mcpTools` map (`<prefix>_<tool>` →
 `{ name, url, toolName }`). `createMessageMetadata`

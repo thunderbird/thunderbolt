@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { PDFDocument, PDFName, PDFString } from 'pdf-lib'
 import { Key, remote, type ChainablePromiseElement } from 'webdriverio'
 import { z } from 'zod'
 import { fakeProviderReply } from '../fake-provider'
@@ -40,6 +41,47 @@ const invokeNative = async (command: string, args: Record<string, NativeValue> =
 
 /** Drive the X pointer and keyboard as a person would. */
 const xdotool = (...args: string[]) => execFileSync('xdotool', args)
+
+/** A site outside the app. Its page fetches `/ran` as soon as it runs, so `requests` shows whether it ever did. */
+const externalSite = () => {
+  const requests: string[] = []
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: (request) => {
+      requests.push(new URL(request.url).pathname)
+      return new Response('<!doctype html><script>fetch("/ran")</script>', { headers: { 'content-type': 'text/html' } })
+    },
+  })
+  return { url: (path: string) => new URL(path, server.url).href, requests, stop: () => server.stop(true) }
+}
+type ExternalSite = ReturnType<typeof externalSite>
+
+/** A one-page PDF whose only content is a link to `url`, the kind of link any PDF from the web can carry. */
+const pdfWithLink = async (url: string) => {
+  const pdf = await PDFDocument.create()
+  const page = pdf.addPage([500, 650])
+  page.drawText('Native smoke link', { x: 40, y: 580, size: 28 })
+  const link = pdf.context.register(
+    pdf.context.obj({
+      Type: 'Annot',
+      Subtype: 'Link',
+      Rect: [30, 560, 470, 620],
+      Border: [0, 0, 0],
+      A: { Type: 'Action', S: 'URI', URI: PDFString.of(url) },
+    }),
+  )
+  page.node.set(PDFName.of('Annots'), pdf.context.obj([link]))
+  return pdf.save()
+}
+
+/** After `act`, the app must still be main's top document, and the external page must never have run in it. */
+const expectAppKeepsMain = async (site: ExternalSite, what: string, act: () => Promise<void>) => {
+  await act()
+  await browser.pause(3000) // Long enough for the page to load and report, had it been let in.
+  assert.match(await browser.getUrl(), /^tauri:\/\/localhost\//, `${what} replaced the app in main`)
+  assert.equal(site.requests.includes('/ran'), false, `The external page ran in main after ${what}`)
+}
 
 /** Offer `path` the way a file manager does, or a link the way a browser does (see file-source.py), while `act` runs. */
 const whileOffering = async (
@@ -203,6 +245,44 @@ try {
     'Linux link confirmation must offer external opening',
   )
   await (await linkDialog.$('//button[normalize-space()="Cancel"]')).click()
+  if (setup === 'local') {
+    // An external page loaded as main's top document would get Tauri's IPC. One pass covers it, like attaching.
+    const site = externalSite()
+    try {
+      const pdfUrl = site.url('/from-pdf')
+      const pdfPath = join(mkdtempSync(join(tmpdir(), 'native-smoke-')), 'linked.pdf')
+      writeFileSync(pdfPath, await pdfWithLink(pdfUrl))
+      await whileOffering('copy', pdfPath, async () => {
+        await composer.click()
+        xdotool('key', 'ctrl+v')
+        await (await browser.$('button[aria-label="Remove linked.pdf"]')).waitForDisplayed({ timeout: 30_000 })
+      })
+      await composer.setValue('Here is a PDF.')
+      await (await browser.$('button[aria-label="Send message"]')).click()
+      const card = await browser.$('button[title="linked.pdf"]')
+      await card.waitForClickable({ timeout: 30_000 })
+      await card.click()
+      const pdfLink = await browser.$(`.annotationLayer a[href="${pdfUrl}"]`)
+      await pdfLink.waitForDisplayed({ timeout: 30_000 })
+      await expectAppKeepsMain(site, 'A middle click on a link in the PDF side panel', async () => {
+        const frame = await browser.getWindowRect()
+        const box = await browser.getElementRect(await pdfLink.elementId)
+        const at = (start: number, size: number) => String(Math.round(start + size / 2))
+        xdotool('mousemove', at(frame.x + box.x, box.width), at(frame.y + box.y, box.height), 'click', '2')
+      })
+      // The native backstop, for whatever gets past the page: a navigation of main itself.
+      const scriptUrl = site.url('/from-script')
+      await expectAppKeepsMain(site, 'A script navigation of main', async () => {
+        await browser.execute('const url = arguments[0]; setTimeout(() => { location.href = url })', scriptUrl)
+        await browser.waitUntil(async () => site.requests.includes('/from-script'), {
+          timeout: 10_000,
+          timeoutMsg: 'The script navigation never reached the external site',
+        })
+      })
+    } finally {
+      await site.stop()
+    }
+  }
   // Navigate in the app: a page load would drop the app's data and reopen the setup wizard (see the reload above).
   const settings = await browser.$('[role="group"][aria-label="Sidebar sections"] button[aria-label^="Settings"]')
   await settings.waitForClickable({ timeout: 30_000 })

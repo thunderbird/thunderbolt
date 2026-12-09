@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { ExportedChat } from './use-export-chat'
 import { useConfigCapability } from '@/hooks/use-config-capability'
 import { chatTitleLabel } from '@/lib/title-generator'
 
@@ -73,7 +74,7 @@ type ChatSidebarContentProps = {
   onMiniAppClick: (appId: string) => void
   onChatClick: (threadId: string, miniAppId: string | null) => void
   onRename: (threadId: string, title: string) => void
-  onExport: (threadId: string) => void
+  onExport: (chat: ExportedChat) => void
   onSearchClick: () => void
 }
 

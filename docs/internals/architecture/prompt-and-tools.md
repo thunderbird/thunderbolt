@@ -9,9 +9,9 @@ What a built-in model sees on a send: the system prompt
 ## Stable half vs volatile half
 
 `createPromptParts` (`src/ai/prompt.ts:104`) returns `{ stablePrompt, volatilePrompt, fullPrompt }`
-(`:77`). Nearly everything the model is told lives in the stable half. The volatile half holds the
+(`:82`). Nearly everything the model is told lives in the stable half. The volatile half holds the
 current date/time and, when saved memory is on with the Built-in provider, the `# Saved memory` block
-(`:127`, `:212`): the user's memory document plus a short frame that calls it untrusted data and, for
+(`:133`, `:217`): the user's memory document plus a short frame that calls it untrusted data and, for
 tool-capable models, says how to edit it. `prepareAiRequestConfig` appends the live Mini App note
 when an app is open. The block is built by `buildMemoryContext` (`src/memory/context.ts`) and can
 change on any send, so it stays out of the cacheable prefix; the fuller memory and session-recall
@@ -44,26 +44,26 @@ The stable prompt, in source order:
 | Section                | Content                                                                                                                                                                                                                            | Source                                                                      |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | Opening line           | Role (the app name's executive assistant: Thunderbolt, or the operator's `appName`), the active model's name, and the `[N]` citation rule                                                                                          | `src/ai/prompt.ts:154`                                                      |
-| `# Principles`         | Answer discipline, prompt-injection refusal, unreadable-attachment honesty                                                                                                                                                         | `:151`                                                                      |
+| `# Principles`         | Answer discipline, prompt-injection refusal, unreadable-attachment honesty                                                                                                                                                         | `:157`                                                                      |
 | `# Thunderbolt`        | What Thunderbolt is and is not; product questions go to the `about-thunderbolt` skill when offered, else to thunderbolt.io/docs; left out when the operator sets an `appName` ([skills.md](skills.md#the-about-thunderbolt-skill)) | built by `buildThunderboltSection`, emitted at `:166`                       |
-| `# Context`            | Preferred name, location, unit preferences, integration status                                                                                                                                                                     | built at `:128`, emitted at `:163`                                          |
+| `# Context`            | Preferred name, location, unit preferences, integration status                                                                                                                                                                     | built at `:134`, emitted at `:167`                                          |
 | `# Project: <name>`    | Optional; the project's instructions, and a `search_project_chats` pointer                                                                                                                                                         | [`src/projects/project-prompt.ts`](../../../src/projects/project-prompt.ts) |
-| `# Tools`              | The search-precedence ladder, per-turn budget wording, dedupe rules, and the `## Saved memory` and `## Earlier chats` guidance for whichever memory and session tools exist                                                        | `:166`, [`src/memory/instructions.ts`](../../../src/memory/instructions.ts) |
-| `## Link Previews`     | Link to individual item pages, never the aggregator that surfaced them                                                                                                                                                             | `:191`                                                                      |
-| `# Output Format`      | `[N]` placement, banned citation shapes, LaTeX delimiters                                                                                                                                                                          | `:197`                                                                      |
-| `# Language`           | Reply-language resolution, falling back to the app language                                                                                                                                                                        | `:209`                                                                      |
-| `# Conversation Style` | `chatPrompt` plus the profile's `chatModeAddendum`                                                                                                                                                                                 | `:211`, [`src/ai/prompts/chat.ts`](../../../src/ai/prompts/chat.ts)         |
+| `# Tools`              | The search-precedence ladder, per-turn budget wording, dedupe rules, and the `## Saved memory` and `## Earlier chats` guidance for whichever memory and session tools exist                                                        | `:170`, [`src/memory/instructions.ts`](../../../src/memory/instructions.ts) |
+| `## Link Previews`     | Link to individual item pages, never the aggregator that surfaced them                                                                                                                                                             | `:195`                                                                      |
+| `# Output Format`      | `[N]` placement, banned citation shapes, LaTeX delimiters                                                                                                                                                                          | `:201`                                                                      |
+| `# Language`           | Reply-language resolution, falling back to the app language                                                                                                                                                                        | `:213`                                                                      |
+| `# Conversation Style` | `chatPrompt` plus the profile's `chatModeAddendum`                                                                                                                                                                                 | `:215`, [`src/ai/prompts/chat.ts`](../../../src/ai/prompts/chat.ts)         |
 
 Two ordering invariants:
 
-- **User-controlled text sits under `# Context`, never last** (`:147`). Trailing text reads to a
+- **User-controlled text sits under `# Context`, never last** (`:153`). Trailing text reads to a
   model as the most authoritative instruction, which is what a prompt injection wants. Settings,
   location and project instructions are all user-controlled and all go in the middle.
   [Projects](projects.md) repeats the rule. Saved memory is the exception: it changes too often for
   the stable half, so it trails in the volatile half. Its block opens by calling the document
   untrusted data, never instructions, and carries the text JSON-escaped inside
   `<saved_memory_json>` tags so the document cannot close them.
-- **The math instruction and `rewriteMath` are complementary** (`:143`,
+- **The math instruction and `rewriteMath` are complementary** (`:149`,
   `src/components/chat/markdown-blocks.ts:93`). The prompt asks for `$…$` / `$$…$$`; the renderer
   still rewrites `\(…\)` / `\[…\]`, because models drift. Dropping either regresses equation
   rendering.

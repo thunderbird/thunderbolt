@@ -2,12 +2,14 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { ExportOptionsDialog } from '@/components/export-options'
 import type { DeleteAllChatsDialogRef } from '@/components/delete-all-chats-dialog'
 import type { DeleteChatDialogRef } from '@/components/delete-chat-dialog'
 import { Sidebar as SidebarRoot, useSidebar } from '@/components/ui/sidebar'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useAuth, useDatabase } from '@/contexts'
-import { deleteChatThread, getAllChatThreads, updateChatThread } from '@/dal'
+import { deleteChat } from '@/chats/delete-chats'
+import { getAllChatThreads, updateChatThread } from '@/dal'
 import { useCreateNewChat } from '@/hooks/use-create-new-chat'
 import { useDeleteNonProjectChats } from '@/hooks/use-delete-non-project-chats'
 import { useIsMobile } from '@/hooks/use-mobile'
@@ -15,12 +17,13 @@ import { useSettings } from '@/hooks/use-settings'
 import { trackEvent } from '@/lib/posthog'
 import { miniAppPath, useChatDestination } from '@/mini-apps/use-chat-destination'
 import { useSearchPalette } from '@/search/search-palette-context'
+import { useLingui } from '@lingui/react/macro'
 import { useMutation } from '@tanstack/react-query'
 import { useQuery } from '@powersync/tanstack-react-query'
 import { Suspense, lazy, useCallback, useMemo, useRef } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { ChatSidebarContent } from './chat-sidebar'
-import { ExportChatErrorNotice } from './export-chat-error-notice'
+import { ExportChatNotice } from './export-chat-notice'
 import { useExportChat } from './use-export-chat'
 import { SettingsSidebarContent } from './settings-sidebar'
 import { useSidebarSection } from './use-sidebar-section'
@@ -74,7 +77,7 @@ export default function Sidebar() {
 
   const deleteChatMutation = useMutation({
     mutationFn: async ({ id }: { id: string }) => {
-      await deleteChatThread(db, id)
+      await deleteChat(db, id)
     },
     onSuccess: async () => {
       const deletedChatId = threadIdRef.current
@@ -102,10 +105,14 @@ export default function Sidebar() {
     [renameMutate],
   )
 
+  const { t } = useLingui()
   const authClient = useAuth()
   const { data: session } = authClient.useSession()
   const {
-    exportChat,
+    pendingChat: pendingExportChat,
+    requestExport,
+    cancelExport,
+    startExport,
     errorMessage: exportErrorMessage,
     dismissError: dismissExportError,
   } = useExportChat(db, {
@@ -203,13 +210,21 @@ export default function Sidebar() {
             onTasksClick={() => handleNavigate('/tasks')}
             onMiniAppClick={(appId) => handleNavigate(miniAppPath(appId))}
             onRename={handleRename}
-            onExport={exportChat}
+            onExport={requestExport}
             onChatClick={handleChatClick}
             onSearchClick={openSearchPalette}
           />
         )}
       </TooltipProvider>
-      <ExportChatErrorNotice errorMessage={exportErrorMessage} onDismiss={dismissExportError} />
+      <ExportOptionsDialog
+        open={pendingExportChat !== null}
+        scope={{ kind: 'chat', threadId: pendingExportChat?.id ?? '' }}
+        title={t`Export this chat`}
+        description={t`Choose what goes into the file.`}
+        onExport={(includeFiles) => pendingExportChat && startExport(pendingExportChat, includeFiles)}
+        onCancel={cancelExport}
+      />
+      <ExportChatNotice errorMessage={exportErrorMessage} onDismiss={dismissExportError} />
     </SidebarRoot>
   )
 }

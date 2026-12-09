@@ -58,6 +58,7 @@ const startOtari = async (exchange: typeof exchangeOtariCode = async () => 'toke
   return dependencies
 }
 import { attestationStore } from '@/attestation/store'
+import { startTransferJob } from './transfer-job'
 
 describe('clearLocalData', () => {
   const llava = { provider: 'custom', model: 'llava', url: 'http://localhost:11434/v1', vendor: null } as const
@@ -122,6 +123,32 @@ describe('clearLocalData', () => {
     expect(getCachedImageSupport(llava)).toBeUndefined()
     expect(localStorage.length).toBe(0)
     expect(sessionStorage.length).toBe(0)
+  })
+
+  it('stops a running export and waits for it to release its file before wiping app storage', async () => {
+    const released = Promise.withResolvers<void>()
+    const events: string[] = []
+    startTransferJob(
+      'export',
+      ({ signal }) =>
+        new Promise((_, reject) =>
+          signal.addEventListener('abort', async () => {
+            await released.promise
+            events.push('export released its file')
+            reject(signal.reason)
+          }),
+        ),
+      () => null,
+    )
+    ;(fs.resetAppDir as ReturnType<typeof mock>).mockImplementation(async () => {
+      events.push('app storage wiped')
+    })
+    const clearing = clearLocalData({ ...onlyLocalSteps, clearDatabase: true })
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(events).toEqual([])
+    released.resolve()
+    await clearing
+    expect(events).toEqual(['export released its file', 'app storage wiped'])
   })
 
   it('keeps them when the database stays ("Leave data on device")', async () => {

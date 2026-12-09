@@ -25,6 +25,12 @@ const linkUrl = 'https://thunderbolt.io/'
 
 const thirdPartyHost = /open-meteo\.com|openfreemap\.org/
 const ownRoute = /\/v1\/preview|\/v1\/integrations/
+const previewRoute = /\/v1\/preview(?:\?|$)/
+/**
+ * `POST /v1/preview` answers a publisher's failure itself: 422 for a lasting one, 502 for a brief one. That says
+ * nothing about our backend, so the link preview check probes the publisher instead (`probeOutage`).
+ */
+const isPublisherAnswer = (url: string, status: number) => previewRoute.test(url) && (status === 422 || status === 502)
 // The proxy relays upstream statuses verbatim, so only a network failure of the hop itself is ours. A cancel is a
 // card that unmounted or a query that no longer needs the bytes.
 const proxyRoute = /\/v1\/proxy(?:\?|$)/
@@ -110,6 +116,9 @@ for (const id of widgetIds) {
     page.on('response', (response) => {
       const status = response.status()
       const entry = `${status} ${response.url()}`
+      if (isPublisherAnswer(response.url(), status)) {
+        return
+      }
       if (thirdPartyHost.test(response.url()) && (status === 429 || status >= 500)) {
         outages.push(entry)
       } else if (status >= 400 && (thirdPartyHost.test(response.url()) || ownRoute.test(response.url()))) {

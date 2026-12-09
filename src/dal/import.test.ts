@@ -14,14 +14,15 @@ import {
   mcpServersTable,
   modelsSecretsTable,
   modelsTable,
+  projectsTable,
   settingsTable,
   tasksTable,
+  triggersTable,
 } from '@/db/tables'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { eq, sql } from 'drizzle-orm'
-import { sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { eq } from 'drizzle-orm'
 import { exportFormat, exportSchemaVersion } from './export'
-import { derivePkSpec, ImportFormatError, importUserData, summarizeExportEnvelope } from './import'
+import { ImportFormatError, importUserData, isOtherAccount, summarizeExportEnvelope } from './import'
 import {
   getMcpServerCredentialRows,
   getMcpServerCredentialsFor,
@@ -494,6 +495,16 @@ describe('Import DAL', () => {
       expect(agents).toEqual([])
     })
 
+    it('drops columns the table does not have instead of failing', async () => {
+      const result = await importUserData(
+        getDb(),
+        envelope({ tasks: [{ id: 'task-1', item: 'go', columnFromANewerApp: 'x' }] }),
+        currentUser,
+      )
+      expect(result.tables.tasks).toEqual({ upserted: 1 })
+      expect((await getDb().select().from(tasksTable)).map(({ item }) => item)).toEqual(['go'])
+    })
+
     it('throws ImportFormatError when a row inside an included table is not an object', async () => {
       await expect(
         importUserData(
@@ -653,6 +664,29 @@ describe('Import DAL', () => {
       expect(thread.userId).toBeNull()
     })
 
+    it('keeps the attachment references of a copied JSON chat, so a device that has the files still opens them', async () => {
+      const db = getDb()
+      const localFileId = '0f8fad5b-d9cb-469f-a165-70867728950e'
+      const parts = [
+        { type: 'data-attachment', data: { localFileId, filename: 'a.txt', mimeType: 'text/plain', size: 1 } },
+      ]
+      await importUserData(
+        db,
+        envelope(
+          {
+            chat_threads: [{ id: 'thread-1', title: 'Shared' }],
+            chat_messages: [{ id: 'm1', chatThreadId: 'thread-1', role: 'user', parts }],
+          },
+          { id: '', email: null },
+        ),
+        signedOut,
+      )
+
+      const [message] = await db.select().from(chatMessagesTable)
+      expect(message.id).not.toBe('m1')
+      expect(message.parts as unknown).toEqual(parts)
+    })
+
     it('copies a chat from a file that names no exporting account', async () => {
       const db = getDb()
       await importUserData(db, { format: exportFormat, schemaVersion: exportSchemaVersion, tables: chat }, currentUser)
@@ -707,8 +741,8 @@ describe('Import DAL', () => {
       // uuid v7 ids, as the app writes them: the copy must keep their time order.
       const ids = [
         '019a1b2c-3d4e-7000-8000-00000000000a',
-        '019a1b2c-3d4e-7001-8000-000000000001',
-        '019a1b2c-3d4f-7000-8000-000000000005',
+        '019a1b2c-3d4f-7001-8000-000000000001',
+        '019a1b2c-3d50-7000-8000-000000000005',
       ]
       const threadId = '019a1b2c-3d4d-7000-8000-000000000000'
       const ordered = {
@@ -730,29 +764,181 @@ describe('Import DAL', () => {
       expect((await getLastMessage(db, thread.id))?.id).toBe(messages[2].id)
     })
 
-    it('updates the copy when the same foreign chat is imported again', async () => {
+    it('updates the copy messages, but not the thread, when a newer export of the same foreign chat is imported again', async () => {
       const db = getDb()
       await importUserData(db, envelope(chat, otherAccount), currentUser)
-      await importUserData(db, envelope(chat, otherAccount), currentUser)
+      const newer = {
+        chat_threads: [{ ...chat.chat_threads[0], title: 'Renamed upstream' }],
+        chat_messages: chat.chat_messages.map((message, index) =>
+          index ? { ...message, content: 'edited' } : message,
+        ),
+      }
+      await importUserData(db, envelope(newer, otherAccount), currentUser)
 
+      const threads = await db.select().from(chatThreadsTable)
+      expect(threads).toHaveLength(1)
+      expect(threads[0].title).toBe(chat.chat_threads[0].title)
+      const messages = await db.select().from(chatMessagesTable)
+      expect(messages).toHaveLength(2)
+      expect(messages.map((message) => message.content)).toContain('edited')
+    })
+
+    it('finishes an interrupted copy when the chat is imported again', async () => {
+      const db = getDb()
+      await importUserData(db, envelope(chat, otherAccount), currentUser)
+      await db.delete(chatMessagesTable)
+      expect(await db.select().from(chatMessagesTable)).toHaveLength(0)
+
+      await importUserData(db, envelope(chat, otherAccount), currentUser)
       expect(await db.select().from(chatThreadsTable)).toHaveLength(1)
       expect(await db.select().from(chatMessagesTable)).toHaveLength(2)
     })
 
-    it('keeps the ids of a full backup from another account', async () => {
+    it("leaves a stored row alone when a crafted copy's derived id hits a row that isn't part of that copy", async () => {
       const db = getDb()
-      await importUserData(
-        db,
-        envelope({ ...chat, tasks: [{ id: 'task-1', item: 'Do it' }] }, otherAccount),
-        currentUser,
-      )
+      await importUserData(db, envelope(chat, otherAccount), currentUser)
+      const [thread] = await db.select().from(chatThreadsTable)
+      const [message] = await db.select().from(chatMessagesTable)
+      // The derived ids now belong to a real thread of someone else's and a real message of another thread.
+      await db
+        .update(chatThreadsTable)
+        .set({ title: 'Real', userId: 'someone-else' })
+        .where(eq(chatThreadsTable.id, thread.id))
+      await db
+        .update(chatMessagesTable)
+        .set({ content: 'Real message', chatThreadId: 'real-thread' })
+        .where(eq(chatMessagesTable.id, message.id))
 
-      const threads = await db.select().from(chatThreadsTable)
-      expect(threads.map((row) => row.id)).toEqual(['thread-1'])
+      await importUserData(db, envelope(chat, otherAccount), currentUser)
+
+      const [storedThread] = await db.select().from(chatThreadsTable)
+      expect(storedThread).toMatchObject({ title: 'Real', userId: 'someone-else' })
+      const storedMessage = await db.select().from(chatMessagesTable).where(eq(chatMessagesTable.id, message.id)).get()
+      expect(storedMessage).toMatchObject({ content: 'Real message', chatThreadId: 'real-thread' })
+    })
+
+    it("never updates an existing thread of the importer's own that holds the copy's derived id", async () => {
+      const db = getDb()
+      await importUserData(db, envelope(chat, otherAccount), currentUser)
+      const [thread] = await db.select().from(chatThreadsTable)
+      await db
+        .update(chatThreadsTable)
+        .set({ title: 'Mine', userId: currentUser.id })
+        .where(eq(chatThreadsTable.id, thread.id))
+
+      await importUserData(db, envelope(chat, otherAccount), currentUser)
+
+      const [stored] = await db.select().from(chatThreadsTable)
+      expect(stored).toMatchObject({ id: thread.id, title: 'Mine', userId: currentUser.id })
+    })
+  })
+
+  describe('full backups from another account', () => {
+    const otherAccount = { id: 'other-user', email: 'other@example.com' }
+    const backup = {
+      projects: [{ id: 'project-1', name: 'Trip', deletedAt: null }],
+      chat_threads: [{ id: 'thread-1', title: 'Shared', projectId: 'project-1', deletedAt: null }],
+      chat_messages: [{ id: 'm1', chatThreadId: 'thread-1', role: 'user', parentId: null, content: 'hi' }],
+      triggers: [{ id: 'trigger-1', triggerType: 'time', triggerTime: '09:00', promptId: 'prompt-1' }],
+      tasks: [{ id: 'task-1', item: 'Do it' }],
+    }
+
+    it('re-keys chats, projects and triggers, and upserts the rest under their ids', async () => {
+      const db = getDb()
+      await importUserData(db, envelope(backup, otherAccount), currentUser)
+
+      const [project] = await db.select().from(projectsTable)
+      const [thread] = await db.select().from(chatThreadsTable)
+      const [message] = await db.select().from(chatMessagesTable)
+      const [trigger] = await db.select().from(triggersTable)
+      expect(project.id).not.toBe('project-1')
+      expect(thread.id).not.toBe('thread-1')
+      expect(thread.projectId).toBe(project.id)
+      expect(message.chatThreadId).toBe(thread.id)
+      expect(trigger).toMatchObject({ promptId: 'prompt-1', userId: currentUser.id })
+      expect(trigger.id).not.toBe('trigger-1')
+      expect((await db.select().from(tasksTable)).map((row) => row.id)).toEqual(['task-1'])
+    })
+
+    it('adds nothing on a second import and never overwrites a stored thread, project or trigger', async () => {
+      const db = getDb()
+      await importUserData(db, envelope(backup, otherAccount), currentUser)
+      await db.update(chatThreadsTable).set({ title: 'Mine' })
+      await db.update(projectsTable).set({ name: 'Mine' })
+      await db.update(triggersTable).set({ triggerTime: '10:00' })
+
+      await importUserData(db, envelope(backup, otherAccount), currentUser)
+
+      expect(await db.select().from(chatThreadsTable)).toHaveLength(1)
+      expect(await db.select().from(chatMessagesTable)).toHaveLength(1)
+      expect(await db.select().from(projectsTable)).toMatchObject([{ name: 'Mine' }])
+      expect(await db.select().from(chatThreadsTable)).toMatchObject([{ title: 'Mine' }])
+      expect(await db.select().from(triggersTable)).toMatchObject([{ triggerTime: '10:00' }])
+    })
+
+    it('keeps the ids of a backup from the same account', async () => {
+      const db = getDb()
+      await importUserData(db, envelope(backup), currentUser)
+      expect((await db.select().from(chatThreadsTable)).map((row) => row.id)).toEqual(['thread-1'])
+      expect((await db.select().from(projectsTable)).map((row) => row.id)).toEqual(['project-1'])
+    })
+
+    it('keeps the ids when the importer is signed out', async () => {
+      const db = getDb()
+      await importUserData(db, envelope(backup, otherAccount), signedOut)
+      expect((await db.select().from(chatThreadsTable)).map((row) => row.id)).toEqual(['thread-1'])
+    })
+
+    it('keeps the ids when the file names no exporter', async () => {
+      const db = getDb()
+      await importUserData(db, { ...(envelope(backup) as Record<string, unknown>), user: undefined }, currentUser)
+      expect((await db.select().from(chatThreadsTable)).map((row) => row.id)).toEqual(['thread-1'])
+    })
+
+    it('still rejects a malformed row', async () => {
+      const db = getDb()
+      const bad = { ...backup, projects: ['not a row'] }
+      await expect(importUserData(db, envelope(bad, otherAccount), currentUser)).rejects.toBeInstanceOf(
+        ImportFormatError,
+      )
+    })
+  })
+
+  describe('isOtherAccount', () => {
+    const user = { id: 'me', email: 'me@example.com' }
+
+    it('is true when the emails differ, or the ids differ and an email is missing', () => {
+      expect(isOtherAccount({ id: 'x', email: 'x@example.com' }, user)).toBe(true)
+      expect(isOtherAccount({ id: 'x', email: null }, user)).toBe(true)
+    })
+
+    it('is false for the same account, including an email match under another id', () => {
+      expect(isOtherAccount({ id: 'me', email: null }, user)).toBe(false)
+      expect(isOtherAccount({ id: 'old', email: 'ME@example.com' }, user)).toBe(false)
+    })
+
+    it('is false when signed out, or when the file names no exporter', () => {
+      expect(isOtherAccount({ id: 'x', email: 'x@example.com' }, { id: null, email: null })).toBe(false)
+      expect(isOtherAccount(undefined, user)).toBe(false)
+      expect(isOtherAccount({ id: '', email: '' }, user)).toBe(false)
     })
   })
 
   describe('summarizeExportEnvelope', () => {
+    it('summarizes what a full backup changes about connections, and nothing for a chat', () => {
+      const full = summarizeExportEnvelope(
+        envelope({ mcp_servers: [{ id: 's1', url: 'https://mcp.example.com/sse?token=x' }], agents: [{ id: 'a1' }] }),
+      )
+      expect(full?.sensitive?.mcpServers).toEqual({ count: 1, origins: ['https://mcp.example.com'] })
+      expect(full?.sensitive?.agents).toBe(1)
+      const chat = summarizeExportEnvelope({
+        ...(envelope({ chat_threads: [{ id: 'thread-1' }] }) as Record<string, unknown>),
+        kind: 'chat',
+      })
+      expect(chat?.chat).not.toBeNull()
+      expect(chat?.sensitive).toBeNull()
+    })
+
     it('returns null for non-envelope payloads', () => {
       expect(summarizeExportEnvelope(null)).toBeNull()
       expect(summarizeExportEnvelope('not-json')).toBeNull()
@@ -904,46 +1090,6 @@ describe('Import DAL', () => {
           summarizeExportEnvelope(envelope({}), { id: null, email: 'someone-else@example.com' })?.accountMismatch,
         ).toBe(true)
       })
-    })
-  })
-
-  describe('derivePkSpec', () => {
-    // Suppress drizzle's "no PK" warning in stderr; we expect the throw.
-    const silenceConsoleWarn = (fn: () => void) => {
-      const original = console.warn
-      console.warn = () => undefined
-      try {
-        fn()
-      } finally {
-        console.warn = original
-      }
-    }
-
-    it('throws when a table has no primary-key column', () => {
-      const noPk = sqliteTable('no_pk', { a: text('a'), b: text('b') })
-      silenceConsoleWarn(() => {
-        expect(() => derivePkSpec('no_pk', noPk)).toThrow(/exactly one/)
-      })
-    })
-
-    it('throws when a table has multiple primary-key columns', () => {
-      const multiPk = sqliteTable('multi_pk', {
-        a: text('a').primaryKey(),
-        b: text('b').primaryKey(),
-      })
-      silenceConsoleWarn(() => {
-        expect(() => derivePkSpec('multi_pk', multiPk)).toThrow(/exactly one/)
-      })
-    })
-
-    it('recovers the JS field name even when it differs from the SQL column name', () => {
-      const aliased = sqliteTable('aliased', {
-        externalId: text('id').primaryKey(),
-        payload: text('payload').default(sql`''`),
-      })
-      const spec = derivePkSpec('aliased', aliased)
-      expect(spec.field).toBe('externalId')
-      expect(spec.column).toBe(aliased.externalId)
     })
   })
 })

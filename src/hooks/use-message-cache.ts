@@ -15,6 +15,12 @@ type UseMessageCacheOptions<T> = {
   fetchFn: () => Promise<T>
   /** Whether the query should run. Defaults to true */
   enabled?: boolean
+  /**
+   * Whether a value belongs in the message cache. A saved value that fails is treated as missing and
+   * fetched again; a fetched value that fails is returned but not saved, so a reload does not rewrite
+   * the synced row. Defaults to accepting every value.
+   */
+  shouldCache?: (value: T) => boolean
 }
 
 /**
@@ -26,6 +32,9 @@ type UseMessageCacheOptions<T> = {
  * 3. If not cached → fetch via fetchFn, update DB, return
  * 4. React Query caches in memory for rest of session
  *
+ * `shouldCache` keeps values that should not stick (such as an empty result saved by an older build)
+ * out of the cache, in both directions.
+ *
  * @example
  * ```tsx
  * const { data, isLoading } = useMessageCache({
@@ -35,7 +44,13 @@ type UseMessageCacheOptions<T> = {
  * })
  * ```
  */
-export const useMessageCache = <T>({ messageId, cacheKey, fetchFn, enabled = true }: UseMessageCacheOptions<T>) => {
+export const useMessageCache = <T>({
+  messageId,
+  cacheKey,
+  fetchFn,
+  enabled = true,
+  shouldCache = () => true,
+}: UseMessageCacheOptions<T>) => {
   const db = useDatabase()
   const storageKey = cacheKey.join('/')
 
@@ -53,13 +68,15 @@ export const useMessageCache = <T>({ messageId, cacheKey, fetchFn, enabled = tru
       const cache = message.cache as Record<string, unknown> | null | undefined
       const cached = cache?.[storageKey]
 
-      if (cached !== undefined && cached !== null) {
+      if (cached !== undefined && cached !== null && shouldCache(cached as T)) {
         return cached as T
       }
 
       // 3. Not cached - fetch and update DB
       const fetched = await fetchFn()
-      await updateMessageCache(db, messageId, storageKey, fetched)
+      if (shouldCache(fetched)) {
+        await updateMessageCache(db, messageId, storageKey, fetched)
+      }
 
       return fetched
     },

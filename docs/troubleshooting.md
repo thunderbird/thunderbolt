@@ -204,7 +204,7 @@ Photos over 10 MB are downscaled before the size check and PDFs get a best-effor
 | An image is ignored rather than refused                           | Only some models accept images. The others are sent a note in its place and answer without having seen it                                                                                                           |
 | No **Upload file** option, and dropped or pasted files do nothing | The deployment's hosted agent takes no attachments yet. Switch to another agent to attach a file; files already in the chat are not sent to it. Files attached to an unsent message must be removed before it sends |
 | The attachment is gone when the chat is opened on another device  | Attachment contents never sync. Open the chat on the device that sent it                                                                                                                                            |
-| The attachment is missing from a data export                      | Exports carry the reference, not the file                                                                                                                                                                           |
+| The attachment is missing from a data export                      | An export holds only the files that were on the device it was made on, and older `.json` exports hold none. Export from the device that sent the file                                                               |
 
 > Attachment contents live in the app's own local store. In a browser, clearing site data removes them from messages already sent. Signing out with "Delete local data" clears them, and so does revoking the device or deleting the account, on each device that notices. A device with sync off, or one that stays offline, keeps its files.
 
@@ -239,6 +239,8 @@ Updates are checked and applied from **Settings → Preferences**, in the App Ve
 ### "Update required" blocks the whole app
 
 The server rejects clients older than `MIN_APP_VERSION`. The screen the user sees offers the update flow directly on desktop, and a reload on the web once you have deployed a newer app build.
+
+The terminal CLI says it is out of date and names the version the server needs. In a terminal, when a published release meets that version, it also offers to update in place and re-run the command. If the session had already run a tool or finished a turn, it updates without re-running, and the user runs the command again. If you set `MIN_APP_VERSION` above the newest CLI release, CLI users are blocked with no update to install. Users can update at any time with `thunderbolt update`. A CLI built from source has to be rebuilt instead.
 
 The check fails closed: a client that sends no version is treated as too old. If a valid, current client is being blocked, verify `MIN_APP_VERSION` is what you intended and restart the server after changing it.
 

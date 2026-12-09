@@ -2,8 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { readFile } from 'node:fs/promises'
 import { defaultModelOpus55 } from '../shared/defaults/models'
+import { readExportArchive } from './export-archive'
 import { fakeProviderReply } from './fake-provider'
 import { expect, test as baseTest, type Page } from './test'
 import { collectPageErrors, enterEmailCode, loginViaEmailCode, openSidebarOnMobile, sendChatPrompt } from './helpers'
@@ -107,8 +107,25 @@ const exportData = async (page: Page): Promise<{ payload: Export; raw: string }>
   await page.getByRole('button', { name: 'Preferences', exact: true }).click()
   const download = page.waitForEvent('download', { timeout: 30_000 })
   await page.getByRole('button', { name: 'Export Your Data' }).click()
-  const raw = await readFile(await (await download).path(), 'utf8')
-  return { payload: JSON.parse(raw) as Export, raw }
+  await page
+    .getByRole('alertdialog', { name: 'Export your data' })
+    .getByRole('button', { name: 'Export', exact: true })
+    .click()
+  const archive = await readExportArchive(await (await download).path())
+  // The export ends in its dialog, which has to close before the page can be used again.
+  await page
+    .getByRole('alertdialog', { name: 'Export saved' })
+    .getByRole('button', { name: 'Done', exact: true })
+    .click()
+  // A table with no rows has no part in the archive.
+  const rows = (table: string) => archive.tables[table] ?? []
+  return {
+    payload: {
+      user: archive.manifest.user,
+      tables: { mcp_servers: rows('mcp_servers'), mcp_secrets: rows('mcp_secrets') },
+    },
+    raw: archive.raw,
+  }
 }
 
 /** A finds its server and credential again, in Connections and in the export. */

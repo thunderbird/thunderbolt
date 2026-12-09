@@ -193,7 +193,15 @@ export const createApp = async (deps?: AppDeps) => {
         }),
       )
       .use(createSearchRoutes(auth, proRateLimit, { exaClient: deps?.searchExaClient }))
-      .use(createPreviewRoutes({ auth, fetchFn, rateLimit: proRateLimit, dnsLookup: deps?.dnsLookup }))
+      .use(
+        createPreviewRoutes({
+          auth,
+          fetchFn,
+          rateLimit: proRateLimit,
+          dnsLookup: deps?.dnsLookup,
+          fetchTimeoutMs: deps?.previewFetchTimeoutMs,
+        }),
+      )
       .use(
         createInferenceRoutes({
           auth,

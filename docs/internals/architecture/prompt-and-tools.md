@@ -83,7 +83,7 @@ Anthropic model nothing is cached, because the hosted agent sends no cache contr
 | ------------------------------ | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | Web-tools guidance             | Always. The wording depends on whether `search` and `fetch_content` are in the toolset | `buildWebToolsPrompt` (`src/ai/prompts/web-tools.ts`), `src/ai/prompt.ts:146` |
 | `profile.toolsOverride`        | The model's `ModelProfile` sets it                                                     | `src/ai/prompt.ts:103`, `:166`                                                |
-| `## Connected MCP Servers`     | At least one MCP tool survives `mergeMcpTools` and the memory-provider check           | `mergeMcpTools` (`src/ai/fetch.ts`), `src/ai/prompt.ts:167`                   |
+| `## Connected MCP Servers`     | At least one connection tool survives `mergeMcpTools`; lists their names               | `mergeMcpTools` (`src/ai/fetch.ts`), `src/ai/prompt.ts:167`                   |
 | Skill disclosure               | Any enabled skill is disclosed to this model                                           | `shared/agent-core/skills.ts`, `src/ai/prompt.ts:122`, `:168`                 |
 | `profile.linkPreviewsOverride` | The model's `ModelProfile` sets it                                                     | `src/ai/prompt.ts:104`, `:174`                                                |
 | `# Project`                    | The project has instructions, or `search_project_chats` was registered                 | `buildProjectPromptSection` (`src/ai/fetch.ts:888`)                           |
@@ -127,6 +127,7 @@ own context, memory and session recall among them.
 | `read_memory`, `save_memory`          | The model supports tools, Saved memories (`memory_enabled`) is on, and Built-in is the memory provider                                               | [`src/memory/tools.ts`](../../../src/memory/tools.ts)                             |
 | `search_sessions`, `read_session`     | The model supports tools and Reference earlier chats (`session_history_enabled`) is on                                                               | [`src/session-history/tools.ts`](../../../src/session-history/tools.ts)           |
 | `search_project_chats`                | The model supports tools, the project has sibling threads, and Reference earlier chats is off                                                        | `src/projects/project-search-tool.ts`                                             |
+| `load_tools`                          | `mergeMcpTools` merged at least one connection tool (any MCP tool except a memory provider's)                                                        | [`src/ai/load-tools-tool.ts`](../../../src/ai/load-tools-tool.ts)                 |
 | `<prefix>_<tool>`                     | An enabled MCP server exposes it and discovery succeeded this send. A memory provider's tools also need Saved memories on and that provider selected | `mergeMcpTools` (`src/ai/fetch.ts:218`)                                           |
 
 - A `ToolConfig` (`src/types.ts:226`) carries `name`, `description`, `parameters` (Zod), a UI `verb`
@@ -254,6 +255,10 @@ so two servers exposing `list_services` stay distinct. Colliding prefixes probe 
 `render_2`, …); a name that still collides is skipped, first registered winning. Failed discovery
 reconnects and retries once in the same send, skipping the server if that fails or the reconnect and
 retry together take over 3s.
+
+Connection tools start inactive: only their names reach the prompt, and the model activates them with
+`load_tools`. The loaded set is derived from chat history and stays active for the rest of the chat
+([mcp-connections.md](mcp-connections.md#on-demand-loading)).
 
 `mergeMcpTools` alone knows the final name → server mapping, so it returns `mcpTools` metadata on
 the assistant message: chat history resolves a `dynamic-tool` part to its server's name, URL and

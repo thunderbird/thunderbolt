@@ -57,6 +57,7 @@ jobs:
               - 'src-tauri/rust-toolchain.toml'
               - 'src-tauri/.cargo/**'
               - 'src-tauri/capabilities/**'
+              - 'src-tauri/tauri*.conf.json'
               - 'crates/**'
             # The Office sources, every file the two suites and their preload load eagerly, and the
             # build and test configuration. Lazy imports that reach the rest of the app are left out,

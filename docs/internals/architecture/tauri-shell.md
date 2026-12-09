@@ -184,6 +184,14 @@ Registration is not enough.
 is held to, scoped to `webviews: ["main"]` so child previews inherit no native permissions. A command or window operation that works in a scratch
 build and fails in the app is almost always missing an entry there.
 
+That label rule is the whole boundary: Tauri injects the IPC bridge into every webview and frame,
+including the browser panel's `sidebar-webview-<uuid>` previews
+([tauri#16653](https://github.com/tauri-apps/tauri/issues/16653)). So
+[`tests/capability_policy.rs`](../../../src-tauri/tests/capability_policy.rs) fails CI when any
+capability could reach another webview: a non-JSON file under `capabilities/`, a `remote` block, a
+`windows` key, a webview label other than an exact `main`, an inline capability in a
+`tauri*.conf.json`, or an `add_capability` call in the Rust sources.
+
 - **The app's own commands are granted to `main` only.** Without an app ACL manifest, Tauri checks
   custom commands only for remote origins, so any webview on a local URL could call
   `install_thunderbolt_cli` or `start_oauth_server`. [`app_commands.rs`](../../../src-tauri/src/app_commands.rs)

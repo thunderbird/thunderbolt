@@ -189,7 +189,7 @@ describe('Pi context compaction', () => {
     expect(f.requests).toHaveLength(1)
   })
 
-  it('waits for a request that would not fit when compaction cannot get under the threshold', async () => {
+  it('backs off by a growth step when compaction cannot get under the threshold', async () => {
     // A summary the size Pi's real ones run to, about 1,000 tokens.
     const f = await fixture(undefined, 'Summary detail. '.repeat(250))
     const overheadTokens = 6_000
@@ -201,12 +201,14 @@ describe('Pi context compaction', () => {
     await f.compaction.prepareRequest(await append('Old detail. '.repeat(400)), { overheadTokens })
     expect(f.requests).toHaveLength(1)
 
-    // The overhead and the summary alone keep every later context above the threshold.
-    const stillFits = await append('New detail. '.repeat(200))
-    expect(await f.compaction.prepareRequest(stillFits, { overheadTokens })).toBe(stillFits)
+    // The overhead and the summary alone keep every later context above the threshold,
+    // so a step smaller than 5% of the window does not summarize again.
+    const smallStep = await append('New detail. '.repeat(50))
+    expect(await f.compaction.prepareRequest(smallStep, { overheadTokens })).toBe(smallStep)
     expect(f.requests).toHaveLength(1)
 
-    await f.compaction.prepareRequest(await append('Overflowing detail. '.repeat(500)), { overheadTokens })
+    // Growing past the step retries while the request still fits, leaving room to reply.
+    await f.compaction.prepareRequest(await append('More detail. '.repeat(150)), { overheadTokens })
     expect(f.requests).toHaveLength(2)
   })
 

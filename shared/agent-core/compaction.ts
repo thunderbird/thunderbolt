@@ -149,11 +149,12 @@ const recentContextBudget = (contextWindow: number): number =>
   Math.min(DEFAULT_COMPACTION_SETTINGS.keepRecentTokens, Math.floor(contextWindow * 0.1))
 
 /**
- * How far the context must grow after an absorbed summary failure before automatic
- * compaction tries again: 5% of the window. Without it, an outage would cost a
- * failed summary request, and a notice, on every tool step of a long turn.
+ * How far the context must grow before automatic compaction tries again after an
+ * attempt that did not get it under the threshold: an absorbed summary failure, or a
+ * small window whose summary still leaves it above. 5% of the window. Without it,
+ * every tool step of a long turn would pay for another summary request.
  */
-const failedSummaryRetryGrowth = (contextWindow: number): number => Math.floor(contextWindow * 0.05)
+const compactionRetryGrowth = (contextWindow: number): number => Math.floor(contextWindow * 0.05)
 
 /**
  * Pi's structured summary runs to roughly 500–1,000 tokens however little it
@@ -486,7 +487,7 @@ export const createHarnessCompaction = (
         if (!absorbsFailure(error)) {
           throw error
         }
-        state.retryAtTokens = tokens + failedSummaryRetryGrowth(window)
+        state.retryAtTokens = tokens + compactionRetryGrowth(window)
         return messages
       }
       const context = await session.buildContext()
@@ -499,10 +500,11 @@ export const createHarnessCompaction = (
         )
       }
       // In a small window the summary, retained tail and prompt overhead can stay
-      // above the threshold, so every later request would summarize again. Wait
-      // until a request would not fit instead.
+      // above the threshold, so every later request would summarize again. Back off
+      // by a growth step rather than until overflow: Pi sizes replies to what is left
+      // of the window, so waiting that long would shrink them to almost nothing.
       if (remaining >= compactionThreshold(window)) {
-        state.retryAtTokens = window
+        state.retryAtTokens = remaining + compactionRetryGrowth(window)
       }
       return context.messages
     },

@@ -199,7 +199,8 @@ window, capped by Pi's normal budget), including any previous summary. This avoi
 summaries when system/tool overhead dominates; that overhead cannot be compacted. For the
 same reason, a compaction that leaves the context above the threshold (a small window whose
 summary, retained tail and overhead don't fit under it) defers the next automatic attempt
-until a request would not fit the window. Manual
+until the context grows by another 5% of the window. Waiting for the window itself would let
+Pi's reply budget, which is what remains of the window, shrink to almost nothing first. Manual
 compaction needs at least 2,000 tokens of message history, overhead not counted, and
 otherwise throws `NothingToCompactError` without a summary request: Pi's structured
 summary runs to roughly 500–1,000 tokens however little it covers, so compacting less would

@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { getClock } from '@/testing-library'
 import { desktopWidth, mobileWidth, restoreViewport, setViewport } from '@/test-utils/viewport'
+import { NothingToCompactError } from '@shared/agent-core/compaction-errors'
 import { ContextUsageIndicator } from './context-usage-indicator'
 
 afterEach(() => {
@@ -100,6 +101,21 @@ describe.each([desktopWidth, mobileWidth])('ContextUsageIndicator at %dpx', (wid
     expect(screen.getByLabelText('Compaction instructions (optional)')).toHaveValue('Keep decisions')
     expect(screen.getByRole('button', { name: 'Compact now' })).toBeEnabled()
     expect(errorLog).toHaveBeenCalledWith('Context compaction failed', expect.any(Error))
+    errorLog.mockRestore()
+  })
+
+  it('answers a too-short conversation without reporting a failure', async () => {
+    const errorLog = spyOn(console, 'error')
+    const compact = mock(async () => {
+      throw new NothingToCompactError()
+    })
+    render(<ContextUsageIndicator usedTokens={20} maxTokens={1000} onCompact={compact} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Context usage' }))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Compact now' })))
+    expect(screen.getByRole('status')).toHaveTextContent('Nothing to compact yet.')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Compact now' })).toBeEnabled()
+    expect(errorLog).not.toHaveBeenCalled()
     errorLog.mockRestore()
   })
 

@@ -330,7 +330,6 @@ export const collectByokProfile = async (
   })
 }
 
-/** Collects replacement credentials for one snapshot row without reading its old secret. */
 /**
  * Asks where a repaired OpenAI-compatible profile points, offering the saved URL
  * as the default.
@@ -364,6 +363,7 @@ const builtinRepairChoice = (provider: string): BuiltinChoice => {
   return choice
 }
 
+/** Collects replacement credentials for one snapshot row without reading its old secret. */
 export const collectByokRepair = async (
   io: ProviderManagerIO,
   selected: ProviderSnapshot['providers'][number],

@@ -12,6 +12,7 @@ import {
   createSafeFetch,
   isPrivateAddress,
   TooManyRedirectsError,
+  UnresolvableHostError,
   validateAndPin,
   validateSafeUrl,
   type DnsLookup,
@@ -225,7 +226,26 @@ const testLookup: DnsLookup = (host) => {
   return Promise.reject(new Error(`ENOTFOUND ${host}`))
 }
 
+/** A lookup that fails the way Node's resolver does, with `code` set. */
+const failingLookup =
+  (code: string): DnsLookup =>
+  async () => {
+    throw Object.assign(new Error(`getaddrinfo ${code} example.invalid`), { code })
+  }
+
 describe('validateAndPin', () => {
+  it('reports a domain that does not exist as UnresolvableHostError', async () => {
+    await expect(
+      validateAndPin('https://example.invalid/', undefined, failingLookup('ENOTFOUND')),
+    ).rejects.toBeInstanceOf(UnresolvableHostError)
+  })
+
+  it('keeps any other lookup failure, such as a failing resolver, a plain error', async () => {
+    const request = validateAndPin('https://example.invalid/', undefined, failingLookup('EAI_AGAIN'))
+    await expect(request).rejects.toThrow('getaddrinfo EAI_AGAIN')
+    await expect(request).rejects.not.toBeInstanceOf(UnresolvableHostError)
+  })
+
   it('allows only the exact test host and port in the test environment', async () => {
     const previousEnv = process.env.NODE_ENV
     const previousHosts = process.env.TEST_PROXY_ALLOWED_HOSTS

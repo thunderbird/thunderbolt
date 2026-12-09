@@ -92,6 +92,15 @@ it('a full release rebuilds the website after the desktop release is published',
   expect([jobs.notify.needs].flat()).toContain('website')
 })
 
+// A critical or unrated open red-team finding blocks the release before the version bump (THU-1466).
+it('a release first checks open red-team findings and alerts when they block it', () => {
+  const { jobs } = loadWorkflow('release.yml')
+  expect(jobs.open_findings.needs).toBeUndefined()
+  expect(jobs.open_findings.steps?.at(-1)?.run).toBe('bun scripts/check-open-findings.ts')
+  expect(jobs.version_bump.needs).toBe('open_findings')
+  expect([jobs.notify.needs].flat()).toContain('open_findings')
+})
+
 it('preview marketing builds never send contact inquiries to the AI backend', () => {
   const preview = Bun.YAML.parse(
     readFileSync(join(import.meta.dir, '../.github/workflows/preview-deploy.yml'), 'utf8'),

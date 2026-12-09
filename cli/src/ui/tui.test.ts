@@ -5,8 +5,14 @@
 import type { AgentHarnessEvent } from '@earendil-works/pi-agent-core'
 import type { AssistantMessageEvent } from '@earendil-works/pi-ai'
 import { Container, TUI, visibleWidth } from '@earendil-works/pi-tui'
-import { describe, expect, spyOn, test } from 'bun:test'
+import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 import type { HarnessRuntime, ProviderRuntime, ProviderSnapshot, ProviderStatus } from '../provider-runtime/types.ts'
+import { appVersionGateResponse } from '../update/test-fixtures.ts'
+import {
+  AppVersionUnsupportedError,
+  detectAppVersionRejection,
+  resetAppVersionRejectionForTesting,
+} from '../update/version-gate.ts'
 import { workingStatusText } from './render.ts'
 import { assistantMessage, assistantUpdate, MemoryTerminal, rendererEvents } from './test-fixtures.ts'
 import { Footer, formatTuiInputEcho, runTuiRepl, subscribeTuiRenderer } from './tui.ts'
@@ -619,6 +625,47 @@ describe('runTuiRepl', () => {
       expect(events.unsubscribes()).toBe(0)
       expect(terminal.stopCount).toBe(1)
     }
+  })
+
+  describe('backend version rejection', () => {
+    afterEach(resetAppVersionRejectionForTesting)
+
+    test('a rejected turn tears the TUI down and hands the rejection to the caller', async () => {
+      const terminal = new MemoryTerminal()
+      const events = tuiHarness({
+        prompt: async () => {
+          await detectAppVersionRejection(appVersionGateResponse('9.0.0'))
+          return assistantMessage('error')
+        },
+      })
+      const running = runHarnessTui(terminal, events.harness)
+      await settleTuiSetup()
+
+      terminal.send('hello')
+      terminal.send('\r')
+
+      await expect(running).rejects.toBeInstanceOf(AppVersionUnsupportedError)
+      expect(terminal.stopCount).toBe(1)
+    })
+
+    test('a rejected connection leaves the explanation to the caller instead of rendering it twice', async () => {
+      const terminal = new MemoryTerminal()
+      const rejection = new AppVersionUnsupportedError('9.0.0')
+      const running = runTuiRepl(providerRuntime(), {
+        connect: async () => {
+          throw rejection
+        },
+        initialPermissionMode: 'yolo',
+        fullscreen: false,
+        thinking: 'medium',
+        terminal,
+        applyOutcome: async () => null,
+      })
+
+      await expect(running).rejects.toBe(rejection)
+      expect(terminal.writes.join('')).not.toContain('out of date')
+      expect(terminal.stopCount).toBe(1)
+    })
   })
 
   test('defaults to the main buffer, clears the screen, and tears down its renderer', async () => {

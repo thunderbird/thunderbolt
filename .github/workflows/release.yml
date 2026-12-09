@@ -26,8 +26,26 @@ permissions:
   contents: write
 
 jobs:
+  # A critical or unrated open red-team finding (an attack spec calling test.fail()) stops the
+  # release before anything is tagged (THU-1466).
+  open_findings:
+    name: Open red-team findings
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+      - name: Check open findings
+        run: bun scripts/check-open-findings.ts
+
   version_bump:
     name: Version Bump
+    needs: open_findings
     uses: ./.github/workflows/version-bump.yml
     secrets: inherit
     with:
@@ -97,7 +115,7 @@ jobs:
         run: curl --fail --silent --show-error --request POST "$DEPLOY_HOOK" > /dev/null
 
   notify:
-    needs: [version_bump, desktop, ios, android, cli, website]
+    needs: [open_findings, version_bump, desktop, ios, android, cli, website]
     if: >-
       always() && !cancelled() && (
         contains(needs.*.result, 'failure') ||

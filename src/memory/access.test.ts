@@ -11,6 +11,7 @@ import { getDb } from '@/db/database'
 import { applySchema } from '@/db/apply-schema'
 import { BunSQLiteDatabase } from '@/db/bun-sqlite-database'
 import { chatThreadsTable, mcpServersTable } from '@/db/tables'
+import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { canUseSavedMemory, getSelectedMemoryConnectionId } from './access'
 import { memoryMcpProviders } from './providers'
 
@@ -19,7 +20,7 @@ beforeEach(resetTestDatabase)
 afterAll(teardownTestDatabase)
 
 describe('saved memory access', () => {
-  it('denies missing consent, unknown chats, deleted chats, regardless of legacy classification', async () => {
+  it('allows a missing value, denies an explicit off, unknown chats and deleted chats, regardless of legacy classification', async () => {
     const db = getDb()
     await db.insert(chatThreadsTable).values([
       { id: 'public', isEncrypted: 0 },
@@ -27,6 +28,8 @@ describe('saved memory access', () => {
       { id: 'unknown', isEncrypted: null },
       { id: 'deleted', isEncrypted: 0, deletedAt: '2026-11-11' },
     ])
+    expect(await canUseSavedMemory(db, 'public')).toBe(true)
+    await updateSettings(db, { memory_enabled: false })
     expect(await canUseSavedMemory(db, 'public')).toBe(false)
     await updateSettings(db, { memory_enabled: true })
     expect(await canUseSavedMemory(db, 'public')).toBe(true)
@@ -35,6 +38,24 @@ describe('saved memory access', () => {
     for (const id of [undefined, '', 'missing', 'deleted']) {
       expect(await canUseSavedMemory(db, id)).toBe(false)
     }
+  })
+
+  it('waits for the first sync while sync is on, as analytics does', async () => {
+    const db = getDb()
+    await db.insert(chatThreadsTable).values({ id: 'public', isEncrypted: 0 })
+    const allowed = (syncEnabled: boolean, hasSynced: boolean) =>
+      canUseSavedMemory(db, 'public', undefined, { syncEnabled, hasSynced })
+    expect(await allowed(false, false)).toBe(true)
+    expect(await allowed(true, false)).toBe(false)
+    expect(await allowed(true, true)).toBe(true)
+    // Without a sync state, it reads this device's: sync on and no PowerSync instance means not synced yet.
+    useLocalSettingsStore.setState({ syncEnabled: true })
+    try {
+      expect(await canUseSavedMemory(db, 'public')).toBe(false)
+    } finally {
+      useLocalSettingsStore.setState({ syncEnabled: false })
+    }
+    expect(await canUseSavedMemory(db, 'public')).toBe(true)
   })
 
   it('rechecks consent and ignores legacy thread flags after a toolset was prepared', async () => {

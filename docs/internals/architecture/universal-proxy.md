@@ -379,8 +379,8 @@ hence the model factory takes `getProxyFetch: () => FetchFn`.
 | `streaming.test.ts`                                  | The caps          |
 | `observability.test.ts`, `observability.e2e.test.ts` | The event shape   |
 
-`ws-e2e.test.ts` runs in its own CI step, once with retries rather than the 5x rerun the rest of the
-backend suite gets, because same-process Bun WS event delivery is flaky under load
+`ws-e2e.test.ts` runs in its own CI step, once with retries rather than the repeated runs the rest of
+the backend suite gets, because same-process Bun WS event delivery is flaky under load
 ([.github/workflows/ci.yml](../../../.github/workflows/ci.yml)).
 
 The Playwright specs `e2e/proxy-fetch.spec.ts`, `e2e/proxy-passthrough-headers.spec.ts`,

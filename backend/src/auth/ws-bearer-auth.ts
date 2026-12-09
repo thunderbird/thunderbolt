@@ -126,6 +126,10 @@ const canonicalBearer = (token: string) => {
 /** How often a live bearer is re-read, and how long a successful read is reused between polls. */
 export type WsSessionGuardTiming = { pollMs: number; cacheMs: number }
 
+/**
+ * The production timing. A group is shared by every guard on one auth and bearer, so the first guard to create it
+ * fixes the timing; a later guard's own `timing` is ignored.
+ */
 export const defaultWsSessionGuardTiming: WsSessionGuardTiming = { pollMs: 5_000, cacheMs: 1_000 }
 
 /**

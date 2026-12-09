@@ -421,6 +421,15 @@ describe('createUniversalProxyRoutes', () => {
     expect(mockFetch).not.toHaveBeenCalled()
   })
 
+  it('waits for a slow lookup instead of timing out early on the default timeout', async () => {
+    mockDnsLookup.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve([{ address: '1.1.1.1', family: 4 }]), 300)),
+    )
+    const res = await drain(await app.handle(proxyRequest('https://slow-dns.example.com/resource', { method: 'GET' })))
+    expect(res.status).toBe(200)
+    expect(mockFetch).toHaveBeenCalledTimes(1)
+  })
+
   it("marks a target whose domain does not exist as the target's failure", async () => {
     mockDnsLookup.mockImplementationOnce(() =>
       Promise.reject(Object.assign(new Error('getaddrinfo ENOTFOUND invented.example.com'), { code: 'ENOTFOUND' })),

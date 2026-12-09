@@ -192,7 +192,7 @@ describe('Pi context compaction', () => {
   it('backs off by a growth step when compaction cannot get under the threshold', async () => {
     // A summary the size Pi's real ones run to, about 1,000 tokens.
     const f = await fixture(undefined, 'Summary detail. '.repeat(250))
-    const overheadTokens = 6_000
+    const overheadTokens = 3_000
     const append = async (text: string) => {
       await f.harness.appendMessage({ role: 'user', content: text, timestamp: 1 })
       await f.harness.appendMessage(fauxAssistantMessage('Noted'))
@@ -209,6 +209,23 @@ describe('Pi context compaction', () => {
 
     // Growing past the step retries while the request still fits, leaving room to reply.
     await f.compaction.prepareRequest(await append('More detail. '.repeat(150)), { overheadTokens })
+    expect(f.requests).toHaveLength(2)
+  })
+
+  it('summarizes again before the backoff would starve the reply budget', async () => {
+    const f = await fixture(undefined, 'Summary detail. '.repeat(250))
+    // Enough overhead that a full growth step would pass the point where Pi leaves
+    // the reply fewer than 256 tokens (10,000 - 4,096 - 256).
+    const overheadTokens = 4_400
+    const append = async (text: string) => {
+      await f.harness.appendMessage({ role: 'user', content: text, timestamp: 1 })
+      await f.harness.appendMessage(fauxAssistantMessage('Noted'))
+      return (await f.session.buildContext()).messages
+    }
+    await f.compaction.prepareRequest(await append('Old detail. '.repeat(400)), { overheadTokens })
+    expect(f.requests).toHaveLength(1)
+
+    await f.compaction.prepareRequest(await append('Mid detail. '.repeat(100)), { overheadTokens })
     expect(f.requests).toHaveLength(2)
   })
 

@@ -222,7 +222,8 @@ smallest window the CLI accepts is 16,384 tokens. Below that, the system prompt
 and tools nearly fill the space before compaction starts, so a summary can't
 bring the context back under it. A built-in model with a smaller window still
 works: once a summary can't get its context under that point, it compacts again
-only after the context grows by another 5% of the window.
+only after the context grows by another 5% of the window, or sooner if the
+model's reply would otherwise get fewer than 256 tokens.
 
 A saved window is a new key in the profile. CLI releases from before context
 compaction reject a `config.json` that has one ("config at … is invalid"). So

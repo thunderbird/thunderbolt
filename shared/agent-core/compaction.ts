@@ -149,6 +149,12 @@ const recentContextBudget = (contextWindow: number): number =>
   Math.min(DEFAULT_COMPACTION_SETTINGS.keepRecentTokens, Math.floor(contextWindow * 0.1))
 
 /**
+ * The smallest reply budget a backoff may leave the model. Waiting longer would let
+ * Pi clamp `max_tokens` until a tool call or answer no longer fits.
+ */
+const minimumReplyTokens = 256
+
+/**
  * How far the context must grow before automatic compaction tries again after an
  * attempt that did not get it under the threshold: an absorbed summary failure, or a
  * small window whose summary still leaves it above. 5% of the window. Without it,
@@ -501,10 +507,13 @@ export const createHarnessCompaction = (
       }
       // In a small window the summary, retained tail and prompt overhead can stay
       // above the threshold, so every later request would summarize again. Back off
-      // by a growth step rather than until overflow: Pi sizes replies to what is left
-      // of the window, so waiting that long would shrink them to almost nothing.
+      // by a growth step, but no further than Pi's reply budget allows: it sizes
+      // replies to what is left of the window after its safety margin.
       if (remaining >= compactionThreshold(window)) {
-        state.retryAtTokens = remaining + compactionRetryGrowth(window)
+        state.retryAtTokens = Math.min(
+          remaining + compactionRetryGrowth(window),
+          window - piContextSafetyTokens - minimumReplyTokens,
+        )
       }
       return context.messages
     },

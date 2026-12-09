@@ -58,6 +58,8 @@ test('a full backup carries its attachments into another browser', async ({ page
   expect(archive.manifest.schemaVersion).toBe(2)
   expect(archive.manifest.kind).toBeUndefined()
   expect(archive.tables.chat_threads?.map((thread) => thread.title)).toContain(title)
+  const exportedThreadId = archive.tables.chat_threads?.find((thread) => thread.title === title)?.id
+  expect(exportedThreadId).toBeTruthy()
   expect([...archive.files.values()].map(({ bytes }) => bytes.toString('utf8'))).toEqual([marker])
 
   // The same data without attachments holds no file entries, and says so in its manifest.
@@ -95,6 +97,9 @@ test('a full backup carries its attachments into another browser', async ({ page
     await pageB.goto('/')
     await openSidebarOnMobile(pageB)
     await pageB.getByRole('button', { name: title, exact: true }).click()
+    // Another account's chat gets an id of its own, so it can sync.
+    await expect(pageB).toHaveURL(/\/chats\/(?!new$)[^/]+$/)
+    expect(new URL(pageB.url()).pathname).not.toContain(String(exportedThreadId))
     // The attachment's text preview reads the restored bytes.
     await expect(pageB.locator('[data-message-id]').getByText(marker)).toBeVisible()
     expect(errorsB).toEqual([])

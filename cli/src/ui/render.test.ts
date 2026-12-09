@@ -12,7 +12,9 @@
 
 import type { AgentHarnessEvent, AgentMessage } from '@earendil-works/pi-agent-core'
 import type { AssistantMessageEvent } from '@earendil-works/pi-ai'
-import { describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, test } from 'bun:test'
+import { appVersionGateResponse } from '../update/test-fixtures.ts'
+import { detectAppVersionRejection, resetAppVersionRejectionForTesting } from '../update/version-gate.ts'
 import {
   attachRenderer,
   formatToolEnd,
@@ -288,6 +290,28 @@ describe('formatToolEnd — result preview', () => {
     const line = formatToolEnd(false, { content: [] })
     expect(line).toContain('✓')
     expect(line).not.toContain('undefined')
+  })
+})
+
+describe('formatTurnError — backend version rejection', () => {
+  afterEach(resetAppVersionRejectionForTesting)
+
+  test('stays quiet, leaving the explanation and update offer to the entrypoint', async () => {
+    const rejection = await detectAppVersionRejection(appVersionGateResponse('9.0.0'))
+    const message: AgentMessage = {
+      ...assistantMessage(),
+      stopReason: 'error',
+      errorMessage: `426 ${rejection?.message}`,
+    }
+
+    expect(formatTurnError(message, 'thunderbolt', 'authentication required')).toBeUndefined()
+  })
+
+  test('leaves an unrelated provider error alone after a rejection', async () => {
+    await detectAppVersionRejection(appVersionGateResponse('9.0.0'))
+    const message: AgentMessage = { ...assistantMessage(), stopReason: 'error', errorMessage: 'rate limited' }
+
+    expect(formatTurnError(message, 'anthropic-profile', 'authenticated')).toContain('rate limited')
   })
 })
 

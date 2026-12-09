@@ -192,9 +192,9 @@ Hence `stopRequested` (closure) mirrored by `session.stopping` (store), set by
 re-open the auto-sends the flags block. Consumers:
 
 - `sendAutomaticallyWhen` in `chat-instance.ts`.
-- `useChatAutomation` (`src/chats/use-chat-automation.tsx`), which auto-runs a
-  thread ending in a user message: what automations produce, and what a stopped
-  turn leaves behind (THU-791).
+- `useChatAutomation` (`src/chats/use-chat-automation.tsx`), which auto-runs the
+  unanswered prompt the chat opened on: what automations produce, and what a
+  stopped turn leaves behind (THU-791).
 - The composer's Stop spinner, via the pure `getTurnActivity`
   (`src/chats/turn-activity.ts`), which masks `stopping` with a live request so
   a stale flag cannot strand the button. The thread's loading indicator derives
@@ -211,11 +211,11 @@ reasoning part left `streaming`, and persists a partial answer.
 
 ## Persistence: three writers, one winner
 
-| Writer                        | When                        | Path                                                              |
-| ----------------------------- | --------------------------- | ----------------------------------------------------------------- |
-| `saveMessages` (hydrate hook) | Before each send; on settle | Full: thread create, title generation, navigation, context update |
-| `saveStreamingMessage`        | Every 500ms while streaming | Fast: no thread create, title or navigation; crash recovery only  |
-| `onFinish` → `saveMessages`   | Success and abort           | Authoritative final save                                          |
+| Writer                        | When                        | Path                                                                      |
+| ----------------------------- | --------------------------- | ------------------------------------------------------------------------- |
+| `saveMessages` (hydrate hook) | Before each send; on settle | Full: thread create, title generation, navigation, context update         |
+| `saveStreamingMessage`        | Every 500ms while streaming | Fast: no thread create, title or navigation; crash recovery and live sync |
+| `onFinish` → `saveMessages`   | Success and abort           | Authoritative final save                                                  |
 
 `SavePartialAssistantMessagesHandler`
 (`src/chats/save-partial-assistant-messages-handler.ts`) throttles writes to
@@ -245,9 +245,12 @@ thread's `chat_messages` and hands each result to the chat instance's
 with `mergeSyncedMessages` (`src/chats/synced-messages.ts`):
 
 - **Work in flight is never interrupted**: a live request (including one
-  unwinding after Stop), an auto-retry waiting to fire, or a compaction. The
-  device running the turn keeps its own copy. A stopped or failed turn that has
-  settled follows other devices again. When a synced message replaces its
+  unwinding after Stop), a turn whose finish is still saving, an auto-retry
+  loop until it succeeds or runs out, or a compaction. The device running the
+  turn keeps its own copy. The instance keeps the latest rows that arrive
+  meanwhile and merges them once it settles, checked after each finish and on
+  every session update. A stopped or failed turn that has settled follows other
+  devices again. When a synced message replaces its
   trailing message, the instance resets its retry state and clears the error,
   since they described the replaced turn.
 - **Three-way merge.** The base is the saved list as of the previous merge,
@@ -258,7 +261,9 @@ with `mergeSyncedMessages` (`src/chats/synced-messages.ts`):
   regenerate stays removed.
 - **No second run.** Hydration records the unanswered prompt the chat opened on
   as `openingPromptId`, and `useChatAutomation` auto-runs only that prompt. A
-  prompt that reaches the chat later belongs to the device that sent it. A send
+  prompt that reaches the chat later belongs to the device that sent it. A chat
+  opened after the prompt is saved but before the first reply chunk still
+  auto-runs it, since hydration cannot tell it apart from its own. A send
   still goes through `sendMessage`, which saves the prompt; a prompt written to
   the database beside it would show twice once the merge adopts the row.
 

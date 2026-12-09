@@ -82,7 +82,7 @@ Default-data tables use composite primary keys so multiple users can hold the sa
 
 ## Open Chats
 
-An open chat follows the rows another device saves, so a reply streams in as that device writes it. Only the device that sent a prompt runs its turn. See [Saves from another device](chat-runtime.md#saves-from-another-device).
+An open chat follows the rows another device saves, so a reply streams in as that device writes it. A prompt that reaches an open chat through sync is left to the device that sent it. A chat opened after the prompt is saved but before the first reply chunk can still run it. See [Saves from another device](chat-runtime.md#saves-from-another-device).
 
 ## Adding a New Synced Table
 

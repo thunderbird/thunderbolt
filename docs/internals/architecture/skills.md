@@ -257,7 +257,7 @@ minimal mode, the skill turned off), the section points to the docs site instead
 docs URL and the identity sentence live in `src/about-thunderbolt/constants.ts`, shared by the prompt
 and the skill row.
 
-**A rebranded deployment leaves both out.** When the operator's `BRANDING_JSON` sets an `appName`
+**A rebranded deployment leaves both out.** When the operator's `BRANDING` sets an `appName`
 (`selectOperatorAppName` in `src/lib/branding-selectors.ts`), the assistant introduces itself by that
 name, the `# Thunderbolt` section is not emitted, and `selectOfferedSkillRows` drops the About
 Thunderbolt row from the prompt, the `skill` tool, the ACP metadata and the composer menu, so the

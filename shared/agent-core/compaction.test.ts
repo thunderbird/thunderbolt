@@ -453,6 +453,23 @@ describe('Pi context compaction', () => {
     expect(f.requests).toHaveLength(2)
   })
 
+  it('drops a backoff from a larger window once the model switches to a smaller one', async () => {
+    const f = await fixture(async () => new Response('unavailable', { status: 503 }), undefined, {
+      contextWindow: 40_000,
+    })
+    // 28,000 clears the 40K window's 27,904 threshold, so the failure waits for 30,000.
+    await f.seed(28_000)
+    const { messages } = await f.session.buildContext()
+    await f.compaction.prepareRequest(messages, {})
+    expect(f.requests).toHaveLength(1)
+
+    // In a 32K window the same context is past its 21,504 threshold but still fits,
+    // so only the stale 40K backoff would keep it from compacting.
+    await f.harness.setModel({ ...f.harness.getModel(), contextWindow: 32_000 })
+    await f.compaction.prepareRequest(messages, {})
+    expect(f.requests).toHaveLength(2)
+  })
+
   it.each(['manual', 'automatic'] as const)('keeps context intact for an empty %s summary', async (mode) => {
     const f = await fixture(undefined, '')
     await f.seed(8_100)

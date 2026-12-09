@@ -491,9 +491,9 @@ export const createHarnessCompaction = (
       if (tokens < window && historyTokens(messages) <= recentContextBudget(window)) {
         return messages
       }
-      // A prompt that would not fit always tries, since it fails without a summary.
-      // Below that, wait out a backoff set by an earlier attempt in this window.
-      if (tokens < window && state.retry?.contextWindow === window && tokens < state.retry.atTokens) {
+      // Wait out a backoff set by an earlier attempt in this window. Its reply-budget
+      // cap keeps it below the window, so a prompt that would not fit always tries.
+      if (state.retry?.contextWindow === window && tokens < state.retry.atTokens) {
         return messages
       }
       // Automatic compaction is proactive. A summary outage must not block a

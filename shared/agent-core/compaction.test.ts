@@ -431,7 +431,9 @@ describe('Pi context compaction', () => {
 
   it('retries a failed proactive summary once the prompt no longer fits the window', async () => {
     const f = await fixture(async () => new Response('unavailable', { status: 503 }))
-    // A failure at 9,800 would wait for 10,300, past the 10K window.
+    // The reply-budget cap keeps every backoff below the window (5,648 here), so
+    // once the prompt no longer fits, the next request summarizes again, and the
+    // turn fails when that summary fails too.
     await f.seed(9_800)
     await f.compaction.prepareRequest((await f.session.buildContext()).messages, {})
     expect(f.requests).toHaveLength(1)
@@ -444,7 +446,9 @@ describe('Pi context compaction', () => {
 
   it('retries at once after the context drops below the threshold and fills up again', async () => {
     const f = await fixture(async () => new Response('unavailable', { status: 503 }))
-    await f.seed(8_100)
+    // Low enough that the backoff (5,000) stays under the reply-budget cap, so only
+    // the reset lets the third request through.
+    await f.seed(4_500)
     const { messages } = await f.session.buildContext()
     await f.compaction.prepareRequest(messages, {})
     // A short context, as after a model switch or a cleared conversation, ends the wait.

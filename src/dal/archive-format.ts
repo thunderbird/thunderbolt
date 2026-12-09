@@ -84,9 +84,25 @@ export const archiveManifest = z.object({
   exportedAt: z.string(),
   user: z.unknown(),
   kind: z.unknown().optional(),
+  attachments: z.unknown().optional(),
 })
 
 export type ArchiveManifest = z.infer<typeof archiveManifest>
+
+/** The manifest's `attachments` value when the export left every attachment out. Absent means they were included. */
+export const attachmentsExcluded = 'excluded'
+
+/** Whether the archive was made without attachments, so its files are absent on purpose. */
+export const isMadeWithoutAttachments = (manifest: ArchiveManifest): boolean =>
+  manifest.attachments === attachmentsExcluded
+
+/** A row as an archive part holds it: one JSON line. */
+export const rowLine = (row: Record<string, unknown>): string => `${JSON.stringify(row)}\n`
+
+const encoder = new TextEncoder()
+
+/** The UTF-8 size of `text` in bytes. */
+export const utf8Bytes = (text: string): number => encoder.encode(text).byteLength
 
 /**
  * Longest `filename` a file record may hold, in UTF-16 code units: the most of a raw name the app reads anywhere (see

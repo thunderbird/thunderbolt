@@ -33,13 +33,16 @@ The format lives in [`src/dal/archive-format.ts`](../../../src/dal/archive-forma
   "schemaVersion": 2,
   "exportedAt": "2026-11-28T12:34:56.789Z",
   "user": { "id": "<userId>", "email": "<email-or-null>" },
-  "kind": "chat"            // only on a single-chat archive
+  "kind": "chat",           // only on a single-chat archive
+  "attachments": "excluded" // only when the export left attachments out
 }
 ```
 
+An export that left attachments out writes no `files/` entries and an empty `files.jsonl`. The importer then says the backup was made without attachments, in place of listing the referenced files as missing. An archive without the field included them, so a file it lacks is genuinely missing; older readers ignore the field.
+
 The manifest holds no counts, sizes or part lists. The archive's own central directory lists the entries, zip.js enforces each entry's declared size while inflating, and the importer counts the rows itself.
 
-**What's in it.** Rows are read page by page (1,000 at a time, keyed by primary key, with no read transaction, so sync isn't blocked). Then come the attachments the messages refer to, one at a time: `data-attachment` parts and the files `run_office_script` made ([`src/office/file-refs.ts`](../../../src/office/file-refs.ts)). Attachments no message refers to are left out. A referenced attachment that isn't on this device is counted, and the export says so.
+**What's in it.** Rows are read page by page (1,000 at a time, keyed by primary key, with no read transaction, so sync isn't blocked). Then come the attachments the messages refer to, one at a time: `data-attachment` parts and the files `run_office_script` made ([`src/office/file-refs.ts`](../../../src/office/file-refs.ts)). Attachments no message refers to are left out, and so are all of them when the user unchecks **Include attachments**. A referenced attachment that isn't on this device is counted, and the export says so.
 
 **Where it's saved** ([`src/lib/save-sink.ts`](../../../src/lib/save-sink.ts)), chosen by platform:
 
@@ -173,14 +176,14 @@ Once every user-content table carries a `workspaceId`, workspace handling stays 
 
 ## Single-chat files
 
-The chat menu's **Export** item (in the sidebar, on desktop and mobile) saves one chat. It is an archive, `thunderbolt-chat-<title>-YYYY-MM-DD.zip`, with `"kind": "chat"`, the two chat tables and the files the chat's messages refer to, read through the same rows as a full backup ([`src/dal/export-rows.ts`](../../../src/dal/export-rows.ts)). Older v1 chat files (`.json`, `"kind": "chat"`, no files) still import. The title is cut to 40 characters of letters (with their combining marks), digits, spaces, dots, dashes and underscores. The rows are the `chat_threads` row and every message the thread holds, edited-away branches included. Soft-deleted messages are left out, as the chat itself shows them. **Settings → Preferences → Data → Import Data** reads it back.
+The chat menu's **Export** item (in the sidebar, on desktop and mobile) opens the same options step (**Include attachments**, expected size) and then saves one chat. It is an archive, `thunderbolt-chat-<title>-YYYY-MM-DD.zip`, with `"kind": "chat"`, the two chat tables and the files the chat's messages refer to, read through the same rows as a full backup ([`src/dal/export-rows.ts`](../../../src/dal/export-rows.ts)). Older v1 chat files (`.json`, `"kind": "chat"`, no files) still import. The title is cut to 40 characters of letters (with their combining marks), digits, spaces, dots, dashes and underscores. The rows are the `chat_threads` row and every message the thread holds, edited-away branches included. Soft-deleted messages are left out, as the chat itself shows them. **Settings → Preferences → Data → Import Data** reads it back.
 
 The archive export runs as the tab's one transfer job ([`src/lib/transfer-job.ts`](../../../src/lib/transfer-job.ts)), so its progress and Cancel button show in the sidebar while a full export or import shows in Settings, and neither starts while the other runs.
 
 **In Settings**, an export or import runs in a dialog ([`src/settings/data-transfer/`](../../../src/settings/data-transfer/)).
 
 - **Import Data** shows "Checking file…" while the picked file is checked. The dialog then asks for confirmation, shows the progress with **Close** (the import keeps running; reopening Settings → Preferences shows the dialog again), and ends on the result: a headline (imported or "Import failed"), the counts (chats, messages, files restored), and only what went wrong or was left out.
-- **Export My Data** shows "Exporting…" for as long as the export runs. The dialog opens once the file is being written, past the save picker, so a dismissed picker opens nothing. It shows the progress with Stop until the file is handed over (Stop returns to idle) and **Close**, and ends on "Export saved" with the file's name and any attachments left out, or on "Export failed".
+- **Export My Data** first opens an options step ([`src/components/export-options/`](../../../src/components/export-options/), shared with the sidebar's chat export): an **Include attachments** switch, on by default, and the file's size as "Up to X", "Calculating size…" until known. The estimate ([`src/dal/archive-estimate.ts`](../../../src/dal/archive-estimate.ts)) sums the lines the part writer would write, before compression, room for every entry's zip headers and the file index, and the sizes of the referenced attachments, so the saved file is never larger, read from the attachment store's `[id, size]` index without loading any bytes or visiting unrelated files. The export never waits for it, and closing the step stops it. The step's **Export** button opens the save picker straight from the click. It then shows "Exporting…" for as long as the export runs. The dialog opens once the file is being written, past the save picker, so a dismissed picker opens nothing. It shows the progress with Stop until the file is handed over (Stop returns to idle) and **Close**, and ends on "Export saved" with the file's name and any attachments left out, or on "Export failed".
 - **Esc** follows the step: it cancels the confirmation, closes a running transfer's dialog (the job keeps running), and closes a result like Done.
 - **On mobile** the dialog is a bottom sheet, where a swipe down or a tap on the backdrop acts like Esc. On both, the title and the actions stay in view and the rest scrolls.
 - While the dialog is closed, the section shows one row with the bar and **Show**, or the result in one line with **View details**. Done clears the result.

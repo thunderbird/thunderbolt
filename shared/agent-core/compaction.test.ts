@@ -354,6 +354,51 @@ describe('Pi context compaction', () => {
     expect(events.at(-1)).toMatchObject({ error: expect.any(Error), rethrown: false })
   })
 
+  it('waits for the context to grow by 5% of the window before retrying a failed proactive summary', async () => {
+    const f = await fixture(async () => new Response('unavailable', { status: 503 }))
+    await f.seed(8_100)
+    const events: CompactionEvent[] = []
+    const onStatus = (event: CompactionEvent) => events.push(event)
+    await f.compaction.prepareRequest((await f.session.buildContext()).messages, { onStatus })
+    expect(f.requests).toHaveLength(1)
+
+    // About 300 tokens: still short of the 500 (5% of 10K) the retry waits for.
+    await f.harness.appendMessage({ role: 'user', content: 'Small step. '.repeat(100), timestamp: 5 })
+    const { messages } = await f.session.buildContext()
+    expect(await f.compaction.prepareRequest(messages, { onStatus })).toBe(messages)
+    expect(f.requests).toHaveLength(1)
+    expect(events.map(({ status }) => status)).toEqual(['compacting', 'failed'])
+
+    await f.harness.appendMessage({ role: 'user', content: 'Larger step. '.repeat(100), timestamp: 6 })
+    await f.compaction.prepareRequest((await f.session.buildContext()).messages, { onStatus })
+    expect(f.requests).toHaveLength(2)
+    expect(events.map(({ status }) => status)).toEqual(['compacting', 'failed', 'compacting', 'failed'])
+  })
+
+  it('retries a failed proactive summary once the prompt no longer fits the window', async () => {
+    const f = await fixture(async () => new Response('unavailable', { status: 503 }))
+    // A failure at 9,800 would wait for 10,300, past the 10K window.
+    await f.seed(9_800)
+    await f.compaction.prepareRequest((await f.session.buildContext()).messages, {})
+    expect(f.requests).toHaveLength(1)
+
+    await f.harness.appendMessage({ role: 'user', content: 'Small step. '.repeat(100), timestamp: 5 })
+    const { messages } = await f.session.buildContext()
+    await expect(f.compaction.prepareRequest(messages, {})).rejects.toThrow()
+    expect(f.requests).toHaveLength(2)
+  })
+
+  it('retries at once after the context drops below the threshold and fills up again', async () => {
+    const f = await fixture(async () => new Response('unavailable', { status: 503 }))
+    await f.seed(8_100)
+    const { messages } = await f.session.buildContext()
+    await f.compaction.prepareRequest(messages, {})
+    // A short context, as after a model switch or a cleared conversation, ends the wait.
+    await f.compaction.prepareRequest(messages.filter(({ role }) => role === 'user').slice(-1), {})
+    await f.compaction.prepareRequest(messages, {})
+    expect(f.requests).toHaveLength(2)
+  })
+
   it.each(['manual', 'automatic'] as const)('keeps context intact for an empty %s summary', async (mode) => {
     const f = await fixture(undefined, '')
     await f.seed(8_100)

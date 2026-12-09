@@ -140,6 +140,13 @@ const recentContextBudget = (contextWindow: number): number =>
   Math.min(DEFAULT_COMPACTION_SETTINGS.keepRecentTokens, Math.floor(contextWindow * 0.1))
 
 /**
+ * How far the context must grow after an absorbed summary failure before automatic
+ * compaction tries again: 5% of the window. Without it, an outage would cost a
+ * failed summary request, and a notice, on every tool step of a long turn.
+ */
+const failedSummaryRetryGrowth = (contextWindow: number): number => Math.floor(contextWindow * 0.05)
+
+/**
  * Pi's structured summary runs to roughly 500–1,000 tokens however little it
  * covers, so a manual compaction of less history than this would grow the context.
  */
@@ -270,6 +277,8 @@ export const createHarnessCompaction = (
     controller: null as AbortController | null,
     overheadTokens: 0,
     revision: 0,
+    /** After an absorbed summary failure, the context size at which automatic compaction tries again. */
+    retryAtTokens: null as number | null,
   }
 
   /**
@@ -405,6 +414,7 @@ export const createHarnessCompaction = (
       state.files = files
       state.tokensBefore = tokensBefore
       state.revision++
+      state.retryAtTokens = null
       completed = await buildCheckpoint(summary)
     } catch (error) {
       // Only the cancellation itself leaves the conversation unchanged; a failure
@@ -437,11 +447,16 @@ export const createHarnessCompaction = (
       // Provider usage already includes the system prompt and tool schemas.
       const tokens = estimateContext(messages, request.overheadTokens ?? 0)
       if (!(window > 0) || tokens < compactionThreshold(window)) {
+        state.retryAtTokens = null
         return messages
       }
       // Prompt and tool overhead cannot be compacted. Preserve already-small
       // history instead of paying for another summary on every tool step.
       if (tokens < window && historyTokens(messages) <= recentContextBudget(window)) {
+        return messages
+      }
+      // A prompt that would not fit always tries, since it fails without a summary.
+      if (tokens < window && state.retryAtTokens !== null && tokens < state.retryAtTokens) {
         return messages
       }
       // Automatic compaction is proactive. A summary outage must not block a
@@ -458,6 +473,7 @@ export const createHarnessCompaction = (
         if (!absorbsFailure(error)) {
           throw error
         }
+        state.retryAtTokens = tokens + failedSummaryRetryGrowth(window)
         return messages
       }
       const context = await session.buildContext()

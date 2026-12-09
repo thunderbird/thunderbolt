@@ -3,9 +3,10 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { importBackup } from './import-backup'
-import { PDFDocument } from 'pdf-lib'
+import { PDFDocument, PDFName, PDFString } from 'pdf-lib'
 import { defaultModelOpus55 } from '../shared/defaults/models'
 import { collectPageErrors, loginViaEmailCode, openSidebarOnMobile } from './helpers'
+import { contentView, sendAttachment } from './office-preview'
 import { expect, test } from './test'
 
 test('PDF history previews wait for visibility, retain their size, and open normally', async ({ page }) => {
@@ -118,6 +119,57 @@ test('PDF history previews wait for visibility, retain their size, and open norm
   await page.locator('[data-message-id]').last().scrollIntoViewIfNeeded()
   await expect(card).not.toBeInViewport()
   await expect(card.locator('.react-pdf__Page canvas')).toHaveCount(1)
+  expect(errors).toEqual([])
+})
+
+test('the side panel draws a page with too many links without them and says so, while a normal page keeps its link', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  const errors = collectPageErrors(page)
+  const linkUrl = 'https://example.invalid/from-pdf'
+  const pdf = await PDFDocument.create()
+  pdf.addPage([500, 650]).drawText('A normal page with a link', { x: 30, y: 580, size: 18 })
+  pdf.addPage([500, 650]).drawText('A page with too many links', { x: 30, y: 580, size: 18 })
+  const link = pdf.context.register(
+    pdf.context.obj({
+      Type: 'Annot',
+      Subtype: 'Link',
+      Rect: [30, 570, 300, 600],
+      Border: [0, 0, 0],
+      A: { Type: 'Action', S: 'URI', URI: PDFString.of(linkUrl) },
+    }),
+  )
+  const [normalPage, linkedPage] = pdf.getPages()
+  normalPage.node.set(PDFName.of('Annots'), pdf.context.obj([link]))
+  // The panel draws 50 pages at once, which gives each page its smallest share of links: fewer than a thousand.
+  Array.from({ length: 48 }).forEach(() => pdf.addPage([500, 650]))
+  linkedPage.node.set(PDFName.of('Annots'), pdf.context.obj(Array(1000).fill(link)))
+  await sendAttachment(
+    page,
+    { name: 'links.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdf.save()) },
+    'A normal page with a link',
+  )
+
+  await page.locator('button[title="links.pdf"]').click()
+  const preview = contentView(page)
+  await expect(
+    preview.getByText(
+      'Some pages have too much content to select text or open links here. Download the file to use them in full.',
+    ),
+  ).toBeVisible({ timeout: 30_000 })
+  const firstPage = preview.locator('.react-pdf__Document > [data-page-number="1"]')
+  const secondPage = preview.locator('.react-pdf__Document > [data-page-number="2"]')
+  await expect(secondPage.locator('canvas')).toBeVisible()
+  await expect(secondPage.locator('.textLayer')).toBeAttached()
+  await expect(secondPage.locator('.linkAnnotation')).toHaveCount(0)
+  await expect(firstPage.locator('.textLayer')).toBeAttached()
+  const pdfLink = firstPage.locator(`.annotationLayer a[href="${linkUrl}"]`)
+  await expect(pdfLink).toBeVisible()
+  await page.context().route(linkUrl, (route) => route.fulfill({ body: 'Opened from the PDF' }))
+  const opened = page.waitForEvent('popup')
+  await pdfLink.click()
+  expect((await opened).url()).toBe(linkUrl)
   expect(errors).toEqual([])
 })
 

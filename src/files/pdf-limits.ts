@@ -17,6 +17,16 @@ export const maxPageCanvasPixels = 2 ** 24
 /** The canvas pixels the side panel shares among the pages it draws at once: about 256 MB of bitmap. */
 export const maxPreviewCanvasPixels = 2 ** 26
 
+/**
+ * The text items, characters and annotation regions the side panel's text and link layers share among the pages it
+ * draws at once. A link that marks several regions counts once for each. A page past its share is drawn without that
+ * layer. A page of small print, a page-sized table and a dense index page each stay within their share, even with 50
+ * pages drawn.
+ */
+export const maxPreviewTextItems = 2 ** 18
+export const maxPreviewTextChars = 2 ** 23
+export const maxPreviewAnnotations = 2 ** 15
+
 /** The canvas pixels a chat card's thumbnail may hold, a page shown at a few hundred pixels wide. */
 export const maxThumbnailCanvasPixels = 2 ** 21
 

@@ -4,6 +4,10 @@
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from 'bun:test'
+import * as pdfjs from 'pdfjs-dist'
+import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist'
+import DocumentContext from 'react-pdf/dist/DocumentContext.js'
+import LinkService from 'react-pdf/dist/LinkService.js'
 import { ContentViewProvider } from '@/content-view/context'
 import { HttpClientProvider } from '@/contexts'
 import { docxMime, pptxMime } from '@/files/transformers'
@@ -15,6 +19,7 @@ import { expectSampleDocxPreview, waitForPreviewFrame } from '@/test-utils/docx-
 import { sampleDocx } from '@/test-utils/sample-docx'
 import { parseXmlWithXmlDom } from '@/test-utils/xml-dom-parser'
 import { getClock } from '@/testing-library'
+import { BoundedPdfPage } from './bounded-pdf-page'
 import { docxPreviewLimits } from './docx-snapshot'
 import { LocalPdfSidebarViewer, maxPreviewPages, PdfSidebarViewer, previewPageNumbers } from './pdf-sidebar-viewer'
 import { pptxPreviewLimits } from './pptx-snapshot'
@@ -45,6 +50,232 @@ describe('previewPageNumbers', () => {
   test('draws from the first page when opened at a page past the end', () => {
     expect(previewPageNumbers(10, 60)).toEqual(range(1, 10))
     expect(previewPageNumbers(120, 200)).toEqual(range(1, maxPreviewPages))
+  })
+})
+
+/** A link annotation as pdfjs hands it over, marking `regions` regions of the page. */
+const link = (regions = 1) => ({
+  annotationType: 2,
+  subtype: 'Link',
+  id: 'link',
+  rect: [30, 570, 300, 600],
+  url: 'https://example.invalid/',
+  borderStyle: { width: 0 },
+  quadPoints: new Float32Array(regions * 8),
+})
+
+/**
+ * A 500 by 650 page for react-pdf, whose text arrives in `text` chunks and that holds `annotations`. Its text stream
+ * refuses to cancel without an Error as the reason, as pdfjs's does.
+ */
+const fakePage = ({ text = [], annotations = [] }: { text?: string[][]; annotations?: object[] }) => {
+  const read = { chunks: 0 }
+  const viewport = {
+    width: 500,
+    height: 650,
+    scale: 1,
+    rotation: 0,
+    rawDims: { pageWidth: 500, pageHeight: 650, pageX: 0, pageY: 0 },
+    transform: [1, 0, 0, -1, 0, 650],
+    clone: () => viewport,
+  }
+  const chunk = (strings: string[]) => ({
+    items: strings.map((str) => ({
+      str,
+      dir: 'ltr',
+      transform: [12, 0, 0, 12, 30, 600],
+      fontName: 'f',
+      hasEOL: false,
+    })),
+    styles: { f: { fontFamily: 'sans-serif', ascent: 0.8, descent: -0.2, vertical: false } },
+  })
+  const page = {
+    rotate: 0,
+    view: [0, 0, 500, 650],
+    getViewport: () => viewport,
+    render: () => ({ promise: Promise.resolve(), cancel: () => {} }),
+    cleanup: () => true,
+    getStructTree: async () => null,
+    getTextContent: async () => chunk(text.flat()),
+    streamTextContent: () =>
+      new ReadableStream({
+        pull: (controller) => {
+          const strings = text[read.chunks]
+          if (!strings) {
+            controller.close()
+            return
+          }
+          read.chunks++
+          controller.enqueue(chunk(strings))
+        },
+        cancel: (reason) => {
+          if (!(reason instanceof Error)) {
+            throw new Error('cancel must have a valid reason')
+          }
+        },
+      }),
+    getAnnotations: async () => annotations,
+  }
+  return { page, read }
+}
+
+type FakePage = ReturnType<typeof fakePage>['page']
+
+/** A react-pdf document context whose pages are `pages`, in order. */
+const documentContext = (pages: FakePage[]) => {
+  // A pdfjs document holds a worker connection; the panel reads only these members of it here.
+  const pdf: PDFDocumentProxy = Object.create(null, {
+    numPages: { value: pages.length },
+    getPage: { value: async (pageNumber: number) => pages[pageNumber - 1] },
+    loadingTask: { value: { destroy: async () => {} } },
+  })
+  return { pdf, linkService: new LinkService(), registerPage: () => {}, unregisterPage: () => {} }
+}
+
+const settle = async () => {
+  for (let i = 0; i < 5; i++) {
+    await tick()
+  }
+}
+
+describe('BoundedPdfPage', () => {
+  afterEach(cleanup)
+  // pdfjs's text layer measures its text on a canvas, which the test DOM cannot draw on.
+  beforeAll(() => {
+    const measuring = {
+      canvas: { width: 0, height: 0 },
+      font: '',
+      measureText: (text: string) => ({ width: text.length * 6, fontBoundingBoxAscent: 10, fontBoundingBoxDescent: 2 }),
+    }
+    spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(measuring as CanvasRenderingContext2D)
+  })
+  afterAll(() => mock.restore())
+
+  const limits = { textItems: 10, textChars: 100, annotations: 5 }
+
+  const renderPage = (page: FakePage, onLayerLeftOut = mock()) =>
+    render(
+      <DocumentContext.Provider value={documentContext([page])}>
+        <BoundedPdfPage
+          pageNumber={1}
+          width={500}
+          maxPixels={2 ** 20}
+          layerLimits={limits}
+          onLayerLeftOut={onLayerLeftOut}
+        />
+      </DocumentContext.Provider>,
+    ).container
+
+  test('draws a page with more text than its limit without the text layer, keeps its link, and says so', async () => {
+    const leftOut = mock()
+    const { page, read } = fakePage({ text: [['a'.repeat(60)], ['b'.repeat(60)], ['c'], ['d']], annotations: [link()] })
+    const container = renderPage(page, leftOut)
+    await settle()
+
+    expect(container.querySelector('canvas')).not.toBeNull()
+    expect(container.querySelector('.react-pdf__Page__textContent')).toBeNull()
+    expect(container.querySelectorAll('.linkAnnotation')).toHaveLength(1)
+    expect(leftOut.mock.calls).toEqual([[1]])
+    expect(read.chunks).toBe(2)
+  })
+
+  test('draws a page with more text items than its limit without the text layer, even when they are empty', async () => {
+    const empty = Array.from({ length: 6 }, () => '')
+    const container = renderPage(fakePage({ text: [empty, empty] }).page)
+    await settle()
+
+    expect(container.querySelector('.react-pdf__Page__textContent')).toBeNull()
+  })
+
+  test('counts each region a link marks against the limit, and draws a page past it without links', async () => {
+    const leftOut = mock()
+    const container = renderPage(fakePage({ annotations: [link(6)] }).page, leftOut)
+    await settle()
+
+    expect(container.querySelector('canvas')).not.toBeNull()
+    expect(container.querySelector('.react-pdf__Page__textContent')).not.toBeNull()
+    expect(container.querySelectorAll('.linkAnnotation')).toHaveLength(0)
+    expect(leftOut.mock.calls).toEqual([[1]])
+  })
+
+  test('keeps both layers of a page within its limits', async () => {
+    const leftOut = mock()
+    const container = renderPage(fakePage({ text: [['A line of text']], annotations: [link(5)] }).page, leftOut)
+    await settle()
+
+    expect(container.querySelector('.react-pdf__Page__textContent')).not.toBeNull()
+    expect(container.querySelectorAll('.linkAnnotation')).toHaveLength(1)
+    expect(leftOut).not.toHaveBeenCalled()
+  })
+})
+
+describe('PDF preview in the side panel', () => {
+  afterEach(cleanup)
+  afterAll(() => mock.restore())
+
+  const notice =
+    'Some pages have too much content to select text or open links here. Download the file to use them in full.'
+
+  /** A 100-page PDF whose pages `densePages` hold more annotations than a page drawn among 50 may draw. */
+  const pdfPages = (densePages: number[]) =>
+    Array.from(
+      { length: 100 },
+      (_, index) =>
+        fakePage({ annotations: densePages.includes(index + 1) ? Array(1000).fill({ noHTML: true }) : [] }).page,
+    )
+
+  /** Opens `pages` in the side panel at `initialPage`, standing in for pdfjs's loading, which needs a worker. */
+  const renderPdf = (pages: FakePage[], initialPage?: number) => {
+    const blob = new Blob([new Uint8Array([1, 2, 3])], { type: 'application/pdf' })
+    spyOn(attachmentStorage, 'getAttachment').mockResolvedValue({
+      id: 'local-pdf',
+      filename: 'links.pdf',
+      mimeType: blob.type,
+      size: blob.size,
+      createdAt: 0,
+      blob,
+    })
+    const { pdf } = documentContext(pages)
+    const loadingTask: PDFDocumentLoadingTask = Object.create(null, {
+      promise: { value: Promise.resolve(pdf) },
+      destroyed: { value: false },
+      destroy: { value: async () => {} },
+    })
+    spyOn(pdfjs, 'getDocument').mockReturnValue(loadingTask)
+    spyOn(pdfjs.PDFWorker, 'create').mockReturnValue(Object.create(null, { destroy: { value: () => {} } }))
+    const viewer = (page?: number) => (
+      <ContentViewProvider trackEvent={mock()}>
+        <LocalPdfSidebarViewer localFileId="local-pdf" fileName="links.pdf" initialPage={page} />
+      </ContentViewProvider>
+    )
+    const { container, rerender } = render(viewer(initialPage))
+    return { container, openAt: (page: number) => rerender(viewer(page)) }
+  }
+
+  test('says once that pages are drawn without some layers, and still draws every page', async () => {
+    const { container } = renderPdf(pdfPages([1, 2]))
+    await settle()
+
+    expect(screen.getAllByText(notice)).toHaveLength(1)
+    expect(container.querySelectorAll('canvas')).toHaveLength(maxPreviewPages)
+  })
+
+  test('stops saying so once the pages shown all keep their layers', async () => {
+    const { openAt } = renderPdf(pdfPages([1]))
+    await settle()
+    expect(screen.getByText(notice)).toBeInTheDocument()
+
+    openAt(60)
+    await settle()
+
+    expect(screen.queryByText(notice)).toBeNull()
+  })
+
+  test('says nothing when every page keeps its layers', async () => {
+    renderPdf(pdfPages([]))
+    await settle()
+
+    expect(screen.queryByText(notice)).toBeNull()
   })
 })
 

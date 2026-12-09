@@ -217,6 +217,8 @@ describe('defaultSkills', () => {
     }
     // Without the shipped row on this device, the user's row keeps its name.
     expect(selectOfferedSkillRows([clash, other])).toEqual([clash, other])
+    // A rebranded deployment drops the shipped row, and the user's row keeps its name.
+    expect(selectOfferedSkillRows([clash, defaultSkillAboutThunderbolt, other], false, false)).toEqual([clash, other])
   })
 
   it('offers the Office rows only on opt-in, and then lets one alone answer to its name', () => {

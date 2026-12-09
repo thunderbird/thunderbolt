@@ -479,4 +479,12 @@ describe('Thunderbolt section', () => {
     expect(prompt).not.toContain('load the `about-thunderbolt` skill')
     expect(prompt).toContain('point the user to https://thunderbolt.io/docs instead')
   })
+
+  test("speaks as the operator's product on a rebranded deployment", () => {
+    const prompt = createPrompt({ ...baseParams, operatorAppName: 'Acme AI', skills: [aboutSkill] })
+    expect(prompt).toStartWith("You are Acme AI's executive assistant, using the **Test Model** model.")
+    expect(prompt).not.toContain('# Thunderbolt')
+    expect(prompt).not.toContain('thunderbolt.io')
+    expect(prompt).toContain('provided\n\n# Context\n')
+  })
 })

@@ -76,7 +76,7 @@ The other five, Weather, Link Preview, Map, Ask and Connect Integration, are dis
 
 The three Office skills, Word documents, Excel workbooks and PowerPoint presentations, teach the built-in agent how to make and edit those files. You can turn them off, but not edit or delete them. With one turned off the assistant can still make that kind of file, but without the instructions it makes more mistakes. They are offered only to the built-in agent on a model with tool support.
 
-About Thunderbolt holds the [FAQ](../faq.md), as shipped with your version of the app. The assistant reads it when you ask about Thunderbolt itself, so its answers come from the documentation rather than from what the model remembers. You can turn it off, but not edit or delete it.
+About Thunderbolt holds the [FAQ](../faq.md), as shipped with your version of the app. The assistant reads it when you ask about Thunderbolt itself, so its answers come from the documentation rather than from what the model remembers. You can turn it off, but not edit or delete it. On a deployment your organization runs under its own name, it is not offered.
 
 ## Skills and external agents
 

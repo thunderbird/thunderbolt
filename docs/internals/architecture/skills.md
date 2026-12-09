@@ -76,7 +76,7 @@ palette ([search.md](search.md)).
 const skillDisclosure = supportsTools ? buildSkillListing(skills) : buildFallbackSkillDisclosure(skills)
 ```
 
-([`src/ai/prompt.ts:114`](../../../src/ai/prompt.ts#L114))
+([`src/ai/prompt.ts:120`](../../../src/ai/prompt.ts#L120))
 
 | Builder                                                                    | Emits                                                                                                                                                                                                                             |
 | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -256,6 +256,13 @@ https://thunderbolt.io/docs if it does not load. When the request does not offer
 minimal mode, the skill turned off), the section points to the docs site instead. The skill name, the
 docs URL and the identity sentence live in `src/about-thunderbolt/constants.ts`, shared by the prompt
 and the skill row.
+
+**A rebranded deployment leaves both out.** When the operator's `BRANDING_JSON` sets an `appName`
+(`selectOperatorAppName` in `src/lib/branding-selectors.ts`), the assistant introduces itself by that
+name, the `# Thunderbolt` section is not emitted, and `selectOfferedSkillRows` drops the About
+Thunderbolt row from the prompt, the `skill` tool, the ACP metadata and the composer menu, so the
+operator's users are never sent to Thunderbolt's FAQ. A user's own row of that name then keeps it.
+This matches the hosted agent, whose identity is the operator's `AGENT_SYSTEM_PROMPT`.
 
 **The FAQ is the manual, bundled at build time.** [`src/about-thunderbolt/manual.ts`](../../../src/about-thunderbolt/manual.ts)
 imports [`docs/faq.md`](../../faq.md) with Vite's `?raw`, and `buildAboutThunderboltManual` adds a

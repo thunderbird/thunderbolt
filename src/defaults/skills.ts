@@ -386,14 +386,20 @@ export const skillInstructionLength = (skill: Pick<Skill, 'id' | 'instruction'>)
  * agent's `run_office_script`, so they stay out unless the caller opts in for a request that has that tool and the
  * `skill` tool; a user row sharing an Office name keeps it then. Every offered row with a shipped manual, even a
  * disabled one, owns its name and drops every other row that has it, so a user's own `about-thunderbolt` is never
- * read as product docs. Names are not unique in the table: a row created on a build without these skills, or a
+ * read as product docs. A rebranded deployment (`offersAboutThunderbolt` false) drops the About Thunderbolt row before
+ * that, so it neither speaks for the operator's product nor holds its name. Names are not unique in the table: a row created on a build without these skills, or a
  * reconcile insert, skips the DAL's name check, and name lookups take the first or last match.
  */
 export const selectOfferedSkillRows = <T extends Pick<Skill, 'id' | 'name'>>(
   skills: readonly T[],
   offersOfficeSkills = false,
+  offersAboutThunderbolt = true,
 ): T[] => {
-  const offered = offersOfficeSkills ? skills : skills.filter(({ id }) => !isOfficeSkillId(id))
+  const offered = skills.filter(
+    ({ id }) =>
+      (offersOfficeSkills || !isOfficeSkillId(id)) &&
+      (offersAboutThunderbolt || id !== defaultSkillAboutThunderbolt.id),
+  )
   const ownedNames = new Set(offered.filter(({ id }) => shippedManuals.has(id)).map(({ name }) => name))
   return offered.filter(({ id, name }) => shippedManuals.has(id) || !ownedNames.has(name))
 }

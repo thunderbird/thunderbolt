@@ -8,7 +8,7 @@ What a built-in model sees on a send: the system prompt
 
 ## Stable half vs volatile half
 
-`createPromptParts` (`src/ai/prompt.ts:99`) returns `{ stablePrompt, volatilePrompt, fullPrompt }`
+`createPromptParts` (`src/ai/prompt.ts:104`) returns `{ stablePrompt, volatilePrompt, fullPrompt }`
 (`:77`). Nearly everything the model is told lives in the stable half. The volatile half holds the
 current date/time and, when saved memory is on with the Built-in provider, the `# Saved memory` block
 (`:127`, `:212`): the user's memory document plus a short frame that calls it untrusted data and, for
@@ -20,7 +20,7 @@ guidance depends only on which tools exist and sits in the stable `# Tools` sect
 
 | Engine                                     | Assembled by                                        | Shape                                                                                                                                |
 | ------------------------------------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Legacy (`aiFetchStreamingResponse`)        | `assembleBuiltInModelInput` (`src/ai/prompt.ts:89`) | `system` = stable prompt + per-send notes, joined by blank lines                                                                     |
+| Legacy (`aiFetchStreamingResponse`)        | `assembleBuiltInModelInput` (`src/ai/prompt.ts:94`) | `system` = stable prompt + per-send notes, joined by blank lines                                                                     |
 | Pi harness (`src/acp/built-in-adapter.ts`) | `composeAppHarnessSystemPrompt` (`:473`)            | one string: stable prompt + client identity + environment block (tool-capable models only) + volatile date, memory and Mini App note |
 
 Why the split:
@@ -41,18 +41,18 @@ simulated `bash`. The legacy and CLI paths have no workspace, so it stays out of
 
 The stable prompt, in source order:
 
-| Section                | Content                                                                                                                                                                     | Source                                                                      |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| Opening line           | Role (Thunderbolt's executive assistant), the active model's name, and the `[N]` citation rule                                                                              | `src/ai/prompt.ts:148`                                                      |
-| `# Principles`         | Answer discipline, prompt-injection refusal, unreadable-attachment honesty                                                                                                  | `:151`                                                                      |
-| `# Thunderbolt`        | What Thunderbolt is and is not; product questions go to the `about-thunderbolt` skill when offered, else to thunderbolt.io/docs ([skills.md](skills.md#the-about-thunderbolt-skill)) | built by `buildThunderboltSection`, emitted at `:161`                       |
-| `# Context`            | Preferred name, location, unit preferences, integration status                                                                                                              | built at `:128`, emitted at `:163`                                          |
-| `# Project: <name>`    | Optional; the project's instructions, and a `search_project_chats` pointer                                                                                                  | [`src/projects/project-prompt.ts`](../../../src/projects/project-prompt.ts) |
-| `# Tools`              | The search-precedence ladder, per-turn budget wording, dedupe rules, and the `## Saved memory` and `## Earlier chats` guidance for whichever memory and session tools exist | `:166`, [`src/memory/instructions.ts`](../../../src/memory/instructions.ts) |
-| `## Link Previews`     | Link to individual item pages, never the aggregator that surfaced them                                                                                                      | `:191`                                                                      |
-| `# Output Format`      | `[N]` placement, banned citation shapes, LaTeX delimiters                                                                                                                   | `:197`                                                                      |
-| `# Language`           | Reply-language resolution, falling back to the app language                                                                                                                 | `:209`                                                                      |
-| `# Conversation Style` | `chatPrompt` plus the profile's `chatModeAddendum`                                                                                                                          | `:211`, [`src/ai/prompts/chat.ts`](../../../src/ai/prompts/chat.ts)         |
+| Section                | Content                                                                                                                                                                                                                            | Source                                                                      |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Opening line           | Role (the app name's executive assistant: Thunderbolt, or the operator's `appName`), the active model's name, and the `[N]` citation rule                                                                                          | `src/ai/prompt.ts:154`                                                      |
+| `# Principles`         | Answer discipline, prompt-injection refusal, unreadable-attachment honesty                                                                                                                                                         | `:151`                                                                      |
+| `# Thunderbolt`        | What Thunderbolt is and is not; product questions go to the `about-thunderbolt` skill when offered, else to thunderbolt.io/docs; left out when the operator sets an `appName` ([skills.md](skills.md#the-about-thunderbolt-skill)) | built by `buildThunderboltSection`, emitted at `:166`                       |
+| `# Context`            | Preferred name, location, unit preferences, integration status                                                                                                                                                                     | built at `:128`, emitted at `:163`                                          |
+| `# Project: <name>`    | Optional; the project's instructions, and a `search_project_chats` pointer                                                                                                                                                         | [`src/projects/project-prompt.ts`](../../../src/projects/project-prompt.ts) |
+| `# Tools`              | The search-precedence ladder, per-turn budget wording, dedupe rules, and the `## Saved memory` and `## Earlier chats` guidance for whichever memory and session tools exist                                                        | `:166`, [`src/memory/instructions.ts`](../../../src/memory/instructions.ts) |
+| `## Link Previews`     | Link to individual item pages, never the aggregator that surfaced them                                                                                                                                                             | `:191`                                                                      |
+| `# Output Format`      | `[N]` placement, banned citation shapes, LaTeX delimiters                                                                                                                                                                          | `:197`                                                                      |
+| `# Language`           | Reply-language resolution, falling back to the app language                                                                                                                                                                        | `:209`                                                                      |
+| `# Conversation Style` | `chatPrompt` plus the profile's `chatModeAddendum`                                                                                                                                                                                 | `:211`, [`src/ai/prompts/chat.ts`](../../../src/ai/prompts/chat.ts)         |
 
 Two ordering invariants:
 
@@ -82,11 +82,11 @@ Anthropic model nothing is cached, because the hosted agent sends no cache contr
 
 | Fragment                       | Included when                                                                          | Source                                                                        |
 | ------------------------------ | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Web-tools guidance             | Always. The wording depends on whether `search` and `fetch_content` are in the toolset | `buildWebToolsPrompt` (`src/ai/prompts/web-tools.ts`), `src/ai/prompt.ts:167` |
-| `profile.toolsOverride`        | The model's `ModelProfile` sets it                                                     | `src/ai/prompt.ts:119`, `:187`                                                |
-| `## Connected MCP Servers`     | At least one connection tool survives `mergeMcpTools`; lists their names               | `mergeMcpTools` (`src/ai/fetch.ts`), `src/ai/prompt.ts:188`                   |
-| Skill disclosure               | Any enabled skill is disclosed to this model                                           | `shared/agent-core/skills.ts`, `src/ai/prompt.ts:138`, `:189`                 |
-| `profile.linkPreviewsOverride` | The model's `ModelProfile` sets it                                                     | `src/ai/prompt.ts:120`, `:195`                                                |
+| Web-tools guidance             | Always. The wording depends on whether `search` and `fetch_content` are in the toolset | `buildWebToolsPrompt` (`src/ai/prompts/web-tools.ts`), `src/ai/prompt.ts:171` |
+| `profile.toolsOverride`        | The model's `ModelProfile` sets it                                                     | `src/ai/prompt.ts:125`, `:191`                                                |
+| `## Connected MCP Servers`     | At least one connection tool survives `mergeMcpTools`; lists their names               | `mergeMcpTools` (`src/ai/fetch.ts`), `src/ai/prompt.ts:192`                   |
+| Skill disclosure               | Any enabled skill is disclosed to this model                                           | `shared/agent-core/skills.ts`, `src/ai/prompt.ts:144`, `:193`                 |
+| `profile.linkPreviewsOverride` | The model's `ModelProfile` sets it                                                     | `src/ai/prompt.ts:126`, `:199`                                                |
 | `# Project`                    | The project has instructions, or `search_project_chats` was registered                 | `buildProjectPromptSection` (`src/ai/fetch.ts:888`)                           |
 
 `buildWebToolsPrompt` reads the toolset, not a setting. A session without `search` is told that
@@ -285,7 +285,7 @@ mid-turn can promote an `auto` budget to the research cap once (`promote`,
   `{ status: 'budget_exhausted', message }` (`:143`), and every web tool result carries a
   `Web calls remaining this turn: N` line from `createTool`'s `toModelOutput`
   (`src/lib/tools.ts:170`). `# Tools` tells the model those notices apply only to that turn
-  (`src/ai/prompt.ts:177`); prompt text and enforcement change together. Pi's
+  (`src/ai/prompt.ts:181`); prompt text and enforcement change together. Pi's
   `installWebToolBudgetFloor` (`src/acp/built-in-adapter.ts:603`) steers the harness at the floor
   and un-steers it if a promotion reopens capacity.
 - **The budget owns the turn's source registry.** `sourceCollector` hangs off the budget object
@@ -312,7 +312,7 @@ link requires changing the others.
    source gets no number and the model is told to cite it by URL instead.
 2. **Disclosure.** Every numbered result carries `[Source N] (cite as [N])` (`withSourceReference`, `:26`).
    `# Output Format` fixes placement: inline, same line, once per source, never a footnote or
-   trailing list, never the model-native `【1】` (`src/ai/prompt.ts:200`). When `search` is
+   trailing list, never the model-native `【1】` (`src/ai/prompt.ts:204`). When `search` is
    available, `buildWebToolsPrompt` adds that a selected subset must never be renumbered.
 3. **Persistence.** `createMessageMetadata` (`src/ai/message-metadata.ts:31`) snapshots the
    collector onto the message's `metadata.sources` each `finish-step`, so a reloaded conversation

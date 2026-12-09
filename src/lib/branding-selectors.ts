@@ -62,6 +62,12 @@ export const selectBranding = (config: AppConfig): PublicBranding | undefined =>
 /** The deployment's app name, or Thunderbolt when the operator sets none. */
 export const selectAppName = (config: AppConfig): string => resolveAppName(selectBranding(config))
 
+/**
+ * The operator's own app name, or undefined on a deployment that keeps the Thunderbolt name. A rebranded assistant
+ * speaks as the operator's product, so it neither introduces itself as Thunderbolt nor offers Thunderbolt's docs.
+ */
+export const selectOperatorAppName = (config: AppConfig): string | undefined => selectBranding(config)?.appName
+
 /** The deployment's app name, reactive to `/config` updates. */
 export const useAppName = (): string => useConfigStore((state) => selectAppName(state.config))
 

@@ -29,6 +29,7 @@ import { getSelectedMemoryConnectionId, type MemoryProviderTarget } from '@/memo
 import { createTurnBudget, createTurnBudgetExhaustedError, type TurnBudgetConsumer } from '@/ai/retry-budget'
 import type { TurnTelemetry } from '@/ai/turn-telemetry'
 import { selectMinimalMode, useConfigStore } from '@/api/config-store'
+import { selectOperatorAppName } from '@/lib/branding-selectors'
 import type { WebToolBudget } from '@/ai/web-tool-budget'
 import { resolveSkillWebToolIntent } from '@/ai/turn-web-budget'
 import {
@@ -907,6 +908,7 @@ export const prepareAiRequestConfig = async ({
       : null
   const prompt = createPromptParts({
     modelName: model.name,
+    operatorAppName: selectOperatorAppName(useConfigStore.getState().config),
     profile,
     memorySection,
     selectedMemoryToolNames,

@@ -625,6 +625,7 @@ export const runTuiRepl = async (
   let quitResetTimer: ReturnType<typeof setTimeout> | undefined
   let clearArmed = false
   let clearResetTimer: ReturnType<typeof setTimeout> | undefined
+  /** Cancels the pending double-Esc clear and its reset timer. */
   const disarmClear = (): void => {
     clearArmed = false
     if (clearResetTimer) clearTimeout(clearResetTimer)

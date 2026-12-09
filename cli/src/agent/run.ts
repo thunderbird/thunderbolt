@@ -95,6 +95,11 @@ export const bootstrapBeforeHarness = async (
   if (!terminal.interactive) {
     throw new Error('Run thunderbolt in a terminal to choose a provider before starting inference.')
   }
+  // The profile chosen below doesn't exist yet, so the flag would have nothing to
+  // override; the setup asks for an OpenAI-compatible model's window instead.
+  if (config.selection.contextWindow !== undefined) {
+    throw new Error('--context-window needs a provider profile. Run thunderbolt without it to set one up first.')
+  }
 
   const outcome = await manager(io, runtime, 'first-run', terminal.signal)
   if (outcome.kind === 'switch') return commitBootstrapSwitch(config, outcome, runtime, terminal)

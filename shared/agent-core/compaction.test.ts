@@ -308,7 +308,7 @@ describe('Pi context compaction', () => {
       { status: 'compacting' },
       { status: 'compacted', checkpoint },
       { status: 'cancelled' },
-      { status: 'failed', error: new Error('down') },
+      { status: 'failed', error: new Error('down'), rethrown: true },
     ]
     expect(events.map(toCompactionStatus)).toEqual(['compacting', 'compacted', 'idle', 'idle'])
   })
@@ -337,7 +337,7 @@ describe('Pi context compaction', () => {
     await expect(f.compaction.compact({ onStatus: (event) => events.push(event) })).rejects.toThrow()
     expect(await f.session.getEntries()).toEqual(before)
     expect(await f.compaction.checkpoint()).toBeUndefined()
-    expect(events).toEqual([{ status: 'compacting' }, { status: 'failed', error: expect.any(Error) }])
+    expect(events).toEqual([{ status: 'compacting' }, { status: 'failed', error: expect.any(Error), rethrown: true }])
   })
 
   it('continues with unchanged context when a proactive summary fails below the window limit', async () => {
@@ -351,7 +351,7 @@ describe('Pi context compaction', () => {
     expect(f.compaction.revision).toBe(0)
     // The prompt carries on, so this failed event is the only report of the outage.
     expect(events.map(({ status }) => status)).toEqual(['compacting', 'failed'])
-    expect(events.at(-1)).toMatchObject({ error: expect.any(Error) })
+    expect(events.at(-1)).toMatchObject({ error: expect.any(Error), rethrown: false })
   })
 
   it.each(['manual', 'automatic'] as const)('keeps context intact for an empty %s summary', async (mode) => {
@@ -558,7 +558,14 @@ describe('Pi context compaction', () => {
   it('reports a failed automatic summary when the original context no longer fits', async () => {
     const f = await fixture(async () => new Response('unavailable', { status: 503 }))
     await f.seed(10_000)
-    await expect(f.compaction.prepareRequest((await f.session.buildContext()).messages, {})).rejects.toThrow()
+    const events: CompactionEvent[] = []
+    await expect(
+      f.compaction.prepareRequest((await f.session.buildContext()).messages, {
+        onStatus: (event) => events.push(event),
+      }),
+    ).rejects.toThrow()
+    // The request fails with this error, so listeners must not report the context as kept.
+    expect(events.at(-1)).toMatchObject({ status: 'failed', rethrown: true })
   })
 
   it('never falls back to sending a cancelled automatic summary request', async () => {

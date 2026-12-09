@@ -864,8 +864,9 @@ const fetchViaHarness = async (
             if (event.status === 'compacted') {
               cached.signature = null
             }
-            // A summary outage lets a prompt that still fits carry on, so this log is its only trace.
-            if (event.status === 'failed') {
+            // A summary outage lets a prompt that still fits carry on, so this log is
+            // its only trace. A rethrown failure is reported by the turn's own error.
+            if (event.status === 'failed' && !event.rethrown) {
               console.warn('Automatic context compaction failed', event.error)
             }
             context.onCompactionStatus?.(agentCore.toCompactionStatus(event))

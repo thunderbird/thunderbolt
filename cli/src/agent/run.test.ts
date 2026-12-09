@@ -273,6 +273,26 @@ describe('bootstrapBeforeHarness', () => {
     expect(state.managed).toEqual([])
   })
 
+  test('rejects --context-window on first run instead of dropping it after onboarding', async () => {
+    const state = runtime({ initial: snapshot(null) })
+    let choices = 0
+    const io: ProviderManagerIO = {
+      ...managerIO(),
+      choose: async () => {
+        choices += 1
+        return null
+      },
+    }
+
+    await expect(
+      bootstrapBeforeHarness(oneshot({ selection: { contextWindow: 32_768 } }), state.runtime, io, {
+        interactive: true,
+      }),
+    ).rejects.toThrow('--context-window needs a provider profile')
+    expect(choices).toBe(0)
+    expect(state.prepared).toEqual([])
+  })
+
   test('does not reopen onboarding for an active migrated authentication-required profile', async () => {
     const repair = new Error('Repair credentials for byok-work before retrying.')
     const state = runtime({

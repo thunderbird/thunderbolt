@@ -191,15 +191,17 @@ TUI, Esc cancels a compaction in progress and leaves the conversation unchanged;
 messages queued while it runs are sent once it ends. The plain REPL has no Esc
 handling: Ctrl+C cancels the compaction but also ends the session.
 
-Managed and built-in BYOK models come with a known window. An `openai-compat`
+Built-in BYOK models come with a known window, and managed models use the size
+their catalog lists, or 128K tokens when it lists none. An `openai-compat`
 endpoint reports none, so the CLI assumes 128K tokens unless you say otherwise.
 Setting up or repairing an OpenAI-compatible profile asks for the window of its
 model and saves it with the profile in `config.json`. A repair offers the saved
 base URL and window as defaults, so Enter keeps them; a local endpoint
 (`localhost` or `127.0.0.1`) needs no API key, while a remote one always takes a
-new key. `--context-window <tokens>` overrides the window for one process, until
-a `/providers` repair saves a new one; pass it with `--model` too, since a
-different model falls back to 128K. Set it for small local models: with a 32K
+new key. `--context-window <tokens>` overrides an OpenAI-compatible profile's
+window for one process (other providers reject it, and so does a first run with
+no profile yet), until a `/providers` repair saves a new one; pass it with
+`--model` too, since a different model falls back to 128K. Set it for small local models: with a 32K
 model left at 128K, the conversation overflows before compaction starts. The
 smallest window the CLI accepts is 16,384 tokens; below that the model has
 almost no room left to reply.

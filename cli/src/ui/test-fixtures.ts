@@ -86,7 +86,7 @@ export const compactionEvents = {
     checkpoint: { version: 1, summary: 'Summary of earlier work.', tokensBefore: 9_000, contextTokens: 1_200, retainedTail: [] },
   },
   cancelled: { status: 'cancelled' },
-  failed: { status: 'failed', error: new Error('provider down') },
+  failed: { status: 'failed', error: new Error('provider down'), rethrown: false },
 } satisfies Record<CompactionEvent['status'], CompactionEvent>
 
 /** Captures renderer subscription events. */

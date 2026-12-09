@@ -51,10 +51,9 @@ import { toError } from '@earendil-works/pi-agent-core'
 import type { Session as PiSession, ToolCallResult } from '@earendil-works/pi-agent-core'
 import { isReadOnlyAgentTool, resolveToolPermission } from '../../../shared/agent-tool-permissions.ts'
 import { readWireSkills, skillsCapabilityMeta, type SkillDefinition } from '../../../shared/agent-core/skills.ts'
-import { NothingToCompactError } from '../../../shared/agent-core/compaction.ts'
 import { cliVersion } from '../cli.ts'
 import { cleanupFailure, collectCleanupErrors } from '../agent/cleanup-errors.ts'
-import { compactionResultText } from '../agent/compaction-text.ts'
+import { settleCompaction } from '../agent/compaction-text.ts'
 import { createHarnessRuntime } from '../agent/harness.ts'
 import type { CommandSyntaxServeConfig, HarnessConfig } from '../agent/types.ts'
 import { isExistingPathInWorkspace } from '../agent/workspace-jail.ts'
@@ -109,12 +108,13 @@ const rejectWiring = async (session: Session, failure: Error): Promise<never> =>
 }
 
 /**
- * Leaves a stderr trace when an automatic compaction fails mid-turn: the turn
- * carries on near the context limit, and stdout is the JSON-RPC channel. A
- * manual `/compact` failure already reaches the client as the prompt's error.
+ * Leaves a stderr trace when an automatic compaction's failure was absorbed: the
+ * turn carries on near the context limit, and stdout is the JSON-RPC channel. A
+ * rethrown failure, including any manual `/compact` one, already reaches the
+ * client as the prompt's error.
  */
-const warnOnAutomaticCompactionFailure: CompactionStatusListener = (event, trigger) => {
-  if (trigger !== 'automatic' || event.status !== 'failed') return
+const warnOnAutomaticCompactionFailure: CompactionStatusListener = (event) => {
+  if (event.status !== 'failed' || event.rethrown) return
   console.warn('acp serve: automatic context compaction failed; keeping the current context', event.error)
 }
 
@@ -495,13 +495,8 @@ export const createHarnessAgent = (
    * client treats a JSON-RPC error as a failure to retry.
    */
   const compactReply = async (harness: ServeHarness, instructions: string | undefined): Promise<string | null> => {
-    try {
-      const checkpoint = await harness.compact(instructions)
-      return checkpoint && compactionResultText(checkpoint)
-    } catch (error) {
-      if (error instanceof NothingToCompactError) return error.message
-      throw error
-    }
+    const outcome = await settleCompaction(harness.compact(instructions))
+    return outcome.kind === 'cancelled' ? null : outcome.text
   }
 
   const prompt = async (params: PromptRequest): Promise<PromptResponse> => {

@@ -16,7 +16,7 @@ import { describe, expect, test } from 'bun:test'
 import {
   attachRenderer,
   compactingStatusText,
-  formatCompactionCancelled,
+  formatCompactionOutcomeLine,
   formatToolEnd,
   formatToolStart,
   formatTurnError,
@@ -25,7 +25,7 @@ import {
   type ToolResultPreview,
   workingStatusText,
 } from './render.ts'
-import { compactionCancelledText, compactionResultText } from '../agent/compaction-text.ts'
+import { compactionCancelledText } from '../agent/compaction-text.ts'
 import type { ProviderStatus } from '../provider-runtime/types.ts'
 import { assistantMessage, assistantUpdate, compactionEvents, rendererEvents } from './test-fixtures.ts'
 
@@ -366,14 +366,10 @@ describe('compaction rendering', () => {
     expect(statusLadderMessage(1_000, 6_000, 'compacting')).toBe(`${compactingStatusText} 5s`)
   })
 
-  test('reports the estimated context size before and after a manual compaction', () => {
-    expect(compactionResultText({ tokensBefore: 142_300, contextTokens: 18_900 })).toBe(
-      'Compacted conversation: ~142.3K → ~18.9K tokens',
-    )
-  })
-
   test('renders a cancelled compaction with the shared text', () => {
-    expect(formatCompactionCancelled()).toContain(compactionCancelledText)
+    expect(formatCompactionOutcomeLine({ kind: 'cancelled', text: compactionCancelledText })).toContain(
+      compactionCancelledText,
+    )
   })
 
   test('plain renderer shows compaction status on a TTY and notes only automatic runs', () => {
@@ -420,11 +416,27 @@ describe('compaction rendering', () => {
       stderr: { isTTY: false, write: () => {} },
     })
 
-    events.emitCompaction({ status: 'failed', error: new Error('bad key\x1b]0;spoofed\x07') }, 'automatic')
+    events.emitCompaction(
+      { status: 'failed', error: new Error('bad key\x1b]0;spoofed\x07'), rethrown: false },
+      'automatic',
+    )
 
     const output = stdout.join('')
     expect(output).toContain("couldn't be summarized: bad key")
     expect(output).not.toContain('spoofed')
+  })
+
+  test('plain renderer leaves a rethrown automatic failure to the turn error', () => {
+    const events = rendererEvents()
+    const stdout: string[] = []
+    attachRenderer(events.runtime, signedIn, {
+      stdout: { write: (text) => stdout.push(text) },
+      stderr: { isTTY: false, write: () => {} },
+    })
+
+    events.emitCompaction({ ...compactionEvents.failed, rethrown: true }, 'automatic')
+
+    expect(stdout.join('')).not.toContain("couldn't be summarized")
   })
 
   test('plain renderer writes no notice when an automatic compaction is cancelled', () => {

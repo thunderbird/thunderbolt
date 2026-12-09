@@ -6,6 +6,7 @@
 
 import { randomUUID } from 'node:crypto'
 import { builtinModels as piBuiltinModels } from '@earendil-works/pi-ai/providers/all'
+import { defaultContextWindow } from '../../../shared/agent-core/openai-compat-model.ts'
 import { defaultModels } from '../agent/defaults.ts'
 import { isLoopbackUrl } from '../auth/config.ts'
 import { isBuiltinProvider } from '../agent/types.ts'
@@ -189,7 +190,7 @@ const readContextWindow = async (
   io: ProviderManagerIO,
   current: number | undefined,
 ): Promise<{ readonly contextWindow: number | undefined } | null> => {
-  const shown = current === undefined ? '128000' : String(current)
+  const shown = String(current ?? defaultContextWindow)
   while (true) {
     const answer = await io.readText(`Context window in tokens [${shown}]: `)
     if (answer === null) return null

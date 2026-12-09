@@ -961,7 +961,7 @@ describe('createHarnessAgent (ACP server)', () => {
     expect(next.stopReason).toBe('end_turn')
   })
 
-  test('an automatic compaction that fails is logged to stderr and the listener is released on teardown', async () => {
+  test('an absorbed automatic compaction failure is logged to stderr and the listener is released on teardown', async () => {
     const warn = spyOn(console, 'warn').mockImplementation(() => {})
     try {
       // One entry per subscription, so each harness's listener is tracked separately.
@@ -976,8 +976,9 @@ describe('createHarnessAgent (ACP server)', () => {
           },
           prompt: async () => {
             for (const { listener } of subscriptions) {
-              listener({ status: 'failed', error: new Error('manual failure') }, 'manual')
-              listener({ status: 'failed', error }, 'automatic')
+              listener({ status: 'failed', error: new Error('manual failure'), rethrown: true }, 'manual')
+              listener({ status: 'failed', error: new Error('fails the turn'), rethrown: true }, 'automatic')
+              listener({ status: 'failed', error, rethrown: false }, 'automatic')
             }
             return assistantMessage()
           },

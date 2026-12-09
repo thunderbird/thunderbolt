@@ -36,7 +36,15 @@ export type CompactionEvent =
   | { readonly status: 'compacting' }
   | { readonly status: 'compacted'; readonly checkpoint: CompactionCheckpoint }
   | { readonly status: 'cancelled' }
-  | { readonly status: 'failed'; readonly error: Error }
+  | {
+      readonly status: 'failed'
+      readonly error: Error
+      /**
+       * True when the error also rejects the operation, so its caller reports it. False when an automatic
+       * compaction absorbed a summary outage and the request goes ahead with the current context.
+       */
+      readonly rethrown: boolean
+    }
 
 /** The status a progress indicator shows for an event: a cancelled or failed compaction is back to `idle`. */
 export const toCompactionStatus = (event: CompactionEvent): CompactionStatus =>
@@ -62,6 +70,15 @@ export type HarnessCompaction = {
   abort: () => void
 }
 
+/** Abort `harness`'s run without waiting for it, logging a failure rather than dropping it. */
+const abortInBackground = async (harness: AgentHarness): Promise<void> => {
+  try {
+    await harness.abort()
+  } catch (error) {
+    console.warn('Could not abort the run after compaction was cancelled', error)
+  }
+}
+
 /**
  * Compact before every model request on `harness`, including each tool step of
  * a long turn, so the context is summarized before it can overflow the window.
@@ -79,7 +96,7 @@ export const compactBeforeEachRequest = (
     // Pi, so the run would record this hook's cancellation as an error. Abort
     // the run now that it exists; awaiting would wait for this very run.
     if (current.signal?.aborted) {
-      void harness.abort().catch(() => {})
+      void abortInBackground(harness)
     }
     const prepared = await compaction.prepareRequest(messages, current)
     return { messages: current.transformMessage ? prepared.map(current.transformMessage) : prepared }
@@ -265,15 +282,12 @@ export const createHarnessCompaction = (
     return estimate.tokens + (estimate.lastUsageIndex === null ? overheadTokens : 0)
   }
 
-  const checkpoint = async (): Promise<CompactionCheckpoint | undefined> => {
-    if (state.summary === undefined) {
-      return undefined
-    }
+  const buildCheckpoint = async (summary: string): Promise<CompactionCheckpoint> => {
     const { messages } = await session.buildContext()
     const retainedTail = messages.filter((message) => message.role !== 'compactionSummary').map(toSavedContextMessage)
     return {
       version: 1,
-      summary: state.summary,
+      summary,
       files: state.files,
       tokensBefore: state.tokensBefore,
       contextTokens: estimateContext(messages, state.overheadTokens),
@@ -281,7 +295,15 @@ export const createHarnessCompaction = (
     }
   }
 
-  const run = async (request: CompactionRequest = {}, manual = true): Promise<CompactionCheckpoint | undefined> => {
+  const checkpoint = async (): Promise<CompactionCheckpoint | undefined> =>
+    state.summary === undefined ? undefined : buildCheckpoint(state.summary)
+
+  /** `absorbs` says whether the caller will swallow a failure rather than rethrow it, so the `failed` event can say which. */
+  const run = async (
+    request: CompactionRequest = {},
+    manual = true,
+    absorbs: (error: unknown) => boolean = () => false,
+  ): Promise<CompactionCheckpoint | undefined> => {
     if (state.controller) {
       throw new Error('Context compaction is already running')
     }
@@ -383,13 +405,15 @@ export const createHarnessCompaction = (
       state.files = files
       state.tokensBefore = tokensBefore
       state.revision++
-      completed = (await checkpoint())!
+      completed = await buildCheckpoint(summary)
     } catch (error) {
       // Only the cancellation itself leaves the conversation unchanged; a failure
       // that raced the abort, such as a partial restore, is still a failure.
       if (started) {
         const cancelled = signal.aborted && error === signal.reason
-        request.onStatus?.(cancelled ? { status: 'cancelled' } : { status: 'failed', error: toError(error) })
+        request.onStatus?.(
+          cancelled ? { status: 'cancelled' } : { status: 'failed', error: toError(error), rethrown: !absorbs(error) },
+        )
       }
       throw error
     } finally {
@@ -420,15 +444,20 @@ export const createHarnessCompaction = (
       if (tokens < window && historyTokens(messages) <= recentContextBudget(window)) {
         return messages
       }
+      // Automatic compaction is proactive. A summary outage must not block a
+      // prompt that still fits; the `failed` event tells listeners, with the reason.
+      const absorbsFailure = (error: unknown): boolean =>
+        !request.signal?.aborted &&
+        error instanceof CompactionError &&
+        error.code === 'summarization_failed' &&
+        tokens < window
       try {
-        await run(request, false)
+        await run(request, false, absorbsFailure)
       } catch (error) {
         request.signal?.throwIfAborted()
-        if (!(error instanceof CompactionError) || error.code !== 'summarization_failed' || tokens >= window) {
+        if (!absorbsFailure(error)) {
           throw error
         }
-        // Automatic compaction is proactive. A summary outage must not block a
-        // prompt that still fits; the `failed` event tells listeners, with the reason.
         return messages
       }
       const context = await session.buildContext()

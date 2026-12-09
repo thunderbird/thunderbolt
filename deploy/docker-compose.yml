@@ -122,7 +122,7 @@ services:
       retries: 5
 
   powersync:
-    image: journeyapps/powersync-service:1.28.0
+    image: journeyapps/powersync-service:1.29.1
     command: ["start", "-r", "unified"]
     environment:
       POWERSYNC_CONFIG_PATH: /config/config.yaml

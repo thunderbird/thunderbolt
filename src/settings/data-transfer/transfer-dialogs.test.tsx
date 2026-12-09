@@ -37,7 +37,7 @@ const archivePreview = (
     summary: summary(chat),
     files,
     ignoredTableNames: [],
-    plan: { parts: [], totalRows: 0, fileTargets: [], chat: null },
+    plan: { parts: [], totalRows: 0, fileTargets: [], copy: null },
   },
 })
 

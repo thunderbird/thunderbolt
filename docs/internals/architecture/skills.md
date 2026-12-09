@@ -76,7 +76,7 @@ palette ([search.md](search.md)).
 const skillDisclosure = supportsTools ? buildSkillListing(skills) : buildFallbackSkillDisclosure(skills)
 ```
 
-([`src/ai/prompt.ts:120`](../../../src/ai/prompt.ts#L120))
+([`src/ai/prompt.ts:144`](../../../src/ai/prompt.ts#L144))
 
 | Builder                                                                    | Emits                                                                                                                                                                                                                             |
 | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -260,7 +260,8 @@ and the skill row.
 **A rebranded deployment leaves both out.** When the operator's `BRANDING` sets an `appName`
 (`selectOperatorAppName` in `src/lib/branding-selectors.ts`), the assistant introduces itself by that
 name, the `# Thunderbolt` section is not emitted, and `selectOfferedSkillRows` drops the About
-Thunderbolt row from the prompt, the `skill` tool, the ACP metadata and the composer menu, so the
+Thunderbolt row from the prompt, the `skill` tool, the ACP metadata and the composer menu, and
+`selectListedSkillRows` hides it from every skills list, Settings → Skills included, so the
 operator's users are never sent to Thunderbolt's FAQ. A user's own row of that name then keeps it.
 This matches the hosted agent, whose identity is the operator's `AGENT_SYSTEM_PROMPT`.
 

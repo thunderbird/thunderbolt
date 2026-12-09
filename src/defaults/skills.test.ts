@@ -36,6 +36,7 @@ import {
   isOfficeSkillId,
   isWidgetSkillId,
   skillManual,
+  selectListedSkillRows,
   selectOfferedSkillRows,
   skillInstruction,
   skillInstructionLength,
@@ -217,6 +218,11 @@ describe('defaultSkills', () => {
     }
     // Without the shipped row on this device, the user's row keeps its name.
     expect(selectOfferedSkillRows([clash, other])).toEqual([clash, other])
+    expect(selectListedSkillRows([clash, defaultSkillAboutThunderbolt], true)).toEqual([
+      clash,
+      defaultSkillAboutThunderbolt,
+    ])
+    expect(selectListedSkillRows([clash, defaultSkillAboutThunderbolt], false)).toEqual([clash])
     // A rebranded deployment drops the shipped row, and the user's row keeps its name.
     expect(selectOfferedSkillRows([clash, defaultSkillAboutThunderbolt, other], false, false)).toEqual([clash, other])
   })

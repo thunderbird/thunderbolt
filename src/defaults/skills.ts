@@ -382,6 +382,15 @@ export const skillInstructionLength = (skill: Pick<Skill, 'id' | 'instruction'>)
   shippedManuals.get(skill.id)?.length ?? skill.instruction.length
 
 /**
+ * The skill rows a deployment shows anywhere, Settings included: every row, less About Thunderbolt on a rebranded
+ * deployment, where Thunderbolt's FAQ does not describe the operator's product.
+ */
+export const selectListedSkillRows = <T extends Pick<Skill, 'id'>>(
+  skills: readonly T[],
+  keepsThunderboltName: boolean,
+): readonly T[] => (keepsThunderboltName ? skills : skills.filter(({ id }) => id !== defaultSkillAboutThunderbolt.id))
+
+/**
  * The skill rows one surface may offer, whole and disabled ones included. The Office skills teach the built-in
  * agent's `run_office_script`, so they stay out unless the caller opts in for a request that has that tool and the
  * `skill` tool; a user row sharing an Office name keeps it then. Every offered row with a shipped manual, even a
@@ -395,10 +404,8 @@ export const selectOfferedSkillRows = <T extends Pick<Skill, 'id' | 'name'>>(
   offersOfficeSkills = false,
   offersAboutThunderbolt = true,
 ): T[] => {
-  const offered = skills.filter(
-    ({ id }) =>
-      (offersOfficeSkills || !isOfficeSkillId(id)) &&
-      (offersAboutThunderbolt || id !== defaultSkillAboutThunderbolt.id),
+  const offered = selectListedSkillRows(skills, offersAboutThunderbolt).filter(
+    ({ id }) => offersOfficeSkills || !isOfficeSkillId(id),
   )
   const ownedNames = new Set(offered.filter(({ id }) => shippedManuals.has(id)).map(({ name }) => name))
   return offered.filter(({ id, name }) => shippedManuals.has(id) || !ownedNames.has(name))

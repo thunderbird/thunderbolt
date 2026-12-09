@@ -114,7 +114,7 @@ Local data from an anonymous session, its chats included, does not carry over to
 
 ## Deleting an account
 
-Open **Settings → Preferences → Data** and choose **Delete My Account**. **Export Your Data**, on the same screen, writes a file of chats, tasks, prompts, skills, projects, automations, the model, agent and server entries the person added, and settings. It is a ZIP file that also holds the attached files, and the credentials stored on that device, including model API keys. On Android, saving it needs Android 10 or later.
+Open **Settings → Preferences → Data** and choose **Delete My Account**. **Export Your Data**, on the same screen, writes a file of chats, tasks, prompts, skills, projects, automations, the model, agent and server entries the person added, and settings. It is a ZIP file that also holds the attached files (unless the person turns off **Include attachments**), and the credentials stored on that device, including model API keys. On Android, saving it needs Android 10 or later.
 
 > There is no grace period and no undo. Export first if the data matters.
 

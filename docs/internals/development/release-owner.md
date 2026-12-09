@@ -17,15 +17,16 @@ Today, production web deploys straight from `main`, so the Monday release covers
 
 **Monday**
 
-1. Check that last night's nightly passed and that no `CI failing:` issue in Linear points at a real bug. If something blocks the release, skip the week (step 5).
+1. Check that last night's nightly passed and that no `CI failing:` issue in Linear points at a real bug. If something blocks the release, skip the week (step 6).
 2. Run `gh workflow run release.yml` from `main` (see [Publishing a Release](../../../RELEASE.md#publishing-a-release)).
-3. When it finishes, check that the GitHub release is marked Latest with its desktop and CLI assets, edit the generated notes by hand, and check that an installed stable desktop app offers the update.
-4. Post in the team channel that the release went out, with a link to its notes.
+3. Read the open red-team findings in the release run summary. A critical or unrated one stops the release.
+4. When it finishes, check that the GitHub release is marked Latest with its desktop and CLI assets, edit the generated notes by hand, and check that an installed stable desktop app offers the update.
+5. Post in the team channel that the release went out, with a link to its notes.
 
 **All cycle**
 
-5. Make sure every open `CI failing:` issue in Linear has someone on it. If something blocks a release, skip the week or postpone it, and say so in the team channel.
-6. At the end of the cycle, hand over to the next owner: open incidents, anything skipped or postponed, and anything unusual about the last release.
+6. Make sure every open `CI failing:` issue in Linear has someone on it. If something blocks a release, skip the week or postpone it, and say so in the team channel.
+7. At the end of the cycle, hand over to the next owner: open incidents, anything skipped or postponed, and anything unusual about the last release.
 
 **Once production deploys from a `release` branch** ([THU-1129](https://linear.app/mozilla-thunderbolt/issue/THU-1129)), the checklist becomes:
 

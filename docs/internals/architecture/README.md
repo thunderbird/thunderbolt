@@ -217,7 +217,7 @@ Both run the transformer in a worker and end with decrypted data in local SQLite
 - [E2EE Threat Model](e2ee-threat-model.md): adversaries, security claims, and the C/A ids findings cite.
 - [Red-Team Harness](red-team-harness.md): how arguments for a vulnerability become executed proof.
 - [Delete Account and Revoke Device](delete-account-and-revoke-device.md): the hard-delete paths.
-- [User Data Export Format](export-format.md): the versioned JSON snapshot behind Export My Data.
+- [User Data Export Format](export-format.md): the versioned backup archive (and legacy JSON) behind Export My Data.
 
 ### Agents, models and tools
 

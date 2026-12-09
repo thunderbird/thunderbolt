@@ -7,7 +7,10 @@ import { Trans, useLingui } from '@lingui/react/macro'
 import { Switch } from '@/components/ui/switch'
 import { OnboardingStepHeader } from './onboarding-step-header'
 
-/** Consent is a draft until Continue, so mounting onboarding cannot enable recall. */
+/**
+ * Both switches are a draft until Continue. Saved memories is already on by default; mounting this step cannot turn on
+ * Reference earlier chats.
+ */
 export const OnboardingMemoryStep = ({
   memory,
   history,

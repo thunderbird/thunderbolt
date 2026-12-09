@@ -12,7 +12,8 @@ import { useLingui } from '@lingui/react/macro'
 import { useDatabase } from '@/contexts'
 import { useSettings } from '@/hooks/use-settings'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
-import { getAvailableModels, getModel, getModelProfile } from '@/dal'
+import { savedMemoriesDefault } from '@/defaults/settings'
+import { getAvailableModels, getModel, getModelProfile, updateSettings } from '@/dal'
 import { saveMemoryDocument, MemoryConflictError } from '@/dal/memories'
 import { compactMemories, MemoryCompactionError, type MemoryCompactionFailure } from '@/memory/compact'
 import { getMemoryUsage, MemoryValidationError } from '@/memory/limits'
@@ -59,7 +60,7 @@ export const useMemorySettingsState = ({ initialEditContent }: { initialEditCont
   const { memoryContent, memoryEnabled, memoryProvider, sessionHistoryEnabled, selectedModel } = useSettings({
     memory_content: '',
     memory_provider: 'builtin',
-    memory_enabled: false,
+    memory_enabled: savedMemoriesDefault,
     session_history_enabled: false,
     selected_model: '',
   })
@@ -143,7 +144,9 @@ export const useMemorySettingsState = ({ initialEditContent }: { initialEditCont
     patch,
     stopCompacting: () => compaction.current?.abort(),
     selectProvider: (provider: string) => run((signal) => memoryProvider.setValue(provider, { signal })),
-    toggleMemory: (enabled: boolean) => run((signal) => memoryEnabled.setValue(enabled, { signal })),
+    // Choosing here answers the "now on by default" notice, so it must not reappear after an off-then-on.
+    toggleMemory: (enabled: boolean) =>
+      run((signal) => updateSettings(db, { memory_enabled: enabled, memory_default_notice_seen: true }, { signal })),
     toggleHistory: (enabled: boolean) => run((signal) => sessionHistoryEnabled.setValue(enabled, { signal })),
     startEditing: () => patch({ edit: { before: memoryContent.value, draft: memoryContent.value }, error: null }),
     changeDraft: (draft: string) => {

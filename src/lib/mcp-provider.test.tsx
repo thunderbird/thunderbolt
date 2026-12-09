@@ -87,7 +87,7 @@ describe('MCPProvider reconnect', () => {
       await act(async () => {
         const send = await mergeMcpTools({}, result.current.getEnabledClients(), result.current.reconnectClient)
         expect(send.toolset).toEqual({ server_1_search: recoveredTool })
-        expect(send.summary).toBe('- server_1 (1 tool)')
+        expect(send.summary).toBe('- server_1: server_1_search')
       })
       expect(result.current.servers[0]).toMatchObject({ isConnected: true, error: null, client: fresh })
       expect(initial.closeCount()).toBe(1)
@@ -942,6 +942,9 @@ describe('MCPProvider reconnect', () => {
           expect(protectedTools).toEqual([resource])
           expect(sent.toolset.server_1_read_resource).toBe(guarded)
           expect(sent.mcpTools?.server_1_read_resource.url).toBe(memoryUrl)
+          // Memory-provider tools stay active instead of loading on demand.
+          expect(sent.connectionToolNames.size).toBe(0)
+          expect(sent.summary).toBeUndefined()
         } else {
           expect(discover).not.toHaveBeenCalled()
           expect(protectedTools).toEqual([])

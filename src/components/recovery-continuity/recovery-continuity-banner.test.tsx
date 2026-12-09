@@ -2,13 +2,11 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { useMobileForegroundPortalTarget } from '@/components/ui/mobile-foreground-portal'
 import { SidebarProvider } from '@/components/ui/sidebar'
 import { cleanup, render, screen } from '@testing-library/react'
-import { createPortal } from 'react-dom'
 import { afterEach, describe, expect, it } from 'bun:test'
 import { MemoryRouter } from 'react-router'
-import { RecoveryContinuityBanner, RecoveryContinuityColumn } from './recovery-continuity-banner'
+import { RecoveryContinuityBanner } from './recovery-continuity-banner'
 import { RecoveryContinuityContext, type RecoveryContinuityContextValue } from './recovery-continuity-provider'
 
 const contextWith = (overrides: Partial<RecoveryContinuityContextValue>): RecoveryContinuityContextValue => ({
@@ -24,12 +22,12 @@ const contextWith = (overrides: Partial<RecoveryContinuityContextValue>): Recove
   ...overrides,
 })
 
-const renderWith = (overrides: Partial<RecoveryContinuityContextValue>, children = <RecoveryContinuityBanner />) =>
+const renderWith = (overrides: Partial<RecoveryContinuityContextValue>) =>
   render(
     <MemoryRouter>
       <SidebarProvider>
         <RecoveryContinuityContext.Provider value={contextWith(overrides)}>
-          {children}
+          <RecoveryContinuityBanner />
         </RecoveryContinuityContext.Provider>
       </SidebarProvider>
     </MemoryRouter>,
@@ -76,60 +74,5 @@ describe('RecoveryContinuityBanner', () => {
   ] as const)('renders nothing when %s', (_label, overrides) => {
     renderWith(overrides)
     expect(banner()).toBeNull()
-  })
-})
-
-describe('RecoveryContinuityColumn', () => {
-  afterEach(cleanup)
-
-  const column = () => screen.getByTestId('column-content').parentElement!
-
-  it('moves the header below the banner while it shows', () => {
-    renderWith(
-      { status: 'warning' },
-      <RecoveryContinuityColumn>
-        <p data-testid="column-content" />
-      </RecoveryContinuityColumn>,
-    )
-    expect(column().style.getPropertyValue('--header-safe-area-top')).toBe('0px')
-  })
-
-  // Mobile page titles and the search button are `fixed` and portaled: they
-  // must land in the column, which contains them below the banner.
-  const PortaledChrome = () => {
-    const target = useMobileForegroundPortalTarget()
-    return target ? createPortal(<span data-testid="portaled-chrome" />, target) : null
-  }
-
-  it('contains portaled page chrome below the banner while it shows', () => {
-    renderWith(
-      { status: 'warning' },
-      <RecoveryContinuityColumn>
-        <p data-testid="column-content" />
-        <PortaledChrome />
-      </RecoveryContinuityColumn>,
-    )
-    expect(column().contains(screen.getByTestId('portaled-chrome'))).toBe(true)
-    expect(column().className).toContain('max-md:[contain:layout]')
-  })
-
-  it('adds no containment without a banner', () => {
-    renderWith(
-      {},
-      <RecoveryContinuityColumn>
-        <p data-testid="column-content" />
-      </RecoveryContinuityColumn>,
-    )
-    expect(column().className).not.toContain('contain')
-  })
-
-  it('leaves the header variables alone without a banner', () => {
-    renderWith(
-      {},
-      <RecoveryContinuityColumn>
-        <p data-testid="column-content" />
-      </RecoveryContinuityColumn>,
-    )
-    expect(column().style.getPropertyValue('--header-safe-area-top')).toBe('')
   })
 })

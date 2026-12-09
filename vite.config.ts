@@ -300,6 +300,9 @@ export default defineConfig({
     },
   },
   optimizeDeps: {
+    // Only the PDF compression worker imports pdf-lib, when a large PDF is attached. Found then, pre-bundling would
+    // reload the page and lose the upload, so it is pre-bundled at startup.
+    include: ['pdf-lib'],
     // The Office sandbox Worker loads these on first use. Pre-bundling found them only then and reloaded the
     // page mid-run, and it also wrapped the library files' `?url` imports as modules. The PPTX preview's
     // renderer is the same case: its browser build is one self-contained module, loaded when a deck opens.

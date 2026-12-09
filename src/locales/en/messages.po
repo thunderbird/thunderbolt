@@ -607,6 +607,10 @@ msgstr "A WebSocket endpoint, or paste an iroh ticket from your bridge for a pee
 msgid "About"
 msgstr "About"
 
+#: src/components/export-options/export-options-step.tsx
+#~ msgid "About {sizeLabel}"
+#~ msgstr "About {sizeLabel}"
+
 #: admin/screens/invitations/invitations-page.tsx
 #~ msgid "Accepted"
 #~ msgstr "Accepted"
@@ -1514,6 +1518,10 @@ msgstr "Built-in skill · Read-only"
 msgid "By continuing, you agree to our <0>Terms of Service</0> and <1>Privacy Policy</1>."
 msgstr "By continuing, you agree to our <0>Terms of Service</0> and <1>Privacy Policy</1>."
 
+#: src/components/export-options/export-options-step.tsx
+msgid "Calculating size…"
+msgstr "Calculating size…"
+
 #: src/components/onboarding/onboarding-auth-step.tsx
 #: src/widgets/connect-integration/widget.tsx
 msgid "Calendar"
@@ -1551,6 +1559,7 @@ msgstr "Can't reach the admin server. Connect to your organization's private net
 #: src/components/approve-device/approve-device-dialog.tsx
 #: src/components/approve-device/fingerprint-confirmation.tsx
 #: src/components/chat/external-link-dialog.tsx
+#: src/components/export-options/export-options-step.tsx
 #: src/components/provider-connection-button.tsx
 #: src/components/recovery-phrase-change-dialogs.tsx
 #: src/components/remove-bridge-dialog.tsx
@@ -1830,6 +1839,10 @@ msgstr "Choose one"
 #: src/projects/project-badge.tsx
 msgid "Choose project"
 msgstr "Choose project"
+
+#: src/layout/sidebar/index.tsx
+msgid "Choose what goes into the file."
+msgstr "Choose what goes into the file."
 
 #: src/components/onboarding/onboarding-memory-step.tsx
 msgid "Choose what your built-in agents can remember. You can change these choices anytime in Settings → Memory."
@@ -4203,6 +4216,7 @@ msgstr "Expires on"
 #~ msgid "Expires on (optional)"
 #~ msgstr "Expires on (optional)"
 
+#: src/components/export-options/export-options-step.tsx
 #: src/layout/sidebar/chat-list-item.tsx
 msgid "Export"
 msgstr "Export"
@@ -4226,6 +4240,14 @@ msgstr "Export My Data"
 #: src/settings/data-transfer/export-done-step.tsx
 msgid "Export saved"
 msgstr "Export saved"
+
+#: src/layout/sidebar/index.tsx
+msgid "Export this chat"
+msgstr "Export this chat"
+
+#: src/settings/data-transfer/data-transfer-section.tsx
+msgid "Export your data"
+msgstr "Export your data"
 
 #: src/settings/data-transfer/data-transfer-section.tsx
 msgid "Export Your Data"
@@ -4883,6 +4905,10 @@ msgstr "In project: {0}"
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
 msgid "In your own words: what were you trying to do, and what did the agent do instead?"
 msgstr "In your own words: what were you trying to do, and what did the agent do instead?"
+
+#: src/components/export-options/export-options-step.tsx
+msgid "Include attachments"
+msgstr "Include attachments"
 
 #: src/settings/voice.tsx
 msgid "Include the version prefix (e.g. /v1). Then hit “Load models” to populate the pickers below."
@@ -8557,6 +8583,10 @@ msgstr "Show QR code for {deviceName}"
 msgid "Showing 50 of {totalCount} tasks"
 msgstr "Showing 50 of {totalCount} tasks"
 
+#: src/widgets/document-result/pdf-sidebar-viewer.tsx
+msgid "Showing pages {first}–{last} of {numPages}. Download the file to see them all."
+msgstr "Showing pages {first}–{last} of {numPages}. Download the file to see them all."
+
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
 #~ msgid "Shown on the sign-in screen."
@@ -9594,6 +9624,11 @@ msgstr "This agent was disabled or deleted. Choose another agent to continue."
 msgid "This app's address isn't allowed by the server. Ask your administrator to add it to CORS_ORIGINS."
 msgstr "This app's address isn't allowed by the server. Ask your administrator to add it to CORS_ORIGINS."
 
+#: src/settings/data-transfer/import-confirm-step.tsx
+#: src/settings/data-transfer/import-done-step.tsx
+msgid "This backup was made without attachments."
+msgstr "This backup was made without attachments."
+
 #: src/settings/data-transfer/export-done-step.tsx
 msgid "This browser couldn't stage the file, so it was built in memory."
 msgstr "This browser couldn't stage the file, so it was built in memory."
@@ -9617,6 +9652,11 @@ msgstr "This chat uses {agentName}, which is not available on this platform."
 #: src/settings/data-transfer/import-confirm-step.tsx
 msgid "This chat was exported by a different account ({importSourceEmail})."
 msgstr "This chat was exported by a different account ({importSourceEmail})."
+
+#: src/settings/data-transfer/import-confirm-step.tsx
+#: src/settings/data-transfer/import-done-step.tsx
+msgid "This chat was exported without attachments."
+msgstr "This chat was exported without attachments."
 
 #: src/components/sync-setup/approval-waiting-step.tsx
 msgid "This code expired."
@@ -10492,6 +10532,10 @@ msgstr "Unverified"
 msgid "Up late?"
 msgstr "Up late?"
 
+#: src/components/export-options/export-options-step.tsx
+msgid "Up to {sizeLabel}"
+msgstr "Up to {sizeLabel}"
+
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Up to date"
 msgstr "Up to date"
@@ -11350,6 +11394,10 @@ msgstr "Your call"
 #: src/skills/skills-view.tsx
 msgid "Your changes won't be saved."
 msgstr "Your changes won't be saved."
+
+#: src/settings/data-transfer/data-transfer-section.tsx
+msgid "Your chats and saved API keys are saved unencrypted, so keep the file somewhere safe."
+msgstr "Your chats and saved API keys are saved unencrypted, so keep the file somewhere safe."
 
 #: src/components/logout-modal.tsx
 msgid "Your chats and settings will remain on this device for next time."

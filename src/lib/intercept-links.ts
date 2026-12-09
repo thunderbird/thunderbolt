@@ -6,17 +6,26 @@ import { openExternalUrl } from './open-external-url'
 import { isTauri } from './platform'
 import { isContactUrl, isSafeUrl } from './url-utils'
 
-const handler = async (event: MouseEvent) => {
-  if (event.defaultPrevented) {
-    return
-  }
+/** The link `event` landed on, unless following it stays inside the app. */
+const linkLeavingApp = (event: MouseEvent) => {
   const anchor = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[href]')
   if (!anchor) {
-    return
+    return null
   }
   const url = new URL(anchor.href)
   // app://, file://, or any origin you own stays inside
   if (url.origin === location.origin || url.protocol === 'app:') {
+    return null
+  }
+  return anchor
+}
+
+const handler = async (event: MouseEvent) => {
+  if (event.defaultPrevented) {
+    return
+  }
+  const anchor = linkLeavingApp(event)
+  if (!anchor) {
     return
   }
   if (isContactUrl(anchor.href) && !isTauri()) {
@@ -42,13 +51,29 @@ const handler = async (event: MouseEvent) => {
 }
 
 /**
+ * A middle click fires `auxclick`, not `click`. The Tauri webview has no tab to open the link in
+ * and would load it in place of the app, so the click is dropped there. A browser keeps its own
+ * behaviour, and so does the right button, which also fires `auxclick` and opens the context menu.
+ */
+const middleClickHandler = (event: MouseEvent) => {
+  if (event.button !== 1 || !isTauri()) {
+    return
+  }
+  if (linkLeavingApp(event)) {
+    event.preventDefault()
+  }
+}
+
+/**
  * Intercepts clicks on links and opens them in the system's default browser
  * in Tauri, and in a new tab in the browser.
  */
 export const initializeLinkInterception = () => {
   document.addEventListener('click', handler)
+  document.addEventListener('auxclick', middleClickHandler)
 
   return () => {
     document.removeEventListener('click', handler)
+    document.removeEventListener('auxclick', middleClickHandler)
   }
 }

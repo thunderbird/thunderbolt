@@ -78,6 +78,8 @@ A rollback from the dashboard turns auto-deploy off for that service, so merges 
 
 Raising it locks out every older install at once, including the team's TestFlight and Play builds until they update, so set it to the oldest version that's safe, not the newest.
 
+The terminal CLI is gated too. It offers to update itself, but only to a published CLI release, and CLI assets are uploaded to a release separately (`cli-release.yml`). Set `MIN_APP_VERSION` above the newest release that carries CLI binaries and CLI users are blocked with nothing to install.
+
 ## Hotfixes
 
 Production web deploys straight from `main` today, so a fix that merges to `main` deploys the API and the web app at once. For an urgent fix: merge it to `main`, watch the deploy in Render, and do the checks under [Rolling back](#rolling-back). If `main` holds other changes that aren't ready, roll back to the last good deploy first and fix forward from there.

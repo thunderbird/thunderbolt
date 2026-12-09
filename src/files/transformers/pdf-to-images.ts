@@ -4,7 +4,7 @@
 
 import type { StoredFile } from '@/lib/file-blob-storage'
 import type { TransformImage } from './index'
-import { loadPdfjs } from './load-pdfjs'
+import { type OpenPdf, openPdf, readPdf } from './load-pdfjs'
 
 /** Cap pages so a huge scan doesn't blast hundreds of images at the model. */
 const maxPages = 10
@@ -13,25 +13,48 @@ const maxPages = 10
 const renderScale = 2
 
 /**
+ * The most pixels in one rendered page: a letter or A4 page at {@link renderScale} has about 2 million. A page can
+ * claim any size, so a larger one is rendered at a lower scale instead.
+ */
+export const maxPagePixels = 2 ** 22
+
+/** The scale to render a page of this size at, in PDF points, within {@link maxPagePixels}. */
+export const pageRenderScale = (width: number, height: number): number =>
+  Math.min(renderScale, Math.sqrt(maxPagePixels / (width * height)))
+
+type Size = { width: number; height: number }
+
+/**
+ * The part of a pdfjs document that rendering pages reads. Written as methods, which TypeScript compares loosely, so
+ * pdfjs's own viewport fits where this says `Size`.
+ */
+export type ImagePdf = {
+  numPages: number
+  getPage(pageNumber: number): Promise<{
+    getViewport(params: { scale: number }): Size
+    render(params: { canvas: HTMLCanvasElement | null; canvasContext?: CanvasRenderingContext2D; viewport: Size }): {
+      promise: Promise<unknown>
+    }
+  }>
+}
+
+/**
  * Rasterizes a PDF's pages to PNG data URLs via pdfjs (lazy-imported — heavy).
  * Used by the "convert to images" remediation when a model can't read the
  * native PDF and text extraction is empty (a scan): the rendered pages go to a
- * vision model as image parts. Capped at {@link maxPages} pages.
+ * vision model as image parts. Capped at {@link maxPages} pages of at most {@link maxPagePixels} pixels each.
  */
-export const pdfToImages = async (file: StoredFile): Promise<{ images: TransformImage[] }> => {
-  const pdfjs = await loadPdfjs()
-  // Mirror the viewer's Vite worker-URL pattern so both share one worker build.
-  pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString()
-
-  const data = await file.blob.arrayBuffer()
-  const task = pdfjs.getDocument({ data })
-  try {
-    const doc = await task.promise
+export const pdfToImages = (
+  file: StoredFile,
+  open: OpenPdf<ImagePdf> = openPdf,
+): Promise<{ images: TransformImage[] }> =>
+  readPdf(file, open, async (doc) => {
     const images: TransformImage[] = []
     const pageCount = Math.min(doc.numPages, maxPages)
     for (let pageNum = 1; pageNum <= pageCount; pageNum++) {
       const page = await doc.getPage(pageNum)
-      const viewport = page.getViewport({ scale: renderScale })
+      const { width, height } = page.getViewport({ scale: 1 })
+      const viewport = page.getViewport({ scale: pageRenderScale(width, height) })
       const canvas = document.createElement('canvas')
       canvas.width = viewport.width
       canvas.height = viewport.height
@@ -41,10 +64,10 @@ export const pdfToImages = async (file: StoredFile): Promise<{ images: Transform
       }
       await page.render({ canvas, canvasContext, viewport }).promise
       images.push({ mimeType: 'image/png', dataUrl: canvas.toDataURL('image/png') })
+      // Safari keeps a canvas's memory until it is collected, and caps what all canvases may hold together.
+      canvas.width = 0
+      canvas.height = 0
     }
 
     return { images }
-  } finally {
-    await task.destroy()
-  }
-}
+  })

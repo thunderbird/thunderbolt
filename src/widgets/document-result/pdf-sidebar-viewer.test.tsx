@@ -16,7 +16,7 @@ import { sampleDocx } from '@/test-utils/sample-docx'
 import { parseXmlWithXmlDom } from '@/test-utils/xml-dom-parser'
 import { getClock } from '@/testing-library'
 import { docxPreviewLimits } from './docx-snapshot'
-import { LocalPdfSidebarViewer, PdfSidebarViewer } from './pdf-sidebar-viewer'
+import { LocalPdfSidebarViewer, maxPreviewPages, PdfSidebarViewer, previewPageNumbers } from './pdf-sidebar-viewer'
 import { pptxPreviewLimits } from './pptx-snapshot'
 import { snapshotRenderers } from './use-document-blob'
 
@@ -24,6 +24,29 @@ const tick = () => act(async () => void (await getClock().tickAsync(20)))
 
 const haystackClient = (blob: Blob) =>
   createClient({ prefixUrl: 'https://backend.test', fetch: async () => new Response(blob) })
+
+describe('previewPageNumbers', () => {
+  const range = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, index) => first + index)
+
+  test('draws every page of a short PDF', () => {
+    expect(previewPageNumbers(12)).toEqual(range(1, 12))
+  })
+
+  test('draws the first 50 pages of a PDF claiming 100,000, and of one opened at a page among them', () => {
+    expect(previewPageNumbers(100_000)).toEqual(range(1, maxPreviewPages))
+    expect(previewPageNumbers(100_000, 30)).toEqual(range(1, maxPreviewPages))
+  })
+
+  test('starts at a later page it opens at, ending at the last page when fewer than 50 follow', () => {
+    expect(previewPageNumbers(100_000, 200)).toEqual(range(200, 249))
+    expect(previewPageNumbers(120, 110)).toEqual(range(71, 120))
+  })
+
+  test('draws from the first page when opened at a page past the end', () => {
+    expect(previewPageNumbers(10, 60)).toEqual(range(1, 10))
+    expect(previewPageNumbers(120, 200)).toEqual(range(1, maxPreviewPages))
+  })
+})
 
 describe('LocalPdfSidebarViewer', () => {
   afterEach(cleanup)

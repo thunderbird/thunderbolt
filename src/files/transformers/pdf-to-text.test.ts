@@ -3,10 +3,9 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { StoredFile } from '@/lib/file-blob-storage'
-import { afterAll, beforeAll, describe, expect, it, mock, spyOn } from 'bun:test'
-import * as pdfjs from 'pdfjs-dist'
-import { stubAppServer } from '@/test-utils/app-server'
-import { pdfToText } from './pdf-to-text'
+import { describe, expect, it, mock } from 'bun:test'
+import type { OpenPdf } from './load-pdfjs'
+import { maxTextChars, maxTextPages, pdfToText, type TextPdf } from './pdf-to-text'
 
 const file: StoredFile = {
   id: 'pdf-text',
@@ -17,60 +16,59 @@ const file: StoredFile = {
   blob: new Blob(['pdf']),
 }
 
-describe('pdfToText resource lifecycle', () => {
-  // The app's server answers the check made before pdfjs is imported.
-  beforeAll(() => {
-    stubAppServer()
-  })
-  afterAll(() => mock.restore())
+/** A document of `numPages` pages, each holding the text `textOf` gives it, and an `open` that hands it over. */
+const documentOf = (numPages: number, textOf: (pageNumber: number) => string) => {
+  const getPage = mock(async (pageNumber: number) => ({
+    getTextContent: async () => ({ items: [{ str: textOf(pageNumber) }, { type: 'endMarkedContent' }] }),
+  }))
+  const close = mock(async () => {})
+  const doc: TextPdf = { numPages, getPage }
+  const open: OpenPdf<TextPdf> = async () => ({ document: Promise.resolve(doc), close, stop: mock() })
+  return { open, getPage, close }
+}
 
-  it('preserves page text and releases the loading task after success', async () => {
-    const destroy = mock(async () => {})
-    const getPage = mock(async (pageNumber: number) => ({
-      getTextContent: async () => ({ items: [{ str: `Page ${pageNumber}` }, { type: 'endMarkedContent' }] }),
-    }))
-    const task = {
-      promise: Promise.resolve({ numPages: 2, getPage }),
-      destroy,
-    } as unknown as pdfjs.PDFDocumentLoadingTask
-    const getDocument = spyOn(pdfjs, 'getDocument').mockReturnValue(task)
-    try {
-      expect(await pdfToText(file)).toEqual({ text: 'Page 1 \n\nPage 2' })
-      expect(getPage.mock.calls).toEqual([[1], [2]])
-      expect(destroy).toHaveBeenCalledTimes(1)
-    } finally {
-      getDocument.mockRestore()
-    }
+describe('pdfToText', () => {
+  it('joins the pages with a blank line, then closes the document', async () => {
+    const { open, getPage, close } = documentOf(2, (pageNumber) => `Page ${pageNumber}`)
+
+    expect(await pdfToText(file, open)).toEqual({ text: 'Page 1 \n\nPage 2' })
+    expect(getPage.mock.calls).toEqual([[1], [2]])
+    expect(close).toHaveBeenCalledTimes(1)
   })
 
-  it.each(['load', 'page', 'text'] as const)(
-    'releases the loading task when %s fails without replacing the error',
-    async (failure) => {
-      const error = new Error(`${failure} failed`)
-      const destroy = mock(async () => {})
-      const getPage = async () => {
-        if (failure === 'page') {
-          throw error
-        }
-        return {
-          getTextContent: async () => {
-            throw error
-          },
-        }
-      }
-      const task = {
-        get promise() {
-          return failure === 'load' ? Promise.reject(error) : Promise.resolve({ numPages: 1, getPage })
-        },
-        destroy,
-      } as unknown as pdfjs.PDFDocumentLoadingTask
-      const getDocument = spyOn(pdfjs, 'getDocument').mockReturnValue(task)
-      try {
-        await expect(pdfToText(file)).rejects.toBe(error)
-        expect(destroy).toHaveBeenCalledTimes(1)
-      } finally {
-        getDocument.mockRestore()
-      }
-    },
-  )
+  it('reads 500 pages of a PDF claiming 100,000 and tells the model where the text stops', async () => {
+    const { open, getPage } = documentOf(100_000, (pageNumber) => `Page ${pageNumber}`)
+
+    const { text } = await pdfToText(file, open)
+
+    expect(getPage).toHaveBeenCalledTimes(maxTextPages)
+    expect(text).toStartWith('Page 1 \n\nPage 2 \n\n')
+    expect(text).toEndWith(
+      'Page 500\n\n[The text stops on page 500 of 100000, at the limit for reading a PDF. Say so if the answer may be in the rest.]',
+    )
+  })
+
+  it('keeps a million characters, cutting the page that passes them and reading no page after it', async () => {
+    const { open, getPage } = documentOf(3, (pageNumber) => String(pageNumber).repeat(600_000))
+
+    const { text } = await pdfToText(file, open)
+    const [kept, note] = text.split('\n\n[')
+
+    expect(getPage).toHaveBeenCalledTimes(2)
+    // Without the blank line joining the two pages.
+    expect(kept.replace('\n\n', '')).toHaveLength(maxTextChars)
+    expect(note).toStartWith('The text stops on page 2 of 3,')
+  })
+
+  it('returns no text for a 600-page scan, so the model gets its pages as images instead of a note', async () => {
+    const { open } = documentOf(600, () => '')
+
+    expect(await pdfToText(file, open)).toEqual({ text: '' })
+  })
+
+  it('adds no note to a PDF read in full', async () => {
+    const { open } = documentOf(maxTextPages, () => 'a')
+
+    expect((await pdfToText(file, open)).text).not.toContain('[The text stops')
+  })
 })

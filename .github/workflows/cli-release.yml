@@ -119,6 +119,7 @@ jobs:
             --target="bun-${{ matrix.target }}" \
             --define "process.env.THUNDERBOLT_BUILD_CLOUD_URL=\"$THUNDERBOLT_BUILD_CLOUD_URL\"" \
             --define "process.env.THUNDERBOLT_BUILD_APP_URL=\"$THUNDERBOLT_BUILD_APP_URL\"" \
+            --define 'process.env.THUNDERBOLT_BUILD_RELEASE="1"' \
             src/index.ts \
             --outfile "dist/thunderbolt-cli-${{ matrix.target }}"
 

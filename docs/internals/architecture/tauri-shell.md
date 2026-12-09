@@ -222,24 +222,46 @@ Android specifics and the `gen/android` re-init trap:
 
 ## Plugins and the capability manifest
 
-| Scope                   | Plugins                                                                                                         |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Every target            | `process`, `fs`, `opener`, `os`, `deep-link`, `haptics`, `updater`, `store`, `platform-utils`, `http`           |
-| Desktop only            | `single-instance`. Its handler shows and focuses the existing `main` window, so a second copy raises the first. |
-| Linux only              | `linux-preview-guard` (see below)                                                                               |
-| `debug_assertions` only | `devtools`                                                                                                      |
+| Scope                   | Plugins                                                                                                                               |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Every target            | `process`, `fs`, `opener`, `os`, `deep-link`, `haptics`, `updater`, `store`, `platform-utils`, `http`, `navigation-guard` (see below) |
+| Desktop only            | `single-instance`. Its handler shows and focuses the existing `main` window, so a second copy raises the first.                       |
+| `debug_assertions` only | `devtools`                                                                                                                            |
 
 Registration is not enough.
 [`capabilities/default.json`](../../../src-tauri/capabilities/default.json) is the allowlist the webview
 is held to, scoped to `webviews: ["main"]` so child previews inherit no native permissions. A command or window operation that works in a scratch
 build and fails in the app is almost always missing an entry there.
 
-- **Linux keeps external pages out of preview webviews.** WebKitGTK cannot tell which frame sent an
-  IPC message, so the frontend opens external links in the system browser instead of the sidebar.
-  The `linux-preview-guard` plugin ([`preview_guard.rs`](../../../src-tauri/src/preview_guard.rs)) is
-  the native backstop. It cancels http(s) navigation in every webview except `main`, unless the URL
-  is on the dev URL's origin in a dev build. Other schemes, such as `tauri://localhost`, are not
-  checked.
+- **The app's own commands are granted to `main` only.** Without an app ACL manifest, Tauri checks
+  custom commands only for remote origins, so any webview on a local URL could call
+  `install_thunderbolt_cli` or `start_oauth_server`. [`app_commands.rs`](../../../src-tauri/src/app_commands.rs)
+  lists them, `build.rs` declares that list with `AppManifest`, and `default.json` grants each
+  `allow-<command>` to `main`. A new command goes in `generate_handler!`, that list and the
+  capability; one missing from the list is refused everywhere.
+- **The `navigation-guard` plugin** ([`navigation_guard.rs`](../../../src-tauri/src/navigation_guard.rs))
+  keeps previews on web pages and `main` on the app, on every platform:
+  - Previews may load http(s), `about:blank`/`about:srcdoc`, `blob:` and `data:`, and never the
+    app: `tauri:`, `asset:`, `http(s)://tauri.localhost`, any other `*.localhost` host (Windows and
+    Android serve app protocols there) or the dev server.
+  - On Linux previews get no http(s) at all. WebKitGTK cannot tell which frame sent an IPC
+    message, so the frontend opens external links in the system browser instead.
+  - `main` may load only app content (bundled origins, or the dev server under `tauri dev`).
+    Tauri's hook gets only the URL, and WebKit and Android WebView also ask it about iframe loads,
+    so outside Windows it has to let http(s) through for mini-app frames. The top-level check then
+    runs on commit: page-load events fire for the main frame only, and a `main` that commits to
+    anything but app content is sent back to the app entry page. On Windows, WebView2 asks only
+    about top-level navigations, so they are refused before they load.
+  - On Linux a commit is too late: the page has already run its first scripts, with Tauri's IPC.
+    So `main` also drops every main-frame response that is not `tauri://localhost` (or the dev
+    server under `tauri dev`), before its document is created. An attachment
+    (`Content-Disposition: attachment`) never becomes a document, so it is still downloaded, as
+    WebKit does by default. On a link that leaves the app, the context menu has no "Open Link" or
+    "Open Link in New Window", which would do nothing. The frontend keeps such links out of the
+    webview in the first place: [`intercept-links.ts`](../../../src/lib/intercept-links.ts)
+    handles clicks and drops middle clicks, and links from untrusted content get
+    `target="_blank"`. The [native smoke](../../../e2e/native-smoke/linux.ts) middle-clicks a link
+    in a PDF and navigates `main` by script, and checks that the external page never runs.
 - The `http:default` scope allows arbitrary HTTP/HTTPS hosts, ports and paths (including IPv6); no other schemes are allowed.
   Accepted risk: scripts in the main webview can invoke CORS-free native HTTP directly and read any reachable public, loopback, private or link-local service, including metadata endpoints; Cloud Proxy and `createProxyFetch` are routing policy, not IPC security boundaries, and preview webviews are excluded.
 - **`devtools` needs a crypto provider first.** Its `reqwest`/rustls stack panics on its first HTTPS

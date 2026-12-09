@@ -139,6 +139,13 @@ connection: on the web the image address reaches your server in `X-Proxy-Target-
 Tinfoil search results skip the image request. A browser with no cloud session loads the thumbnail
 directly from the publisher.
 
+Each device keeps a cache of the previews it has shown, in IndexedDB in the signed-in account's local
+data: thumbnail-sized images, page details, and pages or images that failed in the last 12 hours. Reopening
+a chat, or seeing the same link again, makes no request. The cache is never synced, and it is deleted with
+the account's other local data. Deleting a chat also removes what that device cached for the chat's links,
+unless another chat still shows them. Other signed-in devices keep their own cache until the entry is pushed
+out by newer ones or their local data is deleted.
+
 > With debug transcript forwarding on, a user can share one thread at a time from the chat view,
 > after an explicit consent check. A shared transcript carries the whole conversation plus the user id
 > and email your deployment holds. Whoever runs the intake retains it (the share dialog names them,

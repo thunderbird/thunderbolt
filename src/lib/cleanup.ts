@@ -117,7 +117,7 @@ const clearLocalDataLocked = async (
       report(new Error('Failed to stop the running export', { cause: error }))
     }
 
-    // Deletes every slot's attachment store too (see `appIndexedDbNames`).
+    // Deletes every slot's attachment store and link preview cache too (see `appIndexedDbNames`).
     try {
       await resetAppDir()
     } catch (error) {

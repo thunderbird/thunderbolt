@@ -1017,6 +1017,62 @@ describe('runTuiRepl', () => {
     await running
   })
 
+  describe('double Esc clears the editor', () => {
+    const runPromptCapture = (terminal: MemoryTerminal) => {
+      const prompts: string[] = []
+      const events = tuiHarness({
+        prompt: async (text) => {
+          prompts.push(text)
+          return assistantMessage()
+        },
+      })
+      return { prompts, running: runHarnessTui(terminal, events.harness) }
+    }
+
+    const submit = async (terminal: MemoryTerminal): Promise<void> => {
+      terminal.send('\r')
+      await settleTuiSetup()
+    }
+
+    test('first Esc arms the footer, the second clears the draft and Up recalls it', async () => {
+      const terminal = new MemoryTerminal()
+      const { prompts, running } = runPromptCapture(terminal)
+      await settleTuiSetup()
+
+      terminal.send('draft')
+      terminal.send('\x1b')
+      await terminal.waitForOutput('esc again to clear')
+      terminal.send('\x1b')
+      terminal.send('fresh')
+      await submit(terminal)
+      expect(prompts).toEqual(['fresh'])
+
+      terminal.send('\x1b[A')
+      terminal.send('\x1b[A')
+      await submit(terminal)
+      expect(prompts).toEqual(['fresh', 'draft'])
+
+      terminal.send('\x04')
+      await running
+    })
+
+    test('a single Esc, or typing between presses, keeps the draft', async () => {
+      const terminal = new MemoryTerminal()
+      const { prompts, running } = runPromptCapture(terminal)
+      await settleTuiSetup()
+
+      terminal.send('keep')
+      terminal.send('\x1b')
+      terminal.send('s')
+      terminal.send('\x1b')
+      await submit(terminal)
+      expect(prompts).toEqual(['keeps'])
+
+      terminal.send('\x04')
+      await running
+    })
+  })
+
   test.each([
     ['legacy BackTab', ['\x1b[Z']],
     ['Kitty Shift+Tab press', ['\x1b[9;2u']],

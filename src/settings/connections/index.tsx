@@ -35,8 +35,6 @@ import { useAddServerForm } from '@/hooks/use-add-server-form'
 import { useMcpServerOAuth, type OAuthCardState } from '@/hooks/use-mcp-server-oauth'
 import { getAuthToken } from '@/lib/auth-token'
 import { deriveOAuthCardDecision } from '@/lib/mcp-auth/auth-decision'
-import { McpOAuthNeedsReauthError } from '@/lib/mcp-auth/ensure-valid-token'
-import { isGoogleMcpServerId } from '@/integrations/google-mcp/services'
 import { getMcpSearchProvider } from '@/providers/mcp-search-auth'
 import { getMcpOAuthState } from '@/lib/mcp-auth/mcp-oauth-state'
 import { getOAuthState } from '@/lib/oauth-state'
@@ -44,6 +42,7 @@ import { classifyMcpServerAuth } from '@/lib/mcp-auth/web-oauth-flow'
 import type { completeMcpOAuthFlow, startMcpOAuthFlow } from '@/lib/mcp-auth/web-oauth-flow'
 import { selfEnrollIrohNodeId } from '@/lib/iroh-enrollment'
 import { probeMcpServerTools } from '@/lib/mcp-connection-test'
+import { googleNeedsReauth, isNeedsReauthError } from './reauth'
 import { useMCP } from '@/lib/mcp-provider'
 import { createProxyFetch } from '@/lib/proxy-fetch'
 import type { StatusState } from '@/components/status-indicator'
@@ -70,14 +69,6 @@ import { useConnectionsOAuthCallback } from './use-connections-oauth-callback'
 import { useIntegrationsController } from './use-integrations-controller'
 import { useMcpServersData } from './use-mcp-servers-data'
 import { useMcpServerFormController } from './use-mcp-server-form-controller'
-
-/**
- * True when an MCP connection error is the "token refresh failed, needs a fresh
- * authorization" signal. `defaultCreateClient` resolves the OAuth token BEFORE
- * constructing the client, so this error surfaces raw (un-wrapped) on the
- * provider's `server.error`.
- */
-const isNeedsReauthError = (err: unknown): boolean => err instanceof McpOAuthNeedsReauthError
 
 /** Reads the integration provider associated with the pending OAuth handshake. */
 const getPendingIntegrationProvider = () => getOAuthState().provider
@@ -246,7 +237,7 @@ const ConnectionsPage = ({
     db,
     dispatch,
     serverTools,
-    googleNeedsReauth: mcpServers.some((server) => isGoogleMcpServerId(server.id) && isNeedsReauthError(server.error)),
+    googleNeedsReauth: googleNeedsReauth(mcpServers),
   })
 
   const formController = useMcpServerFormController({

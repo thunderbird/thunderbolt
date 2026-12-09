@@ -25,23 +25,48 @@ const allGoogleServerIds = [...googleMcpServerIds]
 const deleteLegacyGoogleToken = (tx: AnyDrizzleDatabase) =>
   tx.delete(integrationsSecretsTable).where(eq(integrationsSecretsTable.provider, 'google'))
 
+/** Whether the old integration's row still holds `accessToken`, i.e. no consent or disconnect has replaced it. */
+const holdsLegacyGoogleToken = async (tx: AnyDrizzleDatabase, accessToken: string): Promise<boolean> => {
+  const row = await tx
+    .select({ credentials: integrationsSecretsTable.credentials })
+    .from(integrationsSecretsTable)
+    .where(eq(integrationsSecretsTable.provider, 'google'))
+    .get()
+  const legacy = JSON.parse(row?.credentials ?? 'null') as { access_token?: string } | null
+  return legacy?.access_token === accessToken
+}
+
+type SaveGoogleMcpOptions = {
+  enabled?: boolean
+  signal?: AbortSignal
+  /**
+   * Set when carrying over the old integration's token: the save only happens while that row
+   * still holds this token, so a consent or disconnect that finished meanwhile is never undone.
+   */
+  legacyAccessToken?: string
+}
+
 /**
  * Stores one Google consent as the credential of every enabled product's MCP server, creating
  * or reviving each server row, all in one transaction (a server row without its credential
  * would connect unauthenticated). Google does not rotate refresh tokens, so each row can
  * refresh its own copy independently. Products the deployment no longer enables are removed,
- * and so is the old integration's token. Nothing commits once `signal` aborts.
+ * and so is the old integration's token. Nothing commits once `signal` aborts. Returns whether
+ * it saved: false only when `legacyAccessToken` no longer matches.
  */
 export const saveGoogleMcpConnection = async (
   db: AnyDrizzleDatabase,
   services: readonly GoogleMcpService[],
   credentials: McpOAuthCredentials,
-  { enabled = true, signal }: { enabled?: boolean; signal?: AbortSignal } = {},
-): Promise<void> => {
+  { enabled = true, signal, legacyAccessToken }: SaveGoogleMcpOptions = {},
+): Promise<boolean> => {
   // The flow validated `resource` for the product it ran against; the others are not pinned to it.
   const { resource, ...sharedCredentials } = credentials
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     signal?.throwIfAborted()
+    if (legacyAccessToken !== undefined && !(await holdsLegacyGoogleToken(tx, legacyAccessToken))) {
+      return false
+    }
     for (const service of services) {
       const ownResource = resource && findGoogleMcpServiceByUrl(resource) === service ? { resource } : {}
       // Credential before the row, as `createMcpServerWithCredentials` does.
@@ -69,6 +94,7 @@ export const saveGoogleMcpConnection = async (
     )
     await deleteLegacyGoogleToken(tx)
     signal?.throwIfAborted()
+    return true
   })
 }
 

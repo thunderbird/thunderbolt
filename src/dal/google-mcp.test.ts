@@ -72,6 +72,21 @@ describe('saveGoogleMcpConnection', () => {
     expect(await getIntegrationCredentials(getDb(), 'google')).toBeNull()
   })
 
+  it('carries a legacy token over only while the old row still holds it', async () => {
+    await saveIntegrationCredentials(getDb(), 'google', legacyToken, true)
+    expect(await saveGoogleMcpConnection(getDb(), [gmail], credentials, { legacyAccessToken: 'legacy' })).toBe(true)
+    expect(await activeIds()).toEqual([gmail.serverId])
+  })
+
+  it('skips a legacy carry-over once the old row was replaced or removed', async () => {
+    await saveIntegrationCredentials(getDb(), 'google', { ...legacyToken, access_token: 'newer' }, true)
+    expect(await saveGoogleMcpConnection(getDb(), [gmail], credentials, { legacyAccessToken: 'legacy' })).toBe(false)
+    await deleteGoogleMcpConnection(getDb())
+    expect(await saveGoogleMcpConnection(getDb(), [gmail], credentials, { legacyAccessToken: 'legacy' })).toBe(false)
+    expect(await activeIds()).toEqual([])
+    expect(await getMcpServerCredentials(getDb(), gmail.serverId)).toBeNull()
+  })
+
   it('saves nothing once its identity signed out', async () => {
     const controller = new AbortController()
     controller.abort()

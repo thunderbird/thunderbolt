@@ -6,7 +6,7 @@ import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { invalidateIdentityLifetime } from '@/lib/identity-lifetime'
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import type { migrateLegacyGoogleConnection } from './migrate-legacy'
-import { runLegacyGoogleMigration } from './use-legacy-google-migration'
+import { canReachGoogleRelay, runLegacyGoogleMigration } from './use-legacy-google-migration'
 
 type Migrate = typeof migrateLegacyGoogleConnection
 
@@ -69,5 +69,16 @@ describe('runLegacyGoogleMigration', () => {
     expect(seen.signal?.aborted).toBe(true)
     expect(onMigrated).not.toHaveBeenCalled()
     expect(warn).not.toHaveBeenCalled()
+  })
+})
+
+describe('canReachGoogleRelay', () => {
+  it('runs standalone at once, through the public relay', () => {
+    expect(canReachGoogleRelay({ hasServer: false, isAuthenticated: false })).toBe(true)
+  })
+
+  it('waits for the selected server session', () => {
+    expect(canReachGoogleRelay({ hasServer: true, isAuthenticated: false })).toBe(false)
+    expect(canReachGoogleRelay({ hasServer: true, isAuthenticated: true })).toBe(true)
   })
 })

@@ -31,7 +31,8 @@ type MigrateOptions = {
  * through the same relay. It carries the old, narrower scopes: products that need more show
  * Reconnect in Settings. Saving removes the legacy row. Throws when the relay can't be read,
  * and does nothing when the server enables no product: the legacy row then stays for a later
- * launch. Returns whether a legacy connection was moved.
+ * launch. Skips the save when a consent or disconnect replaced the row while the relay was
+ * read. Returns whether a legacy connection was moved.
  *
  * Temporary: remove once `MIN_APP_VERSION` is past the release that ships the built-in Google
  * servers, when no supported client can still hold a legacy row.
@@ -50,7 +51,7 @@ export const migrateLegacyGoogleConnection = async (
   if (services.length === 0) {
     return false
   }
-  await saveGoogleMcpConnection(
+  return saveGoogleMcpConnection(
     db,
     services,
     {
@@ -65,7 +66,6 @@ export const migrateLegacyGoogleConnection = async (
       oauthRelayUrl,
       ...(credentials.profile && { profile: { email: credentials.profile.email, name: credentials.profile.name } }),
     },
-    { enabled: legacy.enabled, signal },
+    { enabled: legacy.enabled, signal, legacyAccessToken: credentials.access_token },
   )
-  return true
 }

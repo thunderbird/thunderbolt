@@ -5,6 +5,7 @@
 import { useDatabase } from '@/contexts'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { useServerAuthentication } from '@/hooks/use-local-providers'
+import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { createIdentityController } from '@/lib/identity-lifetime'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
@@ -43,8 +44,16 @@ export const runLegacyGoogleMigration = ({
 }
 
 /**
- * Carries an old Google integration connection over to the built-in Google MCP servers once
- * the backend session exists (the relay needs it).
+ * Whether the legacy migration can read the relay: a selected server's relay needs that
+ * server's session; standalone, the public relay needs none.
+ */
+export const canReachGoogleRelay = ({ hasServer, isAuthenticated }: { hasServer: boolean; isAuthenticated: boolean }) =>
+  isAuthenticated || !hasServer
+
+/**
+ * Carries an old Google integration connection over to the built-in Google MCP servers. With a
+ * server selected it waits for that server's session (its relay needs one); standalone, the
+ * public relay needs none, so it runs at once.
  *
  * Temporary, like {@link migrateLegacyGoogleConnection}.
  */
@@ -52,14 +61,16 @@ export const useLegacyGoogleMigration = (): void => {
   const db = useDatabase()
   const queryClient = useQueryClient()
   const isAuthenticated = useServerAuthentication()
+  const hasServer = useLocalSettingsStore((state) => Boolean(state.cloudUrl))
+  const canReachRelay = canReachGoogleRelay({ hasServer, isAuthenticated })
 
   useEffect(() => {
-    if (!isAuthenticated) {
+    if (!canReachRelay) {
       return
     }
     return runLegacyGoogleMigration({
       db,
       onMigrated: () => queryClient.invalidateQueries({ queryKey: ['integrationStatus'] }),
     })
-  }, [isAuthenticated, db, queryClient])
+  }, [canReachRelay, db, queryClient])
 }

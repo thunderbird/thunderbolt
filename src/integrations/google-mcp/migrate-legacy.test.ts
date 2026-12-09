@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { getGoogleMcpStatus } from '@/dal/google-mcp'
+import { getGoogleMcpStatus, saveGoogleMcpConnection } from '@/dal/google-mcp'
 import { getIntegrationCredentials, saveIntegrationCredentials } from '@/dal/integrations'
 import { getMcpServerCredentials } from '@/dal/mcp-secrets'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
@@ -86,6 +86,22 @@ describe('migrateLegacyGoogleConnection', () => {
     const none = mock(async () => ({ clientId: 'client-id', services: [] }))
     expect(await migrateLegacyGoogleConnection(getDb(), { fetchConfig: none })).toBe(false)
     expect(await getIntegrationCredentials(getDb(), 'google')).not.toBeNull()
+  })
+
+  it('leaves a consent that finished while the relay was read', async () => {
+    await saveIntegrationCredentials(getDb(), 'google', legacy, true)
+    const freshConsent = {
+      type: 'oauth' as const,
+      access_token: 'fresh-access',
+      issuer: 'https://accounts.google.com',
+      profile: { email: 'user@example.com', name: 'User' },
+    }
+    const consentMeanwhile = mock(async () => {
+      await saveGoogleMcpConnection(getDb(), [gmail, calendar], freshConsent)
+      return { clientId: 'client-id', services: [gmail, calendar] }
+    })
+    expect(await migrateLegacyGoogleConnection(getDb(), { fetchConfig: consentMeanwhile })).toBe(false)
+    expect(await getMcpServerCredentials(getDb(), gmail.serverId)).toMatchObject({ access_token: 'fresh-access' })
   })
 
   it('saves nothing once the identity that started it signs out', async () => {

@@ -3,8 +3,15 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { AgentHarness } from '@earendil-works/pi-agent-core'
-import { describe, expect, spyOn, test } from 'bun:test'
+import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 import type { SharedModel } from '../../../shared/defaults/models.ts'
+import { formatTurnError } from '../ui/render.ts'
+import { appVersionGateResponse } from '../update/test-fixtures.ts'
+import {
+  AppVersionUnsupportedError,
+  appVersionRejection,
+  resetAppVersionRejectionForTesting,
+} from '../update/version-gate.ts'
 import { cliVersion } from '../version.ts'
 import { createManagedDirectBinding } from './direct.ts'
 import {
@@ -112,6 +119,32 @@ describe('createManagedDirectBinding — generic managed model', () => {
 
     expect(sized.piModel.contextWindow).toBe(200_000)
     expect(unsized.piModel.contextWindow).toBe(128_000)
+  })
+})
+
+describe('createManagedDirectBinding — app-version gate', () => {
+  afterEach(resetAppVersionRejectionForTesting)
+
+  test('ends the turn with the update message instead of the raw 426, once, and latches it', async () => {
+    let requests = 0
+    const binding = await createManagedDirectBinding({
+      supportsImages: true,
+      credential: patCredential(),
+      model: futureDirectModel,
+      observeResponse: async () => {},
+      fetchFn: async () => {
+        requests += 1
+        return appVersionGateResponse('9.0.0')
+      },
+    })
+
+    const message = await runBinding(binding)
+
+    expect(requests).toBe(1)
+    expect(message.stopReason).toBe('error')
+    expect(message.errorMessage).toContain(new AppVersionUnsupportedError('9.0.0').message)
+    expect(appVersionRejection()?.minAppVersion).toBe('9.0.0')
+    expect(formatTurnError(message, 'thunderbolt', 'authenticated')).toBeUndefined()
   })
 })
 

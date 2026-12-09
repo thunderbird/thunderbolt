@@ -36,7 +36,15 @@ export type CompactionEvent =
   | { readonly status: 'compacting' }
   | { readonly status: 'compacted'; readonly checkpoint: CompactionCheckpoint }
   | { readonly status: 'cancelled' }
-  | { readonly status: 'failed'; readonly error: Error }
+  | {
+      readonly status: 'failed'
+      readonly error: Error
+      /**
+       * True when the error also rejects the operation, so its caller reports it. False when an automatic
+       * compaction absorbed a summary outage and the request goes ahead with the current context.
+       */
+      readonly rethrown: boolean
+    }
 
 /** The status a progress indicator shows for an event: a cancelled or failed compaction is back to `idle`. */
 export const toCompactionStatus = (event: CompactionEvent): CompactionStatus =>
@@ -64,6 +72,15 @@ export type HarnessCompaction = {
   abort: () => void
 }
 
+/** Abort `harness`'s run without waiting for it, logging a failure rather than dropping it. */
+const abortInBackground = async (harness: AgentHarness): Promise<void> => {
+  try {
+    await harness.abort()
+  } catch (error) {
+    console.warn('Could not abort the run after compaction was cancelled', error)
+  }
+}
+
 /**
  * Compact before every model request on `harness`, including each tool step of
  * a long turn, so the context is summarized before it can overflow the window.
@@ -81,7 +98,7 @@ export const compactBeforeEachRequest = (
     // Pi, so the run would record this hook's cancellation as an error. Abort
     // the run now that it exists; awaiting would wait for this very run.
     if (current.signal?.aborted) {
-      void harness.abort().catch(() => {})
+      void abortInBackground(harness)
     }
     const prepared = await compaction.prepareRequest(messages, current)
     return { messages: current.transformMessage ? prepared.map(current.transformMessage) : prepared }
@@ -120,9 +137,48 @@ const summaryReserveTokens = (contextWindow: number): number =>
 const compactionThreshold = (contextWindow: number): number =>
   Math.min(contextWindow * 0.8, contextWindow - piContextSafetyTokens - summaryReserveTokens(contextWindow))
 
+/**
+ * The smallest context window to accept for a model that reports none of its own.
+ * Below it, Pi's reply margin and the summary reserve pull the threshold down
+ * until a coding agent's system prompt and tools nearly fill it on their own: an
+ * 8K window compacts from about 2.5K tokens, so the summary and the retained
+ * tail could not fit under the threshold once added to that overhead.
+ */
+export const minContextWindow = 16_384
+
 /** Target 10% of a model's window, capped by Pi's normal retention budget. */
 const recentContextBudget = (contextWindow: number): number =>
   Math.min(DEFAULT_COMPACTION_SETTINGS.keepRecentTokens, Math.floor(contextWindow * 0.1))
+
+/**
+ * The smallest reply budget a backoff may leave the model. Waiting longer would let
+ * Pi clamp `max_tokens` until a tool call or answer no longer fits.
+ */
+const minimumReplyTokens = 256
+
+/**
+ * How far the context must grow before automatic compaction tries again after an
+ * attempt that did not get it under the threshold: an absorbed summary failure, or a
+ * small window whose summary still leaves it above. 5% of the window. Without it,
+ * every tool step of a long turn would pay for another summary request.
+ */
+const compactionRetryGrowth = (contextWindow: number): number => Math.floor(contextWindow * 0.05)
+
+/** A context size to wait for before compacting again, valid only for the window it was computed in. */
+type CompactionRetry = { readonly atTokens: number; readonly contextWindow: number }
+
+/**
+ * Where automatic compaction tries again after an attempt that left `tokens` in
+ * context: one growth step further, but no further than Pi's reply budget allows,
+ * since it sizes replies to what is left of the window after its safety margin.
+ */
+const compactionRetryAt = (tokens: number, contextWindow: number): CompactionRetry => ({
+  atTokens: Math.min(
+    tokens + compactionRetryGrowth(contextWindow),
+    contextWindow - piContextSafetyTokens - minimumReplyTokens,
+  ),
+  contextWindow,
+})
 
 /**
  * Pi's structured summary runs to roughly 500–1,000 tokens however little it
@@ -255,6 +311,12 @@ export const createHarnessCompaction = (
     controller: null as AbortController | null,
     overheadTokens: 0,
     revision: 0,
+    /**
+     * The context size at which automatic compaction tries again: set after an
+     * absorbed summary failure, or after a compaction that left the context above the threshold.
+     * It records its window, because switching to a smaller model makes it meaningless.
+     */
+    retry: null as CompactionRetry | null,
   }
 
   /**
@@ -267,15 +329,12 @@ export const createHarnessCompaction = (
     return estimate.tokens + (estimate.lastUsageIndex === null ? overheadTokens : 0)
   }
 
-  const checkpoint = async (): Promise<CompactionCheckpoint | undefined> => {
-    if (state.summary === undefined) {
-      return undefined
-    }
+  const buildCheckpoint = async (summary: string): Promise<CompactionCheckpoint> => {
     const { messages } = await session.buildContext()
     const retainedTail = messages.filter((message) => message.role !== 'compactionSummary').map(toSavedContextMessage)
     return {
       version: 1,
-      summary: state.summary,
+      summary,
       files: state.files,
       tokensBefore: state.tokensBefore,
       contextTokens: estimateContext(messages, state.overheadTokens),
@@ -283,7 +342,15 @@ export const createHarnessCompaction = (
     }
   }
 
-  const run = async (request: CompactionRequest = {}, manual = true): Promise<CompactionCheckpoint | undefined> => {
+  const checkpoint = async (): Promise<CompactionCheckpoint | undefined> =>
+    state.summary === undefined ? undefined : buildCheckpoint(state.summary)
+
+  /** `absorbs` says whether the caller will swallow a failure rather than rethrow it, so the `failed` event can say which. */
+  const run = async (
+    request: CompactionRequest = {},
+    manual = true,
+    absorbs: (error: unknown) => boolean = () => false,
+  ): Promise<CompactionCheckpoint | undefined> => {
     if (state.controller) {
       throw new Error('Context compaction is already running')
     }
@@ -385,13 +452,16 @@ export const createHarnessCompaction = (
       state.files = files
       state.tokensBefore = tokensBefore
       state.revision++
-      completed = (await checkpoint())!
+      state.retry = null
+      completed = await buildCheckpoint(summary)
     } catch (error) {
       // Only the cancellation itself leaves the conversation unchanged; a failure
       // that raced the abort, such as a partial restore, is still a failure.
       if (started) {
         const cancelled = signal.aborted && error === signal.reason
-        request.onStatus?.(cancelled ? { status: 'cancelled' } : { status: 'failed', error: toError(error) })
+        request.onStatus?.(
+          cancelled ? { status: 'cancelled' } : { status: 'failed', error: toError(error), rethrown: !absorbs(error) },
+        )
       }
       throw error
     } finally {
@@ -416,6 +486,7 @@ export const createHarnessCompaction = (
       // Provider usage already includes the system prompt and tool schemas.
       const tokens = estimateContext(messages, request.overheadTokens ?? 0)
       if (!(window > 0) || tokens < compactionThreshold(window)) {
+        state.retry = null
         return messages
       }
       // Prompt and tool overhead cannot be compacted. Preserve already-small
@@ -423,25 +494,41 @@ export const createHarnessCompaction = (
       if (tokens < window && historyTokens(messages) <= recentContextBudget(window)) {
         return messages
       }
+      // Wait out a backoff set by an earlier attempt in this window. Its reply-budget
+      // cap keeps it below the window, so a prompt that would not fit always tries.
+      if (state.retry?.contextWindow === window && tokens < state.retry.atTokens) {
+        return messages
+      }
+      // Automatic compaction is proactive. A summary outage must not block a
+      // prompt that still fits; the `failed` event tells listeners, with the reason.
+      const absorbsFailure = (error: unknown): boolean =>
+        !request.signal?.aborted &&
+        error instanceof CompactionError &&
+        error.code === 'summarization_failed' &&
+        tokens < window
       try {
-        await run(request, false)
+        await run(request, false, absorbsFailure)
       } catch (error) {
         request.signal?.throwIfAborted()
-        if (!(error instanceof CompactionError) || error.code !== 'summarization_failed' || tokens >= window) {
+        if (!absorbsFailure(error)) {
           throw error
         }
-        // Automatic compaction is proactive. A summary outage must not block a
-        // prompt that still fits; the `failed` event tells listeners, with the reason.
+        state.retry = compactionRetryAt(tokens, window)
         return messages
       }
       const context = await session.buildContext()
       // A huge prompt or tool result can remain too large after summarization.
       // Fail once, visibly, rather than repeatedly charging for futile summaries.
-      const remaining = context.messages.reduce((total, message) => total + estimateTokens(message), 0)
-      if (remaining + (request.overheadTokens ?? 0) >= window) {
+      const remaining = historyTokens(context.messages) + (request.overheadTokens ?? 0)
+      if (remaining >= window) {
         throw new Error(
           'Context length still exceeds the model window after compaction. Reduce the input or choose a larger model.',
         )
+      }
+      // In a small window the summary, retained tail and prompt overhead can stay
+      // above the threshold, so every later request would summarize again.
+      if (remaining >= compactionThreshold(window)) {
+        state.retry = compactionRetryAt(remaining, window)
       }
       return context.messages
     },

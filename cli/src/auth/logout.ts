@@ -6,6 +6,7 @@ import { toError } from '@earendil-works/pi-agent-core'
 import { isRecord } from '../lib/json.ts'
 import { isProviderRuntimeError, providerRuntimeError } from '../provider-runtime/types.ts'
 import type { AccountFetch, CliAuth, DeviceGrantPresentation, ProviderRuntimeError } from '../provider-runtime/types.ts'
+import { assertSupportedAppVersion } from '../update/version-gate.ts'
 import { apiBaseUrl, backendHeaders, patRemainsActiveNote } from './config.ts'
 import type { AuthStateExpectation, CompareAndSetAuth } from './token-store.ts'
 
@@ -127,6 +128,9 @@ export const performLogout = async (deps: LogoutDeps): Promise<LogoutResult> => 
       throw failure
     }
   })()
+
+  // No status line: the entrypoint explains a version rejection once and offers the update.
+  await assertSupportedAppVersion(response)
 
   if (response.status === 204) {
     const raceResult = await applyAuthTransition(deps, { kind: 'installation', auth }, null, false)

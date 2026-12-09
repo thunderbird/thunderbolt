@@ -796,6 +796,37 @@ describe('HarnessRuntime compaction', () => {
     expect((await runtime.prompt('next task')).stopReason).toBe('stop')
   })
 
+  test('dispose cancels a running /compact and waits for it before releasing the binding', async () => {
+    const summaryStarted = Promise.withResolvers<void>()
+    const active = createTestBinding('dispose', 'model', {
+      responses: [
+        fauxAssistantMessage(longReply),
+        (_context, options) => {
+          summaryStarted.resolve()
+          return new Promise((resolve) => {
+            options?.signal?.addEventListener('abort', () =>
+              resolve(fauxAssistantMessage('', { stopReason: 'aborted' })),
+            )
+          })
+        },
+      ],
+    })
+    const session = await new InMemorySessionRepo().create({})
+    const runtime = await createRuntime(active.binding, session)
+    const statuses = statusLog(runtime)
+    await runtime.prompt('first task')
+    const before = await session.getBranch()
+
+    const compaction = runtime.compact()
+    await summaryStarted.promise
+    await runtime.dispose()
+
+    expect(await compaction).toBeNull()
+    expect(statuses).toEqual(['manual:compacting', 'manual:cancelled'])
+    expect(await session.getBranch()).toEqual(before)
+    await expect(runtime.compact()).rejects.toThrow('Harness runtime is disposed.')
+  })
+
   test('abort waits for a /compact that is already writing the session before it returns', async () => {
     const active = createTestBinding('write', 'model', { responses: conversation(longReply) })
     const session = await new InMemorySessionRepo().create({})
@@ -999,7 +1030,7 @@ describe('HarnessRuntime compaction', () => {
     const statuses = statusLog(runtime)
     await runtime.prompt('first task')
 
-    await expect(runtime.compact()).rejects.toThrow()
+    await expect(runtime.compact()).rejects.toThrow('provider down')
     expect(statuses).toEqual(['manual:compacting', 'manual:failed'])
   })
 

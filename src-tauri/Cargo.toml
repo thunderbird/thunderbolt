@@ -51,7 +51,10 @@ tauri-plugin-devtools = "2.0.1"
 # plugin always sends the webview Origin, and MCP servers that guard against DNS rebinding answer 403.
 tauri-plugin-http = { version = "2.5.9", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "http2", "charset", "macos-system-configuration", "unsafe-headers"] }
 tauri-plugin-process = "2.3.1"
-tauri-plugin-fs = "2.4.4"
+# Capped at 2.7.x here and in package.json (`@tauri-apps/plugin-fs`; the tauri CLI wants both on the same
+# minor). 2.8 needs tauri 2.13, whose gtk 0.19 conflicts with the direct gtk 0.18 dependency below; lift
+# both caps together with that upgrade. 2.7.1 carries the GHSA-9g54-6x48-9vpw fix (2.5.2).
+tauri-plugin-fs = "~2.7.1"
 tauri-plugin-deep-link = "2.4"
 tauri-plugin-haptics = "2.3"
 tauri-plugin-updater = "2.14.1"

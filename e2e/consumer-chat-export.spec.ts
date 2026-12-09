@@ -19,6 +19,15 @@ const chooseChatAction = async (page: Page, title: string, action: string) => {
   await page.getByRole(isMobile(page) ? 'button' : 'menuitem', { name: action, exact: true }).click()
 }
 
+/** Starts a chat's export from its menu and confirms the options step, keeping attachments. */
+const exportChatFromMenu = async (page: Page, title: string) => {
+  await chooseChatAction(page, title, 'Export')
+  await page
+    .getByRole('alertdialog', { name: 'Export this chat' })
+    .getByRole('button', { name: 'Export', exact: true })
+    .click()
+}
+
 /**
  * Opens the given sidebar section and leaves the page as it is. Navigation stays in-app: a private WebKit context
  * has no OPFS, so its database lives in memory, and a page load empties it unless sync has restored it.
@@ -70,7 +79,7 @@ test('a chat exported from its menu imports into another account as a copy, once
 
   const [saved] = await Promise.all([
     page.waitForEvent('download', { timeout: 30_000 }),
-    chooseChatAction(page, title, 'Export'),
+    exportChatFromMenu(page, title),
   ])
   expect(saved.suggestedFilename()).toMatch(new RegExp(`^thunderbolt-chat-${title}-\\d{4}-\\d{2}-\\d{2}\\.zip$`))
   const savedPath = await saved.path()

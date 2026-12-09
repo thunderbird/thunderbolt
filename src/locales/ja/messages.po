@@ -587,6 +587,10 @@ msgstr "WebSocket エンドポイント、またはピアツーピア接続用�
 msgid "About"
 msgstr "概要"
 
+#: src/components/export-options/export-options-step.tsx
+#~ msgid "About {sizeLabel}"
+#~ msgstr ""
+
 #: admin/screens/invitations/invitations-page.tsx
 #~ msgid "Accepted"
 #~ msgstr ""
@@ -1490,6 +1494,10 @@ msgstr "組み込みスキル · 読み取り専用"
 msgid "By continuing, you agree to our <0>Terms of Service</0> and <1>Privacy Policy</1>."
 msgstr "続行すると、<0>利用規約</0>と<1>プライバシーポリシー</1>に同意したものとみなされます。"
 
+#: src/components/export-options/export-options-step.tsx
+msgid "Calculating size…"
+msgstr ""
+
 #: src/components/onboarding/onboarding-auth-step.tsx
 #: src/widgets/connect-integration/widget.tsx
 msgid "Calendar"
@@ -1527,6 +1535,7 @@ msgstr ""
 #: src/components/approve-device/approve-device-dialog.tsx
 #: src/components/approve-device/fingerprint-confirmation.tsx
 #: src/components/chat/external-link-dialog.tsx
+#: src/components/export-options/export-options-step.tsx
 #: src/components/provider-connection-button.tsx
 #: src/components/recovery-phrase-change-dialogs.tsx
 #: src/components/remove-bridge-dialog.tsx
@@ -1806,6 +1815,10 @@ msgstr "1 つ選択"
 #: src/projects/project-badge.tsx
 msgid "Choose project"
 msgstr "プロジェクトを選択"
+
+#: src/layout/sidebar/index.tsx
+msgid "Choose what goes into the file."
+msgstr ""
 
 #: src/components/onboarding/onboarding-memory-step.tsx
 msgid "Choose what your built-in agents can remember. You can change these choices anytime in Settings → Memory."
@@ -4179,6 +4192,7 @@ msgstr ""
 #~ msgid "Expires on (optional)"
 #~ msgstr ""
 
+#: src/components/export-options/export-options-step.tsx
 #: src/layout/sidebar/chat-list-item.tsx
 msgid "Export"
 msgstr ""
@@ -4201,6 +4215,14 @@ msgstr "データをエクスポート"
 
 #: src/settings/data-transfer/export-done-step.tsx
 msgid "Export saved"
+msgstr ""
+
+#: src/layout/sidebar/index.tsx
+msgid "Export this chat"
+msgstr ""
+
+#: src/settings/data-transfer/data-transfer-section.tsx
+msgid "Export your data"
 msgstr ""
 
 #: src/settings/data-transfer/data-transfer-section.tsx
@@ -4858,6 +4880,10 @@ msgstr ""
 
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
 msgid "In your own words: what were you trying to do, and what did the agent do instead?"
+msgstr ""
+
+#: src/components/export-options/export-options-step.tsx
+msgid "Include attachments"
 msgstr ""
 
 #: src/settings/voice.tsx
@@ -9566,6 +9592,11 @@ msgstr ""
 msgid "This app's address isn't allowed by the server. Ask your administrator to add it to CORS_ORIGINS."
 msgstr ""
 
+#: src/settings/data-transfer/import-confirm-step.tsx
+#: src/settings/data-transfer/import-done-step.tsx
+msgid "This backup was made without attachments."
+msgstr ""
+
 #: src/settings/data-transfer/export-done-step.tsx
 msgid "This browser couldn't stage the file, so it was built in memory."
 msgstr ""
@@ -9588,6 +9619,11 @@ msgstr "このチャットは {agentName} を使用していますが、この�
 
 #: src/settings/data-transfer/import-confirm-step.tsx
 msgid "This chat was exported by a different account ({importSourceEmail})."
+msgstr ""
+
+#: src/settings/data-transfer/import-confirm-step.tsx
+#: src/settings/data-transfer/import-done-step.tsx
+msgid "This chat was exported without attachments."
 msgstr ""
 
 #: src/components/sync-setup/approval-waiting-step.tsx
@@ -10464,6 +10500,10 @@ msgstr ""
 msgid "Up late?"
 msgstr "夜更かしですか？"
 
+#: src/components/export-options/export-options-step.tsx
+msgid "Up to {sizeLabel}"
+msgstr ""
+
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Up to date"
 msgstr ""
@@ -11322,6 +11362,10 @@ msgstr "お好みで"
 #: src/skills/skills-view.tsx
 msgid "Your changes won't be saved."
 msgstr "変更は保存されません。"
+
+#: src/settings/data-transfer/data-transfer-section.tsx
+msgid "Your chats and saved API keys are saved unencrypted, so keep the file somewhere safe."
+msgstr ""
 
 #: src/components/logout-modal.tsx
 msgid "Your chats and settings will remain on this device for next time."

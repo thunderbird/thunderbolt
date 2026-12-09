@@ -189,6 +189,46 @@ describe('Pi context compaction', () => {
     expect(f.requests).toHaveLength(1)
   })
 
+  it('backs off by a growth step when compaction cannot get under the threshold', async () => {
+    // A summary the size Pi's real ones run to, about 1,000 tokens.
+    const f = await fixture(undefined, 'Summary detail. '.repeat(250))
+    const overheadTokens = 3_000
+    const append = async (text: string) => {
+      await f.harness.appendMessage({ role: 'user', content: text, timestamp: 1 })
+      await f.harness.appendMessage(fauxAssistantMessage('Noted'))
+      return (await f.session.buildContext()).messages
+    }
+    await f.compaction.prepareRequest(await append('Old detail. '.repeat(400)), { overheadTokens })
+    expect(f.requests).toHaveLength(1)
+
+    // The overhead and the summary alone keep every later context above the threshold,
+    // so a step smaller than 5% of the window does not summarize again.
+    const smallStep = await append('New detail. '.repeat(50))
+    expect(await f.compaction.prepareRequest(smallStep, { overheadTokens })).toBe(smallStep)
+    expect(f.requests).toHaveLength(1)
+
+    // Growing past the step retries while the request still fits, leaving room to reply.
+    await f.compaction.prepareRequest(await append('More detail. '.repeat(150)), { overheadTokens })
+    expect(f.requests).toHaveLength(2)
+  })
+
+  it('summarizes again before the backoff would starve the reply budget', async () => {
+    const f = await fixture(undefined, 'Summary detail. '.repeat(250))
+    // Enough overhead that a full growth step would pass the point where Pi leaves
+    // the reply fewer than 256 tokens (10,000 - 4,096 - 256).
+    const overheadTokens = 4_400
+    const append = async (text: string) => {
+      await f.harness.appendMessage({ role: 'user', content: text, timestamp: 1 })
+      await f.harness.appendMessage(fauxAssistantMessage('Noted'))
+      return (await f.session.buildContext()).messages
+    }
+    await f.compaction.prepareRequest(await append('Old detail. '.repeat(400)), { overheadTokens })
+    expect(f.requests).toHaveLength(1)
+
+    await f.compaction.prepareRequest(await append('Mid detail. '.repeat(100)), { overheadTokens })
+    expect(f.requests).toHaveLength(2)
+  })
+
   it('includes the previous summary when deciding whether compactable history is small', async () => {
     const f = await fixture()
     const checkpoint: CompactionCheckpoint = {
@@ -308,7 +348,7 @@ describe('Pi context compaction', () => {
       { status: 'compacting' },
       { status: 'compacted', checkpoint },
       { status: 'cancelled' },
-      { status: 'failed', error: new Error('down') },
+      { status: 'failed', error: new Error('down'), rethrown: true },
     ]
     expect(events.map(toCompactionStatus)).toEqual(['compacting', 'compacted', 'idle', 'idle'])
   })
@@ -346,7 +386,7 @@ describe('Pi context compaction', () => {
     await expect(f.compaction.compact({ onStatus: (event) => events.push(event) })).rejects.toThrow()
     expect(await f.session.getEntries()).toEqual(before)
     expect(await f.compaction.checkpoint()).toBeUndefined()
-    expect(events).toEqual([{ status: 'compacting' }, { status: 'failed', error: expect.any(Error) }])
+    expect(events).toEqual([{ status: 'compacting' }, { status: 'failed', error: expect.any(Error), rethrown: true }])
   })
 
   it('continues with unchanged context when a proactive summary fails below the window limit', async () => {
@@ -360,7 +400,87 @@ describe('Pi context compaction', () => {
     expect(f.compaction.revision).toBe(0)
     // The prompt carries on, so this failed event is the only report of the outage.
     expect(events.map(({ status }) => status)).toEqual(['compacting', 'failed'])
-    expect(events.at(-1)).toMatchObject({ error: expect.any(Error) })
+    expect(events.at(-1)).toMatchObject({ error: expect.any(Error), rethrown: false })
+  })
+
+  it('waits for the context to grow by 5% of the window before retrying a failed proactive summary', async () => {
+    const f = await fixture(async () => new Response('unavailable', { status: 503 }))
+    // Low enough that a full growth step stays inside the reply-budget cap.
+    await f.seed(4_500)
+    const events: CompactionEvent[] = []
+    const onStatus = (event: CompactionEvent) => events.push(event)
+    await f.compaction.prepareRequest((await f.session.buildContext()).messages, { onStatus })
+    expect(f.requests).toHaveLength(1)
+
+    // About 300 tokens: still short of the 500 (5% of 10K) the retry waits for.
+    await f.harness.appendMessage({ role: 'user', content: 'Small step. '.repeat(100), timestamp: 5 })
+    const { messages } = await f.session.buildContext()
+    expect(await f.compaction.prepareRequest(messages, { onStatus })).toBe(messages)
+    expect(f.requests).toHaveLength(1)
+    expect(events.map(({ status }) => status)).toEqual(['compacting', 'failed'])
+
+    await f.harness.appendMessage({ role: 'user', content: 'Larger step. '.repeat(100), timestamp: 6 })
+    await f.compaction.prepareRequest((await f.session.buildContext()).messages, { onStatus })
+    expect(f.requests).toHaveLength(2)
+    expect(events.map(({ status }) => status)).toEqual(['compacting', 'failed', 'compacting', 'failed'])
+  })
+
+  it('retries a failed proactive summary before the backoff would starve the reply budget', async () => {
+    const f = await fixture(async () => new Response('unavailable', { status: 503 }))
+    // A failure at 5,400 would wait for 5,900, past the 5,648 (10,000 - 4,096 - 256)
+    // where Pi leaves the reply fewer than 256 tokens.
+    await f.seed(5_400)
+    await f.compaction.prepareRequest((await f.session.buildContext()).messages, {})
+    expect(f.requests).toHaveLength(1)
+
+    await f.harness.appendMessage({ role: 'user', content: 'Small step. '.repeat(100), timestamp: 5 })
+    await f.compaction.prepareRequest((await f.session.buildContext()).messages, {})
+    expect(f.requests).toHaveLength(2)
+  })
+
+  it('retries a failed proactive summary once the prompt no longer fits the window', async () => {
+    const f = await fixture(async () => new Response('unavailable', { status: 503 }))
+    // The reply-budget cap keeps every backoff below the window (5,648 here), so
+    // once the prompt no longer fits, the next request summarizes again, and the
+    // turn fails when that summary fails too.
+    await f.seed(9_800)
+    await f.compaction.prepareRequest((await f.session.buildContext()).messages, {})
+    expect(f.requests).toHaveLength(1)
+
+    await f.harness.appendMessage({ role: 'user', content: 'Small step. '.repeat(100), timestamp: 5 })
+    const { messages } = await f.session.buildContext()
+    await expect(f.compaction.prepareRequest(messages, {})).rejects.toThrow()
+    expect(f.requests).toHaveLength(2)
+  })
+
+  it('retries at once after the context drops below the threshold and fills up again', async () => {
+    const f = await fixture(async () => new Response('unavailable', { status: 503 }))
+    // Low enough that the backoff (5,000) stays under the reply-budget cap, so only
+    // the reset lets the third request through.
+    await f.seed(4_500)
+    const { messages } = await f.session.buildContext()
+    await f.compaction.prepareRequest(messages, {})
+    // A short context, as after a model switch or a cleared conversation, ends the wait.
+    await f.compaction.prepareRequest(messages.filter(({ role }) => role === 'user').slice(-1), {})
+    await f.compaction.prepareRequest(messages, {})
+    expect(f.requests).toHaveLength(2)
+  })
+
+  it('drops a backoff from a larger window once the model switches to a smaller one', async () => {
+    const f = await fixture(async () => new Response('unavailable', { status: 503 }), undefined, {
+      contextWindow: 40_000,
+    })
+    // 28,000 clears the 40K window's 27,904 threshold, so the failure waits for 30,000.
+    await f.seed(28_000)
+    const { messages } = await f.session.buildContext()
+    await f.compaction.prepareRequest(messages, {})
+    expect(f.requests).toHaveLength(1)
+
+    // In a 32K window the same context is past its 21,504 threshold but still fits,
+    // so only the stale 40K backoff would keep it from compacting.
+    await f.harness.setModel({ ...f.harness.getModel(), contextWindow: 32_000 })
+    await f.compaction.prepareRequest(messages, {})
+    expect(f.requests).toHaveLength(2)
   })
 
   it.each(['manual', 'automatic'] as const)('keeps context intact for an empty %s summary', async (mode) => {
@@ -567,7 +687,14 @@ describe('Pi context compaction', () => {
   it('reports a failed automatic summary when the original context no longer fits', async () => {
     const f = await fixture(async () => new Response('unavailable', { status: 503 }))
     await f.seed(10_000)
-    await expect(f.compaction.prepareRequest((await f.session.buildContext()).messages, {})).rejects.toThrow()
+    const events: CompactionEvent[] = []
+    await expect(
+      f.compaction.prepareRequest((await f.session.buildContext()).messages, {
+        onStatus: (event) => events.push(event),
+      }),
+    ).rejects.toThrow()
+    // The request fails with this error, so listeners must not report the context as kept.
+    expect(events.at(-1)).toMatchObject({ status: 'failed', rethrown: true })
   })
 
   it('never falls back to sending a cancelled automatic summary request', async () => {

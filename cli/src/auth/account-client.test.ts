@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { sessionRejectedCode } from '../../../shared/session-rejected.ts'
 import { cliVersion } from '../version.ts'
+import { appVersionGateResponse } from '../update/test-fixtures.ts'
+import { AppVersionUnsupportedError, resetAppVersionRejectionForTesting } from '../update/version-gate.ts'
 import type { AccountFetch, CliAuth, DeviceGrantPresentation, SessionCredential } from '../provider-runtime/types.ts'
 import { authConfigPath } from '../paths.ts'
 import { loadAuthConfig, resolveAccountCredential, storeAuthConfig } from './token-store.ts'
@@ -730,4 +732,29 @@ describe('createAccountActions', () => {
       expect(await loadAuthConfig()).toEqual(authB)
     },
   )
+})
+
+describe('ensureRegisteredSession app-version gate', () => {
+  afterEach(resetAppVersionRejectionForTesting)
+
+  it('rejects with the update message and keeps the stored session', async () => {
+    const session = credential()
+    const registered: CliAuth = {
+      version: 2,
+      backendUrl: session.backendUrl,
+      deviceId: session.deviceId,
+      userCacheSecret: Buffer.from(session.userCacheSecret).toString('hex'),
+      registration: 'registered',
+      bearer: session.bearer,
+    }
+    await storeAuthConfig(registered)
+    const { fetchFn, requests } = scriptedFetch([() => appVersionGateResponse('9.0.0')])
+
+    const failure = ensureRegisteredSession(session, metadata, fetchFn)
+
+    await expect(failure).rejects.toBeInstanceOf(AppVersionUnsupportedError)
+    await expect(failure).rejects.toMatchObject({ minAppVersion: '9.0.0' })
+    expect(requests).toHaveLength(1)
+    expect(await loadAuthConfig()).toEqual(registered)
+  })
 })

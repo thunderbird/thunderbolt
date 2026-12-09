@@ -28,6 +28,21 @@ Set `THUNDERBOLT_VERSION` to install a specific release, for example:
 curl -fsSL https://raw.githubusercontent.com/thunderbird/thunderbolt/main/install.sh | THUNDERBOLT_VERSION=v0.1.107 sh
 ```
 
+### Updating
+
+A release binary updates itself with `thunderbolt update`. It downloads the newest stable
+release for your platform, checks it against the release's `SHA256SUMS`, and atomically
+replaces the binary it is running from. Nothing is installed if the checksum does not match.
+
+When a Thunderbolt server requires a newer CLI (it answers `426 Upgrade Required`), the CLI
+names the version it needs. In a terminal, when a published release meets that version, it also
+asks whether to update now. If you say yes, it updates and re-runs your command, unless the
+session had already run a tool or finished a turn: then it updates without restarting, so that
+work is not repeated or lost, and asks you to run the command again. When no release is new
+enough yet, it says so and asks you to contact the server's administrator. Builds from source
+cannot replace themselves; update them by pulling and rebuilding, or switch to the installer
+above.
+
 ### From source
 
 Requires [Bun](https://bun.sh):
@@ -193,18 +208,30 @@ leaves the conversation unchanged; messages queued while it runs are sent once
 it ends. The plain REPL has no Esc handling: Ctrl+C cancels the compaction but
 also ends the session.
 
-Managed and built-in BYOK models come with a known window. An `openai-compat`
+Built-in BYOK models come with a known window, and managed models use the size
+their catalog lists, or 128K tokens when it lists none. An `openai-compat`
 endpoint reports none, so the CLI assumes 128K tokens unless you say otherwise.
 Setting up or repairing an OpenAI-compatible profile asks for the window of its
 model and saves it with the profile in `config.json`. A repair offers the saved
 base URL and window as defaults, so Enter keeps them; a local endpoint
 (`localhost` or `127.0.0.1`) needs no API key, while a remote one always takes a
-new key. `--context-window <tokens>` overrides the window for one process, until
-a `/providers` repair saves a new one; pass it with `--model` too, since a
-different model falls back to 128K. Set it for small local models: with a 32K
+new key. `--context-window <tokens>` overrides an OpenAI-compatible profile's
+window for one process (other providers reject it, and so does a first run with
+no profile yet), until a `/providers` repair saves a new one; pass it with
+`--model` too, since a different model falls back to 128K. Set it for small local models: with a 32K
 model left at 128K, the conversation overflows before compaction starts. The
-smallest window the CLI accepts is 16,384 tokens; below that the model has
-almost no room left to reply.
+smallest window the CLI accepts is 16,384 tokens. Below that, the system prompt
+and tools nearly fill the space before compaction starts, so a summary can't
+bring the context back under it. A built-in model with a smaller window still
+works: once a summary can't get its context under that point, it compacts again
+only after the context grows by another 5% of the window, or sooner if the
+model's reply would otherwise get fewer than 256 tokens.
+
+A saved window is a new key in the profile. CLI releases from before context
+compaction reject a `config.json` that has one ("config at … is invalid"). So
+going back to an older CLI, or running one alongside this one on the same
+`~/.thunderbolt`, fails until you remove `contextWindow` from the profile. This
+release keeps keys it doesn't know, so later additions won't break it.
 
 `acp serve` advertises the same `compact` command to its client and compacts
 automatically too, so long sessions from the Thunderbolt app keep working. A

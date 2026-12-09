@@ -51,10 +51,9 @@ import { toError } from '@earendil-works/pi-agent-core'
 import type { Session as PiSession, ToolCallResult } from '@earendil-works/pi-agent-core'
 import { isReadOnlyAgentTool, resolveToolPermission } from '../../../shared/agent-tool-permissions.ts'
 import { readWireSkills, skillsCapabilityMeta, type SkillDefinition } from '../../../shared/agent-core/skills.ts'
-import { NothingToCompactError } from '../../../shared/agent-core/compaction.ts'
 import { cliVersion } from '../cli.ts'
 import { cleanupFailure, collectCleanupErrors } from '../agent/cleanup-errors.ts'
-import { compactionResultText } from '../agent/compaction-text.ts'
+import { settleCompaction } from '../agent/compaction-text.ts'
 import { createHarnessRuntime } from '../agent/harness.ts'
 import type { CommandSyntaxServeConfig, HarnessConfig } from '../agent/types.ts'
 import { isExistingPathInWorkspace } from '../agent/workspace-jail.ts'
@@ -122,12 +121,13 @@ const rejectWiring = async (session: Session, failure: Error): Promise<never> =>
 }
 
 /**
- * Leaves a stderr trace when an automatic compaction fails mid-turn: the turn
- * carries on near the context limit, and stdout is the JSON-RPC channel. A
- * manual `/compact` failure already reaches the client as the prompt's error.
+ * Leaves a stderr trace when an automatic compaction's failure was absorbed: the
+ * turn carries on near the context limit, and stdout is the JSON-RPC channel. A
+ * rethrown failure, including any manual `/compact` one, already reaches the
+ * client as the prompt's error.
  */
-const warnOnAutomaticCompactionFailure: CompactionStatusListener = (event, trigger) => {
-  if (trigger !== 'automatic' || event.status !== 'failed') return
+const warnOnAutomaticCompactionFailure: CompactionStatusListener = (event) => {
+  if (event.status !== 'failed' || event.rethrown) return
   console.warn('acp serve: automatic context compaction failed; keeping the current context', event.error)
 }
 
@@ -549,20 +549,16 @@ export const createHarnessAgent = (
     harness: ServeHarness,
     instructions: string | undefined,
   ): Promise<PromptResponse> => {
-    const reply = async (text: string): Promise<PromptResponse> => {
+    try {
+      const outcome = await settleCompaction(harness.compact(instructions))
+      if (outcome.kind === 'cancelled') return { stopReason: 'cancelled' }
+      if (outcome.kind === 'compacted' && clientShowsCompaction) return { stopReason: 'end_turn' }
       await conn.sessionUpdate({
         sessionId,
-        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } },
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: outcome.text } },
       })
       return { stopReason: 'end_turn' }
-    }
-    try {
-      const checkpoint = await harness.compact(instructions)
-      if (!checkpoint) return { stopReason: 'cancelled' }
-      if (clientShowsCompaction) return { stopReason: 'end_turn' }
-      return await reply(compactionResultText(checkpoint))
     } catch (error) {
-      if (error instanceof NothingToCompactError) return reply(error.message)
       if (error instanceof Error && shownCompactionFailures.has(error)) return { stopReason: 'end_turn' }
       throw error
     }

@@ -9,10 +9,11 @@
  */
 
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
-import { type CompactionCheckpoint, NothingToCompactError } from '../../../shared/agent-core/compaction.ts'
-import { compactionCancelledText, compactionResultText } from '../agent/compaction-text.ts'
+import type { CompactionCheckpoint } from '../../../shared/agent-core/compaction.ts'
+import { type CompactionOutcome, settleCompaction } from '../agent/compaction-text.ts'
 import type { AssistantMessageEvent } from '@earendil-works/pi-ai'
 import type { CompactionEvent, CompactionTrigger, HarnessRuntime, ProviderStatus } from '../provider-runtime/types.ts'
+import { appVersionRejection } from '../update/version-gate.ts'
 import { amber, dim, gray, green, red, spark, symbols } from './theme.ts'
 
 export const workingStatusText = 'Working…'
@@ -158,11 +159,7 @@ const summarizeArgs = (args: ToolArguments): string => {
 const previewResult = (result: ToolResultPreview | null, max: number): string => {
   const content = result?.content
   if (content === undefined) return ''
-  const text = sanitizeTerminalText(
-    content
-      .map((block) => block.text ?? '')
-      .join(''),
-  ).trim()
+  const text = sanitizeTerminalText(content.map((block) => block.text ?? '').join('')).trim()
   return truncate(text.split('\n').slice(0, previewLines).join('\n'), max)
 }
 
@@ -212,7 +209,8 @@ export const formatToolEnd = (
  * @param message - the assistant message attached to a `turn_end` event
  * @param providerId - the provider that produced the turn
  * @param accountStatus - the managed account's status when the turn ended
- * @returns the styled error line, or `undefined` when the turn did not error
+ * @returns the styled error line, or `undefined` when the turn did not error or the backend
+ *   refused this CLI's version, which the entrypoint explains once the session ends
  */
 export const formatTurnError = (
   message: AgentMessage,
@@ -221,32 +219,30 @@ export const formatTurnError = (
 ): string | undefined => {
   if (!('stopReason' in message) || message.stopReason !== 'error') return undefined
   const detail = sanitizeTerminalText(message.errorMessage ?? 'the request failed')
+  // The SDK error carries the message `translateAppVersionRejection` put in the 426 body.
+  const rejection = appVersionRejection()
+  if (rejection && detail.includes(rejection.headline)) return undefined
   const [headline, recovery] = turnErrorPresentation(detail, providerId, accountStatus)
   return `${red(`${symbols.fail} ${headline}`)}\n${dim(`  ${recovery}`)}`
 }
 
-/** Terminal line for {@link compactionResultText}. */
-export const formatCompactionResult = (checkpoint: Pick<CompactionCheckpoint, 'tokensBefore' | 'contextTokens'>): string =>
-  dim(`${symbols.compacted} ${compactionResultText(checkpoint)}`)
+const compactionOutcomeSymbols: Record<CompactionOutcome['kind'], string> = {
+  compacted: symbols.compacted,
+  nothingToCompact: symbols.compacted,
+  cancelled: symbols.interrupted,
+}
 
-/** Terminal line for a `/compact` the user cancelled. */
-export const formatCompactionCancelled = (): string => dim(`${symbols.interrupted} ${compactionCancelledText}`)
+/** Terminal line for one manual `/compact` outcome from {@link settleCompaction}. */
+export const formatCompactionOutcomeLine = (outcome: CompactionOutcome): string =>
+  dim(`${compactionOutcomeSymbols[outcome.kind]} ${outcome.text}`)
 
 /**
- * Terminal line for how a manual `/compact` ended: the result, a cancellation (a clean cancel resolves null), or a
- * neutral answer when there is nothing to compact yet. Any other rejection is a real failure and propagates.
+ * Terminal line for how a manual `/compact` ended. Any rejection other than "nothing to compact" propagates.
  * @param compaction the pending `harness.compact(...)` call
  * @returns the dim status line to show
  */
-export const formatCompactionOutcome = async (compaction: Promise<CompactionCheckpoint | null>): Promise<string> => {
-  try {
-    const checkpoint = await compaction
-    return checkpoint ? formatCompactionResult(checkpoint) : formatCompactionCancelled()
-  } catch (error) {
-    if (error instanceof NothingToCompactError) return dim(`${symbols.compacted} ${error.message}`)
-    throw error
-  }
-}
+export const formatCompactionOutcome = async (compaction: Promise<CompactionCheckpoint | null>): Promise<string> =>
+  formatCompactionOutcomeLine(await settleCompaction(compaction))
 
 /** Notice for a compaction that ran on its own because the context was nearly full. */
 const automaticCompactionNotice = dim(
@@ -270,7 +266,8 @@ const automaticCompactionFailedNotice = (error: Error): string =>
 export const compactionOutcomeNotice = (event: CompactionEvent, trigger: CompactionTrigger): string | undefined => {
   if (trigger !== 'automatic') return undefined
   if (event.status === 'compacted') return automaticCompactionNotice
-  if (event.status === 'failed') return automaticCompactionFailedNotice(event.error)
+  // A rethrown failure ends the turn, whose own error says why.
+  if (event.status === 'failed' && !event.rethrown) return automaticCompactionFailedNotice(event.error)
   return undefined
 }
 

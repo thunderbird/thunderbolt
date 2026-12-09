@@ -1062,7 +1062,7 @@ describe('ACP compaction and context usage', () => {
 
   const compactionCapabilities: ClientCapabilities = { session: { compaction: {} } }
 
-  /** Run `/compact` and return every update the client received, once the trailing usage report lands. */
+  /** Run `/compact` and return its response with every update the client received before it. */
   const runCompact = async (steps: CompactionEvent[], clientCapabilities: ClientCapabilities) => {
     const { client, updates } = connectPair(compactingBuilder(steps))
     await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities })
@@ -1070,7 +1070,6 @@ describe('ACP compaction and context usage', () => {
     const response = await client
       .prompt({ sessionId, prompt: [{ type: 'text', text: '/compact' }] })
       .catch((error: unknown) => error)
-    await new Promise((resolve) => setTimeout(resolve, 10))
     return { response, updates: updates.map(({ update }) => update) }
   }
 

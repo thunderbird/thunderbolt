@@ -1133,6 +1133,7 @@ describe('runTuiRepl', () => {
   })
 
   describe('double Esc clears the editor', () => {
+    /** Starts the TUI on a harness that records each submitted prompt's text. */
     const runPromptCapture = (terminal: MemoryTerminal) => {
       const prompts: string[] = []
       const events = tuiHarness({
@@ -1144,6 +1145,7 @@ describe('runTuiRepl', () => {
       return { prompts, running: runHarnessTui(terminal, events.harness) }
     }
 
+    /** Presses Enter and waits for the TUI to settle, so the submitted prompt is recorded. */
     const submit = async (terminal: MemoryTerminal): Promise<void> => {
       terminal.send('\r')
       await settleTuiSetup()

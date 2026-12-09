@@ -407,7 +407,8 @@ export const createHarnessAgent = (
             compactionTranslator.handle(event)
             if (event.status === 'failed') shownCompactionFailures.add(event.error)
           }
-          if (event.status === 'compacted') void reportUsage(sessionId, harness)
+          // A manual `/compact` reports usage itself, before its prompt ends.
+          if (event.status === 'compacted' && trigger === 'automatic') void reportUsage(sessionId, harness)
         }),
       ]
       candidate.unsubscribe = () => {
@@ -552,6 +553,7 @@ export const createHarnessAgent = (
     try {
       const outcome = await settleCompaction(harness.compact(instructions))
       if (outcome.kind === 'cancelled') return { stopReason: 'cancelled' }
+      if (outcome.kind === 'compacted') await reportUsage(sessionId, harness)
       if (outcome.kind === 'compacted' && clientShowsCompaction) return { stopReason: 'end_turn' }
       await conn.sessionUpdate({
         sessionId,

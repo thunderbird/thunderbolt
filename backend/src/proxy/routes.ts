@@ -35,7 +35,7 @@ import { noopObservability, type ObservabilityRecorder, type ProxyErrorType } fr
  *  performs decompression and bears that risk for its own traffic. */
 const maxBodyBytes = 10 * 1024 * 1024
 const maxHops = 5
-const dnsTimeoutMs = 5_000
+const defaultDnsTimeoutMs = 5_000
 const streamCapBytes = 10 * 1024 * 1024
 const streamIdleMs = 30_000
 
@@ -48,7 +48,7 @@ const followRedirectsHeaderLower = followRedirectsHeader.toLowerCase()
 /** Race a promise against a DNS timeout. Throws `Error('DNS_TIMEOUT')` on expiry.
  *  Note: dns.promises.lookup does not honor an AbortSignal in Node 22, so this only
  *  unblocks the handler — the underlying lookup runs to completion in background. */
-const withDnsTimeout = <T>(p: Promise<T>): Promise<T> => {
+const withDnsTimeout = <T>(p: Promise<T>, dnsTimeoutMs: number): Promise<T> => {
   let timer: ReturnType<typeof setTimeout>
   return Promise.race([
     p,
@@ -65,9 +65,10 @@ const withDnsTimeout = <T>(p: Promise<T>): Promise<T> => {
 const pinHop = async (
   url: string,
   dnsLookup: DnsLookup | undefined,
+  dnsTimeoutMs: number,
 ): Promise<Awaited<ReturnType<typeof validateAndPin>> | { error: string; targetFault: boolean }> => {
   try {
-    return await withDnsTimeout(validateAndPin(url, undefined, dnsLookup))
+    return await withDnsTimeout(validateAndPin(url, undefined, dnsLookup), dnsTimeoutMs)
   } catch (err) {
     return {
       error: err instanceof Error ? err.message : String(err),
@@ -174,10 +175,12 @@ export type CreateUniversalProxyRoutesOptions = {
   rateLimit?: AnyElysia
   observability?: ObservabilityRecorder
   dnsLookup?: DnsLookup
+  /** How long a hop may spend resolving its host; tests shorten it. */
+  dnsTimeoutMs?: number
 }
 
 export const createUniversalProxyRoutes = (options: CreateUniversalProxyRoutesOptions) => {
-  const { auth, rateLimit, dnsLookup } = options
+  const { auth, rateLimit, dnsLookup, dnsTimeoutMs = defaultDnsTimeoutMs } = options
   const fetchFn = options.fetchFn ?? globalThis.fetch
   const observability = options.observability ?? noopObservability
 
@@ -340,7 +343,7 @@ export const createUniversalProxyRoutes = (options: CreateUniversalProxyRoutesOp
 
             for (let hop = 0; hop <= maxHops; hop++) {
               // DNS-pin each hop so cross-origin redirects can't bypass SSRF.
-              const pinned = await pinHop(currentUrl, dnsLookup)
+              const pinned = await pinHop(currentUrl, dnsLookup, dnsTimeoutMs)
               if ('error' in pinned) {
                 const errorType = pinned.error === 'DNS_TIMEOUT' ? 'dns_timeout' : 'ssrf'
                 const failHop = pinned.targetFault ? targetFail : fail

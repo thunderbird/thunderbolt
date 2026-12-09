@@ -14,8 +14,20 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from 'b
 import { eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/pglite'
 import { createAuth } from './auth'
-import { createWsSessionGuard, wsCloseAuthUnavailable, wsCloseUnauthorized } from './ws-bearer-auth'
+import {
+  createWsSessionGuard as createGuard,
+  wsCloseAuthUnavailable,
+  wsCloseUnauthorized,
+  type WsSessionGuardTiming,
+} from './ws-bearer-auth'
 import { encodeWsBearer } from '@shared/ws-bearer'
+
+// The production windows are 5s (poll) and 1s (cache). Keeping their 5:1 ratio at a fifth of the length
+// lets these tests wait on real timers without spending seconds on each one.
+const guardTiming: WsSessionGuardTiming = { pollMs: 1_000, cacheMs: 200 }
+const createWsSessionGuard = (
+  ...args: [Parameters<typeof createGuard>[0], string | null, (code: number, reason: string) => void]
+) => createGuard(...args, guardTiming)
 
 describe('authoritative session lookup', () => {
   const queries: string[] = []
@@ -78,7 +90,7 @@ describe('authoritative session lookup', () => {
     try {
       expect(await guard.check()).toBe(true)
       await db.delete(session).where(eq(session.id, seeded.sessionId))
-      await Bun.sleep(1_010)
+      await Bun.sleep(210)
       expect(await guard.check()).toBe(false)
       expect(closes).toEqual([wsCloseUnauthorized])
     } finally {
@@ -163,7 +175,7 @@ describe('authoritative session lookup', () => {
     const first = createWsSessionGuard(fakeAuth, header, (code) => closes.push(code))
     try {
       expect(await first.authorize()).toMatchObject({ ok: true })
-      await Bun.sleep(1_010)
+      await Bun.sleep(210)
       const pendingFrame = first.check()
       revoked = true
       const second = createWsSessionGuard(fakeAuth, header, () => {})
@@ -199,11 +211,11 @@ describe('authoritative session lookup', () => {
       expect(await first.authorize()).toMatchObject({ ok: true })
       expect(await second.authorize()).toMatchObject({ ok: true })
       expect(await other.authorize()).toMatchObject({ ok: true })
-      await Bun.sleep(4_200)
+      await Bun.sleep(840)
       expect(await first.check()).toBe(true) // Refresh the one-second cache just before the timer tick.
       await db.delete(session).where(eq(session.id, revoked.sessionId))
       expect(await first.check()).toBe(true) // The short success window is intentional.
-      const deadline = Date.now() + 11_000
+      const deadline = Date.now() + 2_200
       while (closes.length < 2 && Date.now() < deadline) {
         await Bun.sleep(50)
       }
@@ -214,7 +226,7 @@ describe('authoritative session lookup', () => {
       second.stop()
       other.stop()
     }
-  }, 16_000)
+  }, 5_000)
 
   it('polls again when an inbound lookup was already in flight at the timer tick', async () => {
     const gate = Promise.withResolvers<void>()
@@ -234,13 +246,13 @@ describe('authoritative session lookup', () => {
     )
     try {
       expect(await guard.authorize()).toMatchObject({ ok: true })
-      await Bun.sleep(4_200)
+      await Bun.sleep(840)
       const frameCheck = guard.check()
-      await Bun.sleep(1_300)
+      await Bun.sleep(260)
       revoked = true
       gate.resolve()
       await frameCheck
-      const deadline = Date.now() + 6_000
+      const deadline = Date.now() + 1_200
       while (closes.length === 0 && Date.now() < deadline) {
         await Bun.sleep(50)
       }
@@ -250,7 +262,7 @@ describe('authoritative session lookup', () => {
       gate.resolve()
       guard.stop()
     }
-  }, 13_000)
+  }, 5_000)
 
   it('removes the last socket guard so a later socket cannot reuse its cached result', async () => {
     const seeded = await seedSession()
@@ -267,9 +279,9 @@ describe('authoritative session lookup', () => {
       later.stop()
     }
     queries.length = 0
-    await Bun.sleep(5_100)
+    await Bun.sleep(1_020)
     expect(queries).toHaveLength(0) // Neither stopped guard keeps polling.
-  }, 10_000)
+  }, 5_000)
 
   it('keeps live sockets open when a new handshake cannot reach the database', async () => {
     const seeded = await seedSession()
@@ -305,12 +317,12 @@ describe('authoritative session lookup', () => {
     const querySpy = spyOn(client, 'query')
     try {
       expect(await guard.authorize()).toMatchObject({ ok: true })
-      await Bun.sleep(1_010)
+      await Bun.sleep(210)
       querySpy.mockRejectedValueOnce(new Error('connection refused'))
       expect(await guard.check()).toBe(true)
       expect(closes).toEqual([])
       await db.delete(session).where(eq(session.id, seeded.sessionId))
-      await Bun.sleep(1_010)
+      await Bun.sleep(210)
       expect(await guard.check()).toBe(false)
       expect(closes).toEqual([wsCloseUnauthorized])
     } finally {

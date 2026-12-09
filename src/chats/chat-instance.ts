@@ -72,7 +72,13 @@ import { v7 as uuidv7 } from 'uuid'
 import { z } from 'zod'
 import { deriveToolKey, findAllowOption, useChatStore } from './chat-store'
 import { withStoppedReplyMarkers } from './stopped-prompts'
-import { endsWithEmptyReply, mergeSyncedMessages, toSavedSnapshot } from './synced-messages'
+import {
+  endsWithEmptyReply,
+  mergeSyncedMessages,
+  replacesTrailingTurn,
+  toSavedSnapshot,
+  withSavedMessages,
+} from './synced-messages'
 import { applyAcpSessionEvent, getAcpCompactions } from './acp-session-events'
 
 export const maxRetries = 3
@@ -763,11 +769,18 @@ const getTurnContextProperties = (
 export const createChatInstance = (
   id: string,
   messages: ThunderboltUIMessage[],
-  saveMessages: SaveMessagesFunction,
+  persistMessages: SaveMessagesFunction,
   httpClient: HttpClient,
   getProxyFetch: () => FetchFn,
   deps: CreateChatInstanceDeps = {},
 ) => {
+  /** The saved messages as of the last merge, starting with the ones the chat opened with. */
+  let savedBase = toSavedSnapshot(messages)
+  /** Save, and record what this device saved, so a row it later replaces counts as removed here. */
+  const saveMessages: SaveMessagesFunction = async (params) => {
+    await persistMessages(params)
+    savedBase = withSavedMessages(savedBase, params.messages)
+  }
   const createTurnBudget = deps.createTurnBudget ?? defaultCreateTurnBudget
   const createTurnTelemetry = deps.createTurnTelemetry ?? defaultCreateTurnTelemetry
   const trackEvent = deps.trackEvent ?? defaultTrackEvent
@@ -826,8 +839,6 @@ export const createChatInstance = (
   let retryCount = 0
   let retryTimeout: ReturnType<typeof setTimeout> | null = null
   let lastError: Error | null = null
-  /** The saved messages as of the last merge, starting with the ones the chat opened with. */
-  let savedBase = toSavedSnapshot(messages)
   /** The latest saved rows that arrived while work was in flight, merged once it settles. */
   let skippedRows: ChatMessage[] | null = null
   const getAttemptsMade = (): number => attemptsMadeFromCompletedRetries(retryCount)
@@ -1586,8 +1597,8 @@ export const createChatInstance = (
     if (!next) {
       return
     }
-    // A new trailing message replaces the turn that the retry and error state describe.
-    if (next.at(-1) !== instance.messages.at(-1)) {
+    // Retry and error state describe the trailing turn; reset them only when another turn replaces it.
+    if (replacesTrailingTurn(instance.messages, next)) {
       resetRetryStateForNewTurn()
       instance.clearError()
       if (endsWithEmptyReply(next)) {

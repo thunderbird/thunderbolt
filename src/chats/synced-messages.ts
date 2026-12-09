@@ -27,6 +27,10 @@ export type SavedSnapshot = ReadonlyMap<string, string>
 export const toSavedSnapshot = (messages: ThunderboltUIMessage[]): SavedSnapshot =>
   new Map(messages.map((message) => [message.id, contentKey(message)]))
 
+/** The base with these messages as this device just saved them. */
+export const withSavedMessages = (base: SavedSnapshot, messages: ThunderboltUIMessage[]): SavedSnapshot =>
+  new Map([...base, ...toSavedSnapshot(messages)])
+
 type MergeInput = {
   /** The messages the session holds. */
   current: ThunderboltUIMessage[]
@@ -75,6 +79,14 @@ export const mergeSyncedMessages = ({ current, base, saved }: MergeInput): Thund
   const unchanged = next.length === current.length && next.every((message, index) => message === current[index])
   return unchanged ? null : next
 }
+
+/**
+ * Whether the merged list ends on a different turn: a new trailing message, or a
+ * failed empty reply that another device has since filled. A reply that only grows
+ * is the same turn.
+ */
+export const replacesTrailingTurn = (current: ThunderboltUIMessage[], next: ThunderboltUIMessage[]): boolean =>
+  current.at(-1)?.id !== next.at(-1)?.id || endsWithEmptyReply(current) !== endsWithEmptyReply(next)
 
 /** A saved empty reply is a turn that already failed. */
 export const endsWithEmptyReply = (messages: ThunderboltUIMessage[]): boolean => {

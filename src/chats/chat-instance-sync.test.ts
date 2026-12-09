@@ -71,7 +71,11 @@ const openChat = (messages: ThunderboltUIMessage[], status: ChatStatus = 'ready'
   const failTurn = () =>
     onFinish!({ message: emptyReply('failed'), messages: [], isAbort: false, isDisconnect: false, isError: true })
 
-  return { instance, clearError, failTurn }
+  /** Finish the current turn with this reply. */
+  const finishTurn = (message: ThunderboltUIMessage) =>
+    onFinish!({ message, messages: [], isAbort: false, isDisconnect: false, isError: false })
+
+  return { instance, clearError, failTurn, finishTurn }
 }
 
 const heldIds = () => getCurrentSession()?.chatInstance.messages.map((message) => message.id)
@@ -132,6 +136,23 @@ describe('createChatInstance — applySyncedMessages', () => {
     expect(getCurrentSession()?.retryCount).toBe(1)
   })
 
+  it('keeps a failed attempt removed once the retry that replaced it succeeds', async () => {
+    const prompt = userMessage('a')
+    const { instance, failTurn, finishTurn } = openChat([prompt])
+    // The failed attempt is held, then saved by the failing turn.
+    instance.messages = [prompt, emptyReply('failed')]
+    await failTurn()
+    // The retry replaced it with a new reply; rows that arrive meanwhile are skipped.
+    const reply = assistantMessage('c', 'Hello')
+    instance.messages = [prompt, reply]
+    instance.applySyncedMessages(toRows([prompt, emptyReply('failed'), reply]))
+    await finishTurn(reply)
+
+    instance.applySkippedSyncedMessages()
+
+    expect(heldIds()).toEqual(['a', 'c'])
+  })
+
   it('leaves a chat alone while its context is compacted', () => {
     const prompt = userMessage('a')
     const { instance } = openChat([prompt])
@@ -187,6 +208,16 @@ describe('createChatInstance — applySyncedMessages', () => {
 
     expect(heldIds()).toEqual(['a', 'b'])
     expect(clearError).toHaveBeenCalled()
+  })
+
+  it("leaves retry and error state alone while another device's reply only grows", () => {
+    const prompt = userMessage('a')
+    const { instance, clearError } = openChat([prompt, assistantMessage('b', 'Hel')])
+
+    instance.applySyncedMessages(toRows([prompt, assistantMessage('b', 'Hello')]))
+
+    expect(instance.messages[1]?.parts).toEqual([{ type: 'text', text: 'Hello' }])
+    expect(clearError).not.toHaveBeenCalled()
   })
 
   it('does not roll back a reply whose final save has not landed', () => {

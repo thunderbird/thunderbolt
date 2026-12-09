@@ -70,6 +70,7 @@ export const patRemainsActiveNote = 'THUNDERBOLT_TOKEN remains active until it i
 const loopbackHosts = new Set(['localhost', '::1', '[::1]'])
 const ipv4LoopbackPattern = /^127(?:\.\d{1,3}){3}$/
 
+/** Whether a URL hostname is this machine: `localhost`, `127.x.x.x`, `::1` or a `.localhost` name. */
 const isLoopbackHost = (hostname: string): boolean =>
   loopbackHosts.has(hostname) || ipv4LoopbackPattern.test(hostname) || hostname.endsWith('.localhost')
 

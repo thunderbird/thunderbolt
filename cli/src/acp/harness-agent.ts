@@ -58,7 +58,12 @@ import { compactionResultText } from '../agent/compaction-text.ts'
 import { createHarnessRuntime } from '../agent/harness.ts'
 import type { CommandSyntaxServeConfig, HarnessConfig } from '../agent/types.ts'
 import { isExistingPathInWorkspace } from '../agent/workspace-jail.ts'
-import type { HarnessRuntime, PreparedPiBinding, ProviderRuntime } from '../provider-runtime/types.ts'
+import type {
+  CompactionStatusListener,
+  HarnessRuntime,
+  PreparedPiBinding,
+  ProviderRuntime,
+} from '../provider-runtime/types.ts'
 import { parseSlashCommand, slashCommands } from '../provider-runtime/commands.ts'
 import { prepareProviderBinding } from '../provider-runtime/provider-stage.ts'
 import {
@@ -114,6 +119,16 @@ const rejectWiring = async (session: Session, failure: Error): Promise<never> =>
     throw cleanupFailure(failure.message, [failure, toError(cleanupError)])
   }
   throw failure
+}
+
+/**
+ * Leaves a stderr trace when an automatic compaction fails mid-turn: the turn
+ * carries on near the context limit, and stdout is the JSON-RPC channel. A
+ * manual `/compact` failure already reaches the client as the prompt's error.
+ */
+const warnOnAutomaticCompactionFailure: CompactionStatusListener = (event, trigger) => {
+  if (trigger !== 'automatic' || event.status !== 'failed') return
+  console.warn('acp serve: automatic context compaction failed; keeping the current context', event.error)
 }
 
 /** Canonical UUID shape that `crypto.randomUUID()` mints for every `session/new`.
@@ -386,7 +401,8 @@ export const createHarnessAgent = (
     try {
       const unsubscribes = [
         harness.subscribe((event) => translator.handle(event)),
-        harness.onCompactionStatus((event) => {
+        harness.onCompactionStatus((event, trigger) => {
+          warnOnAutomaticCompactionFailure(event, trigger)
           if (clientShowsCompaction) {
             compactionTranslator.handle(event)
             if (event.status === 'failed') shownCompactionFailures.add(event.error)

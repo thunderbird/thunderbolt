@@ -973,6 +973,46 @@ describe('createHarnessAgent (ACP server)', () => {
     const next = await client.prompt({ sessionId, prompt: [{ type: 'text', text: 'carry on' }] })
     expect(next.stopReason).toBe('end_turn')
   })
+
+  test('an automatic compaction that fails is logged to stderr and the listener is released on teardown', async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      // One entry per subscription, so each harness's listener is tracked separately.
+      const subscriptions = new Set<{ readonly listener: CompactionStatusListener }>()
+      const error = new Error('summary provider down')
+      const { client } = connectPair(async () =>
+        fakeHarness({
+          onCompactionStatus: (listener) => {
+            const subscription = { listener }
+            subscriptions.add(subscription)
+            return () => subscriptions.delete(subscription)
+          },
+          prompt: async () => {
+            for (const { listener } of subscriptions) {
+              listener({ status: 'failed', error: new Error('manual failure') }, 'manual')
+              listener({ status: 'failed', error }, 'automatic')
+            }
+            return assistantMessage()
+          },
+        }),
+      )
+      const sessionId = '33333333-3333-4333-8333-333333333333'
+      await client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+      await client.resumeSession({ sessionId, cwd: process.cwd(), mcpServers: [] })
+      // Re-resuming the live id tears down the prior session, which drops its compaction listener.
+      await client.resumeSession({ sessionId, cwd: process.cwd(), mcpServers: [] })
+      expect(subscriptions.size).toBe(1)
+
+      const response = await client.prompt({ sessionId, prompt: [{ type: 'text', text: 'long task' }] })
+
+      expect(response.stopReason).toBe('end_turn')
+      expect(warn.mock.calls).toEqual([
+        ['acp serve: automatic context compaction failed; keeping the current context', error],
+      ])
+    } finally {
+      warn.mockRestore()
+    }
+  })
 })
 
 describe('ACP compaction and context usage', () => {

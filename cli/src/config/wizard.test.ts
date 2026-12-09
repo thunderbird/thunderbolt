@@ -109,6 +109,42 @@ describe('provider-manager BYOK prompts', () => {
     expect(output.join('')).toContain('Enter a whole number of tokens, at least 16384')
   })
 
+  test('a custom endpoint on this machine makes the API key optional, as repair does', async () => {
+    const prompts: string[] = []
+    const { io } = managerIO({
+      choices: ['compat:custom', 'llama3.3'],
+      texts: ['Local', 'http://localhost:8080/v1', ''],
+      secrets: [''],
+    })
+    const recordSecret = async (prompt: string): Promise<string | null> => {
+      prompts.push(prompt)
+      return io.readSecret(prompt)
+    }
+
+    const result = await collectByokProfile(
+      { ...io, readSecret: recordSecret },
+      { list: async () => ({ source: 'live', ids: ['llama3.3'], authenticated: true }) },
+    )
+
+    expect(prompts).toEqual(['API key [local]: '])
+    expect(result?.profile).toMatchObject({ baseUrl: 'http://localhost:8080/v1', apiKey: 'local' })
+  })
+
+  test('a remote custom endpoint still requires an API key', async () => {
+    const { io, output } = managerIO({
+      choices: ['compat:custom', 'custom-model'],
+      texts: ['Remote', 'https://compat.example/v1', ''],
+      secrets: ['', 'remote-key'],
+    })
+
+    const result = await collectByokProfile(io, {
+      list: async () => ({ source: 'live', ids: ['custom-model'], authenticated: true }),
+    })
+
+    expect(output.join('')).toContain('API key required.')
+    expect(result?.profile).toMatchObject({ baseUrl: 'https://compat.example/v1', apiKey: 'remote-key' })
+  })
+
   test('cancelling the context-window prompt cancels the new profile', async () => {
     const { io } = managerIO({
       choices: ['compat:custom', 'llama3.3'],

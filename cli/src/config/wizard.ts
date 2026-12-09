@@ -27,7 +27,6 @@ type CompatChoice = {
   readonly kind: 'compat'
   readonly label: string
   readonly baseUrl?: string
-  readonly isLocal: boolean
 }
 
 type ProviderChoice = BuiltinChoice | CompatChoice
@@ -79,16 +78,14 @@ const providerChoices: readonly ProviderChoice[] = [
     kind: 'compat',
     label: 'Ollama (local)',
     baseUrl: 'http://localhost:11434/v1',
-    isLocal: true,
   },
   {
     id: 'compat:lm-studio',
     kind: 'compat',
     label: 'LM Studio (local)',
     baseUrl: 'http://localhost:1234/v1',
-    isLocal: true,
   },
-  { id: 'compat:custom', kind: 'compat', label: 'Custom OpenAI-compatible endpoint', isLocal: false },
+  { id: 'compat:custom', kind: 'compat', label: 'Custom OpenAI-compatible endpoint' },
 ]
 
 /** Builds unique default-first model suggestions from live then Pi catalog ids. */
@@ -134,6 +131,14 @@ const resolveManagerChoice = async (
   const baseUrl = await readManagerRequiredText(io, 'Base URL: ')
   return baseUrl === null ? null : { provider: 'openai-compat', baseUrl }
 }
+
+/**
+ * Whether a resolved provider is an OpenAI-compatible server on this machine, which
+ * ignores the API key. Judged from the base URL, so a custom endpoint on localhost
+ * counts the same as the Ollama and LM Studio presets.
+ */
+const isLocalEndpoint = (resolved: ResolvedProvider): boolean =>
+  resolved.provider === 'openai-compat' && isLoopbackUrl(resolved.baseUrl)
 
 /** Reads one model from live/catalog choices, falling back to a required free-form ID. */
 const chooseManagerModel = async (
@@ -199,7 +204,6 @@ const readContextWindow = async (
 const listManagerModels = async (
   io: ProviderManagerIO,
   options: {
-    readonly choice: ProviderChoice
     readonly resolved: ResolvedProvider
     readonly initialApiKey: string
     readonly list: typeof listModels
@@ -223,7 +227,7 @@ const listManagerModels = async (
   }
 
   io.write(`Provider rejected this API key (${first.status}) — check it.\n`)
-  const isLocal = options.choice.kind === 'compat' && options.choice.isLocal
+  const isLocal = isLocalEndpoint(options.resolved)
   const retriedApiKey = await readManagerSecret(io, isLocal ? 'API key [local]: ' : 'API key: ', isLocal)
   if (retriedApiKey === null) return null
   const second = await listForKey(retriedApiKey)
@@ -297,13 +301,12 @@ export const collectByokProfile = async (
   const label = enteredLabel.trim() || defaultLabel
   const resolved = await resolveManagerChoice(io, choice)
   if (resolved === null) return null
-  const isLocal = choice.kind === 'compat' && choice.isLocal
+  const isLocal = isLocalEndpoint(resolved)
   const initialApiKey = await readManagerSecret(io, isLocal ? 'API key [local]: ' : 'API key: ', isLocal)
   if (initialApiKey === null) return null
   const listed = await listManagerModels(
     io,
     {
-      choice,
       resolved,
       initialApiKey,
       list: dependencies.list ?? listModels,
@@ -350,7 +353,6 @@ const readCompatRepairChoice = async (
     kind: 'compat',
     label: 'Custom OpenAI-compatible endpoint',
     baseUrl,
-    isLocal: isLoopbackUrl(baseUrl),
   }
 }
 
@@ -379,20 +381,16 @@ export const collectByokRepair = async (
       ? await readCompatRepairChoice(io, selected.baseUrl)
       : builtinRepairChoice(selected.provider)
   if (choice === null) return null
-  // A local server ignores the key, so a blank answer keeps the 'local'
-  // placeholder there. A remote endpoint needs a new key: repair never reuses one.
-  const initialApiKey = await readManagerSecret(
-    io,
-    choice.kind === 'compat' && choice.isLocal ? 'API key [local]: ' : 'Replacement API key: ',
-    choice.kind === 'compat' && choice.isLocal,
-  )
-  if (initialApiKey === null) return null
   const resolved = await resolveManagerChoice(io, choice)
   if (resolved === null) return null
+  // A local server ignores the key, so a blank answer keeps the 'local'
+  // placeholder there. A remote endpoint needs a new key: repair never reuses one.
+  const isLocal = isLocalEndpoint(resolved)
+  const initialApiKey = await readManagerSecret(io, isLocal ? 'API key [local]: ' : 'Replacement API key: ', isLocal)
+  if (initialApiKey === null) return null
   const listed = await listManagerModels(
     io,
     {
-      choice,
       resolved,
       initialApiKey,
       list: dependencies.list ?? listModels,

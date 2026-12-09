@@ -320,7 +320,7 @@ export const SkillsView = () => {
           }}
           action={pendingDependents.action}
           targetName={skillDisplayName(pendingDependents.skill)}
-          dependents={pendingDependents.dependents}
+          dependentCount={pendingDependents.dependents.length}
           onConfirm={confirmPendingDependents}
         />
       )}

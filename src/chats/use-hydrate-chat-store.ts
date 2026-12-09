@@ -363,6 +363,7 @@ export const useHydrateChatStore = ({
       id,
       pendingPermission: null,
       miniAppApprovalQueue: [],
+      skillDeleteQueue: [],
       retryCount: 0,
       retriesExhausted: hydratedTrailingEmptyTurn,
       // A saved thread always has messages, so none here means they are still downloading.

@@ -100,6 +100,7 @@ const hydrateSessionWith = (
     id,
     pendingPermission: null,
     miniAppApprovalQueue: [],
+    skillDeleteQueue: [],
     retryCount: 0,
     retriesExhausted: false,
     stopping: false,

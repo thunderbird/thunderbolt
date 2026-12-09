@@ -778,6 +778,7 @@ describe('ChatPromptInput', () => {
     const fakeUseLibrarySkills: typeof import('@/skills/use-skills').useLibrarySkills = () => ({
       skills: [chipSkill],
       isLoading: false,
+      isFetching: false,
       createSkill: async () => chipSkill,
       updateSkill: async () => undefined,
       softDeleteSkill: async () => undefined,
@@ -901,6 +902,7 @@ describe('ChatPromptInput', () => {
     const fakeUseLibrarySkills: typeof import('@/skills/use-skills').useLibrarySkills = () => ({
       skills: [defaultSkillOfficeXlsx],
       isLoading: false,
+      isFetching: false,
       createSkill: async () => defaultSkillOfficeXlsx,
       updateSkill: async () => undefined,
       softDeleteSkill: async () => undefined,

@@ -10,6 +10,9 @@ import { type CreateItemRequest, useCreateItem } from './context'
 const CreateSkillPanel = lazy(() =>
   import('./create-skill-panel').then((module) => ({ default: module.CreateSkillPanel })),
 )
+const SkillDetailPanel = lazy(() =>
+  import('./skill-detail-panel').then((module) => ({ default: module.SkillDetailPanel })),
+)
 const CreateAgentPanel = lazy(() =>
   import('./create-agent-panel').then((module) => ({ default: module.CreateAgentPanel })),
 )
@@ -32,7 +35,7 @@ const CreateConnectionPanel = lazy(() =>
 export const CreateItemHost = () => {
   const location = useLocation()
   const navigate = useNavigate()
-  const { request, isSurfaceOpen, closeCreateItem } = useCreateItem()
+  const { request, isSurfaceOpen, closeCreateItem, setCreateItemDirty } = useCreateItem()
   const [renderedRequest, setRenderedRequest] = useState<CreateItemRequest | null>(request)
 
   if (request && request.id !== renderedRequest?.id) {
@@ -80,6 +83,14 @@ export const CreateItemHost = () => {
             {...sharedProps}
             initialName={renderedRequest.initialName}
             skillId={renderedRequest.skillId}
+          />
+        )
+      case 'skill-detail':
+        return (
+          <SkillDetailPanel
+            {...sharedProps}
+            skillName={renderedRequest.skillName}
+            onDirtyChange={(dirty) => setCreateItemDirty(renderedRequest.id, dirty)}
           />
         )
       case 'agent':

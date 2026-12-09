@@ -27,12 +27,34 @@ type ParsedConfig = { readonly config: CliConfigV3; readonly migrated: boolean }
 const observedConfigContents = new Map<string, string | null>()
 
 const baseProfileKeys = ['id', 'label', 'defaultModel', 'apiKey', 'credentialStatus', 'provider'] as const
+
+/**
+ * The keys this CLI knows at each level of the v3 file. A newer CLI may add keys under version 3, so
+ * an older one ignores keys it does not know and writes them back unchanged when it saves, instead of
+ * rejecting the whole file or deleting the newer CLI's settings. Keys it does know stay strict.
+ */
+const knownConfigKeys = new Set(['version', 'activeProviderId', 'thunderbolt', 'providers'])
+const knownThunderboltKeys = new Set(['defaultModelId'])
+const knownProfileKeys = new Set<string>([...baseProfileKeys, 'modelApi', 'baseUrl', 'contextWindow'])
+
+/** Splits a record into the keys this CLI knows and the ones it must carry through untouched. */
+const partitionKeys = (
+  value: Readonly<Record<string, unknown>>,
+  known: ReadonlySet<string>,
+): { readonly known: Record<string, unknown>; readonly unknown: Record<string, unknown> } => {
+  const entries = Object.entries(value)
+  return {
+    known: Object.fromEntries(entries.filter(([key]) => known.has(key))),
+    unknown: Object.fromEntries(entries.filter(([key]) => !known.has(key))),
+  }
+}
 const isV3CredentialStatus = (status: unknown): status is ByokProfile['credentialStatus'] =>
   status === 'authenticated' || status === 'not-authenticated' || status === 'authentication-required'
 
-/** Reconstructs one strict versioned BYOK profile from untrusted JSON. */
-const parseByokProfile = (value: unknown): ByokProfile | null => {
-  if (!isRecord(value)) return null
+/** Reconstructs one strict versioned BYOK profile from untrusted JSON, ignoring keys it does not know. */
+const parseByokProfile = (raw: unknown): ByokProfile | null => {
+  if (!isRecord(raw)) return null
+  const value = partitionKeys(raw, knownProfileKeys).known
   if (!isNonblankString(value.id) || value.id === 'thunderbolt') return null
   if (!isNonblankString(value.label) || !isNonblankString(value.defaultModel)) return null
   if (!isNonblankString(value.provider)) return null
@@ -93,16 +115,17 @@ const migrateFireworksProfile = (profile: ByokProfile): ByokProfile => {
   return { ...profile, credentialStatus: 'authentication-required' }
 }
 
-/** Reconstructs the strict v3 config schema from untrusted JSON. */
-const parseConfig = (value: unknown): CliConfigV3 | null => {
-  if (!isRecord(value) || !hasExactKeys(value, ['version', 'activeProviderId', 'thunderbolt', 'providers'])) {
-    return null
-  }
+/** Reconstructs the strict v3 config schema from untrusted JSON, ignoring keys it does not know. */
+const parseConfig = (raw: unknown): CliConfigV3 | null => {
+  if (!isRecord(raw)) return null
+  const value = partitionKeys(raw, knownConfigKeys).known
+  if (!hasExactKeys(value, ['version', 'activeProviderId', 'thunderbolt', 'providers'])) return null
   if (value.version !== 3 || !isRecord(value.thunderbolt)) return null
+  const thunderbolt = partitionKeys(value.thunderbolt, knownThunderboltKeys).known
   if (
-    !hasExactKeys(value.thunderbolt, ['defaultModelId']) ||
-    typeof value.thunderbolt.defaultModelId !== 'string' ||
-    !uuidPattern.test(value.thunderbolt.defaultModelId)
+    !hasExactKeys(thunderbolt, ['defaultModelId']) ||
+    typeof thunderbolt.defaultModelId !== 'string' ||
+    !uuidPattern.test(thunderbolt.defaultModelId)
   ) {
     return null
   }
@@ -129,8 +152,33 @@ const parseConfig = (value: unknown): CliConfigV3 | null => {
   return {
     version: 3,
     activeProviderId: value.activeProviderId,
-    thunderbolt: { defaultModelId: value.thunderbolt.defaultModelId },
+    thunderbolt: { defaultModelId: thunderbolt.defaultModelId },
     providers,
+  }
+}
+
+/**
+ * Adds back the keys this CLI does not know from the file it last read, so saving never deletes a
+ * newer CLI's settings. A profile's unknown keys follow its id; a removed profile takes them with it.
+ */
+const withCarriedUnknownKeys = (config: CliConfigV3, previousContents: string | null | undefined): object => {
+  if (!previousContents) return config
+  const previous: unknown = JSON.parse(previousContents)
+  if (!isRecord(previous)) return config
+  const previousProfiles = new Map(
+    (Array.isArray(previous.providers) ? previous.providers : [])
+      .filter(isRecord)
+      .map((profile) => [profile.id, profile]),
+  )
+  const previousThunderbolt = isRecord(previous.thunderbolt) ? previous.thunderbolt : {}
+  return {
+    ...partitionKeys(previous, knownConfigKeys).unknown,
+    ...config,
+    thunderbolt: { ...partitionKeys(previousThunderbolt, knownThunderboltKeys).unknown, ...config.thunderbolt },
+    providers: config.providers.map((profile) => {
+      const previousProfile = previousProfiles.get(profile.id)
+      return previousProfile ? { ...partitionKeys(previousProfile, knownProfileKeys).unknown, ...profile } : profile
+    }),
   }
 }
 
@@ -219,12 +267,12 @@ export const loadConfig = (path: string = configPath()): Promise<CliConfigV3 | n
 export const saveConfig = async (config: CliConfigV3, path: string = configPath()): Promise<void> => {
   const canonical = parseConfig(config)
   if (canonical === null) throw createStateError('config', 'config-invalid', path)
-  const contents = `${JSON.stringify(canonical, null, 2)}\n`
   await withSecureFileLock(path, async () => {
     const expectedContents = observedConfigContents.get(path)
     if (expectedContents !== undefined && (await readFileOrNull(path)) !== expectedContents) {
       throw new Error('Provider configuration changed on disk. Retry the command.')
     }
+    const contents = `${JSON.stringify(withCarriedUnknownKeys(canonical, expectedContents), null, 2)}\n`
     await writeSecureFile(path, contents)
     observedConfigContents.set(path, contents)
   })

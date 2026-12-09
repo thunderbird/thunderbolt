@@ -19,7 +19,8 @@ import type {
   ThinkingLevel,
 } from './agent/types.ts'
 import { defaultCloudUrl } from './auth/config.ts'
-import { minContextWindow, parseContextWindow } from './provider-runtime/context-window.ts'
+import { minContextWindow } from '../../shared/agent-core/compaction.ts'
+import { parseContextWindow } from './provider-runtime/context-window.ts'
 import { cliVersion } from './version.ts'
 
 export { cliVersion }

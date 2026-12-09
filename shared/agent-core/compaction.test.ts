@@ -189,6 +189,27 @@ describe('Pi context compaction', () => {
     expect(f.requests).toHaveLength(1)
   })
 
+  it('waits for a request that would not fit when compaction cannot get under the threshold', async () => {
+    // A summary the size Pi's real ones run to, about 1,000 tokens.
+    const f = await fixture(undefined, 'Summary detail. '.repeat(250))
+    const overheadTokens = 6_000
+    const append = async (text: string) => {
+      await f.harness.appendMessage({ role: 'user', content: text, timestamp: 1 })
+      await f.harness.appendMessage(fauxAssistantMessage('Noted'))
+      return (await f.session.buildContext()).messages
+    }
+    await f.compaction.prepareRequest(await append('Old detail. '.repeat(400)), { overheadTokens })
+    expect(f.requests).toHaveLength(1)
+
+    // The overhead and the summary alone keep every later context above the threshold.
+    const stillFits = await append('New detail. '.repeat(200))
+    expect(await f.compaction.prepareRequest(stillFits, { overheadTokens })).toBe(stillFits)
+    expect(f.requests).toHaveLength(1)
+
+    await f.compaction.prepareRequest(await append('Overflowing detail. '.repeat(500)), { overheadTokens })
+    expect(f.requests).toHaveLength(2)
+  })
+
   it('includes the previous summary when deciding whether compactable history is small', async () => {
     const f = await fixture()
     const checkpoint: CompactionCheckpoint = {

@@ -8,12 +8,7 @@
  * unset window falls back to the shared 128K default.
  */
 
-/**
- * The smallest window compaction can work in. Pi keeps 4,096 tokens free when it
- * sizes a reply, and the summary needs room of its own, so a smaller window
- * leaves the model one output token long before the conversation fills it.
- */
-export const minContextWindow = 16_384
+import { minContextWindow } from '../../../shared/agent-core/compaction.ts'
 
 /** Whether a value is a usable context window: a whole number of tokens, at least {@link minContextWindow}. */
 export const isContextWindow = (value: unknown): value is number =>

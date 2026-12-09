@@ -196,7 +196,10 @@ reach 80% with a one-token reply budget. Both the app and the CLI install this c
 `compactBeforeEachRequest` (`shared/agent-core/compaction.ts`).
 Below the hard limit, it keeps history that already fits the retention budget (10% of the
 window, capped by Pi's normal budget), including any previous summary. This avoids repeated
-summaries when system/tool overhead dominates; that overhead cannot be compacted. Manual
+summaries when system/tool overhead dominates; that overhead cannot be compacted. For the
+same reason, a compaction that leaves the context above the threshold (a small window whose
+summary, retained tail and overhead don't fit under it) defers the next automatic attempt
+until a request would not fit the window. Manual
 compaction needs at least 2,000 tokens of message history, overhead not counted, and
 otherwise throws `NothingToCompactError` without a summary request: Pi's structured
 summary runs to roughly 500–1,000 tokens however little it covers, so compacting less would

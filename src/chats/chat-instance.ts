@@ -64,6 +64,7 @@ import { collectThreadSources } from '@/lib/source-utils'
 import type { FetchFn } from '@/lib/proxy-fetch'
 import type { Model, SaveMessagesFunction, ThunderboltUIMessage } from '@/types'
 import type { Agent, AgentAdapterContext } from '@/types/acp'
+import { NothingToCompactError } from '@shared/agent-core/compaction-errors'
 import { Chat } from '@ai-sdk/react'
 import type { RequestPermissionRequest, RequestPermissionResponse } from '@agentclientprotocol/sdk'
 import { DefaultChatTransport, type ChatInit, type ChatOnFinishCallback } from 'ai'
@@ -1411,7 +1412,7 @@ export const createChatInstance = (
     const messagesToCompact = sourceMessages.slice(0, boundaryIndex + 1)
     const lastMessage = messagesToCompact.at(-1)
     if (!lastMessage) {
-      throw new Error('Nothing to compact')
+      throw new NothingToCompactError()
     }
     const controller = new AbortController()
     compaction.controller = controller

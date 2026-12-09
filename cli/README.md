@@ -218,8 +218,17 @@ window for one process (other providers reject it, and so does a first run with
 no profile yet), until a `/providers` repair saves a new one; pass it with
 `--model` too, since a different model falls back to 128K. Set it for small local models: with a 32K
 model left at 128K, the conversation overflows before compaction starts. The
-smallest window the CLI accepts is 16,384 tokens; below that the model has
-almost no room left to reply.
+smallest window the CLI accepts is 16,384 tokens. Below that, the system prompt
+and tools nearly fill the space before compaction starts, so a summary can't
+bring the context back under it. A built-in model with a smaller window still
+works: once a summary can't get its context under that point, it compacts again
+only when a request would otherwise not fit.
+
+A saved window is a new key in the profile. CLI releases from before context
+compaction reject a `config.json` that has one ("config at … is invalid"). So
+going back to an older CLI, or running one alongside this one on the same
+`~/.thunderbolt`, fails until you remove `contextWindow` from the profile. This
+release keeps keys it doesn't know, so later additions won't break it.
 
 `acp serve` advertises the same `compact` command to its client and compacts
 automatically too, so long sessions from the Thunderbolt app keep working. The

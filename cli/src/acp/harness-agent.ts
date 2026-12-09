@@ -111,7 +111,8 @@ const rejectWiring = async (session: Session, failure: Error): Promise<never> =>
  * Leaves a stderr trace when an automatic compaction's failure was absorbed: the
  * turn carries on near the context limit, and stdout is the JSON-RPC channel. A
  * rethrown failure, including any manual `/compact` one, already reaches the
- * client as the prompt's error.
+ * client as the prompt's error. Interim, like the `/compact` text reply: THU-1493
+ * reports automatic compaction to the client through `compaction_update`.
  */
 const warnOnAutomaticCompactionFailure: CompactionStatusListener = (event) => {
   if (event.status !== 'failed' || event.rethrown) return
@@ -493,6 +494,10 @@ export const createHarnessAgent = (
    * Run `/compact` and say how it went, or return `null` when it was cancelled.
    * A conversation with nothing to summarize yet is a reply, not an error: a
    * client treats a JSON-RPC error as a failure to retry.
+   *
+   * Interim: the outcome goes back as English assistant text, so the app shows no
+   * progress row or "nothing to compact" state for a CLI agent. THU-1493 replaces
+   * this with ACP's `compaction_update`, which the app already renders and translates.
    */
   const compactReply = async (harness: ServeHarness, instructions: string | undefined): Promise<string | null> => {
     const outcome = await settleCompaction(harness.compact(instructions))

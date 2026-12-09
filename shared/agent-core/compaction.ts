@@ -135,6 +135,15 @@ const summaryReserveTokens = (contextWindow: number): number =>
 const compactionThreshold = (contextWindow: number): number =>
   Math.min(contextWindow * 0.8, contextWindow - piContextSafetyTokens - summaryReserveTokens(contextWindow))
 
+/**
+ * The smallest context window to accept for a model that reports none of its own.
+ * Below it, Pi's reply margin and the summary reserve pull the threshold down
+ * until a coding agent's system prompt and tools nearly fill it on their own: an
+ * 8K window compacts from about 2.5K tokens, so the summary and the retained
+ * tail could not fit under the threshold once added to that overhead.
+ */
+export const minContextWindow = 16_384
+
 /** Target 10% of a model's window, capped by Pi's normal retention budget. */
 const recentContextBudget = (contextWindow: number): number =>
   Math.min(DEFAULT_COMPACTION_SETTINGS.keepRecentTokens, Math.floor(contextWindow * 0.1))
@@ -277,7 +286,10 @@ export const createHarnessCompaction = (
     controller: null as AbortController | null,
     overheadTokens: 0,
     revision: 0,
-    /** After an absorbed summary failure, the context size at which automatic compaction tries again. */
+    /**
+     * The context size at which automatic compaction tries again: set after an
+     * absorbed summary failure, or after a compaction that left the context above the threshold.
+     */
     retryAtTokens: null as number | null,
   }
 
@@ -456,6 +468,7 @@ export const createHarnessCompaction = (
         return messages
       }
       // A prompt that would not fit always tries, since it fails without a summary.
+      // Below that, wait out a backoff set by an earlier attempt.
       if (tokens < window && state.retryAtTokens !== null && tokens < state.retryAtTokens) {
         return messages
       }
@@ -479,11 +492,17 @@ export const createHarnessCompaction = (
       const context = await session.buildContext()
       // A huge prompt or tool result can remain too large after summarization.
       // Fail once, visibly, rather than repeatedly charging for futile summaries.
-      const remaining = context.messages.reduce((total, message) => total + estimateTokens(message), 0)
-      if (remaining + (request.overheadTokens ?? 0) >= window) {
+      const remaining = historyTokens(context.messages) + (request.overheadTokens ?? 0)
+      if (remaining >= window) {
         throw new Error(
           'Context length still exceeds the model window after compaction. Reduce the input or choose a larger model.',
         )
+      }
+      // In a small window the summary, retained tail and prompt overhead can stay
+      // above the threshold, so every later request would summarize again. Wait
+      // until a request would not fit instead.
+      if (remaining >= compactionThreshold(window)) {
+        state.retryAtTokens = window
       }
       return context.messages
     },

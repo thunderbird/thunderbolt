@@ -21,7 +21,7 @@ import type {
   ProviderManagerIO,
   ProviderRuntime,
 } from '../provider-runtime/types.ts'
-import { attachRenderer, formatCompactionCancelled, formatCompactionResult, sanitizeTerminalText } from '../ui/render.ts'
+import { attachRenderer, formatCompactionOutcome, sanitizeTerminalText } from '../ui/render.ts'
 import { createPlainProviderManagerIO } from '../ui/provider-manager.ts'
 import { createTerminalIO } from '../ui/prompt.ts'
 import type { TerminalIO } from '../ui/prompt.ts'
@@ -208,8 +208,7 @@ const runPlainRepl = async (
       // A clean cancel resolves null, so a rejection is a real failure even
       // when it raced Ctrl+C, and the loop's catch drops errors once cancelled.
       try {
-        const checkpoint = await harness.compact(instructions)
-        terminal.write(`${checkpoint ? formatCompactionResult(checkpoint) : formatCompactionCancelled()}\n`)
+        terminal.write(`${await formatCompactionOutcome(harness.compact(instructions))}\n`)
       } catch (error) {
         terminal.write(interactiveError(toError(error)))
       }

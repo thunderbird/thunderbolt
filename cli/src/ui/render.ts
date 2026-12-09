@@ -9,10 +9,10 @@
  */
 
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
-import type { CompactionCheckpoint } from '../../../shared/agent-core/compaction.ts'
+import { type CompactionCheckpoint, NothingToCompactError } from '../../../shared/agent-core/compaction.ts'
 import { compactionCancelledText, compactionResultText } from '../agent/compaction-text.ts'
 import type { AssistantMessageEvent } from '@earendil-works/pi-ai'
-import type { CompactionEvent, HarnessRuntime, ProviderStatus } from '../provider-runtime/types.ts'
+import type { CompactionEvent, CompactionTrigger, HarnessRuntime, ProviderStatus } from '../provider-runtime/types.ts'
 import { amber, dim, gray, green, red, spark, symbols } from './theme.ts'
 
 export const workingStatusText = 'Working…'
@@ -232,20 +232,45 @@ export const formatCompactionResult = (checkpoint: Pick<CompactionCheckpoint, 't
 /** Terminal line for a `/compact` the user cancelled. */
 export const formatCompactionCancelled = (): string => dim(`${symbols.interrupted} ${compactionCancelledText}`)
 
+/**
+ * Terminal line for how a manual `/compact` ended: the result, a cancellation (a clean cancel resolves null), or a
+ * neutral answer when there is nothing to compact yet. Any other rejection is a real failure and propagates.
+ * @param compaction the pending `harness.compact(...)` call
+ * @returns the dim status line to show
+ */
+export const formatCompactionOutcome = async (compaction: Promise<CompactionCheckpoint | null>): Promise<string> => {
+  try {
+    const checkpoint = await compaction
+    return checkpoint ? formatCompactionResult(checkpoint) : formatCompactionCancelled()
+  } catch (error) {
+    if (error instanceof NothingToCompactError) return dim(`${symbols.compacted} ${error.message}`)
+    throw error
+  }
+}
+
 /** Notice for a compaction that ran on its own because the context was nearly full. */
-export const automaticCompactionNotice = dim(
+const automaticCompactionNotice = dim(
   `${symbols.compacted} Context was nearly full, so earlier conversation was summarized`,
 )
 
-/** Notice for an automatic compaction whose summary request failed. */
-export const automaticCompactionFailedNotice = dim(
-  `${symbols.fail} Context is nearly full, and earlier conversation couldn't be summarized`,
-)
+/** Notice for an automatic compaction whose summary request failed, with the provider's reason. */
+const automaticCompactionFailedNotice = (error: Error): string =>
+  dim(
+    `${symbols.fail} Context is nearly full, and earlier conversation couldn't be summarized: ${sanitizeTerminalText(error.message)}`,
+  )
 
-/** The notice an automatic compaction leaves in the transcript, if its outcome needs one. */
-export const automaticCompactionOutcomeNotice = (status: CompactionEvent['status']): string | undefined => {
-  if (status === 'compacted') return automaticCompactionNotice
-  if (status === 'failed') return automaticCompactionFailedNotice
+/**
+ * The notice a compaction leaves in the transcript, if it needs one. Only an automatic run gets one: a manual
+ * `/compact` reports its own outcome.
+ *
+ * @param event - the compaction status event
+ * @param trigger - whether `/compact` or a nearly full context started the compaction
+ * @returns the dim notice line, or undefined when the event needs none
+ */
+export const compactionOutcomeNotice = (event: CompactionEvent, trigger: CompactionTrigger): string | undefined => {
+  if (trigger !== 'automatic') return undefined
+  if (event.status === 'compacted') return automaticCompactionNotice
+  if (event.status === 'failed') return automaticCompactionFailedNotice(event.error)
   return undefined
 }
 
@@ -281,7 +306,7 @@ export const attachRenderer = (
       return
     }
     clearStatus()
-    const notice = trigger === 'automatic' ? automaticCompactionOutcomeNotice(compaction.status) : undefined
+    const notice = compactionOutcomeNotice(compaction, trigger)
     if (notice) streams.stdout.write(`\n${notice}\n`)
     // An automatic compaction runs inside a turn, which carries on afterwards.
     if (trigger === 'automatic') showStatus(workingStatusText)

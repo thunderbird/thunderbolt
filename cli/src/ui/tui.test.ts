@@ -7,10 +7,11 @@ import type { AssistantMessageEvent } from '@earendil-works/pi-ai'
 import { Container, TUI, visibleWidth } from '@earendil-works/pi-tui'
 import { describe, expect, spyOn, test } from 'bun:test'
 import type { HarnessRuntime, ProviderRuntime, ProviderSnapshot, ProviderStatus } from '../provider-runtime/types.ts'
-import type { CompactionCheckpoint } from '../../../shared/agent-core/compaction.ts'
+import { type CompactionCheckpoint, NothingToCompactError } from '../../../shared/agent-core/compaction.ts'
 import { compactionCancelledText, compactionResultText } from '../agent/compaction-text.ts'
 import { compactingStatusText, workingStatusText } from './render.ts'
 import { assistantMessage, assistantUpdate, compactionEvents, MemoryTerminal, rendererEvents } from './test-fixtures.ts'
+import { symbols } from './theme.ts'
 import { Footer, formatTuiInputEcho, runTuiRepl, subscribeTuiRenderer } from './tui.ts'
 
 test('sanitizes terminal control sequences in the displayed prompt echo', () => {
@@ -215,7 +216,7 @@ describe('TUI renderer status', () => {
     events.emitCompaction(compactionEvents.failed, 'automatic')
 
     expect(status.render(120).join('\n')).toContain(workingStatusText)
-    expect(scrollback.render(120).join('\n')).toContain("earlier conversation couldn't be summarized")
+    expect(scrollback.render(120).join('\n')).toContain("earlier conversation couldn't be summarized: provider down")
     cleanup()
   })
 
@@ -675,6 +676,7 @@ describe('runTuiRepl', () => {
     terminal.send('\x1b')
     await terminal.waitForOutput('Could not restore the compacted session')
 
+    expect(terminal.writes.join('')).toContain(`${symbols.fail} Could not restore the compacted session`)
     expect(terminal.writes.join('')).not.toContain(compactionCancelledText)
     terminal.send('\x04')
     await running
@@ -704,12 +706,12 @@ describe('runTuiRepl', () => {
     await running
   })
 
-  test('text queued during a /compact that fails is still sent', async () => {
+  test('text queued during a /compact with nothing to compact is still sent', async () => {
     const terminal = new MemoryTerminal()
     const release = Promise.withResolvers<void>()
     const { events, compactStarted, promptStarted } = compactingHarness(async () => {
       await release.promise
-      throw new Error('Nothing to compact')
+      throw new NothingToCompactError()
     })
     const running = runHarnessTui(terminal, events.harness)
     await settleTuiSetup()
@@ -723,7 +725,25 @@ describe('runTuiRepl', () => {
     release.resolve()
 
     expect(await promptStarted.promise).toBe('next task')
-    await terminal.waitForOutput('Nothing to compact')
+    await terminal.waitForOutput('Nothing to compact yet')
+    terminal.send('\x04')
+    await running
+  })
+
+  test('/compact with nothing to compact shows a status line, not an error', async () => {
+    const terminal = new MemoryTerminal()
+    const { events, compactStarted } = compactingHarness(async () => {
+      throw new NothingToCompactError()
+    })
+    const running = runHarnessTui(terminal, events.harness)
+    await settleTuiSetup()
+
+    terminal.send('/compact')
+    terminal.send('\r')
+    await compactStarted.promise
+    await terminal.waitForOutput(`${symbols.compacted} Nothing to compact yet`)
+
+    expect(terminal.writes.join('')).not.toContain(`${symbols.fail} Nothing to compact yet`)
     terminal.send('\x04')
     await running
   })

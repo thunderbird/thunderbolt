@@ -97,6 +97,7 @@ export const fakeHarness = (overrides: Partial<ServeHarness> = {}): ServeHarness
     },
   },
   subscribe: () => () => {},
+  onCompactionStatus: () => () => {},
   registerToolCallGate: () => {},
   prompt: async () => assistantMessage(),
   compact: async () => null,

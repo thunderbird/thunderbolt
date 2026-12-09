@@ -6,6 +6,7 @@ import type { Api, AssistantMessage, Model } from '@earendil-works/pi-ai'
 import { describe, expect, test } from 'bun:test'
 import { getEventListeners } from 'node:events'
 import { PassThrough } from 'node:stream'
+import { NothingToCompactError } from '../../../shared/agent-core/compaction.ts'
 import { bundledManagedCatalog } from '../provider-runtime/catalog.ts'
 import { defaultProviderStageContext } from '../provider-runtime/provider-stage.ts'
 import { createProviderManager, runProviderManager } from '../provider-runtime/manager.ts'
@@ -660,6 +661,26 @@ describe('runAgent orchestration', () => {
     await runner(repl({ selection: { providerId: activeProviderId } }), state.runtime)
 
     expect(terminal.writes.join('')).toContain('Error: Could not restore the compacted session')
+  })
+
+  test('plain REPL answers a /compact with nothing to compact as a status line, not an error', async () => {
+    const terminal = terminalIO(['/compact', 'exit'])
+    const state = runtime({ initial: snapshot('thunderbolt') })
+    const runner = makeRunner({
+      createTerminalIO: () => terminal.terminal,
+      createHarnessRuntime: async () =>
+        harnessRuntime({
+          compact: async () => {
+            throw new NothingToCompactError()
+          },
+        }),
+    })
+
+    await runner(repl({ selection: { providerId: activeProviderId } }), state.runtime)
+
+    const output = terminal.writes.join('')
+    expect(output).toContain('Nothing to compact yet')
+    expect(output).not.toContain('Error:')
   })
 
   test('keeps an initial BYOK override live for /models without replacing the saved Thunderbolt default', async () => {

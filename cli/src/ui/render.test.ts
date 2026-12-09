@@ -409,7 +409,22 @@ describe('compaction rendering', () => {
     events.emitCompaction(compactionEvents.compacting, 'automatic')
     events.emitCompaction(compactionEvents.failed, 'automatic')
 
-    expect(stdout.join('')).toContain("earlier conversation couldn't be summarized")
+    expect(stdout.join('')).toContain("earlier conversation couldn't be summarized: provider down")
+  })
+
+  test('plain renderer strips terminal escapes from an automatic compaction failure reason', () => {
+    const events = rendererEvents()
+    const stdout: string[] = []
+    attachRenderer(events.runtime, signedIn, {
+      stdout: { write: (text) => stdout.push(text) },
+      stderr: { isTTY: false, write: () => {} },
+    })
+
+    events.emitCompaction({ status: 'failed', error: new Error('bad key\x1b]0;spoofed\x07') }, 'automatic')
+
+    const output = stdout.join('')
+    expect(output).toContain("couldn't be summarized: bad key")
+    expect(output).not.toContain('spoofed')
   })
 
   test('plain renderer writes no notice when an automatic compaction is cancelled', () => {

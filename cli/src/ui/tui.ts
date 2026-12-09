@@ -62,9 +62,8 @@ import type {
 } from '../provider-runtime/types.ts'
 import { settleBestEffort } from '../lib/abort.ts'
 import {
-  automaticCompactionOutcomeNotice,
-  formatCompactionCancelled,
-  formatCompactionResult,
+  compactionOutcomeNotice,
+  formatCompactionOutcome,
   formatToolEnd,
   formatToolStart,
   formatTurnError,
@@ -223,7 +222,7 @@ export const subscribeTuiRenderer = (
     // An automatic compaction runs inside a turn, which carries on afterwards.
     if (turnActive) showStatus('working')
     else clearStatus()
-    const notice = trigger === 'automatic' ? automaticCompactionOutcomeNotice(compaction.status) : undefined
+    const notice = compactionOutcomeNotice(compaction, trigger)
     if (notice) {
       scrollback.addChild(new Text(`\n${notice}`))
       tui.requestRender()
@@ -738,8 +737,7 @@ export const runTuiRepl = async (
           // when it raced Esc. Render it here: the input's catch drops errors
           // once Esc has cancelled the input.
           try {
-            const checkpoint = await connected.harness.compact(instructions)
-            const line = checkpoint ? formatCompactionResult(checkpoint) : formatCompactionCancelled()
+            const line = await formatCompactionOutcome(connected.harness.compact(instructions))
             scrollback.addChild(new Text(`\n${line}`))
             tui.requestRender()
           } catch (error) {

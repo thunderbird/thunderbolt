@@ -12,6 +12,7 @@ import {
   fauxToolCall,
   type FauxResponseStep,
 } from '@earendil-works/pi-ai/providers/faux'
+import { NothingToCompactError } from '../../../shared/agent-core/compaction.ts'
 import { createHarnessRuntime } from '../agent/harness.ts'
 import type { HarnessBindingTransaction, HarnessRuntime, PreparedPiBinding } from './types.ts'
 
@@ -984,7 +985,7 @@ describe('HarnessRuntime compaction', () => {
     const active = createTestBinding('empty', 'model')
     const runtime = await createRuntime(active.binding)
 
-    await expect(runtime.compact()).rejects.toThrow('Nothing to compact')
+    await expect(runtime.compact()).rejects.toBeInstanceOf(NothingToCompactError)
   })
 
   test('a summary request that fails reports a failed compaction', async () => {

@@ -10,7 +10,7 @@ import { withoutBidiControls } from '@/lib/safe-file-name'
 import { FileSpreadsheet, FileText, Presentation, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { DeferredPdfThumbnail } from './deferred-pdf-thumbnail'
-import { DocxThumbnail } from './docx-thumbnail'
+import { DeferredDocxThumbnail } from './deferred-docx-thumbnail'
 import { ImageThumbnail } from './image-thumbnail'
 import { MarkdownThumbnail } from './markdown-thumbnail'
 import { isTextualAttachment, TextSnippet } from './text-snippet'
@@ -69,7 +69,7 @@ const typeBadge = (filename: string, mimeType: string): string => {
  * Claude-Desktop-style attachment card: a first-page preview thumbnail with a
  * type badge + filename overlaid along the bottom. Used for pending composer
  * attachments (`onRemove`) and for sent attachments in chat (`onOpen`). The
- * PDF thumbnails load when the card approaches the viewport.
+ * PDF and DOCX thumbnails load when the card approaches the viewport.
  */
 export const FileCard = ({
   localFileId,
@@ -101,7 +101,7 @@ export const FileCard = ({
       {isPdf && <DeferredPdfThumbnail localFileId={localFileId} />}
       {isImage && <ImageThumbnail localFileId={localFileId} alt={filename} />}
       {isMarkdown && <MarkdownThumbnail localFileId={localFileId} />}
-      {isDocx && <DocxThumbnail localFileId={localFileId} title={filename} />}
+      {isDocx && <DeferredDocxThumbnail localFileId={localFileId} title={filename} />}
       {isPlainText && <TextSnippet localFileId={localFileId} />}
       {deliverAs && (
         <span className="absolute left-1.5 top-1.5 rounded bg-black/65 px-1.5 py-px text-[length:var(--font-size-xs)] font-medium text-white">

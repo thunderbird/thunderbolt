@@ -9,12 +9,16 @@ import * as attachmentStorage from '@/lib/file-blob-storage'
 import { stubAppServer } from '@/test-utils/app-server'
 import { expectSampleDocxPreview, waitForPreviewFrame } from '@/test-utils/docx-preview'
 import { sampleDocx } from '@/test-utils/sample-docx'
+import { mockIntersectionObserver } from '@/test-utils/mock-intersection-observer'
 import { parseXmlWithXmlDom } from '@/test-utils/xml-dom-parser'
 import { FileCard } from './file-card'
 
 describe('FileCard with a DOCX', () => {
   parseXmlWithXmlDom()
+  let restoreObserver: () => void
   beforeAll(async () => {
+    // The thumbnail reads its file once the card is near the viewport.
+    restoreObserver = mockIntersectionObserver(true)
     const blob = await sampleDocx()
     // The app's server answers the check made before the renderer is imported.
     stubAppServer()
@@ -29,7 +33,10 @@ describe('FileCard with a DOCX', () => {
   })
 
   afterEach(cleanup)
-  afterAll(() => mock.restore())
+  afterAll(() => {
+    restoreObserver()
+    mock.restore()
+  })
 
   test('shows the document as its thumbnail, in a sandboxed frame', async () => {
     const { container } = render(<FileCard localFileId="local-1" filename="report.docx" mimeType={docxMime} />)

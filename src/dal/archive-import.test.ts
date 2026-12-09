@@ -8,6 +8,7 @@ import {
   agentsTable,
   chatMessagesTable,
   chatThreadsTable,
+  projectsTable,
   providerConnectionSecretsTable,
   tasksTable,
 } from '@/db/tables'
@@ -27,7 +28,7 @@ import {
   testImportDeps,
   type TestArchiveEntry,
 } from '@/test-utils/archive-fixtures'
-import { ownedFileId, rekeyChat } from './chat-import'
+import { createBackupRekey, ownedFileId, rekeyChat } from './chat-import'
 import { exportUserData } from './export'
 import { getProviderCredentials, saveProviderConnection } from './provider-connections'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from './test-utils'
@@ -842,6 +843,71 @@ describe('importArchive', () => {
     const [message] = await getDb().select().from(chatMessagesTable)
     const parts = message.parts as Array<{ data?: { localFileId: string } }>
     expect(parts[0].data?.localFileId).toBe(id)
+  })
+
+  describe('a full backup', () => {
+    const other = { id: 'other', email: 'other@example.com' }
+    const backupArchive = async (id: string, user?: { id: string; email: string }) =>
+      buildTestArchive([
+        manifest(user && { user }),
+        rows('projects', [{ id: 'project-1', name: 'Trip' }]),
+        rows('chat_threads', [{ id: 'thread-1', title: 'Trip', projectId: 'project-1' }]),
+        rows('chat_messages', [
+          {
+            id: 'm1',
+            chatThreadId: 'thread-1',
+            role: 'user',
+            parts: [
+              {
+                type: 'data-attachment',
+                data: { localFileId: id, filename: 'a.txt', mimeType: 'text/plain', size: 5 },
+              },
+            ],
+          },
+        ]),
+        rows('tasks', [{ id: 'task-1', item: 'Do it' }]),
+        fileEntry(id, 'hello'),
+        fileIndex([{ id, size: 5 }]),
+      ])
+
+    it('from another account is re-keyed row by row, files included, and writes nothing new on a re-import', async () => {
+      const id = fileId(10)
+      const file = await backupArchive(id, other)
+      const preview = await inspectArchive(file, importer, noQuota)
+      expect(preview.files.toRestore).toBe(1)
+      expect(await hasAttachment(ownedFileId(importer.id, id))).toBe(false)
+
+      await importArchive(getDb(), preview, importer, keepGoing)
+      const rekey = createBackupRekey(importer.id, { renameFiles: false })
+      const projectId = rekey.projects({ id: 'project-1' }).id as string
+      expect((await getDb().select().from(projectsTable)).map((row) => row.id)).toEqual([projectId])
+      const [thread] = await getDb().select().from(chatThreadsTable)
+      expect(thread).toMatchObject({ id: rekey.chat_threads({ id: 'thread-1' }).id, projectId })
+      const [message] = await getDb().select().from(chatMessagesTable)
+      const parts = message.parts as Array<{ data?: { localFileId: string } }>
+      expect(parts[0].data?.localFileId).toBe(ownedFileId(importer.id, id))
+      expect(await hasAttachment(ownedFileId(importer.id, id))).toBe(true)
+      expect(await hasAttachment(id)).toBe(false)
+      expect((await getDb().select().from(tasksTable)).map((row) => row.id)).toEqual(['task-1'])
+
+      const again = await inspectArchive(file, importer, noQuota)
+      expect(again.files).toMatchObject({ toRestore: 0, alreadyPresent: 1 })
+      const second = await importArchive(getDb(), again, importer, keepGoing)
+      expect(second.tables.projects).toBeUndefined()
+      expect(second.tables.chat_threads).toBeUndefined()
+      expect(await getDb().select().from(chatThreadsTable)).toHaveLength(1)
+      expect(await getDb().select().from(projectsTable)).toHaveLength(1)
+    })
+
+    it('from the same account keeps its ids and file ids', async () => {
+      const id = fileId(11)
+      const file = await backupArchive(id)
+      await importArchive(getDb(), await inspectArchive(file, importer, noQuota), importer, keepGoing)
+      expect((await getDb().select().from(projectsTable)).map((row) => row.id)).toEqual(['project-1'])
+      expect((await getDb().select().from(chatThreadsTable)).map((row) => row.id)).toEqual(['thread-1'])
+      expect(await hasAttachment(id)).toBe(true)
+      expect(await hasAttachment(ownedFileId(importer.id, id))).toBe(false)
+    })
   })
 
   it.each([

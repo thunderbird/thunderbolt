@@ -1016,10 +1016,9 @@ jobs:
           PORT=8001 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318/v1/traces boot
           test "$(grep -cF 'OpenTelemetry traces exporting to' server.log)" -eq 1 || { cat server.log; exit 1; }
 
-  # The flake sweep for pushes to main: five randomized runs of the backend suite, one per runner. They used to be
-  # `--rerun-each 5` in one serial process, which took ~9-10 minutes and sat at the 10-minute step cap. Each shard
-  # gets its own CPU and its own `--randomize` seed, and the Postgres suites create a database per suite, so
-  # shards sharing nothing but the service do not collide. `backend` still runs the suite once.
+  # Flake sweep for pushes to main: five randomized runs of the whole backend suite, one per runner, each with its
+  # own CPU and `--randomize` seed. The Postgres suites create a database per suite, so runs sharing only the
+  # service do not collide. `backend` runs the suite once on every event.
   backend-flake-sweep:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -1027,7 +1026,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        run: [1, 2, 3, 4, 5]
     services:
       postgres:
         image: postgres:18-alpine
@@ -1065,7 +1064,7 @@ jobs:
           cd backend
           bun install --frozen-lockfile
 
-      - name: Test backend (shard ${{ matrix.shard }} of 5, excludes same-process WS event-delivery flakes)
+      - name: Test backend (run ${{ matrix.run }} of 5, excludes same-process WS event-delivery flakes)
         timeout-minutes: 10
         env:
           TEST_POSTGRES_URL: postgresql://postgres:postgres@localhost:5432/postgres

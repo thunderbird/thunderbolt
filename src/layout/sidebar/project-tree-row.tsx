@@ -62,7 +62,7 @@ export const ProjectTreeRow = ({ project, chats, expanded, active, onToggle, ...
               aria-expanded={expanded}
               aria-controls={`project-chats-${project.id}`}
               onClick={onToggle}
-              className="min-w-0 cursor-pointer gap-2 md:pr-9 group-hover/project:bg-sidebar-accent group-hover/project:text-sidebar-accent-foreground group-data-[state=open]/project:bg-sidebar-accent group-data-[state=open]/project:text-sidebar-accent-foreground group-has-data-[state=open]/project:bg-sidebar-accent group-has-data-[state=open]/project:text-sidebar-accent-foreground"
+              className="min-w-0 cursor-pointer gap-2 md:group-hover/project:pr-9 md:group-focus-within/project:pr-9 md:group-data-[state=open]/project:pr-9 md:group-has-data-[state=open]/project:pr-9 group-hover/project:bg-sidebar-accent group-hover/project:text-sidebar-accent-foreground group-data-[state=open]/project:bg-sidebar-accent group-data-[state=open]/project:text-sidebar-accent-foreground group-has-data-[state=open]/project:bg-sidebar-accent group-has-data-[state=open]/project:text-sidebar-accent-foreground"
             >
               <ProjectIcon icon={project.icon} className="size-[var(--icon-size-default)] shrink-0" />
               <span className="truncate">{project.name}</span>

@@ -48,7 +48,7 @@ test('Admin picked before the redirect from / lands stays open on /chats/new', a
   await page.goto('/')
   await openAdminSection(page)
 
-  await expect(page.getByRole('textbox', { name: 'Ask me anything…' })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
   await expect(page).toHaveURL(/\/chats\/new$/)
   await expect(page.locator('[data-sidebar="menu-button"]', { hasText: 'Members' })).toBeVisible()
 })

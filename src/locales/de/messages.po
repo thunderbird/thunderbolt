@@ -428,16 +428,16 @@ msgstr "{modelName} kann keine Bilder lesen. Wechseln Sie zu einem Modell, das B
 #~ msgid "{name} claims this domain, so people on it sign in through that identity provider. Release the claim to open enrollment."
 #~ msgstr ""
 
-#: src/components/context-usage/context-usage-indicator.tsx
-msgid "{percentageText} of context used"
-msgstr "{percentageText} des Kontexts belegt"
-
 #. js-lingui:icu=%7Bothers%2C+plural%2C+one+%7B%23+other%7D+other+%7B%23+others%7D%7D&pluralize_on=others
 #: src/settings/data-transfer/sensitive-list.tsx
 msgid "# other"
 msgid_plural "# others"
 msgstr[0] ""
 msgstr[1] ""
+
+#: src/components/context-usage/context-usage-indicator.tsx
+msgid "{percentageText} of context used"
+msgstr "{percentageText} des Kontexts belegt"
 
 #. js-lingui:icu=%7BrejectedCount%2C+plural%2C+one+%7B%23+rejected%7D+other+%7B%23+rejected%7D%7D&pluralize_on=rejectedCount
 #: admin/screens/members/pending-link-reviews.tsx

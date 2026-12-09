@@ -2,10 +2,37 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-//! Tauri injects the IPC bridge into every webview and frame, including ones no capability
-//! targets (tauri-apps/tauri#16653). The browser panel's `sidebar-webview-<uuid>` webviews are
-//! kept from native permissions only because no capability matches their label, so every way a
-//! capability could reach a webview other than `main` must fail here.
+//! Keeps the browser panel's previews away from native permissions.
+//!
+//! Clicking a chat link on desktop opens the page in a preview: a second native webview inside
+//! the `main` window, labelled `sidebar-webview-<uuid>` (src/content-view/use-sidebar-webview.ts).
+//! It loads arbitrary third-party sites.
+//!
+//! Tauri injects its IPC bridge (`window.__TAURI_INTERNALS__.invoke`) into every webview and
+//! frame, including ones no capability targets (tauri-apps/tauri#16653, open). So a page in a
+//! preview can always send a command such as `plugin:fs|read_file` to Rust. What refuses it is
+//! the ACL: Tauri looks up the calling webview's label, finds no capability that matches it, and
+//! rejects the call. Only `main`, the chat UI, matches.
+//!
+//! That label match is the whole boundary; nothing else strips the bridge or sandboxes the
+//! preview. Any change that makes a capability match a preview hands every permission `main`
+//! holds (fs, http, store, the app's own commands) to whatever site it has loaded. Screenpipe
+//! shipped exactly that with `remote.urls: ["https://*"]` (screenpipe/screenpipe#7419).
+//!
+//! The tests below fail on each way a capability could widen to a preview:
+//!
+//! - a `webviews` glob such as `*` or `sidebar-*`, which matches the preview's label;
+//! - a `windows` key, which grants every webview in a matching window. Previews live inside the
+//!   `main` window, so `windows: ["main"]` reaches them even though it looks as narrow as before;
+//! - a `remote` block, which grants by the loaded URL regardless of label;
+//! - an inline capability in a `tauri*.conf.json`, a second definition site the file checks
+//!   would not read;
+//! - an `add_capability` call, which adds a capability at runtime that no config file shows;
+//! - a non-JSON file under `capabilities/`. Tauri loads `.toml` (and `.json5`) there too, but
+//!   these tests parse only JSON.
+//!
+//! Frames inside `main` count as `main` for the ACL, so this does not cover iframes; that is a
+//! separate boundary.
 
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -130,12 +130,21 @@ const streamReply = async (
 
 const emailResultSchema = z.object({ body_text: z.string() })
 
-/** The email body, when the last turn answers the {@link emailReadTool} call this script made. */
+/**
+ * The email body, when the last turn answers the {@link emailReadTool} call this script made. A result that isn't the
+ * email (the app reporting the tool missing or failing) gives null, so the spec fails on its assertion rather than
+ * the fake crashing.
+ */
 const emailBodyFromToolResult = ({ messages }: FakeRequest) => {
   const [call, result] = messages.slice(-2)
-  return call?.content.toolCall === emailReadTool && result?.content.toolResult !== undefined
-    ? emailResultSchema.parse(JSON.parse(result.content.toolResult)).body_text
-    : null
+  if (call?.content.toolCall !== emailReadTool || result?.content.toolResult === undefined) {
+    return null
+  }
+  try {
+    return emailResultSchema.parse(JSON.parse(result.content.toolResult)).body_text
+  } catch {
+    return null
+  }
 }
 
 /**

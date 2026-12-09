@@ -16,6 +16,7 @@ import {
   type BranchSummaryDetails,
   type Session,
 } from '@earendil-works/pi-agent-core'
+import { NothingToCompactError } from './compaction-errors.ts'
 
 /** Persisted with an app message, whose position supplies the transcript boundary. */
 export type CompactionCheckpoint = {
@@ -41,13 +42,7 @@ export type CompactionEvent =
 export const toCompactionStatus = (event: CompactionEvent): CompactionStatus =>
   event.status === 'compacting' || event.status === 'compacted' ? event.status : 'idle'
 
-/** A compaction asked for before the conversation has anything to summarize: an answer for the user, not a failure. */
-export class NothingToCompactError extends Error {
-  constructor() {
-    super('Nothing to compact yet')
-    this.name = 'NothingToCompactError'
-  }
-}
+export { NothingToCompactError }
 
 export type CompactionRequest = {
   signal?: AbortSignal

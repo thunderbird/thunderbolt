@@ -139,9 +139,14 @@ export const ContextUsageIndicator = ({
                     className="md:rounded-md md:text-[length:var(--font-size-sm)]"
                   />
                 )}
-                {state.failed && (
+                {state.outcome === 'failed' && (
                   <p role="alert" className="px-3 py-2 text-[length:var(--font-size-sm)] text-destructive">
                     <Trans>Could not compact context. Please try again.</Trans>
+                  </p>
+                )}
+                {state.outcome === 'nothingToCompact' && (
+                  <p role="status" className="px-3 py-2 text-[length:var(--font-size-sm)] text-muted-foreground">
+                    <Trans>Nothing to compact yet.</Trans>
                   </p>
                 )}
               </>

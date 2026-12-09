@@ -198,9 +198,12 @@ Below the hard limit, it keeps history that already fits the retention budget (1
 window, capped by Pi's normal budget), including any previous summary. This avoids repeated
 summaries when system/tool overhead dominates; that overhead cannot be compacted. Manual
 compaction needs at least 2,000 tokens of message history, overhead not counted, and
-otherwise answers "Nothing to compact yet" without a summary request: Pi's structured
+otherwise throws `NothingToCompactError` without a summary request: Pi's structured
 summary runs to roughly 500–1,000 tokens however little it covers, so compacting less would
-grow the context. Manual compaction waits for an idle conversation; Stop cancels the summary request. Manual
+grow the context. The error is an answer, not a failure: the app's context menu shows
+"Nothing to compact yet." and `acp serve` replies with that text. It lives in
+`shared/agent-core/compaction-errors.ts`, which has no runtime imports, so the UI can check
+`instanceof` without bundling the engine. Manual compaction waits for an idle conversation; Stop cancels the summary request. Manual
 checkpoints end at the latest assistant message with content, leaving unanswered user turns
 outside the summary so Retry replays them once, verbatim. Compaction
 uses the selected model and its existing authenticated, proxied or confidential transport.

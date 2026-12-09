@@ -18,6 +18,7 @@ import { createChatInstance } from '@/chats/chat-instance'
 import { createMockChatInstance, createMockChatThread, hydrateStore, resetStore } from '@/test-utils/chat-store-mocks'
 import { fauxAssistantMessage } from '@earendil-works/pi-ai'
 import type { CompactionCheckpoint } from '@shared/agent-core'
+import { NothingToCompactError } from '@shared/agent-core/compaction-errors'
 import { stoppedReplyMarker } from '@shared/agent-core/stopped-reply'
 
 afterEach(resetStore)
@@ -282,6 +283,21 @@ describe('built-in compaction integration', () => {
       }
     },
   )
+
+  it('answers a manual compaction of a short chat with the error the UI recognizes', async () => {
+    const f = fixture()
+    const adapter = f.adapter()
+    const first = user('Short task')
+    try {
+      await metadata(await adapter.fetch(body([first]), f.context))
+      const compacting = adapter.compact!(body([first, assistant('Finished the task.')]), f.context)
+      await expect(compacting).rejects.toBeInstanceOf(NothingToCompactError)
+      expect(f.requests.filter(isSummary)).toEqual([])
+      expect(f.status).not.toContain('compacting')
+    } finally {
+      adapter.disconnect()
+    }
+  })
 
   it.each(['manual', 'send'] as const)('includes intervening agent turns before %s compaction', async (mode) => {
     const f = fixture()

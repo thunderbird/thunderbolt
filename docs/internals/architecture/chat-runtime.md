@@ -192,9 +192,9 @@ Hence `stopRequested` (closure) mirrored by `session.stopping` (store), set by
 re-open the auto-sends the flags block. Consumers:
 
 - `sendAutomaticallyWhen` in `chat-instance.ts`.
-- `useChatAutomation` (`src/chats/use-chat-automation.tsx`), which auto-runs a
-  thread ending in a user message: what automations produce, and what a stopped
-  turn leaves behind (THU-791).
+- `useChatAutomation` (`src/chats/use-chat-automation.tsx`), which auto-runs the
+  unanswered prompt the chat opened on: what automations produce, and what a
+  stopped turn leaves behind (THU-791).
 - The composer's Stop spinner, via the pure `getTurnActivity`
   (`src/chats/turn-activity.ts`), which masks `stopping` with a live request so
   a stale flag cannot strand the button. The thread's loading indicator derives
@@ -211,11 +211,11 @@ reasoning part left `streaming`, and persists a partial answer.
 
 ## Persistence: three writers, one winner
 
-| Writer                        | When                        | Path                                                              |
-| ----------------------------- | --------------------------- | ----------------------------------------------------------------- |
-| `saveMessages` (hydrate hook) | Before each send; on settle | Full: thread create, title generation, navigation, context update |
-| `saveStreamingMessage`        | Every 500ms while streaming | Fast: no thread create, title or navigation; crash recovery only  |
-| `onFinish` → `saveMessages`   | Success and abort           | Authoritative final save                                          |
+| Writer                        | When                        | Path                                                                      |
+| ----------------------------- | --------------------------- | ------------------------------------------------------------------------- |
+| `saveMessages` (hydrate hook) | Before each send; on settle | Full: thread create, title generation, navigation, context update         |
+| `saveStreamingMessage`        | Every 500ms while streaming | Fast: no thread create, title or navigation; crash recovery and live sync |
+| `onFinish` → `saveMessages`   | Success and abort           | Authoritative final save                                                  |
 
 `SavePartialAssistantMessagesHandler`
 (`src/chats/save-partial-assistant-messages-handler.ts`) throttles writes to
@@ -235,6 +235,40 @@ During streaming the handler skips an empty assistant shell: it outlives the
 in-memory drop an aborted turn performs, and would resurface on reload as a
 failed turn the user cancelled. The error branch is the exception, where that
 shell is what hydration reads to show the failure.
+
+### Saves from another device
+
+A turn runs on one device. The others see it through the rows it saves.
+`useLiveChatMessages` (`src/chats/use-live-chat-messages.ts`) watches the open
+thread's `chat_messages` and hands each result to the chat instance's
+`applySyncedMessages` (`src/chats/chat-instance.ts`). The instance merges it
+with `mergeSyncedMessages` (`src/chats/synced-messages.ts`):
+
+- **Work in flight is never interrupted**: a live request (including one
+  unwinding after Stop), a turn whose finish is still saving, an auto-retry
+  loop until it succeeds or runs out, or a compaction. The device running the
+  turn keeps its own copy. The instance records that rows arrived meanwhile
+  and, once it settles, re-reads the thread with `getChatMessages` and merges
+  that, checked after each finish and on every session update. It re-reads
+  rather than merging the skipped rows because those predate this device's
+  final save, and merging them would roll the reply back. A re-read that a
+  newer watch result overtook is dropped. A stopped or failed turn that has
+  settled follows other devices again. When a synced message replaces its
+  trailing message, the instance resets its retry state and clears the error,
+  since they described the replaced turn.
+- **Three-way merge.** The base is the saved list as of the previous merge,
+  starting with the messages the instance was created with. A saved change
+  replaces, restores or drops a message only when this device left it unchanged
+  since the base. The window between `ready` and the `onFinish` save therefore
+  never rolls a reply back to an older partial, and a reply removed by
+  regenerate stays removed.
+- **No second run.** Hydration records the unanswered prompt the chat opened on
+  as `openingPromptId`, and `useChatAutomation` auto-runs only that prompt. A
+  prompt that reaches the chat later belongs to the device that sent it. A chat
+  opened after the prompt is saved but before the first reply chunk still
+  auto-runs it, since hydration cannot tell it apart from its own. A send
+  still goes through `sendMessage`, which saves the prompt; a prompt written to
+  the database beside it would show twice once the merge adopts the row.
 
 ## Permissions
 
@@ -322,6 +356,7 @@ word is ready each paint.
 | Session agent and model resolution       | `src/chats/resolve-session-agent.ts`, `src/chats/resolve-session-model.ts`         |
 | Route entry, new-chat id                 | `src/chats/detail.tsx`                                                             |
 | Streaming crash-recovery saves           | `src/chats/save-partial-assistant-messages-handler.ts`                             |
+| Saves from another device                | `src/chats/use-live-chat-messages.ts`, `src/chats/synced-messages.ts`              |
 | Derived turn state for the UI            | `src/chats/turn-activity.ts`                                                       |
 | Auto-run for automations                 | `src/chats/use-chat-automation.tsx`                                                |
 | Render throttle tiers                    | `src/chats/chat-throttle.ts`                                                       |

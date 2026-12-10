@@ -2,13 +2,15 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { defaultModelOpus55 } from '../shared/defaults/models'
 import { buildArchive, readExportArchive } from './export-archive'
 import { fakeProviderReply } from './fake-provider'
 import { collectPageErrors, loginViaEmailCode, openSidebarOnMobile, sendChatPrompt } from './helpers'
 import { closeImportResult, importResult, resultCount, type ImportFile } from './import-backup'
-import { expect, isolateProviderRequests, test, type Page } from './test'
+import { expect, isolateProviderRequests, resetOriginStorage, test, type Page } from './test'
 
 const uniqueName = (prefix: string) => `${prefix}${crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`
 
@@ -30,7 +32,13 @@ const startSettingsExport = async (page: Page, options: { withoutAttachments?: b
 
 const zipFile = (buffer: Buffer): ImportFile => ({ name: 'backup.zip', mimeType: 'application/zip', buffer })
 
-test('a full backup carries its attachments into another browser', async ({ page, browser, baseURL }, testInfo) => {
+test('a full backup carries its attachments into another browser', async ({
+  page,
+  browser,
+  browserName,
+  playwright,
+  baseURL,
+}, testInfo) => {
   const errors = collectPageErrors(page)
   const title = uniqueName('Backup')
   const marker = uniqueName('Attached')
@@ -79,32 +87,49 @@ test('a full backup carries its attachments into another browser', async ({ page
   if (!baseURL) {
     throw new Error('The consumer project needs a baseURL')
   }
-  const otherBrowser = await browser.newContext({ baseURL })
+  // WebKit's ephemeral contexts reject OPFS, so the second browser needs a persistent profile to keep what it
+  // imports across the reload below, as a Safari user's does. Its storage reset wipes the OPFS every WebKit
+  // profile shares, so close this page first: its database and workers shut down before the wipe.
+  if (browserName === 'webkit') {
+    await page.close()
+  }
+  const profile = await mkdtemp(join(tmpdir(), 'thunderbolt-backup-'))
   try {
-    await isolateProviderRequests(otherBrowser, testInfo.project.name)
-    const pageB = await otherBrowser.newPage()
-    const errorsB = collectPageErrors(pageB)
-    await loginViaEmailCode(pageB)
+    const otherBrowser =
+      browserName === 'webkit'
+        ? await playwright.webkit.launchPersistentContext(profile, { baseURL })
+        : await browser.newContext({ baseURL })
+    try {
+      await isolateProviderRequests(otherBrowser, testInfo.project.name)
+      const pageB = await otherBrowser.newPage()
+      if (browserName === 'webkit') {
+        await resetOriginStorage(pageB, baseURL)
+      }
+      const errorsB = collectPageErrors(pageB)
+      await loginViaEmailCode(pageB)
 
-    await pickImportFile(pageB, zipFile(await readFile(path)))
-    const dialog = pageB.getByRole('alertdialog', { name: 'Import this backup?' })
-    await expect(dialog.getByText(/It also holds 1 attachment/)).toBeVisible()
-    await dialog.getByRole('button', { name: 'Import', exact: true }).click()
-    await expect(importResult(pageB)).toHaveText('Backup imported', { timeout: 60_000 })
-    await expect(resultCount(pageB, 'Files restored')).toHaveText('1')
-    await closeImportResult(pageB)
+      await pickImportFile(pageB, zipFile(await readFile(path)))
+      const dialog = pageB.getByRole('alertdialog', { name: 'Import this backup?' })
+      await expect(dialog.getByText(/It also holds 1 attachment/)).toBeVisible()
+      await dialog.getByRole('button', { name: 'Import', exact: true }).click()
+      await expect(importResult(pageB)).toHaveText('Backup imported', { timeout: 60_000 })
+      await expect(resultCount(pageB, 'Files restored')).toHaveText('1')
+      await closeImportResult(pageB)
 
-    await pageB.goto('/')
-    await openSidebarOnMobile(pageB)
-    await pageB.getByRole('button', { name: title, exact: true }).click()
-    // Another account's chat gets an id of its own, so it can sync.
-    await expect(pageB).toHaveURL(/\/chats\/(?!new$)[^/]+$/)
-    expect(new URL(pageB.url()).pathname).not.toContain(String(exportedThreadId))
-    // The attachment's text preview reads the restored bytes.
-    await expect(pageB.locator('[data-message-id]').getByText(marker)).toBeVisible()
-    expect(errorsB).toEqual([])
+      await pageB.goto('/')
+      await openSidebarOnMobile(pageB)
+      await pageB.getByRole('button', { name: title, exact: true }).click()
+      // Another account's chat gets an id of its own, so it can sync.
+      await expect(pageB).toHaveURL(/\/chats\/(?!new$)[^/]+$/)
+      expect(new URL(pageB.url()).pathname).not.toContain(String(exportedThreadId))
+      // The attachment's text preview reads the restored bytes.
+      await expect(pageB.locator('[data-message-id]').getByText(marker)).toBeVisible()
+      expect(errorsB).toEqual([])
+    } finally {
+      await otherBrowser.close()
+    }
   } finally {
-    await otherBrowser.close()
+    await rm(profile, { recursive: true, force: true })
   }
   expect(errors).toEqual([])
 })

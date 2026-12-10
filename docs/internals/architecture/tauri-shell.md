@@ -190,6 +190,13 @@ build and fails in the app is almost always missing an entry there.
   lists them, `build.rs` declares that list with `AppManifest`, and `default.json` grants each
   `allow-<command>` to `main`. A new command goes in `generate_handler!`, that list and the
   capability; one missing from the list is refused everywhere.
+- **Frames inside `main` get none of `main`'s commands.** Android WebView and WebView2 run Tauri's
+  IPC scripts in every frame, so a mini app frame (or a script or frame inside it) can call
+  `invoke`. What stops it is the request URL: the engine reports the calling frame's own origin, or
+  `about:blank` for an opaque one, Tauri judges that as remote, and `default.json` grants nothing to
+  remote URLs. On Android that needs wry 0.57.2 or later, which `Cargo.toml` sets as a floor; older
+  wry sent `main`'s URL for every frame. [`frame_origin_acl.rs`](../../../src-tauri/src/frame_origin_acl.rs)
+  pins the ACL side, so never add a `remote` entry to `main`'s capability without revisiting it.
 - **The `navigation-guard` plugin** ([`navigation_guard.rs`](../../../src-tauri/src/navigation_guard.rs))
   keeps previews on web pages and `main` on the app, on every platform:
   - Previews may load http(s), `about:blank`/`about:srcdoc`, `blob:` and `data:`, and never the
@@ -197,6 +204,8 @@ build and fails in the app is almost always missing an entry there.
     Android serve app protocols there) or the dev server.
   - On Linux previews get no http(s) at all. WebKitGTK cannot tell which frame sent an IPC
     message, so the frontend opens external links in the system browser instead.
+  - The same applies where the system engine no longer gets security updates. See
+    [Browser panel engine cutoff](#browser-panel-engine-cutoff).
   - `main` may load only app content (bundled origins, or the dev server under `tauri dev`).
     Tauri's hook gets only the URL, and WebKit and Android WebView also ask it about iframe loads,
     so outside Windows it has to let http(s) through for mini-app frames. The top-level check then
@@ -271,6 +280,36 @@ deep-link and updater config.
   through `IDBBatchAtomicVFS`, eventually OOM-killing the web process. Set it before the webview is
   created, since WebKitGTK reads `JSC_*` at its own init. Tracked at
   [webkit.org bug 319572](https://bugs.webkit.org/show_bug.cgi?id=319572); remove when it lands.
+
+### Browser panel engine cutoff
+
+The browser panel shows arbitrary sites in the system web engine, so it is offered only where that
+engine still gets security updates. Elsewhere links open in the system browser, as they do on Linux,
+and Preferences does not offer **Sidebar**.
+
+| Platform | Engine                                          | Floor                                                       |
+| -------- | ----------------------------------------------- | ----------------------------------------------------------- |
+| macOS    | WKWebView, the system WebKit, patched by Safari | macOS 15 (Sequoia); Safari 27.2 covers Sequoia and Tahoe    |
+| Windows  | WebView2 Evergreen, patched with Edge           | Runtime 156, the oldest Edge channel patched (Extended Stable) |
+
+The check runs twice. [`src/lib/browser-panel.ts`](../../../src/lib/browser-panel.ts) hides the option
+and routes clicks: macOS from `@tauri-apps/plugin-os` `version()`, WebView2 from the `Edg/` token of
+the main webview's user agent. [`engine_support.rs`](../../../src-tauri/src/engine_support.rs) makes
+the `navigation-guard` refuse http(s) in every preview, so a frontend bug still cannot load a site in
+an unpatched engine: macOS from `os_info`, WebView2 from `tauri::webview_version()`. An unreadable
+version counts as unpatched. The app's `minimumSystemVersion` (10.15) is unchanged. Everything else in
+the app renders only bundled content, so older macOS keeps working without the panel.
+
+**Moving the floor.** Both files hold the same two constants; change them together.
+
+- macOS: when a Safari release on [Apple's security releases page](https://support.apple.com/en-us/100100)
+  drops a macOS, raise `oldestPatchedMacosMajor` and `OLDEST_PATCHED_MACOS_MAJOR` to the oldest macOS
+  it still lists. Apple usually does this each September, when a new macOS ships.
+- Windows: when Microsoft moves Extended Stable on the
+  [Edge security release notes](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-relnotes-security),
+  raise `oldestPatchedWebView2Major` and `OLDEST_PATCHED_WEBVIEW2_MAJOR` to its major. Evergreen
+  runtimes update with Edge, so this only affects machines whose updates are held back.
+- Update the pins in `src/lib/browser-panel.test.ts` and the table above in the same change.
 
 ## Native HTTP
 

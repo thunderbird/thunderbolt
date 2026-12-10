@@ -91,6 +91,12 @@ webkit2gtk = { version = "2.0.2", features = ["v2_40"] }
 objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIWindow", "UIView", "UIInterface", "UIScene", "UIWindowScene"] }
 objc2-foundation = "0.3.2"
 
+[target.'cfg(target_os = "android")'.dependencies]
+# Not used directly: a floor for the wry tauri-runtime-wry brings in. From 0.57.2 its Android IPC
+# reports a frame's own origin, so a Mini App frame in main is judged remote and refused main's
+# commands (src/frame_origin_acl.rs). Older wry sent main's URL for every frame.
+wry = { version = "0.57.2", default-features = false }
+
 [profile.dev]
 incremental = true # Compile your binary in smaller steps.
 

@@ -6,13 +6,14 @@ import { act, renderHook } from '@testing-library/react'
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { setupTestDatabase, teardownTestDatabase, resetTestDatabase } from '@/dal/test-utils'
 import { createMockChatInstance, hydrateStore, resetStore } from '@/test-utils/chat-store-mocks'
+import { useChatStore } from '@/chats/chat-store'
 import { createQueryTestWrapper } from '@/test-utils/react-query'
 import { useHandleIntegrationCompletion } from './use-handle-integration-completion'
 import { oauthRetryEvent, getOAuthWidgetKey } from '@/widgets/connect-integration/constants'
 import { getDb } from '@/db/database'
 import { chatThreadsTable } from '@/db/tables'
 import { v7 as uuidv7 } from 'uuid'
-import { saveMessagesWithContextUpdate, getMessage } from '@/dal/chat-messages'
+import { getChatMessages, saveMessagesWithContextUpdate, getMessage } from '@/dal/chat-messages'
 import { saveGoogleMcpConnection } from '@/dal'
 import { googleMcpServices } from '@/integrations/google-mcp/services'
 import type { ThunderboltUIMessage } from '@/types'
@@ -54,11 +55,6 @@ describe('useHandleIntegrationCompletion', () => {
   })
 
   /**
-   * Creates a mock saveMessages function for testing
-   */
-  const createMockSaveMessages = () => mock(() => Promise.resolve())
-
-  /**
    * Creates a test thread in the database
    */
   const createTestThread = async () => {
@@ -83,7 +79,6 @@ describe('useHandleIntegrationCompletion', () => {
   }
 
   it('should set up event listener on mount', async () => {
-    const mockSaveMessages = createMockSaveMessages()
     const mockChatInstance = createMockChatInstance()
 
     hydrateStore({
@@ -101,7 +96,7 @@ describe('useHandleIntegrationCompletion', () => {
     const addEventListenerSpy = spyOn(window, 'addEventListener')
 
     try {
-      renderHook(() => useHandleIntegrationCompletion({ saveMessages: mockSaveMessages }), {
+      renderHook(() => useHandleIntegrationCompletion(), {
         wrapper: createQueryTestWrapper(),
       })
 
@@ -112,7 +107,6 @@ describe('useHandleIntegrationCompletion', () => {
   })
 
   it('should remove event listener on unmount', async () => {
-    const mockSaveMessages = createMockSaveMessages()
     const mockChatInstance = createMockChatInstance()
 
     hydrateStore({
@@ -130,7 +124,7 @@ describe('useHandleIntegrationCompletion', () => {
     const removeEventListenerSpy = spyOn(window, 'removeEventListener')
 
     try {
-      const { unmount } = renderHook(() => useHandleIntegrationCompletion({ saveMessages: mockSaveMessages }), {
+      const { unmount } = renderHook(() => useHandleIntegrationCompletion(), {
         wrapper: createQueryTestWrapper(),
       })
 
@@ -143,7 +137,6 @@ describe('useHandleIntegrationCompletion', () => {
   })
 
   it('should not process retry if widgetMessageId is missing', async () => {
-    const mockSaveMessages = createMockSaveMessages()
     const mockChatInstance = createMockChatInstance()
 
     // Use the real store and hydrate it with test data
@@ -159,7 +152,7 @@ describe('useHandleIntegrationCompletion', () => {
 
     // No integration credentials — local-only table is empty by default
 
-    renderHook(() => useHandleIntegrationCompletion({ saveMessages: mockSaveMessages }), {
+    renderHook(() => useHandleIntegrationCompletion(), {
       wrapper: createQueryTestWrapper(),
     })
 
@@ -169,18 +162,23 @@ describe('useHandleIntegrationCompletion', () => {
       await getClock().tickAsync(100)
     })
 
-    expect(mockSaveMessages).not.toHaveBeenCalled()
+    expect(mockChatInstance.sendMessage).not.toHaveBeenCalled()
   })
 
   it('should not process retry if chatThreadId is missing', async () => {
-    const mockSaveMessages = createMockSaveMessages()
-
-    // Use the real store and hydrate it with test data (id is null - no session created)
-    resetStore()
+    const mockChatInstance = createMockChatInstance()
+    hydrateStore({
+      chatInstance: mockChatInstance,
+      chatThread: null,
+      id: 'thread-1',
+      selectedModel: null,
+      triggerData: null,
+    })
+    useChatStore.setState({ currentSessionId: null })
 
     // No integration credentials — local-only table is empty by default
 
-    renderHook(() => useHandleIntegrationCompletion({ saveMessages: mockSaveMessages }), {
+    renderHook(() => useHandleIntegrationCompletion(), {
       wrapper: createQueryTestWrapper(),
     })
 
@@ -190,7 +188,7 @@ describe('useHandleIntegrationCompletion', () => {
       await getClock().tickAsync(100)
     })
 
-    expect(mockSaveMessages).not.toHaveBeenCalled()
+    expect(mockChatInstance.sendMessage).not.toHaveBeenCalled()
   })
 
   it('should process retry and store widget hidden state in cache for google provider', async () => {
@@ -212,7 +210,6 @@ describe('useHandleIntegrationCompletion', () => {
 
     await createTestMessages(threadId, [userMessage, widgetMessage])
 
-    const mockSaveMessages = createMockSaveMessages()
     const mockSendMessage = mock(() => Promise.resolve())
     const mockChatInstance = createMockChatInstance([userMessage, widgetMessage])
 
@@ -233,7 +230,7 @@ describe('useHandleIntegrationCompletion', () => {
 
     await connectGoogle()
 
-    renderHook(() => useHandleIntegrationCompletion({ saveMessages: mockSaveMessages }), {
+    renderHook(() => useHandleIntegrationCompletion(), {
       wrapper: createQueryTestWrapper({
         defaultOptions: {
           queries: {
@@ -251,16 +248,8 @@ describe('useHandleIntegrationCompletion', () => {
       await getClock().runAllAsync()
     })
 
-    expect(mockSaveMessages).toHaveBeenCalled()
-
-    const saveCall = (mockSaveMessages.mock.calls[0] as unknown[] | undefined)?.[0] as
-      | { messages: ThunderboltUIMessage[] }
-      | undefined
-    const savedMessage = saveCall?.messages?.[0]
-    expect(savedMessage).toBeDefined()
-    expect(savedMessage?.role).toBe('user')
-    expect(savedMessage?.metadata?.oauthRetry).toBe(true)
-    expect(savedMessage?.parts[0]?.type === 'text' && savedMessage.parts[0].text).toContain('Send me an email')
+    // The send saves the prompt; a second copy written here would show the prompt twice.
+    expect(await getChatMessages(getDb(), threadId)).toHaveLength(2)
 
     const updatedWidgetMessage = await getMessage(getDb(), widgetMessageId)
     expect(updatedWidgetMessage).toBeDefined()
@@ -270,10 +259,10 @@ describe('useHandleIntegrationCompletion', () => {
 
     expect(mockSendMessage).toHaveBeenCalled()
     const sendCall = (mockSendMessage.mock.calls[0] as unknown[] | undefined)?.[0] as
-      | { metadata?: { oauthRetry?: boolean } }
+      | { text?: string; metadata?: { oauthRetry?: boolean } }
       | undefined
-    const sendMessageCall = sendCall || {}
-    expect(sendMessageCall?.metadata?.oauthRetry).toBe(true)
+    expect(sendCall?.text).toContain('Send me an email')
+    expect(sendCall?.metadata?.oauthRetry).toBe(true)
   })
 
   it('should not process duplicate retries for the same widget', async () => {
@@ -295,7 +284,6 @@ describe('useHandleIntegrationCompletion', () => {
 
     await createTestMessages(threadId, [userMessage, widgetMessage])
 
-    const mockSaveMessages = createMockSaveMessages()
     const mockChatInstance = createMockChatInstance([userMessage, widgetMessage])
 
     sessionStorage.setItem(getOAuthWidgetKey(widgetMessageId, 'provider'), 'google')
@@ -313,7 +301,7 @@ describe('useHandleIntegrationCompletion', () => {
 
     await connectGoogle()
 
-    renderHook(() => useHandleIntegrationCompletion({ saveMessages: mockSaveMessages }), {
+    renderHook(() => useHandleIntegrationCompletion(), {
       wrapper: createQueryTestWrapper({
         defaultOptions: {
           queries: {
@@ -331,9 +319,7 @@ describe('useHandleIntegrationCompletion', () => {
       await getClock().runAllAsync()
     })
 
-    expect(mockSaveMessages).toHaveBeenCalled()
-
-    mockSaveMessages.mockClear()
+    expect(mockChatInstance.sendMessage).toHaveBeenCalledTimes(1)
 
     dispatchOAuthRetry(widgetMessageId)
 
@@ -341,7 +327,7 @@ describe('useHandleIntegrationCompletion', () => {
       await getClock().tickAsync(500)
     })
 
-    expect(mockSaveMessages).not.toHaveBeenCalled()
+    expect(mockChatInstance.sendMessage).toHaveBeenCalledTimes(1)
   })
 
   it('should wait for provider connection before processing', async () => {
@@ -363,7 +349,6 @@ describe('useHandleIntegrationCompletion', () => {
 
     await createTestMessages(threadId, [userMessage, widgetMessage])
 
-    const mockSaveMessages = createMockSaveMessages()
     const mockChatInstance = createMockChatInstance([userMessage, widgetMessage])
 
     sessionStorage.setItem(getOAuthWidgetKey(widgetMessageId, 'provider'), 'google')
@@ -382,7 +367,7 @@ describe('useHandleIntegrationCompletion', () => {
     // Start with no credentials
     // No integration credentials — local-only table is empty by default
 
-    renderHook(() => useHandleIntegrationCompletion({ saveMessages: mockSaveMessages }), {
+    renderHook(() => useHandleIntegrationCompletion(), {
       wrapper: createQueryTestWrapper({
         defaultOptions: {
           queries: {
@@ -400,7 +385,7 @@ describe('useHandleIntegrationCompletion', () => {
       await getClock().tickAsync(200)
     })
 
-    expect(mockSaveMessages).not.toHaveBeenCalled()
+    expect(mockChatInstance.sendMessage).not.toHaveBeenCalled()
 
     // Now add credentials to simulate connection
     await connectGoogle()
@@ -409,14 +394,13 @@ describe('useHandleIntegrationCompletion', () => {
       await getClock().runAllAsync()
     })
 
-    expect(mockSaveMessages).toHaveBeenCalled()
+    expect(mockChatInstance.sendMessage).toHaveBeenCalled()
   })
 
   it('should handle missing widget message in chat', async () => {
     const threadId = await createTestThread()
     const widgetMessageId = uuidv7()
 
-    const mockSaveMessages = createMockSaveMessages()
     const mockChatInstance = createMockChatInstance([])
 
     sessionStorage.setItem(getOAuthWidgetKey(widgetMessageId, 'provider'), 'google')
@@ -438,7 +422,7 @@ describe('useHandleIntegrationCompletion', () => {
     const consoleWarnSpy = mock(() => {})
     console.warn = consoleWarnSpy
 
-    renderHook(() => useHandleIntegrationCompletion({ saveMessages: mockSaveMessages }), {
+    renderHook(() => useHandleIntegrationCompletion(), {
       wrapper: createQueryTestWrapper({
         defaultOptions: {
           queries: {
@@ -457,7 +441,7 @@ describe('useHandleIntegrationCompletion', () => {
     })
 
     expect(consoleWarnSpy).toHaveBeenCalledWith('Widget message not found:', widgetMessageId)
-    expect(mockSaveMessages).not.toHaveBeenCalled()
+    expect(mockChatInstance.sendMessage).not.toHaveBeenCalled()
 
     console.warn = originalWarn
   })
@@ -474,7 +458,6 @@ describe('useHandleIntegrationCompletion', () => {
 
     await createTestMessages(threadId, [widgetMessage])
 
-    const mockSaveMessages = createMockSaveMessages()
     const mockChatInstance = createMockChatInstance([widgetMessage])
 
     sessionStorage.setItem(getOAuthWidgetKey(widgetMessageId, 'provider'), 'google')
@@ -496,7 +479,7 @@ describe('useHandleIntegrationCompletion', () => {
     const consoleWarnSpy = mock(() => {})
     console.warn = consoleWarnSpy
 
-    renderHook(() => useHandleIntegrationCompletion({ saveMessages: mockSaveMessages }), {
+    renderHook(() => useHandleIntegrationCompletion(), {
       wrapper: createQueryTestWrapper({
         defaultOptions: {
           queries: {
@@ -515,7 +498,7 @@ describe('useHandleIntegrationCompletion', () => {
     })
 
     expect(consoleWarnSpy).toHaveBeenCalledWith('Original user text not found for widget message:', widgetMessageId)
-    expect(mockSaveMessages).not.toHaveBeenCalled()
+    expect(mockChatInstance.sendMessage).not.toHaveBeenCalled()
 
     console.warn = originalWarn
   })
@@ -541,7 +524,6 @@ describe('useHandleIntegrationCompletion', () => {
 
       await createTestMessages(threadId, [userMessage, widgetMessage])
 
-      const mockSaveMessages = createMockSaveMessages()
       const mockSendMessage = mock(() => Promise.resolve())
       const mockChatInstance = createMockChatInstance([userMessage, widgetMessage])
 
@@ -563,7 +545,7 @@ describe('useHandleIntegrationCompletion', () => {
 
       await connectGoogle()
 
-      renderHook(() => useHandleIntegrationCompletion({ saveMessages: mockSaveMessages }), {
+      renderHook(() => useHandleIntegrationCompletion(), {
         wrapper: createQueryTestWrapper({
           defaultOptions: {
             queries: {
@@ -588,8 +570,9 @@ describe('useHandleIntegrationCompletion', () => {
         await getClock().tickAsync(1000)
       })
 
-      expect(mockSaveMessages).toHaveBeenCalled()
       expect(mockSendMessage).not.toHaveBeenCalled()
+      // The chat is not ready, so the connect widget stays visible.
+      expect((await getMessage(getDb(), widgetMessageId))?.cache?.['connectIntegrationWidget']).toBeUndefined()
 
       // Change status to ready before waitForChatReady times out
       Object.assign(mockChatInstance, { status: 'ready' as const })
@@ -600,6 +583,9 @@ describe('useHandleIntegrationCompletion', () => {
       })
 
       expect(mockSendMessage).toHaveBeenCalled()
+      expect((await getMessage(getDb(), widgetMessageId))?.cache?.['connectIntegrationWidget']).toEqual({
+        isHidden: true,
+      })
     },
     // CI VMs have slower async processing overhead
     { timeout: 5000 },

@@ -6,7 +6,7 @@ import { LogicalPosition, LogicalSize } from '@tauri-apps/api/dpi'
 import { Webview, type WebviewOptions } from '@tauri-apps/api/webview'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { type RefObject, useEffect, useRef, useState } from 'react'
-import { getPlatform } from '@/lib/platform'
+import { previewsBlockedByEngine } from '@/lib/browser-panel'
 import { borderOffset, coordinateOffset, previewHeaderHeight } from './constants'
 
 export type SidebarWebviewConfig = {
@@ -41,9 +41,10 @@ export const useSidebarWebview = (
     if (!url || !containerRef.current) {
       return
     }
-    // WebKitGTK cannot tell which frame sent an IPC message, so Linux sends external pages to the browser,
-    // and the native navigation guard keeps app content out of every preview.
-    if (getPlatform() === 'linux') {
+    // Linux (WebKitGTK cannot tell which frame sent an IPC message) and engines past their security
+    // updates send external pages to the browser; the native navigation guard enforces the same rule
+    // and keeps app content out of every preview.
+    if (previewsBlockedByEngine()) {
       return
     }
 

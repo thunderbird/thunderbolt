@@ -6,6 +6,7 @@ import { docxMime } from '@/files/transformers'
 import * as attachmentStorage from '@/lib/file-blob-storage'
 import { stubAppServer } from '@/test-utils/app-server'
 import { expectSampleDocxPreview, waitForPreviewFrame } from '@/test-utils/docx-preview'
+import { controlIntersectionObserver } from '@/test-utils/mock-intersection-observer'
 import { sampleDocx } from '@/test-utils/sample-docx'
 import { parseXmlWithXmlDom } from '@/test-utils/xml-dom-parser'
 import { getClock } from '@/testing-library'
@@ -13,45 +14,17 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn, type Mock } from 'bun:test'
 import { FileCard } from './file-card'
 
-const observers: VisibilityObserver[] = []
-
-class VisibilityObserver implements IntersectionObserver {
-  readonly disconnect = mock()
-  readonly root = null
-  readonly rootMargin = ''
-  readonly scrollMargin = '0px'
-  readonly thresholds = []
-  readonly takeRecords = () => []
-  readonly unobserve = mock()
-  private readonly callback: IntersectionObserverCallback
-  private target?: Element
-
-  constructor(callback: IntersectionObserverCallback) {
-    this.callback = callback
-    observers.push(this)
-  }
-
-  observe(target: Element) {
-    this.target = target
-  }
-
-  emit(isIntersecting: boolean) {
-    this.callback([{ isIntersecting, target: this.target } as IntersectionObserverEntry], this)
-  }
-}
-
 const flush = () => act(async () => void (await getClock().runAllAsync()))
 
 describe('deferred DOCX thumbnails', () => {
   parseXmlWithXmlDom()
-  let originalObserver: typeof IntersectionObserver
+  let visibility: ReturnType<typeof controlIntersectionObserver>
   let attachment: Mock<typeof attachmentStorage.getAttachment>
 
   beforeEach(async () => {
     const blob = await sampleDocx()
     stubAppServer()
-    originalObserver = globalThis.IntersectionObserver
-    globalThis.IntersectionObserver = VisibilityObserver
+    visibility = controlIntersectionObserver()
     attachment = spyOn(attachmentStorage, 'getAttachment').mockResolvedValue({
       id: 'docx-1',
       filename: 'report.docx',
@@ -64,8 +37,7 @@ describe('deferred DOCX thumbnails', () => {
 
   afterEach(() => {
     cleanup()
-    globalThis.IntersectionObserver = originalObserver
-    observers.length = 0
+    visibility.restore()
     mock.restore()
   })
 
@@ -85,13 +57,14 @@ describe('deferred DOCX thumbnails', () => {
     await flush()
     expect(attachment).not.toHaveBeenCalled()
 
-    await act(async () => observers[0].emit(true))
+    const [observer] = visibility.observers
+    await act(async () => observer.emit(true))
     const frame = await waitForPreviewFrame(() => container.querySelector('iframe'))
     expectSampleDocxPreview(frame.srcdoc)
     expect(attachment).toHaveBeenCalledTimes(1)
     expect(attachment).toHaveBeenCalledWith('docx-1')
 
-    await act(async () => observers[0].emit(false))
+    await act(async () => observer.emit(false))
     rerender(card)
     await flush()
     expect(container.querySelector('iframe')).not.toBeNull()

@@ -262,6 +262,14 @@ try {
       const card = await browser.$('button[title="linked.pdf"]')
       await card.waitForClickable({ timeout: 30_000 })
       await card.click()
+      // The page's canvas stays hidden until pdf.js has drawn it, so a link alone does not show the page drew.
+      const pageCanvas = await browser.$(
+        '[data-testid="content-view"] .react-pdf__Document > [data-page-number="1"] canvas',
+      )
+      await pageCanvas.waitForDisplayed({ timeout: 30_000 })
+      const canvasPixels =
+        Number(await pageCanvas.getProperty('width')) * Number(await pageCanvas.getProperty('height'))
+      assert.ok(canvasPixels > 0, 'The PDF side panel drew its page on an empty canvas')
       const pdfLink = await browser.$(`.annotationLayer a[href="${pdfUrl}"]`)
       await pdfLink.waitForDisplayed({ timeout: 30_000 })
       await expectAppKeepsMain(site, 'A middle click on a link in the PDF side panel', async () => {

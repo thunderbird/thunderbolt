@@ -4,7 +4,7 @@
 
 import { describe, expect, mock, test } from 'bun:test'
 import { zlibSync } from 'fflate'
-import { type PDFContext, PDFDocument, PDFHexString } from 'pdf-lib'
+import { type PDFContext, PDFDocument, PDFHexString, PDFName } from 'pdf-lib'
 import { getClock } from '@/testing-library'
 import { maxCompressiblePdfBytes } from './compress-attachment'
 import { compressPdf, compressPdfTimeoutMs, type CompressPdfReply, type CompressPdfWorker } from './compress-pdf'
@@ -42,6 +42,12 @@ const withStream = (contents: Uint8Array, dict: Parameters<PDFContext['stream']>
 /** An object stream holding object 9999, its offsets header followed by `body`. */
 const objectStreamText = (body: string) => `9999 0 ${body}`
 
+/** `bytes` as a blob with `from` replaced by `to`, which must be the same length so the offsets still hold. */
+const replacingText = (bytes: Uint8Array, from: string, to: string) => {
+  const text = new TextDecoder('latin1').decode(bytes).replace(from, to)
+  return new Blob([Uint8Array.from(text, (char) => char.charCodeAt(0))])
+}
+
 describe('compressPdf', () => {
   test('re-saves a PDF in a worker, keeping every page, when that makes it smaller', async () => {
     const original = new Blob([new Uint8Array(await plainPdf())])
@@ -59,16 +65,69 @@ describe('compressPdf', () => {
       const bytes = await plainPdf((doc) => {
         doc.context.register(doc.context.obj({ ByteRangeXX: [0, 10, 20, 30], Contents: PDFHexString.of('00') }))
       })
-      const signed = new TextDecoder('latin1').decode(bytes).replace('/ByteRangeXX', escapedKey)
 
-      expect(await compressPdf(new Blob([Uint8Array.from(signed, (char) => char.charCodeAt(0))]))).toBeNull()
+      expect(await compressPdf(replacingText(bytes, '/ByteRangeXX', escapedKey))).toBeNull()
     },
   )
 
-  test('re-saves an unsigned PDF whose metadata only mentions a signature byte range', async () => {
-    const original = new Blob([new Uint8Array(await plainPdf((doc) => doc.setKeywords(['/ByteRange', '/Sig'])))])
+  test('re-saves an unsigned PDF whose metadata only mentions a signature byte range, but keeps a signed one', async () => {
+    const unsigned = new Blob([new Uint8Array(await plainPdf((doc) => doc.setKeywords(['/ByteRange', '/Sig'])))])
+    const signed = new Blob([
+      new Uint8Array(
+        await plainPdf((doc) => {
+          doc.setKeywords(['/ByteRange', '/Sig'])
+          doc.context.register(doc.context.obj({ ByteRange: [0, 10, 20, 30], Contents: PDFHexString.of('00') }))
+        }),
+      ),
+    ])
+
+    expect((await compressPdf(unsigned))?.size).toBeLessThan(unsigned.size)
+    expect(await compressPdf(signed)).toBeNull()
+  })
+
+  test('keeps the producer and modification date the PDF already had', async () => {
+    const original = new Blob([
+      new Uint8Array(
+        await plainPdf((doc) => {
+          doc.setProducer('Office scanner')
+          doc.setModificationDate(new Date('2020-05-01T00:00:00Z'))
+        }),
+      ),
+    ])
+
+    const compressed = await compressPdf(original)
+
+    const reloaded = await PDFDocument.load(await compressed!.arrayBuffer(), {
+      parseSpeed: Infinity,
+      updateMetadata: false,
+    })
+    expect(reloaded.getProducer()).toBe('Office scanner')
+    expect(reloaded.getModificationDate()?.toISOString()).toBe('2020-05-01T00:00:00.000Z')
+  })
+
+  test('keeps a PDF declaring version 2.0 in its header only, which the re-save would lower to 1.7', async () => {
+    expect(await compressPdf(replacingText(await plainPdf(), '%PDF-1.7', '%PDF-2.0'))).toBeNull()
+  })
+
+  test('re-saves a PDF declaring version 2.0 when its catalog declares it too, so the version holds', async () => {
+    const bytes = await plainPdf((doc) => doc.catalog.set(PDFName.of('Version'), PDFName.of('2.0')))
+    const original = replacingText(bytes, '%PDF-1.7', '%PDF-2.0')
 
     expect((await compressPdf(original))?.size).toBeLessThan(original.size)
+  })
+
+  test.each([
+    ['a negative object count', '9999 0 << /Kept true >>', { N: -1, First: 7 }],
+    ['fewer objects than its header lists', '9999 0 << /Kept true >>', { N: 0, First: 7 }],
+    ['more objects than its header lists', '9999 0 << /Kept true >>', { N: 2, First: 7 }],
+    ['an object offset past its end', '9999 90 << /Kept true >>', { N: 1, First: 8 }],
+    ['a first object past its end', '9999 0 << /Kept true >>', { N: 1, First: 90 }],
+  ])('fails on an object stream with %s, so the objects in it are not dropped', async (_, text, dict) => {
+    const original = await withStream(new TextEncoder().encode(text), { Type: 'ObjStm', ...dict })
+
+    await expect(compressPdf(new Blob([new Uint8Array(original)]))).rejects.toThrow(
+      'This PDF stores its object data in a form that is not re-saved, so it was kept as is.',
+    )
   })
 
   test('fails on an object stream whose data stops short, so the objects in it are not dropped', async () => {
@@ -84,9 +143,9 @@ describe('compressPdf', () => {
   })
 
   test('fails on an object stream that does not parse, so the objects in it are not dropped', async () => {
-    const original = await withStream(new TextEncoder().encode(objectStreamText('<< /Kept true >>')), {
+    const original = await withStream(new TextEncoder().encode(objectStreamText('<< /Kept true')), {
       Type: 'ObjStm',
-      N: 2,
+      N: 1,
       First: 7,
     })
 

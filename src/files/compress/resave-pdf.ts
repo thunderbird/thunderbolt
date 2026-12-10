@@ -4,6 +4,7 @@
 
 import { Unzlib } from 'fflate'
 import {
+  decodePDFRawStream,
   PDFArray,
   PDFDict,
   PDFDocument,
@@ -102,6 +103,27 @@ const checkXrefEntries = (stream: PDFRawStream, inflatedBytes: number, budget: B
   }
 }
 
+/**
+ * pdf-lib trusts an object stream's `/N` and `/First`: a count of zero or less parses nothing and drops the stream's
+ * objects without an error. Fails unless the header before `/First` lists exactly `/N` object numbers and offsets, each
+ * offset pointing inside the stream.
+ */
+const checkObjectStreamHeader = (stream: PDFRawStream) => {
+  const count = wholeNumber(stream.dict.lookup(PDFName.of('N'), PDFNumber))
+  const first = wholeNumber(stream.dict.lookup(PDFName.of('First'), PDFNumber))
+  const data = decodePDFRawStream(stream).decode()
+  const header = new TextDecoder('latin1').decode(data.subarray(0, first)).split(/\s+/).filter(Boolean)
+  const offsets = header.filter((_, position) => position % 2 === 1).map(Number)
+  if (
+    first > data.length ||
+    header.length !== count * 2 ||
+    !header.every((token) => /^\d+$/.test(token)) ||
+    offsets.some((offset) => first + offset >= data.length)
+  ) {
+    fail(unsupportedForm)
+  }
+}
+
 /** Runs `step`, keeping its first error in `budget`: pdf-lib replaces it with a generic one about an invalid object. */
 const keepingFailure = <T>(budget: Budget, step: () => T): T => {
   try {
@@ -110,6 +132,20 @@ const keepingFailure = <T>(budget: Budget, step: () => T): T => {
     budget.failure ??= error
     throw error
   }
+}
+
+/** The version pdf-lib writes in the header of every PDF it saves. */
+const savedHeaderVersion = 1.7
+
+/**
+ * Whether re-saving would lower the PDF version `doc` declares. pdf-lib always writes a 1.7 header and keeps the
+ * catalog's `/Version`, which a reader takes over the header when it is later.
+ */
+const lowersVersion = (doc: PDFDocument) => {
+  const header = Number(/^%PDF-(\d+\.\d+)/.exec(doc.context.header.toString())?.[1])
+  const catalog = doc.catalog.lookup(PDFName.of('Version'))
+  const catalogVersion = catalog instanceof PDFName ? Number(catalog.decodeText()) || 0 : 0
+  return header > Math.max(savedHeaderVersion, catalogVersion)
 }
 
 const signatureTypes = new Set([PDFName.of('Sig'), PDFName.of('DocTimeStamp')])
@@ -144,8 +180,9 @@ const marksSignature = (object: PDFObject): boolean => {
 }
 
 /**
- * Re-saves a PDF through pdf-lib with object streams. A digitally signed PDF comes back unchanged, because re-saving
- * rewrites the bytes its signature covers. Loading fails on any object pdf-lib cannot parse, because the save would
+ * Re-saves a PDF through pdf-lib with object streams, keeping its document information as it was. A digitally signed
+ * PDF comes back unchanged, because re-saving rewrites the bytes its signature covers, and so does one whose declared
+ * version the re-save would lower. Loading fails on any object pdf-lib cannot parse, because the save would
  * leave it out. It also fails once the object and cross-reference streams pdf-lib has to inflate hold more than it can
  * re-save.
  */
@@ -161,6 +198,7 @@ export const resavePdf = async (data: Uint8Array): Promise<Uint8Array> => {
         fail(unsupportedForm)
       }
       spend(stream, budget)
+      checkObjectStreamHeader(stream)
       return objectStreamParser(stream, shouldWaitForTick)
     })
   // pdf-lib reads a cross-reference stream only for its trailer, so its decode parameters do not matter.
@@ -171,8 +209,12 @@ export const resavePdf = async (data: Uint8Array): Promise<Uint8Array> => {
     })
   try {
     // The worker has nothing else to do, so pdf-lib need not pause between objects.
-    const doc = await PDFDocument.load(data, { parseSpeed: Infinity, throwOnInvalidObject: true })
-    if (doc.context.enumerateIndirectObjects().some(([, object]) => marksSignature(object))) {
+    const doc = await PDFDocument.load(data, {
+      parseSpeed: Infinity,
+      throwOnInvalidObject: true,
+      updateMetadata: false,
+    })
+    if (lowersVersion(doc) || doc.context.enumerateIndirectObjects().some(([, object]) => marksSignature(object))) {
       return data
     }
     return await doc.save({ useObjectStreams: true, objectsPerTick: Infinity })

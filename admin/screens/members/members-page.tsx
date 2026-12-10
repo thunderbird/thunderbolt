@@ -141,7 +141,6 @@ export const MembersPage = () => {
 
   const memberRow = (member: AdminMember) => (
     <SettingsSelectableRow
-      ariaLabel={t`Open ${member.name || member.email}`}
       isSelected={isOpen(member.userId)}
       isDimmed={member.blocked !== null}
       onSelect={() => page.requestSelect(member.userId)}
@@ -158,8 +157,6 @@ export const MembersPage = () => {
     const lastSeen = formatters.relativeTime(review.lastSeenAt)
     return (
       <SettingsSelectableRow
-        // Not "Open {email}": the account it would link to is usually a member with the same email.
-        ariaLabel={t`Open link review for ${review.incomingEmail}`}
         isSelected={isOpen(editId)}
         isDimmed={review.status === 'rejected'}
         onSelect={() => page.requestSelect(editId)}
@@ -175,7 +172,6 @@ export const MembersPage = () => {
     const editId = invitationEditId(invitation.id)
     return (
       <SettingsSelectableRow
-        ariaLabel={t`Open ${invitation.email}`}
         isSelected={isOpen(editId)}
         isDimmed={invitation.status === 'revoked' || isExpiredInvitation(invitation)}
         onSelect={() => page.requestSelect(editId)}
@@ -192,7 +188,6 @@ export const MembersPage = () => {
     const askedOn = formatters.date(request.createdAt)
     return (
       <SettingsSelectableRow
-        ariaLabel={t`Open waitlist request for ${request.email}`}
         isSelected={isOpen(editId)}
         onSelect={() => page.requestSelect(editId)}
         contextMenuItems={itemContextMenuItems(waitlistActionsOf(request))}

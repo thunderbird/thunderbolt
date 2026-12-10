@@ -47,7 +47,7 @@ describe('AdminPage', () => {
     render(<AdminPage title="Members" search={{ placeholder: 'Search members', onSearch }} />, {
       wrapper: createAdminTestHarness().wrapper,
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Search members' }))
     fireEvent.change(screen.getByPlaceholderText('Search members'), { target: { value: 'ada' } })
     expect(onSearch).toHaveBeenCalledWith('ada')
   })
@@ -66,7 +66,7 @@ describe('AdminPage', () => {
     )
     expect(screen.getByRole('heading', { name: 'Groups' })).toBeInTheDocument()
     expect(screen.getByText('Row')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Search' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Search groups' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'New Group' })).not.toBeInTheDocument()
   })
 

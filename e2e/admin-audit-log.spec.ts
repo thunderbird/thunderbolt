@@ -4,7 +4,7 @@
 
 import { expect, type Page } from '@playwright/test'
 import type { AuditEventPage } from '../shared/admin-api'
-import { adminTest as test, pickDate } from './admin/helpers'
+import { adminRow, adminTest as test, pickDate } from './admin/helpers'
 
 /** The audit rows: list items with a time, unlike the sidebar's. */
 const eventRows = (page: Page) => page.getByRole('listitem').filter({ has: page.locator('time') })
@@ -97,8 +97,7 @@ test("the search finds events by their target's name, keeps the filters, and liv
 
   await page.goto('/admin/audit-log?action=local_group.created')
   await expectListed(page)
-  // The page's search toggle; on desktop the sidebar's app-wide Search comes first.
-  await page.getByRole('button', { name: 'Search', exact: true }).last().click()
+  await page.getByRole('button', { name: searchPlaceholder, exact: true }).click()
   await page.getByPlaceholder(searchPlaceholder).fill(group.name)
 
   await expect(page).toHaveURL(/[?&]q=/)
@@ -129,7 +128,7 @@ test('the search finds events by the name of their action', async ({ page, admin
       (url.searchParams.get('qActions') ?? '').split(',').includes('auth.sign_in')
     )
   })
-  await page.getByRole('button', { name: 'Search', exact: true }).last().click()
+  await page.getByRole('button', { name: searchPlaceholder, exact: true }).click()
   await page.getByPlaceholder(searchPlaceholder).fill('sign in')
   await searched
 
@@ -151,10 +150,7 @@ test('opening an event shows its actor and target in the panel, linked to their 
   expect(created.actorLabel).toBeTruthy()
 
   await page.goto(`/admin/audit-log?targetType=local_group&targetId=${group.id}`)
-  const row = page.getByRole('button', {
-    name: `Open Group created ${group.name} by ${created.actorLabel}`,
-    exact: true,
-  })
+  const row = adminRow(page, `Group created ${group.name} by ${created.actorLabel}`)
   // No row highlight check: on narrow screens the panel covers the list.
   await row.click()
 

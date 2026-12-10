@@ -4,6 +4,7 @@
 
 import { expect, type Browser, type Page, type ViewportSize } from '@playwright/test'
 import {
+  adminRow,
   adminAppUrl,
   adminTest as test,
   choosePanelAction,
@@ -24,8 +25,7 @@ const invite = async (page: Page, email: string) => {
 }
 
 /** The Members row for `email`: an invitation or, once they sign in, the member. */
-const row = (page: Page, email: string) =>
-  page.locator('[data-slot="card"]', { has: page.getByRole('button', { name: `Open ${email}`, exact: true }) })
+const row = (page: Page, email: string) => page.locator('[data-slot="card"]', { has: adminRow(page, email) })
 
 /** A page signed in as nobody, in this project's viewport. */
 const openSignedOut = async (browser: Browser, viewport: ViewportSize | null) => {

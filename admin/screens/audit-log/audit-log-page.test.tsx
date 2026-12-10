@@ -39,7 +39,7 @@ describe('AuditLogPage', () => {
     expect(auditRequests(requests)).toHaveLength(1)
     expect(screen.getByText('No events yet')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Filters' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Search' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Search people, resources or events' })).not.toBeInTheDocument()
   })
 
   it('queries with the filters it writes to the URL', async () => {
@@ -56,7 +56,7 @@ describe('AuditLogPage', () => {
   it('searches after the debounce, and a filter keeps the search', async () => {
     const { requests } = await renderPage()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Search people, resources or events' }))
     fireEvent.change(screen.getByPlaceholderText('Search people, resources or events'), { target: { value: ' okta ' } })
     await flush()
     await flush()
@@ -76,7 +76,7 @@ describe('AuditLogPage', () => {
   it('sends the actions whose name the search matches with it', async () => {
     const { requests } = await renderPage()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Search people, resources or events' }))
     fireEvent.change(screen.getByPlaceholderText('Search people, resources or events'), {
       target: { value: 'sign in' },
     })
@@ -109,7 +109,7 @@ describe('AuditLogPage', () => {
     const filters = screen.getByRole('button', { name: 'Filters' })
     // PageCreateAction's classes: -mr-2 undoes the header's pr-2, so the edge meets the list's.
     expect(filters).toHaveClass('-mr-2', 'border', 'bg-card')
-    expect(screen.getByRole('button', { name: 'Search' }).nextElementSibling).toBe(filters)
+    expect(screen.getByRole('button', { name: 'Search people, resources or events' }).nextElementSibling).toBe(filters)
   })
 
   it('opens a row in the panel, at once from the list, and marks the row while it is open', async () => {
@@ -123,7 +123,7 @@ describe('AuditLogPage', () => {
     render(<AuditLogPage />, { wrapper: harness.wrapper })
     await flush()
 
-    const row = screen.getByRole('button', { name: 'Open Member blocked Bob by Ada' })
+    const row = screen.getByRole('button', { name: /^Member blocked Bob by Ada/ })
     fireEvent.click(row)
 
     expect(screen.getByRole('heading', { name: 'Member blocked' })).toBeInTheDocument()

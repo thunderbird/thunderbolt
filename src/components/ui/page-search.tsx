@@ -2,7 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { useLingui } from '@lingui/react/macro'
 import { createContext, useContext, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Search } from 'lucide-react'
@@ -44,7 +43,7 @@ type PageSearchProps = {
  *
  * Usage:
  *   <PageSearch onSearch={handleSearch}>
- *     <PageSearch.Button />
+ *     <PageSearch.Button label={t`Search items`} />
  *     <PageSearch.Input placeholder="Search…" />
  *   </PageSearch>
  */
@@ -72,8 +71,8 @@ export const PageSearch = ({ onSearch, defaultValue = '', children }: PageSearch
   )
 }
 
-const PageSearchButton = () => {
-  const { t } = useLingui()
+/** `label` names the control for assistive tech, so each page says what it searches (e.g. "Search models"). */
+const PageSearchButton = ({ label }: { label: string }) => {
   const { open, toggle } = usePageSearchContext()
   const { isMobile } = useIsMobile()
   const portalTarget = useMobileForegroundPortalTarget()
@@ -89,7 +88,7 @@ const PageSearchButton = () => {
       <Button
         variant="ghost"
         size="icon"
-        aria-label={t`Search`}
+        aria-label={label}
         className={cn(
           mutedIconButtonClass,
           mobileHeaderControlFillClass,
@@ -109,7 +108,7 @@ const PageSearchButton = () => {
     <Button
       variant="ghost"
       size="icon"
-      aria-label={t`Search`}
+      aria-label={label}
       className={cn('rounded-lg hover:bg-accent', open && 'bg-accent')}
       onClick={toggle}
     >

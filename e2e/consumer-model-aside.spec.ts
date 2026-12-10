@@ -152,7 +152,15 @@ for (const viewport of [
     }) => {
       await prepareCatalog(page, 500, 50)
       await page.goto('/settings/models')
-      await expect(page.getByRole('button', { name: 'Open Saved model 1', exact: true })).toBeVisible()
+      await expect(page.getByRole('button', { name: /^Saved model 1(?!\d)/ })).toBeVisible()
+      // From the keyboard, focus goes into the new panel and comes back to New Model when it closes.
+      const newModel = page.getByRole('button', { name: 'New Model', exact: true })
+      await newModel.focus()
+      await page.keyboard.press('Enter')
+      await expect(page.getByRole('combobox', { name: 'Connection', exact: true })).toBeFocused()
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await expect(newModel).toBeFocused()
+
       const openCatalog = async () => {
         await page.getByRole('button', { name: 'New Model', exact: true }).click()
         await page.getByRole('combobox', { name: 'Connection', exact: true }).click()
@@ -189,8 +197,8 @@ for (const viewport of [
       await first.check()
       await page.getByRole('button', { name: 'Add models', exact: true }).click()
       await expect(catalog).toBeHidden()
-      await expect(page.getByRole('button', { name: 'Open Catalog model 1', exact: true })).toBeVisible()
-      await expect(page.getByRole('button', { name: 'Open Saved model 1', exact: true })).toBeVisible()
+      await expect(page.getByRole('button', { name: /^Catalog model 1/ })).toBeVisible()
+      await expect(page.getByRole('button', { name: /^Saved model 1(?!\d)/ })).toBeVisible()
     })
   })
 }

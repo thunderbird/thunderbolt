@@ -126,3 +126,11 @@ export const pickDate = (label: string, day: string) => {
   }
   fireEvent.click(screen.getByRole('button', { name: dayButtonName(formatters.date(date)) }))
 }
+
+/** The titles of the list's selectable rows in order; rows are named by their visible text, so this reads the title line. */
+export const rowTitles = () =>
+  screen
+    .getAllByRole('button')
+    .filter((button) => button.hasAttribute('aria-pressed'))
+    .map((button) => button.querySelector('.font-medium')?.textContent)
+    .filter(Boolean)

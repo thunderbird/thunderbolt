@@ -36,7 +36,7 @@ export const AdminPage = ({
   const search = isEmpty ? undefined : searchProp
   const header = (
     <PageHeader title={title} actionsClassName={actionsClassName}>
-      {search && <PageSearch.Button />}
+      {search && <PageSearch.Button label={search.placeholder} />}
       {!isEmpty && action}
     </PageHeader>
   )

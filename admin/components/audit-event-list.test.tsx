@@ -171,16 +171,13 @@ describe('AuditEventList', () => {
       { wrapper: harness.wrapper },
     )
     await flush()
-    const row = screen.getByRole('button', { name: 'Open Member blocked Bob by Ada' })
+    const row = screen.getByRole('button', { name: /^Member blocked Bob by Ada/ })
     expect(row).toHaveAttribute('aria-pressed', 'false')
     expect(row).toHaveTextContent('Member blocked Bob by Ada')
 
     fireEvent.click(row)
     expect(selected).toEqual(['e1'])
     rerender(<AuditEventList filters={{}} selection={{ selectedId: 'e1', onSelect: () => {} }} />)
-    expect(screen.getByRole('button', { name: 'Open Member blocked Bob by Ada' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
+    expect(screen.getByRole('button', { name: /^Member blocked Bob by Ada/ })).toHaveAttribute('aria-pressed', 'true')
   })
 })

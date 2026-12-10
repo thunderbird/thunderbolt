@@ -6,6 +6,7 @@ import { expect, type Browser, type Page, type ViewportSize } from '@playwright/
 import type { AdminConnectionDetail, LinkReview } from '../shared/admin-api'
 import { openSidebarOnMobile } from './helpers'
 import {
+  adminRow,
   type AdminApiRequest,
   adminAppUrl,
   adminTest as test,
@@ -74,9 +75,11 @@ const expectRefused = async (
 const reviewsOn = (adminApi: AdminApiRequest, connectionId: string, status: string) =>
   adminApi.request<{ reviews: LinkReview[] }>('GET', `admin/link-reviews?status=${status}&connectionId=${connectionId}`)
 
-/** The person's link review row on Members, where rejected ones are listed too, dimmed, at the end. */
-const reviewRow = (page: Page, email: string) =>
-  page.getByRole('button', { name: `Open link review for ${email}`, exact: true })
+/**
+ * The person's link review row on Members, where rejected ones are listed too, dimmed, at the end. Its subtitle
+ * names the connection, which sets it apart from the member row that usually shares the email.
+ */
+const reviewRow = (page: Page, email: string) => adminRow(page, email).filter({ hasText: ' · ' })
 
 /** Open the person's review on Members, searched by email: other workers share the org. */
 const openReview = async (page: Page, email: string) => {

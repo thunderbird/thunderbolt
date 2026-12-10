@@ -139,9 +139,9 @@ export default [
     rules: { ...sharedRules, 'no-restricted-syntax': ['error', adminDynamicImport] },
   },
   {
-    // Playwright specs and their harness. Node-side test code that also runs
-    // browser snippets inside `page.evaluate`, so both global sets apply.
-    files: ['e2e/**/*.ts'],
+    // Playwright specs, their harness, and the a11y audit. Node-side test code that
+    // also runs browser snippets inside `page.evaluate`, so both global sets apply.
+    files: ['e2e/**/*.ts', 'a11y/**/*.ts'],
     languageOptions: {
       parser: typescriptParser,
       parserOptions: sharedParserOptions,

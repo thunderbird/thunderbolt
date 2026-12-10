@@ -74,7 +74,6 @@ type SettingsSelectableRowProps = Omit<ComponentProps<typeof Card>, 'onSelect' |
   isSelected?: boolean
   isDimmed?: boolean
   onSelect: () => void
-  ariaLabel: string
 }
 
 /** Shared settings row with a full-height trailing-control lane. */
@@ -89,14 +88,15 @@ export const SettingsSelectableRow = ({
   isSelected = false,
   isDimmed = false,
   onSelect,
-  ariaLabel,
   className,
   ...props
 }: SettingsSelectableRowProps) => {
   const row = (
     <Card
       className={cn(
-        'flex-row items-stretch gap-0 border-border p-0 transition-colors',
+        // The row button's focus ring is drawn on the card so it wraps the trailing lane too, and inset so the
+        // list's scroll body cannot clip it.
+        'flex-row items-stretch gap-0 border-border p-0 transition-colors has-[>button:focus-visible]:ring-2 has-[>button:focus-visible]:ring-inset has-[>button:focus-visible]:ring-ring',
         isSelected ? 'bg-accent' : 'hover:bg-secondary/50',
         className,
       )}
@@ -104,21 +104,27 @@ export const SettingsSelectableRow = ({
     >
       <button
         type="button"
-        aria-label={ariaLabel}
         aria-pressed={isSelected}
         onClick={onSelect}
         className={cn(
-          'flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-l-[inherit] px-4 py-3 text-left',
+          'flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-l-[inherit] px-4 py-3 text-left outline-none',
           !trailing && 'rounded-r-[inherit] pr-4',
         )}
       >
         {leading && <span className="flex shrink-0 items-center justify-center">{leading}</span>}
         <span className="min-w-0 flex-1">
-          <span className={cn('block truncate text-base font-medium', isDimmed && 'text-muted-foreground')}>
+          <span
+            className={cn(
+              'block text-base font-medium max-md:break-words md:truncate',
+              isDimmed && 'text-muted-foreground',
+            )}
+          >
             {title}
           </span>
           {subtitle && (
-            <span className="block truncate text-[length:var(--font-size-sm)] text-muted-foreground">{subtitle}</span>
+            <span className="block text-[length:var(--font-size-sm)] text-muted-foreground max-md:break-words md:truncate">
+              {subtitle}
+            </span>
           )}
         </span>
         {trailingIcon && <span className="flex shrink-0 items-center">{trailingIcon}</span>}

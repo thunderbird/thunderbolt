@@ -13,6 +13,10 @@ msgstr ""
 "Language-Team: \n"
 "Plural-Forms: \n"
 
+#: src/components/modification-indicator.tsx
+msgid ", modified"
+msgstr "、変更済み"
+
 #: src/components/chat/chat-prompt-input.tsx
 msgid "\"{filename}\" is too large (max {maxMegabytes}MB)."
 msgstr "「{filename}」はサイズが大きすぎます（最大 {maxMegabytes}MB）。"
@@ -198,6 +202,10 @@ msgstr[1] ""
 msgid "{0} is only available on desktop"
 msgstr ""
 
+#: src/components/sidebar-footer.tsx
+msgid "{accountLabel}, account menu"
+msgstr "{accountLabel}、アカウントメニュー"
+
 #: admin/components/audit-event-list.tsx
 msgid "{action} {target} by {actor}"
 msgstr ""
@@ -216,6 +224,10 @@ msgstr ""
 #: src/components/chat/chat-prompt-input.tsx
 msgid "{agentName} can't take attachments. Remove the attached files to send."
 msgstr "{agentName} は添付ファイルを受け付けません。送信するには添付ファイルを削除してください。"
+
+#: src/components/chat/chat-reply-announcer.tsx
+msgid "{agentName} is responding"
+msgstr "{agentName}が応答しています"
 
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "{agentName} receives this chat and manages its own model connection. This device has not verified the agent's execution environment."
@@ -323,6 +335,14 @@ msgstr[0] "# 件のスキルがこれを参照しています。無効にする�
 msgid "{day}, selected"
 msgstr ""
 
+#: src/components/chat/citation-badge.tsx
+msgid "{displayName} {additionalCount}, view all sources"
+msgstr "{displayName} {additionalCount}、すべてのソースを表示"
+
+#: src/components/chat/citation-badge.tsx
+msgid "{displayName}, view source"
+msgstr "{displayName}、ソースを表示"
+
 #. js-lingui:icu=%7BenabledSkills%2C+plural%2C+one+%7B%23+skill%7D+other+%7B%23+skills%7D%7D&pluralize_on=enabledSkills
 #: src/components/settings/agents/agent-detail.tsx
 msgid "# skill"
@@ -401,6 +421,10 @@ msgid "# other"
 msgid_plural "# others"
 msgstr[0] ""
 msgstr[1] ""
+
+#: src/components/context-usage/context-usage-indicator.tsx
+msgid "{percentageText} of context used"
+msgstr "コンテキストの{percentageText}を使用中"
 
 #. js-lingui:icu=%7BrejectedCount%2C+plural%2C+one+%7B%23+rejected%7D+other+%7B%23+rejected%7D%7D&pluralize_on=rejectedCount
 #: admin/screens/members/pending-link-reviews.tsx
@@ -1358,6 +1382,10 @@ msgid "Authorizing…"
 msgstr "認可中…"
 
 #: src/components/available-tools.tsx
+msgid "Available"
+msgstr "利用可能"
+
+#: src/components/available-tools.tsx
 msgid "Available Tools"
 msgstr "利用できるツール"
 
@@ -1367,7 +1395,7 @@ msgstr "利用できるツール:"
 
 #: src/components/onboarding/onboarding-action-buttons.tsx
 msgid "Back"
-msgstr ""
+msgstr "戻る"
 
 #: src/components/account-deleted.tsx
 #: src/components/device-revoked.tsx
@@ -1378,6 +1406,10 @@ msgstr "アプリに戻る"
 #: src/components/sso-sign-in/sso-email-code-page.tsx
 msgid "Back to organization sign-in"
 msgstr "組織のサインインに戻る"
+
+#: src/widgets/connect-integration/widget.tsx
+msgid "Back to providers"
+msgstr "プロバイダー一覧に戻る"
 
 #: src/settings/data-transfer/import-done-step.tsx
 msgid "Backup imported"
@@ -1620,9 +1652,10 @@ msgstr "グラフ"
 msgid "Charts and pictures"
 msgstr "グラフと画像"
 
+#: src/components/chat/chat-ui.tsx
 #: src/mini-apps/mini-app-page.tsx
 msgid "Chat"
-msgstr ""
+msgstr "チャット"
 
 #: src/layout/sidebar/chat-list-item.tsx
 msgid "Chat actions"
@@ -2633,6 +2666,10 @@ msgstr ""
 #: src/components/chat/copy-message-button.tsx
 msgid "Copy message"
 msgstr "メッセージをコピー"
+
+#: src/components/chat/copy-message-button.tsx
+msgid "Copy message: {excerpt}"
+msgstr "メッセージをコピー: {excerpt}"
 
 #: src/components/settings/agents/thunderbolt-cli.tsx
 msgid "Copy PATH command"
@@ -4534,6 +4571,10 @@ msgstr "進む"
 msgid "Go to"
 msgstr "移動"
 
+#: src/components/chat/go-to-latest-response-button.tsx
+msgid "Go to latest response"
+msgstr "最新の応答へ移動"
+
 #: src/components/chat/chat-ui-greeting.ts
 msgid "Good afternoon"
 msgstr "こんにちは"
@@ -5746,6 +5787,10 @@ msgstr "メモリの設定"
 msgid "Memory text"
 msgstr "メモリのテキスト"
 
+#: src/components/ui/prompt-input.tsx
+msgid "Message"
+msgstr "メッセージ"
+
 #: src/components/sidebar-footer.tsx
 #: src/search/commands/navigation.ts
 msgid "Message Simulator"
@@ -5854,17 +5899,25 @@ msgid "Moderate snow fall"
 msgstr "並の雪"
 
 #: src/components/modification-indicator.tsx
-msgid "Modified item"
-msgstr "変更された項目"
+#~ msgid "Modified item"
+#~ msgstr "変更された項目"
 
 #: src/settings/models/model-detail.tsx
-msgid "Modified model"
-msgstr "変更されたモデル"
+#~ msgid "Modified model"
+#~ msgstr "変更されたモデル"
 
 #: src/components/settings/detail-actions-menu.tsx
-#: src/layout/sidebar/chat-list-item.tsx
 msgid "More"
 msgstr "その他"
+
+#. placeholder {0}: project.name
+#: src/projects/project-actions.tsx
+msgid "More options for {0}"
+msgstr "{0} のその他のオプション"
+
+#: src/layout/sidebar/chat-list-item.tsx
+msgid "More options for {displayTitle}"
+msgstr "{displayTitle} のその他のオプション"
 
 #: src/layout/sidebar/chat-list-item.tsx
 #: src/projects/move-chat-to-project-dialog.tsx
@@ -6403,6 +6456,10 @@ msgstr ""
 msgid "Not approved yet"
 msgstr ""
 
+#: src/components/available-tools.tsx
+msgid "Not available"
+msgstr "利用不可"
+
 #: src/components/ui/model-selector/model-selector.tsx
 #~ msgid "Not available in private chats."
 #~ msgstr "プライベートチャットでは利用できません。"
@@ -6574,17 +6631,15 @@ msgstr ""
 #~ msgid "Only available in private chats."
 #~ msgstr "プライベートチャットでのみ利用できます。"
 
-#. placeholder {0}: agent.name
 #. placeholder {0}: connection.name
 #. placeholder {0}: domain.domain
+#. placeholder {0}: group.name
 #: admin/components/audit-event-list.tsx
 #: admin/screens/groups/groups-page.tsx
 #: admin/screens/members/members-page.tsx
 #: admin/screens/sign-in-methods/sign-in-methods-page.tsx
-#: src/components/settings/agents/agent-row.tsx
-#: src/settings/search/index.tsx
-msgid "Open {0}"
-msgstr ""
+#~ msgid "Open {0}"
+#~ msgstr ""
 
 #: src/components/sync-setup/approval-waiting-step.tsx
 msgid "Open {appName} on a trusted device and approve this one in Settings → Devices."
@@ -6595,20 +6650,20 @@ msgstr "信頼済みのデバイスで {appName} を開き、設定 → デバ�
 #~ msgstr "信頼済みのデバイスで {appName} を開き、設定 → デバイス からこのデバイスを承認してください。"
 
 #: src/settings/models/models-list.tsx
-msgid "Open {modelName}"
-msgstr "{modelName} を開く"
+#~ msgid "Open {modelName}"
+#~ msgstr "{modelName} を開く"
 
 #: src/settings/search/index.tsx
 #~ msgid "Open {name}"
 #~ msgstr ""
 
 #: src/skills/library-row.tsx
-msgid "Open {skillName}"
-msgstr "{skillName} を開く"
+#~ msgid "Open {skillName}"
+#~ msgstr "{skillName} を開く"
 
 #: src/settings/connections/connections-list.tsx
-msgid "Open {title}"
-msgstr "{title} を開く"
+#~ msgid "Open {title}"
+#~ msgstr "{title} を開く"
 
 #: admin/screens/members/email-code-sign-in.tsx
 msgid "Open <0>{path}</0> on your organization's web app."
@@ -6661,8 +6716,8 @@ msgstr "リンクを開く"
 
 #. placeholder {0}: review.incomingEmail
 #: admin/screens/members/members-page.tsx
-msgid "Open link review for {0}"
-msgstr ""
+#~ msgid "Open link review for {0}"
+#~ msgstr ""
 
 #: src/components/otari-connection/otari-connection.tsx
 msgid "Open Otari"
@@ -6681,12 +6736,12 @@ msgid "Open the store to check for updates."
 msgstr "ストアを開いて更新を確認してください。"
 
 #: src/settings/search/index.tsx
-msgid "Open Thunderbolt"
-msgstr ""
+#~ msgid "Open Thunderbolt"
+#~ msgstr ""
 
 #: src/components/settings/agents/thunderbolt-cli.tsx
-msgid "Open Thunderbolt CLI"
-msgstr "Thunderbolt CLI を開く"
+#~ msgid "Open Thunderbolt CLI"
+#~ msgstr "Thunderbolt CLI を開く"
 
 #: admin/screens/domains/domain-enrollment-field.tsx
 #: admin/screens/sign-in-methods/sign-in-methods-page.tsx
@@ -6695,8 +6750,8 @@ msgstr ""
 
 #. placeholder {0}: request.email
 #: admin/screens/members/members-page.tsx
-msgid "Open waitlist request for {0}"
-msgstr ""
+#~ msgid "Open waitlist request for {0}"
+#~ msgstr ""
 
 #: src/settings/connections/new-connection-picker.tsx
 #~ msgid "OpenAI-compatible"
@@ -7599,6 +7654,26 @@ msgstr "既定値に戻す"
 msgid "Resetting…"
 msgstr "リセットしています…"
 
+#: src/components/ui/resizable.tsx
+msgid "Resize panels"
+msgstr "パネルのサイズを変更"
+
+#: src/components/chat/assistant-message.tsx
+msgid "Response"
+msgstr "応答"
+
+#: src/components/chat/chat-reply-announcer.tsx
+msgid "Response failed"
+msgstr "応答に失敗しました"
+
+#: src/components/chat/chat-reply-announcer.tsx
+msgid "Response ready"
+msgstr "応答が完了しました"
+
+#: src/components/chat/chat-reply-announcer.tsx
+msgid "Response stopped"
+msgstr "応答を停止しました"
+
 #: src/components/update-notification.tsx
 msgid "Restart Now"
 msgstr "今すぐ再起動"
@@ -8059,9 +8134,7 @@ msgstr ""
 msgid "Scroll to bottom"
 msgstr "最下部にスクロール"
 
-#: src/components/ui/page-search.tsx
 #: src/layout/sidebar/settings-sidebar.tsx
-#: src/layout/sidebar/sidebar-header-actions.tsx
 #: src/search/commands/navigation.ts
 #: src/search/palette/search-palette.tsx
 #: src/settings/connections/new-connection-picker.tsx
@@ -8129,6 +8202,10 @@ msgstr "絵文字を検索"
 #~ msgid "Search events"
 #~ msgstr ""
 
+#: src/layout/sidebar/sidebar-header-actions.tsx
+msgid "Search everything"
+msgstr "すべてを検索"
+
 #: src/components/ui/command.tsx
 msgid "Search for a command to run…"
 msgstr "実行するコマンドを検索…"
@@ -8192,6 +8269,10 @@ msgstr ""
 #: src/skills/skills-list.tsx
 msgid "Search skills"
 msgstr "スキルを検索"
+
+#: src/tasks/index.tsx
+msgid "Search tasks"
+msgstr "タスクを検索"
 
 #: src/tasks/index.tsx
 msgid "Search tasks…"
@@ -8561,6 +8642,7 @@ msgstr "{numPages} ページ中 {first}–{last} ページを表示中。すべ�
 #~ msgstr ""
 
 #: src/components/external-link-toggle-group.tsx
+#: src/layout/sidebar/index.tsx
 msgid "Sidebar"
 msgstr "サイドバー"
 

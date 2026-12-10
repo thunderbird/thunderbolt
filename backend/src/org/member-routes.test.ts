@@ -7,6 +7,7 @@ import {
   orgMcpServer,
   orgMembership,
   orgModel,
+  orgProviderConnection,
   orgSkill,
   session as sessionTable,
   user,
@@ -16,6 +17,7 @@ import { createAdminTestApp } from '@/test-utils/admin-app'
 import { authHeaders, type TestAppHandle } from '@/test-utils/e2e'
 import { grantTestAdmin } from '@/test-utils/identity'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
+import { defaultModels } from '@shared/defaults/models'
 import { orgPolicyDefaults } from '@shared/org-policies'
 import type { OrgResourcesResponse } from '@shared/org-resources'
 import type { MemberOrgSkill } from '@shared/org-skills'
@@ -24,7 +26,8 @@ import { eq } from 'drizzle-orm'
 import { createOrgProviderConnection, deleteOrgProviderConnection, updateOrgProviderConnection } from './connections'
 import { createOrgMcpServer } from './mcp-servers'
 import { createOrgModels, updateOrgModel } from './models'
-import * as catalogModelsModule from './catalog-models'
+import { seedOrgModels } from './seed-models'
+import * as catalogModelsModule from './builtin-models'
 import * as skillsModule from './skills'
 
 const responseKeys: (keyof OrgResourcesResponse)[] = [
@@ -126,7 +129,7 @@ describe('GET /v1/org/resources', () => {
   })
 
   it("answers an anonymous user with the catalog switches and the default policies, never the org's", async () => {
-    const disabled = spyOn(catalogModelsModule, 'listDisabledCatalogModels').mockResolvedValue(['opus-5-5'])
+    const disabled = spyOn(catalogModelsModule, 'listDisabledBuiltinModels').mockResolvedValue(['opus-5-5'])
     const skills = spyOn(skillsModule, 'listMemberSkills')
     try {
       await makeAdmin()
@@ -284,9 +287,99 @@ describe('GET /v1/org/resources', () => {
     expect((await resourcesOf()).models).toEqual([])
   })
 
+  describe('built-in models', () => {
+    const opusSlug = defaultModels.find(({ provider }) => provider === 'thunderbolt')!.model
+    const tinfoilSlug = defaultModels.find(({ provider }) => provider === 'tinfoil')!.model
+    const edit = (slug: string, set: Partial<typeof orgModel.$inferInsert>) =>
+      harness.db.update(orgModel).set(set).where(eq(orgModel.catalogModel, slug))
+    const addConnection = (provider: 'anthropic' | 'tinfoil') =>
+      harness.db.insert(orgProviderConnection).values({
+        id: `conn-${provider}`,
+        orgId: getCurrentOrganizationId(),
+        provider,
+        name: provider,
+        url: `https://${provider}.example.test`,
+        origin: 'deployment',
+      })
+    const denied = async (headers?: Record<string, string>) => (await resourcesOf(headers)).disabledCatalogModels
+
+    it('lists nothing while no admin changed a built-in model, with or without a key set', async () => {
+      await seedOrgModels(harness.db)
+      expect(await denied()).toEqual([])
+      expect(await denied(await anonymousHeaders())).toEqual([])
+      await addConnection('anthropic')
+      await addConnection('tinfoil')
+      await seedOrgModels(harness.db)
+      expect(await denied()).toEqual([])
+      expect(await denied(await anonymousHeaders())).toEqual([])
+    })
+
+    it('lists a removed or turned-off model for members and anonymous users alike', async () => {
+      await seedOrgModels(harness.db)
+      await edit(opusSlug, { enabled: false })
+      await edit(tinfoilSlug, { deletedAt: new Date() })
+      const expected = [opusSlug, tinfoilSlug].sort()
+      expect((await denied()).sort()).toEqual(expected)
+      expect((await denied(await anonymousHeaders())).sort()).toEqual(expected)
+    })
+
+    it('lists the models of a removed or turned-off connection, and none with no connection at all', async () => {
+      await addConnection('anthropic')
+      await addConnection('tinfoil')
+      await seedOrgModels(harness.db)
+      await harness.db
+        .update(orgProviderConnection)
+        .set({ deletedAt: new Date() })
+        .where(eq(orgProviderConnection.provider, 'anthropic'))
+      await harness.db
+        .update(orgProviderConnection)
+        .set({ enabled: false })
+        .where(eq(orgProviderConnection.provider, 'tinfoil'))
+      expect(await denied()).toEqual(defaultModels.map(({ model }) => model))
+    })
+
+    it('lists a members-only model for an anonymous user and not for a member', async () => {
+      await seedOrgModels(harness.db)
+      await edit(opusSlug, { visibility: 'members' })
+      expect(await denied()).toEqual([])
+      expect(await denied(await anonymousHeaders())).toEqual([opusSlug])
+    })
+
+    it('lists an admin model added on a deployment connection', async () => {
+      await addConnection('anthropic')
+      const [added] = await createOrgModels(harness.db, {
+        providerConnectionId: 'conn-anthropic',
+        models: [{ model: 'claude-on-deployment', name: 'On deployment' }],
+        actorId: userId,
+      })
+      expect((await resourcesOf()).models.map(({ id }) => id)).toEqual([added.id])
+    })
+
+    it('shows an anonymous user only the admin models open to everyone', async () => {
+      const connection = await createOrgProviderConnection(
+        harness.db,
+        { provider: 'anthropic', name: 'Anthropic', apiKey: 'sk-test-anon-model-ABCD', actorId: userId },
+        { dnsLookup: async () => [{ address: '1.2.3.4', family: 4 }] },
+      )
+      const [open, closed] = await createOrgModels(harness.db, {
+        providerConnectionId: connection.id,
+        models: [
+          { model: 'claude-open', name: 'Open' },
+          { model: 'claude-closed', name: 'Closed' },
+        ],
+        actorId: userId,
+      })
+      await harness.db.update(orgModel).set({ visibility: 'everyone' }).where(eq(orgModel.id, open.id))
+
+      const ids = async (headers?: Record<string, string>) => (await resourcesOf(headers)).models.map(({ id }) => id)
+      expect(await ids(await anonymousHeaders())).toEqual([open.id])
+      expect((await ids()).sort()).toEqual([open.id, closed.id].sort())
+    })
+  })
+
   it('answers a failed catalog read with a 500, and keeps answering', async () => {
     const quiet = spyOn(console, 'error').mockImplementation(() => {})
-    const disabled = spyOn(catalogModelsModule, 'listDisabledCatalogModels').mockRejectedValue(
+    const disabled = spyOn(catalogModelsModule, 'listDisabledBuiltinModels').mockRejectedValue(
       new Error('database down'),
     )
     try {

@@ -4,7 +4,7 @@
 
 import type { DeploymentConnectionReader } from '@/org/deployment-connections'
 import { loadInferencePrice, type InferenceDatabase } from '@/inference/usage-ledger'
-import { defaultModels, type SharedModel } from '@shared/defaults/models'
+import type { ProbeTarget } from '@/org/builtin-models'
 import { randomBytes } from 'node:crypto'
 import OpenAI from 'openai'
 import { SecureClient } from 'tinfoil'
@@ -22,9 +22,10 @@ export type ModelProbeFailure = {
   upstreamStatus?: number
 }
 export type ModelProbeDeps = {
-  models?: readonly SharedModel[]
+  /** The seeded models to probe, each with the managed identity it runs as. */
+  models: readonly ProbeTarget[]
   database: InferenceDatabase
-  /** The deployment's provider connections: a model whose connection is off or has no key is `not-configured`. */
+  /** The deployment's provider connections: a model whose connection is missing or has no key is `not-configured`. */
   deploymentConnections: DeploymentConnectionReader
   /** Transport for the Anthropic OpenAI-compatible client (tests inject a fake). */
   fetchFn: typeof fetch
@@ -41,16 +42,6 @@ const modelProbeTimeoutMs = 30_000
 // A 256-token ceiling leaves room for reasoning models to answer; smaller budgets returned no text live.
 const modelProbeMaxTokens = 256
 
-/** The managed provider and upstream id a catalog model runs as; none for a model the deployment does not run. */
-const probeIdentity = (model: SharedModel): { provider: 'anthropic' | 'tinfoil'; model: string } | undefined => {
-  if (model.provider === 'thunderbolt' && model.model === 'opus-5-5') {
-    return { provider: 'anthropic', model: 'claude-opus-5-5' }
-  }
-  return model.provider === 'tinfoil' && model.isConfidential === 1
-    ? { provider: 'tinfoil', model: model.model }
-    : undefined
-}
-
 /** Pair the encrypted transport with the enclave whose key was attested. */
 const createConfidentialTransport = async () => {
   const secure = new SecureClient({ userCacheSecret: randomBytes(32).toString('hex') })
@@ -58,10 +49,10 @@ const createConfidentialTransport = async () => {
   return { fetch: secure.fetch, baseURL: secure.getBaseURL()! }
 }
 
-/** Probe the selected catalog models (all by default) once; returns the failing ones (empty = all healthy). */
+/** Probe the given built-in models once; returns the failing ones (empty = all healthy). */
 export const probeCatalogModels = async (deps: ModelProbeDeps): Promise<ModelProbeFailure[]> => {
-  const models = deps.models ?? defaultModels
   const {
+    models,
     database,
     deploymentConnections,
     fetchFn,
@@ -69,18 +60,17 @@ export const probeCatalogModels = async (deps: ModelProbeDeps): Promise<ModelPro
     concurrency = models.length,
   } = deps
   let confidentialTransport: Promise<NonNullable<ModelProbeDeps['confidentialTransport']>> | undefined
-  const probe = async (model: SharedModel): Promise<ModelProbeFailure | null> => {
+  const probe = async ({ model: slug, identity }: ProbeTarget): Promise<ModelProbeFailure | null> => {
     const started = performance.now()
     let stage: ModelProbeFailure['stage'] = 'configuration'
     let upstreamStatus: number | undefined
-    const identity = probeIdentity(model)
     const fail = (reason: ModelProbeFailureReason, error?: unknown): ModelProbeFailure => {
       const status = error instanceof OpenAI.APIError ? error.status : upstreamStatus
       const failure: ModelProbeFailure = {
-        model: model.model,
+        model: slug,
         reason,
-        provider: identity?.provider ?? model.provider,
-        upstreamModel: identity?.model ?? model.model,
+        provider: identity.provider,
+        upstreamModel: identity.model,
         elapsedMs: Math.round(performance.now() - started),
         stage,
         ...(status === undefined ? {} : { upstreamStatus: status }),
@@ -93,9 +83,6 @@ export const probeCatalogModels = async (deps: ModelProbeDeps): Promise<ModelPro
     const abort = () => deadline.reject(signal.reason)
     signal.addEventListener('abort', abort, { once: true })
     try {
-      if (!identity) {
-        return fail('upstream-error')
-      }
       const connection = await deploymentConnections(identity.provider)
       if (!connection) {
         return fail('not-configured')

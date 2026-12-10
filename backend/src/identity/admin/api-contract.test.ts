@@ -26,8 +26,7 @@ import type { listConnectionAgentGrants, listLocalGroupAgentGrants, listMemberAg
 import type { listMemberMcpServers, OrgMcpServerView, testOrgMcpServer } from '@/org/mcp-servers'
 import type { createOrgMcpServerBody, testOrgMcpServerBody, updateOrgMcpServerBody } from '@/org/mcp-servers-routes'
 import type { createOrgMemberRoutes } from '@/org/member-routes'
-import type { listCatalogModels, listDisabledCatalogModels, setCatalogModelEnabled } from '@/org/catalog-models'
-import type { updateOrgCatalogModelBody } from '@/org/catalog-models-routes'
+import type { listDisabledBuiltinModels } from '@/org/builtin-models'
 import type { listDeploymentAgents, setDeploymentAgentEnabled } from '@/org/deployment-agents'
 import type { updateOrgDeploymentAgentBody } from '@/org/deployment-agents-routes'
 import type {
@@ -77,7 +76,6 @@ import type {
   UpdateOrgMcpServerBody,
   UpdateOrgProviderConnectionBody,
 } from '@shared/org-connections'
-import type { OrgCatalogModel, UpdateOrgCatalogModelBody } from '@shared/org-catalog-models'
 import type {
   CreateOrgModelsBody,
   MemberOrgModel,
@@ -183,10 +181,7 @@ describe('admin API contract', () => {
       // Org resources
       contract<Same<MemberResourcesReply, OrgResourcesResponse>>(),
       contract<Same<Resolved<typeof listMemberModels>, MemberOrgModel[]>>(),
-      contract<Same<Resolved<typeof listDisabledCatalogModels>, string[]>>(),
-      contract<Same<Resolved<typeof listCatalogModels>, OrgCatalogModel[]>>(),
-      contract<Same<Resolved<typeof setCatalogModelEnabled>, OrgCatalogModel>>(),
-      contract<Same<Static<typeof updateOrgCatalogModelBody>, UpdateOrgCatalogModelBody>>(),
+      contract<Same<Resolved<typeof listDisabledBuiltinModels>, string[]>>(),
       contract<Same<Resolved<typeof listDeploymentAgents>, OrgDeploymentAgent[]>>(),
       contract<Same<Resolved<typeof setDeploymentAgentEnabled>, OrgDeploymentAgent>>(),
       contract<Same<Static<typeof updateOrgDeploymentAgentBody>, UpdateOrgDeploymentAgentBody>>(),

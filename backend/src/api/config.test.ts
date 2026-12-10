@@ -2,21 +2,37 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { describe, expect, it } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
+import { eq } from 'drizzle-orm'
 import { Elysia } from 'elysia'
+import { orgModel, orgProviderConnection } from '@/db/schema'
+import { getCurrentOrganizationId } from '@/identity/current-organization'
+import { seedOrgModels } from '@/org/seed-models'
+import { createTestDb } from '@/test-utils/db'
 import { createTestSettings } from '@/test-utils/settings'
 import { defaultModelId, defaultModelImageSupport, defaultModels, defaultModelsVersion } from '@shared/defaults/models'
 import { noBrandingAssets, type BrandingAssets } from '@/branding/assets'
 import type { BrandingFile } from '@/branding/download'
 import { createConfigRoutes } from './config'
 
+let env: Awaited<ReturnType<typeof createTestDb>>
+
 const fetchConfig = async (settings: Parameters<typeof createConfigRoutes>[0]) => {
-  const app = new Elysia().use(createConfigRoutes(settings, noBrandingAssets))
+  const app = new Elysia().use(createConfigRoutes(settings, noBrandingAssets, env.db))
   const response = await app.handle(new Request('http://localhost/config'))
   return { status: response.status, body: await response.json() }
 }
 
 describe('Config Routes', () => {
+  beforeEach(async () => {
+    env = await createTestDb()
+    await seedOrgModels(env.db)
+  })
+
+  afterEach(async () => {
+    await env.cleanup()
+  })
+
   describe('GET /config', () => {
     it.each(['consumer', 'oidc', 'saml'] as const)(
       'advertises %s authentication without credentials',
@@ -156,6 +172,7 @@ describe('Config Routes', () => {
           createConfigRoutes(
             createTestSettings({ branding, appUrl: 'https://app.acme.test', betterAuthUrl: 'https://api.acme.test' }),
             brandingAssets,
+            env.db,
           ),
         )
       const get = (app: ReturnType<typeof appWith>, path: string) => app.handle(new Request(`http://localhost${path}`))
@@ -211,7 +228,7 @@ describe('Config Routes', () => {
         // As if a server-only field were added to Branding later.
         const withServerOnlyField = { ...branding, debugTranscriptRecipient: 'Acme IT', secret: 'server-only' }
         const app = new Elysia().use(
-          createConfigRoutes(createTestSettings({ branding: withServerOnlyField }), noBrandingAssets),
+          createConfigRoutes(createTestSettings({ branding: withServerOnlyField }), noBrandingAssets, env.db),
         )
         const config = await (await get(app, '/config')).json()
         expect(config.branding).toEqual({ appName: 'Acme AI', debugTranscriptRecipient: 'Acme IT' })
@@ -256,6 +273,26 @@ describe('Config Routes', () => {
       expect(body.defaults.models.data).toEqual(defaultModels)
     })
 
+    it('still answers with the bundled models when the org models cannot be read', async () => {
+      const errorSpy = spyOn(console, 'error').mockImplementation(() => {})
+      const failing = {
+        select: () => {
+          throw new Error('database down')
+        },
+      } as unknown as Parameters<typeof createConfigRoutes>[2]
+      const app = new Elysia().use(createConfigRoutes(createTestSettings(), noBrandingAssets, failing))
+      const response = await app.handle(new Request('http://localhost/config'))
+      errorSpy.mockRestore()
+      expect(response.status).toBe(200)
+      const { defaults } = await response.json()
+      expect(defaults.models).toEqual({
+        version: defaultModelsVersion,
+        defaultModelId,
+        data: defaultModels,
+        imageSupport: defaultModelImageSupport,
+      })
+    })
+
     it('ships the image-support declarations beside the models', async () => {
       const { body } = await fetchConfig(createTestSettings())
       expect(body.defaults.models.imageSupport).toEqual(defaultModelImageSupport)
@@ -269,6 +306,94 @@ describe('Config Routes', () => {
       const serialized = JSON.stringify(body.defaults.models)
       expect(serialized).not.toContain('"internalName"')
       expect(serialized).not.toContain('"price"')
+    })
+
+    describe('models read from the org models', () => {
+      const slug = defaultModels[1].model
+      const models = async () => (await fetchConfig(createTestSettings())).body.defaults.models
+      const edit = (set: Partial<typeof orgModel.$inferInsert>, modelSlug = slug) =>
+        env.db.update(orgModel).set(set).where(eq(orgModel.catalogModel, modelSlug))
+      const addDeploymentConnections = async () => {
+        await env.db.insert(orgProviderConnection).values(
+          (['anthropic', 'tinfoil'] as const).map((provider) => ({
+            id: `conn-${provider}`,
+            orgId: getCurrentOrganizationId(),
+            provider,
+            name: provider,
+            url: `https://${provider}.example.test`,
+            origin: 'deployment' as const,
+          })),
+        )
+        await seedOrgModels(env.db)
+      }
+
+      it('equals the bundle without an admin change, whether or not the env keys are set', async () => {
+        const expected = {
+          version: defaultModelsVersion,
+          defaultModelId,
+          data: defaultModels,
+          imageSupport: defaultModelImageSupport,
+        }
+        expect(await models()).toEqual(expected)
+        await addDeploymentConnections()
+        expect(await models()).toEqual(expected)
+      })
+
+      it('ships the bundle, not the seeded content, while no admin has written a row', async () => {
+        const [row] = await env.db.select().from(orgModel).where(eq(orgModel.catalogModel, slug))
+        await edit({ name: 'Seeded under an older release', updatedAt: row.updatedAt })
+        const { version, data } = await models()
+        expect(version).toBe(defaultModelsVersion)
+        expect(data).toEqual(defaultModels)
+      })
+
+      it('ships the epoch of the latest write as the version after an edit, and keeps it after a revert', async () => {
+        const first = new Date('2030-01-01T00:00:00Z')
+        await edit({ name: 'Renamed', updatedAt: first })
+        const changed = await models()
+        expect(changed.version).toBe(first.getTime())
+        expect(changed.version).toBeGreaterThan(defaultModelsVersion)
+        expect(changed.data.find(({ model }: { model: string }) => model === slug).name).toBe('Renamed')
+
+        const second = new Date('2030-01-02T00:00:00Z')
+        await edit({ name: defaultModels[1].name, updatedAt: second })
+        const reverted = await models()
+        expect(reverted.version).toBe(second.getTime())
+        expect(reverted.data).toEqual(defaultModels)
+      })
+
+      it('keeps a removed model in the payload', async () => {
+        await edit({ deletedAt: new Date(), updatedAt: new Date('2030-01-01T00:00:00Z') })
+        const { data } = await models()
+        expect(data.map(({ model }: { model: string }) => model)).toEqual(defaultModels.map(({ model }) => model))
+      })
+
+      it('moves the default to the first model open to everyone when the coded one is not', async () => {
+        const codedSlug = defaultModels.find(({ id }) => id === defaultModelId)!.model
+        const updatedAt = new Date('2030-01-01T00:00:00Z')
+        await edit({ enabled: false, updatedAt }, codedSlug)
+        const expected = defaultModels.find(({ id }) => id !== defaultModelId)!.id
+        expect((await models()).defaultModelId).toBe(expected)
+
+        await edit({ enabled: true, visibility: 'members', updatedAt }, codedSlug)
+        expect((await models()).defaultModelId).toBe(expected)
+      })
+
+      it('moves the default off a model whose connection an admin removed', async () => {
+        await addDeploymentConnections()
+        await env.db
+          .update(orgProviderConnection)
+          .set({ deletedAt: new Date() })
+          .where(eq(orgProviderConnection.provider, 'tinfoil'))
+        const { defaultModelId: chosen } = await models()
+        const anthropicModel = defaultModels.find(({ provider }) => provider === 'thunderbolt')!
+        expect(chosen).toBe(anthropicModel.id)
+      })
+
+      it('falls back to the coded default when nothing is open to everyone', async () => {
+        await env.db.update(orgModel).set({ enabled: false, updatedAt: new Date('2030-01-01T00:00:00Z') })
+        expect((await models()).defaultModelId).toBe(defaultModelId)
+      })
     })
   })
 })

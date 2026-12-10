@@ -231,7 +231,7 @@ export const createApp = async (deps?: AppDeps) => {
           rateLimit: inferenceRateLimit,
         }),
       )
-      .use(createConfigRoutes(settings, deps?.brandingAssets ?? noBrandingAssets))
+      .use(createConfigRoutes(settings, deps?.brandingAssets ?? noBrandingAssets, database))
       .use(
         createDebugTranscriptsRoutes({
           auth,

@@ -10,6 +10,7 @@ import { createTestDb } from '@/test-utils/db'
 import { createDeploymentConnectionReader, type DeploymentConnectionReader } from '@/org/deployment-connections'
 import { connectionsFrom, seedDeploymentConnection } from '@/test-utils/deployment-connections'
 import { defaultModels } from '@shared/defaults/models'
+import type { ProbeTarget } from '@/org/builtin-models'
 import { probeCatalogModels, type ModelProbeFailure } from './model-probe'
 
 const confidentialModels = defaultModels
@@ -17,6 +18,12 @@ const confidentialModels = defaultModels
   .map(({ model }) => model)
 const directModel = defaultModels.find(({ provider }) => provider === 'thunderbolt')!.model
 const directWireModel = 'claude-opus-5-5'
+
+/** The bundled lineup as the health check sees it with both deployment connections in place. */
+const bundledTargets: ProbeTarget[] = defaultModels.map(({ provider, model }) => ({
+  model,
+  identity: provider === 'tinfoil' ? { provider, model } : { provider: 'anthropic', model: directWireModel },
+}))
 
 const keys = { anthropic: 'anthropic-test-key', tinfoil: 'tinfoil-test-key' }
 /** Build an OpenAI-compatible response without network access. */
@@ -77,6 +84,7 @@ describe('probeCatalogModels', () => {
       })
     expect(
       await probeCatalogModels({
+        models: bundledTargets,
         database: env.db,
         deploymentConnections,
         fetchFn: fake(keys.anthropic, [directWireModel]),
@@ -95,6 +103,7 @@ describe('probeCatalogModels', () => {
       const urls: string[] = []
       expect(
         await probeCatalogModels({
+          models: bundledTargets,
           database: env.db,
           deploymentConnections: connectionsFrom({
             anthropic: { url: root, key: keys.anthropic },
@@ -126,7 +135,14 @@ describe('probeCatalogModels', () => {
     })
     try {
       expect(
-        await probeCatalogModels({ database: env.db, deploymentConnections, fetchFn, logger, timeoutMs: 50 }),
+        await probeCatalogModels({
+          models: bundledTargets,
+          database: env.db,
+          deploymentConnections,
+          fetchFn,
+          logger,
+          timeoutMs: 50,
+        }),
       ).toEqual(
         confidentialModels.map((model) =>
           failure(model, kind === 'failure' ? 'upstream-error' : 'timeout', 'attestation'),
@@ -159,6 +175,7 @@ describe('probeCatalogModels', () => {
     })
     expect(
       await probeCatalogModels({
+        models: bundledTargets,
         database: env.db,
         deploymentConnections,
         logger,
@@ -184,6 +201,7 @@ describe('probeCatalogModels', () => {
     })
     expect(
       await probeCatalogModels({
+        models: bundledTargets,
         database: env.db,
         deploymentConnections,
         logger,
@@ -220,6 +238,7 @@ describe('probeCatalogModels', () => {
     const missing = provider === 'anthropic' ? [directModel] : confidentialModels
     expect(
       await probeCatalogModels({
+        models: bundledTargets,
         database: env.db,
         deploymentConnections,
         logger,
@@ -247,6 +266,7 @@ describe('probeCatalogModels', () => {
     })
     try {
       await probeCatalogModels({
+        models: bundledTargets,
         database: env.db,
         deploymentConnections,
         fetchFn,
@@ -274,6 +294,7 @@ describe('probeCatalogModels', () => {
     const fetchFn = transport(async () => completion(content))
     expect(
       await probeCatalogModels({
+        models: bundledTargets,
         database: env.db,
         deploymentConnections,
         fetchFn,
@@ -288,6 +309,7 @@ describe('probeCatalogModels', () => {
     )
     expect(
       await probeCatalogModels({
+        models: bundledTargets,
         database: env.db,
         deploymentConnections,
         fetchFn,
@@ -305,6 +327,7 @@ describe('probeCatalogModels', () => {
     )
     expect(
       await probeCatalogModels({
+        models: bundledTargets,
         database: env.db,
         deploymentConnections,
         fetchFn,
@@ -333,6 +356,7 @@ describe('probeCatalogModels', () => {
     })
     try {
       const result = probeCatalogModels({
+        models: bundledTargets,
         database: env.db,
         deploymentConnections,
         fetchFn,
@@ -361,6 +385,7 @@ describe('probeCatalogModels', () => {
     })
     expect(
       await probeCatalogModels({
+        models: bundledTargets,
         database: env.db,
         deploymentConnections,
         fetchFn,
@@ -380,6 +405,7 @@ describe('probeCatalogModels', () => {
     })
     expect(
       await probeCatalogModels({
+        models: bundledTargets,
         database: env.db,
         deploymentConnections,
         fetchFn,
@@ -394,6 +420,7 @@ describe('probeCatalogModels', () => {
     const fetchFn = transport(async () => new Promise<Response>(() => {}))
     expect(
       await probeCatalogModels({
+        models: bundledTargets,
         database: env.db,
         deploymentConnections,
         fetchFn,
@@ -414,6 +441,7 @@ describe('probeCatalogModels', () => {
       },
     })
     const results = await probeCatalogModels({
+      models: bundledTargets,
       database: { select, insert: env.db.insert.bind(env.db) },
       deploymentConnections,
       fetchFn: Object.assign(fetchFn, { preconnect: globalThis.fetch.preconnect }),
@@ -431,7 +459,7 @@ describe('probeCatalogModels', () => {
       const results = await probeCatalogModels({
         database: env.db,
         deploymentConnections,
-        models: [defaultModels.find(({ model }) => model === directModel)!],
+        models: bundledTargets.filter(({ model }) => model === directModel),
         fetchFn: transport(async () => completion('')),
       })
       expect(results).toEqual([{ ...failure(directModel, 'no-text', 'completion', 200), elapsedMs: 137 }])
@@ -453,6 +481,7 @@ describe('probeCatalogModels', () => {
       return completion()
     })
     const result = probeCatalogModels({
+      models: bundledTargets,
       database: env.db,
       deploymentConnections,
       fetchFn,

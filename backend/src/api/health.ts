@@ -7,11 +7,10 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { sql } from 'drizzle-orm'
 import { Elysia } from 'elysia'
 import { z } from 'zod'
-import { defaultModels } from '@shared/defaults/models'
 import type { Settings } from '@/config/settings'
 import type { db } from '@/db/client'
 import type { InferenceDatabase } from '@/inference/usage-ledger'
-import { listDisabledCatalogModels } from '@/org/catalog-models'
+import { hasBuiltinModel, listProbeTargets } from '@/org/builtin-models'
 import type { DeploymentConnectionReader } from '@/org/deployment-connections'
 import { probeCatalogModels, type ModelProbeDeps } from '@/inference/model-probe'
 import { emailFrom } from '@/lib/resend'
@@ -130,13 +129,11 @@ export const createHealthRoutes = ({
       }
     })
     .get('/models', async ({ query, status }) => {
-      const selected = defaultModels.filter(({ model }) => query.model === undefined || model === query.model)
-      if (!selected.length) {
+      if (query.model !== undefined && !(await hasBuiltinModel(database, query.model))) {
         return status(404, { error: 'Unknown catalog model' })
       }
-      // A model the admin turned off is not served, so it is not probed.
-      const disabled = await listDisabledCatalogModels(database)
-      const models = selected.filter(({ model }) => !disabled.includes(model))
+      // A model the admin removed or turned off, or whose connection they did, is not served, so it is not probed.
+      const models = await listProbeTargets(database, query.model)
       const failures = await probeCatalogModels({
         database,
         deploymentConnections,

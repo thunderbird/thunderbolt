@@ -6,12 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { clearSettingsCache } from '@/config/settings'
 import { createApp } from '@/index'
 import { emailFrom } from '@/lib/resend'
-import { orgModel } from '@/db/schema'
+import { orgModel, orgProviderConnection } from '@/db/schema'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
+import { seedOrgModels } from '@/org/seed-models'
 import { createTestDb } from '@/test-utils/db'
 import { connectionsFrom } from '@/test-utils/deployment-connections'
 import { createTestSettings } from '@/test-utils/settings'
 import { defaultModels } from '@shared/defaults/models'
+import { eq } from 'drizzle-orm'
 import { createHealthRoutes } from './health'
 
 const directModel = defaultModels.find(({ provider }) => provider === 'thunderbolt')!.model
@@ -36,6 +38,7 @@ describe('deep health', () => {
     const testDb = await createTestDb()
     database = testDb.db
     cleanup = testDb.cleanup
+    await seedOrgModels(database)
   })
 
   afterEach(async () => {
@@ -270,33 +273,101 @@ describe('deep health', () => {
   })
 
   it.each(['', 'unknown', 'glm-5-2', 'toString', '<secret>'])(
-    'rejects non-catalog selector %j without database or provider work',
+    'rejects non-catalog selector %j without provider work',
     async (selector) => {
-      const select = mock(() => {
-        throw new Error('database must not run')
-      })
       const fetchFn = mock(async () => new Response())
       const response = await createHealthRoutes({
         deploymentConnections,
         settings,
-        database: { execute: database.execute.bind(database), insert: database.insert.bind(database), select },
+        database,
         fetchFn: Object.assign(fetchFn, { preconnect: globalThis.fetch.preconnect }),
       }).handle(request(`models?model=${encodeURIComponent(selector)}`))
       expect(response.status).toBe(404)
       expect(await response.json()).toEqual({ error: 'Unknown catalog model' })
-      expect(select).not.toHaveBeenCalled()
       expect(fetchFn).not.toHaveBeenCalled()
     },
   )
 
-  it('skips a catalog model the admin switched off', async () => {
-    await database.insert(orgModel).values({
-      id: crypto.randomUUID(),
+  /** Runs the aggregate probe and returns the upstream model ids it called. */
+  const probedModels = async () => {
+    const seen: string[] = []
+    const fake = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        seen.push((await new Request(input, init).json()).model)
+        return Response.json({ choices: [{ message: { content: 'OK' } }] })
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    )
+    const response = await createHealthRoutes({
+      deploymentConnections,
+      settings,
+      database,
+      fetchFn: fake,
+      confidentialTransport: { fetch: fake, baseURL: 'https://attested.test/v1' },
+    }).handle(request('models'))
+    return { status: response.status, seen }
+  }
+
+  const tinfoilModel = defaultModels.find(({ provider }) => provider === 'tinfoil')!.model
+  const addConnection = (provider: 'anthropic' | 'tinfoil') =>
+    database.insert(orgProviderConnection).values({
+      id: `conn-${provider}`,
       orgId: getCurrentOrganizationId(),
+      provider,
+      name: provider,
+      url: `https://${provider}.example.test`,
       origin: 'deployment',
-      catalogModel: directModel,
-      enabled: false,
     })
+
+  it('skips a model whose connection the admin removed or turned off, and stays healthy', async () => {
+    await addConnection('anthropic')
+    await addConnection('tinfoil')
+    await seedOrgModels(database)
+    await database
+      .update(orgProviderConnection)
+      .set({ deletedAt: new Date() })
+      .where(eq(orgProviderConnection.provider, 'anthropic'))
+    await database
+      .update(orgProviderConnection)
+      .set({ enabled: false })
+      .where(eq(orgProviderConnection.provider, 'tinfoil'))
+    expect(await probedModels()).toEqual({ status: 200, seen: [] })
+  })
+
+  it('skips a removed seeded model and never probes an admin model', async () => {
+    await database.update(orgModel).set({ deletedAt: new Date() }).where(eq(orgModel.catalogModel, tinfoilModel))
+    await addConnection('anthropic')
+    await database.insert(orgModel).values({
+      id: 'admin-model',
+      orgId: getCurrentOrganizationId(),
+      origin: 'admin',
+      providerConnectionId: 'conn-anthropic',
+      name: 'Admin',
+      model: 'admin-upstream-id',
+    })
+    const { status, seen } = await probedModels()
+    expect(status).toBe(200)
+    expect(seen).not.toContain(tinfoilModel)
+    expect(seen).not.toContain('admin-upstream-id')
+    expect(seen).toContain(directWireModel)
+  })
+
+  it('fails a model with no connection as not configured', async () => {
+    const response = await createHealthRoutes({
+      deploymentConnections: connectionsFrom({}),
+      settings,
+      database,
+      fetchFn: Object.assign(async () => new Response(), { preconnect: globalThis.fetch.preconnect }),
+    }).handle(request('models'))
+    expect(response.status).toBe(503)
+    const { failures } = (await response.json()) as { failures: { model: string; reason: string; stage: string }[] }
+    expect(failures.map(({ model, reason, stage }) => ({ model, reason, stage }))).toEqual(
+      defaultModels.map(({ model }) => ({ model, reason: 'not-configured', stage: 'configuration' })),
+    )
+  })
+
+  it('skips a catalog model the admin switched off', async () => {
+    await database.update(orgModel).set({ enabled: false }).where(eq(orgModel.catalogModel, directModel))
     const seen: string[] = []
     const fake = Object.assign(
       async (input: RequestInfo | URL, init?: RequestInit) => {

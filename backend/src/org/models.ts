@@ -338,13 +338,14 @@ export const testOrgModel = async (
 }
 
 /**
- * The org models the member may use: every enabled, live one on an enabled, live connection whose
- * provider has a wire, by name. Models are open to every member. Never the upstream model id, the
- * URL or the connection; only the connection's provider type, for the member's label and icon.
+ * The org models the caller may use: every enabled, live one on an enabled, live connection whose
+ * provider has a wire, by name. A member (`groups`) gets all of them; an anonymous user or a non-member
+ * (`null`) only those open to everyone. Never the upstream model id, the URL or the connection; only the
+ * connection's provider type, for the caller's label and icon.
  */
 export const listMemberModels = async (
   database: QueryableDatabase,
-  _groups: MemberGroups,
+  groups: MemberGroups | null,
 ): Promise<MemberOrgModel[]> => {
   const rows = await database
     .select({
@@ -363,7 +364,14 @@ export const listMemberModels = async (
     })
     .from(orgModel)
     .innerJoin(orgProviderConnection, eq(orgProviderConnection.id, orgModel.providerConnectionId))
-    .where(and(liveAdminModels(), eq(orgModel.enabled, true), eq(orgProviderConnection.enabled, true)))
+    .where(
+      and(
+        liveAdminModels(),
+        eq(orgModel.enabled, true),
+        eq(orgProviderConnection.enabled, true),
+        groups === null ? eq(orgModel.visibility, 'everyone') : undefined,
+      ),
+    )
     .orderBy(asc(orgModel.name), asc(orgModel.id))
   return rows.flatMap(({ provider, name, ...row }) =>
     isOrgCreatableProvider(provider) ? [{ ...row, name: name ?? '', provider, wire: orgModelWires[provider] }] : [],

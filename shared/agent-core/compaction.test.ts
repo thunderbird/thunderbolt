@@ -189,26 +189,56 @@ describe('Pi context compaction', () => {
     expect(f.requests).toHaveLength(1)
   })
 
-  it('backs off by a growth step when compaction cannot get under the threshold', async () => {
-    // A summary the size Pi's real ones run to, about 1,000 tokens.
-    const f = await fixture(undefined, 'Summary detail. '.repeat(250))
-    const overheadTokens = 3_000
+  it('waits for 2,000 tokens of new history after a compaction that leaves the context just under the threshold', async () => {
+    // A small window where the summary, retained tail and overhead land just under
+    // the threshold, as a coding agent's prompt does in a 16K window.
+    const f = await fixture(undefined, 'Summary detail. '.repeat(150))
+    const overheadTokens = 2_000
     const append = async (text: string) => {
       await f.harness.appendMessage({ role: 'user', content: text, timestamp: 1 })
       await f.harness.appendMessage(fauxAssistantMessage('Noted'))
       return (await f.session.buildContext()).messages
     }
-    await f.compaction.prepareRequest(await append('Old detail. '.repeat(400)), { overheadTokens })
+    const contextTokens = (messages: Awaited<ReturnType<typeof append>>) =>
+      estimateContextTokens(messages).tokens + overheadTokens
+    for (let turn = 0; turn < 5; turn++) {
+      await f.compaction.prepareRequest(await append('Old detail. '.repeat(130)), { overheadTokens })
+    }
+    expect(f.requests).toHaveLength(1)
+    const compacted = (await f.session.buildContext()).messages
+    expect(contextTokens(compacted)).toBeLessThan(fixtureThreshold)
+
+    // The next turn crosses the threshold again, but brings too little new history to summarize.
+    const nextTurn = await append('New detail. '.repeat(200))
+    expect(contextTokens(nextTurn)).toBeGreaterThanOrEqual(fixtureThreshold)
+    expect(await f.compaction.prepareRequest(nextTurn, { overheadTokens })).toBe(nextTurn)
     expect(f.requests).toHaveLength(1)
 
-    // The overhead and the summary alone keep every later context above the threshold,
-    // so a step smaller than 5% of the window does not summarize again.
-    const smallStep = await append('New detail. '.repeat(50))
-    expect(await f.compaction.prepareRequest(smallStep, { overheadTokens })).toBe(smallStep)
+    // 2,000 tokens past the compacted context, it summarizes again.
+    const grown = await append('More detail. '.repeat(500))
+    expect(contextTokens(grown) - contextTokens(compacted)).toBeGreaterThanOrEqual(2_000)
+    await f.compaction.prepareRequest(grown, { overheadTokens })
+    expect(f.requests).toHaveLength(2)
+  })
+
+  it('ends the post-compaction wait once the conversation is replaced', async () => {
+    const f = await fixture(undefined, 'Summary detail. '.repeat(150))
+    const overheadTokens = 2_000
+    for (let turn = 0; turn < 5; turn++) {
+      await f.harness.appendMessage({ role: 'user', content: 'Old detail. '.repeat(130), timestamp: 1 })
+      await f.harness.appendMessage(fauxAssistantMessage('Noted'))
+      await f.compaction.prepareRequest((await f.session.buildContext()).messages, { overheadTokens })
+    }
     expect(f.requests).toHaveLength(1)
 
-    // Growing past the step retries while the request still fits, leaving room to reply.
-    await f.compaction.prepareRequest(await append('More detail. '.repeat(150)), { overheadTokens })
+    // A shorter conversation, as after clearing it, then one that crosses the threshold.
+    await f.compaction.prepareRequest([{ role: 'user', content: 'Start over', timestamp: 2 }], { overheadTokens })
+    const fresh = Array.from({ length: 8 }, (_, index) => ({
+      role: 'user' as const,
+      content: 'Fresh detail. '.repeat(90),
+      timestamp: 3 + index,
+    }))
+    await f.compaction.prepareRequest(fresh, { overheadTokens })
     expect(f.requests).toHaveLength(2)
   })
 

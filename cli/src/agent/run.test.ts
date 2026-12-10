@@ -672,6 +672,33 @@ describe('runAgent orchestration', () => {
     expect(output).toContain(compactionCancelledText)
   })
 
+  test('plain REPL Ctrl+C during a pending /compact aborts the harness and reports the cancellation', async () => {
+    const terminal = terminalIO(['/compact', 'exit'])
+    const state = runtime({ initial: snapshot('thunderbolt') })
+    const compaction = Promise.withResolvers<null>()
+    let aborts = 0
+    const runner = makeRunner({
+      createTerminalIO: () => terminal.terminal,
+      createHarnessRuntime: async () =>
+        harnessRuntime({
+          compact: () => {
+            // Ctrl+C arrives while the summary request is still in flight.
+            queueMicrotask(() => terminal.abort())
+            return compaction.promise
+          },
+          abort: async () => {
+            aborts += 1
+            compaction.resolve(null)
+          },
+        }),
+    })
+
+    await runner(repl({ selection: { providerId: activeProviderId } }), state.runtime)
+
+    expect(aborts).toBe(1)
+    expect(terminal.writes.join('')).toContain(compactionCancelledText)
+  })
+
   test('plain REPL shows a /compact failure that races Ctrl+C rather than dropping it', async () => {
     const terminal = terminalIO(['/compact', 'exit'])
     const state = runtime({ initial: snapshot('thunderbolt') })

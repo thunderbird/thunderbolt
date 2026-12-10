@@ -757,15 +757,16 @@ export const runTuiRepl = async (
     })
     activeController = undefined
     editor.disableSubmit = false
+    // What the input lane is running. Only a model turn can be steered; text
+    // queued under a local command such as /compact waits for it to end.
+    let lane: 'idle' | 'command' | 'turn' = 'idle'
+    // Set by agent_end: a model turn finished, so its queued text may be sent.
     let agentEnded = false
-    // Only a model turn can be steered. Local commands such as /compact keep
-    // the editor free too, but anything queued under them waits for them to end.
-    let turnRunning = false
 
     const runInput = async (text: string, signal: AbortSignal): Promise<void> => {
       scrollback.addChild(new Text(`\n${formatTuiInputEcho(text)}`))
       tui.requestRender()
-      let startedTurn = false
+      lane = 'command'
       try {
         const outcome = await router.handle(text)
         if (signal.aborted && !mustApplyAfterCancellation(outcome)) return
@@ -773,8 +774,7 @@ export const runTuiRepl = async (
           requestExit()
           return
         }
-        startedTurn = outcome.kind === 'forward'
-        turnRunning = startedTurn
+        if (outcome.kind === 'forward') lane = 'turn'
         const selection = await options.applyOutcome(outcome, connected.harness, signal)
         // A turn the backend refused ends without throwing; leave so the caller can offer the update.
         const rejection = appVersionRejection()
@@ -802,12 +802,13 @@ export const runTuiRepl = async (
         renderError(toError(error))
       } finally {
         if (activeController?.signal === signal) activeController = undefined
-        turnRunning = false
+        const ranTurn = lane === 'turn'
+        lane = 'idle'
         // A model turn drains on agent_end, so a turn that crashed doesn't send
         // queued text. A local command never emits agent_end: it drains once it
         // ends, failed or not, unless it left no provider to send to (/logout,
         // removing the active profile). Cancelling either keeps the queue.
-        const canSend = startedTurn ? agentEnded : connected.harness.currentProviderId() !== null
+        const canSend = ranTurn ? agentEnded : connected.harness.currentProviderId() !== null
         const shouldDrain = canSend && !signal.aborted
         agentEnded = false
         if (shouldDrain) {
@@ -830,8 +831,8 @@ export const runTuiRepl = async (
       async (text) => {
         if (activeController?.signal.aborted) return false
         // Kept in the queue; it is sent when the running command ends.
-        if (activeController && !turnRunning) return false
-        if (activeController) {
+        if (lane === 'command') return false
+        if (lane === 'turn') {
           await connected.harness.steer(text)
           scrollback.addChild(new Text(`\n${dim(`[steering] ${sanitizeTerminalText(text)}`)}`))
           return true

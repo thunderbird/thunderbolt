@@ -156,31 +156,44 @@ const minimumReplyTokens = 256
 
 /**
  * How far the context must grow before automatic compaction tries again after an
- * attempt that did not get it under the threshold: an absorbed summary failure, or a
- * small window whose summary still leaves it above. 5% of the window. Without it,
- * every tool step of a long turn would pay for another summary request.
+ * absorbed summary failure: 5% of the window. After a compaction that succeeded it
+ * also waits for {@link minimumManualHistoryTokens} of new history, whichever is
+ * more. Without a wait, every tool step of a long turn would pay for another summary.
  */
 const compactionRetryGrowth = (contextWindow: number): number => Math.floor(contextWindow * 0.05)
 
-/** A context size to wait for before compacting again, valid only for the window it was computed in. */
-type CompactionRetry = { readonly atTokens: number; readonly contextWindow: number }
+/**
+ * A context size to wait for before compacting again. Valid only for the window it
+ * was computed in, and only while the conversation keeps growing from the history it
+ * was computed at: history shrinks only when the conversation is cleared or replaced.
+ */
+type CompactionRetry = {
+  readonly atTokens: number
+  readonly contextWindow: number
+  readonly historyTokens: number
+}
 
 /**
  * Where automatic compaction tries again after an attempt that left `tokens` in
- * context: one growth step further, but no further than Pi's reply budget allows,
- * since it sizes replies to what is left of the window after its safety margin.
+ * context: `growth` further, but no further than Pi's reply budget allows, since it
+ * sizes replies to what is left of the window after its safety margin.
  */
-const compactionRetryAt = (tokens: number, contextWindow: number): CompactionRetry => ({
-  atTokens: Math.min(
-    tokens + compactionRetryGrowth(contextWindow),
-    contextWindow - piContextSafetyTokens - minimumReplyTokens,
-  ),
+const compactionRetryAt = (
+  tokens: number,
+  messages: readonly AgentMessage[],
+  contextWindow: number,
+  growth: number,
+): CompactionRetry => ({
+  atTokens: Math.min(tokens + growth, contextWindow - piContextSafetyTokens - minimumReplyTokens),
   contextWindow,
+  historyTokens: historyTokens(messages),
 })
 
 /**
  * Pi's structured summary runs to roughly 500–1,000 tokens however little it
- * covers, so a manual compaction of less history than this would grow the context.
+ * covers, so summarizing less history than this saves little or grows the context.
+ * A manual compaction needs this much history; an automatic one waits for this much
+ * new history after the last.
  */
 const minimumManualHistoryTokens = 2_000
 
@@ -482,8 +495,11 @@ export const createHarnessCompaction = (
       const window = harness.getModel().contextWindow
       // Provider usage already includes the system prompt and tool schemas.
       const tokens = estimateContext(messages, request.overheadTokens ?? 0)
-      if (!(window > 0) || tokens < compactionThreshold(window)) {
+      // A cleared or replaced conversation ends any wait set for the old one.
+      if (state.retry && historyTokens(messages) < state.retry.historyTokens) {
         state.retry = null
+      }
+      if (!(window > 0) || tokens < compactionThreshold(window)) {
         return messages
       }
       // Prompt and tool overhead cannot be compacted. Preserve already-small
@@ -510,7 +526,7 @@ export const createHarnessCompaction = (
         if (!absorbsFailure(error)) {
           throw error
         }
-        state.retry = compactionRetryAt(tokens, window)
+        state.retry = compactionRetryAt(tokens, messages, window, compactionRetryGrowth(window))
         return messages
       }
       const context = await session.buildContext()
@@ -522,11 +538,15 @@ export const createHarnessCompaction = (
           'Context length still exceeds the model window after compaction. Reduce the input or choose a larger model.',
         )
       }
-      // In a small window the summary, retained tail and prompt overhead can stay
-      // above the threshold, so every later request would summarize again.
-      if (remaining >= compactionThreshold(window)) {
-        state.retry = compactionRetryAt(remaining, window)
-      }
+      // In a small window the summary, retained tail and prompt overhead leave the
+      // context at or just under the threshold, so the next turn would summarize
+      // again. Wait until there is enough new history to be worth a summary.
+      state.retry = compactionRetryAt(
+        remaining,
+        context.messages,
+        window,
+        Math.max(compactionRetryGrowth(window), minimumManualHistoryTokens),
+      )
       return context.messages
     },
   }

@@ -173,7 +173,6 @@ msgid "{appName} (hosted, private)"
 msgstr "{appName} (gehostet, privat)"
 
 #: admin/admin-sidebar.tsx
-#: admin/screens/org-skills/org-skills-page.tsx
 msgid "{appName} agent"
 msgstr ""
 
@@ -343,6 +342,20 @@ msgstr[1] "# Diagramme oder Bilder nicht vollständig angezeigt"
 #~ msgstr[0] ""
 #~ msgstr[1] ""
 
+#. js-lingui:icu=%7BmcpServerCount%2C+plural%2C+one+%7B%23+MCP+server%7D+other+%7B%23+MCP+servers%7D%7D&pluralize_on=mcpServerCount
+#: admin/screens/agents/thunderbolt-agent-panel.tsx
+msgid "# MCP server"
+msgid_plural "# MCP servers"
+msgstr[0] ""
+msgstr[1] ""
+
+#. js-lingui:icu=%7BmodelCount%2C+plural%2C+one+%7B%23+model%7D+other+%7B%23+models%7D%7D&pluralize_on=modelCount
+#: admin/screens/agents/thunderbolt-agent-panel.tsx
+msgid "# model"
+msgid_plural "# models"
+msgstr[0] ""
+msgstr[1] ""
+
 #: src/components/chat/image-support-notice.tsx
 msgid "{modelName} can't read images. Switch to a model that can, or remove the image."
 msgstr "{modelName} kann keine Bilder lesen. Wechseln Sie zu einem Modell, das Bilder lesen kann, oder entfernen Sie das Bild."
@@ -396,6 +409,13 @@ msgid "This file contains # row."
 msgid_plural "This file contains # rows."
 msgstr[0] "Diese Datei enthält # Zeile."
 msgstr[1] "Diese Datei enthält # Zeilen."
+
+#. js-lingui:icu=%7BskillCount%2C+plural%2C+one+%7B%23+skill%7D+other+%7B%23+skills%7D%7D&pluralize_on=skillCount
+#: admin/screens/agents/thunderbolt-agent-panel.tsx
+msgid "# skill"
+msgid_plural "# skills"
+msgstr[0] ""
+msgstr[1] ""
 
 #: admin/screens/members/link-review-panel.tsx
 msgid "{status} · Decided {decidedAt}"
@@ -771,16 +791,16 @@ msgid "Add Model"
 msgstr "Modell hinzufügen"
 
 #: admin/screens/org-connections/org-connections-page.tsx
-msgid "Add model providers and MCP servers for every member of your organization."
-msgstr ""
+#~ msgid "Add model providers and MCP servers for every member of your organization."
+#~ msgstr ""
 
 #: src/settings/models/add-provider-models.tsx
 msgid "Add models"
 msgstr ""
 
 #: admin/screens/org-models/org-models-page.tsx
-msgid "Add models on your organization's connections for every member."
-msgstr ""
+#~ msgid "Add models on your organization's connections for every member."
+#~ msgstr ""
 
 #: admin/screens/identity-providers/sso-settings-section.tsx
 msgid "Add OIDC sign-in"
@@ -1353,8 +1373,8 @@ msgid "Assertion consumer service URL"
 msgstr ""
 
 #: admin/screens/agents/agent-access-panel.tsx
-msgid "Assign a group to give its members access to this agent."
-msgstr ""
+#~ msgid "Assign a group to give its members access to this agent."
+#~ msgstr ""
 
 #: src/components/context-usage/retained-context-message.tsx
 msgid "Assistant"
@@ -4000,6 +4020,7 @@ msgstr "Bearbeiten"
 #~ msgstr ""
 
 #: admin/screens/identity-providers/connection-editor.tsx
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
 msgid "Edit Connection"
 msgstr ""
 
@@ -5297,6 +5318,10 @@ msgstr ""
 msgid "Its members keep their access."
 msgstr ""
 
+#: admin/screens/agents/agent-editor.tsx
+msgid "Its members lose access to this agent when you save."
+msgstr ""
+
 #: admin/screens/groups/groups-page.tsx
 #~ msgid "Its members lose any role the group gives them. Their other access stays the same."
 #~ msgstr ""
@@ -5916,7 +5941,6 @@ msgid "Members of its groups lose access to it. Its group grants are kept, unuse
 msgstr ""
 
 #: admin/screens/agents/agent-capabilities.tsx
-#: admin/screens/agents/agent-editor.tsx
 msgid "Members' enabled library skills are available to this agent."
 msgstr ""
 
@@ -6364,8 +6388,8 @@ msgid "No agents found"
 msgstr "Keine Agenten gefunden"
 
 #: admin/screens/agents/agents-page.tsx
-msgid "No agents registered yet."
-msgstr ""
+#~ msgid "No agents registered yet."
+#~ msgstr ""
 
 #: admin/screens/groups/group-view-panel.tsx
 #: admin/screens/identity-providers/scim-groups-section.tsx
@@ -6376,6 +6400,10 @@ msgstr ""
 #: admin/screens/members/member-form-panel.tsx
 #: admin/screens/members/member-view-panel.tsx
 msgid "No agents with access."
+msgstr ""
+
+#: admin/screens/agents/agents-page.tsx
+msgid "No agents yet"
 msgstr ""
 
 #: src/projects/project-detail-panel.tsx
@@ -6593,8 +6621,8 @@ msgid "No models available yet"
 msgstr ""
 
 #: src/settings/models/models-list.tsx
-msgid "No models configured"
-msgstr "Keine Modelle konfiguriert"
+#~ msgid "No models configured"
+#~ msgstr "Keine Modelle konfiguriert"
 
 #: src/components/ui/model-selector/model-selector.tsx
 msgid "No models found"
@@ -6610,6 +6638,10 @@ msgstr "Keine Modelle gefunden."
 #: src/settings/voice.tsx
 msgid "No models returned (server unreachable, or it doesn’t list models). Enter model and voice ids manually."
 msgstr "Keine Modelle zurückgegeben (Server nicht erreichbar oder listet keine Modelle auf). Geben Sie Modell- und Stimmen-IDs manuell ein."
+
+#: src/settings/models/models-list.tsx
+msgid "No models yet"
+msgstr ""
 
 #. placeholder {0}: group.name
 #: admin/screens/groups/group-view-panel.tsx
@@ -7110,8 +7142,8 @@ msgid "Organization"
 msgstr ""
 
 #: admin/screens/agents/agent-editor.tsx
-msgid "Organization agent"
-msgstr ""
+#~ msgid "Organization agent"
+#~ msgstr ""
 
 #: src/components/settings/agents/agent-provenance.ts
 msgid "Organization agent · {host}"
@@ -7744,6 +7776,10 @@ msgstr ""
 msgid "Register Agent"
 msgstr ""
 
+#: admin/screens/agents/agents-page.tsx
+msgid "Register your first agent"
+msgstr ""
+
 #: src/components/sync-setup/sync-setup-modal.tsx
 msgid "Registering this device and detecting your account status."
 msgstr "Dieses Gerät wird registriert und Ihr Kontostatus ermittelt."
@@ -8289,7 +8325,6 @@ msgid "Run this on the machine hosting the bridge, then add it — the connectio
 msgstr "Führen Sie dies auf dem Rechner aus, der die Bridge hostet, und fügen Sie sie dann hinzu – die Verbindung wird bei der ersten Nutzung verifiziert."
 
 #: admin/screens/agents/agent-capabilities.tsx
-#: admin/screens/agents/agent-editor.tsx
 msgid "Runs only what it came with. Members' library skills are not shared with it."
 msgstr ""
 
@@ -8525,6 +8560,10 @@ msgstr "Nach unten scrollen"
 #: admin/screens/agents/agent-editor.tsx
 #: admin/screens/agents/agents-page.tsx
 msgid "Sealed"
+msgstr ""
+
+#: admin/screens/agents/agent-editor.tsx
+msgid "Sealed agents run only what they came with. Extensible agents can also use members' enabled library skills."
 msgstr ""
 
 #: src/components/ui/page-search.tsx
@@ -9299,8 +9338,8 @@ msgstr "Skills sind wiederverwendbare Anweisungsvorlagen, die Sie im Chat mit <0
 #~ msgstr ""
 
 #: admin/screens/org-skills/org-skills-page.tsx
-msgid "Skills for your organization's {appName} agent."
-msgstr ""
+#~ msgid "Skills for your organization's {appName} agent."
+#~ msgstr ""
 
 #: src/components/onboarding/onboarding-action-buttons.tsx
 #: src/widgets/ask/display.tsx
@@ -10405,8 +10444,8 @@ msgid "This is the last admin. Make someone else an admin first."
 msgstr ""
 
 #: admin/screens/agents/agent-editor.tsx
-msgid "This is what members read to learn what the agent does."
-msgstr ""
+#~ msgid "This is what members read to learn what the agent does."
+#~ msgstr ""
 
 #: admin/screens/members/link-review-panel.tsx
 #~ msgid "This is your own account, so another admin has to approve the link."

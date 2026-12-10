@@ -196,6 +196,7 @@ const assertRoomForHistory = (contextWindow: number, overheadTokens: number): vo
 /** Shown to the model in place of a tool result cleared from the context. */
 const clearedToolOutput = '[Old tool output cleared to save context. Call the tool again if you need it.]'
 
+/** A tool result's model-facing copy with its output replaced by the cleared placeholder. */
 const clearToolResult = (message: AgentMessage): AgentMessage =>
   message.role === 'toolResult'
     ? { ...message, details: undefined, content: [{ type: 'text', text: clearedToolOutput }] }

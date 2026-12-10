@@ -110,7 +110,7 @@ describe('useLiveChatMessages', () => {
     openChat([prompt])
     const { rerender } = renderWithReactivity(<Harness />, { tables: ['chat_messages'] })
     await settle()
-    const applySkipped = getCurrentSession()?.chatInstance.applySkippedSyncedMessages as Mock<() => void>
+    const applySkipped = getCurrentSession()?.chatInstance.applySkippedSyncedMessages as Mock<() => Promise<void>>
 
     act(() => {
       useChatStore.getState().updateSession(threadId, { compactionStatus: 'idle' })

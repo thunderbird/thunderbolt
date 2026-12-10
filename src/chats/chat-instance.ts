@@ -32,6 +32,7 @@ import { buildProjectPromptSection } from '@/projects/project-prompt'
 import { extractLastUserText, resolveSkillTokenInstructions } from '@/skills/resolve-skill-system-messages'
 import { selectEnabledSkillDefinitions } from '@/skills/skill-tool'
 import { getDb as defaultGetDb } from '@/db/database'
+import { getChatMessages } from '@/dal/chat-messages'
 import {
   beginDebugTranscriptTurn,
   finishDebugTranscriptTurn,
@@ -261,6 +262,7 @@ export type CreateChatInstanceDeps = {
   wakeAdapterReconnect?: typeof defaultWakeAdapterReconnect
   createTurnTelemetry?: typeof defaultCreateTurnTelemetry
   trackEvent?: typeof defaultTrackEvent
+  getSavedMessages?: (threadId: string) => Promise<ChatMessage[]>
 }
 
 export type AgentRoutingState = {
@@ -839,8 +841,12 @@ export const createChatInstance = (
   let retryCount = 0
   let retryTimeout: ReturnType<typeof setTimeout> | null = null
   let lastError: Error | null = null
-  /** The latest saved rows that arrived while work was in flight, merged once it settles. */
-  let skippedRows: ChatMessage[] | null = null
+  /** Whether saved rows arrived while work was in flight, to re-read once it settles. */
+  let hasSkippedRows = false
+  /** Counts watch results, so a re-read that a newer result overtook is dropped. */
+  let syncedRowsVersion = 0
+  const getSavedMessages =
+    deps.getSavedMessages ?? ((threadId: string) => getChatMessages((deps.getDb ?? defaultGetDb)(), threadId))
   const getAttemptsMade = (): number => attemptsMadeFromCompletedRetries(retryCount)
   const routingState: AgentRoutingState = {
     regenerationRevision: 0,
@@ -1033,7 +1039,7 @@ export const createChatInstance = (
           }
         } finally {
           pendingFinishes.delete(finishing)
-          applySkippedSyncedMessages()
+          void applySkippedSyncedMessages()
         }
       })
       pendingFinishes.add(finishing)
@@ -1586,11 +1592,12 @@ export const createChatInstance = (
    * device has work in flight, since it owns the messages until that settles.
    */
   const applySyncedMessages = (savedRows: ChatMessage[]): void => {
+    syncedRowsVersion++
     if (hasWorkInFlight()) {
-      skippedRows = savedRows
+      hasSkippedRows = true
       return
     }
-    skippedRows = null
+    hasSkippedRows = false
     const saved = savedRows.map(convertDbChatMessageToUIMessage) as ThunderboltUIMessage[]
     const next = mergeSyncedMessages({ current: instance.messages, base: savedBase, saved })
     savedBase = toSavedSnapshot(saved)
@@ -1608,10 +1615,25 @@ export const createChatInstance = (
     instance.messages = next
   }
 
-  /** Merge the rows skipped while this device was busy, if it has settled since. */
-  const applySkippedSyncedMessages = (): void => {
-    if (skippedRows) {
-      applySyncedMessages(skippedRows)
+  /**
+   * Once settled, merge what was skipped while busy. Re-reads the thread: the
+   * skipped rows predate this device's final save, so merging them would roll
+   * its reply back.
+   */
+  const applySkippedSyncedMessages = async (): Promise<void> => {
+    if (!hasSkippedRows || hasWorkInFlight()) {
+      return
+    }
+    hasSkippedRows = false
+    const version = syncedRowsVersion
+    try {
+      const savedRows = await getSavedMessages(id)
+      if (version === syncedRowsVersion) {
+        applySyncedMessages(savedRows)
+      }
+    } catch (error) {
+      hasSkippedRows = true
+      console.error('Could not re-read synced chat messages:', error)
     }
   }
 

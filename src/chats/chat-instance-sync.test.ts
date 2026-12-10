@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import '@/testing-library'
+import { getClock } from '@/testing-library'
 
 import type { HttpClient } from '@/lib/http'
 import type { FetchFn } from '@/lib/proxy-fetch'
@@ -38,9 +38,14 @@ const emptyReply = (id: string): ThunderboltUIMessage => ({ ...assistantMessage(
 const toRows = (messages: ThunderboltUIMessage[]) =>
   messages.map((message) => convertUIMessageToDbChatMessage(message, threadId))
 
+/** Let the re-read started when a turn settles finish. */
+const flush = () => getClock().tickAsync(0)
+
 /** Open a chat on a real instance whose SDK chat is a stub with a fixed status. */
 const openChat = (messages: ThunderboltUIMessage[], status: ChatStatus = 'ready') => {
   let onFinish: ChatOnFinishCallback<ThunderboltUIMessage> | undefined
+  /** The thread's rows in the database, as a re-read sees them. */
+  let savedRows = toRows(messages)
   const clearError = mock(() => {})
   const createChat = (init: ChatInit<ThunderboltUIMessage>) => {
     onFinish = init.onFinish
@@ -57,6 +62,7 @@ const openChat = (messages: ThunderboltUIMessage[], status: ChatStatus = 'ready'
   const instance = createChatInstance(threadId, messages, async () => {}, httpClient, getProxyFetch, {
     createChat,
     trackEvent: () => {},
+    getSavedMessages: async () => savedRows,
   })
   hydrateStore({
     chatInstance: instance,
@@ -75,7 +81,14 @@ const openChat = (messages: ThunderboltUIMessage[], status: ChatStatus = 'ready'
   const finishTurn = (message: ThunderboltUIMessage) =>
     onFinish!({ message, messages: [], isAbort: false, isDisconnect: false, isError: false })
 
-  return { instance, clearError, failTurn, finishTurn }
+  const setSavedRows = (rows: ThunderboltUIMessage[]) => {
+    savedRows = toRows(rows)
+  }
+  const setStatus = (next: ChatStatus) => {
+    ;(instance as { status: ChatStatus }).status = next
+  }
+
+  return { instance, clearError, failTurn, finishTurn, setSavedRows, setStatus }
 }
 
 const heldIds = () => getCurrentSession()?.chatInstance.messages.map((message) => message.id)
@@ -138,17 +151,18 @@ describe('createChatInstance — applySyncedMessages', () => {
 
   it('keeps a failed attempt removed once the retry that replaced it succeeds', async () => {
     const prompt = userMessage('a')
-    const { instance, failTurn, finishTurn } = openChat([prompt])
+    const { instance, failTurn, finishTurn, setSavedRows } = openChat([prompt])
     // The failed attempt is held, then saved by the failing turn.
     instance.messages = [prompt, emptyReply('failed')]
     await failTurn()
     // The retry replaced it with a new reply; rows that arrive meanwhile are skipped.
     const reply = assistantMessage('c', 'Hello')
     instance.messages = [prompt, reply]
+    setSavedRows([prompt, emptyReply('failed'), reply])
     instance.applySyncedMessages(toRows([prompt, emptyReply('failed'), reply]))
     await finishTurn(reply)
 
-    instance.applySkippedSyncedMessages()
+    await instance.applySkippedSyncedMessages()
 
     expect(heldIds()).toEqual(['a', 'c'])
   })
@@ -163,31 +177,64 @@ describe('createChatInstance — applySyncedMessages', () => {
     expect(heldIds()).toEqual(['a'])
   })
 
-  it('merges a reply skipped during compaction once compaction ends', () => {
+  it('merges a reply skipped during compaction once compaction ends', async () => {
     const prompt = userMessage('a')
-    const { instance } = openChat([prompt])
+    const { instance, setSavedRows } = openChat([prompt])
     useChatStore.getState().updateSession(threadId, { compactionStatus: 'compacting' })
+    setSavedRows([prompt, assistantMessage('b', 'Hello')])
     instance.applySyncedMessages(toRows([prompt, assistantMessage('b', 'Hello')]))
 
-    instance.applySkippedSyncedMessages()
+    await instance.applySkippedSyncedMessages()
     expect(heldIds()).toEqual(['a'])
 
     useChatStore.getState().updateSession(threadId, { compactionStatus: 'idle' })
-    instance.applySkippedSyncedMessages()
+    await instance.applySkippedSyncedMessages()
     expect(heldIds()).toEqual(['a', 'b'])
   })
 
   it('merges a reply skipped during retries once they run out', async () => {
     const prompt = userMessage('a')
-    const { instance, failTurn } = openChat([prompt])
+    const { instance, failTurn, setSavedRows } = openChat([prompt])
     await failTurn()
+    setSavedRows([prompt, assistantMessage('b', 'Hello')])
     instance.applySyncedMessages(toRows([prompt, assistantMessage('b', 'Hello')]))
     expect(heldIds()).toEqual(['a'])
 
     useChatStore.getState().updateSession(threadId, { retriesExhausted: true })
-    instance.applySkippedSyncedMessages()
+    await instance.applySkippedSyncedMessages()
 
     expect(heldIds()).toEqual(['a', 'b'])
+  })
+
+  it('keeps the final reply when the rows skipped during the turn predate its save', async () => {
+    const prompt = userMessage('a')
+    const { instance, finishTurn, setSavedRows, setStatus } = openChat([prompt], 'streaming')
+    // This device's own partial save comes back through the watch mid-turn.
+    instance.applySyncedMessages(toRows([prompt, assistantMessage('b', 'Hel')]))
+    const reply = assistantMessage('b', 'Hello there')
+    instance.messages = [prompt, reply]
+    setSavedRows([prompt, reply])
+    setStatus('ready')
+
+    await finishTurn(reply)
+    await flush()
+
+    expect(instance.messages[1]?.parts).toEqual([{ type: 'text', text: 'Hello there' }])
+  })
+
+  it('drops a re-read that a newer synced result overtook', async () => {
+    const prompt = userMessage('a')
+    const { instance, setSavedRows } = openChat([prompt])
+    useChatStore.getState().updateSession(threadId, { compactionStatus: 'compacting' })
+    instance.applySyncedMessages(toRows([prompt]))
+    useChatStore.getState().updateSession(threadId, { compactionStatus: 'idle' })
+    setSavedRows([prompt, assistantMessage('b', 'Hel')])
+
+    const reread = instance.applySkippedSyncedMessages()
+    instance.applySyncedMessages(toRows([prompt, assistantMessage('b', 'Hello')]))
+    await reread
+
+    expect(instance.messages[1]?.parts).toEqual([{ type: 'text', text: 'Hello' }])
   })
 
   it('follows another device again once a stopped turn has settled', () => {

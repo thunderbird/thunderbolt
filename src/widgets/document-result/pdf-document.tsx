@@ -35,7 +35,10 @@ type LoadedPdf = { loadingTask: { docId: string; destroy(): Promise<void> } }
  * {@link pdfWorkerBackstopMs} if a worker busy with the PDF never does; its fonts are then unloaded here. `options` is
  * undefined until the workers exist.
  */
-export const usePdfDocumentOptions = <Worker extends { destroy(): void }, Renderer extends { terminate(): void }>(
+export const usePdfDocumentOptions = <
+  Worker extends { promise: Promise<unknown>; destroy(): void },
+  Renderer extends { terminate(): void },
+>(
   createWorker: () => Worker,
   createRenderer: () => Renderer,
 ) => {
@@ -45,6 +48,8 @@ export const usePdfDocumentOptions = <Worker extends { destroy(): void }, Render
     // The renderer first: if it fails to start, no worker is left running.
     const renderer = createRenderer()
     const worker = createWorker()
+    // A worker stopped before react-pdf opened the document with it fails its promise, which nothing else reads.
+    worker.promise.catch(() => {})
     setOptions({ ...pdfDocumentOptions, worker, renderer })
     return () => {
       renderer.terminate()

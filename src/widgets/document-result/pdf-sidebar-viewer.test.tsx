@@ -305,7 +305,9 @@ describe('PDF preview in the side panel', () => {
       destroy: { value: async () => {} },
     })
     const getDocument = spyOn(pdfjs, 'getDocument').mockReturnValue(loadingTask)
-    spyOn(pdfjs.PDFWorker, 'create').mockReturnValue(Object.create(null, { destroy: { value: () => {} } }))
+    spyOn(pdfjs.PDFWorker, 'create').mockReturnValue(
+      Object.create(null, { promise: { value: Promise.resolve() }, destroy: { value: () => {} } }),
+    )
     const viewer = (page?: number) => (
       <ContentViewProvider trackEvent={mock()}>
         <LocalPdfSidebarViewer localFileId="local-pdf" fileName="links.pdf" initialPage={page} />

@@ -11,7 +11,7 @@ import { pdfWorkerBackstopMs, usePdfDocumentOptions } from './pdf-document'
 
 /** A worker and a renderer the hook owns, and the hook rendered with them. */
 const rendered = () => {
-  const worker = { destroy: mock(() => {}) }
+  const worker = { promise: Promise.resolve(), destroy: mock(() => {}) }
   const renderer = { terminate: mock(() => {}) }
   const createWorker = () => worker
   const createRenderer = () => renderer
@@ -83,7 +83,7 @@ describe('usePdfDocumentOptions', () => {
   })
 
   test('a renderer that fails to start leaves no worker running', () => {
-    const worker = { destroy: mock(() => {}) }
+    const worker = { promise: Promise.resolve(), destroy: mock(() => {}) }
     const createWorker = mock(() => worker)
     const createRenderer = (): { terminate(): void } => {
       throw new Error('Workers are not available')
@@ -122,5 +122,24 @@ describe('usePdfDocumentOptions', () => {
     await getClock().tickAsync(0)
 
     expect(worker.destroy).toHaveBeenCalledTimes(1)
+  })
+
+  test('a worker stopped before any document used it leaves no unhandled rejection', async () => {
+    const onUnhandled = mock(() => {})
+    process.on('unhandledRejection', onUnhandled)
+    // Like pdfjs's worker, which fails its promise when it is stopped before it is ready.
+    const ready = Promise.withResolvers<void>()
+    const worker = { promise: ready.promise, destroy: mock(() => ready.reject(new Error('Worker was destroyed'))) }
+    const createWorker = () => worker
+    const createRenderer = () => ({ terminate: () => {} })
+    const { unmount } = renderHook(() => usePdfDocumentOptions(createWorker, createRenderer))
+
+    unmount()
+    await getClock().tickAsync(0)
+    await new Promise((resolve) => setImmediate(resolve))
+    process.off('unhandledRejection', onUnhandled)
+
+    expect(worker.destroy).toHaveBeenCalledTimes(1)
+    expect(onUnhandled).not.toHaveBeenCalled()
   })
 })

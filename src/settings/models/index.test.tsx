@@ -88,7 +88,7 @@ describe('ModelsPage reactivity', () => {
       await getClock().tickAsync(100)
     })
     expect(screen.getByText('No matching models.')).toBeVisible()
-    expect(screen.queryByText('No models configured')).toBeNull()
+    expect(screen.queryByText('No models yet')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Search' }))
     expect(screen.getByRole('button', { name: 'Open Work assistant' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Open Other assistant' })).toBeVisible()
@@ -617,7 +617,7 @@ describe('ModelsPage with org models', () => {
     expect(within(row).getByText('Organization')).toBeInTheDocument()
     expect(within(row).getByText('OpenRouter')).toBeInTheDocument()
     expect(screen.queryByRole('switch', { name: /Team model/ })).toBeNull()
-    expect(screen.queryByText('No models configured')).toBeNull()
+    expect(screen.queryByText('No models yet')).toBeNull()
   })
 
   it('finds an org model by name', async () => {
@@ -699,7 +699,7 @@ describe('ModelsPage when the org turns personal models off', () => {
 
   it('shows the empty state without its Add Model button', async () => {
     renderPage()
-    await waitForElement(() => screen.queryByText('No models configured'))
+    await waitForElement(() => screen.queryByText('No models yet'))
     await act(async () => {
       await getClock().runAllAsync()
     })

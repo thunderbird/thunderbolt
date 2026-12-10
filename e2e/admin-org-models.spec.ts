@@ -80,7 +80,10 @@ test('an admin adds a model, a member chats with it, and turning it off fails th
     // The admin adds the provider's model from its catalog, read on the server with the stored key.
     await page.goto('/admin/thunderbolt/models')
     await expect(page.getByRole('heading', { name: 'Models', level: 1 })).toBeVisible()
-    await page.getByRole('button', { name: 'New Model' }).first().click()
+    await page
+      .getByRole('button', { name: /^(New Model|Add Model)$/ })
+      .first()
+      .click()
     await page.getByRole('combobox', { name: 'Connection' }).click()
     await page.getByRole('option', { name: connection.name }).click()
     const created = page.waitForResponse(

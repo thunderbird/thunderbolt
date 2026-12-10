@@ -58,17 +58,20 @@ describe('OrgModelsPage', () => {
   it('shows no empty state before the first read, nor after a failed one', async () => {
     renderPage(modelBackend((request) => (request.path === 'admin/org-models' ? { status: 500, body: {} } : undefined)))
     expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument()
-    expect(screen.queryByText('No models configured')).toBeNull()
+    expect(screen.queryByText('No models yet')).toBeNull()
     await flush()
     expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong. Try again.')
-    expect(screen.queryByText('No models configured')).toBeNull()
+    expect(screen.queryByText('No models yet')).toBeNull()
   })
 
   it('shows its own empty state for an org with no models', async () => {
     renderPage(modelBackend(undefined, { models: [] }))
     await flush()
-    expect(screen.getByText('No models configured')).toBeInTheDocument()
-    expect(screen.getByText("Add models on your organization's connections for every member.")).toBeInTheDocument()
+    expect(screen.getByText('No models yet')).toBeInTheDocument()
+    expect(screen.queryByText("Add models on your organization's connections for every member.")).toBeNull()
+    expect(screen.queryByPlaceholderText('Search models')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'New Model' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Add Model' })).toBeInTheDocument()
   })
 
   it('finds a model by its model id', async () => {
@@ -124,7 +127,7 @@ describe('OrgModelsPage', () => {
   it('adds models from the connection catalog', async () => {
     const harness = renderPage(modelBackend(undefined, { models: [] }))
     await flush()
-    fireEvent.click(screen.getAllByRole('button', { name: 'New Model' })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Add Model' }))
     await flush()
     fireEvent.click(screen.getByRole('combobox', { name: 'Connection' }))
     fireEvent.click(await screen.findByRole('option', { name: /Team gateway/ }))

@@ -5,7 +5,7 @@
 import { Trans, useLingui } from '@lingui/react/macro'
 import { Pencil, Trash2 } from 'lucide-react'
 import { Link } from 'react-router'
-import { DetailPanel } from '@/components/detail-panel'
+import { DetailDivider, DetailPanel } from '@/components/detail-panel'
 import { DetailActionsMenu } from '@/components/settings/detail-actions-menu'
 import { DetailField } from '@/components/settings/detail-field'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
@@ -26,7 +26,7 @@ const ConnectionLink = ({ model }: { model: OrgModel }) => {
     <Link
       to={link.to}
       state={link.state}
-      className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+      className="text-base leading-snug text-foreground underline underline-offset-4"
     >
       {model.connectionName}
     </Link>
@@ -39,7 +39,6 @@ const OrgModelView = ({ page, model }: { page: ResourcePageState; model: OrgMode
   return (
     <DetailPanel
       title={model.name}
-      subtitle={model.connectionName}
       onClose={page.close}
       actions={
         <DetailActionsMenu>
@@ -54,29 +53,32 @@ const OrgModelView = ({ page, model }: { page: ResourcePageState; model: OrgMode
         </DetailActionsMenu>
       }
     >
-      <div className="flex flex-col gap-6">
-        <DetailField label={<Trans>Model</Trans>}>
-          <p className="break-all text-sm">{model.model}</p>
-        </DetailField>
-        <DetailField label={<Trans>Connection</Trans>}>
-          <ConnectionLink model={model} />
-          {!model.connectionEnabled && (
-            <p className="text-sm text-muted-foreground">
-              <Trans>Connection off</Trans>
-            </p>
-          )}
-        </DetailField>
-        <DetailField label={<Trans>Tools</Trans>}>
-          <p className="text-sm">{model.toolUsage ? <Trans>On</Trans> : <Trans>Off</Trans>}</p>
-        </DetailField>
-        <ConnectionTestSection
-          model={model.model}
-          apiKey={undefined}
-          canTest
-          connection={test.connection}
-          onTest={() => test.run(model.model)}
-        />
-      </div>
+      <DetailField label={<Trans>Model</Trans>}>
+        <p className="break-all text-base leading-snug text-foreground">{model.model}</p>
+      </DetailField>
+      <DetailDivider />
+      <DetailField label={<Trans>Connection</Trans>}>
+        <ConnectionLink model={model} />
+        {!model.connectionEnabled && (
+          <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
+            <Trans>Connection off</Trans>
+          </p>
+        )}
+      </DetailField>
+      <DetailDivider />
+      <DetailField label={<Trans>Tools</Trans>}>
+        <p className="text-base leading-snug text-foreground">
+          {model.toolUsage ? <Trans>On</Trans> : <Trans>Off</Trans>}
+        </p>
+      </DetailField>
+      <DetailDivider />
+      <ConnectionTestSection
+        model={model.model}
+        apiKey={undefined}
+        canTest
+        connection={test.connection}
+        onTest={() => test.run(model.model)}
+      />
     </DetailPanel>
   )
 }
@@ -90,7 +92,7 @@ const OrgModelEditor = ({ page, model }: { page: ResourcePageState; model: OrgMo
     onDirtyChange: (dirty) => page.patch({ dirty }),
   })
   return (
-    <DetailPanel title={t`Edit Model`} subtitle={model.name} onClose={page.close}>
+    <DetailPanel title={t`Edit Model`} onClose={page.close}>
       <EditModelFormView
         state={editor.state}
         test={{

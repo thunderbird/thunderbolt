@@ -34,7 +34,7 @@ export const CatalogModelsSection = () => {
     return <InlineError error={list.error} />
   }
   return (
-    <section aria-labelledby="catalog-models-title" className="mt-8 flex flex-col gap-4">
+    <section aria-labelledby="catalog-models-title" className="mt-4 flex flex-col gap-2">
       <div className="flex flex-col gap-1">
         <SettingsSectionLabel id="catalog-models-title">
           <Trans>Built-in models</Trans>

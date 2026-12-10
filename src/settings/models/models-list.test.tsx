@@ -45,14 +45,22 @@ describe('ModelsList', () => {
     expect(screen.getByRole('button', { name: 'Add Model' })).toBeTruthy()
     cleanup()
     renderList({ emptyDescription: 'Add models on your connections.' })
-    expect(screen.getByText('No models configured')).toBeTruthy()
+    expect(screen.getByText('No models yet')).toBeTruthy()
     expect(screen.getByText('Add models on your connections.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Add Model' })).toBeNull()
   })
 
+  it('shows no description in the empty state for null', () => {
+    renderList({ onAdd: noop })
+    expect(screen.getByText('Get started by adding your first AI model.')).toBeTruthy()
+    cleanup()
+    renderList({ onAdd: noop, emptyDescription: null })
+    expect(screen.queryByText('Get started by adding your first AI model.')).toBeNull()
+  })
+
   it('shows no empty state until the rows are loaded', () => {
     renderList({ isLoaded: false, onAdd: noop })
-    expect(screen.queryByText('No models configured')).toBeNull()
+    expect(screen.queryByText('No models yet')).toBeNull()
   })
 
   it('renders a row with the caller’s leading icon and subtitle, and without the key warning', () => {
@@ -77,7 +85,7 @@ describe('ModelsList', () => {
     expect(screen.getByRole('button', { name: 'Open Org model' })).toBeTruthy()
     expect(screen.getAllByText('Organization')).toHaveLength(2)
     expect(screen.queryByRole('switch')).toBeNull()
-    expect(screen.queryByText('No models configured')).toBeNull()
+    expect(screen.queryByText('No models yet')).toBeNull()
     cleanup()
     renderList({ models: [row] })
     expect(screen.queryByText('Organization')).toBeNull()

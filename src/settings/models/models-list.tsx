@@ -45,7 +45,8 @@ type ModelsListProps = {
   getSubtitle?: (row: ModelsListRow) => string
   /** Whether a row warns that its API key is missing. */
   showKeyWarning?: boolean
-  emptyDescription?: string
+  /** The empty state's description; `null` shows none. */
+  emptyDescription?: string | null
   /** False while the rows are loading or failed to load, so no empty state shows. */
   isLoaded?: boolean
   /** The organization's models, listed read-only after the member's own: no switch and no menu. */
@@ -147,12 +148,14 @@ export const ModelsList = ({
       {isLoaded && models.length === 0 && orgModels.length === 0 && (
         <EmptyState
           icon={Cpu}
-          title={t`No models configured`}
-          description={emptyDescription ?? t`Get started by adding your first AI model.`}
+          title={t`No models yet`}
+          description={
+            emptyDescription === undefined ? t`Get started by adding your first AI model.` : emptyDescription
+          }
           action={
             onAdd && (
-              <Button onClick={onAdd} variant="outline">
-                <Plus className="mr-2 size-4" />
+              <Button size="sm" onClick={onAdd} variant="outline">
+                <Plus />
                 <Trans>Add Model</Trans>
               </Button>
             )

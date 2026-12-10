@@ -31,6 +31,7 @@ export const OrgModelsPage = () => {
   const { t } = useLingui()
   const { page, models, search, setSearch, matches, selected, isAdding, removingName, toggle, remove } =
     useOrgModelsPageState()
+  const hasNoModels = models.list.data !== undefined && models.items.length === 0 && !search.trim()
   const isLoadFailed = Boolean(models.list.error) && !models.list.data
   const byId = new Map(models.items.map((model) => [model.id, model]))
   const subtitle = ({ connectionEnabled, connectionName }: OrgModel) =>
@@ -51,14 +52,17 @@ export const OrgModelsPage = () => {
 
   return (
     <>
+      {/* Only the search and create actions hide: the policy button must stay reachable. */}
       <AdminPage
         title={t`Models`}
         actionsClassName="gap-1"
-        search={{ placeholder: t`Search models`, onSearch: setSearch }}
+        search={hasNoModels ? undefined : { placeholder: t`Search models`, onSearch: setSearch }}
         action={
           <>
             <OrgModelPolicy />
-            <PageCreateAction label={t`New Model`} onClick={() => page.requestSelect(newOrgModelsId)} />
+            {!hasNoModels && (
+              <PageCreateAction label={t`New Model`} onClick={() => page.requestSelect(newOrgModelsId)} />
+            )}
           </>
         }
         onClose={page.close}
@@ -98,7 +102,7 @@ export const OrgModelsPage = () => {
               return model ? subtitle(model) : ''
             }}
             showKeyWarning={false}
-            emptyDescription={t`Add models on your organization's connections for every member.`}
+            emptyDescription={null}
             isLoaded={models.list.data !== undefined}
           />
         )}

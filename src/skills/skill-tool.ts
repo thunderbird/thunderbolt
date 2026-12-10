@@ -8,6 +8,9 @@ import { isWidgetSkillId, selectOfferedSkillRows, skillInstruction } from '@/def
 import { tool, type Tool } from 'ai'
 import { z } from 'zod'
 
+/** Name of the tool that loads a skill's full instructions. */
+export const skillToolName = 'skill'
+
 /** A skill offered to one built-in request. Its id lets an Office skill's manual load only when the skill is used. */
 export type RequestSkillDefinition = SkillDefinition & { readonly id: string }
 

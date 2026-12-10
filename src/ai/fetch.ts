@@ -45,7 +45,13 @@ import { getMessageCache } from '@/dal/chat-messages'
 import { isOfficeSkillId, isWidgetSkillId } from '@/defaults/skills'
 import { getActiveLocale } from '@/i18n/active-locale'
 import { extractLastUserText, loadSkillTokenInstructions } from '@/skills/resolve-skill-system-messages'
-import { createSkillTool, selectEnabledSkillDefinitions, type RequestSkillDefinition } from '@/skills/skill-tool'
+import { officeScriptToolName } from '@/office/constants'
+import {
+  createSkillTool,
+  selectEnabledSkillDefinitions,
+  skillToolName,
+  type RequestSkillDefinition,
+} from '@/skills/skill-tool'
 import { loadPerSendNotes } from './per-send-notes'
 import { getDb } from '@/db/database'
 import { getLocalSetting } from '@/stores/local-settings-store'
@@ -104,6 +110,7 @@ import type { SkillDefinition } from '@shared/agent-core/skills'
 import { isProviderSafeToolName, sanitizeToolPrefix } from '@shared/mcp-tool-names'
 import {
   createLoadToolsTool,
+  type DeferredTools,
   loadedToolNamesFromHistory,
   loadedToolNamesFromSteps,
   loadToolsToolName,
@@ -664,6 +671,22 @@ export type PrepareAiRequestConfigOptions = {
   readonly telemetry?: TurnTelemetry
 }
 
+/**
+ * The tools a send keeps inactive until the chat loads them. `run_office_script` waits for an Office skill, which
+ * teaches it, so its contract rides only the requests that create files. A send that offers no Office skill (minimal
+ * mode) keeps the tool active, since nothing could load it.
+ */
+export const deferredToolsOf = ({
+  connectionToolNames,
+  skills,
+}: Pick<PreparedAiRequestConfig, 'connectionToolNames' | 'skills'>): DeferredTools => {
+  const officeSkills = skills.filter(({ id }) => isOfficeSkillId(id)).map(({ name }) => name)
+  return {
+    connectionToolNames,
+    skillGatedTools: new Map(officeSkills.length > 0 ? [[officeScriptToolName, new Set(officeSkills)]] : []),
+  }
+}
+
 /** Register progressive skill loading only for models that support tools. `loadedSkills` collects what it returned. */
 export const addSkillTool = (
   toolset: Record<string, Tool>,
@@ -673,7 +696,7 @@ export const addSkillTool = (
   loadedSkills?: Set<string>,
 ): Record<string, Tool> => {
   if (supportsTools) {
-    toolset.skill = createSkillTool(
+    toolset[skillToolName] = createSkillTool(
       skills,
       (name) => {
         webToolBudget?.promote(resolveSkillWebToolIntent(name))
@@ -1065,7 +1088,8 @@ export const aiFetchStreamingResponse = async ({
 
   const activeNudges = getNudgeMessagesFromProfile(profile)
   const toolNames = Object.keys(toolset)
-  const historyLoadedTools = loadedToolNamesFromHistory(messages, connectionToolNames)
+  const deferredTools = deferredToolsOf({ connectionToolNames, skills })
+  const historyLoadedTools = loadedToolNamesFromHistory(messages, deferredTools)
 
   try {
     const baseModel = await createModel(model, getProxyFetch)
@@ -1145,7 +1169,7 @@ export const aiFetchStreamingResponse = async ({
           }
           return buildStepOverrides({
             steps,
-            activeTools: selectStepActiveToolNames(toolNames, connectionToolNames, loadedTools, steps),
+            activeTools: selectStepActiveToolNames(toolNames, deferredTools, loadedTools, steps),
             messages: stepMessages,
             currentSystemPrompt: input.system,
             profile,
@@ -1338,7 +1362,7 @@ export const aiFetchStreamingResponse = async ({
                 ],
               }
 
-              loadedTools = [...loadedTools, ...loadedToolNamesFromSteps(await result.steps, connectionToolNames)]
+              loadedTools = [...loadedTools, ...loadedToolNamesFromSteps(await result.steps, deferredTools)]
               isRetry = true
               attemptNumber++
               continue

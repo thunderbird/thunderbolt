@@ -116,7 +116,10 @@ ${catalog}`
  * @param requestedName - name supplied to the skill tool or slash resolver
  * @returns matching skill, or null when unavailable
  */
+/** A requested skill name as skills are stored: trimmed, without a leading slash. */
+export const normalizeSkillName = (requestedName: string): string => requestedName.trim().replace(/^\//, '')
+
 export const resolveSkill = <T extends SkillDefinition>(skills: readonly T[], requestedName: string): T | null => {
-  const name = requestedName.trim().replace(/^\//, '')
+  const name = normalizeSkillName(requestedName)
   return skills.find((skill) => skill.name === name) ?? null
 }

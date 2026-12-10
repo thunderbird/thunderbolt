@@ -12,6 +12,8 @@ import type {
   HaystackDeploymentConnection,
 } from '@/org/deployment-connections'
 import { deploymentProviders } from '@/org/deployment-providers'
+import { seedOrgModels } from '@/org/seed-models'
+import { and, eq, isNull } from 'drizzle-orm'
 import { lastFour } from '@/org/secrets'
 
 type ConnectionInput = { url?: string; key: string }
@@ -120,4 +122,21 @@ export const seedDeploymentAgent = async (
     config: { pipelineName: `${slug}-pipeline`, pipelineId: `${slug}-uuid`, supportedContent: { text: true, files } },
     enabled,
   })
+}
+
+/**
+ * Seed the Anthropic and Tinfoil deployment connections, then the bundled models on them, as boot does. A
+ * provider that already has a deployment connection keeps it, so a database shared across tests is seeded once.
+ */
+export const seedManagedModels = async (database: Parameters<typeof seedOrgModels>[0]) => {
+  const existing = await database
+    .select({ provider: orgProviderConnection.provider })
+    .from(orgProviderConnection)
+    .where(and(eq(orgProviderConnection.origin, 'deployment'), isNull(orgProviderConnection.deletedAt)))
+  for (const provider of ['anthropic', 'tinfoil'] as const) {
+    if (!existing.some((row) => row.provider === provider)) {
+      await seedDeploymentConnection(database, { provider, key: `seeded-${provider}-key` })
+    }
+  }
+  await seedOrgModels(database)
 }

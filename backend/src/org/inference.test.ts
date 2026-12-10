@@ -5,7 +5,6 @@
 import { createAuth } from '@/auth/auth'
 import type { db as DbType } from '@/db/client'
 import {
-  auditEvent,
   organization,
   orgMembership,
   orgModel,
@@ -15,6 +14,7 @@ import {
   user,
 } from '@/db/schema'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
+import { inferencePrices, inferenceUsage } from '@/db/inference-usage-schema'
 import { createInferenceRoutes } from '@/inference/routes'
 import { authHeaders } from '@/test-utils/e2e'
 import { signTestToken } from '@/test-utils/auth-token'
@@ -31,9 +31,7 @@ import { toOrgModelId } from '@shared/org-model-id'
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { Elysia } from 'elysia'
-import { orgResourceDenialAuditBudget } from './audit'
 import { createOrgProviderConnection, deleteOrgProviderConnection, updateOrgProviderConnection } from './connections'
-import { createOrgInference } from './inference'
 import { createOrgModels, deleteOrgModel, updateOrgModel } from './models'
 
 const key = 'sk-test-org-inference-0123'
@@ -55,6 +53,14 @@ describe('org model inference', () => {
     provider = createFakeOrgModelProvider(key)
     captured = createCapturingLogger()
     capture = mock<typeof captureInferenceError>(() => {})
+    await db.insert(inferencePrices).values(
+      (['custom', 'anthropic'] as const).map((priceProvider) => ({
+        provider: priceProvider,
+        model: 'upstream-model',
+        inputNanoUsdPerToken: 1n,
+        outputNanoUsdPerToken: 2n,
+      })),
+    )
     await insertTestUsers(db, { id: member.id, name: 'Member', email: 'member@example.com' })
     const now = new Date()
     await db.insert(sessionTable).values({
@@ -116,7 +122,18 @@ describe('org model inference', () => {
       }),
     )
 
-  const denials = () => db.select().from(auditEvent).where(eq(auditEvent.action, 'org_resource.access_denied'))
+  it('refuses a model whose upstream id has no price, before it reaches the provider', async () => {
+    const { connection } = await createModel()
+    const [unpriced] = await createOrgModels(db, {
+      providerConnectionId: connection.id,
+      models: [{ model: 'unpriced-model', name: 'Unpriced' }],
+      actorId: member.id,
+    })
+    const response = await chat(toOrgModelId(unpriced.id))
+    expect(response.status).toBe(503)
+    expect(await response.json()).toEqual({ error: { code: 'INFERENCE_PRICE_UNAVAILABLE' } })
+    expect(provider.calls).toHaveLength(0)
+  })
 
   it('streams a completion from the stored URL with the stored model id and the org key', async () => {
     const { model } = await createModel()
@@ -128,7 +145,6 @@ describe('org model inference', () => {
     expect(call.body.model).toBe('upstream-model')
     expect(JSON.stringify(call.body)).not.toContain('org:')
     expect(call.headers.get('authorization')).toBe(`Bearer ${key}`)
-    expect(await denials()).toEqual([])
   })
 
   it('names the pick id, never the upstream model, in every streamed event on both wires', async () => {
@@ -145,7 +161,7 @@ describe('org model inference', () => {
   })
 
   it.each(['openai', 'anthropic'] as const)(
-    'ends a malformed %s stream body-free, with one log line and nothing of the provider’s anywhere',
+    'ends a malformed %s stream body-free, with nothing of the provider’s anywhere',
     async (wire) => {
       const { model } = await createModel(wire === 'openai' ? 'custom' : 'anthropic')
       const consoleCalls: unknown[][] = []
@@ -159,8 +175,6 @@ describe('org model inference', () => {
         const send = wire === 'openai' ? chat : messages
         const reply = await (await send(toOrgModelId(model.id))).text().catch((error: Error) => error.name)
         expect(reply).toBe('OrgModelStreamError')
-        const failures = captured.lines.filter((line) => line.event === 'org_model_stream_failed')
-        expect(failures).toEqual([expect.objectContaining({ provider: 'org', reason: 'upstream_error' })])
         expect(JSON.stringify([captured.lines, consoleCalls, capture.mock.calls])).not.toContain(key)
       } finally {
         for (const spy of spies) {
@@ -234,7 +248,7 @@ describe('org model inference', () => {
     expect(provider.calls).toEqual([])
   })
 
-  it('answers an anonymous caller with ORG_MODEL_UNAVAILABLE and records nothing', async () => {
+  it('answers an anonymous caller with ORG_MODEL_UNAVAILABLE', async () => {
     const { model } = await createModel()
     const now = new Date()
     await db.insert(user).values({ id: 'anon-1', name: 'Anonymous', email: 'anon-1@anonymous.test', isAnonymous: true })
@@ -249,27 +263,10 @@ describe('org model inference', () => {
     const response = await chat(toOrgModelId(model.id), { headers: authHeaders(signTestToken('anon-token')) })
     expect(response.status).toBe(404)
     expect(await response.json()).toEqual({ error: { code: 'ORG_MODEL_UNAVAILABLE' } })
-    expect(await denials()).toEqual([])
     expect(provider.calls).toEqual([])
   })
 
-  it('refuses a user without a membership as NO_ACCESS', async () => {
-    const { model } = await createModel()
-    await db.insert(user).values({ id: 'outsider', name: 'Outsider', email: 'outsider@example.com' })
-    const orgInference = createOrgInference({ auth: createAuth(db), database: db, captureInferenceErrorFn: capture })
-    const response = await orgInference.completions(
-      { id: 'outsider', isAnonymous: false },
-      model.id,
-      { messages: [{ role: 'user', content: 'Hi' }] },
-      { signal: new AbortController().signal, headers: {} },
-    )
-    expect(response.status).toBe(404)
-    expect((await denials()).map(({ reason, actorId }) => ({ reason, actorId }))).toEqual([
-      { reason: 'NO_ACCESS', actorId: 'outsider' },
-    ])
-  })
-
-  it('refuses a model or connection that is off or removed, another org’s and an unknown one, recording each', async () => {
+  it('refuses a model or connection that is off or removed, another org’s and an unknown one', async () => {
     const modelOff = await createModel()
     await updateOrgModel(db, { id: modelOff.model.id, patch: { enabled: false }, actorId: member.id })
     const connectionOff = await createModel()
@@ -297,24 +294,19 @@ describe('org model inference', () => {
       name: 'Other',
       model: 'other-upstream',
     })
-    const cases = [
-      [modelOff.model.id, 'DISABLED'],
-      [connectionOff.model.id, 'DISABLED'],
-      [modelRemoved.model.id, 'DELETED'],
-      [connectionRemoved.model.id, 'DELETED'],
-      ['other-model', 'DELETED'],
-      ['no-such-model', 'DELETED'],
-    ] as const
-    for (const [id] of cases) {
+    const ids = [
+      modelOff.model.id,
+      connectionOff.model.id,
+      modelRemoved.model.id,
+      connectionRemoved.model.id,
+      'other-model',
+      'no-such-model',
+    ]
+    for (const id of ids) {
       const response = await chat(toOrgModelId(id))
       expect(response.status).toBe(404)
       expect(await response.json()).toEqual({ error: { code: 'ORG_MODEL_UNAVAILABLE' } })
     }
-    const byTarget = (a: { targetId: string | null }, b: { targetId: string | null }) =>
-      (a.targetId ?? '').localeCompare(b.targetId ?? '')
-    expect((await denials()).map(({ reason, targetId }) => ({ reason, targetId })).sort(byTarget)).toEqual(
-      cases.map(([targetId, reason]) => ({ reason, targetId })).sort(byTarget),
-    )
     expect(provider.calls).toEqual([])
   })
 
@@ -330,13 +322,6 @@ describe('org model inference', () => {
     const response = await chat(toOrgModelId('catalog-switch'))
     expect(response.status).toBe(404)
     expect(provider.calls).toEqual([])
-  })
-
-  it('still refuses past the denial budget, recording nothing more', async () => {
-    for (let index = 0; index < orgResourceDenialAuditBudget.max + 2; index++) {
-      expect((await chat(toOrgModelId('no-such-model'))).status).toBe(404)
-    }
-    expect(await denials()).toHaveLength(orgResourceDenialAuditBudget.max)
   })
 
   it('maps provider failures to fixed codes, never passing a status or body through', async () => {
@@ -421,11 +406,11 @@ describe('org model inference', () => {
     }
     expect(capture).toHaveBeenCalled()
     const reported = JSON.stringify([capture.mock.calls, captured.lines])
-    for (const leaked of [key, storedUrl, 'models.test', model.id, 'upstream-model']) {
+    for (const leaked of [key, storedUrl, 'models.test', 'upstream-model']) {
       expect(reported).not.toContain(leaked)
     }
     for (const [event] of capture.mock.calls) {
-      expect(event).toMatchObject({ provider: 'org', model: 'org' })
+      expect(event).toMatchObject({ provider: 'custom' })
     }
   })
 
@@ -436,6 +421,7 @@ describe('org model inference', () => {
     const response = await chat(toOrgModelId(model.id), { signal: controller.signal })
     const reader = response.body?.getReader()
     await reader?.read()
+    expect(await db.select().from(inferenceUsage)).toMatchObject([{ settled: false }])
     controller.abort()
     const upstreamSignal = provider.calls[0].signal
     const deadline = Date.now() + 1000
@@ -450,6 +436,11 @@ describe('org model inference', () => {
     }
     await drain()
     expect(capture).not.toHaveBeenCalled()
+    // The admin's provider bills what streamed, so the member is charged an estimate of it: not the whole hold
+    // and not nothing.
+    const [usage] = await db.select().from(inferenceUsage)
+    expect(usage).toMatchObject({ settled: true, completionTokens: 1 })
+    expect(usage.costNanoUsd).toBeGreaterThan(0)
   })
 
   it('reports nothing for a member who stopped before the provider answered', async () => {
@@ -462,11 +453,17 @@ describe('org model inference', () => {
       await new Promise((resolve) => setTimeout(resolve, 5))
     }
     expect(provider.calls).toHaveLength(1)
+    expect(await db.select().from(inferenceUsage)).toMatchObject([{ settled: false }])
     controller.abort()
     // The member's own request may end aborted; when it answers, it says the provider didn't.
     const response = await pending.catch(() => null)
     const outcome = response === null ? 'aborted' : ((await response.json()) as { error: { code: string } }).error.code
     expect(['aborted', 'ORG_MODEL_UPSTREAM_UNREACHABLE']).toContain(outcome)
     expect(capture).not.toHaveBeenCalled()
+    const deadline = Date.now() + 1000
+    while ((await db.select().from(inferenceUsage)).length > 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    expect(await db.select().from(inferenceUsage)).toEqual([])
   })
 })

@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { Elysia } from 'elysia'
 import type { PostHog } from 'posthog-node'
-import { connectionsFrom } from '@/test-utils/deployment-connections'
+import { connectionsFrom, seedManagedModels } from '@/test-utils/deployment-connections'
 import { getAnthropicMessagesClient, getInferenceClient } from './client'
 import { createInferenceRoutes } from './routes'
 
@@ -326,6 +326,7 @@ describe('Inference Routes - PostHog Privacy Integration', () => {
         const messagesClient = await getAnthropicMessagesClient(connections, { fetchFn: routeFetch })
 
         try {
+          await seedManagedModels(testDb.db)
           const app = new Elysia().use(
             createInferenceRoutes({
               auth: mockAuth,

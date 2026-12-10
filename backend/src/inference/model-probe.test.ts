@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:te
 import { SecureClient } from 'tinfoil'
 import { and, eq, sql } from 'drizzle-orm'
 import { inferencePrices, orgProviderConnection } from '@/db/schema'
-import { resolveManagedDirectRuntime } from '@/inference/managed-models'
 import { createTestDb } from '@/test-utils/db'
 import { createDeploymentConnectionReader, type DeploymentConnectionReader } from '@/org/deployment-connections'
 import { connectionsFrom, seedDeploymentConnection } from '@/test-utils/deployment-connections'
@@ -17,7 +16,7 @@ const confidentialModels = defaultModels
   .filter(({ provider, isConfidential }) => provider === 'tinfoil' && isConfidential === 1)
   .map(({ model }) => model)
 const directModel = defaultModels.find(({ provider }) => provider === 'thunderbolt')!.model
-const directWireModel = resolveManagedDirectRuntime(directModel)!.internalName
+const directWireModel = 'claude-opus-5-5'
 
 const keys = { anthropic: 'anthropic-test-key', tinfoil: 'tinfoil-test-key' }
 /** Build an OpenAI-compatible response without network access. */

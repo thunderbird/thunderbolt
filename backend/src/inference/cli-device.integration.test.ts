@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { connectionsFrom } from '@/test-utils/deployment-connections'
+import { connectionsFrom, seedManagedModels } from '@/test-utils/deployment-connections'
 import { authHeaders, createTestApp, type TestAppHandle } from '@/test-utils/e2e'
 import { clearSettingsCache } from '@/config/settings'
 import { session as sessionTable, user as userTable } from '@/db/auth-schema'
@@ -214,6 +214,7 @@ describe('CLI device cross-stack acceptance', () => {
       ),
     })
 
+    await seedManagedModels(harness.db)
     try {
       const directRequest = (bearer: string) => requestDirectInference(harness, bearer, 'acceptance request')
       const webInference = await directRequest(harness.bearerToken)
@@ -385,6 +386,7 @@ describe('CLI device cross-stack acceptance', () => {
       deploymentConnections,
       fetchFn: Object.assign(async () => successfulCompletion(), { preconnect: () => undefined }),
     })
+    await seedManagedModels(harness.db)
     try {
       const cliBearer = await issueCliBearer(harness)
       const response = await requestDirectInference(harness, cliBearer, 'flag-off request')

@@ -5,7 +5,6 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { clearSettingsCache } from '@/config/settings'
 import { createApp } from '@/index'
-import { resolveManagedDirectRuntime } from '@/inference/managed-models'
 import { emailFrom } from '@/lib/resend'
 import { orgModel } from '@/db/schema'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
@@ -16,7 +15,7 @@ import { defaultModels } from '@shared/defaults/models'
 import { createHealthRoutes } from './health'
 
 const directModel = defaultModels.find(({ provider }) => provider === 'thunderbolt')!.model
-const directWireModel = resolveManagedDirectRuntime(directModel)!.internalName
+const directWireModel = 'claude-opus-5-5'
 
 const settings = createTestSettings({
   monitoringToken: 'test-monitoring-token-012345678901',

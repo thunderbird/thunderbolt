@@ -5,15 +5,17 @@
 import { auditEvent, orgModel, orgProviderConnection, user } from '@/db/schema'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { createTestDb } from '@/test-utils/db'
-import { seedDeploymentConnection } from '@/test-utils/deployment-connections'
+import { seedDeploymentConnection, seedManagedModels } from '@/test-utils/deployment-connections'
 import type { DnsLookup } from '@/utils/url-validation'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { toOrgModelId } from '@shared/org-model-id'
 import { eq } from 'drizzle-orm'
 import { createOrgProviderConnection, deleteOrgProviderConnection, updateOrgProviderConnection } from './connections'
-import { createOrgModels, deleteOrgModel, findOrgModelForCall, listOrgModels, updateOrgModel } from './models'
+import { createOrgModels, deleteOrgModel, listOrgModels, resolveModelForCall, updateOrgModel } from './models'
 
 const key = 'sk-test-org-models-0123'
 const actorId = 'admin-1'
+const member = { id: actorId, isAnonymous: false }
 const publicDns: DnsLookup = async () => [{ address: '1.2.3.4', family: 4 }]
 const deps = { dnsLookup: publicDns }
 
@@ -202,7 +204,9 @@ describe('org models', () => {
       })
       .returning()
     expect(await listOrgModels(db)).toEqual([])
-    expect(await findOrgModelForCall(db, row.id)).toEqual({ state: 'deleted' })
+    expect(await resolveModelForCall(db, toOrgModelId(row.id), member, async () => true)).toEqual({
+      state: 'unavailable',
+    })
   })
 
   it('never shows or changes a deployment row', async () => {
@@ -242,6 +246,76 @@ describe('org models', () => {
     expect(await updateOrgModel(db, { id: a.id, patch: { model: 'gpt-c' }, actorId })).toMatchObject({
       model: 'gpt-c',
       imageSupport: null,
+    })
+  })
+
+  describe('resolveModelForCall', () => {
+    const resolve = (wireId: string, isMember = true, isAnonymous = false) =>
+      resolveModelForCall(db, wireId, { id: 'caller', isAnonymous }, async () => isMember)
+
+    it('resolves a seeded slug with the bundled window and the model identity', async () => {
+      await seedManagedModels(db)
+      expect(await resolve('opus-5-5')).toMatchObject({
+        state: 'ready',
+        identity: { provider: 'anthropic', model: 'claude-opus-5-5' },
+        contextWindow: 1_000_000,
+        maxOutputTokens: 128_000,
+      })
+      expect(await resolve('glm-5-3')).toMatchObject({
+        state: 'ready',
+        identity: { provider: 'tinfoil', model: 'glm-5-3' },
+        contextWindow: 131072,
+      })
+    })
+
+    it('runs a legacy Tinfoil slug on the deployment connection with the largest bundled window', async () => {
+      await seedManagedModels(db)
+      expect(await resolve('glm-5-2')).toMatchObject({
+        state: 'ready',
+        row: null,
+        identity: { provider: 'tinfoil', model: 'glm-5-2' },
+        contextWindow: 1_048_576,
+        maxOutputTokens: 1_048_576,
+      })
+    })
+
+    it('answers unknown for a slug that names nothing, and unavailable for an unknown org id', async () => {
+      await seedManagedModels(db)
+      expect(await resolve('no-such-model')).toEqual({ state: 'unknown' })
+      expect(await resolve(toOrgModelId('no-such-id'))).toEqual({ state: 'unavailable' })
+    })
+
+    it('answers unavailable for a seeded model that is off, or whose connection is off', async () => {
+      await seedManagedModels(db)
+      await db.update(orgModel).set({ enabled: false }).where(eq(orgModel.catalogModel, 'glm-5-3'))
+      await db
+        .update(orgProviderConnection)
+        .set({ enabled: false })
+        .where(eq(orgProviderConnection.provider, 'anthropic'))
+      expect(await resolve('glm-5-3')).toEqual({ state: 'unavailable' })
+      expect(await resolve('opus-5-5')).toEqual({ state: 'unavailable' })
+    })
+
+    it('limits a members-only model to members, anonymous callers included', async () => {
+      await seedManagedModels(db)
+      await db.update(orgModel).set({ visibility: 'members' }).where(eq(orgModel.catalogModel, 'opus-5-5'))
+      expect(await resolve('opus-5-5', true)).toMatchObject({ state: 'ready' })
+      expect(await resolve('opus-5-5', false)).toEqual({ state: 'unavailable' })
+      expect(await resolve('opus-5-5', true, true)).toEqual({ state: 'unavailable' })
+      expect(await resolve('glm-5-3', false, true)).toMatchObject({ state: 'ready' })
+    })
+
+    it('falls back to the largest bundled window and the window as the output limit for an admin model', async () => {
+      const connection = await createConnection()
+      const [model] = await add(connection.id, [{ model: 'gpt-x', name: 'X' }])
+      expect(await resolve(toOrgModelId(model.id))).toMatchObject({
+        state: 'ready',
+        identity: { provider: 'openai', model: 'gpt-x' },
+        contextWindow: 1_048_576,
+        maxOutputTokens: 1_048_576,
+      })
+      await db.update(orgModel).set({ contextWindow: 32_000, maxOutputTokens: 4_000 }).where(eq(orgModel.id, model.id))
+      expect(await resolve(toOrgModelId(model.id))).toMatchObject({ contextWindow: 32_000, maxOutputTokens: 4_000 })
     })
   })
 })

@@ -4,7 +4,6 @@
 
 import type { db as DbType, QueryableDatabase } from '@/db/client'
 import { orgModel, orgProviderConnection } from '@/db/schema'
-import { resolveManagedDirectRuntime } from '@/inference/managed-models'
 import { insertAuditEvent } from '@/identity/audit/write'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { defaultModels, type SharedModel } from '@shared/defaults/models'
@@ -25,7 +24,7 @@ const catalogModelNotFound = () =>
 
 /** The deployment provider a built-in model runs on. */
 const catalogModelProvider = (model: SharedModel) =>
-  model.provider === 'tinfoil' ? 'tinfoil' : (resolveManagedDirectRuntime(model.model)?.provider ?? null)
+  model.provider === 'tinfoil' ? 'tinfoil' : model.model === 'opus-5-5' ? 'anthropic' : null
 
 const catalogSwitchWhere = (slug?: string) =>
   and(

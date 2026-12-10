@@ -4,7 +4,7 @@
 
 import { createAuth } from '@/auth/auth'
 import { createApp } from '@/index'
-import { connectionsFrom } from '@/test-utils/deployment-connections'
+import { connectionsFrom, seedManagedModels } from '@/test-utils/deployment-connections'
 import { clearSettingsCache, getSettings } from '@/config/settings'
 import { session as sessionTable, user as userTable } from '@/db/auth-schema'
 import { inferencePrices, inferenceUsage } from '@/db/inference-usage-schema'
@@ -215,6 +215,7 @@ it('preserves one anonymous web-session quota across direct and confidential tra
       const settings = getSettings()
       expect(settings.inferenceQuotaAnonymousFiveHourCents).toBe(10)
       expect(settings.inferenceQuotaAnonymousSevenDayCents).toBe(60)
+      await seedManagedModels(database)
       const auth = createAuth(database)
       const app = new Elysia({ prefix: '/v1' })
         .use(
@@ -487,6 +488,7 @@ it('refuses, over HTTP through the full app, a concurrent request whose hold wou
     },
     { preconnect: () => undefined },
   )
+  await seedManagedModels(database)
   const app = await createApp({
     database,
     fetchFn,

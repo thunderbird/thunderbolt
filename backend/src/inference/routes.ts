@@ -21,6 +21,7 @@ import { z } from 'zod'
 import type { PostHog } from 'posthog-node'
 import {
   createInferenceAttemptTracker,
+  createInferenceFetch,
   getAnthropicMessagesClient,
   getInferenceClient,
   logInferenceSafely,
@@ -31,23 +32,45 @@ import {
   type InferenceLogger,
   type InferenceProvider,
   type InferenceProxyLatencyLog,
+  type ManagedDirectProvider,
 } from './client'
-import { resolveManagedDirectRuntime, type ManagedDirectRuntime } from './managed-models'
 import {
   admitManagedRequest,
   createUsageCallbacks,
   createUsageTelemetry,
+  estimateTokens,
   maxPromptTokens,
   type ManagedRequestUser,
 } from './managed-request'
 import { createMeteredRouteGuard } from './metered-route-guard'
-import { calculateMaxInferenceCost, type InferenceTokenCounts } from './usage-ledger'
+import { calculateMaxInferenceCost, type InferenceTokenCounts, type ManagedInferenceIdentity } from './usage-ledger'
 import type { db as DbType } from '@/db/client'
-import { isCatalogModelEnabled } from '@/org/catalog-models'
 import { createDeploymentConnectionReader, type DeploymentConnectionReader } from '@/org/deployment-connections'
-import { createOrgInference, modelUnavailableResponse } from '@/org/inference'
+import {
+  modelUnavailableResponse,
+  wrongApiResponse,
+  orgUpstreamFailureResponse,
+  mapEvents,
+  readOrgUpstream,
+  withBodyFreeError,
+  withPickId,
+} from '@/org/inference'
+import {
+  createOrgAnthropicClient,
+  createOrgOpenAIClient,
+  isOrgModelUpstreamError,
+  type OrgModelUpstream,
+} from '@/org/model-upstream'
+import {
+  createMembershipCheck,
+  resolveModelForCall,
+  type ModelCallConnection,
+  type ModelCallUser,
+  type ResolvedModel,
+} from '@/org/models'
 import type { DnsLookup } from '@/utils/url-validation'
-import { parseOrgModelId } from '@shared/org-model-id'
+import { orgModelWireOf } from '@shared/org-models'
+import { isOrgModelId } from '@shared/org-model-id'
 
 type Message = { role: string; content: unknown }
 
@@ -78,7 +101,7 @@ export type CreateInferenceRoutesOptions = {
   captureInferenceErrorFn?: typeof captureInferenceError
   database: typeof DbType
   fetchFn?: typeof fetch
-  getClient?: (provider: ManagedDirectRuntime['provider']) => InferenceClient | Promise<InferenceClient>
+  getClient?: (provider: ManagedDirectProvider) => InferenceClient | Promise<InferenceClient>
   getMessagesClient?: () => Anthropic | Promise<Anthropic>
   /** The deployment's provider connections; defaults to reading them from `database` per request. */
   deploymentConnections?: DeploymentConnectionReader
@@ -93,15 +116,35 @@ export type CreateInferenceRoutesOptions = {
 }
 
 type DirectAdmission = {
-  /** The public slug the request named, whose catalog switch is checked first. */
-  slug: string
+  identity: ManagedInferenceIdentity
   user: ManagedRequestUser
   set: Pick<Context['set'], 'status'>
-  runtime: ManagedDirectRuntime
   route: string
   promptTokens: number
   /** The most the request may write. */
   outputTokens: number
+  /** The request body, which prices the prompt of a call the member cut after it began streaming. */
+  requestText: string
+  /** The member's request signal, when the provider call ends with it: a call it cut is settled on what streamed. */
+  memberSignal?: AbortSignal
+}
+
+type EventStream<Event> = AsyncIterable<Event> & { controller: AbortController }
+
+/** Text a stream event carries, from either wire: message text, tool-call arguments and thinking. */
+const streamedText = (event: unknown): string => {
+  const { choices, delta } = event as {
+    choices?: { delta?: { content?: string | null; tool_calls?: { function?: { arguments?: string } }[] } }[]
+    delta?: { text?: string; partial_json?: string; thinking?: string }
+  }
+  const message = choices?.[0]?.delta
+  return [
+    message?.content,
+    ...(message?.tool_calls ?? []).map((call) => call.function?.arguments),
+    delta?.text,
+    delta?.partial_json,
+    delta?.thinking,
+  ].join('')
 }
 
 /** Format inference phases using Server-Timing header syntax. */
@@ -205,47 +248,70 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
   const deploymentConnections = options.deploymentConnections ?? createDeploymentConnectionReader(database)
   const getClient =
     options.getClient ??
-    ((provider: ManagedDirectRuntime['provider']) =>
+    ((provider: ManagedDirectProvider) =>
       getInferenceClient(provider, deploymentConnections, { fetchFn, logger, nowFn }))
   const getMessagesClient =
     options.getMessagesClient ?? (() => getAnthropicMessagesClient(deploymentConnections, { fetchFn, logger, nowFn }))
-  const orgInference = createOrgInference({
-    auth,
-    database,
-    fetchFn,
-    dnsLookup: options.dnsLookup,
-    captureInferenceErrorFn,
-    logger,
-  })
+  const isMember = createMembershipCheck(auth, database)
+
   /**
-   * What an org model call carries: the member's request signal, so stopping or leaving ends the
-   * provider call (there is no usage to record, unlike the managed path), within the same deadline.
-   * Takes the two fields, never the context: Elysia would infer the handler reads the body and parse it early.
+   * The model a request names on `wire`, or the response that refuses it. An id that names nothing, and a
+   * Tinfoil model, which only its sealed proxy serves, are the error every unknown model has always been. An
+   * admin's model answers only on its provider's wire.
    */
-  const orgCallContext = (memberSignal: AbortSignal, headers: Context['set']['headers']) => ({
-    signal: AbortSignal.any([memberSignal, AbortSignal.timeout(providerCallDeadlineMs)]),
-    headers: streamingResponseHeaders(headers),
+  const resolveForWire = async (
+    wireId: string,
+    user: ModelCallUser,
+    wire: OrgModelUpstream['wire'],
+  ): Promise<Response | Extract<ResolvedModel, { state: 'ready' }>> => {
+    const resolved = await resolveModelForCall(database, wireId, user, isMember)
+    if (resolved.state === 'unavailable') {
+      return modelUnavailableResponse()
+    }
+    if (resolved.state === 'unknown' || resolved.connection.provider === 'tinfoil') {
+      throw new Error('Model not found')
+    }
+    const { row, connection } = resolved
+    return row?.origin === 'admin' && orgModelWireOf(connection.provider) !== wire ? wrongApiResponse() : resolved
+  }
+
+  /** What calls on an admin's connection go through: its key and URL, and the instrumented, SSRF-guarded fetch. */
+  const readAdminUpstream = (connection: ModelCallConnection, wire: OrgModelUpstream['wire']) =>
+    connection.origin === 'admin' ? readOrgUpstream(database, connection, wire, logger) : null
+  const orgDeps = (provider: InferenceProvider) => ({
+    fetchFn: createInferenceFetch({ provider, fetchFn, logger, nowFn }),
+    dnsLookup: options.dnsLookup,
   })
+
+  /**
+   * How long the provider call may run. A deployment model's call keeps running after the client leaves, so its
+   * usage still arrives; a call on an admin's connection also ends when the member stops or leaves.
+   */
+  const memberSignalFor = (connection: ModelCallConnection, memberSignal: AbortSignal) =>
+    connection.origin === 'admin' ? memberSignal : undefined
+  const callSignal = (connection: ModelCallConnection, memberSignal: AbortSignal) => {
+    const tied = memberSignalFor(connection, memberSignal)
+    return tied
+      ? AbortSignal.any([tied, AbortSignal.timeout(providerCallDeadlineMs)])
+      : AbortSignal.timeout(providerCallDeadlineMs)
+  }
 
   /** Admit a direct request and return the ledger callbacks bound to its hold, or the rejection to send. */
   const admitDirectRequest = async ({
-    slug,
+    identity,
     user,
     set,
-    runtime,
     route,
     promptTokens,
     outputTokens,
+    requestText,
+    memberSignal,
   }: DirectAdmission) => {
-    // A built-in model the admin turned off is refused for everyone, before any hold.
-    if (!(await isCatalogModelEnabled(database, slug))) {
-      return modelUnavailableResponse()
-    }
-    const { provider, internalName } = runtime
+    const { provider, model: internalName } = identity
     const admission = await admitManagedRequest({
       database,
       settings,
-      identity: { provider, model: internalName },
+      identity,
       user,
       set,
       maxCostNanoUsd: (price) => calculateMaxInferenceCost(price, promptTokens, outputTokens),
@@ -255,13 +321,46 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
       return admission
     }
     const { eventId, price } = admission
-    return createUsageCallbacks({
+    const callbacks = createUsageCallbacks({
       database,
       eventId,
       userId: user.id,
       price,
       telemetry: createUsageTelemetry({ eventId, logger, model: internalName, provider, route, transport: 'direct' }),
     })
+    if (!memberSignal) {
+      return { ...callbacks, observe: <Event>(events: EventStream<Event>) => events }
+    }
+    // The admin's provider bills what it generated, so a call the member cut is charged an estimate of what
+    // streamed, and released only when nothing did. Usage that already settled the hold is left alone.
+    let delivered = false
+    let streamed = ''
+    return {
+      ...callbacks,
+      observe: <Event>(events: EventStream<Event>) =>
+        mapEvents(events, (event) => {
+          delivered = true
+          streamed += streamedText(event)
+          return event
+        }),
+      onEnd: async () => {
+        if (!memberSignal.aborted) {
+          return callbacks.onEnd()
+        }
+        if (!delivered) {
+          return callbacks.release()
+        }
+        const promptTokens = estimateTokens(requestText)
+        const completionTokens = estimateTokens(streamed)
+        return callbacks.onUsage({
+          promptTokens,
+          completionTokens,
+          totalTokens: promptTokens + completionTokens,
+          cacheCreationTokens: 0,
+          cacheReadTokens: 0,
+        })
+      },
+    }
   }
 
   const app = new Elysia({
@@ -296,27 +395,16 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
         throw new Error('Non-streaming requests are not supported')
       }
 
-      const orgModelId = parseOrgModelId(body.model)
-      if (orgModelId) {
-        return orgInference.completions(
-          { id: ctx.user.id, isAnonymous: ctx.user.isAnonymous },
-          orgModelId,
-          {
-            messages: sanitizeMessageRoles(body.messages) as ChatCompletionMessageParam[],
-            // No `temperature`: an org model has no per-model setting for it, and reasoning models refuse it.
-            tools: body.tools,
-            tool_choice: body.tool_choice,
-          },
-          orgCallContext(ctx.request.signal, ctx.set.headers),
-        )
+      const resolved = await resolveForWire(body.model, ctx.user, 'openai')
+      if (resolved instanceof Response) {
+        return resolved
       }
-
-      const modelConfig = resolveManagedDirectRuntime(body.model)
-      if (!modelConfig) {
-        throw new Error('Model not found')
+      const { connection, identity, contextWindow, maxOutputTokens } = resolved
+      const { provider, model: internalName } = identity
+      const upstream = await readAdminUpstream(connection, 'openai')
+      if (upstream instanceof Response) {
+        return upstream
       }
-      const { provider, internalName, supportsStreamUsage, omitTemperature, maxOutputTokens, contextWindow } =
-        modelConfig
       const route = new URL(ctx.request.url).pathname
       const attemptTracker = createInferenceAttemptTracker()
       const recordLatency = createLatencyRecorder({
@@ -331,21 +419,24 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
       })
 
       const usageCallbacks = await admitDirectRequest({
-        slug: body.model,
+        identity,
         user: ctx.user,
         set: ctx.set,
-        runtime: modelConfig,
         route,
         promptTokens: maxPromptTokens(JSON.stringify(body), bodyText, contextWindow),
         // The upstream call sets no output limit, so the model's output limit bounds the hold.
         outputTokens: maxOutputTokens,
+        requestText: bodyText,
+        memberSignal: memberSignalFor(connection, ctx.request.signal),
       })
       if (usageCallbacks instanceof Response) {
         recordLatency(usageCallbacks.status, nowFn(), null)
         return usageCallbacks
       }
       const { client, messages } = await prepareOrReleaseHold(usageCallbacks, async () => ({
-        client: (await getClient(provider)).client,
+        client: upstream
+          ? createOrgOpenAIClient(upstream, orgDeps(provider))
+          : (await getClient(provider as ManagedDirectProvider)).client,
         messages: sanitizeMessageRoles(body.messages) as ChatCompletionMessageParam[],
       }))
 
@@ -355,28 +446,33 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
             {
               model: internalName,
               messages,
-              temperature: omitTemperature ? undefined : body.temperature,
               tools: body.tools,
               tool_choice: body.tool_choice,
               stream: true,
-              ...(supportsStreamUsage && { stream_options: { include_usage: true } }),
-              ...(isPostHogConfiguredFn() && {
-                posthogProperties: {
-                  model_provider: provider,
-                  model: internalName,
-                  endpoint: '/chat/completions',
-                  has_tools: !!body.tools,
-                  temperature: body.temperature,
-                },
-              }),
+              stream_options: { include_usage: true },
+              ...(!upstream &&
+                isPostHogConfiguredFn() && {
+                  posthogProperties: {
+                    model_provider: provider,
+                    model: internalName,
+                    endpoint: '/chat/completions',
+                    has_tools: !!body.tools,
+                    temperature: body.temperature,
+                  },
+                }),
             },
-            { signal: AbortSignal.timeout(providerCallDeadlineMs) },
+            { signal: callSignal(connection, ctx.request.signal) },
           ),
         )
         const upstreamResolvedAt = nowFn()
         recordLatency(200, upstreamResolvedAt)
 
-        const stream = createSSEStreamFromCompletion(completion, {
+        const events = usageCallbacks.observe(
+          isOrgModelId(body.model)
+            ? withPickId(completion, body.model, (chunk, id) => ({ ...chunk, model: id }))
+            : completion,
+        )
+        const stream = createSSEStreamFromCompletion(events, {
           ...usageCallbacks,
           onError: (error) => {
             captureInferenceErrorFn({
@@ -392,21 +488,28 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
         // Merge rate-limit headers (set by middleware on ctx.set.headers) into the
         // streaming Response so clients can read them. Elysia skips ctx.set.headers
         // when the handler returns a raw Response.
-        return new Response(stream, { headers: streamingResponseHeaders(ctx.set.headers) })
+        return new Response(upstream ? withBodyFreeError(stream) : stream, {
+          headers: streamingResponseHeaders(ctx.set.headers),
+        })
       } catch (error) {
         const status = getErrorStatus(error)
         recordLatency(status, nowFn())
-        // Keep failures diagnosable using body-free structured metadata only.
-        captureInferenceErrorFn({
-          provider,
-          status,
-          model: body.model,
-          errorKind: classifyInferenceError(error),
-        })
+        // Keep failures diagnosable using body-free structured metadata only. A member who left is no failure.
+        if (!(upstream && ctx.request.signal.aborted)) {
+          captureInferenceErrorFn({
+            provider,
+            status,
+            model: body.model,
+            errorKind: classifyInferenceError(error),
+          })
+        }
         if (error instanceof APIError && wasRefusedOnEveryAttempt(error, attemptTracker)) {
           await usageCallbacks.release()
         } else {
           await usageCallbacks.onEnd()
+        }
+        if (upstream && isOrgModelUpstreamError(error)) {
+          return orgUpstreamFailureResponse(error)
         }
         if (!(error instanceof APIError)) {
           throw error
@@ -442,22 +545,16 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
         return createErrorResponse(getSafeErrorMessage(400))
       }
       const body = parsedBody.data
-      const orgModelId = parseOrgModelId(body.model)
-      if (orgModelId) {
-        const { model: _model, ...request } = body
-        return orgInference.messages(
-          { id: ctx.user.id, isAnonymous: ctx.user.isAnonymous },
-          orgModelId,
-          // The schema passes the Anthropic-shaped fields through as `unknown`; the upstream API validates them.
-          request as Omit<MessageCreateParamsStreaming, 'model'>,
-          orgCallContext(ctx.request.signal, ctx.set.headers),
-        )
+      const resolved = await resolveForWire(body.model, ctx.user, 'anthropic')
+      if (resolved instanceof Response) {
+        return resolved
       }
-      const modelConfig = resolveManagedDirectRuntime(body.model)
-      if (!modelConfig) {
-        throw new Error('Model not found')
+      const { connection, identity, contextWindow, maxOutputTokens } = resolved
+      const { provider, model: internalName } = identity
+      const upstreamTarget = await readAdminUpstream(connection, 'anthropic')
+      if (upstreamTarget instanceof Response) {
+        return upstreamTarget
       }
-      const { provider, internalName, maxOutputTokens, contextWindow } = modelConfig
       const route = new URL(ctx.request.url).pathname
       const attemptTracker = createInferenceAttemptTracker()
       const recordLatency = createLatencyRecorder({
@@ -472,20 +569,23 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
       })
 
       const usageCallbacks = await admitDirectRequest({
-        slug: body.model,
+        identity,
         user: ctx.user,
         set: ctx.set,
-        runtime: modelConfig,
         route,
         promptTokens: maxPromptTokens(JSON.stringify(body), bodyText, contextWindow),
         // The provider refuses a `max_tokens` above the model's output limit, and that refusal releases the hold.
         outputTokens: Math.min(body.max_tokens, maxOutputTokens),
+        requestText: bodyText,
+        memberSignal: memberSignalFor(connection, ctx.request.signal),
       })
       if (usageCallbacks instanceof Response) {
         recordLatency(usageCallbacks.status, nowFn(), null)
         return usageCallbacks
       }
-      const messagesClient = await prepareOrReleaseHold(usageCallbacks, getMessagesClient)
+      const messagesClient = await prepareOrReleaseHold(usageCallbacks, async () =>
+        upstreamTarget ? createOrgAnthropicClient(upstreamTarget, orgDeps(provider)) : getMessagesClient(),
+      )
       /** Preserve generation telemetry without sending prompt, response, or provider error content. */
       const captureGeneration = (status: number, counts?: InferenceTokenCounts) => {
         if (!isPostHogConfiguredFn()) {
@@ -528,12 +628,19 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
           // The schema passes the Anthropic-shaped fields through as `unknown`; the upstream API performs the remaining validation.
         } as MessageCreateParamsStreaming
         const upstream = await runWithInferenceAttemptTracking(attemptTracker, () =>
-          messagesClient.messages.create(upstreamBody, { signal: AbortSignal.timeout(providerCallDeadlineMs) }),
+          messagesClient.messages.create(upstreamBody, { signal: callSignal(connection, ctx.request.signal) }),
         )
         const upstreamResolvedAt = nowFn()
         recordLatency(200, upstreamResolvedAt)
 
-        const stream = createAnthropicSSEStream(upstream, {
+        const events = usageCallbacks.observe(
+          isOrgModelId(body.model)
+            ? withPickId(upstream, body.model, (event, id) =>
+                event.type === 'message_start' ? { ...event, message: { ...event.message, model: id } } : event,
+              )
+            : upstream,
+        )
+        const stream = createAnthropicSSEStream(events, {
           ...usageCallbacks,
           onUsage: async (counts) => {
             captureGeneration(200, counts)
@@ -550,21 +657,28 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
             })
           },
         })
-        return new Response(stream, { headers: streamingResponseHeaders(ctx.set.headers) })
+        return new Response(upstreamTarget ? withBodyFreeError(stream) : stream, {
+          headers: streamingResponseHeaders(ctx.set.headers),
+        })
       } catch (error) {
         const status = getErrorStatus(error)
         captureGeneration(status)
         recordLatency(status, nowFn())
-        captureInferenceErrorFn({
-          provider,
-          status,
-          model: body.model,
-          errorKind: classifyInferenceError(error),
-        })
+        if (!(upstreamTarget && ctx.request.signal.aborted)) {
+          captureInferenceErrorFn({
+            provider,
+            status,
+            model: body.model,
+            errorKind: classifyInferenceError(error),
+          })
+        }
         if (error instanceof AnthropicAPIError && wasRefusedOnEveryAttempt(error, attemptTracker)) {
           await usageCallbacks.release()
         } else {
           await usageCallbacks.onEnd()
+        }
+        if (upstreamTarget && isOrgModelUpstreamError(error)) {
+          return orgUpstreamFailureResponse(error)
         }
         if (!(error instanceof AnthropicAPIError)) {
           throw error

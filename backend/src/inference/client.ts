@@ -241,7 +241,7 @@ export const createInferenceFetch = ({
 const getAnthropicV1BaseUrl = (root: string): string => `${root.replace(/\/$/, '')}/v1/`
 
 /** A managed provider called directly with the deployment's own key; tinfoil goes through its enclave instead. */
-export type ManagedDirectProvider = Exclude<InferenceProvider, 'tinfoil'>
+export type ManagedDirectProvider = Extract<InferenceProvider, 'anthropic' | 'fireworks'>
 
 /** The OpenAI-compatible API root of a managed provider, from its connection's stored URL. */
 export const managedProviderBaseUrl = (provider: ManagedDirectProvider, url: string) =>

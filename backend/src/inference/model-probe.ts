@@ -10,7 +10,6 @@ import OpenAI from 'openai'
 import { SecureClient } from 'tinfoil'
 import { openAIEnvDefaultsOff, withWireHeaders } from '@/org/model-upstream'
 import { managedProviderBaseUrl } from './client'
-import { resolveConfidentialManagedModel, resolveManagedDirectRuntime } from './managed-models'
 
 export type ModelProbeFailureReason = 'no-text' | 'timeout' | 'upstream-error' | 'missing-price' | 'not-configured'
 export type ModelProbeFailure = {
@@ -42,6 +41,16 @@ const modelProbeTimeoutMs = 30_000
 // A 256-token ceiling leaves room for reasoning models to answer; smaller budgets returned no text live.
 const modelProbeMaxTokens = 256
 
+/** The managed provider and upstream id a catalog model runs as; none for a model the deployment does not run. */
+const probeIdentity = (model: SharedModel): { provider: 'anthropic' | 'tinfoil'; model: string } | undefined => {
+  if (model.provider === 'thunderbolt' && model.model === 'opus-5-5') {
+    return { provider: 'anthropic', model: 'claude-opus-5-5' }
+  }
+  return model.provider === 'tinfoil' && model.isConfidential === 1
+    ? { provider: 'tinfoil', model: model.model }
+    : undefined
+}
+
 /** Pair the encrypted transport with the enclave whose key was attested. */
 const createConfidentialTransport = async () => {
   const secure = new SecureClient({ userCacheSecret: randomBytes(32).toString('hex') })
@@ -64,12 +73,7 @@ export const probeCatalogModels = async (deps: ModelProbeDeps): Promise<ModelPro
     const started = performance.now()
     let stage: ModelProbeFailure['stage'] = 'configuration'
     let upstreamStatus: number | undefined
-    const runtime = model.provider === 'thunderbolt' ? resolveManagedDirectRuntime(model.model) : undefined
-    const identity = runtime
-      ? { provider: runtime.provider, model: runtime.internalName }
-      : model.provider === 'tinfoil' && model.isConfidential === 1
-        ? resolveConfidentialManagedModel(model.model)
-        : undefined
+    const identity = probeIdentity(model)
     const fail = (reason: ModelProbeFailureReason, error?: unknown): ModelProbeFailure => {
       const status = error instanceof OpenAI.APIError ? error.status : upstreamStatus
       const failure: ModelProbeFailure = {
@@ -92,7 +96,7 @@ export const probeCatalogModels = async (deps: ModelProbeDeps): Promise<ModelPro
       if (!identity) {
         return fail('upstream-error')
       }
-      const connection = await deploymentConnections(runtime ? runtime.provider : 'tinfoil')
+      const connection = await deploymentConnections(identity.provider)
       if (!connection) {
         return fail('not-configured')
       }
@@ -101,14 +105,16 @@ export const probeCatalogModels = async (deps: ModelProbeDeps): Promise<ModelPro
         return fail('missing-price')
       }
       signal.throwIfAborted()
-      stage = runtime || deps.confidentialTransport ? 'completion' : 'attestation'
-      const transport = runtime
-        ? {
-            fetch: fetchFn,
-            baseURL: managedProviderBaseUrl(runtime.provider, connection.url),
-          }
-        : (deps.confidentialTransport ??
-          (await Promise.race([(confidentialTransport ??= createConfidentialTransport()), deadline.promise])))
+      const isDirect = identity.provider !== 'tinfoil'
+      stage = isDirect || deps.confidentialTransport ? 'completion' : 'attestation'
+      const transport =
+        identity.provider === 'anthropic'
+          ? {
+              fetch: fetchFn,
+              baseURL: managedProviderBaseUrl(identity.provider, connection.url),
+            }
+          : (deps.confidentialTransport ??
+            (await Promise.race([(confidentialTransport ??= createConfidentialTransport()), deadline.promise])))
       signal.throwIfAborted()
       stage = 'completion'
       const client = new OpenAI({
@@ -125,7 +131,7 @@ export const probeCatalogModels = async (deps: ModelProbeDeps): Promise<ModelPro
         stream: false,
         max_tokens: modelProbeMaxTokens,
       }
-      if (!runtime) {
+      if (!isDirect) {
         request.thinking = { type: 'disabled' }
       }
       // SDK attestation cannot be cancelled; bound the wait. Its key-rotation recovery is not a completion retry.

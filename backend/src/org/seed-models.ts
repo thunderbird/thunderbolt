@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { opusModelId } from '@/inference/managed-models'
 import type { db as DbType } from '@/db/client'
 import { orgModel, orgProviderConnection } from '@/db/schema'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
@@ -16,7 +17,7 @@ import type { DeploymentProvider } from './deployment-providers'
  */
 
 /** Opus's upstream id and output limit, which the bundle does not carry. */
-const opusSeed = { model: 'claude-opus-5-5', maxOutputTokens: 128_000 }
+const opusSeed = { model: opusModelId, maxOutputTokens: 128_000 }
 
 /** The connection provider a bundled model runs on. */
 const connectionProviderOf = (model: SharedModel): DeploymentProvider =>

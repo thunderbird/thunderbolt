@@ -5,7 +5,7 @@
 import { inferenceUsage } from '@/db/inference-usage-schema'
 import { auditEvent, orgModel, session as sessionTable, user } from '@/db/schema'
 import { signTestToken } from '@/test-utils/auth-token'
-import { connectionsFrom, seedDeploymentConnection } from '@/test-utils/deployment-connections'
+import { connectionsFrom, seedDeploymentConnection, seedManagedModels } from '@/test-utils/deployment-connections'
 import { createAdminTestApp } from '@/test-utils/admin-app'
 import { authHeaders, type TestAppHandle } from '@/test-utils/e2e'
 import { grantTestAdmin } from '@/test-utils/identity'
@@ -173,6 +173,7 @@ describe('catalog model switches', () => {
     })
 
     it('refuses a switched-off model on both chat routes and on Tinfoil, for a member and for anonymous, with no hold', async () => {
+      await seedManagedModels(harness.db)
       // On, the same requests reach the provider: so an empty upstream below means they were refused.
       await chatCompletions(memberHeaders())
       await messages(memberHeaders())

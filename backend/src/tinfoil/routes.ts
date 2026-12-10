@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { QueryableDatabase } from '@/db/client'
 import type { Auth } from '@/auth/elysia-plugin'
 import { getSettings } from '@/config/settings'
 import { errorKindFromStatus } from '@/inference/error-kind'
@@ -16,11 +17,10 @@ import {
 } from '@/inference/managed-request'
 import { createMeteredRouteGuard } from '@/inference/metered-route-guard'
 import { calculateMaxInferenceCost, type InferenceLedgerDatabase } from '@/inference/usage-ledger'
-import { isCatalogModelEnabled } from '@/org/catalog-models'
+import { createMembershipCheck, resolveModelForCall } from '@/org/models'
 import { modelUnavailableResponse } from '@/org/inference'
 import { createDeploymentConnectionReader, type DeploymentConnectionReader } from '@/org/deployment-connections'
 import { deploymentProviders } from '@/org/deployment-providers'
-import { confidentialContextWindow, resolveConfidentialManagedModel } from '@/inference/managed-models'
 import { safeErrorHandler } from '@/middleware/error-handling'
 import { captureInferenceError } from '@/posthog/client'
 import { capStream } from '@/proxy/streaming'
@@ -247,7 +247,7 @@ type ProxyToEnclaveOptions = {
 /** Forwards HPKE-encrypted bodies to the Tinfoil enclave; injects the stored Tinfoil connection's key. */
 export type CreateTinfoilRoutesOptions = {
   auth: Auth
-  database: InferenceLedgerDatabase
+  database: InferenceLedgerDatabase & QueryableDatabase
   /** The upstream transport. Defaults to {@link fetchWithTrailers}, which can read a stream's usage trailer. */
   fetchFn?: TinfoilFetch
   logger?: TinfoilProxyLogger
@@ -390,19 +390,24 @@ export const createTinfoilRoutes = (options: CreateTinfoilRoutesOptions) => {
     const isManagedChat = method === 'POST' && upstreamPath === '/v1/chat/completions'
     // Preserve the default for clients predating the header.
     const modelSlug = request.headers.get(inferenceModelHeader) ?? defaultModelGlm53.model
-    const identity = resolveConfidentialManagedModel(modelSlug)
-    if (isManagedChat && !identity) {
+    // The model is resolved on managed chat only: voice runs on the same default identity.
+    const resolved = isManagedChat
+      ? await resolveModelForCall(database, modelSlug, user, createMembershipCheck(auth, database))
+      : null
+    if (
+      resolved &&
+      (resolved.state === 'unknown' || (resolved.state === 'ready' && resolved.identity.provider !== 'tinfoil'))
+    ) {
       recordLatency({ status: 400, completedAt: nowFn() })
       return textResponse(400, `Invalid ${inferenceModelHeader}: expected a confidential managed model`)
     }
-    if (isManagedChat && identity) {
-      // The switch is checked here, not before: voice runs on the same default identity.
-      if (!(await isCatalogModelEnabled(database, modelSlug))) {
-        recordLatency({ status: 404, completedAt: nowFn() })
-        return modelUnavailableResponse()
-      }
+    if (resolved?.state === 'unavailable') {
+      recordLatency({ status: 404, completedAt: nowFn() })
+      return modelUnavailableResponse()
+    }
+    if (resolved?.state === 'ready') {
+      const { identity, contextWindow } = resolved
       // The body is sealed for the enclave, so only the model's context window bounds the request's tokens.
-      const contextWindow = confidentialContextWindow(identity.model)
       const admission = await admitManagedRequest({
         database,
         settings,

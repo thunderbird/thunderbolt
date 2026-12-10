@@ -11,7 +11,7 @@ import { mockAuth } from '@/test-utils/mock-auth'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { Elysia } from 'elysia'
-import { seedDeploymentConnection } from '@/test-utils/deployment-connections'
+import { seedManagedModels } from '@/test-utils/deployment-connections'
 import { type InferenceLogger, type InferenceProxyLatencyLog, type InferenceUpstreamAttemptLog } from './client'
 import { createInferenceRoutes } from './routes'
 
@@ -40,7 +40,7 @@ describe('inference attempt instrumentation', () => {
       isAnonymous: false,
     })
     // Through the default reader: the key is the stored connection's.
-    await seedDeploymentConnection(database, { provider: 'anthropic', key: 'test-anthropic-key' })
+    await seedManagedModels(database)
     originalPostHogApiKey = process.env.POSTHOG_API_KEY
     delete process.env.POSTHOG_API_KEY
     clearSettingsCache()

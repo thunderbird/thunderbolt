@@ -5,6 +5,7 @@
 import { clearSettingsCache } from '@/config/settings'
 import { user } from '@/db/auth-schema'
 import { inferenceUsage } from '@/db/inference-usage-schema'
+import { orgProviderConnection } from '@/db/schema'
 import { createTestDb } from '@/test-utils/db'
 import { mockAuth } from '@/test-utils/mock-auth'
 import { APIError as AnthropicAPIError } from '@anthropic-ai/sdk'
@@ -12,12 +13,15 @@ import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { Elysia } from 'elysia'
 import type OpenAI from 'openai'
-import { connectionsFrom, seedDeploymentConnection } from '@/test-utils/deployment-connections'
+import { connectionsFrom, seedManagedModels } from '@/test-utils/deployment-connections'
 import { getAnthropicMessagesClient, getInferenceClient } from './client'
-import { managedDirectRuntimes } from './managed-models'
 import { maxTextTokens } from './managed-request'
 import { createInferenceRoutes } from './routes'
 import { calculateMaxInferenceCost, loadInferencePrice } from './usage-ledger'
+
+// The bundled Opus window and output limit.
+const opusContextWindow = 1_000_000
+const opusMaxOutputTokens = 128_000
 
 type TestDatabase = Awaited<ReturnType<typeof createTestDb>>['db']
 
@@ -61,6 +65,7 @@ describe('POST /chat/v1/messages', () => {
       emailVerified: true,
       isAnonymous: false,
     })
+    await seedManagedModels(database)
   })
 
   afterEach(async () => {
@@ -266,7 +271,7 @@ describe('POST /chat/v1/messages', () => {
     expect(await database.select().from(inferenceUsage)).toEqual([
       expect.objectContaining({
         settled: false,
-        costNanoUsd: calculateMaxInferenceCost(price!, managedDirectRuntimes['opus-5-5'].contextWindow, 1),
+        costNanoUsd: calculateMaxInferenceCost(price!, opusContextWindow, 1),
       }),
     ])
     upstreamHeld.resolve()
@@ -312,11 +317,7 @@ describe('POST /chat/v1/messages', () => {
     expect(await database.select().from(inferenceUsage)).toEqual([
       expect.objectContaining({
         settled: false,
-        costNanoUsd: calculateMaxInferenceCost(
-          price!,
-          maxTextTokens(body),
-          managedDirectRuntimes['opus-5-5'].maxOutputTokens,
-        ),
+        costNanoUsd: calculateMaxInferenceCost(price!, maxTextTokens(body), opusMaxOutputTokens),
       }),
     ])
     upstreamHeld.resolve()
@@ -368,12 +369,15 @@ describe('POST /chat/v1/messages', () => {
   })
 
   it.each(['completions', 'v1/messages'])(
-    'releases the hold and never falls back to the env key when the stored connection is off (%s)',
+    'answers unavailable and never falls back to the env key when the stored connection is off (%s)',
     async (route) => {
       const savedKey = process.env.ANTHROPIC_API_KEY
       process.env.ANTHROPIC_API_KEY = 'env-key-must-not-be-sent'
       clearSettingsCache()
-      await seedDeploymentConnection(database, { provider: 'anthropic', key: 'stored-key', enabled: false })
+      await database
+        .update(orgProviderConnection)
+        .set({ enabled: false })
+        .where(eq(orgProviderConnection.provider, 'anthropic'))
       const upstream: Request[] = []
       const fetchFn: typeof fetch = Object.assign(
         async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -398,7 +402,7 @@ describe('POST /chat/v1/messages', () => {
             }),
           }),
         )
-        expect(response.status).toBe(500)
+        expect(response.status).toBe(404)
         expect(upstream).toEqual([])
         expect(await database.select().from(inferenceUsage)).toEqual([])
       } finally {

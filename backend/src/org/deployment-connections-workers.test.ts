@@ -4,6 +4,7 @@
 
 import { user } from '@/db/schema'
 import { createTestDb } from '@/test-utils/db'
+import { seedOrgModels } from '@/org/seed-models'
 import { seedDeploymentConnection } from '@/test-utils/deployment-connections'
 import { createAdminTestApp } from '@/test-utils/admin-app'
 import { authHeaders, type TestAppHandle } from '@/test-utils/e2e'
@@ -98,6 +99,7 @@ describe('a deployment key changed on one worker', () => {
 
   it('reaches Anthropic Messages through the other worker', async () => {
     const id = await seedDeploymentConnection(database, { provider: 'anthropic', key: 'sk-ant-before-rotation' })
+    await seedOrgModels(database)
     const { before, after } = await beforeAndAfterRotation(id, 'sk-ant-after-rotation-01', () =>
       throughB('/chat/v1/messages', messagesRequest),
     )

@@ -7,13 +7,13 @@ import { inferencePrices, inferenceUsage } from '@/db/inference-usage-schema'
 import type { ConsoleSpies } from '@/test-utils/console-spies'
 import { setupConsoleSpy } from '@/test-utils/console-spies'
 import { createTestDb } from '@/test-utils/db'
+import { seedManagedModels } from '@/test-utils/deployment-connections'
 import { createMockAuth, mockAuth, mockAuthUnauthenticated } from '@/test-utils/mock-auth'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { eq, sql } from 'drizzle-orm'
 import { Elysia } from 'elysia'
 import OpenAI, { APIConnectionError, APIConnectionTimeoutError, APIError } from 'openai'
 import type { InferenceLogger, InferenceProxyLatencyLog } from './client'
-import { managedDirectRuntimes } from './managed-models'
 import { maxTextTokens } from './managed-request'
 import { createInferenceRoutes } from './routes'
 import { calculateMaxInferenceCost, loadInferencePrice } from './usage-ledger'
@@ -75,6 +75,7 @@ describe('Inference Routes', () => {
     database = testDb.db
     cleanup = testDb.cleanup
     await insertUser(database, 'test-user')
+    await seedManagedModels(database)
     app = new Elysia().use(
       createTestInferenceRoutes({
         auth: mockAuth,
@@ -226,19 +227,6 @@ describe('Inference Routes', () => {
         }),
         { signal: expect.any(AbortSignal) },
       )
-    })
-
-    it('declares stream-usage support for the direct model', () => {
-      expect(managedDirectRuntimes).toEqual({
-        'opus-5-5': {
-          provider: 'anthropic',
-          internalName: 'claude-opus-5-5',
-          omitTemperature: true,
-          supportsStreamUsage: true,
-          maxOutputTokens: 128_000,
-          contextWindow: 1_000_000,
-        },
-      })
     })
 
     it('should handle request with tools and tool_choice', async () => {

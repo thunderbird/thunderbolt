@@ -6,9 +6,12 @@ import type { Settings } from '@/config/settings'
 import type { db } from '@/db/client'
 import { inferencePrices, inferenceUsage } from '@/db/inference-usage-schema'
 import { maxPostgresInteger } from '@/db/limits'
+import type { OrgCreatableProviderType } from '@shared/org-connections'
 import { and, eq, gte, inArray, sql } from 'drizzle-orm'
 
-export type ManagedInferenceIdentity = Readonly<{ provider: 'anthropic' | 'fireworks' | 'tinfoil'; model: string }>
+/** The providers a metered call can run on: every connection type that holds a model. */
+export type InferenceProviderType = OrgCreatableProviderType | 'tinfoil'
+export type ManagedInferenceIdentity = Readonly<{ provider: InferenceProviderType; model: string }>
 export type InferenceTokenCounts = Readonly<{
   promptTokens: number
   completionTokens: number

@@ -6,7 +6,6 @@ import type { Auth } from '@/auth/elysia-plugin'
 import { clearSettingsCache } from '@/config/settings'
 import { user } from '@/db/auth-schema'
 import { inferencePrices } from '@/db/inference-usage-schema'
-import { managedDirectRuntimes } from '@/inference/managed-models'
 import { createTestDb } from '@/test-utils/db'
 import { seedDeploymentConnection } from '@/test-utils/deployment-connections'
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
@@ -25,7 +24,7 @@ const createHeaderAuth = (userId: string): Auth => {
 }
 
 describe('createApp hosted-agent wiring', () => {
-  const agentModel = managedDirectRuntimes['opus-5-5'].internalName
+  const agentModel = 'claude-opus-5-5'
   const agentEnv = {
     AGENT_ENABLED: 'true',
     AGENT_MODEL: agentModel,

@@ -2,25 +2,29 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { Auth } from '@/auth/auth'
 import type { db as DbType, QueryableDatabase } from '@/db/client'
 import { orgModel, orgProviderConnection } from '@/db/schema'
 import { insertAuditEvent } from '@/identity/audit/write'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
+import type { InferenceProviderType, ManagedInferenceIdentity } from '@/inference/usage-ledger'
 import { isOrgCreatableProvider, type OrgProviderType } from '@shared/org-connections'
+import { parseOrgModelId } from '@shared/org-model-id'
+import type { OrgResourceOrigin } from '@shared/org-resources'
 import {
   type CreateOrgModelsBody,
   type MemberOrgModel,
   type OrgModelCatalogResult,
   type OrgModelTestResult,
-  orgModelWireOf,
   orgModelWires,
   type UpdateOrgModelBody,
 } from '@shared/org-models'
-import type { ImageSupport } from '@shared/defaults/models'
+import { defaultModels, type ImageSupport } from '@shared/defaults/models'
 import { APIError } from 'better-auth'
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
-import type { MemberGroups } from './access'
+import { loadMemberGroups, type MemberGroups } from './access'
 import { findConnection } from './connections'
+import { deploymentConnectionRowWhere } from './deployment-providers'
 import { fetchOrgModelCatalog, testOrgModelUpstream } from './model-upstream'
 import { orgInvalidRequest, orgSecretUrlChanged } from './resource-secrets'
 import { OrgSecretNotFoundError, OrgSecretUrlMismatchError, readOrgSecretForUrl } from './secrets'
@@ -366,35 +370,157 @@ export const listMemberModels = async (
   )
 }
 
-/** What a chat call finds for an org model: one that can run, or why not. Never the key. */
-export type OrgModelForCall =
-  | { state: 'ready'; wire: MemberOrgModel['wire']; model: string; url: string; secretId: string | null }
-  | { state: 'deleted' }
-  | { state: 'disabled' }
+/** The tokens a request may use when its model states no context window: the largest the bundle ships. */
+export const fallbackContextWindow = Math.max(...defaultModels.map(({ contextWindow }) => contextWindow ?? 0))
+
+/** Old Tinfoil slugs the bundle no longer lists, still answered for released apps. They have no row. */
+const legacyTinfoilSlugs: ReadonlySet<string> = new Set(['glm-5-2', 'deepseek-v4-flash', 'glm-5-3-flash'])
+
+/** The longest model id the resolver looks up; anything longer is no id of ours. */
+const maxModelIdLength = 255
+
+/** Who calls: the session's user. `isAnonymous` is required so no caller forgets it. */
+export type ModelCallUser = { id: string; isAnonymous?: boolean | null }
+
+/** The connection a call dials. Admin connections hold their key in `secretId`; deployment ones are read by provider. */
+export type ModelCallConnection = {
+  id: string
+  provider: InferenceProviderType
+  origin: OrgResourceOrigin
+  url: string
+  secretId: string | null
+}
+
+type OrgModelRow = typeof orgModel.$inferSelect
+
+/** What a chat call finds for a model id: one that can run, one that can't right now, or none by that id. */
+export type ResolvedModel =
+  | {
+      state: 'ready'
+      /** The model's row; null for a legacy Tinfoil slug, which has none. */
+      row: OrgModelRow | null
+      connection: ModelCallConnection
+      identity: ManagedInferenceIdentity
+      /** The tokens one request can use, prompt and output together. */
+      contextWindow: number
+      /** The most one reply can write; the context window when the model states no limit. */
+      maxOutputTokens: number
+    }
+  | { state: 'unavailable' }
+  | { state: 'unknown' }
+
+const isInferenceProvider = (provider: OrgProviderType): provider is InferenceProviderType =>
+  isOrgCreatableProvider(provider) || provider === 'tinfoil'
+
+const callConnectionColumns = {
+  id: orgProviderConnection.id,
+  provider: orgProviderConnection.provider,
+  origin: orgProviderConnection.origin,
+  url: orgProviderConnection.url,
+  secretId: orgProviderConnection.secretId,
+  enabled: orgProviderConnection.enabled,
+  deletedAt: orgProviderConnection.deletedAt,
+}
+
+/** `connection` if a call may use it: live, on and of a provider that holds models. */
+const usableConnection = ({
+  enabled,
+  deletedAt,
+  ...connection
+}: {
+  id: string
+  provider: OrgProviderType
+  origin: OrgResourceOrigin
+  url: string
+  secretId: string | null
+  enabled: boolean
+  deletedAt: Date | null
+}): ModelCallConnection | null =>
+  enabled && deletedAt === null && isInferenceProvider(connection.provider)
+    ? { ...connection, provider: connection.provider }
+    : null
+
+/** The deployment Tinfoil connection, which answers the legacy slugs. */
+const legacyTinfoilCall = async (database: QueryableDatabase, slug: string): Promise<ResolvedModel> => {
+  const [row] = await database
+    .select(callConnectionColumns)
+    .from(orgProviderConnection)
+    .where(deploymentConnectionRowWhere('tinfoil'))
+  const connection = row ? usableConnection(row) : null
+  if (!connection) {
+    return { state: 'unavailable' }
+  }
+  const contextWindow = Math.max(
+    ...defaultModels.filter(({ provider }) => provider === 'tinfoil').map((model) => model.contextWindow ?? 0),
+  )
+  return {
+    state: 'ready',
+    row: null,
+    connection,
+    identity: { provider: 'tinfoil', model: slug },
+    contextWindow,
+    maxOutputTokens: contextWindow,
+  }
+}
 
 /**
- * The org model `id` as a chat call needs it: by the same rules as every list here (this org, an
- * admin row, both sides live, a provider with a wire), and then whether it and its connection are on.
+ * The model a chat call names, as it may run for `user`. `wireId` is `org:<id>` for an admin-added model or a
+ * slug for a seeded one; the legacy Tinfoil slugs have no row and run on the deployment Tinfoil connection for
+ * everyone. Unavailable when the model or its connection is removed or off, the connection is missing, or the
+ * model is members-only and the caller is not a member (`isMember` is asked only then). An id that names nothing
+ * is `unknown`, which each route answers as it always has.
  */
-export const findOrgModelForCall = async (database: QueryableDatabase, id: string): Promise<OrgModelForCall> => {
-  const [row] = await database
-    .select({
-      model: orgModel.model,
-      enabled: orgModel.enabled,
-      provider: orgProviderConnection.provider,
-      connectionEnabled: orgProviderConnection.enabled,
-      url: orgProviderConnection.url,
-      secretId: orgProviderConnection.secretId,
-    })
+export const resolveModelForCall = async (
+  database: QueryableDatabase,
+  wireId: string,
+  user: ModelCallUser,
+  isMember: (userId: string) => Promise<boolean>,
+): Promise<ResolvedModel> => {
+  const orgModelId = parseOrgModelId(wireId)
+  if (orgModelId !== null && orgModelId.length > maxModelIdLength) {
+    return { state: 'unavailable' }
+  }
+  const [found] = await database
+    .select({ model: orgModel, connection: callConnectionColumns })
     .from(orgModel)
-    .innerJoin(orgProviderConnection, eq(orgProviderConnection.id, orgModel.providerConnectionId))
-    .where(and(eq(orgModel.id, id), liveAdminModels()))
-  const wire = row ? orgModelWireOf(row.provider) : null
-  if (!row || !wire || !row.model) {
-    return { state: 'deleted' }
+    .leftJoin(orgProviderConnection, eq(orgProviderConnection.id, orgModel.providerConnectionId))
+    .where(
+      and(
+        eq(orgModel.orgId, getCurrentOrganizationId()),
+        orgModelId === null
+          ? eq(orgModel.catalogModel, wireId)
+          : and(eq(orgModel.id, orgModelId), eq(orgModel.origin, 'admin')),
+      ),
+    )
+  if (!found) {
+    if (orgModelId !== null) {
+      return { state: 'unavailable' }
+    }
+    return legacyTinfoilSlugs.has(wireId) ? legacyTinfoilCall(database, wireId) : { state: 'unknown' }
   }
-  if (!row.enabled || !row.connectionEnabled) {
-    return { state: 'disabled' }
+  const { model: row } = found
+  const connection = found.connection?.id ? usableConnection(found.connection) : null
+  if (row.deletedAt !== null || !row.enabled || !row.model || !connection || row.origin !== connection.origin) {
+    return { state: 'unavailable' }
   }
-  return { state: 'ready', wire, model: row.model, url: row.url, secretId: row.secretId }
+  if (row.visibility === 'members' && (user.isAnonymous || !(await isMember(user.id)))) {
+    return { state: 'unavailable' }
+  }
+  const contextWindow = row.contextWindow ?? fallbackContextWindow
+  return {
+    state: 'ready',
+    row,
+    connection,
+    identity: { provider: connection.provider, model: row.model },
+    contextWindow,
+    maxOutputTokens: row.maxOutputTokens ?? contextWindow,
+  }
 }
+
+/** Whether `userId` is a member with access now, read from the auth adapter. */
+export const createMembershipCheck =
+  (auth: Auth, database: QueryableDatabase) =>
+  async (userId: string): Promise<boolean> => {
+    const { adapter } = await auth.$context
+    return (await loadMemberGroups({ adapter, database }, userId)) !== null
+  }

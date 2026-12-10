@@ -845,8 +845,8 @@ export const createChatInstance = (
   let hasSkippedRows = false
   /** Counts watch results, so a re-read that a newer result overtook is dropped. */
   let syncedRowsVersion = 0
-  const getSavedMessages =
-    deps.getSavedMessages ?? ((threadId: string) => getChatMessages((deps.getDb ?? defaultGetDb)(), threadId))
+  const getSavedMessages: (threadId: string) => Promise<ChatMessage[]> =
+    deps.getSavedMessages ?? (async (threadId: string) => getChatMessages((deps.getDb ?? defaultGetDb)(), threadId))
   const getAttemptsMade = (): number => attemptsMadeFromCompletedRetries(retryCount)
   const routingState: AgentRoutingState = {
     regenerationRevision: 0,
@@ -1626,14 +1626,13 @@ export const createChatInstance = (
     }
     hasSkippedRows = false
     const version = syncedRowsVersion
-    try {
-      const savedRows = await getSavedMessages(id)
-      if (version === syncedRowsVersion) {
-        applySyncedMessages(savedRows)
-      }
-    } catch (error) {
+    const savedRows = await getSavedMessages(id).catch((error: unknown) => {
       hasSkippedRows = true
       console.error('Could not re-read synced chat messages:', error)
+      return null
+    })
+    if (savedRows && version === syncedRowsVersion) {
+      applySyncedMessages(savedRows)
     }
   }
 

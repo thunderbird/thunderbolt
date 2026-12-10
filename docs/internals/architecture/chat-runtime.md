@@ -247,10 +247,13 @@ with `mergeSyncedMessages` (`src/chats/synced-messages.ts`):
 - **Work in flight is never interrupted**: a live request (including one
   unwinding after Stop), a turn whose finish is still saving, an auto-retry
   loop until it succeeds or runs out, or a compaction. The device running the
-  turn keeps its own copy. The instance keeps the latest rows that arrive
-  meanwhile and merges them once it settles, checked after each finish and on
-  every session update. A stopped or failed turn that has settled follows other
-  devices again. When a synced message replaces its
+  turn keeps its own copy. The instance records that rows arrived meanwhile
+  and, once it settles, re-reads the thread with `getChatMessages` and merges
+  that, checked after each finish and on every session update. It re-reads
+  rather than merging the skipped rows because those predate this device's
+  final save, and merging them would roll the reply back. A re-read that a
+  newer watch result overtook is dropped. A stopped or failed turn that has
+  settled follows other devices again. When a synced message replaces its
   trailing message, the instance resets its retry state and clears the error,
   since they described the replaced turn.
 - **Three-way merge.** The base is the saved list as of the previous merge,

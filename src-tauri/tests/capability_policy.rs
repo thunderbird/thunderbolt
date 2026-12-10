@@ -10,21 +10,30 @@
 //!
 //! Tauri injects its IPC bridge (`window.__TAURI_INTERNALS__.invoke`) into every webview and
 //! frame, including ones no capability targets (tauri-apps/tauri#16653, open). So a page in a
-//! preview can always send a command such as `plugin:fs|read_file` to Rust. What refuses it is
-//! the ACL: Tauri looks up the calling webview's label, finds no capability that matches it, and
-//! rejects the call. Only `main`, the chat UI, matches.
+//! preview can always send a command such as `plugin:fs|read_file` to Rust. Three layers refuse
+//! it:
 //!
-//! That label match is the whole boundary; nothing else strips the bridge or sandboxes the
-//! preview. Any change that makes a capability match a preview hands every permission `main`
-//! holds (fs, http, store, the app's own commands) to whatever site it has loaded. Screenpipe
-//! shipped exactly that with `remote.urls: ["https://*"]` (screenpipe/screenpipe#7419).
+//! 1. **Label.** Tauri's ACL grants a capability only to the webviews it names. Every capability
+//!    names `main`, the chat UI, alone, so a preview matches none.
+//! 2. **Origin.** A capability with no `remote` block applies to local app origins only, so even
+//!    `main` is refused on a third-party page (`main_is_refused_app_commands_from_a_remote_page`
+//!    in src/app_commands.rs).
+//! 3. **Navigation.** `navigation_guard.rs` keeps previews off the app's own origins, so a
+//!    preview never sits on an origin the ACL treats as local.
 //!
-//! The tests below fail on each way a capability could widen to a preview:
+//! A slip in one layer is covered by the others: `webviews: ["*"]` alone would still leave a
+//! remote site refused on origin. These tests keep the first two from slipping at all, so the
+//! guard is never the last line. Losing both hands every permission `main` holds (fs, http,
+//! store, the app's own commands) to whatever site a preview has loaded. Screenpipe shipped that:
+//! its main capability carried `remote.urls: ["https://*"]` and reached its in-app browser
+//! (screenpipe/screenpipe#7419).
+//!
+//! The tests below fail on each way a capability could widen past those layers:
 //!
 //! - a `webviews` glob such as `*` or `sidebar-*`, which matches the preview's label;
 //! - a `windows` key, which grants every webview in a matching window. Previews live inside the
 //!   `main` window, so `windows: ["main"]` reaches them even though it looks as narrow as before;
-//! - a `remote` block, which grants by the loaded URL regardless of label;
+//! - a `remote` block, which extends a capability from local app origins to the sites it lists;
 //! - an inline capability in a `tauri*.conf.json`, a second definition site the file checks
 //!   would not read;
 //! - an `add_capability` call, which adds a capability at runtime that no config file shows;

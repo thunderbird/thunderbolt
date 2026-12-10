@@ -198,7 +198,13 @@ each tool step of a long turn, the CLI checks the context against the model's
 window; at about 80% it summarizes the earlier conversation and keeps the recent
 messages verbatim. Windows under about 100K tokens compact sooner, so the reply
 still has room: the model's output is limited to what the conversation leaves
-free. `/compact` does the same on demand, and any text after it
+free. Before summarizing, it clears tool output older than the newest 10% of the
+window (at most 20,000 tokens), leaving a note that the model can run the tool
+again; the saved session keeps the full output. When that frees enough room, no
+summary is needed. A summary waits until at least 2,000 tokens of older
+conversation can go into it, and after one the next waits for another 2,000
+tokens, unless the model's reply would otherwise get fewer than 256 tokens.
+`/compact` does the same on demand, and any text after it
 tells the summary what to focus on (`/compact keep the API decisions`). With
 under about 2,000 tokens of conversation it answers "Nothing to compact yet": the
 summary would be longer than what it replaces. In the
@@ -220,10 +226,10 @@ no profile yet), until a `/providers` repair saves a new one; pass it with
 model left at 128K, the conversation overflows before compaction starts. The
 smallest window the CLI accepts is 16,384 tokens. Below that, the system prompt
 and tools nearly fill the space before compaction starts, so a summary can't
-bring the context back under it. A built-in model with a smaller window still
-works: once a summary can't get its context under that point, it compacts again
-only after the context grows by another 5% of the window, or sooner if the
-model's reply would otherwise get fewer than 256 tokens.
+bring the context back under it. For any model, a request fails with an error
+naming the window it needs when the system prompt and tools leave no room for a
+summary and the recent messages. After a summary request fails, automatic
+compaction tries again once the context grows by another 5% of the window.
 
 A saved window is a new key in the profile. CLI releases from before context
 compaction reject a `config.json` that has one ("config at … is invalid"). So

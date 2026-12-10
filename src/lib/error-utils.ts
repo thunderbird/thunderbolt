@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { HandleError, HandleErrorCode } from '@/types/handle-errors'
+import { contextWindowTooSmallMarker } from '@shared/agent-core/compaction-errors'
 import { tinfoilUpstreamIdleTimeoutMessage, tinfoilUpstreamTimeoutMessage } from '@shared/tinfoil-proxy'
 import { z } from 'zod'
 
@@ -14,6 +15,7 @@ const chatErrorKinds = [
   'network',
   'connection-lost',
   'tools-unsupported',
+  'context-too-small',
   'agent-unavailable',
   'output-limit',
 ] as const
@@ -171,6 +173,9 @@ export const classifyErrorKind = (error: unknown): ChatErrorKind | undefined => 
   if (message && isToolSupportRejectionMessage(message)) {
     return 'tools-unsupported'
   }
+  if (message?.includes(contextWindowTooSmallMarker)) {
+    return 'context-too-small'
+  }
   // ChatErrorKind has no content-rejection bucket, so use its existing provider class.
   if ((name && providerErrorNames.has(name)) || isContentRejectionStatus || (status !== undefined && status >= 500)) {
     return 'provider'
@@ -216,6 +221,14 @@ export const getChatErrorKind = (error?: Error | null): ChatErrorKind | undefine
  */
 export const isToolSupportRejectionError = (error?: Error | null): boolean =>
   getChatErrorKind(error) === 'tools-unsupported'
+
+/**
+ * Whether the built-in agent refused the turn because the model's context window
+ * leaves no room beside its instructions and tools. Identical input fails again
+ * until the user turns tools off or picks a larger model.
+ */
+export const isContextWindowTooSmallError = (error?: Error | null): boolean =>
+  getChatErrorKind(error) === 'context-too-small'
 
 /** Return an error-like value's string name, when present. */
 export const getErrorName = (error: unknown): string | undefined => {

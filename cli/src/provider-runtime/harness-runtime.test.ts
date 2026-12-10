@@ -736,8 +736,8 @@ describe('HarnessRuntime compaction', () => {
   test('compacts automatically before a request that would fill the model window', async () => {
     const summaryRequests: Context[] = []
     const active = createTestBinding('auto', 'model', {
-      contextWindow: 8_000,
-      responses: conversation('y'.repeat(6_000), summaryRequests),
+      contextWindow: 16_384,
+      responses: conversation('y'.repeat(12_000), summaryRequests),
     })
     const runtime = await createRuntime(active.binding)
     const statuses = statusLog(runtime)

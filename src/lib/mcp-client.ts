@@ -14,6 +14,7 @@ import { buildMcpHeaders, createMcpTransport, type MCPTransportType } from './mc
 import { isUnauthorizedError } from './mcp-unauthorized-error'
 import { createProxyFetch } from './proxy-fetch'
 
+/** Build a proxy-routed fetch carrying the session bearer for OAuth token refresh requests. */
 const buildOAuthRefreshFetch = (cloudUrl: string) =>
   createProxyFetch({
     cloudUrl,

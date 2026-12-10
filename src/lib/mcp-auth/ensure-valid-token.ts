@@ -75,6 +75,11 @@ const tokenRefreshInFlight = new Map<
   { db: AnyDrizzleDatabase; signal: AbortSignal; rejectedAccessToken?: string; promise: Promise<string> }
 >()
 
+/**
+ * Serialize and coalesce OAuth token resolution for one server and destination
+ * across the per-server Web Lock and in-flight map, bypassing local freshness
+ * only while `rejectedAccessToken` still matches the stored token.
+ */
 const requestValidMcpOAuthToken = (
   db: AnyDrizzleDatabase,
   serverId: string,

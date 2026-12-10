@@ -47,6 +47,7 @@ export type MemoryMcpProviderId = MemoryMcpProvider['id']
 const bankIdPattern = /^[a-zA-Z0-9_-]+$/
 const subdomainLabelPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
 
+/** Extract a single valid DNS label directly before `hostSuffix`, or return null. */
 const extractSubdomainLabel = (hostname: string, hostSuffix: string): string | null => {
   const suffix = `.${hostSuffix}`
   if (!hostname.endsWith(suffix)) {

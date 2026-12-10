@@ -12,6 +12,7 @@ import {
   type MemoryMcpProvider,
 } from './providers'
 
+/** Return a valid sample MCP endpoint URL for any fixed, bank-scoped, or subdomain-scoped provider. */
 const sampleEndpoint = (provider: MemoryMcpProvider): string =>
   provider.scope === 'none'
     ? provider.url

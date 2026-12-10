@@ -9,6 +9,7 @@ import { memoryProviderForUrl } from '@/memory/selection'
 import { saveMemoryDocument } from '@/dal/memories'
 import { memoryMcpProviders, memoryMcpServerUrl, type MemoryMcpProvider } from '@/memory/providers'
 
+/** Return a valid sample MCP endpoint URL for any catalog memory provider in test fixtures. */
 const sampleMemoryProviderUrl = (provider: MemoryMcpProvider) =>
   provider.scope === 'none'
     ? provider.url

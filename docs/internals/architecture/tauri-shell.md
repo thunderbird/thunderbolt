@@ -190,6 +190,13 @@ build and fails in the app is almost always missing an entry there.
   lists them, `build.rs` declares that list with `AppManifest`, and `default.json` grants each
   `allow-<command>` to `main`. A new command goes in `generate_handler!`, that list and the
   capability; one missing from the list is refused everywhere.
+- **Frames inside `main` get none of `main`'s commands.** Android WebView and WebView2 run Tauri's
+  IPC scripts in every frame, so a mini app frame (or a script or frame inside it) can call
+  `invoke`. What stops it is the request URL: the engine reports the calling frame's own origin, or
+  `about:blank` for an opaque one, Tauri judges that as remote, and `default.json` grants nothing to
+  remote URLs. On Android that needs wry 0.57.2 or later, which `Cargo.toml` sets as a floor; older
+  wry sent `main`'s URL for every frame. [`frame_origin_acl.rs`](../../../src-tauri/src/frame_origin_acl.rs)
+  pins the ACL side, so never add a `remote` entry to `main`'s capability without revisiting it.
 - **The `navigation-guard` plugin** ([`navigation_guard.rs`](../../../src-tauri/src/navigation_guard.rs))
   keeps previews on web pages and `main` on the app, on every platform:
   - Previews may load http(s), `about:blank`/`about:srcdoc`, `blob:` and `data:`, and never the

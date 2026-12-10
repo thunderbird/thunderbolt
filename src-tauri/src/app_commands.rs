@@ -21,7 +21,7 @@ pub const APP_COMMANDS: &[&str] = &[
 ];
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::APP_COMMANDS;
     use tauri::ipc::InvokeResponse;
     use tauri::ipc::{CallbackFn, InvokeBody};
@@ -33,7 +33,7 @@ mod tests {
     };
 
     /// The bundled frontend's origin, which Tauri treats as local.
-    const LOCAL_URL: &str = if cfg!(any(windows, target_os = "android")) {
+    pub(crate) const LOCAL_URL: &str = if cfg!(any(windows, target_os = "android")) {
         "http://tauri.localhost/index.html"
     } else {
         "tauri://localhost/index.html"
@@ -41,7 +41,7 @@ mod tests {
 
     /// An app with the real capabilities and a handler that accepts every command, so a
     /// refusal can only come from the ACL.
-    fn app() -> App<MockRuntime> {
+    pub(crate) fn app() -> App<MockRuntime> {
         mock_builder()
             .invoke_handler(|invoke| {
                 invoke.resolver.resolve(());
@@ -51,7 +51,9 @@ mod tests {
             .unwrap()
     }
 
-    fn invoke(webview: &Webview<MockRuntime>, cmd: &str, url: &str) -> bool {
+    /// Sends `cmd` to `webview` as Tauri's IPC would, with `url` as the request URL the
+    /// engine reported, and returns Tauri's answer.
+    pub(crate) fn respond(webview: &Webview<MockRuntime>, cmd: &str, url: &str) -> InvokeResponse {
         let request = InvokeRequest {
             cmd: cmd.into(),
             callback: CallbackFn(0),
@@ -70,7 +72,11 @@ mod tests {
                 tx.send(response).unwrap();
             }),
         );
-        matches!(rx.recv().unwrap(), InvokeResponse::Ok(_))
+        rx.recv().unwrap()
+    }
+
+    fn invoke(webview: &Webview<MockRuntime>, cmd: &str, url: &str) -> bool {
+        matches!(respond(webview, cmd, url), InvokeResponse::Ok(_))
     }
 
     #[test]

@@ -67,3 +67,16 @@ test('the frontend image copies the complete local Vite configuration import gra
   expect(result.success).toBe(true)
   expect(loaded.length).toBeGreaterThan(1)
 })
+
+test('the frontend image includes every file the app imports with ?raw', async () => {
+  const rawImport = /from '([^']+)\?raw'/g
+  const sources = await Array.fromAsync(new Bun.Glob('{src,admin,shared}/**/*.{ts,tsx}').scan({ cwd: root }))
+  const targets = sources.flatMap((source) => {
+    const text = readFileSync(join(root, source), 'utf8')
+    return [...text.matchAll(rawImport)].map(([, target]) => resolve(root, source, '..', target!))
+  })
+  expect(targets).toContain(join(root, 'docs/faq.md'))
+  for (const target of targets) {
+    expect(isCopiedAtBuildPath(target)).toBe(true)
+  }
+})

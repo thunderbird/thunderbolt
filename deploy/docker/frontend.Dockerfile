@@ -23,6 +23,8 @@ COPY src ./src
 COPY admin ./admin
 COPY public ./public
 COPY index.html webview-recovery.html ./
+# The About Thunderbolt skill bundles the FAQ (src/about-thunderbolt/manual.ts).
+COPY docs/faq.md ./docs/
 # lingui.config.ts is load-bearing: @lingui/vite-plugin resolves it at build
 # time to locate and compile the .po catalogs (THU-806).
 COPY vite.config.ts lingui.config.ts tsconfig.json tsconfig.node.json ./

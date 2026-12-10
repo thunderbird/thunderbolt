@@ -89,8 +89,9 @@ type BoundedPdfPageProps = Omit<
 export const BoundedPdfPage = ({ maxPixels, layerLimits, onLayerLeftOut, ...props }: BoundedPdfPageProps) => {
   const [pixelRatio, setPixelRatio] = useState<number>()
   const [textFitsLimits, setTextFitsLimits] = useState<boolean>()
-  // Settles once react-pdf's text layer has read the page's text, or failed to.
-  const [textLayerDone] = useState(() => Promise.withResolvers<unknown>())
+  // Settles once react-pdf's text layer has read the page's text, or failed to. Kept for the page's life, so its
+  // resolve is the same function on every render.
+  const textLayerDone = useRef(Promise.withResolvers<unknown>()).current
   const loadedPage = useRef<PDFPageProxy>(undefined)
   const left = useRef(new AbortController())
   useEffect(() => {

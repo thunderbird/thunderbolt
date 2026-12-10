@@ -77,13 +77,16 @@ const spend = (stream: PDFRawStream, budget: Budget): number => {
   return bytesBefore - budget.bytesLeft
 }
 
+/** The value of `number` when it is a safe integer of zero or more. Otherwise fails, so the original file is kept. */
 const wholeNumber = (number: PDFNumber) => {
   const value = number.asNumber()
   return Number.isSafeInteger(value) && value >= 0 ? value : fail(unsupportedForm)
 }
 
+/** The values of `array`, each read with {@link wholeNumber}. Fails on an entry that is not a number. */
 const wholeNumbers = (array: PDFArray) => array.asArray().map((_, index) => wholeNumber(array.lookup(index, PDFNumber)))
 
+/** The total of `values`. */
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
 
 /**

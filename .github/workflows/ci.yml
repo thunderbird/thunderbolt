@@ -182,7 +182,7 @@ jobs:
               - '.github/workflows/qa-weekly.yml'
               # Its types are the ones publish accepts in a fix PR title.
               - '.github/workflows/lint-pr-title.yml'
-              # Decide what the dev servers write when they start, checked by the qa job.
+              # Decide what the dev servers write when they start, checked by the qa-checks job.
               - 'vite.config.ts'
               - 'scripts/copy-powersync-assets.ts'
               - 'package.json'
@@ -617,13 +617,12 @@ jobs:
 
   # The weekly QA agent's tests and type check sit outside `bun run test` and the
   # root tsconfig, so they run here when it or a file it depends on changes.
-  qa:
+  # Everything except the QA test suite runs once.
+  qa-checks:
     needs: detect-changes
     if: needs.detect-changes.outputs.qa == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    env:
-      QA_TEST_USER: qa-test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -651,17 +650,6 @@ jobs:
 
       - name: Type check the QA scripts
         run: bunx tsc -p .github/qa
-
-      # The weekly gate runs a patch's tests as another user, who cannot write to the checkout. With this user the QA
-      # tests run a snapshot test that way; without it they skip that test.
-      - name: Create the user the QA tests run snapshot tests as
-        run: |
-          sudo useradd --create-home "$QA_TEST_USER"
-          # Lets that user reach bun without listing this user's home.
-          sudo chmod o+x "$HOME"
-
-      - name: Run QA tests (5x)
-        run: bun run test:qa --rerun-each 5
 
       - name: Install Chrome for Testing
         run: bun run browsers:install --with-deps
@@ -696,6 +684,54 @@ jobs:
             exit 1
           fi
           [ -z "${failed:-}" ] || { cat "$RUNNER_TEMP/qa-stack.log"; exit 1; }
+
+  # The QA test suite, five randomized runs in parallel.
+  qa-tests:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.qa == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3, 4, 5]
+    env:
+      QA_TEST_USER: qa-test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Cache Bun dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.bun/install/cache
+            node_modules
+          key: bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-
+
+      - name: Install dependencies
+        run: |
+          bun install --frozen-lockfile
+          cd backend && bun install --frozen-lockfile
+
+      # The weekly gate runs a patch's tests as another user, who cannot write to the checkout. With this user the QA
+      # tests run a snapshot test that way; without it they skip that test.
+      - name: Create the user the QA tests run snapshot tests as
+        run: |
+          sudo useradd --create-home "$QA_TEST_USER"
+          # Lets that user reach bun without listing this user's home.
+          sudo chmod o+x "$HOME"
+
+      - name: Run QA tests
+        run: bun run test:qa
 
   # cli/ has its own bun.lock but imports selected shared runtime contracts, so its
   # tests and typecheck aren't reached by the `typescript` job. Gate on the `cli`

@@ -53,12 +53,13 @@
         "Metal.framework"
       ],
       "developmentTeam": "BUMSKVQ3D9",
-      "minimumSystemVersion": "15.0"
+      "minimumSystemVersion": "18.0"
     },
     "macOS": {
-      "minimumSystemVersion": "10.15"
+      "minimumSystemVersion": "13.0"
     },
     "android": {
+      "minSdkVersion": 26,
       "versionCode": 1018
     }
   },

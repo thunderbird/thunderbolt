@@ -46,9 +46,11 @@ stop() {
 trap 'stop; exit 143' TERM
 trap 'stop; exit 130' INT
 
-# Userspace networking needs neither root nor a TUN device. State lives in
-# memory, so every boot joins as a new ephemeral node.
-env -u TS_AUTHKEY tailscaled --tun=userspace-networking --state=mem: --statedir=/tmp/tailscale --socket="$socket" &
+# Userspace networking needs neither root nor a TUN device. Node state lives in
+# memory, so every boot joins as a new ephemeral node. The state dir, which holds
+# the HTTPS certificate, is on the worker's disk: a boot reuses the last
+# certificate instead of spending one of Let's Encrypt's five a week (README.md).
+env -u TS_AUTHKEY tailscaled --tun=userspace-networking --state=mem: --statedir=/var/data/tailscale --socket="$socket" &
 tailscaled_pid=$!
 
 retries=0

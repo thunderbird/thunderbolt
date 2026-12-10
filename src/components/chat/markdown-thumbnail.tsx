@@ -39,7 +39,7 @@ export const MarkdownThumbnail = ({ localFileId }: MarkdownThumbnailProps) => {
         className="prose prose-sm dark:prose-invert w-[480px] origin-top-left p-4 text-foreground"
         style={{ transform: 'scale(var(--thumb-scale, 0.3))' }}
       >
-        <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownImageComponents}>
+        <ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }]]} components={markdownImageComponents}>
           {text}
         </ReactMarkdown>
       </div>

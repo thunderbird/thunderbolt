@@ -86,6 +86,7 @@ Fonts are cosmetic, so a download failure is logged rather than fatal, and the a
 
 - **Translated copy.** It passes as a `{appName}` placeholder. The catalogs were migrated by renaming each source id and its translations together, so no translation was lost: each translation had "Thunderbolt" verbatim, so it was swapped for `{appName}` mechanically. Module-scope descriptors that name the app became factories taking the name (`getSsoErrorMessage`, the revoke-device descriptions).
 - **The built-in agent.** `builtInAgent.name` is a getter reading the config store. Lists, pickers and session fallbacks all hold the same object, so every reader sees the current name without being threaded a hook. Only the agent's id is ever persisted.
+- **The chat system prompt.** The assistant introduces itself by `appName`, and the `# Thunderbolt` identity section and the About Thunderbolt skill are left out, so the operator's users are not sent to Thunderbolt's FAQ (`selectOperatorAppName`; see [skills.md](skills.md#the-about-thunderbolt-skill)).
 - **Third-party surfaces.** The MCP OAuth `client_name` on a server's consent screen, which only new registrations pick up. The Mini App `hostName`.
 - **Backend.**
   - Email copy, through `emailAppName()` in `backend/src/emails/email-layout.tsx`.

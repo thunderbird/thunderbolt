@@ -453,3 +453,38 @@ test('includes coordinates on the equator and prime meridian', () => {
     'User location: Null Island (0, 0)',
   )
 })
+
+describe('Thunderbolt section', () => {
+  const aboutSkill = { name: 'about-thunderbolt', description: 'About Thunderbolt', instruction: 'FAQ' }
+
+  test('says what Thunderbolt is, ahead of user-controlled context', () => {
+    const prompt = createPrompt(baseParams)
+    expect(prompt).toStartWith("You are Thunderbolt's executive assistant, using the **Test Model** model.")
+    expect(prompt).toContain('It is its own product, not part of Thunderbird.')
+    expect(prompt).toContain('\n# Thunderbolt\n')
+    expect(prompt.indexOf('\n# Thunderbolt\n')).toBeLessThan(prompt.indexOf('\n# Context\n'))
+  })
+
+  test('sends product questions to the skill when the request offers it', () => {
+    const prompt = createPrompt({ ...baseParams, skills: [aboutSkill] })
+    expect(prompt).toContain('load the `about-thunderbolt` skill')
+    expect(prompt).toContain('if the skill does not load, point the user to https://thunderbolt.io/docs')
+  })
+
+  test.each([
+    ['the request does not offer the skill', baseParams],
+    ['the model cannot call tools', { ...baseParams, skills: [aboutSkill], supportsTools: false }],
+  ])('points to the docs when %s', (_case, params) => {
+    const prompt = createPrompt(params)
+    expect(prompt).not.toContain('load the `about-thunderbolt` skill')
+    expect(prompt).toContain('point the user to https://thunderbolt.io/docs instead')
+  })
+
+  test("speaks as the operator's product on a rebranded deployment", () => {
+    const prompt = createPrompt({ ...baseParams, operatorAppName: 'Acme AI', skills: [aboutSkill] })
+    expect(prompt).toStartWith("You are Acme AI's executive assistant, using the **Test Model** model.")
+    expect(prompt).not.toContain('# Thunderbolt')
+    expect(prompt).not.toContain('thunderbolt.io')
+    expect(prompt).toContain('provided\n\n# Context\n')
+  })
+})

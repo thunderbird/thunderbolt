@@ -8,10 +8,11 @@
 //! the `main` window, labelled `sidebar-webview-<uuid>` (src/content-view/use-sidebar-webview.ts).
 //! It loads arbitrary third-party sites.
 //!
-//! Tauri injects its IPC bridge (`window.__TAURI_INTERNALS__.invoke`) into every webview and
-//! frame, including ones no capability targets (tauri-apps/tauri#16653, open). So a page in a
-//! preview can always send a command such as `plugin:fs|read_file` to Rust. Three layers refuse
-//! it:
+//! Tauri injects its IPC bridge (`window.__TAURI_INTERNALS__.invoke`) into every webview,
+//! including ones no capability targets, and on some platforms into their frames too
+//! (tauri-apps/tauri#16653, open; on macOS a cross-origin frame in a preview gets none). So a
+//! page in a preview can always send a command such as `plugin:fs|read_file` to Rust. Three
+//! layers refuse it:
 //!
 //! 1. **Label.** Tauri's ACL grants a capability only to the webviews it names. Every capability
 //!    names `main`, the chat UI, alone, so a preview matches none.

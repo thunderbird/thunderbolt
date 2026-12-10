@@ -21,6 +21,7 @@ import { configs as proToolConfigs } from '@/integrations/thunderbolt-pro/tools'
 import { getProStatus } from '@/integrations/thunderbolt-pro/utils'
 import type { OAuthProvider } from '@/lib/auth'
 import type { ConnectionsPageAction } from './page-state'
+import type { GoogleProductError } from './reauth'
 import type { Integration } from './types'
 import { useReportConnectionEvent } from '@/lib/report-connection-event'
 
@@ -31,6 +32,8 @@ type IntegrationsControllerOptions = {
   serverTools: Record<string, string[]>
   /** A live Google MCP connection was refused its token and needs a new consent. */
   googleNeedsReauth: boolean
+  /** Google products whose connection failed for another reason, such as a disabled API. */
+  googleProductErrors: GoogleProductError[]
 }
 
 const isOAuthProvider = (provider: Integration['provider']): provider is OAuthProvider =>
@@ -42,6 +45,7 @@ export const useIntegrationsController = ({
   dispatch,
   serverTools,
   googleNeedsReauth,
+  googleProductErrors,
 }: IntegrationsControllerOptions) => {
   const { t } = useLingui()
   const queryClient = useQueryClient()
@@ -76,6 +80,7 @@ export const useIntegrationsController = ({
         isConnected: status?.googleConnected ?? false,
         userEmail: status?.googleEmail ?? undefined,
         needsReconnect: (status?.googleNeedsReconnect ?? false) || googleNeedsReauth,
+        productErrors: googleProductErrors,
       },
       {
         id: 'microsoft',
@@ -92,6 +97,7 @@ export const useIntegrationsController = ({
   }, [
     authenticated,
     googleNeedsReauth,
+    googleProductErrors,
     integrationSettings.integrationsProIsEnabled.value,
     proStatus?.isProUser,
     status,

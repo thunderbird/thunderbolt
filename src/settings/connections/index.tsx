@@ -4,7 +4,7 @@
 
 import { useProviderVisibility } from '@/providers/use-provider-visibility'
 import { Trans, useLingui } from '@lingui/react/macro'
-import { useReducer } from 'react'
+import { useMemo, useReducer } from 'react'
 import { Navigate, useLocation } from 'react-router'
 import { v7 as uuidv7 } from 'uuid'
 import { createMcpServer, getRemoteMcpServers, enableMcpServerIfCurrent } from '@/dal/mcp-servers'
@@ -42,7 +42,7 @@ import { classifyMcpServerAuth } from '@/lib/mcp-auth/web-oauth-flow'
 import type { completeMcpOAuthFlow, startMcpOAuthFlow } from '@/lib/mcp-auth/web-oauth-flow'
 import { selfEnrollIrohNodeId } from '@/lib/iroh-enrollment'
 import { probeMcpServerTools } from '@/lib/mcp-connection-test'
-import { googleNeedsReauth, isNeedsReauthError } from './reauth'
+import { googleNeedsReauth, googleProductErrors, isNeedsReauthError } from './reauth'
 import { useMCP } from '@/lib/mcp-provider'
 import { createProxyFetch } from '@/lib/proxy-fetch'
 import type { StatusState } from '@/components/status-indicator'
@@ -233,11 +233,13 @@ const ConnectionsPage = ({
   const providerSaved = (id: string) => dispatch({ type: 'PROVIDER_SAVED', id })
   const authorization = useProviderAuthorization({ onConnected: providerSaved })
 
+  const googleErrors = useMemo(() => googleProductErrors(mcpServers), [mcpServers])
   const integrationsController = useIntegrationsController({
     db,
     dispatch,
     serverTools,
     googleNeedsReauth: googleNeedsReauth(mcpServers),
+    googleProductErrors: googleErrors,
   })
 
   const formController = useMcpServerFormController({

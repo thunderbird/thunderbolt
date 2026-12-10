@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { isGoogleMcpServerId } from '@/integrations/google-mcp/services'
+import { findGoogleMcpService, isGoogleMcpServerId } from '@/integrations/google-mcp/services'
 import { McpOAuthNeedsReauthError } from '@/lib/mcp-auth/ensure-valid-token'
 import { isUnauthorizedError } from '@/lib/mcp-unauthorized-error'
 
@@ -24,3 +24,25 @@ export const googleNeedsReauth = (servers: readonly { id: string; error?: unknow
     (server) =>
       isGoogleMcpServerId(server.id) && (isNeedsReauthError(server.error) || isUnauthorizedError(server.error)),
   )
+
+/** A Google product whose MCP server failed to connect for a reason a new consent cannot fix. */
+export type GoogleProductError = { title: string; message: string }
+
+/**
+ * The connection errors of Google's hidden product rows, such as a 403 when a deployment has not
+ * enabled a product's MCP API. Token failures are left out: {@link googleNeedsReauth} turns those
+ * into the Reconnect prompt instead.
+ */
+export const googleProductErrors = (
+  servers: readonly { id: string; isConnected?: boolean; error?: Error | null }[],
+): GoogleProductError[] =>
+  servers.flatMap((server) => {
+    const service = findGoogleMcpService(server.id)
+    if (!service || server.isConnected || !server.error) {
+      return []
+    }
+    if (isNeedsReauthError(server.error) || isUnauthorizedError(server.error)) {
+      return []
+    }
+    return [{ title: service.title, message: server.error.message }]
+  })

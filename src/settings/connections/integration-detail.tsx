@@ -118,6 +118,20 @@ export const IntegrationDetail = ({
             )}
           </>
         )}
+        {integration.isConnected && integration.productErrors && integration.productErrors.length > 0 && (
+          <Alert variant="destructive">
+            <AlertDescription>
+              <ul className="flex flex-col gap-1">
+                {integration.productErrors.map(({ title, message }) => (
+                  <li key={title}>
+                    <Trans>{title} could not connect.</Trans>{' '}
+                    <span className="break-words text-[length:var(--font-size-xs)]">{message}</span>
+                  </li>
+                ))}
+              </ul>
+            </AlertDescription>
+          </Alert>
+        )}
         {error && (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>

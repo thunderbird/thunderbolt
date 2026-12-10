@@ -5,7 +5,7 @@
 import { googleMcpServices } from '@/integrations/google-mcp/services'
 import { McpOAuthNeedsReauthError } from '@/lib/mcp-auth/ensure-valid-token'
 import { describe, expect, it } from 'bun:test'
-import { googleNeedsReauth } from './reauth'
+import { googleNeedsReauth, googleProductErrors } from './reauth'
 
 const gmailId = googleMcpServices.gmail.serverId
 const rejected = Object.assign(new Error('HTTP 401'), { code: 401 })
@@ -23,5 +23,28 @@ describe('googleNeedsReauth', () => {
     expect(googleNeedsReauth([{ id: gmailId, error: new Error('offline') }])).toBe(false)
     expect(googleNeedsReauth([{ id: 'other-server', error: rejected }])).toBe(false)
     expect(googleNeedsReauth([{ id: gmailId }])).toBe(false)
+  })
+})
+
+describe('googleProductErrors', () => {
+  const forbidden = new Error('HTTP 403: Gmail MCP API has not been enabled')
+
+  it('names the product behind each failed Google server', () => {
+    expect(googleProductErrors([{ id: gmailId, isConnected: false, error: forbidden }])).toEqual([
+      { title: 'Gmail', message: forbidden.message },
+    ])
+  })
+
+  it('leaves token failures to the Reconnect prompt', () => {
+    expect(googleProductErrors([{ id: gmailId, isConnected: false, error: rejected }])).toEqual([])
+    expect(
+      googleProductErrors([{ id: gmailId, isConnected: false, error: new McpOAuthNeedsReauthError('x') }]),
+    ).toEqual([])
+  })
+
+  it('ignores connected, error-free and non-Google servers', () => {
+    expect(googleProductErrors([{ id: gmailId, isConnected: true, error: forbidden }])).toEqual([])
+    expect(googleProductErrors([{ id: gmailId, isConnected: false, error: null }])).toEqual([])
+    expect(googleProductErrors([{ id: 'other-server', isConnected: false, error: forbidden }])).toEqual([])
   })
 })

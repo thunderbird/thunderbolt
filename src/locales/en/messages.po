@@ -479,6 +479,10 @@ msgstr[1] "Completed # steps in {duration}"
 msgid "{title} — shown in side panel"
 msgstr "{title} — shown in side panel"
 
+#: src/settings/connections/integration-detail.tsx
+msgid "{title} could not connect."
+msgstr "{title} could not connect."
+
 #. js-lingui:icu=%7Btotal%2C+plural%2C+one+%7BImported+%23+row.+The+app+may+take+a+moment+to+reflect+new+chats.%7D+other+%7BImported+%23+rows.+The+app+may+take+a+moment+to+reflect+new+chats.%7D%7D&pluralize_on=total
 #: src/settings/preferences.tsx
 #~ msgid "Imported # row. The app may take a moment to reflect new chats."

@@ -4,6 +4,7 @@
 
 import type { OAuthProvider } from '@/lib/auth'
 import type { ReactNode } from 'react'
+import type { GoogleProductError } from './reauth'
 
 /**
  * A pre-baked (non-MCP) connection shown at the top of the Connections list:
@@ -20,4 +21,6 @@ export type Integration = {
   userEmail?: string
   /** Connected, but the account must consent again (missing scopes or a rejected token). */
   needsReconnect?: boolean
+  /** Products that failed to connect for a reason a new consent cannot fix (Google only). */
+  productErrors?: GoogleProductError[]
 }

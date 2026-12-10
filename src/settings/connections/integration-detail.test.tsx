@@ -50,4 +50,18 @@ describe('IntegrationDetail', () => {
     renderDetail(google)
     expect(screen.queryByRole('button', { name: 'Reconnect Google' })).toBeNull()
   })
+
+  it('names each Google product that failed to connect, with its error', () => {
+    renderDetail({
+      ...google,
+      productErrors: [{ title: 'Google Calendar', message: 'HTTP 403: Calendar MCP API has not been enabled' }],
+    })
+    expect(screen.getByText('Google Calendar could not connect.')).toBeTruthy()
+    expect(screen.getByText('HTTP 403: Calendar MCP API has not been enabled')).toBeTruthy()
+  })
+
+  it('hides product errors once the account is disconnected', () => {
+    renderDetail({ ...google, isConnected: false, productErrors: [{ title: 'Gmail', message: 'HTTP 403' }] })
+    expect(screen.queryByText('Gmail could not connect.')).toBeNull()
+  })
 })

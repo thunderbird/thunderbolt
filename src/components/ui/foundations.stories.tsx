@@ -141,9 +141,12 @@ const SwatchGrid = ({ tokens }: { tokens: readonly ColorToken[] }) => (
   </div>
 )
 
+/** Same query as the mobile token step in src/index.css. */
+const previewWidthQuery = '(width < 768px)'
+
 /** Used value of a custom property, measured on an element so rem resolves to px. */
-const useUsedValue = (property: 'fontSize' | 'height' | 'borderRadius' | 'width') => {
-  const ref = useRef<HTMLElement>(null)
+const useUsedValue = <T extends HTMLElement>(property: 'fontSize' | 'height' | 'borderRadius' | 'width') => {
+  const ref = useRef<T | null>(null)
   const [used, setUsed] = useState('')
 
   useEffect(() => {
@@ -151,18 +154,66 @@ const useUsedValue = (property: 'fontSize' | 'height' | 'borderRadius' | 'width'
     if (!node) {
       return
     }
+    const doc = node.ownerDocument
     const read = () => setUsed(getComputedStyle(node)[property])
+    let frame = 0
+    const readSoon = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(read)
+    }
+    // Theme frames clone stylesheets into their own document. A Storybook build
+    // emits those as <link> tags, so they apply after the first read, and the
+    // preview never resizes when they arrive. Watch the frame document, and
+    // the node, so a late sheet or a font-size change measures again.
+    // force-desktop follows the preview's 768px query in its own listener;
+    // reading on the next frame sees that class too.
+    const boundSheets = new WeakSet<HTMLLinkElement>()
+    const unbindSheets: Array<() => void> = []
+    const watchSheets = () => {
+      doc.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]').forEach((link) => {
+        if (boundSheets.has(link)) {
+          return
+        }
+        boundSheets.add(link)
+        link.addEventListener('load', readSoon)
+        link.addEventListener('error', readSoon)
+        unbindSheets.push(() => {
+          link.removeEventListener('load', readSoon)
+          link.removeEventListener('error', readSoon)
+        })
+      })
+    }
+    watchSheets()
+    const headObserver = new MutationObserver(watchSheets)
+    if (doc.head) {
+      headObserver.observe(doc.head, { childList: true })
+    }
+    const nodeObserver = new ResizeObserver(readSoon)
+    nodeObserver.observe(node)
+    const viewportObserver = new ResizeObserver(readSoon)
+    viewportObserver.observe(document.documentElement)
+    const query = window.matchMedia(previewWidthQuery)
+    query.addEventListener('change', readSoon)
+    void doc.fonts?.ready.then(readSoon)
+    doc.fonts?.addEventListener('loadingdone', readSoon)
     read()
-    const observer = new ResizeObserver(read)
-    observer.observe(document.documentElement)
-    return () => observer.disconnect()
+
+    return () => {
+      cancelAnimationFrame(frame)
+      headObserver.disconnect()
+      nodeObserver.disconnect()
+      viewportObserver.disconnect()
+      query.removeEventListener('change', readSoon)
+      doc.fonts?.removeEventListener('loadingdone', readSoon)
+      unbindSheets.forEach((unbind) => unbind())
+    }
   }, [property])
 
   return { ref, used }
 }
 
 const TypeRow = ({ token }: { token: string }) => {
-  const { ref, used } = useUsedValue('fontSize')
+  const { ref, used } = useUsedValue<HTMLParagraphElement>('fontSize')
   return (
     <div className="flex items-baseline justify-between gap-6 border-b border-border py-3">
       <p ref={ref} style={{ fontSize: `var(${token})` }}>
@@ -177,7 +228,7 @@ const TypeRow = ({ token }: { token: string }) => {
 }
 
 const RadiusRow = ({ name, token, role }: { name: string; token: string; role: string }) => {
-  const { ref, used } = useUsedValue('borderRadius')
+  const { ref, used } = useUsedValue<HTMLDivElement>('borderRadius')
   return (
     <div className="flex items-center gap-4">
       <div
@@ -196,7 +247,7 @@ const RadiusRow = ({ name, token, role }: { name: string; token: string; role: s
 }
 
 const Bar = ({ token, property }: { token: string; property: 'height' | 'width' }) => {
-  const { ref, used } = useUsedValue(property)
+  const { ref, used } = useUsedValue<HTMLDivElement>(property)
   const style: CSSProperties =
     property === 'height' ? { height: `var(${token})` } : { width: `var(${token})`, height: `var(${token})` }
   return (
@@ -234,6 +285,11 @@ const ThemeToggle = ({ theme, onChange }: { theme: 'light' | 'dark'; onChange: (
  * the preview `<html>`, because the color tokens inherit. Shadow values are
  * also resolved on `:root`, so elevation only lifts when `dark` is on the
  * document element.
+ *
+ * The frame sits inside the page padding, so its viewport can drop below
+ * 768px while the preview is still on the desktop step. `force-desktop`
+ * follows the preview query, the same one Radius and Touch size use, and the
+ * tokens themselves stay the live variables from src/index.css.
  */
 const ThemeFrame = ({ theme, label, children }: { theme: 'light' | 'dark'; label: string; children: ReactNode }) => {
   const iframeRef = useRef<HTMLIFrameElement>(null)
@@ -296,12 +352,21 @@ const ThemeFrame = ({ theme, label, children }: { theme: 'light' | 'dark'; label
   }, [])
 
   useLayoutEffect(() => {
-    const doc = iframeRef.current?.contentDocument
-    if (!doc) {
-      return
+    const query = window.matchMedia(previewWidthQuery)
+    const apply = () => {
+      const doc = iframeRef.current?.contentDocument
+      if (!doc) {
+        return
+      }
+      const desktop = !query.matches
+      doc.documentElement.className = [theme === 'dark' ? 'dark' : '', desktop ? 'force-desktop' : '']
+        .filter(Boolean)
+        .join(' ')
+      doc.documentElement.style.colorScheme = theme
     }
-    doc.documentElement.className = theme === 'dark' ? 'dark' : ''
-    doc.documentElement.style.colorScheme = theme
+    apply()
+    query.addEventListener('change', apply)
+    return () => query.removeEventListener('change', apply)
   }, [theme])
 
   return (

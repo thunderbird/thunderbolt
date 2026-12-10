@@ -48,6 +48,11 @@ export type McpOAuthState = {
   /** Serialized AS metadata captured at start, reused verbatim for the token exchange. */
   metadata: string | null
   /**
+   * Backend relay holding a pre-registered client's secret, pinned at start so the callback
+   * exchanges the code through the relay that issued the client ID.
+   */
+  oauthRelayUrl?: string | null
+  /**
    * Epoch ms when the flow began. Lets a new flow detect an abandoned in-flight
    * one (user closed the tab mid-consent) and replace it instead of being
    * blocked forever by the single-flight guard.

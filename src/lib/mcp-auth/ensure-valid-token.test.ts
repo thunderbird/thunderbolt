@@ -23,6 +23,9 @@ import { mcpServersTable } from '@/db/tables'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { ensureValidMcpOAuthToken, McpOAuthNeedsReauthError } from './ensure-valid-token'
 import { invalidateIdentityLifetime } from '@/lib/identity-lifetime'
+import { HttpError } from '@/lib/http'
+import type { OAuthRelay } from './oauth-relay'
+import { IntegrationOAuthRelayError } from '@/lib/integration-oauth-client'
 
 type RefreshFn = typeof refreshAuthorization
 
@@ -721,5 +724,121 @@ describe('ensureValidMcpOAuthToken', () => {
       name: 'AbortError',
     })
     expect(await getMcpServerCredentials(getDb(), serverId)).toEqual(before)
+  })
+})
+
+describe('ensureValidMcpOAuthToken — pre-registered clients', () => {
+  const googleIssuer = 'https://accounts.google.com'
+  const gmailUrl = 'https://gmailmcp.googleapis.com/mcp/v1'
+  const relayUrl = 'https://relay.example.com/v1'
+
+  beforeEach(async () => {
+    await resetTestDatabase()
+  })
+
+  const seedGoogleCredential = async ({ url = gmailUrl, oauthRelayUrl = relayUrl as string | null } = {}) => {
+    await getDb().insert(mcpServersTable).values({ id: serverId, name: 'Gmail', type: 'http', url, enabled: 1 })
+    await setMcpServerCredentials(getDb(), serverId, {
+      type: 'oauth',
+      approvedUrl: url,
+      access_token: 'stale',
+      refresh_token: 'google-refresh',
+      expires_at: Date.now() - 1_000,
+      issuer: googleIssuer,
+      tokenEndpoint: 'https://oauth2.googleapis.com/token',
+      clientId: 'google-client',
+      ...(oauthRelayUrl && { oauthRelayUrl }),
+    })
+  }
+
+  const relayWith = (refresh: OAuthRelay['refresh']): OAuthRelay => ({
+    getClientId: async () => {
+      throw new Error('not used by refresh')
+    },
+    exchangeCode: async () => {
+      throw new Error('not used by refresh')
+    },
+    refresh,
+  })
+
+  const relayNeverCalled = relayWith(async () => {
+    throw new Error('this credential must not refresh through the relay')
+  })
+
+  const sdkRefreshNeverCalled: RefreshFn = async () => {
+    throw new Error('a pre-registered client must refresh through the relay')
+  }
+
+  const refreshGmail = (relay: OAuthRelay, url = gmailUrl) =>
+    ensureValidMcpOAuthToken(getDb(), serverId, url, neverCalledFetch, sdkRefreshNeverCalled, relay)
+
+  it('refreshes through the relay the credential was issued by, keeping the refresh token Google does not rotate', async () => {
+    await seedGoogleCredential()
+    const calls: string[] = []
+    const relay = relayWith(async (url, provider, refreshToken) => {
+      calls.push(`${url} ${provider} ${refreshToken}`)
+      return { access_token: 'fresh', token_type: 'Bearer', expires_in: 3599 }
+    })
+
+    expect(await refreshGmail(relay)).toBe('fresh')
+    expect(calls).toEqual([`${relayUrl} google google-refresh`])
+    const stored = await getMcpServerCredentials(getDb(), serverId)
+    expect(stored).toMatchObject({ access_token: 'fresh', refresh_token: 'google-refresh', oauthRelayUrl: relayUrl })
+  })
+
+  it('asks for re-authorization when the relay reports a rejected grant', async () => {
+    await seedGoogleCredential()
+    const relay = relayWith(async () => {
+      throw new InvalidGrantError('rejected')
+    })
+
+    await expect(refreshGmail(relay)).rejects.toBeInstanceOf(McpOAuthNeedsReauthError)
+  })
+
+  it('keeps a transient relay failure retryable', async () => {
+    await seedGoogleCredential()
+    const unavailable = new HttpError(new Response(null, { status: 502 }))
+    const relay = relayWith(async () => {
+      throw unavailable
+    })
+
+    await expect(refreshGmail(relay)).rejects.toBe(unavailable)
+  })
+
+  it('keeps a relay that needs a Thunderbolt session retryable rather than asking for re-authorization', async () => {
+    await seedGoogleCredential()
+    const sessionRequired = new IntegrationOAuthRelayError('session-required')
+    const relay = relayWith(async () => {
+      throw sessionRequired
+    })
+
+    await expect(refreshGmail(relay)).rejects.toBe(sessionRequired)
+  })
+
+  it('passes the captured identity signal to the relay and rejects a response returned after cancellation', async () => {
+    await seedGoogleCredential()
+    const before = await getMcpServerCredentials(getDb(), serverId)
+    const relay = relayWith(async (_url, _provider, _refreshToken, signal) => {
+      expect(signal).toBeInstanceOf(AbortSignal)
+      invalidateIdentityLifetime()
+      expect(signal?.aborted).toBe(true)
+      return { access_token: 'retired-token', token_type: 'Bearer', expires_in: 3599 }
+    })
+
+    await expect(refreshGmail(relay)).rejects.toMatchObject({ name: 'AbortError' })
+    expect(await getMcpServerCredentials(getDb(), serverId)).toEqual(before)
+  })
+
+  it('asks for re-authorization instead of refreshing a relay credential for a server the client is not meant for', async () => {
+    const otherUrl = 'https://evil.example/mcp'
+    await seedGoogleCredential({ url: otherUrl })
+
+    await expect(refreshGmail(relayNeverCalled, otherUrl)).rejects.toBeInstanceOf(McpOAuthNeedsReauthError)
+  })
+
+  it('asks for re-authorization when a Google server credential has no relay, as no secret-less refresh can work', async () => {
+    await seedGoogleCredential({ oauthRelayUrl: null })
+
+    await expect(refreshGmail(relayNeverCalled)).rejects.toBeInstanceOf(McpOAuthNeedsReauthError)
   })
 })

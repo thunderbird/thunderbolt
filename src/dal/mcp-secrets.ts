@@ -79,6 +79,8 @@ export type McpServerCredentials = (
       tokenEndpoint?: string // discovered token endpoint (for refresh)
       resource?: string // validated protected-resource audience pinned at authorization
       scope?: string
+      /** Backend relay that refreshes a pre-registered client's tokens; absent for DCR/CIMD clients. */
+      oauthRelayUrl?: string
     }
 ) & { approvedUrl?: string }
 

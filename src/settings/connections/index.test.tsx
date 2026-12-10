@@ -32,6 +32,7 @@ import { clearAuthToken, setAuthToken } from '@/lib/auth-token'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { clearOAuthState, setOAuthState } from '@/lib/oauth-state'
 import { clearMcpOAuthState } from '@/lib/mcp-auth/mcp-oauth-state'
+import { IntegrationOAuthRelayError } from '@/lib/integration-oauth-client'
 import { getProviderConnectionAttempt } from '@/lib/provider-connection-attempt'
 import {
   startProviderBrowserConnection,
@@ -1444,6 +1445,24 @@ describe('ConnectionsPage tools refresh after reconnect', () => {
     expect(screen.getByRole('button', { name: 'Retry connection' })).toBeInTheDocument()
     expect(screen.queryByText('Available Tools')).not.toBeInTheDocument()
     expect(screen.queryByText('alpha_tool')).not.toBeInTheDocument()
+  })
+
+  it('explains a refresh the OAuth relay could not serve instead of blaming the URL', async () => {
+    const serverId = await addLiveServer(
+      queuedCreateClient([
+        async () => fakeClient(['alpha_tool']),
+        async () => Promise.reject(new IntegrationOAuthRelayError('session-required')),
+      ]),
+    )
+
+    await act(async () => {
+      await getMcp().reconnectServer(serverId)
+      await getClock().runAllAsync()
+    })
+
+    await waitForElement(() => screen.queryByText(/requires Thunderbolt sign-in/))
+    expect(screen.queryByText(/Check the URL/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retry connection' })).toBeInTheDocument()
   })
 
   it('refetches tools after Retry connection restores a dropped server', async () => {

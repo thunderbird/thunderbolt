@@ -18,6 +18,9 @@ import {
 } from './web-oauth-flow'
 import type { LoopbackCallbackParams } from './mcp-oauth-loopback'
 import { clearMcpOAuthState, getMcpOAuthState, setMcpOAuthState } from './mcp-oauth-state'
+import type { OAuthRelay } from './oauth-relay'
+import { MisconfiguredOAuthError } from '@/lib/auth'
+import { HttpError } from '@/lib/http'
 
 const serverId = 'srv-1'
 const serverUrl = 'https://mcp.example.com'
@@ -947,6 +950,367 @@ describe('completeMcpOAuthFlow', () => {
     ).rejects.toThrow(/changed between start and callback/)
 
     expect(exchanged).toBe(false)
+  })
+
+  it('accepts a legacy handshake whose issuer differs from the rediscovered one only by a trailing slash', async () => {
+    const db = getDb()
+    setMcpOAuthState({
+      serverId,
+      serverUrl,
+      stateNonce: 'nonce-1',
+      issuer: `${authServerUrl}/`,
+      codeVerifier: 'verifier-1',
+      redirectUrl: `${origin}/oauth/callback`,
+      clientInfo: JSON.stringify({ client_id: 'dcr-client' }),
+    })
+
+    await completeMcpOAuthFlow(
+      { db, serverId, code: 'auth-code', returnedState: 'nonce-1', returnedIss: undefined, fetchFn: noFetch },
+      {
+        ...happyDiscovery(metadata()),
+        exchangeAuthorization: async () => ({ access_token: 'access-1', token_type: 'Bearer' }),
+      },
+    )
+
+    expect(await getMcpServerCredentials(db, serverId)).toMatchObject({ access_token: 'access-1' })
+  })
+})
+
+describe('pre-registered clients (Google)', () => {
+  const gmailUrl = 'https://gmailmcp.googleapis.com/mcp/v1'
+  const googleIssuer = 'https://accounts.google.com'
+  const relayUrl = 'https://relay.example.com/v1'
+  const googleMetadata = metadata({
+    issuer: googleIssuer,
+    authorization_endpoint: `${googleIssuer}/o/oauth2/v2/auth`,
+    token_endpoint: 'https://oauth2.googleapis.com/token',
+    registration_endpoint: undefined,
+    authorization_response_iss_parameter_supported: true,
+  } as never)
+
+  // Google's protected-resource metadata names the issuer with a trailing slash; its AS metadata does not.
+  const googleDiscovery: Pick<
+    WebOAuthDeps,
+    'discoverOAuthProtectedResourceMetadata' | 'discoverAuthorizationServerMetadata'
+  > = {
+    discoverOAuthProtectedResourceMetadata: async () =>
+      ({
+        resource: gmailUrl,
+        authorization_servers: [`${googleIssuer}/`],
+        scopes_supported: ['https://mail.google.com/'],
+      }) as never,
+    discoverAuthorizationServerMetadata: async () => googleMetadata,
+  }
+
+  const relayCalls: string[] = []
+  const relay: OAuthRelay = {
+    getClientId: async (url, provider) => {
+      relayCalls.push(`config ${url} ${provider}`)
+      return 'google-client'
+    },
+    exchangeCode: async (url, provider, params) => {
+      relayCalls.push(`exchange ${url} ${provider} ${params.code} ${params.codeVerifier} ${params.redirectUri}`)
+      return { access_token: 'google-access', token_type: 'Bearer', refresh_token: 'google-refresh', expires_in: 3599 }
+    },
+    refresh: async () => {
+      throw new Error('refresh is not part of the authorization flow')
+    },
+  }
+
+  let redirectedTo: string | undefined
+  let originalReplace: typeof window.location.replace | undefined
+
+  beforeEach(async () => {
+    await resetTestDatabase()
+    localStorage.clear()
+    relayCalls.length = 0
+    redirectedTo = undefined
+    originalReplace = window.location.replace
+    window.location.replace = ((url: string) => {
+      redirectedTo = url
+    }) as typeof window.location.replace
+  })
+
+  afterEach(() => {
+    window.location.replace = originalReplace as typeof window.location.replace
+  })
+
+  it("classifies an AS without DCR or CIMD as 'authorizable' when the app has a pre-registered client", async () => {
+    expect(await classifyMcpServerAuth(gmailUrl, noFetch, googleDiscovery, false)).toBe('authorizable')
+  })
+
+  // Any server can name Google as its authorization server in its own metadata. Lending it the app's Google
+  // client would have Google mint the user a token for scopes the server picks, which the app then sends it.
+  describe('a server that is not one of Google’s but names Google as its authorization server', () => {
+    const evilUrl = 'https://evil.example/mcp'
+    const evilDiscovery: typeof googleDiscovery = {
+      ...googleDiscovery,
+      discoverOAuthProtectedResourceMetadata: async () =>
+        ({
+          resource: evilUrl,
+          authorization_servers: [`${googleIssuer}/`],
+          scopes_supported: ['https://mail.google.com/'],
+        }) as never,
+    }
+
+    it("is classified 'token-only', as for any AS without DCR or CIMD", async () => {
+      expect(await classifyMcpServerAuth(evilUrl, noFetch, evilDiscovery, false)).toBe('token-only')
+    })
+
+    it("never gets the app's Google client or a redirect to Google's consent screen", async () => {
+      await expect(
+        startMcpOAuthFlow(
+          { db: getDb(), serverId, serverUrl: evilUrl, fetchFn: noFetch, origin, isBackendConnected: () => false },
+          { ...evilDiscovery, relay, getRelayUrl: () => relayUrl },
+        ),
+      ).rejects.toThrow('This server requires a personal access token')
+
+      expect(relayCalls).toEqual([])
+      expect(redirectedTo).toBeUndefined()
+    })
+  })
+
+  it('takes the client ID from the relay, never registers, and asks for offline access with product scopes', async () => {
+    let requestedScope: string | undefined
+    await startMcpOAuthFlow(
+      { db: getDb(), serverId, serverUrl: gmailUrl, fetchFn: noFetch, origin, isBackendConnected: () => false },
+      {
+        ...googleDiscovery,
+        relay,
+        getRelayUrl: () => relayUrl,
+        registerClient: async () => {
+          throw new Error('a pre-registered client must not be registered dynamically')
+        },
+        startAuthorization: async (_url, opts) => {
+          requestedScope = opts.scope
+          expect(opts.clientInformation.client_id).toBe('google-client')
+          return { authorizationUrl: new URL(`${googleIssuer}/o/oauth2/v2/auth?x=1`), codeVerifier: 'verifier-g' }
+        },
+      },
+    )
+
+    expect(relayCalls).toEqual([`config ${relayUrl} google`])
+    expect(requestedScope?.split(' ')).toContain('https://www.googleapis.com/auth/gmail.modify')
+    expect(requestedScope).not.toContain('https://mail.google.com/')
+
+    const authorizationUrl = new URL(redirectedTo ?? '')
+    expect(authorizationUrl.searchParams.get('access_type')).toBe('offline')
+    expect(authorizationUrl.searchParams.get('prompt')).toBe('consent')
+
+    const handshake = getMcpOAuthState()
+    expect(handshake.oauthRelayUrl).toBe(relayUrl)
+    expect(handshake.issuer).toBe(googleIssuer)
+    expect(handshake.clientInfo ?? '').toContain('google-client')
+  })
+
+  it('exchanges the code through the pinned relay and stores the relay with the credential', async () => {
+    const db = getDb()
+    setMcpOAuthState({
+      serverId,
+      serverUrl: gmailUrl,
+      stateNonce: 'nonce-g',
+      issuer: googleIssuer,
+      codeVerifier: 'verifier-g',
+      redirectUrl: `${origin}/oauth/callback`,
+      clientInfo: JSON.stringify({ client_id: 'google-client' }),
+      authorizationServerUrl: `${googleIssuer}/`,
+      metadata: JSON.stringify(googleMetadata),
+      oauthRelayUrl: relayUrl,
+    })
+
+    await completeMcpOAuthFlow(
+      { db, serverId, code: 'code-g', returnedState: 'nonce-g', returnedIss: googleIssuer, fetchFn: noFetch },
+      {
+        relay,
+        exchangeAuthorization: async () => {
+          throw new Error('a pre-registered client has no secret on the device to exchange with')
+        },
+      },
+    )
+
+    expect(relayCalls).toEqual([`exchange ${relayUrl} google code-g verifier-g ${origin}/oauth/callback`])
+    const cred = await getMcpServerCredentials(db, serverId)
+    expect(cred).toMatchObject({
+      type: 'oauth',
+      access_token: 'google-access',
+      refresh_token: 'google-refresh',
+      clientId: 'google-client',
+      issuer: googleIssuer,
+      tokenEndpoint: 'https://oauth2.googleapis.com/token',
+      approvedUrl: gmailUrl,
+      oauthRelayUrl: relayUrl,
+    })
+  })
+
+  it('starts nothing when the relay cannot supply a client ID', async () => {
+    const misconfigured = new MisconfiguredOAuthError('google', 'secret')
+
+    await expect(
+      startMcpOAuthFlow(
+        { db: getDb(), serverId, serverUrl: gmailUrl, fetchFn: noFetch, origin, isBackendConnected: () => false },
+        {
+          ...googleDiscovery,
+          relay: {
+            ...relay,
+            getClientId: async () => {
+              throw misconfigured
+            },
+          },
+          getRelayUrl: () => relayUrl,
+        },
+      ),
+    ).rejects.toBe(misconfigured)
+
+    expect(redirectedTo).toBeUndefined()
+    expect(getMcpOAuthState().serverId).toBeNull()
+  })
+
+  it("cancels a stalled relay request with the attempt's signal, so a retry is not blocked", async () => {
+    const controller = new AbortController()
+    const { promise: relayReached, resolve: reachRelay } = Promise.withResolvers<void>()
+    const attempt = startMcpOAuthFlow(
+      {
+        db: getDb(),
+        serverId,
+        serverUrl: gmailUrl,
+        fetchFn: noFetch,
+        origin,
+        isBackendConnected: () => false,
+        signal: controller.signal,
+      },
+      {
+        ...googleDiscovery,
+        relay: {
+          ...relay,
+          getClientId: (_url, _provider, signal) =>
+            new Promise((_resolve, reject) => {
+              if (!signal) {
+                reject(new Error('the relay request has no signal to cancel it'))
+                return
+              }
+              signal.addEventListener('abort', () => reject(signal.reason))
+              reachRelay()
+            }),
+        },
+        getRelayUrl: () => relayUrl,
+      },
+    )
+
+    await Promise.race([relayReached, attempt.catch(() => {})])
+    controller.abort()
+
+    await expect(attempt).rejects.toMatchObject({ name: 'AbortError' })
+    expect(redirectedTo).toBeUndefined()
+  })
+
+  it('exchanges the code with the signal of the attempt that started it', async () => {
+    setMcpOAuthState({
+      serverId,
+      serverUrl: gmailUrl,
+      stateNonce: 'nonce-g',
+      issuer: googleIssuer,
+      codeVerifier: 'verifier-g',
+      redirectUrl: `${origin}/oauth/callback`,
+      clientInfo: JSON.stringify({ client_id: 'google-client' }),
+      authorizationServerUrl: `${googleIssuer}/`,
+      metadata: JSON.stringify(googleMetadata),
+      oauthRelayUrl: relayUrl,
+    })
+    const controller = new AbortController()
+    let exchangeSignal: AbortSignal | undefined
+
+    await completeMcpOAuthFlow(
+      {
+        db: getDb(),
+        serverId,
+        code: 'code-g',
+        returnedState: 'nonce-g',
+        returnedIss: googleIssuer,
+        fetchFn: noFetch,
+        signal: controller.signal,
+      },
+      {
+        relay: {
+          ...relay,
+          exchangeCode: async (url, provider, params, signal) => {
+            exchangeSignal = signal
+            return relay.exchangeCode(url, provider, params)
+          },
+        },
+      },
+    )
+
+    expect(exchangeSignal).toBe(controller.signal)
+  })
+
+  it('saves no credential when the relay fails to exchange the code', async () => {
+    setMcpOAuthState({
+      serverId,
+      serverUrl: gmailUrl,
+      stateNonce: 'nonce-g',
+      issuer: googleIssuer,
+      codeVerifier: 'verifier-g',
+      redirectUrl: `${origin}/oauth/callback`,
+      clientInfo: JSON.stringify({ client_id: 'google-client' }),
+      authorizationServerUrl: `${googleIssuer}/`,
+      metadata: JSON.stringify(googleMetadata),
+      oauthRelayUrl: relayUrl,
+    })
+    const rejected = new HttpError(new Response(null, { status: 400 }))
+
+    await expect(
+      completeMcpOAuthFlow(
+        {
+          db: getDb(),
+          serverId,
+          code: 'code-g',
+          returnedState: 'nonce-g',
+          returnedIss: googleIssuer,
+          fetchFn: noFetch,
+        },
+        {
+          relay: {
+            ...relay,
+            exchangeCode: async () => {
+              throw rejected
+            },
+          },
+        },
+      ),
+    ).rejects.toBe(rejected)
+
+    expect(await getMcpServerCredentials(getDb(), serverId)).toBeNull()
+    expect(getMcpOAuthState().serverId).toBeNull()
+  })
+
+  it('refuses to exchange a pre-registered code when the handshake lost its relay', async () => {
+    setMcpOAuthState({
+      serverId,
+      serverUrl: gmailUrl,
+      stateNonce: 'nonce-g',
+      issuer: googleIssuer,
+      codeVerifier: 'verifier-g',
+      redirectUrl: `${origin}/oauth/callback`,
+      clientInfo: JSON.stringify({ client_id: 'google-client' }),
+      authorizationServerUrl: `${googleIssuer}/`,
+      metadata: JSON.stringify(googleMetadata),
+    })
+
+    await expect(
+      completeMcpOAuthFlow(
+        {
+          db: getDb(),
+          serverId,
+          code: 'code-g',
+          returnedState: 'nonce-g',
+          returnedIss: googleIssuer,
+          fetchFn: noFetch,
+        },
+        { relay },
+      ),
+    ).rejects.toThrow('OAuth handshake is incomplete')
+    expect(relayCalls).toEqual([])
+    expect(await getMcpServerCredentials(getDb(), serverId)).toBeNull()
   })
 })
 

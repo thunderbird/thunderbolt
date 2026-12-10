@@ -19,6 +19,11 @@ const targets = new Map<string, OrgAgentGrantTarget>([
   ['scim:conn-1:scim-1', { identityConnectionId: 'conn-1', scimGroupId: 'scim-1' }],
 ])
 
+const groups = [
+  { id: 'local:g1', label: 'Ops' },
+  { id: 'local:g2', label: 'Sales' },
+]
+
 /** The editor of `agent`, read from the agents list as the page reads it, so a save's answer reaches it. */
 const renderEditor = (agent?: AdminOrgAgent) => {
   const harness = createAdminTestHarness(agentBackend({ agents: agent ? [agent] : [] }))
@@ -28,7 +33,7 @@ const renderEditor = (agent?: AdminOrgAgent) => {
       const page = useResourcePageState()
       const list = useQuery<AdminOrgAgent[]>({ queryKey: adminQueryKeys.orgAgents.list(), enabled: false })
       const current = agent && list.data?.find((item) => item.id === agent.id)
-      return { page, editor: useAgentEditorState({ agent: current, page, targets }) }
+      return { page, editor: useAgentEditorState({ agent: current, page, targets, groups }) }
     },
     { wrapper: harness.wrapper },
   )
@@ -57,6 +62,40 @@ describe('useAgentEditorState', () => {
     act(() => result.current.editor.discard())
     expect(result.current.editor.draft.groupKeys).toEqual(['local:g1'])
     expect(result.current.page.dirty).toBe(false)
+  })
+
+  describe('removing a group', () => {
+    it('asks first for a group the agent was saved with, and keeps it on cancel', () => {
+      const { result } = renderEditor(makeOrgAgent())
+      act(() => result.current.editor.removeGroup('local:g1'))
+      expect(result.current.editor.pendingRemoval).toEqual({ person: 'Ops', group: 'Coder' })
+      expect(result.current.editor.draft.groupKeys).toEqual(['local:g1'])
+
+      act(() => result.current.editor.cancelRemoval())
+      expect(result.current.editor.pendingRemoval).toBeNull()
+      expect(result.current.editor.draft.groupKeys).toEqual(['local:g1'])
+      expect(result.current.page.dirty).toBe(false)
+    })
+
+    it('removes it on confirm and tells the page about the unsaved edit', () => {
+      const { result } = renderEditor(makeOrgAgent())
+      act(() => result.current.editor.removeGroup('local:g1'))
+      act(() => result.current.editor.confirmRemoval())
+
+      expect(result.current.editor.pendingRemoval).toBeNull()
+      expect(result.current.editor.draft.groupKeys).toEqual([])
+      expect(result.current.page.dirty).toBe(true)
+    })
+
+    it('removes a group picked in this edit at once, without asking', () => {
+      const { result } = renderEditor(makeOrgAgent())
+      act(() => result.current.editor.patch({ groupKeys: ['local:g1', 'local:g2'] }))
+      act(() => result.current.editor.removeGroup('local:g2'))
+
+      expect(result.current.editor.pendingRemoval).toBeNull()
+      expect(result.current.editor.draft.groupKeys).toEqual(['local:g1'])
+      expect(result.current.page.dirty).toBe(false)
+    })
   })
 
   it('refuses an iroh target and a non-WebSocket URL on the client', () => {
@@ -174,7 +213,7 @@ describe('useAgentEditorState', () => {
           staleTime: Infinity,
         })
         const current = list.data?.find((item) => item.id === 'agent-1')
-        return { page, editor: useAgentEditorState({ agent: current, page, targets }) }
+        return { page, editor: useAgentEditorState({ agent: current, page, targets, groups }) }
       },
       { wrapper: harness.wrapper },
     )

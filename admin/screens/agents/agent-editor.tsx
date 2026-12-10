@@ -6,17 +6,17 @@ import { Trans, useLingui } from '@lingui/react/macro'
 import { Power, PowerOff, Trash2 } from 'lucide-react'
 import { DetailPanel } from '@/components/detail-panel'
 import { DetailActionsMenu } from '@/components/settings/detail-actions-menu'
-import { DetailField } from '@/components/settings/detail-field'
 import { Button } from '@/components/ui/button'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { FormFooter } from '@/components/ui/form-footer'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { orgAgentCategories, type AdminOrgAgent } from '@shared/org-agents'
 import { InlineError } from '../../components/inline-error'
+import { FormField, describedBy } from '../../components/form-field'
 import { PanelSections } from '../../components/panel-sections'
+import { RemoveMembershipDialog } from '../../components/remove-membership-dialog'
 import type { ResourcePageState } from '../../components/use-resource-page-state'
 import { AgentAccessPanel } from './agent-access-panel'
 import { AgentCapabilities } from './agent-capabilities'
@@ -36,7 +36,7 @@ export const AgentEditor = ({
   const { t, i18n } = useLingui()
   const grantable = useGrantableGroups()
   const access = accessItems(grantable.items, agent?.grants ?? [], t`Unknown group`)
-  const editor = useAgentEditorState({ agent, page, targets: access.targets })
+  const editor = useAgentEditorState({ agent, page, targets: access.targets, groups: access.items })
   const { draft } = editor
   const urlError = draft.url.trim() && 'error' in editor.validation ? i18n._(editor.validation.error) : null
   const categoryLabels = { sealed: t`Sealed`, extensible: t`Extensible` }
@@ -44,7 +44,6 @@ export const AgentEditor = ({
   return (
     <DetailPanel
       title={agent?.name ?? t`Register Agent`}
-      subtitle={t`Organization agent`}
       onClose={onClose}
       actions={
         agent && (
@@ -86,13 +85,7 @@ export const AgentEditor = ({
             }
           }}
         >
-          <DetailField
-            label={
-              <Label htmlFor="admin-agent-name">
-                <Trans>Name</Trans>
-              </Label>
-            }
-          >
+          <FormField id="admin-agent-name" label={<Trans>Name</Trans>}>
             <Input
               id="admin-agent-name"
               value={draft.name}
@@ -100,15 +93,10 @@ export const AgentEditor = ({
               placeholder={agent ? undefined : t`Name from the agent's endpoint`}
               disabled={editor.save.isPending}
               onChange={(event) => editor.patch({ name: event.target.value })}
+              className="md:h-9"
             />
-          </DetailField>
-          <DetailField
-            label={
-              <Label htmlFor="admin-agent-endpoint">
-                <Trans>ACP URL</Trans>
-              </Label>
-            }
-          >
+          </FormField>
+          <FormField id="admin-agent-endpoint" label={<Trans>ACP URL</Trans>} error={urlError}>
             <Input
               id="admin-agent-endpoint"
               required
@@ -118,14 +106,20 @@ export const AgentEditor = ({
               disabled={editor.save.isPending}
               onChange={(event) => editor.patch({ url: event.target.value })}
               aria-invalid={!!urlError}
+              aria-describedby={describedBy('admin-agent-endpoint', { error: urlError })}
+              className="md:h-9"
             />
-            {urlError && (
-              <p role="alert" className="text-[length:var(--font-size-sm)] text-destructive">
-                {urlError}
-              </p>
-            )}
-          </DetailField>
-          <DetailField label={<Trans>Category</Trans>}>
+          </FormField>
+          <FormField
+            id="admin-agent-category"
+            label={<Trans>Category</Trans>}
+            tooltip={
+              <Trans>
+                Sealed agents run only what they came with. Extensible agents can also use members' enabled library
+                skills.
+              </Trans>
+            }
+          >
             <Select
               value={draft.category}
               disabled={editor.save.isPending}
@@ -136,7 +130,7 @@ export const AgentEditor = ({
                 }
               }}
             >
-              <SelectTrigger aria-label={t`Category`}>
+              <SelectTrigger id="admin-agent-category" className="md:h-9">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -147,21 +141,8 @@ export const AgentEditor = ({
                 ))}
               </SelectContent>
             </Select>
-            <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
-              {draft.category === 'sealed' ? (
-                <Trans>Runs only what it came with. Members' library skills are not shared with it.</Trans>
-              ) : (
-                <Trans>Members' enabled library skills are available to this agent.</Trans>
-              )}
-            </p>
-          </DetailField>
-          <DetailField
-            label={
-              <Label htmlFor="admin-agent-description">
-                <Trans>About</Trans>
-              </Label>
-            }
-          >
+          </FormField>
+          <FormField id="admin-agent-description" label={<Trans>About</Trans>}>
             <Textarea
               id="admin-agent-description"
               value={draft.description}
@@ -169,16 +150,14 @@ export const AgentEditor = ({
               disabled={editor.save.isPending}
               onChange={(event) => editor.patch({ description: event.target.value })}
             />
-            <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
-              <Trans>This is what members read to learn what the agent does.</Trans>
-            </p>
-          </DetailField>
+          </FormField>
           <AgentAccessPanel
             items={access.items}
             selectedKeys={draft.groupKeys}
             error={grantable.error}
             disabled={editor.save.isPending}
             onChange={(groupKeys) => editor.patch({ groupKeys })}
+            onRemove={editor.removeGroup}
           />
           {(editor.isDirty || editor.isNew) && (
             <FormFooter>
@@ -196,6 +175,12 @@ export const AgentEditor = ({
               </Button>
             </FormFooter>
           )}
+          <RemoveMembershipDialog
+            removal={editor.pendingRemoval}
+            description={t`Its members lose access to this agent when you save.`}
+            onCancel={editor.cancelRemoval}
+            onConfirm={editor.confirmRemoval}
+          />
         </form>
       )}
       {agent && editor.section === 'capabilities' && (

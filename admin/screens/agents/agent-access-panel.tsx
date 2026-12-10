@@ -17,6 +17,7 @@ export const AgentAccessPanel = ({
   error,
   disabled,
   onChange,
+  onRemove,
 }: {
   /** The grantable groups, plus any current grant whose group can no longer be picked. */
   items: AccessItem[]
@@ -24,6 +25,8 @@ export const AgentAccessPanel = ({
   error: unknown
   disabled?: boolean
   onChange: (groupKeys: string[]) => void
+  /** Takes a group off; the editor may ask first. */
+  onRemove: (groupKey: string) => void
 }) => {
   const { t } = useLingui()
   const selected = selectedKeys.flatMap((key) =>
@@ -45,18 +48,12 @@ export const AgentAccessPanel = ({
           emptyMessage={t`No matching groups.`}
         />
         <InlineError error={error} />
-        {selected.length === 0 ? (
-          <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
-            <Trans>Assign a group to give its members access to this agent.</Trans>
-          </p>
-        ) : (
-          <MembershipList
-            items={selected}
-            onRemove={(key) => onChange(selectedKeys.filter((selectedKey) => selectedKey !== key))}
-            removeLabel={({ label: name }) => t`Revoke access for ${name}`}
-            disabled={disabled}
-          />
-        )}
+        <MembershipList
+          items={selected}
+          onRemove={onRemove}
+          removeLabel={({ label: name }) => t`Revoke access for ${name}`}
+          disabled={disabled}
+        />
       </div>
     </FormGroup>
   )

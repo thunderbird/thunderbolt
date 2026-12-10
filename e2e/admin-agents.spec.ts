@@ -25,7 +25,8 @@ test('an admin registers an agent for a group, whose members see it and others d
   const { title, url } = uniqueAgentUrl()
 
   await page.goto('/admin/agents')
-  await page.getByRole('button', { name: 'Register Agent' }).click()
+  // An empty list offers only the empty state's button, a populated one the header's.
+  await page.getByRole('button', { name: /^(Register Agent|Register your first agent)$/ }).click()
   await page.getByLabel('ACP URL').fill(url)
   await page.getByRole('combobox', { name: 'Add group' }).click()
   await page.getByPlaceholder('Search groups').fill(granted.group.name)
@@ -59,6 +60,7 @@ test('an admin registers an agent for a group, whose members see it and others d
   // Taking the grant away hides the agent at the member's next refresh.
   await page.getByRole('radio', { name: 'Details' }).click()
   await page.getByRole('button', { name: `Revoke access for ${granted.group.name}` }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
   await page.getByRole('button', { name: 'Save changes' }).click()
   await expect(page.getByRole('button', { name: 'Save changes' })).toHaveCount(0)
 

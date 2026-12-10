@@ -67,6 +67,8 @@ export type HarnessCompaction = {
   compact: (request?: CompactionRequest) => Promise<CompactionCheckpoint>
   prepareRequest: (messages: AgentMessage[], request: CompactionRequest) => Promise<AgentMessage[]>
   checkpoint: () => Promise<CompactionCheckpoint | undefined>
+  /** Estimated tokens the next request sends, adding `overheadTokens` until the provider reports usage. */
+  contextTokens: (overheadTokens: number) => Promise<number>
   abort: () => void
 }
 
@@ -489,6 +491,7 @@ export const createHarnessCompaction = (
     },
     compact: async (request) => (await run(request))!,
     checkpoint,
+    contextTokens: async (overheadTokens) => estimateContext((await session.buildContext()).messages, overheadTokens),
     abort: () => state.controller?.abort(),
     prepareRequest: async (messages, request) => {
       request.signal?.throwIfAborted()

@@ -383,6 +383,15 @@ describe('Pi context compaction', () => {
     expect(events.map(toCompactionStatus)).toEqual(['compacting', 'compacted', 'idle', 'idle'])
   })
 
+  it('estimates context tokens, adding overhead only until the provider reports usage', async () => {
+    const f = await fixture()
+    await f.harness.appendMessage({ role: 'user', content: 'Hello there', timestamp: 1 })
+    const withoutUsage = await f.compaction.contextTokens(500)
+    expect(withoutUsage).toBe((await f.compaction.contextTokens(0)) + 500)
+    await f.seed(7_900)
+    expect(await f.compaction.contextTokens(500)).toBe(await f.compaction.contextTokens(0))
+  })
+
   it('restores a durable checkpoint and includes its retained context in another compaction', async () => {
     const f = await fixture()
     await f.seed(8_100)

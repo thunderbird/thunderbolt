@@ -198,13 +198,15 @@ each tool step of a long turn, the CLI checks the context against the model's
 window; at about 80% it summarizes the earlier conversation and keeps the recent
 messages verbatim. Windows under about 100K tokens compact sooner, so the reply
 still has room: the model's output is limited to what the conversation leaves
-free. `/compact` does the same on demand, and any text after it
-tells the summary what to focus on (`/compact keep the API decisions`). With
-under about 2,000 tokens of conversation it answers "Nothing to compact yet": the
-summary would be longer than what it replaces. In the
-TUI, Esc cancels a compaction in progress and leaves the conversation unchanged;
-messages queued while it runs are sent once it ends. The plain REPL has no Esc
-handling: Ctrl+C cancels the compaction but also ends the session.
+free. If that summary request fails, the CLI says so and the turn carries on
+with the full context while it still fits. `/compact` summarizes on demand, and
+any text after it tells the summary what to focus on
+(`/compact keep the API decisions`). With under about 2,000 tokens of
+conversation it answers "Nothing to compact yet": the summary would be longer
+than what it replaces. In the TUI, Esc cancels a compaction in progress and
+leaves the conversation unchanged; messages queued while it runs are sent once
+it ends. The plain REPL has no Esc handling: Ctrl+C cancels the compaction but
+also ends the session.
 
 Built-in BYOK models come with a known window, and managed models use the size
 their catalog lists, or 128K tokens when it lists none. An `openai-compat`
@@ -232,8 +234,15 @@ going back to an older CLI, or running one alongside this one on the same
 release keeps keys it doesn't know, so later additions won't break it.
 
 `acp serve` advertises the same `compact` command to its client and compacts
-automatically too, so long sessions from the Thunderbolt app keep working. The
-implementation is shared with the app (`shared/agent-core/compaction.ts`).
+automatically too, so long sessions from the Thunderbolt app keep working. A
+client that advertises `clientCapabilities.session.compaction` gets a
+`compaction_update` when a compaction starts and again when it completes, is
+cancelled or fails, with the summary on completion and the reason on failure.
+Other clients get a completed `/compact` as message text and a failed one as an
+error. A `/compact` with nothing to summarize yet is a short text reply for every
+client. Every client gets a `usage_update` with the estimated context size after
+each turn and each completed compaction. The implementation
+is shared with the app (`shared/agent-core/compaction.ts`).
 
 ### Tools
 

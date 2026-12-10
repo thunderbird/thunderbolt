@@ -65,7 +65,12 @@ import type {
 } from '../provider-runtime/types.ts'
 import { parseSlashCommand, slashCommands } from '../provider-runtime/commands.ts'
 import { prepareProviderBinding } from '../provider-runtime/provider-stage.ts'
-import { createHarnessToAcpTranslator, toAcpStopReason, toToolKind } from './harness-to-acp.ts'
+import {
+  createCompactionToAcpTranslator,
+  createHarnessToAcpTranslator,
+  toAcpStopReason,
+  toToolKind,
+} from './harness-to-acp.ts'
 import type { SessionStore } from './session-store.ts'
 
 /**
@@ -74,7 +79,15 @@ import type { SessionStore } from './session-store.ts'
  */
 export type ServeHarness = Pick<
   HarnessRuntime,
-  'subscribe' | 'onCompactionStatus' | 'registerToolCallGate' | 'prompt' | 'compact' | 'abort' | 'dispose' | 'reasoning'
+  | 'subscribe'
+  | 'registerToolCallGate'
+  | 'prompt'
+  | 'compact'
+  | 'onCompactionStatus'
+  | 'contextUsage'
+  | 'abort'
+  | 'dispose'
+  | 'reasoning'
 >
 
 /** Builds a {@link ServeHarness} for one disk-backed Pi session. */
@@ -111,8 +124,7 @@ const rejectWiring = async (session: Session, failure: Error): Promise<never> =>
  * Leaves a stderr trace when an automatic compaction's failure was absorbed: the
  * turn carries on near the context limit, and stdout is the JSON-RPC channel. A
  * rethrown failure, including any manual `/compact` one, already reaches the
- * client as the prompt's error. Interim, like the `/compact` text reply: THU-1493
- * reports automatic compaction to the client through `compaction_update`.
+ * client as the prompt's error.
  */
 const warnOnAutomaticCompactionFailure: CompactionStatusListener = (event) => {
   if (event.status !== 'failed' || event.rethrown) return
@@ -302,7 +314,27 @@ export const createHarnessAgent = (
     }
   }
 
-  const initialize = async (_params: InitializeRequest): Promise<InitializeResponse> => ({
+  // ACP lets an agent send `compaction_update` only to a client that advertised it.
+  let clientShowsCompaction = false
+  // Failures the client already shows as a failed compaction_update, so /compact
+  // does not report them a second time as a failed prompt.
+  const shownCompactionFailures = new WeakSet<Error>()
+
+  /**
+   * Report how full the session's context is, so the client's meter tracks each
+   * turn and compaction. Never rejects: a meter update must not decide a prompt's
+   * outcome, and a closed stream is ordinary teardown.
+   */
+  const reportUsage = async (sessionId: SessionId, harness: ServeHarness): Promise<void> => {
+    try {
+      const usage = await harness.contextUsage()
+      await conn.sessionUpdate({ sessionId, update: { sessionUpdate: 'usage_update', ...usage } })
+    } catch (error) {
+      if (!conn.signal.aborted) console.warn('Could not report ACP context usage:', toError(error).message)
+    }
+  }
+
+  const initializeResponse: InitializeResponse = {
     // We implement exactly one protocol version, so we always answer with it —
     // the only version we could honestly negotiate. A client that can't speak it
     // disconnects (per ACP initialization).
@@ -317,7 +349,12 @@ export const createHarnessAgent = (
       _meta: skillsCapabilityMeta,
     },
     authMethods: [],
-  })
+  }
+
+  const initialize = async (params: InitializeRequest): Promise<InitializeResponse> => {
+    clientShowsCompaction = Boolean(params.clientCapabilities?.session?.compaction)
+    return initializeResponse
+  }
 
   /** Per-session harness config rooted at server-owned launch directory. */
   const harnessConfigFor = (workspaceRoot: string, skills: readonly SkillDefinition[]): HarnessConfig => ({
@@ -357,14 +394,25 @@ export const createHarnessAgent = (
       // real signal that ends the run.
       void conn.sessionUpdate({ sessionId, update }).catch(() => {})
     })
+    const compactionTranslator = createCompactionToAcpTranslator((update) => {
+      void conn.sessionUpdate({ sessionId, update }).catch(() => {})
+    })
     const candidate: Session = { harness, unsubscribe: () => {} }
     try {
-      const unsubscribeRun = harness.subscribe((event) => translator.handle(event))
-      candidate.unsubscribe = unsubscribeRun
-      const unsubscribeCompaction = harness.onCompactionStatus(warnOnAutomaticCompactionFailure)
+      const unsubscribes = [
+        harness.subscribe((event) => translator.handle(event)),
+        harness.onCompactionStatus((event, trigger) => {
+          warnOnAutomaticCompactionFailure(event, trigger)
+          if (clientShowsCompaction) {
+            compactionTranslator.handle(event)
+            if (event.status === 'failed') shownCompactionFailures.add(event.error)
+          }
+          // A manual `/compact` reports usage itself, before its prompt ends.
+          if (event.status === 'compacted' && trigger === 'automatic') void reportUsage(sessionId, harness)
+        }),
+      ]
       candidate.unsubscribe = () => {
-        unsubscribeRun()
-        unsubscribeCompaction()
+        for (const unsubscribe of unsubscribes) unsubscribe()
       }
       attachAcpPermissionGate(harness, conn, sessionId, config.yolo, workspaceRoot)
     } catch (error) {
@@ -491,17 +539,31 @@ export const createHarnessAgent = (
   }
 
   /**
-   * Run `/compact` and say how it went, or return `null` when it was cancelled.
-   * A conversation with nothing to summarize yet is a reply, not an error: a
-   * client treats a JSON-RPC error as a failure to retry.
-   *
-   * Interim: the outcome goes back as English assistant text, so the app shows no
-   * progress row or "nothing to compact" state for a CLI agent. THU-1493 replaces
-   * this with ACP's `compaction_update`, which the app already renders and translates.
+   * Run `/compact`. A client that shows compaction already has the summary, or
+   * the failure with its reason, from the compaction_update, so the prompt just
+   * ends. A conversation with nothing to summarize yet never requested one, so
+   * every client gets that as a reply: a JSON-RPC error reads as a failure to
+   * retry. Other errors thrown before a summary is requested still reject.
    */
-  const compactReply = async (harness: ServeHarness, instructions: string | undefined): Promise<string | null> => {
-    const outcome = await settleCompaction(harness.compact(instructions))
-    return outcome.kind === 'cancelled' ? null : outcome.text
+  const compactCommand = async (
+    sessionId: SessionId,
+    harness: ServeHarness,
+    instructions: string | undefined,
+  ): Promise<PromptResponse> => {
+    try {
+      const outcome = await settleCompaction(harness.compact(instructions))
+      if (outcome.kind === 'cancelled') return { stopReason: 'cancelled' }
+      if (outcome.kind === 'compacted') await reportUsage(sessionId, harness)
+      if (outcome.kind === 'compacted' && clientShowsCompaction) return { stopReason: 'end_turn' }
+      await conn.sessionUpdate({
+        sessionId,
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: outcome.text } },
+      })
+      return { stopReason: 'end_turn' }
+    } catch (error) {
+      if (error instanceof Error && shownCompactionFailures.has(error)) return { stopReason: 'end_turn' }
+      throw error
+    }
   }
 
   const prompt = async (params: PromptRequest): Promise<PromptResponse> => {
@@ -511,16 +573,9 @@ export const createHarnessAgent = (
     const { harness } = requireSession(params.sessionId)
     const text = promptText(params.prompt)
     const parsed = parseSlashCommand(text)
-    if (parsed?.command.mode === 'compact') {
-      const reply = await compactReply(harness, parsed.args)
-      if (reply === null) return { stopReason: 'cancelled' }
-      await conn.sessionUpdate({
-        sessionId: params.sessionId,
-        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply } },
-      })
-      return { stopReason: 'end_turn' }
-    }
+    if (parsed?.command.mode === 'compact') return compactCommand(params.sessionId, harness, parsed.args)
     const result = await harness.prompt(text)
+    await reportUsage(params.sessionId, harness)
     // A failed turn resolves (it doesn't throw) with `stopReason: 'error'`, which
     // has no ACP equivalent — surface it loudly as a JSON-RPC error instead.
     if (result.stopReason === 'error') throw new Error(result.errorMessage ?? 'the model request failed')

@@ -377,7 +377,7 @@ type FooterIdentity = {
   readonly permissionMode: PermissionMode
 }
 
-type FooterHintState = 'idle' | 'active' | 'active-queue' | 'autocomplete' | 'models' | 'quit-confirm'
+type FooterHintState = 'idle' | 'active' | 'active-queue' | 'autocomplete' | 'models' | 'quit-confirm' | 'clear-confirm'
 
 const thinkingLabel = {
   off: 'off',
@@ -401,6 +401,7 @@ const keyHint = (key: string, label: string): string => `${amber(key)}${dim(` ${
 /** Selects the wide or essential footer hint for the current interaction state. */
 const footerHint = (state: FooterHintState, narrow: boolean): string => {
   if (state === 'quit-confirm') return boltYellow('ctrl+c again to quit')
+  if (state === 'clear-confirm') return boltYellow('esc again to clear')
   if (state === 'active') return `${keyHint('enter', 'queue')} ${dim('·')} ${keyHint('esc', 'interrupt')}`
   if (state === 'active-queue')
     return `${keyHint('enter', 'queue')} ${dim('·')} ${keyHint('↑', 'queue list')} ${dim('·')} ${keyHint('esc', 'interrupt')}`
@@ -622,6 +623,13 @@ export const runTuiRepl = async (
   let permissionMode = options.initialPermissionMode
   let quitArmed = false
   let quitResetTimer: ReturnType<typeof setTimeout> | undefined
+  let clearArmed = false
+  let clearResetTimer: ReturnType<typeof setTimeout> | undefined
+  /** Cancels the pending double-Esc clear and its reset timer. */
+  const disarmClear = (): void => {
+    clearArmed = false
+    if (clearResetTimer) clearTimeout(clearResetTimer)
+  }
   const footer = new Footer(
     {
       model: 'not connected',
@@ -631,6 +639,7 @@ export const runTuiRepl = async (
     },
     () => {
       if (quitArmed) return 'quit-confirm'
+      if (clearArmed) return 'clear-confirm'
       if (activeController) return queue?.hasItems() ? 'active-queue' : 'active'
       if (tui.hasOverlay()) return 'models'
       return editor.isShowingAutocomplete() ? 'autocomplete' : 'idle'
@@ -663,6 +672,10 @@ export const runTuiRepl = async (
   }
 
   const removeListener = tui.addInputListener((data) => {
+    if (clearArmed && !matchesKey(data, Key.escape) && !isKeyRelease(data)) {
+      disarmClear()
+      tui.requestRender()
+    }
     if (matchesKey(data, Key.shift('tab'))) {
       if (isKeyRelease(data) || isKeyRepeat(data)) return { consume: true }
       permissionMode = cyclePermissionMode(permissionMode)
@@ -679,6 +692,24 @@ export const runTuiRepl = async (
     if (matchesKey(data, Key.escape) && activeController) {
       activeController.abort(activeController === connectController ? providerSetupCancellation() : undefined)
       if (harness) void settleBestEffort(harness.abort())
+      return { consume: true }
+    }
+    if (matchesKey(data, Key.escape) && editor.focused && !editor.isShowingAutocomplete() && editor.getText() !== '') {
+      if (isKeyRelease(data) || isKeyRepeat(data)) return { consume: true }
+      if (clearArmed) {
+        disarmClear()
+        // History keeps the cleared draft one Up away, so a stray double Esc costs nothing.
+        editor.addToHistory(editor.getText())
+        editor.setText('')
+      } else {
+        clearArmed = true
+        clearResetTimer = setTimeout(() => {
+          clearArmed = false
+          tui.requestRender()
+        }, 2_000)
+        clearResetTimer.unref()
+      }
+      tui.requestRender()
       return { consume: true }
     }
     if (matchesKey(data, Key.ctrl('d'))) {
@@ -885,6 +916,7 @@ export const runTuiRepl = async (
   } finally {
     removeListener()
     if (quitResetTimer) clearTimeout(quitResetTimer)
+    if (clearResetTimer) clearTimeout(clearResetTimer)
     activeController?.abort()
     const abort = harness ? settleBestEffort(harness.abort()) : undefined
     if (activeOperation) await settleBestEffort(activeOperation)

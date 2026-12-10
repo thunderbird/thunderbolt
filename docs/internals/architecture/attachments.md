@@ -279,7 +279,9 @@ The card's thumbnail and the side panel show a PDF with react-pdf, through
 which runs on the oldest Safari and WebKit the app supports. `vite.config.ts` points react-pdf's two pdfjs imports and
 the app's own at it, through [`src/files/pdfjs.ts`](../../../src/files/pdfjs.ts), so the build holds one copy.
 `pdfjs-dist` is a direct dependency pinned to the exact version react-pdf pins, so `bun.lock` holds one copy too.
-Upgrade the two together.
+Upgrade the two together. `PdfPageCanvas` also imports three things react-pdf does not document, from its `dist`
+folder: `isAbortException` and `makePageCallback` (`dist/shared/utils.js`) and `StructTree` (`dist/StructTree.js`).
+When upgrading react-pdf, check they still exist and behave the same; a moved file fails the type check and the build.
 
 Each open PDF has two workers of its own ([`pdf-workers.ts`](../../../src/files/pdf-workers.ts)). pdfjs's worker
 parses the file. Its renderer draws the pages on an offscreen canvas and sends each finished frame back.

@@ -4,8 +4,16 @@
 
 import { appVersionUnsupported } from '@/lib/app-version-unsupported'
 import { createAuthenticatedClient, HttpError } from '@/lib/http'
+import { QueryClient } from '@tanstack/react-query'
+import { getClock } from '@/testing-library'
 import { afterEach, describe, expect, it } from 'bun:test'
-import { AdminServerUnavailableError, createAdminHttpClient, isLocalNetworkAccessDenied } from './admin-http'
+import {
+  AdminServerUnavailableError,
+  createAdminHttpClient,
+  isLocalNetworkAccessDenied,
+  retryAdminQuery,
+  setAdminQueryDefaults,
+} from './admin-http'
 import type { AdminPassSource } from './admin-pass'
 
 const adminApiUrl = 'http://admin.test/v1'
@@ -229,5 +237,51 @@ describe('isLocalNetworkAccessDenied', () => {
   it("reads a browser that doesn't know the permission as not denied", async () => {
     stubPermissions(() => Promise.reject(new TypeError("'local-network-access' is not a valid permission name")))
     expect(await isLocalNetworkAccessDenied()).toBe(false)
+  })
+})
+
+describe('retryAdminQuery', () => {
+  it('never retries an admin server that did not answer', () => {
+    expect(retryAdminQuery(0, new AdminServerUnavailableError('unreachable'))).toBe(false)
+    expect(retryAdminQuery(0, new AdminServerUnavailableError('not_configured'))).toBe(false)
+  })
+
+  it('retries other errors up to three times', () => {
+    expect(retryAdminQuery(0, new Error('boom'))).toBe(true)
+    expect(retryAdminQuery(2, new Error('boom'))).toBe(true)
+    expect(retryAdminQuery(3, new Error('boom'))).toBe(false)
+  })
+})
+
+describe('setAdminQueryDefaults', () => {
+  const countAttempts = async (queryKey: string[], error: Error) => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } })
+    setAdminQueryDefaults(queryClient)
+    let attempts = 0
+    const fetched = queryClient
+      .fetchQuery({
+        queryKey,
+        queryFn: async () => {
+          attempts++
+          throw error
+        },
+      })
+      .catch(() => {})
+    // Retry delays run on the suite's fake clock.
+    await getClock().runAllAsync()
+    await fetched
+    return attempts
+  }
+
+  it('asks an unreachable admin server once for any admin read', async () => {
+    expect(await countAttempts(['admin', 'anything'], new AdminServerUnavailableError('unreachable'))).toBe(1)
+  })
+
+  it('retries other failures of an admin read three times', async () => {
+    expect(await countAttempts(['admin', 'anything'], new Error('boom'))).toBe(4)
+  })
+
+  it('leaves reads outside the admin keys alone', async () => {
+    expect(await countAttempts(['other'], new Error('boom'))).toBe(1)
   })
 })

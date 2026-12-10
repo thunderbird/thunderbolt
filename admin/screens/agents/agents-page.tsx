@@ -14,6 +14,7 @@ import type { AdminOrgAgent } from '@shared/org-agents'
 import { AdminPage } from '../../components/admin-page'
 import { grantTargetLabel } from '../../components/grant-target-label'
 import { InlineError } from '../../components/inline-error'
+import { ListErrorState } from '../../components/list-error-state'
 import { ListSkeleton } from '../../components/list-skeleton'
 import { ResourcePageDialogs } from '../../components/resource-page-dialogs'
 import { AgentEditor } from './agent-editor'
@@ -59,7 +60,11 @@ export const AgentsPage = () => {
         }
       >
         {agents.isPending && <ListSkeleton />}
-        <InlineError error={agents.error} />
+        {agents.error && !agents.data ? (
+          <ListErrorState error={agents.error} onRetry={() => void agents.refetch()} />
+        ) : (
+          <InlineError error={agents.error} />
+        )}
         <div data-testid="agent-list" className="flex flex-col">
           {showsBuiltIn && (
             <AgentListRow

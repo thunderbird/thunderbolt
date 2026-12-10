@@ -34,6 +34,21 @@ describe('OrgModelsPage', () => {
     expect(screen.getByText('Team gateway')).toBeInTheDocument()
   })
 
+  it('shows an error state with Try again when the models cannot load', async () => {
+    const respond = modelBackend()
+    renderPage((request) => {
+      if (request.path === 'admin/org-models') {
+        throw new TypeError('Failed to fetch')
+      }
+      return respond(request)
+    })
+    await flush()
+
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load this list")
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(screen.queryByText('Built-in models')).toBeNull()
+  })
+
   it('shows "Connection off" for a model whose connection is off', async () => {
     renderPage(modelBackend(undefined, { models: [{ ...teamModel, connectionEnabled: false }] }))
     await flush()

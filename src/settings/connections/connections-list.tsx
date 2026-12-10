@@ -196,6 +196,7 @@ export const ConnectionsList = ({
   onToggleProvider,
   isProviderTogglePending,
   providerError,
+  loadError,
   onSelectProvider,
   onEditProvider,
   onRemoveProvider,
@@ -223,6 +224,8 @@ export const ConnectionsList = ({
   onToggleProvider: (id: string, enabled: boolean) => void
   isProviderTogglePending: boolean
   providerError: string | null
+  /** Shown above the rows when a list failed to load, e.g. an error state with a retry. */
+  loadError?: ReactNode
   onSelectProvider: (id: string) => void
   onEditProvider: (id: string) => void
   onRemoveProvider: (id: string) => void
@@ -307,6 +310,7 @@ export const ConnectionsList = ({
             {providerError}
           </p>
         )}
+        {loadError}
         {!nothingMatches && (
           <ul className="flex flex-col gap-4">
             {[

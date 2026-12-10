@@ -118,6 +118,30 @@ describe('AuditEventList', () => {
     expect(screen.getByText('curl/8.7.1')).toBeInTheDocument()
   })
 
+  it('shows an error state with Try again when the first page cannot load', async () => {
+    const harness = createAdminTestHarness(() => {
+      throw new TypeError('Failed to fetch')
+    })
+    render(<AuditEventList filters={{}} selection={{ selectedId: null, onSelect: () => {} }} />, {
+      wrapper: harness.wrapper,
+    })
+    await flush()
+
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load this list")
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+
+  it('keeps the inline line when the embedded list cannot load', async () => {
+    const harness = createAdminTestHarness(() => {
+      throw new TypeError('Failed to fetch')
+    })
+    render(<AuditEventList filters={{}} />, { wrapper: harness.wrapper })
+    await flush()
+
+    expect(screen.getByRole('alert')).not.toHaveTextContent("Couldn't load this list")
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+  })
+
   it('passes the filters and pages with Load more', async () => {
     const harness = createAdminTestHarness(({ search }) =>
       search.get('cursor')

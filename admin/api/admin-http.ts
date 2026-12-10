@@ -2,6 +2,7 @@
  * All rights reserved. See admin/LICENSE.
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
+import type { QueryClient } from '@tanstack/react-query'
 import { getActiveLocale } from '@/i18n/active-locale'
 import { appVersionHeader } from '@/lib/app-version'
 import { handleAppVersionUnsupported } from '@/lib/app-version-unsupported'
@@ -14,6 +15,7 @@ import {
   type RequestOptions,
 } from '@/lib/http'
 import type { AdminPassSource } from './admin-pass'
+import { adminQueryKeys } from './query-keys'
 
 /** Why the admin server couldn't answer: there is none, it's unreachable, or the browser blocks it. */
 export type AdminServerProblem = 'not_configured' | 'unreachable' | 'local_network_access_denied'
@@ -28,6 +30,18 @@ export class AdminServerUnavailableError extends Error {
     this.name = 'AdminServerUnavailableError'
   }
 }
+
+/**
+ * The retry rule for admin reads: an admin server that never answered doesn't heal in seconds, and
+ * the list's error state offers Try again, so it isn't retried; other failures get TanStack's
+ * default of 3 retries.
+ */
+export const retryAdminQuery = (failureCount: number, error: Error) =>
+  !(error instanceof AdminServerUnavailableError) && failureCount < 3
+
+/** Applies the retry rule to every admin read (all keys start with `['admin']`) on this client. */
+export const setAdminQueryDefaults = (queryClient: QueryClient) =>
+  queryClient.setQueryDefaults(adminQueryKeys.all, { retry: retryAdminQuery })
 
 /**
  * Whether Chrome's Local Network Access permission is blocked for this site: a public page calling

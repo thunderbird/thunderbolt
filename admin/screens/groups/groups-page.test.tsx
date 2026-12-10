@@ -49,6 +49,50 @@ describe('GroupsPage', () => {
     expect(harness.requests.find((request) => request.path === 'admin/groups')?.search.get('limit')).toBe('50')
   })
 
+  it('shows an error state with Try again when the first page cannot load, then recovers', async () => {
+    const respond = groupBackend()
+    let reachable = false
+    const harness = createAdminTestHarness((request) => {
+      if (!reachable && request.path === 'admin/groups') {
+        throw new TypeError('Failed to fetch')
+      }
+      return respond(request)
+    })
+    render(<GroupsPage />, { wrapper: harness.wrapper })
+    await flush()
+
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load this list")
+    expect(screen.getByRole('alert')).toHaveTextContent("Can't reach the admin server")
+    expect(screen.queryByRole('status', { name: 'Loading' })).toBeNull()
+
+    reachable = true
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await flush()
+    expect(screen.getByRole('button', { name: 'Open Ops' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('keeps the loaded groups and shows the error inline when Load more fails', async () => {
+    const respond = groupBackend()
+    const harness = createAdminTestHarness((request) => {
+      if (request.path !== 'admin/groups') {
+        return respond(request)
+      }
+      if (request.search.get('cursor')) {
+        return { status: 500, body: {} }
+      }
+      return { body: { items: [ops], nextCursor: 'c2' } }
+    })
+    render(<GroupsPage />, { wrapper: harness.wrapper })
+    await flush()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    await flush()
+    expect(screen.getByRole('button', { name: 'Open Ops' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong. Try again.')
+    expect(screen.queryByText("Couldn't load this list")).toBeNull()
+  })
+
   it('searches the groups on the server, and says when nothing matches', async () => {
     const harness = createAdminTestHarness(groupBackend())
     render(<GroupsPage />, { wrapper: harness.wrapper })

@@ -9,6 +9,7 @@ import { ConnectionsList } from '@/settings/connections/connections-list'
 import { NewConnectionPicker } from '@/settings/connections/new-connection-picker'
 import type { OrgCreatableProviderType } from '@shared/org-connections'
 import { getAdminErrorMessage } from '../../api/error-messages'
+import { ListErrorState } from '../../components/list-error-state'
 import { ResourcePageDialogs } from '../../components/resource-page-dialogs'
 import {
   mcpServerItemId,
@@ -57,7 +58,13 @@ const activeListKey = (selectedId: string | null, isEditing: boolean) => {
 export const OrgConnectionsPage = () => {
   const { i18n, t } = useLingui()
   const { page, providers, servers, serverStatus, panel, removing, remove } = useOrgConnectionsPageState()
-  const listError = providers.list.error ?? servers.list.error ?? providers.toggle.error ?? servers.toggle.error
+  // A list that failed with nothing loaded gets the error state; any other failure stays one inline line.
+  const unloaded = [providers.list, servers.list].filter((list) => list.error && !list.data)
+  const inlineError = [providers.list, servers.list]
+    .filter((list) => !unloaded.includes(list))
+    .map((list) => list.error)
+    .concat(providers.toggle.error, servers.toggle.error)
+    .find(Boolean)
 
   const renderPanel = (open: OrgConnectionsPanel | null) => {
     if (open?.kind === 'picker') {
@@ -115,7 +122,15 @@ export const OrgConnectionsPage = () => {
             areProvidersReady={providers.list.isSuccess}
             onToggleProvider={(id, enabled) => providers.toggle.mutate({ id, enabled })}
             isProviderTogglePending={providers.toggle.isPending}
-            providerError={listError ? i18n._(getAdminErrorMessage(listError)) : null}
+            providerError={inlineError ? i18n._(getAdminErrorMessage(inlineError)) : null}
+            loadError={
+              unloaded.length > 0 && (
+                <ListErrorState
+                  error={unloaded[0].error}
+                  onRetry={() => unloaded.forEach((list) => void list.refetch())}
+                />
+              )
+            }
             onSelectProvider={(id) => page.requestSelect(providerConnectionItemId(id))}
             onEditProvider={(id) => page.edit(providerConnectionItemId(id))}
             onRemoveProvider={(id) => page.patch({ removeId: providerConnectionItemId(id) })}

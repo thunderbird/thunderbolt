@@ -15,6 +15,7 @@ import { AdminPage } from '../../components/admin-page'
 import { BreakGlassBanner } from '../../components/break-glass-banner'
 import { InlineError } from '../../components/inline-error'
 import { itemContextMenuItems } from '../../components/item-actions'
+import { ListErrorState } from '../../components/list-error-state'
 import { ListSkeleton } from '../../components/list-skeleton'
 import { LoadMoreFooter } from '../../components/load-more-footer'
 import { ResourcePageDialogs } from '../../components/resource-page-dialogs'
@@ -270,10 +271,17 @@ export const MembersPage = () => {
   }
 
   const isNarrowed = state.isSearching || state.isFiltered
+  // Nothing to show and the segment's list failed: the error state replaces the list.
+  const loadError = rows.rows.length === 0 ? state.segmentError : undefined
+  // A failed empty list shows as the list's error state, so only the unblock error stays inline.
+  const inlineError = loadError ? state.unblock.error : (state.listError ?? state.unblock.error)
 
   const body = () => {
     if (state.isLoading) {
       return <ListSkeleton />
+    }
+    if (loadError) {
+      return <ListErrorState error={loadError} onRetry={state.refetchLists} />
     }
     if (rows.rows.length === 0) {
       return isNarrowed ? (
@@ -310,7 +318,7 @@ export const MembersPage = () => {
       <AdminPage
         title={t`Members`}
         search={{ placeholder: t`Search members`, onSearch: state.setSearch }}
-        isEmpty={!state.isLoading && !isNarrowed && rows.rows.length === 0}
+        isEmpty={!state.isLoading && !isNarrowed && !loadError && rows.rows.length === 0}
         action={
           <>
             <MembersFiltersButton
@@ -325,7 +333,7 @@ export const MembersPage = () => {
         panel={panel()}
       >
         {state.noLocalAdmin && <BreakGlassBanner />}
-        <InlineError error={state.listError ?? state.unblock.error} />
+        <InlineError error={inlineError} />
         {body()}
       </AdminPage>
       {state.blocking && <BlockMemberDialog member={state.blocking} block={state.block} onClose={state.stopBlocking} />}

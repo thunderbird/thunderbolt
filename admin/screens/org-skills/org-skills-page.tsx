@@ -10,6 +10,7 @@ import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { useAppName } from '@/lib/branding-selectors'
 import { SkillsList } from '@/skills/skills-list'
 import { InlineError } from '../../components/inline-error'
+import { ListErrorState } from '../../components/list-error-state'
 import { ListSkeleton } from '../../components/list-skeleton'
 import { ResourcePageDialogs } from '../../components/resource-page-dialogs'
 import { OrgSkillEditor } from './org-skill-editor'
@@ -41,7 +42,11 @@ export const OrgSkillsPage = () => {
                 <Trans>Skills for your organization's {appName} agent.</Trans>
               </p>
               {list.isLoading && <ListSkeleton />}
-              <InlineError error={list.error ?? pageError} />
+              {list.error && !list.data ? (
+                <ListErrorState error={list.error} onRetry={() => void list.refetch()} />
+              ) : (
+                <InlineError error={list.error ?? pageError} />
+              )}
             </>
           }
         />

@@ -215,4 +215,9 @@ describe('ConnectionsList org servers', () => {
     })
     expect(screen.getByRole('button', { name: 'Open Prod' })).toBeInTheDocument()
   })
+
+  it('shows a given load error beside the rows it could not load', () => {
+    renderList({ loadError: <div role="alert">Couldn't load this list</div> })
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load this list")
+  })
 })

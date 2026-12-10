@@ -59,7 +59,10 @@ const useLinkReviewList = (status: 'pending' | 'rejected', q: string | undefined
 }
 
 /** One cursor list in the Members chain, with the kind of row it holds. */
-type KindSegment = ListSegment & { kind: MemberRowKind; list: { isLoading: boolean; error: unknown } }
+type KindSegment = ListSegment & {
+  kind: MemberRowKind
+  list: { isLoading: boolean; error: unknown; refetch: () => void }
+}
 
 type PageUiState = {
   search: string
@@ -186,7 +189,8 @@ export const useMembersPageState = () => {
   ]
   const segments = allSegments.filter((segment) => kinds[segment.kind])
   const rows = chainSegments(segments)
-  const listError = segments.find((segment) => segment.list.error)?.list.error ?? breakGlass.error
+  const segmentError = segments.find((segment) => segment.list.error)?.list.error
+  const listError = segmentError ?? breakGlass.error
 
   const selectedInvitationId = parseInvitationEditId(page.selectedId)
   const listedInvitation = kinds.invitation ? invitations.find((item) => item.id === selectedInvitationId) : undefined
@@ -356,6 +360,12 @@ export const useMembersPageState = () => {
     approve,
     selectedWaitlistRequest,
     listError,
+    /** The error of a shown kind's list, apart from the break-glass read. */
+    segmentError,
+    /** Reads every shown kind's list again, for the error state's Try again. */
+    refetchLists: () => {
+      segments.forEach((segment) => segment.list.refetch())
+    },
     selectedMemberId,
     selectedInvitation,
     selectedLinkReview,

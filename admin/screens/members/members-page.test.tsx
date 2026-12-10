@@ -224,6 +224,21 @@ describe('MembersPage', () => {
     expect(screen.queryByText('accepted@example.com')).not.toBeInTheDocument()
   })
 
+  it('shows an error state with Try again when the members cannot load', async () => {
+    const harness = createAdminTestHarness(
+      () => {
+        throw new TypeError('Failed to fetch')
+      },
+      { initialEntries: ['/admin/members'] },
+    )
+    render(<MembersPage />, { wrapper: harness.wrapper })
+    await flush()
+
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load this list")
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(screen.queryByText('No members yet')).toBeNull()
+  })
+
   it('pages through the pending reviews before the members, with one Load more', async () => {
     pagesReviews = true
     reviews = [

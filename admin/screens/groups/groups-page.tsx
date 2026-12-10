@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { PageCreateAction } from '@/components/ui/page-create-action'
 import { AdminPage } from '../../components/admin-page'
+import { ListErrorState } from '../../components/list-error-state'
 import { ListSkeleton } from '../../components/list-skeleton'
 import { LoadMoreFooter } from '../../components/load-more-footer'
 import { ResourcePageDialogs } from '../../components/resource-page-dialogs'
@@ -41,7 +42,11 @@ export const GroupsPage = () => {
         }
       >
         {list.isLoading && <ListSkeleton />}
-        <InlineError error={list.error} />
+        {list.error && list.items.length === 0 ? (
+          <ListErrorState error={list.error} onRetry={list.refetch} />
+        ) : (
+          <InlineError error={list.error} />
+        )}
         {list.items.length > 0 && (
           <ul className="flex flex-col gap-4">
             {list.items.map((group) => (

@@ -191,6 +191,12 @@ Two paths reach hosts you cannot list in advance. First, a user's own provider k
 
 For direct connections in desktop and mobile, enter the server's final address. If requests through Use Cloud Proxy fail because you are signed out, sign in. In desktop and mobile, you can also turn off Use Cloud Proxy.
 
+## Admin screens will not load
+
+| Symptom                                                                         | Cause and fix                                                                                                                                                                                                                                                                                                                                                  |
+| ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| An admin list says "Couldn't load this list" and "Can't reach the admin server" | The browser cannot reach the admin server at `ADMIN_API_URL`. Check the admin server is running, that you are on the organization's private network or VPN, and that the browser allows local network access for the site. Then choose **Try again**. See [Admin server](./self-hosting/configuration.md#admin-server) |
+
 ## Attachments fail
 
 Photos over 10 MB are downscaled before the size check and PDFs get a best-effort re-save, so a large photo often fits. Smaller files and GIFs are sent as they are.

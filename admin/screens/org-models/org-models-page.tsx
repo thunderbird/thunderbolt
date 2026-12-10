@@ -11,6 +11,7 @@ import { ModelsList } from '@/settings/models/models-list'
 import type { OrgModel } from '@shared/org-models'
 import { AdminPage } from '../../components/admin-page'
 import { InlineError } from '../../components/inline-error'
+import { ListErrorState } from '../../components/list-error-state'
 import { ListSkeleton } from '../../components/list-skeleton'
 import { ResourcePageDialogs } from '../../components/resource-page-dialogs'
 import { CatalogModelsSection } from './catalog-models-section'
@@ -30,6 +31,7 @@ export const OrgModelsPage = () => {
   const { t } = useLingui()
   const { page, models, search, setSearch, matches, selected, isAdding, removingName, toggle, remove } =
     useOrgModelsPageState()
+  const isLoadFailed = Boolean(models.list.error) && !models.list.data
   const byId = new Map(models.items.map((model) => [model.id, model]))
   const subtitle = ({ connectionEnabled, connectionName }: OrgModel) =>
     connectionEnabled ? connectionName : t`${connectionName} · Connection off`
@@ -63,7 +65,11 @@ export const OrgModelsPage = () => {
         panel={panel}
       >
         {models.list.isPending && <ListSkeleton />}
-        <InlineError error={models.list.error ?? models.update.error} />
+        {isLoadFailed ? (
+          <ListErrorState error={models.list.error} onRetry={() => void models.list.refetch()} />
+        ) : (
+          <InlineError error={models.list.error ?? models.update.error} />
+        )}
         {search.trim() && matches.length === 0 && models.items.length > 0 ? (
           <SettingsNoResults>
             <Trans>No matching models.</Trans>
@@ -96,7 +102,7 @@ export const OrgModelsPage = () => {
             isLoaded={models.list.data !== undefined}
           />
         )}
-        <CatalogModelsSection />
+        {!isLoadFailed && <CatalogModelsSection />}
       </AdminPage>
       <ResourcePageDialogs
         page={page}

@@ -34,6 +34,16 @@ describe('OrgSkillsPage', () => {
     cleanup()
   })
 
+  it('shows an error state with Try again when the skills cannot load', async () => {
+    renderPage(() => {
+      throw new TypeError('Failed to fetch')
+    })
+    await flush()
+
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load this list")
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+
   it('lists the skills under one Skills heading, with what they are for', async () => {
     renderPage()
     await flush()

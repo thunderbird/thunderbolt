@@ -106,6 +106,17 @@ describe('OrgConnectionsPage', () => {
     expect(screen.queryByText('Organization')).not.toBeInTheDocument()
   })
 
+  it('shows an error state with Try again when the connections cannot load', async () => {
+    const harness = createAdminTestHarness(() => {
+      throw new TypeError('Failed to fetch')
+    })
+    render(<OrgConnectionsPage />, { wrapper: harness.wrapper })
+    await flush()
+
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load this list")
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+
   it('offers the five providers and an MCP server, with no type filter', async () => {
     await renderPage()
     fireEvent.click(screen.getByRole('button', { name: 'New Connection' }))

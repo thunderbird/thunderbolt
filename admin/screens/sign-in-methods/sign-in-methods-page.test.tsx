@@ -185,6 +185,32 @@ describe('SignInMethodsPage', () => {
     expect(screen.getByRole('alert')).toBeInTheDocument()
   })
 
+  it('shows an error state with Try again when the admin server is unreachable', async () => {
+    await renderPage(() => {
+      throw new TypeError('Failed to fetch')
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load this list")
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+
+  it('keeps the lists and shows an inline error when a refetch fails', async () => {
+    let failing = false
+    const respond = backend(connections, domains)
+    const harness = await renderPage((request) => {
+      if (failing) {
+        throw new TypeError('Failed to fetch')
+      }
+      return respond(request)
+    })
+    failing = true
+    await harness.queryClient.invalidateQueries()
+    await flush()
+
+    expect(screen.getByRole('button', { name: 'Open Acme Entra' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+
   it('adds an OIDC connection and shows its redirect URI before saving', async () => {
     const harness = await renderPage(backend([]))
     fillOidcForm()

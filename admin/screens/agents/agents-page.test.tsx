@@ -68,6 +68,16 @@ describe('AgentsPage', () => {
     }
   })
 
+  it('shows an error state with Try again when the agents cannot load', async () => {
+    renderPage(() => {
+      throw new TypeError('Failed to fetch')
+    })
+    await flush()
+
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load this list")
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+
   it("shows a refused save's reason inline and keeps the form", async () => {
     renderPage(agentBackend({ saveReply: { status: 422, body: { code: 'ORG_AGENT_TIMEOUT' } } }))
     await flush()

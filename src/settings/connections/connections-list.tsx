@@ -245,8 +245,8 @@ export const ConnectionsList = ({
   serverStatus: (server: ConnectionsListServer) => StatusState
   /** The providers rows are named after. Defaults to the device's registry. */
   definitions?: readonly ProviderDefinition<string>[]
-  /** The empty state's description. Defaults to the member copy. */
-  emptyDescription?: string
+  /** The empty state's description. Defaults to the member copy; `null` renders none. */
+  emptyDescription?: ReactNode
   /** `integration:<id>` / `server:<id>` of the row whose detail panel is open, or null. */
   activeKey: string | null
   onAdd: () => void
@@ -280,7 +280,9 @@ export const ConnectionsList = ({
     filteredIntegrations.length === 0 &&
     filteredServers.length === 0 &&
     filteredOrgServers.length === 0
+  // An active search keeps the header and search box, so the user can clear it.
   const isEmpty =
+    !query &&
     areProvidersReady &&
     areIntegrationsReady &&
     areServersReady &&
@@ -297,11 +299,11 @@ export const ConnectionsList = ({
     <SettingsListPane>
       <PageSearch onSearch={setSearch}>
         <PageHeader title={t`Connections`}>
-          <PageSearch.Button />
-          <PageCreateAction label={t`New Connection`} onClick={onAdd} />
+          {!isEmpty && <PageSearch.Button />}
+          {!isEmpty && <PageCreateAction label={t`New Connection`} onClick={onAdd} />}
         </PageHeader>
 
-        <PageSearch.Input placeholder={t`Search connections`} onSearch={setSearch} />
+        {!isEmpty && <PageSearch.Input placeholder={t`Search connections`} onSearch={setSearch} />}
       </PageSearch>
 
       <SettingsListBody>
@@ -390,15 +392,17 @@ export const ConnectionsList = ({
           </ul>
         )}
 
-        {isEmpty && !query && (
+        {isEmpty && (
           <EmptyState
             icon={Plug}
             title={t`No connections yet`}
             description={
-              emptyDescription ?? t`Connect providers, accounts, or MCP servers to use their models and tools.`
+              emptyDescription === undefined
+                ? t`Connect providers, accounts, or MCP servers to use their models and tools.`
+                : emptyDescription
             }
             action={
-              <Button variant="outline" onClick={onAdd}>
+              <Button size="sm" variant="outline" onClick={onAdd}>
                 <Plus />
                 <Trans>Add connection</Trans>
               </Button>

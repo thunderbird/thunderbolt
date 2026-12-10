@@ -10,7 +10,7 @@ The Model Context Protocol (MCP) is an open standard for exposing tools to an AI
 
 ### Adding a server
 
-**Settings → Connections → New Connection.**
+**Settings → Connections → New Connection** (on an empty list, **Add connection**).
 
 | Field                     | Notes                                                                                            |
 | ------------------------- | ------------------------------------------------------------------------------------------------ |

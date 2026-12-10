@@ -188,7 +188,10 @@ test('the deployment Anthropic connection can be edited and turned off, never re
   await page.keyboard.press('Escape')
 
   await row.click()
-  await expect(page.getByText('Provided by your deployment. Its environment variable is no longer read.')).toBeVisible()
+  await page.getByRole('button', { name: 'What is this for?' }).focus()
+  await expect(page.getByRole('tooltip')).toContainText(
+    'Provided by your deployment. Its environment variable is no longer read.',
+  )
   await page.getByRole('button', { name: 'More' }).click()
   await expect(page.getByRole('menuitem', { name: 'Edit' })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: 'Remove', exact: true })).toHaveCount(0)
@@ -199,5 +202,8 @@ test('the deployment Anthropic connection can be edited and turned off, never re
   await expect(name).toBeDisabled()
   await expect(page.getByLabel('API key')).toBeVisible()
   await page.getByRole('button', { name: 'Cancel' }).click()
-  await expect(page.getByText('Provided by your deployment. Its environment variable is no longer read.')).toBeVisible()
+  await page.getByRole('button', { name: 'What is this for?' }).focus()
+  await expect(page.getByRole('tooltip')).toContainText(
+    'Provided by your deployment. Its environment variable is no longer read.',
+  )
 })

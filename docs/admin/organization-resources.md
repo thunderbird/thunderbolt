@@ -24,7 +24,7 @@ granted to groups. Every change is recorded in the **Audit Log**.
 
 ## Connections
 
-**Connections** → **New Connection** offers OpenAI, Anthropic, OpenRouter, Fireworks, an
+**Connections** → **New Connection** (on an empty list, **Add connection**) offers OpenAI, Anthropic, OpenRouter, Fireworks, an
 OpenAI-compatible model provider, and an MCP server.
 
 - **Model providers.** Give it a name, a URL where the provider needs one, and an API key. **Test
@@ -47,8 +47,8 @@ refresh. Removing an MCP server with a key stops it from the next request.
 ### Connections your deployment provides
 
 The provider keys in your server's environment (`ANTHROPIC_API_KEY`, `TINFOIL_API_KEY`,
-`FIREWORKS_API_KEY`, `EXA_API_KEY` and the `HAYSTACK_*` settings) appear here as connections that say
-"Provided by your deployment". They are imported once, at the first start that sees them, and from
+`FIREWORKS_API_KEY`, `EXA_API_KEY` and the `HAYSTACK_*` settings) appear here as connections; the API key
+tooltip on each says "Provided by your deployment". They are imported once, at the first start that sees them, and from
 then on the environment variable is no longer read. Change their key or URL here, or turn them off.
 They can't be removed. The Haystack connection also has a **Pipelines** section, which turns each
 Haystack pipeline agent on or off. See
@@ -56,7 +56,7 @@ Haystack pipeline agent on or off. See
 
 ## Models
 
-**Models** → **New Model** adds models on one of your connections. Choose a connection, then choose
+**Models** → **New Model** (on an empty list, **Add Model**) adds models on one of your connections. Choose a connection, then choose
 from the models the provider lists, or enter a model ID. Each model can be edited or turned off later.
 A model on a connection that is turned off shows "Connection off" and doesn't reach members.
 
@@ -73,13 +73,13 @@ connection is off or missing, and the row names the connection it needs. See
 
 ## Skills
 
-**Skills** → **Create Skill** writes a skill with the same form members use for their own: a name, a
+**Skills** → **Create Skill** (on an empty list, **Create your first skill**) writes a skill with the same form members use for their own: a name, a
 slug, a description and the instructions. Only the built-in agent gets organization skills; external
 agents never do. A slug or name a built-in skill already uses is refused.
 
 ## Agents
 
-**Agents** → **Register Agent** takes the agent's ACP URL. Your server connects to the agent before
+**Agents** → **Register Agent** (on an empty list, **Register your first agent**) takes the agent's ACP URL. Your server connects to the agent before
 it saves, to read its name and what it can do, and refuses the save if the agent can't be reached, if
 it isn't an ACP agent, or if it asks for a sign-in. Agents behind a sign-in aren't supported.
 

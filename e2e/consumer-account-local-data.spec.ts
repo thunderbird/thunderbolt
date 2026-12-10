@@ -72,7 +72,7 @@ test.afterEach(async () => {
 /** Import one inert MCP server carrying a synthetic bearer through Connections → Advanced (JSON). */
 const importMcpBearer = async (page: Page, token: string) => {
   await page.goto('/settings/connections')
-  await page.getByRole('button', { name: 'New Connection' }).click()
+  await page.getByRole('button', { name: /^(New Connection|Add connection)$/ }).click()
   await page.getByRole('button', { name: 'MCP server' }).click()
   await page.getByText('Advanced (JSON)', { exact: true }).click()
   await page.getByLabel('Servers JSON').fill(
@@ -127,7 +127,7 @@ const expectNothingOfA = async (page: Page, emailB: string, token: string, { nav
   if (navigate) {
     await page.goto('/settings/connections')
   }
-  await expect(page.getByRole('button', { name: 'New Connection' })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('button', { name: /^(New Connection|Add connection)$/ })).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText(serverName, { exact: true })).toBeHidden()
   const { payload, raw } = await exportData(page)
   expect(payload.user.email).toBe(emailB)

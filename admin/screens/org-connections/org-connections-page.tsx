@@ -144,7 +144,7 @@ export const OrgConnectionsPage = () => {
             areServersReady={servers.list.isSuccess}
             serverStatus={(server) => serverStatus(server.id)}
             definitions={orgProviderDefinitions}
-            emptyDescription={t`Add model providers and MCP servers for every member of your organization.`}
+            emptyDescription={null}
             activeKey={activeListKey(page.selectedId, page.isEditing)}
             onAdd={() => page.requestSelect(newConnectionItemId)}
             onSelectServer={(id) => page.requestSelect(mcpServerItemId(id))}

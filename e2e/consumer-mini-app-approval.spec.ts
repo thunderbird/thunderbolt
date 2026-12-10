@@ -112,7 +112,7 @@ const stubOutsideWorld = async (page: Page, hostOrigin: string) => {
 
 const connectGoogle = async (page: Page) => {
   await page.goto('/settings/connections')
-  await page.getByRole('button', { name: 'New Connection' }).click()
+  await page.getByRole('button', { name: /^(New Connection|Add connection)$/ }).click()
   await page.getByRole('button', { name: 'Google Productivity' }).click()
   await page.getByRole('button', { name: 'Connect Google' }).click()
   await expect(page.getByRole('switch', { name: 'Disable Google' })).toBeVisible()

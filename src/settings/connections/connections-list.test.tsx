@@ -146,20 +146,37 @@ describe('ConnectionsList empty state', () => {
     expect(screen.getByRole('switch', { name: 'Disable My memory account' })).toBeEnabled()
   })
 
-  it.each([{ integrations: [] }, { integrations: [thunderbolt] }])(
-    'keeps the search no-matches state distinct from an empty list (%j)',
-    async (rows) => {
-      renderList({ integrations: [...rows.integrations] })
-      fireEvent.click(screen.getByRole('button', { name: 'Search' }))
-      fireEvent.change(screen.getByPlaceholderText('Search connections'), { target: { value: 'no such connection' } })
-      await act(async () => {
-        await getClock().runAllAsync()
-      })
-      expect(screen.getByText('No matching connections.')).toBeInTheDocument()
-      expect(screen.queryByRole('heading', { name: 'No connections yet' })).not.toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Add connection' })).not.toBeInTheDocument()
-    },
-  )
+  it('keeps the search no-matches state distinct from an empty list', async () => {
+    renderList({ integrations: [thunderbolt] })
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    fireEvent.change(screen.getByPlaceholderText('Search connections'), { target: { value: 'no such connection' } })
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    expect(screen.getByText('No matching connections.')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'No connections yet' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add connection' })).not.toBeInTheDocument()
+  })
+})
+
+describe('ConnectionsList emptied while searching', () => {
+  it('keeps the search box and create action when the last connection goes with a search active', async () => {
+    const { props, rerender } = renderList({ servers: [server] })
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    fireEvent.change(screen.getByPlaceholderText('Search connections'), { target: { value: 'team' } })
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    rerender(
+      <I18nProvider i18n={i18n}>
+        <ConnectionsList {...props} servers={[]} />
+      </I18nProvider>,
+    )
+    expect(screen.getByText('No matching connections.')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('Search connections')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New Connection' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'No connections yet' })).not.toBeInTheDocument()
+  })
 })
 
 describe('ConnectionsList org servers', () => {
@@ -214,6 +231,14 @@ describe('ConnectionsList org servers', () => {
       definitions: [{ id: 'fireworks', name: 'Fireworks', capabilities: ['models'], oauth: false, requiresUrl: false }],
     })
     expect(screen.getByRole('button', { name: 'Open Prod' })).toBeInTheDocument()
+  })
+
+  it('shows no description for null, and offers only the empty state button to create', () => {
+    renderList({ emptyDescription: null })
+    expect(screen.queryByText(/Connect providers, accounts/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add connection' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'New Connection' })).not.toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('Search connections')).not.toBeInTheDocument()
   })
 
   it('shows a given load error beside the rows it could not load', () => {

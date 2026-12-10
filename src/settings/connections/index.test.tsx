@@ -648,7 +648,7 @@ describe('ConnectionsPage list', () => {
       useLocalSettingsStore.setState({ cloudUrl: 'https://test-api.local/v1', localMode })
       renderWithReactivity(<ConnectionsPage />, { wrapper: McpProviderWrapper })
       expect(await waitForElement(() => screen.queryByRole('heading', { name: 'No connections yet' }))).toBeVisible()
-      fireEvent.click(screen.getByRole('button', { name: 'New Connection' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Add connection' }))
       expect(screen.queryByRole('button', { name: 'Thunderbolt Search' })).toBeNull()
       for (const name of ['Google Productivity', 'Microsoft Productivity']) {
         expect(screen.getByRole('button', { name })).toBeVisible()

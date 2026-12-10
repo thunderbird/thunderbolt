@@ -394,9 +394,10 @@ describe('OrgConnectionsPage with deployment rows', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Open Anthropic' }))
     await flush()
-    expect(
-      screen.getByText('Provided by your deployment. Its environment variable is no longer read.'),
-    ).toBeInTheDocument()
+    fireEvent.focus(screen.getByRole('button', { name: 'What is this for?' }))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'Provided by your deployment. Its environment variable is no longer read.',
+    )
     expect(screen.getByText('Key set')).toBeInTheDocument()
     fireEvent.pointerDown(screen.getByRole('button', { name: 'More' }), { button: 0, ctrlKey: false })
     expect(await screen.findByRole('menuitem', { name: 'Edit' })).toBeInTheDocument()
@@ -464,16 +465,16 @@ describe('OrgConnectionsPage with deployment rows', () => {
     await flush()
     fireEvent.click(screen.getByRole('button', { name: 'Open Tinfoil' }))
     await flush()
-    expect(
-      screen.getByText(
-        'Stored on the server and sent to this URL and to the Tinfoil enclave it assigns. Members never see it.',
-      ),
-    ).toBeInTheDocument()
+    fireEvent.focus(screen.getByRole('button', { name: 'What is this for?' }))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'Stored on the server and sent to this URL and to the Tinfoil enclave it assigns. Members never see it.',
+    )
     fireEvent.click(screen.getByRole('button', { name: 'Open Haystack' }))
     await flush()
-    expect(
-      screen.getByText('Provided by your deployment. Its environment variable is no longer read.'),
-    ).toBeInTheDocument()
+    fireEvent.focus(screen.getByRole('button', { name: 'What is this for?' }))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'Provided by your deployment. Its environment variable is no longer read.',
+    )
     expect(await screen.findByText('This deployment has no pipelines.')).toBeInTheDocument()
   })
 

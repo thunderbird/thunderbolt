@@ -24,6 +24,7 @@ import {
 } from '@shared/org-connections'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
+import { LabelTooltip } from '../../components/form-field'
 import { InlineError } from '../../components/inline-error'
 import { type ItemAction, ItemActionsMenu } from '../../components/item-actions'
 import type { ResourcePageState } from '../../components/use-resource-page-state'
@@ -139,23 +140,25 @@ const OrgProviderConnectionView = ({
         connection={{ provider: connection.provider, url: connection.url }}
         definition={definition}
       />
-      {isDeployment && (
-        <p className="text-[length:var(--font-size-sm)] text-muted-foreground">
-          <Trans>Provided by your deployment. Its environment variable is no longer read.</Trans>
-        </p>
-      )}
       <DetailDivider />
-      <div className="flex shrink-0 flex-col gap-2">
-        <DetailSectionTitle>
-          <Trans>API key</Trans>
-        </DetailSectionTitle>
-        <p className="text-sm text-foreground">
+      <section className="flex shrink-0 flex-col gap-2">
+        <div className="flex items-center gap-1.5">
+          <DetailSectionTitle>
+            <Trans>API key</Trans>
+          </DetailSectionTitle>
+          <LabelTooltip>
+            <KeyHelp provider={connection.provider} />
+            {isDeployment && (
+              <span className="mt-1 block">
+                <Trans>Provided by your deployment. Its environment variable is no longer read.</Trans>
+              </span>
+            )}
+          </LabelTooltip>
+        </div>
+        <p className="text-base leading-snug text-foreground">
           <KeyStatus credential={connection.credential} />
         </p>
-        <p className="text-[length:var(--font-size-xs)] text-muted-foreground">
-          <KeyHelp provider={connection.provider} />
-        </p>
-      </div>
+      </section>
       {creatable && (
         <div className="flex shrink-0 flex-col gap-2">
           <ProviderConnectionTestControl
@@ -195,7 +198,7 @@ const OrgProviderConnectionForm = ({
   definition: ProviderDefinition<OrgCreatableProviderType>
   connection?: OrgProviderConnection
 }) => {
-  const { i18n } = useLingui()
+  const { i18n, t } = useLingui()
   const { state, test } = useOrgProviderConnectionForm({
     definition,
     connection,
@@ -204,7 +207,7 @@ const OrgProviderConnectionForm = ({
   })
   const storedKeyLabel = useStoredKeyLabel(connection?.credential)
   return (
-    <DetailPanel title={connection?.name ?? providerDisplayName(i18n, definition)} onClose={page.close}>
+    <DetailPanel title={connection ? t`Edit Connection` : providerDisplayName(i18n, definition)} onClose={page.close}>
       <ProviderConnectionFormView
         state={state}
         connection={connection}
@@ -232,10 +235,11 @@ const OrgDeploymentConnectionForm = ({
     onSaved: (id) => page.select(providerConnectionItemId(id)),
     onDirty: () => page.patch({ dirty: true }),
   })
+  const { t } = useLingui()
   const storedKeyLabel = useStoredKeyLabel(connection.credential)
   const workspace = 'workspace' in connection.config ? connection.config.workspace : undefined
   return (
-    <DetailPanel title={connection.name} onClose={page.close}>
+    <DetailPanel title={t`Edit Connection`} onClose={page.close}>
       <div className="flex flex-col gap-2">
         <Label htmlFor="deployment-connection-name">
           <Trans>Name</Trans>

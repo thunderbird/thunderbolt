@@ -475,7 +475,7 @@ test('one memory provider stays selected across reloads while its built-in previ
   await closeDetails(page)
   // Import an unavailable connection through the real UI without starting OAuth or provider requests.
   await page.goto('/settings/connections')
-  await page.getByRole('button', { name: 'New Connection', exact: true }).click()
+  await page.getByRole('button', { name: /^(New Connection|Add connection)$/ }).click()
   await page.getByRole('button', { name: 'MCP server', exact: true }).click()
   await page.getByText('Advanced (JSON)', { exact: true }).click()
   await page.getByLabel('Servers JSON').fill(
@@ -576,7 +576,7 @@ test('the web app without a server keeps memory providers off and explains why',
   await expect(page.getByRole('radio', { name: 'Built-in', exact: true })).toBeEnabled()
 
   await page.goto('/settings/connections')
-  await page.getByRole('button', { name: 'New Connection', exact: true }).click()
+  await page.getByRole('button', { name: /^(New Connection|Add connection)$/ }).click()
   await expect(page.getByText(note, { exact: true })).toBeVisible()
   for (const { name } of memoryMcpProviders) {
     await expect(page.getByRole('button', { name: `${name} Memory`, exact: true })).toBeDisabled()

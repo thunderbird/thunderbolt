@@ -88,7 +88,11 @@ test('a full backup carries its attachments into another browser', async ({
     throw new Error('The consumer project needs a baseURL')
   }
   // WebKit's ephemeral contexts reject OPFS, so the second browser needs a persistent profile to keep what it
-  // imports across the reload below, as a Safari user's does.
+  // imports across the reload below, as a Safari user's does. Its storage reset wipes the OPFS every WebKit
+  // profile shares, so close this page first: its database and workers shut down before the wipe.
+  if (browserName === 'webkit') {
+    await page.close()
+  }
   const profile = await mkdtemp(join(tmpdir(), 'thunderbolt-backup-'))
   try {
     const otherBrowser =

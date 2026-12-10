@@ -386,6 +386,8 @@ export default defineConfig({
         BOOTSTRAP_ADMIN_EMAILS: adminBootstrapEmails,
         // Every email-code sign-in becomes a member, so specs can seed members without invitations.
         OPEN_SIGNUP_ENABLED: 'true',
+        // Shows the Members page's Waitlist filter for `admin-waitlist.spec.ts`.
+        WAITLIST_ENABLED: 'true',
         NODE_ENV: 'test',
         // Members chat with the built-in agent through the fake provider, as on the consumer backend.
         ANTHROPIC_API_KEY: 'e2e-fake-provider-key',

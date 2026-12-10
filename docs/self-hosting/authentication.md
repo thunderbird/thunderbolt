@@ -159,7 +159,7 @@ The AWS stack installs that same chart only when you set `platform` to `k8s`. On
 
 Under `AUTH_MODE=consumer` a user types an email address and receives an 8-digit code, sent both as a code to type and as a link to click. Either works.
 
-An address with no account gets a code only once it is approved; otherwise it is put on a waitlist and sent a waitlist email instead. Approve whole domains with `WAITLIST_AUTO_APPROVE_DOMAINS`, or one address by approving it in the admin app (Members, Filters, Waitlist) or by setting its `waitlist` row to `status = 'approved'`. [Configuration](./configuration.md#first-time-email-sign-in) has the details.
+An address with no account gets a code only once it is approved; otherwise it is put on a waitlist and sent a waitlist email instead. Approve whole domains with `WAITLIST_AUTO_APPROVE_DOMAINS`, or one address by approving it in the admin app (Members, Filters, Waitlist; needs `WAITLIST_ENABLED=true`) or by setting its `waitlist` row to `status = 'approved'`. [Configuration](./configuration.md#first-time-email-sign-in) has the details.
 
 | Behaviour            | Value                                                          |
 | -------------------- | -------------------------------------------------------------- |
@@ -219,7 +219,7 @@ A session belongs to the device that created it. With sync on, users see every s
 | Clicking the icon in the provider's dashboard does not sign in | Thunderbolt refuses SAML responses it did not ask for                        | Point the icon at your app's address, or set `SAML_ALLOW_IDP_INITIATED=true` (read the risk)                                             |
 | Many users get `429` at the same time                          | `TRUSTED_PROXY` is empty behind a CDN or proxy, so everyone shares one limit | Set `TRUSTED_PROXY` to `cloudflare`, `akamai`, or a fixed proxy chain's hop count. See [Configuration](./configuration.md#rate-limiting) |
 | Nobody receives a sign-in code                                 | No email service is configured                                               | Check the server logs                                                                                                                    |
-| A new user gets a waitlist email instead of a code             | The address has no account and is not approved                               | Add its domain to `WAITLIST_AUTO_APPROVE_DOMAINS` and restart, or approve it under Members, Filters, Waitlist                            |
+| A new user gets a waitlist email instead of a code             | The address has no account and is not approved                               | Add its domain to `WAITLIST_AUTO_APPROVE_DOMAINS` and restart, or, with `WAITLIST_ENABLED=true`, approve it under Members, Filters, Waitlist                            |
 
 ## Next
 

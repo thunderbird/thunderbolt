@@ -101,6 +101,14 @@ describe('Config Routes', () => {
       expect(forbidden.body.allowCustomAgents).toBe(false)
     })
 
+    it('exposes waitlistEnabled', async () => {
+      const enabled = await fetchConfig(createTestSettings({ waitlistEnabled: true }))
+      expect(enabled.body.waitlistEnabled).toBe(true)
+
+      const disabled = await fetchConfig(createTestSettings({ waitlistEnabled: false }))
+      expect(disabled.body.waitlistEnabled).toBe(false)
+    })
+
     it('omits minAppVersion when MIN_APP_VERSION is unset', async () => {
       const { body } = await fetchConfig(createTestSettings())
       expect(body.minAppVersion).toBeUndefined()

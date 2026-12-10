@@ -2,6 +2,7 @@
  * All rights reserved. See admin/LICENSE.
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
+import { useConfigStore } from '@/api/config-store'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getClock } from '@/testing-library'
 import type { Invitation, InvitationStatus, LinkReview, WaitlistRequest } from '@shared/admin-api'
@@ -675,6 +676,12 @@ describe('MembersPage', () => {
       await flush()
     }
 
+    const setWaitlistEnabled = (waitlistEnabled: boolean) =>
+      useConfigStore.setState({ config: { ...useConfigStore.getState().config, waitlistEnabled } })
+
+    beforeEach(() => setWaitlistEnabled(true))
+    afterEach(() => setWaitlistEnabled(false))
+
     const showWaitlist = async () => {
       await openFilters()
       fireEvent.click(screen.getByRole('switch', { name: 'Waitlist' }))
@@ -692,6 +699,15 @@ describe('MembersPage', () => {
           screen.getByRole('switch', { name }).getAttribute('aria-checked'),
         ),
       ).toEqual(['true', 'true', 'true', 'false'])
+    })
+
+    it('offers no Waitlist switch when the deployment has the waitlist off', async () => {
+      setWaitlistEnabled(false)
+      await renderPage()
+      await openFilters()
+
+      expect(screen.getByRole('switch', { name: 'Members' })).toBeInTheDocument()
+      expect(screen.queryByRole('switch', { name: 'Waitlist' })).toBeNull()
     })
 
     it('keeps requests off the list until the waitlist is switched on, then lists them last with a badge', async () => {

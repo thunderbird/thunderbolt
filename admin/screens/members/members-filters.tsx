@@ -7,6 +7,7 @@ import type { MessageDescriptor } from '@lingui/core'
 import { useLingui } from '@lingui/react/macro'
 import { SlidersHorizontal } from 'lucide-react'
 import { createPortal } from 'react-dom'
+import { selectWaitlistEnabled, useConfigStore } from '@/api/config-store'
 import { Button, mutedIconButtonClass } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { useMobileForegroundPortalTarget } from '@/components/ui/mobile-foreground-portal'
@@ -51,12 +52,15 @@ const KindSwitch = ({
 
 /**
  * The Members page's filter: one switch per kind of row, in a popover behind an icon button in the
- * page header. It resets when the page is reopened.
+ * page header. It resets when the page is reopened. The Waitlist switch shows only when the
+ * deployment's `/config` sets `waitlistEnabled`.
  */
 export const MembersFiltersButton = ({ kinds, activeCount, onToggle }: MembersFiltersButtonProps) => {
   const { t, i18n } = useLingui()
   const { isMobile } = useIsMobile()
   const portalTarget = useMobileForegroundPortalTarget()
+  const waitlistEnabled = useConfigStore((state) => selectWaitlistEnabled(state.config))
+  const switches = waitlistEnabled ? kindSwitches : kindSwitches.filter(({ kind }) => kind !== 'waitlist')
 
   const popover = (
     <Popover>
@@ -86,7 +90,7 @@ export const MembersFiltersButton = ({ kinds, activeCount, onToggle }: MembersFi
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-3">
-        {kindSwitches.map(({ kind, label }) => (
+        {switches.map(({ kind, label }) => (
           <KindSwitch
             key={kind}
             id={`members-filter-${kind}`}

@@ -91,7 +91,7 @@ Under `AUTH_MODE=consumer`, an address with no account gets a sign-in code only 
 
 Each entry must equal everything after the `@`, ignoring case, so `example.com` does not cover `mail.example.com`. The list is read once at startup, so restart the API after changing it.
 
-To let in one address outside those domains, an admin approves its request in the admin app under Members, Filters, Waitlist; the person is emailed a sign-in code. You can also set its row in the `waitlist` table to `status = 'approved'`.
+To let in one address outside those domains, an admin approves its request in the admin app under Members, Filters, Waitlist (needs `WAITLIST_ENABLED=true`); the person is emailed a sign-in code. You can also set its row in the `waitlist` table to `status = 'approved'`.
 
 | Variable              | Default | What it does                                                                   |
 | --------------------- | ------- | ------------------------------------------------------------------------------ |
@@ -111,7 +111,7 @@ Each address is granted once. Removing the role later, deleting the account, or 
 
 On Kubernetes, set these through the chart's `backend.env.openSignupEnabled` and `backend.env.bootstrapAdminEmails`. On Docker Compose, put them in `.env`. The AWS stack doesn't pass them through.
 
-> `WAITLIST_ENABLED` appears in the packaged Compose, Helm and AWS configurations but has no effect. Unless `OPEN_SIGNUP_ENABLED` is on, the waitlist applies to every new address that has no invitation and isn't on an approved organization domain.
+> `WAITLIST_ENABLED` does not turn the waitlist on or off. It only shows the **Waitlist** filter on the admin Members page, and the packaged Compose, Helm and AWS configurations set it to `false`, which hides that filter. Unless `OPEN_SIGNUP_ENABLED` is on, the waitlist applies to every new address that has no invitation and isn't on an approved organization domain, so set `WAITLIST_ENABLED=true` to approve requests in the admin app.
 
 ### OIDC
 

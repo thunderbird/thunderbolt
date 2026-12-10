@@ -71,7 +71,7 @@ to write, so whichever path asked first, both hand out the same token.
 
 ## Approving an address
 
-An admin approves one address from the admin app (Members → Filters → Waitlist → Approve), through
+An admin approves one address from the admin app (Members → Filters → Waitlist → Approve, which needs `WAITLIST_ENABLED=true`), through
 `POST /v1/admin/waitlist/:requestId/approve` ([backend/src/identity/admin/waitlist.ts](../../../backend/src/identity/admin/waitlist.ts)),
 which flips the row, audits it and emails a sign-in code in the admin's language. If the email fails the
 approval stands and the route answers `WAITLIST_APPROVAL_EMAIL_FAILED`. The only automatic lever is
@@ -147,9 +147,9 @@ Localizing either means giving the backend a code the client can map, not transl
 `getSettings()` memoizes per process, so an auto-approve-domain change needs a backend restart; the `VITE_`
 flags are baked into the bundle and need a rebuild.
 
-The gate itself is **always on in the backend**. `WAITLIST_ENABLED` is parsed into `settings.waitlistEnabled`
-and read by nothing outside test fixtures, even though several deployment configs set it; reasoning and the
-full env table are in [Self-hosting § Configuration](../../self-hosting/configuration.md).
+The gate itself is **always on in the backend**. `WAITLIST_ENABLED` is parsed into `settings.waitlistEnabled`,
+which `GET /config` exposes as `waitlistEnabled` to show the admin Members page's Waitlist filter; nothing
+else reads it. The full env table is in [Self-hosting § Configuration](../../self-hosting/configuration.md).
 
 ### A bypass build without the anonymous overlay strands unauthenticated visitors
 

@@ -25,6 +25,8 @@ export type AppConfig = {
    *  built-in agent shown, custom agents allowed. */
   builtInAgentEnabled?: boolean
   allowCustomAgents?: boolean
+  /** Whether the admin Members page offers its Waitlist filter. Absent = hidden. */
+  waitlistEnabled?: boolean
   /** Chat-only shell for public deployments; see `selectMinimalMode`. */
   minimalMode?: boolean
   /** Operator logo for the minimal-mode header; see `selectBrandLogo`. */
@@ -134,6 +136,9 @@ export const selectBrandLogo = (config: AppConfig): { light: string; dark: strin
 /** Whether the UI offers adding custom agents. Absent config defaults to allowed. */
 export const selectAllowCustomAgents = (config: AppConfig, localProviders = usesLocalProviders()): boolean =>
   localProviders || config.allowCustomAgents !== false
+
+/** Whether the admin Members page offers its Waitlist filter. Absent config is hidden. */
+export const selectWaitlistEnabled = (config: AppConfig): boolean => config.waitlistEnabled === true
 
 /** Whether the server explicitly accepts debug transcript uploads. Absent
  * config is disabled because standalone mode has no backend recipient. */

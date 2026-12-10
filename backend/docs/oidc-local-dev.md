@@ -51,7 +51,7 @@ OIDC_ISSUER=http://localhost:8180/realms/mozilla
 TRUSTED_ORIGINS=http://localhost:1420,http://localhost:8180
 ```
 
-No waitlist variable belongs here. Both waitlist checks in `backend/src/auth/auth.ts` are on the email-OTP path (the `before` hook returns early for anything but `otpSignInPath`; the other is in the `sendVerificationOTP` callback), so SSO never reaches them. `WAITLIST_ENABLED` is inert even under `AUTH_MODE=consumer`: `settings.waitlistEnabled` (`backend/src/config/settings.ts`) is read by nothing outside tests, so the gate always runs and `WAITLIST_AUTO_APPROVE_DOMAINS` is the only lever.
+No waitlist variable belongs here. Both waitlist checks in `backend/src/auth/auth.ts` are on the email-OTP path (the `before` hook returns early for anything but `otpSignInPath`; the other is in the `sendVerificationOTP` callback), so SSO never reaches them. `WAITLIST_ENABLED` doesn't change the gate even under `AUTH_MODE=consumer`: `settings.waitlistEnabled` (`backend/src/config/settings.ts`) is only exposed on `/config` to show the Members Waitlist filter, so the gate always runs and `WAITLIST_AUTO_APPROVE_DOMAINS` is the only lever.
 
 **Frontend** (`.env.local` in the project root):
 

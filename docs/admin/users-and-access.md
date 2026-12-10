@@ -45,7 +45,8 @@ Both can be on during a move. To move a domain off the env var, open it to enrol
 first, then remove it from `WAITLIST_AUTO_APPROVE_DOMAINS` and restart.
 
 A domain entry must equal everything after the `@`, so `example.com` does not cover
-`mail.example.com`. `WAITLIST_ENABLED` has no effect.
+`mail.example.com`. `WAITLIST_ENABLED` does not turn the waitlist off; it only shows the Members
+page's **Waitlist** filter, which is hidden unless it is `true`.
 
 An address with an invitation, or on a domain open to enrollment, skips the waitlist. With `OPEN_SIGNUP_ENABLED=true` on the API, every address that verifies its
 email skips it, except on a domain an identity provider claims. A claim covers only the exact

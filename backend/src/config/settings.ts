@@ -227,7 +227,7 @@ const settingsSchema = z
     posthogHost: z.string().default('https://us.i.posthog.com'),
     posthogApiKey: z.string().default(''),
 
-    // Waitlist settings
+    // Waitlist settings. waitlistEnabled only shows the admin Members page's Waitlist filter; the gate is always on.
     waitlistEnabled: z.boolean().default(false),
     waitlistAutoApproveDomains: z.string().default(''),
     // Addresses that get the admin role once, at their first verified sign-in

@@ -79,6 +79,8 @@ export const createConfigRoutes = (settings: Settings, brandingAssets: BrandingA
       // contract reads as a positive capability ("enabled").
       builtInAgentEnabled: !settings.disableBuiltInAgent,
       allowCustomAgents: settings.allowCustomAgents,
+      // Shows the Waitlist filter on the admin Members page. The waitlist gate runs either way.
+      waitlistEnabled: settings.waitlistEnabled,
       minimalMode: settings.minimalMode,
       brandLogoUrl: settings.brandLogoUrl,
       brandLogoDarkUrl: settings.brandLogoDarkUrl,

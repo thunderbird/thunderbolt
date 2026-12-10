@@ -40,21 +40,21 @@ Release workflows: [RELEASE.md](../../../RELEASE.md).
 
 ## The `ci.yml` jobs
 
-| Job                   | Runs when                                                                                                                                   | What it does                                                                          |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `typescript`          | Always                                                                                                                                      | `tsc --noEmit`, `bun run lint`, `bun run license:check`, `bun run test:ci`            |
-| `office`              | `src/office/**`, the files its suites load eagerly, the build and test config; every push                                                   | `bun run test:office:ci`: the Office script suites, apart from `test:ci`              |
-| `main-metrics`        | Push to `main` only                                                                                                                         | Source-map build and PostHog upload, then the `pr-metrics.yml` coverage/size baseline |
-| `backend`             | Always                                                                                                                                      | Backend type-check, lint, tests, WS suite, `./server` smoke (OTEL off and on)         |
-| `backend-flake-sweep` | Push to `main` only                                                                                                                         | Five parallel randomized runs of the backend suite, one per runner                    |
-| `small-checks`        | `deploy/pulumi/**`, `deploy/k8s/**`, `miniapps/**`, or `ci.yml`                                                                             | Pulumi type-check and tests, `helm lint` + `helm unittest`, miniapps lint/types/tests |
-| `localization`        | `src/**`, `shared/**`, i18n/build config, `backend/src/emails/**`, `bun.lock`                                                               | `bun run i18n:check`, a catalog-compiling build, the macro tripwire                   |
-| `agent-core`          | `shared/agent-core/**`, `shared/reasoning-effort*.ts`, browser-check/Chrome scripts, `vite.config.ts`, `package.json`, `bun.lock`, `ci.yml` | `bun run test:agent-core:5x` plus the Chromium/WebKit browser check                   |
-| `cli`                 | `cli/**`, `shared/agent-core/**` and the shared contracts the CLI imports                                                                   | CLI type-check, tests (5x), build, and an artifact smoke test                         |
-| `wasm-artifact`       | `src/acp/iroh/pkg/**`, crate inputs, source-manifest tests, or `ci.yml`                                                                     | Staleness gate, source-manifest tests, `SOURCES.txt` and `CHECKSUMS.txt` verification |
-| `rust`                | `src-tauri/**` Rust sources/manifests or `crates/**`                                                                                        | The RUSTSEC tripwire, then `cargo build`/`clippy -D warnings`/`test`                  |
+| Job              | Runs when                                                                                                                                   | What it does                                                                                            |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `typescript`     | Always                                                                                                                                      | `tsc --noEmit`, `bun run lint`, `bun run license:check`, `bun run test:ci`                              |
+| `office`         | `src/office/**`, the files its suites load eagerly, the build and test config; every push                                                   | `bun run test:office:ci`: the Office script suites, apart from `test:ci`                                |
+| `main-metrics`   | Push to `main` only                                                                                                                         | Source-map build and PostHog upload, then the `pr-metrics.yml` coverage/size baseline                   |
+| `backend-checks` | Always                                                                                                                                      | Backend type-check, lint, WS suite, `./server` smoke (OTEL off and on)                                  |
+| `backend-tests`  | Always                                                                                                                                      | The backend suite: once on PRs (plus changed files 5x), five parallel randomized runs on push to `main` |
+| `small-checks`   | `deploy/pulumi/**`, `deploy/k8s/**`, `miniapps/**`, or `ci.yml`                                                                             | Pulumi type-check and tests, `helm lint` + `helm unittest`, miniapps lint/types/tests                   |
+| `localization`   | `src/**`, `shared/**`, i18n/build config, `backend/src/emails/**`, `bun.lock`                                                               | `bun run i18n:check`, a catalog-compiling build, the macro tripwire                                     |
+| `agent-core`     | `shared/agent-core/**`, `shared/reasoning-effort*.ts`, browser-check/Chrome scripts, `vite.config.ts`, `package.json`, `bun.lock`, `ci.yml` | `bun run test:agent-core:5x` plus the Chromium/WebKit browser check                                     |
+| `cli`            | `cli/**`, `shared/agent-core/**` and the shared contracts the CLI imports                                                                   | CLI type-check, tests (5x), build, and an artifact smoke test                                           |
+| `wasm-artifact`  | `src/acp/iroh/pkg/**`, crate inputs, source-manifest tests, or `ci.yml`                                                                     | Staleness gate, source-manifest tests, `SOURCES.txt` and `CHECKSUMS.txt` verification                   |
+| `rust`           | `src-tauri/**` Rust sources/manifests or `crates/**`                                                                                        | The RUSTSEC tripwire, then `cargo build`/`clippy -D warnings`/`test`                                    |
 
-Only `typescript` and `backend` run on every PR; `main-metrics` never runs on one, and the rest are gated by `detect-changes`
+Only `typescript`, `backend-checks` and `backend-tests` run on every PR; `main-metrics` never runs on one, and the rest are gated by `detect-changes`
 (`dorny/paths-filter`), so **"CI passed" can mean "your job never ran"**. `agent-core` runs
 on `macos-latest`: WebKit's Linux build lacks the OPFS storage API.
 
@@ -70,26 +70,27 @@ license-check).
 
 ## Test jobs repeat runs to catch flakes
 
-| Suite        | CI command                                                                | Per-test timeout in CI         |
-| ------------ | ------------------------------------------------------------------------- | ------------------------------ |
-| Frontend     | `bun run test:ci` (`RERUN_EACH` = 1 on PRs, 5 on `main`)                  | Disabled (`--timeout 3600000`) |
-| Docker       | `bun run test:docker` (same)                                              | Disabled (`--timeout 3600000`) |
-| Office       | `bun run test:office:ci` (same)                                           | Disabled (`--timeout 3600000`) |
-| Backend      | `bun test … --randomize` once; on `main`, 5 runs in `backend-flake-sweep` | Disabled (`--timeout 3600000`) |
-| `agent-core` | `bun run test:agent-core:5x`                                              | 5s                             |
-| CLI          | `cd cli && bun run test:5x`                                               | 5s                             |
-| Backend WS   | `bun run test:backend:ws` (once, ≤5 attempts)                             | Disabled (`--timeout 3600000`) |
+| Suite        | CI command                                                                   | Per-test timeout in CI         |
+| ------------ | ---------------------------------------------------------------------------- | ------------------------------ |
+| Frontend     | `bun run test:ci` (`RERUN_EACH` = 1 on PRs, 5 on `main`)                     | Disabled (`--timeout 3600000`) |
+| Docker       | `bun run test:docker` (same)                                                 | Disabled (`--timeout 3600000`) |
+| Office       | `bun run test:office:ci` (same)                                              | Disabled (`--timeout 3600000`) |
+| Backend      | `bun test … --randomize` once; on `main`, 5 parallel runs in `backend-tests` | Disabled (`--timeout 3600000`) |
+| `agent-core` | `bun run test:agent-core:5x`                                                 | 5s                             |
+| CLI          | `cd cli && bun run test:5x`                                                  | 5s                             |
+| Backend WS   | `bun run test:backend:ws` (once, ≤5 attempts)                                | Disabled (`--timeout 3600000`) |
 
 - On pull requests the frontend, Docker, Office and backend suites run once, then
   `bun scripts/rerun-changed-tests.ts <frontend|docker|office|backend>` re-runs only the test files the
   PR changed, 5x. A new flake almost always lives in a changed test, and running everything 5x
   was most of the critical path. Push to `main` still runs every suite 5x. The backend does it as five parallel
-  `backend-flake-sweep` runs, each a randomized pass over the whole suite on its own runner.
+  `backend-tests` runs, each a randomized pass over the whole suite on its own runner.
 - `bun run test` is not what CI runs: `--randomize` plus the 5x repeat catches
   order-dependent and one-in-fifty failures. Reproduce with the `:5x` script.
 - The disabled timeout (Bun's `--timeout 0` hangs async tests) leans on step and job caps:
-  5 minutes per Backend WS attempt, 10 on the backend test step, 15 on the `backend` job and each `backend-flake-sweep` run, and 30 on
-  `typescript` and `office`. Local `test` and `test:backend` keep the 5-second timeout.
+  5 minutes per Backend WS attempt, 10 on the backend test step, 15 on `backend-checks` and each
+  `backend-tests` run, and 30 on `typescript` and `office`. Local `test` and `test:backend` keep the
+  5-second timeout.
 
 ### Why the WebSocket suite is excluded
 

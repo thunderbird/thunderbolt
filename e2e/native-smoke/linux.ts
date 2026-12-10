@@ -172,8 +172,7 @@ const attachFromFileManager = async (composer: ChainablePromiseElement) => {
 }
 
 try {
-  // A fresh install opens the setup wizard. Reload it here: under tauri-driver a reload drops the app's
-  // data and brings back a fresh install, so a reload after setup would undo it.
+  // A fresh install opens the setup wizard, and a reload before setup brings the wizard back.
   await (await browser.$('#terms-agreement')).waitForDisplayed({ timeout: 60_000 })
   const trayBeforeReload = await invokeNative('plugin:tray|get_by_id', { id: 'main-tray' })
   assert.ok(Number.isInteger(trayBeforeReload), 'The desktop tray should be initialized')
@@ -283,7 +282,6 @@ try {
       await site.stop()
     }
   }
-  // Navigate in the app: a page load would drop the app's data and reopen the setup wizard (see the reload above).
   const settings = await browser.$('nav[aria-label="Sidebar sections"] button[aria-label^="Settings"]')
   await settings.waitForClickable({ timeout: 30_000 })
   await settings.click()

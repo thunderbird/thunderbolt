@@ -7445,8 +7445,8 @@ msgstr ""
 
 #: admin/screens/org-models/org-model-extra-fields.tsx
 #: admin/screens/org-models/org-model-panel.tsx
-#~ msgid "per 1M tokens"
-#~ msgstr ""
+msgid "per 1M tokens"
+msgstr ""
 
 #: src/settings/account/delete-account-section.tsx
 msgid "Permanently delete your account and all data on our servers and this device."

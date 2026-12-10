@@ -174,11 +174,12 @@ describe('WS /v1/haystack/ws — auth gating', () => {
   // singleton (head-of-line blocking under CI starvation; the 5s `initialize`
   // timeout was the canary). Closed once in afterAll to avoid exit-99.
   let iso: IsolatedTestDb
+  let connectionId: string
 
   // The pipeline `rag`, imported as the startup import writes it, on the stored Haystack connection.
   beforeAll(async () => {
     iso = await getSharedIsolatedTestDb()
-    const connectionId = await seedDeploymentConnection(iso.db, {
+    connectionId = await seedDeploymentConnection(iso.db, {
       provider: 'haystack',
       url: 'https://haystack.test/',
       workspace: 'ws-test',
@@ -197,8 +198,9 @@ describe('WS /v1/haystack/ws — auth gating', () => {
   })
 
   afterAll(async () => {
-    await iso.db.delete(orgAgent)
-    await iso.db.delete(orgProviderConnection)
+    // Only this suite's rows: the shared database may hold other suites' models on their own connections.
+    await iso.db.delete(orgAgent).where(eq(orgAgent.providerConnectionId, connectionId))
+    await iso.db.delete(orgProviderConnection).where(eq(orgProviderConnection.id, connectionId))
     await iso.db.delete(userTable).where(eq(userTable.id, gatedUserId))
   })
 

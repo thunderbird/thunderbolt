@@ -43,7 +43,7 @@ const modelProbeTimeoutMs = 30_000
 const modelProbeMaxTokens = 256
 
 /** Pair the encrypted transport with the enclave whose key was attested. */
-const createConfidentialTransport = async () => {
+export const createConfidentialTransport = async () => {
   const secure = new SecureClient({ userCacheSecret: randomBytes(32).toString('hex') })
   await secure.ready()
   return { fetch: secure.fetch, baseURL: secure.getBaseURL()! }

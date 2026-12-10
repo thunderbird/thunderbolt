@@ -4,7 +4,7 @@
 
 import type { Auth } from '@/auth/auth'
 import type { db as DbType, QueryableDatabase } from '@/db/client'
-import { orgModel, orgProviderConnection } from '@/db/schema'
+import { inferencePrices, orgModel, orgProviderConnection } from '@/db/schema'
 import { insertAuditEvent } from '@/identity/audit/write'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import type { InferenceProviderType, ManagedInferenceIdentity } from '@/inference/usage-ledger'
@@ -14,40 +14,50 @@ import type { OrgResourceOrigin } from '@shared/org-resources'
 import {
   type CreateOrgModelsBody,
   type MemberOrgModel,
+  nanoToUsdPerMTok,
   type OrgModelCatalogResult,
+  type OrgModelPricesInput,
+  type OrgModelPricesResponse,
   type OrgModelTestResult,
+  type OrgModelVisibility,
   orgModelWires,
   type UpdateOrgModelBody,
+  usdPerMTokToNano,
 } from '@shared/org-models'
 import { defaultModels, type ImageSupport } from '@shared/defaults/models'
 import { APIError } from 'better-auth'
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm'
 import { loadMemberGroups, type MemberGroups } from './access'
 import { findConnection } from './connections'
 import { deploymentConnectionRowWhere } from './deployment-providers'
+import { createConfidentialTransport } from '@/inference/model-probe'
 import { fetchOrgModelCatalog, testOrgModelUpstream } from './model-upstream'
 import { orgInvalidRequest, orgSecretUrlChanged } from './resource-secrets'
 import { OrgSecretNotFoundError, OrgSecretUrlMismatchError, readOrgSecretForUrl } from './secrets'
 import type { OrgUpstreamDeps } from './upstream'
 
 /*
- * The models an admin adds on the org's connections (`origin = 'admin'`). A model lives only while
- * its connection does: every read joins a live connection whose provider has a wire, so a removed
- * connection takes its models out of every list without a write to them. Removal is a soft delete.
- * The deployment rows (`origin = 'deployment'`) are the catalog switches, which no read here returns.
+ * The org's models: the built-in ones (seeded rows, `origin = 'deployment'`) and the ones an admin adds. Every
+ * live row is listed and edited alike, on any connection that can hold a model. A row whose connection is
+ * removed drops out of every read without a write; one with no connection (a built-in model whose key was
+ * never set) is listed and reads as off. Removal is a soft delete, and adding a removed model back restores it.
  */
+
+type OrgModelPriceView = { input: number; output: number; cacheRead: number | null }
 
 export type OrgModelView = {
   id: string
-  providerConnectionId: string
-  connectionName: string
-  provider: OrgProviderType
+  providerConnectionId: string | null
+  connectionName: string | null
+  provider: OrgProviderType | null
   connectionEnabled: boolean
   name: string
   model: string
   enabled: boolean
   toolUsage: boolean
   imageSupport: ImageSupport | null
+  visibility: OrgModelVisibility
+  prices: OrgModelPriceView | null
   createdAt: Date
   updatedAt: Date
 }
@@ -62,9 +72,18 @@ const connectionDisabled = () =>
 
 const wireProviders = Object.keys(orgModelWires) as (keyof typeof orgModelWires)[]
 
+/** The providers whose connections hold models: those with a wire, and Tinfoil, whose models the sealed transport serves. */
+const modelProviders = [...wireProviders, 'tinfoil'] as const
+
+type ModelProvider = (typeof modelProviders)[number]
+
+const isModelProvider = (provider: string): provider is ModelProvider =>
+  (modelProviders as readonly string[]).includes(provider)
+
 /**
- * The current org's live admin models on a live admin connection whose provider has a wire. A deployment
- * connection runs the built-in models, metered by the ledger, so it never runs an org model.
+ * The current org's live admin-added models on a live connection whose provider has a wire, deployment
+ * connections included: the ones a member can add to their own list as `org:<id>`. Built-in models reach
+ * members through the `/config` lineup and its deny list.
  */
 const liveAdminModels = () =>
   and(
@@ -72,8 +91,18 @@ const liveAdminModels = () =>
     eq(orgModel.origin, 'admin'),
     isNull(orgModel.deletedAt),
     isNull(orgProviderConnection.deletedAt),
-    eq(orgProviderConnection.origin, 'admin'),
     inArray(orgProviderConnection.provider, wireProviders),
+  )
+
+/** The current org's live models, each on a live connection that can hold models or on none. */
+const listedModels = () =>
+  and(
+    eq(orgModel.orgId, getCurrentOrganizationId()),
+    isNull(orgModel.deletedAt),
+    or(
+      isNull(orgModel.providerConnectionId),
+      and(isNull(orgProviderConnection.deletedAt), inArray(orgProviderConnection.provider, modelProviders)),
+    ),
   )
 
 const viewColumns = {
@@ -87,6 +116,10 @@ const viewColumns = {
   enabled: orgModel.enabled,
   toolUsage: orgModel.toolUsage,
   imageSupport: orgModel.imageSupport,
+  visibility: orgModel.visibility,
+  priceInput: inferencePrices.inputNanoUsdPerToken,
+  priceOutput: inferencePrices.outputNanoUsdPerToken,
+  priceCacheRead: inferencePrices.cacheReadNanoUsdPerToken,
   createdAt: orgModel.createdAt,
   updatedAt: orgModel.updatedAt,
 }
@@ -95,22 +128,54 @@ const selectViews = (database: QueryableDatabase) =>
   database
     .select(viewColumns)
     .from(orgModel)
-    .innerJoin(orgProviderConnection, eq(orgProviderConnection.id, orgModel.providerConnectionId))
+    .leftJoin(orgProviderConnection, eq(orgProviderConnection.id, orgModel.providerConnectionId))
+    .leftJoin(
+      inferencePrices,
+      and(eq(inferencePrices.provider, orgProviderConnection.provider), eq(inferencePrices.model, orgModel.model)),
+    )
 
 type ViewRow = Awaited<ReturnType<ReturnType<typeof selectViews>['where']>>[number]
 
-/** An admin row always has a name and a model id (the table's check); a null reads as blank. */
-const toView = ({ name, model, ...row }: ViewRow): OrgModelView => ({ ...row, name: name ?? '', model: model ?? '' })
+/** A stored price in USD per 1M tokens, or null when there is no row. */
+const toPriceView = (
+  input: bigint | null,
+  output: bigint | null,
+  cacheRead: bigint | null,
+): OrgModelPriceView | null =>
+  input === null || output === null
+    ? null
+    : {
+        input: nanoToUsdPerMTok(input),
+        output: nanoToUsdPerMTok(output),
+        cacheRead: cacheRead === null ? null : nanoToUsdPerMTok(cacheRead),
+      }
 
-/** The org's models by name, each with its connection's name and state. */
+/** A row always has a name and a model id once seeded or added; a null reads as blank. */
+const toView = ({
+  name,
+  model,
+  connectionEnabled,
+  priceInput,
+  priceOutput,
+  priceCacheRead,
+  ...row
+}: ViewRow): OrgModelView => ({
+  ...row,
+  name: name ?? '',
+  model: model ?? '',
+  connectionEnabled: connectionEnabled ?? false,
+  prices: toPriceView(priceInput, priceOutput, priceCacheRead),
+})
+
+/** The org's models by name, each with its connection's name and state, visibility and prices. */
 export const listOrgModels = async (database: QueryableDatabase): Promise<OrgModelView[]> => {
-  const rows = await selectViews(database).where(liveAdminModels()).orderBy(asc(orgModel.name), asc(orgModel.id))
+  const rows = await selectViews(database).where(listedModels()).orderBy(asc(orgModel.name), asc(orgModel.id))
   return rows.map(toView)
 }
 
 /** One model, or a 404 `ORG_MODEL_NOT_FOUND`. */
 const getOrgModel = async (database: QueryableDatabase, id: string): Promise<OrgModelView> => {
-  const [row] = await selectViews(database).where(and(eq(orgModel.id, id), liveAdminModels()))
+  const [row] = await selectViews(database).where(and(eq(orgModel.id, id), listedModels()))
   if (!row) {
     throw modelNotFound()
   }
@@ -118,13 +183,12 @@ const getOrgModel = async (database: QueryableDatabase, id: string): Promise<Org
 }
 
 /**
- * The live connection `id` in this org, for a model: missing or removed is a 404, and a provider
- * with no wire, or a deployment connection, a 422. In a transaction, `forUpdate` locks it until the
- * transaction ends.
+ * The live connection `id` in this org, for a model: missing or removed is a 404, and a provider that
+ * can't hold models a 422. In a transaction, `forUpdate` locks it until the transaction ends.
  */
 const findModelConnection = async (database: QueryableDatabase, id: string, options: { forUpdate?: boolean } = {}) => {
   const row = await findConnection(database, id, options)
-  if (!isOrgCreatableProvider(row.provider) || row.origin !== 'admin') {
+  if (!isModelProvider(row.provider)) {
     throw orgInvalidRequest()
   }
   return { ...row, provider: row.provider }
@@ -144,10 +208,95 @@ const dedupeByModel = (models: CreateOrgModelsBody['models']) => {
     })
 }
 
+type PriceTarget = { provider: string; model: string }
+
+/** The price row of a provider type and upstream model, or undefined. */
+const findPrice = async (tx: QueryableDatabase, { provider, model }: PriceTarget) => {
+  const [row] = await tx
+    .select()
+    .from(inferencePrices)
+    .where(and(eq(inferencePrices.provider, provider), eq(inferencePrices.model, model)))
+  return row
+}
+
+/**
+ * Write the price a model is sent, on its (provider type, upstream model) key, and answer with the audited
+ * change, or null when it equals the stored one. An omitted `cacheRead` keeps the stored one; null clears it.
+ */
+const writePrices = async (tx: QueryableDatabase, target: PriceTarget, prices: OrgModelPricesInput) => {
+  const current = await findPrice(tx, target)
+  const input = usdPerMTokToNano(prices.input)
+  const output = usdPerMTokToNano(prices.output)
+  const cacheRead = prices.cacheRead == null ? prices.cacheRead : usdPerMTokToNano(prices.cacheRead)
+  const unchanged =
+    current !== undefined &&
+    current.inputNanoUsdPerToken === input &&
+    current.outputNanoUsdPerToken === output &&
+    (cacheRead === undefined || current.cacheReadNanoUsdPerToken === cacheRead)
+  if (unchanged) {
+    return null
+  }
+  await tx
+    .insert(inferencePrices)
+    .values({
+      ...target,
+      inputNanoUsdPerToken: input,
+      outputNanoUsdPerToken: output,
+      cacheReadNanoUsdPerToken: cacheRead ?? null,
+    })
+    .onConflictDoUpdate({
+      target: [inferencePrices.provider, inferencePrices.model],
+      set: {
+        inputNanoUsdPerToken: input,
+        outputNanoUsdPerToken: output,
+        // Undefined is left out of the update, so an omitted cache read keeps the stored one.
+        cacheReadNanoUsdPerToken: cacheRead,
+        updatedAt: new Date(),
+      },
+    })
+  const next = await findPrice(tx, target)
+  return {
+    from: current
+      ? toPriceView(current.inputNanoUsdPerToken, current.outputNanoUsdPerToken, current.cacheReadNanoUsdPerToken)
+      : null,
+    to: next ? toPriceView(next.inputNanoUsdPerToken, next.outputNanoUsdPerToken, next.cacheReadNanoUsdPerToken) : null,
+  }
+}
+
+/**
+ * Refuse a model id a Tinfoil connection has no row for, live or removed: the device seals each request with
+ * the slug it already holds, so a model the app doesn't know can't be served. A 422 `ORG_INVALID_REQUEST`.
+ */
+const refuseUnlistedTinfoilModels = async (tx: QueryableDatabase, connectionId: string, models: string[]) => {
+  const listed = new Set((await tinfoilModelRows(tx, connectionId)).map((row) => row.model))
+  if (models.some((model) => !listed.has(model))) {
+    throw orgInvalidRequest()
+  }
+}
+
+/** The Tinfoil rows on a connection, live or removed: the model list its catalog shows. */
+const tinfoilModelRows = async (tx: QueryableDatabase, connectionId: string) => {
+  const rows = await tx
+    .select({ model: orgModel.model, name: orgModel.name, imageSupport: orgModel.imageSupport })
+    .from(orgModel)
+    .where(
+      and(
+        eq(orgModel.orgId, getCurrentOrganizationId()),
+        eq(orgModel.providerConnectionId, connectionId),
+        isNotNull(orgModel.model),
+      ),
+    )
+    .orderBy(asc(orgModel.name), asc(orgModel.id))
+  return rows.flatMap(({ model, ...row }) => (model === null ? [] : [{ ...row, model }]))
+}
+
 /**
  * Add models on a live, enabled connection, and answer with them by name, created or already there. A model
- * id the connection already has live is skipped, as the member's own add does. A turned-off
- * connection is a 409 `ORG_CONNECTION_DISABLED`; the rows and their audit events are written together.
+ * id the connection already has live is skipped, as the member's own add does; one it had removed is restored
+ * as it was (the most recent removal: id, name and visibility are kept), and a new one is inserted with the
+ * visibility sent. Prices are written only for a model that sends them. A Tinfoil connection holds only its own
+ * rows, so any other model id on it is a 422. A turned-off connection is a 409 `ORG_CONNECTION_DISABLED`; the
+ * rows and their audit events are written together.
  */
 export const createOrgModels = async (
   database: typeof DbType,
@@ -159,76 +308,103 @@ export const createOrgModels = async (
     if (!connection.enabled) {
       throw connectionDisabled()
     }
-    const existing = await tx
-      .select({ id: orgModel.id, model: orgModel.model })
+    const modelIds = batch.map((entry) => entry.model)
+    if (connection.provider === 'tinfoil') {
+      await refuseUnlistedTinfoilModels(tx, connection.id, modelIds)
+    }
+    const found = await tx
+      .select()
       .from(orgModel)
       .where(
         and(
           eq(orgModel.orgId, getCurrentOrganizationId()),
-          eq(orgModel.origin, 'admin'),
           eq(orgModel.providerConnectionId, connection.id),
-          isNull(orgModel.deletedAt),
-          inArray(
-            orgModel.model,
-            batch.map((entry) => entry.model),
-          ),
+          inArray(orgModel.model, modelIds),
         ),
       )
-    const existingIds = new Map(existing.map((row) => [row.model, row.id]))
-    const created = batch
-      .filter((entry) => !existingIds.has(entry.model))
-      .map((entry) => ({ ...entry, id: crypto.randomUUID() }))
-    for (const { id, name, model, toolUsage, imageSupport } of created) {
-      await tx.insert(orgModel).values({
-        id,
-        orgId: getCurrentOrganizationId(),
-        providerConnectionId: connection.id,
-        origin: 'admin',
-        name,
-        model,
-        toolUsage: toolUsage ?? true,
-        imageSupport: imageSupport ?? null,
-        createdBy: actorId,
-      })
-      await insertAuditEvent(tx, {
-        action: 'org_model.created',
-        outcome: 'success',
-        actor: { type: 'user', id: actorId },
-        target: { type: 'org_model', id },
-        metadata: { name, model, providerConnectionId: connection.id },
-      })
+      .orderBy(desc(orgModel.deletedAt))
+    const resultIds: string[] = []
+    for (const { model, name, toolUsage, imageSupport, visibility, prices } of batch) {
+      const rows = found.filter((row) => row.model === model)
+      const live = rows.find((row) => row.deletedAt === null)
+      // Descending by removal time, so the first removed match is the most recent.
+      const removed = rows.find((row) => row.deletedAt !== null)
+      const id = live?.id ?? removed?.id ?? crypto.randomUUID()
+      resultIds.push(id)
+      if (!live) {
+        const restoredOrNew = removed ?? { id, name }
+        if (removed) {
+          await tx
+            .update(orgModel)
+            .set({ deletedAt: null, enabled: true })
+            .where(and(eq(orgModel.id, id), eq(orgModel.orgId, getCurrentOrganizationId())))
+        } else {
+          await tx.insert(orgModel).values({
+            id,
+            orgId: getCurrentOrganizationId(),
+            providerConnectionId: connection.id,
+            origin: 'admin',
+            name,
+            model,
+            toolUsage: toolUsage ?? true,
+            imageSupport: imageSupport ?? null,
+            ...(visibility && { visibility }),
+            createdBy: actorId,
+          })
+        }
+        await insertAuditEvent(tx, {
+          action: 'org_model.created',
+          outcome: 'success',
+          actor: { type: 'user', id: actorId },
+          target: { type: 'org_model', id },
+          metadata: {
+            name: restoredOrNew.name,
+            model,
+            providerConnectionId: connection.id,
+            ...(removed && { restored: true }),
+          },
+        })
+      }
+      const change = prices ? await writePrices(tx, { provider: connection.provider, model }, prices) : null
+      if (change) {
+        await insertAuditEvent(tx, {
+          action: 'org_model.updated',
+          outcome: 'success',
+          actor: { type: 'user', id: actorId },
+          target: { type: 'org_model', id },
+          changes: { prices: change },
+        })
+      }
     }
-    const createdIds = new Map(created.map((entry) => [entry.model, entry.id]))
-    return batch.flatMap((entry) => existingIds.get(entry.model) ?? createdIds.get(entry.model) ?? [])
+    return resultIds
   })
   const rows = await selectViews(database)
-    .where(and(inArray(orgModel.id, ids), liveAdminModels()))
+    .where(and(inArray(orgModel.id, ids), listedModels()))
     .orderBy(asc(orgModel.name), asc(orgModel.id))
   return rows.map(toView)
 }
 
-/** The live admin model `id` in this org on a live connection, locked for the rest of the transaction. */
+/** The live model `id` in this org on a live connection or none, locked for the rest of the transaction, with its connection's provider. */
 const findLiveModel = async (tx: QueryableDatabase, id: string) => {
   const [row] = await tx
-    .select({ model: orgModel })
+    .select({ model: orgModel, provider: orgProviderConnection.provider })
     .from(orgModel)
-    .innerJoin(orgProviderConnection, eq(orgProviderConnection.id, orgModel.providerConnectionId))
-    .where(and(eq(orgModel.id, id), liveAdminModels()))
+    .leftJoin(orgProviderConnection, eq(orgProviderConnection.id, orgModel.providerConnectionId))
+    .where(and(eq(orgModel.id, id), listedModels()))
     .for('update', { of: orgModel })
   if (!row) {
     throw modelNotFound()
   }
-  return row.model
+  return row
 }
 
-const auditedFields = ['name', 'model', 'toolUsage', 'enabled'] as const
+const auditedFields = ['name', 'model', 'toolUsage', 'enabled', 'visibility'] as const
 
 /**
  * Refuse moving `current` onto a model id its connection already has live: a 409 `ORG_MODEL_TAKEN`.
  * The connection row is locked first, as create locks it, so a concurrent add can't slip in.
  */
-const refuseTakenModel = async (tx: QueryableDatabase, current: typeof orgModel.$inferSelect, model: string) => {
-  const connectionId = current.providerConnectionId ?? ''
+const refuseTakenModel = async (tx: QueryableDatabase, connectionId: string, currentId: string, model: string) => {
   await findModelConnection(tx, connectionId, { forUpdate: true })
   const [taken] = await tx
     .select({ id: orgModel.id })
@@ -236,42 +412,60 @@ const refuseTakenModel = async (tx: QueryableDatabase, current: typeof orgModel.
     .where(
       and(
         eq(orgModel.orgId, getCurrentOrganizationId()),
-        eq(orgModel.origin, 'admin'),
         eq(orgModel.providerConnectionId, connectionId),
         eq(orgModel.model, model),
         isNull(orgModel.deletedAt),
       ),
     )
-  if (taken && taken.id !== current.id) {
+  if (taken && taken.id !== currentId) {
     throw modelTaken()
   }
 }
 
-/** Rename a model, change its model id or tool use, or turn it on or off. A change to nothing writes nothing. */
+/**
+ * Rename a model, change its model id, tool use, visibility or prices, or turn it on or off. A change to
+ * nothing writes nothing. A Tinfoil model's id can't change (a 422), and prices need a connection (a 422).
+ */
 export const updateOrgModel = async (
   database: typeof DbType,
   { id, patch, actorId }: { id: string; patch: UpdateOrgModelBody; actorId: string },
 ): Promise<OrgModelView> => {
-  const next = { ...patch, ...(patch.model !== undefined && { model: patch.model.trim() }) }
+  const { prices, ...fields } = patch
+  const next = { ...fields, ...(fields.model !== undefined && { model: fields.model.trim() }) }
   await database.transaction(async (tx) => {
-    const current = await findLiveModel(tx, id)
-    const changes = Object.fromEntries(
+    const { model: current, provider } = await findLiveModel(tx, id)
+    const changes: Record<string, unknown> = Object.fromEntries(
       auditedFields
         .filter((field) => next[field] !== undefined && next[field] !== current[field])
         .map((field) => [field, { from: current[field], to: next[field] }]),
     )
+    const repointed = 'model' in changes
+    // A confidential (Tinfoil) model is sealed by its slug, whether or not it has a connection right now.
+    if (repointed && (provider === 'tinfoil' || current.isConfidential)) {
+      throw orgInvalidRequest()
+    }
+    const priceModel = next.model ?? current.model
+    if (prices && (provider === null || !priceModel)) {
+      throw orgInvalidRequest()
+    }
+    if (repointed && current.providerConnectionId !== null) {
+      await refuseTakenModel(tx, current.providerConnectionId, current.id, next.model ?? '')
+    }
+    if (Object.keys(changes).length > 0) {
+      await tx
+        .update(orgModel)
+        // A repointed model's image support was the old model's; it reads as unknown until told again.
+        .set(repointed ? { ...next, imageSupport: null } : next)
+        .where(and(eq(orgModel.id, id), eq(orgModel.orgId, getCurrentOrganizationId())))
+    }
+    const priceChange =
+      prices && provider && priceModel ? await writePrices(tx, { provider, model: priceModel }, prices) : null
+    if (priceChange) {
+      changes.prices = priceChange
+    }
     if (Object.keys(changes).length === 0) {
       return
     }
-    const repointed = 'model' in changes
-    if (repointed) {
-      await refuseTakenModel(tx, current, next.model ?? '')
-    }
-    await tx
-      .update(orgModel)
-      // A repointed model's image support was the old model's; it reads as unknown until told again.
-      .set(repointed ? { ...next, imageSupport: null } : next)
-      .where(and(eq(orgModel.id, id), eq(orgModel.orgId, getCurrentOrganizationId())))
     await insertAuditEvent(tx, {
       action: 'org_model.updated',
       outcome: 'success',
@@ -286,7 +480,7 @@ export const updateOrgModel = async (
 /** Remove a model: a soft delete. */
 export const deleteOrgModel = async (database: typeof DbType, { id, actorId }: { id: string; actorId: string }) =>
   database.transaction(async (tx) => {
-    const current = await findLiveModel(tx, id)
+    const { model: current } = await findLiveModel(tx, id)
     await tx
       .update(orgModel)
       .set({ deletedAt: new Date() })
@@ -315,6 +509,10 @@ const readKeyForUrl = async (database: QueryableDatabase, secretId: string, url:
 /** The connection's stored URL and the key bound to it, for a call to its provider. */
 const connectionUpstream = async (database: QueryableDatabase, providerConnectionId: string) => {
   const connection = await findModelConnection(database, providerConnectionId)
+  if (connection.provider === 'tinfoil') {
+    // Tinfoil is reached only through the sealed transport, never with the org's key.
+    throw orgInvalidRequest()
+  }
   const key = connection.secretId ? await readKeyForUrl(database, connection.secretId, connection.url) : null
   return { provider: connection.provider, url: connection.url, key }
 }
@@ -324,8 +522,40 @@ export const listOrgModelCatalog = async (
   database: QueryableDatabase,
   providerConnectionId: string,
   deps: OrgUpstreamDeps = {},
-): Promise<OrgModelCatalogResult> =>
-  fetchOrgModelCatalog(await connectionUpstream(database, providerConnectionId), deps)
+): Promise<OrgModelCatalogResult> => {
+  const connection = await findModelConnection(database, providerConnectionId)
+  if (connection.provider === 'tinfoil') {
+    const rows = await tinfoilModelRows(database, connection.id)
+    return {
+      ok: true,
+      items: rows.map(({ model, name, imageSupport }) => ({
+        id: model,
+        ...(name && { name }),
+        ...(imageSupport && { supportsImages: imageSupport === 'supported' }),
+      })),
+    }
+  }
+  return fetchOrgModelCatalog(await connectionUpstream(database, providerConnectionId), deps)
+}
+
+/** The price rows of a connection's provider type, in USD per 1M tokens, for prefilling a model's prices. */
+export const listOrgModelPrices = async (
+  database: QueryableDatabase,
+  providerConnectionId: string,
+): Promise<OrgModelPricesResponse> => {
+  const { provider } = await findModelConnection(database, providerConnectionId)
+  const rows = await database
+    .select()
+    .from(inferencePrices)
+    .where(eq(inferencePrices.provider, provider))
+    .orderBy(asc(inferencePrices.model))
+  return {
+    items: rows.map((row) => ({
+      model: row.model,
+      ...toPriceView(row.inputNanoUsdPerToken, row.outputNanoUsdPerToken, row.cacheReadNanoUsdPerToken)!,
+    })),
+  }
+}
 
 /** Check a model answers on a connection, with its stored key, and whether it takes tools. Changes nothing. */
 export const testOrgModel = async (
@@ -333,6 +563,17 @@ export const testOrgModel = async (
   { providerConnectionId, model }: { providerConnectionId: string; model: string },
   deps: OrgUpstreamDeps = {},
 ): Promise<OrgModelTestResult> => {
+  const connection = await findModelConnection(database, providerConnectionId)
+  if (connection.provider === 'tinfoil') {
+    // Tinfoil is reached only through the attested transport, as the health probe does.
+    const key = connection.secretId ? await readKeyForUrl(database, connection.secretId, connection.url) : null
+    const transport = deps.confidentialTransport ?? (await createConfidentialTransport())
+    return testOrgModelUpstream(
+      { wire: 'openai', url: transport.baseURL, key, sealedFetch: transport.fetch },
+      model.trim(),
+      deps,
+    )
+  }
   const { provider, url, key } = await connectionUpstream(database, providerConnectionId)
   return testOrgModelUpstream({ wire: orgModelWires[provider], url, key }, model.trim(), deps)
 }
@@ -379,7 +620,7 @@ export const listMemberModels = async (
 }
 
 /** The tokens a request may use when its model states no context window: the largest the bundle ships. */
-export const fallbackContextWindow = Math.max(...defaultModels.map(({ contextWindow }) => contextWindow ?? 0))
+const fallbackContextWindow = Math.max(...defaultModels.map(({ contextWindow }) => contextWindow ?? 0))
 
 /** Old Tinfoil slugs the bundle no longer lists, still answered for released apps. They have no row. */
 const legacyTinfoilSlugs: ReadonlySet<string> = new Set(['glm-5-2', 'deepseek-v4-flash', 'glm-5-3-flash'])
@@ -508,7 +749,7 @@ export const resolveModelForCall = async (
   }
   const { model: row } = found
   const connection = found.connection?.id ? usableConnection(found.connection) : null
-  if (row.deletedAt !== null || !row.enabled || !row.model || !connection || row.origin !== connection.origin) {
+  if (row.deletedAt !== null || !row.enabled || !row.model || !connection) {
     return { state: 'unavailable' }
   }
   if (row.visibility === 'members' && (user.isAnonymous || !(await isMember(user.id)))) {

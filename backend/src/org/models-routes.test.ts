@@ -9,7 +9,7 @@ import { authHeaders, type TestAppHandle } from '@/test-utils/e2e'
 import { createFakeOrgModelProvider } from '@/test-utils/fake-org-model-provider'
 import { grantTestAdmin } from '@/test-utils/identity'
 import type { OrgProviderConnection } from '@shared/org-connections'
-import type { OrgModel } from '@shared/org-models'
+import type { OrgModel, OrgModelPricesResponse } from '@shared/org-models'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { eq } from 'drizzle-orm'
 
@@ -83,6 +83,7 @@ describe('/v1/admin/org-models', () => {
       ['GET', 'org-models', undefined],
       ['POST', 'org-models', { providerConnectionId: 'c', models: [{ model: 'm', name: 'M' }] }],
       ['GET', 'org-models/catalog?providerConnectionId=c', undefined],
+      ['GET', 'org-models/prices?providerConnectionId=c', undefined],
       ['POST', 'org-models/test', { providerConnectionId: 'c', model: 'm' }],
       ['PATCH', 'org-models/m', { name: 'M' }],
       ['DELETE', 'org-models/m', undefined],
@@ -114,6 +115,43 @@ describe('/v1/admin/org-models', () => {
     const gone = await call('PATCH', `org-models/${model.id}`, { name: 'Back' })
     expect(gone.status).toBe(404)
     expect(await gone.json()).toMatchObject({ code: 'ORG_MODEL_NOT_FOUND' })
+  })
+
+  it("sets prices and visibility on add and edit, and lists a provider type's price rows", async () => {
+    await makeAdmin()
+    const connection = await createConnection()
+    const added = await call('POST', 'org-models', {
+      providerConnectionId: connection.id,
+      models: [{ model: 'priced', name: 'P', visibility: 'everyone', prices: { input: 1.5, output: 6 } }],
+    })
+    const [model] = ((await added.json()) as { items: OrgModel[] }).items
+    expect(model).toMatchObject({ visibility: 'everyone', prices: { input: 1.5, output: 6, cacheRead: null } })
+    const patched = await call('PATCH', `org-models/${model.id}`, {
+      visibility: 'members',
+      prices: { input: 2, output: 6, cacheRead: 0.2 },
+    })
+    expect(await patched.json()).toMatchObject({
+      visibility: 'members',
+      prices: { input: 2, output: 6, cacheRead: 0.2 },
+    })
+    const prices = await call('GET', `org-models/prices?providerConnectionId=${connection.id}`)
+    expect(prices.status).toBe(200)
+    expect(((await prices.json()) as OrgModelPricesResponse).items).toContainEqual({
+      model: 'priced',
+      input: 2,
+      output: 6,
+      cacheRead: 0.2,
+    })
+    expect((await call('GET', 'org-models/prices?providerConnectionId=missing')).status).toBe(404)
+  })
+
+  it('refuses a negative price, a price with no output and an unknown visibility', async () => {
+    await makeAdmin()
+    const connection = await createConnection()
+    const model = await addModel(connection.id)
+    for (const body of [{ prices: { input: -1, output: 2 } }, { prices: { input: 1 } }, { visibility: 'public' }]) {
+      expect((await call('PATCH', `org-models/${model.id}`, body)).status).toBe(422)
+    }
   })
 
   it('refuses fields past their limits, a blank model id and an empty change', async () => {

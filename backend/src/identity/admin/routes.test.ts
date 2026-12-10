@@ -153,6 +153,7 @@ const adminRoutes: { method: string; path: string; body?: unknown; query?: strin
     body: { providerConnectionId: 'connection-1', models: [{ model: 'model-a', name: 'Model A' }] },
   },
   { method: 'GET', path: '/v1/admin/org-models/catalog', query: '?providerConnectionId=connection-1' },
+  { method: 'GET', path: '/v1/admin/org-models/prices', query: '?providerConnectionId=connection-1' },
   { method: 'POST', path: '/v1/admin/org-models/test', body: { providerConnectionId: 'connection-1', model: 'm' } },
   { method: 'PATCH', path: '/v1/admin/org-models/:id', body: { enabled: false } },
   { method: 'DELETE', path: '/v1/admin/org-models/:id' },

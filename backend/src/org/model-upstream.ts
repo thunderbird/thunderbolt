@@ -35,7 +35,13 @@ import {
 type Wire = MemberOrgModel['wire']
 
 /** Where a model's calls go: its connection's stored URL, with the key bound to it, if any. */
-export type OrgModelUpstream = { wire: Wire; url: string; key: string | null }
+export type OrgModelUpstream = {
+  wire: Wire
+  url: string
+  key: string | null
+  /** An attested transport (Tinfoil) that replaces the SSRF-guarded fetch; its URL is the enclave's, not an admin's. */
+  sealedFetch?: typeof fetch
+}
 
 /** The request headers each wire's SDK needs. `x-stainless-*` passes on both; credentials never do. */
 const wireHeaders: Record<Wire, ReadonlySet<string>> = {
@@ -157,7 +163,7 @@ const withoutEventLines = (response: Response): Response => {
 
 /** The org fetch with this model's headers on every request, error bodies capped, and OpenAI-wire `event:` lines dropped. */
 const createOrgModelFetch = (upstream: OrgModelUpstream, deps: OrgUpstreamDeps): typeof fetch => {
-  const orgFetch = createOrgUpstreamFetch(deps)
+  const orgFetch = upstream.sealedFetch ?? createOrgUpstreamFetch(deps)
   return Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const response = await withCappedErrorBody(

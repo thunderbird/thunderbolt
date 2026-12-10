@@ -6,11 +6,13 @@ import type { Auth } from '@/auth/auth'
 import type { db as DbType } from '@/db/client'
 import { createAdminRoutes } from '@/identity/admin-macro'
 import { imageSupportValues } from '@shared/defaults/models'
+import { maxOrgModelPriceUsdPerMTok } from '@shared/org-models'
 import { t } from 'elysia'
 import {
   createOrgModels,
   deleteOrgModel,
   listOrgModelCatalog,
+  listOrgModelPrices,
   listOrgModels,
   testOrgModel,
   updateOrgModel,
@@ -23,12 +25,27 @@ const name = t.String({ minLength: 1, maxLength: 100 })
 const model = t.String({ minLength: 1, maxLength: 255, pattern: '\\S' })
 const imageSupport = t.Union([...imageSupportValues.map((value) => t.Literal(value)), t.Null()])
 
+const visibility = t.Union([t.Literal('everyone'), t.Literal('members')])
+const price = t.Number({ minimum: 0, maximum: maxOrgModelPriceUsdPerMTok })
+/** USD per 1M tokens; an omitted `cacheRead` keeps the stored one and null clears it. */
+const prices = t.Object(
+  { input: price, output: price, cacheRead: t.Optional(t.Union([price, t.Null()])) },
+  { additionalProperties: false },
+)
+
 export const createOrgModelsBodySchema = t.Object(
   {
     providerConnectionId: id,
     models: t.Array(
       t.Object(
-        { model, name, toolUsage: t.Optional(t.Boolean()), imageSupport: t.Optional(imageSupport) },
+        {
+          model,
+          name,
+          toolUsage: t.Optional(t.Boolean()),
+          imageSupport: t.Optional(imageSupport),
+          visibility: t.Optional(visibility),
+          prices: t.Optional(prices),
+        },
         { additionalProperties: false },
       ),
       { minItems: 1 },
@@ -43,6 +60,8 @@ export const updateOrgModelBodySchema = t.Object(
     model: t.Optional(model),
     toolUsage: t.Optional(t.Boolean()),
     enabled: t.Optional(t.Boolean()),
+    visibility: t.Optional(visibility),
+    prices: t.Optional(prices),
   },
   { additionalProperties: false, minProperties: 1 },
 )
@@ -64,6 +83,9 @@ export const createOrgModelAdminRoutes = (auth: Auth, database: typeof DbType, d
       { body: createOrgModelsBodySchema },
     )
     .get('/admin/org-models/catalog', ({ query }) => listOrgModelCatalog(database, query.providerConnectionId, deps), {
+      query: orgModelCatalogQuerySchema,
+    })
+    .get('/admin/org-models/prices', ({ query }) => listOrgModelPrices(database, query.providerConnectionId), {
       query: orgModelCatalogQuerySchema,
     })
     .post('/admin/org-models/test', ({ body }) => testOrgModel(database, body, deps), { body: testOrgModelBodySchema })

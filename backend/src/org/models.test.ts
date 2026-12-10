@@ -2,20 +2,31 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { auditEvent, orgModel, orgProviderConnection, user } from '@/db/schema'
+import { auditEvent, inferencePrices, orgModel, orgProviderConnection, user } from '@/db/schema'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { createTestDb } from '@/test-utils/db'
 import { seedDeploymentConnection, seedManagedModels } from '@/test-utils/deployment-connections'
 import type { DnsLookup } from '@/utils/url-validation'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { toOrgModelId } from '@shared/org-model-id'
-import { eq } from 'drizzle-orm'
+import { usdPerMTokToNano, nanoToUsdPerMTok } from '@shared/org-models'
+import { and, eq } from 'drizzle-orm'
 import { createOrgProviderConnection, deleteOrgProviderConnection, updateOrgProviderConnection } from './connections'
-import { createOrgModels, deleteOrgModel, listOrgModels, resolveModelForCall, updateOrgModel } from './models'
+import {
+  createOrgModels,
+  deleteOrgModel,
+  listOrgModelCatalog,
+  listOrgModelPrices,
+  listOrgModels,
+  resolveModelForCall,
+  testOrgModel,
+  updateOrgModel,
+} from './models'
 
 const key = 'sk-test-org-models-0123'
 const actorId = 'admin-1'
 const member = { id: actorId, isAnonymous: false }
+const opusId = '019af08a-c27b-7074-8aac-95315d1ef3fd'
 const publicDns: DnsLookup = async () => [{ address: '1.2.3.4', family: 4 }]
 const deps = { dnsLookup: publicDns }
 
@@ -186,46 +197,364 @@ describe('org models', () => {
     })
   })
 
-  it('keeps org models off a deployment connection: refused at create, never listed and refused at inference', async () => {
+  it('runs an admin model on the deployment Anthropic connection: listed, priced by its key and callable', async () => {
     const connectionId = await seedDeploymentConnection(db, { provider: 'anthropic', key })
-    expect(await thrown(() => add(connectionId, [{ model: 'claude-x', name: 'X' }]))).toMatchObject({
-      statusCode: 422,
-      body: { code: 'ORG_INVALID_REQUEST' },
-    })
-    // One written before the rule, straight to the table.
-    const [row] = await db
-      .insert(orgModel)
-      .values({
-        id: crypto.randomUUID(),
-        orgId: getCurrentOrganizationId(),
-        providerConnectionId: connectionId,
-        name: 'Ledgerless',
-        model: 'claude-x',
-      })
-      .returning()
-    expect(await listOrgModels(db)).toEqual([])
-    expect(await resolveModelForCall(db, toOrgModelId(row.id), member, async () => true)).toEqual({
-      state: 'unavailable',
+    const [added] = await add(connectionId, [{ model: 'claude-x', name: 'X' }])
+    expect(added).toMatchObject({ providerConnectionId: connectionId, provider: 'anthropic', prices: null })
+    expect((await listOrgModels(db)).map(({ id }) => id)).toEqual([added.id])
+    expect(await resolveModelForCall(db, toOrgModelId(added.id), member, async () => true)).toMatchObject({
+      state: 'ready',
+      identity: { provider: 'anthropic', model: 'claude-x' },
     })
   })
 
-  it('never shows or changes a deployment row', async () => {
-    const [row] = await db
-      .insert(orgModel)
-      .values({
-        id: 'catalog-switch',
-        orgId: getCurrentOrganizationId(),
-        origin: 'deployment',
-        catalogModel: 'gpt-oss',
+  it('lists, edits and removes a built-in row like any other, with its visibility and price', async () => {
+    await seedManagedModels(db)
+    const opus = (await listOrgModels(db)).find(({ id }) => id === opusId)
+    expect(opus).toMatchObject({
+      name: 'Opus 5.5',
+      model: 'claude-opus-5-5',
+      provider: 'anthropic',
+      visibility: 'everyone',
+      connectionEnabled: true,
+      prices: { input: expect.any(Number), output: expect.any(Number) },
+    })
+    expect(
+      await updateOrgModel(db, { id: opusId, patch: { name: 'Opus', visibility: 'members' }, actorId }),
+    ).toMatchObject({
+      name: 'Opus',
+      visibility: 'members',
+    })
+    await deleteOrgModel(db, { id: opusId, actorId })
+    expect((await listOrgModels(db)).some(({ id }) => id === opusId)).toBe(false)
+  })
+
+  it('lists a built-in row with no connection as off, and edits it without prices', async () => {
+    await db.insert(orgModel).values({
+      id: 'no-key',
+      orgId: getCurrentOrganizationId(),
+      origin: 'deployment',
+      catalogModel: 'no-key',
+      name: 'No key',
+      model: 'm',
+    })
+    expect((await listOrgModels(db)).find(({ id }) => id === 'no-key')).toMatchObject({
+      providerConnectionId: null,
+      connectionName: null,
+      provider: null,
+      connectionEnabled: false,
+      prices: null,
+    })
+    expect(await updateOrgModel(db, { id: 'no-key', patch: { model: 'm2' }, actorId })).toMatchObject({ model: 'm2' })
+    expect(
+      await thrown(() => updateOrgModel(db, { id: 'no-key', patch: { prices: { input: 1, output: 2 } }, actorId })),
+    ).toMatchObject({ statusCode: 422, body: { code: 'ORG_INVALID_REQUEST' } })
+  })
+
+  it('does not let a seeded Tinfoil row with no connection change its model id', async () => {
+    await db.insert(orgModel).values({
+      id: 'no-key-tinfoil',
+      orgId: getCurrentOrganizationId(),
+      origin: 'deployment',
+      catalogModel: 'glm-5-3',
+      name: 'GLM',
+      model: 'glm-5-3',
+      isConfidential: true,
+    })
+    expect(
+      await thrown(() => updateOrgModel(db, { id: 'no-key-tinfoil', patch: { model: 'other' }, actorId })),
+    ).toMatchObject({ statusCode: 422, body: { code: 'ORG_INVALID_REQUEST' } })
+  })
+
+  const tinfoilConnection = async () => {
+    const [row] = await db.select().from(orgProviderConnection).where(eq(orgProviderConnection.provider, 'tinfoil'))
+    return row
+  }
+
+  describe('restore', () => {
+    it('restores the most recent removal of an admin row with its id, name and visibility', async () => {
+      const connection = await createConnection()
+      const [first] = await createOrgModels(db, {
+        providerConnectionId: connection.id,
+        models: [{ model: 'gpt-a', name: 'A', visibility: 'everyone' }],
+        actorId,
       })
-      .returning()
-    expect(await listOrgModels(db)).toEqual([])
-    for (const call of [
-      () => updateOrgModel(db, { id: row.id, patch: { enabled: false }, actorId }),
-      () => deleteOrgModel(db, { id: row.id, actorId }),
-    ]) {
-      expect(await thrown(call)).toMatchObject({ statusCode: 404, body: { code: 'ORG_MODEL_NOT_FOUND' } })
+      await deleteOrgModel(db, { id: first.id, actorId })
+      const [restored] = await createOrgModels(db, {
+        providerConnectionId: connection.id,
+        models: [{ model: 'gpt-a', name: 'Other name', visibility: 'members' }],
+        actorId,
+      })
+      expect(restored).toMatchObject({ id: first.id, name: 'A', visibility: 'everyone', enabled: true })
+      expect(await db.select().from(orgModel).where(eq(orgModel.model, 'gpt-a'))).toHaveLength(1)
+      expect((await events('org_model.created')).map((event) => event.metadata)).toEqual([
+        expect.objectContaining({ name: 'A' }),
+        expect.objectContaining({ name: 'A', restored: true }),
+      ])
+    })
+
+    it('restores the later of two removed rows, and turns a disabled one back on', async () => {
+      const connection = await createConnection()
+      const [older] = await add(connection.id, [{ model: 'gpt-a', name: 'Older' }])
+      await deleteOrgModel(db, { id: older.id, actorId })
+      const newer = crypto.randomUUID()
+      await db.insert(orgModel).values({
+        id: newer,
+        orgId: getCurrentOrganizationId(),
+        providerConnectionId: connection.id,
+        name: 'Newer',
+        model: 'gpt-a',
+        enabled: false,
+        deletedAt: new Date(Date.now() + 1000),
+      })
+      const [restored] = await add(connection.id, [{ model: 'gpt-a', name: 'x' }])
+      expect(restored).toMatchObject({ id: newer, name: 'Newer', enabled: true })
+    })
+
+    it('restores seeded Opus on the deployment Anthropic connection with its id, slug and settings', async () => {
+      await seedManagedModels(db)
+      const [anthropic] = await db
+        .select()
+        .from(orgProviderConnection)
+        .where(eq(orgProviderConnection.provider, 'anthropic'))
+      await deleteOrgModel(db, { id: opusId, actorId })
+      const [restored] = await add(anthropic.id, [{ model: 'claude-opus-5-5', name: 'Whatever' }])
+      expect(restored).toMatchObject({ id: opusId, name: 'Opus 5.5', visibility: 'everyone' })
+      const [row] = await db.select().from(orgModel).where(eq(orgModel.id, opusId))
+      expect(row).toMatchObject({
+        catalogModel: 'opus-5-5',
+        origin: 'deployment',
+        deletedAt: null,
+        maxOutputTokens: 128_000,
+      })
+    })
+
+    it('restores a seeded Tinfoil row picked from its catalog', async () => {
+      await seedManagedModels(db)
+      const tinfoil = await tinfoilConnection()
+      const [target] = await db.select().from(orgModel).where(eq(orgModel.providerConnectionId, tinfoil.id))
+      await deleteOrgModel(db, { id: target.id, actorId })
+      const [restored] = await add(tinfoil.id, [{ model: target.model ?? '', name: 'x' }])
+      expect(restored).toMatchObject({ id: target.id, name: target.name, enabled: true })
+    })
+  })
+
+  describe('Tinfoil', () => {
+    it('lists its own rows, live and removed, as the catalog, and refuses any other model id', async () => {
+      await seedManagedModels(db)
+      const tinfoil = await tinfoilConnection()
+      const rows = await db.select().from(orgModel).where(eq(orgModel.providerConnectionId, tinfoil.id))
+      await deleteOrgModel(db, { id: rows[0].id, actorId })
+      const catalog = await listOrgModelCatalog(db, tinfoil.id)
+      expect(catalog.ok && catalog.items.map(({ id }) => id).sort()).toEqual(
+        rows.map(({ model }) => model ?? '').sort(),
+      )
+      expect(await thrown(() => add(tinfoil.id, [{ model: 'not-a-tinfoil-model', name: 'X' }]))).toMatchObject({
+        statusCode: 422,
+        body: { code: 'ORG_INVALID_REQUEST' },
+      })
+    })
+
+    describe('Test model', () => {
+      const sseReply = (chunks: string[]) =>
+        new Response(chunks.map((chunk) => `data: ${chunk}\n\n`).join(''), {
+          headers: { 'content-type': 'text/event-stream' },
+        })
+      const sealedTransport = (respond: (request: Request) => Response) => {
+        const seen: Request[] = []
+        const fetchFn = Object.assign(
+          async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+            const request = new Request(input, init)
+            seen.push(request)
+            return respond(request)
+          },
+          { preconnect: () => {} },
+        ) as unknown as typeof fetch
+        return { seen, transport: { fetch: fetchFn, baseURL: 'https://enclave.invalid/v1' } }
+      }
+
+      it('calls the model through the sealed transport with the stored key', async () => {
+        await seedManagedModels(db)
+        const tinfoil = await tinfoilConnection()
+        const { seen, transport } = sealedTransport(() =>
+          sseReply(['{"choices":[{"delta":{"content":"OK"}}]}', '[DONE]']),
+        )
+        const result = await testOrgModel(
+          db,
+          { providerConnectionId: tinfoil.id, model: 'glm-5-3' },
+          { confidentialTransport: transport },
+        )
+        expect(result).toEqual({ ok: true, toolSupport: 'supported' })
+        expect(seen[0].url).toBe('https://enclave.invalid/v1/chat/completions')
+        expect(seen[0].headers.get('authorization')).toStartWith('Bearer ')
+      })
+
+      it("maps a failing sealed call like another provider's test result", async () => {
+        await seedManagedModels(db)
+        const tinfoil = await tinfoilConnection()
+        const { transport } = sealedTransport(() => new Response('{}', { status: 401 }))
+        expect(
+          await testOrgModel(
+            db,
+            { providerConnectionId: tinfoil.id, model: 'glm-5-3' },
+            { confidentialTransport: transport },
+          ),
+        ).toEqual({ ok: false, reason: 'auth' })
+      })
+    })
+
+    it('does not let a row change its model id, but takes other edits and the same id', async () => {
+      await seedManagedModels(db)
+      const tinfoil = await tinfoilConnection()
+      const [row] = await db.select().from(orgModel).where(eq(orgModel.providerConnectionId, tinfoil.id))
+      expect(await thrown(() => updateOrgModel(db, { id: row.id, patch: { model: 'other' }, actorId }))).toMatchObject({
+        statusCode: 422,
+        body: { code: 'ORG_INVALID_REQUEST' },
+      })
+      expect(
+        await updateOrgModel(db, { id: row.id, patch: { model: row.model ?? '', name: 'Renamed' }, actorId }),
+      ).toMatchObject({ name: 'Renamed', model: row.model })
+    })
+  })
+
+  describe('prices and visibility', () => {
+    const priceOf = async (provider: string, model: string) => {
+      const [row] = await db
+        .select()
+        .from(inferencePrices)
+        .where(and(eq(inferencePrices.provider, provider), eq(inferencePrices.model, model)))
+      return row
     }
+
+    it('converts USD per 1M tokens to nano per token and back', async () => {
+      expect(usdPerMTokToNano(3)).toBe(3000n)
+      expect(usdPerMTokToNano(0.1)).toBe(100n)
+      expect(usdPerMTokToNano(0)).toBe(0n)
+      expect(nanoToUsdPerMTok(15_000n)).toBe(15)
+      const connection = await createConnection()
+      const [model] = await createOrgModels(db, {
+        providerConnectionId: connection.id,
+        models: [{ model: 'gpt-a', name: 'A', prices: { input: 2.5, output: 10, cacheRead: 0.25 } }],
+        actorId,
+      })
+      expect(await priceOf('openai', 'gpt-a')).toMatchObject({
+        inputNanoUsdPerToken: 2500n,
+        outputNanoUsdPerToken: 10_000n,
+        cacheReadNanoUsdPerToken: 250n,
+      })
+      expect(model.prices).toEqual({ input: 2.5, output: 10, cacheRead: 0.25 })
+    })
+
+    it('takes visibility on a new row, defaulting to members only', async () => {
+      const connection = await createConnection()
+      const items = await createOrgModels(db, {
+        providerConnectionId: connection.id,
+        models: [
+          { model: 'gpt-a', name: 'A' },
+          { model: 'gpt-b', name: 'B', visibility: 'everyone' },
+        ],
+        actorId,
+      })
+      expect(items.map(({ visibility }) => visibility)).toEqual(['members', 'everyone'])
+    })
+
+    it('never overwrites a price the request does not send, on a skipped or a restored row', async () => {
+      const connection = await createConnection()
+      const [model] = await createOrgModels(db, {
+        providerConnectionId: connection.id,
+        models: [{ model: 'gpt-a', name: 'A', prices: { input: 1, output: 2, cacheRead: 0.5 } }],
+        actorId,
+      })
+      await add(connection.id, [{ model: 'gpt-a', name: 'A' }])
+      await deleteOrgModel(db, { id: model.id, actorId })
+      const [restored] = await add(connection.id, [{ model: 'gpt-a', name: 'A' }])
+      expect(restored.prices).toEqual({ input: 1, output: 2, cacheRead: 0.5 })
+      // A same-key row on another connection of the provider type shares the one price.
+      const other = await createConnection('Other')
+      const [twin] = await add(other.id, [{ model: 'gpt-a', name: 'A2' }])
+      expect(twin.prices).toEqual({ input: 1, output: 2, cacheRead: 0.5 })
+    })
+
+    it('keeps the stored cache read when one is omitted, and writes only what changed, audited', async () => {
+      const connection = await createConnection()
+      const [model] = await createOrgModels(db, {
+        providerConnectionId: connection.id,
+        models: [{ model: 'gpt-a', name: 'A', prices: { input: 1, output: 2, cacheRead: 0.5 } }],
+        actorId,
+      })
+      const created = await events('org_model.updated')
+      expect(created.map((event) => event.changes)).toEqual([
+        { prices: { from: null, to: { input: 1, output: 2, cacheRead: 0.5 } } },
+      ])
+      await updateOrgModel(db, { id: model.id, patch: { prices: { input: 1, output: 2 } }, actorId })
+      expect(await events('org_model.updated')).toHaveLength(1)
+      const updated = await updateOrgModel(db, { id: model.id, patch: { prices: { input: 3, output: 2 } }, actorId })
+      expect(updated.prices).toEqual({ input: 3, output: 2, cacheRead: 0.5 })
+      const [, last] = await events('org_model.updated')
+      expect(last.changes).toEqual({
+        prices: { from: { input: 1, output: 2, cacheRead: 0.5 }, to: { input: 3, output: 2, cacheRead: 0.5 } },
+      })
+    })
+
+    it('clears a stored cache read on an explicit null', async () => {
+      const connection = await createConnection()
+      const [model] = await createOrgModels(db, {
+        providerConnectionId: connection.id,
+        models: [{ model: 'gpt-a', name: 'A', prices: { input: 1, output: 2, cacheRead: 0.5 } }],
+        actorId,
+      })
+      const cleared = await updateOrgModel(db, {
+        id: model.id,
+        patch: { prices: { input: 1, output: 2, cacheRead: null } },
+        actorId,
+      })
+      expect(cleared.prices).toEqual({ input: 1, output: 2, cacheRead: null })
+    })
+
+    it('leaves a null cache read null when none was ever sent, and 0 means free', async () => {
+      const connection = await createConnection()
+      const [model] = await createOrgModels(db, {
+        providerConnectionId: connection.id,
+        models: [{ model: 'gpt-a', name: 'A', prices: { input: 0, output: 0 } }],
+        actorId,
+      })
+      expect(model.prices).toEqual({ input: 0, output: 0, cacheRead: null })
+    })
+
+    it('writes the price on the new key after a model id change, and audits visibility', async () => {
+      const connection = await createConnection()
+      const [model] = await add(connection.id, [{ model: 'gpt-a', name: 'A' }])
+      const updated = await updateOrgModel(db, {
+        id: model.id,
+        patch: { model: 'gpt-b', visibility: 'everyone', prices: { input: 4, output: 8 } },
+        actorId,
+      })
+      expect(updated).toMatchObject({ model: 'gpt-b', visibility: 'everyone', prices: { input: 4, output: 8 } })
+      expect(await priceOf('openai', 'gpt-a')).toBeUndefined()
+      const [event] = await events('org_model.updated')
+      expect(event.changes).toMatchObject({ visibility: { from: 'members', to: 'everyone' } })
+    })
+
+    it('lists the price rows of a connection provider type in USD per 1M tokens', async () => {
+      await seedManagedModels(db)
+      const [anthropic] = await db
+        .select()
+        .from(orgProviderConnection)
+        .where(eq(orgProviderConnection.provider, 'anthropic'))
+      const { items } = await listOrgModelPrices(db, anthropic.id)
+      const opus = items.find(({ model }) => model === 'claude-opus-5-5')
+      const [stored] = await db
+        .select()
+        .from(inferencePrices)
+        .where(and(eq(inferencePrices.provider, 'anthropic'), eq(inferencePrices.model, 'claude-opus-5-5')))
+      expect(opus).toEqual({
+        model: 'claude-opus-5-5',
+        input: Number(stored.inputNanoUsdPerToken) / 1000,
+        output: Number(stored.outputNanoUsdPerToken) / 1000,
+        cacheRead: stored.cacheReadNanoUsdPerToken === null ? null : Number(stored.cacheReadNanoUsdPerToken) / 1000,
+      })
+      expect(items.every(({ model }) => typeof model === 'string')).toBe(true)
+    })
   })
 
   it('refuses repointing a model onto an id its connection already has, and forgets image support on a repoint', async () => {

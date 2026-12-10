@@ -23,7 +23,12 @@ import { isLocalDevelopmentUrl } from './url'
  * saved for. Nothing here reads an upstream body into a reply or a log.
  */
 
-export type OrgUpstreamDeps = { fetchFn?: typeof fetch; dnsLookup?: DnsLookup }
+export type OrgUpstreamDeps = {
+  fetchFn?: typeof fetch
+  dnsLookup?: DnsLookup
+  /** The attested Tinfoil transport "Test model" uses; defaults to a fresh one per call (tests inject a fake). */
+  confidentialTransport?: { fetch: typeof fetch; baseURL: string }
+}
 
 /** The upstream answered with a redirect, which an org call never follows. */
 class OrgUpstreamRedirectError extends Error {

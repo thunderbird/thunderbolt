@@ -3,11 +3,14 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { Trans, useLingui } from '@lingui/react/macro'
-import { Server } from 'lucide-react'
+import { Plus, Server } from 'lucide-react'
 import { AgentListRow } from '@/components/settings/agents/agent-list-row'
 import { SettingsNoResults } from '@/components/settings/settings-empty-state'
 import { SettingsSectionLabel } from '@/components/settings/settings-list'
 import { AppLogo } from '@/components/app-logo'
+import { Button } from '@/components/ui/button'
+import { EmptyState } from '@/components/ui/empty-state'
+import { cn } from '@/lib/utils'
 import { PageCreateAction } from '@/components/ui/page-create-action'
 import { builtInAgent } from '@/defaults/agents'
 import type { AdminOrgAgent } from '@shared/org-agents'
@@ -25,9 +28,20 @@ import { useAgentsPageState } from './use-agents-page-state'
 /** The agents members may use: the built-in one while the org allows it, and the ACP agents registered for groups. */
 export const AgentsPage = () => {
   const { t } = useLingui()
-  const { page, agents, matches, searchText, setSearch, selected, showsBuiltIn, removingName, remove } =
-    useAgentsPageState()
+  const {
+    page,
+    agents,
+    matches,
+    searchText,
+    setSearch,
+    selected,
+    arePoliciesLoaded,
+    showsBuiltIn,
+    removingName,
+    remove,
+  } = useAgentsPageState()
   const isBuiltInOpen = page.selectedId === builtInAgent.id && showsBuiltIn
+  const hasNoAgents = !searchText && agents.isSuccess && arePoliciesLoaded && agents.data.length === 0 && !showsBuiltIn
   const isOpen = page.selectedId === 'new' || selected !== undefined
 
   const subtitle = (agent: AdminOrgAgent) => {
@@ -37,17 +51,31 @@ export const AgentsPage = () => {
     return t`${access} · ${category}`
   }
 
+  const orgRows = matches.map((agent) => (
+    <AgentListRow
+      key={agent.id}
+      icon={<Server className="size-5 text-muted-foreground" />}
+      title={agent.name}
+      subtitle={subtitle(agent)}
+      isSelected={page.selectedId === agent.id}
+      isDimmed={!agent.enabled}
+      ariaLabel={agent.name}
+      contextMenu={{ onEdit: () => page.requestSelect(agent.id), onRemove: () => page.patch({ removeId: agent.id }) }}
+      onOpen={() => page.requestSelect(page.selectedId === agent.id ? null : agent.id)}
+    />
+  ))
+
   return (
     <>
-      {/* Never `isEmpty`: it drops the header actions, and the create action must stay. */}
+      {/* Only the search and create actions hide: the policy button must stay reachable. */}
       <AdminPage
         title={t`Agents`}
         actionsClassName="gap-1"
-        search={{ placeholder: t`Search agents`, onSearch: setSearch }}
+        search={hasNoAgents ? undefined : { placeholder: t`Search agents`, onSearch: setSearch }}
         action={
           <>
             <AgentPolicy />
-            <PageCreateAction label={t`Register Agent`} onClick={() => page.requestSelect('new')} />
+            {!hasNoAgents && <PageCreateAction label={t`Register Agent`} onClick={() => page.requestSelect('new')} />}
           </>
         }
         onClose={page.close}
@@ -65,7 +93,7 @@ export const AgentsPage = () => {
         ) : (
           <InlineError error={agents.error} />
         )}
-        <div data-testid="agent-list" className="flex flex-col">
+        <div data-testid="agent-list" className={cn('flex flex-col', showsBuiltIn ? 'gap-6' : 'gap-4')}>
           {showsBuiltIn && (
             <AgentListRow
               icon={<AppLogo className="size-5" />}
@@ -76,33 +104,33 @@ export const AgentsPage = () => {
               onOpen={() => page.requestSelect(isBuiltInOpen ? null : builtInAgent.id)}
             />
           )}
-          {matches.length > 0 && (
-            <SettingsSectionLabel className="mt-4">
-              <Trans>Organization agents</Trans>
-            </SettingsSectionLabel>
+          {showsBuiltIn && matches.length > 0 ? (
+            <section className="flex flex-col gap-2">
+              <SettingsSectionLabel>
+                <Trans>Organization agents</Trans>
+              </SettingsSectionLabel>
+              <div className="flex flex-col gap-4">{orgRows}</div>
+            </section>
+          ) : (
+            orgRows
           )}
-          {matches.map((agent) => (
-            <AgentListRow
-              key={agent.id}
-              icon={<Server className="size-5 text-muted-foreground" />}
-              title={agent.name}
-              subtitle={subtitle(agent)}
-              isSelected={page.selectedId === agent.id}
-              isDimmed={!agent.enabled}
-              ariaLabel={agent.name}
-              onOpen={() => page.requestSelect(page.selectedId === agent.id ? null : agent.id)}
-            />
-          ))}
         </div>
         {searchText && matches.length === 0 && !showsBuiltIn && (
           <SettingsNoResults>
             <Trans>No matching agents.</Trans>
           </SettingsNoResults>
         )}
-        {!searchText && agents.isSuccess && agents.data.length === 0 && !showsBuiltIn && (
-          <p className="text-muted-foreground">
-            <Trans>No agents registered yet.</Trans>
-          </p>
+        {hasNoAgents && (
+          <EmptyState
+            icon={Server}
+            title={t`No agents yet`}
+            action={
+              <Button size="sm" variant="outline" onClick={() => page.requestSelect('new')}>
+                <Plus />
+                <Trans>Register your first agent</Trans>
+              </Button>
+            }
+          />
         )}
       </AdminPage>
       <ResourcePageDialogs

@@ -4,7 +4,7 @@
 
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import '@testing-library/jest-dom'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test'
 import { createAdminTestHarness, flush } from '../../test-utils'
 import { orgPolicyDefaults } from '@shared/org-policies'
@@ -39,12 +39,41 @@ describe('AgentsPage', () => {
     expect(screen.getByText('No groups assigned · Extensible')).toBeInTheDocument()
   })
 
-  it('keeps the header actions with nothing to list', async () => {
+  it('keeps the policy button and one register action with nothing to list', async () => {
     renderPage(agentBackend({ agents: [], policies: { ...orgPolicyDefaults, builtin_agent_allowed: false } }))
     await flush()
-    expect(screen.getByText('No agents registered yet.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Register Agent' })).toBeInTheDocument()
+    expect(screen.getByText('No agents yet')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Register your first agent' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Agent settings' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Register Agent' })).toBeNull()
+    expect(screen.queryByPlaceholderText('Search agents')).toBeNull()
+  })
+
+  it('shows no empty state while the policies fail to load, since the built-in agent is unknown', async () => {
+    renderPage((request) =>
+      request.path === 'admin/policies' ? { status: 500, body: {} } : agentBackend({ agents: [] })(request),
+    )
+    await flush()
+    expect(screen.queryByText('No agents yet')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Register Agent' })).toBeInTheDocument()
+  })
+
+  it('shows no empty state for an org with no agents while the built-in one is allowed', async () => {
+    renderPage(agentBackend({ agents: [] }))
+    await flush()
+    expect(screen.queryByText('No agents yet')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Thunderbolt' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Register Agent' })).toBeInTheDocument()
+  })
+
+  it('keeps the search box while a search matches nothing', async () => {
+    renderPage(agentBackend({ policies: { ...orgPolicyDefaults, builtin_agent_allowed: false } }))
+    await flush()
+    fireEvent.change(screen.getAllByPlaceholderText('Search agents')[0], { target: { value: 'zzz' } })
+    await flush()
+    expect(screen.getByText('No matching agents.')).toBeInTheDocument()
+    expect(screen.queryByText('No agents yet')).toBeNull()
+    expect(screen.getAllByPlaceholderText('Search agents').length).toBeGreaterThan(0)
   })
 
   it("shows only the capabilities ACP reports, and the probe's check time", async () => {
@@ -91,13 +120,41 @@ describe('AgentsPage', () => {
     expect(screen.getByLabelText('ACP URL')).toHaveValue('wss://slow.example.com')
   })
 
+  it('asks before taking a saved group off an agent, and removes it only once saved', async () => {
+    const harness = renderPage()
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Coder' }))
+    await flush()
+    fireEvent.click(screen.getByRole('radio', { name: 'Details' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke access for Ops' }))
+
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByText('Remove Ops from Coder?')).toBeInTheDocument()
+    expect(within(dialog).getByText('Its members lose access to this agent when you save.')).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await flush()
+    expect(screen.getByRole('button', { name: 'Revoke access for Ops' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke access for Ops' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
+    await flush()
+    expect(screen.queryByRole('button', { name: 'Revoke access for Ops' })).toBeNull()
+    expect(harness.requests.filter((request) => request.method === 'PATCH')).toEqual([])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await flush()
+    expect(harness.requests.filter((request) => request.method === 'PATCH')).toMatchObject([
+      { body: { removedGroups: [{ localGroupId: 'g1' }] } },
+    ])
+  })
+
   it('lists the built-in agent only while the org allows it, and opens its panel', async () => {
     renderPage()
     await flush()
     fireEvent.click(screen.getByRole('button', { name: 'Thunderbolt' }))
     await flush()
     expect(screen.getByText('What it uses')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Manage connections' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '0 MCP servers' })).toHaveAttribute(
       'href',
       '/admin/thunderbolt/connections',
     )

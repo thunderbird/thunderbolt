@@ -41,6 +41,7 @@ export const useAgentsPageState = () => {
     searchText,
     setSearch,
     selected: items.find((agent) => agent.id === page.selectedId),
+    arePoliciesLoaded: policies.isSuccess,
     showsBuiltIn: policies.data?.builtin_agent_allowed === true && builtInAgent.name.toLowerCase().includes(searchText),
     removingName: items.find((agent) => agent.id === page.removeId)?.name ?? '',
     remove,

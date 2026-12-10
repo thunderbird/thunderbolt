@@ -2,18 +2,20 @@
  * All rights reserved. See admin/LICENSE.
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
-import { Trans, useLingui } from '@lingui/react/macro'
+import { Plural, Trans, useLingui } from '@lingui/react/macro'
 import { AppLogo } from '@/components/app-logo'
 import { DetailPanel } from '@/components/detail-panel'
 import { AgentUsageSummary } from '@/components/settings/agents/agent-usage-summary'
 import { IconTile } from '@/components/settings/icon-tile'
 import { builtInAgent } from '@/defaults/agents'
 import { useAppName } from '@/lib/branding-selectors'
+import { useThunderboltAgentPanelState } from './use-thunderbolt-agent-panel-state'
 
 /** The built-in agent: open to everyone, using the org's skills, connections and models. */
 export const ThunderboltAgentPanel = ({ onClose }: { onClose: () => void }) => {
   const { t } = useLingui()
   const appName = useAppName()
+  const { skillCount, mcpServerCount, modelCount } = useThunderboltAgentPanelState()
   return (
     <DetailPanel
       title={builtInAgent.name}
@@ -33,9 +35,36 @@ export const ThunderboltAgentPanel = ({ onClose }: { onClose: () => void }) => {
           </Trans>
         }
         resources={[
-          { label: t`Skills`, summary: <Trans>Manage skills</Trans>, to: '/admin/thunderbolt/skills' },
-          { label: t`Connections`, summary: <Trans>Manage connections</Trans>, to: '/admin/thunderbolt/connections' },
-          { label: t`Models`, summary: <Trans>Manage models</Trans>, to: '/admin/thunderbolt/models' },
+          {
+            label: t`Skills`,
+            summary:
+              skillCount === undefined ? (
+                <Trans>Manage skills</Trans>
+              ) : (
+                <Plural value={skillCount} one="# skill" other="# skills" />
+              ),
+            to: '/admin/thunderbolt/skills',
+          },
+          {
+            label: t`Connections`,
+            summary:
+              mcpServerCount === undefined ? (
+                <Trans>Manage connections</Trans>
+              ) : (
+                <Plural value={mcpServerCount} one="# MCP server" other="# MCP servers" />
+              ),
+            to: '/admin/thunderbolt/connections',
+          },
+          {
+            label: t`Models`,
+            summary:
+              modelCount === undefined ? (
+                <Trans>Manage models</Trans>
+              ) : (
+                <Plural value={modelCount} one="# model" other="# models" />
+              ),
+            to: '/admin/thunderbolt/models',
+          },
         ]}
       />
     </DetailPanel>

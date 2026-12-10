@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useOptimistic, useState, useTransition } from 'react'
 import type { SkillFormValues } from '@/skills/skill-form'
 import type { OrgSkill, UpdateOrgSkillBody } from '@shared/org-skills'
-import { AdminApiError } from '../../api/client'
+import { type AdminApi, AdminApiError } from '../../api/client'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
 import { useResourcePageState } from '../../components/use-resource-page-state'
@@ -26,6 +26,12 @@ export const changedSkillFields = (opened: SkillFormValues, values: SkillFormVal
 
 const isSkillGone = (error: unknown) => error instanceof AdminApiError && error.code === 'ORG_SKILL_NOT_FOUND'
 
+/** The org's skills read, shared by the skills page and the built-in agent panel's count. */
+export const orgSkillsListQuery = (api: AdminApi) => ({
+  queryKey: adminQueryKeys.orgSkills.list(),
+  queryFn: api.orgSkills.list,
+})
+
 /**
  * The org skills list, the open skill (`new` while creating one), and saving, switching and removing
  * a skill. A switch flips at once and rolls back when its change fails, with the failure in `pageError`.
@@ -36,7 +42,7 @@ export const useOrgSkillsPageState = () => {
   const queryClient = useQueryClient()
   const page = useResourcePageState()
   const listKey = adminQueryKeys.orgSkills.list()
-  const list = useQuery({ queryKey: listKey, queryFn: api.orgSkills.list })
+  const list = useQuery(orgSkillsListQuery(api))
   const [skills, setOptimisticEnabled] = useOptimistic(
     list.data ?? noSkills,
     (current, { id, enabled }: { id: string; enabled: boolean }) =>

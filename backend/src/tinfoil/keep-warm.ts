@@ -97,7 +97,7 @@ export const createTinfoilKeepWarm = (
     if (state.intervalId) {
       return
     }
-    // Admins can't create a Tinfoil connection, so a deployment without one at boot never needs the timer.
+    // Admins can only add back a removed Tinfoil connection, which still counts here, so a deployment with no row at boot never needs the timer.
     const configured = await hasTinfoilConnection()
     // A second start may have set the timer while this one read.
     if (!configured || state.intervalId) {

@@ -5,12 +5,13 @@
 import type { Auth } from '@/auth/auth'
 import type { db as DbType } from '@/db/client'
 import { createAdminRoutes } from '@/identity/admin-macro'
-import { orgCreatableProviderTypes } from '@shared/org-connections'
+import { orgCreatableProviderTypes, orgProviderTypes } from '@shared/org-connections'
 import { t } from 'elysia'
 import {
   createOrgProviderConnection,
   deleteOrgProviderConnection,
   listOrgProviderConnections,
+  listRemovedOrgConnections,
   testOrgProviderConnection,
   updateOrgProviderConnection,
 } from './connections'
@@ -22,9 +23,11 @@ const name = t.String({ minLength: 1, maxLength: 100 })
 const url = t.String({ minLength: 1, maxLength: 2048 })
 const apiKey = t.String({ minLength: 1, maxLength: 4096 })
 const provider = t.Union(orgCreatableProviderTypes.map((type) => t.Literal(type)))
+// Adding back a removed deployment connection names its provider, which admins can't otherwise create.
+const anyProvider = t.Union(orgProviderTypes.map((type) => t.Literal(type)))
 
 export const createOrgConnectionBody = t.Object(
-  { provider, name, url: t.Optional(url), apiKey: t.Optional(apiKey) },
+  { provider: anyProvider, name, url: t.Optional(url), apiKey: t.Optional(apiKey) },
   { additionalProperties: false },
 )
 
@@ -44,12 +47,13 @@ export const testOrgConnectionBody = t.Object(
 )
 
 /**
- * The admin routes for provider connections: list, create, edit, remove and test. Bodies carry keys,
+ * The admin routes for provider connections: list, removed deployment connections, create (or add back), edit, remove and test. Bodies carry keys,
  * so a body that fails validation is answered and logged without its content.
  */
 export const createOrgConnectionAdminRoutes = (auth: Auth, database: typeof DbType, deps: OrgUpstreamDeps = {}) =>
   createAdminRoutes('org-connection-admin-routes', auth, database, sanitizeOrgSecretRequestError)
     .get('/admin/org-connections', async () => ({ items: await listOrgProviderConnections(database) }))
+    .get('/admin/org-connections/removed', async () => ({ items: await listRemovedOrgConnections(database) }))
     .post(
       '/admin/org-connections',
       ({ body, user }) => createOrgProviderConnection(database, { ...body, actorId: user.id }, deps),

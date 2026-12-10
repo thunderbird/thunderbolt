@@ -643,6 +643,32 @@ describe('createTinfoilRoutes', () => {
       expect(mockFetch).not.toHaveBeenCalled()
     })
 
+    it('answers chat 404 and the proxy 503, with no upstream call, once the Tinfoil connection is removed', async () => {
+      await database.update(orgProviderConnection).set({ deletedAt: new Date(), secretId: null })
+      const chat = await buildApp().handle(
+        new Request('http://localhost/tinfoil/v1/chat/completions', {
+          method: 'POST',
+          headers: { [inferenceModelHeader]: 'glm-5-3' },
+          body: 'opaque-bytes',
+        }),
+      )
+      expect(chat.status).toBe(404)
+      expect(await chat.json()).toEqual({ error: { code: 'ORG_MODEL_UNAVAILABLE' } })
+      const voice = await new Elysia()
+        .use(
+          createTinfoilRoutes({
+            auth: mockAuth,
+            database,
+            fetchFn: mockFetch as unknown as typeof fetch,
+            captureInferenceErrorFn: () => {},
+          }),
+        )
+        .handle(new Request('http://localhost/tinfoil/models', { method: 'GET' }))
+      expect(voice.status).toBe(503)
+      expect(await voice.text()).toBe('Tinfoil provider not configured')
+      expect(mockFetch).not.toHaveBeenCalled()
+    })
+
     it('does not refuse voice because the default chat model is off', async () => {
       await database.update(orgModel).set({ enabled: false }).where(eq(orgModel.catalogModel, 'glm-5-3'))
       const response = await buildApp().handle(

@@ -22,10 +22,11 @@ export const getExaClient = async (connections: DeploymentConnectionReader): Pro
 export const createExaPlugin = (resolveClient: () => Promise<Pick<Exa, 'getContents'> | null>) =>
   new Elysia({ name: 'exa' }).onError(safeErrorHandler).post(
     '/fetch-content',
-    async ({ body }): Promise<FetchContentResponse> => {
+    async ({ body, set }): Promise<FetchContentResponse> => {
       const exaClient = await resolveClient()
       if (!exaClient) {
-        throw new Error('Fetch content service is not configured.')
+        set.status = 503
+        return { data: null, success: false, error: 'Fetch content service is not configured.' }
       }
 
       const defaultMaxChars = 16_000

@@ -6,6 +6,7 @@ import type { Auth } from '@/auth/elysia-plugin'
 import { clearSettingsCache, type Settings } from '@/config/settings'
 import { user } from '@/db/auth-schema'
 import { inferencePrices, inferenceUsage } from '@/db/inference-usage-schema'
+import { orgProviderConnection } from '@/db/org-schema'
 import {
   calculateMaxInferenceCost,
   recordInferenceUsage,
@@ -1543,6 +1544,15 @@ describe('createHostedAgentRoutes with the usage ledger', () => {
     expect(await database.select().from(inferenceUsage)).toEqual([])
   })
 
+  it('answers 503 with no hold when the stored connection is removed', async () => {
+    await seedDeploymentConnection(database, { provider: 'anthropic', key: 'stored-key' })
+    await database.update(orgProviderConnection).set({ deletedAt: new Date(), secretId: null })
+    const response = await postChat(createApp({ database, deploymentConnections: undefined }))
+    expect(response.status).toBe(503)
+    expect(await response.json()).toEqual({ error: { code: 'AGENT_PROVIDER_UNAVAILABLE' } })
+    expect(await database.select().from(inferenceUsage)).toEqual([])
+  })
+
   it('answers 503 with no upstream call, never falling back to FIREWORKS_API_KEY, when the Fireworks row is off', async () => {
     const savedKey = process.env.FIREWORKS_API_KEY
     process.env.FIREWORKS_API_KEY = 'env-key-must-not-be-sent'
@@ -1578,6 +1588,15 @@ describe('createHostedAgentRoutes with the usage ledger', () => {
 
     it('fails the boot when the agent has no deployment connection, naming the env variable', async () => {
       await expect(assertHostedAgentProvider(database, agentSettings())).rejects.toThrow('ANTHROPIC_API_KEY')
+      await expect(assertHostedAgentProvider(database, agentSettings(fireworksSettings))).rejects.toThrow(
+        'FIREWORKS_API_KEY',
+      )
+    })
+
+    it('boots with a removed connection, and fails only for a provider the env never configured', async () => {
+      await seedDeploymentConnection(database, { provider: 'anthropic', key: 'stored-key' })
+      await database.update(orgProviderConnection).set({ deletedAt: new Date(), secretId: null })
+      await assertHostedAgentProvider(database, agentSettings())
       await expect(assertHostedAgentProvider(database, agentSettings(fireworksSettings))).rejects.toThrow(
         'FIREWORKS_API_KEY',
       )

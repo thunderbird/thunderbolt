@@ -4,7 +4,8 @@
 
 import { user } from '@/db/auth-schema'
 import { inferencePrices, inferenceUsage } from '@/db/inference-usage-schema'
-import { orgModel } from '@/db/schema'
+import { orgModel, orgProviderConnection } from '@/db/schema'
+import { createOrgProviderConnection, deleteOrgProviderConnection } from '@/org/connections'
 import { createTestDb } from '@/test-utils/db'
 import { seedManagedModels } from '@/test-utils/deployment-connections'
 import { createMockAuth, mockAuth } from '@/test-utils/mock-auth'
@@ -96,6 +97,30 @@ describe('model resolution on the chat routes', () => {
     const response = await complete(buildApp(), 'opus-5-5')
     expect(response.status).toBe(404)
     expect(await database.select().from(inferenceUsage)).toEqual([])
+  })
+
+  it('answers a seeded model 404 while its connection is removed, and again once it is added back, with no restart', async () => {
+    const [connection] = await database
+      .select()
+      .from(orgProviderConnection)
+      .where(eq(orgProviderConnection.provider, 'anthropic'))
+    await deleteOrgProviderConnection(database, { id: connection.id, actorId: 'test-user' })
+    const app = buildApp()
+    const removed = await complete(app, 'opus-5-5')
+    expect(removed.status).toBe(404)
+    expect(await removed.json()).toEqual({ error: { code: 'ORG_MODEL_UNAVAILABLE' } })
+    expect(create).not.toHaveBeenCalled()
+
+    const restored = await createOrgProviderConnection(database, {
+      provider: 'anthropic',
+      name: 'Anthropic',
+      url: connection.url,
+      apiKey: 'sk-test-added-back-0123',
+      actorId: 'test-user',
+    })
+    expect(restored.id).toBe(connection.id)
+    expect((await complete(app, 'opus-5-5')).status).toBe(200)
+    expect(create).toHaveBeenCalledTimes(1)
   })
 
   it('still enforces the quota for a model priced at zero', async () => {

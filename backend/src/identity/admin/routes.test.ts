@@ -121,6 +121,7 @@ const adminRoutes: { method: string; path: string; body?: unknown; query?: strin
   { method: 'POST', path: '/v1/admin/org-agents/:agentId/probe' },
   { method: 'DELETE', path: '/v1/admin/org-agents/:agentId' },
   { method: 'GET', path: '/v1/admin/org-connections' },
+  { method: 'GET', path: '/v1/admin/org-connections/removed' },
   {
     method: 'POST',
     path: '/v1/admin/org-connections',

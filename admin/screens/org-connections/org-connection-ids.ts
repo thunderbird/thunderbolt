@@ -13,6 +13,9 @@ export const providerConnectionItemId = (connectionId: string) => `provider:${co
 /** The selection id that opens an MCP server on Connections. */
 export const mcpServerItemId = (serverId: string) => `mcp:${serverId}`
 
+/** The selection id of the form that adds back the removed deployment connection `connectionId`. */
+export const addBackItemId = (connectionId: string) => `add-back:${connectionId}`
+
 /** The selection id of the New Connection picker. */
 export const newConnectionItemId = 'new'
 
@@ -29,6 +32,7 @@ export type ConnectionItem =
   | { kind: 'new-mcp' }
   | { kind: 'provider'; id: string }
   | { kind: 'mcp'; id: string }
+  | { kind: 'add-back'; id: string }
 
 /** Read a Connections selection id; anything else opens nothing. */
 export const parseConnectionItemId = (itemId: string): ConnectionItem | null => {
@@ -45,6 +49,9 @@ export const parseConnectionItemId = (itemId: string): ConnectionItem | null => 
   }
   if (prefix === 'provider' && id) {
     return { kind: 'provider', id }
+  }
+  if (prefix === 'add-back' && id) {
+    return { kind: 'add-back', id }
   }
   return prefix === 'mcp' && id ? { kind: 'mcp', id } : null
 }

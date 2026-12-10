@@ -175,35 +175,3 @@ test('a member uses an org MCP server through the proxy, never holding its key, 
     await context.close()
   }
 })
-
-test('the deployment Anthropic connection can be edited and turned off, never removed', async ({ page }) => {
-  await page.goto('/admin/thunderbolt/connections')
-  const row = page.getByRole('button', { name: 'Open Anthropic', exact: true })
-  await expect(row).toBeVisible()
-
-  // The row's menu lists Remove disabled, as every settings row lists what it can't do.
-  await row.click({ button: 'right' })
-  await expect(page.getByRole('menuitem', { name: 'Edit' })).toBeVisible()
-  await expect(page.getByRole('menuitem', { name: 'Remove' })).toBeDisabled()
-  await page.keyboard.press('Escape')
-
-  await row.click()
-  await page.getByRole('button', { name: 'What is this for?' }).focus()
-  await expect(page.getByRole('tooltip')).toContainText(
-    'Provided by your deployment. Its environment variable is no longer read.',
-  )
-  await page.getByRole('button', { name: 'More' }).click()
-  await expect(page.getByRole('menuitem', { name: 'Edit' })).toBeVisible()
-  await expect(page.getByRole('menuitem', { name: 'Remove', exact: true })).toHaveCount(0)
-  await page.getByRole('menuitem', { name: 'Edit' }).click()
-
-  const name = page.getByLabel('Name', { exact: true })
-  await expect(name).toHaveValue('Anthropic')
-  await expect(name).toBeDisabled()
-  await expect(page.getByLabel('API key')).toBeVisible()
-  await page.getByRole('button', { name: 'Cancel' }).click()
-  await page.getByRole('button', { name: 'What is this for?' }).focus()
-  await expect(page.getByRole('tooltip')).toContainText(
-    'Provided by your deployment. Its environment variable is no longer read.',
-  )
-})

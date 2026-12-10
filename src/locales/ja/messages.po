@@ -345,6 +345,10 @@ msgid_plural "# MCP servers"
 msgstr[0] ""
 msgstr[1] ""
 
+#: admin/screens/org-connections/org-connections-page.tsx
+msgid "{model} stops working."
+msgstr ""
+
 #. js-lingui:icu=%7BmodelCount%2C+plural%2C+one+%7B%23+model%7D+other+%7B%23+models%7D%7D&pluralize_on=modelCount
 #: admin/screens/agents/thunderbolt-agent-panel.tsx
 msgid "# model"
@@ -718,6 +722,22 @@ msgstr "エージェントを追加"
 #: src/settings/connections/provider-connection-form.tsx
 #: src/settings/connections/provider-connection-summary.tsx
 msgid "Add another instance via API key"
+msgstr ""
+
+#: admin/screens/org-connections/org-add-back-panel.tsx
+#: admin/screens/org-connections/org-connections-page.tsx
+msgid "Add back"
+msgstr ""
+
+#. placeholder {0}: removed.name
+#: admin/screens/org-connections/org-add-back-panel.tsx
+#: admin/screens/org-connections/org-connections-page.tsx
+#~ msgid "Add back {0}"
+#~ msgstr ""
+
+#: admin/screens/org-connections/org-add-back-panel.tsx
+#: admin/screens/org-connections/org-connections-page.tsx
+msgid "Add back {name}"
 msgstr ""
 
 #: src/components/chat/chat-model-setup.tsx
@@ -1203,6 +1223,7 @@ msgid "Anything else you'd like to share?"
 msgstr ""
 
 #: admin/api/audit-action-labels.ts
+#: admin/screens/org-connections/org-add-back-panel.tsx
 #: admin/screens/org-connections/org-provider-connection-panel.tsx
 #: src/components/search-provider-setup/search-provider-setup.tsx
 #: src/settings/connections/provider-connection-form.tsx
@@ -4839,6 +4860,10 @@ msgstr ""
 msgid "Having a problem with this chat?"
 msgstr ""
 
+#: admin/screens/org-connections/org-connections-page.tsx
+msgid "Haystack pipelines stop."
+msgstr ""
+
 #: src/widgets/weather-forecast/lib.ts
 msgid "Heavy freezing rain"
 msgstr "強い着氷性の雨"
@@ -5339,6 +5364,10 @@ msgstr ""
 #: admin/screens/groups/groups-page.tsx
 #~ msgid "Its members lose any role this group gives them."
 #~ msgstr ""
+
+#: admin/screens/org-connections/org-add-back-panel.tsx
+msgid "Its models and pipelines return with it. Enter a key to use."
+msgstr ""
 
 #: admin/screens/members/members-page.tsx
 msgid "Its name and groups never apply. The person who joined stays a member."
@@ -7378,8 +7407,8 @@ msgstr ""
 
 #: admin/screens/org-models/org-model-extra-fields.tsx
 #: admin/screens/org-models/org-model-panel.tsx
-msgid "per 1M tokens"
-msgstr ""
+#~ msgid "per 1M tokens"
+#~ msgstr ""
 
 #: src/settings/account/delete-account-section.tsx
 msgid "Permanently delete your account and all data on our servers and this device."
@@ -7604,6 +7633,10 @@ msgstr ""
 
 #: admin/api/audit-action-labels.ts
 msgid "Provider connection added"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Provider connection added back"
 msgstr ""
 
 #: admin/api/audit-action-labels.ts
@@ -8915,6 +8948,7 @@ msgstr "サーバーが不明なエラーを返しました。"
 msgid "Server responded with status {status}."
 msgstr ""
 
+#: admin/screens/org-connections/org-add-back-panel.tsx
 #: src/settings/connections/mcp-server-detail.tsx
 #: src/settings/connections/mcp-server-form.tsx
 #: src/settings/connections/provider-connection-form.tsx
@@ -9933,6 +9967,10 @@ msgstr "フィンガープリントが一致しません。新しいデバイス
 #: src/lib/download.ts
 msgid "The folder to save into does not exist."
 msgstr "保存先のフォルダーが存在しません。"
+
+#: admin/screens/org-connections/org-connections-page.tsx
+msgid "The hosted agent stops."
+msgstr ""
 
 #: admin/screens/members/member-rules.ts
 msgid "The identity provider can reactivate them. Delete the user there first."
@@ -11301,6 +11339,11 @@ msgstr "カスタムプロバイダーには URL が必要です"
 msgid "URL is required for this provider"
 msgstr ""
 
+#: admin/screens/org-models/org-model-extra-fields.tsx
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "USD per 1M tokens"
+msgstr ""
+
 #. placeholder {0}: connection.name
 #: src/settings/search/index.tsx
 msgid "Use {0}"
@@ -11594,6 +11637,10 @@ msgstr "音声エンジン"
 msgid "Voice mode: {status}"
 msgstr "音声モード: {status}"
 
+#: admin/screens/org-connections/org-connections-page.tsx
+msgid "Voice stops."
+msgstr ""
+
 #: src/components/context-usage/context-usage-indicator.tsx
 msgid "Wait for the current response to finish before compacting."
 msgstr ""
@@ -11707,6 +11754,10 @@ msgstr ""
 
 #: src/components/otari-connection/otari-connection.tsx
 msgid "Web search isn’t set up in this Otari workspace."
+msgstr ""
+
+#: admin/screens/org-connections/org-connections-page.tsx
+msgid "Web search stops."
 msgstr ""
 
 #: src/integrations/standalone-search/api.ts
@@ -12097,8 +12148,8 @@ msgstr "チャットと設定は次回のためにこのデバイスに残りま
 #~ msgstr "接続が切れているようです。再接続を待っています。"
 
 #: admin/api/error-messages.ts
-msgid "Your deployment provides this connection. You can turn it off, but not remove it."
-msgstr ""
+#~ msgid "Your deployment provides this connection. You can turn it off, but not remove it."
+#~ msgstr ""
 
 #: src/components/settings/agents/agent-detail.tsx
 msgid "Your deployment's server"

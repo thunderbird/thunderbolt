@@ -188,14 +188,14 @@ describe('audit events hold no secrets', () => {
     await importDeploymentProviders(harness.db, createTestSettings({ anthropicApiKey: keys[0] }), quiet, {})
     const [connection] = await listOrgProviderConnections(harness.db)
     await updateOrgProviderConnection(harness.db, { id: connection.id, apiKey: keys[1], actorId })
-    await deleteOrgProviderConnection(harness.db, { id: connection.id, actorId }).catch(() => undefined)
+    await deleteOrgProviderConnection(harness.db, { id: connection.id, actorId })
 
     const rows = await harness.db.select().from(auditEvent)
     const recorded = (action: string, outcome: string) =>
       rows.filter((row) => row.action === action && row.outcome === outcome).length
     expect(recorded('org_connection.imported', 'success')).toBe(1)
     expect(recorded('org_connection.updated', 'success')).toBe(1)
-    expect(recorded('org_connection.deleted', 'denied')).toBe(1)
+    expect(recorded('org_connection.deleted', 'success')).toBe(1)
     const written = rows.map((row) => JSON.stringify(row))
     for (const secret of [...keys, 'IJ90', 'KL12']) {
       expect(written.filter((row) => row.includes(secret))).toEqual([])

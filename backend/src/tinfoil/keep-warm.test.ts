@@ -6,6 +6,7 @@ import { orgProviderConnection, orgSecret } from '@/db/schema'
 import { createTestDb } from '@/test-utils/db'
 import { seedDeploymentConnection } from '@/test-utils/deployment-connections'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { eq } from 'drizzle-orm'
 import { createTinfoilKeepWarm, type TinfoilKeepWarmLogger } from './keep-warm'
 import { createTinfoilUpstreamOriginStore } from './upstream-origin'
 
@@ -156,6 +157,39 @@ describe('createTinfoilKeepWarm', () => {
       await database.update(orgProviderConnection).set({ enabled: true })
       await waitFor(() => keys.length > 0)
       expect(keys[0]).toBe('Bearer rotated-tinfoil-key')
+    } finally {
+      keepWarm.stop()
+    }
+  })
+
+  it('warms after the connection is removed and added back, and from a start that finds it removed', async () => {
+    const keys: (string | null)[] = []
+    const fetchFn = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      keys.push(new Headers(init?.headers).get('authorization'))
+      return new Response('{}', { status: 200 })
+    }) as unknown as typeof fetch
+    await database.update(orgProviderConnection).set({ deletedAt: new Date(), secretId: null })
+    const { logger } = createLogger()
+    const keepWarm = createTinfoilKeepWarm(database, { fetchFn, intervalMs: 2, logger })
+
+    await keepWarm.start()
+    try {
+      await Bun.sleep(15)
+      expect(keys).toEqual([])
+      const [row] = await database.select().from(orgProviderConnection)
+      await database.insert(orgSecret).values({
+        id: 'restored-secret',
+        orgId: row.orgId,
+        value: 'restored-tinfoil-key',
+        last4: '-key',
+        boundUrl: row.url,
+      })
+      await database
+        .update(orgProviderConnection)
+        .set({ deletedAt: null, secretId: 'restored-secret' })
+        .where(eq(orgProviderConnection.id, row.id))
+      await waitFor(() => keys.length > 0)
+      expect(keys[0]).toBe('Bearer restored-tinfoil-key')
     } finally {
       keepWarm.stop()
     }

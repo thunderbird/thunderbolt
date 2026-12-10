@@ -7,6 +7,7 @@ import type {
   CreateOrgProviderConnectionBody,
   OrgConnectionTestResult,
   OrgProviderConnection,
+  RemovedOrgConnection,
   TestOrgProviderConnectionBody,
   UpdateOrgProviderConnectionBody,
 } from '@shared/org-connections'
@@ -17,6 +18,8 @@ const segment = encodeURIComponent
 /** Calls for `admin/org-connections`: the org's provider connections. Keys go in, and only their last 4 come back. */
 export const createOrgConnectionsApi = (http: HttpClient, { read, send }: AdminApiHelpers) => ({
   list: () => read<{ items: OrgProviderConnection[] }>(http.get('admin/org-connections')),
+  /** Deployment connections an admin removed, which can be added back. */
+  listRemoved: () => read<{ items: RemovedOrgConnection[] }>(http.get('admin/org-connections/removed')),
   create: (body: CreateOrgProviderConnectionBody) =>
     read<OrgProviderConnection>(http.post('admin/org-connections', { json: body })),
   update: (id: string, body: UpdateOrgProviderConnectionBody) =>

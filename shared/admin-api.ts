@@ -112,7 +112,6 @@ export type AdminErrorCode =
   | 'ORG_AGENT_AUTH_REQUIRED'
   | 'ORG_AGENT_CHANGED'
   | 'ORG_CONNECTION_NOT_FOUND'
-  | 'ORG_CONNECTION_DEPLOYMENT'
   | 'ORG_MCP_SERVER_NOT_FOUND'
   | 'ORG_SECRET_REQUIRED'
   | 'ORG_MODEL_NOT_FOUND'
@@ -563,6 +562,7 @@ export const auditActions = [
   'org_connection.created',
   'org_connection.updated',
   'org_connection.deleted',
+  'org_connection.restored',
   'org_connection.imported',
   'org_mcp_server.created',
   'org_mcp_server.updated',

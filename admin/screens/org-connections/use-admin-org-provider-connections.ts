@@ -14,6 +14,10 @@ export const useAdminOrgProviderConnections = () => {
     queryKey: adminQueryKeys.orgConnections.list(),
     queryFn: async () => (await api.orgConnections.list()).items,
   })
+  const removed = useQuery({
+    queryKey: adminQueryKeys.orgConnections.removed(),
+    queryFn: async () => (await api.orgConnections.listRemoved()).items,
+  })
   const invalidate = () => queryClient.invalidateQueries({ queryKey: adminQueryKeys.orgConnections.all })
   const toggle = useMutation({
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => api.orgConnections.update(id, { enabled }),
@@ -24,5 +28,5 @@ export const useAdminOrgProviderConnections = () => {
     await invalidate()
     queryClient.removeQueries({ queryKey: adminQueryKeys.orgModels.catalog(id) })
   }
-  return { list, items: list.data ?? [], toggle, remove }
+  return { list, items: list.data ?? [], removedItems: removed.data ?? [], toggle, remove }
 }

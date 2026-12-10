@@ -2,9 +2,13 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { auditEvent, orgProviderConnection, orgSecret, user } from '@/db/schema'
+import { clearSettingsCache } from '@/config/settings'
+import { auditEvent, orgModel, orgProviderConnection, orgSecret, user } from '@/db/schema'
+import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { createTestDb } from '@/test-utils/db'
-import { seedDeploymentConnection } from '@/test-utils/deployment-connections'
+import { deploymentDefaultUrls, seedDeploymentConnection } from '@/test-utils/deployment-connections'
+import { createTestSettings } from '@/test-utils/settings'
+import { importDeploymentProviders } from './deployment-import'
 import { createDeploymentConnectionReader } from './deployment-connections'
 import { createPostgresTestDb, holdInTransaction, postgresTestUrl, waitForLockWaiters } from '@/test-utils/postgres'
 import type { DnsLookup } from '@/utils/url-validation'
@@ -16,6 +20,7 @@ import {
   deleteOrgProviderConnection,
   getOrgProviderConnection,
   listOrgProviderConnections,
+  listRemovedOrgConnections,
   testOrgProviderConnection,
   updateOrgProviderConnection,
 } from './connections'
@@ -344,14 +349,211 @@ describe('org provider connections', () => {
       expect((await update(haystack, { apiKey: null })).credential).toEqual({ set: false })
     })
 
-    it('refuses removing a deployment connection with a 409, recorded as denied', async () => {
+    it('removes a deployment connection like any other: key deleted, audited, never imported again', async () => {
       const id = await seedDeploymentConnection(db, { provider: 'anthropic', key })
-      expect(await thrown(() => deleteOrgProviderConnection(db, { id, actorId }))).toMatchObject({
-        statusCode: 409,
-        body: { code: 'ORG_CONNECTION_DEPLOYMENT' },
+      await deleteOrgProviderConnection(db, { id, actorId })
+      const [row] = await db.select().from(orgProviderConnection).where(eq(orgProviderConnection.id, id))
+      expect(row.deletedAt).not.toBeNull()
+      expect(row.secretId).toBeNull()
+      expect(await db.select().from(orgSecret)).toEqual([])
+      expect(await eventOf(id, 'org_connection.deleted')).toMatchObject({ metadata: { name: 'anthropic' } })
+      expect(await listOrgProviderConnections(db)).toEqual([])
+      expect(await listRemovedOrgConnections(db)).toEqual([
+        { id, provider: 'anthropic', name: 'anthropic', url: deploymentDefaultUrls.anthropic },
+      ])
+      const warnings: unknown[] = []
+      await importDeploymentProviders(
+        db,
+        createTestSettings({ anthropicApiKey: 'sk-test-env-key-0123' }),
+        { warn: (context) => warnings.push(context), error: () => {} },
+        {},
+      )
+      expect(warnings).toContainEqual(expect.objectContaining({ event: 'deployment_env_ignored', removed: true }))
+      expect(await listOrgProviderConnections(db)).toEqual([])
+    })
+
+    describe('adding back', () => {
+      const removeDeployment = async (provider: Parameters<typeof seedDeploymentConnection>[1]['provider']) => {
+        const id = await seedDeploymentConnection(db, { provider, key })
+        await deleteOrgProviderConnection(db, { id, actorId })
+        return id
+      }
+
+      it('restores the removed row: same id, origin and name, the typed key bound, audited', async () => {
+        const id = await removeDeployment('anthropic')
+        const restored = await createOrgProviderConnection(
+          db,
+          {
+            provider: 'anthropic',
+            name: 'Typed name',
+            url: deploymentDefaultUrls.anthropic,
+            apiKey: otherKey,
+            actorId,
+          },
+          deps,
+        )
+        expect(restored).toMatchObject({
+          id,
+          origin: 'deployment',
+          name: 'anthropic',
+          enabled: true,
+          credential: { set: true, last4: 'wxyz' },
+        })
+        const [secret] = await db.select().from(orgSecret)
+        expect(secret).toMatchObject({ value: otherKey, boundUrl: deploymentDefaultUrls.anthropic })
+        expect(await eventOf(id, 'org_connection.restored')).toMatchObject({ metadata: { name: 'anthropic' } })
+        expect(await createDeploymentConnectionReader(db)('anthropic')).toMatchObject({ id, key: otherKey })
+        expect(await listRemovedOrgConnections(db)).toEqual([])
       })
-      expect(await eventOf(id, 'org_connection.deleted', 'denied')).toBeDefined()
-      expect(await getOrgProviderConnection(db, id)).toMatchObject({ id })
+
+      it('takes the typed name for an admin connection, and the most recently removed one wins', async () => {
+        const first = await createOpenAi()
+        await deleteOrgProviderConnection(db, { id: first.id, actorId })
+        const second = await createOpenAi()
+        // Rows can share a millisecond; the restore picks the latest removal.
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        await deleteOrgProviderConnection(db, { id: second.id, actorId })
+        const restored = await createOrgProviderConnection(
+          db,
+          { provider: 'openai', name: 'Renamed', apiKey: otherKey, actorId },
+          deps,
+        )
+        expect(restored).toMatchObject({ id: second.id, name: 'Renamed', origin: 'admin' })
+        expect(await eventOf(second.id, 'org_connection.restored')).toBeDefined()
+        expect((await db.select().from(orgProviderConnection)).filter((row) => !row.deletedAt)).toHaveLength(1)
+      })
+
+      it('creates a new admin row for a custom URL that matches no removed row', async () => {
+        const removed = await createCustom()
+        await deleteOrgProviderConnection(db, { id: removed.id, actorId })
+        const created = await createOrgProviderConnection(
+          db,
+          { provider: 'custom', name: 'Other', url: 'https://other.example.com/v1', actorId },
+          deps,
+        )
+        expect(created.id).not.toBe(removed.id)
+        const restored = await createCustom()
+        expect(restored.id).toBe(removed.id)
+      })
+
+      it('needs a key for a provider that takes one, and leaves the row removed', async () => {
+        const id = await removeDeployment('anthropic')
+        expect(
+          await thrown(() =>
+            createOrgProviderConnection(
+              db,
+              { provider: 'anthropic', name: 'A', url: deploymentDefaultUrls.anthropic, actorId },
+              deps,
+            ),
+          ),
+        ).toMatchObject({ statusCode: 422, body: { code: 'ORG_SECRET_REQUIRED' } })
+        expect((await listRemovedOrgConnections(db)).map((row) => row.id)).toEqual([id])
+      })
+
+      it('restores Tinfoil, Exa and Haystack by their URL, and refuses them without a removed row', async () => {
+        for (const provider of ['tinfoil', 'exa', 'haystack'] as const) {
+          const input = { provider, name: provider, url: deploymentDefaultUrls[provider], apiKey: key, actorId }
+          expect(await thrown(() => createOrgProviderConnection(db, input, deps))).toMatchObject({
+            statusCode: 422,
+            body: { code: 'ORG_INVALID_REQUEST' },
+          })
+          const id = await removeDeployment(provider)
+          expect(await createOrgProviderConnection(db, input, deps)).toMatchObject({ id, origin: 'deployment' })
+        }
+      })
+
+      it('refuses a URL that matches no removed row on a fixed-URL provider', async () => {
+        await removeDeployment('anthropic')
+        expect(
+          await thrown(() =>
+            createOrgProviderConnection(
+              db,
+              { provider: 'anthropic', name: 'A', url: 'https://proxy.example.com', apiKey: key, actorId },
+              deps,
+            ),
+          ),
+        ).toMatchObject({ statusCode: 422, body: { code: 'ORG_INVALID_REQUEST' } })
+        expect(await listOrgProviderConnections(db)).toEqual([])
+      })
+
+      it('restores a deployment row imported on plain http by its stored URL', async () => {
+        const url = 'http://localhost:8080/'
+        const id = await seedDeploymentConnection(db, { provider: 'anthropic', url, key })
+        await deleteOrgProviderConnection(db, { id, actorId })
+        const restored = await createOrgProviderConnection(
+          db,
+          { provider: 'anthropic', name: 'A', url, apiKey: otherKey, actorId },
+          deps,
+        )
+        expect(restored).toMatchObject({ id, url })
+      })
+    })
+
+    describe('stops', () => {
+      afterEach(() => {
+        delete process.env.AGENT_ENABLED
+        delete process.env.AGENT_MODEL
+        clearSettingsCache()
+      })
+
+      const stopsOf = async (id: string) => (await getOrgProviderConnection(db, id)).stops
+
+      it('names the live models on the connection and nothing else when no feature runs on it', async () => {
+        const id = await seedDeploymentConnection(db, { provider: 'anthropic', key })
+        await db.insert(orgModel).values([
+          {
+            id: 'live-b',
+            orgId: getCurrentOrganizationId(),
+            providerConnectionId: id,
+            origin: 'admin',
+            name: 'B',
+            model: 'b',
+          },
+          {
+            id: 'live-a',
+            orgId: getCurrentOrganizationId(),
+            providerConnectionId: id,
+            origin: 'admin',
+            name: 'A',
+            model: 'a',
+          },
+          {
+            id: 'gone',
+            orgId: getCurrentOrganizationId(),
+            providerConnectionId: id,
+            origin: 'admin',
+            name: 'Gone',
+            model: 'g',
+            deletedAt: new Date(),
+          },
+        ])
+        expect(await stopsOf(id)).toEqual({ features: [], models: ['A', 'B'] })
+        expect((await listOrgProviderConnections(db))[0].stops).toEqual({ features: [], models: ['A', 'B'] })
+      })
+
+      it('names voice, web search and Haystack agents on their providers', async () => {
+        expect(await stopsOf(await seedDeploymentConnection(db, { provider: 'tinfoil', key }))).toMatchObject({
+          features: ['voice'],
+        })
+        expect(await stopsOf(await seedDeploymentConnection(db, { provider: 'exa', key }))).toMatchObject({
+          features: ['webSearch'],
+        })
+        expect(await stopsOf(await seedDeploymentConnection(db, { provider: 'haystack', key }))).toMatchObject({
+          features: ['haystackAgents'],
+        })
+      })
+
+      it('names the hosted agent only on AGENT_MODEL provider, and only when the agent is enabled', async () => {
+        const anthropic = await seedDeploymentConnection(db, { provider: 'anthropic', key })
+        const fireworks = await seedDeploymentConnection(db, { provider: 'fireworks', key })
+        process.env.AGENT_MODEL = 'claude-opus-5-5'
+        clearSettingsCache()
+        expect((await stopsOf(anthropic)).features).toEqual([])
+        process.env.AGENT_ENABLED = 'true'
+        clearSettingsCache()
+        expect((await stopsOf(anthropic)).features).toEqual(['hostedAgent'])
+        expect((await stopsOf(fireworks)).features).toEqual([])
+      })
     })
 
     it('tests a deployment Anthropic row against its stored URL, and refuses a provider with no check', async () => {

@@ -18,6 +18,7 @@ const anthropic: OrgProviderConnection = {
   enabled: true,
   credential: { set: true, last4: null },
   config: {},
+  stops: { features: [], models: [] },
   createdAt: '2026-11-30T12:00:00.000Z',
   updatedAt: '2026-11-30T12:00:00.000Z',
 }

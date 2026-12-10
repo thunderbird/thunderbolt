@@ -85,6 +85,24 @@ describe('Exa on the stored connection', () => {
     expect(await getExaClient(createDeploymentConnectionReader(database))).toBeNull()
   })
 
+  it('answers search and fetch-content as 503 once the connection is removed, through the default reader', async () => {
+    await seedDeploymentConnection(database, { provider: 'exa', key: 'exa-stored-key-0123' })
+    await database.update(orgProviderConnection).set({ deletedAt: new Date(), secretId: null })
+    const reader = createDeploymentConnectionReader(database)
+    const search = await createSearchRoutes(mockAuth, undefined, { deploymentConnections: reader }).handle(
+      new Request('http://localhost/search?q=thunderbolt'),
+    )
+    expect(search.status).toBe(503)
+    const fetchContent = await createProToolsRoutes(mockAuth, undefined, reader).handle(
+      new Request('http://localhost/pro/fetch-content', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: 'https://example.com' }),
+      }),
+    )
+    expect(fetchContent.status).toBe(503)
+  })
+
   it('answers search as not configured once the connection is off, through the default reader', async () => {
     await seedDeploymentConnection(database, { provider: 'exa', key: 'exa-stored-key-0123' })
     const app = createSearchRoutes(mockAuth, undefined, {

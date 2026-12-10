@@ -31,13 +31,11 @@ describe('Pro Tools Routes', () => {
       }),
     )
 
-    expect(response.status).toBe(500)
-    const data = await response.json()
-    // Error handler sanitizes internal error messages for security
-    expect(data).toEqual({
+    expect(response.status).toBe(503)
+    expect(await response.json()).toEqual({
       success: false,
       data: null,
-      error: 'Internal Server Error',
+      error: 'Fetch content service is not configured.',
     })
   })
 

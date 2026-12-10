@@ -145,6 +145,16 @@ describe('seedOrgModels', () => {
     expect((await modelOf(defaultModelOpus55.model))?.providerConnectionId).toBe('conn-anthropic')
   })
 
+  it('never binds a row with no connection to a removed one, and binds it once a live one exists', async () => {
+    await seedOrgModels(db)
+    await addConnection('anthropic', new Date())
+    await seedOrgModels(db)
+    expect((await modelOf(defaultModelOpus55.model))?.providerConnectionId).toBeNull()
+    await db.update(orgProviderConnection).set({ deletedAt: null })
+    await seedOrgModels(db)
+    expect((await modelOf(defaultModelOpus55.model))?.providerConnectionId).toBe('conn-anthropic')
+  })
+
   it('is idempotent across boots', async () => {
     await addConnection('tinfoil')
     await seedOrgModels(db)

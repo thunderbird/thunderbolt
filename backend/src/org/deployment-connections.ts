@@ -62,8 +62,9 @@ export const createDeploymentConnectionReader =
   }
 
 /**
- * Whether the deployment has a live connection for `provider`, on or off, with a key or not. Boot
- * checks use it: an admin's switch must never decide whether the server starts.
+ * Whether the deployment has a connection row for `provider`, removed or not, on or off, with a key or
+ * not. Boot checks use it: an admin's switch or removal must never decide whether the server starts, and it
+ * fails only for a provider the env never configured.
  */
 export const hasDeploymentConnection = async (
   database: Pick<QueryableDatabase, 'select'>,
@@ -72,6 +73,6 @@ export const hasDeploymentConnection = async (
   const rows = await database
     .select({ id: orgProviderConnection.id })
     .from(orgProviderConnection)
-    .where(liveDeploymentConnectionWhere(provider))
+    .where(deploymentConnectionRowWhere(provider))
   return rows.length > 0
 }

@@ -3,7 +3,7 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
-import type { OrgMcpServer, OrgProviderConnection } from '@shared/org-connections'
+import type { OrgMcpServer, OrgProviderConnection, RemovedOrgConnection } from '@shared/org-connections'
 import { focusManager } from '@tanstack/react-query'
 import '@testing-library/jest-dom'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -23,6 +23,7 @@ const openAi: OrgProviderConnection = {
   enabled: true,
   credential: { set: true, last4: '0123' },
   config: {},
+  stops: { features: [], models: [] },
   createdAt: timestamp,
   updatedAt: timestamp,
 }
@@ -50,6 +51,9 @@ const created: OrgProviderConnection = {
  * answer with the row they change.
  */
 const backend = (request: FakeRequest, connections: OrgProviderConnection[] = [openAi]) => {
+  if (request.method === 'GET' && request.path === 'admin/org-connections/removed') {
+    return { body: { items: [] } }
+  }
   if (request.method === 'GET' && request.path === 'admin/org-connections') {
     return { body: { items: connections } }
   }
@@ -228,6 +232,9 @@ describe('OrgConnectionsPage with keyed rows', () => {
   ) => {
     const connections = [keyedCustom]
     const harness = createAdminTestHarness((request) => {
+      if (request.method === 'GET' && request.path === 'admin/org-connections/removed') {
+        return { body: { items: [] } }
+      }
       if (request.method === 'GET' && request.path === 'admin/org-connections') {
         return { body: { items: connections } }
       }
@@ -342,6 +349,7 @@ describe('OrgConnectionsPage with deployment rows', () => {
     origin: 'deployment',
     // Under 12 characters: the API shows no last 4.
     credential: { set: true, last4: null },
+    stops: { features: ['hostedAgent'], models: ['Claude Opus 5.5'] },
   }
   const haystack: OrgProviderConnection = {
     ...openAi,
@@ -354,11 +362,16 @@ describe('OrgConnectionsPage with deployment rows', () => {
     config: { workspace: 'docs' },
   }
 
+  let removedRows: RemovedOrgConnection[] = []
+
   /** A backend holding the two deployment rows and one pipeline; `pipelines` answers the pipelines list. */
   const renderDeployment = async (
     pipelines: () => FakeReply | Promise<FakeReply> = () => ({ body: { items: [hr, legal] } }),
   ) => {
     const harness = createAdminTestHarness((request) => {
+      if (request.method === 'GET' && request.path === 'admin/org-connections/removed') {
+        return { body: { items: removedRows } }
+      }
       if (request.method === 'GET' && request.path === 'admin/org-connections') {
         return { body: { items: [anthropic, haystack] } }
       }
@@ -383,12 +396,11 @@ describe('OrgConnectionsPage with deployment rows', () => {
   const hr = { id: 'hr-docs', name: 'HR Docs', description: null, enabled: true, allowedByEnv: true }
   const legal = { id: 'legal', name: 'Legal', description: null, enabled: true, allowedByEnv: false }
 
-  it('shows a deployment row as provided by the deployment, with "Key set" and no Remove to choose', async () => {
+  it('shows a deployment row as provided by the deployment, with "Key set" and a Remove to choose', async () => {
     await renderDeployment()
     fireEvent.contextMenu(screen.getByRole('button', { name: 'Open Anthropic' }))
     expect(await screen.findByRole('menuitem', { name: 'Edit' })).toBeInTheDocument()
-    // The row menu shows what it can't do as disabled, as every settings row does.
-    expect(screen.getByRole('menuitem', { name: 'Remove' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('menuitem', { name: 'Remove' })).not.toHaveAttribute('aria-disabled', 'true')
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
     await flush()
 
@@ -401,7 +413,40 @@ describe('OrgConnectionsPage with deployment rows', () => {
     expect(screen.getByText('Key set')).toBeInTheDocument()
     fireEvent.pointerDown(screen.getByRole('button', { name: 'More' }), { button: 0, ctrlKey: false })
     expect(await screen.findByRole('menuitem', { name: 'Edit' })).toBeInTheDocument()
-    expect(screen.queryByRole('menuitem', { name: 'Remove' })).not.toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Remove' })).toBeInTheDocument()
+  })
+
+  it('names what stops in the remove confirm of a deployment row', async () => {
+    await renderDeployment()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Anthropic' }))
+    await flush()
+    await chooseMenuItem('Remove')
+    expect(screen.getByText('The hosted agent stops.')).toBeInTheDocument()
+    expect(screen.getByText('Claude Opus 5.5 stops working.')).toBeInTheDocument()
+    expect(screen.getByText('Members lose it on their next refresh, and its key is deleted.')).toBeInTheDocument()
+  })
+
+  it('adds a removed deployment connection back with a key, from the New Connection picker', async () => {
+    removedRows = [{ id: 'conn-anthropic', provider: 'anthropic', name: 'Anthropic', url: anthropic.url }]
+    try {
+      const harness = await renderDeployment()
+      fireEvent.click(screen.getByRole('button', { name: 'New Connection' }))
+      await flush()
+      fireEvent.click(screen.getByRole('button', { name: 'Add back Anthropic' }))
+      await flush()
+      fireEvent.change(screen.getByLabelText('API key'), { target: { value: key } })
+      fireEvent.click(screen.getByRole('button', { name: 'Add back' }))
+      await flush()
+      expect(writes(harness.requests)).toEqual([
+        expect.objectContaining({
+          method: 'POST',
+          path: 'admin/org-connections',
+          body: { provider: 'anthropic', name: 'Anthropic', url: anthropic.url, apiKey: key },
+        }),
+      ])
+    } finally {
+      removedRows = []
+    }
   })
 
   it('edits a deployment row with a read-only name, sending only the typed key', async () => {

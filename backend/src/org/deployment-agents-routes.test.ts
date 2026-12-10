@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { clearSettingsCache } from '@/config/settings'
-import { auditEvent, orgAgent, user } from '@/db/schema'
+import { auditEvent, orgAgent, orgProviderConnection, user } from '@/db/schema'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { seedDeploymentAgent, seedDeploymentConnection } from '@/test-utils/deployment-connections'
 import { createAdminTestApp } from '@/test-utils/admin-app'
@@ -49,6 +49,18 @@ describe('deployment agent switches', () => {
     ((await (await call('/org/resources')).json()) as OrgResourcesResponse).agents.map(({ id }) => id)
   const switchAgent = (id: string, body: unknown) =>
     call(`/admin/deployment-agents/${id}`, { method: 'PATCH', body: JSON.stringify(body) })
+
+  it('hides a pipeline from members while its Haystack connection is removed, and shows it once added back', async () => {
+    const [connection] = await harness.db.select().from(orgProviderConnection)
+    expect((await call(`/admin/org-connections/${connection.id}`, { method: 'DELETE' })).status).toBe(204)
+    expect(await memberAgentIds()).toEqual([])
+    const added = await call('/admin/org-connections', {
+      method: 'POST',
+      body: JSON.stringify({ provider: 'haystack', name: 'Haystack', url: connection.url }),
+    })
+    expect(added.status).toBe(200)
+    expect(await memberAgentIds()).toEqual(['hr-docs'])
+  })
 
   it('turns a pipeline off, which drops it from the member list, auditing the change once', async () => {
     expect(await list()).toEqual([

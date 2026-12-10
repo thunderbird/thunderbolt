@@ -37,8 +37,7 @@ import { useOrgProviderConnectionForm } from './use-org-provider-connection-form
 
 /**
  * What an admin can do to a connection, in its panel's ⋯ menu. Edit needs a provider admins can
- * create or a deployment connection, Remove key one that may go without a key, and a deployment
- * connection is never removed.
+ * create or a deployment connection, and Remove key one that may go without a key.
  */
 const orgProviderConnectionActions = (
   page: ResourcePageState,
@@ -53,9 +52,7 @@ const orgProviderConnectionActions = (
     ...(orgConnectionTakesNoKey(connection) && connection.credential.set
       ? [{ id: 'remove-key', label: <Trans>Remove key</Trans>, icon: KeyRound, onSelect: onRemoveKey }]
       : []),
-    ...(connection.origin === 'admin'
-      ? [{ id: 'remove', label: <Trans>Remove</Trans>, icon: Trash2, onSelect: () => page.patch({ removeId: itemId }) }]
-      : []),
+    { id: 'remove', label: <Trans>Remove</Trans>, icon: Trash2, onSelect: () => page.patch({ removeId: itemId }) },
   ]
 }
 

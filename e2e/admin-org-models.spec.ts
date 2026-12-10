@@ -238,13 +238,14 @@ test('removing a model and adding it back restores the same row, prices and name
     url: orgProviderUrl,
     apiKey: e2eOrgModelKey,
   })
-  const modelName = uniqueName('Restored model')
   const {
     items: [model],
   } = await adminApi.request<{ items: OrgModel[] }>('POST', 'admin/org-models', {
     providerConnectionId: connection.id,
-    models: [{ model: fakeOpenAiModelId, name: modelName, prices: { input: 1, output: 3 } }],
+    models: [{ model: fakeOpenAiModelId, name: uniqueName('Restored model'), prices: { input: 1, output: 3 } }],
   })
+  // A connection with the URL of a removed one is that connection added back, so its model may keep an older name.
+  const modelName = model.name
   try {
     await page.goto('/admin/thunderbolt/models')
     await page.getByRole('button', { name: `Open ${modelName}` }).click()

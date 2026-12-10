@@ -216,6 +216,15 @@ describe('GET /v1/haystack/files/:fileId', () => {
     expect(captures).toHaveLength(0)
   })
 
+  it('answers 503 without an upstream call when the stored connection is removed', async () => {
+    await database.update(orgProviderConnection).set({ deletedAt: new Date(), secretId: null })
+    const captures: FetchCapture[] = []
+    const fetchFn = captureFetch(captures, () => new Response('ok', { status: 200 }))
+    const app = buildApp(buildAuth({ id: 'user-1', isAnonymous: false }), fetchFn)
+    expect((await app.handle(new Request('http://localhost/v1/haystack/files/file-1'))).status).toBe(503)
+    expect(captures).toHaveLength(0)
+  })
+
   it('registers no agent discovery provider: pipelines reach members as org agents only', () => {
     resetAgentProvidersForTesting()
     buildApp(

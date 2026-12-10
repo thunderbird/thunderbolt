@@ -90,11 +90,12 @@ describe('hasDeploymentConnection', () => {
     await cleanup()
   })
 
-  it('counts a live row that is off or has no key, and not a removed one', async () => {
+  it('counts a row that is off, has no key or is removed', async () => {
     expect(await hasDeploymentConnection(db, 'tinfoil')).toBe(false)
     await seedDeploymentConnection(db, { provider: 'tinfoil', enabled: false })
     expect(await hasDeploymentConnection(db, 'tinfoil')).toBe(true)
     await db.update(orgProviderConnection).set({ deletedAt: new Date() })
-    expect(await hasDeploymentConnection(db, 'tinfoil')).toBe(false)
+    expect(await hasDeploymentConnection(db, 'tinfoil')).toBe(true)
+    expect(await hasDeploymentConnection(db, 'exa')).toBe(false)
   })
 })

@@ -60,6 +60,7 @@ export const adminQueryKeys = {
   orgConnections: {
     all: ['admin', 'org-connections'] as const,
     list: () => ['admin', 'org-connections', 'list'] as const,
+    removed: () => ['admin', 'org-connections', 'removed'] as const,
     detail: (providerConnectionId: string) => ['admin', 'org-connections', 'detail', providerConnectionId] as const,
   },
   orgMcpServers: {

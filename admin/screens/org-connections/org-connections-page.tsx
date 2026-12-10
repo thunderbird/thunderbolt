@@ -3,15 +3,18 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { msg } from '@lingui/core/macro'
-import { useLingui } from '@lingui/react/macro'
-import { DetailPanel, DetailPanelSurface } from '@/components/detail-panel'
+import type { MessageDescriptor } from '@lingui/core'
+import { Trans, useLingui } from '@lingui/react/macro'
+import { DetailPanel, DetailPanelSurface, DetailSectionTitle } from '@/components/detail-panel'
+import { Button } from '@/components/ui/button'
 import { ConnectionsList } from '@/settings/connections/connections-list'
 import { NewConnectionPicker } from '@/settings/connections/new-connection-picker'
-import type { OrgCreatableProviderType } from '@shared/org-connections'
+import type { OrgConnectionStopFeature, OrgCreatableProviderType } from '@shared/org-connections'
 import { getAdminErrorMessage } from '../../api/error-messages'
 import { ListErrorState } from '../../components/list-error-state'
 import { ResourcePageDialogs } from '../../components/resource-page-dialogs'
 import {
+  addBackItemId,
   mcpServerItemId,
   newConnectionItemId,
   newMcpServerItemId,
@@ -19,6 +22,7 @@ import {
   parseConnectionItemId,
   providerConnectionItemId,
 } from './org-connection-ids'
+import { OrgAddBackPanel } from './org-add-back-panel'
 import { OrgMcpServerPanel } from './org-mcp-server-panel'
 import { OrgProviderConnectionPanel } from './org-provider-connection-panel'
 import { orgProviderDefinitions } from './org-provider-definitions'
@@ -32,6 +36,13 @@ const removeCopy = {
   keylessRefresh: msg`Members lose it on their next refresh.`,
   keyedRefresh: msg`Members lose it on their next refresh, and its key is deleted.`,
   keyedAtOnce: msg`Members can't use it from their next request, and its key is deleted.`,
+}
+
+const stopFeatureCopy: Record<OrgConnectionStopFeature, MessageDescriptor> = {
+  hostedAgent: msg`The hosted agent stops.`,
+  voice: msg`Voice stops.`,
+  webSearch: msg`Web search stops.`,
+  haystackAgents: msg`Haystack pipelines stop.`,
 }
 
 /** What removing a row does for members: an MCP server with a key stops at once, at the proxy. */
@@ -78,8 +89,28 @@ export const OrgConnectionsPage = () => {
             }
             onMcp={() => page.requestSelect(newMcpServerItemId)}
           />
+          {providers.removedItems.length > 0 && (
+            <div className="mt-4 flex flex-col gap-2">
+              <DetailSectionTitle>
+                <Trans>Add back</Trans>
+              </DetailSectionTitle>
+              {providers.removedItems.map(({ id, name }) => (
+                <Button
+                  key={id}
+                  variant="outline"
+                  className="justify-start"
+                  onClick={() => page.requestSelect(addBackItemId(id))}
+                >
+                  <Trans>Add back {name}</Trans>
+                </Button>
+              ))}
+            </div>
+          )}
         </DetailPanel>
       )
+    }
+    if (open?.kind === 'add-back') {
+      return <OrgAddBackPanel key={open.removed.id} page={page} removed={open.removed} />
     }
     if (open?.kind === 'new-mcp') {
       return <OrgMcpServerPanel page={page} />
@@ -116,8 +147,6 @@ export const OrgConnectionsPage = () => {
               enabled: connection.enabled ? 1 : 0,
               // No device session: a row dims only when it is off.
               connected: true,
-              // The deployment provides it: it can be turned off, never removed.
-              removable: connection.origin === 'admin',
             }))}
             areProvidersReady={providers.list.isSuccess}
             onToggleProvider={(id, enabled) => providers.toggle.mutate({ id, enabled })}
@@ -161,7 +190,25 @@ export const OrgConnectionsPage = () => {
         page={page}
         remove={{
           title: removing ? t`Remove ${removing.name}?` : t`Remove this connection?`,
-          description: i18n._(removeDescription(removing)),
+          description: (
+            <>
+              {i18n._(removeDescription(removing))}
+              {removing?.stops && (
+                <span role="list" className="mt-2 block list-disc pl-5">
+                  {removing.stops.features.map((feature) => (
+                    <span key={feature} role="listitem" className="list-item">
+                      {i18n._(stopFeatureCopy[feature])}
+                    </span>
+                  ))}
+                  {removing.stops.models.map((model) => (
+                    <span key={model} role="listitem" className="list-item">
+                      {t`${model} stops working.`}
+                    </span>
+                  ))}
+                </span>
+              )}
+            </>
+          ),
           confirmLabel: t`Remove`,
           onConfirm: remove,
         }}

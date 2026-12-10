@@ -123,6 +123,12 @@ export const maskOrgUrlCredentials = (url: string) => {
   return `${parsed.protocol}//${userinfo}${parsed.host}${parsed.pathname}${query}${fragment}`
 }
 
+/** The features that stop when a connection of each provider is removed. */
+export type OrgConnectionStopFeature = 'hostedAgent' | 'voice' | 'webSearch' | 'haystackAgents'
+
+/** What stops when a connection is removed: backend features, and the names of the models on it. */
+export type OrgConnectionStops = { features: OrgConnectionStopFeature[]; models: string[] }
+
 /** A provider connection as the admin API shows it. Timestamps are ISO 8601 strings. */
 export type OrgProviderConnection = {
   id: string
@@ -134,13 +140,21 @@ export type OrgProviderConnection = {
   credential: OrgSecretView
   /** Provider settings, such as the Haystack workspace. */
   config: OrgConnectionConfig[OrgProviderType]
+  stops: OrgConnectionStops
   createdAt: string
   updatedAt: string
 }
 
-/** `url` is for `custom` only; every other provider needs `apiKey`. */
+/** A removed deployment connection, which an admin can add back. `url` is masked like a live one's. */
+export type RemovedOrgConnection = { id: string; provider: OrgProviderType; name: string; url: string }
+
+/**
+ * `url` is for `custom` only, except when adding back a removed connection: then `provider` and `url` name it, and
+ * a creatable provider, Tinfoil, Exa and Haystack are all accepted. Every provider but `custom` and Haystack needs
+ * `apiKey`.
+ */
 export type CreateOrgProviderConnectionBody = {
-  provider: OrgCreatableProviderType
+  provider: OrgProviderType
   name: string
   url?: string
   apiKey?: string

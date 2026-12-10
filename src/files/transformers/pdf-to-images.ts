@@ -32,7 +32,7 @@ export type ImagePdf = {
   numPages: number
   getPage(pageNumber: number): Promise<{
     getViewport(params: { scale: number }): Size
-    render(params: { canvas: HTMLCanvasElement | null; canvasContext?: CanvasRenderingContext2D; viewport: Size }): {
+    render(params: { canvas: HTMLCanvasElement | null; viewport: Size }): {
       promise: Promise<unknown>
     }
   }>
@@ -58,11 +58,8 @@ export const pdfToImages = (
       const canvas = document.createElement('canvas')
       canvas.width = viewport.width
       canvas.height = viewport.height
-      const canvasContext = canvas.getContext('2d')
-      if (!canvasContext) {
-        continue
-      }
-      await page.render({ canvas, canvasContext, viewport }).promise
+      // Without a context of the caller's, pdfjs draws the page in the document's renderer.
+      await page.render({ canvas, viewport }).promise
       images.push({ mimeType: 'image/png', dataUrl: canvas.toDataURL('image/png') })
       // Safari keeps a canvas's memory until it is collected, and caps what all canvases may hold together.
       canvas.width = 0

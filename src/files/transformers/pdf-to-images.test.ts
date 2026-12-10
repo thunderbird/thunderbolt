@@ -48,13 +48,15 @@ describe('pdfToImages', () => {
     dataUrl.mockRestore()
   })
 
-  it('skips a page the browser cannot draw, and still closes the document', async () => {
-    context.mockReturnValue(null)
-    const render = mock(rendered)
+  it("leaves drawing to pdfjs's renderer, giving it only the canvas, and still closes the document", async () => {
+    const render = mock((_params: Parameters<Page['render']>[0]) => rendered())
     const { open, close } = documentOf(1, async () => pageOf(100, 200, render))
 
-    expect(await pdfToImages(file, open)).toEqual({ images: [] })
-    expect(render).not.toHaveBeenCalled()
+    expect((await pdfToImages(file, open)).images).toHaveLength(1)
+    expect(render.mock.calls).toEqual([
+      [{ canvas: expect.any(HTMLCanvasElement), viewport: { width: 200, height: 400 } }],
+    ])
+    expect(context).not.toHaveBeenCalled()
     expect(close).toHaveBeenCalledTimes(1)
   })
 

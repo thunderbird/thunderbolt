@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test'
 import * as pdfjs from 'pdfjs-dist'
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist'
 import DocumentContext from 'react-pdf/dist/DocumentContext.js'
@@ -16,6 +16,7 @@ import * as attachmentStorage from '@/lib/file-blob-storage'
 import { createClient } from '@/lib/http'
 import { stubAppServer } from '@/test-utils/app-server'
 import { expectSampleDocxPreview, waitForPreviewFrame } from '@/test-utils/docx-preview'
+import { fakeDocumentFonts, fakeWorkers, pdfAssetOptions } from '@/test-utils/pdf-fakes'
 import { sampleDocx } from '@/test-utils/sample-docx'
 import { parseXmlWithXmlDom } from '@/test-utils/xml-dom-parser'
 import { getClock } from '@/testing-library'
@@ -65,11 +66,20 @@ const link = (regions = 1) => ({
 })
 
 /**
- * A 500 by 650 page for react-pdf, whose text arrives in `text` chunks and that holds `annotations`. Its text stream
- * refuses to cancel without an Error as the reason, as pdfjs's does.
+ * A 500 by 650 page for react-pdf, whose text arrives in `text` chunks, that holds `annotations` and whose drawing
+ * settles with `drawn`. As pdfjs's do, its text stream refuses to cancel without an Error as the reason, and a drawing
+ * it cancels fails.
  */
-const fakePage = ({ text = [], annotations = [] }: { text?: string[][]; annotations?: object[] }) => {
-  const read = { chunks: 0 }
+const fakePage = ({
+  text = [],
+  annotations = [],
+  drawn = Promise.resolve(),
+}: {
+  text?: string[][]
+  annotations?: object[]
+  drawn?: Promise<void>
+}) => {
+  const read = { streams: 0, chunks: 0 }
   const viewport = {
     width: 500,
     height: 650,
@@ -93,12 +103,18 @@ const fakePage = ({ text = [], annotations = [] }: { text?: string[][]; annotati
     rotate: 0,
     view: [0, 0, 500, 650],
     getViewport: () => viewport,
-    render: () => ({ promise: Promise.resolve(), cancel: () => {} }),
+    render: mock((_params: { canvas: HTMLCanvasElement }) => {
+      const drawing = Promise.withResolvers<void>()
+      drawn.then(drawing.resolve, drawing.reject)
+      const cancelled = Object.assign(new Error('Rendering cancelled'), { name: 'RenderingCancelledException' })
+      return { promise: drawing.promise, cancel: () => drawing.reject(cancelled) }
+    }),
     cleanup: () => true,
     getStructTree: async () => null,
     getTextContent: async () => chunk(text.flat()),
-    streamTextContent: () =>
-      new ReadableStream({
+    streamTextContent: () => {
+      read.streams++
+      return new ReadableStream({
         pull: (controller) => {
           const strings = text[read.chunks]
           if (!strings) {
@@ -113,7 +129,8 @@ const fakePage = ({ text = [], annotations = [] }: { text?: string[][]; annotati
             throw new Error('cancel must have a valid reason')
           }
         },
-      }),
+      })
+    },
     getAnnotations: async () => annotations,
   }
   return { page, read }
@@ -121,15 +138,15 @@ const fakePage = ({ text = [], annotations = [] }: { text?: string[][]; annotati
 
 type FakePage = ReturnType<typeof fakePage>['page']
 
-/** A react-pdf document context whose pages are `pages`, in order. */
+/** A react-pdf document context whose pages are `pages`, in order, loading them as the app's documents do. */
 const documentContext = (pages: FakePage[]) => {
   // A pdfjs document holds a worker connection; the panel reads only these members of it here.
   const pdf: PDFDocumentProxy = Object.create(null, {
     numPages: { value: pages.length },
     getPage: { value: async (pageNumber: number) => pages[pageNumber - 1] },
-    loadingTask: { value: { destroy: async () => {} } },
+    loadingTask: { value: { docId: 'd9', destroy: async () => {} } },
   })
-  return { pdf, linkService: new LinkService(), registerPage: () => {}, unregisterPage: () => {} }
+  return { pdf, linkService: new LinkService(), registerPage: () => {}, unregisterPage: () => {}, suspense: false }
 }
 
 const settle = async () => {
@@ -198,6 +215,18 @@ describe('BoundedPdfPage', () => {
     expect(leftOut.mock.calls).toEqual([[1]])
   })
 
+  test("leaves drawing to pdfjs's renderer, giving it only the canvas", async () => {
+    const { page } = fakePage({ text: [['A line of text']] })
+    const container = renderPage(page)
+    await settle()
+
+    expect(page.render).toHaveBeenCalledTimes(1)
+    // Keys, not the whole call: a failed match would print the test DOM in full.
+    const [[{ canvas, ...rest }]] = page.render.mock.calls
+    expect(container.querySelector('canvas')).toBe(canvas)
+    expect(Object.keys(rest)).toEqual(['viewport'])
+  })
+
   test('keeps both layers of a page within its limits', async () => {
     const leftOut = mock()
     const container = renderPage(fakePage({ text: [['A line of text']], annotations: [link(5)] }).page, leftOut)
@@ -210,8 +239,20 @@ describe('BoundedPdfPage', () => {
 })
 
 describe('PDF preview in the side panel', () => {
-  afterEach(cleanup)
-  afterAll(() => mock.restore())
+  const workers = fakeWorkers()
+  // For the whole block: a closed panel unloads its PDF's fonts after the test that closed it has ended.
+  beforeAll(() => {
+    fakeDocumentFonts()
+  })
+  beforeEach(workers.install)
+  afterEach(() => {
+    cleanup()
+    workers.restore()
+  })
+  afterAll(() => {
+    Reflect.deleteProperty(document, 'fonts')
+    mock.restore()
+  })
 
   const notice =
     'Some pages have too much content to select text or open links here. Download the file to use them in full.'
@@ -237,20 +278,96 @@ describe('PDF preview in the side panel', () => {
     })
     const { pdf } = documentContext(pages)
     const loadingTask: PDFDocumentLoadingTask = Object.create(null, {
+      docId: { value: 'd9' },
       promise: { value: Promise.resolve(pdf) },
       destroyed: { value: false },
       destroy: { value: async () => {} },
     })
-    spyOn(pdfjs, 'getDocument').mockReturnValue(loadingTask)
+    const getDocument = spyOn(pdfjs, 'getDocument').mockReturnValue(loadingTask)
     spyOn(pdfjs.PDFWorker, 'create').mockReturnValue(Object.create(null, { destroy: { value: () => {} } }))
     const viewer = (page?: number) => (
       <ContentViewProvider trackEvent={mock()}>
         <LocalPdfSidebarViewer localFileId="local-pdf" fileName="links.pdf" initialPage={page} />
       </ContentViewProvider>
     )
-    const { container, rerender } = render(viewer(initialPage))
-    return { container, openAt: (page: number) => rerender(viewer(page)) }
+    const { container, rerender, unmount } = render(viewer(initialPage))
+    return { container, getDocument, unmount, openAt: (page: number) => rerender(viewer(page)) }
   }
+
+  test("asks pdfjs for its fonts, character maps, image decoders and colour profiles from the app's own server", async () => {
+    const { getDocument } = renderPdf(pdfPages([]))
+    await settle()
+
+    expect(getDocument).toHaveBeenCalled()
+    for (const [params] of getDocument.mock.calls) {
+      expect(params).toMatchObject(pdfAssetOptions)
+    }
+  })
+
+  test('stops drawing when the panel closes', async () => {
+    const { unmount } = renderPdf(pdfPages([]))
+    await settle()
+
+    unmount()
+
+    expect(workers.started).toHaveLength(1)
+    expect(workers.started[0].terminate).toHaveBeenCalledTimes(1)
+  })
+
+  test("draws one page at a time, and reads a page's text once the page is drawn", async () => {
+    const firstDrawn = Promise.withResolvers<void>()
+    const pages = [
+      fakePage({ text: [['One']], drawn: firstDrawn.promise }),
+      fakePage({ text: [['Two']] }),
+      fakePage({ text: [['Three']] }),
+    ]
+    renderPdf(pages.map(({ page }) => page))
+    await settle()
+    expect(pages.map(({ page }) => page.render.mock.calls.length)).toEqual([1, 0, 0])
+    expect(pages.map(({ read }) => read.streams)).toEqual([0, 0, 0])
+
+    firstDrawn.resolve()
+    await settle()
+
+    expect(pages.map(({ page }) => page.render.mock.calls.length)).toEqual([1, 1, 1])
+    expect(pages.every(({ read }) => read.streams > 0)).toBe(true)
+  })
+
+  test("reads a page's text only after the pages waiting to draw have drawn", async () => {
+    const firstDrawn = Promise.withResolvers<void>()
+    const secondDrawn = Promise.withResolvers<void>()
+    const pages = [
+      fakePage({ text: [['One']], drawn: firstDrawn.promise }),
+      fakePage({ text: [['Two']], drawn: secondDrawn.promise }),
+    ]
+    renderPdf(pages.map(({ page }) => page))
+    await settle()
+
+    firstDrawn.resolve()
+    await settle()
+    expect(pages[1].page.render).toHaveBeenCalledTimes(1)
+    expect(pages[0].read.streams).toBe(0)
+
+    secondDrawn.resolve()
+    await settle()
+
+    expect(pages.every(({ read }) => read.streams > 0)).toBe(true)
+  })
+
+  test('hands the turn to the next page when a page still drawing goes away', async () => {
+    const pages = Array.from(
+      { length: 100 },
+      (_, index) => fakePage({ drawn: index === 0 ? new Promise<void>(() => {}) : undefined }).page,
+    )
+    const { openAt } = renderPdf(pages)
+    await settle()
+    expect(pages[1].render).not.toHaveBeenCalled()
+
+    openAt(60)
+    await settle()
+
+    expect(pages[50].render).toHaveBeenCalled()
+  })
 
   test('says once that pages are drawn without some layers, and still draws every page', async () => {
     const { container } = renderPdf(pdfPages([1, 2]))

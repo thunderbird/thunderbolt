@@ -2,12 +2,27 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { Page } from '@playwright/test'
 import { importBackup } from './import-backup'
-import { PDFDocument, PDFName, PDFString } from 'pdf-lib'
+import { PDFDocument, PDFName, PDFString, rgb, StandardFonts } from 'pdf-lib'
 import { defaultModelOpus55 } from '../shared/defaults/models'
 import { collectPageErrors, loginViaEmailCode, openSidebarOnMobile } from './helpers'
 import { contentView, sendAttachment } from './office-preview'
 import { expect, test } from './test'
+
+/** The pdfjs renderers running on the page: one for each PDF being shown, which draws its pages off the main thread. */
+const pdfRenderers = (page: Page) => page.workers().filter((worker) => worker.url().includes('pdf.renderer'))
+
+/** Collects what pdfjs logs when it cannot reach a renderer and draws on the main thread instead. */
+const collectRendererWarnings = (page: Page) => {
+  const warnings: string[] = []
+  page.on('console', (message) => {
+    if (message.text().includes('Renderer worker')) {
+      warnings.push(message.text())
+    }
+  })
+  return warnings
+}
 
 test('PDF history previews wait for visibility, retain their size, and open normally', async ({ page }) => {
   test.setTimeout(120_000)
@@ -97,6 +112,8 @@ test('PDF history previews wait for visibility, retain their size, and open norm
   expect(after.width).toBeCloseTo(before.width, 1)
   expect(after.height).toBeCloseTo(before.height, 1)
   await expect(page.getByTitle('history-40.pdf', { exact: true }).locator('.react-pdf__Document')).toHaveCount(0)
+  const thumbnailRenderers = pdfRenderers(page).length
+  expect(thumbnailRenderers).toBeGreaterThan(0)
 
   await card.click()
   const preview =
@@ -113,8 +130,11 @@ test('PDF history previews wait for visibility, retain their size, and open norm
   const canvasPixels = await tallPageCanvas.evaluate((canvas: HTMLCanvasElement) => canvas.width * canvas.height)
   expect(canvasPixels).toBeGreaterThan(0)
   expect(canvasPixels).toBeLessThanOrEqual(2 ** 26 / 50)
+  await expect.poll(() => pdfRenderers(page).length).toBe(thumbnailRenderers + 1)
   await preview.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(preview).toBeHidden()
+  // Closing the panel stops the renderer that drew its pages.
+  await expect.poll(() => pdfRenderers(page).length).toBe(thumbnailRenderers)
   await expect(card.locator('.react-pdf__Page canvas')).toBeVisible()
   await page.locator('[data-message-id]').last().scrollIntoViewIfNeeded()
   await expect(card).not.toBeInViewport()
@@ -204,4 +224,94 @@ test('a PDF thumbnail whose code does not load leaves its card and the app up, a
   const onlineCard = await attachPdf('online.pdf')
   await expect(onlineCard.locator('.react-pdf__Page canvas')).toBeVisible()
   await expect(page.locator('textarea')).toBeVisible()
+})
+
+test("a PDF's thumbnail draws in a renderer that stops with it, and fetches pdfjs's font files only when the PDF needs one", async ({
+  page,
+}) => {
+  const errors = collectPageErrors(page)
+  const pdfjsFiles: { path: string; status: number; type: string }[] = []
+  page.on('response', (response) => {
+    const { pathname } = new URL(response.url())
+    if (pathname.startsWith('/pdfjs/')) {
+      pdfjsFiles.push({ path: pathname, status: response.status(), type: response.headers()['content-type'] ?? '' })
+    }
+  })
+  const rendererWarnings = collectRendererWarnings(page)
+  await loginViaEmailCode(page)
+  await page.goto('/chats/new')
+  await expect(page.locator('textarea')).toBeVisible()
+  expect(pdfjsFiles).toEqual([])
+  expect(pdfRenderers(page)).toHaveLength(0)
+
+  // A PDF names the Symbol font without embedding it, so pdfjs draws it from its own copy of the font.
+  const pdf = await PDFDocument.create()
+  const symbol = await pdf.embedFont(StandardFonts.Symbol)
+  pdf.addPage([500, 650]).drawText('αβγ', { x: 30, y: 580, size: 48, font: symbol })
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'symbols.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from(await pdf.save()),
+  })
+  const remove = page.getByRole('button', { name: 'Remove symbols.pdf' })
+  // The canvas stays hidden until its page is drawn.
+  await expect(remove.locator('..').locator('.react-pdf__Page canvas')).toBeVisible()
+  await expect.poll(() => pdfRenderers(page).length).toBe(1)
+  expect(pdfjsFiles).toContainEqual({
+    path: '/pdfjs/standard_fonts/FoxitSymbol.pfb',
+    status: 200,
+    type: expect.not.stringContaining('html'),
+  })
+
+  await remove.click()
+  await expect.poll(() => pdfRenderers(page).length).toBe(0)
+  expect(rendererWarnings).toEqual([])
+  expect(errors).toEqual([])
+})
+
+test('turning a PDF into images for the model draws its pages in a renderer that stops once they are read', async ({
+  page,
+}) => {
+  const errors = collectPageErrors(page)
+  const rendererWarnings = collectRendererWarnings(page)
+  const renderersStarted: string[] = []
+  page.on('worker', (worker) => {
+    if (worker.url().includes('pdf.renderer')) {
+      renderersStarted.push(worker.url())
+    }
+  })
+  await loginViaEmailCode(page)
+  await page.goto('/chats/new')
+  const pdf = await PDFDocument.create()
+  pdf.addPage([500, 650]).drawRectangle({ x: 0, y: 0, width: 500, height: 650, color: rgb(0, 0, 0) })
+  const pdfBytes = [...(await pdf.save())]
+
+  const centrePixel = await page.evaluate(async (bytes) => {
+    const modulePath = '/src/files/transformers/pdf-to-images.ts'
+    const { pdfToImages } = (await import(
+      /* @vite-ignore */ modulePath
+    )) as typeof import('../src/files/transformers/pdf-to-images')
+    const blob = new Blob([new Uint8Array(bytes)], { type: 'application/pdf' })
+    const file = { id: 'black.pdf', filename: 'black.pdf', mimeType: blob.type, size: blob.size, createdAt: 0, blob }
+    const { images } = await pdfToImages(file)
+    const image = new Image()
+    image.src = images[0].dataUrl
+    await image.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = image.width
+    canvas.height = image.height
+    const context = canvas.getContext('2d')
+    if (!context) {
+      throw new Error('No 2D context to read the image back')
+    }
+    context.drawImage(image, 0, 0)
+    return [...context.getImageData(image.width / 2, image.height / 2, 1, 1).data]
+  }, pdfBytes)
+
+  // Black and opaque: the page was drawn, not left transparent.
+  expect(centrePixel).toEqual([0, 0, 0, 255])
+  expect(renderersStarted).toHaveLength(1)
+  await expect.poll(() => pdfRenderers(page).length).toBe(0)
+  expect(rendererWarnings).toEqual([])
+  expect(errors).toEqual([])
 })

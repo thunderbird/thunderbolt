@@ -2,30 +2,43 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { describe, expect, mock, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
 import { act, renderHook } from '@testing-library/react'
 import { pdfDocumentOptions } from '@/files/pdf-limits'
+import { fakeDocumentFonts } from '@/test-utils/pdf-fakes'
 import { getClock } from '@/testing-library'
 import { pdfWorkerBackstopMs, usePdfDocumentOptions } from './pdf-document'
 
-/** A worker the hook owns, and the hook rendered with it. */
+/** A worker and a renderer the hook owns, and the hook rendered with them. */
 const rendered = () => {
   const worker = { destroy: mock(() => {}) }
+  const renderer = { terminate: mock(() => {}) }
   const createWorker = () => worker
-  return { worker, ...renderHook(() => usePdfDocumentOptions(createWorker)) }
+  const createRenderer = () => renderer
+  return { worker, renderer, ...renderHook(() => usePdfDocumentOptions(createWorker, createRenderer)) }
 }
 
-describe('usePdfDocumentOptions', () => {
-  test("gives the document the app's limits and a worker of its own", () => {
-    const { result, worker } = rendered()
+/** A loaded document whose clean-up settles with `cleanUp`. */
+const loadedPdf = (cleanUp: Promise<void>) => ({ loadingTask: { docId: 'd9', destroy: () => cleanUp } })
 
-    expect(result.current.options).toEqual({ ...pdfDocumentOptions, worker })
+describe('usePdfDocumentOptions', () => {
+  beforeEach(() => {
+    fakeDocumentFonts()
+  })
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'fonts')
+  })
+
+  test("gives the document the app's limits, and a worker and a renderer of its own", () => {
+    const { result, worker, renderer } = rendered()
+
+    expect(result.current.options).toEqual({ ...pdfDocumentOptions, worker, renderer })
   })
 
   test('stops the worker once the loaded document has cleaned up, which unloads its fonts', async () => {
     const { result, worker, unmount } = rendered()
     const cleanUp = Promise.withResolvers<void>()
-    act(() => result.current.onLoad({ loadingTask: { destroy: () => cleanUp.promise } }))
+    act(() => result.current.onLoad(loadedPdf(cleanUp.promise)))
 
     unmount()
     await getClock().tickAsync(0)
@@ -36,9 +49,19 @@ describe('usePdfDocumentOptions', () => {
     expect(worker.destroy).toHaveBeenCalledTimes(1)
   })
 
+  test('stops the renderer as soon as the document unmounts, while its worker is still busy', async () => {
+    const { result, renderer, unmount } = rendered()
+    act(() => result.current.onLoad(loadedPdf(new Promise<void>(() => {}))))
+
+    unmount()
+    await getClock().tickAsync(0)
+
+    expect(renderer.terminate).toHaveBeenCalledTimes(1)
+  })
+
   test('stops a worker that never answers the clean-up after 10 seconds', async () => {
     const { result, worker, unmount } = rendered()
-    act(() => result.current.onLoad({ loadingTask: { destroy: () => new Promise<void>(() => {}) } }))
+    act(() => result.current.onLoad(loadedPdf(new Promise<void>(() => {}))))
 
     unmount()
     await getClock().tickAsync(pdfWorkerBackstopMs - 1)
@@ -46,6 +69,17 @@ describe('usePdfDocumentOptions', () => {
     await getClock().tickAsync(1)
 
     expect(worker.destroy).toHaveBeenCalledTimes(1)
+  })
+
+  test("unloads the document's fonts, and only its own, when its worker never answers the clean-up", async () => {
+    const fonts = fakeDocumentFonts('g_d9_f1', 'g_d9_sf2', 'g_d90_f1')
+    const { result, unmount } = rendered()
+    act(() => result.current.onLoad(loadedPdf(new Promise<void>(() => {}))))
+
+    unmount()
+    await getClock().tickAsync(pdfWorkerBackstopMs)
+
+    expect(fonts.families()).toEqual(['g_d90_f1'])
   })
 
   test('stops the worker of a document that never loaded as soon as it unmounts', async () => {

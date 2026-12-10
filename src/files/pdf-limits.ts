@@ -4,12 +4,30 @@
 
 import { maxPicturePixels } from '@/office/raster-pixels'
 
+// Root-relative, so every chunk names the same folder, where vite.config.ts serves pdfjs's files. A variable, which
+// Vite leaves alone: it would look for a literal path among the app's own files.
+const pdfAssetsPath = '/pdfjs/'
+const pdfAssets = new URL(pdfAssetsPath, import.meta.url)
+// pdfjs's worker fetches these URLs itself, so they must be absolute, and pdfjs needs the closing slash.
+const pdfAssetUrl = (folder: string) => new URL(`${folder}/`, pdfAssets).href
+
 /**
  * Options for every pdfjs document the app opens. A picture whose declared size passes the Office preview's pixel
- * limit is left out, and no function in the PDF is compiled into code. The declared size is not what a JPEG, JPX or
- * JBIG2 stream decodes to, so this bounds no memory: only stopping the worker does.
+ * limit is left out. The declared size is not what a JPEG, JPX or JBIG2 stream decodes to, so this bounds no memory:
+ * only stopping the worker does. pdfjs 6 never compiles a PDF's functions into code, so there is no option for it.
+ *
+ * The URLs name pdfjs's support files on the app's own server: the standard fonts, drawn for a font a PDF names but
+ * does not embed; the character maps of CJK text; the image decoders; and the colour profile for CMYK colours. pdfjs
+ * fetches a file only when a PDF needs it.
  */
-export const pdfDocumentOptions = { maxImageSize: maxPicturePixels, isEvalSupported: false }
+export const pdfDocumentOptions = {
+  maxImageSize: maxPicturePixels,
+  standardFontDataUrl: pdfAssetUrl('standard_fonts'),
+  cMapUrl: pdfAssetUrl('cmaps'),
+  cMapPacked: true,
+  wasmUrl: pdfAssetUrl('wasm'),
+  iccUrl: pdfAssetUrl('iccs'),
+}
 
 /** The most pixels one page's canvas may hold: about 64 MB of bitmap, the largest canvas Safari draws. */
 export const maxPageCanvasPixels = 2 ** 24

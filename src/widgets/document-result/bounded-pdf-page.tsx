@@ -2,9 +2,12 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { useCallback, useState } from 'react'
+import type { PDFPageProxy } from 'pdfjs-dist'
+import { useCallback, useContext, useRef, useState } from 'react'
 import { Page, type PageProps, type TextItem, type TextMarkedContent } from 'react-pdf'
 import { pagePixelRatio } from '@/files/pdf-limits'
+import { PdfPageQueue } from './pdf-document'
+import { PdfPageCanvas } from './pdf-page-canvas'
 
 /** The most text items, characters and annotation regions one page's text and annotation layers may hold. */
 export type LayerLimits = { textItems: number; textChars: number; annotations: number }
@@ -26,13 +29,24 @@ const textFits = async (reader: ReadableStreamDefaultReader<TextChunk>, items: n
   return textFits(reader, items - value.items.length, chars - chunkChars)
 }
 
+/** Whether a page's text fits `limits`. Reading it makes pdfjs decode all of the page's contents. */
+const pageTextFits = async (page: PDFPageProxy, limits: LayerLimits) =>
+  textFits(page.streamTextContent({ includeMarkedContent: true }).getReader(), limits.textItems, limits.textChars)
+
 /** The elements pdfjs's annotation layer draws for an annotation: one per region it marks, or one for its rectangle. */
 const annotationRegions = (annotation: { quadPoints?: ArrayLike<number> }) =>
   Math.max(1, Math.ceil((annotation.quadPoints?.length ?? 0) / 8))
 
 type BoundedPdfPageProps = Omit<
   PageProps,
-  'devicePixelRatio' | 'renderMode' | 'onLoadSuccess' | 'filterAnnotations' | 'pageNumber'
+  | 'devicePixelRatio'
+  | 'renderMode'
+  | 'customRenderer'
+  | 'onLoadSuccess'
+  | 'onRenderSuccess'
+  | 'onRenderError'
+  | 'filterAnnotations'
+  | 'pageNumber'
 > & {
   pageNumber: number
   width: number
@@ -46,12 +60,27 @@ type BoundedPdfPageProps = Omit<
 
 /**
  * react-pdf's Page with its canvas kept within `maxPixels`. It loads the page without drawing it, which gives
- * the page's height at `width`, then draws it at the pixel ratio that fits.
+ * the page's height at `width`, then draws it at the pixel ratio that fits, in pdfjs's renderer ({@link PdfPageCanvas}).
  */
 export const BoundedPdfPage = ({ maxPixels, layerLimits, onLayerLeftOut, ...props }: BoundedPdfPageProps) => {
   const [pixelRatio, setPixelRatio] = useState<number>()
   const [textFitsLimits, setTextFitsLimits] = useState<boolean>()
+  const loadedPage = useRef<PDFPageProxy>(undefined)
   const { pageNumber } = props
+  const queue = useContext(PdfPageQueue)
+  // Read in the document's queue after the page has drawn, so one page's decoded contents are held at a time.
+  const checkText = async () => {
+    const page = loadedPage.current
+    if (!layerLimits || !page || textFitsLimits !== undefined) {
+      return
+    }
+    // A page whose text can no longer be read, as when the panel closes, draws no text layer.
+    const fits = await pageTextFits(page, layerLimits).catch(() => false)
+    setTextFitsLimits(fits)
+    if (!fits) {
+      onLayerLeftOut?.(pageNumber)
+    }
+  }
   const maxAnnotations = layerLimits?.annotations
   // Kept stable: react-pdf draws the annotation layer again whenever this function changes.
   const filterAnnotations = useCallback<NonNullable<PageProps['filterAnnotations']>>(
@@ -71,23 +100,17 @@ export const BoundedPdfPage = ({ maxPixels, layerLimits, onLayerLeftOut, ...prop
   return (
     <Page
       {...props}
-      renderMode={pixelRatio === undefined ? 'none' : 'canvas'}
+      renderMode={pixelRatio === undefined ? 'none' : 'custom'}
+      customRenderer={PdfPageCanvas}
       devicePixelRatio={pixelRatio}
       renderTextLayer={layerLimits ? (textFitsLimits ?? false) : props.renderTextLayer}
       filterAnnotations={filterAnnotations}
-      onLoadSuccess={async (page) => {
+      onLoadSuccess={(page) => {
+        loadedPage.current = page
         setPixelRatio(pagePixelRatio(page.width, page.height, window.devicePixelRatio, maxPixels))
-        if (!layerLimits) {
-          return
-        }
-        const text = page.streamTextContent({ includeMarkedContent: true }).getReader()
-        // A page whose text can no longer be read, as when the panel closes, draws no text layer.
-        const fits = await textFits(text, layerLimits.textItems, layerLimits.textChars).catch(() => false)
-        setTextFitsLimits(fits)
-        if (!fits) {
-          onLayerLeftOut?.(pageNumber)
-        }
       }}
+      onRenderSuccess={() => queue(checkText)}
+      onRenderError={() => queue(checkText)}
     />
   )
 }

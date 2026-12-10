@@ -61,17 +61,55 @@ const buildMetadata = (
 type RefreshFn = typeof sdkRefreshAuthorization
 
 /**
- * In-flight refreshes keyed by server id and destination, so concurrent callers
- * for one credential coalesce onto a single refresh instead of each presenting
- * the same rotating refresh token, and a caller for another URL never receives
- * a token refreshed for the old one. Entries belong to one database and identity;
- * the credential compare-and-swap below also rejects results superseded by
- * another authorization.
+ * In-flight token lookups/refreshes keyed by server id and destination, so
+ * concurrent callers for one credential coalesce onto a single refresh instead
+ * of each presenting the same rotating refresh token, and a caller for another
+ * URL never receives a token refreshed for the old one. Entries belong to one
+ * database and identity, and record the rejected access token when triggered by
+ * a server 401 so a caller holding a rejected token never joins an ordinary run
+ * that could hand that same token back; the credential compare-and-swap below
+ * also rejects results superseded by another authorization.
  */
 const tokenRefreshInFlight = new Map<
   string,
-  { db: AnyDrizzleDatabase; signal: AbortSignal; promise: Promise<string> }
+  { db: AnyDrizzleDatabase; signal: AbortSignal; rejectedAccessToken?: string; promise: Promise<string> }
 >()
+
+/**
+ * Serialize and coalesce OAuth token resolution for one server and destination
+ * across the per-server Web Lock and in-flight map, bypassing local freshness
+ * only while `rejectedAccessToken` still matches the stored token.
+ */
+const requestValidMcpOAuthToken = (
+  db: AnyDrizzleDatabase,
+  serverId: string,
+  url: string,
+  fetchFn: FetchLike,
+  refreshAuthorization: RefreshFn,
+  rejectedAccessToken?: string,
+): Promise<string> => {
+  const signal = getIdentitySignal()
+  const key = `${serverId} ${credentialDestination(url) ?? url}`
+  const inFlight = tokenRefreshInFlight.get(key)
+  // A caller holding a rejected token must not join a run that may hand that token back.
+  const canJoin = rejectedAccessToken === undefined || inFlight?.rejectedAccessToken === rejectedAccessToken
+  if (inFlight?.signal === signal && inFlight.db === db && canJoin) {
+    return inFlight.promise
+  }
+  // Evict on settle so the next call re-reads credentials and a failed refresh
+  // is retried rather than replaying a poisoned promise.
+  const promise = navigator.locks
+    .request(`mcp-oauth:${serverId}`, { signal }, () =>
+      resolveValidMcpOAuthToken(db, serverId, url, fetchFn, refreshAuthorization, signal, rejectedAccessToken),
+    )
+    .finally(() => {
+      if (tokenRefreshInFlight.get(key)?.promise === promise) {
+        tokenRefreshInFlight.delete(key)
+      }
+    })
+  tokenRefreshInFlight.set(key, { db, signal, rejectedAccessToken, promise })
+  return promise
+}
 
 /**
  * Returns a valid MCP OAuth access token for the server, refreshing proactively
@@ -97,27 +135,25 @@ export const ensureValidMcpOAuthToken = (
   url: string,
   fetchFn: FetchLike,
   refreshAuthorization: RefreshFn = sdkRefreshAuthorization,
-): Promise<string> => {
-  const signal = getIdentitySignal()
-  const key = `${serverId} ${credentialDestination(url) ?? url}`
-  const inFlight = tokenRefreshInFlight.get(key)
-  if (inFlight?.signal === signal && inFlight.db === db) {
-    return inFlight.promise
-  }
-  // Evict on settle so the next call re-reads credentials and a failed refresh
-  // is retried rather than replaying a poisoned promise.
-  const promise = navigator.locks
-    .request(`mcp-oauth:${serverId}`, { signal }, () =>
-      resolveValidMcpOAuthToken(db, serverId, url, fetchFn, refreshAuthorization, signal),
-    )
-    .finally(() => {
-      if (tokenRefreshInFlight.get(key)?.promise === promise) {
-        tokenRefreshInFlight.delete(key)
-      }
-    })
-  tokenRefreshInFlight.set(key, { db, signal, promise })
-  return promise
-}
+): Promise<string> => requestValidMcpOAuthToken(db, serverId, url, fetchFn, refreshAuthorization)
+
+/**
+ * Refreshes an MCP OAuth access token that the server rejected with HTTP 401
+ * even though the local clock still considers it fresh (or non-expiring).
+ *
+ * Shares the same per-server lock and in-flight coalescing as
+ * {@link ensureValidMcpOAuthToken}. Only refreshes while `rejectedAccessToken`
+ * is still the stored access token; if another caller, tab, or re-authorization
+ * already replaced it, returns the replacement token without rotating again.
+ */
+export const refreshRejectedMcpOAuthToken = (
+  db: AnyDrizzleDatabase,
+  serverId: string,
+  url: string,
+  fetchFn: FetchLike,
+  rejectedAccessToken: string,
+  refreshAuthorization: RefreshFn = sdkRefreshAuthorization,
+): Promise<string> => requestValidMcpOAuthToken(db, serverId, url, fetchFn, refreshAuthorization, rejectedAccessToken)
 
 const resolveValidMcpOAuthToken = async (
   db: AnyDrizzleDatabase,
@@ -126,6 +162,7 @@ const resolveValidMcpOAuthToken = async (
   fetchFn: FetchLike,
   refreshAuthorization: RefreshFn,
   signal: AbortSignal,
+  rejectedAccessToken?: string,
 ): Promise<string> => {
   signal.throwIfAborted()
   const snapshot = await getMcpServerCredentialSnapshotFor(db, serverId, url)
@@ -135,8 +172,10 @@ const resolveValidMcpOAuthToken = async (
     throw new Error(`MCP server ${serverId} has no OAuth credentials`)
   }
 
-  // A token with no expiry never needs proactive refresh; treat it as fresh.
-  if (cred.expires_at === undefined || isTokenFresh(cred.expires_at)) {
+  // A token with no expiry never needs proactive refresh; the server's 401
+  // overrides local freshness only while the rejected token is still stored.
+  const locallyFresh = cred.expires_at === undefined || isTokenFresh(cred.expires_at)
+  if (locallyFresh && cred.access_token !== rejectedAccessToken) {
     return cred.access_token
   }
 

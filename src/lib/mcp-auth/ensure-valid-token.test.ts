@@ -21,7 +21,7 @@ import { getDb } from '@/db/database'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { mcpServersTable } from '@/db/tables'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
-import { ensureValidMcpOAuthToken, McpOAuthNeedsReauthError } from './ensure-valid-token'
+import { ensureValidMcpOAuthToken, McpOAuthNeedsReauthError, refreshRejectedMcpOAuthToken } from './ensure-valid-token'
 import { invalidateIdentityLifetime } from '@/lib/identity-lifetime'
 
 type RefreshFn = typeof refreshAuthorization
@@ -721,5 +721,221 @@ describe('ensureValidMcpOAuthToken', () => {
       name: 'AbortError',
     })
     expect(await getMcpServerCredentials(getDb(), serverId)).toEqual(before)
+  })
+
+  describe('refreshRejectedMcpOAuthToken', () => {
+    it('refreshes a locally fresh token when it matches the rejected token and rotates stored credentials', async () => {
+      await seedServer()
+      await setMcpServerCredentials(getDb(), serverId, {
+        type: 'oauth',
+        approvedUrl: serverUrl,
+        access_token: 'revoked-token',
+        refresh_token: 'r1',
+        expires_at: Date.now() + 600_000,
+        issuer,
+        tokenEndpoint,
+        clientId: 'client-1',
+      })
+
+      const refresh = mock(async () => ({
+        access_token: 'rotated-fresh-token',
+        token_type: 'Bearer',
+        refresh_token: 'r2',
+        expires_in: 3600,
+      }))
+
+      const token = await refreshRejectedMcpOAuthToken(
+        getDb(),
+        serverId,
+        serverUrl,
+        neverCalledFetch,
+        'revoked-token',
+        refresh,
+      )
+      expect(token).toBe('rotated-fresh-token')
+      expect(refresh).toHaveBeenCalledTimes(1)
+      expect(await getMcpServerCredentialsFor(getDb(), serverId, serverUrl)).toMatchObject({
+        type: 'oauth',
+        access_token: 'rotated-fresh-token',
+        refresh_token: 'r2',
+      })
+    })
+
+    it('refreshes a non-expiring token (no expires_at) when the server rejects it', async () => {
+      await seedServer()
+      await setMcpServerCredentials(getDb(), serverId, {
+        type: 'oauth',
+        approvedUrl: serverUrl,
+        access_token: 'no-expiry-rejected',
+        refresh_token: 'r1',
+        issuer,
+        tokenEndpoint,
+        clientId: 'client-1',
+      })
+
+      const refresh = mock(async () => ({
+        access_token: 'replacement-token',
+        token_type: 'Bearer',
+        refresh_token: 'r2',
+        expires_in: 3600,
+      }))
+
+      const token = await refreshRejectedMcpOAuthToken(
+        getDb(),
+        serverId,
+        serverUrl,
+        neverCalledFetch,
+        'no-expiry-rejected',
+        refresh,
+      )
+      expect(token).toBe('replacement-token')
+      expect(refresh).toHaveBeenCalledTimes(1)
+    })
+
+    it('reuses the stored token without refreshing when another caller already replaced the rejected token', async () => {
+      await seedServer()
+      await setMcpServerCredentials(getDb(), serverId, {
+        type: 'oauth',
+        approvedUrl: serverUrl,
+        access_token: 'already-rotated-token',
+        refresh_token: 'r2',
+        expires_at: Date.now() + 600_000,
+        issuer,
+        tokenEndpoint,
+        clientId: 'client-1',
+      })
+
+      const refresh = mock(async () => {
+        throw new Error('should not refresh an already-replaced token')
+      })
+
+      const token = await refreshRejectedMcpOAuthToken(
+        getDb(),
+        serverId,
+        serverUrl,
+        neverCalledFetch,
+        'stale-rejected-token',
+        refresh,
+      )
+      expect(token).toBe('already-rotated-token')
+      expect(refresh).toHaveBeenCalledTimes(0)
+    })
+
+    it.each([
+      ['future expiry', Date.now() + 600_000],
+      ['no expiry', undefined],
+    ])('throws needs-reauth when a rejected token (%s) has no refresh_token', async (_label, expiresAt) => {
+      await seedServer()
+      await setMcpServerCredentials(getDb(), serverId, {
+        type: 'oauth',
+        approvedUrl: serverUrl,
+        access_token: 'no-refresh-token',
+        expires_at: expiresAt,
+        issuer,
+        tokenEndpoint,
+        clientId: 'client-1',
+      })
+
+      await expect(
+        refreshRejectedMcpOAuthToken(getDb(), serverId, serverUrl, neverCalledFetch, 'no-refresh-token'),
+      ).rejects.toBeInstanceOf(McpOAuthNeedsReauthError)
+    })
+
+    it('maps invalid_grant on a rejected-token refresh to McpOAuthNeedsReauthError', async () => {
+      await seedServer()
+      await setMcpServerCredentials(getDb(), serverId, {
+        type: 'oauth',
+        approvedUrl: serverUrl,
+        access_token: 'revoked-token',
+        refresh_token: 'dead-refresh',
+        expires_at: Date.now() + 600_000,
+        issuer,
+        tokenEndpoint,
+        clientId: 'client-1',
+      })
+
+      const refresh: RefreshFn = async () => {
+        throw new InvalidGrantError('refresh token revoked')
+      }
+
+      await expect(
+        refreshRejectedMcpOAuthToken(getDb(), serverId, serverUrl, neverCalledFetch, 'revoked-token', refresh),
+      ).rejects.toBeInstanceOf(McpOAuthNeedsReauthError)
+    })
+
+    it('coalesces concurrent callers for the same rejected token and lets ordinary callers join', async () => {
+      await seedServer()
+      await setMcpServerCredentials(getDb(), serverId, {
+        type: 'oauth',
+        approvedUrl: serverUrl,
+        access_token: 'revoked-token',
+        refresh_token: 'r1',
+        expires_at: Date.now() + 600_000,
+        issuer,
+        tokenEndpoint,
+        clientId: 'client-1',
+      })
+
+      const tokens = Promise.withResolvers<OAuthTokens>()
+      const refresh = mock(() => tokens.promise)
+
+      const first = refreshRejectedMcpOAuthToken(
+        getDb(),
+        serverId,
+        serverUrl,
+        neverCalledFetch,
+        'revoked-token',
+        refresh,
+      )
+      const second = refreshRejectedMcpOAuthToken(
+        getDb(),
+        serverId,
+        serverUrl,
+        neverCalledFetch,
+        'revoked-token',
+        refresh,
+      )
+      const ordinary = ensureValidMcpOAuthToken(getDb(), serverId, serverUrl, neverCalledFetch, refresh)
+      expect(second).toBe(first)
+      expect(ordinary).toBe(first)
+
+      tokens.resolve({
+        access_token: 'coalesced-rotated-token',
+        token_type: 'Bearer',
+        refresh_token: 'r2',
+        expires_in: 3600,
+      })
+      expect(await Promise.all([first, second, ordinary])).toEqual([
+        'coalesced-rotated-token',
+        'coalesced-rotated-token',
+        'coalesced-rotated-token',
+      ])
+      expect(refresh).toHaveBeenCalledTimes(1)
+    })
+
+    it('reuses the replacement from an in-flight proactive refresh without a second rotation', async () => {
+      await seedRefreshSession()
+      const started = Promise.withResolvers<void>()
+      const tokens = Promise.withResolvers<OAuthTokens>()
+      const refresh = mock(() => {
+        started.resolve()
+        return tokens.promise
+      })
+
+      const proactive = ensureValidMcpOAuthToken(getDb(), serverId, serverUrl, neverCalledFetch, refresh)
+      await started.promise
+      const rejected = refreshRejectedMcpOAuthToken(getDb(), serverId, serverUrl, neverCalledFetch, 'stale', refresh)
+      expect(rejected).not.toBe(proactive)
+
+      tokens.resolve({
+        access_token: 'rotated-once',
+        token_type: 'Bearer',
+        refresh_token: 'new-refresh',
+        expires_in: 3600,
+      })
+      expect(await proactive).toBe('rotated-once')
+      expect(await rejected).toBe('rotated-once')
+      expect(refresh).toHaveBeenCalledTimes(1)
+    })
   })
 })

@@ -21,7 +21,7 @@ import {
 } from '@/db/schema'
 import { type FreshDatabase, migrationsFolder, migrationsUpTo, upgradeTestDatabases } from '@/test-utils/migrations'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { DrizzleQueryError } from 'drizzle-orm/errors'
 import { readFile, rm } from 'fs/promises'
 import { join } from 'path'
@@ -104,7 +104,9 @@ it('lists the org resources migration in the journal', async () => {
   const journal = JSON.parse(await readFile(join(migrationsFolder, 'meta', '_journal.json'), 'utf8')) as {
     entries: { tag: string }[]
   }
-  expect(journal.entries.map((entry) => entry.tag)).toContain('0049_org-resources')
+  expect(journal.entries.map((entry) => entry.tag)).toEqual(
+    expect.arrayContaining(['0049_org-resources', '0050_org-model-visibility']),
+  )
 })
 
 describe.each(upgradeTestDatabases)('org resources migration on $name', ({ skip, open }) => {
@@ -222,11 +224,34 @@ describe.each(upgradeTestDatabases)('org resources migration on $name', ({ skip,
       expect(await db.select().from(orgSkill)).toHaveLength(2)
     })
 
-    it('refuses a catalog switch that copies the model, and an admin model with no connection', async () => {
-      const copy = db
-        .insert(orgModel)
-        .values({ id: 'model-x', orgId, origin: 'deployment', catalogModel: 'opus-5-5', name: 'Opus' })
-      expect(await violatedConstraint(copy)).toBe('org_model_origin_shape')
+    it('accepts a deployment model with no connection, and refuses one with no catalog slug', async () => {
+      await db.insert(orgModel).values({
+        id: 'model-x',
+        orgId,
+        origin: 'deployment',
+        catalogModel: 'opus-5-5',
+        name: 'Opus',
+        model: 'claude-opus-5-5',
+      })
+      const noSlug = db.insert(orgModel).values({ id: 'model-z', orgId, origin: 'deployment', name: 'Opus' })
+      expect(await violatedConstraint(noSlug)).toBe('org_model_origin_shape')
+    })
+
+    it('defaults a model to members only, and refuses an unknown visibility', async () => {
+      await db.insert(orgModel).values({ id: 'model-v', orgId, origin: 'deployment', catalogModel: 'opus-5-5' })
+      const [row] = await db.select().from(orgModel)
+      expect(row).toMatchObject({ visibility: 'members', maxOutputTokens: null })
+      const write = db.insert(orgModel).values({
+        id: 'model-w',
+        orgId,
+        origin: 'deployment',
+        catalogModel: 'glm-5-3',
+        visibility: 'public' as 'members',
+      })
+      expect(await violatedConstraint(write)).toBe('org_model_visibility')
+    })
+
+    it('refuses an admin model with no connection', async () => {
       const orphan = db.insert(orgModel).values({ id: 'model-y', orgId, name: 'GPT', model: 'gpt-test' })
       expect(await violatedConstraint(orphan)).toBe('org_model_origin_shape')
     })
@@ -249,6 +274,35 @@ describe.each(upgradeTestDatabases)('org resources migration on $name', ({ skip,
         boundUrl: 'https://api.openai.com/v1',
       })
       expect(await violatedConstraint(write)).toBe('org_secret_last4_length')
+    })
+  })
+  describe('on a database that already ran the org resources migration', () => {
+    let oldMigrations: string
+
+    beforeEach(async () => {
+      oldMigrations = await migrationsUpTo('0049_org-resources')
+      await database.migrate(oldMigrations)
+      await seedOrgAndUser(db)
+      await db.execute(sql`insert into org_provider_connection (id, org_id, provider, name, url)
+        values ('conn-old', ${orgId}, 'openai', 'OpenAI', 'https://api.openai.com/v1')`)
+      await db.execute(sql`insert into org_model (id, org_id, provider_connection_id, name, model)
+        values ('model-old', ${orgId}, 'conn-old', 'GPT', 'gpt-test')`)
+      await db.execute(sql`insert into org_model (id, org_id, origin, catalog_model, enabled)
+        values ('switch-old', ${orgId}, 'deployment', 'opus-5-5', false)`)
+      await database.migrate(migrationsFolder)
+    }, migrationTimeoutMs)
+
+    afterEach(async () => {
+      await rm(oldMigrations, { recursive: true, force: true })
+    })
+
+    it('keeps the models members only, with no output limit', async () => {
+      const rows = await db.select().from(orgModel).orderBy(orgModel.id)
+      expect(rows.map((row) => row.id)).toEqual(['model-old', 'switch-old'])
+      for (const row of rows) {
+        expect(row).toMatchObject({ visibility: 'members', maxOutputTokens: null })
+      }
+      expect(rows[1]).toMatchObject({ enabled: false, name: null })
     })
   })
 })

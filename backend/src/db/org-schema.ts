@@ -36,6 +36,9 @@ import { identityConnection, localGroup, organization } from './identity-schema'
  * hard-deleted, and a policy row is never deleted (a missing row reads as the default).
  */
 
+/** Who sees an org model: every user, signed out included, or only org members. */
+export const orgModelVisibilities = ['everyone', 'members'] as const
+
 /** A SQL `in` list of constant values. Trusted constants only: the values are quoted, not bound. */
 const sqlList = (values: readonly string[]): SQL => sql.raw(values.map((value) => `'${value}'`).join(', '))
 
@@ -130,9 +133,9 @@ export const orgMcpServer = pgTable(
 )
 
 /**
- * A model on an org connection (`origin = 'admin'`), or the on/off switch of one catalog model
- * (`origin = 'deployment'`, keyed by its public slug in `catalog_model`). A missing catalog row reads
- * as on, so a catalog row carries no copy of the model's settings.
+ * A model on an org connection (`origin = 'admin'`), or a built-in one (`origin = 'deployment'`, keyed
+ * by its public slug in `catalog_model`). A deployment row is seeded once per slug with the model's
+ * settings; one with no settings yet is only an on/off switch.
  */
 export const orgModel = pgTable(
   'org_model',
@@ -156,6 +159,9 @@ export const orgModel = pgTable(
     supportsParallelToolCalls: boolean('supports_parallel_tool_calls').default(true).notNull(),
     contextWindow: integer('context_window'),
     imageSupport: text('image_support', { enum: imageSupportValues }),
+    visibility: text('visibility', { enum: orgModelVisibilities }).default('members').notNull(),
+    /** The model's output limit, which sizes a request's hold. Never shown in the UI. */
+    maxOutputTokens: integer('max_output_tokens'),
     createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at')
@@ -165,9 +171,10 @@ export const orgModel = pgTable(
     deletedAt: timestamp('deleted_at'),
   },
   (table) => [
+    check('org_model_visibility', sql`${table.visibility} in (${sqlList(orgModelVisibilities)})`),
     check(
       'org_model_origin_shape',
-      sql`(${table.origin} = 'deployment' and ${table.catalogModel} is not null and ${table.name} is null) or (${table.origin} = 'admin' and ${table.catalogModel} is null and ${table.providerConnectionId} is not null and ${table.name} is not null and ${table.model} is not null)`,
+      sql`(${table.origin} = 'deployment' and ${table.catalogModel} is not null) or (${table.origin} = 'admin' and ${table.catalogModel} is null and ${table.providerConnectionId} is not null and ${table.name} is not null and ${table.model} is not null)`,
     ),
     uniqueIndex('org_model_catalog_model_uidx')
       .on(table.orgId, table.catalogModel)

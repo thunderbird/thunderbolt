@@ -43,6 +43,7 @@ import { createOrgAgentRelayTargetGuard } from '@/org/agent-relay'
 import { createOrgMcpProxyResolver } from '@/org/mcp-proxy'
 import { createDeploymentConnectionReader } from '@/org/deployment-connections'
 import { importDeploymentProviders } from '@/org/deployment-import'
+import { seedOrgModels } from '@/org/seed-models'
 import { createOrgMemberRoutes } from '@/org/member-routes'
 import { createUniversalProxyRoutes } from '@/proxy/routes'
 import { createUniversalProxyWsRoutes } from '@/proxy/ws'
@@ -303,6 +304,7 @@ const startServer = async () => {
     await ensureImplicitOrganization(bootDb)
     await ensureEnvSsoConnection(bootDb, settings)
     await importDeploymentProviders(bootDb, settings, log)
+    await seedOrgModels(bootDb)
     await assertHostedAgentProvider(bootDb, settings)
     const tinfoilKeepWarm = createTinfoilKeepWarm(bootDb, { logger: log })
 

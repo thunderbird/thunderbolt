@@ -18,6 +18,10 @@
 #import "gv_channel.h"
 #import "gv_prompts.h"
 
+// Private libsystem call (Chromium and Gecko's base::LaunchApp use it): the
+// child becomes responsible for itself, for privacy prompts and permissions.
+extern int responsibility_spawnattrs_setdisclaim(posix_spawnattr_t* attrs, int disclaim);
+
 #include "geckoview_glue.h"
 
 
@@ -38,6 +42,12 @@ static NSCursor* gCursor;
 
 static void Send(NSDictionary* message);
 static void StartHelperIfNeeded(void);
+
+/// Whether `url` is a web address: the only kind the host loads in Gecko.
+static BOOL IsWebURL(NSString* url) {
+  NSString* scheme = [NSURL URLWithString:url].scheme.lowercaseString;
+  return [scheme isEqualToString:@"https"] || [scheme isEqualToString:@"http"];
+}
 
 // MARK: - Views
 
@@ -109,7 +119,7 @@ static void StartHelperIfNeeded(void);
   }
 }
 
-- (void)openInHelper:(GVHostSession*)opener fromPage:(BOOL)fromPage {
+- (void)openInHelper:(GVHostSession*)opener {
   StartHelperIfNeeded();
   self.live = YES;
   gSessions[@(self.sessionId)] = self;
@@ -117,7 +127,6 @@ static void StartHelperIfNeeded(void);
     @"op" : @"open",
     @"session" : @(self.sessionId),
     @"url" : self.url,
-    @"fromPage" : @(fromPage),
     @"screenFrame" : self.screenFrame,
   } mutableCopy];
   if (opener.live) {
@@ -156,6 +165,9 @@ static void StartHelperIfNeeded(void);
 - (instancetype)initWithFrame:(NSRect)frame {
   if ((self = [super initWithFrame:frame])) {
     self.wantsLayer = YES;
+    // The helper's layers stay inside the session's view: it can't paint over
+    // the rest of the window, such as the address bar or the chat.
+    self.layer.masksToBounds = YES;
     [self addTrackingArea:[[NSTrackingArea alloc]
                               initWithRect:NSZeroRect
                                    options:NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited |
@@ -389,92 +401,197 @@ static void StartHelperIfNeeded(void);
 
 // MARK: - Helper process
 
-static NSCursor* CursorFrom(NSDictionary* message) {
-  NSString* name = message[@"name"];
-  if (name) {
-    // The names helper/gv_helper.m reports.
-    NSDictionary<NSString*, NSCursor*>* standard = @{
-      @"arrow" : NSCursor.arrowCursor,
-      @"iBeam" : NSCursor.IBeamCursor,
-      @"pointingHand" : NSCursor.pointingHandCursor,
-      @"crosshair" : NSCursor.crosshairCursor,
-      @"closedHand" : NSCursor.closedHandCursor,
-      @"openHand" : NSCursor.openHandCursor,
-      @"resizeLeftRight" : NSCursor.resizeLeftRightCursor,
-      @"resizeUpDown" : NSCursor.resizeUpDownCursor,
-      @"operationNotAllowed" : NSCursor.operationNotAllowedCursor,
-      @"dragCopy" : NSCursor.dragCopyCursor,
-      @"dragLink" : NSCursor.dragLinkCursor,
-      @"contextualMenu" : NSCursor.contextualMenuCursor,
-      @"iBeamVertical" : NSCursor.IBeamCursorForVerticalLayout,
-    };
-    return standard[name] ?: NSCursor.arrowCursor;
-  }
-  NSImage* image = [[NSImage alloc] initWithData:message[@"image"]];
-  NSPoint hotSpot = NSMakePoint([message[@"hotSpotX"] doubleValue], [message[@"hotSpotY"] doubleValue]);
-  return image ? [[NSCursor alloc] initWithImage:image hotSpot:hotSpot] : NSCursor.arrowCursor;
+// The helper is untrusted: every field it sends is checked for its type, and a
+// message that doesn't fit means the helper is broken or compromised.
+
+static NSString* StringField(NSDictionary* message, NSString* key) {
+  id value = message[key];
+  return [value isKindOfClass:NSString.class] ? value : nil;
 }
 
-static void HandleFromHelper(NSDictionary* message) {
-  NSString* op = message[@"op"];
-  if ([op isEqualToString:@"cursor"]) {
-    gCursor = CursorFrom(message);
-    for (GVHostSession* session in gSessions.allValues) {
-      GVRemoteView* remote = session.remote;
-      NSPoint pointer = [remote convertPoint:remote.window.mouseLocationOutsideOfEventStream
-                                    fromView:nil];
-      if (!remote.hiddenOrHasHiddenAncestor && NSPointInRect(pointer, remote.bounds)) {
-        [gCursor set];
-        break;
-      }
+static NSNumber* NumberField(NSDictionary* message, NSString* key) {
+  id value = message[key];
+  return [value isKindOfClass:NSNumber.class] ? value : nil;
+}
+
+static NSData* DataField(NSDictionary* message, NSString* key) {
+  id value = message[key];
+  return [value isKindOfClass:NSData.class] ? value : nil;
+}
+
+static NSCursor* StandardCursor(NSString* name) {
+  // The names helper/gv_helper.m reports.
+  NSDictionary<NSString*, NSCursor*>* standard = @{
+    @"arrow" : NSCursor.arrowCursor,
+    @"iBeam" : NSCursor.IBeamCursor,
+    @"pointingHand" : NSCursor.pointingHandCursor,
+    @"crosshair" : NSCursor.crosshairCursor,
+    @"closedHand" : NSCursor.closedHandCursor,
+    @"openHand" : NSCursor.openHandCursor,
+    @"resizeLeftRight" : NSCursor.resizeLeftRightCursor,
+    @"resizeUpDown" : NSCursor.resizeUpDownCursor,
+    @"operationNotAllowed" : NSCursor.operationNotAllowedCursor,
+    @"dragCopy" : NSCursor.dragCopyCursor,
+    @"dragLink" : NSCursor.dragLinkCursor,
+    @"contextualMenu" : NSCursor.contextualMenuCursor,
+    @"iBeamVertical" : NSCursor.IBeamCursorForVerticalLayout,
+  };
+  return standard[name];
+}
+
+/// A page's own cursor, from raw pixels: the host never hands the helper's
+/// bytes to an image decoder, whose parsers would be an easy way in.
+static NSCursor* PixelCursor(NSDictionary* message) {
+  NSData* pixels = DataField(message, @"pixels");
+  NSInteger width = NumberField(message, @"width").integerValue;
+  NSInteger height = NumberField(message, @"height").integerValue;
+  double pointWidth = NumberField(message, @"pointWidth").doubleValue;
+  double pointHeight = NumberField(message, @"pointHeight").doubleValue;
+  double hotSpotX = NumberField(message, @"hotSpotX").doubleValue;
+  double hotSpotY = NumberField(message, @"hotSpotY").doubleValue;
+  if (!pixels || width < 1 || height < 1 || width > kGVMaxCursorPixels ||
+      height > kGVMaxCursorPixels || (NSInteger)pixels.length != width * height * 4 ||
+      !(pointWidth > 0 && pointWidth <= kGVMaxCursorPixels) ||
+      !(pointHeight > 0 && pointHeight <= kGVMaxCursorPixels) ||
+      !(hotSpotX >= 0 && hotSpotX <= pointWidth) || !(hotSpotY >= 0 && hotSpotY <= pointHeight)) {
+    return nil;
+  }
+  NSBitmapImageRep* bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+                                                                     pixelsWide:width
+                                                                     pixelsHigh:height
+                                                                  bitsPerSample:8
+                                                                samplesPerPixel:4
+                                                                       hasAlpha:YES
+                                                                       isPlanar:NO
+                                                                 colorSpaceName:NSDeviceRGBColorSpace
+                                                                    bytesPerRow:width * 4
+                                                                   bitsPerPixel:32];
+  memcpy(bitmap.bitmapData, pixels.bytes, pixels.length);
+  bitmap.size = NSMakeSize(pointWidth, pointHeight);
+  NSImage* image = [[NSImage alloc] initWithSize:bitmap.size];
+  [image addRepresentation:bitmap];
+  return [[NSCursor alloc] initWithImage:image hotSpot:NSMakePoint(hotSpotX, hotSpotY)];
+}
+
+static void ShowCursor(NSCursor* cursor) {
+  gCursor = cursor;
+  for (GVHostSession* session in gSessions.allValues) {
+    GVRemoteView* remote = session.remote;
+    NSPoint pointer = [remote convertPoint:remote.window.mouseLocationOutsideOfEventStream
+                                  fromView:nil];
+    if (!remote.hiddenOrHasHiddenAncestor && NSPointInRect(pointer, remote.bounds)) {
+      [gCursor set];
+      break;
     }
-    return;
+  }
+}
+
+static void ShowPrompt(GVHostSession* session, NSDictionary* prompt, NSString* promptId) {
+  GVChannel* channel = gChannel;
+  GVShowPrompt(prompt, session.hostWindow, ^(id result) {
+    if (channel != gChannel) {
+      return;  // the helper that asked is gone
+    }
+    NSMutableDictionary* reply = [@{@"op" : @"promptReply", @"promptId" : promptId} mutableCopy];
+    if (result) {
+      reply[@"result"] = [NSJSONSerialization dataWithJSONObject:result options:0 error:nil];
+    }
+    Send(reply);
+  });
+}
+
+/// Handles one message from the helper. NO: the message is malformed.
+static BOOL HandleFromHelper(NSDictionary* message) {
+  NSString* op = StringField(message, @"op");
+  if ([op isEqualToString:@"cursor"]) {
+    NSString* name = StringField(message, @"name");
+    NSCursor* cursor = name ? StandardCursor(name) : PixelCursor(message);
+    if (!cursor) {
+      return NO;
+    }
+    ShowCursor(cursor);
+    return YES;
   }
   if ([op isEqualToString:@"promptDismiss"]) {
-    GVDismissPrompt(message[@"promptId"]);
-    return;
+    NSString* promptId = StringField(message, @"promptId");
+    if (!promptId) {
+      return NO;
+    }
+    GVDismissPrompt(promptId);
+    return YES;
   }
   if ([op isEqualToString:@"event"] && !message[@"session"]) {
-    if (gOnEvent) {
-      gOnEvent(NULL, [message[@"type"] UTF8String], [message[@"value"] UTF8String]);
+    NSString* type = StringField(message, @"type");
+    NSString* value = StringField(message, @"value");
+    if (!type || !value) {
+      return NO;
     }
-    return;
+    if (gOnEvent) {
+      gOnEvent(NULL, type.UTF8String, value.UTF8String);
+    }
+    return YES;
   }
-  GVHostSession* session = gSessions[message[@"session"]];
+  NSNumber* sessionId = NumberField(message, @"session");
+  if (!sessionId) {
+    return NO;
+  }
+  GVHostSession* session = gSessions[sessionId];
   if (!session) {
-    return;
+    return YES;  // closed since the helper sent this
   }
   if ([op isEqualToString:@"event"]) {
-    NSString* type = message[@"type"];
-    if ([type isEqualToString:@"location"]) {
-      session.url = message[@"value"];
+    NSString* type = StringField(message, @"type");
+    NSString* value = StringField(message, @"value");
+    if (!type || !value) {
+      return NO;
     }
-    [session emit:type.UTF8String value:message[@"value"]];
-  } else if ([op isEqualToString:@"layer"]) {
-    [session showLayer:[message[@"contextId"] unsignedIntValue]];
-  } else if ([op isEqualToString:@"linkMenu"]) {
+    if ([type isEqualToString:@"location"] && IsWebURL(value)) {
+      session.url = value;
+    }
+    [session emit:type.UTF8String value:value];
+    return YES;
+  }
+  if ([op isEqualToString:@"layer"]) {
+    NSNumber* contextId = NumberField(message, @"contextId");
+    if (!contextId) {
+      return NO;
+    }
+    [session showLayer:contextId.unsignedIntValue];
+    return YES;
+  }
+  if ([op isEqualToString:@"linkMenu"]) {
+    NSString* uri = StringField(message, @"uri");
+    if (!uri) {
+      return NO;
+    }
     __weak GVHostSession* weakSession = session;
-    NSString* uri = message[@"uri"];
     GVShowLinkMenu(uri, ^{
       [weakSession emit:"newtab" value:uri];
     });
-  } else if ([op isEqualToString:@"prompt"]) {
-    NSDictionary* prompt = [NSJSONSerialization JSONObjectWithData:message[@"prompt"]
-                                                           options:0
-                                                             error:nil];
-    NSString* promptId = message[@"promptId"];
-    GVChannel* channel = gChannel;
-    GVShowPrompt(prompt, session.hostWindow, ^(id result) {
-      if (channel != gChannel) {
-        return;  // the helper that asked is gone
-      }
-      NSMutableDictionary* reply = [@{@"op" : @"promptReply", @"promptId" : promptId} mutableCopy];
-      if (result) {
-        reply[@"result"] = [NSJSONSerialization dataWithJSONObject:result options:0 error:nil];
-      }
-      Send(reply);
-    });
+    return YES;
   }
+  if ([op isEqualToString:@"prompt"]) {
+    NSData* json = DataField(message, @"prompt");
+    NSString* promptId = StringField(message, @"promptId");
+    NSDictionary* prompt =
+        json ? [NSJSONSerialization JSONObjectWithData:json options:0 error:nil] : nil;
+    if (!promptId || ![prompt isKindOfClass:NSDictionary.class] ||
+        ![prompt[@"id"] isKindOfClass:NSString.class] ||
+        ![prompt[@"type"] isKindOfClass:NSString.class]) {
+      return NO;
+    }
+    ShowPrompt(session, prompt, promptId);
+    return YES;
+  }
+  return NO;
+}
+
+/// The helper sent something it never would if it worked as written: stop
+/// trusting it. Closing the connection kills it (see StartHelperIfNeeded); its
+/// sessions see a crash, and reloading starts a fresh one.
+static void KillHelper(void) {
+  NSLog(@"[host] the Gecko helper sent a malformed message; stopping it");
+  [gChannel close];
 }
 
 static void HelperDied(void) {
@@ -501,7 +618,7 @@ static NSArray<NSString*>* HelperEnvironment(void) {
   });
   NSMutableArray<NSString*>* environment = [NSMutableArray array];
   [NSProcessInfo.processInfo.environment
-      enumerateKeysAndObjectsUsingBlock:^(NSString* name, NSString* value, BOOL* stop) {
+      enumerateKeysAndObjectsUsingBlock:^(NSString* name, NSString* value, BOOL* __unused stop) {
         if ([allowed containsObject:name] || [name hasPrefix:@"LC_"]) {
           [environment addObject:[NSString stringWithFormat:@"%@=%@", name, value]];
         }
@@ -532,6 +649,10 @@ static void StartHelperIfNeeded(void) {
   posix_spawnattr_t attributes;
   posix_spawnattr_init(&attributes);
   posix_spawnattr_setflags(&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT);
+  // The helper is responsible for itself, so macOS asks the user about its
+  // own camera, microphone and location use, and a page can never ride on
+  // what the user allowed Thunderbolt.
+  responsibility_spawnattrs_setdisclaim(&attributes, 1);
 
   char* argv[] = {(char*)helper.fileSystemRepresentation,
                   (char*)gProfileName.fileSystemRepresentation, NULL};
@@ -554,11 +675,15 @@ static void StartHelperIfNeeded(void) {
   __block GVChannel* channel;
   channel = [[GVChannel alloc] initWithFD:fds[0]
       onMessage:^(NSDictionary* message) {
-        if (channel == gChannel) {
-          HandleFromHelper(message);
+        if (channel == gChannel && !HandleFromHelper(message)) {
+          KillHelper();
         }
       }
       onClose:^{
+        // A helper that closed the connection, or was cut off for a bad
+        // message, doesn't get to linger. It's never reaped before this, so
+        // the pid is still its own.
+        kill(pid, SIGKILL);
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
           waitpid(pid, NULL, 0);
         });
@@ -596,13 +721,13 @@ static NSView* FindWebView(NSView* root) {
   return root;
 }
 
-void* gv_open(void* ns_window, const char* url, void* opener, int from_page) {
+void* gv_open(void* ns_window, const char* url, void* opener) {
   NSWindow* window = (__bridge NSWindow*)ns_window;
   GVHostSession* session = [GVHostSession new];
   session.sessionId = ++gLastSessionId;
   session.hostWindow = window;
   session.webview = FindWebView(window.contentView);
-  session.url = @(url);
+  session.url = IsWebURL(@(url)) ? @(url) : @"about:blank";
 
   NSView* content = window.contentView;
   session.container = [[GVContainerView alloc] initWithFrame:content.bounds];
@@ -613,7 +738,7 @@ void* gv_open(void* ns_window, const char* url, void* opener, int from_page) {
   [content addSubview:session.container positioned:NSWindowAbove relativeTo:nil];
   session.remote.frame = [session viewFrame];
 
-  [session openInHelper:(__bridge GVHostSession*)opener fromPage:from_page != 0];
+  [session openInHelper:(__bridge GVHostSession*)opener];
   return (__bridge_retained void*)session;
 }
 
@@ -626,9 +751,12 @@ void gv_set_frame(void* handle, double x, double y, double width, double height)
 
 void gv_load(void* handle, const char* url) {
   GVHostSession* session = (__bridge GVHostSession*)handle;
+  if (!IsWebURL(@(url))) {
+    return;
+  }
   session.url = @(url);
   if (!session.live) {
-    [session openInHelper:nil fromPage:NO];
+    [session openInHelper:nil];
     return;
   }
   Send(@{@"op" : @"load", @"session" : @(session.sessionId), @"url" : session.url});
@@ -654,7 +782,7 @@ void gv_go_forward(void* handle) {
 void gv_reload(void* handle) {
   GVHostSession* session = (__bridge GVHostSession*)handle;
   if (!session.live) {
-    [session openInHelper:nil fromPage:NO];
+    [session openInHelper:nil];
     return;
   }
   [session send:@"reload"];

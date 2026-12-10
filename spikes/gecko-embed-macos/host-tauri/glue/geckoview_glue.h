@@ -31,16 +31,19 @@ void gv_init(gv_event_fn on_event, const char* profile_name);
 // starts the helper; the view shows content once Gecko is ready. Returns an
 // opaque session handle at once. If the helper dies, every session reports
 // "crash"; reloading one (gv_reload, gv_load) opens it in a new helper.
-// `from_page`: the page in `opener` asked for it (a link opened in a new tab
-// or window), so it loads with the opener's principal, or a null one when
-// `opener` is NULL. Otherwise the host asked, and it loads as the user's own.
-void* gv_open(void* ns_window, const char* url, void* opener, int from_page);
+// `url` must be http or https; anything else opens about:blank. `opener` is
+// the session whose page asked for this one (a link opened in a new tab or
+// window): it loads with that page's principal. Every other load, the host's
+// included, gets a null principal, as a link from outside the browser would,
+// so Gecko's own checks keep file:, chrome: and about: pages out.
+void* gv_open(void* ns_window, const char* url, void* opener);
 
 // Position the session's view, in points, as a DOM rect in the Tauri
 // webview's page.
 void gv_set_frame(void* session, double x, double y, double width,
                   double height);
 
+// Ignored unless `url` is http or https.
 void gv_load(void* session, const char* url);
 void gv_set_hidden(void* session, int hidden);
 

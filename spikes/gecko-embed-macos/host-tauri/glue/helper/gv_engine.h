@@ -36,12 +36,11 @@ typedef void (^GVPromptReply)(id result);
 @property(nonatomic) NSInteger hostId;             // the host's session number
 
 // Opens a session whose view goes into `parent` (a view in a window of this
-// process) once Gecko is ready; the first call starts Gecko. `opener` and
-// `fromPage` as geckoview_glue.h's gv_open.
+// process) once Gecko is ready; the first call starts Gecko. `opener` as
+// geckoview_glue.h's gv_open.
 + (instancetype)openIn:(NSView*)parent
                    url:(NSString*)url
-                opener:(GVEngineSession*)opener
-              fromPage:(BOOL)fromPage;
+                opener:(GVEngineSession*)opener;
 
 // The view's frame in `parent`.
 - (void)setFrame:(NSRect)frame;

@@ -15,14 +15,15 @@
 // which the host displays with a CALayerHost (the private Core Animation API
 // WebKit and Chromium use for the same thing). The host sends input back.
 //
-// Host → helper ops: open {session, url, opener?, fromPage, screenFrame},
+// Host → helper ops: open {session, url, opener?, screenFrame},
 // frame {session, screenFrame}, load {session, url}, back, forward, reload,
 // stop, close {session}, focus {session, focused}, mouse {session, kind,
 // button, x, y, clicks, modifiers, pressure}, scroll {session, event},
 // key {session, event}, promptReply {promptId, result?}, quit.
 // Helper → host ops: event {session?, type, value}, layer {session,
 // contextId}, prompt {session, promptId, prompt}, promptDismiss {promptId},
-// linkMenu {session, uri}, cursor {name} or {image, hotSpotX, hotSpotY}.
+// linkMenu {session, uri}, cursor {name} or {pixels, width, height,
+// pointWidth, pointHeight, hotSpotX, hotSpotY} (RGBA, 8 bits a sample).
 // Event payloads are CGEvent data (CGEventCreateData).
 
 #import <AppKit/AppKit.h>
@@ -121,8 +122,7 @@ static void Open(NSDictionary* message) {
   GVHelperSession* opener = message[@"opener"] ? gSessions[message[@"opener"]] : nil;
   session.engine = [GVEngineSession openIn:session.carrier.contentView
                                        url:message[@"url"]
-                                    opener:opener.engine
-                                  fromPage:[message[@"fromPage"] boolValue]];
+                                    opener:opener.engine];
   session.engine.hostId = session.hostId;
   PlaceCarrier(session, screenFrame);
 }
@@ -372,6 +372,41 @@ static NSDictionary<NSString*, NSCursor*>* StandardCursors(void) {
   };
 }
 
+// A page's own cursor as raw pixels, at twice its size in points: the host
+// builds the image from them rather than decoding image data from here.
+static NSDictionary* CursorPixels(NSCursor* cursor) {
+  NSSize size = cursor.image.size;
+  NSInteger width = (NSInteger)ceil(size.width * 2);
+  NSInteger height = (NSInteger)ceil(size.height * 2);
+  if (width < 1 || height < 1 || width > kGVMaxCursorPixels || height > kGVMaxCursorPixels) {
+    return nil;
+  }
+  NSBitmapImageRep* bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+                                                                     pixelsWide:width
+                                                                     pixelsHigh:height
+                                                                  bitsPerSample:8
+                                                                samplesPerPixel:4
+                                                                       hasAlpha:YES
+                                                                       isPlanar:NO
+                                                                 colorSpaceName:NSDeviceRGBColorSpace
+                                                                    bytesPerRow:width * 4
+                                                                   bitsPerPixel:32];
+  bitmap.size = size;
+  [NSGraphicsContext saveGraphicsState];
+  NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap];
+  [cursor.image drawInRect:NSMakeRect(0, 0, size.width, size.height)];
+  [NSGraphicsContext restoreGraphicsState];
+  return @{
+    @"pixels" : [NSData dataWithBytes:bitmap.bitmapData length:(NSUInteger)(width * height * 4)],
+    @"width" : @(width),
+    @"height" : @(height),
+    @"pointWidth" : @(size.width),
+    @"pointHeight" : @(size.height),
+    @"hotSpotX" : @(cursor.hotSpot.x),
+    @"hotSpotY" : @(cursor.hotSpot.y),
+  };
+}
+
 static void CursorSet(NSCursor* cursor, SEL cmd) {
   gOriginalCursorSet(cursor, cmd);
   if ([cursor isKindOfClass:NSClassFromString(@"MOZDynamicCursor")]) {
@@ -389,14 +424,11 @@ static void CursorSet(NSCursor* cursor, SEL cmd) {
     [gChannel send:@{@"op" : @"cursor", @"name" : name}];
     return;
   }
-  NSData* image = cursor.image.TIFFRepresentation;
-  if (image) {
-    [gChannel send:@{
-      @"op" : @"cursor",
-      @"image" : image,
-      @"hotSpotX" : @(cursor.hotSpot.x),
-      @"hotSpotY" : @(cursor.hotSpot.y),
-    }];
+  NSDictionary* pixels = CursorPixels(cursor);
+  if (pixels) {
+    NSMutableDictionary* message = [pixels mutableCopy];
+    message[@"op"] = @"cursor";
+    [gChannel send:message];
   }
 }
 

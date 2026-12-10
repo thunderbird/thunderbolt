@@ -101,7 +101,7 @@ done
 cp "$PLIST" "$APP/Contents/Info.plist"
 cp "$EXE" "$APP/Contents/MacOS/$NAME"
 # Gecko runs in this, not in the host (host-tauri/glue/helper).
-"$TOOLS/build-helper.sh" "$OBJDIR" "$APP/Contents/MacOS/gecko-helper"
+"$TOOLS/build-helper.sh" "$OBJDIR" "$APP/Contents/MacOS/gecko-helper" "$PLIST"
 
 if [[ -z "$SIGN" ]]; then
   # Unpackaged: the content sandbox must also allow reads from the source and

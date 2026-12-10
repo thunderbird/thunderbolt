@@ -446,11 +446,16 @@ static const NSInteger kPermissionDeny = 2;
   [self applyFrame];
 }
 
+// Loads from the host get a null principal, as a link from outside the
+// browser does (GeckoViewNavigation): with none, GeckoView would give them the
+// system principal, which can open file:, chrome: and about: pages.
+static const NSInteger kLoadFlagsExternal = 1 << 2;  // GeckoSession.LOAD_FLAGS_EXTERNAL
+
 - (void)load:(NSString*)url {
   [self.dispatcher dispatch:@"GeckoView:LoadUri"
                     message:@{
                       @"uri" : url,
-                      @"flags" : @0,
+                      @"flags" : @(kLoadFlagsExternal),
                       @"headerFilter" : @1,  // HEADER_FILTER_CORS_SAFELISTED
                     }];
 }
@@ -473,8 +478,7 @@ static const NSInteger kPermissionDeny = 2;
 
 + (instancetype)openIn:(NSView*)parent
                    url:(NSString*)url
-                opener:(GVEngineSession*)opener
-              fromPage:(BOOL)fromPage {
+                opener:(GVEngineSession*)opener {
   GVEngineSession* session = [GVEngineSession new];
   session.parent = parent;
   session.geckoSessionId = [[NSUUID UUID].UUIDString stringByReplacingOccurrencesOfString:@"-"
@@ -493,21 +497,18 @@ static const NSInteger kPermissionDeny = 2;
                                  id<EventCallback> callback) {
     [weakSession handle:type message:message callback:callback];
   };
-  // Queued in the dispatcher until Gecko activates the session. A load with
-  // no referrer gets the system principal (GeckoViewNavigation), which is
-  // right for what the user or the host asked for, but a page asking for a new
-  // tab must not get it: its tab loads with the opener's principal, or, the
-  // opener gone, a null one, so Gecko's usual checks (no file:, about: or
-  // chrome: from the web) still apply.
+  // Queued in the dispatcher until Gecko activates the session. A tab a page
+  // asked for loads with its opener's principal; every other load is external
+  // (see -load:), so Gecko's usual checks (no file:, about: or chrome: from
+  // the web) always apply.
   NSMutableDictionary* load = [@{
     @"uri" : url,
-    @"flags" : @0,
+    @"flags" : @(kLoadFlagsExternal),
     @"headerFilter" : @1,  // HEADER_FILTER_CORS_SAFELISTED
   } mutableCopy];
   if (opener) {
     load[@"referrerSessionId"] = opener.geckoSessionId;
-  } else if (fromPage) {
-    load[@"flags"] = @(1 << 2);  // GeckoSession.LOAD_FLAGS_EXTERNAL
+    load[@"flags"] = @0;
   }
   [session.dispatcher dispatch:@"GeckoView:LoadUri" message:load];
 

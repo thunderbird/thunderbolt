@@ -79,7 +79,7 @@ fn main() {
 
 #[cfg(feature = "gecko")]
 mod engine {
-    use std::ffi::{c_char, c_int, c_void, CStr, CString};
+    use std::ffi::{c_char, c_void, CStr, CString};
     use std::sync::Mutex;
 
     use serde_json::json;
@@ -91,12 +91,7 @@ mod engine {
 
     extern "C" {
         fn gv_init(on_event: EventFn, profile_name: *const c_char);
-        fn gv_open(
-            ns_window: *mut c_void,
-            url: *const c_char,
-            opener: *mut c_void,
-            from_page: c_int,
-        ) -> *mut c_void;
+        fn gv_open(ns_window: *mut c_void, url: *const c_char, opener: *mut c_void) -> *mut c_void;
         fn gv_set_frame(session: *mut c_void, x: f64, y: f64, width: f64, height: f64);
         fn gv_load(session: *mut c_void, url: *const c_char);
         fn gv_quit();
@@ -120,7 +115,7 @@ mod engine {
             let ns_window = window.ns_window().expect("ns_window");
             let url = CString::new(start_url(url)).unwrap();
             // Starts Gecko the first time; the view appears once it's ready.
-            let handle = unsafe { gv_open(ns_window, url.as_ptr(), std::ptr::null_mut(), 0) };
+            let handle = unsafe { gv_open(ns_window, url.as_ptr(), std::ptr::null_mut()) };
             unsafe { gv_set_frame(handle, frame.x, frame.y, frame.width, frame.height) };
             *session = Some(handle as usize);
         });
@@ -149,6 +144,9 @@ mod engine {
 
     /// Gecko → frontend: location, title, security state and crashes.
     extern "C" fn on_gecko_event(_session: *mut c_void, kind: *const c_char, value: *const c_char) {
+        if kind.is_null() || value.is_null() {
+            return;
+        }
         let kind = unsafe { CStr::from_ptr(kind) }.to_string_lossy().into_owned();
         let value = unsafe { CStr::from_ptr(value) }.to_string_lossy().into_owned();
         match kind.as_str() {

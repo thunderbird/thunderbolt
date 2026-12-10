@@ -24,12 +24,7 @@ type EventFn = extern "C" fn(*mut c_void, *const c_char, *const c_char);
 
 extern "C" {
     fn gv_init(on_event: EventFn, profile_name: *const c_char);
-    fn gv_open(
-        ns_window: *mut c_void,
-        url: *const c_char,
-        opener: *mut c_void,
-        from_page: c_int,
-    ) -> *mut c_void;
+    fn gv_open(ns_window: *mut c_void, url: *const c_char, opener: *mut c_void) -> *mut c_void;
     fn gv_set_frame(session: *mut c_void, x: f64, y: f64, width: f64, height: f64);
     fn gv_load(session: *mut c_void, url: *const c_char);
     fn gv_set_hidden(session: *mut c_void, hidden: c_int);
@@ -76,6 +71,9 @@ static EVENTS: OnceLock<Box<dyn Fn(u64, &str, &str) + Send + Sync>> = OnceLock::
 /// Gecko → frontend, as a `gecko` event with the session id. The glue only
 /// knows its handles, so the id is looked up here.
 extern "C" fn on_gecko_event(session: *mut c_void, kind: *const c_char, value: *const c_char) {
+    if kind.is_null() || value.is_null() {
+        return;
+    }
     let kind = unsafe { CStr::from_ptr(kind) }.to_string_lossy();
     let value = unsafe { CStr::from_ptr(value) }.to_string_lossy();
     if let Some(emit) = EVENTS.get() {
@@ -124,10 +122,21 @@ fn with_session<R: Runtime>(
     });
 }
 
+/// `url` as Gecko should load it, if it's a web address. Gecko itself refuses
+/// file:, chrome: and about: pages for these loads (the helper loads them as
+/// external links), but nothing else has any business reaching it.
+fn web_url(url: &str) -> Result<CString, String> {
+    let url = tauri::Url::parse(url).map_err(|error| error.to_string())?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(format!("not a web address: {url}"));
+    }
+    CString::new(String::from(url)).map_err(|error| error.to_string())
+}
+
 /// Opens `url` in a new Gecko session over `frame` and returns its id.
 /// `opener` is the session whose page asked for this one (a link opened in a
-/// new tab): the load then gets that page's principal, or a null one if the
-/// opener has closed, never the user's own. The
+/// new tab): the load then gets that page's principal. Every other load gets
+/// a null one, as a link from outside the browser would. The
 /// first call starts Gecko; the view appears once Gecko is ready. `labels`
 /// is the native menu and dialog text, in the app's current language.
 #[tauri::command]
@@ -142,7 +151,7 @@ pub fn gecko_open<R: Runtime>(
     let id = sessions.next_id.fetch_add(1, Ordering::Relaxed);
     let window = app.get_webview_window("main").ok_or("no main window")?;
     let ns_window = window.ns_window().map_err(|error| error.to_string())? as usize;
-    let url = CString::new(url).map_err(|error| error.to_string())?;
+    let url = web_url(&url)?;
     let open_in_new_tab =
         CString::new(labels.open_in_new_tab).map_err(|error| error.to_string())?;
     let copy_link = CString::new(labels.copy_link).map_err(|error| error.to_string())?;
@@ -172,7 +181,6 @@ pub fn gecko_open<R: Runtime>(
                 ns_window as *mut c_void,
                 url.as_ptr(),
                 opener_address.unwrap_or(0) as *mut c_void,
-                opener.is_some().into(),
             )
         };
         handle
@@ -197,7 +205,7 @@ pub fn gecko_set_frame<R: Runtime>(app: AppHandle<R>, id: u64, frame: Frame) {
 /// Loads `url` in an open session, keeping its history.
 #[tauri::command]
 pub fn gecko_load<R: Runtime>(app: AppHandle<R>, id: u64, url: String) -> Result<(), String> {
-    let url = CString::new(url).map_err(|error| error.to_string())?;
+    let url = web_url(&url)?;
     with_session(&app, id, move |session| unsafe {
         gv_load(session, url.as_ptr())
     });

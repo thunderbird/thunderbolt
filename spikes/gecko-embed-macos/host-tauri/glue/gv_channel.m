@@ -63,20 +63,28 @@ static BOOL WriteAll(int fd, const void* buffer, size_t length) {
       if (!ReadAll(fd, &length, sizeof length)) {
         break;
       }
-      NSMutableData* data = [NSMutableData dataWithLength:ntohl(length)];
+      length = ntohl(length);
+      if (length > kGVMaxMessageLength) {
+        break;
+      }
+      NSMutableData* data = [NSMutableData dataWithLength:length];
       if (!ReadAll(fd, data.mutableBytes, data.length)) {
         break;
       }
+      NSPropertyListFormat format;
       NSDictionary* message = [NSPropertyListSerialization propertyListWithData:data
                                                                         options:0
-                                                                         format:nil
+                                                                         format:&format
                                                                           error:nil];
-      if ([message isKindOfClass:NSDictionary.class]) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-          onMessage(message);
-        });
+      if (format != NSPropertyListBinaryFormat_v1_0 ||
+          ![message isKindOfClass:NSDictionary.class]) {
+        break;
       }
+      dispatch_async(dispatch_get_main_queue(), ^{
+        onMessage(message);
+      });
     }
+    shutdown(fd, SHUT_RDWR);
     dispatch_async(dispatch_get_main_queue(), onClose);
   }];
   return self;

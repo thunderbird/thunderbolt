@@ -54,8 +54,28 @@ void gv_set_label(const char* key, const char* value) {
   gLabels[@(key)] = @(value);
 }
 
+// Prompts come from the helper, which is untrusted: every field is read through
+// one of these, so a field of the wrong type reads as missing instead of
+// throwing in the host.
+
+static NSString* StringValue(id value) {
+  return [value isKindOfClass:NSString.class] ? value : nil;
+}
+
 static NSString* NonEmptyString(id value) {
-  return [value isKindOfClass:NSString.class] && [value length] ? value : nil;
+  return StringValue(value).length ? value : nil;
+}
+
+static BOOL BoolValue(id value) {
+  return [value isKindOfClass:NSNumber.class] && [value boolValue];
+}
+
+static NSArray* ArrayValue(id value) {
+  return [value isKindOfClass:NSArray.class] ? value : @[];
+}
+
+static NSDictionary* DictionaryValue(id value) {
+  return [value isKindOfClass:NSDictionary.class] ? value : @{};
 }
 
 static void PerformOnRunLoop(void (^block)(void)) {
@@ -84,13 +104,14 @@ static NSTextField* PromptField(BOOL secure, NSString* value, NSString* placehol
 static NSMenuItem* AddChoices(NSMenu* menu, NSArray* items, NSInteger indent,
                               void (^pick)(NSString* choiceId)) {
   NSMenuItem* selected = nil;
-  for (NSDictionary* item in items) {
-    if ([item[@"separator"] boolValue]) {
+  for (id entry in ArrayValue(items)) {
+    NSDictionary* item = DictionaryValue(entry);
+    if (BoolValue(item[@"separator"])) {
       [menu addItem:NSMenuItem.separatorItem];
       continue;
     }
     NSString* title = NonEmptyString(item[@"label"]) ?: @" ";
-    NSArray* children = item[@"items"];
+    id children = item[@"items"];
     if ([children isKindOfClass:NSArray.class]) {
       NSMenuItem* header = [[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""];
       header.enabled = NO;
@@ -99,14 +120,17 @@ static NSMenuItem* AddChoices(NSMenu* menu, NSArray* items, NSInteger indent,
       selected = AddChoices(menu, children, indent + 1, pick) ?: selected;
       continue;
     }
-    NSString* choiceId = item[@"id"];
+    NSString* choiceId = StringValue(item[@"id"]);
+    if (!choiceId) {
+      continue;
+    }
     GVBlockMenuItem* option = [[GVBlockMenuItem alloc] initWithTitle:title
                                                              handler:^{
                                                                pick(choiceId);
                                                              }];
-    option.enabled = ![item[@"disabled"] boolValue];
+    option.enabled = !BoolValue(item[@"disabled"]);
     option.indentationLevel = indent;
-    if ([item[@"selected"] boolValue]) {
+    if (BoolValue(item[@"selected"])) {
       option.state = NSControlStateValueOn;
       selected = option;
     }
@@ -158,6 +182,7 @@ static NSArray<UTType*>* ContentTypes(NSArray* accept);
 static NSString* OriginOf(id uri);
 
 void GVShowPrompt(NSDictionary* prompt, NSWindow* window, void (^result)(id)) {
+  // geckoview_glue.m checked that `id` and `type` are strings.
   NSString* promptId = prompt[@"id"];
   __block void (^pending)(id) = result;
   GVReply reply = ^(id answer) {
@@ -203,8 +228,8 @@ static void ShowAlert(NSDictionary* prompt, NSString* promptId, NSWindow* window
   } else if ([kind isEqualToString:@"button"]) {
     // btnTitle[i] is the positive (0), neutral (1) and negative (2) button:
     // "ok", "cancel", "yes", "no", "custom" (btnCustomTitle[i]) or null.
-    NSArray* titles = prompt[@"btnTitle"];
-    NSArray* customTitles = prompt[@"btnCustomTitle"];
+    NSArray* titles = ArrayValue(prompt[@"btnTitle"]);
+    NSArray* customTitles = ArrayValue(prompt[@"btnCustomTitle"]);
     NSDictionary* standard = @{
       @"ok" : ok,
       @"cancel" : cancel,
@@ -212,9 +237,10 @@ static void ShowAlert(NSDictionary* prompt, NSString* promptId, NSWindow* window
       @"no" : Label(@"no", @"No"),
     };
     for (NSNumber* index in @[ @0, @1, @2 ]) {
-      NSString* name = NonEmptyString(titles[index.integerValue]);
+      NSUInteger i = index.unsignedIntegerValue;
+      NSString* name = i < titles.count ? NonEmptyString(titles[i]) : nil;
       NSString* buttonTitle = [name isEqualToString:@"custom"]
-                                  ? NonEmptyString(customTitles[index.integerValue])
+                                  ? (i < customTitles.count ? NonEmptyString(customTitles[i]) : nil)
                                   : name ? standard[name] : nil;
       if (!buttonTitle) {
         continue;
@@ -232,8 +258,8 @@ static void ShowAlert(NSDictionary* prompt, NSString* promptId, NSWindow* window
     [answers addObjectsFromArray:@[ @"text", @{} ]];
     cancelled = @{};
   } else if ([kind isEqualToString:@"auth"]) {
-    NSDictionary* options = prompt[@"options"];
-    BOOL passwordOnly = [prompt[@"mode"] isEqualToString:@"password"];
+    NSDictionary* options = DictionaryValue(prompt[@"options"]);
+    BOOL passwordOnly = [StringValue(prompt[@"mode"]) isEqualToString:@"password"];
     NSTextField* password = PromptField(YES, NonEmptyString(options[@"password"]),
                                         Label(@"password", @"Password"));
     fields = passwordOnly ? @[ password ]
@@ -269,12 +295,12 @@ static void ShowAlert(NSDictionary* prompt, NSString* promptId, NSWindow* window
     alert.accessoryView = stack;
     alert.window.initialFirstResponder = fields.firstObject;
   }
-  BOOL hasCheck = [prompt[@"hasCheck"] boolValue];
+  BOOL hasCheck = BoolValue(prompt[@"hasCheck"]);
   if (hasCheck) {
     alert.showsSuppressionButton = YES;
     alert.suppressionButton.title = NonEmptyString(prompt[@"checkMsg"]) ?: @"";
     alert.suppressionButton.state =
-        [prompt[@"checkValue"] boolValue] ? NSControlStateValueOn : NSControlStateValueOff;
+        BoolValue(prompt[@"checkValue"]) ? NSControlStateValueOn : NSControlStateValueOff;
   }
 
   TrackPrompt(promptId, alert, reply);
@@ -315,7 +341,7 @@ static void ShowAlert(NSDictionary* prompt, NSString* promptId, NSWindow* window
 // (size > 1 or multiple) outside its options, which desktop Gecko handles
 // inline; a multiple select never drops down, so its prompt is dismissed.
 static void ShowChoiceMenu(NSDictionary* prompt, NSString* promptId, GVReply reply) {
-  if ([prompt[@"mode"] isEqualToString:@"multiple"]) {
+  if ([StringValue(prompt[@"mode"]) isEqualToString:@"multiple"]) {
     reply(nil);
     return;
   }
@@ -342,7 +368,7 @@ static void ShowChoiceMenu(NSDictionary* prompt, NSString* promptId, GVReply rep
 // the user picked, never a path it chose.
 static void ShowFilePanel(NSDictionary* prompt, NSString* promptId, NSWindow* window,
                           GVReply reply) {
-  NSString* mode = prompt[@"mode"];
+  NSString* mode = StringValue(prompt[@"mode"]);
   NSOpenPanel* panel = [NSOpenPanel openPanel];
   panel.canChooseFiles = ![mode isEqualToString:@"folder"];
   panel.canChooseDirectories = [mode isEqualToString:@"folder"];
@@ -405,11 +431,14 @@ static NSArray<UTType*>* ContentTypes(NSArray* accept) {
   return types;
 }
 
-/// "scheme://host[:port]" for a page URL, the part a permission belongs to.
+/// "scheme://host[:port]" for a page URL, the part a permission belongs to;
+/// nil for anything without a host, so the sheet never shows text of the
+/// helper's choosing in its place.
 static NSString* OriginOf(id uri) {
-  NSURL* url = [uri isKindOfClass:NSString.class] ? [NSURL URLWithString:uri] : nil;
-  if (!url.scheme || !url.host) {
-    return NonEmptyString(uri) ?: @"";
+  NSString* string = StringValue(uri);
+  NSURL* url = string ? [NSURL URLWithString:string] : nil;
+  if (!url.scheme || !url.host.length) {
+    return nil;
   }
   NSString* port = url.port ? [NSString stringWithFormat:@":%@", url.port] : @"";
   return [NSString stringWithFormat:@"%@://%@%@", url.scheme, url.host, port];
@@ -429,14 +458,16 @@ static void ShowPermission(NSDictionary* prompt, NSString* promptId, NSWindow* w
     @"microphone" : Label(@"microphoneTitle", @"Allow this site to use your microphone?"),
     @"location" : Label(@"locationTitle", @"Allow this site to see your location?"),
   };
-  NSString* title = titles[prompt[@"access"]];
-  if (!title) {
+  NSString* access = StringValue(prompt[@"access"]);
+  NSString* title = access ? titles[access] : nil;
+  NSString* origin = OriginOf(prompt[@"uri"]);
+  if (!title || !origin) {
     reply(@{@"allow" : @NO});
     return;
   }
   NSAlert* alert = [NSAlert new];
   alert.messageText = title;
-  alert.informativeText = OriginOf(prompt[@"uri"]);
+  alert.informativeText = origin;
   [alert addButtonWithTitle:Label(@"dontAllow", @"Don’t Allow")];
   [alert addButtonWithTitle:Label(@"allow", @"Allow")];
 

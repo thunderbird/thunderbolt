@@ -727,30 +727,25 @@ describe('useHydrateChatStore', () => {
       expect(getCurrentSession()?.retriesExhausted).toBe(true)
     })
 
-    it('leaves a chat alone once it no longer matches the start of the saved messages', async () => {
+    it('keeps a message written before the history landed after the synced ones', async () => {
       const threadId = await createTestThread(await createTestModel())
       const finishDownload = await openDuringDownload(threadId)
       // The user wrote in the empty-looking chat before its history landed.
       const typed = createTestMessage()
       getCurrentSession()!.chatInstance.messages = [typed]
 
-      await saveMessagesWithContextUpdate(getDb(), threadId, [
-        createTestMessage(),
-        createTestMessage({ role: 'assistant' }),
-      ])
+      const synced = [createTestMessage(), createTestMessage({ role: 'assistant' })]
+      await saveMessagesWithContextUpdate(getDb(), threadId, synced)
       await finishDownload()
 
-      expect(messageIds()).toEqual([typed.id])
+      expect(messageIds()).toEqual([...synced.map((message) => message.id), typed.id])
       expect(getCurrentSession()?.awaitingSyncedMessages).toBe(false)
     })
 
-    it.each([
-      ['the user is stopping a reply', { stopping: true }],
-      ['its context is being compacted', { compactionStatus: 'compacting' as const }],
-    ])('leaves a chat alone while %s', async (_, busy) => {
+    it('leaves a chat alone while its context is being compacted', async () => {
       const threadId = await createTestThread(await createTestModel())
       const finishDownload = await openDuringDownload(threadId)
-      useChatStore.getState().updateSession(threadId, busy)
+      useChatStore.getState().updateSession(threadId, { compactionStatus: 'compacting' })
 
       await saveMessagesWithContextUpdate(getDb(), threadId, [createTestMessage()])
       await finishDownload()

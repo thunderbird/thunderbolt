@@ -68,6 +68,14 @@ type AdminHttpOptions = {
 type Method = keyof HttpClient
 
 /**
+ * How long an admin read waits for an answer before the server counts as unreachable. A healthy
+ * admin server answers in well under a second, so 20 s allows a slow query without leaving a
+ * dropped connection (VPN off) on the skeleton for the browser's own minute-plus timeout. Writes
+ * have none: aborting one mid-flight can leave it applied while the screen says it failed.
+ */
+export const adminReadTimeoutMs = 20_000
+
+/**
  * An `HttpClient` for the admin server at `adminApiUrl`, taking paths relative to it. It is its own
  * client, not the app's: a request carries the admin pass, `X-App-Version` and `X-App-Language`,
  * and nothing else of the app's session (no cookie, no app token, no device headers), wherever
@@ -89,8 +97,13 @@ export const createAdminHttpClient = (
       Authorization: `Bearer ${pass}`,
     }
     try {
-      return await admin[method](path, { ...options, headers })
+      const timeout = method === 'get' ? adminReadTimeoutMs : undefined
+      return await admin[method](path, { ...options, headers, timeout: options.timeout ?? timeout })
     } catch (error) {
+      // The client's own timeout aborts with a TimeoutError; a caller's cancellation does not.
+      if (error instanceof DOMException && error.name === 'TimeoutError' && !options.signal?.aborted) {
+        throw new AdminServerUnavailableError('unreachable', { cause: error })
+      }
       if (error instanceof Error && isFetchNetworkError(error)) {
         const problem = (await localNetworkAccessDenied()) ? 'local_network_access_denied' : 'unreachable'
         throw new AdminServerUnavailableError(problem, { cause: error })

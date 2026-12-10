@@ -6,8 +6,9 @@ import { appVersionUnsupported } from '@/lib/app-version-unsupported'
 import { createAuthenticatedClient, HttpError } from '@/lib/http'
 import { QueryClient } from '@tanstack/react-query'
 import { getClock } from '@/testing-library'
-import { afterEach, describe, expect, it } from 'bun:test'
+import { afterEach, describe, expect, it, jest } from 'bun:test'
 import {
+  adminReadTimeoutMs,
   AdminServerUnavailableError,
   createAdminHttpClient,
   isLocalNetworkAccessDenied,
@@ -170,6 +171,53 @@ describe('createAdminHttpClient', () => {
     const error = await admin.get('admin/members').catch((caught: unknown) => caught)
     expect((error as AdminServerUnavailableError).problem).toBe('unreachable')
     expect((error as AdminServerUnavailableError).cause).toBeInstanceOf(TypeError)
+  })
+
+  /** A fake network that never answers, but honors the request's abort like a real fetch. */
+  const hangingFetch =
+    (requests: Request[] = []) =>
+    (input: RequestInfo | URL) => {
+      const request = input as Request
+      requests.push(request)
+      return new Promise<Response>((_, reject) => {
+        request.signal.addEventListener('abort', () => reject(request.signal.reason))
+      })
+    }
+
+  it('says the admin server is unreachable when a read gets no answer in time', async () => {
+    const admin = createAdminHttpClient(adminApiUrl, createPasses().source, {
+      fetch: hangingFetch(),
+      localNetworkAccessDenied: async () => false,
+    })
+
+    const result = admin.get('admin/members').catch((caught: unknown) => caught)
+    await getClock().tickAsync(adminReadTimeoutMs)
+    const error = await result
+    expect(error).toBeInstanceOf(AdminServerUnavailableError)
+    expect((error as AdminServerUnavailableError).problem).toBe('unreachable')
+  })
+
+  it('gives a write no timeout', async () => {
+    const requests: Request[] = []
+    const admin = createAdminHttpClient(adminApiUrl, createPasses().source, { fetch: hangingFetch(requests) })
+
+    const settled = jest.fn()
+    admin.post('admin/members', { json: {} }).then(settled, settled)
+    await getClock().tickAsync(adminReadTimeoutMs * 10)
+    expect(requests[0].signal.aborted).toBe(false)
+    expect(settled).not.toHaveBeenCalled()
+  })
+
+  it('does not call a cancelled read unreachable', async () => {
+    const admin = createAdminHttpClient(adminApiUrl, createPasses().source, { fetch: hangingFetch() })
+    const controller = new AbortController()
+
+    const result = admin.get('admin/members', { signal: controller.signal }).catch((caught: unknown) => caught)
+    await getClock().tickAsync(1)
+    controller.abort()
+    const error = await result
+    expect(error).not.toBeInstanceOf(AdminServerUnavailableError)
+    expect((error as Error).name).toBe('AbortError')
   })
 
   it('says the browser blocks local network access when it does', async () => {

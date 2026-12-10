@@ -255,6 +255,10 @@ export default defineConfig({
         find: /^pdfjs-dist\/web\/pdf_viewer\.mjs$/,
         replacement: path.resolve(__dirname, 'node_modules/pdfjs-dist/legacy/web/pdf_viewer.mjs'),
       },
+      // pdf-lib's tslib 1.x resolves to an ES module wrapper around its UMD build, which fails to load in the bundle.
+      // The tslib override removes that copy from a fresh install, but an install updated in place from an older
+      // lockfile (as CI's restored cache is) keeps it, so every tslib import goes to tslib's top-level ES module build.
+      { find: /^tslib$/, replacement: path.resolve(__dirname, 'node_modules/tslib/tslib.es6.mjs') },
       ...Object.entries({
         '@': path.resolve(__dirname, './src'),
         '@shared': path.resolve(__dirname, './shared'),

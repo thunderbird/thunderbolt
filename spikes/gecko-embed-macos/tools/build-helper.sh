@@ -33,6 +33,13 @@ plutil -insert NSMicrophoneUsageDescription \
   -string "Websites you allow in $HOST_NAME's browser can use your microphone." "$PLIST"
 plutil -insert NSLocationUsageDescription \
   -string "Websites you allow in $HOST_NAME's browser can see your location." "$PLIST"
+# An unpackaged Gecko finds its source and object dirs in its main bundle's
+# Info.plist, which for the helper is this one (see make-bundle.sh).
+for key in MozillaDeveloperRepoPath MozillaDeveloperObjPath; do
+  if value="$(/usr/libexec/PlistBuddy -c "Print :$key" "$HOST_PLIST" 2>/dev/null)"; then
+    plutil -insert "$key" -string "$value" "$PLIST"
+  fi
+done
 
 clang -fobjc-arc -fmodules -Wno-macro-redefined -O2 \
   -mmacosx-version-min=12.0 \

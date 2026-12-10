@@ -100,16 +100,20 @@ done
 
 cp "$PLIST" "$APP/Contents/Info.plist"
 cp "$EXE" "$APP/Contents/MacOS/$NAME"
-# Gecko runs in this, not in the host (host-tauri/glue/helper).
-"$TOOLS/build-helper.sh" "$OBJDIR" "$APP/Contents/MacOS/gecko-helper" "$PLIST"
-
 if [[ -z "$SIGN" ]]; then
   # Unpackaged: the content sandbox must also allow reads from the source and
   # object dirs, because dist/bin entries are symlinks into them. Gecko reads
-  # both from Info.plist (nsMacUtilsImpl::GetRepoDir/GetObjDir). A packaged
-  # bundle leaves them out, so content can't read the source tree.
+  # both from its main bundle's Info.plist (nsMacUtilsImpl::GetRepoDir and
+  # GetObjDir), which for gecko-helper is the one embedded in it, so
+  # build-helper.sh copies them from here. A packaged bundle leaves them out,
+  # so content can't read the source tree.
   plutil -insert MozillaDeveloperRepoPath -string "$SRCDIR" "$APP/Contents/Info.plist"
   plutil -insert MozillaDeveloperObjPath -string "$OBJDIR" "$APP/Contents/Info.plist"
+fi
+# Gecko runs in this, not in the host (host-tauri/glue/helper).
+"$TOOLS/build-helper.sh" "$OBJDIR" "$APP/Contents/MacOS/gecko-helper" "$APP/Contents/Info.plist"
+
+if [[ -z "$SIGN" ]]; then
   echo "built $APP"
   exit 0
 fi

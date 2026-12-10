@@ -15,7 +15,9 @@ jobs:
   linux:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    # The extended suite runs on one worker and needs about 3h 20m (Dec 10). Back to
+    # 180 once the job is split by project group.
+    timeout-minutes: 240
     environment: preview
     services:
       postgres:

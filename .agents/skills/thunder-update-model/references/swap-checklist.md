@@ -47,12 +47,12 @@ writing a new mock.
    profiles, eval, e2e, backend, lineage, `src/defaults/automations.ts`. Done when
    `bun run type-check` passes.
 3. universal. `defaultModels` order is picker order and feeds the snapshot hash and
-   `managed-models.test.ts`. fresh-id: add the incoming model, drop the leaving one. Done when it
+   the seed in `seed-models.test.ts`. fresh-id: add the incoming model, drop the leaving one. Done when it
    lists exactly the shipped models.
 4. universal. Repoint `defaultModelId` off the leaving model. Done when it names a shipped model.
 5. confidential, leaving half. The `defaultModels` JSDoc lists the legacy slugs the backend
    accepts; add the leaving model's slug when it was confidential (a direct slug is not kept, see
-   item 13). Done when the comment matches `legacyConfidentialModels`.
+   item 13). Done when the comment matches `legacyTinfoilSlugs` in `backend/src/org/models.ts`.
 6. universal. `defaultModelImageSupport`, keyed by the incoming model's id: `'supported'` iff
    `image` is in its `modalities.input` and the provider catalog agrees; `models.test.ts` fails
    without an entry, and the map ships in `/v1/config` under the version item 7 bumps. fresh-id:
@@ -88,47 +88,51 @@ writing a new mock.
 Items 12 and 13 each have a leaving half and an incoming half. When both models share a route, the
 other item is not applicable.
 
-12. confidential, in `backend/src/inference/managed-models.ts`. Leaving half, when the leaving
-    model is confidential: append its slug to `legacyConfidentialModels` (requests in flight
-    during the deploy, edited rows, old builds). If the no-header fallback in
-    `backend/src/tinfoil/routes.ts` pointed at the leaving model, choose the new fallback export.
-    Done when the leaving model still resolves as legacy in `managed-models.test.ts`. Incoming
-    half, when the incoming model is confidential: nothing to add, the allowlist derives from
-    `defaultModels`. Done when `managed-models.test.ts` lists the incoming model among the
-    confidential slugs.
-13. direct, in the same file. Leaving half, when the leaving model is direct: its
-    `managedDirectRuntimes` entry leaves with it, because `managed-models.test.ts` asserts that
-    `Object.keys(managedDirectRuntimes)` equals the non-confidential default slugs exactly. Direct
-    slugs have no legacy map, so an old client still sending the leaving model's slug gets "Model
-    not found"; say so in the report. Incoming half, when the incoming model is direct: add
-    `managedDirectRuntimes[<incoming-slug>]` with `provider`, `internalName`, `supportsStreamUsage`
-    and `omitTemperature`. `getInferenceClient` (`backend/src/inference/client.ts`) has `anthropic`
-    and `fireworks` clients, and `ManagedDirectRuntime.provider` admits only `'anthropic'`, so a
-    Fireworks runtime widens that union; a vendor with no client is new-provider work (item 25).
-    Done when the parity test passes.
+12. confidential, in `backend/src/org/models.ts`. Leaving half, when the leaving model is
+    confidential: append its slug to `legacyTinfoilSlugs` (requests in flight during the deploy,
+    old builds; they have no row and run on the deployment Tinfoil connection). If the no-header
+    fallback in `backend/src/tinfoil/routes.ts` pointed at the leaving model, choose the new
+    fallback export. Done when the leaving slug still resolves in `models.test.ts`. Incoming half,
+    when the incoming model is confidential: nothing to add, `seedOrgModels` copies it from
+    `defaultModels` once. Done when `seed-models.test.ts` finds its row.
+13. direct, in `backend/src/org/seed-models.ts`. Seeding is once per slug: a deployment that
+    already has the row keeps its stored name, slug, upstream id and prices, and an admin edit or
+    removal is never overwritten. So a changed slug or upstream id must ship as a new bundled id
+    and slug (a new row), never in place: an in-place change finds no row under the new slug, the
+    insert is dropped on the primary key, and the model stops resolving on every deployment that
+    has the old row. A same-id swap is for name, vendor, description and context-window changes
+    only, and it reaches new deployments only. `/config` ships the bundle until an admin first
+    edits a built-in model; after that the table is the lineup and a bundle bump never reaches
+    that deployment. Leaving half, when the leaving model is direct:
+    nothing to remove; its row stays and an old client sending its slug still resolves it, so say
+    so in the report. Incoming half, when the incoming model is direct: set `opusSeed` (the
+    upstream id and `maxOutputTokens`), or for a vendor other than Anthropic teach
+    `connectionProviderOf` and `upstreamModelOf` the new connection provider. A vendor with no
+    client in `getInferenceClient` is new-provider work (item 25). Done when `seed-models.test.ts`
+    passes.
 14. universal. Price row, the quota lever: `checkManagedInferenceAdmission` in `usage-ledger.ts`
     prices every request; a missing row returns 503 `INFERENCE_PRICE_UNAVAILABLE`. Run
     `cd backend && bun db generate --custom --name=seed-<provider>-<model>-price` and paste into
     the generated SQL:
 
-   ```sql
-   -- <Provider> list price, verified <date>: <in> in / <cached> cached in / <out> out (nano-USD per token).
-   INSERT INTO "inference_prices" ("provider", "model", "input_nano_usd_per_token", "output_nano_usd_per_token", "cache_read_nano_usd_per_token")
-   VALUES ('<provider>', '<model>', <in>, <out>, <cached, or NULL when the provider publishes none>)
-   ON CONFLICT ("provider", "model") DO NOTHING;
-   ```
+    ```sql
+    -- <Provider> list price, verified <date>: <in> in / <cached> cached in / <out> out (nano-USD per token).
+    INSERT INTO "inference_prices" ("provider", "model", "input_nano_usd_per_token", "output_nano_usd_per_token", "cache_read_nano_usd_per_token")
+    VALUES ('<provider>', '<model>', <in>, <out>, <cached, or NULL when the provider publishes none>)
+    ON CONFLICT ("provider", "model") DO NOTHING;
+    ```
 
-   The `provider` and `model` columns name the upstream identity, never the catalog's `provider`
-   field (a `thunderbolt` row is never looked up): confidential rows are `('tinfoil', <public
-   slug>)`; direct rows are `(<runtime provider>, <internalName>)` from the incoming model's
-   `managedDirectRuntimes` entry. Take the numbers from the provider's published prices (for
-   Tinfoil, the `pricing` object in `https://inference.tinfoil.sh/v1/models`), converting USD per
-   1M tokens to nano-USD per token by multiplying by 1000. `0040` is the precedent and its comment
-   cites the source; `0029` and `0034` seeded quota weights instead and are no longer the policy. Keep the SQL,
-   `meta/00NN_snapshot.json` and the new `_journal.json` entry together in the change; a migration
-   numbered by hand with an older `when` is silently skipped. If the number collides with `main`,
-   remove only this change's SQL, snapshot and journal entry, then regenerate. Done when
-   `grep -n '<model>' backend/drizzle/*.sql` shows the row and `_journal.json` ends with its tag.
+The `provider` and `model` columns name the upstream identity, never the catalog's `provider`
+field (a `thunderbolt` row is never looked up): confidential rows are `('tinfoil', <public
+   slug>)`; direct rows are `('anthropic', <upstream id>)` from `opusSeed`. Take the numbers from the provider's published prices (for
+Tinfoil, the `pricing` object in `https://inference.tinfoil.sh/v1/models`), converting USD per
+1M tokens to nano-USD per token by multiplying by 1000. `0040` is the precedent and its comment
+cites the source; `0029` and `0034` seeded quota weights instead and are no longer the policy. Keep the SQL,
+`meta/00NN_snapshot.json` and the new `_journal.json` entry together in the change; a migration
+numbered by hand with an older `when` is silently skipped. If the number collides with `main`,
+remove only this change's SQL, snapshot and journal entry, then regenerate. Done when
+`grep -n '<model>' backend/drizzle/*.sql` shows the row and `_journal.json` ends with its tag.
+
 15. universal. Backend fixtures that pin slugs: `managed-usage.integration.test.ts` (price oracle)
     and `tinfoil/routes.test.ts` (admission price table and header-acceptance list: add the incoming
     model, keep the leaving model), both under `backend/src/`, plus
@@ -140,35 +144,36 @@ other item is not applicable.
     vendor (`zhipu` to `zai`); no entry means `compatibility-missing` and every send throws
     locally. Read the catalog first:
 
-   ```bash
-   jq -r '.. | objects | .id? // empty' node_modules/@earendil-works/pi-ai/dist/providers/data/<pi-vendor>.json | sort -u
-   jq '.. | objects | select(.id? == "<pi-id>") | .thinkingLevelMap' node_modules/@earendil-works/pi-ai/dist/providers/data/<pi-vendor>.json
-   ```
+```bash
+jq -r '.. | objects | .id? // empty' node_modules/@earendil-works/pi-ai/dist/providers/data/<pi-vendor>.json | sort -u
+jq '.. | objects | select(.id? == "<pi-id>") | .thinkingLevelMap' node_modules/@earendil-works/pi-ai/dist/providers/data/<pi-vendor>.json
+```
 
-   Use the exact Pi catalog id the first jq prints (zai ids use dots, `glm-5.2`; deepseek ids use
-   dashes, `deepseek-v4-flash`). If the incoming model's Pi catalog id is listed, add no alias;
-   remove an alias or a `thinkingLevelMap` override that only stood in for the missing catalog
-   entry, and keep a `compat` or effort-map override that matches the provider's documented body
-   (Tinfoil `reasoning_params`) together with its request-body test. If it is absent, alias it to
-   the closest listed Pi catalog id (same vendor, same tier, newest version Pi lists:
-   `deepseek-v4-1-flash` aliases `deepseek-v4-flash`; never across vendors or tiers) and refresh the
-   comment above `modelAliases` so it names the missing slug and the pi-ai version from
-   `package.json`. In both cases keep the leaving model's alias, when it has one. Then compare the
-   `thinkingLevelMap` of the incoming model's entry (or of the alias target) with the profile's
-   `reasoningEffort`. Pi's `clampThinkingLevel` silently swaps a level mapped to `null` for the
-   nearest supported one (Pi's deepseek entries map `minimal`, `low` and `medium` to `null`). Set
-   the override's `thinkingLevelMap` from the provider's `effort_map` for every Pi level, as the
-   `deepseek-v4-1-flash` branch in `resolveConfidentialModelCompatibility` does, so no level
-   silently clamps. Compare the body Pi emits with the provider's documentation. Tinfoil documents
-   it in `reasoning_params` (`effort_map` plus the enable and disable shapes). DeepSeek nests them
-   under `chat_template_kwargs`, while Pi's deepseek format sends top-level `thinking` and
-   `reasoning_effort`. A mismatch needs a Pi `compat` override. Add a case to
-   `confidential-model.test.ts`, modelled on `uses catalog-driven Pi thinking metadata`, asserting
-   the request body for the incoming model's slug with reasoning off, on, and at each effort level,
-   and, when a `compat` override changed the body shape, that the fields Pi would otherwise send
-   are absent (`not.toHaveProperty`, as the `deepseek-v4-1-flash` case does).
-   Report `experimental` from the provider catalog. Done when `bun run test:agent-core` and
-   `bun run test:agent-core:browser` pass.
+Use the exact Pi catalog id the first jq prints (zai ids use dots, `glm-5.2`; deepseek ids use
+dashes, `deepseek-v4-flash`). If the incoming model's Pi catalog id is listed, add no alias;
+remove an alias or a `thinkingLevelMap` override that only stood in for the missing catalog
+entry, and keep a `compat` or effort-map override that matches the provider's documented body
+(Tinfoil `reasoning_params`) together with its request-body test. If it is absent, alias it to
+the closest listed Pi catalog id (same vendor, same tier, newest version Pi lists:
+`deepseek-v4-1-flash` aliases `deepseek-v4-flash`; never across vendors or tiers) and refresh the
+comment above `modelAliases` so it names the missing slug and the pi-ai version from
+`package.json`. In both cases keep the leaving model's alias, when it has one. Then compare the
+`thinkingLevelMap` of the incoming model's entry (or of the alias target) with the profile's
+`reasoningEffort`. Pi's `clampThinkingLevel` silently swaps a level mapped to `null` for the
+nearest supported one (Pi's deepseek entries map `minimal`, `low` and `medium` to `null`). Set
+the override's `thinkingLevelMap` from the provider's `effort_map` for every Pi level, as the
+`deepseek-v4-1-flash` branch in `resolveConfidentialModelCompatibility` does, so no level
+silently clamps. Compare the body Pi emits with the provider's documentation. Tinfoil documents
+it in `reasoning_params` (`effort_map` plus the enable and disable shapes). DeepSeek nests them
+under `chat_template_kwargs`, while Pi's deepseek format sends top-level `thinking` and
+`reasoning_effort`. A mismatch needs a Pi `compat` override. Add a case to
+`confidential-model.test.ts`, modelled on `uses catalog-driven Pi thinking metadata`, asserting
+the request body for the incoming model's slug with reasoning off, on, and at each effort level,
+and, when a `compat` override changed the body shape, that the fields Pi would otherwise send
+are absent (`not.toHaveProperty`, as the `deepseek-v4-1-flash` case does).
+Report `experimental` from the provider catalog. Done when `bun run test:agent-core` and
+`bun run test:agent-core:browser` pass.
+
 17. direct. Anthropic vendor, the direct-route twin of item 16 (other vendors use
     `openai-compat-model.ts`, which has no catalog): run item 16's jq with `<pi-vendor>` =
     anthropic. The direct route resolves `catalogModelId` through `managedAnthropicCatalogId(slug)`
@@ -192,7 +197,10 @@ other item is not applicable.
     `uses the native Messages API and enables prompt caching for a managed wire alias`. Done when
     `bun test src/acp/built-in-adapter.test.ts src/ai/managed-model-id.test.ts --timeout 5000` and
     `bun run test:agent-core` pass.
-18. universal. `/config` publishes the row to every client once the backend deploys, while older
+
+18. universal. `/config` publishes the row to every client once the backend deploys, except on a
+    deployment where an admin has edited a built-in model: there the table is the lineup and the
+    bundle no longer reaches it. Older
     clients keep their bundled compatibility table. A slug with no `modelAliases` entry throws
     `compatibility-missing` the moment the row arrives (PR #1269, builds 0.1.128 and 0.1.129); a
     changed `thinkingLevelMap` or Pi `compat` override the old client lacks throws nothing and
@@ -245,44 +253,46 @@ other item is not applicable.
 23. universal. Run, with the leaving model's values (`<leaving-pi-alias>` is the leaving model's
     `modelAliases` target, if any):
 
-   ```bash
-   git grep -n -i -e "<leaving-slug>" -e "<leaving-display-name>" -e "<leaving-uuid>" -e "defaultModel<Leaving>" -e "<leaving-pi-alias>" -- . ':!*.po' ':!bun.lock' ':!CHANGELOG.md'
-   ```
+```bash
+git grep -n -i -e "<leaving-slug>" -e "<leaving-display-name>" -e "<leaving-uuid>" -e "defaultModel<Leaving>" -e "<leaving-pi-alias>" -- . ':!*.po' ':!bun.lock' ':!CHANGELOG.md'
+```
 
-   Classify every hit:
+Classify every hit:
 
-   - change: still describes the live catalog;
-   - legacy-keep: compat that must survive and often grow (`legacyConfidentialModels`,
-     `modelAliases`, `modelLineages`, the `defaultModels` JSDoc, old price rows and the tests
-     pinning them);
-   - historical: fixtures across `backend/`, `shared/agent-core/`, `cli/`, `src/settings/models/`
-     and `scripts/agent-core-browser-check.ts` that use old slugs as arbitrary data and keep
-     working only while the legacy alias exists; docs history; look-alikes such as the CLI's BYOK
-     `zai: 'glm-5.2'` default in `cli/src/agent/defaults.ts`;
-   - current identity (same-id only): the uuid and the lineage target stay live.
+- change: still describes the live catalog;
+- legacy-keep: compat that must survive and often grow (`legacyTinfoilSlugs`,
+  `modelAliases`, `modelLineages`, the `defaultModels` JSDoc, old price rows and the tests
+  pinning them);
+- historical: fixtures across `backend/`, `shared/agent-core/`, `cli/`, `src/settings/models/`
+  and `scripts/agent-core-browser-check.ts` that use old slugs as arbitrary data and keep
+  working only while the legacy alias exists; docs history; look-alikes such as the CLI's BYOK
+  `zai: 'glm-5.2'` default in `cli/src/agent/defaults.ts`;
+- current identity (same-id only): the uuid and the lineage target stay live.
 
-   Done when no hit is left in the change class and the report lists the other three classes with
-   paths.
+Done when no hit is left in the change class and the report lists the other three classes with
+paths.
+
 24. universal. During implementation, run only the scoped Done commands
     (`bun test <path> --timeout 5000`, the single-file checks). At the end, run each workspace
     suite once from the worktree root; the Done criteria of items 15, 16, 19 and 21 name a
     workspace suite and are checked in this final run:
 
-   ```bash
-   bun run type-check && bun run lint
-   bun run test
-   bun run test:agent-core
-   bun run test:agent-core:browser
-   bun run test:backend
-   cd cli && bun run typecheck && bun run test && cd ..
-   ```
+```bash
+bun run type-check && bun run lint
+bun run test
+bun run test:agent-core
+bun run test:agent-core:browser
+bun run test:backend
+cd cli && bun run typecheck && bun run test && cd ..
+```
 
-   `test:agent-core:browser` is needed when `shared/agent-core/**` changed; the backend suite runs
-   on in-memory PGlite from its preload (`backend/docs/testing.md`), no database to start;
-   `bun run i18n:check` only if a UI string changed. Done when every command exits 0; paste the tail
-   of each into the report. When provider credentials are available locally, send one text message,
-   one image message and one tool-calling message through the app with the incoming model and record
-   the outcome in the report.
+`test:agent-core:browser` is needed when `shared/agent-core/**` changed; the backend suite runs
+on in-memory PGlite from its preload (`backend/docs/testing.md`), no database to start;
+`bun run i18n:check` only if a UI string changed. Done when every command exits 0; paste the tail
+of each into the report. When provider credentials are available locally, send one text message,
+one image message and one tool-calling message through the app with the incoming model and record
+the outcome in the report.
+
 25. new-provider. A vendor with no client in `getInferenceClient` needs a settings key with its
     env, Helm and Pulumi mirrors (grep `fireworksApiKey` and `FIREWORKS_API_KEY` for the five
     files), a client, and env on Render before the backend deploys: integration work outside this
@@ -293,7 +303,9 @@ other item is not applicable.
 Without a client-side change (as defined in item 18), deploy the backend first or together with
 the clients. The price migration runs at backend boot on Render, so the row exists before any
 client asks; a same-id swap reaches old clients OTA because `/config` publishes
-`shared/defaults/models.ts` with its version. With a client-side change, use the rollout order
+`shared/defaults/models.ts` with its version, except on a deployment where an admin has edited a
+built-in model (its table is the lineup, and a bump never reaches it), so report the rollout as
+best effort there. With a client-side change, use the rollout order
 from item 18 instead. A new client against an old backend gets "Model not found"
 or is priced as the fallback model. After deploy,
 `curl -H "Authorization: Bearer $MONITORING_TOKEN" "https://<api>/v1/health/models?model=<incoming-slug>"`

@@ -60,7 +60,7 @@ backend route; the pass-through, its SSRF guard and the attestation lifecycle ar
 - **No Tinfoil connection means no default engine**: with the deployment's Tinfoil connection
   missing, off or keyless (it is read per request, so an admin's switch applies at once), the route
   answers `503 Tinfoil provider not configured`, so a self-hosted deployment needs the experimental
-  flag and an OpenAI-compatible endpoint. The catalog model switches don't apply to audio.
+  flag and an OpenAI-compatible endpoint. The models' on/off state doesn't apply to audio.
 
 ### Custom OpenAI-compatible engine
 

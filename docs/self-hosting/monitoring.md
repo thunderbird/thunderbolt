@@ -77,7 +77,7 @@ The email probe asks the provider for your verified sending domains, so it needs
 
 ### The models probe
 
-`GET /v1/health/models` sends one small request to every model Thunderbolt ships preconfigured, all at once, with a 30 second deadline each and no retries. Don't poll it more than a few times an hour: it is the only probe that spends money. We recommend every 15 minutes.
+`GET /v1/health/models` sends one small request to every built-in model in **Admin → Models**, all at once, with a 30 second deadline each and no retries. Don't poll it more than a few times an hour: it is the only probe that spends money. We recommend every 15 minutes.
 
 Add `?model=` to probe one model instead of the whole catalog. An unknown name returns `404`.
 
@@ -90,36 +90,36 @@ curl -H "Authorization: Bearer $MONITORING_TOKEN" \
 { "status": "failed", "failures": [{ "model": "glm-5-3", "reason": "no-text" }] }
 ```
 
-| Reason           | What it means                                                            |
-| ---------------- | ------------------------------------------------------------------------ |
-| `no-text`        | The model answered with an empty response.                               |
-| `timeout`        | No answer within 30 seconds.                                             |
-| `upstream-error` | The provider returned an error. Usually a bad or exhausted key.          |
-| `missing-price`  | The model has no price on record, so the server refuses requests for it. |
-| `not-configured` | The model's provider has no connection, or it is off or has no key.      |
+| Reason           | What it means                                                              |
+| ---------------- | -------------------------------------------------------------------------- |
+| `no-text`        | The model answered with an empty response.                                 |
+| `timeout`        | No answer within 30 seconds.                                               |
+| `upstream-error` | The provider returned an error. Usually a bad or exhausted key.            |
+| `missing-price`  | The model has no price on record, so the server refuses requests for it.   |
+| `not-configured` | The model's connection has no key. Off or removed connections are skipped. |
 
 Each failure also reports which provider it went to, how long it took, how far it got, and the status the provider returned. Failure entries never contain the upstream response body or your credentials.
 
-The probe exercises only the models your deployment is configured to serve; models your users add themselves are not covered. A built-in model an admin switched off under **Admin → Models** is skipped, with or without `?model=`, and reads as healthy.
+The probe exercises only the models your deployment is configured to serve; models your users add themselves are not covered. A built-in model an admin turned off or removed under **Admin → Models**, or whose connection is off or removed, is skipped, with or without `?model=`, and reads as healthy.
 
-> Without `?model=`, the probe walks the whole preconfigured catalog, a model whose connection is missing or off reports `not-configured`, and one failure fails the check. A server with only one of the Anthropic and Tinfoil connections therefore stays red however healthy it is, unless an admin switches the other provider's models off. Alert per model instead, on the ones you actually serve.
+> Without `?model=`, the probe walks the whole preconfigured catalog, a model whose connection is missing or has no key reports `not-configured` (an off or removed one is skipped), and one failure fails the check. A server with only one of the Anthropic and Tinfoil connections therefore stays red however healthy it is, unless an admin turns the other provider's models off or removes them. Alert per model instead, on the ones you actually serve.
 
 ## What to alert on
 
-| Signal                                       | Severity                              | Reasoning                                                                                                                                                           |
-| -------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/v1/health` failing for 1 minute            | page                                  | The API is down. Everything else follows.                                                                                                                           |
-| `/v1/health/database` failing for 2 minutes  | page                                  | Sign-in, sync and settings all stop.                                                                                                                                |
-| `/v1/health/powersync` failing for 5 minutes | page                                  | Writes still upload through the API, so new content reaches the database and your backups. Only downloads to a user's other devices stop, and they will not notice. |
-| `/v1/health/email` failing                   | page on email codes, ignore under SSO | Emailed codes are the only way to create a new session under `AUTH_MODE=consumer`. Existing sessions and personal access tokens keep working.                       |
-| `/v1/health/models` failing                  | ticket                                | Affects the preconfigured models only, and usually resolves upstream.                                                                                               |
-| API restart loop                             | page                                  | Almost always a bad configuration value or an unreachable database. The startup log says which.                                                                     |
-| A sustained rise in `429` responses          | ticket                                | The limits themselves are not configurable. A steady stream means a client is misbehaving or your team has outgrown them.                                           |
-| A sustained rise in `5xx` responses          | ticket                                | Check the API log for the failing route.                                                                                                                            |
-| `426` responses appearing                    | ticket                                | You set `MIN_APP_VERSION` and clients below it are locked out. Expected during a forced upgrade, a bug otherwise.                                                   |
-| Failed `scim.request` audit events          | ticket                                | Your identity provider sends changes Thunderbolt refuses. `GET /v1/admin/audit-events?action=scim.request&outcome=failure` names the connection and the error. It never holds `401`s or rate-limit refusals, and stops at 60 per token an hour, so a token that stopped working shows only as a stale last use. |
-| A SCIM token's last use going stale          | ticket                                | Your identity provider stopped sending. Check its provisioning logs; see [Provisioning](./provisioning.md#outages).                                               |
-| A SCIM token close to its expiry             | ticket                                | Tokens last 365 days. Issue the next one and update the provider before it lapses.                                                                                |
+| Signal                                       | Severity                              | Reasoning                                                                                                                                                                                                                                                                                                       |
+| -------------------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/v1/health` failing for 1 minute            | page                                  | The API is down. Everything else follows.                                                                                                                                                                                                                                                                       |
+| `/v1/health/database` failing for 2 minutes  | page                                  | Sign-in, sync and settings all stop.                                                                                                                                                                                                                                                                            |
+| `/v1/health/powersync` failing for 5 minutes | page                                  | Writes still upload through the API, so new content reaches the database and your backups. Only downloads to a user's other devices stop, and they will not notice.                                                                                                                                             |
+| `/v1/health/email` failing                   | page on email codes, ignore under SSO | Emailed codes are the only way to create a new session under `AUTH_MODE=consumer`. Existing sessions and personal access tokens keep working.                                                                                                                                                                   |
+| `/v1/health/models` failing                  | ticket                                | Affects the preconfigured models only, and usually resolves upstream.                                                                                                                                                                                                                                           |
+| API restart loop                             | page                                  | Almost always a bad configuration value or an unreachable database. The startup log says which.                                                                                                                                                                                                                 |
+| A sustained rise in `429` responses          | ticket                                | The limits themselves are not configurable. A steady stream means a client is misbehaving or your team has outgrown them.                                                                                                                                                                                       |
+| A sustained rise in `5xx` responses          | ticket                                | Check the API log for the failing route.                                                                                                                                                                                                                                                                        |
+| `426` responses appearing                    | ticket                                | You set `MIN_APP_VERSION` and clients below it are locked out. Expected during a forced upgrade, a bug otherwise.                                                                                                                                                                                               |
+| Failed `scim.request` audit events           | ticket                                | Your identity provider sends changes Thunderbolt refuses. `GET /v1/admin/audit-events?action=scim.request&outcome=failure` names the connection and the error. It never holds `401`s or rate-limit refusals, and stops at 60 per token an hour, so a token that stopped working shows only as a stale last use. |
+| A SCIM token's last use going stale          | ticket                                | Your identity provider stopped sending. Check its provisioning logs; see [Provisioning](./provisioning.md#outages).                                                                                                                                                                                             |
+| A SCIM token close to its expiry             | ticket                                | Tokens last 365 days. Issue the next one and update the provider before it lapses.                                                                                                                                                                                                                              |
 
 ## Logs
 

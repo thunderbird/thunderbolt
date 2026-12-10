@@ -12,24 +12,25 @@ signed-in read, checked again by the server on every use.** None of it syncs thr
 
 All in [`backend/src/db/org-schema.ts`](../../../backend/src/db/org-schema.ts), keyed by `org_id`.
 
-| Table                     | Holds                                                                                                               | Delete |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------ |
-| `org_secret`              | One key, its `last4` and the `bound_url` it may be sent to. Plaintext                                               | Hard   |
-| `org_provider_connection` | An AI, search or agent provider (`provider`, `url`, typed `config`), pointing at its key through `secret_id`        | Soft   |
-| `org_mcp_server`          | An HTTP or SSE MCP server, with an optional key                                                                     | Soft   |
-| `org_model`               | A model on an admin connection (`origin = 'admin'`), or one catalog model's on/off switch (`origin = 'deployment'`) | Soft   |
-| `org_skill`               | A skill the built-in agent loads for every member; `name` is the slash slug                                         | Soft   |
-| `org_agent`               | An admin's ACP agent with its category and probed capabilities, or a Haystack pipeline the deployment ships         | Soft   |
-| `org_resource_grant`      | A local group, or a SCIM group by its stable id, granted one resource. Agents only today                            | Hard   |
-| `org_policy`              | One policy override as text. A missing row reads as the default                                                     | Never  |
+| Table                     | Holds                                                                                                                         | Delete |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------ |
+| `org_secret`              | One key, its `last4` and the `bound_url` it may be sent to. Plaintext                                                         | Hard   |
+| `org_provider_connection` | An AI, search or agent provider (`provider`, `url`, typed `config`), pointing at its key through `secret_id`                  | Soft   |
+| `org_mcp_server`          | An HTTP or SSE MCP server, with an optional key                                                                               | Soft   |
+| `org_model`               | A model on a connection: one an admin added (`origin = 'admin'`) or a built-in seeded once per slug (`origin = 'deployment'`) | Soft   |
+| `org_skill`               | A skill the built-in agent loads for every member; `name` is the slash slug                                                   | Soft   |
+| `org_agent`               | An admin's ACP agent with its category and probed capabilities, or a Haystack pipeline the deployment ships                   | Soft   |
+| `org_resource_grant`      | A local group, or a SCIM group by its stable id, granted one resource. Agents only today                                      | Hard   |
+| `org_policy`              | One policy override as text. A missing row reads as the default                                                               | Never  |
 
 - **Not synced.** None of these is in `powersyncTableNames`, so the upload endpoint refuses them and
   no sync rule reads them.
 - **Two origins.** `origin` (`shared/org-resources.ts`) is `admin` for what an admin made and
   `deployment` for what the server imported from its own env: provider connections, Haystack
-  pipeline agents, and catalog switches. The deployment rows' unique indexes count soft-deleted rows,
-  so a removed one is never imported again; the admin API refuses to remove a deployment connection
-  (`409 ORG_CONNECTION_DEPLOYMENT`). The import is in
+  pipeline agents, and the built-in models. The deployment rows' unique indexes count soft-deleted
+  rows, so a removed one is never imported or seeded again. An admin can remove a deployment
+  connection like any other and add it back: a connection added with the same provider and URL
+  restores the removed row with its id and models. The import is in
   [managed-inference.md](managed-inference.md#deployment-connections).
 - **Open or granted.** Models, skills, connections and MCP servers are open to every member with
   access. Admin agents need a grant reaching one of the member's groups; deployment agents don't.
@@ -68,7 +69,7 @@ Nothing in the module logs, and no error carries a key or its URL.
 
 Every route is in `backend/src/org/*-routes.ts`, under `/v1/admin` on the admin server
 (`createOrgAdminRoutes` in `backend/src/org/routes.ts`), behind an admin pass or an admin API key: `org-connections` (with `/test`), `org-mcp-servers` (with `/test`), `org-models` (with
-`/catalog` and `/test`), `catalog-models`, `org-skills`, `org-agents` (with `/:agentId/probe`,
+`/catalog`, `/prices` and `/test`), `org-skills`, `org-agents` (with `/:agentId/probe`,
 `/grants`, `/member-access/:userId` and `/open-access`), `deployment-agents` and `policies`. The
 member-access and open-access reads apply the same deployment-agent rule as the member's own list
 (`isUsableDeploymentAgent` in `backend/src/org/access.ts`), so the admin previews match it. Each write is audited;
@@ -78,13 +79,13 @@ the actions and their labels are in [`admin/api/audit-action-labels.ts`](../../.
 
 `GET /v1/org/resources` ([`backend/src/org/member-routes.ts`](../../../backend/src/org/member-routes.ts))
 answers what the signed-in member may use, as `OrgResourcesResponse`
-([`shared/org-resources.ts`](../../../shared/org-resources.ts)): policies, disabled catalog slugs,
-models, MCP servers, skills and agents. It never holds a key, a provider connection's URL or an
+([`shared/org-resources.ts`](../../../shared/org-resources.ts)): policies, the built-in slugs this caller can't use
+(`disabledCatalogModels`), models, MCP servers, skills and agents. It never holds a key, a provider connection's URL or an
 upstream model id. A model carries only its connection's provider type (`openrouter`, `custom`, …),
 which the member's app shows as the model's provider.
 
-- An anonymous user gets the default policies (never the org's own), the catalog switches, and empty
-  lists. A request without a session, or from a member without access, is a 401.
+- An anonymous user gets the default policies (never the org's own), the deny list, the `everyone` models, and
+  empty lists otherwise. A request without a session, or from a member without access, is a 401.
 - Access is computed on every call with no cache (`loadMemberGroups` in
   [`backend/src/org/access.ts`](../../../backend/src/org/access.ts)), so a grant added or removed, or a
   member blocked, applies at the next request.
@@ -114,16 +115,16 @@ How each surface reads its table: models in [chat-runtime.md](chat-runtime.md) a
 The local tables decide what the app shows. The server decides what runs, and checks again at each
 use, whatever the device holds.
 
-| Resource                | Where it is checked                                                                       | What is checked                                                                                   |
-| ----------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Org model               | `/v1/chat/*`, [`org/inference.ts`](../../../backend/src/org/inference.ts)                 | A member with access; the model and its connection on and not removed; the wire matches the route |
-| Catalog model switch    | The managed routes, [`org/catalog-models.ts`](../../../backend/src/org/catalog-models.ts) | The slug is not switched off, before admission, for everyone                                      |
-| Org MCP server with key | `/v1/proxy`, [`org/mcp-proxy.ts`](../../../backend/src/org/mcp-proxy.ts)                  | A member with access; the server live and on; the target is its stored URL                        |
-| Org agent               | `/v1/proxy/ws`, [`org/agent-relay.ts`](../../../backend/src/org/agent-relay.ts)           | A target matching a live admin agent's URL needs it on and granted to one of the member's groups  |
-| Haystack pipeline       | `/v1/haystack/ws`, [`haystack/routes.ts`](../../../backend/src/haystack/routes.ts)        | `ENABLED_AGENTS` allows it, it and its connection are on, and `canUseOrgResource`                 |
+| Resource                | Where it is checked                                                                                              | What is checked                                                                                                                  |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Model                   | `/v1/chat/*` and `/v1/tinfoil/*`, `resolveModelForCall` in [`org/models.ts`](../../../backend/src/org/models.ts) | The model and its connection on and not removed; `members` visibility needs a member; the wire matches the route; then admission |
+| Org MCP server with key | `/v1/proxy`, [`org/mcp-proxy.ts`](../../../backend/src/org/mcp-proxy.ts)                                         | A member with access; the server live and on; the target is its stored URL                                                       |
+| Org agent               | `/v1/proxy/ws`, [`org/agent-relay.ts`](../../../backend/src/org/agent-relay.ts)                                  | A target matching a live admin agent's URL needs it on and granted to one of the member's groups                                 |
+| Haystack pipeline       | `/v1/haystack/ws`, [`haystack/routes.ts`](../../../backend/src/haystack/routes.ts)                               | `ENABLED_AGENTS` allows it, it and its connection are on, and `canUseOrgResource`                                                |
 
-- A member's refusal is recorded as `org_resource.access_denied`, at most 10 per user an hour
-  ([`org/audit.ts`](../../../backend/src/org/audit.ts)), never for anonymous callers.
+- A member's refusal of an agent or MCP server is recorded as `org_resource.access_denied`, at most 10
+  per user an hour ([`org/audit.ts`](../../../backend/src/org/audit.ts)), never for anonymous callers.
+  A refused model call is not recorded.
 - **Skills have no server check.** The built-in agent runs on the device, so an org skill is only as
   current as the member's last refresh.
 - **A keyless MCP server** connects like the member's own, so turning it off applies at the next

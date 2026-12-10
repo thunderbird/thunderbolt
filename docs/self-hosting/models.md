@@ -20,13 +20,13 @@ We recommend server keys if you are willing to fund inference. Users get a worki
 
 Neither provider key is set by default, so a deployment is bring-your-own-key only until you set one.
 
-An admin can hide a deployment-provided model for everyone under **Admin → Models → Built-in models** (see [Turning a built-in model off](#turning-a-built-in-model-off)). Each user can also disable or delete a model in **Settings → Models**. If you do not intend to fund server-side inference, tell your users to add their own key.
+An admin can turn off or remove a deployment-provided model for everyone under **Admin → Models** (see [Managing the built-in models](#managing-the-built-in-models)). Each user can also disable or delete a model in **Settings → Models**. If you do not intend to fund server-side inference, tell your users to add their own key.
 
 > Four deployment-provided models are listed in the app regardless of what you configure, because the list ships with the release. Without the matching server key they look selectable and fail when a message is sent.
 
 ## Deployment-provided models
 
-Set these on the API service and restart. They are read once: on the first start that sees a key, the server imports it into a deployment connection, and from then on the connection is the source of truth. Manage it under **Admin → Connections**, where an admin can turn it off, replace its key, or change its URL where the variable set one. A deployment connection can't be removed.
+Set these on the API service and restart. They are read once: on the first start that sees a key, the server imports it into a deployment connection, and from then on the connection is the source of truth. Manage it under **Admin → Connections**, where an admin can turn it off, replace its key, or change its URL where the variable set one. An admin can also remove it and add it back with a key; a removed connection is never imported again from the variables. See [Removing a deployment connection](#removing-a-deployment-connection).
 
 After the import, the server no longer reads these variables. Changing or removing one has no effect, and each start logs `deployment_env_ignored` with the variable names (never the values) while the variable differs from the stored connection. Setting a variable for a provider that was never imported does import it on the next start. See [Upgrading](./upgrading.md#provider-keys-move-into-the-database).
 
@@ -38,7 +38,7 @@ Changing an imported key needs an admin, so set [`BOOTSTRAP_ADMIN_EMAILS`](./con
 | `TINFOIL_API_KEY`     | none                              | DeepSeek V4.1 Flash, GLM 5.3 and Kimi K3.1 Pro, the confidential models |
 | `TINFOIL_ENCLAVE_URL` | `https://inference.tinfoil.sh/v1` | The enclave endpoint. Keep the `/v1` suffix                             |
 
-Those keys cover four models. The catalog is fixed by the release you are running.
+Those keys cover four models. The first start with a release seeds them into **Admin → Models**; a model a later release adds is seeded on its first start.
 
 | Model               | Tier         | Context window   | Notes                                                                                                                                         |
 | ------------------- | ------------ | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -47,20 +47,28 @@ Those keys cover four models. The catalog is fixed by the release you are runnin
 | Kimi K3.1 Pro       | Confidential | 262,144 tokens   | Moonshot's flagship, for coding and agentic work. The most expensive confidential model. Accepts image attachments                            |
 | Opus 5.5            | Standard     | 1,000,000 tokens | Anthropic's top reasoning model, and the only one of the four where your server sees the full request and response. Accepts image attachments |
 
-Adding a fifth deployment-provided model is a change to the software, not a configuration change. You can still expose any other model to users through their own keys or a custom endpoint.
+Beyond these four, an admin can add models on any connection, including the deployment ones, under **Admin → Models**. Users can also add their own keys or a custom endpoint.
 
-### Turning a built-in model off
+### Managing the built-in models
 
-Under **Admin → Models → Built-in models**, each of the four models has a switch. A model that is off is hidden from every model picker and refused by the server, for everyone, people who aren't members of the organization included. The refusal comes before the spend check, so it is never charged. A picker that is already open keeps showing the model until the app next refreshes (on focus, or within 5 minutes), and sending to it shows the model as unavailable.
+Once seeded, each of the four models is a row in **Admin → Models**, listed with the models an admin added and edited the same way. An admin can turn a model off, remove it, restore it by adding it back, and change its visibility (**Everyone**, which includes people who aren't members of the organization, or **Members only**) and its prices (input, output and cache read, in USD per 1M tokens). A model that is off or removed is hidden from every model picker and refused by the server, for everyone. The refusal comes before the spend check, so it is never charged. A picker that is already open keeps showing the model until the app next refreshes (on focus, or within 5 minutes), and sending to it shows the model as unavailable.
 
-A model needs its provider's connection too. A switch that is on does nothing while that connection is off or missing, and the row says which connection it needs.
+Every model is priced and counted against the spend limits below, so a model with no price is refused with a 503 until an admin sets one. A model also needs its provider's connection. A row on a connection that is off or removed does nothing, and the row says which connection it needs.
 
 Some limits:
 
-- The switches cover the four models above. Older confidential model names that earlier app releases still send can't be switched off; turn the Tinfoil connection off instead.
-- Voice follows only the Tinfoil connection's switch, not the model switches.
-- The hosted agent's model (`AGENT_MODEL`) is not a catalog model. Turning its provider's connection off stops it.
+- Edits and removals stick. The release's defaults are not read again for a slug that has a row, deleted or not.
+- A confidential model's ID is fixed: the app seals each request to the enclave with the name it already holds. Adding a model on the Tinfoil connection lists only those models, and a different ID is refused.
+- Older confidential model names that earlier app releases still send aren't rows; turn the Tinfoil connection off to stop them.
+- Voice follows only the Tinfoil connection, not the models.
+- The hosted agent's model (`AGENT_MODEL`) is not a row in this list. Turning its provider's connection off stops it.
 - For confidential chats, the server reads which model a request is for from a header the app sends, as spend accounting does. It can't read the sealed body.
+
+### Removing a deployment connection
+
+An admin can remove a deployment connection under **Admin → Connections**, like any other. The dialog says what stops: for Anthropic, Opus 5.5 and any model on it and the hosted agent if it runs there; for Tinfoil, the confidential models and voice; for Exa, web search and page fetches. The key is deleted. The models on it leave the list and return when the connection is added back.
+
+To add it back, open **New Connection**, choose the name under **Add back** and enter a key. The same provider and URL restore the removed connection with its models, and nothing else needs a restart. The environment variables are not read again, so a removed connection stays removed across restarts until an admin adds it back.
 
 ### Spend limits
 
@@ -77,7 +85,7 @@ Anonymous sessions get far less because they cost an attacker nothing to create.
 
 Windows roll continuously, with no monthly reset and no top-up. A user over the limit sees "AI usage limit reached" with the window named, and can keep using their own keys and any custom endpoint. The per-token prices used for this accounting are seeded into your database when you run the release's migrations. Don't treat those figures as an invoice. They approximate provider list prices; read your provider's own billing for what you owe.
 
-While a request runs, the server holds the most it could cost, capped at what is left of the limit. This hold counts against the limit. Requests that start at the same time, on one API instance or several, cannot spend past the limit together: a request starts beside others only if its whole maximum cost fits. When a request finishes, its real cost replaces the hold. Nothing is charged for a request that never reaches the provider or that the provider refuses. If usage never arrives, the hold stays charged and the server logs `inference_usage_missing`. A restart or deploy charges nothing for the requests it cuts off. Maximum costs are large, so a small limit like the anonymous default allows one request at a time. That request can go past the limit by up to its own cost, and the next is refused. Pressing Stop still charges the whole answer, because the server reads the response to the end.
+While a request runs, the server holds the most it could cost, capped at what is left of the limit. This hold counts against the limit. Requests that start at the same time, on one API instance or several, cannot spend past the limit together: a request starts beside others only if its whole maximum cost fits. When a request finishes, its real cost replaces the hold. Nothing is charged for a request that never reaches the provider or that the provider refuses. If usage never arrives, the hold stays charged and the server logs `inference_usage_missing`. A restart or deploy charges nothing for the requests it cuts off. Maximum costs are large, so a small limit like the anonymous default allows one request at a time. That request can go past the limit by up to its own cost, and the next is refused. Pressing Stop on a built-in model still charges the whole answer, because the server reads the response to the end. On a model from a connection an admin added, Stop ends the provider call and charges an estimate of what had streamed, or nothing if no output had.
 
 Your server cannot read requests sent to confidential models, so it asks the Tinfoil enclave for their token counts and charges them at the stored price. Two kinds of usage are not counted: Tinfoil fees beyond tokens, such as built-in web search, and audio requests.
 
@@ -120,9 +128,9 @@ Prompt tokens served from the provider's cache are priced by the nullable `cache
 
 An admin can also add models for every member of the organization, on provider connections they set
 up under **Admin → Connections**: OpenAI, Anthropic, OpenRouter, Fireworks or any OpenAI-compatible
-server. The key is stored on your server and never reaches a device. Company models have no price and
-no spend limit, only the per-user request rate limit, and anonymous users and people outside the
-organization don't get them. Every request goes through your server, which can read it. See
+server. The key is stored on your server and never reaches a device. Admins set a price for each
+company model, its calls count against spending limits, and the per-user request rate limit applies.
+Anonymous users and people outside the organization don't get them. Every request goes through your server, which can read it. See
 [Organization resources](../admin/organization-resources.md#models).
 
 ## Confidential inference
@@ -196,7 +204,7 @@ curl -H "Authorization: Bearer $MONITORING_TOKEN" https://your-host/v1/health/mo
 
 | Reason           | Meaning                                                                        |
 | ---------------- | ------------------------------------------------------------------------------ |
-| `not-configured` | That model's provider has no deployment connection, or it is off or has no key |
+| `not-configured` | That model's provider has no deployment connection or its connection has no key. Off and removed connections are skipped |
 | `missing-price`  | The model has no price entry, so every request will be refused                 |
 | `timeout`        | No answer within 30 seconds                                                    |
 | `upstream-error` | The provider rejected the request. Usually a bad or exhausted key              |
@@ -207,7 +215,7 @@ curl -H "Authorization: Bearer $MONITORING_TOKEN" https://your-host/v1/health/mo
 | Symptom                                                 | Likely cause                                                                                                                        |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | A deployment-provided model fails on every message      | Its connection is missing, off or has no key. Check **Admin → Connections**. A key set in the env after the first import is ignored |
-| A built-in model is missing from every picker           | An admin switched it off under **Admin → Models → Built-in models**                                                                 |
+| A built-in model is missing from every picker           | An admin turned it off or removed it under **Admin → Models**, or its connection is off or removed                                  |
 | "AI usage limit reached"                                | A rolling spend window is exhausted. Raise the `INFERENCE_QUOTA_*` value or wait for the window to roll                             |
 | A model shows "API key not configured"                  | A bring-your-own-key model with no key on this device. Keys do not sync, so this is expected on a second device                     |
 | Test Connection fails with a key set                    | The provider rejected the key, or the address is wrong. Give an OpenAI-compatible server its root address and let the app add `/v1` |

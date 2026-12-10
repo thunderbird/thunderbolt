@@ -173,7 +173,7 @@ guaranteed to survive anyway.
 
 ## The OTA channel (models only)
 
-`GET /config` ships the backend's own copy of the shared defaults as `defaults.models`,
+`GET /config` ships the backend's lineup as `defaults.models`,
 `{ version, defaultModelId, data, imageSupport }` at
 [`backend/src/api/config.ts:30`](../../../backend/src/api/config.ts). The client caches the whole config
 in a `persist`-backed zustand store ([`src/api/config-store.ts:47`](../../../src/api/config-store.ts)),
@@ -181,8 +181,17 @@ so later boots read the last-known payload synchronously; the app consumes only 
 `imageSupport`, and never reads `defaultModelId`. `imageSupport` maps each row id to whether it reads
 images and is picked together with `data`, so the app skips the probe for a re-slugged default and the
 CLI sends images to a new catalog model without a client release; changing an entry needs a
-`defaultModelsVersion` bump. Both sides import `shared/defaults/models.ts`, so a defaults change can
-reach users on a backend deploy without a client release.
+`defaultModelsVersion` bump. The lineup is the org models table, not the bundle: on boot the backend
+seeds a row per slug in `shared/defaults/models.ts` once (a slug added later is seeded on its first
+deploy; existing rows are never rewritten from code), and `/config` maps the seeded rows, deleted ones
+included, back to `SharedModel`. Until an admin writes a row (`updated_at` past `created_at` on any
+row) `/config` ships the bundle itself with `defaultModelsVersion`, as on a deployment without the
+org models table, so a later bundled bump still reaches its devices; so does a failed read of the
+table, which is logged. After a change `version` is the millisecond epoch of the latest
+one, so it stays above every bundled bump and only grows; devices on that deployment then follow the
+table, and a later bundled `defaultModelsVersion` bump no longer reaches them. A removed model stays in
+`data`, so no synced row is soft-deleted and guard 3 below holds; the app hides it through the deny list
+of `GET /v1/org/resources` ([managed-inference.md](managed-inference.md#built-in-models-are-org-models)).
 
 `pickModelsDefaults` ([`src/lib/pick-defaults.ts:42`](../../../src/lib/pick-defaults.ts)) takes the
 server payload only if all three guards hold. Trip one and the bundle wins:

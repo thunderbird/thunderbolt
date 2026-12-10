@@ -155,9 +155,10 @@ The release that adds admin-managed connections reads the provider variables onc
 What changes for you:
 
 - **Rotating a key through the environment stops working.** A new value in Helm values, a Pulumi secret, Compose's `.env` or `backend/.env` is ignored. Change the key under **Admin → Connections** instead. That needs an admin, so set `BOOTSTRAP_ADMIN_EMAILS` before you upgrade if nobody holds the role (see [Organizations and provisioning](#organizations-and-provisioning)).
-- **Removing a variable doesn't turn the provider off.** Turn its connection off under **Admin → Connections**. A deployment connection can't be removed.
+- **Removing a variable doesn't turn the provider off.** Turn its connection off, or remove it, under **Admin → Connections**; a removed connection is never imported again, and an admin can add it back with a key.
 - **Watch the startup log** for `deployment_env_ignored` (a variable differs from the stored connection), `deployment_env_outside_org_rules` (an imported value an admin couldn't have saved, such as a plain `http` URL; it keeps working) and `deployment_env_invalid` (a value that couldn't be imported). They name the variable, never its value. See [Configuration](./configuration.md#models-and-inference).
 - **Haystack pipelines leave agent discovery.** They reach the app through the organization's resources instead, and only for members. App releases older than that sync no longer show them, so set `MIN_APP_VERSION` if your users rely on them. A pipeline keeps its id, so open chats keep their agent.
+- **The built-in models become rows in Admin → Models.** The first start seeds the four, visible to everyone, and from then on that list is the lineup: the defaults in a later release are read only for a slug that has no row. Every model, the built-ins included, is now priced and counted against the spend limits, and company models are no longer exempt. A model an admin never touches behaves as before.
 - **The hosted agent's boot check changes.** The API refuses to start only when the agent's provider has no deployment connection at all. One that is turned off lets the API start, and each reply gets `503 AGENT_PROVIDER_UNAVAILABLE`.
 
 Rolling back to an earlier release reads the environment again, so keep the variables set until you no longer need that option.

@@ -2,22 +2,22 @@
 
 Each workspace below has its own dependencies and its own checks; there is no single command that builds or tests the lot.
 
-| Directory            | What it is                                                                                                                                 |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `src/`               | The React app — chat, settings, PowerSync database layer, search, widgets.                                                                 |
+| Directory            | What it is                                                                                                                                               |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/`               | The React app — chat, settings, PowerSync database layer, search, widgets.                                                                               |
 | `admin/`             | The org admin screens — members, invitations and link reviews, groups, sign-in methods, audit log. UNLICENSED (`admin/LICENSE`), lazy-loaded by the app. |
-| `shared/`            | Code imported by more than one workspace. `shared/agent-core` (the in-browser adapter around the npm Pi package) has its own test command. |
-| `backend/`           | The Elysia API and the admin server: auth, proxy, PowerSync tokens, transactional email, Drizzle schema and migrations.                    |
-| `cli/`               | The single-binary terminal coding agent. Its own `package.json` and `bun.lock`, released by `cli-release.yml`.                             |
-| `crates/`            | `thunderbolt-acp-client`, a relay-only iroh client compiled to wasm; the built artifact is committed at `src/acp/iroh/pkg`.                |
-| `src-tauri/`         | The Tauri (Rust) shell for the desktop and mobile builds.                                                                                  |
-| `web/`               | The public Astro site — landing, blog, and the Starlight docs.                                                                             |
-| `e2e/`               | Playwright specs (SSO, proxy, ACP, version gate) run against a real backend.                                                               |
-| `deploy/`            | Self-hosting: Docker Compose, the Helm chart, and the Pulumi AWS stacks.                                                                   |
-| `powersync-service/` | Docker Compose PowerSync stack for local development, including its sync rules.                                                            |
-| `scripts/`           | Repo automation — releases, license headers, migration bundling, `thunderdoctor.sh`.                                                          |
-| `docs/`              | Architecture and development docs.                                                                                                         |
-| `public/`            | Static assets served by Vite.                                                                                                              |
+| `shared/`            | Code imported by more than one workspace. `shared/agent-core` (the in-browser adapter around the npm Pi package) has its own test command.               |
+| `backend/`           | The Elysia API and the admin server: auth, proxy, PowerSync tokens, transactional email, Drizzle schema and migrations.                                  |
+| `cli/`               | The single-binary terminal coding agent. Its own `package.json` and `bun.lock`, released by `cli-release.yml`.                                           |
+| `crates/`            | `thunderbolt-acp-client`, a relay-only iroh client compiled to wasm; the built artifact is committed at `src/acp/iroh/pkg`.                              |
+| `src-tauri/`         | The Tauri (Rust) shell for the desktop and mobile builds.                                                                                                |
+| `web/`               | The public Astro site — landing, blog, and the Starlight docs.                                                                                           |
+| `e2e/`               | Playwright specs (SSO, proxy, ACP, version gate) run against a real backend.                                                                             |
+| `deploy/`            | Self-hosting: Docker Compose, the Helm chart, and the Pulumi AWS stacks.                                                                                 |
+| `powersync-service/` | Docker Compose PowerSync stack for local development, including its sync rules.                                                                          |
+| `scripts/`           | Repo automation — releases, license headers, migration bundling, `thunderdoctor.sh`.                                                                     |
+| `docs/`              | Architecture and development docs.                                                                                                                       |
+| `public/`            | Static assets served by Vite.                                                                                                                            |
 
 `cli`, `agent-core`, `wasm-artifact` and `rust` are separate path-gated jobs in `.github/workflows/ci.yml`, so a change in one of those trees is not covered by the frontend job. The `wasm-artifact` job requires crate input changes to include regenerated `src/acp/iroh/pkg`, checks current inputs against `SOURCES.txt`, and verifies artifacts against `CHECKSUMS.txt`. Rebuild with `crates/thunderbolt-acp-client/build.sh` and commit the output in the same change. For input-check failures and provenance limits, see the [CI guide](docs/internals/development/ci-and-previews.md#gates-that-surprise-people); build details live in the [crate README](crates/thunderbolt-acp-client/README.md).
 
@@ -118,19 +118,19 @@ Declare the loader in the `routeChunkLoaders` map in `src/app.tsx` and derive th
 
 `bun run test` covers `src/`, `admin/` (via `bun run test:admin`) plus the `shared/` roots (`shared/*.test.ts`, `shared/defaults/`, `shared/i18n/`), a few script tests, and the e2e unit tests (`e2e/db-diagnostic.test.ts`, `e2e/fake-provider.test.ts`, `e2e/helpers.test.ts`) — and nothing else. The other suites each need their own command:
 
-| Scope                                                    | Command                                                      |
-| -------------------------------------------------------- | ------------------------------------------------------------ |
-| `src/` + `shared/` roots                                 | `bun run test`                                               |
-| `admin/` (UNLICENSED admin screens, also in `bun run test`) | `bun run test:admin`                                      |
-| `shared/agent-core` (nested, outside frontend discovery) | `bun run test:agent-core`, `bun run test:agent-core:browser` |
-| `backend/`                                               | `bun run test:backend`                                       |
-| Public website (`web/`)                                  | `cd web && bun run test && bun run typecheck`                |
-| Demo recording/export helpers                           | `bun run test:demo-videos` (prepared Python/FFmpeg environment) |
-| `deploy/config/nginx.test.ts` (needs a local Docker)     | `bun run test:docker`                                        |
-| `cli/`                                                   | `cd cli && bun run test`                                     |
-| Playwright specs in `e2e/`                               | `bun run e2e`                                                |
-| Real Keycloak realms, SSO + SCIM (local stack only)      | `bun run test:keycloak` ([guide](docs/internals/development/keycloak-validation.md)) |
-| SCIM initial-sync load test (local, `TEST_POSTGRES_URL`) | `bun run test:scim-load`                                     |
+| Scope                                                       | Command                                                                              |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `src/` + `shared/` roots                                    | `bun run test`                                                                       |
+| `admin/` (UNLICENSED admin screens, also in `bun run test`) | `bun run test:admin`                                                                 |
+| `shared/agent-core` (nested, outside frontend discovery)    | `bun run test:agent-core`, `bun run test:agent-core:browser`                         |
+| `backend/`                                                  | `bun run test:backend`                                                               |
+| Public website (`web/`)                                     | `cd web && bun run test && bun run typecheck`                                        |
+| Demo recording/export helpers                               | `bun run test:demo-videos` (prepared Python/FFmpeg environment)                      |
+| `deploy/config/nginx.test.ts` (needs a local Docker)        | `bun run test:docker`                                                                |
+| `cli/`                                                      | `cd cli && bun run test`                                                             |
+| Playwright specs in `e2e/`                                  | `bun run e2e`                                                                        |
+| Real Keycloak realms, SSO + SCIM (local stack only)         | `bun run test:keycloak` ([guide](docs/internals/development/keycloak-validation.md)) |
+| SCIM initial-sync load test (local, `TEST_POSTGRES_URL`)    | `bun run test:scim-load`                                                             |
 
 `cli` and `agent-core` are separate path-gated CI jobs, so a change there that you only exercised through `bun run test` has not been tested at all. The backend job runs `src/proxy/ws-e2e.test.ts` and `src/haystack/routes.test.ts` in a segregated step (same-process WebSocket event delivery is flaky under 5× reruns); `bun run test:backend:ws` runs that pair locally. Full details in [docs/internals/development/testing.md](docs/internals/development/testing.md).
 
@@ -179,7 +179,7 @@ Files that ship a version constant today:
 
 **When you change any default in one of these files, bump the version constant.** A colocated snapshot test (e.g. `shared/defaults/models.test.ts`, `src/defaults/skills.test.ts`) fails on any content change without a matching version bump and tells you exactly what to update.
 
-**Models have a second channel.** `shared/defaults/models.ts` is the floor, not the last word: `pickModelsDefaults` (`src/lib/pick-defaults.ts`) prefers the `defaults.models` payload cached from `/config` whenever its declared version is strictly higher than `defaultModelsVersion`, so the server can ship a lineup change without a client build — and a device whose cached config declares a higher version ignores a local bump. Rollback is monotonic: retract a bad server set by publishing a _higher_ version carrying the reverted content, never a lower one. A payload that shares no model id with `defaultModels` is rejected with a console warning, because `cleanupRemovedDefaults` would otherwise see every bundled row as retired and soft-delete the lot; an OTA set must keep at least one bundled id. `src/hooks/use-app-initialization.ts` feeds the picked value to both the returning-boot probe and `reconcileDefaults` so the two agree on the version this boot targets. The payload's `imageSupport` map (`defaultModelImageSupport`) rides the same version, so changing a model's image support needs a bump too.
+**Models have a second channel.** On a backend deployment `shared/defaults/models.ts` only seeds new slugs into the org models table, once; after that the table is the lineup, and `/config` is built from it (`getConfigModels`). Until an admin writes a row it ships the bundle with `defaultModelsVersion`, so a local bump still reaches that deployment's devices (a failed read of the table serves the bundle too); after the first admin write its `version` is the epoch of the latest change, and a local bump no longer reaches them. `shared/defaults/models.ts` is still the floor, not the last word: `pickModelsDefaults` (`src/lib/pick-defaults.ts`) prefers the `defaults.models` payload cached from `/config` whenever its declared version is strictly higher than `defaultModelsVersion`, so the server can ship a lineup change without a client build — and a device whose cached config declares a higher version ignores a local bump. Rollback is monotonic: retract a bad server set by publishing a _higher_ version carrying the reverted content, never a lower one. A payload that shares no model id with `defaultModels` is rejected with a console warning, because `cleanupRemovedDefaults` would otherwise see every bundled row as retired and soft-delete the lot; an OTA set must keep at least one bundled id. `src/hooks/use-app-initialization.ts` feeds the picked value to both the returning-boot probe and `reconcileDefaults` so the two agree on the version this boot targets. The payload's `imageSupport` map (`defaultModelImageSupport`) rides the same version, so changing a model's image support needs a bump too.
 
 ## CORS and API headers
 

@@ -3086,6 +3086,10 @@ msgstr "Die Kopplungsidentität dieser App konnte nicht geladen werden: {error}"
 msgid "Couldn't load this invitation"
 msgstr "Diese Einladung konnte nicht geladen werden"
 
+#: admin/components/list-error-state.tsx
+msgid "Couldn't load this list"
+msgstr ""
+
 #: src/mini-apps/mini-app-page.tsx
 msgid "Couldn't load your apps. Check your connection and reload."
 msgstr ""
@@ -7076,8 +7080,8 @@ msgstr "Optional – für lokale Server ohne Authentifizierung leer lassen."
 #~ msgstr ""
 
 #: admin/screens/members/invite-panel.tsx
-msgid "Optional. They can change it."
-msgstr ""
+#~ msgid "Optional. They can change it."
+#~ msgstr ""
 
 #: src/components/onboarding/onboarding-search-step.tsx
 msgid "Optionally let your agent search the web"
@@ -10969,6 +10973,7 @@ msgstr "Treemap-Diagramm"
 msgid "Trusted devices"
 msgstr "Vertrauenswürdige Geräte"
 
+#: admin/components/list-error-state.tsx
 #: src/components/approve-device/approve-device-dialog.tsx
 #: src/components/auth-gate/browser-check.tsx
 #: src/components/chat/attestation/attestation-panel.tsx

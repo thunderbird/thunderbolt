@@ -3067,6 +3067,10 @@ msgstr "このアプリのペアリング ID を読み込めませんでした: 
 msgid "Couldn't load this invitation"
 msgstr "この招待を読み込めませんでした"
 
+#: admin/components/list-error-state.tsx
+msgid "Couldn't load this list"
+msgstr ""
+
 #: src/mini-apps/mini-app-page.tsx
 msgid "Couldn't load your apps. Check your connection and reload."
 msgstr ""
@@ -7057,8 +7061,8 @@ msgstr "任意 — 認証が不要なローカルサーバーの場合は空欄�
 #~ msgstr ""
 
 #: admin/screens/members/invite-panel.tsx
-msgid "Optional. They can change it."
-msgstr ""
+#~ msgid "Optional. They can change it."
+#~ msgstr ""
 
 #: src/components/onboarding/onboarding-search-step.tsx
 msgid "Optionally let your agent search the web"
@@ -10950,6 +10954,7 @@ msgstr "ツリーマップ"
 msgid "Trusted devices"
 msgstr "信頼済みのデバイス"
 
+#: admin/components/list-error-state.tsx
 #: src/components/approve-device/approve-device-dialog.tsx
 #: src/components/auth-gate/browser-check.tsx
 #: src/components/chat/attestation/attestation-panel.tsx

@@ -3105,6 +3105,10 @@ msgstr "Não foi possível carregar a identidade de emparelhamento deste app: {e
 msgid "Couldn't load this invitation"
 msgstr "Não foi possível carregar este convite"
 
+#: admin/components/list-error-state.tsx
+msgid "Couldn't load this list"
+msgstr ""
+
 #: src/mini-apps/mini-app-page.tsx
 msgid "Couldn't load your apps. Check your connection and reload."
 msgstr ""
@@ -7095,8 +7099,8 @@ msgstr "Opcional — deixe em branco para servidores locais que não exigem aute
 #~ msgstr ""
 
 #: admin/screens/members/invite-panel.tsx
-msgid "Optional. They can change it."
-msgstr ""
+#~ msgid "Optional. They can change it."
+#~ msgstr ""
 
 #: src/components/onboarding/onboarding-search-step.tsx
 msgid "Optionally let your agent search the web"
@@ -10988,6 +10992,7 @@ msgstr "Gráfico de treemap"
 msgid "Trusted devices"
 msgstr "Dispositivos confiáveis"
 
+#: admin/components/list-error-state.tsx
 #: src/components/approve-device/approve-device-dialog.tsx
 #: src/components/auth-gate/browser-check.tsx
 #: src/components/chat/attestation/attestation-panel.tsx

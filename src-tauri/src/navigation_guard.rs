@@ -26,6 +26,7 @@ use tauri::webview::PageLoadEvent;
 use tauri::{Runtime, Url, Webview};
 
 use crate::app_origin::{self, is_app_origin};
+use crate::engine_support;
 
 const MAIN_WEBVIEW_LABEL: &str = "main";
 
@@ -34,15 +35,19 @@ const MAIN_WEBVIEW_LABEL: &str = "main";
 struct Engine {
     /// The hook sees top-level navigations only (WebView2), never iframe loads.
     top_level_only: bool,
-    /// The engine can tell which frame sent an IPC message. WebKitGTK cannot, so on Linux
-    /// external pages open in the system browser instead of a preview.
+    /// Previews may load web pages. Off on Linux, where WebKitGTK cannot tell which frame sent
+    /// an IPC message, and on engines that no longer get security updates (see
+    /// `engine_support`); external pages then open in the system browser instead.
     remote_previews: bool,
 }
 
-const ENGINE: Engine = Engine {
-    top_level_only: cfg!(windows),
-    remote_previews: !cfg!(target_os = "linux"),
-};
+/// This machine's engine. Read once: the OS and WebView2 versions do not change while the app runs.
+fn current_engine() -> Engine {
+    Engine {
+        top_level_only: cfg!(windows),
+        remote_previews: !cfg!(target_os = "linux") && engine_support::engine_is_patched(),
+    }
+}
 
 /// `about:blank` and `about:srcdoc`, which take their origin from whoever opened them.
 fn is_empty_document(url: &Url) -> bool {
@@ -91,13 +96,14 @@ fn allows_navigation(label: &str, url: &Url, dev_url: Option<&Url>, engine: Engi
 // shortcut: Tauri skips plugin hooks until it registers a JS-created webview, so the first load
 // relies on registration winning that race; re-check the native smoke on Tauri upgrades.
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
+    let engine = current_engine();
     let builder = tauri::plugin::Builder::new("navigation-guard")
-        .on_navigation(|webview, url| {
+        .on_navigation(move |webview, url| {
             let allowed = allows_navigation(
                 webview.label(),
                 url,
                 app_origin::dev_server_url(webview),
-                ENGINE,
+                engine,
             );
             if !allowed {
                 eprintln!(

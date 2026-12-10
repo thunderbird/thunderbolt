@@ -13,13 +13,18 @@ import { changedOrgModelFields, useOrgModelEditState } from './use-org-model-edi
 const writes = (requests: FakeRequest[]) =>
   requests.filter((request) => request.method !== 'GET' && request.path !== 'admin/org-models/test')
 
-const renderEditor = (respond: (request: FakeRequest) => FakeReply | Promise<FakeReply> = modelBackend()) => {
+const pricedModel: OrgModel = { ...teamModel, prices: { input: 2, output: 8, cacheRead: 0.5 } }
+
+const renderEditor = (
+  respond: (request: FakeRequest) => FakeReply | Promise<FakeReply> = modelBackend(),
+  opened: OrgModel = teamModel,
+) => {
   const harness = createAdminTestHarness(respond)
   const onSaved = mock(() => {})
   const onDirtyChange = mock((_dirty: boolean) => {})
   const view = renderHook(
     (props: { model: OrgModel }) => useOrgModelEditState({ model: props.model, onSaved, onDirtyChange }),
-    { wrapper: harness.wrapper, initialProps: { model: teamModel } },
+    { wrapper: harness.wrapper, initialProps: { model: opened } },
   )
   return { ...view, harness, onSaved, onDirtyChange }
 }
@@ -138,5 +143,85 @@ describe('useOrgModelEditState', () => {
     act(() => result.current.state.loadCatalog())
     await flush()
     expect(reads()).toHaveLength(2)
+  })
+
+  it('sends prices only when a price field changed, whole, and visibility only when changed', () => {
+    const values = { name: 'Team Llama', model: 'llama-3.3', url: '', apiKey: '', supportsTools: true }
+    const extras = { visibility: 'members' as const, prices: { input: '2', output: '8', cacheRead: '0.5' } }
+    expect(changedOrgModelFields(pricedModel, values, extras)).toEqual({})
+    expect(
+      changedOrgModelFields(pricedModel, values, { ...extras, prices: { ...extras.prices, input: ' 3 ' } }),
+    ).toEqual({ prices: { input: 3, output: 8, cacheRead: 0.5 } })
+    expect(
+      changedOrgModelFields(pricedModel, values, { ...extras, prices: { ...extras.prices, cacheRead: '' } }),
+    ).toEqual({ prices: { input: 2, output: 8, cacheRead: null } })
+    expect(changedOrgModelFields(pricedModel, values, { ...extras, visibility: 'everyone' })).toEqual({
+      visibility: 'everyone',
+    })
+  })
+
+  it("never sends the old id's untouched prices with a changed model id, only prices the admin edited", () => {
+    const values = { name: 'Team Llama', model: 'llama-4', url: '', apiKey: '', supportsTools: true }
+    const extras = { visibility: 'members' as const, prices: { input: '2', output: '8', cacheRead: '0.5' } }
+    expect(changedOrgModelFields(pricedModel, values, extras)).toEqual({ model: 'llama-4' })
+    expect(changedOrgModelFields(pricedModel, values, { ...extras, prices: { ...extras.prices, input: '3' } })).toEqual(
+      { model: 'llama-4', prices: { input: 3, output: 8, cacheRead: 0.5 } },
+    )
+  })
+
+  it('prefills the prices and visibility, and saves a price edit as a PATCH of the prices only', async () => {
+    const { result, harness, onSaved, onDirtyChange } = renderEditor(modelBackend(), pricedModel)
+    expect(result.current.extras).toEqual({
+      visibility: 'members',
+      prices: { input: '2', output: '8', cacheRead: '0.5' },
+    })
+    expect(result.current.state.isSaveDisabled).toBe(true)
+    act(() => result.current.setPrice('output', '9'))
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+    expect(result.current.state.isSaveDisabled).toBe(false)
+    act(() => result.current.submit(result.current.state.form.getValues()))
+    await flush()
+    expect(writes(harness.requests)).toEqual([
+      expect.objectContaining({
+        method: 'PATCH',
+        path: 'admin/org-models/model-1',
+        body: { prices: { input: 2, output: 9, cacheRead: 0.5 } },
+      }),
+    ])
+    expect(onSaved).toHaveBeenCalledTimes(1)
+  })
+
+  it('saves a visibility change alone, and is clean again once it is changed back', async () => {
+    const { result, harness, onDirtyChange } = renderEditor()
+    act(() => result.current.setVisibility('everyone'))
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+    act(() => result.current.setVisibility('members'))
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+    act(() => result.current.setVisibility('everyone'))
+    act(() => result.current.submit(result.current.state.form.getValues()))
+    await flush()
+    expect(writes(harness.requests)).toEqual([expect.objectContaining({ body: { visibility: 'everyone' } })])
+  })
+
+  it('keeps Save off for a price that cannot be sent, such as a model with no price row given one price', () => {
+    const { result } = renderEditor()
+    act(() => result.current.setPrice('input', '1'))
+    expect(result.current.state.isSaveDisabled).toBe(true)
+    act(() => result.current.setPrice('output', '2'))
+    expect(result.current.state.isSaveDisabled).toBe(false)
+  })
+
+  it('locks the model id on a Tinfoil row only', () => {
+    expect(renderEditor().result.current.isModelLocked).toBe(false)
+    const tinfoil = renderEditor(modelBackend(), { ...teamModel, provider: 'tinfoil' })
+    expect(tinfoil.result.current.isModelLocked).toBe(true)
+  })
+
+  it('edits a model with no connection without reading its catalog', async () => {
+    const row: OrgModel = { ...teamModel, providerConnectionId: null, connectionName: null, provider: null }
+    const { result, harness } = renderEditor(modelBackend(), row)
+    act(() => result.current.state.loadCatalog())
+    await flush()
+    expect(harness.requests.filter((request) => request.path === 'admin/org-models/catalog')).toEqual([])
   })
 })

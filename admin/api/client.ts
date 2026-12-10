@@ -45,7 +45,6 @@ import type {
   UpdateSsoConnectionBody,
 } from '@shared/admin-api'
 import { createOrgAgentsApi } from './org-agents'
-import { createOrgCatalogModelsApi } from './org-catalog-models'
 import { createOrgConnectionsApi } from './org-connections'
 import { createOrgDeploymentAgentsApi } from './org-deployment-agents'
 import { createOrgMcpServersApi } from './org-mcp-servers'
@@ -275,7 +274,6 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
     orgSkills: createOrgSkillsApi(http, helpers),
     orgAgents: createOrgAgentsApi(http, helpers),
     orgDeploymentAgents: createOrgDeploymentAgentsApi(http, helpers),
-    orgCatalogModels: createOrgCatalogModelsApi(http, helpers),
   }
 }
 

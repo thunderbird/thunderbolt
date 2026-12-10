@@ -89,11 +89,19 @@ test('an admin adds a model, a member chats with it, and turning it off fails th
     const created = page.waitForResponse(
       (response) => pathOf(response.url()) === '/v1/admin/org-models' && response.request().method() === 'POST',
     )
-    await page.getByRole('checkbox', { name: 'Fake Model' }).click()
+    await page.getByRole('combobox', { name: 'Models', exact: true }).click()
+    await page.getByRole('option', { name: /Fake Model/ }).click()
+    await page.keyboard.press('Escape')
+    await page.getByLabel('Input price').fill('1.25')
+    await page.getByLabel('Output price').fill('5')
     await page.getByRole('button', { name: 'Add models', exact: true }).click()
     const [model] = ((await (await created).json()) as { items: OrgModel[] }).items
     made.modelId = model.id
-    expect(model).toMatchObject({ model: fakeOpenAiModelId, providerConnectionId: connection.id })
+    expect(model).toMatchObject({
+      model: fakeOpenAiModelId,
+      providerConnectionId: connection.id,
+      prices: { input: 1.25, output: 5 },
+    })
 
     // Every project shares the org, so the model gets a name of its own; the rename covers the edit form.
     const modelName = uniqueName('Team model')
@@ -101,7 +109,13 @@ test('an admin adds a model, a member chats with it, and turning it off fails th
     await page.getByRole('button', { name: 'More' }).click()
     await page.getByRole('menuitem', { name: 'Edit' }).click()
     await page.getByLabel('Name', { exact: true }).fill(modelName)
+    await page.getByLabel('Input price').fill('2.5')
+    const updated = page.waitForResponse(
+      (response) =>
+        pathOf(response.url()) === `/v1/admin/org-models/${model.id}` && response.request().method() === 'PATCH',
+    )
     await page.getByRole('button', { name: 'Save' }).click()
+    expect(((await (await updated).json()) as OrgModel).prices).toMatchObject({ input: 2.5, output: 5 })
     await expect(page.getByRole('heading', { name: modelName })).toBeVisible()
     await page.getByRole('button', { name: 'Test model' }).click()
     await expect(page.getByText('Test successful!')).toBeVisible()
@@ -129,11 +143,12 @@ test('an admin adds a model, a member chats with it, and turning it off fails th
     await expect(member.getByText('Managed by your organization')).toBeVisible()
     await expect(member.getByRole('button', { name: 'More' })).toHaveCount(0)
 
-    // The picker lists it first, under Organization, and the reply comes from the org's provider.
+    // The picker lists it like any other model, and the reply comes from the org's provider.
     await traffic.settled()
     await member.goto('/chats/new')
     await member.getByTestId('model-selector-trigger').click()
-    await expect(member.getByText('Organization', { exact: true })).toBeVisible()
+    await expect(member.getByRole('button', { name: new RegExp(`^${escapeRegExp(modelName)}`) })).toBeVisible()
+    await expect(member.getByText('Organization', { exact: true })).toHaveCount(0)
     await member.getByRole('button', { name: new RegExp(`^${escapeRegExp(modelName)}`) }).click()
     await member.keyboard.press('Escape')
     await send(member, 'Hello')
@@ -213,6 +228,88 @@ test('an admin adds a model, a member chats with it, and turning it off fails th
   const failedRemoval = removals.find((removal) => removal.status === 'rejected')
   if (failedRemoval) {
     throw failedRemoval.reason
+  }
+})
+
+test('removing a model and adding it back restores the same row, prices and name kept', async ({ page, adminApi }) => {
+  const connection = await adminApi.request<OrgProviderConnection>('POST', 'admin/org-connections', {
+    provider: 'custom',
+    name: uniqueName('Org provider'),
+    url: orgProviderUrl,
+    apiKey: e2eOrgModelKey,
+  })
+  const modelName = uniqueName('Restored model')
+  const {
+    items: [model],
+  } = await adminApi.request<{ items: OrgModel[] }>('POST', 'admin/org-models', {
+    providerConnectionId: connection.id,
+    models: [{ model: fakeOpenAiModelId, name: modelName, prices: { input: 1, output: 3 } }],
+  })
+  try {
+    await page.goto('/admin/thunderbolt/models')
+    await page.getByRole('button', { name: `Open ${modelName}` }).click()
+    await page.getByRole('button', { name: 'More' }).click()
+    await page.getByRole('menuitem', { name: 'Remove' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
+    await expect(page.getByRole('button', { name: `Open ${modelName}` })).toHaveCount(0)
+
+    // Adding the same model on the connection again brings the removed row back, not a new one.
+    await page
+      .getByRole('button', { name: /^(New Model|Add Model)$/ })
+      .first()
+      .click()
+    await page.getByRole('combobox', { name: 'Connection' }).click()
+    await page.getByRole('option', { name: connection.name }).click()
+    const created = page.waitForResponse(
+      (response) => pathOf(response.url()) === '/v1/admin/org-models' && response.request().method() === 'POST',
+    )
+    await page.getByRole('combobox', { name: 'Models', exact: true }).click()
+    await page.getByRole('option', { name: /Fake Model/ }).click()
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Add models', exact: true }).click()
+    const [restored] = ((await (await created).json()) as { items: OrgModel[] }).items
+    expect(restored).toMatchObject({ id: model.id, name: modelName })
+    await expect(page.getByRole('button', { name: `Open ${modelName}` })).toBeVisible()
+  } finally {
+    await removeQuietly(adminApi, `admin/org-models/${model.id}`)
+    await removeQuietly(adminApi, `admin/org-connections/${connection.id}`)
+  }
+})
+
+test('on a short screen the Add model form scrolls as one body and keeps its actions in view', async ({
+  page,
+  adminApi,
+}) => {
+  const connection = await adminApi.request<OrgProviderConnection>('POST', 'admin/org-connections', {
+    provider: 'custom',
+    name: uniqueName('Org provider'),
+    url: orgProviderUrl,
+    apiKey: e2eOrgModelKey,
+  })
+  try {
+    await page.setViewportSize({ width: page.viewportSize()?.width ?? 1280, height: 420 })
+    await page.goto('/admin/thunderbolt/models')
+    await page
+      .getByRole('button', { name: /^(New Model|Add Model)$/ })
+      .first()
+      .click()
+    await page.getByRole('combobox', { name: 'Connection' }).click()
+    await page.getByRole('option', { name: connection.name }).click()
+    await page.getByRole('combobox', { name: 'Models', exact: true }).click()
+    await page.getByRole('option', { name: /Fake Model/ }).click()
+    await page.keyboard.press('Escape')
+
+    // One scroller holds the whole form: the connection picker scrolls out with the prices.
+    const form = page.locator('form').filter({ has: page.getByLabel('Input price') })
+    const scroller = form.locator('xpath=ancestor::div[contains(@class,"overflow-y-auto")][1]')
+    expect(await scroller.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+    expect(await form.locator('.overflow-y-auto').count()).toBe(0)
+    await expect(page.getByRole('button', { name: 'Add models', exact: true })).toBeInViewport()
+    await scroller.evaluate((el) => el.scrollTo(0, el.scrollHeight))
+    await expect(page.getByLabel('Output price')).toBeInViewport()
+    await expect(page.getByRole('button', { name: 'Add models', exact: true })).toBeInViewport()
+  } finally {
+    await removeQuietly(adminApi, `admin/org-connections/${connection.id}`)
   }
 })
 

@@ -2,10 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { msg } from '@lingui/core/macro'
-import { isOrgModelId } from '@shared/org-model-id'
 import { useLingui } from '@lingui/react/macro'
-import type { I18n } from '@lingui/core'
 import {
   SearchableMenu,
   searchableMenuRowClass,
@@ -55,28 +52,15 @@ const toMenuItem = (model: Model, isDisabled: boolean): SearchableMenuItem<Model
   data: { model },
 })
 
-const organizationLabel = msg`Organization`
-
 export const categorizeModels = (
   models: Model[],
   _chatThread: ModelSelectorProps['chatThread'],
-  i18n: I18n,
   cloudUrl = useLocalSettingsStore.getState().cloudUrl,
 ): SearchableMenuGroup<ModelItemData>[] => {
   const items = models
     .filter((model) => isModelAvailable(model, cloudUrl))
     .map((model) => toMenuItem(model, needsApiKey(model)))
-  // Org models come first, under their own header.
-  const organization = items.filter((item) => isOrgModelId(item.id))
-  const available = items.filter((item) => !isOrgModelId(item.id))
-  const groups: SearchableMenuGroup<ModelItemData>[] = []
-  if (organization.length > 0) {
-    groups.push({ id: 'organization', label: i18n._(organizationLabel), items: organization })
-  }
-  if (available.length > 0) {
-    groups.push({ id: 'available', items: available })
-  }
-  return groups
+  return items.length > 0 ? [{ id: 'available', items }] : []
 }
 
 export const ModelSelector = ({
@@ -91,10 +75,10 @@ export const ModelSelector = ({
   align,
   variant = 'pill',
 }: ModelSelectorProps) => {
-  const { t, i18n } = useLingui()
+  const { t } = useLingui()
   const cloudUrl = useLocalSettingsStore((state) => state.cloudUrl)
   const needsOwnModel = useLocalProviders()
-  const groupedItems = categorizeModels(models, chatThread, i18n, needsOwnModel ? '' : cloudUrl)
+  const groupedItems = categorizeModels(models, chatThread, needsOwnModel ? '' : cloudUrl)
 
   const renderTrigger = (selected: SearchableMenuItem<ModelItemData> | undefined, isOpen: boolean) => (
     <div

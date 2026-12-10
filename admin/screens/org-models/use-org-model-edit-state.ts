@@ -5,29 +5,59 @@
 import { useLingui } from '@lingui/react/macro'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useEffectEvent, useReducer, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import type { EditModelFormFields, EditModelFormViewState } from '@/settings/models/edit-model-form-view'
 import { isCustomModelChoice, modelComboboxItems, modelFormFieldsSchema } from '@/settings/models/model-form-rules'
-import type { OrgModel, UpdateOrgModelBody } from '@shared/org-models'
+import type { OrgModel, OrgModelVisibility, UpdateOrgModelBody } from '@shared/org-models'
 import { getAdminErrorMessage } from '../../api/error-messages'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
 import { providerTestFailureMessage } from '../org-connections/org-connection-test-copy'
+import { priceChange, priceFieldsOf, samePriceFields, type PriceFields } from './org-model-pricing'
 import { orgModelCatalogQuery } from './use-admin-org-models'
 import { useOrgModelTest } from './use-org-model-test'
 
+/** The visibility and prices the form holds beside the member's fields. */
+export type OrgModelExtras = { visibility: OrgModelVisibility; prices: PriceFields }
+
+type ExtrasAction =
+  | { type: 'visibility'; value: OrgModelVisibility }
+  | { type: 'price'; field: keyof PriceFields; value: string }
+
+const extrasReducer = (state: OrgModelExtras, action: ExtrasAction): OrgModelExtras =>
+  action.type === 'visibility'
+    ? { ...state, visibility: action.value }
+    : { ...state, prices: { ...state.prices, [action.field]: action.value } }
+
+const openedExtras = (model: OrgModel): OrgModelExtras => ({
+  visibility: model.visibility,
+  prices: priceFieldsOf(model.prices),
+})
+
+const extrasChanged = (opened: OrgModel, extras: OrgModelExtras) =>
+  extras.visibility !== opened.visibility || !samePriceFields(extras.prices, priceFieldsOf(opened.prices))
+
 /**
  * The fields that differ from the model the form opened with, so a save never sends back an edit
- * another admin made meanwhile to a field this one left alone. Empty for no change.
+ * another admin made meanwhile to a field this one left alone. Empty for no change. Prices go only when a
+ * price field was edited: a new model id never inherits the old id's prices, and the server asks for
+ * prices when the new id has none.
  */
-export const changedOrgModelFields = (opened: OrgModel, values: EditModelFormFields): UpdateOrgModelBody => {
+export const changedOrgModelFields = (
+  opened: OrgModel,
+  values: EditModelFormFields,
+  extras: OrgModelExtras = openedExtras(opened),
+): UpdateOrgModelBody => {
   const name = values.name.trim()
   const model = values.model.trim()
+  const { prices } = priceChange(extras.prices, priceFieldsOf(opened.prices))
   return {
     ...(name !== opened.name && { name }),
     ...(model !== opened.model && { model }),
     ...(values.supportsTools !== opened.toolUsage && { toolUsage: values.supportsTools }),
+    ...(extras.visibility !== opened.visibility && { visibility: extras.visibility }),
+    ...(prices && { prices }),
   }
 }
 
@@ -55,28 +85,41 @@ export const useOrgModelEditState = ({
     resolver: zodResolver(modelFormFieldsSchema(i18n)),
     defaultValues: { name: opened.name, model: opened.model, url: '', apiKey: '', supportsTools: opened.toolUsage },
   })
-  const reportDirty = useEffectEvent(onDirtyChange)
+  const [extras, dispatchExtras] = useReducer(extrasReducer, opened, openedExtras)
+  const isExtrasChanged = extrasChanged(opened, extras)
+  const reportFormDirty = useEffectEvent((isDirty: boolean) => onDirtyChange(isDirty || isExtrasChanged))
   useEffect(
-    () => form.subscribe({ formState: { isDirty: true }, callback: ({ isDirty }) => reportDirty(Boolean(isDirty)) }),
+    () =>
+      form.subscribe({ formState: { isDirty: true }, callback: ({ isDirty }) => reportFormDirty(Boolean(isDirty)) }),
     [form],
   )
+  const changeExtras = (action: ExtrasAction) => {
+    dispatchExtras(action)
+    const next = extrasReducer(extras, action)
+    onDirtyChange(form.formState.isDirty || extrasChanged(opened, next))
+  }
+  const isPriceInvalid = priceChange(extras.prices, priceFieldsOf(opened.prices)).isInvalid
   const watchedModel = form.watch('model')
   const [isCustomModel, setIsCustomModel] = useState(false)
   // Read once the model picker opens, then cached with the add panel's: each read calls the provider.
   const [catalogWanted, setCatalogWanted] = useState(false)
-  const catalog = useQuery({ ...orgModelCatalogQuery(api, opened.providerConnectionId), enabled: catalogWanted })
+  const connectionId = opened.providerConnectionId ?? ''
+  const catalog = useQuery({
+    ...orgModelCatalogQuery(api, connectionId),
+    enabled: catalogWanted && Boolean(connectionId),
+  })
   const modelItems = modelComboboxItems(i18n, catalog.data?.ok ? catalog.data.items : [], opened.model)
-  const test = useOrgModelTest(opened.providerConnectionId)
+  const test = useOrgModelTest(connectionId)
   // A changed model id must pass a test before the save, as the member's form requires.
   const modelChanged = watchedModel.trim() !== opened.model
   const testPassedForModel = test.connection.status === 'success' && test.testedModel === watchedModel.trim()
 
   const save = useMutation({
     mutationFn: async (values: EditModelFormFields) => {
-      const patch = changedOrgModelFields(opened, values)
+      const patch = changedOrgModelFields(opened, values, extras)
       if (Object.keys(patch).length > 0) {
         await api.orgModels.update(opened.id, patch)
-        await queryClient.invalidateQueries({ queryKey: adminQueryKeys.orgModels.list() })
+        await queryClient.invalidateQueries({ queryKey: adminQueryKeys.orgModels.all })
       }
     },
     onSuccess: onSaved,
@@ -116,11 +159,17 @@ export const useOrgModelEditState = ({
         }
       }),
     changeSupportsTools: (checked) => form.setValue('supportsTools', checked, { shouldDirty: true }),
-    isSaveDisabled: !form.formState.isDirty || (modelChanged && !testPassedForModel),
+    isSaveDisabled:
+      (!form.formState.isDirty && !isExtrasChanged) || isPriceInvalid || (modelChanged && !testPassedForModel),
   }
 
   return {
     state,
+    extras,
+    setVisibility: (value: OrgModelVisibility) => changeExtras({ type: 'visibility', value }),
+    setPrice: (field: keyof PriceFields, value: string) => changeExtras({ type: 'price', field, value }),
+    /** The model id is the upstream id of a Tinfoil model, which the device already holds as its slug. */
+    isModelLocked: opened.provider === 'tinfoil',
     submit: (values: EditModelFormFields) => save.mutate(values),
     isPending: save.isPending,
     submitError: save.error ? i18n._(getAdminErrorMessage(save.error)) : null,

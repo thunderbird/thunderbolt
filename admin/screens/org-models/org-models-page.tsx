@@ -14,7 +14,6 @@ import { InlineError } from '../../components/inline-error'
 import { ListErrorState } from '../../components/list-error-state'
 import { ListSkeleton } from '../../components/list-skeleton'
 import { ResourcePageDialogs } from '../../components/resource-page-dialogs'
-import { CatalogModelsSection } from './catalog-models-section'
 import { OrgAddModelsPanel } from './org-add-models-panel'
 import { OrgModelPanel } from './org-model-panel'
 import { OrgModelPolicy } from './org-model-policy'
@@ -24,8 +23,8 @@ import { newOrgModelsId, useOrgModelsPageState } from './use-org-models-page-sta
 /**
  * The models on the org's connections, on the member Models page's own list, add panel and edit
  * form. Members chat with them without seeing a key; here an admin adds, tests, edits, turns off
- * and removes them, and decides whether members may add their own. Under them, the built-in models,
- * each with a switch for everyone.
+ * and removes them, and decides whether members may add their own. The built-in models are rows
+ * like the rest.
  */
 export const OrgModelsPage = () => {
   const { t } = useLingui()
@@ -35,7 +34,7 @@ export const OrgModelsPage = () => {
   const isLoadFailed = Boolean(models.list.error) && !models.list.data
   const byId = new Map(models.items.map((model) => [model.id, model]))
   const subtitle = ({ connectionEnabled, connectionName }: OrgModel) =>
-    connectionEnabled ? connectionName : t`${connectionName} · Connection off`
+    !connectionName ? '' : connectionEnabled ? connectionName : t`${connectionName} · Connection off`
 
   const panel = isAdding ? (
     <OrgAddModelsPanel models={models.items} onClose={page.close} />
@@ -90,7 +89,7 @@ export const OrgModelsPage = () => {
             renderLeading={(row) => {
               const model = byId.get(row.id)
               return (
-                model && (
+                model?.provider && (
                   <IconTile>
                     <ProviderConnectionIcon provider={model.provider} />
                   </IconTile>
@@ -106,7 +105,6 @@ export const OrgModelsPage = () => {
             isLoaded={models.list.data !== undefined}
           />
         )}
-        {!isLoadFailed && <CatalogModelsSection />}
       </AdminPage>
       <ResourcePageDialogs
         page={page}

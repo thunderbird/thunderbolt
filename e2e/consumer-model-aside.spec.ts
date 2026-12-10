@@ -58,7 +58,7 @@ for (const viewport of [
   test.describe(`model catalog layout at ${viewport.width}px`, () => {
     test.use({ viewport })
 
-    test('fills the aside while keeping the controls and actions outside the scrolling catalog', async ({ page }) => {
+    test('keeps the models field and actions in view while its list scrolls in a popover', async ({ page }) => {
       await page.emulateMedia({ reducedMotion: 'reduce' })
       await prepareCatalog(page, 60)
 
@@ -82,52 +82,28 @@ for (const viewport of [
         }
         await connection.click()
         await page.getByRole('option', { name: 'Catalog fixture', exact: true }).click()
-        const catalog = page.getByRole('group', { name: 'Models', exact: true })
-        await expect(catalog.getByRole('checkbox')).toHaveCount(60)
-        const search = page.getByRole('textbox', { name: 'Search models', exact: true })
+        const models = page.getByRole('combobox', { name: 'Models', exact: true })
         const add = page.getByRole('button', { name: 'Add models', exact: true })
         const cancel = page.getByRole('button', { name: 'Cancel', exact: true })
         await expect(add).toBeInViewport()
         await expect(cancel).toBeInViewport()
 
-        const catalogBox = await catalog.boundingBox()
-        const addBox = await add.boundingBox()
-        expect(catalogBox).not.toBeNull()
-        expect(addBox).not.toBeNull()
-        // The catalog consumes the available middle of the panel, ending just
-        // above its footer rather than imposing a fixed-height inner viewport.
-        const footerGap = addBox!.y - (catalogBox!.y + catalogBox!.height)
-        expect(footerGap).toBeGreaterThanOrEqual(0)
-        expect(footerGap).toBeLessThan(100)
-        const panelBottom = await catalog.evaluate(
-          (element) => element.closest('section')!.getBoundingClientRect().bottom,
-        )
-        expect(panelBottom - (addBox!.y + addBox!.height)).toBeLessThan(40)
+        // The list opens in a popover under the field and scrolls inside it.
+        await models.click()
+        const options = page.getByRole('option')
+        await expect(options).toHaveCount(60)
+        await options.last().scrollIntoViewIfNeeded()
+        await expect(options.last()).toBeInViewport()
+        await page.keyboard.press('Escape')
 
-        const controls = [connection, search, cancel, add]
-        const positions = await Promise.all(controls.map((control) => control.boundingBox()))
-        await catalog.evaluate((element) => {
-          element.scrollTop = element.scrollHeight
-        })
-        await expect.poll(() => catalog.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
-        await expect(catalog.getByRole('checkbox', { name: 'Catalog model 60', exact: true })).toBeInViewport()
-        for (const [index, control] of controls.entries()) {
-          const position = await control.boundingBox()
-          expect(position).not.toBeNull()
-          expect(Math.abs(position!.y - positions[index]!.y)).toBeLessThan(1)
-        }
         if (viewport.width < 768) {
           await page.evaluate(() => document.documentElement.style.setProperty('--kb', '280px'))
-          await expect
-            .poll(() => catalog.evaluate((element) => element.closest('section')!.getBoundingClientRect().bottom))
-            .toBeLessThanOrEqual(viewport.height - 279)
-          await expect.poll(() => catalog.evaluate((element) => element.clientHeight)).toBeGreaterThan(60)
-          const keyboardPanelBottom = await catalog.evaluate(
-            (element) => element.closest('section')!.getBoundingClientRect().bottom,
-          )
+          const panelBottom = () =>
+            models.evaluate((element) => element.closest('section')!.getBoundingClientRect().bottom)
+          await expect.poll(panelBottom).toBeLessThanOrEqual(viewport.height - 279)
           const keyboardAddBox = await add.boundingBox()
-          expect(keyboardAddBox!.y + keyboardAddBox!.height).toBeLessThanOrEqual(keyboardPanelBottom)
-          await expect(search).toBeInViewport()
+          expect(keyboardAddBox!.y + keyboardAddBox!.height).toBeLessThanOrEqual(await panelBottom())
+          await expect(models).toBeInViewport()
           await page.evaluate(() => document.documentElement.style.removeProperty('--kb'))
 
           await page.getByRole('button', { name: 'Enter a model ID', exact: true }).click()
@@ -159,36 +135,42 @@ for (const viewport of [
         await page.getByRole('option', { name: 'Catalog fixture', exact: true }).click()
       }
       await openCatalog()
-      const catalog = page.getByRole('group', { name: 'Models', exact: true })
-      await expect(catalog.getByRole('checkbox')).toHaveCount(500)
-      const first = catalog.getByRole('checkbox', { name: 'Catalog model 1', exact: true })
-      await first.focus()
-      await page.keyboard.press('Space')
-      await expect(first).toBeChecked()
+      const models = page.getByRole('combobox', { name: 'Models', exact: true })
+      const options = page.getByRole('option')
+      const add = page.getByRole('button', { name: 'Add models', exact: true })
+      await models.click()
+      await expect(options).toHaveCount(500)
+      const first = page.getByRole('option', { name: /^Catalog model 1\b/ })
+      await first.click()
+      await expect(first.locator('svg')).toBeVisible()
 
-      const search = page.getByRole('textbox', { name: 'Search models', exact: true })
+      const search = page.getByPlaceholder('Search models…')
       await search.fill('Catalog model 500')
-      const last = catalog.getByRole('checkbox', { name: 'Catalog model 500', exact: true })
-      await expect(catalog.getByRole('checkbox')).toHaveCount(1)
-      await last.focus()
-      await page.keyboard.press('Space')
-      await expect(last).toBeChecked()
+      const last = page.getByRole('option', { name: /^Catalog model 500\b/ })
+      await expect(options).toHaveCount(1)
+      await last.click()
+      await expect(last.locator('svg')).toBeVisible()
       await search.fill('')
-      await expect(catalog.getByRole('checkbox')).toHaveCount(500)
-      await expect(first).toBeChecked()
-      await expect(last).toBeChecked()
-      await expect(page.getByRole('button', { name: 'Add models', exact: true })).toBeEnabled()
+      await expect(options).toHaveCount(500)
+      await expect(first.locator('svg')).toBeVisible()
+      await expect(last.locator('svg')).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(models).toHaveText('2 models selected')
+      await expect(add).toBeEnabled()
 
       await page.getByRole('button', { name: 'Cancel', exact: true }).click()
-      await expect(catalog).toBeHidden()
+      await expect(models).toBeHidden()
       await openCatalog()
-      await expect(catalog.getByRole('checkbox')).toHaveCount(500)
-      await expect(first).not.toBeChecked()
-      await expect(last).not.toBeChecked()
-      await expect(page.getByRole('button', { name: 'Add models', exact: true })).toBeDisabled()
-      await first.check()
-      await page.getByRole('button', { name: 'Add models', exact: true }).click()
-      await expect(catalog).toBeHidden()
+      await expect(models).toHaveText('Choose models')
+      await expect(add).toBeDisabled()
+      await models.click()
+      await expect(options).toHaveCount(500)
+      await expect(first.locator('svg')).toHaveCount(0)
+      await expect(last.locator('svg')).toHaveCount(0)
+      await first.click()
+      await page.keyboard.press('Escape')
+      await add.click()
+      await expect(models).toBeHidden()
       await expect(page.getByRole('button', { name: 'Open Catalog model 1', exact: true })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Open Saved model 1', exact: true })).toBeVisible()
     })

@@ -21,7 +21,11 @@ export type ComboboxItem = {
 type ComboboxProps = Omit<ComponentPropsWithoutRef<'button'>, 'value'> & {
   items: ComboboxItem[]
   value?: string
-  onValueChange: (id: string) => void
+  onValueChange?: (id: string) => void
+
+  // Multi-select mode: set `onToggleItem` to tick several items while the popover stays open
+  values?: string[]
+  onToggleItem?: (id: string) => void
   placeholder?: string
   searchPlaceholder?: string
 
@@ -47,6 +51,8 @@ export const Combobox = ({
   items,
   value,
   onValueChange,
+  values = [],
+  onToggleItem,
   placeholder: placeholderProp,
   searchPlaceholder: searchPlaceholderProp,
   searchValue,
@@ -95,8 +101,14 @@ export const Combobox = ({
   const selected = items.find((item) => item.id === value)
   const triggerLabel = displayValue ?? selected?.label
 
+  const multiple = !!onToggleItem
+
   const handleSelect = (id: string) => {
-    onValueChange(id)
+    if (onToggleItem) {
+      onToggleItem(id)
+      return
+    }
+    onValueChange?.(id)
     handleOpenChange(false)
   }
 
@@ -170,7 +182,7 @@ export const Combobox = ({
                       )}
                     </div>
                     <span className="absolute right-2 top-1/2 -translate-y-1/2 flex size-3.5 items-center justify-center">
-                      {value === item.id && <CheckIcon className="size-4" />}
+                      {(multiple ? values.includes(item.id) : value === item.id) && <CheckIcon className="size-4" />}
                     </span>
                   </CommandItem>
                 ))}

@@ -98,6 +98,14 @@ msgid_plural "# members"
 msgstr[0] ""
 msgstr[1] ""
 
+#. placeholder {0}: state.selected.length
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+model+selected%7D+other+%7B%23+models+selected%7D%7D&pluralize_on=0
+#: src/settings/models/add-provider-models.tsx
+msgid "# model selected"
+msgid_plural "# models selected"
+msgstr[0] ""
+msgstr[1] ""
+
 #. placeholder {0}: selected.length
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+selected%7D+other+%7B%23+selected%7D%7D&pluralize_on=0
 #: admin/components/membership-multi-select.tsx
@@ -854,8 +862,8 @@ msgid "Add Your First Task"
 msgstr "最初のタスクを追加"
 
 #: src/settings/models/provider-model-option.tsx
-msgid "Added"
-msgstr ""
+#~ msgid "Added"
+#~ msgstr ""
 
 #. placeholder {0}: formatters.date(passkey.createdAt)
 #: src/settings/passkeys.tsx
@@ -864,6 +872,11 @@ msgstr ""
 
 #: admin/screens/members/member-labels.ts
 msgid "Added by an admin"
+msgstr ""
+
+#. placeholder {0}: model.id
+#: src/settings/models/add-provider-models.tsx
+msgid "Added: {0}"
 msgstr ""
 
 #: admin/screens/identity-providers/sso-settings-section.tsx
@@ -1572,8 +1585,8 @@ msgid "Built-in memory"
 msgstr ""
 
 #: admin/screens/org-models/catalog-models-section.tsx
-msgid "Built-in models"
-msgstr ""
+#~ msgid "Built-in models"
+#~ msgstr ""
 
 #: src/settings/models/model-detail.tsx
 msgid "Built-in models can't be edited or removed"
@@ -1586,6 +1599,11 @@ msgstr "組み込みスキル · 読み取り専用"
 #: src/waitlist/waitlist-content.tsx
 msgid "By continuing, you agree to our <0>Terms of Service</0> and <1>Privacy Policy</1>."
 msgstr "続行すると、<0>利用規約</0>と<1>プライバシーポリシー</1>に同意したものとみなされます。"
+
+#: admin/screens/org-models/org-model-extra-fields.tsx
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "Cache read price"
+msgstr ""
 
 #: src/components/onboarding/onboarding-auth-step.tsx
 #: src/widgets/connect-integration/widget.tsx
@@ -1909,6 +1927,10 @@ msgstr ""
 #: src/components/ui/model-selector/model-selector.tsx
 msgid "Choose model"
 msgstr "モデルを選択"
+
+#: src/settings/models/add-provider-models.tsx
+msgid "Choose models"
+msgstr ""
 
 #: src/widgets/ask/display.tsx
 msgid "Choose one"
@@ -4311,6 +4333,8 @@ msgstr ""
 #~ msgstr ""
 
 #: admin/components/agent-access-summary.tsx
+#: admin/screens/org-models/org-model-extra-fields.tsx
+#: admin/screens/org-models/org-model-panel.tsx
 msgid "Everyone"
 msgstr ""
 
@@ -5067,6 +5091,11 @@ msgstr "バージョンのプレフィックス（例: /v1）を含めてくだ�
 #: src/content-view/object-sidebar-content.tsx
 msgid "Input"
 msgstr "入力"
+
+#: admin/screens/org-models/org-model-extra-fields.tsx
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "Input price"
+msgstr ""
 
 #: src/components/settings/agents/thunderbolt-cli.tsx
 msgid "Install"
@@ -5921,6 +5950,11 @@ msgstr ""
 msgid "Members of its groups lose access to it. Its group grants are kept, unused."
 msgstr ""
 
+#: admin/screens/org-models/org-model-extra-fields.tsx
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "Members only"
+msgstr ""
+
 #: admin/screens/agents/agent-capabilities.tsx
 msgid "Members' enabled library skills are available to this agent."
 msgstr ""
@@ -6216,8 +6250,8 @@ msgid "Navigation"
 msgstr "ナビゲーション"
 
 #: admin/screens/org-models/catalog-models-section.tsx
-msgid "Needs the {provider} connection."
-msgstr ""
+#~ msgid "Needs the {provider} connection."
+#~ msgstr ""
 
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Needs update"
@@ -7114,7 +7148,6 @@ msgid "Or enter the 8-digit code"
 msgstr "または 8 桁のコードを入力してください"
 
 #: admin/api/audit-action-labels.ts
-#: src/components/ui/model-selector/model-selector.tsx
 #: src/settings/models/model-presentation.tsx
 #: src/settings/models/models-list.tsx
 #: src/skills/organization-badge.tsx
@@ -7230,6 +7263,11 @@ msgstr ""
 msgid "Outlook & Calendar"
 msgstr "Outlook とカレンダー"
 
+#: admin/screens/org-models/org-model-extra-fields.tsx
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "Output price"
+msgstr ""
+
 #: src/widgets/weather-forecast/lib.ts
 msgid "Overcast"
 msgstr "曇り"
@@ -7336,6 +7374,11 @@ msgstr ""
 
 #: admin/screens/sign-in-methods/sign-in-methods-page.tsx
 msgid "People who joined through this domain stay members. Adding it again needs a new verification record."
+msgstr ""
+
+#: admin/screens/org-models/org-model-extra-fields.tsx
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "per 1M tokens"
 msgstr ""
 
 #: src/settings/account/delete-account-section.tsx
@@ -7490,6 +7533,10 @@ msgstr ""
 #: src/widgets/ask/step-control.tsx
 msgid "Previous question"
 msgstr "前の質問"
+
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "Prices"
+msgstr ""
 
 #: src/settings/models/model-detail.tsx
 msgid "Privacy"
@@ -8638,7 +8685,6 @@ msgid "Search members"
 msgstr ""
 
 #: admin/screens/org-models/org-models-page.tsx
-#: src/settings/models/add-provider-models.tsx
 #: src/settings/models/index.tsx
 msgid "Search models"
 msgstr ""
@@ -10492,6 +10538,10 @@ msgstr ""
 msgid "This model has already been added."
 msgstr ""
 
+#: admin/api/error-messages.ts
+msgid "This model ID has no prices yet. Enter its prices to save."
+msgstr ""
+
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "This model is marked private, but this device cannot verify its provider yet."
 msgstr ""
@@ -11059,8 +11109,8 @@ msgid "Turn on sync on this device to remove this passkey."
 msgstr "このパスキーを削除するには、このデバイスで同期を有効にしてください。"
 
 #: admin/screens/org-models/catalog-models-section.tsx
-msgid "Turned off for everyone, including people who aren't members."
-msgstr ""
+#~ msgid "Turned off for everyone, including people who aren't members."
+#~ msgstr ""
 
 #: src/components/telemetry-warning-modal.tsx
 msgid "Turning off telemetry will disable all preview features. Are you sure you want to continue?"
@@ -11524,6 +11574,11 @@ msgstr "予定と今後のイベントを表示します。"
 #: src/widgets/weather-forecast/lib.ts
 msgid "Violent rain showers"
 msgstr "激しいにわか雨"
+
+#: admin/screens/org-models/org-model-extra-fields.tsx
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "Visibility"
+msgstr ""
 
 #: src/layout/sidebar/settings-sidebar.tsx
 #: src/search/commands/navigation.ts

@@ -95,6 +95,7 @@ export const adminErrorMessages: Record<AdminErrorCode, MessageDescriptor> = {
   ORG_MODEL_NOT_FOUND: msg`This model no longer exists.`,
   ORG_CONNECTION_DISABLED: msg`This connection is turned off. Turn it on to add models.`,
   ORG_MODEL_TAKEN: msg`This connection already has a model with this ID.`,
+  ORG_MODEL_PRICE_REQUIRED: msg`This model ID has no prices yet. Enter its prices to save.`,
 }
 
 /** Why a domain's last verification check failed. */

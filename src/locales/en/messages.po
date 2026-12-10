@@ -104,6 +104,14 @@ msgid_plural "# members"
 msgstr[0] "# member"
 msgstr[1] "# members"
 
+#. placeholder {0}: state.selected.length
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+model+selected%7D+other+%7B%23+models+selected%7D%7D&pluralize_on=0
+#: src/settings/models/add-provider-models.tsx
+msgid "# model selected"
+msgid_plural "# models selected"
+msgstr[0] "# model selected"
+msgstr[1] "# models selected"
+
 #. placeholder {0}: selected.length
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+selected%7D+other+%7B%23+selected%7D%7D&pluralize_on=0
 #: admin/components/membership-multi-select.tsx
@@ -873,8 +881,8 @@ msgid "Add Your First Task"
 msgstr "Add Your First Task"
 
 #: src/settings/models/provider-model-option.tsx
-msgid "Added"
-msgstr "Added"
+#~ msgid "Added"
+#~ msgstr "Added"
 
 #. placeholder {0}: formatters.date(passkey.createdAt)
 #: src/settings/passkeys.tsx
@@ -884,6 +892,11 @@ msgstr "Added"
 #: admin/screens/members/member-labels.ts
 msgid "Added by an admin"
 msgstr "Added by an admin"
+
+#. placeholder {0}: model.id
+#: src/settings/models/add-provider-models.tsx
+msgid "Added: {0}"
+msgstr "Added: {0}"
 
 #: admin/screens/identity-providers/sso-settings-section.tsx
 #~ msgid "Adding sign-in makes this connection SSO-only: the people it provisions can no longer sign in with an email code, and a person needs a SCIM record before their first sign-in."
@@ -1591,8 +1604,8 @@ msgid "Built-in memory"
 msgstr "Built-in memory"
 
 #: admin/screens/org-models/catalog-models-section.tsx
-msgid "Built-in models"
-msgstr "Built-in models"
+#~ msgid "Built-in models"
+#~ msgstr "Built-in models"
 
 #: src/settings/models/model-detail.tsx
 msgid "Built-in models can't be edited or removed"
@@ -1609,6 +1622,11 @@ msgstr "Built-in skill · Read-only"
 #: src/waitlist/waitlist-content.tsx
 msgid "By continuing, you agree to our <0>Terms of Service</0> and <1>Privacy Policy</1>."
 msgstr "By continuing, you agree to our <0>Terms of Service</0> and <1>Privacy Policy</1>."
+
+#: admin/screens/org-models/org-model-extra-fields.tsx
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "Cache read price"
+msgstr "Cache read price"
 
 #: src/components/onboarding/onboarding-auth-step.tsx
 #: src/widgets/connect-integration/widget.tsx
@@ -1932,6 +1950,10 @@ msgstr "Choose how you use Thunderbolt."
 #: src/components/ui/model-selector/model-selector.tsx
 msgid "Choose model"
 msgstr "Choose model"
+
+#: src/settings/models/add-provider-models.tsx
+msgid "Choose models"
+msgstr "Choose models"
 
 #: src/widgets/ask/display.tsx
 msgid "Choose one"
@@ -4334,6 +4356,8 @@ msgstr "Event"
 #~ msgstr "Every member of this group is an admin."
 
 #: admin/components/agent-access-summary.tsx
+#: admin/screens/org-models/org-model-extra-fields.tsx
+#: admin/screens/org-models/org-model-panel.tsx
 msgid "Everyone"
 msgstr "Everyone"
 
@@ -5090,6 +5114,11 @@ msgstr "Include the version prefix (e.g. /v1). Then hit “Load models” to pop
 #: src/content-view/object-sidebar-content.tsx
 msgid "Input"
 msgstr "Input"
+
+#: admin/screens/org-models/org-model-extra-fields.tsx
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "Input price"
+msgstr "Input price"
 
 #: src/components/settings/agents/thunderbolt-cli.tsx
 msgid "Install"
@@ -5944,6 +5973,11 @@ msgstr "Members lose it on their next refresh."
 msgid "Members of its groups lose access to it. Its group grants are kept, unused."
 msgstr "Members of its groups lose access to it. Its group grants are kept, unused."
 
+#: admin/screens/org-models/org-model-extra-fields.tsx
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "Members only"
+msgstr "Members only"
+
 #: admin/screens/agents/agent-capabilities.tsx
 msgid "Members' enabled library skills are available to this agent."
 msgstr "Members' enabled library skills are available to this agent."
@@ -6247,8 +6281,8 @@ msgid "Navigation"
 msgstr "Navigation"
 
 #: admin/screens/org-models/catalog-models-section.tsx
-msgid "Needs the {provider} connection."
-msgstr "Needs the {provider} connection."
+#~ msgid "Needs the {provider} connection."
+#~ msgstr "Needs the {provider} connection."
 
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Needs update"
@@ -7145,7 +7179,6 @@ msgid "Or enter the 8-digit code"
 msgstr "Or enter the 8-digit code"
 
 #: admin/api/audit-action-labels.ts
-#: src/components/ui/model-selector/model-selector.tsx
 #: src/settings/models/model-presentation.tsx
 #: src/settings/models/models-list.tsx
 #: src/skills/organization-badge.tsx
@@ -7261,6 +7294,11 @@ msgstr "Outcome: {outcomeName}"
 msgid "Outlook & Calendar"
 msgstr "Outlook & Calendar"
 
+#: admin/screens/org-models/org-model-extra-fields.tsx
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "Output price"
+msgstr "Output price"
+
 #: src/widgets/weather-forecast/lib.ts
 msgid "Overcast"
 msgstr "Overcast"
@@ -7368,6 +7406,11 @@ msgstr "People it provisions can no longer sign in with an email code, and each 
 #: admin/screens/sign-in-methods/sign-in-methods-page.tsx
 msgid "People who joined through this domain stay members. Adding it again needs a new verification record."
 msgstr "People who joined through this domain stay members. Adding it again needs a new verification record."
+
+#: admin/screens/org-models/org-model-extra-fields.tsx
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "per 1M tokens"
+msgstr "per 1M tokens"
 
 #: src/settings/account/delete-account-section.tsx
 msgid "Permanently delete your account and all data on our servers and this device."
@@ -7521,6 +7564,10 @@ msgstr "Previous month"
 #: src/widgets/ask/step-control.tsx
 msgid "Previous question"
 msgstr "Previous question"
+
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "Prices"
+msgstr "Prices"
 
 #: src/settings/models/model-detail.tsx
 msgid "Privacy"
@@ -8669,7 +8716,6 @@ msgid "Search members"
 msgstr "Search members"
 
 #: admin/screens/org-models/org-models-page.tsx
-#: src/settings/models/add-provider-models.tsx
 #: src/settings/models/index.tsx
 msgid "Search models"
 msgstr "Search models"
@@ -10523,6 +10569,10 @@ msgstr "This model doesn't support tools."
 msgid "This model has already been added."
 msgstr "This model has already been added."
 
+#: admin/api/error-messages.ts
+msgid "This model ID has no prices yet. Enter its prices to save."
+msgstr "This model ID has no prices yet. Enter its prices to save."
+
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "This model is marked private, but this device cannot verify its provider yet."
 msgstr "This model is marked private, but this device cannot verify its provider yet."
@@ -11090,8 +11140,8 @@ msgid "Turn on sync on this device to remove this passkey."
 msgstr "Turn on sync on this device to remove this passkey."
 
 #: admin/screens/org-models/catalog-models-section.tsx
-msgid "Turned off for everyone, including people who aren't members."
-msgstr "Turned off for everyone, including people who aren't members."
+#~ msgid "Turned off for everyone, including people who aren't members."
+#~ msgstr "Turned off for everyone, including people who aren't members."
 
 #: src/components/telemetry-warning-modal.tsx
 msgid "Turning off telemetry will disable all preview features. Are you sure you want to continue?"
@@ -11555,6 +11605,11 @@ msgstr "View your schedule and upcoming events."
 #: src/widgets/weather-forecast/lib.ts
 msgid "Violent rain showers"
 msgstr "Violent rain showers"
+
+#: admin/screens/org-models/org-model-extra-fields.tsx
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "Visibility"
+msgstr "Visibility"
 
 #: src/layout/sidebar/settings-sidebar.tsx
 #: src/search/commands/navigation.ts

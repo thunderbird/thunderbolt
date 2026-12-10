@@ -2,7 +2,9 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { plural } from '@lingui/core/macro'
 import { Trans, useLingui } from '@lingui/react/macro'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Loader2, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -14,7 +16,7 @@ import { getProviderDefinition } from '@/providers/registry'
 import { providerTypes, type ProviderType } from '@/providers/types'
 import { type ConnectionProviderId, ProviderConnectionIcon } from '@/settings/connections/provider-connection-icon'
 import type { AvailableModel } from './model-catalog'
-import { ProviderModelOption } from './provider-model-option'
+import { getModelDisplayName } from './model-display-name'
 
 /** What the view reads. The member's `useAddProviderModels` returns it, and so does the admin's org hook. */
 export type AddProviderModelsState = {
@@ -50,6 +52,8 @@ type AddProviderModelsProps = AddProviderModelsState & {
   manageConnectionsTo?: string
   /** The provider's name, which the connection search also matches. */
   getProviderName?: (provider: ConnectionProviderId) => string
+  /** Fields for the models picked, shown under the picker, e.g. the admin's visibility and prices. */
+  extra?: ReactNode
 }
 
 const isDeviceProvider = (provider: ConnectionProviderId): provider is ProviderType =>
@@ -63,6 +67,7 @@ const deviceProviderName = (provider: ConnectionProviderId) =>
 export const AddProviderModels = ({
   manageConnectionsTo = '/settings/connections',
   getProviderName = deviceProviderName,
+  extra,
   ...state
 }: AddProviderModelsProps) => {
   const { t } = useLingui()
@@ -115,57 +120,59 @@ export const AddProviderModels = ({
         <>
           {!state.manual && (
             <>
-              <div className="flex shrink-0 items-center gap-2">
-                <Input
-                  value={state.search}
-                  onChange={(event) => state.setSearch(event.target.value)}
-                  placeholder={t`Search models…`}
-                  aria-label={t`Search models`}
-                  disabled={state.isPending}
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="text-muted-foreground"
-                  onClick={state.refresh}
-                  disabled={state.isLoadingCatalog || state.isPending}
-                  aria-label={t`Refresh models`}
-                >
-                  <RefreshCw className="size-4" />
-                </Button>
+              <div className="flex shrink-0 flex-col gap-2">
+                <Label htmlFor="add-provider-models">
+                  <Trans>Models</Trans>
+                </Label>
+                <div className="flex items-center gap-2">
+                  <Combobox
+                    id="add-provider-models"
+                    className="min-w-0 flex-1"
+                    items={state.visibleModels.map((model) => ({
+                      id: model.id,
+                      label: getModelDisplayName(model),
+                      description: state.existingIds.has(model.id) ? t`Added: ${model.id}` : model.id,
+                      disabled: state.existingIds.has(model.id),
+                    }))}
+                    values={[...state.selected, ...state.existingIds]}
+                    onToggleItem={state.toggleModel}
+                    displayValue={
+                      state.selected.length > 0
+                        ? plural(state.selected.length, { one: '# model selected', other: '# models selected' })
+                        : undefined
+                    }
+                    placeholder={t`Choose models`}
+                    searchPlaceholder={t`Search models…`}
+                    searchValue={state.search}
+                    onSearchChange={state.setSearch}
+                    emptyMessage={t`No models found.`}
+                    loading={state.isLoadingCatalog}
+                    disabled={state.isPending || state.isLoadingCatalog || !!state.catalogError}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="text-muted-foreground"
+                    onClick={state.refresh}
+                    disabled={state.isLoadingCatalog || state.isPending}
+                    aria-label={t`Refresh models`}
+                  >
+                    <RefreshCw className="size-4" />
+                  </Button>
+                </div>
               </div>
               {state.isLoadingCatalog ? (
-                <div role="status" className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
+                <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="size-4 animate-spin" />
                   <Trans>Loading models…</Trans>
                 </div>
-              ) : state.catalogError ? (
-                <p role="alert" className="text-sm text-destructive">
-                  {state.catalogError}
-                </p>
               ) : (
-                <div
-                  role="group"
-                  aria-label={t`Models`}
-                  className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl border p-2"
-                >
-                  {state.visibleModels.length === 0 && (
-                    <p className="p-3 text-sm text-muted-foreground">
-                      <Trans>No models found.</Trans>
-                    </p>
-                  )}
-                  {state.visibleModels.map((model) => (
-                    <ProviderModelOption
-                      key={model.id}
-                      model={model}
-                      selected={state.selected.includes(model.id)}
-                      added={state.existingIds.has(model.id)}
-                      disabled={state.isPending}
-                      onToggle={state.toggleModel}
-                    />
-                  ))}
-                </div>
+                state.catalogError && (
+                  <p role="alert" className="text-sm text-destructive">
+                    {state.catalogError}
+                  </p>
+                )
               )}
             </>
           )}
@@ -203,6 +210,7 @@ export const AddProviderModels = ({
           )}
         </>
       )}
+      {state.canLoad && extra}
       {state.submitError && (
         <p role="alert" className="text-sm text-destructive">
           {state.submitError}

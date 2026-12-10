@@ -3,7 +3,6 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, test } from 'bun:test'
-import { i18n } from '@lingui/core'
 import { categorizeModels } from './model-selector'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { setAuthToken, clearAuthToken } from '@/lib/auth-token'
@@ -43,7 +42,7 @@ const groupById = (groups: ReturnType<typeof categorizeModels>, id: string) => {
 
 describe('categorizeModels', () => {
   test('no chat thread: all models are available in one group, no disabled sections', () => {
-    const groups = categorizeModels([confidentialModel, standardModel, customModel], null, i18n)
+    const groups = categorizeModels([confidentialModel, standardModel, customModel], null)
 
     expect(groups).toHaveLength(1)
     expect(groups[0].id).toBe('available')
@@ -54,7 +53,7 @@ describe('categorizeModels', () => {
   test.each([confidentialChat, standardChat])(
     'offers all configured models regardless of legacy chat flag %p',
     (thread) => {
-      const groups = categorizeModels([confidentialModel, standardModel, customModel], thread, i18n)
+      const groups = categorizeModels([confidentialModel, standardModel, customModel], thread)
       expect(groups).toHaveLength(1)
       expect(groupById(groups, 'available').items.map((item) => item.id)).toEqual(['conf-1', 'std-1', 'custom-1'])
       expect(groups[0].items.every((item) => !item.disabled)).toBe(true)
@@ -62,25 +61,25 @@ describe('categorizeModels', () => {
   )
 
   test('custom models merge into the same group as built-in models', () => {
-    const groups = categorizeModels([standardModel, customModel], null, i18n)
+    const groups = categorizeModels([standardModel, customModel], null)
 
     expect(groups).toHaveLength(1)
     expect(groups[0].items.map((i) => i.id)).toEqual(['std-1', 'custom-1'])
   })
 
   test('empty models returns empty groups', () => {
-    const groups = categorizeModels([], null, i18n)
+    const groups = categorizeModels([], null)
     expect(groups).toHaveLength(0)
   })
 })
 
 describe('categorizeModels with org models', () => {
-  test('puts org models first, under Organization, and leaves the rest as they were', () => {
+  test('lists org models in one flat group with the rest, no heading', () => {
     const orgModel = makeModel({ id: 'org:team', name: 'Team model', isSystem: 0 })
-    const groups = categorizeModels([standardModel, orgModel, customModel], null, i18n)
-    expect(groups.map((group) => group.id)).toEqual(['organization', 'available'])
-    expect(groups[0]).toMatchObject({ label: 'Organization', items: [{ id: 'org:team' }] })
-    expect(groups[1].items.map((item) => item.id)).toEqual(['std-1', 'custom-1'])
+    const groups = categorizeModels([standardModel, orgModel, customModel], null)
+    expect(groups).toHaveLength(1)
+    expect(groups[0].label).toBeUndefined()
+    expect(groups[0].items.map((item) => item.id)).toEqual(['std-1', 'org:team', 'custom-1'])
   })
 })
 
@@ -146,19 +145,19 @@ describe('standalone model visibility', () => {
       isSystem: 1,
       isConfidential: 1,
     })
-    const groups = categorizeModels([standardModel, confidentialModel, managed, own], null, i18n, '')
+    const groups = categorizeModels([standardModel, confidentialModel, managed, own], null, '')
     expect(groups.flatMap((group) => group.items.map((item) => item.id))).toEqual(['own'])
-    const privateGroups = categorizeModels([standardModel, confidentialModel, managed, own], confidentialChat, i18n, '')
+    const privateGroups = categorizeModels([standardModel, confidentialModel, managed, own], confidentialChat, '')
     expect(privateGroups.flatMap((group) => group.items.map((item) => item.id))).toEqual(['own'])
-    expect(categorizeModels([standardModel, managed], null, i18n, '')).toEqual([])
+    expect(categorizeModels([standardModel, managed], null, '')).toEqual([])
   })
 
   test('reveals hosted models only after the locally chosen server is authenticated', () => {
     useLocalSettingsStore.setState({ cloudUrl: 'https://cloud.example/v1', localMode: true })
-    expect(categorizeModels([standardModel], null, i18n)).toEqual([])
+    expect(categorizeModels([standardModel], null)).toEqual([])
     setAuthToken('cloud-session')
-    expect(categorizeModels([standardModel], null, i18n)[0].items[0].id).toBe(standardModel.id)
+    expect(categorizeModels([standardModel], null)[0].items[0].id).toBe(standardModel.id)
     clearAuthToken()
-    expect(categorizeModels([standardModel], null, i18n)).toEqual([])
+    expect(categorizeModels([standardModel], null)).toEqual([])
   })
 })

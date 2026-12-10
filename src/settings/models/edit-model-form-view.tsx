@@ -64,6 +64,10 @@ type EditModelFormViewProps = {
   credentials?: EditModelCredentials
   /** Shown under the model field, e.g. a link to the model's connection. */
   connectionLink?: ReactNode
+  /** Fields below the tools switch, e.g. the admin's prices and visibility. */
+  extraFields?: ReactNode
+  /** Shows the model id as fixed text: an upstream id the app cannot change. */
+  isModelLocked?: boolean
   showToolsSwitch: boolean
   onCancel: () => void
   onSubmit: (values: EditModelFormFields) => void
@@ -77,6 +81,8 @@ export const EditModelFormView = ({
   test,
   credentials,
   connectionLink,
+  extraFields,
+  isModelLocked = false,
   showToolsSwitch,
   onCancel,
   onSubmit,
@@ -112,7 +118,9 @@ export const EditModelFormView = ({
                 <Trans>Model</Trans>
               </FormLabel>
               <FormControl>
-                {state.isCustomModel ? (
+                {isModelLocked ? (
+                  <Input {...field} disabled className="rounded-lg" />
+                ) : state.isCustomModel ? (
                   <Input {...field} placeholder={t`e.g., gpt-4-turbo-preview`} className="rounded-lg" />
                 ) : (
                   <Combobox
@@ -209,6 +217,7 @@ export const EditModelFormView = ({
             disabled={state.connection.isTesting}
           />
         )}
+        {extraFields}
         {submitError && (
           <StatusCard
             icon={<X className="h-4 w-4 text-destructive" />}

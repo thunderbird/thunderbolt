@@ -7,6 +7,7 @@ import type {
   CreateOrgModelsBody,
   OrgModel,
   OrgModelCatalogResult,
+  OrgModelPricesResponse,
   OrgModelTestResult,
   TestOrgModelBody,
   UpdateOrgModelBody,
@@ -25,6 +26,9 @@ export const createOrgModelsApi = (http: HttpClient, { read, send }: AdminApiHel
   remove: (id: string) => send(http.delete(`admin/org-models/${segment(id)}`)),
   catalog: (providerConnectionId: string) =>
     read<OrgModelCatalogResult>(http.get('admin/org-models/catalog', { searchParams: { providerConnectionId } })),
+  /** The price rows of a connection's provider, to prefill the price fields. */
+  prices: (providerConnectionId: string) =>
+    read<OrgModelPricesResponse>(http.get('admin/org-models/prices', { searchParams: { providerConnectionId } })),
   /** Check a model answers on a connection, and whether it takes tools. Changes nothing. */
   test: (body: TestOrgModelBody) => read<OrgModelTestResult>(http.post('admin/org-models/test', { json: body })),
 })

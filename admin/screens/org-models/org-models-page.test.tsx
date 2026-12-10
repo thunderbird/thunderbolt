@@ -34,6 +34,25 @@ describe('OrgModelsPage', () => {
     expect(screen.getByText('Team gateway')).toBeInTheDocument()
   })
 
+  it('lists a built-in row beside the others, with no section of its own, and a row with no connection without a subtitle', async () => {
+    const seeded = { ...teamModel, id: 'opus', name: 'Claude Opus', visibility: 'everyone' as const }
+    const unbound = {
+      ...teamModel,
+      id: 'unbound',
+      name: 'Unbound',
+      providerConnectionId: null,
+      connectionName: null,
+      provider: null,
+      connectionEnabled: false,
+    }
+    renderPage(modelBackend(undefined, { models: [teamModel, seeded, unbound] }))
+    await flush()
+    expect(screen.getByRole('button', { name: 'Open Claude Opus' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Open Unbound' })).toBeInTheDocument()
+    expect(screen.queryByText('Built-in models')).toBeNull()
+    expect(screen.getByRole('switch', { name: 'Disable Claude Opus' })).toBeInTheDocument()
+  })
+
   it('shows an error state with Try again when the models cannot load', async () => {
     const respond = modelBackend()
     renderPage((request) => {
@@ -132,7 +151,10 @@ describe('OrgModelsPage', () => {
     fireEvent.click(screen.getByRole('combobox', { name: 'Connection' }))
     fireEvent.click(await screen.findByRole('option', { name: /Team gateway/ }))
     await flush()
-    fireEvent.click(screen.getByText('Qwen 3'))
+    fireEvent.click(screen.getByRole('combobox', { name: 'Models' }))
+    fireEvent.click(await screen.findByRole('option', { name: /Qwen 3/ }))
+    fireEvent.change(screen.getByLabelText('Input price'), { target: { value: '1.5' } })
+    fireEvent.change(screen.getByLabelText('Output price'), { target: { value: '6' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add models' }))
     await flush()
     expect(writes(harness.requests)).toMatchObject([
@@ -141,7 +163,7 @@ describe('OrgModelsPage', () => {
         path: 'admin/org-models',
         body: {
           providerConnectionId: 'conn-1',
-          models: [{ model: 'qwen-3', name: 'Qwen 3', imageSupport: 'supported' }],
+          models: [{ model: 'qwen-3', name: 'Qwen 3', imageSupport: 'supported', prices: { input: 1.5, output: 6 } }],
         },
       },
     ])

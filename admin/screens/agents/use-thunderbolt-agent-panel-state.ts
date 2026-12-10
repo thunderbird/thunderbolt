@@ -5,7 +5,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useAdminApi } from '../../api/use-admin-api'
 import { useAdminOrgModels } from '../org-models/use-admin-org-models'
-import { useCatalogModels } from '../org-models/use-catalog-models'
 import { useAdminOrgMcpServers } from '../org-connections/use-admin-org-mcp-servers'
 import { orgSkillsListQuery } from '../org-skills/use-org-skills-page-state'
 
@@ -18,15 +17,10 @@ export const useThunderboltAgentPanelState = () => {
   const skills = useQuery(orgSkillsListQuery(api))
   const mcpServers = useAdminOrgMcpServers().list
   const orgModels = useAdminOrgModels().list
-  const catalogModels = useCatalogModels().list
 
   const skillCount = skills.data?.filter((skill) => skill.enabled).length
   const mcpServerCount = mcpServers.data?.filter((server) => server.enabled).length
-  const modelCount =
-    orgModels.data && catalogModels.data
-      ? orgModels.data.filter((model) => model.enabled && model.connectionEnabled).length +
-        catalogModels.data.filter((model) => model.enabled && model.connection?.enabled).length
-      : undefined
+  const modelCount = orgModels.data?.filter((model) => model.enabled && model.connectionEnabled).length
 
   return { skillCount, mcpServerCount, modelCount }
 }

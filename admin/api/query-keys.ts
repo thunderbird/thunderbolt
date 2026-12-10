@@ -76,14 +76,14 @@ export const adminQueryKeys = {
     /** Every connection's catalog. Outside `all`, so a change to a model doesn't read the provider again. */
     catalogs: ['admin', 'org-model-catalogs'] as const,
     catalog: (providerConnectionId: string) => ['admin', 'org-model-catalogs', providerConnectionId] as const,
+    /** A connection's price rows. Inside `all`, so a saved price refetches them. */
+    prices: (providerConnectionId: string) => ['admin', 'org-models', 'prices', providerConnectionId] as const,
   },
   orgSkills: {
     all: ['admin', 'org-skills'] as const,
     list: () => ['admin', 'org-skills', 'list'] as const,
     detail: (skillId: string) => ['admin', 'org-skills', 'detail', skillId] as const,
   },
-  /** The built-in models and their switches, shown under the org models. */
-  catalogModels: ['admin', 'catalog-models'] as const,
   /** The deployment's Haystack pipelines, shown on the Haystack connection's panel. */
   orgDeploymentAgents: ['admin', 'org-deployment-agents'] as const,
   orgAgents: {

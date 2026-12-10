@@ -67,6 +67,12 @@ const modelNotFound = () => new APIError('NOT_FOUND', { message: 'Model not foun
 const modelTaken = () =>
   new APIError('CONFLICT', { message: 'The connection already has this model', code: 'ORG_MODEL_TAKEN' })
 
+const priceRequired = () =>
+  new APIError('BAD_REQUEST', {
+    message: 'The new model id has no prices; send them',
+    code: 'ORG_MODEL_PRICE_REQUIRED',
+  })
+
 const connectionDisabled = () =>
   new APIError('CONFLICT', { message: 'The connection is turned off', code: 'ORG_CONNECTION_DISABLED' })
 
@@ -451,6 +457,10 @@ export const updateOrgModel = async (
     if (repointed && current.providerConnectionId !== null) {
       await refuseTakenModel(tx, current.providerConnectionId, current.id, next.model ?? '')
     }
+    // A model on a new upstream id must not run on the old id's prices: send its own, or it needs a stored row.
+    if (repointed && !prices && provider && !(await findPrice(tx, { provider, model: priceModel }))) {
+      throw priceRequired()
+    }
     if (Object.keys(changes).length > 0) {
       await tx
         .update(orgModel)
@@ -628,7 +638,7 @@ const legacyTinfoilSlugs: ReadonlySet<string> = new Set(['glm-5-2', 'deepseek-v4
 /** The longest model id the resolver looks up; anything longer is no id of ours. */
 const maxModelIdLength = 255
 
-/** Who calls: the session's user. `isAnonymous` is required so no caller forgets it. */
+/** Who calls: the session's user. An omitted `isAnonymous` reads as signed in. */
 export type ModelCallUser = { id: string; isAnonymous?: boolean | null }
 
 /** The connection a call dials. Admin connections hold their key in `secretId`; deployment ones are read by provider. */

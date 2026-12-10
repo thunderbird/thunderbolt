@@ -25,24 +25,24 @@ describe('useOrgAddModels', () => {
     cleanup()
   })
 
-  it('offers only live, enabled admin connections that can hold a model, each connected', async () => {
+  it('offers live, enabled connections that can hold a model, deployment ones included, each connected', async () => {
     const connections: OrgProviderConnection[] = [
       teamConnection,
       { ...teamConnection, id: 'off', name: 'Off', enabled: false },
       { ...teamConnection, id: 'exa', name: 'Exa', provider: 'exa', origin: 'deployment' },
-      // The deployment's Anthropic has a wire, but runs only the built-in models.
       { ...teamConnection, id: 'anthropic', name: 'Anthropic', provider: 'anthropic', origin: 'deployment' },
+      { ...teamConnection, id: 'tinfoil', name: 'Tinfoil', provider: 'tinfoil', origin: 'deployment' },
     ]
     const { result } = renderPicker(modelBackend(undefined, { connections }))
     await flush()
-    expect(result.current.connections.map((connection) => connection.id)).toEqual(['conn-1'])
+    expect(result.current.connections.map((connection) => connection.id)).toEqual(['conn-1', 'anthropic', 'tinfoil'])
     act(() => result.current.changeConnection('conn-1'))
     await flush()
     expect(result.current.connection).toEqual({ provider: 'custom', connected: true })
     expect(result.current.canLoad).toBe(true)
   })
 
-  it('reads the catalog on the server, marks what the connection has, and adds the rest', async () => {
+  it('reads the catalog on the server, marks what the connection has, and adds the rest with its prices', async () => {
     const { result, harness, onClose } = renderPicker()
     await flush()
     act(() => result.current.changeConnection('conn-1'))
@@ -56,6 +56,11 @@ describe('useOrgAddModels', () => {
     expect([...result.current.existingIds]).toEqual(['llama-3.3'])
     act(() => result.current.toggleModel('llama-3.3'))
     act(() => result.current.toggleModel('qwen-3'))
+    // Nothing priced for qwen-3 yet: Add stays off until input and output are typed.
+    expect(result.current.canSubmit).toBe(false)
+    act(() => result.current.setPrice('qwen-3', 'input', '1.5'))
+    act(() => result.current.setPrice('qwen-3', 'output', '6'))
+    expect(result.current.canSubmit).toBe(true)
     act(() => result.current.submit())
     await flush()
     expect(harness.requests.filter((request) => request.method === 'POST')).toEqual([
@@ -63,11 +68,93 @@ describe('useOrgAddModels', () => {
         path: 'admin/org-models',
         body: {
           providerConnectionId: 'conn-1',
-          models: [{ model: 'qwen-3', name: 'Qwen 3', imageSupport: 'supported' }],
+          models: [
+            {
+              model: 'qwen-3',
+              name: 'Qwen 3',
+              imageSupport: 'supported',
+              prices: { input: 1.5, output: 6, cacheRead: null },
+            },
+          ],
         },
       }),
     ])
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('prefills a model’s prices and sends them only when a field changed', async () => {
+    const prices = [{ model: 'qwen-3', input: 2, output: 8, cacheRead: 0.5 }]
+    const { result, harness } = renderPicker(modelBackend(undefined, { prices }))
+    await flush()
+    act(() => result.current.changeConnection('conn-1'))
+    await flush()
+    expect(
+      harness.requests
+        .find((request) => request.path === 'admin/org-models/prices')
+        ?.search.get('providerConnectionId'),
+    ).toBe('conn-1')
+    act(() => result.current.toggleModel('qwen-3'))
+    expect(result.current.priceFields).toEqual([
+      { id: 'qwen-3', name: 'Qwen 3', fields: { input: '2', output: '8', cacheRead: '0.5' } },
+    ])
+    expect(result.current.canSubmit).toBe(true)
+    act(() => result.current.submit())
+    await flush()
+    const [unchanged] = harness.requests.filter((request) => request.method === 'POST')
+    expect(unchanged.body).toEqual({
+      providerConnectionId: 'conn-1',
+      models: [{ model: 'qwen-3', name: 'Qwen 3', imageSupport: 'supported' }],
+    })
+  })
+
+  it('sends a changed price whole, and blocks Add on an invalid one', async () => {
+    const prices = [{ model: 'qwen-3', input: 2, output: 8, cacheRead: 0.5 }]
+    const { result, harness } = renderPicker(modelBackend(undefined, { prices }))
+    await flush()
+    act(() => result.current.changeConnection('conn-1'))
+    await flush()
+    act(() => result.current.toggleModel('qwen-3'))
+    act(() => result.current.setPrice('qwen-3', 'output', '-1'))
+    expect(result.current.canSubmit).toBe(false)
+    act(() => result.current.setPrice('qwen-3', 'output', '9'))
+    act(() => result.current.submit())
+    await flush()
+    const [post] = harness.requests.filter((request) => request.method === 'POST')
+    expect((post.body as { models: unknown[] }).models).toEqual([
+      expect.objectContaining({ model: 'qwen-3', prices: { input: 2, output: 9, cacheRead: 0.5 } }),
+    ])
+  })
+
+  it('clears a stored cache read price when its field is emptied', async () => {
+    const prices = [{ model: 'qwen-3', input: 2, output: 8, cacheRead: 0.5 }]
+    const { result, harness } = renderPicker(modelBackend(undefined, { prices }))
+    await flush()
+    act(() => result.current.changeConnection('conn-1'))
+    await flush()
+    act(() => result.current.toggleModel('qwen-3'))
+    act(() => result.current.setPrice('qwen-3', 'cacheRead', ''))
+    expect(result.current.canSubmit).toBe(true)
+    act(() => result.current.submit())
+    await flush()
+    const [post] = harness.requests.filter((request) => request.method === 'POST')
+    expect((post.body as { models: unknown[] }).models).toEqual([
+      expect.objectContaining({ model: 'qwen-3', prices: { input: 2, output: 8, cacheRead: null } }),
+    ])
+  })
+
+  it('sends the visibility only when it is not the default', async () => {
+    const prices = [{ model: 'qwen-3', input: 2, output: 8, cacheRead: null }]
+    const { result, harness } = renderPicker(modelBackend(undefined, { prices }))
+    await flush()
+    expect(result.current.visibility).toBe('members')
+    act(() => result.current.changeConnection('conn-1'))
+    await flush()
+    act(() => result.current.toggleModel('qwen-3'))
+    act(() => result.current.setVisibility('everyone'))
+    act(() => result.current.submit())
+    await flush()
+    const [post] = harness.requests.filter((request) => request.method === 'POST')
+    expect((post.body as { models: unknown[] }).models).toEqual([expect.objectContaining({ visibility: 'everyone' })])
   })
 
   it('shows a catalog failure by its reason', async () => {
@@ -102,6 +189,8 @@ describe('useOrgAddModels', () => {
     act(() => result.current.changeConnection('conn-1'))
     await flush()
     act(() => result.current.toggleModel('qwen-3'))
+    act(() => result.current.setPrice('qwen-3', 'input', '1'))
+    act(() => result.current.setPrice('qwen-3', 'output', '2'))
     expect(result.current.canSubmit).toBe(true)
     const catalogReads = () => harness.requests.filter((request) => request.path === 'admin/org-models/catalog')
     await act(async () => {

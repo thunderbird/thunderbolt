@@ -3,7 +3,7 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import type { OrgProviderConnection } from '@shared/org-connections'
-import type { OrgModel } from '@shared/org-models'
+import type { OrgModel, OrgModelPriceRow, OrgModelPricesInput, UpdateOrgModelBody } from '@shared/org-models'
 import { orgPolicyDefaults } from '@shared/org-policies'
 import type { FakeReply, FakeRequest } from '../../test-utils'
 
@@ -31,6 +31,8 @@ export const teamModel: OrgModel = {
   enabled: true,
   toolUsage: true,
   imageSupport: null,
+  visibility: 'members',
+  prices: null,
   createdAt: '2026-11-01T00:00:00.000Z',
   updatedAt: '2026-11-01T00:00:00.000Z',
 }
@@ -38,7 +40,11 @@ export const teamModel: OrgModel = {
 /** A fake org models API over in-memory rows; `refuse` answers a request instead of handling it. */
 export const modelBackend = (
   refuse?: (request: FakeRequest) => FakeReply | Promise<FakeReply> | undefined,
-  { models: initialModels = [teamModel], connections = [teamConnection] } = {},
+  {
+    models: initialModels = [teamModel],
+    connections = [teamConnection],
+    prices = [],
+  }: { models?: OrgModel[]; connections?: OrgProviderConnection[]; prices?: OrgModelPriceRow[] } = {},
 ) => {
   let models = initialModels
   let policies = orgPolicyDefaults
@@ -55,8 +61,8 @@ export const modelBackend = (
     if (path === 'admin/org-connections') {
       return { body: { items: connections } }
     }
-    if (path === 'admin/catalog-models') {
-      return { body: { items: [] } }
+    if (path === 'admin/org-models/prices') {
+      return { body: { items: prices } }
     }
     if (path === 'admin/org-models/catalog') {
       return {
@@ -76,14 +82,24 @@ export const modelBackend = (
       if (method === 'GET') {
         return { body: { items: models } }
       }
-      const body = request.body as { models: { model: string; name: string }[] }
-      const created = body.models.map((entry, index) => ({ ...teamModel, ...entry, id: `model-new-${index}` }))
+      const body = request.body as { models: { model: string; name: string; prices?: OrgModelPricesInput }[] }
+      const created = body.models.map(({ prices, ...entry }, index) => ({
+        ...teamModel,
+        ...entry,
+        id: `model-new-${index}`,
+        prices: prices ? { cacheRead: null, ...prices } : null,
+      }))
       models = [...models, ...created]
       return { body: { items: created } }
     }
     const id = path.split('/')[2]
     if (method === 'PATCH') {
-      models = models.map((model) => (model.id === id ? { ...model, ...(request.body as object) } : model))
+      const { prices, ...patch } = request.body as UpdateOrgModelBody
+      models = models.map((model) =>
+        model.id === id
+          ? { ...model, ...patch, ...(prices && { prices: { cacheRead: model.prices?.cacheRead ?? null, ...prices } }) }
+          : model,
+      )
       return { body: models.find((model) => model.id === id) }
     }
     models = models.filter((model) => model.id !== id)

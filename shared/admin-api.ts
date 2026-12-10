@@ -118,6 +118,7 @@ export type AdminErrorCode =
   | 'ORG_MODEL_NOT_FOUND'
   | 'ORG_CONNECTION_DISABLED'
   | 'ORG_MODEL_TAKEN'
+  | 'ORG_MODEL_PRICE_REQUIRED'
 
 /**
  * `POST /v1/admin-pass` on the public server: the admin pass, its expiry, and its lifetime in

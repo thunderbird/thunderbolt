@@ -67,6 +67,15 @@ describe('org models', () => {
   const add = (providerConnectionId: string, models: { model: string; name: string }[]) =>
     createOrgModels(db, { providerConnectionId, models, actorId })
 
+  /** A stored price for an OpenAI model id, so a model can move onto it without sending prices. */
+  const priceOpenAiModel = (model: string) =>
+    db.insert(inferencePrices).values({
+      provider: 'openai',
+      model,
+      inputNanoUsdPerToken: 1n,
+      outputNanoUsdPerToken: 2n,
+    })
+
   const events = (action: string) => db.select().from(auditEvent).where(eq(auditEvent.action, action))
 
   it('adds a batch, skipping a repeat in it and a model the connection already has', async () => {
@@ -138,6 +147,7 @@ describe('org models', () => {
   it('renames, toggles, repoints and changes tool use, auditing only the four short fields', async () => {
     const connection = await createConnection()
     const [model] = await add(connection.id, [{ model: 'gpt-a', name: 'A' }])
+    await priceOpenAiModel('gpt-b')
     const updated = await updateOrgModel(db, {
       id: model.id,
       patch: { name: 'Renamed', model: ' gpt-b ', toolUsage: false, enabled: false },
@@ -535,6 +545,42 @@ describe('org models', () => {
       expect(event.changes).toMatchObject({ visibility: { from: 'members', to: 'everyone' } })
     })
 
+    it('refuses a model id change onto an unpriced id without prices, and leaves the old id and prices alone', async () => {
+      const connection = await createConnection()
+      const [model] = await createOrgModels(db, {
+        providerConnectionId: connection.id,
+        models: [{ model: 'gpt-a', name: 'A', prices: { input: 1, output: 2 } }],
+        actorId,
+      })
+      expect(
+        await thrown(() => updateOrgModel(db, { id: model.id, patch: { model: 'gpt-b' }, actorId })),
+      ).toMatchObject({
+        statusCode: 400,
+        body: { code: 'ORG_MODEL_PRICE_REQUIRED' },
+      })
+      expect((await listOrgModels(db)).find(({ id }) => id === model.id)).toMatchObject({
+        model: 'gpt-a',
+        prices: { input: 1, output: 2 },
+      })
+      expect(await priceOf('openai', 'gpt-b')).toBeUndefined()
+      expect(await events('org_model.updated')).toHaveLength(1)
+    })
+
+    it('moves a model onto an id that is already priced without touching that price', async () => {
+      const connection = await createConnection()
+      const [model] = await createOrgModels(db, {
+        providerConnectionId: connection.id,
+        models: [{ model: 'gpt-a', name: 'A', prices: { input: 1, output: 2 } }],
+        actorId,
+      })
+      await priceOpenAiModel('gpt-b')
+      const auditedBefore = (await events('org_model.updated')).length
+      const moved = await updateOrgModel(db, { id: model.id, patch: { model: 'gpt-b' }, actorId })
+      expect(moved).toMatchObject({ model: 'gpt-b', prices: { input: 0.001, output: 0.002 } })
+      expect(await events('org_model.updated')).toHaveLength(auditedBefore + 1)
+      expect(await priceOf('openai', 'gpt-b')).toMatchObject({ inputNanoUsdPerToken: 1n, outputNanoUsdPerToken: 2n })
+    })
+
     it('lists the price rows of a connection provider type in USD per 1M tokens', async () => {
       await seedManagedModels(db)
       const [anthropic] = await db
@@ -572,6 +618,7 @@ describe('org models', () => {
     expect(await updateOrgModel(db, { id: a.id, patch: { name: 'Renamed' }, actorId })).toMatchObject({
       imageSupport: 'supported',
     })
+    await priceOpenAiModel('gpt-c')
     expect(await updateOrgModel(db, { id: a.id, patch: { model: 'gpt-c' }, actorId })).toMatchObject({
       model: 'gpt-c',
       imageSupport: null,

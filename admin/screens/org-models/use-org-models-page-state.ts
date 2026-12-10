@@ -12,7 +12,7 @@ export const newOrgModelsId = 'new'
 
 /** Whether a model matches a search, by its name, model id or connection. */
 export const matchesOrgModel = (model: OrgModel, query: string) =>
-  `${model.name} ${model.model} ${model.connectionName}`.toLowerCase().includes(query.trim().toLowerCase())
+  `${model.name} ${model.model} ${model.connectionName ?? ''}`.toLowerCase().includes(query.trim().toLowerCase())
 
 /**
  * The Models page: the list and its search, the open panel (`new` to add models, or a model's id)

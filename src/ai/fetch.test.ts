@@ -7,7 +7,12 @@ import { createModel as insertModel, updateModel } from '@/dal/models'
 import { updateSettings } from '@/dal/settings'
 import { memoryProviderForUrl } from '@/memory/selection'
 import { saveMemoryDocument } from '@/dal/memories'
-import { memoryMcpProviders } from '@/memory/providers'
+import { memoryMcpProviders, memoryMcpServerUrl, type MemoryMcpProvider } from '@/memory/providers'
+
+const sampleMemoryProviderUrl = (provider: MemoryMcpProvider) =>
+  provider.scope === 'none'
+    ? provider.url
+    : memoryMcpServerUrl(provider, provider.scope === 'bank' ? 'work-notes' : 'abcd2345')
 import { memoryRewriteRefusal, memorySaveRefusal } from '@/memory/instructions'
 import { maxMemoryBytes } from '@/memory/limits'
 import { getMemoryRevision } from '@/memory/revision'
@@ -1465,7 +1470,7 @@ describe('prepareAiRequestConfig — web search availability', () => {
     const discoveries = memoryMcpProviders.map(() => mock(async () => ({ recall: tool('memory') })))
     const clients = memoryMcpProviders.map((provider, index) => ({
       ...named(provider.id, discoveries[index]),
-      url: provider.url,
+      url: sampleMemoryProviderUrl(provider),
     }))
     await getDb()
       .insert(mcpServersTable)
@@ -1497,7 +1502,7 @@ describe('prepareAiRequestConfig — web search availability', () => {
     expect(discoveries[memoryMcpProviders.indexOf(selected)]).toHaveBeenCalledTimes(1)
     await getDb().update(chatThreadsTable).set({ deletedAt: null }).where(eq(chatThreadsTable.id, 'current'))
     // Picked on another device, not connected on this one: no tools and no fallback to built-in memory.
-    await updateSettings(getDb(), { memory_provider: memoryProviderForUrl(`${selected.url}/elsewhere`) })
+    await updateSettings(getDb(), { memory_provider: memoryProviderForUrl(`${selectedClient.url}/elsewhere`) })
     const unavailable = await prepare()
     expect(unavailable.mcpToolsMetadata).toBeUndefined()
     expect(unavailable.toolset.read_memory).toBeUndefined()
@@ -1585,7 +1590,7 @@ describe('prepareAiRequestConfig — web search availability', () => {
     const discoveries = memoryMcpProviders.map(() => mock(async () => ({ read_resource: tool('memory') })))
     const clients = memoryMcpProviders.map((provider, index) => ({
       ...named(`Renamed ${index}`, discoveries[index]),
-      url: provider.url,
+      url: sampleMemoryProviderUrl(provider),
     }))
     const ordinary = mock(async () => ({ calendar: tool('calendar') }))
     const config = await prepareAiRequestConfig({

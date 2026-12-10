@@ -8,33 +8,89 @@ export const memoryMcpProviders = [
     name: 'Supermemory',
     url: 'https://mcp.supermemory.ai/mcp',
     documentationUrl: 'https://supermemory.ai/mcp/',
-    bankScoped: false,
+    scope: 'none',
   },
   {
     id: 'mem0',
     name: 'Mem0',
     url: 'https://mcp.mem0.ai/mcp/',
     documentationUrl: 'https://docs.mem0.ai/platform/mem0-mcp',
-    bankScoped: false,
+    scope: 'none',
   },
   {
     id: 'hindsight',
     name: 'Hindsight Cloud',
     url: 'https://api.hindsight.vectorize.io/mcp',
     documentationUrl: 'https://docs.hindsight.vectorize.io/cloud/mcp/',
-    bankScoped: true,
+    scope: 'bank',
   },
   {
     id: 'zep',
     name: 'Zep',
     url: 'https://api.getzep.com/mcp',
     documentationUrl: 'https://help.getzep.com/v4/context-mcp-server/connect',
-    bankScoped: false,
+    scope: 'none',
+  },
+  {
+    id: 'solstone',
+    name: 'solstone',
+    hostSuffix: 'solstone.me',
+    path: '/mcp',
+    documentationUrl: 'https://solstone.app/integrate',
+    scope: 'subdomain',
   },
 ] as const
 
 export type MemoryMcpProvider = (typeof memoryMcpProviders)[number]
 export type MemoryMcpProviderId = MemoryMcpProvider['id']
+
+const bankIdPattern = /^[a-zA-Z0-9_-]+$/
+const subdomainLabelPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
+
+const extractSubdomainLabel = (hostname: string, hostSuffix: string): string | null => {
+  const suffix = `.${hostSuffix}`
+  if (!hostname.endsWith(suffix)) {
+    return null
+  }
+  const label = hostname.slice(0, -suffix.length)
+  return subdomainLabelPattern.test(label) ? label : null
+}
+
+/**
+ * Parse a user-entered subdomain ID, hostname, or HTTPS MCP URL for a
+ * subdomain-scoped memory provider (such as `https://<id>.solstone.me/mcp`).
+ * Returns the normalized lowercase single-label subdomain, or null when invalid.
+ */
+const parseProviderSubdomain = (value: string, hostSuffix: string, path: string): string | null => {
+  const trimmed = value.trim()
+  if (!trimmed || trimmed.startsWith('//')) {
+    return null
+  }
+  const lower = trimmed.toLowerCase()
+  if (subdomainLabelPattern.test(lower)) {
+    return lower
+  }
+  const candidate = trimmed.includes('://') ? trimmed : `https://${trimmed}`
+  try {
+    const url = new URL(candidate)
+    if (
+      url.protocol !== 'https:' ||
+      url.port !== '' ||
+      url.username !== '' ||
+      url.password !== '' ||
+      url.search !== '' ||
+      url.hash !== ''
+    ) {
+      return null
+    }
+    if (url.pathname !== '' && url.pathname !== '/' && url.pathname !== path && url.pathname !== `${path}/`) {
+      return null
+    }
+    return extractSubdomainLabel(url.hostname, hostSuffix)
+  } catch {
+    return null
+  }
+}
 
 /** Avoid Mem0's POST redirect without changing the saved URL used for connection identity. */
 export const memoryMcpTransportUrl = (value: string): string => {
@@ -54,6 +110,13 @@ export const getMemoryMcpProvider = (value: string | null | undefined): MemoryMc
   try {
     const url = new URL(value)
     return memoryMcpProviders.find((provider) => {
+      if (provider.scope === 'subdomain') {
+        return (
+          url.protocol === 'https:' &&
+          url.port === '' &&
+          extractSubdomainLabel(url.hostname, provider.hostSuffix) !== null
+        )
+      }
       const endpoint = new URL(provider.url)
       return url.origin === endpoint.origin
     })
@@ -62,13 +125,35 @@ export const getMemoryMcpProvider = (value: string | null | undefined): MemoryMc
   }
 }
 
-/** Require an explicit bank so a Hindsight connection never silently creates a default bank. */
-export const memoryMcpServerUrl = (provider: MemoryMcpProvider, bankId = ''): string => {
-  if (!provider.bankScoped) {
+/** Whether `scopeValue` is valid input for `provider` (always true for fixed-endpoint providers). */
+export const isValidMemoryMcpScope = (provider: MemoryMcpProvider, scopeValue = ''): boolean => {
+  if (provider.scope === 'none') {
+    return true
+  }
+  if (provider.scope === 'bank') {
+    return bankIdPattern.test(scopeValue.trim())
+  }
+  return parseProviderSubdomain(scopeValue, provider.hostSuffix, provider.path) !== null
+}
+
+/**
+ * Build the canonical MCP server URL for `provider`.
+ * Bank-scoped providers require an explicit bank ID; subdomain-scoped providers
+ * require a valid single-label subdomain (or full HTTPS address under their domain).
+ */
+export const memoryMcpServerUrl = (provider: MemoryMcpProvider, scopeValue = ''): string => {
+  if (provider.scope === 'none') {
     return provider.url
   }
-  if (!/^[a-zA-Z0-9_-]+$/.test(bankId)) {
-    throw new Error('Enter a memory bank ID using letters, numbers, hyphens, or underscores')
+  if (provider.scope === 'bank') {
+    if (!bankIdPattern.test(scopeValue)) {
+      throw new Error('Enter a memory bank ID using letters, numbers, hyphens, or underscores')
+    }
+    return `${provider.url}/${encodeURIComponent(scopeValue)}/`
   }
-  return `${provider.url}/${encodeURIComponent(bankId)}/`
+  const label = parseProviderSubdomain(scopeValue, provider.hostSuffix, provider.path)
+  if (!label) {
+    throw new Error(`Enter a valid ${provider.hostSuffix} address or full URL`)
+  }
+  return `https://${label}.${provider.hostSuffix}${provider.path}`
 }

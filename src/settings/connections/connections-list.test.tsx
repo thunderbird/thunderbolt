@@ -13,7 +13,7 @@ import { getClock } from '@/testing-library'
 import type { McpServer } from '@/types'
 import { ConnectionsList } from './connections-list'
 import type { Integration } from './types'
-import { memoryMcpProviders } from '@/memory/providers'
+import { memoryMcpProviders, memoryMcpServerUrl } from '@/memory/providers'
 
 const thunderbolt: Integration = {
   id: 'thunderbolt',
@@ -138,7 +138,11 @@ describe('ConnectionsList empty state', () => {
   })
 
   it.each(memoryMcpProviders)('shows the $name logo for its endpoint even when the connection is renamed', (memory) => {
-    renderList({ servers: [{ ...server, name: 'My memory account', url: memory.url }] })
+    const url =
+      memory.scope === 'none'
+        ? memory.url
+        : memoryMcpServerUrl(memory, memory.scope === 'bank' ? 'work-notes' : 'abcd2345')
+    renderList({ servers: [{ ...server, name: 'My memory account', url }] })
     const row = screen.getByRole('button', { name: 'Open My memory account' })
     const image = row.querySelector('img')
     expect(image?.getAttribute('src')).toContain(memory.id)

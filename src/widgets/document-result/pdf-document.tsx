@@ -42,20 +42,24 @@ export const usePdfDocumentOptions = <Worker extends { destroy(): void }, Render
   const [options, setOptions] = useState<typeof pdfDocumentOptions & { worker: Worker; renderer: Renderer }>()
   const loaded = useRef<LoadedPdf>(undefined)
   useEffect(() => {
-    const worker = createWorker()
+    // The renderer first: if it fails to start, no worker is left running.
     const renderer = createRenderer()
+    const worker = createWorker()
     setOptions({ ...pdfDocumentOptions, worker, renderer })
     return () => {
       renderer.terminate()
       const pdf = loaded.current
       const backstop = new Promise<void>((resolve) => setTimeout(resolve, pdfWorkerBackstopMs))
-      // The same clean-up react-pdf starts on unmount: pdfjs hands every caller one promise.
-      void Promise.race([pdf?.loadingTask.destroy(), backstop]).finally(() => {
-        worker.destroy()
-        if (pdf) {
-          removePdfFonts(pdf.loadingTask.docId)
-        }
-      })
+      // The same clean-up react-pdf starts on unmount: pdfjs hands every caller one promise. A clean-up that fails
+      // still stops the worker, and has no one to report to.
+      Promise.race([pdf?.loadingTask.destroy(), backstop])
+        .finally(() => {
+          worker.destroy()
+          if (pdf) {
+            removePdfFonts(pdf.loadingTask.docId)
+          }
+        })
+        .catch(() => {})
     }
   }, [createWorker, createRenderer])
   const onLoad = (pdf: LoadedPdf) => {

@@ -82,6 +82,39 @@ describe('usePdfDocumentOptions', () => {
     expect(fonts.families()).toEqual(['g_d90_f1'])
   })
 
+  test('a renderer that fails to start leaves no worker running', () => {
+    const worker = { destroy: mock(() => {}) }
+    const createWorker = mock(() => worker)
+    const createRenderer = (): { terminate(): void } => {
+      throw new Error('Workers are not available')
+    }
+
+    expect(() => renderHook(() => usePdfDocumentOptions(createWorker, createRenderer))).toThrow(
+      'Workers are not available',
+    )
+    expect(worker.destroy.mock.calls.length).toBe(createWorker.mock.calls.length)
+  })
+
+  test("a clean-up that fails still stops the worker and unloads the document's fonts", async () => {
+    const fonts = fakeDocumentFonts('g_d9_f1', 'g_d90_f1')
+    const { result, worker, unmount } = rendered()
+    const failing = {
+      loadingTask: {
+        docId: 'd9',
+        destroy: async () => {
+          throw new Error('The clean-up failed')
+        },
+      },
+    }
+    act(() => result.current.onLoad(failing))
+
+    unmount()
+    await getClock().tickAsync(0)
+
+    expect(worker.destroy).toHaveBeenCalledTimes(1)
+    expect(fonts.families()).toEqual(['g_d90_f1'])
+  })
+
   test('stops the worker of a document that never loaded as soon as it unmounts', async () => {
     const { worker, unmount } = rendered()
 

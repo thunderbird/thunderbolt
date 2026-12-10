@@ -51,6 +51,9 @@ const PageCanvas = ({ page, scale, rotate, pixelRatio, renderTextLayer, ...callb
           onRenderError(error)
         }
         return
+      } finally {
+        // pdfjs keeps a drawn page's decoded contents until asked to free them.
+        page.cleanup()
       }
       canvas.style.visibility = ''
       onRenderSuccess()

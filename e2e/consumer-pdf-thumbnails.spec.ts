@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { Page } from '@playwright/test'
+import type { PDFPageProxy } from 'pdfjs-dist'
 import { importBackup } from './import-backup'
 import { PDFDocument, PDFName, PDFString, rgb, StandardFonts } from 'pdf-lib'
 import { defaultModelOpus55 } from '../shared/defaults/models'
@@ -17,11 +18,57 @@ const pdfRenderers = (page: Page) => page.workers().filter((worker) => worker.ur
 const collectRendererWarnings = (page: Page) => {
   const warnings: string[] = []
   page.on('console', (message) => {
-    if (message.text().includes('Renderer worker')) {
+    if (/renderer worker/i.test(message.text())) {
       warnings.push(message.text())
     }
   })
   return warnings
+}
+
+declare global {
+  // Global augmentation requires declaration merging, which only `interface` supports.
+  // eslint-disable-next-line @typescript-eslint/consistent-type-definitions
+  interface Window {
+    /** For each page pdfjs drew since `recordRenderModes`, whether it drew in a renderer. */
+    pdfRenderModes?: boolean[]
+  }
+}
+
+/**
+ * Records, for each page pdfjs draws from now on, whether it drew in a renderer (true) or on the main thread (false),
+ * and returns a reader for the list. pdfjs logs nothing when it starts no renderer at all, so the warnings alone prove
+ * nothing. pdfjs exports no page class, so the app's pdfjs opens a one-page PDF to reach it.
+ */
+const recordRenderModes = async (page: Page) => {
+  const pdf = await PDFDocument.create()
+  pdf.addPage([10, 10])
+  await page.evaluate(
+    async (bytes) => {
+      const pdfjsPath = '/src/files/pdfjs.ts'
+      const workersPath = '/src/files/pdf-workers.ts'
+      const pdfjs = (await import(/* @vite-ignore */ pdfjsPath)) as typeof import('../src/files/pdfjs')
+      const { pdfWorkerUrl } = (await import(
+        /* @vite-ignore */ workersPath
+      )) as typeof import('../src/files/pdf-workers')
+      pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
+      const task = pdfjs.getDocument({ data: new Uint8Array(bytes) })
+      const pages: Pick<PDFPageProxy, 'render'> = Object.getPrototypeOf(await (await task.promise).getPage(1))
+      const render = pages.render
+      const modes: boolean[] = []
+      window.pdfRenderModes = modes
+      pages.render = function (this: PDFPageProxy, params) {
+        const drawing = render.call(this, params)
+        drawing.promise.then(
+          () => modes.push(drawing.isWorkerRendering),
+          () => {},
+        )
+        return drawing
+      }
+      await task.destroy()
+    },
+    [...(await pdf.save())],
+  )
+  return () => page.evaluate(() => window.pdfRenderModes)
 }
 
 test('PDF history previews wait for visibility, retain their size, and open normally', async ({ page }) => {
@@ -243,6 +290,7 @@ test("a PDF's thumbnail draws in a renderer that stops with it, and fetches pdfj
   await expect(page.locator('textarea')).toBeVisible()
   expect(pdfjsFiles).toEqual([])
   expect(pdfRenderers(page)).toHaveLength(0)
+  const renderModes = await recordRenderModes(page)
 
   // A PDF names the Symbol font without embedding it, so pdfjs draws it from its own copy of the font.
   const pdf = await PDFDocument.create()
@@ -256,6 +304,7 @@ test("a PDF's thumbnail draws in a renderer that stops with it, and fetches pdfj
   const remove = page.getByRole('button', { name: 'Remove symbols.pdf' })
   // The canvas stays hidden until its page is drawn.
   await expect(remove.locator('..').locator('.react-pdf__Page canvas')).toBeVisible()
+  expect(await renderModes()).toEqual([true])
   await expect.poll(() => pdfRenderers(page).length).toBe(1)
   expect(pdfjsFiles).toContainEqual({
     path: '/pdfjs/standard_fonts/FoxitSymbol.pfb',
@@ -285,6 +334,7 @@ test('turning a PDF into images for the model draws its pages in a renderer that
   const pdf = await PDFDocument.create()
   pdf.addPage([500, 650]).drawRectangle({ x: 0, y: 0, width: 500, height: 650, color: rgb(0, 0, 0) })
   const pdfBytes = [...(await pdf.save())]
+  const renderModes = await recordRenderModes(page)
 
   const centrePixel = await page.evaluate(async (bytes) => {
     const modulePath = '/src/files/transformers/pdf-to-images.ts'
@@ -310,6 +360,7 @@ test('turning a PDF into images for the model draws its pages in a renderer that
 
   // Black and opaque: the page was drawn, not left transparent.
   expect(centrePixel).toEqual([0, 0, 0, 255])
+  expect(await renderModes()).toEqual([true])
   expect(renderersStarted).toHaveLength(1)
   await expect.poll(() => pdfRenderers(page).length).toBe(0)
   expect(rendererWarnings).toEqual([])

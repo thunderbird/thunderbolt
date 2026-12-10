@@ -68,18 +68,27 @@ const link = (regions = 1) => ({
 /**
  * A 500 by 650 page for react-pdf, whose text arrives in `text` chunks, that holds `annotations` and whose drawing
  * settles with `drawn`. As pdfjs's do, its text stream refuses to cancel without an Error as the reason, and a drawing
- * it cancels fails.
+ * it cancels fails. A page whose text `stalls` never sends its text nor answers a cancel, as a busy worker does.
+ * react-pdf's text layer reads the whole text once `textLoaded` settles. Its drawing and clean-up go in `log`.
  */
 const fakePage = ({
   text = [],
   annotations = [],
   drawn = Promise.resolve(),
+  stalls = false,
+  textLoaded = Promise.resolve(),
+  log = [],
+  name = '',
 }: {
   text?: string[][]
   annotations?: object[]
   drawn?: Promise<void>
+  stalls?: boolean
+  textLoaded?: Promise<void>
+  log?: string[]
+  name?: string
 }) => {
-  const read = { streams: 0, chunks: 0 }
+  const read = { streams: 0, chunks: 0, cancelled: false }
   const viewport = {
     width: 500,
     height: 650,
@@ -104,18 +113,28 @@ const fakePage = ({
     view: [0, 0, 500, 650],
     getViewport: () => viewport,
     render: mock((_params: { canvas: HTMLCanvasElement }) => {
+      log.push(`draw ${name}`)
       const drawing = Promise.withResolvers<void>()
       drawn.then(drawing.resolve, drawing.reject)
       const cancelled = Object.assign(new Error('Rendering cancelled'), { name: 'RenderingCancelledException' })
       return { promise: drawing.promise, cancel: () => drawing.reject(cancelled) }
     }),
-    cleanup: () => true,
+    cleanup: () => {
+      log.push(`clean up ${name}`)
+      return true
+    },
     getStructTree: async () => null,
-    getTextContent: async () => chunk(text.flat()),
+    getTextContent: async () => {
+      await textLoaded
+      return chunk(text.flat())
+    },
     streamTextContent: () => {
       read.streams++
       return new ReadableStream({
         pull: (controller) => {
+          if (stalls) {
+            return new Promise<void>(() => {})
+          }
           const strings = text[read.chunks]
           if (!strings) {
             controller.close()
@@ -128,6 +147,8 @@ const fakePage = ({
           if (!(reason instanceof Error)) {
             throw new Error('cancel must have a valid reason')
           }
+          read.cancelled = true
+          return stalls ? new Promise<void>(() => {}) : undefined
         },
       })
     },
@@ -367,6 +388,42 @@ describe('PDF preview in the side panel', () => {
     await settle()
 
     expect(pages[50].render).toHaveBeenCalled()
+  })
+
+  test("frees a drawn page's decoded contents before the next page draws", async () => {
+    const log: string[] = []
+    renderPdf([fakePage({ log, name: 'one' }).page, fakePage({ log, name: 'two' }).page])
+    await settle()
+
+    expect(log).toEqual(['draw one', 'clean up one', 'draw two', 'clean up two'])
+  })
+
+  test('a page that leaves while its text is read hands its turn on at once, and the pages that left read nothing', async () => {
+    const pages = Array.from({ length: 100 }, (_, index) => fakePage({ text: [['Words']], stalls: index === 0 }))
+    const { openAt } = renderPdf(pages.map(({ page }) => page))
+    await settle()
+    expect(pages[49].page.render).toHaveBeenCalled()
+    expect(pages[0].read.streams).toBe(1)
+
+    openAt(60)
+    await settle()
+
+    expect(pages[0].read.cancelled).toBe(true)
+    expect(pages.slice(1, 50).map(({ read }) => read.streams)).toEqual(Array(49).fill(0))
+    expect(pages[50].page.render).toHaveBeenCalled()
+  })
+
+  test("reads a page's text for its text layer in its turn, before the next page's text is read", async () => {
+    const layerRead = Promise.withResolvers<void>()
+    const pages = [fakePage({ text: [['One']], textLoaded: layerRead.promise }), fakePage({ text: [['Two']] })]
+    renderPdf(pages.map(({ page }) => page))
+    await settle()
+    expect(pages.map(({ read }) => read.streams)).toEqual([1, 0])
+
+    layerRead.resolve()
+    await settle()
+
+    expect(pages[1].read.streams).toBeGreaterThan(0)
   })
 
   test('says once that pages are drawn without some layers, and still draws every page', async () => {

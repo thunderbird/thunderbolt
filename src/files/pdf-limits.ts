@@ -4,17 +4,23 @@
 
 import { maxPicturePixels } from '@/office/raster-pixels'
 
-// Root-relative, so every chunk names the same folder, where vite.config.ts serves pdfjs's files. A variable, which
-// Vite leaves alone: it would look for a literal path among the app's own files.
-const pdfAssetsPath = '/pdfjs/'
-const pdfAssets = new URL(pdfAssetsPath, import.meta.url)
-// pdfjs's worker fetches these URLs itself, so they must be absolute, and pdfjs needs the closing slash.
+/**
+ * The folder vite.config.ts serves pdfjs's files from, under the app's base path `base`, as an absolute URL: pdfjs's
+ * worker fetches the files itself. `moduleUrl` gives the origin. Built from parameters, which Vite leaves alone: it
+ * would look for a literal path among the app's own files.
+ */
+export const pdfAssetsFolder = (base: string, moduleUrl: string) => new URL(`${base}pdfjs/`, moduleUrl)
+
+// Vite sets the base path; bun's tests run without one.
+const pdfAssets = pdfAssetsFolder(import.meta.env.BASE_URL ?? '/', import.meta.url)
+// pdfjs needs the closing slash.
 const pdfAssetUrl = (folder: string) => new URL(`${folder}/`, pdfAssets).href
 
 /**
  * Options for every pdfjs document the app opens. A picture whose declared size passes the Office preview's pixel
  * limit is left out. The declared size is not what a JPEG, JPX or JBIG2 stream decodes to, so this bounds no memory:
- * only stopping the worker does. pdfjs 6 never compiles a PDF's functions into code, so there is no option for it.
+ * only stopping the worker does. pdfjs 6.5 compiles a PDF's PostScript calculator functions to WebAssembly where it
+ * can and interprets the rest; it builds no JavaScript from a PDF, so there is no option to turn off.
  *
  * The URLs name pdfjs's support files on the app's own server: the standard fonts, drawn for a font a PDF names but
  * does not embed; the character maps of CJK text; the image decoders; and the colour profile for CMYK colours. pdfjs

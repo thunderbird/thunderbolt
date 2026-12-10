@@ -32,27 +32,32 @@ export type OpenPdf<Doc> = (data: ArrayBuffer) => Promise<OpenedPdf<Doc>>
 export const pdfStopGraceMs = 1_000
 
 /**
- * Opens a PDF with the app's {@link pdfDocumentOptions}, in a pdfjs worker of its own that parses it and a renderer of
- * its own that draws its pages. pdfjs's clean-up waits for the worker to answer, which a worker busy with the document
- * never does, and it never stops a renderer it did not start, so both are created here, where they can be stopped.
+ * Opens a PDF with the app's {@link pdfDocumentOptions}, in a pdfjs worker of its own that parses it and, when
+ * `drawsPages`, a renderer of its own that draws its pages. pdfjs's clean-up waits for the worker to answer, which a
+ * worker busy with the document never does, and it never stops a renderer it did not start, so both are created here,
+ * where they can be stopped. Without a renderer of the caller's, pdfjs starts none.
  */
-export const openPdf: OpenPdf<PDFDocumentProxy> = async (data) => {
+export const openPdf = async (data: ArrayBuffer, { drawsPages = false } = {}): Promise<OpenedPdf<PDFDocumentProxy>> => {
   const pdfjs = await loadPdfjs()
   pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
+  // The renderer first: if it fails to start, no worker is left running.
+  const renderer = drawsPages ? createPdfRenderer() : undefined
   const worker = pdfjs.PDFWorker.create({})
-  const renderer = createPdfRenderer()
   const params: PdfDocumentParameters = { data, worker, renderer, ...pdfDocumentOptions }
   const task = pdfjs.getDocument(params)
   const end = () => {
-    renderer.terminate()
+    renderer?.terminate()
     worker.destroy()
     removePdfFonts(task.docId)
   }
   return {
     document: task.promise,
     close: async () => {
-      await task.destroy()
-      end()
+      try {
+        await task.destroy()
+      } finally {
+        end()
+      }
     },
     stop: async () => {
       // The clean-up cancels the pages being drawn and fails the read's next call. Past the grace it is not awaited.
@@ -86,7 +91,8 @@ export const readPdf = async <Doc, T>(
   const outcome = { stopped: false }
   const timer = setTimeout(() => {
     outcome.stopped = true
-    void pdf.stop()
+    // The workers are stopped even when the clean-up fails, and the read fails with the reason below either way.
+    pdf.stop().catch(() => {})
     timeout.reject(
       new Error(`Reading this PDF took over ${pdfReadTimeoutMs / 1000} seconds, the limit, so it was stopped.`),
     )
@@ -94,10 +100,13 @@ export const readPdf = async <Doc, T>(
   try {
     return await Promise.race([reading, timeout.promise])
   } finally {
-    // The limit covers the clean-up too: after a page fails to draw, the worker can still be busy with it.
-    if (!outcome.stopped) {
-      await Promise.race([pdf.close(), timeout.promise.catch(() => {})])
+    try {
+      // The limit covers the clean-up too: after a page fails to draw, the worker can still be busy with it.
+      if (!outcome.stopped) {
+        await Promise.race([pdf.close(), timeout.promise.catch(() => {})])
+      }
+    } finally {
+      clearTimeout(timer)
     }
-    clearTimeout(timer)
   }
 }

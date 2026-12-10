@@ -22,6 +22,7 @@ type Page = Awaited<ReturnType<ImagePdf['getPage']>>
 const pageOf = (width: number, height: number, render: Page['render']): Page => ({
   getViewport: ({ scale }) => ({ width: width * scale, height: height * scale }),
   render,
+  cleanup: () => {},
 })
 
 /** A document of `numPages` copies of `page`, and an `open` that hands it over. */
@@ -33,7 +34,13 @@ const documentOf = (numPages: number, page: () => Promise<Page>) => {
   return { open, getPage, close }
 }
 
-const rendered = () => ({ promise: Promise.resolve() })
+/** A drawing in pdfjs's renderer that settles with `promise`. */
+const rendered = (promise = Promise.resolve()) => ({
+  promise,
+  isWorkerRendering: true,
+  onContinue: () => {},
+  cancel: () => {},
+})
 
 describe('pdfToImages', () => {
   let context: ReturnType<typeof spyOn>
@@ -61,7 +68,7 @@ describe('pdfToImages', () => {
   })
 
   it('keeps the ten-page limit and closes the document after rendering', async () => {
-    const { open, getPage, close } = documentOf(12, async () => pageOf(100, 200, rendered))
+    const { open, getPage, close } = documentOf(12, async () => pageOf(100, 200, () => rendered()))
 
     const result = await pdfToImages(file, open)
 
@@ -87,6 +94,55 @@ describe('pdfToImages', () => {
     expect(canvases[1].width * canvases[1].height).toBeCloseTo(maxPagePixels, -1)
   })
 
+  it("frees each page's decoded contents once its image is made, before the next page draws", async () => {
+    const log: string[] = []
+    dataUrl.mockImplementation(() => {
+      log.push('encode')
+      return 'data:image/png;base64,png'
+    })
+    const page = {
+      ...pageOf(100, 200, () => {
+        log.push('draw')
+        return rendered()
+      }),
+      cleanup: () => log.push('clean up'),
+    }
+    const { open } = documentOf(2, async () => page)
+
+    await pdfToImages(file, open)
+
+    expect(log).toEqual(['draw', 'encode', 'clean up', 'draw', 'encode', 'clean up'])
+  })
+
+  it('stops a page pdfjs would draw on the main thread before it draws, and tells the model', async () => {
+    const drawHere = mock()
+    const drawn = Promise.withResolvers<void>()
+    const notSet = (_next: () => void) => {}
+    const task = {
+      promise: drawn.promise,
+      isWorkerRendering: false,
+      onContinue: notSet,
+      cancel: mock(() => drawn.reject(new Error('Rendering cancelled'))),
+    }
+    const drawOnThisThread = () => {
+      drawHere()
+      drawn.resolve()
+    }
+    // Once its renderer has failed, pdfjs asks `onContinue`, when set, before each step it draws on the main thread.
+    const render = () => {
+      queueMicrotask(() => (task.onContinue === notSet ? drawOnThisThread() : task.onContinue(drawOnThisThread)))
+      return task
+    }
+    const { open, close } = documentOf(2, async () => pageOf(100, 200, render))
+
+    await expect(pdfToImages(file, open)).rejects.toThrow(
+      'Page 1 of this PDF could not be drawn off the main thread, so its pages were not turned into images.',
+    )
+    expect(drawHere).not.toHaveBeenCalled()
+    expect(task.cancel).toHaveBeenCalledTimes(1)
+    expect(close).toHaveBeenCalledTimes(1)
+  })
+
   it.each(['page', 'render', 'encode'] as const)(
     'closes the document when %s fails without replacing the error',
     async (failure) => {
@@ -98,7 +154,7 @@ describe('pdfToImages', () => {
         if (failure === 'page') {
           throw error
         }
-        return pageOf(100, 200, () => ({ promise: failure === 'render' ? Promise.reject(error) : Promise.resolve() }))
+        return pageOf(100, 200, () => rendered(failure === 'render' ? Promise.reject(error) : Promise.resolve()))
       })
 
       await expect(pdfToImages(file, open)).rejects.toBe(error)

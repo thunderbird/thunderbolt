@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { PDFPageProxy } from 'pdfjs-dist'
-import { useCallback, useContext, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { Page, type PageProps, type TextItem, type TextMarkedContent } from 'react-pdf'
 import { pagePixelRatio } from '@/files/pdf-limits'
 import { PdfPageQueue } from './pdf-document'
@@ -12,26 +12,47 @@ import { PdfPageCanvas } from './pdf-page-canvas'
 /** The most text items, characters and annotation regions one page's text and annotation layers may hold. */
 export type LayerLimits = { textItems: number; textChars: number; annotations: number }
 
-type TextChunk = { items: (TextItem | TextMarkedContent)[] }
+type TextReader = ReadableStreamDefaultReader<{ items: (TextItem | TextMarkedContent)[] }>
 
-/** Whether the rest of a page's text fits `items` items and `chars` characters, stopping the read once it does not. */
-const textFits = async (reader: ReadableStreamDefaultReader<TextChunk>, items: number, chars: number) => {
+/**
+ * Ends a text read. A pending read then ends at once; the cancel itself is not awaited, as pdfjs answers it only once
+ * its worker is free. pdfjs refuses to cancel its text stream without an Error as the reason.
+ */
+const stopReading = (reader: TextReader, reason: string) => void reader.cancel(new Error(reason)).catch(() => {})
+
+/**
+ * Whether the rest of a page's text fits `items` items and `chars` characters, stopping the read once it does not.
+ * False once `signal` aborts.
+ */
+const textFits = async (reader: TextReader, items: number, chars: number, signal: AbortSignal): Promise<boolean> => {
   const { done, value } = await reader.read()
+  if (signal.aborted) {
+    return false
+  }
   if (done) {
     return true
   }
   const chunkChars = value.items.reduce((sum, item) => sum + ('str' in item ? item.str.length : 0), 0)
   if (value.items.length > items || chunkChars > chars) {
-    // pdfjs refuses to cancel its text stream without an Error as the reason.
-    await reader.cancel(new Error('The page has more text than the preview draws'))
+    stopReading(reader, 'The page has more text than the preview draws')
     return false
   }
-  return textFits(reader, items - value.items.length, chars - chunkChars)
+  return textFits(reader, items - value.items.length, chars - chunkChars, signal)
 }
 
-/** Whether a page's text fits `limits`. Reading it makes pdfjs decode all of the page's contents. */
-const pageTextFits = async (page: PDFPageProxy, limits: LayerLimits) =>
-  textFits(page.streamTextContent({ includeMarkedContent: true }).getReader(), limits.textItems, limits.textChars)
+/**
+ * Whether a page's text fits `limits`. Reading it makes pdfjs decode all of the page's contents. When `signal` aborts,
+ * the read stops and this resolves false.
+ */
+const pageTextFits = (page: PDFPageProxy, limits: LayerLimits, signal: AbortSignal) => {
+  const reader = page.streamTextContent({ includeMarkedContent: true }).getReader()
+  signal.addEventListener('abort', () => stopReading(reader, 'The page left the preview'), { once: true })
+  return textFits(reader, limits.textItems, limits.textChars, signal)
+}
+
+/** Resolves once `signal` aborts. */
+const aborted = (signal: AbortSignal) =>
+  new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }))
 
 /** The elements pdfjs's annotation layer draws for an annotation: one per region it marks, or one for its rectangle. */
 const annotationRegions = (annotation: { quadPoints?: ArrayLike<number> }) =>
@@ -45,6 +66,9 @@ type BoundedPdfPageProps = Omit<
   | 'onLoadSuccess'
   | 'onRenderSuccess'
   | 'onRenderError'
+  | 'onGetTextError'
+  | 'onRenderTextLayerSuccess'
+  | 'onRenderTextLayerError'
   | 'filterAnnotations'
   | 'pageNumber'
 > & {
@@ -65,21 +89,40 @@ type BoundedPdfPageProps = Omit<
 export const BoundedPdfPage = ({ maxPixels, layerLimits, onLayerLeftOut, ...props }: BoundedPdfPageProps) => {
   const [pixelRatio, setPixelRatio] = useState<number>()
   const [textFitsLimits, setTextFitsLimits] = useState<boolean>()
+  // Settles once react-pdf's text layer has read the page's text, or failed to.
+  const [textLayerDone] = useState(() => Promise.withResolvers<unknown>())
   const loadedPage = useRef<PDFPageProxy>(undefined)
+  const left = useRef(new AbortController())
+  useEffect(() => {
+    const controller = new AbortController()
+    left.current = controller
+    return () => controller.abort()
+  }, [])
   const { pageNumber } = props
   const queue = useContext(PdfPageQueue)
-  // Read in the document's queue after the page has drawn, so one page's decoded contents are held at a time.
-  const checkText = async () => {
+  // Read in the document's queue after the page has drawn, so one page's decoded contents are held at a time. A page
+  // that leaves ends its turn at once.
+  const checkText = async (signal: AbortSignal) => {
     const page = loadedPage.current
-    if (!layerLimits || !page || textFitsLimits !== undefined) {
+    if (signal.aborted || !layerLimits || !page || textFitsLimits !== undefined) {
       return
     }
     // A page whose text can no longer be read, as when the panel closes, draws no text layer.
-    const fits = await pageTextFits(page, layerLimits).catch(() => false)
+    const fits = await pageTextFits(page, layerLimits, signal).catch(() => false)
+    if (signal.aborted) {
+      return
+    }
     setTextFitsLimits(fits)
     if (!fits) {
       onLayerLeftOut?.(pageNumber)
+      return
     }
+    // react-pdf's text layer reads the text twice more, so the turn lasts until it has.
+    await Promise.race([textLayerDone.promise, aborted(signal)])
+  }
+  const queueTextCheck = () => {
+    const { signal } = left.current
+    queue(() => checkText(signal))
   }
   const maxAnnotations = layerLimits?.annotations
   // Kept stable: react-pdf draws the annotation layer again whenever this function changes.
@@ -109,8 +152,12 @@ export const BoundedPdfPage = ({ maxPixels, layerLimits, onLayerLeftOut, ...prop
         loadedPage.current = page
         setPixelRatio(pagePixelRatio(page.width, page.height, window.devicePixelRatio, maxPixels))
       }}
-      onRenderSuccess={() => queue(checkText)}
-      onRenderError={() => queue(checkText)}
+      onRenderSuccess={queueTextCheck}
+      onRenderError={queueTextCheck}
+      // Stable, unlike a new function each render, which would make react-pdf draw the text layer again.
+      onGetTextError={textLayerDone.resolve}
+      onRenderTextLayerSuccess={textLayerDone.resolve}
+      onRenderTextLayerError={textLayerDone.resolve}
     />
   )
 }

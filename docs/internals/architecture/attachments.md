@@ -201,10 +201,13 @@ text.
 Loaders are dynamic imports, keeping pdfjs, mammoth, read-excel-file, fflate and xmldom out of the entry bundle.
 `pdf-to-images` caps at `maxPages = 10`, `renderScale = 2`: legible to a vision model, bounded so a long scan does not
 fire hundreds of images at a provider. Both PDF transformers open the file through `readPdf`
-([`load-pdfjs.ts`](../../../src/files/transformers/load-pdfjs.ts)), which gives each file its own pdfjs worker and
-renderer, as the [PDF preview](#pdf-preview) does. A read still running after 30 seconds is stopped: pdfjs gets one
-second to clean up, then both workers are terminated, which ends even a page halfway drawn, and the file's fonts are
-removed from the page. The model is told the file took too long.
+([`load-pdfjs.ts`](../../../src/files/transformers/load-pdfjs.ts)), which gives each file its own pdfjs worker.
+`pdf-to-images` also gets a renderer of its own, as the [PDF preview](#pdf-preview) does; reading text needs none. A
+read still running after 30 seconds is stopped: pdfjs gets one second to clean up, then the workers are terminated,
+which ends even a page halfway drawn, and the file's fonts are removed from the page. The model is told the file took
+too long. The limit cannot stop a page drawing on the main thread, where pdfjs draws when its renderer cannot, so
+`pdf-to-images` stops such a page before it draws and the model is told which page could not be drawn. Each page's
+decoded contents are freed once its image is made.
 
 `xlsx-to-text` starts no Worker. read-excel-file starts `blob:` Workers to inflate large compressed sheets, and the
 desktop and mobile app's CSP blocks them, so fflate first rewrites the workbook's zip with every entry stored
@@ -288,16 +291,20 @@ start, pdfjs draws on the main thread, as it did before.
 A document's pages draw one at a time, in the queue `PdfDocument` gives them. pdfjs decodes the whole of a page's
 contents before it draws the page or reads its text, so pages drawn all at once hold all their decoded contents at once.
 A page's turn ends when its drawing ends, fails or is cancelled, and a page that leaves the panel hands its turn on.
-`BoundedPdfPage` reads a page's text, to check it against the limits below, in the same queue after the page has drawn,
-so the pages draw first and their text reads follow one at a time. A page that takes very long to draw delays the pages
-after it, but not the rest of the app.
+Before the turn ends, pdfjs is asked to free the page's decoded contents, which it otherwise keeps for every page it
+has drawn. `BoundedPdfPage` reads a page's text, to check it against the limits below, in the same queue after the page
+has drawn, so the pages draw first and their text reads follow one at a time. react-pdf's text layer reads the text
+twice more, and the page keeps its turn until that layer is drawn. A page that leaves the panel skips a text check
+still waiting in the queue, or stops the one under way and hands its turn on at once, without waiting for pdfjs to
+answer. A page that takes very long to draw delays the pages after it, but not the rest of the app.
 
 The limits are the same in both cases. A canvas holds at most `maxPageCanvasPixels`, the side panel's pages share
 `maxPreviewCanvasPixels`, and a card's thumbnail gets `maxThumbnailCanvasPixels` (all in
 [`pdf-limits.ts`](../../../src/files/pdf-limits.ts)). The side panel draws at most 50 pages. A page whose text or links
 pass their share of `maxPreviewTextItems`, `maxPreviewTextChars` or `maxPreviewAnnotations` is drawn without that layer,
-and the panel says so once. pdfjs skips a picture whose declared size passes `maxImageSize`, and pdfjs 6 never turns a
-PDF's functions into code.
+and the panel says so once. pdfjs skips a picture whose declared size passes `maxImageSize`. pdfjs 6.5 compiles a
+PDF's PostScript calculator functions to WebAssembly where it can and interprets the rest; it builds no JavaScript from
+a PDF.
 
 When a preview closes, its renderer is terminated at once. pdfjs's own clean-up waits for the worker to answer, and a
 worker busy with the file never does. So the worker is stopped once it answers, or after 10 seconds. pdfjs removes the
@@ -307,8 +314,10 @@ names each font after its document (`g_<docId>_…`), which lets the app remove 
 pdfjs's support files come from `node_modules/pdfjs-dist` and are never committed: the standard fonts, for a font a
 PDF names but does not embed; the character maps of CJK text; the JPEG 2000 and JBIG2 decoders; and the colour
 profile for CMYK colours. The `pdfjs-assets` plugin in `vite.config.ts` serves them at `/pdfjs/` from the dev server
-and copies them into every build, so the web app and the desktop and mobile apps load them from their own origin. Every
-document gets their URLs from `pdfDocumentOptions`, and pdfjs fetches a file only when a PDF needs it. pdfjs fetches
+and copies them into every build, so the web app and the desktop and mobile apps load them from their own origin.
+nginx serves .mjs files as JavaScript and answers 404 for a missing /pdfjs/ file. Every document gets their URLs from
+`pdfDocumentOptions`, which puts them under the app's base path, so an app served from a sub-path such as `/office/`
+fetches `/office/pdfjs/`. pdfjs fetches a file only when a PDF needs it. pdfjs fetches
 them from its worker when the app runs on an `http` or `https` origin. On a `tauri://` origin (the macOS and iOS
 apps) the main thread fetches them instead, and pdfjs then converts ICC colours without its colour management
 library, so CMYK colours there come out close but not exact. The fallbacks for browsers without WebAssembly and the

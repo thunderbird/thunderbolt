@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { RenderTask } from 'pdfjs-dist'
 import type { StoredFile } from '@/lib/file-blob-storage'
 import type { TransformImage } from './index'
 import { type OpenPdf, openPdf, readPdf } from './load-pdfjs'
@@ -24,6 +25,8 @@ export const pageRenderScale = (width: number, height: number): number =>
 
 type Size = { width: number; height: number }
 
+type ImageRenderTask = Pick<RenderTask, 'promise' | 'isWorkerRendering' | 'onContinue' | 'cancel'>
+
 /**
  * The part of a pdfjs document that rendering pages reads. Written as methods, which TypeScript compares loosely, so
  * pdfjs's own viewport fits where this says `Size`.
@@ -32,11 +35,28 @@ export type ImagePdf = {
   numPages: number
   getPage(pageNumber: number): Promise<{
     getViewport(params: { scale: number }): Size
-    render(params: { canvas: HTMLCanvasElement | null; viewport: Size }): {
-      promise: Promise<unknown>
-    }
+    render(params: { canvas: HTMLCanvasElement | null; viewport: Size }): ImageRenderTask
+    cleanup(): void
   }>
 }
+
+/**
+ * Waits for a page drawn in pdfjs's renderer. Resolves false, without drawing it, when pdfjs would draw it on the main
+ * thread instead, as it does when its renderer cannot draw: the time limit cannot stop a page drawing there.
+ */
+const drawnOffMainThread = (task: ImageRenderTask) =>
+  new Promise<boolean>((resolve, reject) => {
+    // pdfjs calls this before each step of drawing, once it knows where the page draws.
+    task.onContinue = (next: () => void) => {
+      if (task.isWorkerRendering) {
+        next()
+        return
+      }
+      resolve(false)
+      task.cancel()
+    }
+    task.promise.then(() => resolve(true), reject)
+  })
 
 /**
  * Rasterizes a PDF's pages to PNG data URLs via pdfjs (lazy-imported — heavy).
@@ -46,7 +66,7 @@ export type ImagePdf = {
  */
 export const pdfToImages = (
   file: StoredFile,
-  open: OpenPdf<ImagePdf> = openPdf,
+  open: OpenPdf<ImagePdf> = (data) => openPdf(data, { drawsPages: true }),
 ): Promise<{ images: TransformImage[] }> =>
   readPdf(file, open, async (doc) => {
     const images: TransformImage[] = []
@@ -59,8 +79,14 @@ export const pdfToImages = (
       canvas.width = viewport.width
       canvas.height = viewport.height
       // Without a context of the caller's, pdfjs draws the page in the document's renderer.
-      await page.render({ canvas, viewport }).promise
+      if (!(await drawnOffMainThread(page.render({ canvas, viewport })))) {
+        throw new Error(
+          `Page ${pageNum} of this PDF could not be drawn off the main thread, so its pages were not turned into images.`,
+        )
+      }
       images.push({ mimeType: 'image/png', dataUrl: canvas.toDataURL('image/png') })
+      // pdfjs keeps a page's decoded contents until asked to free them.
+      page.cleanup()
       // Safari keeps a canvas's memory until it is collected, and caps what all canvases may hold together.
       canvas.width = 0
       canvas.height = 0

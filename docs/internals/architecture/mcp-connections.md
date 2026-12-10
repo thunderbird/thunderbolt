@@ -255,12 +255,16 @@ error is not misrouted.
 
 `ensureValidMcpOAuthToken`
 ([src/lib/mcp-auth/ensure-valid-token.ts](../../../src/lib/mcp-auth/ensure-valid-token.ts)) refreshes
-within 60s of expiry, sends the RFC 8707 `resource`, and stores the rotated refresh token. Concurrent
-callers for one server share one in-flight refresh: OAuth 2.1 reuse-detection rejects a second
-presentation of a rotating refresh token with `invalid_grant`, which would otherwise force a needless
-re-authorization. A
-genuine `invalid_grant` becomes `McpOAuthNeedsReauthError`, rendered by the server card as
-"Re-authorize".
+within 60s of expiry, sends the RFC 8707 `resource`, and stores the rotated refresh token. When an
+MCP `initialize` handshake receives HTTP 401 for the stored access token even though the local clock
+still considers it fresh (revoked, expired early, or issued without `expires_in`), `connectMcpClient`
+calls `refreshRejectedMcpOAuthToken` once and retries. Both entry points share the per-server lock
+and in-flight coalescing; `refreshRejectedMcpOAuthToken` refreshes only while that rejected token is
+still the stored one, so a token already rotated by another tab or caller is reused without a second
+rotation. Concurrent callers for one server share one in-flight refresh: OAuth 2.1 reuse-detection
+rejects a second presentation of a rotating refresh token with `invalid_grant`, which would otherwise
+force a needless re-authorization. A genuine `invalid_grant` (or a rejected token with no refresh
+token) becomes `McpOAuthNeedsReauthError`, rendered by the server card as "Re-authorize".
 
 `defaultCreateClient` re-reads `mcp_secrets` on every connect, so nothing pushes a refreshed token
 into a live client.

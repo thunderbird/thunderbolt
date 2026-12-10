@@ -105,6 +105,7 @@ typedef void (^GVHandler)(NSString* type, NSDictionary* message,
 @end
 
 @interface GVEngineSession ()
+@property(nonatomic, readwrite) NSInteger hostId;
 @property(nonatomic, strong) GVDispatcher* dispatcher;
 @property(nonatomic, strong) id<GeckoViewWindow> geckoWindow;
 @property(nonatomic, weak) NSView* parent;
@@ -477,9 +478,11 @@ static const NSInteger kLoadFlagsExternal = 1 << 2;  // GeckoSession.LOAD_FLAGS_
 }
 
 + (instancetype)openIn:(NSView*)parent
+                hostId:(NSInteger)hostId
                    url:(NSString*)url
                 opener:(GVEngineSession*)opener {
   GVEngineSession* session = [GVEngineSession new];
+  session.hostId = hostId;
   session.parent = parent;
   session.geckoSessionId = [[NSUUID UUID].UUIDString stringByReplacingOccurrencesOfString:@"-"
                                                                                withString:@""];

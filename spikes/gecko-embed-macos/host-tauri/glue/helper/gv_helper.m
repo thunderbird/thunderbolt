@@ -121,9 +121,9 @@ static void Open(NSDictionary* message) {
 
   GVHelperSession* opener = message[@"opener"] ? gSessions[message[@"opener"]] : nil;
   session.engine = [GVEngineSession openIn:session.carrier.contentView
+                                    hostId:session.hostId
                                        url:message[@"url"]
                                     opener:opener.engine];
-  session.engine.hostId = session.hostId;
   PlaceCarrier(session, screenFrame);
 }
 

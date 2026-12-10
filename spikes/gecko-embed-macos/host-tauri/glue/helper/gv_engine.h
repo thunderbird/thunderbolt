@@ -33,12 +33,14 @@ typedef void (^GVPromptReply)(id result);
 
 @interface GVEngineSession : NSObject
 @property(nonatomic, readonly) NSView* geckoView;  // Gecko's ChildView, once embedded
-@property(nonatomic) NSInteger hostId;             // the host's session number
+@property(nonatomic, readonly) NSInteger hostId;   // the host's session number
 
 // Opens a session whose view goes into `parent` (a view in a window of this
 // process) once Gecko is ready; the first call starts Gecko. `opener` as
-// geckoview_glue.h's gv_open.
+// geckoview_glue.h's gv_open. With Gecko running, the view is embedded and the
+// delegate told before this returns, so the session needs `hostId` from the start.
 + (instancetype)openIn:(NSView*)parent
+                hostId:(NSInteger)hostId
                    url:(NSString*)url
                 opener:(GVEngineSession*)opener;
 

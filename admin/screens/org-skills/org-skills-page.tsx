@@ -7,7 +7,6 @@ import { Trash2 } from 'lucide-react'
 import { DetailPanel, DetailPanelSurface } from '@/components/detail-panel'
 import { DetailActionsMenu } from '@/components/settings/detail-actions-menu'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
-import { useAppName } from '@/lib/branding-selectors'
 import { SkillsList } from '@/skills/skills-list'
 import { InlineError } from '../../components/inline-error'
 import { ListErrorState } from '../../components/list-error-state'
@@ -19,7 +18,6 @@ import { useOrgSkillsPageState } from './use-org-skills-page-state'
 /** The skills the built-in agent loads for every member, on the member Skills page's own list and form. */
 export const OrgSkillsPage = () => {
   const { t } = useLingui()
-  const appName = useAppName()
   const { page, list, skills, selected, isEnabled, toggleEnabled, pageError, save, remove, removingName } =
     useOrgSkillsPageState()
   const open = page.selectedId === 'new' || !!selected
@@ -36,11 +34,9 @@ export const OrgSkillsPage = () => {
           onEditSkill={page.requestSelect}
           onDeleteSkill={(removeId) => page.patch({ removeId })}
           isLoaded={list.data !== undefined}
+          emptyDescription={null}
           intro={
             <>
-              <p className="text-sm text-muted-foreground">
-                <Trans>Skills for your organization's {appName} agent.</Trans>
-              </p>
               {list.isLoading && <ListSkeleton />}
               {list.error && !list.data ? (
                 <ListErrorState error={list.error} onRetry={() => void list.refetch()} />
@@ -55,7 +51,6 @@ export const OrgSkillsPage = () => {
         {open && (
           <DetailPanel
             title={selected ? t`Edit Skill` : t`Create Skill`}
-            subtitle={t`${appName} agent`}
             onClose={page.close}
             actions={
               selected && (

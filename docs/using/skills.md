@@ -24,7 +24,7 @@ Weather ships pinned, but as a display contract (see below) it cannot be pinned 
 
 ## Creating a skill
 
-**Settings → Skills → New Skill.** All four fields are required.
+**Settings → Skills → New Skill** (on an empty list, **Create your first skill**). All four fields are required.
 
 | Field        | What it is                                                                                                |
 | ------------ | --------------------------------------------------------------------------------------------------------- |

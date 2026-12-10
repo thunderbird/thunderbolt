@@ -60,6 +60,44 @@ describe('SkillsList', () => {
     expect(screen.queryByText('No matching skills.')).toBeNull()
   })
 
+  it('keeps the header search and create action when the last skill goes with a search active', () => {
+    const skill: SkillListItem = { id: 's1', name: 'standup', label: 'Standup', description: 'Daily.' }
+    const props = {
+      activeSkillId: null,
+      isEnabled: () => true,
+      onToggleEnabled: noop,
+      onCreate: noop,
+      onSelectSkill: noop,
+      onEditSkill: noop,
+      onDeleteSkill: noop,
+    }
+    const { rerender } = renderList({ skills: [skill] })
+    fireEvent.change(screen.getByPlaceholderText('Search skills'), { target: { value: 'stand' } })
+    rerender(<SkillsList {...props} skills={[]} />)
+
+    expect(screen.getByPlaceholderText('Search skills')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New Skill' })).toBeInTheDocument()
+    expect(screen.queryByText('No skills yet')).toBeNull()
+  })
+
+  describe('with no skills', () => {
+    it('offers the first-skill button and hides the header search and create action', () => {
+      renderList({ isLoaded: true })
+      expect(screen.getByText('No skills yet')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Create your first skill' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'New Skill' })).toBeNull()
+      expect(screen.queryByPlaceholderText('Search skills')).toBeNull()
+    })
+
+    it('shows the default description, or none for null', () => {
+      const { unmount } = renderList({ isLoaded: true })
+      expect(screen.getByText(/reusable instruction templates/)).toBeInTheDocument()
+      unmount()
+      renderList({ isLoaded: true, emptyDescription: null })
+      expect(screen.queryByText(/reusable instruction templates/)).toBeNull()
+    })
+  })
+
   describe('organization skills', () => {
     const mine: SkillListItem = { id: 'mine-1', name: 'drafts', label: 'Drafts', description: 'Mine.' }
     const org: SkillListItem[] = [

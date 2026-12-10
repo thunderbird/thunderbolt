@@ -39,6 +39,12 @@ export const SkillsList = ({
   intro,
   isLoaded = true,
   orgSkills = noOrgSkills,
+  emptyDescription = (
+    <Trans>
+      Skills are reusable instruction templates you summon in chat with{' '}
+      <code className="rounded-md bg-secondary px-1 font-mono text-xs">/name</code>.
+    </Trans>
+  ),
 }: {
   skills: SkillListItem[]
   activeSkillId: string | null
@@ -54,11 +60,15 @@ export const SkillsList = ({
   isLoaded?: boolean
   /** The organization's skills, listed read-only after the member's own. */
   orgSkills?: SkillListItem[]
+  /** Replaces the empty state's description; `null` renders none. */
+  emptyDescription?: ReactNode
 }) => {
   const { t } = useLingui()
   const [search, setSearch] = useState('')
 
   const hasNoSkills = skills.length === 0 && orgSkills.length === 0
+  // Like Groups, an empty list leaves the empty state's button as the only create action.
+  const isEmpty = isLoaded && hasNoSkills && !search.trim()
   const { enabledRows, disabledRows, orgRows } = useMemo(() => {
     const query = search.trim()
     const filtered = skills.filter((s) => skillMatchesQuery(s, query))
@@ -84,11 +94,11 @@ export const SkillsList = ({
     <SettingsListPane>
       <PageSearch onSearch={setSearch}>
         <PageHeader title={t`Skills`}>
-          <PageSearch.Button />
-          <PageCreateAction label={t`New Skill`} onClick={onCreate} />
+          {!isEmpty && <PageSearch.Button />}
+          {!isEmpty && <PageCreateAction label={t`New Skill`} onClick={onCreate} />}
         </PageHeader>
 
-        <PageSearch.Input placeholder={t`Search skills`} onSearch={setSearch} />
+        {!isEmpty && <PageSearch.Input placeholder={t`Search skills`} onSearch={setSearch} />}
       </PageSearch>
 
       {/* LayoutGroup links the Enabled and Disabled <ul>s so a row's
@@ -170,18 +180,13 @@ export const SkillsList = ({
             </m.div>
           )}
 
-          {isLoaded && hasNoSkills && (
+          {isEmpty && (
             // The "I deleted everything" empty state — the list is the page's
             // main surface now, so the create CTA lives here.
             <EmptyState
               icon={Zap}
               title={t`No skills yet`}
-              description={
-                <Trans>
-                  Skills are reusable instruction templates you summon in chat with{' '}
-                  <code className="rounded-md bg-secondary px-1 font-mono text-xs">/name</code>.
-                </Trans>
-              }
+              description={emptyDescription}
               action={
                 <Button size="sm" variant="outline" onClick={onCreate}>
                   <Plus />

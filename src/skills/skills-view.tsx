@@ -26,7 +26,7 @@ import { useEnabledSkills, useLibrarySkills, useOrgSkills, usePinnedSkills } fro
 
 export const SkillsView = () => {
   const { t } = useLingui()
-  const { skills, updateSkill, softDeleteSkill } = useLibrarySkills()
+  const { skills, isLoading: isLibraryLoading, updateSkill, softDeleteSkill } = useLibrarySkills()
   const createSkillTracked = useCreateSkillTracked()
   // Pinning is managed entirely from the chat composer; we only read
   // `pinnedSet` here to auto-unpin on disable (a disabled skill can't be
@@ -35,7 +35,7 @@ export const SkillsView = () => {
   const { pinnedSet, togglePin } = usePinnedSkills()
   const { isEnabled, setEnabled } = useEnabledSkills()
   // The organization's skills are read-only here. A member's own skill with the same slug or name wins.
-  const { orgSkills: allOrgSkills, orgSkillIds } = useOrgSkills()
+  const { orgSkills: allOrgSkills, orgSkillIds, isLoading: isOrgLoading } = useOrgSkills()
   const orgSkills = useMemo(() => unshadowedOrgSkills(skills, allOrgSkills), [skills, allOrgSkills])
 
   const submission = useAsyncAttempt()
@@ -317,6 +317,7 @@ export const SkillsView = () => {
         <SkillsList
           skills={skills}
           orgSkills={orgSkills}
+          isLoaded={!isLibraryLoading && !isOrgLoading}
           activeSkillId={panelOpen && mode === 'detail' && activeSkill ? activeSkill.id : null}
           isEnabled={isEnabled}
           onToggleEnabled={handleToggleEnabled}

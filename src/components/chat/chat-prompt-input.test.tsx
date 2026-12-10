@@ -917,6 +917,7 @@ describe('ChatPromptInput', () => {
     const fakeUseOrgSkills: typeof import('@/skills/use-skills').useOrgSkills = () => ({
       orgSkills: [orgSkill],
       orgSkillIds: new Set([orgSkill.id]),
+      isLoading: false,
     })
 
     const personalSkill = { ...orgSkill, id: 'mine-1', name: 'release-plan', label: 'Release plan' }

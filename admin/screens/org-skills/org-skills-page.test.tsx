@@ -44,12 +44,12 @@ describe('OrgSkillsPage', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 
-  it('lists the skills under one Skills heading, with what they are for', async () => {
+  it('lists the skills under one Skills heading, with no intro line', async () => {
     renderPage()
     await flush()
 
     expect(screen.getAllByRole('heading', { name: 'Skills', level: 1 })).toHaveLength(1)
-    expect(screen.getByText("Skills for your organization's Thunderbolt agent.")).toBeInTheDocument()
+    expect(screen.queryByText("Skills for your organization's Thunderbolt agent.")).toBeNull()
     expect(screen.getByRole('button', { name: 'Open Release notes' })).toBeInTheDocument()
   })
 
@@ -235,7 +235,7 @@ describe('OrgSkillsPage', () => {
 
     expect(screen.getByRole('alert')).toHaveTextContent('This skill no longer exists.')
     expect(screen.queryByPlaceholderText('When to use this skill…')).toBeNull()
-    fireEvent.click(screen.getAllByRole('button', { name: 'New Skill' })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Create your first skill' }))
     await flush()
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(screen.getByLabelText('Name')).toBeInTheDocument()

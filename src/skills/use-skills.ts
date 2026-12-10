@@ -164,13 +164,13 @@ const noOrgRows: Awaited<ReturnType<typeof getOrgSkills>> = []
  */
 export const useOrgSkills = () => {
   const db = useDatabase()
-  const { data = noOrgRows } = useQuery({
+  const { data = noOrgRows, isLoading } = useQuery({
     queryKey: ['org-skills'],
     query: toCompilableQuery(getOrgSkills(db)),
   })
   return useMemo(() => {
     const orgSkills = data.map(toLibrarySkill)
     const orgSkillIds: ReadonlySet<string> = new Set(orgSkills.map(({ id }) => id))
-    return { orgSkills, orgSkillIds }
-  }, [data])
+    return { orgSkills, orgSkillIds, isLoading }
+  }, [data, isLoading])
 }

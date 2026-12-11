@@ -109,9 +109,10 @@ describe('runner images', () => {
     expect(picks.filter(({ runner }) => runner !== 'macos-latest' && runner !== linuxImage)).toEqual([])
   })
 
-  test("CI's qa job runs on the same image, since it starts the same dev stack", () => {
+  test("CI's qa jobs run on the same image, since qa-checks starts the same dev stack", () => {
     const { jobs: ciJobs } = Bun.YAML.parse(readFileSync(ciWorkflow, 'utf8')) as { jobs: Record<string, Job> }
-    expect(runnerLabels(ciJobs.qa)).toEqual([linuxImage])
+    expect(runnerLabels(ciJobs['qa-checks'])).toEqual([linuxImage])
+    expect(runnerLabels(ciJobs['qa-tests'])).toEqual([linuxImage])
   })
 
   test('every Linux runner in platforms.json is that image', () => {
@@ -952,7 +953,7 @@ describe("CI's check of the fix job's dev stack", () => {
   const ci = Bun.YAML.parse(readFileSync(join(import.meta.dir, '../../workflows/ci.yml'), 'utf8')) as {
     jobs: Record<string, Job & { steps: Step[] }>
   }
-  const check = ci.jobs.qa.steps.find((s) => s.name === 'Start the dev stack as another user')
+  const check = ci.jobs['qa-checks'].steps.find((s) => s.name === 'Start the dev stack as another user')
   const ports = JSON.parse(readFileSync(join(import.meta.dir, '../ports.json'), 'utf8')) as Record<string, number>
 
   const runCheck = (log: string, fail: { page?: boolean; control?: boolean; stop?: boolean } = {}) => {
@@ -1037,16 +1038,18 @@ describe("CI's check of the fix job's dev stack", () => {
     const { qa } = Bun.YAML.parse(filter) as Record<string, string[]>
     for (const path of ['vite.config.ts', 'scripts/copy-powersync-assets.ts', 'package.json', 'bun.lock'])
       expect(qa).toContain(path)
-    expect(ci.jobs.qa.if).toBe("needs.detect-changes.outputs.qa == 'true'")
+    for (const job of ['qa-checks', 'qa-tests'])
+      expect(ci.jobs[job].if).toBe("needs.detect-changes.outputs.qa == 'true'")
   })
 
   // Without the user, fix.test.ts skips the snapshot tests it runs as another user.
   test('creates the user the QA tests run snapshot tests as, before they run', () => {
-    const at = (name: string) => ci.jobs.qa.steps.findIndex((s) => s.name === name)
+    const tests = ci.jobs['qa-tests']
+    const at = (name: string) => tests.steps.findIndex((s) => s.name === name)
     const create = 'Create the user the QA tests run snapshot tests as'
-    expect(ci.jobs.qa.env?.QA_TEST_USER).toBe('qa-test')
-    expect(ci.jobs.qa.steps[at(create)]?.run).toContain('sudo useradd --create-home "$QA_TEST_USER"')
-    expect(at(create)).toBeLessThan(at('Run QA tests (5x)'))
+    expect(tests.env?.QA_TEST_USER).toBe('qa-test')
+    expect(tests.steps[at(create)]?.run).toContain('sudo useradd --create-home "$QA_TEST_USER"')
+    expect(at(create)).toBeLessThan(at('Run QA tests'))
   })
 })
 

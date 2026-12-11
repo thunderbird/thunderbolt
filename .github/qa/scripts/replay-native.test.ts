@@ -15,7 +15,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { videoPath } from './replay-native'
+import { defaultRunFlowTiming, type RunFlowTiming, videoPath } from './replay-native'
 
 test('no two replay legs write the same video, though each counts its runs from 1', () => {
   // The judge and the file job merge every leg into one qa-out; each leg runs the control flow first.
@@ -29,6 +29,16 @@ test('no two replay legs write the same video, though each counts its runs from 
   // A fix's check runs alone in its own folder, with no leg.
   expect(videoPath('out', undefined, 'c1-first-run-ios', 1)).toBe('out/videos/c1-first-run-ios-run-1.mp4')
 })
+
+test('a replay run waits 1.2 s for the layout probe and gives adb 10 s', () => {
+  expect(defaultRunFlowTiming).toEqual({ probeWaitMs: 1200, adbProbeSeconds: 10 })
+})
+
+/** The fakes below log the probe's lines during the flow and answer adb at once, so the runs need no real waits. */
+const fastTiming: RunFlowTiming = { probeWaitMs: 20, adbProbeSeconds: 1 }
+const timingOption = `timing: ${JSON.stringify(fastTiming)},`
+/** native.sh's adb polls during an emulator boot. */
+const fastPoll = { QA_ADB_POLL_SECONDS: '0.05' }
 
 const work = mkdtempSync(join(tmpdir(), 'qa-replay-native-'))
 afterAll(() => rmSync(work, { recursive: true, force: true }))
@@ -69,6 +79,7 @@ exit 0
       apps: { onboarding: 'apps/onboarding.apk', plain: 'apps/plain.apk' },
       webviewLog: ${JSON.stringify(webviewLog)},
       backendLog: ${JSON.stringify(backendLog)},
+      ${timingOption}
     })
     // Android dumps the tree even for a run whose proof reads no tree line.
     const run = await runFlow('- launchApp\\n', ${JSON.stringify(join(work, 'out'))}, 1, 'c2-chat-power-user-android',
@@ -140,6 +151,7 @@ exit 0
       apps: { onboarding: 'on.app', plain: 'plain.app' },
       webviewLog: ${JSON.stringify(logs[0])},
       backendLog: ${JSON.stringify(logs[1])},
+      ${timingOption}
     })
     const run = await runFlow('- assertVisible: x\\n', ${JSON.stringify(join(dir, 'out'))}, 1, 'c1-first-run-ios',
       '- extendedWaitUntil: Check your email\\n', undefined, ${needsTree})
@@ -216,6 +228,7 @@ echo "maestro flow" >> '${calls}'
       apps: { onboarding: 'on.apk', plain: 'plain.apk' },
       webviewLog: ${JSON.stringify(logs[0])},
       backendLog: ${JSON.stringify(logs[1])},
+      ${timingOption}
     })
     const run = await runFlow('- assertVisible: x\\n', ${JSON.stringify(join(dir, 'out'))}, 1, 'c2-chat-power-user-android',
       '- extendedWaitUntil: Check your email\\n')
@@ -328,6 +341,7 @@ exit 0
       apps: { onboarding: 'on.apk', plain: 'plain.apk' },
       webviewLog: ${JSON.stringify(logs[0])},
       backendLog: ${JSON.stringify(logs[1])},
+      ${timingOption}
       recoverBy,
     })
     const results = []
@@ -353,6 +367,7 @@ exit 0
       ANDROID_AVD_HOME: join(dir, 'avd'),
       TMPDIR: dir,
       GITHUB_ENV: githubEnv,
+      ...fastPoll,
     },
   })
   for (const pidFile of [join(dir, 'qa-emulator.pid'), `${logs[0]}.pid`]) {
@@ -533,8 +548,8 @@ test('a run that ends late on an emulator adb lost ends the leg, after asking ad
 }, 15_000)
 
 test('a run whose adb probe times out is inconclusive though the leg has time left, and nothing is recovered', () => {
-  // After the probe's 10 s the leg has about 5 s left, too few for a recovery to finish.
-  const { results, calls, overrun } = androidRuns(['fail-flow hang-adb'], 16_000)
+  // The leg still has seconds left after the probe's 1 s, yet an unclear answer recovers nothing.
+  const { results, calls, overrun } = androidRuns(['fail-flow hang-adb'], 6_000)
 
   expect(results).toEqual([{ passed: false, error: 'adb gave no clear answer about the emulator', inconclusive: true }])
   expect(calls.filter((line) => / devices$| -G 64M$|^emulator /.test(line))).toEqual([])

@@ -45,7 +45,7 @@ whose slug comes from the ticket's title.
 In the fix job the dev servers reload the agent's edits outside its sandbox, so they run as the OS user `qa-dev`
 (`QA_BACKEND_USER` with `stack.sh start dev`). That user cannot write to the checkout: `stack.sh start` makes it
 the owner of `node_modules/.vite` and `public/@powersync`, and every server it runs gets `CACHE_DIR` in its own
-home, where Storybook's Vite plugin keeps its cache. The `qa` job in `ci.yml` starts this dev stack as another user,
+home, where Storybook's Vite plugin keeps its cache. The `qa-checks` job in `ci.yml` starts this dev stack as another user,
 loads both pages, runs the guard against it, stops it and fails on any `EACCES`, `EPERM` or "permission denied" in the stack log. It also runs
 when `vite.config.ts`, `scripts/copy-powersync-assets.ts`, `package.json` or `bun.lock` change, since a new plugin
 or version can write somewhere new. A step right after the start fails the job if a process of the job's
@@ -903,8 +903,8 @@ Every out dir must sit directly under the repo root: the specs import `../../../
 
 The scripts' tests and type check: `bun run test:qa` and `bunx tsc -p .github/qa`. The layout probe
 (`layout-probe.js`) has its own tests on static pages in `fixtures/layout/`:
-`bunx playwright test --config .github/qa/playwright.config.ts --project probe`. The `qa` job in `ci.yml` runs all
-three when a QA file changes.
+`bunx playwright test --config .github/qa/playwright.config.ts --project probe`. When a QA file changes, `ci.yml`
+runs all three: the tests as five parallel `qa-tests` runs, the other two in `qa-checks`.
 
 ## Native platforms
 
@@ -1471,13 +1471,13 @@ Never run on GitHub (only locally, or read in the action's code):
   GitHub, as `qa-test`, those three passed and `bun run test:5x` failed on its snapshot tests. With the `.snap`
   files opened and `post-pr-metrics.test.js` writing under the temp dir, the full gate (`fix.ts gate` on a patch
   touching `src/`, `shared/`, `backend/` and `cli/`, then every `prChecks` command) passed as `qa-test` in an
-  Ubuntu 24.04 container with Bun 1.4.4. CI's `qa` job runs a snapshot test as a second user through `checkTests` and
+  Ubuntu 24.04 container with Bun 1.4.4. CI's `qa-tests` job runs a snapshot test as a second user through `checkTests` and
   `runGate`. No weekly run has passed the gate on GitHub yet. A check that writes anywhere else in the checkout, or
   needs more than `PATH` and `CI`, would fail every task's gate. A suite with an order-dependent failure on `main` fails
   the gate on the seeds that order it badly, and that ticket waits for a later run;
 - the narrow `sudo` stop of the `qa-backend` backend in the real-AI legs. That copy also proved the `ss` port check, the
   lock and the stop of the fix job's dev stack as `qa-dev`. Its start failed in the first fix jobs on GitHub because
-  Storybook's cache sat under `node_modules/.cache`, so the `qa` job in `ci.yml` now checks the start as `qa-dev`;
+  Storybook's cache sat under `node_modules/.cache`, so the `qa-checks` job in `ci.yml` now checks the start as `qa-dev`;
 - the `desktop-shell` job. `desktop.ts` ran in an Ubuntu 24.04 container on aarch64 with the job's packages and
   build. On main the preview check and the quit-and-reopen check failed and the other five passed. With `blob:` added
   to `img-src` and the database kept out of memory, all seven passed. #1486 has since added `blob:` on main. The

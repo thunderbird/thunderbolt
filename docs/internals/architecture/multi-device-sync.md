@@ -40,39 +40,41 @@ The Vite alias `powersync-web-internal` lets the custom SharedWorker reach `@pow
 
 From [`shared/powersync-tables.ts`](../../../shared/powersync-tables.ts):
 
-| Table            | Purpose                                                                        | Primary key      |
-| ---------------- | ------------------------------------------------------------------------------ | ---------------- |
-| `settings`       | Per-user preferences                                                           | `(key, user_id)` |
-| `chat_threads`   | Conversation metadata                                                          | `id`             |
-| `chat_messages`  | Individual messages within threads                                             | `id`             |
-| `tasks`          | Todo / task items (defaults seeded per user)                                   | `(id, user_id)`  |
-| `models`         | Configured models: provider, endpoint, capabilities (defaults seeded per user) | `(id, user_id)`  |
-| `prompts`        | Saved prompt templates (defaults seeded per user)                              | `(id, user_id)`  |
-| `skills`         | Slash-command skills (defaults seeded per user)                                | `(id, user_id)`  |
-| `triggers`       | Automations                                                                    | `id`             |
-| `model_profiles` | Per-model tuning (temperature, prompt overrides) seeded per user               | `(id, user_id)`  |
-| `devices`        | Registered devices for the current account                                     | `id`             |
-| `agents`         | User-created ACP agents (built-ins and system agents are not rows)             | `(id, user_id)`  |
-| `projects`       | Project workspaces (durable instructions)                                      | `id`             |
+| Table                  | Purpose                                                                        | Primary key      |
+| ---------------------- | ------------------------------------------------------------------------------ | ---------------- |
+| `settings`             | Per-user preferences                                                           | `(key, user_id)` |
+| `chat_threads`         | Conversation metadata                                                          | `id`             |
+| `chat_messages`        | Individual messages within threads                                             | `id`             |
+| `tasks`                | Todo / task items (defaults seeded per user)                                   | `(id, user_id)`  |
+| `models`               | Configured models: provider, endpoint, capabilities (defaults seeded per user) | `(id, user_id)`  |
+| `provider_connections` | Provider connection metadata: provider, name, endpoint, auth method            | `(id, user_id)`  |
+| `prompts`              | Saved prompt templates (defaults seeded per user)                              | `(id, user_id)`  |
+| `skills`               | Slash-command skills (defaults seeded per user)                                | `(id, user_id)`  |
+| `triggers`             | Automations                                                                    | `id`             |
+| `model_profiles`       | Per-model tuning (temperature, prompt overrides) seeded per user               | `(id, user_id)`  |
+| `devices`              | Registered devices for the current account                                     | `id`             |
+| `agents`               | User-created ACP agents (built-ins and system agents are not rows)             | `(id, user_id)`  |
+| `projects`             | Project workspaces (durable instructions)                                      | `id`             |
 
 Default-data tables use composite primary keys so multiple users can hold the same default id ([details](composite-primary-keys-and-default-data.md)).
 
 ## Local-Only Tables
 
-`src/db/powersync/schema.ts` splits the client schema into `syncedTables` (the twelve above) and `localOnlyTables`. The latter carry `options: { localOnly: true }`: created in SQLite, never streamed.
+`src/db/powersync/schema.ts` splits the client schema into `syncedTables` (the thirteen above) and `localOnlyTables`. The latter carry `options: { localOnly: true }`: created in SQLite, never streamed.
 
-| Table                  | Holds                                                                                            |
-| ---------------------- | ------------------------------------------------------------------------------------------------ |
-| `models_secrets`       | Model API keys                                                                                   |
-| `integrations_secrets` | Google / Microsoft OAuth tokens                                                                  |
-| `mcp_servers`          | MCP server configuration                                                                         |
-| `mcp_secrets`          | MCP bearer tokens / API keys                                                                     |
-| `agents_system`        | System-provided agents (ACP and the hosted agent), hydrated from the backend `/agents` discovery |
-| `agents_secrets`       | ACP agent credentials                                                                            |
+| Table                         | Holds                                                                                               |
+| ----------------------------- | --------------------------------------------------------------------------------------------------- |
+| `provider_connection_secrets` | Provider connection API keys and OAuth tokens, each bound to its provider, auth method and endpoint |
+| `models_secrets`              | Model API keys                                                                                      |
+| `integrations_secrets`        | Google / Microsoft OAuth tokens                                                                     |
+| `mcp_servers`                 | MCP server configuration                                                                            |
+| `mcp_secrets`                 | MCP bearer tokens / API keys                                                                        |
+| `agents_system`               | System-provided agents (ACP and the hosted agent), hydrated from the backend `/agents` discovery    |
+| `agents_secrets`              | ACP agent credentials                                                                               |
 
-- `models` + `models_secrets` and `agents` + `agents_secrets` sync the config row, keep the credential on-device. A model key is stored with the provider and URL it was saved for, and reads return it only while the synced row still has them. When another device changes a model's endpoint, even through a correctly encrypted write, this device's key stays behind until the user types it again for the new URL. `bindCredentialDestinations` (`src/dal/credential-destinations.ts`) runs each time the database opens, before sync connects: it binds credentials saved by an older version to the URL their row has as this device left it, and lets a key follow a synced URL that names the same endpoint in another spelling. Until that next open, such a re-spelled URL reads no key. Both MCP halves stay local: a replicated server entry without its credentials is one no other device can connect to. `agents_system` caches a backend response the other device can fetch itself.
+- `models` + `models_secrets`, `provider_connections` + `provider_connection_secrets` and `agents` + `agents_secrets` sync the config row, keep the credential on-device. A provider connection key carries a binding to its provider, auth method and endpoint, so a synced routing change can't reuse it ([provider-connections.md](provider-connections.md)). A model key is stored with the provider and URL it was saved for, and reads return it only while the synced row still has them. When another device changes a model's endpoint, even through a correctly encrypted write, this device's key stays behind until the user types it again for the new URL. `bindCredentialDestinations` (`src/dal/credential-destinations.ts`) runs each time the database opens, before sync connects: it binds credentials saved by an older version to the URL their row has as this device left it, and lets a key follow a synced URL that names the same endpoint in another spelling. Until that next open, such a re-spelled URL reads no key. Both MCP halves stay local: a replicated server entry without its credentials is one no other device can connect to. `agents_system` caches a backend response the other device can fetch itself.
 - `src/dal/mcp-servers.ts` writes both MCP halves in one transaction (`createMcpServerWithCredentials`, `updateMcpServerWithCredentials`); connect-time code reads the secret, so a partial write orphans it or connects unauthenticated.
-- Invariant: **nothing carrying a credential may join `syncedTables`**; confirm a new entry holds no secret. Only `mcp_servers` and `mcp_secrets` have a regression test (`src/db/powersync/schema.test.ts`); the other four rely on review.
+- Invariant: **nothing carrying a credential may join `syncedTables`**; confirm a new entry holds no secret. Only `mcp_servers` and `mcp_secrets` have a regression test (`src/db/powersync/schema.test.ts`); the other five rely on review.
 
 ## Offline Behavior
 

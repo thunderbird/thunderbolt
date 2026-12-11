@@ -6,6 +6,7 @@ import { type BrowserContext, expect, type Page } from '@playwright/test'
 import type { OrgProviderConnection } from '../shared/org-connections'
 import type { OrgModel } from '../shared/org-models'
 import {
+  adminApiBaseUrl,
   adminAppUrl,
   adminTest as test,
   type AdminApiRequest,
@@ -44,6 +45,9 @@ const send = async (page: Page, text: string) => {
   await page.locator('textarea').fill(text)
   await page.getByRole('button', { name: 'Send message' }).click()
 }
+
+/** Whether a request's headers name `rowId` as the model row, which the backend resolves before the body's model. */
+const namesRow = (headers: Record<string, string>, rowId: string) => headers['x-inference-model-id'] === rowId
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -132,17 +136,13 @@ test('an admin adds a model, a member chats with it, and turning it off fails th
     const traffic = recordTraffic(member)
     await signInByEmailCode(member, uniqueEmail())
 
-    // Preferences → Models lists it read-only under Organization. A full navigation abandons a body
-    // still being read, so every one is read first.
+    // Preferences → Models lists it as a plain model, with no Organization label. A full navigation abandons a
+    // body still being read, so every one is read first.
     await traffic.settled()
     await member.goto('/settings/models')
     const row = member.getByRole('button', { name: `Open ${modelName}`, exact: true })
     await expect(row).toBeVisible()
-    await expect(row.getByText('Organization')).toBeVisible()
-    await expect(member.getByRole('switch', { name: new RegExp(escapeRegExp(modelName)) })).toHaveCount(0)
-    await row.click()
-    await expect(member.getByText('Managed by your organization')).toBeVisible()
-    await expect(member.getByRole('button', { name: 'More' })).toHaveCount(0)
+    await expect(row.getByText('Organization')).toHaveCount(0)
 
     // The picker lists it like any other model, and the reply comes from the org's provider.
     await traffic.settled()
@@ -155,12 +155,14 @@ test('an admin adds a model, a member chats with it, and turning it off fails th
     await send(member, 'Hello')
     await expect(member.getByText(fakeProviderReply)).toBeVisible()
 
-    const orgId = `org:${model.id}`
     const isChat = (url: string) => pathOf(url) === '/v1/chat/completions'
     // The chat's request ends once its stream does, which can be just after the reply shows.
     await expect
       .poll(async () =>
-        (await traffic.requests()).some(({ url, body }) => isChat(url) && body.includes(`"model":"${orgId}"`)),
+        (await traffic.requests()).some(
+          ({ url, body, headers }) =>
+            isChat(url) && body.includes(`"model":"${fakeOpenAiModelId}"`) && namesRow(headers, model.id),
+        ),
       )
       .toBe(true)
     await traffic.settled()
@@ -173,17 +175,19 @@ test('an admin adds a model, a member chats with it, and turning it off fails th
         (response) => response.unread && !mayGoUnread(response.url) && !isTooShortToHold(response, [e2eOrgModelKey]),
       ),
     ).toEqual([])
-    // The reply was read, and names the pick id, never the provider's own model id.
+    // The reply was read.
     const chats = responses.filter(({ url }) => isChat(url))
-    expect(chats.some(({ body }) => body.includes(fakeProviderReply.split(' ')[0]) && body.includes(orgId))).toBe(true)
-    for (const { body } of chats) {
-      expect(body).not.toContain(`"model":"${fakeOpenAiModelId}"`)
+    expect(chats.some(({ body }) => body.includes(fakeProviderReply.split(' ')[0]))).toBe(true)
+    // The model reached the member through /config, and the org resources carry no model or connection secret.
+    const configs = responses.filter(({ url }) => pathOf(url) === '/v1/config')
+    expect(configs.some(({ body }) => body.includes(modelName))).toBe(true)
+    for (const { body } of configs) {
+      expect(body).not.toContain(e2eOrgModelKey)
+      expect(body).not.toContain(orgProviderUrl)
     }
     const resources = responses.filter(({ url }) => pathOf(url) === '/v1/org/resources')
-    expect(resources.some(({ body }) => body.includes(modelName))).toBe(true)
     for (const { body } of resources) {
       expect(body).not.toContain(e2eOrgModelKey)
-      expect(body).not.toContain(fakeOpenAiModelId)
       expect(body).not.toContain(orgProviderUrl)
     }
     for (const { headers, body } of [...requests, ...responses]) {
@@ -192,10 +196,8 @@ test('an admin adds a model, a member chats with it, and turning it off fails th
     }
     const scan = await scanLocalDatabase(member)
     expect(scan).toContain(modelName)
-    expect(scan).toContain(orgId)
+    expect(scan).toContain(model.id)
     expect(scan).not.toContain(e2eOrgModelKey)
-    // PowerSync keeps a row's columns as JSON text, so the id would sit escaped: match it bare.
-    expect(scan).not.toMatch(new RegExp(`${escapeRegExp(fakeOpenAiModelId)}(?![\\w-])`))
     expect(scan).not.toContain(orgProviderUrl)
 
     // Turned off, the next message fails at once with a clear error. No refresh runs first: the
@@ -204,7 +206,8 @@ test('an admin adds a model, a member chats with it, and turning it off fails th
     const refused = member.waitForResponse((response) => isChat(response.url()))
     await send(member, 'Hello again')
     const refusal = await refused
-    expect(refusal.request().postData()).toContain(`"model":"${orgId}"`)
+    expect(refusal.request().postData()).toContain(`"model":"${fakeOpenAiModelId}"`)
+    expect(namesRow(await refusal.request().allHeaders(), model.id)).toBe(true)
     expect(refusal.status()).toBe(404)
     expect(await refusal.json()).toEqual({ error: { code: 'ORG_MODEL_UNAVAILABLE' } })
     // The chat's error says so, and so does the composer once the refresh drops the model.
@@ -229,6 +232,50 @@ test('an admin adds a model, a member chats with it, and turning it off fails th
   const failedRemoval = removals.find((removal) => removal.status === 'rejected')
   if (failedRemoval) {
     throw failedRemoval.reason
+  }
+})
+
+test('a members-only model is absent signed out and present after signing in and reloading', async ({
+  adminApi,
+  browser,
+  viewport,
+}) => {
+  test.slow()
+  const connection = await adminApi.request<OrgProviderConnection>('POST', 'admin/org-connections', {
+    provider: 'custom',
+    name: uniqueName('Org provider'),
+    url: orgProviderUrl,
+    apiKey: e2eOrgModelKey,
+  })
+  const {
+    items: [model],
+  } = await adminApi.request<{ items: OrgModel[] }>('POST', 'admin/org-models', {
+    providerConnectionId: connection.id,
+    models: [{ model: fakeOpenAiModelId, name: uniqueName('Members model'), visibility: 'members' }],
+  })
+  // A connection with the URL of a removed one is that connection added back, so its model may keep an older name.
+  const modelName = model.name
+  const context = await browser.newContext({
+    baseURL: adminAppUrl,
+    viewport,
+    storageState: { cookies: [], origins: [] },
+  })
+  try {
+    // Signed out, the config the backend serves does not name it.
+    const signedOut = await context.request.get(`${adminApiBaseUrl}/config`)
+    expect(signedOut.ok()).toBe(true)
+    expect(await signedOut.text()).not.toContain(modelName)
+
+    const member = await context.newPage()
+    await signInByEmailCode(member, uniqueEmail())
+    await member.reload()
+    await expect(member.locator('textarea')).toBeVisible()
+    await member.getByTestId('model-selector-trigger').click()
+    await expect(member.getByRole('button', { name: new RegExp(`^${escapeRegExp(modelName)}`) })).toBeVisible()
+  } finally {
+    await context.close()
+    await removeQuietly(adminApi, `admin/org-models/${model.id}`)
+    await removeQuietly(adminApi, `admin/org-connections/${connection.id}`)
   }
 })
 

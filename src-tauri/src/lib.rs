@@ -13,6 +13,8 @@ pub mod commands;
 mod engine_support;
 #[cfg(test)]
 mod frame_origin_acl;
+#[cfg(all(target_os = "macos", feature = "gecko"))]
+mod gecko;
 mod navigation_guard;
 pub mod oauth_server;
 pub mod platform_utils;
@@ -32,6 +34,11 @@ pub fn create_app() -> tauri::Builder<tauri::Wry> {
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     {
         builder = webview_recovery::native::configure(builder);
+    }
+
+    #[cfg(all(target_os = "macos", feature = "gecko"))]
+    {
+        builder = gecko::configure(builder);
     }
 
     // Single-instance: focus existing window when a second instance is launched (desktop only)
@@ -69,6 +76,18 @@ pub fn create_app() -> tauri::Builder<tauri::Wry> {
             commands::install_thunderbolt_cli,
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             webview_recovery::native::retry_webview_after_crash,
+            #[cfg(all(target_os = "macos", feature = "gecko"))]
+            gecko::gecko_open,
+            #[cfg(all(target_os = "macos", feature = "gecko"))]
+            gecko::gecko_set_frame,
+            #[cfg(all(target_os = "macos", feature = "gecko"))]
+            gecko::gecko_load,
+            #[cfg(all(target_os = "macos", feature = "gecko"))]
+            gecko::gecko_navigate,
+            #[cfg(all(target_os = "macos", feature = "gecko"))]
+            gecko::gecko_set_hidden,
+            #[cfg(all(target_os = "macos", feature = "gecko"))]
+            gecko::gecko_close,
         ]);
 
     #[cfg(debug_assertions)]
@@ -159,6 +178,10 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|_app, _event| {
+            #[cfg(all(target_os = "macos", feature = "gecko"))]
+            if let tauri::RunEvent::ExitRequested { .. } = &_event {
+                gecko::quit();
+            }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = _event {
                 if let Err(error) = commands::show_main_window(_app.clone()) {

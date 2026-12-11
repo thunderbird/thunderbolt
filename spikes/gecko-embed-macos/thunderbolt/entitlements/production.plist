@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+     This Source Code Form is subject to the terms of the Mozilla Public
+     License, v. 2.0. If a copy of the MPL was not distributed with this
+     file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+     Thunderbolt's own entitlements for packaged builds (tools/make-bundle.sh
+     SIGN=production). Gecko doesn't run in this process (see
+     tools/entitlements/gecko-helper-production.plist), so it needs neither
+     JIT nor libraries signed by other teams: WebKit runs its JavaScript in
+     its own processes.
+-->
+<plist version="1.0">
+  <dict>
+    <!-- Voice mode in Thunderbolt's own webview. -->
+    <key>com.apple.security.device.audio-input</key><true/>
+    <key>com.apple.security.device.camera</key><true/>
+  </dict>
+</plist>

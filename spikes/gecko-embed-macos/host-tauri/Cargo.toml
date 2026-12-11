@@ -1,0 +1,27 @@
+[package]
+name = "gecko-tauri-host"
+version = "0.0.1"
+edition = "2021"
+license = "MPL-2.0"
+publish = false
+description = "Spike: a Tauri app hosting GeckoView for macOS in-process"
+
+# Standalone: not part of src-tauri's workspace.
+[workspace]
+
+[build-dependencies]
+# Same versions as src-tauri, so what works here applies to Thunderbolt.
+tauri-build = { version = "2.7.4", features = [] }
+cc = "1"
+
+[features]
+default = ["gecko"]
+# The browser panel is Gecko. Without it, a Tauri child webview (WKWebView), as
+# in Thunderbolt today: the baseline for tools/measure.py.
+gecko = []
+
+[dependencies]
+# "unstable": child webviews, for the baseline (Thunderbolt enables it too).
+tauri = { version = "2.12.5", features = ["unstable"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-gecko-load"
+description = "Enables the gecko_load command without any pre-configured scope."
+commands.allow = ["gecko_load"]
+
+[[permission]]
+identifier = "deny-gecko-load"
+description = "Denies the gecko_load command without any pre-configured scope."
+commands.deny = ["gecko_load"]

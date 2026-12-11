@@ -18,6 +18,15 @@ pub const APP_COMMANDS: &[&str] = &[
     "stop_oauth_server",
     "install_thunderbolt_cli",
     "retry_webview_after_crash",
+    // Spike (spikes/gecko-embed-macos): the Gecko preview's commands. They're declared in every
+    // build so one capability file grants them, but registered only with the `gecko` feature;
+    // elsewhere a call finds no handler.
+    "gecko_open",
+    "gecko_set_frame",
+    "gecko_load",
+    "gecko_navigate",
+    "gecko_set_hidden",
+    "gecko_close",
 ];
 
 #[cfg(test)]

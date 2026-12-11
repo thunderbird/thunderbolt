@@ -1,0 +1,647 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+// The event bus is an Objective-C port of the iOS Swift EventDispatcher
+// (mobile/ios/GeckoTestBrowser/GeckoView/EventDispatcher.swift).
+
+#import "gv_engine.h"
+
+#import <dlfcn.h>
+#import <mach-o/dyld.h>
+#import <objc/runtime.h>
+
+#import "GeckoView/GeckoViewMacBootstrap.h"
+#import "GeckoView/GeckoViewSwiftSupport.h"
+
+static __weak id<GVEngineDelegate> gDelegate;
+static NSString* gProfileName;
+
+typedef void (^GVHandler)(NSString* type, NSDictionary* message,
+                          id<EventCallback> callback);
+
+@interface GVDispatcher : NSObject <SwiftEventDispatcher>
+@property(nonatomic, copy) GVHandler handler;
+@property(nonatomic, copy) NSSet<NSString*>* listenedTypes;
+- (void)dispatch:(NSString*)type message:(NSDictionary*)message;
+@end
+
+@implementation GVDispatcher {
+  id<GeckoEventDispatcher> _gecko;
+  NSMutableArray* _queue;  // nil once Gecko activates the session
+}
+
+- (instancetype)init {
+  if ((self = [super init])) {
+    _queue = [NSMutableArray array];
+    _listenedTypes = [NSSet set];
+  }
+  return self;
+}
+
+- (void)dispatch:(NSString*)type message:(NSDictionary*)message {
+  if (_queue) {
+    [_queue addObject:@[ type, message ?: [NSNull null] ]];
+    return;
+  }
+  [_gecko dispatchToGecko:type message:message callback:nil];
+}
+
+- (void)attach:(id<GeckoEventDispatcher>)gecko {
+  _gecko = gecko;
+}
+
+- (void)dispatchToSwift:(NSString*)type
+                message:(id)message
+               callback:(id<EventCallback>)callback {
+  if (self.handler) {
+    self.handler(type, message, callback);
+  } else {
+    [callback sendSuccess:nil];
+  }
+}
+
+- (BOOL)hasListener:(NSString*)type {
+  return [self.listenedTypes containsObject:type];
+}
+
+- (void)activate {
+  NSArray* queued = _queue;
+  _queue = nil;
+  for (NSArray* event in queued) {
+    id message = event[1] == [NSNull null] ? nil : event[1];
+    [_gecko dispatchToGecko:event[0] message:message callback:nil];
+  }
+}
+@end
+
+@interface GVRuntime : NSObject <SwiftGeckoViewRuntime>
+@end
+
+@implementation GVRuntime {
+  GVDispatcher* _runtimeDispatcher;
+  NSMutableDictionary<NSString*, GVDispatcher*>* _named;
+}
+
+- (instancetype)init {
+  if ((self = [super init])) {
+    _runtimeDispatcher = [GVDispatcher new];
+    _named = [NSMutableDictionary dictionary];
+  }
+  return self;
+}
+
+- (id<SwiftEventDispatcher>)runtimeDispatcher {
+  return _runtimeDispatcher;
+}
+
+- (id<SwiftEventDispatcher>)dispatcherByName:(const char*)name {
+  NSString* key = @(name);
+  if (!_named[key]) {
+    _named[key] = [GVDispatcher new];
+  }
+  return _named[key];
+}
+@end
+
+@interface GVEngineSession ()
+@property(nonatomic, readwrite) NSInteger hostId;
+@property(nonatomic, strong) GVDispatcher* dispatcher;
+@property(nonatomic, strong) id<GeckoViewWindow> geckoWindow;
+@property(nonatomic, weak) NSView* parent;
+@property(nonatomic) NSRect frame;
+@property(nonatomic) BOOL hasFrame;
+// The id Gecko knows the session by, and names its window after.
+@property(nonatomic, copy) NSString* geckoSessionId;
+@property(nonatomic) BOOL inactive;  // set while the host hides the session
+// From a failed load until the next load starts, and the URL that failed.
+@property(nonatomic) BOOL showingErrorPage;
+@property(nonatomic, copy) NSString* failedURI;
+// Whether Gecko made the failed load a history entry. When the load had moved
+// the tab to a new process it doesn't: the entry is still the page before.
+@property(nonatomic) BOOL errorPageCommitted;
+// Whether any page has committed, so there is one to go back to.
+@property(nonatomic) BOOL hasCommittedPage;
+// The page being loaded, from the request until it stops.
+@property(nonatomic, copy) NSString* loadingURI;
+- (void)applyFrame;
+@end
+
+// What a failed load shows in Gecko: nothing, under the host's own message.
+static NSString* const kErrorPageURI = @"data:text/html;charset=utf-8,";
+
+static NSDictionary* SessionInitData(void) {
+  // Nullable settings must be explicit nulls; GeckoView checks `!== null`.
+  NSDictionary* settings = @{
+    @"chromeUri" : [NSNull null],
+    @"userAgentOverride" : [NSNull null],
+    @"sessionContextId" : [NSNull null],
+    @"unsafeSessionContextId" : [NSNull null],
+    @"screenId" : @0,
+    @"useTrackingProtection" : @YES,
+    @"userAgentMode" : @1,  // USER_AGENT_MODE_DESKTOP
+    @"viewportMode" : @1,   // VIEWPORT_MODE_DESKTOP
+    @"displayMode" : @0,    // DISPLAY_MODE_BROWSER
+    @"suspendMediaWhenInactive" : @NO,
+    @"allowJavascript" : @YES,
+    @"fullAccessibilityTree" : @NO,
+    @"isPopup" : @NO,
+  };
+  NSDictionary* modules = @{
+    @"GeckoViewContent" : @YES,
+    @"GeckoViewNavigation" : @YES,
+    @"GeckoViewProgress" : @YES,
+    @"GeckoViewProcessHangMonitor" : @NO,
+    @"GeckoViewPermission" : @NO,
+  };
+  return @{@"settings" : settings, @"modules" : modules};
+}
+
+static NSString* NonEmptyString(id value) {
+  return [value isKindOfClass:NSString.class] && [value length] ? value : nil;
+}
+
+// Prompts the host shows; GeckoView sends their replies' shapes in
+// GeckoViewPrompt.sys.mjs and FilePickerDelegate.sys.mjs. Others (datetime,
+// color, share...) aren't implemented, so they are dismissed.
+static NSSet<NSString*>* HostPromptTypes(void) {
+  static NSSet* types;
+  types = types ?: [NSSet setWithArray:@[
+    @"alert", @"button", @"text", @"auth", @"beforeUnload", @"repost", @"choice",
+    @"file"
+  ]];
+  return types;
+}
+
+// MARK: - Gecko
+
+// Gecko's entry points, resolved from XUL when the first session opens.
+static __typeof__(&GeckoViewMacStart) pStart;
+static __typeof__(&GeckoViewMacRequestQuit) pRequestQuit;
+static __typeof__(&GeckoViewOpenWindow) pOpenWindow;
+static __typeof__(&GeckoViewMacEmbedView) pEmbedView;
+static __typeof__(&GeckoViewMacSetViewFrame) pSetViewFrame;
+
+typedef enum { GVStopped, GVStarting, GVRunning } GVState;
+static GVState gState = GVStopped;
+static NSMutableArray<GVEngineSession*>* gPending;  // opened before Gecko was ready
+static BOOL gQuitWhenReady;
+
+void GVEngineInit(id<GVEngineDelegate> delegate, NSString* profileName) {
+  gDelegate = delegate;
+  gProfileName = profileName;
+}
+
+static NSString* ExecutablePath(void) {
+  char path[PATH_MAX];
+  uint32_t size = sizeof path;
+  return _NSGetExecutablePath(path, &size) == 0 ? @(path) : NSProcessInfo.processInfo.arguments[0];
+}
+
+// XUL sits next to the helper, in the app's Contents/MacOS.
+static void LoadXUL(void) {
+  NSString* dir = ExecutablePath().stringByResolvingSymlinksInPath.stringByDeletingLastPathComponent;
+  NSString* path = [dir stringByAppendingPathComponent:@"XUL"];
+  void* xul = dlopen(path.fileSystemRepresentation, RTLD_NOW | RTLD_LOCAL);
+  if (!xul) {
+    NSLog(@"[helper] couldn't load Gecko: %s", dlerror());
+    abort();
+  }
+  pStart = dlsym(xul, "GeckoViewMacStart");
+  pRequestQuit = dlsym(xul, "GeckoViewMacRequestQuit");
+  pOpenWindow = dlsym(xul, "GeckoViewOpenWindow");
+  pEmbedView = dlsym(xul, "GeckoViewMacEmbedView");
+  pSetViewFrame = dlsym(xul, "GeckoViewMacSetViewFrame");
+  if (!pStart || !pRequestQuit || !pOpenWindow || !pEmbedView || !pSetViewFrame) {
+    NSLog(@"[helper] XUL lacks the GeckoView for macOS entry points");
+    abort();
+  }
+}
+
+static void OpenInGecko(GVEngineSession* session);
+
+static void OnGeckoReady(void* __unused context) {
+  gState = GVRunning;
+  if (gQuitWhenReady) {
+    pRequestQuit();
+    return;
+  }
+  [gDelegate session:nil event:@"ready" value:@""];
+  NSArray<GVEngineSession*>* pending = gPending;
+  gPending = nil;
+  for (GVEngineSession* session in pending) {
+    OpenInGecko(session);
+  }
+}
+
+static void StartGecko(void) {
+  gState = GVStarting;
+  LoadXUL();
+
+  // A throwaway profile, kept out of the user's real Firefox profiles.
+  NSString* profile = [NSTemporaryDirectory() stringByAppendingPathComponent:gProfileName];
+  [NSFileManager.defaultManager createDirectoryAtPath:profile
+                          withIntermediateDirectories:YES
+                                           attributes:nil
+                                                error:nil];
+
+  // -silent: no DefaultCLH startup window (see the README's stage 2 notes).
+  char* argv[] = {(char*)ExecutablePath().fileSystemRepresentation, (char*)"-silent",
+                  (char*)"-profile", (char*)profile.fileSystemRepresentation, NULL};
+  pStart(4, argv, [GVRuntime new], OnGeckoReady, NULL);
+}
+
+BOOL GVEngineQuitIfRunning(void) {
+  switch (gState) {
+    case GVStopped:
+      return NO;
+    case GVStarting:
+      gQuitWhenReady = YES;  // Gecko can't run its quit until it's up
+      return YES;
+    case GVRunning:
+      pRequestQuit();
+      return YES;
+  }
+}
+
+@implementation GVEngineSession
+
+- (NSView*)geckoView {
+  return self.parent ? self.geckoWindow.view : nil;
+}
+
+- (void)emit:(NSString*)type value:(NSString*)value {
+  [gDelegate session:self event:type value:value ?: @""];
+}
+
+- (void)handle:(NSString*)type
+       message:(NSDictionary*)message
+      callback:(id<EventCallback>)callback {
+  if ([type isEqualToString:@"GeckoView:Prompt"]) {
+    [self showPrompt:message[@"prompt"] callback:callback];
+    return;
+  }
+  if ([type isEqualToString:@"GeckoView:Prompt:Dismiss"]) {
+    [gDelegate dismissPrompt:message[@"id"]];
+    [callback sendSuccess:nil];
+    return;
+  }
+  if ([self handlePermission:type message:message callback:callback]) {
+    return;
+  }
+  if ([type isEqualToString:@"GeckoView:OnLoadRequest"]) {
+    // The reply is "handled": YES stops the load.
+    [callback sendSuccess:@([self handleNewWindowRequest:message])];
+    return;
+  }
+  if ([type isEqualToString:@"GeckoView:OnLoadError"]) {
+    self.showingErrorPage = YES;
+    self.errorPageCommitted = NO;
+    self.failedURI = NonEmptyString(message[@"uri"]);
+    [self reportLoadError:message];
+    [callback sendSuccess:kErrorPageURI];
+    return;
+  }
+  if ([type isEqualToString:@"GeckoView:PageStop"]) {
+    self.loadingURI = nil;
+  }
+  if ([type isEqualToString:@"GeckoView:LocationChange"]) {
+    BOOL topLevel = [message[@"isTopLevel"] boolValue];
+    BOOL canGoBack = [message[@"canGoBack"] boolValue];
+    // A load that moves the tab to a new process starts there on an about:blank,
+    // with no history: neither is where the tab is going.
+    BOOL transientBlank = [message[@"uri"] isEqual:@"about:blank"] && self.loadingURI &&
+                          ![self.loadingURI isEqual:@"about:blank"];
+    if (topLevel && transientBlank && !self.showingErrorPage) {
+      [callback sendSuccess:nil];
+      return;
+    }
+    if (topLevel && self.showingErrorPage) {
+      // A failed load that moved the tab to a new process leaves Gecko on an
+      // about:blank instead of an error page with the failed URL. The host
+      // keeps the failed URL, and Back returns to the page before (-goBack).
+      self.errorPageCommitted = [message[@"uri"] isEqual:self.failedURI];
+      canGoBack = canGoBack || (!self.errorPageCommitted && self.hasCommittedPage);
+    } else if (topLevel) {
+      self.hasCommittedPage = self.hasCommittedPage || ![message[@"uri"] isEqual:@"about:blank"];
+      [self emit:@"location" value:message[@"uri"]];
+    }
+    [self emit:@"cangoback" value:canGoBack ? @"true" : @"false"];
+    [self emit:@"cangoforward" value:[message[@"canGoForward"] boolValue] ? @"true" : @"false"];
+  } else if ([type isEqualToString:@"GeckoView:PageStart"]) {
+    // The error page's own load isn't a page the host should show as loading.
+    if (![message[@"uri"] isEqual:kErrorPageURI]) {
+      self.showingErrorPage = NO;
+      self.failedURI = nil;
+      self.loadingURI = NonEmptyString(message[@"uri"]);
+      [self emit:@"pagestart" value:nil];
+    }
+  } else if (self.showingErrorPage &&
+             ([type isEqualToString:@"GeckoView:ProgressChanged"] ||
+              [type isEqualToString:@"GeckoView:PageStop"] ||
+              [type isEqualToString:@"GeckoView:PageTitleChanged"])) {
+    // Nothing to report: the host shows its own message over the error page.
+  } else if ([type isEqualToString:@"GeckoView:ProgressChanged"]) {
+    [self emit:@"progress" value:[message[@"progress"] stringValue]];
+  } else if ([type isEqualToString:@"GeckoView:PageStop"]) {
+    [self emit:@"pagestop" value:nil];
+  } else if ([type isEqualToString:@"GeckoView:PageTitleChanged"]) {
+    [self emit:@"title" value:message[@"title"]];
+  } else if ([type isEqualToString:@"GeckoView:SecurityChanged"]) {
+    BOOL secure = [message[@"identity"][@"secure"] boolValue];
+    [self emit:@"security" value:secure ? @"secure" : @"insecure"];
+  } else if ([type isEqualToString:@"GeckoView:ContextMenu"]) {
+    // GeckoView leaves the context menu to the embedder.
+    NSString* uri = NonEmptyString(message[@"uri"]);
+    if (uri) {
+      [gDelegate session:self linkMenu:uri];
+    }
+  } else if ([type isEqualToString:@"GeckoView:OpenInNewTab"]) {
+    [self emit:@"newtab" value:message[@"uri"]];
+  } else if ([type isEqualToString:@"GeckoView:ContentCrash"] ||
+             [type isEqualToString:@"GeckoView:ContentKill"]) {
+    [self emit:@"crash" value:nil];
+  }
+  [callback sendSuccess:nil];
+}
+
+// A top-level load failed (LoadURIDelegate). The host shows the message, in the
+// app's language, so the reply is an empty page for Gecko to show under it. The
+// host gets Gecko's raw codes and the failed URL, and decides what they mean.
+- (void)reportLoadError:(NSDictionary*)message {
+  NSNumber* error = [message[@"error"] isKindOfClass:NSNumber.class] ? message[@"error"] : @0;
+  NSNumber* errorClass =
+      [message[@"errorClass"] isKindOfClass:NSNumber.class] ? message[@"errorClass"] : @0;
+  NSData* json = [NSJSONSerialization
+      dataWithJSONObject:@{@"error" : error, @"errorClass" : errorClass, @"uri" : self.failedURI ?: @""}
+                 options:0
+                   error:nil];
+  [self emit:@"loaderror" value:[[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]];
+}
+
+// window.open, target=_blank and other loads into a new window ask here first
+// (LoadURIDelegate). The host's tabs are its own, so the URL opens in a new
+// tab the way Command-click does, and "handled" makes the page's window.open
+// return null. Same-window loads go ahead.
+- (BOOL)handleNewWindowRequest:(NSDictionary*)message {
+  // nsIBrowserDOMWindow: OPEN_NEWWINDOW 2, OPEN_NEWTAB 3,
+  // OPEN_NEWTAB_BACKGROUND 5, OPEN_NEWTAB_FOREGROUND 6.
+  NSInteger where = [message[@"where"] integerValue];
+  if (where != 2 && where != 3 && where != 5 && where != 6) {
+    return NO;
+  }
+  NSString* uri = NonEmptyString(message[@"uri"]);
+  // A blank window the opener means to script has nothing to show in a tab.
+  if (uri && ![uri isEqualToString:@"about:blank"]) {
+    [self emit:@"newtab" value:uri];
+  }
+  return YES;
+}
+
+- (void)showPrompt:(NSDictionary*)prompt callback:(id<EventCallback>)callback {
+  __block id<EventCallback> pending = callback;
+  GVPromptReply reply = ^(id result) {
+    [pending sendSuccess:result];  // once: later replies are no-ops
+    pending = nil;
+  };
+  NSString* kind = prompt[@"type"];
+  if ([kind isEqualToString:@"popup"] || [kind isEqualToString:@"redirect"]) {
+    // Gecko only asks about popups its blocker stopped: ones the user didn't
+    // start. Keep them blocked, as Firefox does until the user opts in.
+    [self emit:@"popupblocked" value:prompt[@"targetUri"]];
+    reply(@{@"response" : @NO});
+  } else if ([HostPromptTypes() containsObject:kind]) {
+    [gDelegate session:self prompt:prompt reply:reply];
+  } else {
+    reply(nil);
+  }
+}
+
+// MARK: - Permissions
+//
+// Gecko asks the embedder before a page gets a device or a capability:
+// GeckoView:ContentPermission (location, notifications, storage access, ...;
+// reply nsIPermissionManager ALLOW_ACTION 1 or DENY_ACTION 2, which Gecko
+// remembers for the site), GeckoView:MediaPermission (camera and microphone,
+// asked on every getUserMedia; reply the chosen {video, audio} device ids or
+// nil), and GeckoView:AndroidPermission (the app-level grant; on macOS the
+// system asks the user itself, through TCC, on first use). Camera, microphone
+// and location go to the host as a "permission" prompt naming the site;
+// anything else is denied here without asking, so no capability reaches a page
+// unless the user agreed to it in the host's window.
+
+static const NSInteger kPermissionAllow = 1;
+static const NSInteger kPermissionDeny = 2;
+
+- (BOOL)handlePermission:(NSString*)type
+                 message:(NSDictionary*)message
+                callback:(id<EventCallback>)callback {
+  if ([type isEqualToString:@"GeckoView:ContentPermission"]) {
+    if (![message[@"perm"] isEqual:@"geolocation"]) {
+      [callback sendSuccess:@(kPermissionDeny)];
+      return YES;
+    }
+    [self askUser:@"location"
+              uri:message[@"uri"]
+            reply:^(BOOL allowed) {
+              [callback sendSuccess:@(allowed ? kPermissionAllow : kPermissionDeny)];
+            }];
+    return YES;
+  }
+  if ([type isEqualToString:@"GeckoView:MediaPermission"]) {
+    NSArray* video = [message[@"video"] isKindOfClass:NSArray.class] ? message[@"video"] : nil;
+    NSArray* audio = [message[@"audio"] isKindOfClass:NSArray.class] ? message[@"audio"] : nil;
+    if (!video.count && !audio.count) {
+      [callback sendSuccess:nil];
+      return YES;
+    }
+    NSString* access = video.count && audio.count ? @"cameraAndMicrophone"
+                       : video.count              ? @"camera"
+                                                  : @"microphone";
+    [self askUser:access
+              uri:message[@"uri"]
+            reply:^(BOOL allowed) {
+              if (!allowed) {
+                [callback sendSuccess:nil];
+                return;
+              }
+              // The system's default device is first; there's no device picker.
+              NSMutableDictionary* devices = [NSMutableDictionary dictionary];
+              devices[@"video"] = video.firstObject[@"rawId"];
+              devices[@"audio"] = audio.firstObject[@"rawId"];
+              [callback sendSuccess:devices];
+            }];
+    return YES;
+  }
+  if ([type isEqualToString:@"GeckoView:AndroidPermission"]) {
+    NSSet* osGated = [NSSet setWithArray:@[
+      @"android.permission.CAMERA", @"android.permission.RECORD_AUDIO",
+      @"android.permission.ACCESS_FINE_LOCATION"
+    ]];
+    NSArray* perms = message[@"perms"];
+    BOOL granted = [perms isKindOfClass:NSArray.class] &&
+                   [[NSSet setWithArray:perms] isSubsetOfSet:osGated];
+    [callback sendSuccess:@(granted)];
+    return YES;
+  }
+  if ([type isEqualToString:@"GeckoView:MediaRecordingStatusChanged"]) {
+    // macOS shows its own camera and microphone indicators in the menu bar.
+    [callback sendSuccess:nil];
+    return YES;
+  }
+  return NO;
+}
+
+- (void)askUser:(NSString*)access uri:(id)uri reply:(void (^)(BOOL allowed))reply {
+  NSDictionary* prompt = @{
+    @"id" : [NSUUID UUID].UUIDString,
+    @"type" : @"permission",
+    @"access" : access,
+    @"uri" : NonEmptyString(uri) ?: @"",
+  };
+  [gDelegate session:self
+              prompt:prompt
+               reply:^(id result) {
+                 reply([result isKindOfClass:NSDictionary.class] && [result[@"allow"] boolValue]);
+               }];
+}
+
+// MARK: - Commands
+
+- (void)setFrame:(NSRect)frame {
+  _frame = frame;
+  _hasFrame = YES;
+  [self applyFrame];
+}
+
+// Loads from the host get a null principal, as a link from outside the
+// browser does (GeckoViewNavigation): with none, GeckoView would give them the
+// system principal, which can open file:, chrome: and about: pages.
+static const NSInteger kLoadFlagsExternal = 1 << 2;  // GeckoSession.LOAD_FLAGS_EXTERNAL
+
+- (void)load:(NSString*)url {
+  self.loadingURI = url;
+  [self.dispatcher dispatch:@"GeckoView:LoadUri"
+                    message:@{
+                      @"uri" : url,
+                      @"flags" : @(kLoadFlagsExternal),
+                      @"headerFilter" : @1,  // HEADER_FILTER_CORS_SAFELISTED
+                    }];
+}
+
+- (void)goBack {
+  // Gecko's history is still on the page before an uncommitted failure.
+  if (self.showingErrorPage && !self.errorPageCommitted) {
+    [self.dispatcher dispatch:@"GeckoView:Reload" message:@{@"flags" : @0}];
+    return;
+  }
+  [self.dispatcher dispatch:@"GeckoView:GoBack" message:@{@"userInteraction" : @YES}];
+}
+
+- (void)goForward {
+  [self.dispatcher dispatch:@"GeckoView:GoForward" message:@{@"userInteraction" : @YES}];
+}
+
+// Reload on an uncommitted failed load tries that load again: Gecko's own
+// reload would reload the page before it, the last one that committed.
+- (void)reload {
+  BOOL retry = self.showingErrorPage && !self.errorPageCommitted && self.failedURI;
+  NSURL* failed = retry ? [NSURL URLWithString:self.failedURI] : nil;
+  if ([failed.scheme isEqualToString:@"https"] || [failed.scheme isEqualToString:@"http"]) {
+    [self load:self.failedURI];
+    return;
+  }
+  [self.dispatcher dispatch:@"GeckoView:Reload" message:@{@"flags" : @0}];
+}
+
+- (void)stop {
+  [self.dispatcher dispatch:@"GeckoView:Stop" message:@{}];
+}
+
+- (void)setActive:(BOOL)active {
+  self.inactive = !active;
+  // Before Gecko opens the session, OpenInGecko applies it.
+  if (self.geckoWindow) {
+    [self.dispatcher dispatch:@"GeckoView:SetActive" message:@{@"active" : @(active)}];
+  }
+}
+
++ (instancetype)openIn:(NSView*)parent
+                hostId:(NSInteger)hostId
+                   url:(NSString*)url
+                opener:(GVEngineSession*)opener {
+  GVEngineSession* session = [GVEngineSession new];
+  session.hostId = hostId;
+  session.parent = parent;
+  session.geckoSessionId = [[NSUUID UUID].UUIDString stringByReplacingOccurrencesOfString:@"-"
+                                                                               withString:@""];
+  session.dispatcher = [GVDispatcher new];
+  session.dispatcher.listenedTypes = [NSSet setWithArray:@[
+    @"GeckoView:LocationChange", @"GeckoView:OnLoadRequest", @"GeckoView:OnLoadError",
+    @"GeckoView:PageStart",
+    @"GeckoView:PageStop", @"GeckoView:ProgressChanged", @"GeckoView:SecurityChanged",
+    @"GeckoView:PageTitleChanged", @"GeckoView:ContentCrash", @"GeckoView:ContentKill",
+    @"GeckoView:ContextMenu", @"GeckoView:OpenInNewTab", @"GeckoView:Prompt",
+    @"GeckoView:Prompt:Dismiss", @"GeckoView:ContentPermission", @"GeckoView:MediaPermission",
+    @"GeckoView:AndroidPermission", @"GeckoView:MediaRecordingStatusChanged"
+  ]];
+  __weak GVEngineSession* weakSession = session;
+  session.dispatcher.handler = ^(NSString* type, NSDictionary* message,
+                                 id<EventCallback> callback) {
+    [weakSession handle:type message:message callback:callback];
+  };
+  // Queued in the dispatcher until Gecko activates the session. A tab a page
+  // asked for loads with its opener's principal; every other load is external
+  // (see -load:), so Gecko's usual checks (no file:, about: or chrome: from
+  // the web) always apply.
+  NSMutableDictionary* load = [@{
+    @"uri" : url,
+    @"flags" : @(kLoadFlagsExternal),
+    @"headerFilter" : @1,  // HEADER_FILTER_CORS_SAFELISTED
+  } mutableCopy];
+  if (opener) {
+    load[@"referrerSessionId"] = opener.geckoSessionId;
+    load[@"flags"] = @0;
+  }
+  [session.dispatcher dispatch:@"GeckoView:LoadUri" message:load];
+
+  switch (gState) {
+    case GVRunning:
+      OpenInGecko(session);
+      break;
+    case GVStopped:
+      gPending = [NSMutableArray arrayWithObject:session];
+      StartGecko();
+      break;
+    case GVStarting:
+      [gPending addObject:session];
+      break;
+  }
+  return session;
+}
+
+- (void)applyFrame {
+  if (self.geckoWindow && self.hasFrame) {
+    pSetViewFrame(self.geckoWindow, self.frame);
+  }
+}
+
+- (void)close {
+  [gPending removeObject:self];
+  [self.geckoWindow close];
+  self.geckoWindow = nil;
+}
+@end
+
+static void OpenInGecko(GVEngineSession* session) {
+  if (!session.parent) {
+    return;
+  }
+  // Private: like Thunderbolt's current in-app browser, nothing persists.
+  session.geckoWindow =
+      pOpenWindow(session.geckoSessionId, session.dispatcher, SessionInitData(), true);
+  pEmbedView(session.geckoWindow, session.parent);
+  [session applyFrame];
+  [session.dispatcher dispatch:@"GeckoView:SetActive" message:@{@"active" : @(!session.inactive)}];
+  [gDelegate sessionDidEmbed:session];
+}

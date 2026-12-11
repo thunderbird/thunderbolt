@@ -27,8 +27,10 @@ def clear_prefs():
     """Drop this run's prefs from prefs.js and remove user.js."""
     prefs_js = os.path.join(PROFILE, "prefs.js")
     if os.path.exists(prefs_js):
-        lines = open(prefs_js).read().splitlines(True)
-        open(prefs_js, "w").writelines(l for l in lines if not any(f'"{n}"' in l for n in PREF_NAMES))
+        with open(prefs_js) as f:
+            lines = f.read().splitlines(True)
+        with open(prefs_js, "w") as f:
+            f.writelines(l for l in lines if not any(f'"{n}"' in l for n in PREF_NAMES))
     if os.path.exists(os.path.join(PROFILE, "user.js")):
         os.remove(os.path.join(PROFILE, "user.js"))
 

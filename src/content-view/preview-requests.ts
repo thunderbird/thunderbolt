@@ -2,20 +2,23 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-type PreviewListener = (url: string) => void
+/** A page to open in the preview, and the chat whose turn asked for it. */
+export type PreviewRequest = { url: string; chatThreadId?: string }
+
+/** Opens the request's page and returns true, or returns false when it isn't for this listener. */
+type PreviewListener = (request: PreviewRequest) => boolean
 
 const listeners = new Set<PreviewListener>()
 
 /**
- * Opens `url` in the preview pane from outside React, such as an agent tool.
- * Returns false when no preview pane is mounted to open it.
+ * Opens a page in the preview pane from outside React, such as an agent tool.
+ * Only the chat on screen opens it, so a turn still running in another chat
+ * can't replace what the user is looking at. Returns whether it was opened.
  */
-export const requestPreview = (url: string): boolean => {
-  listeners.forEach((listener) => listener(url))
-  return listeners.size > 0
-}
+export const requestPreview = (request: PreviewRequest): boolean =>
+  [...listeners].map((listener) => listener(request)).includes(true)
 
-/** Lets the content view provider handle {@link requestPreview}. Returns the unsubscribe function. */
+/** Lets a chat handle {@link requestPreview}. Returns the unsubscribe function. */
 export const subscribeToPreviewRequests = (listener: PreviewListener): (() => void) => {
   listeners.add(listener)
   return () => {

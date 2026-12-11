@@ -35,8 +35,14 @@ type SidebarWebviewProps = {
  */
 export const SidebarWebview = ({ tabs, onClose, hidden = false }: SidebarWebviewProps) => {
   const { t } = useLingui()
-  const { showPreview, openPreviewTabInBackground, selectPreviewTab, closePreviewTab, updatePreviewTab } =
-    useContentView()
+  const {
+    showPreview,
+    openPreviewTabInBackground,
+    selectPreviewTab,
+    closePreviewTab,
+    updatePreviewTab,
+    enterPreviewAddress,
+  } = useContentView()
   const panelRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const activeTabViewRef = useRef<PreviewTabHandle>(null)
@@ -126,7 +132,7 @@ export const SidebarWebview = ({ tabs, onClose, hidden = false }: SidebarWebview
             url={activeUrl}
             autoFocus={!activeUrl}
             security={activeTab.security}
-            onNavigate={(url) => updatePreviewTab(activeTab.id, { url, title: undefined })}
+            onNavigate={(url) => enterPreviewAddress(activeTab.id, url)}
           />
           {activeTab.loading && <PreviewLoadProgress progress={activeTab.progress} />}
         </div>

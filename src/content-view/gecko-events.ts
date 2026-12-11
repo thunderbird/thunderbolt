@@ -13,7 +13,7 @@ export type GeckoEvent = { id: number | null; type: string; value: string }
 
 /**
  * What a session's event says about its page, or null for an event that isn't
- * about the page (a link to open in a new tab, a crash).
+ * about the page (a link to open in a new tab).
  */
 export const toPageChange = ({ type, value }: GeckoEvent): PreviewPageChange | null => {
   switch (type) {
@@ -36,20 +36,12 @@ export const toPageChange = ({ type, value }: GeckoEvent): PreviewPageChange | n
       const { error, url } = parseLoadError(value)
       return { loadError: error, loading: false, title: undefined, ...(url && { url }) }
     }
+    case 'crash':
+      // The helper is gone; reloading opens the page in a new one.
+      return { loadError: 'crashed', loading: false }
     case 'security':
       return { security: value === 'secure' ? 'secure' : 'insecure' }
     default:
       return null
   }
-}
-
-/**
- * Whether a tab's `url` is one its page reported, rather than an address to load.
- * `reported` holds the page's locations not yet rendered, oldest first: a render
- * can show an older one after a newer one has arrived. Returns the reports still
- * after `url` when it is one of them, or null when `url` is new.
- */
-export const takeReportedUrl = (reported: readonly string[], url: string): string[] | null => {
-  const index = reported.indexOf(url)
-  return index === -1 ? null : reported.slice(index + 1)
 }

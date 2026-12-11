@@ -4,6 +4,7 @@
 
 #import "gv_channel.h"
 
+#include <stdatomic.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -42,6 +43,15 @@ static BOOL WriteAll(int fd, const void* buffer, size_t length) {
 @implementation GVChannel {
   int _fd;
   dispatch_queue_t _writeQueue;
+  // Set on _writeQueue, under @synchronized(self), when the socket is closed,
+  // so neither a queued write nor -close reaches a reused descriptor number.
+  BOOL _closed;
+  // Bytes received but not yet handled on the main queue; the reader waits
+  // while there are too many, so a busy main thread slows the sender down.
+  NSCondition* _inboundCondition;
+  size_t _inboundBytes;
+  // Bytes queued for writing; too many means the other side stopped reading.
+  atomic_size_t _outboundBytes;
 }
 
 - (instancetype)initWithFD:(int)fd
@@ -55,39 +65,61 @@ static BOOL WriteAll(int fd, const void* buffer, size_t length) {
   int on = 1;
   setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
   _writeQueue = dispatch_queue_create("gv.channel.write", DISPATCH_QUEUE_SERIAL);
+  _inboundCondition = [NSCondition new];
   // A blocking reader on its own thread: messages are small, and the thread
   // ends with the connection.
   [NSThread detachNewThreadWithBlock:^{
-    while (YES) {
-      uint32_t length;
-      if (!ReadAll(fd, &length, sizeof length)) {
-        break;
-      }
-      length = ntohl(length);
-      if (length > kGVMaxMessageLength) {
-        break;
-      }
-      NSMutableData* data = [NSMutableData dataWithLength:length];
-      if (!ReadAll(fd, data.mutableBytes, data.length)) {
-        break;
-      }
-      NSPropertyListFormat format;
-      NSDictionary* message = [NSPropertyListSerialization propertyListWithData:data
-                                                                        options:0
-                                                                         format:&format
-                                                                          error:nil];
-      if (format != NSPropertyListBinaryFormat_v1_0 ||
-          ![message isKindOfClass:NSDictionary.class]) {
-        break;
-      }
-      dispatch_async(dispatch_get_main_queue(), ^{
-        onMessage(message);
-      });
-    }
+    [self readMessages:onMessage];
     shutdown(fd, SHUT_RDWR);
+    // Writes still queued fail on the shut-down socket; then it closes.
+    dispatch_async(self->_writeQueue, ^{
+      @synchronized(self) {
+        self->_closed = YES;
+        close(fd);
+      }
+    });
     dispatch_async(dispatch_get_main_queue(), onClose);
   }];
   return self;
+}
+
+- (void)readMessages:(void (^)(NSDictionary*))onMessage {
+  while (YES) {
+    uint32_t length;
+    if (!ReadAll(_fd, &length, sizeof length)) {
+      return;
+    }
+    length = ntohl(length);
+    if (length > kGVMaxMessageLength) {
+      return;
+    }
+    NSMutableData* data = [NSMutableData dataWithLength:length];
+    if (!ReadAll(_fd, data.mutableBytes, data.length)) {
+      return;
+    }
+    NSPropertyListFormat format;
+    NSDictionary* message = [NSPropertyListSerialization propertyListWithData:data
+                                                                      options:0
+                                                                       format:&format
+                                                                        error:nil];
+    if (format != NSPropertyListBinaryFormat_v1_0 ||
+        ![message isKindOfClass:NSDictionary.class]) {
+      return;
+    }
+    [_inboundCondition lock];
+    while (_inboundBytes && _inboundBytes + length > kGVMaxQueuedBytes) {
+      [_inboundCondition wait];
+    }
+    _inboundBytes += length;
+    [_inboundCondition unlock];
+    dispatch_async(dispatch_get_main_queue(), ^{
+      onMessage(message);
+      [self->_inboundCondition lock];
+      self->_inboundBytes -= length;
+      [self->_inboundCondition signal];
+      [self->_inboundCondition unlock];
+    });
+  }
 }
 
 - (void)send:(NSDictionary*)message {
@@ -99,21 +131,32 @@ static BOOL WriteAll(int fd, const void* buffer, size_t length) {
     NSLog(@"[gv] can't send %@", message[@"op"]);
     return;
   }
-  int fd = _fd;
+  size_t size = sizeof(uint32_t) + data.length;
+  if (atomic_fetch_add(&_outboundBytes, size) + size > kGVMaxQueuedBytes) {
+    NSLog(@"[gv] the other side stopped reading; closing the connection");
+    atomic_fetch_sub(&_outboundBytes, size);
+    [self close];
+    return;
+  }
   dispatch_async(_writeQueue, ^{
-    uint32_t length = htonl((uint32_t)data.length);
-    if (WriteAll(fd, &length, sizeof length)) {
-      WriteAll(fd, data.bytes, data.length);
+    if (!self->_closed) {
+      uint32_t length = htonl((uint32_t)data.length);
+      if (WriteAll(self->_fd, &length, sizeof length)) {
+        WriteAll(self->_fd, data.bytes, data.length);
+      }
     }
+    atomic_fetch_sub(&self->_outboundBytes, size);
   });
 }
 
 - (void)close {
-  int fd = _fd;
-  dispatch_async(_writeQueue, ^{
-    // Wakes the reader, which then reports the close.
-    shutdown(fd, SHUT_RDWR);
-  });
+  // Not on the write queue: shutting down also unblocks a write stuck on a
+  // full socket. It wakes the reader too, which then reports the close.
+  @synchronized(self) {
+    if (!_closed) {
+      shutdown(_fd, SHUT_RDWR);
+    }
+  }
 }
 
 @end

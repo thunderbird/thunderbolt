@@ -8,7 +8,7 @@ import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { type RefObject, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { borderOffset } from './constants'
-import { type GeckoEvent, takeReportedUrl, toPageChange } from './gecko-events'
+import { type GeckoEvent, toPageChange } from './gecko-events'
 import type { PreviewNavigation } from './preview-tabs'
 import type { SidebarWebviewConfig, SidebarWebviewHandle } from './use-sidebar-webview'
 
@@ -38,6 +38,7 @@ type GeckoDialogLabel =
   | 'microphoneTitle'
   | 'locationTitle'
 
+/** The container's frame for Gecko's view, inside the pane's left border. */
 const frameOf = (container: HTMLElement): GeckoFrame => {
   const rect = container.getBoundingClientRect()
   return {
@@ -54,10 +55,10 @@ const frameOf = (container: HTMLElement): GeckoFrame => {
  * process and its view fills the container, kept in place by a ResizeObserver;
  * the first session starts Gecko.
  *
- * The session opens once `config.url` is set and lives until unmount. A later
- * `url` loads in the same session, unless the page is already there: the page's
- * own navigation comes back through `onPageChange`, and the caller stores it as
- * the new `url`.
+ * The session opens once `config.url` is set and lives until unmount. The
+ * page's own navigation comes back through `onPageChange`, and the caller
+ * stores it as the new `url` without loading it again; a new
+ * `config.loadRequest` loads `url` in the same session.
  */
 export const useSidebarGecko = (
   config: SidebarWebviewConfig | null,
@@ -68,13 +69,13 @@ export const useSidebarGecko = (
   const [sessionId, setSessionId] = useState<number | null>(null)
   const sessionRef = useRef<Promise<number> | null>(null)
   const url = config?.url
-  // Where the session is, so a `url` the page reported isn't loaded again.
-  const locationRef = useRef(url)
-  // The page's locations that haven't rendered yet (takeReportedUrl).
-  const reportedRef = useRef<string[]>([])
+  const loadRequest = config?.loadRequest
+  // The last load request the session has, so each one loads once.
+  const loadedRequestRef = useRef(loadRequest)
 
   const hasUrl = Boolean(url)
   const readUrl = useEffectEvent(() => url)
+  const readLoadRequest = useEffectEvent(() => loadRequest)
   const readOpener = useEffectEvent(() => config?.openerSession ?? null)
   // Gecko leaves the link menu, page dialogs and permission requests to the
   // embedder, which draws them natively; AppKit doesn't translate custom button titles.
@@ -110,7 +111,8 @@ export const useSidebarGecko = (
     if (!hasUrl || !initialUrl || !container) {
       return
     }
-    locationRef.current = initialUrl
+    // The session opens on the address the user entered.
+    loadedRequestRef.current = readLoadRequest()
 
     const session = invoke<number>('gecko_open', {
       url: initialUrl,
@@ -160,21 +162,13 @@ export const useSidebarGecko = (
   }, [hasUrl, containerRef])
 
   useEffect(() => {
-    if (sessionId === null || !url) {
+    const requestedUrl = readUrl()
+    if (sessionId === null || !requestedUrl || loadRequest === loadedRequestRef.current) {
       return
     }
-    const laterReports = takeReportedUrl(reportedRef.current, url)
-    if (laterReports) {
-      reportedRef.current = laterReports
-      return
-    }
-    if (url === locationRef.current) {
-      return
-    }
-    locationRef.current = url
-    reportedRef.current = []
-    invoke('gecko_load', { id: sessionId, url })
-  }, [sessionId, url])
+    loadedRequestRef.current = loadRequest
+    invoke('gecko_load', { id: sessionId, url: requestedUrl })
+  }, [sessionId, loadRequest])
 
   useEffect(() => {
     if (sessionId === null) {
@@ -191,10 +185,6 @@ export const useSidebarGecko = (
     const change = toPageChange(event)
     if (!change) {
       return
-    }
-    if (change.url !== undefined) {
-      locationRef.current = change.url
-      reportedRef.current.push(change.url)
     }
     config?.onPageChange?.(change)
   })

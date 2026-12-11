@@ -79,6 +79,9 @@ static BOOL IsWebURL(NSString* url) {
 @property(nonatomic, strong) GVRemoteView* remote;
 @property(nonatomic, copy) NSString* url;  // the last location, to reopen after a crash
 @property(nonatomic) BOOL live;            // open in the running helper
+@property(nonatomic) BOOL hidden;          // hidden, so Gecko treats it as a background tab
+// The ids of the session's dialogs still on screen, closed with the session.
+@property(nonatomic, strong) NSMutableSet<NSString*>* openPrompts;
 @end
 
 @implementation GVHostSession
@@ -128,6 +131,7 @@ static BOOL IsWebURL(NSString* url) {
     @"session" : @(self.sessionId),
     @"url" : self.url,
     @"screenFrame" : self.screenFrame,
+    @"active" : @(!self.hidden),
   } mutableCopy];
   if (opener.live) {
     message[@"opener"] = @(opener.sessionId);
@@ -151,9 +155,17 @@ static BOOL IsWebURL(NSString* url) {
   [self.remote.layer addSublayer:layerHost];
 }
 
+// Closes the session's dialogs: nothing is left to answer them.
+- (void)dismissPrompts {
+  for (NSString* promptId in [self.openPrompts copy]) {
+    GVDismissPrompt(promptId);
+  }
+}
+
 // The helper is gone: what it showed goes with it.
 - (void)helperDied {
   self.live = NO;
+  [self dismissPrompts];
   [self.remote.layerHost removeFromSuperlayer];
   self.remote.layerHost = nil;
   [self emit:"crash" value:nil];
@@ -488,7 +500,15 @@ static void ShowCursor(NSCursor* cursor) {
 
 static void ShowPrompt(GVHostSession* session, NSDictionary* prompt, NSString* promptId) {
   GVChannel* channel = gChannel;
+  // GVDismissPrompt takes Gecko's id, which HandleFromHelper checked is a string.
+  NSString* dialogId = prompt[@"id"];
+  if (!session.openPrompts) {
+    session.openPrompts = [NSMutableSet set];
+  }
+  [session.openPrompts addObject:dialogId];
+  __weak GVHostSession* weakSession = session;
   GVShowPrompt(prompt, session.hostWindow, ^(id result) {
+    [weakSession.openPrompts removeObject:dialogId];
     if (channel != gChannel) {
       return;  // the helper that asked is gone
     }
@@ -764,7 +784,11 @@ void gv_load(void* handle, const char* url) {
 
 void gv_set_hidden(void* handle, int hidden) {
   GVHostSession* session = (__bridge GVHostSession*)handle;
-  session.container.hidden = hidden != 0;
+  session.hidden = hidden != 0;
+  session.container.hidden = session.hidden;
+  if (session.live) {
+    Send(@{@"op" : @"active", @"session" : @(session.sessionId), @"active" : @(!session.hidden)});
+  }
   if (hidden && session.remote.window.firstResponder == session.remote) {
     [session.remote.window makeFirstResponder:nil];
   }
@@ -795,6 +819,7 @@ void gv_stop(void* handle) {
 void gv_close(void* handle) {
   GVHostSession* session = (__bridge_transfer GVHostSession*)handle;
   [session send:@"close"];
+  [session dismissPrompts];
   session.live = NO;
   [gSessions removeObjectForKey:@(session.sessionId)];
   [session.container removeFromSuperview];

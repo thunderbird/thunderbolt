@@ -5949,6 +5949,10 @@ msgstr "問題が発生しました"
 msgid "Something went wrong while saving the file."
 msgstr "ファイルの保存中に問題が発生しました。"
 
+#: src/content-view/preview-load-error-notice.tsx
+msgid "Something went wrong while showing it. Try again to reload it."
+msgstr ""
+
 #: src/components/chat/chat-skills-bar.tsx
 #: src/components/chat/error-message.tsx
 #: src/components/magic-link-verify.tsx
@@ -6608,6 +6612,10 @@ msgstr ""
 
 #: src/content-view/preview-load-error-notice.tsx
 msgid "This page couldn’t load"
+msgstr ""
+
+#: src/content-view/preview-load-error-notice.tsx
+msgid "This page stopped working"
 msgstr ""
 
 #: src/content-view/preview-load-error-notice.tsx

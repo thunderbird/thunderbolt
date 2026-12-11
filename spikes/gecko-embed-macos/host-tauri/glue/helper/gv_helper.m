@@ -15,9 +15,9 @@
 // which the host displays with a CALayerHost (the private Core Animation API
 // WebKit and Chromium use for the same thing). The host sends input back.
 //
-// Host → helper ops: open {session, url, opener?, screenFrame},
+// Host → helper ops: open {session, url, opener?, screenFrame, active},
 // frame {session, screenFrame}, load {session, url}, back, forward, reload,
-// stop, close {session}, focus {session, focused}, mouse {session, kind,
+// stop, active {session, active}, close {session}, focus {session, focused}, mouse {session, kind,
 // button, x, y, clicks, modifiers, pressure}, scroll {session, event},
 // key {session, event}, promptReply {promptId, result?}, quit.
 // Helper → host ops: event {session?, type, value}, layer {session,
@@ -124,6 +124,7 @@ static void Open(NSDictionary* message) {
                                     hostId:session.hostId
                                        url:message[@"url"]
                                     opener:opener.engine];
+  [session.engine setActive:[message[@"active"] boolValue]];
   PlaceCarrier(session, screenFrame);
 }
 
@@ -552,6 +553,8 @@ static void HandleFromHost(NSDictionary* message) {
     [session.engine reload];
   } else if ([op isEqualToString:@"stop"]) {
     [session.engine stop];
+  } else if ([op isEqualToString:@"active"]) {
+    [session.engine setActive:[message[@"active"] boolValue]];
   } else if ([op isEqualToString:@"close"]) {
     Close(session);
   } else if ([op isEqualToString:@"focus"]) {

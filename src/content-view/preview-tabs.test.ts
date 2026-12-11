@@ -3,7 +3,15 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, test } from 'bun:test'
-import { closeTab, openBackgroundTab, openTab, selectTab, updateTab, type PreviewTabs } from './preview-tabs'
+import {
+  closeTab,
+  enterAddress,
+  openBackgroundTab,
+  openTab,
+  selectTab,
+  updateTab,
+  type PreviewTabs,
+} from './preview-tabs'
 
 const threeTabs: PreviewTabs = {
   tabs: [
@@ -90,5 +98,15 @@ describe('selectTab and updateTab', () => {
     const next = updateTab(threeTabs, 'a', { title: 'A', url: 'https://a.example/next' })
     expect(next.tabs[0]).toEqual({ id: 'a', url: 'https://a.example/next', title: 'A' })
     expect(next.tabs.slice(1)).toEqual(threeTabs.tabs.slice(1))
+  })
+})
+
+describe('enterAddress', () => {
+  test('counts each address the user enters, even the page already shown', () => {
+    const titled = updateTab(threeTabs, 'a', { title: 'A' })
+    const once = enterAddress(titled, 'a', 'https://a.example/')
+    expect(once.tabs[0]).toEqual({ id: 'a', url: 'https://a.example/', title: undefined, loadRequest: 1 })
+    expect(enterAddress(once, 'a', 'https://a.example/').tabs[0].loadRequest).toBe(2)
+    expect(once.tabs.slice(1)).toEqual(threeTabs.tabs.slice(1))
   })
 })

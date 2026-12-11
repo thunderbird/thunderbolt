@@ -113,6 +113,7 @@ typedef void (^GVHandler)(NSString* type, NSDictionary* message,
 @property(nonatomic) BOOL hasFrame;
 // The id Gecko knows the session by, and names its window after.
 @property(nonatomic, copy) NSString* geckoSessionId;
+@property(nonatomic) BOOL inactive;  // set while the host hides the session
 // From a failed load until the next load starts, and the URL that failed.
 @property(nonatomic) BOOL showingErrorPage;
 @property(nonatomic, copy) NSString* failedURI;
@@ -557,6 +558,14 @@ static const NSInteger kLoadFlagsExternal = 1 << 2;  // GeckoSession.LOAD_FLAGS_
   [self.dispatcher dispatch:@"GeckoView:Stop" message:@{}];
 }
 
+- (void)setActive:(BOOL)active {
+  self.inactive = !active;
+  // Before Gecko opens the session, OpenInGecko applies it.
+  if (self.geckoWindow) {
+    [self.dispatcher dispatch:@"GeckoView:SetActive" message:@{@"active" : @(active)}];
+  }
+}
+
 + (instancetype)openIn:(NSView*)parent
                 hostId:(NSInteger)hostId
                    url:(NSString*)url
@@ -633,6 +642,6 @@ static void OpenInGecko(GVEngineSession* session) {
       pOpenWindow(session.geckoSessionId, session.dispatcher, SessionInitData(), true);
   pEmbedView(session.geckoWindow, session.parent);
   [session applyFrame];
-  [session.dispatcher dispatch:@"GeckoView:SetActive" message:@{@"active" : @YES}];
+  [session.dispatcher dispatch:@"GeckoView:SetActive" message:@{@"active" : @(!session.inactive)}];
   [gDelegate sessionDidEmbed:session];
 }

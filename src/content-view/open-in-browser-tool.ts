@@ -20,9 +20,11 @@ export type OpenInBrowserOutput = { ok: true } | { ok: false; error: string }
 
 /**
  * Agent tool that opens a page in a tab of the in-app browser beside the chat,
- * for the user to see and use. The model gets no page content back.
+ * for the user to see and use. The model gets no page content back. Only
+ * `chatThreadId`, the chat whose turn calls it, opens the page, and only while
+ * it is on screen.
  */
-export const openInBrowserTool: ToolConfig = {
+export const createOpenInBrowserTool = (chatThreadId?: string): ToolConfig => ({
   name: openInBrowserToolName,
   description: [
     "Open a web page in the app's built-in browser, in a panel beside the chat, so the user can see and use it.",
@@ -36,9 +38,9 @@ export const openInBrowserTool: ToolConfig = {
     if (!isSafeUrl(url)) {
       return { ok: false, error: 'Only http and https URLs can be opened.' }
     }
-    if (!requestPreview(url)) {
-      return { ok: false, error: 'The browser panel is not available right now.' }
+    if (!requestPreview({ url, chatThreadId })) {
+      return { ok: false, error: 'The browser panel is only available while the user is viewing this chat.' }
     }
     return { ok: true }
   },
-}
+})

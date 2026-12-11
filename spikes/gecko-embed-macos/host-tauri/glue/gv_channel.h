@@ -19,6 +19,12 @@ static const int kGVChannelFD = 3;
 // binary property list dictionary, closes the connection.
 static const uint32_t kGVMaxMessageLength = 4 * 1024 * 1024;
 
+// The most either side holds in received messages not yet handled, or in
+// messages not yet written. The reader stops reading at the first limit; a
+// sender that reaches the second closes the connection, since the other side
+// stopped reading.
+static const size_t kGVMaxQueuedBytes = 4 * kGVMaxMessageLength;
+
 // A cursor image's largest side, in pixels and in points.
 static const NSInteger kGVMaxCursorPixels = 256;
 
@@ -33,6 +39,7 @@ static const NSInteger kGVMaxCursorPixels = 256;
 // Queued, so the caller never waits on the other process.
 - (void)send:(NSDictionary*)message;
 
+// Shuts the connection down; `onClose` follows once the reader stops.
 - (void)close;
 
 @end

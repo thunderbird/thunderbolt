@@ -39,6 +39,7 @@ export const PreviewTabView = ({
   const { isInitialized, navigate } = useSidebarWebview(
     {
       url: tab.url,
+      loadRequest: tab.loadRequest,
       onPageChange: (change) => onPageChange(tab.id, change),
       onOpenInNewTab: (url, openerSession) => onOpenInNewTab({ url, openerId: tab.id, openerSession }),
       openerSession: tab.openerSession,

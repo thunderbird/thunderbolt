@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { renderHtmlTool } from '@/artifacts/render-html-tool'
-import { openInBrowserTool } from '@/content-view/open-in-browser-tool'
+import { createOpenInBrowserTool } from '@/content-view/open-in-browser-tool'
 import type { HttpClient } from '@/contexts'
 import { getIntegrationStatus, getSettings } from '@/dal'
 import { getDb } from '@/db/database'
@@ -93,7 +93,7 @@ export const getAvailableTools = async (
     }),
     ...(experimentalFeatureTasks ? Object.values(tasksTools) : []),
     // Spike (spikes/gecko-embed-macos): only the Gecko build offers the agent the in-app browser.
-    ...(import.meta.env.VITE_BROWSER_ENGINE === 'gecko' ? [openInBrowserTool] : []),
+    ...(import.meta.env.VITE_BROWSER_ENGINE === 'gecko' ? [createOpenInBrowserTool(chatThreadId)] : []),
   ]
   const { selection, connectionId } = useSearchProviderStore.getState()
   const hasServer = hasServerAuthentication()

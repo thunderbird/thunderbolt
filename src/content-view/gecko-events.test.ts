@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, test } from 'bun:test'
-import { takeReportedUrl, toPageChange } from './gecko-events'
+import { toPageChange } from './gecko-events'
 
 const event = (type: string, value = '') => ({ id: 1, type, value })
 
@@ -43,31 +43,11 @@ describe('toPageChange', () => {
     expect(toPageChange(event('security', ''))).toEqual({ security: 'insecure' })
   })
 
+  test('reports a crash as an error the user can retry', () => {
+    expect(toPageChange(event('crash'))).toEqual({ loadError: 'crashed', loading: false })
+  })
+
   test('ignores events that are not about the page', () => {
     expect(toPageChange(event('newtab', 'https://b.example/'))).toBeNull()
-    expect(toPageChange(event('crash'))).toBeNull()
-  })
-})
-
-describe('takeReportedUrl', () => {
-  const a = 'https://a.example/'
-  const b = 'https://b.example/'
-  const c = 'https://c.example/'
-
-  test('treats an address the page never reported as new', () => {
-    expect(takeReportedUrl([], a)).toBeNull()
-    expect(takeReportedUrl([a, b], c)).toBeNull()
-  })
-
-  test('recognizes an older report rendered after a newer one arrived', () => {
-    expect(takeReportedUrl([a, b], a)).toEqual([b])
-  })
-
-  test('consumes every report up to the rendered one', () => {
-    expect(takeReportedUrl([a, b, c], c)).toEqual([])
-  })
-
-  test('consumes only the first of repeated reports', () => {
-    expect(takeReportedUrl([a, b, a], a)).toEqual([b, a])
   })
 })

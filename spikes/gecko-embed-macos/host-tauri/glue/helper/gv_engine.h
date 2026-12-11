@@ -51,6 +51,9 @@ typedef void (^GVPromptReply)(id result);
 - (void)goForward;
 - (void)reload;
 - (void)stop;
+// An inactive session stops painting and running animations, like a
+// background tab; sessions start active.
+- (void)setActive:(BOOL)active;
 - (void)close;
 @end
 

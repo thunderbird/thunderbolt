@@ -61,6 +61,12 @@ const copy: Record<PreviewLoadError, LoadErrorCopy> = {
     description: msg`Connections to this address aren’t allowed.`,
     retry: false,
   },
+  crashed: {
+    icon: TriangleAlert,
+    title: msg`This page stopped working`,
+    description: msg`Something went wrong while showing it. Try again to reload it.`,
+    retry: true,
+  },
   other: {
     icon: TriangleAlert,
     title: msg`This page couldn’t load`,

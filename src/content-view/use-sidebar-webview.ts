@@ -14,6 +14,8 @@ import { useSidebarGecko } from './use-sidebar-gecko'
 
 export type SidebarWebviewConfig = {
   url: string
+  /** Changes each time the user enters an address, so Gecko loads `url` again (`PreviewTab.loadRequest`). */
+  loadRequest?: number
   onClose?: () => void
   /** The page navigated or retitled itself. Only Gecko reports this; a Tauri child webview can't. */
   onPageChange?: (change: PreviewPageChange) => void

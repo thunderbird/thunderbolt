@@ -5968,6 +5968,10 @@ msgstr "Something went wrong"
 msgid "Something went wrong while saving the file."
 msgstr "Something went wrong while saving the file."
 
+#: src/content-view/preview-load-error-notice.tsx
+msgid "Something went wrong while showing it. Try again to reload it."
+msgstr "Something went wrong while showing it. Try again to reload it."
+
 #: src/components/chat/chat-skills-bar.tsx
 #: src/components/chat/error-message.tsx
 #: src/components/magic-link-verify.tsx
@@ -6628,6 +6632,10 @@ msgstr "This model or agent does not offer context compaction."
 #: src/content-view/preview-load-error-notice.tsx
 msgid "This page couldn’t load"
 msgstr "This page couldn’t load"
+
+#: src/content-view/preview-load-error-notice.tsx
+msgid "This page stopped working"
+msgstr "This page stopped working"
 
 #: src/content-view/preview-load-error-notice.tsx
 msgid "This page was blocked"

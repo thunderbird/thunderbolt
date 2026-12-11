@@ -13,10 +13,10 @@ import { getToolMetadataSync } from '@/lib/tool-metadata'
 import { formatToolOutput } from '@/lib/utils'
 import type { UIMessageMetadata } from '@/types'
 import { getToolName, type DynamicToolUIPart, type ReasoningUIPart, type ToolUIPart } from 'ai'
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useReducer } from 'react'
-import { subscribeToPreviewRequests } from './preview-requests'
+import { createContext, type ReactNode, useCallback, useContext, useReducer } from 'react'
 import {
   closeTab,
+  enterAddress,
   openBackgroundTab,
   openTab,
   selectTab,
@@ -111,8 +111,10 @@ type ContentViewContextType = {
   openPreviewTabInBackground: (request: PreviewNewTabRequest) => void
   selectPreviewTab: (id: string) => void
   closePreviewTab: (id: string) => void
-  /** Records a tab's page as its engine reports it, or a new address the user entered. */
+  /** Records a tab's page as its engine reports it. */
   updatePreviewTab: (id: string, change: PreviewPageChange) => void
+  /** Loads an address the user entered in a tab. */
+  enterPreviewAddress: (id: string, url: string) => void
   /** Open a typed sideview (e.g. `'document'`). Passing `null` clears the view. */
   showSideview: (sideviewType: string | null, sideviewId: string | null) => void
   /** Open a verified HTML artifact in the side panel. */
@@ -225,8 +227,11 @@ export const ContentViewProvider = ({
     [],
   )
 
-  // The agent's open_in_browser tool runs outside React.
-  useEffect(() => subscribeToPreviewRequests(showPreview), [showPreview])
+  const enterPreviewAddress = useCallback(
+    (id: string, url: string) =>
+      dispatch({ type: 'update-preview', update: (tabs) => tabs && enterAddress(tabs, id, url) }),
+    [],
+  )
 
   const showSideview = useCallback(
     (sideviewType: string | null, sideviewId: string | null) => {
@@ -281,6 +286,7 @@ export const ContentViewProvider = ({
         selectPreviewTab,
         closePreviewTab,
         updatePreviewTab,
+        enterPreviewAddress,
         showSideview,
         showArtifact,
         showCompactionSummary,

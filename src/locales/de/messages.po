@@ -479,6 +479,10 @@ msgstr[1] "# Schritte in {duration} abgeschlossen"
 msgid "{title} — shown in side panel"
 msgstr "{title} – im Seitenbereich angezeigt"
 
+#: src/settings/connections/integration-detail.tsx
+msgid "{title} could not connect."
+msgstr ""
+
 #. js-lingui:icu=%7Btotal%2C+plural%2C+one+%7BImported+%23+row.+The+app+may+take+a+moment+to+reflect+new+chats.%7D+other+%7BImported+%23+rows.+The+app+may+take+a+moment+to+reflect+new+chats.%7D%7D&pluralize_on=total
 #: src/settings/preferences.tsx
 #~ msgid "Imported # row. The app may take a moment to reflect new chats."
@@ -4566,6 +4570,14 @@ msgstr "Guten Abend"
 msgid "Good morning"
 msgstr "Guten Morgen"
 
+#: src/integrations/google-mcp/consent.ts
+msgid "Google authorization failed. Please try again."
+msgstr ""
+
+#: src/integrations/google-mcp/consent.ts
+msgid "Google authorization was declined."
+msgstr ""
+
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Got it"
 msgstr ""
@@ -7279,6 +7291,14 @@ msgstr ""
 #: src/layout/sidebar/chat-list.tsx
 #: src/layout/sidebar/recent-chats-menu.tsx
 msgid "Recents"
+msgstr ""
+
+#: src/settings/connections/integration-detail.tsx
+msgid "Reconnect {integrationName}"
+msgstr ""
+
+#: src/settings/connections/integration-detail.tsx
+msgid "Reconnect {integrationName} so Thunderbolt can use all of its tools."
 msgstr ""
 
 #: src/settings/connections/ai-provider-detail.tsx
@@ -10026,6 +10046,10 @@ msgstr ""
 #: admin/api/error-messages.ts
 #~ msgid "This SCIM group no longer exists."
 #~ msgstr ""
+
+#: src/integrations/google-mcp/consent.ts
+msgid "This server has no Google products enabled."
+msgstr ""
 
 #: src/settings/connections/mcp-server-form.tsx
 msgid "This server needs a personal access token or API key. Paste it in the Credential field above, then test again."

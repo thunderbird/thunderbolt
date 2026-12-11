@@ -123,7 +123,8 @@ The exporter walks the same name → Drizzle table map PowerSync uses (`syncedTa
 ## Excluded tables
 
 - `devices`: per-device trust state. Trust is between specific device keys, so the rows would be misleading on another device.
-- `integrations_secrets`: Google / Microsoft OAuth tokens. The importing user re-authenticates; tokens are usually expired or revoked anyway.
+- `integrations_secrets`: Microsoft OAuth tokens (and Google's, from before it moved to MCP). The importing user re-authenticates; tokens are usually expired or revoked anyway.
+- The Google connection's rows in `mcp_servers` and `mcp_secrets` (ids `google-gmail`, `google-calendar`, …), for the same reason. Other MCP servers and their credentials are exported.
 - `agents_system`: system-provided agents (Haystack's ACP agents, the hosted agent) hydrated from the backend `/agents` discovery endpoint, not user content.
 
 ## Encryption

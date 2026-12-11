@@ -6,12 +6,15 @@ import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import {
   chatMessagesTable,
   chatThreadsTable,
+  mcpSecretsTable,
+  mcpServersTable,
   providerConnectionsTable,
   providerConnectionSecretsTable,
 } from '@/db/tables'
+import { googleMcpServerIds } from '@/integrations/google-mcp/services'
 import { providerCredentialBound } from '@/providers/credentials'
 import type { ProviderCredentials } from '@/providers/types'
-import { and, asc, count, eq, getTableColumns, gt, isNull, type SQL } from 'drizzle-orm'
+import { and, asc, count, eq, getTableColumns, gt, isNull, notInArray, type SQL } from 'drizzle-orm'
 import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core'
 import { exportedTableNames, includedTables, tableImportSpecs, type IncludedTableName } from './table-specs'
 
@@ -115,9 +118,21 @@ const forEachPage = async (
   }
 }
 
+/** The id column of each table whose rows the built-in Google servers own, keyed by table name. */
+const googleOwnedIdColumns: Partial<Record<IncludedTableName, SQLiteColumn>> = {
+  mcp_servers: mcpServersTable.id,
+  mcp_secrets: mcpSecretsTable.id,
+}
+
+/** Google's built-in servers hold its OAuth grant, so like the other grants they need a new sign-in rather than export. */
+const exportedRowsWhere = (name: IncludedTableName): SQL | undefined => {
+  const googleOwnedId = googleOwnedIdColumns[name]
+  return googleOwnedId && notInArray(googleOwnedId, [...googleMcpServerIds])
+}
+
 const tableQuery = (name: IncludedTableName): PagedQuery => {
   const { column, field } = tableImportSpecs[name].pk
-  return { table: includedTables[name], pk: column, pkField: field }
+  return { table: includedTables[name], pk: column, pkField: field, where: exportedRowsWhere(name) }
 }
 
 const chatMessagesWhere = (threadId: string) =>
@@ -143,7 +158,7 @@ export const countExportRows = async (db: AnyDrizzleDatabase, scope: ExportScope
       if (name === 'provider_connection_secrets') {
         return (await providerSecretRows(db)).length
       }
-      const [row] = await db.select({ value: count() }).from(includedTables[name])
+      const [row] = await db.select({ value: count() }).from(includedTables[name]).where(exportedRowsWhere(name))
       return row?.value ?? 0
     }),
   )

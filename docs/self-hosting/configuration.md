@@ -134,16 +134,35 @@ Under OIDC, add the identity provider's origin to `TRUSTED_ORIGINS`, not to `COR
 
 ### Google and Microsoft connections
 
-Optional, and not a sign-in method. These credentials power the Gmail, Calendar, Outlook and OneDrive integrations a signed-in user connects under Settings.
+Optional, and not a sign-in method. These credentials power the Google Workspace and Microsoft (Outlook, OneDrive) connections a signed-in user makes under Settings.
 
-| Variable                  | Default |
-| ------------------------- | ------- |
-| `GOOGLE_CLIENT_ID`        | none    |
-| `GOOGLE_CLIENT_SECRET`    | none    |
-| `MICROSOFT_CLIENT_ID`     | none    |
-| `MICROSOFT_CLIENT_SECRET` | none    |
+| Variable                  | Default          |
+| ------------------------- | ---------------- |
+| `GOOGLE_CLIENT_ID`        | none             |
+| `GOOGLE_CLIENT_SECRET`    | none             |
+| `GOOGLE_MCP_SERVICES`     | `gmail,calendar` |
+| `MICROSOFT_CLIENT_ID`     | none             |
+| `MICROSOFT_CLIENT_SECRET` | none             |
 
 The desktop app completes the consent flow through a local callback, trying three fixed ports in order and falling back to none. Register `http://localhost:17421`, `http://localhost:17422` and `http://localhost:17423` as redirect URIs with Google and Microsoft alongside your web one, or connecting an account from the desktop app fails.
+
+The app reaches Google Workspace through Google's own MCP servers, so the Google Cloud project that owns the client needs three things beyond the client itself:
+
+- On the OAuth client, tick **Use this client for an AI-powered agent**. Without it Google refuses the app's MCP calls.
+- Enable the MCP API of each product you offer (Gmail MCP API, Calendar MCP API, and so on), and list the same products in `GOOGLE_MCP_SERVICES`, comma-separated, from `gmail`, `calendar`, `drive`, `docs` and `sheets`. Users are asked to consent to exactly those products, and a product listed without its API enabled fails every request. An empty value offers none. Drive also needs the Google Drive API itself enabled, as Google's Drive MCP setup guide says.
+- On the OAuth consent screen (**Data access**), add the scopes the listed products request. The example files list `gmail,calendar,drive`:
+
+  | Product    | Scopes                                                                          |
+  | ---------- | ------------------------------------------------------------------------------- |
+  | `gmail`    | `gmail.modify`, `gmail.compose`, `gmail.settings.basic`                         |
+  | `calendar` | `calendar.calendarlist.readonly`, `calendar.events.freebusy`, `calendar.events` |
+  | `drive`    | `drive.readonly`, `drive.file`                                                  |
+  | `docs`     | `drive.readonly`, `drive.file`, `documents`                                     |
+  | `sheets`   | `drive.readonly`, `drive.file`, `spreadsheets`                                  |
+
+  Each is short for `https://www.googleapis.com/auth/<name>`. `gmail.modify` and `drive.readonly` are restricted scopes: before the app is published to users outside your organization, Google requires verification and a security assessment, and an unverified app shows a warning and is capped at 100 users.
+
+On the web app, Google requests travel through your API (`/v1/proxy`), because Google's MCP servers do not accept requests from browsers. Your API relays users' mail, calendar and file data without storing it.
 
 ### Tokens and CLI sign-in
 

@@ -99,6 +99,39 @@ export const IntegrationDetail = ({
             connectLabel={integration.connectLabel}
           />
         )}
+        {integration.isConnected && integration.needsReconnect && (
+          <>
+            <Alert>
+              <AlertDescription>
+                <Trans>Reconnect {integrationName} so Thunderbolt can use all of its tools.</Trans>
+              </AlertDescription>
+            </Alert>
+            {integration.provider !== 'thunderbolt-pro' && (
+              <ConnectProviderButton
+                provider={integration.provider}
+                isProcessing={isProcessingCallback}
+                onError={onError}
+                returnContext={oauthReturnPath(`${location.pathname}${location.search}${location.hash}`)}
+                className="w-full"
+                connectLabel={t`Reconnect ${integrationName}`}
+              />
+            )}
+          </>
+        )}
+        {integration.isConnected && integration.productErrors && integration.productErrors.length > 0 && (
+          <Alert variant="destructive">
+            <AlertDescription>
+              <ul className="flex flex-col gap-1">
+                {integration.productErrors.map(({ title, message }) => (
+                  <li key={title}>
+                    <Trans>{title} could not connect.</Trans>{' '}
+                    <span className="break-words text-[length:var(--font-size-xs)]">{message}</span>
+                  </li>
+                ))}
+              </ul>
+            </AlertDescription>
+          </Alert>
+        )}
         {error && (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>

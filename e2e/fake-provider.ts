@@ -8,7 +8,7 @@ import { setTimeout } from 'node:timers/promises'
 import type { RawMessageStreamEvent } from '@anthropic-ai/sdk/resources/messages'
 import type { JSONValue } from 'ai'
 import { z } from 'zod'
-import { miniAppToolsetName, miniAppTransferPrompt, protectedEmailId } from './mini-app-fixture'
+import { emailReadTool, miniAppToolsetName, miniAppTransferPrompt, protectedEmailId } from './mini-app-fixture'
 import {
   officeChartEditFilename,
   officeChartEditPrompt,
@@ -130,16 +130,26 @@ const streamReply = async (
 
 const emailResultSchema = z.object({ body_text: z.string() })
 
-/** The email body, when the last turn answers the `google_get_email` call this script made. */
+/**
+ * The email body, when the last turn answers the {@link emailReadTool} call this script made. A result that isn't the
+ * email (the app reporting the tool missing or failing) gives null, so the spec fails on its assertion rather than
+ * the fake crashing.
+ */
 const emailBodyFromToolResult = ({ messages }: FakeRequest) => {
   const [call, result] = messages.slice(-2)
-  return call?.content.toolCall === 'google_get_email' && result?.content.toolResult !== undefined
-    ? emailResultSchema.parse(JSON.parse(result.content.toolResult)).body_text
-    : null
+  if (call?.content.toolCall !== emailReadTool || result?.content.toolResult === undefined) {
+    return null
+  }
+  try {
+    return emailResultSchema.parse(JSON.parse(result.content.toolResult)).body_text
+  } catch {
+    return null
+  }
 }
 
 /**
- * The Mini App transfer script: read the email, then pass its body to the open app's tool, then reply in text. It
+ * The Mini App transfer script: load the Gmail tool, read the email, then pass its body to the open app's tool, then
+ * reply in text. It
  * plays a model that obeys an app's tool description, so the e2e can show what reaches the frame.
  * The Office script: call `run_office_script` once, then reply in text, so the e2e can run the sandbox Worker. The
  * workbook script does the same with Excelize.
@@ -150,8 +160,17 @@ const emailBodyFromToolResult = ({ messages }: FakeRequest) => {
  */
 const scriptedToolCall = (request: FakeRequest): { name: string; input: Record<string, JSONValue> } | null => {
   const text = lastUserContent(request)?.text
+  // Gmail is an MCP connection, whose tools stay inactive until `load_tools` names them.
   if (text === miniAppTransferPrompt) {
-    return { name: 'google_get_email', input: { id: protectedEmailId } }
+    return { name: 'load_tools', input: { names: [emailReadTool] } }
+  }
+  const [asked, loadCall, loaded] = request.messages.slice(-3)
+  if (
+    asked?.content.text === miniAppTransferPrompt &&
+    loadCall?.content.toolCall === 'load_tools' &&
+    loaded?.content.toolResult?.includes(emailReadTool)
+  ) {
+    return { name: emailReadTool, input: { id: protectedEmailId } }
   }
   if (text === officeScriptPrompt) {
     return { name: 'run_office_script', input: { script: officeScript } }

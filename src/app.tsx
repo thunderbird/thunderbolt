@@ -42,6 +42,7 @@ import { useKeyboardInset } from '@/hooks/use-keyboard-inset'
 import { useViewportLock } from '@/hooks/use-viewport-lock'
 import { useDeviceSessionBinding } from '@/hooks/use-device-session-binding'
 import { useMcpSync } from '@/hooks/use-mcp-sync'
+import { useLegacyGoogleMigration } from '@/integrations/google-mcp/use-legacy-google-migration'
 import { useBootstrapSystemAgents } from '@/hooks/use-bootstrap-system-agents'
 import { PostHogProvider } from '@/lib/posthog'
 import { ThemeProvider } from '@/lib/theme-provider'
@@ -165,6 +166,7 @@ const preloadAllRouteChunks = () => {
 const AppContent = ({ initData }: { initData: InitData }) => {
   useDeviceSessionBinding()
   useMcpSync()
+  useLegacyGoogleMigration()
   useBootstrapSystemAgents()
   useAppLanguage()
   useAnalyticsConsent()

@@ -14,7 +14,8 @@ import { getDb } from '@/db/database'
 import { chatThreadsTable } from '@/db/tables'
 import { v7 as uuidv7 } from 'uuid'
 import { getChatMessages, saveMessagesWithContextUpdate, getMessage } from '@/dal/chat-messages'
-import { saveIntegrationCredentials } from '@/dal'
+import { saveGoogleMcpConnection } from '@/dal'
+import { googleMcpServices } from '@/integrations/google-mcp/services'
 import type { ThunderboltUIMessage } from '@/types'
 import { getClock } from '@/testing-library'
 
@@ -36,6 +37,10 @@ beforeAll(async () => {
 afterAll(async () => {
   await teardownTestDatabase()
 })
+
+/** Google counts as connected once its built-in MCP servers hold an OAuth credential. */
+const connectGoogle = () =>
+  saveGoogleMcpConnection(getDb(), [googleMcpServices.gmail], { type: 'oauth', access_token: 'test_token' })
 
 describe('useHandleIntegrationCompletion', () => {
   beforeEach(() => {
@@ -223,7 +228,7 @@ describe('useHandleIntegrationCompletion', () => {
       triggerData: null,
     })
 
-    await saveIntegrationCredentials(getDb(), 'google', { access_token: 'test_token' }, true)
+    await connectGoogle()
 
     renderHook(() => useHandleIntegrationCompletion(), {
       wrapper: createQueryTestWrapper({
@@ -294,7 +299,7 @@ describe('useHandleIntegrationCompletion', () => {
       triggerData: null,
     })
 
-    await saveIntegrationCredentials(getDb(), 'google', { access_token: 'test_token' }, true)
+    await connectGoogle()
 
     renderHook(() => useHandleIntegrationCompletion(), {
       wrapper: createQueryTestWrapper({
@@ -383,7 +388,7 @@ describe('useHandleIntegrationCompletion', () => {
     expect(mockChatInstance.sendMessage).not.toHaveBeenCalled()
 
     // Now add credentials to simulate connection
-    await saveIntegrationCredentials(getDb(), 'google', { access_token: 'test_token' }, true)
+    await connectGoogle()
 
     await act(async () => {
       await getClock().runAllAsync()
@@ -411,7 +416,7 @@ describe('useHandleIntegrationCompletion', () => {
       triggerData: null,
     })
 
-    await saveIntegrationCredentials(getDb(), 'google', { access_token: 'test_token' }, true)
+    await connectGoogle()
 
     const originalWarn = console.warn
     const consoleWarnSpy = mock(() => {})
@@ -468,7 +473,7 @@ describe('useHandleIntegrationCompletion', () => {
       triggerData: null,
     })
 
-    await saveIntegrationCredentials(getDb(), 'google', { access_token: 'test_token' }, true)
+    await connectGoogle()
 
     const originalWarn = console.warn
     const consoleWarnSpy = mock(() => {})
@@ -538,7 +543,7 @@ describe('useHandleIntegrationCompletion', () => {
         triggerData: null,
       })
 
-      await saveIntegrationCredentials(getDb(), 'google', { access_token: 'test_token' }, true)
+      await connectGoogle()
 
       renderHook(() => useHandleIntegrationCompletion(), {
         wrapper: createQueryTestWrapper({

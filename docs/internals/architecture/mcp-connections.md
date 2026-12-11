@@ -205,7 +205,7 @@ today; their AS
 - **The client is bound to its servers, not just its issuer.** The issuer comes from the MCP
   server's own metadata, so any server could name `accounts.google.com`. Lending it the app's client
   would have Google mint a token, for scopes the server picks, that the app then sends to that server.
-  Only the listed server origins get the client; any other server naming the same issuer is
+  Only the servers an entry lists get the client; any other server naming the same issuer is
   `needs-token`, and a stored relay credential for one asks to re-authorize instead of refreshing.
 - **The relay is pinned.** Its URL rides in the handshake and is stored in the credential as
   `oauthRelayUrl`, so a callback or refresh reaches the relay that issued the client ID even if the
@@ -221,12 +221,14 @@ today; their AS
   and names the scopes for each server. Google's servers advertise far more than their tools need
   (Gmail includes full `https://mail.google.com/` access), so each product gets the set Google
   documents for it.
+  A caller can also pass `scope` to `startMcpOAuthFlow` to override it, which the built-in Google
+  connection does to cover every enabled product in one consent
+  ([Integrations](../development/integrations.md#google-built-in-mcp-servers)).
 - **The Cloud project needs setting up by hand**: an OAuth client with **Use this client for an
   AI-powered agent** ticked (without it Google answers MCP calls with `invalid token`), and each
   product's MCP API (Gmail MCP, Calendar MCP, …) enabled, or calls fail with a 403 naming it. It is
-  the same client as the Google integration's (`GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`), and the MCP
-  flow uses the same redirect URIs, so the ones listed in
-  [integrations.md](../development/integrations.md#configuring-a-deployment) cover it.
+  the deployment's `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` client, with the redirect URIs listed in
+  [integrations.md](../development/integrations.md#configuring-a-deployment).
 
 ### Redirect strategies, one per platform
 
@@ -280,7 +282,7 @@ rejected whenever the AS advertised `authorization_response_iss_parameter_suppor
 
 ### Callback routing
 
-`/oauth/callback` is shared with the Google/Microsoft integrations flow. `isMcpOAuthCallback` claims a
+`/oauth/callback` is shared with the Microsoft integration flow. `isMcpOAuthCallback` claims a
 callback by **handshake ownership**, not by the shared `oauth_flow_state` slot (which the MCP flow
 never writes).
 
@@ -294,6 +296,11 @@ The web callback component
 ([src/components/oauth-callback.tsx](../../../src/components/oauth-callback.tsx)) and the deep-link
 listener share the predicate, and both coalesce `error_description || error` so a description-only
 error is not misrouted.
+
+A handshake started by a built-in integration (`startMcpOAuthFlow`'s `integration` argument, used by
+the Google connection) is the exception: `isMcpOAuthCallback` leaves it alone and
+`isIntegrationMcpOAuthCallback` claims it under the same rules, so it routes by `returnContext` back
+to whichever surface started the integration ([Integrations](../development/integrations.md#google-built-in-mcp-servers)).
 
 ### Token refresh
 

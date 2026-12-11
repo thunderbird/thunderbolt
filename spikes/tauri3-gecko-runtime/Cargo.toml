@@ -1,0 +1,9 @@
+# Its own workspace, so the prototype never joins src-tauri's build.
+[workspace]
+resolver = "3"
+members = ["runtime", "app"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.95"
+license = "MPL-2.0"

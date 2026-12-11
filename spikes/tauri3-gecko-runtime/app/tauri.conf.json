@@ -1,0 +1,23 @@
+{
+  "productName": "Gecko Hello",
+  "version": "0.0.0",
+  "identifier": "net.thunderbird.thunderbolt.gecko-hello",
+  "build": {
+    "frontendDist": "frontend"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Gecko Hello",
+        "width": 800,
+        "height": 600,
+        "useHttpsScheme": true
+      }
+    ]
+  },
+  "bundle": {
+    "active": false
+  }
+}

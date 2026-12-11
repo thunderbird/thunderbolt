@@ -1,0 +1,18 @@
+[package]
+name = "gecko-hello"
+version = "0.0.0"
+description = "Spike: the smallest Tauri 3 app, on the Gecko runtime"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "=3.0.0-alpha.4", default-features = false }
+
+[dependencies]
+tauri = { version = "=3.0.0-alpha.6", default-features = false }
+tauri-runtime-gecko = { path = "../runtime" }
+serde_json = "1"
+log = "0.4"
+env_logger = "0.11"

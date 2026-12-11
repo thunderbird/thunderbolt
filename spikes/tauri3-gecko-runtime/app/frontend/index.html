@@ -1,0 +1,36 @@
+<!doctype html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Gecko Hello</title>
+    <style>
+      body { font: 15px system-ui, sans-serif; margin: 2rem; }
+      li { margin: 0.25rem 0; }
+    </style>
+  </head>
+  <body>
+    <h1>Tauri 3 on Gecko</h1>
+    <ul>
+      <li>Origin: <code id="origin"></code></li>
+      <li>Engine: <code id="engine"></code></li>
+      <li>Invoke: <code id="invoke">waiting</code></li>
+      <li>Event: <code id="event">waiting</code></li>
+    </ul>
+    <script type="module">
+      const show = (id, text) => (document.getElementById(id).textContent = text)
+      show('origin', location.origin)
+      show('engine', navigator.userAgent)
+
+      window.__TAURI__.event.listen('greeting', (event) => show('event', JSON.stringify(event.payload)))
+
+      try {
+        show('invoke', await window.__TAURI_INTERNALS__.invoke('ping', { value: 'hello from Gecko' }))
+      } catch (error) {
+        show('invoke', `failed: ${error}`)
+      }
+    </script>
+  </body>
+</html>

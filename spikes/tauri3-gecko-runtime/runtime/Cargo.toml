@@ -1,0 +1,22 @@
+[package]
+name = "tauri-runtime-gecko"
+version = "0.0.0"
+description = "Spike: a Tauri 3 runtime whose webviews are GeckoView for macOS sessions"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+tauri-runtime = "=3.0.0-alpha.5"
+tauri-utils = "=3.0.0-alpha.4"
+tao = { version = "0.37", features = ["rwh_06"] }
+http = "1"
+url = "2"
+raw-window-handle = "0.6"
+log = "0.4"
+base64 = "0.22"
+serde_json = "1"
+
+[build-dependencies]
+cc = "1"

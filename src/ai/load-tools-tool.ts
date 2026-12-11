@@ -3,38 +3,20 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 /**
- * On-demand loading of deferred tools.
+ * On-demand loading of MCP connection tools.
  *
- * Deferred tools stay registered but out of the active set, so their
- * definitions don't ride every request. There are two kinds:
- * - MCP connection tools. The system prompt lists their names and the model
- *   calls `load_tools` to activate the ones it needs.
- * - Skill-gated tools, which a skill teaches. Loading the skill, with the
- *   `skill` tool or the user's `/skill` token, activates them alongside its
- *   instructions.
- *
- * A tool loaded earlier in a chat stays active for the rest of it: the state is
- * derived from the chat's own calls rather than stored.
+ * Connection tools stay registered but out of the active set, so their
+ * definitions don't ride every request. The system prompt lists their names and
+ * the model calls `load_tools` to activate the ones it needs. A tool loaded
+ * earlier in a chat stays active for the rest of it: the state is derived from
+ * the chat's own `load_tools` calls rather than stored.
  */
 
-import { extractLastUserText, resolveSkillTokenSkills } from '@/skills/resolve-skill-system-messages'
-import { skillToolName } from '@/skills/skill-tool'
 import type { ThunderboltUIMessage } from '@/types'
-import { normalizeSkillName } from '@shared/agent-core/skills'
 import { getToolName, isToolUIPart, tool, type Tool } from 'ai'
 import { z } from 'zod'
 
 export const loadToolsToolName = 'load_tools'
-
-/** Tools a skill teaches, each with the names of the skills that activate it. */
-export type SkillGatedTools = ReadonlyMap<string, ReadonlySet<string>>
-
-/** The tools one send registers but keeps inactive until the chat loads them. */
-export type DeferredTools = {
-  /** MCP connection tools, loaded by name through `load_tools`. */
-  readonly connectionToolNames: ReadonlySet<string>
-  readonly skillGatedTools: SkillGatedTools
-}
 
 export type LoadToolsResult = {
   readonly loaded: string[]
@@ -91,65 +73,35 @@ export const createLoadToolsTool = (
     },
   })
 
-type FinishedCall = { readonly toolName: string; readonly input: unknown }
-
-/** The skill a `skill` call's input names, which may come from history or a weak model. */
-const skillNameFromInput = (input: unknown): string | undefined => {
-  const name = (input as { name?: unknown } | null | undefined)?.name
-  return typeof name === 'string' ? normalizeSkillName(name) : undefined
-}
-
-/** The skill-gated tools that any of `skillNames` activates. */
-const toolsTaughtBy = (skillNames: ReadonlySet<string>, skillGatedTools: SkillGatedTools): string[] =>
-  [...skillGatedTools].filter(([, skills]) => [...skills].some((name) => skillNames.has(name))).map(([tool]) => tool)
-
 /**
- * Deferred tools loaded by the given successful calls: connection tools a
- * `load_tools` call named, and skill-gated tools whose skill a `skill` call loaded.
+ * Connection tools loaded by the given successful `load_tools` calls.
  *
  * @param calls - finished tool calls, from history or either engine
- * @param deferred - the send's deferred tools
+ * @param connectionToolNames - every registered connection tool name
  */
-export const loadedToolNamesFromCalls = (calls: readonly FinishedCall[], deferred: DeferredTools): string[] => [
-  ...resolveToolNames(
+export const loadedToolNamesFromCalls = (
+  calls: readonly { readonly toolName: string; readonly input: unknown }[],
+  connectionToolNames: ReadonlySet<string>,
+): string[] =>
+  resolveToolNames(
     calls.filter((call) => call.toolName === loadToolsToolName).flatMap((call) => namesFromLoadToolsInput(call.input)),
-    deferred.connectionToolNames,
-  ).loaded,
-  ...toolsTaughtBy(
-    new Set(calls.flatMap((call) => (call.toolName === skillToolName ? (skillNameFromInput(call.input) ?? []) : []))),
-    deferred.skillGatedTools,
-  ),
-]
+    connectionToolNames,
+  ).loaded
 
 /**
- * Skill-gated tools that the `/skill` tokens in the message being answered
- * activate. Those tokens load the skill's instructions for this send only, so
- * earlier messages' tokens count only through the tool's own use.
- */
-const toolsLoadedByTokens = (messages: readonly ThunderboltUIMessage[], skillGatedTools: SkillGatedTools): string[] => {
-  const skillNames = [...new Set([...skillGatedTools.values()].flatMap((names) => [...names]))]
-  const tokenSkills = resolveSkillTokenSkills(
-    extractLastUserText(messages),
-    skillNames.map((name) => ({ name, instruction: name })),
-  )
-  return toolsTaughtBy(new Set(tokenSkills.map(({ name }) => name)), skillGatedTools)
-}
-
-/**
- * Deferred tools the chat history has loaded or used.
+ * Connection tools the chat history has loaded or used.
  *
- * A tool counts when a finished `load_tools` or `skill` call loaded it, when a
- * call to it finished, or when the message being answered has a `/skill` token
- * for its skill. The use rule keeps tools working in chats that used them
- * before they were deferred. Names are re-resolved against the current send, so
- * a tool from a connection removed since then drops out.
+ * A tool counts when a finished `load_tools` call named it, or when a call to
+ * it finished. The second rule keeps tools working in chats that used them
+ * before `load_tools` existed. Names are re-resolved against the current
+ * connections, so a tool from a connection removed since then drops out.
  *
  * @param messages - the chat's UI messages
- * @param deferred - the send's deferred tools
+ * @param connectionToolNames - every registered connection tool name
  */
 export const loadedToolNamesFromHistory = (
   messages: readonly ThunderboltUIMessage[],
-  deferred: DeferredTools,
+  connectionToolNames: ReadonlySet<string>,
 ): string[] => {
   const calls = messages.flatMap((message) =>
     message.parts.flatMap((part) =>
@@ -158,62 +110,59 @@ export const loadedToolNamesFromHistory = (
         : [],
     ),
   )
-  const used = calls
-    .map((call) => call.toolName)
-    .filter((name) => deferred.connectionToolNames.has(name) || deferred.skillGatedTools.has(name))
-  return [
-    ...new Set([
-      ...loadedToolNamesFromCalls(calls, deferred),
-      ...used,
-      ...toolsLoadedByTokens(messages, deferred.skillGatedTools),
-    ]),
-  ]
+  const used = calls.map((call) => call.toolName).filter((name) => connectionToolNames.has(name))
+  return [...new Set([...loadedToolNamesFromCalls(calls, connectionToolNames), ...used])]
 }
 
 /**
- * Active tool names: every tool that is not deferred, plus the loaded deferred tools.
+ * Active tool names: every non-connection tool plus the loaded connection tools.
  *
  * @param allToolNames - every registered tool name
- * @param deferred - the send's deferred tools
- * @param loaded - deferred tools loaded so far in the chat
+ * @param connectionToolNames - every registered connection tool name
+ * @param loaded - connection tools loaded so far in the chat
  */
 export const selectActiveToolNames = (
   allToolNames: readonly string[],
-  deferred: DeferredTools,
+  connectionToolNames: ReadonlySet<string>,
   loaded: readonly string[],
 ): string[] => {
   const loadedSet = new Set(loaded)
-  const isDeferred = (name: string) => deferred.connectionToolNames.has(name) || deferred.skillGatedTools.has(name)
-  return allToolNames.filter((name) => !isDeferred(name) || loadedSet.has(name))
+  return allToolNames.filter((name) => !connectionToolNames.has(name) || loadedSet.has(name))
 }
 
 type FinishedStep = { readonly toolResults: readonly { readonly toolName: string; readonly input: unknown }[] }
 
 /**
- * Deferred tools loaded by the successful calls in AI SDK steps.
+ * Connection tools loaded by the successful `load_tools` calls in AI SDK steps.
  *
  * @param steps - finished steps of one `streamText` run
- * @param deferred - the send's deferred tools
+ * @param connectionToolNames - every registered connection tool name
  */
-export const loadedToolNamesFromSteps = (steps: readonly FinishedStep[], deferred: DeferredTools): string[] =>
+export const loadedToolNamesFromSteps = (
+  steps: readonly FinishedStep[],
+  connectionToolNames: ReadonlySet<string>,
+): string[] =>
   loadedToolNamesFromCalls(
     steps.flatMap((step) => step.toolResults),
-    deferred,
+    connectionToolNames,
   )
 
 /**
- * Active tool names for one AI SDK step: every tool that is not deferred, plus
- * the deferred tools loaded before this run or by an earlier step of it.
+ * Active tool names for one AI SDK step: every non-connection tool plus the
+ * connection tools loaded before this run or by an earlier step of it.
  *
  * @param allToolNames - every registered tool name
- * @param deferred - the send's deferred tools
- * @param loadedBefore - deferred tools loaded before this `streamText` run
+ * @param connectionToolNames - every registered connection tool name
+ * @param loadedBefore - connection tools loaded before this `streamText` run
  * @param steps - the run's finished steps
  */
 export const selectStepActiveToolNames = (
   allToolNames: readonly string[],
-  deferred: DeferredTools,
+  connectionToolNames: ReadonlySet<string>,
   loadedBefore: readonly string[],
   steps: readonly FinishedStep[],
 ): string[] =>
-  selectActiveToolNames(allToolNames, deferred, [...loadedBefore, ...loadedToolNamesFromSteps(steps, deferred)])
+  selectActiveToolNames(allToolNames, connectionToolNames, [
+    ...loadedBefore,
+    ...loadedToolNamesFromSteps(steps, connectionToolNames),
+  ])

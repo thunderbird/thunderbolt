@@ -48,7 +48,6 @@ import {
   aiFetchStreamingResponse,
   prepareAiRequestConfig,
   resolveManagedAnthropicConnection,
-  deferredToolsOf,
   resolveOpenAiCompatConnection,
   type PreparedAiRequestConfig,
 } from '@/ai/fetch'
@@ -61,12 +60,7 @@ import {
   supersededAppContextOutput,
 } from '@/mini-apps/mini-app-context-note'
 import { webToolNames } from '@/lib/tools'
-import {
-  type DeferredTools,
-  loadedToolNamesFromCalls,
-  loadedToolNamesFromHistory,
-  selectActiveToolNames,
-} from '@/ai/load-tools-tool'
+import { loadedToolNamesFromCalls, loadedToolNamesFromHistory, selectActiveToolNames } from '@/ai/load-tools-tool'
 import { tinfoilSession } from '@/lib/tinfoil-session'
 import { createLiveProxyFetch } from '@/lib/proxy-fetch'
 import { isSsoMode } from '@/lib/auth-mode'
@@ -541,25 +535,24 @@ const prepareHarnessForSend = async (
   record.systemPrompt.current = composeAppHarnessSystemPrompt(config, notes)
   const tools = await agentCore.toPiAgentTools(config.toolset)
   const allTools = [...record.baseTools, ...tools]
-  const deferred = deferredToolsOf(config)
   const activeToolNames =
     config.model.toolUsage === 0
       ? []
       : selectActiveToolNames(
           allTools.map((tool) => tool.name),
-          deferred,
-          loadedToolNamesFromHistory(messages, deferred),
+          config.connectionToolNames,
+          loadedToolNamesFromHistory(messages, config.connectionToolNames),
         )
   await record.harness.setTools(allTools, activeToolNames)
 }
 
-/** Activate deferred tools as `load_tools` and `skill` calls succeed during a turn. Returns the unsubscribe. */
-const installToolLoader = (harness: AgentHarness, deferred: DeferredTools): (() => void) => {
-  if (deferred.connectionToolNames.size === 0 && deferred.skillGatedTools.size === 0) {
+/** Activate connection tools as `load_tools` calls succeed during a turn. Returns the unsubscribe. */
+const installToolLoader = (harness: AgentHarness, connectionToolNames: ReadonlySet<string>): (() => void) => {
+  if (connectionToolNames.size === 0) {
     return () => undefined
   }
   return harness.on('tool_result', async (event) => {
-    const loaded = event.isError ? [] : loadedToolNamesFromCalls([event], deferred)
+    const loaded = event.isError ? [] : loadedToolNamesFromCalls([event], connectionToolNames)
     if (loaded.length === 0) {
       return undefined
     }
@@ -861,7 +854,7 @@ const fetchViaHarness = async (
           throw new Error('Web tool budget exhausted. Retry manually to start a new research attempt.')
         }
         const removeBudgetFloor = installWebToolBudgetFloor(harness, context.webToolBudget)
-        const removeToolLoader = installToolLoader(harness, deferredToolsOf(config))
+        const removeToolLoader = installToolLoader(harness, config.connectionToolNames)
         const removeContext = agentCore.compactBeforeEachRequest(harness, harness.compaction, () => ({
           signal: init.signal ?? undefined,
           overheadTokens: estimateHarnessOverhead(agentCore, record),

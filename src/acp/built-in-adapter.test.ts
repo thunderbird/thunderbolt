@@ -1724,32 +1724,13 @@ it.each([
     expect(system.includes('### weather')).toBe(!offered)
     expect(system.includes('- research:')).toBe(offered)
     expect(system.includes('### research')).toBe(false)
-    // The Office skills ride the same rule. Where they can be loaded, the Office tool waits for one; where they
-    // can't, it stays active without naming them.
+    // The Office skills ride the same rule, and the Office tool names them only when they can be loaded.
     const officeTool = request.tools?.find(({ function: { name } }) => name === 'run_office_script')
-    expect(officeTool === undefined).toBe(offered)
-    expect(officeTool?.function.description?.includes('load the listed Office skill') ?? false).toBe(false)
+    expect(officeTool).toBeDefined()
+    expect(officeTool?.function.description?.includes('load the listed Office skill')).toBe(offered)
     expect(system.includes('- office-xlsx:')).toBe(offered)
     expect(system.includes('# Excel workbooks with run_office_script')).toBe(false)
   } finally {
-    run.adapter.disconnect()
-    await teardownTestDatabase()
-  }
-})
-
-it('through Pi, activates run_office_script once an Office skill loads, for the rest of the turn', async () => {
-  await setupTestDatabase()
-  stubAppServer()
-  const run = createBudgetAdapter([[{ name: 'skill', args: { name: 'office-docx' } }], 'Done.'], prepareAiRequestConfig)
-  try {
-    await insertModel(getDb(), { ...run.context.selectedModel, enabled: 1 })
-    await run.send()
-    const toolNames = (index: number) => run.requests[index].tools?.map(({ function: { name } }) => name) ?? []
-    expect(toolNames(0)).toContain('skill')
-    expect(toolNames(0)).not.toContain('run_office_script')
-    expect(toolNames(1)).toContain('run_office_script')
-  } finally {
-    mock.restore()
     run.adapter.disconnect()
     await teardownTestDatabase()
   }
@@ -1760,14 +1741,13 @@ it.each([
   [false, true],
 ])(
   'through Pi, a failed Excel script after the skill tool loaded office-xlsx (%s) asks to load it: %s',
-  async (loadsExcel, asks) => {
+  async (loads, asks) => {
     await setupTestDatabase()
     spyOn(officeWorker, 'runInSandboxWorker').mockResolvedValue({ ok: false, error: 'TypeError: x is null', logs: '' })
     stubAppServer()
     const script = [{ name: 'run_office_script', args: { script: 'const f = excelize.NewFile()' } }]
     const run = createBudgetAdapter(
-      // Any Office skill activates the tool, so the Word skill lets an Excel script run without the Excel skill.
-      [[{ name: 'skill', args: { name: loadsExcel ? 'office-xlsx' : 'office-docx' } }], script, 'Done.'],
+      [...(loads ? [[{ name: 'skill', args: { name: 'office-xlsx' } }]] : []), script, 'Done.'],
       prepareAiRequestConfig,
     )
     try {

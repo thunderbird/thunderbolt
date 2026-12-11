@@ -4,7 +4,7 @@
 
 import type { AgentHarness } from '@earendil-works/pi-agent-core'
 import { describe, expect, spyOn, test } from 'bun:test'
-import type { SharedModel } from '../../../shared/defaults/models.ts'
+import type { SharedModel } from '../../../shared/models.ts'
 import { cliVersion } from '../version.ts'
 import { createManagedDirectBinding } from './direct.ts'
 import {

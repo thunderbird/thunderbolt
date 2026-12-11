@@ -5,14 +5,8 @@
 import type { QueryableDatabase } from '@/db/client'
 import { orgModel, orgProviderConnection } from '@/db/schema'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
-import {
-  defaultModelId,
-  defaultModelImageSupport,
-  defaultModels,
-  defaultModelsVersion,
-  type ImageSupport,
-  type SharedModel,
-} from '@shared/defaults/models'
+import { defaultModelId, defaultModelImageSupport, defaultModels, defaultModelsVersion } from '@shared/defaults/models'
+import { type ImageSupport, type SharedModel } from '@shared/models'
 import { and, eq, isNotNull } from 'drizzle-orm'
 
 /*

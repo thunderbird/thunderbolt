@@ -17,7 +17,8 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { v7 as uuidv7 } from 'uuid'
-import { defaultModelDeepSeekV41Flash, defaultModelOpus55, defaultModels, hashModel } from '@shared/defaults/models'
+import { defaultModelDeepSeekV41Flash, defaultModelOpus55, defaultModels } from '@shared/defaults/models'
+import { hashModel } from '@shared/models'
 import { isModelModified } from '@/defaults/utils'
 import type { Model } from '@/types'
 import {

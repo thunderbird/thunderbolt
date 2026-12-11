@@ -19,9 +19,8 @@ import {
   defaultModelOpus55,
   defaultModels,
   defaultModelsVersion,
-  hashModel,
-  type SharedModel,
 } from '@shared/defaults/models'
+import { hashModel, type SharedModel } from '@shared/models'
 import { defaultSettings, defaultSettingsVersion, hashSetting } from '../defaults/settings'
 import {
   defaultSkillOfficeXlsx,

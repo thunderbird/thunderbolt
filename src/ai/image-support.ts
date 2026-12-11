@@ -15,7 +15,7 @@
 
 import { type AppConfig, useConfigStore } from '@/api/config-store'
 import { type ModelsDefaults, pickModelsDefaults } from '@/lib/pick-defaults'
-import { type ImageSupport, type ImageSupportModel, staticImageSupport } from '@shared/defaults/models'
+import { type ImageSupport, type ImageSupportModel, staticImageSupport } from '@shared/models'
 import { z } from 'zod'
 
 const storageKey = 'thunderbolt_image_support'

@@ -3,7 +3,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { ProviderSetupError, runProviderSetupStage } from './provider-setup-error'
-import { defaultModelId, defaultModels, type SharedModel } from '@shared/defaults/models'
+import { defaultModelId, defaultModels } from '@shared/defaults/models'
+import { type SharedModel } from '@shared/models'
 import { createDefaultProbe } from '@/hooks/use-model-connection-test'
 import type { FetchFn } from '@/lib/proxy-fetch'
 import { fetchModelsForProvider, type AvailableModel } from '@/settings/models/model-catalog'

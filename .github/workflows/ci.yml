@@ -123,6 +123,7 @@ jobs:
               - 'shared/reasoning-effort*.ts'
               - 'shared/cli-device-id.ts'
               - 'shared/defaults/models.ts'
+              - 'shared/models.ts'
               - 'shared/inference-usage.ts'
               - 'package.json'
               - 'bun.lock'

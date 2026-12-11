@@ -24,7 +24,8 @@ import {
   type UpdateOrgModelBody,
   usdPerMTokToNano,
 } from '@shared/org-models'
-import { defaultModels, type ImageSupport } from '@shared/defaults/models'
+import { defaultModels } from '@shared/defaults/models'
+import { type ImageSupport } from '@shared/models'
 import { APIError } from 'better-auth'
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm'
 import { loadMemberGroups, type MemberGroups } from './access'

@@ -5,7 +5,7 @@
 import type { Auth } from '@/auth/auth'
 import type { db as DbType } from '@/db/client'
 import { createAdminRoutes } from '@/identity/admin-macro'
-import { imageSupportValues } from '@shared/defaults/models'
+import { imageSupportValues } from '@shared/models'
 import { maxOrgModelPriceUsdPerMTok } from '@shared/org-models'
 import { t } from 'elysia'
 import {

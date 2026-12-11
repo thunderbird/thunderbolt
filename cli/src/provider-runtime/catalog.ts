@@ -7,10 +7,8 @@ import {
   defaultModelImageSupport,
   defaultModels,
   defaultModelsVersion,
-  type ImageSupport,
-  type SharedModel,
-  staticImageSupport,
 } from '../../../shared/defaults/models.ts'
+import { type ImageSupport, type SharedModel, staticImageSupport } from '../../../shared/models.ts'
 import { backendHeaders, isSecureCloudUrl } from '../auth/config.ts'
 import { abortable, settleBestEffort } from '../lib/abort.ts'
 import { isNonblankString, isRecord } from '../lib/json.ts'

@@ -8,4 +8,5 @@ export {
   defaultAutomations,
   hashPrompt,
 } from './automations'
-export { defaultModels, hashModel } from '@shared/defaults/models'
+export { defaultModels } from '@shared/defaults/models'
+export { hashModel } from '@shared/models'

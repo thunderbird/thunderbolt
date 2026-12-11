@@ -5,7 +5,7 @@
 import type { Api, Model } from '@earendil-works/pi-ai'
 import { builtinModels } from '@earendil-works/pi-ai/providers/all'
 import { describe, expect, spyOn, test } from 'bun:test'
-import type { ImageSupport, SharedModel } from '../../../shared/defaults/models.ts'
+import type { ImageSupport, SharedModel } from '../../../shared/models.ts'
 import { sessionRejectedCode } from '../../../shared/session-rejected.ts'
 import type { CliDeviceMetadata } from '../auth/account-client.ts'
 import { createCredentialedFetch, type CredentialResponseObserver } from '../agent/credentialed-fetch.ts'

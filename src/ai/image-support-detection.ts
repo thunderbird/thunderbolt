@@ -7,7 +7,7 @@ import type { FetchFn } from '@/lib/proxy-fetch'
 import { bindModelProvider } from '@/providers/model-connection'
 import { fetchModelsForProvider } from '@/settings/models/model-catalog'
 import type { Model } from '@/types'
-import type { ImageSupport } from '@shared/defaults/models'
+import type { ImageSupport } from '@shared/models'
 import { getCachedImageSupport, getStaticImageSupport, setCachedImageSupport } from './image-support'
 import { probeImageSupport } from './image-support-probe'
 

@@ -8,8 +8,8 @@ import {
   defaultModelId,
   defaultModels,
   defaultModelsVersion,
-  type ImageSupportModel,
 } from '@shared/defaults/models'
+import { type ImageSupportModel } from '@shared/models'
 import { beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import {
   clearImageSupportCache,

@@ -20,8 +20,8 @@ import {
   defaultModelId,
   defaultModels,
   defaultModelsVersion,
-  type ImageSupport,
 } from '@shared/defaults/models'
+import { type ImageSupport } from '@shared/models'
 import { clearImageSupportCache, getCachedImageSupport, setCachedImageSupport } from './image-support'
 import { detectImageSupport } from './image-support-detection'
 import { ImageSupportInconclusiveError } from './image-support-probe'

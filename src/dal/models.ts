@@ -16,7 +16,8 @@ import {
   providerConnectionSecretsTable as secrets,
 } from '../db/tables'
 import { providerCredentialConnected } from '@/providers/credentials'
-import { defaultModelId, hashModel, type SharedModel } from '@shared/defaults/models'
+import { defaultModelId } from '@shared/defaults/models'
+import { hashModel, type SharedModel } from '@shared/models'
 import { isSameModelKeyDestination } from '../lib/credential-destination'
 import { clearNullableColumns, nowIso } from '../lib/utils'
 import type { DrizzleQueryWithPromise, Model } from '@/types'

@@ -14,8 +14,8 @@ import {
   defaultModelId,
   defaultModels,
   defaultModelsVersion,
-  type ImageSupport,
 } from '@shared/defaults/models'
+import { type ImageSupport } from '@shared/models'
 import { focusManager } from '@tanstack/react-query'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'

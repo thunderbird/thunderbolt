@@ -10,13 +10,8 @@ import type { SQLiteTableWithColumns } from 'drizzle-orm/sqlite-core'
 import { v7 as uuidv7 } from 'uuid'
 import { modelProfilesTable, modelsTable, settingsTable, skillsTable, tasksTable } from '../db/tables'
 import { defaultModelProfiles, hashModelProfile } from '../defaults/model-profiles'
-import {
-  defaultModelImageSupport,
-  defaultModels,
-  defaultModelsVersion,
-  hashModel,
-  type SharedModel,
-} from '@shared/defaults/models'
+import { defaultModelImageSupport, defaultModels, defaultModelsVersion } from '@shared/defaults/models'
+import { hashModel, type SharedModel } from '@shared/models'
 import { defaultSettings, defaultSettingsVersion, hashSetting, shipsWithoutValue } from '../defaults/settings'
 import { defaultSkills, defaultSkillsVersion, hashSkill, isContractSkillId } from '../defaults/skills'
 import { defaultTasks, defaultTasksVersion, hashTask } from '../defaults/tasks'

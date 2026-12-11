@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { createHash } from 'node:crypto'
-import { isKnownToReadImages, type SharedModel } from '../../../shared/defaults/models.ts'
+import { isKnownToReadImages, type SharedModel } from '../../../shared/models.ts'
 import { toError } from '@earendil-works/pi-agent-core'
 import { builtinModels as piBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 import type { CliDeviceMetadata, ensureRegisteredSession } from '../auth/account-client.ts'

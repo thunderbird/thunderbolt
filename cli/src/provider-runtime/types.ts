@@ -6,7 +6,7 @@ import type { ReasoningCapabilities, ReasoningEffort } from '../../../shared/rea
 import type { AgentHarness, AgentHarnessEvent, ToolCallEvent, ToolCallResult } from '@earendil-works/pi-agent-core'
 import type { Api, AssistantMessage, Model, MutableModels } from '@earendil-works/pi-ai'
 import type { RequestInfo } from 'undici-types'
-import type { ImageSupport, SharedModel } from '../../../shared/defaults/models.ts'
+import type { ImageSupport, SharedModel } from '../../../shared/models.ts'
 import type { BuiltinProvider } from '../agent/types.ts'
 import type { LogoutResult } from '../auth/logout.ts'
 

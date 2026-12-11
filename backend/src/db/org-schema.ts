@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { orgAgentCategories, type OrgAgentCapabilities, orgGrantableResourceTypes } from '@shared/org-agents'
-import { imageSupportValues } from '@shared/defaults/models'
+import { imageSupportValues } from '@shared/models'
 import {
   type OrgConnectionConfig,
   orgMcpServerTypes,

@@ -12,7 +12,6 @@ import { openUrl } from '@tauri-apps/plugin-opener'
 import { useDatabase } from '@/contexts'
 import {
   getProviderConnection,
-  isEnabledAfterConnect,
   resolveProviderConnection,
   saveProviderConnectionWithRevision,
 } from '@/dal/provider-connections'
@@ -133,13 +132,12 @@ export const useProviderAuthorization = ({
     const url =
       input.provider === 'otari' ? getOtariEndpoints(getOtariAuthorizationOrigin(input.url)).inference : undefined
     const existing = await getProviderConnection(db, `oauth:${input.provider}`)
-    const enabled = isEnabledAfterConnect(existing)
     const { id, revision } = await saveProviderConnectionWithRevision(db, {
       ...input,
       url,
       authMethod: 'oauth',
       credentials,
-      enabled,
+      enabled: existing?.enabled !== 0,
       attempt,
       signal: controller.signal,
     })
@@ -155,7 +153,7 @@ export const useProviderAuthorization = ({
     if (input.provider === 'tinfoil') {
       useSearchProviderStore.getState().configureProviderSearch(id, 'available', { select: false })
     }
-    if (input.provider === 'otari' && enabled) {
+    if (input.provider === 'otari' && existing?.enabled !== 0) {
       const resolved = await resolveProviderConnection(db, id)
       if (resolved.connection.url !== url || resolved.apiKey !== (credentials.access_token ?? credentials.apiKey)) {
         throw new Error('Provider connection changed after authorization')

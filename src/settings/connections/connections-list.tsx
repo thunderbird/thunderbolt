@@ -18,9 +18,10 @@ import { PageHeader } from '@/components/ui/page-header'
 import { PageSearch } from '@/components/ui/page-search'
 import { Switch } from '@/components/ui/switch'
 import type { McpServer } from '@/types'
-import { isProviderUsable, serverDisplayName, serverMatchesQuery } from './display'
+import { serverDisplayName, serverMatchesQuery } from './display'
 import { ProviderConnectionIcon } from './provider-connection-icon'
 import { getProviderDefinition } from '@/providers/registry'
+import { isConnectionUsable } from '@/providers/credentials'
 import type { ProviderConnection } from '@/providers/types'
 import type { Integration } from './types'
 
@@ -274,34 +275,35 @@ export const ConnectionsList = ({
                   />
                 ),
               })),
-              ...filteredProviders.map((provider) => ({
-                name: provider.name,
-                row: (
-                  <li key={`${provider.id}:${areProvidersReady}`}>
-                    <ConnectionRow
-                      contextMenu={{
-                        onEdit: () => onEditProvider(provider.id),
-                        onRemove: () => onRemoveProvider(provider.id),
-                      }}
-                      title={provider.name}
-                      leading={<ProviderConnectionIcon provider={provider.provider} />}
-                      isActive={activeKey === `provider:${provider.id}`}
-                      isDimmed={!isProviderUsable(provider)}
-                      onSelect={() => onSelectProvider(provider.id)}
-                      trailing={
-                        <Switch
-                          checked={isProviderUsable(provider)}
-                          onCheckedChange={(next) => onToggleProvider(provider.id, next)}
-                          disabled={!areProvidersReady || isProviderTogglePending}
-                          aria-label={
-                            isProviderUsable(provider) ? t`Disable ${provider.name}` : t`Enable ${provider.name}`
-                          }
-                        />
-                      }
-                    />
-                  </li>
-                ),
-              })),
+              ...filteredProviders.map((provider) => {
+                const isUsable = isConnectionUsable(provider)
+                return {
+                  name: provider.name,
+                  row: (
+                    <li key={`${provider.id}:${areProvidersReady}`}>
+                      <ConnectionRow
+                        contextMenu={{
+                          onEdit: () => onEditProvider(provider.id),
+                          onRemove: () => onRemoveProvider(provider.id),
+                        }}
+                        title={provider.name}
+                        leading={<ProviderConnectionIcon provider={provider.provider} />}
+                        isActive={activeKey === `provider:${provider.id}`}
+                        isDimmed={!isUsable}
+                        onSelect={() => onSelectProvider(provider.id)}
+                        trailing={
+                          <Switch
+                            checked={isUsable}
+                            onCheckedChange={(next) => onToggleProvider(provider.id, next)}
+                            disabled={!areProvidersReady || isProviderTogglePending}
+                            aria-label={isUsable ? t`Disable ${provider.name}` : t`Enable ${provider.name}`}
+                          />
+                        }
+                      />
+                    </li>
+                  ),
+                }
+              }),
               ...filteredServers.map((server) => ({
                 name: serverDisplayName(server),
                 row: (

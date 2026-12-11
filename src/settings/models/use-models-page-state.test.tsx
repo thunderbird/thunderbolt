@@ -16,7 +16,7 @@ import * as dal from '@/dal'
 import { createTestProvider } from '@/test-utils/test-provider'
 import { deleteProviderConnection, saveProviderConnection } from '@/dal/provider-connections'
 import { addProviderModels } from '@/providers/models'
-import { getModel } from '@/dal/models'
+import { getModel, updateModel } from '@/dal/models'
 import { useModelsPageState } from './use-models-page-state'
 
 const MutationHarness = ({ id }: { id: string }) => {
@@ -70,6 +70,7 @@ describe('model settings update active chat availability', () => {
       credentials: { apiKey: 'local-secret' },
     })
     const [modelId] = await addProviderModels(getDb(), connectionId, [{ id: 'work-model' }])
+    await updateModel(getDb(), modelId, { enabled: 0 })
     await deleteProviderConnection(getDb(), connectionId)
     const { result } = renderHook(useModelsPageState, { wrapper: createTestProvider() })
     await act(async () => {
@@ -80,7 +81,7 @@ describe('model settings update active chat availability', () => {
       await getClock().runAllAsync()
     })
     expect(result.current.panel).toEqual({ kind: 'detail', modelId })
-    expect(await getModel(getDb(), modelId)).toMatchObject({ enabled: 1, connectionReady: false })
+    expect(await getModel(getDb(), modelId)).toMatchObject({ enabled: 0, connectionReady: false })
   })
 
   it.each(['success', 'failure'] as const)(

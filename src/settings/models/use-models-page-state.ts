@@ -102,6 +102,16 @@ export const useModelsPageState = () => {
     })
   }
 
+  /** A model whose connection is unusable here can't be turned on; open its detail, which shows the connection. */
+  const toggleModel = (id: string, enabled: boolean) => {
+    const model = models.find((candidate) => candidate.id === id)
+    if (enabled && model?.connectionReady === false) {
+      changePanel({ kind: 'detail', modelId: id })
+      return
+    }
+    toggleMutation.mutate({ id, enabled })
+  }
+
   const submitEdit = async (values: EditModelSubmission) => {
     const attempt = editing.begin()
     if (!attempt) {
@@ -134,15 +144,7 @@ export const useModelsPageState = () => {
     openAddPanel,
     closePanel,
     selectActiveModel: (modelId: string) => changePanel(activeModelId === modelId ? null : { kind: 'detail', modelId }),
-    toggleModel: (id: string, enabled: boolean) => {
-      // A model whose connection is unusable here can't be turned on; its detail says why.
-      const model = models.find((candidate) => candidate.id === id)
-      if (enabled && model?.connectionReady === false) {
-        changePanel({ kind: 'detail', modelId: id })
-        return
-      }
-      toggleMutation.mutate({ id, enabled })
-    },
+    toggleModel,
     openEditPanel: (modelId: string) => changePanel({ kind: 'edit', modelId }),
     closeEditPanel: (modelId: string) => changePanel({ kind: 'detail', modelId }),
     submitEdit,

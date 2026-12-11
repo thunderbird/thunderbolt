@@ -256,7 +256,7 @@ describe('ConnectionsPage list', () => {
     expect(await getProviderConnection(getDb(), id)).toMatchObject({ enabled: 1, connected: false })
   })
 
-  it('turns a connection that was disabled before it was disconnected back on when it reconnects', async () => {
+  it('keeps a connection that was disabled before it was disconnected off when it reconnects', async () => {
     const id = await saveProviderConnection(getDb(), {
       provider: 'openai',
       name: 'Work account',
@@ -277,11 +277,11 @@ describe('ConnectionsPage list', () => {
     await act(async () => {
       await getClock().runAllAsync()
     })
-    expect(await getProviderConnection(getDb(), id)).toMatchObject({ enabled: 1, connected: true })
+    expect(await getProviderConnection(getDb(), id)).toMatchObject({ enabled: 0, connected: true })
     triggerChange(['provider_connections', 'provider_connection_secrets'])
-    expect(await waitForElement(() => screen.queryByRole('switch', { name: 'Disable Work account' }))).toHaveAttribute(
+    expect(await waitForElement(() => screen.queryByRole('switch', { name: 'Enable Work account' }))).toHaveAttribute(
       'aria-checked',
-      'true',
+      'false',
     )
   })
 

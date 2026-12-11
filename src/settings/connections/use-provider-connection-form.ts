@@ -8,7 +8,6 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useDatabase } from '@/contexts'
 import {
   getProviderConnectionRevision,
-  isEnabledAfterConnect,
   resolveProviderConnection,
   saveProviderConnectionWithRevision,
   updateProviderConnection,
@@ -69,7 +68,6 @@ export const useProviderConnectionForm = ({
   const oauthLocked = editing && connection?.authMethod === 'oauth'
   const urlChanged = state.url.trim() !== (connection?.url ?? definition.defaultUrl ?? '')
   const credentialsChanged = !editing || (!oauthLocked && (Boolean(state.apiKey.trim()) || urlChanged))
-  const enabled = isEnabledAfterConnect(connection)
   const mutation = useMutation({
     mutationFn: async (controller: ReturnType<typeof createIdentityController>) => {
       if (editing && !credentialsChanged) {
@@ -95,7 +93,7 @@ export const useProviderConnectionForm = ({
         authMethod: 'api_key',
         url: definition.requiresUrl ? state.url.trim() : null,
         credentials: { apiKey: state.apiKey.trim() },
-        enabled,
+        enabled: connection ? connection.enabled === 1 : true,
         signal: controller.signal,
       })
       reportConnectionEvent({
@@ -118,7 +116,7 @@ export const useProviderConnectionForm = ({
       if (credentialsChanged && provider === 'tinfoil') {
         useSearchProviderStore.getState().configureProviderSearch(id, 'available', { select: false })
       }
-      if (credentialsChanged && provider === 'otari' && enabled) {
+      if (credentialsChanged && provider === 'otari' && connection?.enabled !== 0) {
         const resolved = await resolveProviderConnection(db, id)
         controller.signal.throwIfAborted()
         const status = await loadOtariSearchStatus(

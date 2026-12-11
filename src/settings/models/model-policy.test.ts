@@ -12,7 +12,7 @@ import {
   shouldDisableAddModel,
   isModelAvailable,
   isModelReady,
-  isModelSwitchOn,
+  isModelUsable,
   modelRequiresServer,
   needsApiKey,
 } from './model-policy'
@@ -40,7 +40,7 @@ describe('standalone model availability', () => {
   })
 })
 
-describe('isModelSwitchOn', () => {
+describe('isModelUsable', () => {
   it.each([
     { enabled: 1, connectionReady: true, expected: true },
     { enabled: 1, connectionReady: undefined, expected: true },
@@ -48,7 +48,7 @@ describe('isModelSwitchOn', () => {
     { enabled: 0, connectionReady: true, expected: false },
     { enabled: 0, connectionReady: false, expected: false },
   ])('shows the user toggle only while the connection is usable (%j)', ({ expected, ...model }) => {
-    expect(isModelSwitchOn(model)).toBe(expected)
+    expect(isModelUsable(model)).toBe(expected)
   })
 })
 

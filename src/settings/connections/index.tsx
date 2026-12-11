@@ -236,7 +236,10 @@ const ConnectionsPage = ({
   const { servers, areServersReady, credentialsById, serverTools } = useMcpServersData(db, mcpServers)
 
   const { otariEnabled, isProviderVisible } = useProviderVisibility()
-  const providerConnections = useAiProviderConnections()
+  // A provider panel for a connection this device isn't signed in to shows the reconnect form.
+  const providerConnections = useAiProviderConnections({
+    onReconnect: (id) => selectConnection({ kind: 'provider', id }),
+  })
   const aiProviders = providerConnections.providers
   const providerSaved = (id: string) => dispatch({ type: 'PROVIDER_SAVED', id })
   const authorization = useProviderAuthorization({ onConnected: providerSaved })
@@ -668,15 +671,7 @@ const ConnectionsPage = ({
             areProvidersReady={providerConnections.ready}
             isProviderTogglePending={providerConnections.pending}
             providerError={providerConnections.error ?? authorization.error}
-            onToggleProvider={(id, enabled) => {
-              // Enabling a connection this device holds no credentials for can't make it usable;
-              // open its panel, which shows the reconnect form.
-              if (enabled && !aiProviders.find((provider) => provider.id === id)?.connected) {
-                selectConnection({ kind: 'provider', id })
-                return
-              }
-              providerConnections.toggle(id, enabled)
-            }}
+            onToggleProvider={providerConnections.toggle}
             onEditProvider={(id) => selectConnection({ kind: 'provider', id, action: 'edit' })}
             onRemoveProvider={(id) => selectConnection({ kind: 'provider', id, action: 'remove' })}
             onRemoveIntegration={(id) => selectConnection({ kind: 'integration', id, action: 'remove' })}

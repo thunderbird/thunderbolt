@@ -8,7 +8,7 @@ import { AlertTriangle, Cpu, Plus } from 'lucide-react'
 import { SettingsListBody, settingsListBodyRowsClass, SettingsSelectableRow } from '@/components/settings/settings-list'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
-import { isModelSwitchOn, needsApiKey } from './model-policy'
+import { isModelUsable, needsApiKey } from './model-policy'
 import { PrivateBadge } from '@/components/ui/private-badge'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
@@ -34,7 +34,7 @@ export const ModelsList = ({ models, activeModelId, onSelect, onToggle, onAdd, o
   return (
     <SettingsListBody className={settingsListBodyRowsClass}>
       {models.map((model) => {
-        const isEnabled = isModelSwitchOn(model)
+        const isEnabled = isModelUsable(model)
         const modelName = model.name
         return (
           <SettingsSelectableRow

@@ -177,7 +177,7 @@ export const ProviderConnectionDetail = ({
       <ConfirmActionDialog
         open={confirmRemoval}
         title={t`Remove ${connection.name}?`}
-        description={t`This removes the connection from your devices. Models and search using it will become unavailable. Your chat history will be kept.`}
+        description={t`This removes the connection from your devices. Its models and search are turned off, and adding the provider again brings its models back. Your chat history will be kept.`}
         confirmLabel={t`Remove connection`}
         onCancel={() => setConfirmRemoval(false)}
         onConfirm={() => {

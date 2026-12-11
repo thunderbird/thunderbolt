@@ -44,8 +44,8 @@ const emailLogoCache = 'public, max-age=3600'
  * (no auth, fetched at boot). The frontend mirrors this into its config store and
  * falls back to the cached value when offline (standalone mode keeps working).
  *
- * `defaults` ships the reconciled default sets (models today, more to follow) as
- * an OTA channel, so shipped defaults changes don't require a client release. The
+ * `defaults` ships the reconciled default sets (models today, more to follow), so
+ * a lineup change doesn't require a client release. The
  * models are the org models table's rows the caller may use, read from the session
  * when there is one, so that response is private. A read failure omits them, which
  * leaves the lineup a device already holds. See "Reconciled defaults and version

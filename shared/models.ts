@@ -67,7 +67,7 @@ export type ImageSupport = (typeof imageSupportValues)[number]
 export type ImageSupportModel = Pick<SharedModel, 'provider' | 'model' | 'url' | 'vendor'>
 
 /** A models lineup with its image-support declarations, keyed by row id: the
- *  bundled defaults, or a newer set the backend ships in `/v1/config`. */
+ *  set the backend ships in `/v1/config`, or the seed lineup in tests and tooling. */
 export type ImageSupportLineup = {
   data: ReadonlyArray<ImageSupportModel & Pick<SharedModel, 'id'>>
   imageSupport: Readonly<Record<string, ImageSupport>>

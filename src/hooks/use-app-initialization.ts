@@ -417,9 +417,9 @@ const executeInitializationSteps = async (httpClient?: HttpClient): Promise<Hand
   // Step 2c: Returning-boot detection via `hasCurrentDefaultsVersions`.
   // Every `defaults_version.*` marker must exist AND meet-or-exceed the
   // version reconcile would pick this boot — that's the bundled version
-  // for tasks/skills/settings and the OTA-or-bundle picked version
+  // for tasks/skills/settings and the cached `/config` payload's version
   // for models. This is stricter than a "marker exists" probe on purpose:
-  // a client upgrade that bumped any bundled version OR a fresh OTA
+  // a client upgrade that bumped any bundled version OR a fresh models
   // payload needs the fresh-await path so reconcile can apply it. Nothing
   // re-runs reconcile when the background `waitForInitialSync()` later
   // resolves, so an outstanding bump on the fast path would be stranded

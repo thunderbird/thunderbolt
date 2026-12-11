@@ -147,8 +147,8 @@ const advanceVersionMarker = async (
  *   the stored `defaultHash` reflects that post-freeze state. Protects
  *   identity-critical columns whose values establish downstream contracts —
  *   e.g. `isConfidential` on models (it selects the enclave route)
- *   and `provider` (routing). A server-shipped OTA payload cannot flip these
- *   on a bundle-known id; a new value ships under a fresh id. Only applies to
+ *   and `provider` (routing). A `/config` payload cannot flip these
+ *   on an existing id; a new value ships under a fresh id. Only applies to
  *   updates — inserts use the default as-is.
  * @property metadataFields - Server-owned fields intentionally excluded from
  *   the user-edit hash. Differences in these fields still trigger an update
@@ -353,7 +353,7 @@ export const reconcileDefaultsForTable = async <T extends { defaultHash: string 
     }
 
     // Skip update if the effective default matches what's already stored
-    // (prevents empty PATCH operations, and collapses OTA payloads that only
+    // (prevents empty PATCH operations, and collapses payloads that only
     // touch frozen fields to a no-op). Server-owned metadata is intentionally
     // outside the hash, so compare it explicitly before declaring the row at
     // target.

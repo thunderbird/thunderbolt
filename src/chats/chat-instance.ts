@@ -1190,7 +1190,7 @@ export const createChatInstance = (
       }
 
       // An admin turned the org model off or removed it, or it needs an admin to fix it: the same
-      // request fails again. Reading the org's resources again drops a model that went away.
+      // request fails again.
       const errorKind = getChatErrorKind(lastError)
       if (errorKind === 'model-unavailable') {
         refreshOrgResources()

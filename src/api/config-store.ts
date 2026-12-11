@@ -49,9 +49,9 @@ export type AppConfig = {
   /** Minimum semver string the server allows. Clients below this are hard-blocked
    *  until they upgrade. Absent/empty = no enforcement. */
   minAppVersion?: string
-  /** Server-shipped default sets, versioned so the client can pick between
-   *  server and bundled by whichever declares the higher version. See
-   *  "Reconciled defaults and version bumps" in AGENTS.md. */
+  /** Server-shipped default sets, versioned so a device applies only a newer one.
+   *  The models are every model the caller may use. See "Reconciled defaults and
+   *  version bumps" in AGENTS.md. */
   defaults?: {
     models?: {
       version: number

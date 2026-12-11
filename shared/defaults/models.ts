@@ -137,7 +137,9 @@ export const defaultModelImageSupport: Readonly<Record<string, ImageSupport>> = 
 /**
  * Monotonic version of the shipped defaults. Bump every time `defaultModels`
  * changes in any way. `/config` ships the org models rows at this version until
- * an admin changes a model, then at the epoch of the latest change. The
+ * an admin changes a model, then at the epoch of the latest change. An added
+ * slug needs the bump; an edit to an existing slug reaches only new deployments,
+ * since the seed never rewrites a row. The
  * reconciler uses the version as the ordering signal to
  * decide which device's defaults win in a multi-device sync group:
  * a device only overwrites existing rows when its picked defaults version is

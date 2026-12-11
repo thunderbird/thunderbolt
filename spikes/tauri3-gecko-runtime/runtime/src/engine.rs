@@ -121,6 +121,7 @@ mod ffi {
       body_length: usize,
     );
     pub fn gv_set_frame(session: *mut c_void, x: f64, y: f64, width: f64, height: f64);
+    pub fn gv_start_window_drag(ns_window: *mut c_void) -> c_int;
     pub fn gv_load(session: *mut c_void, url: *const c_char);
     pub fn gv_set_hidden(session: *mut c_void, hidden: c_int);
     pub fn gv_go_back(session: *mut c_void);
@@ -177,6 +178,14 @@ fn c_string(value: impl Into<Vec<u8>>) -> CString {
   let mut bytes = value.into();
   bytes.retain(|&byte| byte != 0);
   CString::new(bytes).expect("NULs were removed")
+}
+
+/// Start dragging `ns_window` from the left mouse-down one of its Gecko views
+/// got, if the button is still held. False when there is no such press.
+pub(crate) fn start_window_drag(ns_window: *mut c_void) -> bool {
+  // SAFETY: `ns_window` is a live NSWindow, and window closures run on the
+  // main thread.
+  unsafe { ffi::gv_start_window_drag(ns_window) != 0 }
 }
 
 /// Set up both helpers for the app `identifier`: the app helper serves

@@ -23,6 +23,27 @@ static NSArray<NSString*>* gAppHosts;
 typedef void (^GVHandler)(NSString* type, NSDictionary* message,
                           id<EventCallback> callback);
 
+// Some Gecko handlers answer unconditionally (GeckoViewPreferences calls
+// aCallback.onSuccess), so every event the helper sends carries a callback.
+// Replies are unused; errors are logged.
+@interface GVLogCallback : NSObject <EventCallback>
+@property(nonatomic, copy) NSString* type;
+@end
+
+@implementation GVLogCallback
+- (void)sendSuccess:(id)response {
+}
+- (void)sendError:(id)response {
+  NSLog(@"gecko-helper: %@ failed: %@", self.type, response);
+}
+@end
+
+static GVLogCallback* LogCallback(NSString* type) {
+  GVLogCallback* callback = [GVLogCallback new];
+  callback.type = type;
+  return callback;
+}
+
 @interface GVDispatcher : NSObject <SwiftEventDispatcher>
 @property(nonatomic, copy) GVHandler handler;
 @property(nonatomic, copy) NSSet<NSString*>* listenedTypes;
@@ -47,7 +68,7 @@ typedef void (^GVHandler)(NSString* type, NSDictionary* message,
     [_queue addObject:@[ type, message ?: [NSNull null] ]];
     return;
   }
-  [_gecko dispatchToGecko:type message:message callback:nil];
+  [_gecko dispatchToGecko:type message:message callback:LogCallback(type)];
 }
 
 - (void)attach:(id<GeckoEventDispatcher>)gecko {
@@ -73,7 +94,7 @@ typedef void (^GVHandler)(NSString* type, NSDictionary* message,
   _queue = nil;
   for (NSArray* event in queued) {
     id message = event[1] == [NSNull null] ? nil : event[1];
-    [_gecko dispatchToGecko:event[0] message:message callback:nil];
+    [_gecko dispatchToGecko:event[0] message:message callback:LogCallback(event[0])];
   }
 }
 @end
@@ -292,6 +313,67 @@ static void OnGeckoReady(void* __unused context) {
   }
 }
 
+// Gecko's own network traffic, switched off before it starts. An embedded
+// runtime has no use for Firefox's update, telemetry, region and
+// connectivity services. Safe Browsing is off too: its lists come from
+// Google, and this build has no key for them.
+//
+// Remote settings stays on, for the CRLite filters: certificate revocation is
+// checked on the device, so no CA learns which sites are opened. OCSP
+// fetching is off for the same reason. Servers can still staple OCSP
+// responses, and certificates from CAs outside Mozilla's root store (which
+// CRLite doesn't cover) go without a revocation check, as in Firefox with
+// OCSP off.
+//
+// The last two prefs turn on the backstop in GeckoViewEmbedderHosts: any
+// other request Gecko makes for itself is refused (OCSP and the proxy
+// auto-config file excepted), and logged. backgroundRequestHosts allows
+// remote settings' server, its attachment CDN (which serves the filters) and
+// the CDN of the certificate chains that sign its data.
+//
+// user.js is rewritten every start; its values also land in prefs.js, so a
+// pref dropped from here keeps its last value in an existing profile.
+static NSString* const kUserPrefs =
+    @"user_pref(\"network.captive-portal-service.enabled\", false);\n"
+    @"user_pref(\"network.connectivity-service.enabled\", false);\n"
+    @"user_pref(\"captivedetect.canonicalURL\", \"\");\n"
+    @"user_pref(\"browser.region.network.url\", \"\");\n"
+    @"user_pref(\"browser.region.update.enabled\", false);\n"
+    @"user_pref(\"toolkit.telemetry.enabled\", false);\n"
+    @"user_pref(\"toolkit.telemetry.unified\", false);\n"
+    @"user_pref(\"datareporting.healthreport.uploadEnabled\", false);\n"
+    @"user_pref(\"datareporting.policy.dataSubmissionEnabled\", false);\n"
+    @"user_pref(\"dom.push.connection.enabled\", false);\n"
+    @"user_pref(\"extensions.update.enabled\", false);\n"
+    @"user_pref(\"extensions.blocklist.enabled\", false);\n"
+    @"user_pref(\"media.gmp-manager.updateEnabled\", false);\n"
+    @"user_pref(\"browser.safebrowsing.malware.enabled\", false);\n"
+    @"user_pref(\"browser.safebrowsing.phishing.enabled\", false);\n"
+    @"user_pref(\"browser.safebrowsing.blockedURIs.enabled\", false);\n"
+    @"user_pref(\"browser.safebrowsing.downloads.remote.enabled\", false);\n"
+    @"user_pref(\"browser.safebrowsing.provider.google.updateURL\", \"\");\n"
+    @"user_pref(\"browser.safebrowsing.provider.google4.updateURL\", \"\");\n"
+    @"user_pref(\"browser.safebrowsing.provider.google5.updateURL\", \"\");\n"
+    @"user_pref(\"security.pki.crlite_mode\", 2);\n"
+    @"user_pref(\"security.remote_settings.crlite_filters.enabled\", true);\n"
+    @"user_pref(\"security.remote_settings.intermediates.enabled\", true);\n"
+    @"user_pref(\"security.OCSP.enabled\", 0);\n"
+    @"user_pref(\"geckoview.embedder.refuseBackgroundRequests\", true);\n"
+    @"user_pref(\"geckoview.embedder.backgroundRequestHosts\", "
+    @"\"firefox.settings.services.mozilla.com,"
+    @"firefox-settings-attachments.cdn.mozilla.net,"
+    @"content-signature-2.cdn.mozilla.net\");\n";
+
+static void QuietBackgroundTraffic(NSString* profile) {
+  NSError* error;
+  if (![kUserPrefs writeToFile:[profile stringByAppendingPathComponent:@"user.js"]
+                    atomically:YES
+                      encoding:NSUTF8StringEncoding
+                         error:&error]) {
+    NSLog(@"gecko-helper: couldn't write user.js: %@", error);
+  }
+}
+
 static void StartGecko(void) {
   gState = GVStarting;
   LoadXUL();
@@ -304,6 +386,7 @@ static void StartGecko(void) {
                           withIntermediateDirectories:YES
                                            attributes:nil
                                                 error:nil];
+  QuietBackgroundTraffic(profile);
 
   // -silent: no DefaultCLH startup window (see the README's stage 2 notes).
   char* argv[] = {(char*)ExecutablePath().fileSystemRepresentation, (char*)"-silent",

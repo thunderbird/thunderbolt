@@ -109,6 +109,51 @@ The channel between host and helper still caps a message at 4 MB, which bounds
 what the host parses from an untrusted helper at once. A larger body travels
 ahead of its message in 1 MB parts, up to 256 MB (`gv_channel.h`).
 
+### Gecko's own network traffic
+
+Out of the box Gecko makes requests of its own: remote settings, captive-portal
+and connectivity checks, a region lookup, Safe Browsing list updates,
+media-plugin updates, telemetry. Neither helper wants them, and each is cut off
+twice:
+
+1. **Off at the source.** Before Gecko starts, each helper writes a `user.js`
+   into its profile (`kUserPrefs` in `helper/gv_engine.m`). That file switches
+   off everything above except remote settings. Safe Browsing is off: its
+   lists come from Google, and this build has no key for them.
+2. **Refused if anything still asks.** The `user.js` also sets
+   `geckoview.embedder.refuseBackgroundRequests`. From startup on, the fork's
+   `GeckoViewEmbedderHosts` then refuses every http(s) request with Gecko's
+   system principal and no session, and logs it as `refused: a background
+   request`. Three kinds pass:
+   - OCSP requests;
+   - the proxy auto-config file;
+   - hosts listed in `geckoview.embedder.backgroundRequestHosts`.
+
+   Requests a page makes carry the page's principal and are never refused here.
+   That includes requests from its workers, such as PowerSync's SharedWorker.
+
+**Certificate revocation is checked on the device.** Remote settings stays on
+for its CRLite filters, which list every revoked certificate from CAs in
+Mozilla's root store. OCSP fetching is off (`security.OCSP.enabled` 0), so no
+CA learns which sites a helper opens. Servers can still staple OCSP responses.
+Certificates from CAs outside Mozilla's root store, such as a company's
+internal CA, get no revocation check, as in Firefox with OCSP off. The allowed
+hosts are the three remote settings needs:
+- its server, `firefox.settings.services.mozilla.com`;
+- its attachment CDN, which serves the filters,
+  `firefox-settings-attachments.cdn.mozilla.net`;
+- the CDN of the certificate chains that sign its data,
+  `content-signature-2.cdn.mozilla.net`.
+
+Mozilla sees anonymous downloads of the same filters every Firefox fetches. A
+relay on Thunderbolt's backend could hide even the IP address.
+
+A fresh profile polls remote settings about 30 s after start and downloads the
+full filter (about 7 MB) plus the daily deltas. After that it polls every 6
+hours. Apart from that polling, a session of the Thunderbolt app logs no
+background requests. With the connectivity checks turned back on, step 2
+refuses them. Before the signing-chain CDN was allowed, step 2 refused it too.
+
 ## Layout
 
 | Path | What |
@@ -136,6 +181,22 @@ tools/make-bundle.sh <firefox>/obj-gv-macos-release target/debug/gecko-hello \
 ```
 
 Start `target/GeckoHello.app` like any app.
+
+Thunderbolt itself runs on the runtime too. On this branch `src-tauri` is on
+the Tauri 3 alpha, and its `gecko` feature selects the runtime. Build the
+frontend first (`bun run build`, which writes `dist/`). Then, from `src-tauri/`:
+
+```sh
+TAURI_CONFIG='{"identifier":"net.thunderbird.thunderbolt.gecko"}' \
+  cargo build --features gecko,custom-protocol
+../spikes/tauri3-gecko-runtime/tools/make-bundle.sh <firefox>/obj-gv-macos-release \
+  target/debug/thunderbolt ../spikes/tauri3-gecko-runtime/thunderbolt/Info.plist \
+  target/ThunderboltGecko.app
+```
+
+`custom-protocol` serves the built frontend from `http://tauri.localhost`
+instead of the dev server. The identifier keeps its data apart from an
+installed Thunderbolt.
 
 The dev bundle links `dist/bin` and the fork's JavaScript is symlinked into
 it, so a JS change only needs a restart. But both profiles keep Gecko's startup
@@ -182,8 +243,12 @@ module keeps running:
     `newtab` event, which the runtime ignores.
   - Cookies, zoom, print, devtools, `eval_script_with_callback` and
     `reparent`.
-  - Several window decorations (traffic lights, title bar style, progress
-    bar).
+  - The progress bar.
+- **Window decorations:** title bar style, hidden title, traffic-light position,
+  shadow and background color are applied as `tauri-runtime-wry` applies them.
+  `data-tauri-drag-region` drags the window from the press the Gecko view
+  received. Vibrancy is applied to the window but doesn't show: Gecko paints
+  an opaque background over it.
 - **Bodies are whole, not streamed.** Gecko's response override takes the body
   as one string, so a response is buffered on both sides. That's fine for
   assets; server-sent events or long downloads through an app host would need

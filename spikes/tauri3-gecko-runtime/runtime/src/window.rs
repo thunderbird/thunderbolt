@@ -9,7 +9,7 @@ use std::ptr::NonNull;
 use raw_window_handle::{AppKitWindowHandle, HandleError, RawWindowHandle, WindowHandle};
 use tao::{
   dpi::{LogicalPosition as TaoLogicalPosition, LogicalSize as TaoLogicalSize},
-  platform::macos::WindowExtMacOS,
+  platform::macos::{WindowBuilderExtMacOS, WindowExtMacOS},
   window::{Fullscreen, Window, WindowBuilder as TaoWindowBuilder},
 };
 use tauri_runtime::{
@@ -24,7 +24,7 @@ use tauri_runtime::{
   },
 };
 use tauri_utils::{
-  Theme,
+  Theme, TitleBarStyle,
   config::{Color, WindowConfig},
 };
 
@@ -58,7 +58,9 @@ impl WindowBuilderBase for GeckoWindowBuilder {}
 
 impl WindowBuilder for GeckoWindowBuilder {
   fn new() -> Self {
-    Self::default().focused(true)
+    Self::default()
+      .focused(true)
+      .title_bar_style(TitleBarStyle::Visible)
   }
 
   fn with_config(config: &WindowConfig) -> Self {
@@ -76,7 +78,21 @@ impl WindowBuilder for GeckoWindowBuilder {
       .decorations(config.decorations)
       .always_on_top(config.always_on_top)
       .transparent(config.transparent)
+      .shadow(config.shadow)
+      .hidden_title(config.hidden_title)
+      .title_bar_style(config.title_bar_style)
       .theme(config.theme);
+    if let Some(position) = &config.traffic_light_position {
+      builder = builder.traffic_light_position(tauri_runtime::dpi::LogicalPosition::new(
+        position.x, position.y,
+      ));
+    }
+    if let Some(identifier) = &config.tabbing_identifier {
+      builder = builder.tabbing_identifier(identifier);
+    }
+    if let Some(color) = config.background_color {
+      builder = builder.background_color(color);
+    }
     if let (Some(min_width), Some(min_height)) = (config.min_width, config.min_height) {
       builder = builder.min_inner_size(min_width, min_height);
     }
@@ -200,32 +216,37 @@ impl WindowBuilder for GeckoWindowBuilder {
     self
   }
 
-  fn background_color(self, _color: Color) -> Self {
-    self
+  fn background_color(self, color: Color) -> Self {
+    self.map(|b| b.with_background_color(color.into()))
   }
 
-  fn shadow(self, _enable: bool) -> Self {
-    self
+  fn shadow(self, enable: bool) -> Self {
+    self.map(|b| b.with_has_shadow(enable))
   }
 
   fn parent(self, _parent: *mut std::ffi::c_void) -> Self {
     self
   }
 
-  fn title_bar_style(self, _style: tauri_utils::TitleBarStyle) -> Self {
-    self
+  fn title_bar_style(self, style: TitleBarStyle) -> Self {
+    let (transparent, fullsize) = title_bar_flags(style);
+    self.map(|b| {
+      b.with_titlebar_transparent(transparent)
+        .with_fullsize_content_view(fullsize)
+    })
   }
 
-  fn traffic_light_position<P: Into<tauri_runtime::dpi::Position>>(self, _position: P) -> Self {
-    self
+  fn traffic_light_position<P: Into<tauri_runtime::dpi::Position>>(self, position: P) -> Self {
+    let position = position.into();
+    self.map(|b| b.with_traffic_light_inset(position))
   }
 
-  fn hidden_title(self, _hidden: bool) -> Self {
-    self
+  fn hidden_title(self, hidden: bool) -> Self {
+    self.map(|b| b.with_title_hidden(hidden))
   }
 
-  fn tabbing_identifier(self, _identifier: &str) -> Self {
-    self
+  fn tabbing_identifier(self, identifier: &str) -> Self {
+    self.map(|b| b.with_tabbing_identifier(identifier))
   }
 
   fn theme(mut self, theme: Option<Theme>) -> Self {
@@ -558,8 +579,8 @@ impl<T: UserEvent> WindowDispatch<T> for GeckoWindowDispatcher<T> {
     self.window(move |w| w.set_decorations(decorations))
   }
 
-  fn set_shadow(&self, _enable: bool) -> Result<()> {
-    Ok(())
+  fn set_shadow(&self, enable: bool) -> Result<()> {
+    self.window(move |w| w.set_has_shadow(enable))
   }
 
   fn set_always_on_bottom(&self, always_on_bottom: bool) -> Result<()> {
@@ -574,8 +595,8 @@ impl<T: UserEvent> WindowDispatch<T> for GeckoWindowDispatcher<T> {
     self.window(move |w| w.set_visible_on_all_workspaces(visible_on_all_workspaces))
   }
 
-  fn set_background_color(&self, _color: Option<Color>) -> Result<()> {
-    Ok(())
+  fn set_background_color(&self, color: Option<Color>) -> Result<()> {
+    self.window(move |w| w.set_background_color(color.map(Into::into)))
   }
 
   fn set_content_protected(&self, protected: bool) -> Result<()> {
@@ -660,8 +681,13 @@ impl<T: UserEvent> WindowDispatch<T> for GeckoWindowDispatcher<T> {
   }
 
   fn start_dragging(&self) -> Result<()> {
+    // The press went to a Gecko view and the request arrives later over IPC,
+    // when NSApp's current event (which tao's drag_window uses) is no longer
+    // the mouse-down, so drag from the press the view recorded.
     self.window(|w| {
-      let _ = w.drag_window();
+      if !crate::engine::start_window_drag(w.ns_window()) {
+        let _ = w.drag_window();
+      }
     })
   }
 
@@ -685,15 +711,32 @@ impl<T: UserEvent> WindowDispatch<T> for GeckoWindowDispatcher<T> {
     Ok(())
   }
 
-  fn set_title_bar_style(&self, _style: tauri_utils::TitleBarStyle) -> Result<()> {
-    Ok(())
+  fn set_title_bar_style(&self, style: TitleBarStyle) -> Result<()> {
+    let (transparent, fullsize) = title_bar_flags(style);
+    self.window(move |w| {
+      w.set_titlebar_transparent(transparent);
+      w.set_fullsize_content_view(fullsize);
+    })
   }
 
-  fn set_traffic_light_position(&self, _position: Position) -> Result<()> {
-    Ok(())
+  fn set_traffic_light_position(&self, position: Position) -> Result<()> {
+    self.window(move |w| w.set_traffic_light_inset(position))
   }
 
   fn set_theme(&self, theme: Option<Theme>) -> Result<()> {
     self.window(move |w| w.set_theme(tao_theme(theme)))
+  }
+}
+
+/// The (transparent title bar, full-size content view) pair for a title bar
+/// style. Unlike tauri-runtime-wry, `Visible` has no full-size content view:
+/// Wry keeps one only to stop WKWebView's devtools pushing the page out, and
+/// here the Gecko container fills the content view, so it would sit under the
+/// opaque title bar.
+fn title_bar_flags(style: TitleBarStyle) -> (bool, bool) {
+  match style {
+    TitleBarStyle::Transparent => (true, false),
+    TitleBarStyle::Overlay => (true, true),
+    _ => (false, false),
   }
 }

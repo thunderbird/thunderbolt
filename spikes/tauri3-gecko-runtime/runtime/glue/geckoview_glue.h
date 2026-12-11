@@ -124,6 +124,11 @@ void gv_eval(void* session, const char* script);
 void gv_host_reply(const char* request_id, int status, const char* headers_json,
                    const uint8_t* body, size_t body_length);
 
+// Start a native window drag (a data-tauri-drag-region press) from the
+// left mouse-down a Gecko view in `ns_window` received, if the button is
+// still held. Returns 0 when there is no such press.
+int gv_start_window_drag(void* ns_window);
+
 // Tell the helpers to quit. The host can exit at once: they also quit when
 // the host is gone.
 void gv_quit(void);

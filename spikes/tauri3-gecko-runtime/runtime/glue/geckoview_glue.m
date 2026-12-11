@@ -78,6 +78,11 @@ static BOOL IsWebURL(NSString* url) {
 @property(nonatomic, strong) NSAccessibilityRemoteUIElement* remoteAccessibility;
 @end
 
+// The last left mouse-down a Gecko view got, until its mouse-up: where a
+// window drag a drag region asks for starts (gv_start_window_drag).
+static NSEvent* gLastMouseDown;
+static __weak GVRemoteView* gLastMouseDownView;
+
 // Holds one session's view over the host's content: the host shows and hides
 // it. Clicks pass through everywhere but the session's view.
 @interface GVContainerView : NSView
@@ -117,16 +122,19 @@ static BOOL IsWebURL(NSString* url) {
   }
 }
 
-// The session's view in the container, from its DOM rect. The webview runs
-// under the title bar and WebKit insets the page by the safe area, so DOM
-// y=0 is the inset's bottom edge.
+// The session's view in the container, from its DOM rect. Inside a WKWebView
+// that runs under the title bar, WebKit insets the page by the safe area, so
+// DOM y=0 is the inset's bottom edge. Without one (every Gecko webview, whose
+// rect is in window content coordinates) the safe area is the title bar of a
+// full-size content view, which an overlay title bar wants the page under.
 - (NSRect)viewFrame {
   NSView* webview = self.webview;
   if (!self.hasFrame || !webview) {
     return self.container.bounds;
   }
   NSRect frame = self.frame;
-  CGFloat top = frame.origin.y + webview.safeAreaInsets.top;
+  BOOL webKitInsets = [webview isKindOfClass:NSClassFromString(@"WKWebView")];
+  CGFloat top = frame.origin.y + (webKitInsets ? webview.safeAreaInsets.top : 0);
   CGFloat webviewY =
       webview.isFlipped ? top : webview.bounds.size.height - top - frame.size.height;
   NSRect inWebview = NSMakeRect(frame.origin.x, webviewY, frame.size.width, frame.size.height);
@@ -303,10 +311,13 @@ static BOOL IsWebURL(NSString* url) {
 
 - (void)mouseDown:(NSEvent*)event {
   [self.window makeFirstResponder:self];
+  gLastMouseDown = event;
+  gLastMouseDownView = self;
   [self sendMouse:event kind:@"down"];
 }
 
 - (void)mouseUp:(NSEvent*)event {
+  gLastMouseDown = nil;
   [self sendMouse:event kind:@"up"];
 }
 
@@ -1066,6 +1077,21 @@ void gv_close(void* handle) {
 
 // The helper quits when asked, and on its own when the host's end of the
 // socket closes, so the host never waits for it.
+int gv_start_window_drag(void* ns_window) {
+  NSWindow* window = (__bridge NSWindow*)ns_window;
+  NSEvent* down = gLastMouseDown;
+  GVRemoteView* view = gLastMouseDownView;
+  if (!down || down.window != window || !view || !([NSEvent pressedMouseButtons] & 1)) {
+    return 0;
+  }
+  gLastMouseDown = nil;
+  // The window drag swallows the real mouse-up, so Gecko gets one now and
+  // doesn't think the button stays down.
+  [view sendMouse:down kind:@"up"];
+  [window performWindowDragWithEvent:down];
+  return 1;
+}
+
 void gv_quit(void) {
   [gWebHelper send:@{@"op" : @"quit"}];
   [gAppHelper send:@{@"op" : @"quit"}];

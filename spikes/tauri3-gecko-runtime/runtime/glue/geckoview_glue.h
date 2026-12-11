@@ -11,6 +11,9 @@
 #ifndef geckoview_glue_h
 #define geckoview_glue_h
 
+#include <stddef.h>
+#include <stdint.h>
+
 // Gecko → host events: type is "ready" (session is NULL), "location",
 // "title", "security", "pagestart", "progress", "pagestop", "cangoback",
 // "cangoforward", "crash", "newtab", "popupblocked" or "loaderror"; value is the
@@ -78,22 +81,31 @@ void gv_set_label(const char* key, const char* value);
 // MARK: App mode: the host's own app in Gecko (a Tauri runtime)
 
 // A request the session's page made to one of the app's hosts. headers_json
-// is [[name, value], ...]; body_base64 is "" without a body. Answer with
-// gv_host_reply(request_id), from the main thread.
+// is [[name, value], ...]; the body is body_length bytes (0 without one), valid
+// only during the call. Answer with gv_host_reply(request_id), from the main
+// thread.
 typedef void (*gv_host_request_fn)(void* session, const char* request_id, const char* url,
                                    const char* method, const char* headers_json,
-                                   const char* body_base64);
+                                   const uint8_t* body, size_t body_length);
 // A page of the app called window.ipc.postMessage(body); url is its address.
 typedef void (*gv_message_fn)(void* session, const char* body, const char* url);
+// The session's top document is about to load url, an http or https one (a
+// link, a redirect, a script or gv_load); nonzero lets it. Asked for the sessions of both helpers;
+// without one, every load goes ahead. New windows aren't asked: they arrive as
+// "newtab" events.
+typedef int (*gv_navigation_fn)(void* session, const char* url);
 
-// Instead of gv_init, for a host that shows its own app rather than the web.
-// The helper keeps its data in the profile at profile_path, and Gecko asks
-// on_host_request for every request to `hosts` (comma-separated, e.g.
-// "tauri.localhost,ipc.localhost") instead of the network. Never show the web
-// in an app mode helper: its pages could reach the app's hosts.
+// Set up the app helper, a second Gecko process beside gv_init's web helper,
+// for the host's own app. It keeps its data in the profile at profile_path,
+// and Gecko asks on_host_request for every request to `hosts`
+// (comma-separated, e.g. "tauri.localhost,ipc.localhost") instead of the
+// network. Show the web in gv_open sessions, never in gv_open_app ones: their
+// pages could reach the app's hosts. The two helpers start, crash and restart
+// independently, and only the app helper's sessions reach on_host_request and
+// on_message.
 void gv_init_app(gv_event_fn on_event, gv_host_request_fn on_host_request,
-                 gv_message_fn on_message, const char* profile_path,
-                 const char* hosts);
+                 gv_message_fn on_message, gv_navigation_fn on_navigation,
+                 const char* profile_path, const char* hosts);
 
 // Open a session filling ns_window's content view. scripts_json is
 // {"scripts": [{"script": ..., "mainFrameOnly": bool}], "origins": [...]}:
@@ -110,10 +122,10 @@ void gv_eval(void* session, const char* script);
 // Answer a gv_host_request_fn. status 0 fails the request; headers_json as
 // the request's.
 void gv_host_reply(const char* request_id, int status, const char* headers_json,
-                   const char* body_base64);
+                   const uint8_t* body, size_t body_length);
 
-// Tell the helper to quit. The host can exit at once: the helper also quits
-// when the host is gone.
+// Tell the helpers to quit. The host can exit at once: they also quit when
+// the host is gone.
 void gv_quit(void);
 
 #endif

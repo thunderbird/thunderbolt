@@ -19,7 +19,8 @@ use tauri_runtime::{
   dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize, Position, Rect, Size},
   webview::{
     DetachedWebview, DocumentTitleChangedHandler, NavigationHandler, OnPageLoadHandler,
-    PageLoadEvent, PendingWebview, UriSchemeProtocolHandler, WebviewIpcHandler,
+    OnWebContentProcessTerminateHandler, PageLoadEvent, PendingWebview, UriSchemeProtocolHandler,
+    WebContentProcessTermination, WebContentProcessTerminationReason, WebviewIpcHandler,
   },
   window::WindowId,
 };
@@ -45,6 +46,7 @@ pub(crate) struct Handlers<T: UserEvent> {
   navigation_handler: Option<Box<NavigationHandler>>,
   on_page_load_handler: Option<Box<OnPageLoadHandler>>,
   document_title_changed_handler: Option<Box<DocumentTitleChangedHandler>>,
+  on_web_content_process_terminate_handler: Option<Box<OnWebContentProcessTerminateHandler>>,
 }
 
 pub(crate) struct WebviewEntry<T: UserEvent> {
@@ -107,7 +109,11 @@ pub(crate) fn create<T: UserEvent>(
       .get(&window_id)
       .ok_or(Error::WindowNotFound)?
       .window;
-    (window.ns_window(), window.scale_factor(), window_frame(window))
+    (
+      window.ns_window(),
+      window.scale_factor(),
+      window_frame(window),
+    )
   };
   let frame = match (fill, attributes.bounds) {
     (false, Some(bounds)) => Some(logical_frame(bounds, scale_factor)),
@@ -123,12 +129,16 @@ pub(crate) fn create<T: UserEvent>(
     })
     .collect();
   let schemes = pending.uri_scheme_protocols.keys().cloned().collect();
+  // An incognito webview shows the web: it runs in the web helper's private
+  // profile, where pages can't reach the app's hosts or IPC.
+  let web = attributes.incognito;
   let handlers = Rc::new(Handlers {
     uri_scheme_protocols: pending.uri_scheme_protocols,
     ipc_handler: pending.ipc_handler,
     navigation_handler: pending.navigation_handler,
     on_page_load_handler: pending.on_page_load_handler,
     document_title_changed_handler: pending.document_title_changed_handler,
+    on_web_content_process_terminate_handler: pending.on_web_content_process_terminate_handler,
   });
 
   let window_id_cell = Arc::new(Mutex::new(window_id));
@@ -149,6 +159,7 @@ pub(crate) fn create<T: UserEvent>(
         visible: true,
         init_scripts,
         schemes,
+        web,
       },
       Box::new(WebviewHost {
         label: label.clone(),
@@ -237,10 +248,26 @@ impl<T: UserEvent> EngineHost for WebviewHost<T> {
     }
   }
 
+  fn process_terminated(&self) {
+    if let Some(handlers) = self.handlers()
+      && let Some(handler) = &handlers.on_web_content_process_terminate_handler
+    {
+      handler(WebContentProcessTermination {
+        reason: WebContentProcessTerminationReason::Crashed,
+        ..Default::default()
+      });
+    }
+  }
+
   fn navigation_requested(&self, url: &Url) -> bool {
     self
       .handlers()
-      .and_then(|handlers| handlers.navigation_handler.as_ref().map(|handler| handler(url)))
+      .and_then(|handlers| {
+        handlers
+          .navigation_handler
+          .as_ref()
+          .map(|handler| handler(url))
+      })
       .unwrap_or(true)
   }
 
@@ -299,15 +326,17 @@ impl<T: UserEvent> GeckoWebviewDispatcher<T> {
     f: impl FnOnce(&mut WebviewEntry<T>, &MainThread<T>) -> R + Send + 'static,
   ) -> Result<R> {
     let id = self.webview_id;
-    self.context.on_main(move |main| {
-      // Take the entry out while `f` runs, so the session can't find the
-      // state borrowed if Gecko answers synchronously.
-      let mut entry = main.state.borrow_mut().webviews.remove(&id)?;
-      let result = f(&mut entry, main);
-      main.state.borrow_mut().webviews.insert(id, entry);
-      Some(result)
-    })?
-    .ok_or(Error::FailedToSendMessage)
+    self
+      .context
+      .on_main(move |main| {
+        // Take the entry out while `f` runs, so the session can't find the
+        // state borrowed if Gecko answers synchronously.
+        let mut entry = main.state.borrow_mut().webviews.remove(&id)?;
+        let result = f(&mut entry, main);
+        main.state.borrow_mut().webviews.insert(id, entry);
+        Some(result)
+      })?
+      .ok_or(Error::FailedToSendMessage)
   }
 
   fn set_frame(&self, update: impl FnOnce(Frame, f64) -> Frame + Send + 'static) -> Result<()> {
@@ -324,16 +353,17 @@ impl<T: UserEvent> GeckoWebviewDispatcher<T> {
   }
 
   fn frame(&self) -> Result<(Frame, f64)> {
-    self.with_entry(|entry, main| {
-      let state = main.state.borrow();
-      state.windows.get(&entry.window_id).map(|window| {
-        (
-          entry.frame.unwrap_or_else(|| window_frame(&window.window)),
-          window.window.scale_factor(),
-        )
-      })
-    })?
-    .ok_or(Error::WindowNotFound)
+    self
+      .with_entry(|entry, main| {
+        let state = main.state.borrow();
+        state.windows.get(&entry.window_id).map(|window| {
+          (
+            entry.frame.unwrap_or_else(|| window_frame(&window.window)),
+            window.window.scale_factor(),
+          )
+        })
+      })?
+      .ok_or(Error::WindowNotFound)
   }
 }
 
@@ -404,7 +434,7 @@ impl<T: UserEvent> WebviewDispatch<T> for GeckoWebviewDispatcher<T> {
   }
 
   fn can_go_back(&self) -> Result<bool> {
-    Ok(false)
+    self.with_entry(|entry, _| entry.session.can_go_back())
   }
 
   fn go_forward(&self) -> Result<()> {
@@ -412,7 +442,7 @@ impl<T: UserEvent> WebviewDispatch<T> for GeckoWebviewDispatcher<T> {
   }
 
   fn can_go_forward(&self) -> Result<bool> {
-    Ok(false)
+    self.with_entry(|entry, _| entry.session.can_go_forward())
   }
 
   fn print(&self) -> Result<()> {

@@ -337,14 +337,18 @@ impl<T: UserEvent> Clone for GeckoWindowDispatcher<T> {
 
 impl<T: UserEvent> GeckoWindowDispatcher<T> {
   /// Run `f` with the tao window on the main thread.
-  fn window<R: Send + 'static>(
-    &self,
-    f: impl FnOnce(&Window) -> R + Send + 'static,
-  ) -> Result<R> {
+  fn window<R: Send + 'static>(&self, f: impl FnOnce(&Window) -> R + Send + 'static) -> Result<R> {
     let id = self.window_id;
     self
       .context
-      .on_main(move |main| main.state.borrow().windows.get(&id).map(|entry| f(&entry.window)))?
+      .on_main(move |main| {
+        main
+          .state
+          .borrow()
+          .windows
+          .get(&id)
+          .map(|entry| f(&entry.window))
+      })?
       .ok_or(Error::WindowNotFound)
   }
 }
@@ -362,12 +366,14 @@ impl<T: UserEvent> WindowDispatch<T> for GeckoWindowDispatcher<T> {
   }
 
   fn inner_position(&self) -> Result<PhysicalPosition<i32>> {
-    self.window(|w| w.inner_position())?
+    self
+      .window(|w| w.inner_position())?
       .map_err(|_| Error::WindowNotFound)
   }
 
   fn outer_position(&self) -> Result<PhysicalPosition<i32>> {
-    self.window(|w| w.outer_position())?
+    self
+      .window(|w| w.outer_position())?
       .map_err(|_| Error::WindowNotFound)
   }
 

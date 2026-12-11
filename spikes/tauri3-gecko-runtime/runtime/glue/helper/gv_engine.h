@@ -18,8 +18,11 @@
 typedef void (^GVPromptReply)(id result);
 
 // The answer to an app host request: {status, statusText, headers: [[name,
-// value]], body (base64)}; nil fails the request.
+// value]], body (NSData)}; nil fails the request.
 typedef void (^GVHostReply)(NSDictionary* response);
+
+// Whether a top-level load may go ahead.
+typedef void (^GVLoadReply)(BOOL allow);
 
 @protocol GVEngineDelegate <NSObject>
 // type and value as geckoview_glue.h's gv_event_fn; session is nil for "ready".
@@ -35,10 +38,14 @@ typedef void (^GVHostReply)(NSDictionary* response);
 - (void)sessionDidEmbed:(GVEngineSession*)session;
 @optional
 // App mode only. A request the session's page made to one of the app's
-// hosts: {url, method, headers: [[name, value]], body (base64)}.
+// hosts: {url, method, headers: [[name, value]], body (NSData)}.
 - (void)session:(GVEngineSession*)session
     hostRequest:(NSDictionary*)request
           reply:(GVHostReply)reply;
+// The session's top document is about to load `uri`, an http or https one (a
+// link, a redirect, a script or the host's own load); new windows aren't
+// asked.
+- (void)session:(GVEngineSession*)session loadRequest:(NSString*)uri reply:(GVLoadReply)reply;
 // App mode only. An app page called window.ipc.postMessage(body).
 - (void)session:(GVEngineSession*)session message:(NSString*)body url:(NSString*)url;
 @end
@@ -87,6 +94,10 @@ void GVEngineInit(id<GVEngineDelegate> delegate, NSString* profileName);
 // in an app mode helper: its pages could reach the app's hosts.
 void GVEngineInitApp(id<GVEngineDelegate> delegate, NSString* profilePath,
                      NSArray<NSString*>* hosts);
+
+// An assistive app is reading the host's view of a session: build Gecko's
+// accessibility tree from now on (once Gecko is up, if it isn't yet).
+void GVEngineEnableAccessibility(void);
 
 // If Gecko runs, start its quit, after which Gecko stops NSApp; else NO.
 BOOL GVEngineQuitIfRunning(void);

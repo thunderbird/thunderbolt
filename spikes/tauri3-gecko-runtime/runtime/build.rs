@@ -7,14 +7,23 @@
 //! tools/build-helper.sh: the host never loads it.
 
 fn main() {
-  let glue = ["glue/geckoview_glue.m", "glue/gv_prompts.m", "glue/gv_channel.m"];
+  let glue = [
+    "glue/geckoview_glue.m",
+    "glue/gv_prompts.m",
+    "glue/gv_channel.m",
+  ];
   cc::Build::new()
     .files(glue)
     .include("glue")
     .flag("-fobjc-arc")
     .flag("-fmodules")
     .compile("geckoview_glue");
-  for file in glue.iter().chain(&["glue/geckoview_glue.h", "glue/gv_prompts.h", "glue/gv_channel.h"]) {
+  for file in glue.iter().chain(&[
+    "glue/geckoview_glue.h",
+    "glue/gv_prompts.h",
+    "glue/gv_channel.h",
+    "glue/gv_remote_accessibility.h",
+  ]) {
     println!("cargo:rerun-if-changed={file}");
   }
   println!("cargo:rustc-link-lib=framework=AppKit");

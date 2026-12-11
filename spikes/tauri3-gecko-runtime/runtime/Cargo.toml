@@ -15,7 +15,6 @@ http = "1"
 url = "2"
 raw-window-handle = "0.6"
 log = "0.4"
-base64 = "0.22"
 serde_json = "1"
 
 [build-dependencies]

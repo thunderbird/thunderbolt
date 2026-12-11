@@ -15,7 +15,10 @@
         "height": 600,
         "useHttpsScheme": true
       }
-    ]
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: https://ipc.localhost http://ipc.localhost; img-src 'self'"
+    }
   },
   "bundle": {
     "active": false

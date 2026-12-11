@@ -236,6 +236,33 @@ static void LoadXUL(void) {
 
 static void OpenInGecko(GVEngineSession* session);
 
+static BOOL gAccessibilityWanted;
+
+// Gecko builds its accessibility tree only once an assistive app shows up,
+// which it learns from its own NSApp, and those apps talk to the host's. This
+// forces it on for this run: the default branch isn't saved in the profile.
+static void EnableAccessibility(void) {
+  [gRuntime.dispatcher dispatch:@"GeckoView:Preferences:SetPref"
+                        message:@{
+                          @"prefs" : @[ @{
+                            @"pref" : @"accessibility.force_disabled",
+                            @"type" : @64,  // nsIPrefBranch.PREF_INT
+                            @"value" : @-1,  // force enabled
+                            @"branch" : @"default",
+                          } ]
+                        }];
+}
+
+void GVEngineEnableAccessibility(void) {
+  if (gAccessibilityWanted) {
+    return;
+  }
+  gAccessibilityWanted = YES;
+  if (gState == GVRunning) {
+    EnableAccessibility();
+  }
+}
+
 static void OnGeckoReady(void* __unused context) {
   gState = GVRunning;
   if (gQuitWhenReady) {
@@ -247,6 +274,15 @@ static void OnGeckoReady(void* __unused context) {
     // opened below can load from them.
     [gRuntime.dispatcher dispatch:@"GeckoView:Embedder:SetHosts"
                           message:@{@"hosts" : gAppHosts}];
+  }
+  // GeckoView for macOS asks about new windows only; this makes Gecko ask
+  // about every top-level load too, as GeckoView:OnLoadRequest.
+  if ([gDelegate respondsToSelector:@selector(session:loadRequest:reply:)]) {
+    [gRuntime.dispatcher dispatch:@"GeckoView:Embedder:CheckNavigation"
+                          message:@{@"enabled" : @YES}];
+  }
+  if (gAccessibilityWanted) {
+    EnableAccessibility();
   }
   [gDelegate session:nil event:@"ready" value:@""];
   NSArray<GVEngineSession*>* pending = gPending;
@@ -339,7 +375,21 @@ BOOL GVEngineQuitIfRunning(void) {
   }
   if ([type isEqualToString:@"GeckoView:OnLoadRequest"]) {
     // The reply is "handled": YES stops the load.
-    [callback sendSuccess:@([self handleNewWindowRequest:message])];
+    if ([self handleNewWindowRequest:message]) {
+      [callback sendSuccess:@YES];
+      return;
+    }
+    NSString* uri = NonEmptyString(message[@"uri"]);
+    if (!uri || ![gDelegate respondsToSelector:@selector(session:loadRequest:reply:)]) {
+      [callback sendSuccess:@NO];
+      return;
+    }
+    // The host decides where its pages go (Tauri's navigation handler).
+    [gDelegate session:self
+           loadRequest:uri
+                 reply:^(BOOL allow) {
+                   [callback sendSuccess:@(!allow)];
+                 }];
     return;
   }
   if ([type isEqualToString:@"GeckoView:OnLoadError"]) {

@@ -19,11 +19,18 @@ static const int kGVChannelFD = 3;
 // binary property list dictionary, closes the connection.
 static const uint32_t kGVMaxMessageLength = 4 * 1024 * 1024;
 
+// A message's "body", when it is data (a request or response body), can be
+// larger: it travels ahead of the message in "part" messages of at most
+// kGVMaxPartLength bytes, and the reader puts it back together. A body longer
+// than kGVMaxBodyLength closes the connection.
+static const NSUInteger kGVMaxPartLength = 1024 * 1024;
+static const NSUInteger kGVMaxBodyLength = 256 * 1024 * 1024;
+
 // The most either side holds in received messages not yet handled, or in
-// messages not yet written. The reader stops reading at the first limit; a
-// sender that reaches the second closes the connection, since the other side
-// stopped reading.
-static const size_t kGVMaxQueuedBytes = 4 * kGVMaxMessageLength;
+// messages not yet written; one message always fits when nothing else waits.
+// The reader stops reading at the first limit; a sender that reaches the
+// second closes the connection, since the other side stopped reading.
+static const size_t kGVMaxQueuedBytes = 64 * 1024 * 1024;
 
 // A cursor image's largest side, in pixels and in points.
 static const NSInteger kGVMaxCursorPixels = 256;

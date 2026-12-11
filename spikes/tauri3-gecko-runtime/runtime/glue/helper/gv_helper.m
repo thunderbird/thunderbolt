@@ -19,12 +19,14 @@
 // frame {session, screenFrame}, load {session, url}, back, forward, reload,
 // stop, active {session, active}, close {session}, focus {session, focused}, mouse {session, kind,
 // button, x, y, clicks, modifiers, pressure}, scroll {session, event},
-// key {session, event}, promptReply {promptId, result?}, quit. App mode
+// key {session, event}, promptReply {promptId, result?}, accessibility, quit. App mode
 // adds: appScripts {scripts, origins} on open, scripts {session, scripts,
-// origins}, eval {session, script}, hostReply {requestId, response?}.
+// origins}, eval {session, script}, hostReply {requestId, status?, headers?,
+// body?} (no status: the request failed). Both: loadReply {requestId, allow}.
 // Helper → host ops: event {session?, type, value}, layer {session,
-// contextId}, prompt {session, promptId, prompt}, promptDismiss {promptId},
-// hostRequest {session, requestId, request} and message {session, body, url}
+// contextId}, axToken {session, token}, prompt {session, promptId, prompt}, promptDismiss {promptId},
+// loadRequest {session, requestId, url}, hostRequest {session, requestId,
+// request {url, method, headers}, body} and message {session, body, url}
 // (app mode),
 // linkMenu {session, uri}, cursor {name} or {pixels, width, height,
 // pointWidth, pointHeight, hotSpotX, hotSpotY} (RGBA, 8 bits a sample).
@@ -36,6 +38,7 @@
 
 #import "gv_channel.h"
 #import "gv_engine.h"
+#import "gv_remote_accessibility.h"
 
 // MARK: - Private Core Animation API
 
@@ -98,6 +101,7 @@ static GVChannel* gChannel;
 static NSMutableDictionary<NSNumber*, GVHelperSession*>* gSessions;
 static NSMutableDictionary<NSString*, GVPromptReply>* gPromptReplies;
 static NSMutableDictionary<NSString*, GVHostReply>* gHostReplies;  // app mode
+static NSMutableDictionary<NSString*, GVLoadReply>* gLoadReplies;
 
 static GVHelperSession* SessionFor(GVEngineSession* engine) {
   return engine ? gSessions[@(engine.hostId)] : nil;
@@ -493,11 +497,27 @@ static void ReportCursors(void) {
           reply:(GVHostReply)reply {
   NSString* requestId = [NSUUID UUID].UUIDString;
   gHostReplies[requestId] = reply;
+  // The body travels at the top level, where the channel splits a large one.
+  NSMutableDictionary* fields = [request mutableCopy];
+  NSData* body = fields[@"body"];
+  [fields removeObjectForKey:@"body"];
   [gChannel send:@{
     @"op" : @"hostRequest",
     @"session" : @(engine.hostId),
     @"requestId" : requestId,
-    @"request" : request,
+    @"request" : fields,
+    @"body" : [body isKindOfClass:NSData.class] ? body : [NSData data],
+  }];
+}
+
+- (void)session:(GVEngineSession*)engine loadRequest:(NSString*)uri reply:(GVLoadReply)reply {
+  NSString* requestId = [NSUUID UUID].UUIDString;
+  gLoadReplies[requestId] = reply;
+  [gChannel send:@{
+    @"op" : @"loadRequest",
+    @"session" : @(engine.hostId),
+    @"requestId" : requestId,
+    @"url" : uri,
   }];
 }
 
@@ -536,6 +556,12 @@ static void ReportCursors(void) {
     @"session" : @(session.hostId),
     @"contextId" : @(session.context.contextId),
   }];
+  // The host puts Gecko's accessibility tree under the session's view, as
+  // WebKit does for its web process.
+  NSData* token = [NSAccessibilityRemoteUIElement remoteTokenForLocalUIElement:engine.geckoView];
+  if (token) {
+    [gChannel send:@{@"op" : @"axToken", @"session" : @(session.hostId), @"token" : token}];
+  }
 }
 
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)__unused sender {
@@ -565,7 +591,25 @@ static void HandleFromHost(NSDictionary* message) {
     GVHostReply reply = gHostReplies[message[@"requestId"]];
     [gHostReplies removeObjectForKey:message[@"requestId"]];
     if (reply) {
-      reply(message[@"response"]);
+      reply(message[@"status"]
+                ? @{
+                    @"status" : message[@"status"],
+                    @"headers" : message[@"headers"],
+                    @"body" : message[@"body"],
+                  }
+                : nil);
+    }
+    return;
+  }
+  if ([op isEqualToString:@"accessibility"]) {
+    GVEngineEnableAccessibility();
+    return;
+  }
+  if ([op isEqualToString:@"loadReply"]) {
+    GVLoadReply reply = gLoadReplies[message[@"requestId"]];
+    [gLoadReplies removeObjectForKey:message[@"requestId"]];
+    if (reply) {
+      reply([message[@"allow"] boolValue]);
     }
     return;
   }
@@ -629,6 +673,8 @@ int main(int argc, char** argv) {
     // The carrier windows are never on screen, so Gecko would take every
     // session for occluded and stop painting it.
     setenv("MOZ_WINDOW_OCCLUSION", "0", 1);
+    // The host shows this process's accessibility tree (axToken).
+    [NSAccessibilityRemoteUIElement registerRemoteUIProcessIdentifier:getppid()];
 
     NSApplication* app = NSApplication.sharedApplication;
     // No Dock icon or menu bar: the host is the app the user sees.
@@ -639,6 +685,7 @@ int main(int argc, char** argv) {
     gPromptReplies = [NSMutableDictionary dictionary];
     ReportCursors();
     gHostReplies = [NSMutableDictionary dictionary];
+    gLoadReplies = [NSMutableDictionary dictionary];
     if (appMode) {
       GVEngineInitApp(helper, @(argv[2]), [@(argv[3]) componentsSeparatedByString:@","]);
     } else {

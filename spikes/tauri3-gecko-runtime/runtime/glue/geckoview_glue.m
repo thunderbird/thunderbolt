@@ -17,6 +17,7 @@
 
 #import "gv_channel.h"
 #import "gv_prompts.h"
+#import "gv_remote_accessibility.h"
 
 // Private libsystem call (Chromium and Gecko's base::LaunchApp use it): the
 // child becomes responsible for itself, for privacy prompts and permissions.
@@ -32,21 +33,34 @@ extern int responsibility_spawnattrs_setdisclaim(posix_spawnattr_t* attrs, int d
 @end
 
 static gv_event_fn gOnEvent;
-static NSString* gProfileName;
-// App mode (gv_init_app).
-static NSString* gAppProfilePath;
-static NSString* gAppHosts;  // comma-separated
 static gv_host_request_fn gOnHostRequest;
 static gv_message_fn gOnMessage;
-static GVChannel* gChannel;  // nil while the helper isn't running
+static gv_navigation_fn gOnNavigation;
 static NSInteger gLastSessionId;
-
-@class GVHostSession;
-static NSMutableDictionary<NSNumber*, GVHostSession*>* gSessions;  // by id, live ones
 static NSCursor* gCursor;
 
-static void Send(NSDictionary* message);
-static void StartHelperIfNeeded(void);
+@class GVHostSession;
+
+// One Gecko helper process and its sessions. The web helper (gv_init) runs
+// pages from the web in a private profile; the app helper (gv_init_app) runs
+// the app's own pages, with a persistent profile, the app's hosts and IPC.
+// Each has its own connection, starts with its first session and crashes on
+// its own, so both can run at once and a page in one never reaches the other.
+@interface GVHelper : NSObject
+@property(nonatomic, readonly) BOOL app;
+@property(nonatomic, readonly, copy) NSArray<NSString*>* arguments;  // after the executable
+@property(nonatomic, strong) GVChannel* channel;  // nil while it isn't running
+@property(nonatomic, readonly) NSMutableDictionary<NSNumber*, GVHostSession*>* sessions;  // live, by id
+- (instancetype)initApp:(BOOL)app arguments:(NSArray<NSString*>*)arguments;
+- (void)startIfNeeded;
+- (void)send:(NSDictionary*)message;
+// An assistive app reads one of the helper's sessions: Gecko should build its
+// accessibility tree. Once per helper process.
+- (void)wantAccessibility;
+@end
+
+static GVHelper* gWebHelper;
+static GVHelper* gAppHelper;
 
 /// Whether `url` is a web address: the only kind the host loads in Gecko.
 static BOOL IsWebURL(NSString* url) {
@@ -60,6 +74,8 @@ static BOOL IsWebURL(NSString* url) {
 @interface GVRemoteView : NSView
 @property(nonatomic, weak) GVHostSession* session;
 @property(nonatomic, strong) CALayerHost* layerHost;
+// Gecko's accessibility tree in the helper, listed as this view's child.
+@property(nonatomic, strong) NSAccessibilityRemoteUIElement* remoteAccessibility;
 @end
 
 // Holds one session's view over the host's content: the host shows and hides
@@ -76,6 +92,7 @@ static BOOL IsWebURL(NSString* url) {
 
 @interface GVHostSession : NSObject
 @property(nonatomic) NSInteger sessionId;
+@property(nonatomic, strong) GVHelper* helper;  // the process it opens in
 @property(nonatomic, weak) NSView* webview;  // Tauri's WKWebView
 @property(nonatomic, weak) NSWindow* hostWindow;
 @property(nonatomic) NSRect frame;  // DOM rect
@@ -126,14 +143,15 @@ static BOOL IsWebURL(NSString* url) {
 - (void)applyFrame {
   self.remote.frame = [self viewFrame];
   if (self.live) {
-    Send(@{@"op" : @"frame", @"session" : @(self.sessionId), @"screenFrame" : self.screenFrame});
+    [self.helper
+        send:@{@"op" : @"frame", @"session" : @(self.sessionId), @"screenFrame" : self.screenFrame}];
   }
 }
 
 - (void)openInHelper:(GVHostSession*)opener {
-  StartHelperIfNeeded();
+  [self.helper startIfNeeded];
   self.live = YES;
-  gSessions[@(self.sessionId)] = self;
+  self.helper.sessions[@(self.sessionId)] = self;
   NSMutableDictionary* message = [@{
     @"op" : @"open",
     @"session" : @(self.sessionId),
@@ -141,18 +159,19 @@ static BOOL IsWebURL(NSString* url) {
     @"screenFrame" : self.screenFrame,
     @"active" : @(!self.hidden),
   } mutableCopy];
-  if (opener.live) {
+  // An opener in the other helper is a page Gecko can't link this one to.
+  if (opener.live && opener.helper == self.helper) {
     message[@"opener"] = @(opener.sessionId);
   }
   if (self.appScripts) {
     message[@"appScripts"] = self.appScripts;
   }
-  Send(message);
+  [self.helper send:message];
 }
 
 - (void)send:(NSString*)op {
   if (self.live) {
-    Send(@{@"op" : op, @"session" : @(self.sessionId)});
+    [self.helper send:@{@"op" : op, @"session" : @(self.sessionId)}];
   }
 }
 
@@ -179,6 +198,7 @@ static BOOL IsWebURL(NSString* url) {
   [self dismissPrompts];
   [self.remote.layerHost removeFromSuperlayer];
   self.remote.layerHost = nil;
+  self.remote.remoteAccessibility = nil;
   [self emit:"crash" value:nil];
 }
 @end
@@ -217,7 +237,7 @@ static BOOL IsWebURL(NSString* url) {
 - (void)sendFocus:(BOOL)focused {
   GVHostSession* session = self.session;
   if (session.live) {
-    Send(@{@"op" : @"focus", @"session" : @(session.sessionId), @"focused" : @(focused)});
+    [session.helper send:@{@"op" : @"focus", @"session" : @(session.sessionId), @"focused" : @(focused)}];
   }
 }
 
@@ -268,7 +288,7 @@ static BOOL IsWebURL(NSString* url) {
   NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
   BOOL hasButton = event.type != NSEventTypeMouseEntered && event.type != NSEventTypeMouseExited &&
                    event.type != NSEventTypeMouseMoved;
-  Send(@{
+  [session.helper send:@{
     @"op" : @"mouse",
     @"session" : @(session.sessionId),
     @"kind" : kind,
@@ -278,7 +298,7 @@ static BOOL IsWebURL(NSString* url) {
     @"clicks" : @(hasButton ? event.clickCount : 0),
     @"modifiers" : @(event.modifierFlags),
     @"pressure" : @(hasButton ? event.pressure : 0),
-  });
+  }];
 }
 
 - (void)mouseDown:(NSEvent*)event {
@@ -353,7 +373,7 @@ static BOOL IsWebURL(NSString* url) {
     return;
   }
   NSData* data = CFBridgingRelease(CGEventCreateData(NULL, cgEvent));
-  Send(@{@"op" : op, @"session" : @(session.sessionId), @"event" : data});
+  [session.helper send:@{@"op" : op, @"session" : @(session.sessionId), @"event" : data}];
 }
 
 - (void)keyDown:(NSEvent*)event {
@@ -373,11 +393,11 @@ static BOOL IsWebURL(NSString* url) {
 - (void)sendEdit:(SEL)action {
   GVHostSession* session = self.session;
   if (session.live) {
-    Send(@{
+    [session.helper send:@{
       @"op" : @"edit",
       @"session" : @(session.sessionId),
       @"action" : NSStringFromSelector(action),
-    });
+    }];
   }
 }
 
@@ -419,6 +439,39 @@ static BOOL IsWebURL(NSString* url) {
 
 - (BOOL)validateMenuItem:(NSMenuItem* __unused)item {
   return YES;
+}
+
+// MARK: Accessibility
+
+// The helper's token names the element AppKit forwards to; one naming some
+// other process's element would only show that element here.
+- (void)showRemoteAccessibility:(NSData*)token {
+  NSAccessibilityRemoteUIElement* remote =
+      [[NSAccessibilityRemoteUIElement alloc] initWithRemoteToken:token];
+  remote.windowUIElement = self.window;
+  remote.topLevelUIElement = self.window;
+  self.remoteAccessibility = remote;
+  NSAccessibilityPostNotification(self, NSAccessibilityLayoutChangedNotification);
+}
+
+- (NSAccessibilityRole)accessibilityRole {
+  return NSAccessibilityGroupRole;
+}
+
+// Each of these means an assistive app is looking, which Gecko needs told.
+- (NSArray*)accessibilityChildren {
+  [self.session.helper wantAccessibility];
+  return self.remoteAccessibility ? @[ self.remoteAccessibility ] : @[];
+}
+
+- (id)accessibilityHitTest:(NSPoint)point {
+  [self.session.helper wantAccessibility];
+  return [self.remoteAccessibility accessibilityHitTest:point] ?: self;
+}
+
+- (id)accessibilityFocusedUIElement {
+  [self.session.helper wantAccessibility];
+  return [self.remoteAccessibility accessibilityFocusedUIElement] ?: self;
 }
 @end
 
@@ -496,9 +549,9 @@ static NSCursor* PixelCursor(NSDictionary* message) {
   return [[NSCursor alloc] initWithImage:image hotSpot:NSMakePoint(hotSpotX, hotSpotY)];
 }
 
-static void ShowCursor(NSCursor* cursor) {
+static void ShowCursor(GVHelper* helper, NSCursor* cursor) {
   gCursor = cursor;
-  for (GVHostSession* session in gSessions.allValues) {
+  for (GVHostSession* session in helper.sessions.allValues) {
     GVRemoteView* remote = session.remote;
     NSPoint pointer = [remote convertPoint:remote.window.mouseLocationOutsideOfEventStream
                                   fromView:nil];
@@ -510,7 +563,8 @@ static void ShowCursor(NSCursor* cursor) {
 }
 
 static void ShowPrompt(GVHostSession* session, NSDictionary* prompt, NSString* promptId) {
-  GVChannel* channel = gChannel;
+  GVHelper* helper = session.helper;
+  GVChannel* channel = helper.channel;
   // GVDismissPrompt takes Gecko's id, which HandleFromHelper checked is a string.
   NSString* dialogId = prompt[@"id"];
   if (!session.openPrompts) {
@@ -520,25 +574,26 @@ static void ShowPrompt(GVHostSession* session, NSDictionary* prompt, NSString* p
   __weak GVHostSession* weakSession = session;
   GVShowPrompt(prompt, session.hostWindow, ^(id result) {
     [weakSession.openPrompts removeObject:dialogId];
-    if (channel != gChannel) {
+    if (channel != helper.channel) {
       return;  // the helper that asked is gone
     }
     NSMutableDictionary* reply = [@{@"op" : @"promptReply", @"promptId" : promptId} mutableCopy];
     if (result) {
       reply[@"result"] = [NSJSONSerialization dataWithJSONObject:result options:0 error:nil];
     }
-    Send(reply);
+    [helper send:reply];
   });
 }
 
 /// Passes a page's request to an app host to gOnHostRequest. A session closed
 /// since gets a failed request. NO: the message is malformed.
-static BOOL HandleHostRequest(GVHostSession* session, NSDictionary* message) {
+static BOOL HandleHostRequest(GVHelper* helper, GVHostSession* session, NSDictionary* message) {
   NSString* requestId = StringField(message, @"requestId");
   NSDictionary* request = message[@"request"];
-  if (!gOnHostRequest || !requestId || ![request isKindOfClass:NSDictionary.class] ||
+  // Only the app helper serves the app's hosts; the web helper never asks.
+  if (!helper.app || !gOnHostRequest || !requestId || ![request isKindOfClass:NSDictionary.class] ||
       !StringField(request, @"url") || !StringField(request, @"method") ||
-      !StringField(request, @"body") || ![request[@"headers"] isKindOfClass:NSArray.class]) {
+      !DataField(message, @"body") || ![request[@"headers"] isKindOfClass:NSArray.class]) {
     return NO;
   }
   NSData* headers = [NSJSONSerialization dataWithJSONObject:request[@"headers"]
@@ -548,18 +603,19 @@ static BOOL HandleHostRequest(GVHostSession* session, NSDictionary* message) {
     return NO;
   }
   if (!session) {
-    Send(@{@"op" : @"hostReply", @"requestId" : requestId});
+    [helper send:@{@"op" : @"hostReply", @"requestId" : requestId}];
     return YES;
   }
+  NSData* body = message[@"body"];
   gOnHostRequest((__bridge void*)session, requestId.UTF8String, [request[@"url"] UTF8String],
                  [request[@"method"] UTF8String],
                  [[NSString alloc] initWithData:headers encoding:NSUTF8StringEncoding].UTF8String,
-                 [request[@"body"] UTF8String]);
+                 body.bytes, body.length);
   return YES;
 }
 
 /// Handles one message from the helper. NO: the message is malformed.
-static BOOL HandleFromHelper(NSDictionary* message) {
+static BOOL HandleFromHelper(GVHelper* helper, NSDictionary* message) {
   NSString* op = StringField(message, @"op");
   if ([op isEqualToString:@"cursor"]) {
     NSString* name = StringField(message, @"name");
@@ -567,7 +623,7 @@ static BOOL HandleFromHelper(NSDictionary* message) {
     if (!cursor) {
       return NO;
     }
-    ShowCursor(cursor);
+    ShowCursor(helper, cursor);
     return YES;
   }
   if ([op isEqualToString:@"promptDismiss"]) {
@@ -575,7 +631,13 @@ static BOOL HandleFromHelper(NSDictionary* message) {
     if (!promptId) {
       return NO;
     }
-    GVDismissPrompt(promptId);
+    // A helper closes only its own sessions' dialogs.
+    for (GVHostSession* session in helper.sessions.allValues) {
+      if ([session.openPrompts containsObject:promptId]) {
+        GVDismissPrompt(promptId);
+        break;
+      }
+    }
     return YES;
   }
   if ([op isEqualToString:@"event"] && !message[@"session"]) {
@@ -593,9 +655,20 @@ static BOOL HandleFromHelper(NSDictionary* message) {
   if (!sessionId) {
     return NO;
   }
-  GVHostSession* session = gSessions[sessionId];
+  GVHostSession* session = helper.sessions[sessionId];
   if ([op isEqualToString:@"hostRequest"]) {
-    return HandleHostRequest(session, message);
+    return HandleHostRequest(helper, session, message);
+  }
+  if ([op isEqualToString:@"loadRequest"]) {
+    NSString* requestId = StringField(message, @"requestId");
+    NSString* url = StringField(message, @"url");
+    if (!requestId || !url) {
+      return NO;
+    }
+    // A closed session's page goes nowhere.
+    BOOL allow = session && (!gOnNavigation || gOnNavigation((__bridge void*)session, url.UTF8String));
+    [helper send:@{@"op" : @"loadReply", @"requestId" : requestId, @"allow" : @(allow)}];
+    return YES;
   }
   if (!session) {
     return YES;  // closed since the helper sent this
@@ -615,7 +688,7 @@ static BOOL HandleFromHelper(NSDictionary* message) {
   if ([op isEqualToString:@"message"]) {
     NSString* body = StringField(message, @"body");
     NSString* url = StringField(message, @"url");
-    if (!gOnMessage || !body || !url) {
+    if (!helper.app || !gOnMessage || !body || !url) {
       return NO;
     }
     gOnMessage((__bridge void*)session, body.UTF8String, url.UTF8String);
@@ -627,6 +700,14 @@ static BOOL HandleFromHelper(NSDictionary* message) {
       return NO;
     }
     [session showLayer:contextId.unsignedIntValue];
+    return YES;
+  }
+  if ([op isEqualToString:@"axToken"]) {
+    NSData* token = DataField(message, @"token");
+    if (!token) {
+      return NO;
+    }
+    [session.remote showRemoteAccessibility:token];
     return YES;
   }
   if ([op isEqualToString:@"linkMenu"]) {
@@ -656,24 +737,6 @@ static BOOL HandleFromHelper(NSDictionary* message) {
   return NO;
 }
 
-/// The helper sent something it never would if it worked as written: stop
-/// trusting it. Closing the connection kills it (see StartHelperIfNeeded); its
-/// sessions see a crash, and reloading starts a fresh one.
-static void KillHelper(void) {
-  NSLog(@"[host] the Gecko helper sent a malformed message; stopping it");
-  [gChannel close];
-}
-
-static void HelperDied(void) {
-  gChannel = nil;
-  gCursor = nil;
-  NSArray<GVHostSession*>* sessions = gSessions.allValues;
-  [gSessions removeAllObjects];
-  for (GVHostSession* session in sessions) {
-    [session helperDied];
-  }
-}
-
 /// The host's environment, cut down to what Gecko needs. Anything else could
 /// carry the host's secrets into Gecko, or switch off its sandboxes
 /// (MOZ_DISABLE_CONTENT_SANDBOX and friends).
@@ -696,8 +759,52 @@ static NSArray<NSString*>* HelperEnvironment(void) {
   return environment;
 }
 
-static void StartHelperIfNeeded(void) {
-  if (gChannel) {
+@implementation GVHelper {
+  BOOL _accessibilityRequested;  // of the running process
+}
+
+- (void)wantAccessibility {
+  if (self.channel && !_accessibilityRequested) {
+    _accessibilityRequested = YES;
+    [self send:@{@"op" : @"accessibility"}];
+  }
+}
+
+- (instancetype)initApp:(BOOL)app arguments:(NSArray<NSString*>*)arguments {
+  if ((self = [super init])) {
+    _app = app;
+    _arguments = [arguments copy];
+    _sessions = [NSMutableDictionary dictionary];
+  }
+  return self;
+}
+
+- (void)send:(NSDictionary*)message {
+  [self.channel send:message];
+}
+
+/// The helper sent something it never would if it worked as written: stop
+/// trusting it. Closing the connection kills it (see startIfNeeded); its
+/// sessions see a crash, and reloading starts a fresh one.
+- (void)kill {
+  NSLog(@"[host] the Gecko %@ helper sent a malformed message; stopping it",
+        self.app ? @"app" : @"web");
+  [self.channel close];
+}
+
+- (void)died {
+  self.channel = nil;
+  _accessibilityRequested = NO;
+  gCursor = nil;
+  NSArray<GVHostSession*>* sessions = self.sessions.allValues;
+  [self.sessions removeAllObjects];
+  for (GVHostSession* session in sessions) {
+    [session helperDied];
+  }
+}
+
+- (void)startIfNeeded {
+  if (self.channel) {
     return;
   }
   int fds[2];
@@ -706,7 +813,7 @@ static void StartHelperIfNeeded(void) {
     abort();
   }
   NSString* dir = NSBundle.mainBundle.executablePath.stringByDeletingLastPathComponent;
-  NSString* helper = [dir stringByAppendingPathComponent:@"gecko-helper"];
+  NSString* executable = [dir stringByAppendingPathComponent:@"gecko-helper"];
 
   // The helper gets its end of the socket and stdio; no other descriptor of
   // the host leaks into it.
@@ -724,12 +831,12 @@ static void StartHelperIfNeeded(void) {
   // what the user allowed Thunderbolt.
   responsibility_spawnattrs_setdisclaim(&attributes, 1);
 
-  char* webArgv[] = {(char*)helper.fileSystemRepresentation,
-                     (char*)gProfileName.fileSystemRepresentation, NULL};
-  char* appArgv[] = {(char*)helper.fileSystemRepresentation, (char*)"--app",
-                     (char*)gAppProfilePath.fileSystemRepresentation,
-                     (char*)gAppHosts.UTF8String, NULL};
-  char** argv = gAppProfilePath ? appArgv : webArgv;
+  char* argv[self.arguments.count + 2];
+  argv[0] = (char*)executable.fileSystemRepresentation;
+  for (NSUInteger i = 0; i < self.arguments.count; i++) {
+    argv[i + 1] = (char*)self.arguments[i].UTF8String;
+  }
+  argv[self.arguments.count + 1] = NULL;
   NSArray<NSString*>* environment = HelperEnvironment();
   char* envp[environment.count + 1];
   for (NSUInteger i = 0; i < environment.count; i++) {
@@ -742,15 +849,17 @@ static void StartHelperIfNeeded(void) {
   posix_spawnattr_destroy(&attributes);
   close(fds[1]);
   if (error) {
-    NSLog(@"[host] couldn't start %@: %s", helper, strerror(error));
+    NSLog(@"[host] couldn't start %@: %s", executable, strerror(error));
     abort();
   }
 
+  __weak GVHelper* weakSelf = self;
   __block GVChannel* channel;
   channel = [[GVChannel alloc] initWithFD:fds[0]
       onMessage:^(NSDictionary* message) {
-        if (channel == gChannel && !HandleFromHelper(message)) {
-          KillHelper();
+        GVHelper* helper = weakSelf;
+        if (helper && channel == helper.channel && !HandleFromHelper(helper, message)) {
+          [helper kill];
         }
       }
       onClose:^{
@@ -761,24 +870,46 @@ static void StartHelperIfNeeded(void) {
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
           waitpid(pid, NULL, 0);
         });
-        if (channel == gChannel) {
-          HelperDied();
+        GVHelper* helper = weakSelf;
+        if (helper && channel == helper.channel) {
+          [helper died];
         }
         channel = nil;
       }];
-  gChannel = channel;
+  self.channel = channel;
 }
-
-static void Send(NSDictionary* message) {
-  [gChannel send:message];
-}
+@end
 
 // MARK: - API
 
 void gv_init(gv_event_fn on_event, const char* profile_name) {
   gOnEvent = on_event;
-  gProfileName = @(profile_name);
-  gSessions = [NSMutableDictionary dictionary];
+  gWebHelper = [[GVHelper alloc] initApp:NO arguments:@[ @(profile_name) ]];
+}
+
+/// A new session in `helper`, shown over `webview` in `window` and opened.
+static GVHostSession* OpenSession(GVHelper* helper, NSWindow* window, NSView* webview,
+                                  const char* url, NSDictionary* appScripts,
+                                  GVHostSession* opener) {
+  GVHostSession* session = [GVHostSession new];
+  session.sessionId = ++gLastSessionId;
+  session.helper = helper;
+  session.hostWindow = window;
+  session.webview = webview;
+  session.url = IsWebURL(@(url)) ? @(url) : @"about:blank";
+  session.appScripts = appScripts;
+
+  NSView* content = window.contentView;
+  session.container = [[GVContainerView alloc] initWithFrame:content.bounds];
+  session.container.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+  session.remote = [[GVRemoteView alloc] initWithFrame:session.container.bounds];
+  session.remote.session = session;
+  [session.container addSubview:session.remote];
+  [content addSubview:session.container positioned:NSWindowAbove relativeTo:nil];
+  session.remote.frame = [session viewFrame];
+
+  [session openInHelper:opener];
+  return session;
 }
 
 /// Tauri's WKWebView under `root`, falling back to `root` itself.
@@ -797,33 +928,19 @@ static NSView* FindWebView(NSView* root) {
 
 void* gv_open(void* ns_window, const char* url, void* opener) {
   NSWindow* window = (__bridge NSWindow*)ns_window;
-  GVHostSession* session = [GVHostSession new];
-  session.sessionId = ++gLastSessionId;
-  session.hostWindow = window;
-  session.webview = FindWebView(window.contentView);
-  session.url = IsWebURL(@(url)) ? @(url) : @"about:blank";
-
-  NSView* content = window.contentView;
-  session.container = [[GVContainerView alloc] initWithFrame:content.bounds];
-  session.container.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-  session.remote = [[GVRemoteView alloc] initWithFrame:session.container.bounds];
-  session.remote.session = session;
-  [session.container addSubview:session.remote];
-  [content addSubview:session.container positioned:NSWindowAbove relativeTo:nil];
-  session.remote.frame = [session viewFrame];
-
-  [session openInHelper:(__bridge GVHostSession*)opener];
+  GVHostSession* session = OpenSession(gWebHelper, window, FindWebView(window.contentView), url,
+                                       nil, (__bridge GVHostSession*)opener);
   return (__bridge_retained void*)session;
 }
 
 void gv_init_app(gv_event_fn on_event, gv_host_request_fn on_host_request,
-                 gv_message_fn on_message, const char* profile_path, const char* hosts) {
+                 gv_message_fn on_message, gv_navigation_fn on_navigation,
+                 const char* profile_path, const char* hosts) {
   gOnEvent = on_event;
   gOnHostRequest = on_host_request;
   gOnMessage = on_message;
-  gAppProfilePath = @(profile_path);
-  gAppHosts = @(hosts);
-  gSessions = [NSMutableDictionary dictionary];
+  gOnNavigation = on_navigation;
+  gAppHelper = [[GVHelper alloc] initApp:YES arguments:@[ @"--app", @(profile_path), @(hosts) ]];
 }
 
 /// {scripts, origins} from gv_open_app's JSON, or nil if it isn't that.
@@ -840,23 +957,8 @@ static NSDictionary* AppScriptsFrom(const char* json) {
 
 void* gv_open_app(void* ns_window, const char* url, const char* scripts_json) {
   NSWindow* window = (__bridge NSWindow*)ns_window;
-  GVHostSession* session = [GVHostSession new];
-  session.sessionId = ++gLastSessionId;
-  session.hostWindow = window;
-  session.webview = window.contentView;
-  session.url = IsWebURL(@(url)) ? @(url) : @"about:blank";
-  session.appScripts = AppScriptsFrom(scripts_json);
-
-  NSView* content = window.contentView;
-  session.container = [[GVContainerView alloc] initWithFrame:content.bounds];
-  session.container.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-  session.remote = [[GVRemoteView alloc] initWithFrame:session.container.bounds];
-  session.remote.session = session;
-  [session.container addSubview:session.remote];
-  [content addSubview:session.container positioned:NSWindowAbove relativeTo:nil];
-  session.remote.frame = [session viewFrame];
-
-  [session openInHelper:nil];
+  GVHostSession* session = OpenSession(gAppHelper, window, window.contentView, url,
+                                       AppScriptsFrom(scripts_json), nil);
   return (__bridge_retained void*)session;
 }
 
@@ -868,36 +970,35 @@ void gv_set_scripts(void* handle, const char* scripts_json) {
   }
   session.appScripts = scripts;
   if (session.live) {
-    Send(@{
+    [session.helper send:@{
       @"op" : @"scripts",
       @"session" : @(session.sessionId),
       @"scripts" : scripts[@"scripts"],
       @"origins" : scripts[@"origins"],
-    });
+    }];
   }
 }
 
 void gv_eval(void* handle, const char* script) {
   GVHostSession* session = (__bridge GVHostSession*)handle;
   if (session.live) {
-    Send(@{@"op" : @"eval", @"session" : @(session.sessionId), @"script" : @(script)});
+    [session.helper send:@{@"op" : @"eval", @"session" : @(session.sessionId), @"script" : @(script)}];
   }
 }
 
 void gv_host_reply(const char* request_id, int status, const char* headers_json,
-                   const char* body_base64) {
+                   const uint8_t* body, size_t body_length) {
   NSMutableDictionary* message =
       [@{@"op" : @"hostReply", @"requestId" : @(request_id)} mutableCopy];
   NSData* data = [@(headers_json) dataUsingEncoding:NSUTF8StringEncoding];
   NSArray* headers = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
   if (status > 0 && [headers isKindOfClass:NSArray.class]) {
-    message[@"response"] = @{
-      @"status" : @(status),
-      @"headers" : headers,
-      @"body" : @(body_base64),
-    };
+    message[@"status"] = @(status);
+    message[@"headers"] = headers;
+    // Top level, where the channel can send it in parts.
+    message[@"body"] = [NSData dataWithBytes:body length:body_length];
   }
-  Send(message);
+  [gAppHelper send:message];
 }
 
 void gv_set_frame(void* handle, double x, double y, double width, double height) {
@@ -917,7 +1018,7 @@ void gv_load(void* handle, const char* url) {
     [session openInHelper:nil];
     return;
   }
-  Send(@{@"op" : @"load", @"session" : @(session.sessionId), @"url" : session.url});
+  [session.helper send:@{@"op" : @"load", @"session" : @(session.sessionId), @"url" : session.url}];
 }
 
 void gv_set_hidden(void* handle, int hidden) {
@@ -925,7 +1026,7 @@ void gv_set_hidden(void* handle, int hidden) {
   session.hidden = hidden != 0;
   session.container.hidden = session.hidden;
   if (session.live) {
-    Send(@{@"op" : @"active", @"session" : @(session.sessionId), @"active" : @(!session.hidden)});
+    [session.helper send:@{@"op" : @"active", @"session" : @(session.sessionId), @"active" : @(!session.hidden)}];
   }
   if (hidden && session.remote.window.firstResponder == session.remote) {
     [session.remote.window makeFirstResponder:nil];
@@ -959,12 +1060,13 @@ void gv_close(void* handle) {
   [session send:@"close"];
   [session dismissPrompts];
   session.live = NO;
-  [gSessions removeObjectForKey:@(session.sessionId)];
+  [session.helper.sessions removeObjectForKey:@(session.sessionId)];
   [session.container removeFromSuperview];
 }
 
 // The helper quits when asked, and on its own when the host's end of the
 // socket closes, so the host never waits for it.
 void gv_quit(void) {
-  Send(@{@"op" : @"quit"});
+  [gWebHelper send:@{@"op" : @"quit"}];
+  [gAppHelper send:@{@"op" : @"quit"}];
 }

@@ -337,9 +337,13 @@ impl<T: UserEvent> RuntimeHandle<T> for GeckoHandle<T> {
   }
 
   fn available_monitors(&self) -> Result<Vec<Monitor>> {
-    self
-      .context
-      .on_main(|main| main.window_target.available_monitors().map(monitor).collect())
+    self.context.on_main(|main| {
+      main
+        .window_target
+        .available_monitors()
+        .map(monitor)
+        .collect()
+    })
   }
 
   fn cursor_position(&self) -> Result<PhysicalPosition<f64>> {
@@ -380,7 +384,10 @@ impl<T: UserEvent> RuntimeHandle<T> for GeckoHandle<T> {
   /// network), and an http(s) origin is one QuotaManager accepts, so
   /// IndexedDB and OPFS work for the app.
   fn custom_scheme_url(&self, scheme: &str, https: bool) -> String {
-    format!("{}://{scheme}.localhost", if https { "https" } else { "http" })
+    format!(
+      "{}://{scheme}.localhost",
+      if https { "https" } else { "http" }
+    )
   }
 
   fn webview_version(&self) -> Result<String> {
@@ -547,26 +554,22 @@ impl<T: UserEvent> Runtime<T> for GeckoRuntime<T> {
 
   fn run_iteration<F: FnMut(RunEvent<T>) + 'static>(&mut self, mut callback: F) {
     let context = self.context.clone();
-    self
-      .event_loop
-      .run_return(|event, _target, control_flow| {
-        *control_flow = ControlFlow::Wait;
-        let cleared = matches!(event, Event::MainEventsCleared);
-        handle_event(&context, event, control_flow, &mut callback);
-        if cleared {
-          *control_flow = ControlFlow::Exit;
-        }
-      });
+    self.event_loop.run_return(|event, _target, control_flow| {
+      *control_flow = ControlFlow::Wait;
+      let cleared = matches!(event, Event::MainEventsCleared);
+      handle_event(&context, event, control_flow, &mut callback);
+      if cleared {
+        *control_flow = ControlFlow::Exit;
+      }
+    });
   }
 
   fn run_return<F: FnMut(RunEvent<T>) + 'static>(mut self, mut callback: F) -> i32 {
     let context = self.context.clone();
-    self
-      .event_loop
-      .run_return(|event, _target, control_flow| {
-        *control_flow = ControlFlow::Wait;
-        handle_event(&context, event, control_flow, &mut callback);
-      })
+    self.event_loop.run_return(|event, _target, control_flow| {
+      *control_flow = ControlFlow::Wait;
+      handle_event(&context, event, control_flow, &mut callback);
+    })
   }
 
   fn run<F: FnMut(RunEvent<T>) + 'static>(self, mut callback: F) {

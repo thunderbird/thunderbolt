@@ -12,13 +12,20 @@ to that glue, for showing the app itself rather than the web.
 
 ## Result
 
-All three milestones pass in Gecko:
+Every check the test app makes passes in Gecko. The app shows each result on
+its page (`app/frontend/main.js`):
 
-| Milestone | How it works | Result |
+| Check | How it works | Result |
 | --- | --- | --- |
 | Load the frontend | `https://tauri.localhost/` served by Tauri's own asset handler | ✅ |
-| One invoke round trip | Tauri's default IPC: `fetch` to `https://ipc.localhost/ping`, CORS preflight included | ✅ `pong: hello from Gecko` |
-| One Rust event reaching JS | `emit` → `WebviewDispatch::eval_script` → Gecko | ✅ `"hello from Rust"` |
+| Invoke round trip | Tauri's default IPC: `fetch` to `https://ipc.localhost/ping`, CORS preflight included | ✅ `pong: hello from Gecko` |
+| Rust event reaching JS | `emit` → `WebviewDispatch::eval_script` → Gecko | ✅ `"hello from Rust"` |
+| Large binary response | A command returns 6 MB of raw bytes (`ipc::Response`) | ✅ 6291456 bytes, intact |
+| Large binary request | `invoke` with a 5 MB `Uint8Array` body | ✅ 5242880 bytes, intact |
+| CSP | `tauri.conf.json` sets a CSP without `'unsafe-eval'` and with `img-src 'self'` | ✅ `eval` and an external image are blocked |
+| Navigation handler | A plugin's `on_navigation` refuses `example.com` for `main` | ✅ The page stays put; the guard logs the refusal |
+| App and web side by side | An incognito child webview shows example.org under the app | ✅ Two helpers run at once, one per mode |
+| Crash recovery | Killing the web helper; `on_web_content_process_terminate` reloads | ✅ A new web helper starts; the app helper carries on |
 
 The page also runs Tauri's nine initialization scripts (`__TAURI_INTERNALS__`,
 `window.__TAURI__` and the rest) before its own scripts.
@@ -28,17 +35,18 @@ The page also runs Tauri's nine initialization scripts (`__TAURI_INTERNALS__`,
 ```
 gecko-hello (Tauri 3 app)
 └─ tauri-runtime-gecko (runtime/)        Runtime, windows (tao), webviews
-   └─ glue (runtime/glue, Objective-C)    host side: CALayerHost view, input, socket
-        │  socketpair
-        ▼
-   gecko-helper --app <profile> <hosts>   Gecko's parent process (app mode)
-   └─ GeckoView + three new modules in the Firefox fork
+   └─ glue (runtime/glue, Objective-C)    host side: CALayerHost views, input, sockets
+        │  one socketpair per helper
+        ├─▶ gecko-helper --app <profile> <hosts>   the app's own pages
+        └─▶ gecko-helper <profile name>            pages from the web (incognito webviews)
+            └─ GeckoView + new modules in the Firefox fork
 ```
 
 Tauri hands a runtime four things per webview: custom scheme handlers, an IPC
 handler, initialization scripts and `eval_script`. Gecko had none of them.
 They are added on the Firefox fork's `thunderbolt/tauri3-gecko-runtime`
-branch (commit `04d9c023a1`), all in JavaScript (no C++ changes):
+branch (commits `04d9c023a1` and `6a912b801d`), mostly in JavaScript. The one C++ change fixes a GeckoView for macOS
+bug: its event dispatcher dropped binary data on the way to JavaScript.
 
 - **`GeckoViewEmbedderHosts.sys.mjs`** (runtime-wide, parent process) serves
   the app's hosts. The embedder registers them (`tauri.localhost`,
@@ -46,7 +54,14 @@ branch (commit `04d9c023a1`), all in JavaScript (no C++ changes):
   sent to the session it belongs to. The runtime's answer becomes the response
   through `nsIHttpChannelInternal.setResponseOverride`, the mechanism behind
   WebDriver BiDi's `network.provideResponse`. Every http(s) channel lives in
-  the parent, so content processes need nothing.
+  the parent, so content processes need nothing. Bodies travel as bytes
+  (`Uint8Array` ↔ `NSData` ↔ a pointer and length to Rust).
+- The same observer asks the session about every **top-level http(s) load**,
+  redirects included, before it connects (`GeckoView:Embedder:CheckNavigation`).
+  Android's GeckoView asks this from `DocumentLoadListener`, but only Android
+  builds compile that code; GeckoView for macOS only asked about new windows.
+  The runtime passes the question to Tauri's `navigation_handler`, in both
+  helpers. Like WebView2, it covers top-level loads only, not iframes.
 - **`GeckoViewEmbedder.sys.mjs`** (per session) and its
   **`GeckoViewEmbedderChild/Parent`** actors handle the page side:
   - The initialization scripts run at `DOMDocElementInserted`, compiled with
@@ -74,13 +89,25 @@ work as for any site. Tauri 3 takes the URL template from the runtime
 
 ### Trusted and untrusted Gecko
 
-App mode is a separate Gecko instance with its own persistent profile
-(`~/Library/Application Support/<identifier>/Gecko`) and non-private
-sessions. It must never show the web, because its pages could reach the app's
-hosts. Web pages stay in the preview spike's throwaway, private web-mode
-helper. The glue is still single-instance: running both modes at once (app
-plus preview) needs it to keep one helper per mode. That's the main refactor
-before this can host Thunderbolt.
+Each mode is its own helper process:
+
+- **App helper:** the app's own pages. It has a persistent profile
+  (`~/Library/Application Support/<identifier>/Gecko`), non-private sessions,
+  the app's hosts and IPC.
+- **Web helper:** pages from the web. It uses the preview spike's throwaway,
+  private profile and gets no hosts, no IPC and no init scripts.
+
+An **incognito** webview (`WebviewBuilder::incognito(true)`) opens in the web
+helper; every other webview opens in the app helper. The host enforces the
+split, so a web helper that asks for an app host or sends an IPC message is
+treated as broken and stopped.
+
+The helpers start, crash and restart independently: killing the web helper
+leaves the app running, and reloading the web webview starts a new web helper.
+
+The channel between host and helper still caps a message at 4 MB, which bounds
+what the host parses from an untrusted helper at once. A larger body travels
+ahead of its message in 1 MB parts, up to 256 MB (`gv_channel.h`).
 
 ## Layout
 
@@ -88,7 +115,7 @@ before this can host Thunderbolt.
 | --- | --- |
 | `runtime/` | `tauri-runtime-gecko`. It implements `Runtime`, `RuntimeHandle`, `WindowDispatch`, `WebviewDispatch` and `WindowBuilder` over tao. |
 | `runtime/src/engine.rs` | The boundary to Gecko: a `Session` per webview, plus callbacks for host requests, IPC and page events. |
-| `runtime/glue/` | The C API over GeckoView (`geckoview_glue.h`; app mode is `gv_init_app` and the functions after it) and the helper process (`helper/`). |
+| `runtime/glue/` | The C API over GeckoView (`geckoview_glue.h`): `gv_init`/`gv_open` for the web helper, `gv_init_app`/`gv_open_app` for the app helper. Also the channel (`gv_channel.*`), the accessibility bridge's declarations, and the helper process (`helper/`). |
 | `app/` | `gecko-hello`, the Tauri 3 test app (`Builder::default().runtime(Gecko::default())`). |
 | `tools/` | `make-bundle.sh` and `build-helper.sh`, from the preview spike. |
 
@@ -111,18 +138,29 @@ tools/make-bundle.sh <firefox>/obj-gv-macos-release target/debug/gecko-hello \
 Start `target/GeckoHello.app` like any app.
 
 The dev bundle links `dist/bin` and the fork's JavaScript is symlinked into
-it, so a JS change only needs a restart. But the app-mode profile keeps Gecko's
-startup cache, so delete the profile's `startupCache` folder first, or the old
-module keeps running.
+it, so a JS change only needs a restart. But both profiles keep Gecko's startup
+cache, so first delete the `startupCache` folder in each of them, or the old
+module keeps running:
+- the app profile, in `~/Library/Application Support/<identifier>/Gecko`;
+- the web profile, `$TMPDIR/<identifier>-web`.
 
 ## Findings and gaps
 
-- **Accessibility blocks shipping the main window this way.** The window's
-  accessibility tree has no page content: a `CALayerHost` only shows pixels.
-  It doesn't matter much for a preview pane, but VoiceOver couldn't use the
-  app at all. Fixing it means bridging Gecko's accessibility tree across the
-  process boundary (as WebKit and Chromium do for their out-of-process
-  content), or running Gecko in the app's own process.
+- **Accessibility is bridged but not verified.** A `CALayerHost` only shows
+  pixels, so on its own the window's accessibility tree has no page content.
+  The glue now bridges it the way WebKit does for its web process:
+  - The helper makes a token for Gecko's view with AppKit's private
+    `NSAccessibilityRemoteUIElement`.
+  - The host lists that element as the child of the session's view.
+  - The first time an assistive app reads the view, the host tells that helper,
+    which forces Gecko's accessibility on for that run. Gecko otherwise waits
+    for a signal that only reaches the host's NSApp.
+
+  It builds and runs, but it hasn't been checked with VoiceOver or an
+  accessibility inspector. The machine it was built on was locked, and the
+  shell had no accessibility permission. Until it is checked, treat
+  accessibility as the main risk. One known gap: the helper's elements still
+  report the helper's own window as their parent, not the host's view.
 - **Startup:** about 1.5 s from runtime start to page shown, with the startup
   cache cleared (release Gecko, debug Rust); not yet compared with WKWebView.
   Before first paint the window is empty.
@@ -131,25 +169,45 @@ module keeps running.
   2. Tauri 3 mainly makes the choice first-class
   (`Builder::default().runtime(...)` over a type-erased `DynRuntime`). Thunderbolt
   could take a Gecko runtime without moving to an alpha.
-- **Stubbed in the runtime:**
-  - Navigation policy: every navigation is allowed, and Tauri's
-    `navigation_handler` isn't consulted yet. It needs a hook in Gecko's
-    `OnLoadRequest`.
+- **Wired since the first prototype:**
+  - Tauri's `navigation_handler`, in both helpers.
+  - `on_web_content_process_terminate`, on a content-process crash or a helper
+    crash.
+  - `can_go_back` and `can_go_forward`, from Gecko's history events.
+- **Still stubbed in the runtime:**
+  - `permission_request_handler`: Gecko's camera, microphone and location
+    requests show the glue's own native prompts (from the preview spike), not
+    Tauri's handler.
+  - `new_window_handler`: `window.open` and `target=_blank` arrive as the glue's
+    `newtab` event, which the runtime ignores.
   - Cookies, zoom, print, devtools, `eval_script_with_callback` and
     `reparent`.
   - Several window decorations (traffic lights, title bar style, progress
     bar).
-  - `can_go_back` and `can_go_forward` always return false.
-- **Request and response bodies are base64 strings** that pass through a
-  property list and the GeckoView dispatcher. That's fine for a small app;
-  Thunderbolt's bundle and streaming responses would want a stream (or shared
-  memory) instead.
-- **CSP is untested.** Tauri's response headers, its CSP among them, reach
-  Gecko with each asset, but the test app sets no CSP, so whether Gecko
-  enforces it on a replaced response hasn't been checked. The initialization
-  scripts bypass the page's CSP on purpose, as WKWebView's user scripts do.
-- **Plugins that reach into WebKit** (`with_webview` users such as the passkey
-  plugin) need Gecko equivalents. `with_webview` here only hands over the label.
+- **Bodies are whole, not streamed.** Gecko's response override takes the body
+  as one string, so a response is buffered on both sides. That's fine for
+  assets; server-sent events or long downloads through an app host would need
+  a streaming channel.
+- **Initialization scripts bypass the page's CSP** on purpose, as WKWebView's
+  user scripts do. The CSP itself holds for the page (see Result).
+
+### What Thunderbolt's desktop shell would need
+
+These are the engine-specific pieces in `src-tauri/`:
+
+| Piece | On Gecko |
+| --- | --- |
+| `navigation_guard.rs` | Works through the navigation handler. Gecko asks about top-level loads only, as WebView2 does, so `main`'s https mini-app frames no longer need letting through. The `with_webview` part is WebKitGTK (Linux) only. |
+| `webview_recovery.rs` | Works: `on_web_content_process_terminate` now fires. |
+| `webview_permissions.rs` | Needs `permission_request_handler` wired (see above). |
+| Browser panel (the preview pane) | Becomes incognito child webviews in the web helper. |
+| `engine_support.rs` | Moot: the app ships its own Gecko, so Thunderbolt owns the engine's security updates instead of macOS. |
+| `tauri-plugin-passkey` | Unaffected: it calls `ASAuthorizationController` natively and never touches the webview. |
+| `lib.rs` `with_webview` | iOS only (WKWebView transparency); unaffected on macOS. |
+| `frame_origin_acl.rs` | Android only. |
+
+`with_webview` here only hands over the label. Nothing on macOS needs more
+today.
 - **Platforms:**
   - macOS only.
   - Linux and Windows would need GeckoView-style embedding there (Gecko has no

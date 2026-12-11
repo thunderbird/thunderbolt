@@ -8,6 +8,9 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+// Marks a message whose body came ahead of it in "part" messages.
+static NSString* const kBodyInParts = @"bodyInParts";
+
 static BOOL ReadAll(int fd, void* buffer, size_t length) {
   uint8_t* bytes = buffer;
   while (length) {
@@ -84,6 +87,7 @@ static BOOL WriteAll(int fd, const void* buffer, size_t length) {
 }
 
 - (void)readMessages:(void (^)(NSDictionary*))onMessage {
+  NSMutableData* body;  // the parts of the next message's body so far
   while (YES) {
     uint32_t length;
     if (!ReadAll(_fd, &length, sizeof length)) {
@@ -106,6 +110,31 @@ static BOOL WriteAll(int fd, const void* buffer, size_t length) {
         ![message isKindOfClass:NSDictionary.class]) {
       return;
     }
+    id op = message[@"op"];
+    if ([op isEqual:@"part"]) {
+      NSData* part = message[@"data"];
+      if (![part isKindOfClass:NSData.class] || part.length > kGVMaxPartLength ||
+          body.length + part.length > kGVMaxBodyLength) {
+        return;
+      }
+      body = body ?: [NSMutableData data];
+      [body appendData:part];
+      continue;
+    }
+    if (body) {
+      // Parts belong to the message right after them, which says so.
+      if (![message[kBodyInParts] isEqual:@YES] || message[@"body"]) {
+        return;
+      }
+      NSMutableDictionary* whole = [message mutableCopy];
+      [whole removeObjectForKey:kBodyInParts];
+      whole[@"body"] = body;
+      message = whole;
+      length += (uint32_t)body.length;  // at most kGVMaxBodyLength
+      body = nil;
+    } else if (message[kBodyInParts]) {
+      return;
+    }
     [_inboundCondition lock];
     while (_inboundBytes && _inboundBytes + length > kGVMaxQueuedBytes) {
       [_inboundCondition wait];
@@ -122,27 +151,66 @@ static BOOL WriteAll(int fd, const void* buffer, size_t length) {
   }
 }
 
+static NSData* Serialize(NSDictionary* message) {
+  return [NSPropertyListSerialization dataWithPropertyList:message
+                                                    format:NSPropertyListBinaryFormat_v1_0
+                                                   options:0
+                                                     error:nil];
+}
+
+/// `message` as framed property lists: a large data body first goes ahead in
+/// parts (see kGVMaxPartLength), or nil if it can't be sent.
+static NSArray<NSData*>* Frames(NSDictionary* message) {
+  NSData* body = message[@"body"];
+  NSMutableArray<NSData*>* frames = [NSMutableArray array];
+  if ([body isKindOfClass:NSData.class] && body.length > kGVMaxPartLength) {
+    if (body.length > kGVMaxBodyLength) {
+      return nil;
+    }
+    for (NSUInteger offset = 0; offset < body.length; offset += kGVMaxPartLength) {
+      NSRange range = NSMakeRange(offset, MIN(kGVMaxPartLength, body.length - offset));
+      [frames addObject:Serialize(@{@"op" : @"part", @"data" : [body subdataWithRange:range]})];
+    }
+    NSMutableDictionary* rest = [message mutableCopy];
+    [rest removeObjectForKey:@"body"];
+    rest[kBodyInParts] = @YES;
+    message = rest;
+  }
+  NSData* data = Serialize(message);
+  if (!data || data.length > kGVMaxMessageLength) {
+    return nil;
+  }
+  [frames addObject:data];
+  return frames;
+}
+
 - (void)send:(NSDictionary*)message {
-  NSData* data = [NSPropertyListSerialization dataWithPropertyList:message
-                                                            format:NSPropertyListBinaryFormat_v1_0
-                                                           options:0
-                                                             error:nil];
-  if (!data) {
+  NSArray<NSData*>* frames = Frames(message);
+  if (!frames) {
     NSLog(@"[gv] can't send %@", message[@"op"]);
     return;
   }
-  size_t size = sizeof(uint32_t) + data.length;
-  if (atomic_fetch_add(&_outboundBytes, size) + size > kGVMaxQueuedBytes) {
+  size_t size = 0;
+  for (NSData* frame in frames) {
+    size += sizeof(uint32_t) + frame.length;
+  }
+  size_t queued = atomic_fetch_add(&_outboundBytes, size);
+  if (queued && queued + size > kGVMaxQueuedBytes) {
     NSLog(@"[gv] the other side stopped reading; closing the connection");
     atomic_fetch_sub(&_outboundBytes, size);
     [self close];
     return;
   }
+  // One block, so a body's parts are never split by another message.
   dispatch_async(_writeQueue, ^{
-    if (!self->_closed) {
-      uint32_t length = htonl((uint32_t)data.length);
-      if (WriteAll(self->_fd, &length, sizeof length)) {
-        WriteAll(self->_fd, data.bytes, data.length);
+    for (NSData* frame in frames) {
+      if (self->_closed) {
+        break;
+      }
+      uint32_t length = htonl((uint32_t)frame.length);
+      if (!WriteAll(self->_fd, &length, sizeof length) ||
+          !WriteAll(self->_fd, frame.bytes, frame.length)) {
+        break;
       }
     }
     atomic_fetch_sub(&self->_outboundBytes, size);

@@ -17,6 +17,8 @@ mod navigation_guard;
 pub mod oauth_server;
 pub mod platform_utils;
 #[cfg(desktop)]
+mod preview;
+#[cfg(desktop)]
 mod tray;
 mod webview_permissions;
 #[cfg(any(target_os = "macos", target_os = "ios", test))]
@@ -72,6 +74,18 @@ pub fn create_app() -> tauri::Builder<tauri::DynRuntime> {
             commands::install_thunderbolt_cli,
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             webview_recovery::native::retry_webview_after_crash,
+            #[cfg(desktop)]
+            preview::preview_open,
+            #[cfg(desktop)]
+            preview::preview_set_frame,
+            #[cfg(desktop)]
+            preview::preview_load,
+            #[cfg(desktop)]
+            preview::preview_set_hidden,
+            #[cfg(desktop)]
+            preview::preview_navigate,
+            #[cfg(desktop)]
+            preview::preview_close,
         ]);
 
     #[cfg(debug_assertions)]

@@ -45,6 +45,11 @@ pub trait EngineHost {
   /// host's first label; `request` carries the full URL, method, headers and
   /// body. Gecko waits for `responder` to be called.
   fn scheme_request(&self, scheme: &str, request: Request<Vec<u8>>, responder: Responder);
+  /// The page asked to open `url` in a new tab or window (link menu,
+  /// Command-click, `target=_blank`, `window.open`).
+  fn new_window_requested(&self, url: Url);
+  /// A report with no Tauri event; see [`crate::on_page_status`].
+  fn page_status(&self, kind: &str, value: &str);
 }
 
 /// A script to run in every new document, before the page's own scripts.
@@ -127,7 +132,10 @@ mod ffi {
     pub fn gv_go_back(session: *mut c_void);
     pub fn gv_go_forward(session: *mut c_void);
     pub fn gv_reload(session: *mut c_void);
+    pub fn gv_stop(session: *mut c_void);
     pub fn gv_close(session: *mut c_void);
+    pub fn gv_set_menu_labels(open_in_new_tab: *const c_char, copy_link: *const c_char);
+    pub fn gv_set_label(key: *const c_char, value: *const c_char);
 
     // libdispatch, for answering a host request from any thread.
     pub static _dispatch_main_q: c_void;
@@ -260,6 +268,7 @@ extern "C" fn on_event(handle: *mut c_void, kind: *const c_char, value: *const c
           live.location = Url::parse(&value).ok();
         }
       });
+      host.page_status(&kind, &value);
     }
     "title" => host.title_changed(value),
     "cangoback" | "cangoforward" => SESSIONS.with(|sessions| {
@@ -271,6 +280,7 @@ extern "C" fn on_event(handle: *mut c_void, kind: *const c_char, value: *const c
           live.can_go_forward = can;
         }
       }
+      host.page_status(&kind, &value);
     }),
     "pagestart" | "pagestop" => {
       let url = Url::parse(&value).ok().or_else(|| {
@@ -294,7 +304,15 @@ extern "C" fn on_event(handle: *mut c_void, kind: *const c_char, value: *const c
       log::warn!("gecko: crash");
       host.process_terminated();
     }
-    "loaderror" => log::warn!("gecko: loaderror {value}"),
+    "newtab" => match Url::parse(&value) {
+      Ok(url) => host.new_window_requested(url),
+      Err(_) => log::info!("gecko: new tab for an unparsable URL ignored"),
+    },
+    "progress" | "security" => host.page_status(&kind, &value),
+    "loaderror" => {
+      log::warn!("gecko: loaderror {value}");
+      host.page_status(&kind, &value);
+    }
     _ => {}
   }
 }
@@ -413,6 +431,27 @@ fn on_main_thread(work: impl FnOnce() + Send + 'static) {
   }
 }
 
+/// Stops loading the session at `address` ([`Session::address`]). Main thread only.
+pub(crate) fn stop(address: usize) {
+  if SESSIONS.with(|sessions| sessions.borrow().contains_key(&address)) {
+    unsafe { ffi::gv_stop(address as *mut c_void) };
+  }
+}
+
+/// Sets the text of the native link menu and page dialogs, in the app's
+/// language; AppKit doesn't translate custom button titles. `dialog` is keyed
+/// as `gv_set_label` in `geckoview_glue.h` documents. Main thread only.
+pub fn set_labels(open_in_new_tab: &str, copy_link: &str, dialog: &[(String, String)]) {
+  let open_in_new_tab = c_string(open_in_new_tab);
+  let copy_link = c_string(copy_link);
+  unsafe { ffi::gv_set_menu_labels(open_in_new_tab.as_ptr(), copy_link.as_ptr()) };
+  for (key, value) in dialog {
+    let key = c_string(key.as_str());
+    let value = c_string(value.as_str());
+    unsafe { ffi::gv_set_label(key.as_ptr(), value.as_ptr()) };
+  }
+}
+
 /// One Gecko page, shown in a window.
 pub struct Session {
   label: String,
@@ -515,6 +554,11 @@ impl Session {
 
   pub fn go_forward(&self) {
     unsafe { ffi::gv_go_forward(self.handle) };
+  }
+
+  /// The glue's handle, for [`stop`] from `with_webview`.
+  pub(crate) fn address(&self) -> usize {
+    self.handle as usize
   }
 
   /// Whether the session's history can go back, as Gecko last reported.

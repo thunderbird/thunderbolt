@@ -18,8 +18,9 @@ use tauri_runtime::{
   Cookie, Error, Result, UserEvent, WebviewDispatch,
   dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize, Position, Rect, Size},
   webview::{
-    DetachedWebview, DocumentTitleChangedHandler, NavigationHandler, OnPageLoadHandler,
-    OnWebContentProcessTerminateHandler, PageLoadEvent, PendingWebview, UriSchemeProtocolHandler,
+    DetachedWebview, DocumentTitleChangedHandler, NavigationHandler, NewWindowFeatures,
+    NewWindowHandler, NewWindowResponse, OnPageLoadHandler, OnWebContentProcessTerminateHandler,
+    PageLoadEvent, PendingWebview, UriSchemeProtocolHandler,
     WebContentProcessTermination, WebContentProcessTerminationReason, WebviewIpcHandler,
   },
   window::WindowId,
@@ -32,10 +33,18 @@ use crate::{
   engine::{EngineHost, Frame, InitScript, OpenOptions, Responder, Session},
 };
 
-/// The platform webview passed to `with_webview`.
+/// The platform webview passed to `with_webview`, on the main thread.
 #[derive(Debug, Clone)]
 pub struct Webview {
   pub label: String,
+  session: usize,
+}
+
+impl Webview {
+  /// Stops loading the page. Tauri's webview has no call for it.
+  pub fn stop(&self) {
+    crate::engine::stop(self.session);
+  }
 }
 
 /// The Tauri callbacks of one webview. Main thread only; cloned out of the
@@ -46,6 +55,7 @@ pub(crate) struct Handlers<T: UserEvent> {
   navigation_handler: Option<Box<NavigationHandler>>,
   on_page_load_handler: Option<Box<OnPageLoadHandler>>,
   document_title_changed_handler: Option<Box<DocumentTitleChangedHandler>>,
+  new_window_handler: Option<Box<NewWindowHandler<T, GeckoRuntime<T>>>>,
   on_web_content_process_terminate_handler: Option<Box<OnWebContentProcessTerminateHandler>>,
 }
 
@@ -138,6 +148,7 @@ pub(crate) fn create<T: UserEvent>(
     navigation_handler: pending.navigation_handler,
     on_page_load_handler: pending.on_page_load_handler,
     document_title_changed_handler: pending.document_title_changed_handler,
+    new_window_handler: pending.new_window_handler,
     on_web_content_process_terminate_handler: pending.on_web_content_process_terminate_handler,
   });
 
@@ -284,6 +295,27 @@ impl<T: UserEvent> EngineHost for WebviewHost<T> {
     }
   }
 
+  fn new_window_requested(&self, url: Url) {
+    let Some(handlers) = self.handlers() else {
+      return;
+    };
+    let Some(handler) = &handlers.new_window_handler else {
+      return;
+    };
+    match handler(url, NewWindowFeatures::new(None, None, ())) {
+      NewWindowResponse::Deny => {}
+      // There is no default window to open, and a created one would need
+      // Gecko's opener session, which this runtime doesn't hand out.
+      NewWindowResponse::Allow | NewWindowResponse::Create { .. } => {
+        log::info!("gecko: {} asked for a new window, which isn't supported", self.label);
+      }
+    }
+  }
+
+  fn page_status(&self, kind: &str, value: &str) {
+    crate::report_page_status(&self.label, kind, value);
+  }
+
   fn scheme_request(&self, scheme: &str, request: Request<Vec<u8>>, responder: Responder) {
     let handlers = self.handlers();
     match handlers
@@ -383,6 +415,7 @@ impl<T: UserEvent> WebviewDispatch<T> for GeckoWebviewDispatcher<T> {
   fn with_webview<F: FnOnce(Webview) + Send + 'static>(&self, f: F) -> Result<()> {
     let webview = self.with_entry(|entry, _| Webview {
       label: entry.label.clone(),
+      session: entry.session.address(),
     })?;
     self.context.post(move |_| f(webview))
   }

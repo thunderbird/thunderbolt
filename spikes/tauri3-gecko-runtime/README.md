@@ -184,7 +184,8 @@ Start `target/GeckoHello.app` like any app.
 
 Thunderbolt itself runs on the runtime too. On this branch `src-tauri` is on
 the Tauri 3 alpha, and its `gecko` feature selects the runtime. Build the
-frontend first (`bun run build`, which writes `dist/`). Then, from `src-tauri/`:
+frontend first (`VITE_BROWSER_ENGINE=gecko bun run build`, which writes `dist/`; the
+flag turns on the preview pane's browser). Then, from `src-tauri/`:
 
 ```sh
 TAURI_CONFIG='{"identifier":"net.thunderbird.thunderbolt.gecko"}' \
@@ -239,11 +240,22 @@ module keeps running:
   - `permission_request_handler`: Gecko's camera, microphone and location
     requests show the glue's own native prompts (from the preview spike), not
     Tauri's handler.
-  - `new_window_handler`: `window.open` and `target=_blank` arrive as the glue's
-    `newtab` event, which the runtime ignores.
   - Cookies, zoom, print, devtools, `eval_script_with_callback` and
     `reparent`.
-  - The progress bar.
+  - The window progress bar (`set_progress_bar`).
+- **The preview pane's browser** (tabs, back, forward, reload, stop, address
+  bar, load progress, the lock icon and load-error notices) is the first
+  spike's frontend, behind the same `VITE_BROWSER_ENGINE=gecko` flag. Its
+  webviews are built in `src-tauri/src/preview.rs` rather than from JS, so
+  they can take Tauri's per-webview hooks: page loads, titles and new-tab
+  requests (`new_window_handler`, answered with `Deny` while the frontend
+  opens a tab) come through those on any runtime. The rest has no Tauri
+  event or call, so the runtime adds two Gecko-only pieces:
+  `tauri_runtime_gecko::on_page_status` reports in-page location changes,
+  history, progress, security and load errors, and the platform webview from
+  `with_webview` has `stop()`. Every tab is a private web page under the
+  navigation guard, so the first spike's opener session isn't needed. The
+  native view hides while a dialog covers it.
 - **Window decorations:** title bar style, hidden title, traffic-light position,
   shadow and background color are applied as `tauri-runtime-wry` applies them.
   `data-tauri-drag-region` drags the window from the press the Gecko view
@@ -276,7 +288,7 @@ These are the engine-specific pieces in `src-tauri/`:
 | `navigation_guard.rs` | Works through the navigation handler. Gecko asks about top-level loads only, as WebView2 does, so `main`'s https mini-app frames no longer need letting through. The `with_webview` part is WebKitGTK (Linux) only. |
 | `webview_recovery.rs` | Works: `on_web_content_process_terminate` now fires. |
 | `webview_permissions.rs` | Needs `permission_request_handler` wired (see above). |
-| Browser panel (the preview pane) | Becomes incognito child webviews in the web helper. |
+| Browser panel (the preview pane) | Incognito child webviews in the web helper, built by `preview.rs` (see Findings). |
 | `engine_support.rs` | Moot: the app ships its own Gecko, so Thunderbolt owns the engine's security updates instead of macOS. |
 | `tauri-plugin-passkey` | Unaffected: it calls `ASAuthorizationController` natively and never touches the webview. |
 | `lib.rs` `with_webview` | iOS only (WKWebView transparency); unaffected on macOS. |

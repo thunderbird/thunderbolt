@@ -7,7 +7,7 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import * as browserPanel from '@/lib/browser-panel'
 import { type RefObject } from 'react'
-import { borderOffset, coordinateOffset, previewHeaderHeight } from './constants'
+import { borderOffset, coordinateOffset } from './constants'
 import { useSidebarWebview, type SidebarWebviewConfig } from './use-sidebar-webview'
 
 beforeEach(() => {
@@ -35,7 +35,7 @@ const mockWindow = {
 }
 
 // Mock Tauri APIs - this is necessary because the hook is tightly coupled to them
-const createWebview = mock(() => mockWebview)
+const createWebview = mock((..._args: unknown[]) => mockWebview)
 mock.module('@tauri-apps/api/webview', () => ({ Webview: createWebview }))
 
 mock.module('@tauri-apps/api/window', () => ({
@@ -231,37 +231,36 @@ describe('useSidebarWebview', () => {
     })
   })
 
-  describe('position calculations', () => {
-    it('should calculate update position correctly using real constants', () => {
-      const rect = { top: 100, height: 600, left: 50, width: 400 }
-      const webviewTop = Math.floor(rect.top) + previewHeaderHeight + coordinateOffset
-      const webviewHeight = Math.floor(rect.height) - previewHeaderHeight
-      const webviewLeft = Math.floor(rect.left) + borderOffset
-      const webviewWidth = Math.floor(rect.width) - borderOffset
+  describe('position', () => {
+    it('creates the webview over the container, below the title bar', async () => {
+      const container = document.createElement('div')
+      container.getBoundingClientRect = mock(() => ({
+        top: 100,
+        left: 50,
+        width: 400,
+        height: 600,
+        bottom: 700,
+        right: 450,
+        x: 50,
+        y: 100,
+        toJSON: () => {},
+      }))
+      const containerRef = { current: container } as RefObject<HTMLDivElement>
 
-      expect(webviewTop).toBe(176) // 100 + 48 + 28
-      expect(webviewHeight).toBe(552) // 600 - 48
-      expect(webviewLeft).toBe(50) // 50 + 0
-      expect(webviewWidth).toBe(400) // 400 - 0
-    })
+      renderHook(() => useSidebarWebview({ url: 'https://example.com' }, containerRef))
+      await act(async () => {
+        await getClock().runAllAsync()
+      })
 
-    it('should handle edge cases in position calculations', () => {
-      const rect = { top: 0, height: 0, left: 0, width: 0 }
-      const webviewTop = Math.floor(rect.top) + previewHeaderHeight + coordinateOffset
-      const webviewHeight = Math.floor(rect.height) - previewHeaderHeight
-      const webviewLeft = Math.floor(rect.left) + borderOffset
-      const webviewWidth = Math.floor(rect.width) - borderOffset
-
-      expect(webviewTop).toBe(76) // 0 + 48 + 28
-      expect(webviewHeight).toBe(-48) // 0 - 48 (negative height should be handled by the hook)
-      expect(webviewLeft).toBe(0) // 0 + 0
-      expect(webviewWidth).toBe(0) // 0 - 0
-    })
-
-    it('should use correct constants from the constants file', () => {
-      expect(previewHeaderHeight).toBe(48)
-      expect(coordinateOffset).toBe(28)
-      expect(borderOffset).toBe(0)
+      expect(createWebview).toHaveBeenCalledTimes(1)
+      expect(createWebview.mock.calls[0]).toContainEqual(
+        expect.objectContaining({
+          x: 50 + borderOffset,
+          y: 100 + coordinateOffset,
+          width: 400 - borderOffset,
+          height: 600,
+        }),
+      )
     })
   })
 

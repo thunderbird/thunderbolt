@@ -58,8 +58,32 @@ use tauri_runtime::{
 };
 use tauri_utils::Theme;
 
+pub use engine::set_labels;
 pub use webview::{GeckoWebviewDispatcher, Webview};
 pub use window::{GeckoWindowBuilder, GeckoWindowDispatcher};
+
+type PageStatusListener = dyn Fn(&str, &str, &str) + Send + Sync;
+
+static PAGE_STATUS_LISTENER: std::sync::OnceLock<Box<PageStatusListener>> =
+  std::sync::OnceLock::new();
+
+/// Receives what a page reports that Tauri has no event for, as
+/// `(webview label, kind, value)`: `location` (the URL, also after
+/// `pushState` or a fragment link), `cangoback` and `cangoforward` (`true` or
+/// `false`), `progress` (0-100), `security` (`secure` or `insecure`) and
+/// `loaderror` (JSON `{ "error", "url" }`, the error an nsresult). Called on
+/// the main thread. Only the first listener is kept.
+pub fn on_page_status(listener: impl Fn(&str, &str, &str) + Send + Sync + 'static) {
+  if PAGE_STATUS_LISTENER.set(Box::new(listener)).is_err() {
+    log::warn!("gecko: a page status listener is already set");
+  }
+}
+
+pub(crate) fn report_page_status(label: &str, kind: &str, value: &str) {
+  if let Some(listener) = PAGE_STATUS_LISTENER.get() {
+    listener(label, kind, value);
+  }
+}
 
 /// The invoke system is Tauri's default (`fetch` to `ipc.localhost`, served by
 /// the `ipc` scheme handler, falling back to `window.ipc.postMessage`), so this

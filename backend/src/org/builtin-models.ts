@@ -5,15 +5,17 @@
 import type { QueryableDatabase } from '@/db/client'
 import { orgModel, orgProviderConnection } from '@/db/schema'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
-import { defaultModelId, defaultModelImageSupport, defaultModels, defaultModelsVersion } from '@shared/defaults/models'
+import { defaultModelId, defaultModels, defaultModelsVersion } from '@shared/defaults/models'
 import { type ImageSupport, type SharedModel } from '@shared/models'
-import { and, eq, isNotNull } from 'drizzle-orm'
+import { isOrgCreatableProvider } from '@shared/org-connections'
+import { orgModelWires } from '@shared/org-models'
+import { and, eq, isNotNull, type SQL } from 'drizzle-orm'
+import { fallbackContextWindow } from './models'
 
 /*
  * The built-in models are org models seeded once per slug (`catalog_model` is the slug). These reads
- * turn those rows back into what the app and the health checks consume: the `/config` lineup, the
- * per-caller deny list and the models the monitor probes. A deleted row stays in every read here, so
- * removing a model never soft-deletes a synced row on a device.
+ * turn the org models back into what the app and the health checks consume: the `/config` lineup, which
+ * is every model the caller may use, and the models the monitor probes.
  */
 
 type SelectDatabase = Pick<QueryableDatabase, 'select'>
@@ -23,7 +25,14 @@ type OrgModelRow = typeof orgModel.$inferSelect
 /** A seeded model with the connection it runs on; null when it has none (the env key was never set). */
 export type BuiltinModel = {
   row: OrgModelRow
-  connection: { provider: string; origin: string; enabled: boolean; deletedAt: Date | null } | null
+  connection: {
+    provider: string
+    origin: string
+    enabled: boolean
+    deletedAt: Date | null
+    createdAt: Date
+    updatedAt: Date
+  } | null
 }
 
 /** The `/config` models payload, shaped like the bundle's. */
@@ -34,16 +43,7 @@ export type ConfigModels = {
   imageSupport: Record<string, ImageSupport>
 }
 
-/** The `/config` models payload of the bundle itself: what a deployment with no admin change ships. */
-export const bundleConfigModels: ConfigModels = {
-  version: defaultModelsVersion,
-  defaultModelId,
-  data: [...defaultModels],
-  imageSupport: defaultModelImageSupport,
-}
-
-/** The seeded models, live and deleted, in the bundle's order; slugs the bundle dropped follow by age. */
-export const listBuiltinModels = async (database: SelectDatabase): Promise<BuiltinModel[]> => {
+const selectModelRows = async (database: SelectDatabase, extraWhere?: SQL): Promise<BuiltinModel[]> => {
   const rows = await database
     .select({
       row: orgModel,
@@ -52,24 +52,29 @@ export const listBuiltinModels = async (database: SelectDatabase): Promise<Built
         origin: orgProviderConnection.origin,
         enabled: orgProviderConnection.enabled,
         deletedAt: orgProviderConnection.deletedAt,
+        createdAt: orgProviderConnection.createdAt,
+        updatedAt: orgProviderConnection.updatedAt,
       },
     })
     .from(orgModel)
     .leftJoin(orgProviderConnection, eq(orgProviderConnection.id, orgModel.providerConnectionId))
-    .where(and(eq(orgModel.orgId, getCurrentOrganizationId()), isNotNull(orgModel.catalogModel)))
-  const bundleIndex = (model: BuiltinModel) => {
-    const index = defaultModels.findIndex(({ model: slug }) => slug === model.row.catalogModel)
-    return index === -1 ? defaultModels.length : index
-  }
-  return rows
-    .map(({ row, connection }) => ({ row, connection: connection?.provider ? connection : null }))
-    .sort(
-      (a, b) =>
-        bundleIndex(a) - bundleIndex(b) ||
-        a.row.createdAt.getTime() - b.row.createdAt.getTime() ||
-        a.row.id.localeCompare(b.row.id),
-    )
+    .where(and(eq(orgModel.orgId, getCurrentOrganizationId()), extraWhere))
+  return rows.map(({ row, connection }) => ({ row, connection: connection?.provider ? connection : null }))
 }
+
+const bundleIndex = (model: BuiltinModel) => {
+  const index = defaultModels.findIndex(({ model: slug }) => slug === model.row.catalogModel)
+  return index === -1 ? defaultModels.length : index
+}
+
+const byAge = (a: BuiltinModel, b: BuiltinModel) =>
+  a.row.createdAt.getTime() - b.row.createdAt.getTime() || a.row.id.localeCompare(b.row.id)
+
+/** The seeded models, live and deleted, in the bundle's order; slugs the bundle dropped follow by age. */
+export const listBuiltinModels = async (database: SelectDatabase): Promise<BuiltinModel[]> =>
+  (await selectModelRows(database, isNotNull(orgModel.catalogModel))).sort(
+    (a, b) => bundleIndex(a) - bundleIndex(b) || byAge(a, b),
+  )
 
 /**
  * Whether an admin has left the model on: not removed, on, and on a connection that is not removed or off.
@@ -83,7 +88,10 @@ export const isBuiltinModelOn = ({ row, connection }: BuiltinModel) =>
 
 const flag = (value: boolean) => (value ? 1 : 0)
 
-/** A seeded row as the bundle writes it: the slug is `model`, and the UI presents Tinfoil models as Thunderbolt's. */
+/**
+ * A model as the app stores it: a Thunderbolt-hosted row, except Tinfoil's, which the UI also presents as
+ * Thunderbolt's. A seeded row ships its slug as `model` and an admin one its upstream id.
+ */
 const toSharedModel = ({ row, connection }: BuiltinModel): SharedModel => {
   const bundled = defaultModels.find(({ model }) => model === row.catalogModel)
   const provider = connection ? connection.provider : (bundled?.provider ?? 'thunderbolt')
@@ -91,7 +99,7 @@ const toSharedModel = ({ row, connection }: BuiltinModel): SharedModel => {
     id: row.id,
     provider: provider === 'tinfoil' ? 'tinfoil' : 'thunderbolt',
     name: row.name ?? bundled?.name ?? row.catalogModel!,
-    model: row.catalogModel!,
+    model: row.catalogModel ?? row.model!,
     url: null,
     isSystem: 1,
     enabled: 1,
@@ -99,42 +107,81 @@ const toSharedModel = ({ row, connection }: BuiltinModel): SharedModel => {
     isConfidential: flag(row.isConfidential),
     startWithReasoning: flag(row.startWithReasoning),
     supportsParallelToolCalls: flag(row.supportsParallelToolCalls),
-    contextWindow: row.contextWindow,
+    contextWindow: row.contextWindow ?? fallbackContextWindow,
     deletedAt: null,
     defaultHash: null,
-    vendor: row.vendor,
+    vendor:
+      connection && isOrgCreatableProvider(connection.provider) && orgModelWires[connection.provider] === 'anthropic'
+        ? 'anthropic'
+        : row.vendor,
     description: row.description,
     userId: null,
   }
 }
 
-/** The ms epoch of the latest write to a seeded row, which only grows and is above any bundled version. */
-const changedVersion = (models: BuiltinModel[]) => Math.max(...models.map(({ row }) => row.updatedAt.getTime()))
+/** Whether `/config` ships the model to this caller: on, and for a members-only one the caller is a member. */
+const isShippedTo = (model: BuiltinModel, { isMember }: { isMember: boolean }) => {
+  const { row, connection } = model
+  if (!isBuiltinModelOn(model) || (row.visibility === 'members' && !isMember)) {
+    return false
+  }
+  return row.origin === 'deployment' || (connection !== null && isOrgCreatableProvider(connection.provider))
+}
 
-/** The coded default while it can be used by everyone, else the first model that can, else the coded one. */
-const configDefaultModelId = (models: BuiltinModel[]) => {
-  const usable = models.filter((model) => isBuiltinModelOn(model) && model.row.visibility === 'everyone')
-  return usable.some(({ row }) => row.id === defaultModelId) ? defaultModelId : (usable[0]?.row.id ?? defaultModelId)
+/** Seeded models in the bundle's order, then admin ones by name. */
+const byConfigOrder = (a: BuiltinModel, b: BuiltinModel) => {
+  const seeded = (model: BuiltinModel) => (model.row.catalogModel === null ? 1 : 0)
+  if (seeded(a) !== seeded(b)) {
+    return seeded(a) - seeded(b)
+  }
+  return a.row.catalogModel === null
+    ? (a.row.name ?? '').localeCompare(b.row.name ?? '') || a.row.id.localeCompare(b.row.id)
+    : bundleIndex(a) - bundleIndex(b) || byAge(a, b)
 }
 
 /**
- * The models lineup `/config` ships. While no admin has written a seeded row it is the bundle itself, as on
- * a deployment without org models, so a release's content and version reach every device. After the first
- * admin write the rows are the lineup, at the epoch of the latest write; the seed never re-reads a slug, so a
- * later bundle change no longer reaches that deployment.
+ * Whether no admin has changed a model: no admin-added row exists in any state, and no seeded row or the
+ * connection it is bound to has been written since it was created.
  */
-export const getConfigModels = async (database: SelectDatabase): Promise<ConfigModels> => {
-  const models = (await listBuiltinModels(database)).filter(({ row }) => row.name !== null)
-  const defaultId = configDefaultModelId(models)
-  if (models.every(({ row }) => row.updatedAt <= row.createdAt)) {
-    return { ...bundleConfigModels, defaultModelId: defaultId }
-  }
+const isUntouched = (models: BuiltinModel[]) =>
+  models.every(
+    ({ row, connection }) =>
+      row.origin === 'deployment' &&
+      row.updatedAt <= row.createdAt &&
+      (connection === null || connection.updatedAt <= connection.createdAt),
+  )
+
+/**
+ * The ms epoch of the latest write to any model or to a connection one is bound to, deleted models included.
+ * It only grows and is above any bundled version. A connection toggle leaves the model rows alone, so it counts.
+ */
+const changedVersion = (models: BuiltinModel[]) =>
+  Math.max(...models.flatMap(({ row, connection }) => [row.updatedAt.getTime(), connection?.updatedAt.getTime() ?? 0]))
+
+/** The coded default while the caller can use it, else the first model they can, else the coded one. */
+const configDefaultModelId = (shipped: BuiltinModel[]) =>
+  shipped.some(({ row }) => row.id === defaultModelId) ? defaultModelId : (shipped[0]?.row.id ?? defaultModelId)
+
+/**
+ * The models lineup `/config` ships to a caller: every model they may use, whoever added it. While no admin
+ * has changed a model the version is `defaultModelsVersion`, so a release's added slugs reach every device.
+ * After that it is the epoch of the latest change, and a member's is one higher, because a device keeps the
+ * highest version it applied and a signed-out or expired-token read of the same rows must not overwrite what
+ * a member's device already took.
+ */
+export const getConfigModels = async (
+  database: SelectDatabase,
+  { isMember }: { isMember: boolean },
+): Promise<ConfigModels> => {
+  const named = (await selectModelRows(database)).filter(({ row }) => row.name !== null)
+  const shipped = named.filter((model) => isShippedTo(model, { isMember })).sort(byConfigOrder)
+  const version = isUntouched(named) ? defaultModelsVersion : changedVersion(named) + (isMember ? 1 : 0)
   return {
-    version: changedVersion(models),
-    defaultModelId: defaultId,
-    data: models.map(toSharedModel),
+    version,
+    defaultModelId: configDefaultModelId(shipped),
+    data: shipped.map(toSharedModel),
     imageSupport: Object.fromEntries(
-      models.flatMap(({ row }) => (row.imageSupport ? [[row.id, row.imageSupport] as const] : [])),
+      shipped.flatMap(({ row }) => (row.imageSupport ? [[row.id, row.imageSupport] as const] : [])),
     ),
   }
 }

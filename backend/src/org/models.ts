@@ -631,7 +631,7 @@ export const listMemberModels = async (
 }
 
 /** The tokens a request may use when its model states no context window: the largest the bundle ships. */
-const fallbackContextWindow = Math.max(...defaultModels.map(({ contextWindow }) => contextWindow ?? 0))
+export const fallbackContextWindow = Math.max(...defaultModels.map(({ contextWindow }) => contextWindow ?? 0))
 
 /** Old Tinfoil slugs the bundle no longer lists, still answered for released apps. They have no row. */
 const legacyTinfoilSlugs: ReadonlySet<string> = new Set(['glm-5-2', 'deepseek-v4-flash', 'glm-5-3-flash'])

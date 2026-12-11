@@ -364,9 +364,17 @@ static NSString* const kUserPrefs =
     @"firefox-settings-attachments.cdn.mozilla.net,"
     @"content-signature-2.cdn.mozilla.net\");\n";
 
-static void QuietBackgroundTraffic(NSString* profile) {
+// App mode only: the app's window draws its own backdrop (vibrancy) and the
+// app's CSS expects to see it through transparent areas, as with WKWebView.
+// Web pages keep Gecko's opaque default background.
+static NSString* const kAppUserPrefs =
+    @"user_pref(\"geckoview.embedder.transparent\", true);\n";
+
+static void WriteUserPrefs(NSString* profile) {
+  NSString* prefs =
+      IsAppMode() ? [kUserPrefs stringByAppendingString:kAppUserPrefs] : kUserPrefs;
   NSError* error;
-  if (![kUserPrefs writeToFile:[profile stringByAppendingPathComponent:@"user.js"]
+  if (![prefs writeToFile:[profile stringByAppendingPathComponent:@"user.js"]
                     atomically:YES
                       encoding:NSUTF8StringEncoding
                          error:&error]) {
@@ -386,7 +394,7 @@ static void StartGecko(void) {
                           withIntermediateDirectories:YES
                                            attributes:nil
                                                 error:nil];
-  QuietBackgroundTraffic(profile);
+  WriteUserPrefs(profile);
 
   // -silent: no DefaultCLH startup window (see the README's stage 2 notes).
   char* argv[] = {(char*)ExecutablePath().fileSystemRepresentation, (char*)"-silent",

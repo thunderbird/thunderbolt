@@ -4,6 +4,8 @@
 <dict>
   <key>CFBundleExecutable</key>
   <string>thunderbolt</string>
+  <key>CFBundleIconFile</key>
+  <string>icon.icns</string>
   <key>CFBundleIdentifier</key>
   <string>net.thunderbird.thunderbolt.gecko</string>
   <key>CFBundleName</key>

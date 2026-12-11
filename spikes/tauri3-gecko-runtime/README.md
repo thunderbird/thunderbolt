@@ -247,8 +247,19 @@ module keeps running:
 - **Window decorations:** title bar style, hidden title, traffic-light position,
   shadow and background color are applied as `tauri-runtime-wry` applies them.
   `data-tauri-drag-region` drags the window from the press the Gecko view
-  received. Vibrancy is applied to the window but doesn't show: Gecko paints
-  an opaque background over it.
+  received.
+- **Vibrancy and theme match `main`.** In the app helper, the pref
+  `geckoview.embedder.transparent` marks the content `<browser>` transparent
+  (`geckoview.js`), so Gecko composites the page with alpha, and the helper's
+  carrier window is clear. The `.mac-vibrancy` sidebar then shows the window's
+  HudWindow (dark) or Sheet (light) material, as it does over WKWebView. The
+  web helper stays opaque, since sites expect a white canvas. The host sends
+  its effective appearance (Aqua or DarkAqua) to the helper on open and on
+  every change, and the helper sets `NSApp.appearance`, so Gecko's
+  `prefers-color-scheme` and native controls follow `setTheme()`.
+- **App icon:** the bundle's `Info.plist` names `icon.icns`, a link to
+  `src-tauri/icons/icon.icns`, and `make-bundle.sh` copies it into
+  `Resources`.
 - **Bodies are whole, not streamed.** Gecko's response override takes the body
   as one string, so a response is buffered on both sides. That's fine for
   assets; server-sent events or long downloads through an app host would need

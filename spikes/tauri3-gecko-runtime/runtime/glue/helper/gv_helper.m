@@ -15,7 +15,8 @@
 // which the host displays with a CALayerHost (the private Core Animation API
 // WebKit and Chromium use for the same thing). The host sends input back.
 //
-// Host → helper ops: open {session, url, opener?, screenFrame, active},
+// Host → helper ops: open {session, url, opener?, screenFrame, active,
+// appearance}, appearance {appearance},
 // frame {session, screenFrame}, load {session, url}, back, forward, reload,
 // stop, active {session, active}, close {session}, focus {session, focused}, mouse {session, kind,
 // button, x, y, clicks, modifiers, pressure}, scroll {session, event},
@@ -117,7 +118,20 @@ static void PlaceCarrier(GVHelperSession* session, NSRect screenFrame) {
   [session.engine setFrame:session.carrier.contentView.bounds];
 }
 
+// Gecko takes light or dark from NSApp (nsLookAndFeel observes its
+// effectiveAppearance), so the helper's app adopts its host window's. One
+// helper serves every window of the app, which share the app's theme.
+static void ApplyAppearance(NSDictionary* message) {
+  NSString* name = message[@"appearance"];
+  if ([name isKindOfClass:NSString.class] &&
+      ([name isEqualToString:NSAppearanceNameAqua] ||
+       [name isEqualToString:NSAppearanceNameDarkAqua])) {
+    NSApp.appearance = [NSAppearance appearanceNamed:name];
+  }
+}
+
 static void Open(NSDictionary* message) {
+  ApplyAppearance(message);
   GVHelperSession* session = [GVHelperSession new];
   session.hostId = [message[@"session"] integerValue];
   NSRect screenFrame = RectFrom(message[@"screenFrame"]);
@@ -126,6 +140,10 @@ static void Open(NSDictionary* message) {
                                                          backing:NSBackingStoreBuffered
                                                            defer:NO];
   session.carrier.releasedWhenClosed = NO;
+  // Gecko's view asks its window whether it's opaque. A clear carrier lets a
+  // transparent page show the host's backdrop through the CALayerHost.
+  session.carrier.opaque = NO;
+  session.carrier.backgroundColor = NSColor.clearColor;
   gSessions[@(session.hostId)] = session;
 
   GVHelperSession* opener = message[@"opener"] ? gSessions[message[@"opener"]] : nil;
@@ -603,6 +621,10 @@ static void HandleFromHost(NSDictionary* message) {
   }
   if ([op isEqualToString:@"accessibility"]) {
     GVEngineEnableAccessibility();
+    return;
+  }
+  if ([op isEqualToString:@"appearance"]) {
+    ApplyAppearance(message);
     return;
   }
   if ([op isEqualToString:@"loadReply"]) {

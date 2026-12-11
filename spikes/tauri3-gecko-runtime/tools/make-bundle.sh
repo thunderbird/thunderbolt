@@ -99,6 +99,11 @@ for entry in "$BIN"/*; do
 done
 
 cp "$PLIST" "$APP/Contents/Info.plist"
+# The app icon, if the plist names one: the file of that name next to it.
+ICON="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$PLIST" 2>/dev/null || true)"
+if [[ -n "$ICON" ]]; then
+  cp -L "$(dirname "$PLIST")/$ICON" "$APP/Contents/Resources/$ICON"
+fi
 cp "$EXE" "$APP/Contents/MacOS/$NAME"
 if [[ -z "$SIGN" ]]; then
   # Unpackaged: the content sandbox must also allow reads from the source and

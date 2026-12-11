@@ -156,6 +156,21 @@ static __weak GVRemoteView* gLastMouseDownView;
   }
 }
 
+// The light or dark appearance of the session's view, which follows its
+// window's (Tauri's set_theme) and otherwise the system's. Gecko takes its
+// light/dark look from its own process, so the helper adopts this.
+- (NSAppearanceName)appearanceName {
+  NSView* view = self.remote ?: self.container;
+  return [view.effectiveAppearance
+      bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]];
+}
+
+- (void)sendAppearance {
+  if (self.live) {
+    [self.helper send:@{@"op" : @"appearance", @"appearance" : self.appearanceName}];
+  }
+}
+
 - (void)openInHelper:(GVHostSession*)opener {
   [self.helper startIfNeeded];
   self.live = YES;
@@ -166,6 +181,7 @@ static __weak GVRemoteView* gLastMouseDownView;
     @"url" : self.url,
     @"screenFrame" : self.screenFrame,
     @"active" : @(!self.hidden),
+    @"appearance" : self.appearanceName,
   } mutableCopy];
   // An opener in the other helper is a page Gecko can't link this one to.
   if (opener.live && opener.helper == self.helper) {
@@ -257,6 +273,11 @@ static __weak GVRemoteView* gLastMouseDownView;
 - (BOOL)resignFirstResponder {
   [self sendFocus:NO];
   return YES;
+}
+
+- (void)viewDidChangeEffectiveAppearance {
+  [super viewDidChangeEffectiveAppearance];
+  [self.session sendAppearance];
 }
 
 - (void)viewDidMoveToWindow {

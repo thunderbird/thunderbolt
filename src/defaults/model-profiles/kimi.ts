@@ -3,10 +3,9 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { ModelProfile } from '@/types'
-import { defaultModelKimiK31Pro } from '@shared/defaults/models'
 
 export const defaultModelProfileKimiK31Pro: ModelProfile = {
-  modelId: defaultModelKimiK31Pro.id,
+  modelId: '01a20a11-f788-72b9-910e-f1bbdf4d5e93',
   temperature: null,
   maxSteps: 20,
   maxAttempts: 2,

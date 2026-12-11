@@ -3,10 +3,9 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { ModelProfile } from '@/types'
-import { defaultModelDeepSeekV41Flash } from '@shared/defaults/models'
 
 export const defaultModelProfileDeepSeekV41Flash: ModelProfile = {
-  modelId: defaultModelDeepSeekV41Flash.id,
+  modelId: '01a06dd7-67ee-75be-b957-2b746271c49d',
   temperature: 0.2,
   maxSteps: 20,
   maxAttempts: 2,

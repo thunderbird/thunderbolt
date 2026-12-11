@@ -3,10 +3,9 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { ModelProfile } from '@/types'
-import { defaultModelOpus55 } from '@shared/defaults/models'
 
 export const defaultModelProfileOpus55: ModelProfile = {
-  modelId: defaultModelOpus55.id,
+  modelId: '019af08a-c27b-7074-8aac-95315d1ef3fd',
   temperature: null,
   maxSteps: 20,
   maxAttempts: 2,

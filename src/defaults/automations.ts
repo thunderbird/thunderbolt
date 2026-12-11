@@ -4,7 +4,9 @@
 
 import { hashValues } from '@/lib/utils'
 import type { Prompt } from '@/types'
-import { defaultModelOpus55 } from '@shared/defaults/models'
+
+/** The Opus row's id in the shipped lineup. */
+const opusModelId = '019af08a-c27b-7074-8aac-95315d1ef3fd'
 
 /**
  * Compute hash of user-editable fields for a prompt
@@ -24,7 +26,7 @@ export const defaultAutomationDailyBrief: Prompt = {
   deletedAt: null,
   defaultHash: null,
   userId: null,
-  modelId: defaultModelOpus55.id,
+  modelId: opusModelId,
   prompt: `Create a daily brief with the following sections. Do not ask me for any missing information - just skip sections for which you are missing information or tools.
 
 1. If you know my location, show me the 7-day forecast. If not, skip this section.
@@ -68,7 +70,7 @@ export const defaultAutomationImportantEmails: Prompt = {
   deletedAt: null,
   defaultHash: null,
   userId: null,
-  modelId: defaultModelOpus55.id,
+  modelId: opusModelId,
   prompt: `Review my inbox and summarize the 5 most important emails that need my attention today. Include sender, subject, and why each is important.`,
 }
 

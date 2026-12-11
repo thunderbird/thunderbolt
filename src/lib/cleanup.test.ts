@@ -14,14 +14,7 @@ import {
 import { clearLocalData, clearLocalDataOrThrow } from './cleanup'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
-import {
-  orgAgentsTable,
-  orgDisabledCatalogModelsTable,
-  orgMcpServersTable,
-  orgModelsTable,
-  orgPoliciesTable,
-  orgSkillsTable,
-} from '@/db/tables'
+import { orgAgentsTable, orgMcpServersTable, orgPoliciesTable, orgSkillsTable } from '@/db/tables'
 import { withKeyStoreLock } from '@/crypto/key-store-lock'
 import { getCachedSession, setCachedSession } from './session-cache'
 import { captureKeyStorageLifetime } from '@/crypto/key-storage-lifetime'
@@ -68,6 +61,7 @@ const startOtari = async (exchange: typeof exchangeOtariCode = async () => 'toke
   return dependencies
 }
 import { attestationStore } from '@/attestation/store'
+import { useConfigStore } from '@/api/config-store'
 
 describe('clearLocalData', () => {
   const llava = { provider: 'custom', model: 'llava', url: 'http://localhost:11434/v1', vendor: null } as const
@@ -88,6 +82,14 @@ describe('clearLocalData', () => {
     clearImageSupportCache()
     // Bun shares one process across test files; don't leak these spies.
     mock.restore()
+  })
+
+  it('drops the cached config models payload, which belongs to the outgoing account', async () => {
+    useConfigStore.setState({
+      config: { defaults: { models: { version: 2, defaultModelId: 'a', data: [], imageSupport: {} } } },
+    })
+    await clearLocalData({ ...onlyLocalSteps, clearDatabase: false })
+    expect(useConfigStore.getState().config.defaults).toBeUndefined()
   })
 
   it('invalidates key operations before waiting for adapter disposal', async () => {
@@ -147,29 +149,12 @@ describe('clearLocalData', () => {
     localStorage.removeItem('retained-local-preference')
   })
 
-  const orgTables = [
-    orgPoliciesTable,
-    orgDisabledCatalogModelsTable,
-    orgModelsTable,
-    orgMcpServersTable,
-    orgSkillsTable,
-    orgAgentsTable,
-  ]
+  const orgTables = [orgPoliciesTable, orgMcpServersTable, orgSkillsTable, orgAgentsTable]
 
   /** One row in each org resource table, as a refresh leaves them. */
   const seedOrgResources = async () => {
     const db = getDb()
     await db.insert(orgPoliciesTable).values({ id: 'personal_models_allowed', value: 'false' })
-    await db.insert(orgDisabledCatalogModelsTable).values({ id: 'opus-5-5' })
-    await db.insert(orgModelsTable).values({
-      id: 'org:model-1',
-      name: 'Team GPT',
-      wire: 'openai',
-      toolUsage: 1,
-      isConfidential: 0,
-      startWithReasoning: 0,
-      supportsParallelToolCalls: 1,
-    })
     await db
       .insert(orgMcpServersTable)
       .values({ id: 'mcp-1', name: 'Docs', type: 'http', url: 'https://mcp.test', viaProxy: 1 })
@@ -184,13 +169,13 @@ describe('clearLocalData', () => {
   it('empties the org resource tables when the database stays', async () => {
     await seedOrgResources()
     await clearLocalData({ ...onlyLocalSteps, clearDatabase: false })
-    expect(await orgRowCounts()).toEqual([0, 0, 0, 0, 0, 0])
+    expect(await orgRowCounts()).toEqual([0, 0, 0, 0])
   })
 
   it("leaves the org resource tables to their account on a switch, whose slot isn't this one", async () => {
     await seedOrgResources()
     await clearLocalData({ ...onlyLocalSteps, clearDatabase: false, keepSession: true })
-    expect(await orgRowCounts()).toEqual([1, 1, 1, 1, 1, 1])
+    expect(await orgRowCounts()).toEqual([1, 1, 1, 1])
     await clearLocalData({ ...onlyLocalSteps, clearDatabase: false })
   })
 

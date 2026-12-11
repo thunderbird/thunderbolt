@@ -3,10 +3,9 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { ModelProfile } from '@/types'
-import { defaultModelGlm53 } from '@shared/defaults/models'
 
 export const defaultModelProfileGlm53: ModelProfile = {
-  modelId: defaultModelGlm53.id,
+  modelId: '019e7580-2b0e-719c-a43f-d2b56e7f31b4',
   temperature: 0.2,
   maxSteps: 20,
   maxAttempts: 2,

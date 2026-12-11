@@ -2,8 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-// The event bus is the same Objective-C port of the iOS Swift EventDispatcher
-// as host-appkit.
+// The event bus is an Objective-C port of the iOS Swift EventDispatcher
+// (mobile/ios/GeckoTestBrowser/GeckoView/EventDispatcher.swift).
 
 #import "gv_engine.h"
 
@@ -245,7 +245,7 @@ static void StartGecko(void) {
                                            attributes:nil
                                                 error:nil];
 
-  // -silent: no DefaultCLH startup window (see host-appkit/main.m).
+  // -silent: no DefaultCLH startup window (see the README's stage 2 notes).
   char* argv[] = {(char*)ExecutablePath().fileSystemRepresentation, (char*)"-silent",
                   (char*)"-profile", (char*)profile.fileSystemRepresentation, NULL};
   pStart(4, argv, [GVRuntime new], OnGeckoReady, NULL);

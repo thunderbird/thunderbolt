@@ -81,7 +81,8 @@ Thunderbolt.app (one process)
 
 - Gecko patches: branch `thunderbolt/gecko-embed-macos` in a local `mozilla-firefox/firefox`
   checkout (`~/Websites/firefox`), exported to `patches/` here as they stabilise.
-- Host apps: `host-appkit/` (stage 2), `host-tauri/` (stage 4).
+- Host app: `host-tauri/` (stage 4). The stage 2 AppKit host was removed once the Tauri host
+  replaced it; it's in the history up to `d4ecbd503`.
 
 ## Security findings so far
 
@@ -150,19 +151,16 @@ History uses Places for now; `MOZ_GECKOVIEW_HISTORY` (embedder-owned history) ne
 
 ### Stage 2: a host-owned window renders Gecko
 
-`host-appkit/` boots Gecko in its own process (`GeckoViewMacMain`), opens a session
-(`GeckoViewOpenWindow`), moves the session's `ChildView` into an `NSWindow` it created, and drives it
-over the GeckoView event bus: `LoadUri` / `SetActive` in; `LocationChange`, `PageTitleChanged`,
-`ProgressChanged`, `SecurityChanged`, `PageStart/Stop` out. `https://example.com` renders and the
-host's status line and title follow navigation.
-
-```
-cd host-appkit && OBJDIR=~/Websites/firefox/obj-gv-macos ./build.sh && OBJDIR=... ./run.sh
-```
+A standalone AppKit host (`host-appkit/`, since removed; see Layout) booted Gecko in its own
+process (`GeckoViewMacMain`), opened a session (`GeckoViewOpenWindow`), moved the session's
+`ChildView` into an `NSWindow` it created, and drove it over the GeckoView event bus: `LoadUri` /
+`SetActive` in; `LocationChange`, `PageTitleChanged`, `ProgressChanged`, `SecurityChanged`,
+`PageStart/Stop` out. `https://example.com` rendered and the host's status line and title followed
+navigation.
 
 What it took, beyond the stage 1 Gecko changes:
 
-- **An app bundle.** Gecko derives its runtime dir as `<executable>/../Resources`; `build.sh` lays
+- **An app bundle.** Gecko derives its runtime dir as `<executable>/../Resources`; its `build.sh` laid
   out `GeckoViewHost.app` like Firefox's (binaries in `MacOS/`, GRE in `Resources/`, symlinked to
   `dist/bin`). `NSPrincipalClass` must be `GeckoNSApplication`.
 - **Exported entry points.** libxul exports only what `toolkit/library/libxul.symbols` lists.

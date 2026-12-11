@@ -24,11 +24,20 @@ export type AvailableModel = {
 }
 
 /** OpenRouter-style catalog rows report accepted inputs under `architecture`. */
-type ModalityCatalogRow = AvailableModel & { architecture?: { input_modalities?: string[] } }
+type ModalityCatalogRow = AvailableModel & {
+  architecture?: { input_modalities?: string[] }
+  supported_parameters?: string[]
+  /** TrustedRouter marks embedding, image, speech and other non-chat rows with `supports_chat: false`. */
+  trustedrouter?: { supports_chat?: boolean }
+}
 
 /** Read image support from `architecture.input_modalities`, leaving it unknown when absent. */
 export const catalogRowSupportsImages = (row: ModalityCatalogRow): boolean | undefined =>
   row.architecture?.input_modalities ? row.architecture.input_modalities.includes('image') : undefined
+
+/** Read tool support from `supported_parameters`, leaving it unknown when absent. */
+export const catalogRowSupportsTools = (row: ModalityCatalogRow): boolean | undefined =>
+  row.supported_parameters ? row.supported_parameters.includes('tools') : undefined
 
 export type CatalogRequest = {
   provider: Model['provider']
@@ -134,15 +143,29 @@ export const fetchModelsForProvider = async (
     return []
   }
 
+  // TrustedRouter's catalog is public; sending the key would add a CORS
+  // preflight its API doesn't answer, and the keyless listing needs no gateway
+  // attestation. It stays key-gated in the form only so the large catalog loads
+  // once the user has committed to the provider.
+  const isTrustedRouter = provider === 'trustedrouter'
   const response = await http
     .get(`${connection.baseURL}/${provider === 'openrouter' ? 'models/user' : 'models'}`, {
-      headers: connection.apiKey ? { Authorization: `Bearer ${connection.apiKey}` } : {},
-      fetch: connection.fetch,
+      headers: connection.apiKey && !isTrustedRouter ? { Authorization: `Bearer ${connection.apiKey}` } : {},
+      fetch: isTrustedRouter ? getProxyFetch() : connection.fetch,
       signal,
     })
     .json<{ data: ModalityCatalogRow[] }>()
-  return response.data
-    .map((model) => ({ ...model, supports_images: catalogRowSupportsImages(model) }))
+  // TrustedRouter's public catalog also lists embedding, image and speech models, and
+  // reports tool support per model, so keep chat rows only and carry tool support over.
+  const rows = isTrustedRouter
+    ? response.data.filter((model) => model.trustedrouter?.supports_chat !== false)
+    : response.data
+  return rows
+    .map((model) => ({
+      ...model,
+      supports_images: catalogRowSupportsImages(model),
+      ...(isTrustedRouter ? { supports_tools: catalogRowSupportsTools(model) } : {}),
+    }))
     .sort((left, right) => left.id.localeCompare(right.id))
 }
 

@@ -69,6 +69,14 @@ const preview: Preview = {
   },
 
   parameters: {
+    // Root reference, ahead of every feature folder. The sidebar reads the
+    // story title, not the file path, so this stays colocated under ui/.
+    options: {
+      storySort: {
+        order: ['Foundations', '*'],
+      },
+    },
+
     // Follows the theme toolbar toggle — see ThemedDocsContainer for why
     // docs pages need their own theme handling.
     docs: {

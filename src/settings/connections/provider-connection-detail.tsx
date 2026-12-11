@@ -22,6 +22,7 @@ import { ProviderConnectionSummary } from './provider-connection-summary'
 import type { useAiProviderConnections } from './use-ai-provider-connections'
 import { openExternalUrl } from '@/lib/open-external-url'
 import { getProviderAccountUrl } from '@/providers/account-url'
+import { getProviderDefinition } from '@/providers/registry'
 
 /** A durable connection stays visible when this device has no credentials. */
 export const ProviderConnectionDetail = ({
@@ -62,6 +63,7 @@ export const ProviderConnectionDetail = ({
   // Keep its form mounted until onSaved, even when the live row becomes connected.
   const showForm = !hasSession || editor.mode !== 'details'
   const accountUrl = getProviderAccountUrl(connection)
+  const suppliesSearch = getProviderDefinition(connection.provider).capabilities.includes('search')
   const setMode = (mode: typeof editor.mode) => setEditor({ hasSession, mode })
   return (
     <DetailPanel
@@ -177,7 +179,11 @@ export const ProviderConnectionDetail = ({
       <ConfirmActionDialog
         open={confirmRemoval}
         title={t`Remove ${connection.name}?`}
-        description={t`This removes the connection from your devices. Its models and search are turned off, and adding the provider again brings its models back. Your chat history will be kept.`}
+        description={
+          suppliesSearch
+            ? t`This removes the connection from your devices. Its models and search are turned off, and adding it back the same way brings its models back. Your chat history will be kept.`
+            : t`This removes the connection from your devices. Its models are turned off, and adding it back the same way brings them back. Your chat history will be kept.`
+        }
         confirmLabel={t`Remove connection`}
         onCancel={() => setConfirmRemoval(false)}
         onConfirm={() => {

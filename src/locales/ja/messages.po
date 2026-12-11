@@ -9972,7 +9972,11 @@ msgid "This removes the connection from {appName} only. Nothing on the remote se
 msgstr "{appName} から接続を削除するだけです。リモートサーバー側には何も変更されません。"
 
 #: src/settings/connections/provider-connection-detail.tsx
-msgid "This removes the connection from your devices. Its models and search are turned off, and adding the provider again brings its models back. Your chat history will be kept."
+msgid "This removes the connection from your devices. Its models and search are turned off, and adding it back the same way brings its models back. Your chat history will be kept."
+msgstr ""
+
+#: src/settings/connections/provider-connection-detail.tsx
+msgid "This removes the connection from your devices. Its models are turned off, and adding it back the same way brings them back. Your chat history will be kept."
 msgstr ""
 
 #: src/settings/connections/provider-connection-detail.tsx

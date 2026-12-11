@@ -895,14 +895,12 @@ jobs:
           cargo clippy --all-targets -- -D warnings
           cargo test
 
-  backend:
+  # Everything backend except the main test suite, run once on every event. The binary smoke boots against
+  # Postgres (inside a compiled binary PGlite can't find its pglite.data).
+  backend-checks:
     runs-on: ubuntu-latest
-    # Healthy run is ~130s; a CPU-starved one was observed at 4920s (~82min). A
-    # 15min cap = >6x headroom over the worst legitimate run (even with the 5x
-    # rerun gate) while killing a starved run ~24x sooner than the 360min default.
+    # A CPU-starved run was once observed at ~82min; this cap kills one ~24x sooner than the 360min default.
     timeout-minutes: 15
-    # The binary smoke step boots against it (inside a compiled binary PGlite can't find its
-    # pglite.data), and the `*.postgres.test.ts` suites run on it: PGlite hides concurrency.
     services:
       postgres:
         image: postgres:18-alpine
@@ -919,8 +917,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The merge commit and its base parent, for the changed-test re-run.
-          fetch-depth: 2
 
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -951,24 +947,6 @@ jobs:
         run: |
           cd backend
           bun run lint
-
-      # Once on pull requests (plus a 5x re-run of the changed test files), 5x on push to main.
-      - name: Test backend (excludes same-process WS event-delivery flakes)
-        timeout-minutes: 10
-        # No per-test timeout in CI (large value ≈ disabled — bun `--timeout 0` hangs async tests):
-        # the 10-minute step cap above is the real ceiling, so tests that only get slow under
-        # CI/PGlite contention don't spuriously fail. Local `test:backend` keeps the 5s timeout.
-        env:
-          RERUN_EACH: ${{ github.event_name == 'push' && 5 || 1 }}
-          TEST_POSTGRES_URL: postgresql://postgres:postgres@localhost:5432/postgres
-        run: cd backend && bun test --timeout 3600000 --randomize --rerun-each "${RERUN_EACH:-1}" $(find src \( -name '*.test.ts' -o -name '*.test.tsx' \) -not -path '*proxy/ws-e2e.test.ts' -not -path '*haystack/routes.test.ts')
-
-      - name: Re-run changed backend tests (5x)
-        if: github.event_name == 'pull_request'
-        timeout-minutes: 10
-        env:
-          TEST_POSTGRES_URL: postgresql://postgres:postgres@localhost:5432/postgres
-        run: bun scripts/rerun-changed-tests.ts backend
 
       # ws-e2e.test.ts + haystack/routes.test.ts wait on Bun same-process WS close/
       # message events that Bun drops/delays under load. Systematic causes (shared
@@ -1016,3 +994,70 @@ jobs:
           PORT=8000 boot
           PORT=8001 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318/v1/traces boot
           test "$(grep -cF 'OpenTelemetry traces exporting to' server.log)" -eq 1 || { cat server.log; exit 1; }
+
+  # The backend suite: once on pull requests, plus a 5x re-run of the test files the PR changed; five randomized
+  # runs in parallel on push to main, one per runner, each with its own `--randomize` seed. The `*.postgres.test.ts`
+  # suites run on the Postgres service (PGlite hides concurrency) and create a database per suite, so runs do not
+  # collide.
+  backend-tests:
+    runs-on: ubuntu-latest
+    # A healthy run is ~2-3min; same starvation cap as backend-checks.
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        run: ${{ fromJSON(github.event_name == 'push' && '[1, 2, 3, 4, 5]' || '[1]') }}
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The merge commit and its base parent, for the changed-test re-run.
+          fetch-depth: 2
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Cache Bun dependencies (backend)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.bun/install/cache
+            backend/node_modules
+          key: backend-bun-${{ hashFiles('backend/bun.lock') }}
+          restore-keys: |
+            backend-bun-
+
+      - name: Install backend dependencies
+        run: |
+          cd backend
+          bun install --frozen-lockfile
+
+      - name: Test backend (excludes same-process WS event-delivery flakes)
+        timeout-minutes: 10
+        # No per-test timeout in CI (large value ≈ disabled — bun `--timeout 0` hangs async tests):
+        # the 10-minute step cap above is the real ceiling, so tests that only get slow under
+        # CI/PGlite contention don't spuriously fail. Local `test:backend` keeps the 5s timeout.
+        env:
+          TEST_POSTGRES_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: cd backend && bun test --timeout 3600000 --randomize $(find src \( -name '*.test.ts' -o -name '*.test.tsx' \) -not -path '*proxy/ws-e2e.test.ts' -not -path '*haystack/routes.test.ts')
+
+      - name: Re-run changed backend tests (5x)
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 10
+        env:
+          TEST_POSTGRES_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: bun scripts/rerun-changed-tests.ts backend

@@ -404,12 +404,31 @@ describe('createUniversalProxyRoutes', () => {
 
   it('returns 400 when DNS times out on the initial hop', async () => {
     mockDnsLookup.mockImplementation(() => new Promise(() => {}))
+    // Only this app gets a short timeout: its lookup never resolves, so the timer always wins. On the shared
+    // app a short one would race the instant mocked lookups of every other test.
+    const slowDnsApp = new Elysia().use(
+      createUniversalProxyRoutes({
+        auth: fakeAuth,
+        fetchFn: mockFetch as unknown as typeof fetch,
+        dnsLookup: mockDnsLookup,
+        dnsTimeoutMs: 20,
+      }),
+    )
     const target = 'https://slow-dns.example.com/resource'
-    const res = await drain(await app.handle(proxyRequest(target, { method: 'GET' })))
+    const res = await drain(await slowDnsApp.handle(proxyRequest(target, { method: 'GET' })))
     expect(res.status).toBe(400)
     expect(res.headers.has(targetErrorHeader)).toBe(false)
     expect(mockFetch).not.toHaveBeenCalled()
-  }, 10_000)
+  })
+
+  it('waits for a slow lookup instead of timing out early on the default timeout', async () => {
+    mockDnsLookup.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve([{ address: '1.1.1.1', family: 4 }]), 300)),
+    )
+    const res = await drain(await app.handle(proxyRequest('https://slow-dns.example.com/resource', { method: 'GET' })))
+    expect(res.status).toBe(200)
+    expect(mockFetch).toHaveBeenCalledTimes(1)
+  })
 
   it("marks a target whose domain does not exist as the target's failure", async () => {
     mockDnsLookup.mockImplementationOnce(() =>

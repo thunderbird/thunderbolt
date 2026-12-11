@@ -807,7 +807,7 @@ const officePaths = [
  * The PR checks a fix can fail, cheapest first. A `<job>: <step>` name is that step of `ci.yml` (`e2e.yml` for the
  * collected-spec check) with its exact command. `bun run check` runs ci.yml's type check and lint of the typescript
  * job plus the e2e type check, the format check and the license check. `paths` follow ci.yml's path filters, leaving
- * out the paths a fix may not touch. The backend job has no filter, but only `backend/` and `shared/` reach its code.
+ * out the paths a fix may not touch. The backend jobs have no filter, but only `backend/` and `shared/` reach its code.
  */
 export const prChecks: PrCheck[] = [
   { name: 'bun run check', run: 'bun run check' },
@@ -843,15 +843,15 @@ export const prChecks: PrCheck[] = [
     run: 'bun run test:agent-core:5x',
     paths: ['shared/agent-core/'],
   },
-  { name: 'backend: Type check backend', run: 'cd backend\nbun run type-check\n', paths: backendPaths },
-  { name: 'backend: Lint backend', run: 'cd backend\nbun run lint\n', paths: backendPaths },
+  { name: 'backend-checks: Type check backend', run: 'cd backend\nbun run type-check\n', paths: backendPaths },
+  { name: 'backend-checks: Lint backend', run: 'cd backend\nbun run lint\n', paths: backendPaths },
   {
-    name: 'backend: Test backend (excludes same-process WS event-delivery flakes)',
-    run: "cd backend && bun test --timeout 3600000 --randomize --rerun-each \"${RERUN_EACH:-1}\" $(find src \\( -name '*.test.ts' -o -name '*.test.tsx' \\) -not -path '*proxy/ws-e2e.test.ts' -not -path '*haystack/routes.test.ts')",
+    name: 'backend-tests: Test backend (excludes same-process WS event-delivery flakes)',
+    run: "cd backend && bun test --timeout 3600000 --randomize $(find src \\( -name '*.test.ts' -o -name '*.test.tsx' \\) -not -path '*proxy/ws-e2e.test.ts' -not -path '*haystack/routes.test.ts')",
     paths: backendPaths,
   },
   {
-    name: 'backend: Re-run changed backend tests (5x)',
+    name: 'backend-tests: Re-run changed backend tests (5x)',
     run: 'bun scripts/rerun-changed-tests.ts backend',
     paths: backendPaths,
   },

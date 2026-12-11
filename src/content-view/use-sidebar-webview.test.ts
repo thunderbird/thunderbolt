@@ -5,7 +5,7 @@
 import { getClock } from '@/testing-library'
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
-import * as platform from '@/lib/platform'
+import * as browserPanel from '@/lib/browser-panel'
 import { type RefObject } from 'react'
 import { borderOffset, coordinateOffset } from './constants'
 import { useSidebarWebview, type SidebarWebviewConfig } from './use-sidebar-webview'
@@ -54,11 +54,12 @@ mock.module('@tauri-apps/api/webviewWindow', () => ({
 }))
 
 describe('useSidebarWebview', () => {
-  let platformSpy: ReturnType<typeof spyOn<typeof platform, 'getPlatform'>>
-  afterEach(() => platformSpy.mockRestore())
+  // Which platforms and OS versions block previews is pinned in `src/lib/browser-panel.test.ts`.
+  let blockedSpy: ReturnType<typeof spyOn<typeof browserPanel, 'previewsBlockedByEngine'>>
+  afterEach(() => blockedSpy.mockRestore())
 
   beforeEach(() => {
-    platformSpy = spyOn(platform, 'getPlatform').mockReturnValue('web')
+    blockedSpy = spyOn(browserPanel, 'previewsBlockedByEngine').mockReturnValue(false)
     createWebview.mockClear()
     // Reset all mocks before each test
     mockWebview.setPosition.mockClear()
@@ -71,35 +72,27 @@ describe('useSidebarWebview', () => {
     mockWindow.onMoved.mockClear()
   })
 
-  it.each(['http://example.com', 'https://example.com', 'HTTPS://example.com', 'http://127.0.0.1:8000'])(
-    'never creates a Linux native preview for %s',
-    async (url) => {
-      platformSpy.mockReturnValue('linux')
-      const { result } = renderHook(() => useSidebarWebview({ url }, { current: document.createElement('div') }))
-      await act(async () => {
-        await getClock().runAllAsync()
-      })
-      expect(createWebview).not.toHaveBeenCalled()
-      expect(result.current.webview).toBeNull()
-      expect(result.current.isInitialized).toBe(false)
-    },
-  )
-
-  it.each(['macos', 'windows'] as const)('preserves external native previews on %s', async (os) => {
-    platformSpy.mockReturnValue(os)
-    const containerRef = { current: document.createElement('div') }
-    const { result } = renderHook(() => useSidebarWebview({ url: 'https://example.com' }, containerRef))
+  it.each([
+    'http://example.com',
+    'https://example.com',
+    'HTTPS://example.com',
+    'http://127.0.0.1:8000',
+    '/index.html',
+    'tauri://localhost/index.html',
+  ])('never creates a native preview for %s where the engine blocks previews', async (url) => {
+    blockedSpy.mockReturnValue(true)
+    const { result } = renderHook(() => useSidebarWebview({ url }, { current: document.createElement('div') }))
     await act(async () => {
       await getClock().runAllAsync()
     })
-    expect(createWebview).toHaveBeenCalledTimes(1)
-    expect(result.current.isInitialized).toBe(true)
+    expect(createWebview).not.toHaveBeenCalled()
+    expect(result.current.webview).toBeNull()
+    expect(result.current.isInitialized).toBe(false)
   })
 
-  it.each(['/index.html', 'tauri://localhost/index.html'])('preserves trusted local Linux content %s', async (url) => {
-    platformSpy.mockReturnValue('linux')
+  it('creates external native previews where the engine allows them', async () => {
     const containerRef = { current: document.createElement('div') }
-    const { result } = renderHook(() => useSidebarWebview({ url }, containerRef))
+    const { result } = renderHook(() => useSidebarWebview({ url: 'https://example.com' }, containerRef))
     await act(async () => {
       await getClock().runAllAsync()
     })
@@ -240,7 +233,6 @@ describe('useSidebarWebview', () => {
 
   describe('position', () => {
     it('creates the webview over the container, below the title bar', async () => {
-      platformSpy.mockReturnValue('macos')
       const container = document.createElement('div')
       container.getBoundingClientRect = mock(() => ({
         top: 100,

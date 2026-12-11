@@ -16,6 +16,9 @@ const isExcluded = (pathname: string) =>
   pathname.startsWith('/static/') ||
   (pathname.startsWith('/v1/posthog/') && pathname !== '/v1/posthog/config')
 
+/** The invitation token is a credential, so the log keeps the route's shape instead. */
+const redactPath = (pathname: string) => pathname.replace(/^(\/v1\/invitations\/)[^/]+/, '$1:token')
+
 /**
  * HTTP request/response logging middleware
  * Logs requests in Apache Common Log format with response time
@@ -46,7 +49,7 @@ export const createHttpLoggingMiddleware = (
       const client = extractClientIp(request.headers, '-', trustedProxy)
 
       logger.info(
-        `${client} - "${request.method} ${pathname} HTTP/1.1" ${response.status}${statusText ? ` ${statusText}` : ''} ${Date.now() - startedAt}ms`,
+        `${client} - "${request.method} ${redactPath(pathname)} HTTP/1.1" ${response.status}${statusText ? ` ${statusText}` : ''} ${Date.now() - startedAt}ms`,
       )
       return response
     }

@@ -138,23 +138,26 @@ both in sync.
 [`platform_utils.rs`](../../../src-tauri/src/platform_utils.rs) declares an inlined plugin exposing
 these commands:
 
-| Command              | Answered by                        | What it does                                                                                                                                                                                                                                   |
-| -------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `get_android_insets` | Kotlin on Android; Rust elsewhere  | Real `WindowInsetsCompat` values on Android; `None` elsewhere                                                                                                                                                                                  |
-| `set_bar_color`      | Kotlin on Android; Rust elsewhere  | Drives `WindowInsetsControllerCompat` on Android; `Ok(())` elsewhere                                                                                                                                                                           |
-| `save_to_downloads`  | Rust on desktop; Kotlin on Android | Saves into Downloads for [`download.ts`](../../../src/lib/download.ts). Desktop marks the file as downloaded first; Android writes through MediaStore off the main thread and needs Android 10. iOS has no handler and saves through plugin-fs |
-| `copied_files`       | Rust on Linux only                 | Lists the regular files in `x-special/gnome-copied-files` (path, name, size). Grants no plugin-fs scope                                                                                                                                        |
-| `read_copied_file`   | Rust on Linux only                 | Returns the raw bytes of one file the last `copied_files` call listed, up to the composer's 25 MB cap. Refuses any other path                                                                                                                  |
+| Command                                                  | Answered by                        | What it does                                                                                                                                                                                                                                                                                                             |
+| -------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `get_android_insets`                                     | Kotlin on Android; Rust elsewhere  | Real `WindowInsetsCompat` values on Android; `None` elsewhere                                                                                                                                                                                                                                                            |
+| `set_bar_color`                                          | Kotlin on Android; Rust elsewhere  | Drives `WindowInsetsControllerCompat` on Android; `Ok(())` elsewhere                                                                                                                                                                                                                                                     |
+| `save_to_downloads`                                      | Rust on desktop; Kotlin on Android | Saves into Downloads for [`download.ts`](../../../src/lib/download.ts). Desktop marks the file as downloaded first; Android writes through MediaStore off the main thread and needs Android 10. iOS has no handler and saves through plugin-fs                                                                           |
+| `begin_save`, `append_save`, `finish_save`, `abort_save` | Rust on desktop; Kotlin on Android | The chunked save behind the backup archive, for [`save-sink.ts`](../../../src/lib/save-sink.ts). Desktop creates and marks the file in Downloads, then takes raw chunks with the save id in `X-Save-Id`; A webview reload aborts the saves it began. Android writes a pending MediaStore item from base64 chunks and needs Android 10. iOS appends through plugin-fs |
+| `copied_files`                                           | Rust on Linux only                 | Lists the regular files in `x-special/gnome-copied-files` (path, name, size). Grants no plugin-fs scope                                                                                                                                                                                                                  |
+| `read_copied_file`                                       | Rust on Linux only                 | Returns the raw bytes of one file the last `copied_files` call listed, up to the composer's 25 MB cap. Refuses any other path                                                                                                                                                                                            |
 
-- **Android** answers the first three with `PlatformUtilsPlugin.kt`, registered via
+- **Android** answers the first three and the chunked save with `PlatformUtilsPlugin.kt`, registered via
   `register_android_plugin("net.thunderbird.thunderbolt", "PlatformUtilsPlugin")`. A command the Rust
-  `generate_handler!` also lists never reaches Kotlin, so `save_to_downloads` is registered there for
-  desktop only.
+  `generate_handler!` also lists never reaches Kotlin, so `save_to_downloads` and the chunked-save
+  commands are registered there for desktop only.
 - **Desktop and iOS** fall through to the Rust bodies of the first two, deliberate no-ops.
-- **A failed save rejects with `{ code, message }`** on both sides. `saveErrorMessage` in `download.ts`
-  maps the stable `code` (`names_taken`, `mark_failed`, `no_downloads_folder`, `needs_android_10`,
-  `not_a_file_name`, `write_failed`) to the words the user sees; `message` is the OS text, for the
-  console only. A `write_failed` save is explained from its OS text, as plugin-fs errors on iOS are.
+- **A failed save rejects with `{ code, message }`** on both sides; `message` is the OS text, for the
+  console only. `saveErrorMessage` in `download.ts` maps `names_taken`, `mark_failed`,
+  `no_downloads_folder` and `needs_android_10` to their own words, and `no_space` too, which the browser's
+  full-storage error gets in `toSaveError`. A `write_failed` save is explained from its OS text, as plugin-fs
+  errors on iOS are. `not_a_file_name` (names are made safe before any save) and `no_open_save` (a chunked
+  save that already ended, which a cancel treats as discarded) get the generic message.
 
 Callers ([`use-safe-area-inset.ts`](../../../src/hooks/use-safe-area-inset.ts),
 [`set-android-bar-color.ts`](../../../src/lib/set-android-bar-color.ts)) therefore invoke
@@ -163,31 +166,62 @@ unconditionally under Tauri and read `null`/no-op as "use the CSS `env()` defaul
 Command names are declared twice on the Rust side: `generate_handler!` and
 [`build.rs`](../../../src-tauri/build.rs), whose `InlinedPlugin` mints the allow-all-commands
 `platform-utils:default` permission. Kotlin declares the camelCase counterparts (`getAndroidInsets`,
-`setBarColor`, `saveToDownloads`) at exactly the package path `register_android_plugin` names; a mismatch is a runtime
+`setBarColor`, `saveToDownloads`, `beginSave`, `appendSave`, `finishSave`, `abortSave`) at exactly the package path `register_android_plugin` names; a mismatch is a runtime
 `ClassNotFoundException: net.thunderbird.thunderbolt.PlatformUtilsPlugin`, not a build error.
 Android specifics and the `gen/android` re-init trap:
 [development/mobile-setup.md](../development/mobile-setup.md).
 
 ## Plugins and the capability manifest
 
-| Scope                   | Plugins                                                                                                         |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Every target            | `process`, `fs`, `opener`, `os`, `deep-link`, `haptics`, `updater`, `store`, `platform-utils`, `http`           |
-| Desktop only            | `single-instance`. Its handler shows and focuses the existing `main` window, so a second copy raises the first. |
-| Linux only              | `linux-preview-guard` (see below)                                                                               |
-| `debug_assertions` only | `devtools`                                                                                                      |
+| Scope                   | Plugins                                                                                                                               |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Every target            | `process`, `fs`, `opener`, `os`, `deep-link`, `haptics`, `updater`, `store`, `platform-utils`, `http`, `navigation-guard` (see below) |
+| Desktop only            | `single-instance`. Its handler shows and focuses the existing `main` window, so a second copy raises the first.                       |
+| `debug_assertions` only | `devtools`                                                                                                                            |
 
 Registration is not enough.
 [`capabilities/default.json`](../../../src-tauri/capabilities/default.json) is the allowlist the webview
 is held to, scoped to `webviews: ["main"]` so child previews inherit no native permissions. A command or window operation that works in a scratch
 build and fails in the app is almost always missing an entry there.
 
-- **Linux keeps external pages out of preview webviews.** WebKitGTK cannot tell which frame sent an
-  IPC message, so the frontend opens external links in the system browser instead of the sidebar.
-  The `linux-preview-guard` plugin ([`preview_guard.rs`](../../../src-tauri/src/preview_guard.rs)) is
-  the native backstop. It cancels http(s) navigation in every webview except `main`, unless the URL
-  is on the dev URL's origin in a dev build. Other schemes, such as `tauri://localhost`, are not
-  checked.
+- **The app's own commands are granted to `main` only.** Without an app ACL manifest, Tauri checks
+  custom commands only for remote origins, so any webview on a local URL could call
+  `install_thunderbolt_cli` or `start_oauth_server`. [`app_commands.rs`](../../../src-tauri/src/app_commands.rs)
+  lists them, `build.rs` declares that list with `AppManifest`, and `default.json` grants each
+  `allow-<command>` to `main`. A new command goes in `generate_handler!`, that list and the
+  capability; one missing from the list is refused everywhere.
+- **Frames inside `main` get none of `main`'s commands.** Android WebView and WebView2 run Tauri's
+  IPC scripts in every frame, so a mini app frame (or a script or frame inside it) can call
+  `invoke`. What stops it is the request URL: the engine reports the calling frame's own origin, or
+  `about:blank` for an opaque one, Tauri judges that as remote, and `default.json` grants nothing to
+  remote URLs. On Android that needs wry 0.57.2 or later, which `Cargo.toml` sets as a floor; older
+  wry sent `main`'s URL for every frame. [`frame_origin_acl.rs`](../../../src-tauri/src/frame_origin_acl.rs)
+  pins the ACL side, so never add a `remote` entry to `main`'s capability without revisiting it.
+- **The `navigation-guard` plugin** ([`navigation_guard.rs`](../../../src-tauri/src/navigation_guard.rs))
+  keeps previews on web pages and `main` on the app, on every platform:
+  - Previews may load http(s), `about:blank`/`about:srcdoc`, `blob:` and `data:`, and never the
+    app: `tauri:`, `asset:`, `http(s)://tauri.localhost`, any other `*.localhost` host (Windows and
+    Android serve app protocols there) or the dev server.
+  - On Linux previews get no http(s) at all. WebKitGTK cannot tell which frame sent an IPC
+    message, so the frontend opens external links in the system browser instead.
+  - The same applies where the system engine no longer gets security updates. See
+    [Browser panel engine cutoff](#browser-panel-engine-cutoff).
+  - `main` may load only app content (bundled origins, or the dev server under `tauri dev`).
+    Tauri's hook gets only the URL, and WebKit and Android WebView also ask it about iframe loads,
+    so outside Windows it has to let http(s) through for mini-app frames. The top-level check then
+    runs on commit: page-load events fire for the main frame only, and a `main` that commits to
+    anything but app content is sent back to the app entry page. On Windows, WebView2 asks only
+    about top-level navigations, so they are refused before they load.
+  - On Linux a commit is too late: the page has already run its first scripts, with Tauri's IPC.
+    So `main` also drops every main-frame response that is not `tauri://localhost` (or the dev
+    server under `tauri dev`), before its document is created. An attachment
+    (`Content-Disposition: attachment`) never becomes a document, so it is still downloaded, as
+    WebKit does by default. On a link that leaves the app, the context menu has no "Open Link" or
+    "Open Link in New Window", which would do nothing. The frontend keeps such links out of the
+    webview in the first place: [`intercept-links.ts`](../../../src/lib/intercept-links.ts)
+    handles clicks and drops middle clicks, and links from untrusted content get
+    `target="_blank"`. The [native smoke](../../../e2e/native-smoke/linux.ts) middle-clicks a link
+    in a PDF and navigates `main` by script, and checks that the external page never runs.
 - The `http:default` scope allows arbitrary HTTP/HTTPS hosts, ports and paths (including IPv6); no other schemes are allowed.
   Accepted risk: scripts in the main webview can invoke CORS-free native HTTP directly and read any reachable public, loopback, private or link-local service, including metadata endpoints; Cloud Proxy and `createProxyFetch` are routing policy, not IPC security boundaries, and preview webviews are excluded.
 - **`devtools` needs a crypto provider first.** Its `reqwest`/rustls stack panics on its first HTTPS
@@ -246,6 +280,36 @@ deep-link and updater config.
   through `IDBBatchAtomicVFS`, eventually OOM-killing the web process. Set it before the webview is
   created, since WebKitGTK reads `JSC_*` at its own init. Tracked at
   [webkit.org bug 319572](https://bugs.webkit.org/show_bug.cgi?id=319572); remove when it lands.
+
+### Browser panel engine cutoff
+
+The browser panel shows arbitrary sites in the system web engine, so it is offered only where that
+engine still gets security updates. Elsewhere links open in the system browser, as they do on Linux,
+and Preferences does not offer **Sidebar**.
+
+| Platform | Engine                                          | Floor                                                       |
+| -------- | ----------------------------------------------- | ----------------------------------------------------------- |
+| macOS    | WKWebView, the system WebKit, patched by Safari | macOS 15 (Sequoia); Safari 27.2 covers Sequoia and Tahoe    |
+| Windows  | WebView2 Evergreen, patched with Edge           | Runtime 156, the oldest Edge channel patched (Extended Stable) |
+
+The check runs twice. [`src/lib/browser-panel.ts`](../../../src/lib/browser-panel.ts) hides the option
+and routes clicks: macOS from `@tauri-apps/plugin-os` `version()`, WebView2 from the `Edg/` token of
+the main webview's user agent. [`engine_support.rs`](../../../src-tauri/src/engine_support.rs) makes
+the `navigation-guard` refuse http(s) in every preview, so a frontend bug still cannot load a site in
+an unpatched engine: macOS from `os_info`, WebView2 from `tauri::webview_version()`. An unreadable
+version counts as unpatched. The app's `minimumSystemVersion` (10.15) is unchanged. Everything else in
+the app renders only bundled content, so older macOS keeps working without the panel.
+
+**Moving the floor.** Both files hold the same two constants; change them together.
+
+- macOS: when a Safari release on [Apple's security releases page](https://support.apple.com/en-us/100100)
+  drops a macOS, raise `oldestPatchedMacosMajor` and `OLDEST_PATCHED_MACOS_MAJOR` to the oldest macOS
+  it still lists. Apple usually does this each September, when a new macOS ships.
+- Windows: when Microsoft moves Extended Stable on the
+  [Edge security release notes](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-relnotes-security),
+  raise `oldestPatchedWebView2Major` and `OLDEST_PATCHED_WEBVIEW2_MAJOR` to its major. Evergreen
+  runtimes update with Edge, so this only affects machines whose updates are held back.
+- Update the pins in `src/lib/browser-panel.test.ts` and the table above in the same change.
 
 ## Native HTTP
 

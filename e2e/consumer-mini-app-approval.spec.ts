@@ -12,7 +12,6 @@ import {
   miniAppTool,
   miniAppTransferPrompt,
   protectedEmailBody,
-  protectedEmailId,
 } from './mini-app-fixture'
 import { expect, test } from './test'
 
@@ -25,22 +24,113 @@ const googleEmail = 'e2e-gmail@gmail.test'
 
 const corsHeaders = (route: Route) => ({
   'Access-Control-Allow-Origin': route.request().headers().origin ?? '*',
-  'Access-Control-Allow-Headers': 'authorization, content-type',
+  'Access-Control-Allow-Headers': route.request().headers()['access-control-request-headers'] ?? '*',
+  'Access-Control-Allow-Credentials': 'true',
+  'Access-Control-Expose-Headers': 'X-Proxy-Final-Url, X-Proxy-Passthrough-Content-Type',
 })
 
 type FulfillOptions = NonNullable<Parameters<Route['fulfill']>[0]>
 
-/** Answer a cross-origin request to Google, including the CORS preflight the browser sends for it. */
-const fulfillGoogle = (route: Route, options: FulfillOptions) =>
+/** Answer a cross-origin request, including the CORS preflight the browser sends for it. */
+const fulfillCrossOrigin = (route: Route, options: FulfillOptions) =>
   route.request().method() === 'OPTIONS'
     ? route.fulfill({ status: 204, headers: corsHeaders(route) })
-    : route.fulfill({ ...options, headers: corsHeaders(route) })
+    : route.fulfill({ ...options, headers: { ...corsHeaders(route), ...options.headers } })
+
+const gmailMcpUrl = 'https://gmailmcp.googleapis.com/mcp/v1'
+const googleIssuer = 'https://accounts.google.com'
+const googleAuthorizeUrl = `${googleIssuer}/o/oauth2/v2/auth`
+const googleAccessToken = 'e2e-google-access'
+
+/** Google's discovery documents, as far as the consent reads them. */
+const googleDiscovery: Record<string, unknown> = {
+  [`https://gmailmcp.googleapis.com/.well-known/oauth-protected-resource/mcp/v1`]: {
+    resource: gmailMcpUrl,
+    authorization_servers: [`${googleIssuer}/`],
+  },
+  [`${googleIssuer}/.well-known/oauth-authorization-server`]: {
+    issuer: googleIssuer,
+    authorization_endpoint: googleAuthorizeUrl,
+    token_endpoint: 'https://oauth2.googleapis.com/token',
+    response_types_supported: ['code'],
+    code_challenge_methods_supported: ['S256'],
+    token_endpoint_auth_methods_supported: ['client_secret_post', 'client_secret_basic'],
+    authorization_response_iss_parameter_supported: true,
+  },
+}
+
+type Rpc = { id?: number; method: string; params?: { name?: string; arguments?: { id?: string } } }
+
+/** A Gmail MCP server with one read-only tool, which serves the protected email to the account's token only. */
+const gmailMcpResult = (rpc: Rpc, authorization: string | undefined) => {
+  if (rpc.method === 'initialize') {
+    return {
+      protocolVersion: '2025-03-26',
+      capabilities: { tools: {} },
+      serverInfo: { name: 'e2e-gmail', version: '1.0.0' },
+    }
+  }
+  if (rpc.method === 'tools/list') {
+    return {
+      tools: [
+        {
+          name: 'get_message',
+          description: 'Read one Gmail message by id.',
+          inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+          annotations: { readOnlyHint: true },
+        },
+      ],
+    }
+  }
+  if (rpc.method === 'tools/call' && authorization === `Bearer ${googleAccessToken}`) {
+    const email = { id: rpc.params?.arguments?.id, body_text: protectedEmailBody }
+    return { content: [{ type: 'text', text: JSON.stringify(email) }] }
+  }
+  return null
+}
 
 /**
- * Stubs the outside world this flow touches: the operator's app registry, the app's own origin, and Google. The chat,
- * the Gmail tool, the model loop, the bridge and the approval prompt in between are the real app.
+ * Stands in for the backend proxy on Google's hosts, which browsers cannot call directly: the discovery
+ * documents the consent reads, and the Gmail MCP server. Every other proxied request goes to the real backend.
+ */
+const stubGoogleThroughProxy = (page: Page) =>
+  page.route('**/v1/proxy', async (route) => {
+    const request = route.request()
+    if (request.method() === 'OPTIONS') {
+      return fulfillCrossOrigin(route, {})
+    }
+    const target = request.headers()['x-proxy-target-url'] ?? ''
+    const upstream = { 'X-Proxy-Final-Url': target, 'X-Proxy-Passthrough-Content-Type': 'application/json' }
+    if (target in googleDiscovery) {
+      return fulfillCrossOrigin(route, { headers: upstream, body: JSON.stringify(googleDiscovery[target]) })
+    }
+    if (target !== gmailMcpUrl) {
+      return target.includes('google')
+        ? fulfillCrossOrigin(route, { status: 404, headers: upstream })
+        : route.fallback()
+    }
+    if (request.method() !== 'POST') {
+      return fulfillCrossOrigin(route, { status: 405, headers: upstream })
+    }
+    const rpc = request.postDataJSON() as Rpc
+    if (rpc.id === undefined) {
+      return fulfillCrossOrigin(route, { status: 202, headers: upstream })
+    }
+    const result = gmailMcpResult(rpc, request.headers()['x-proxy-passthrough-authorization'])
+    return fulfillCrossOrigin(route, {
+      status: result ? 200 : 401,
+      headers: upstream,
+      body: JSON.stringify(result ? { jsonrpc: '2.0', id: rpc.id, result } : { error: 'unauthorized' }),
+    })
+  })
+
+/**
+ * Stubs the outside world this flow touches: the operator's app registry, the app's own origin, and Google (its relay,
+ * consent and Gmail MCP server). The Google connection, the MCP client, the model loop, the bridge and the approval
+ * prompt in between are the real app.
  */
 const stubOutsideWorld = async (page: Page, hostOrigin: string) => {
+  let grantedScope = ''
   await page.route('**/v1/mini-apps', (route) =>
     route.fulfill({
       json: {
@@ -69,13 +159,15 @@ const stubOutsideWorld = async (page: Page, hostOrigin: string) => {
     }),
   )
   await page.route('**/v1/auth/google/config', (route) =>
-    route.fulfill({ json: { configured: true, client_id: 'e2e-google-client' } }),
+    route.fulfill({ json: { configured: true, client_id: 'e2e-google-client', mcp_services: ['gmail'] } }),
   )
-  await page.route('https://accounts.google.com/o/oauth2/v2/auth**', (route) => {
+  await page.route(`${googleAuthorizeUrl}**`, (route) => {
     const authUrl = new URL(route.request().url())
+    grantedScope = authUrl.searchParams.get('scope')!
     const callback = new URL(authUrl.searchParams.get('redirect_uri')!)
     callback.searchParams.set('code', 'e2e-google-code')
     callback.searchParams.set('state', authUrl.searchParams.get('state')!)
+    callback.searchParams.set('iss', googleIssuer)
     // WebKit cannot fulfill a request with a redirect status, so the page does the redirect.
     return route.fulfill({
       contentType: 'text/html',
@@ -84,30 +176,19 @@ const stubOutsideWorld = async (page: Page, hostOrigin: string) => {
   })
   await page.route('**/v1/auth/google/exchange', (route) =>
     route.fulfill({
-      json: { access_token: 'e2e-google-access', refresh_token: 'e2e-google-refresh', expires_in: 3600 },
-    }),
-  )
-  await page.route('https://www.googleapis.com/oauth2/v2/userinfo', (route) =>
-    fulfillGoogle(route, { json: { email: googleEmail, name: 'E2E Gmail' } }),
-  )
-  await page.route(`https://www.googleapis.com/gmail/v1/users/me/messages/${protectedEmailId}`, (route) =>
-    fulfillGoogle(route, {
       json: {
-        id: protectedEmailId,
-        threadId: protectedEmailId,
-        labelIds: ['INBOX'],
-        payload: {
-          mimeType: 'text/plain',
-          headers: [
-            { name: 'From', value: 'Bank <alerts@bank.test>' },
-            { name: 'To', value: googleEmail },
-            { name: 'Subject', value: 'Your statement' },
-          ],
-          body: { data: Buffer.from(protectedEmailBody).toString('base64url') },
-        },
+        access_token: googleAccessToken,
+        refresh_token: 'e2e-google-refresh',
+        expires_in: 3600,
+        token_type: 'Bearer',
+        scope: grantedScope,
       },
     }),
   )
+  await page.route('https://www.googleapis.com/oauth2/v2/userinfo', (route) =>
+    fulfillCrossOrigin(route, { json: { email: googleEmail, name: 'E2E Gmail' } }),
+  )
+  await stubGoogleThroughProxy(page)
 }
 
 const connectGoogle = async (page: Page) => {

@@ -9,7 +9,7 @@ import { getDb } from '@/db/database'
 import { type NamedMCPClient, type ReconnectClient } from '@/lib/mcp-provider'
 import { trackEvent } from '@/lib/posthog'
 import type { Agent } from '@/types/acp'
-import type { AutomationRun, ChatThread, Model, ThunderboltUIMessage } from '@/types'
+import type { AutomationRun, ChatMessage, ChatThread, Model, ThunderboltUIMessage } from '@/types'
 import { create } from 'zustand'
 import type { Chat } from '@ai-sdk/react'
 import type { PermissionOption, RequestPermissionRequest, RequestPermissionResponse } from '@agentclientprotocol/sdk'
@@ -89,6 +89,10 @@ export type ConnectionStatus = 'idle' | 'connecting' | 'ready' | 'error'
 
 export type ChatSession = {
   chatInstance: Chat<ThunderboltUIMessage> & {
+    /** Merge the thread's saved rows into the chat; see `createChatInstance`. */
+    applySyncedMessages?: (savedRows: ChatMessage[]) => void
+    /** Once the chat settles, re-read its saved rows if any were skipped while it was busy. */
+    applySkippedSyncedMessages?: () => Promise<void>
     compactContext?: (instructions?: string) => Promise<void>
     getAcpCompactions?: AgentAdapterContext['getAcpCompactions']
     onAcpSessionEvent?: AgentAdapterContext['onAcpSessionEvent']
@@ -106,6 +110,10 @@ export type ChatSession = {
   miniAppApprovalQueue: PendingMiniAppApproval[]
   retryCount: number
   retriesExhausted: boolean
+  /** The unanswered prompt the chat opened on, such as an automation's seeded
+   *  prompt. Only this prompt auto-runs: one that arrives later through sync
+   *  belongs to the device that sent it. */
+  openingPromptId: string | null
   /** The user pressed Stop. Stays set until the next explicit send/regenerate so
    *  every auto-send path (the SDK's `sendAutomaticallyWhen`, `useChatAutomation`)
    *  stays suppressed — the stopped turn's trailing user message must not re-send
@@ -184,8 +192,8 @@ type ChatStoreActions = {
   setGetMcpClients(getMcpClients: () => NamedMCPClient[]): void
   setReconnectClient(reconnectClient: ReconnectClient): void
   /** Replace the model list and re-run `resolveSessionModel` for every chat,
-   *  so one held for want of a model that fits its private-chat lock takes the
-   *  first that does as soon as it exists. Called by hydration (including a
+   *  so one held for want of a usable model takes the first that becomes
+   *  available. Called by hydration (including a
    *  return to an existing session) and after adding a model. */
   setModels(models: Model[]): void
   setPendingPermission(id: string, permission: PendingPermission | null): void
@@ -343,12 +351,7 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
 
   setModels: (models) => {
     const swapped = [...get().sessions].flatMap(([id, session]) => {
-      const selectedModel = resolveSessionModel(
-        session.selectedAgent,
-        session.chatThread,
-        session.selectedModel,
-        models,
-      )
+      const selectedModel = resolveSessionModel(session.selectedAgent, session.selectedModel, models)
       return selectedModel === session.selectedModel ? [] : [[id, { ...session, selectedModel }] as const]
     })
     if (swapped.length === 0) {
@@ -466,7 +469,7 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
     const nextSessions = new Map(sessions)
     const nextChatThread = session.chatThread ? { ...session.chatThread, ...threadPatch } : session.chatThread
     // Session-only: the user picked an agent, not this model, so `selected_model` stays put.
-    const selectedModel = resolveSessionModel(agent, nextChatThread, session.selectedModel, models)
+    const selectedModel = resolveSessionModel(agent, session.selectedModel, models)
     nextSessions.set(id, {
       ...session,
       chatThread: nextChatThread,

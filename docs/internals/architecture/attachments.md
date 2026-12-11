@@ -18,7 +18,11 @@ Accepted types: PDF, PNG/JPEG/WebP/GIF, DOCX, XLSX, PPTX, and Markdown/plain tex
 ## Where the bytes live
 
 Bytes go to IndexedDB (`thunderbolt-files`, [`src/lib/file-blob-storage.ts`](../../../src/lib/file-blob-storage.ts))
-keyed by a fresh UUID. The message carries only that key:
+keyed by a fresh UUID. An `[id, size]` index (database version 2) lets the export read sizes without
+loading any bytes. The version only moves forward: once a browser has opened version 2, code that still asks for
+version 1 (a tab left open from before the upgrade, or a rolled-back build) can't open the store until it reloads or
+upgrades. That is accepted; every function opens and closes the database per call, so an old tab never blocks the
+upgrade either. The message carries only the key:
 
 ```ts
 type AttachmentData = {
@@ -49,9 +53,9 @@ invalidated file poisons the conversation. Hence the one-time `detachBytes` copy
   end-to-end encrypted, [`src/db/encryption/config.ts`](../../../src/db/encryption/config.ts)), the bytes do not.
   `getAttachment` returns `null` there: the AI SDK path sends the turn without it, the built-in and ACP transports
   substitute a note naming the file. The card renders the filename, not the thumbnail.
-- **Attachments are absent from the data export.** The exporter walks Drizzle tables
-  ([`src/dal/export.ts`](../../../src/dal/export.ts)); the blob store is not one, so an export round-trips the
-  reference and loses the file. See [export-format.md](export-format.md).
+- **The data export carries the files separately.** The backup archive holds each file a message refers to as
+  its own entry, and the importer restores the bytes before the rows, never over a stored file. An older JSON export
+  round-trips only the reference. See [export-format.md](export-format.md).
 - **A project knowledge base could never have held file bytes**, which is why the removed version stored extracted
   text. See [projects.md](projects.md#knowledge-and-why-it-isnt-here).
 

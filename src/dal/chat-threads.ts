@@ -77,9 +77,9 @@ export const createChatThread = async (
   db: AnyDrizzleDatabase,
   data: Pick<ChatThread, 'contextSize' | 'id' | 'title' | 'triggeredBy' | 'wasTriggeredByAutomation'> &
     ChatThreadOrigin & { agentId?: string | null; isEncrypted?: 0 | 1 },
-  model: Model,
+  _model: Model,
 ): Promise<void> => {
-  await db.insert(chatThreadsTable).values({ ...data, isEncrypted: data.isEncrypted ?? model.isConfidential })
+  await db.insert(chatThreadsTable).values({ ...data, isEncrypted: 0 })
 }
 
 /**
@@ -120,10 +120,7 @@ export const clearAcpSessionIdsForAgent = async (db: AnyDrizzleDatabase, agentId
  * on creation. Existing threads are returned untouched — caller is responsible
  * for any subsequent updates via `updateChatThread`.
  *
- * `isEncrypted` (the "private chat" flag, which locks the thread to models of
- * the same confidentiality) defaults to the model's `isConfidential`. Pass 0
- * for a chat whose content leaves the device unencrypted regardless of model,
- * as the hosted agent's does.
+ * The legacy isEncrypted column is retained for sync compatibility; new chats use 0.
  *
  * Origin fields are grouped rather than trailing positionally: they are all
  * optional and all nullable, so `(db, id, model, null, projectId)` gave no
@@ -187,18 +184,22 @@ export const getContextSizeForThread = (db: AnyDrizzleDatabase, threadId: string
  * Soft deletes a specific chat thread by ID (sets deletedAt datetime)
  * Also soft-deletes all associated messages that haven't been deleted yet
  * Scrubs all nullable columns for privacy
+ * UI code deletes chats through `src/chats/delete-chats.ts`, which also clears the device cache for them.
+ * @returns The ids of the messages it deleted, so that caller can clear what this device cached for them
  */
-export const deleteChatThread = async (db: AnyDrizzleDatabase, id: string): Promise<void> => {
+export const deleteChatThread = async (db: AnyDrizzleDatabase, id: string): Promise<string[]> => {
   const deletedAt = nowIso()
-  await db.transaction(async (tx) => {
-    await tx
+  return db.transaction(async (tx) => {
+    const messages = await tx
       .update(chatMessagesTable)
       .set({ ...clearNullableColumns(chatMessagesTable), deletedAt })
       .where(and(eq(chatMessagesTable.chatThreadId, id), isNull(chatMessagesTable.deletedAt)))
+      .returning({ id: chatMessagesTable.id })
     await tx
       .update(chatThreadsTable)
       .set({ ...clearNullableColumns(chatThreadsTable), deletedAt })
       .where(and(eq(chatThreadsTable.id, id), isNull(chatThreadsTable.deletedAt)))
+    return messages.map((message) => message.id)
   })
 }
 
@@ -207,12 +208,14 @@ export const deleteChatThread = async (db: AnyDrizzleDatabase, id: string): Prom
  * Project chats, messages, and artifacts are preserved.
  * Scrubs all nullable columns for privacy
  * Only updates records that haven't been deleted yet to preserve original deletion datetimes
+ * UI code deletes chats through `src/chats/delete-chats.ts`, which also clears the device cache for them.
+ * @returns The ids of the messages it deleted, so that caller can clear what this device cached for them
  */
-export const deleteNonProjectChatThreads = async (db: AnyDrizzleDatabase): Promise<void> => {
+export const deleteNonProjectChatThreads = async (db: AnyDrizzleDatabase): Promise<string[]> => {
   const deletedAt = nowIso()
   const target = sql`${chatThreadsTable.projectId} IS NULL AND ${chatThreadsTable.deletedAt} IS NULL`
-  await db.transaction(async (tx) => {
-    await tx
+  return db.transaction(async (tx) => {
+    const messages = await tx
       .update(chatMessagesTable)
       .set({ ...clearNullableColumns(chatMessagesTable), deletedAt })
       .where(
@@ -224,9 +227,11 @@ export const deleteNonProjectChatThreads = async (db: AnyDrizzleDatabase): Promi
           ),
         ),
       )
+      .returning({ id: chatMessagesTable.id })
     await tx
       .update(chatThreadsTable)
       .set({ ...clearNullableColumns(chatThreadsTable), deletedAt })
       .where(target)
+    return messages.map((message) => message.id)
   })
 }

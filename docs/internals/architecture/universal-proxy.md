@@ -19,13 +19,14 @@ cookies, content type and framing must be neutralised).
 
 ## The wire contract
 
-| Header                       | Direction | Meaning                                                                                                                                                   |
-| ---------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `X-Proxy-Target-Url`         | request   | The upstream URL. Required; `http://` is auto-upgraded to `https://`                                                                                      |
-| `X-Proxy-Follow-Redirects`   | request   | `true`/`false`, case-insensitive; anything else falls back to the per-method default                                                                      |
-| `X-Proxy-Passthrough-<name>` | request   | A header to present to the upstream, with the prefix stripped                                                                                             |
-| `X-Proxy-Passthrough-<name>` | response  | An upstream response header, re-prefixed so the browser does not act on it                                                                                |
-| `X-Proxy-Final-Url`          | response  | The URL of the last hop, after any redirect following. Its absence marks a response from the proxy itself, so only that kind of 401 can sign the user out |
+| Header                       | Direction | Meaning                                                                                                                                                                                          |
+| ---------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `X-Proxy-Target-Url`         | request   | The upstream URL. Required; `http://` is auto-upgraded to `https://`                                                                                                                             |
+| `X-Proxy-Follow-Redirects`   | request   | `true`/`false`, case-insensitive; anything else falls back to the per-method default                                                                                                             |
+| `X-Proxy-Passthrough-<name>` | request   | A header to present to the upstream, with the prefix stripped                                                                                                                                    |
+| `X-Proxy-Passthrough-<name>` | response  | An upstream response header, re-prefixed so the browser does not act on it                                                                                                                       |
+| `X-Proxy-Final-Url`          | response  | The URL of the last hop, after any redirect following. Its absence marks a response from the proxy itself, so only that kind of 401 can sign the user out                                        |
+| `X-Proxy-Target-Error`       | response  | Set on a proxy error the target caused: its domain does not exist (`ENOTFOUND`), it is a blocked address, or its redirects exceed the hop limit. A DNS timeout or failing resolver leaves it off |
 
 Both ends import these names from [shared/proxy-protocol.ts](../../../shared/proxy-protocol.ts); drift
 is silent breakage.

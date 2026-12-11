@@ -76,7 +76,9 @@ Thunderbolt.
 
 Some managed models are **confidential**: the request is encrypted for a hardware enclave that the
 app verifies before sending, so the server relaying it cannot read the conversation in either
-direction. A chat started on a confidential model stays on confidential models.
+direction. The protection covers each request sent to a confidential model. A chat can switch
+between confidential and standard models, and a standard model receives the conversation like any
+other request.
 
 ### Editing the built-in models
 
@@ -150,7 +152,7 @@ edits to a built-in skill are preserved when Thunderbolt updates its own copies.
 
 **Integrations** are ready-made connections we supply. The Thunderbolt one gives the
 assistant web search and page fetching, and is on by default; it does nothing unless the deployment
-sets `EXA_API_KEY`. You can switch it off here. Google covers Gmail (read, search, draft) and Google Calendar; Microsoft
+sets `EXA_API_KEY`. You can switch it off here. Google covers Gmail and Google Calendar, plus Drive, Docs and Sheets where your server offers them; Microsoft
 covers Outlook mail and OneDrive files. Both need you to authorize the account first.
 
 Authorizing Google or Microsoft is per device, and so is switching either of them off. Switching the

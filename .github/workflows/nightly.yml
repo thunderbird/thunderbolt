@@ -13,9 +13,24 @@ permissions:
 
 jobs:
   linux:
+    name: linux (${{ matrix.group }})
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # The extended suite runs on one worker (see playwright.extended.config.ts), and the whole of it took 3h 47m
+    # (Dec 11). Each group is its own runner with its own Postgres, so the one-worker rule holds within a group.
     timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        # `projects` is a regex over Playwright project names. consumer takes everything the other two do not,
+        # so a new project lands there instead of being dropped.
+        include:
+          - group: consumer
+            projects: '^(?!(oidc|saml|min-version-gate|admin)-)'
+          - group: sso
+            projects: '^(oidc|saml|min-version-gate)-'
+          - group: admin
+            projects: '^admin-'
     environment: preview
     services:
       postgres:
@@ -124,13 +139,21 @@ jobs:
             sleep 3
           done
 
-      - name: Run Chromium and Firefox desktop and mobile
+      - name: Run Chromium and Firefox desktop and mobile (${{ matrix.group }})
         env:
+          PROJECTS: ${{ matrix.projects }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           TINFOIL_API_KEY: ${{ secrets.TINFOIL_API_KEY }}
           TINFOIL_ENCLAVE_URL: ${{ secrets.TINFOIL_ENCLAVE_URL }}
           EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
-        run: bunx playwright test --config playwright.extended.config.ts
+        run: |
+          mapfile -t project_args < <(
+            bunx playwright test --config playwright.extended.config.ts --list --reporter=json |
+              jq -r --arg re "$PROJECTS" '.config.projects[].name | select(test($re)) | "--project=" + .'
+          )
+          printf '%s\n' "${project_args[@]}"
+          test "${#project_args[@]}" -gt 0
+          bunx playwright test --config playwright.extended.config.ts "${project_args[@]}"
 
       - name: Remove credentials and network data from trace attachments
         id: sanitize
@@ -143,7 +166,7 @@ jobs:
         if: failure() && steps.sanitize.outcome == 'success'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: nightly-linux-report
+          name: nightly-linux-${{ matrix.group }}-report
           path: playwright-report/
           if-no-files-found: ignore
           retention-days: 7

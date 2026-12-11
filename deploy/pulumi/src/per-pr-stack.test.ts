@@ -4,14 +4,23 @@
 
 import { expect, test } from 'bun:test'
 import * as pulumi from '@pulumi/pulumi'
-import { createPerPrStack } from './per-pr-stack'
+import { adminRulePriority, createPerPrStack, powersyncRulePriority } from './per-pr-stack'
 import type { SharedStackOutputs } from './shared'
 
 type Created = { type: string; name: string; inputs: Record<string, unknown> }
 const created: Created[] = []
 
 /** Resources each test reads; `deploy` resolves once a stack has registered all of them. */
-const required = ['be-task', 'database-url-version', 'powersync-storage-url-version', 'exec-secrets-policy']
+const required = [
+  'be-task',
+  'admin-task',
+  'admin-svc',
+  'host-admin-rule',
+  'cname-admin',
+  'database-url-version',
+  'powersync-storage-url-version',
+  'exec-secrets-policy',
+]
 const waiting = new Map<string, () => void>()
 
 pulumi.runtime.setMocks(
@@ -48,7 +57,7 @@ const deploy = async (prefix: string, forkPreview: boolean) => {
     name: prefix,
     version: 'v',
     imagePrefix: 'ghcr.io/x',
-    hostnames: { marketing: 'm', app: 'a', api: 'api', powersync: 'ps' },
+    hostnames: { marketing: 'm', app: 'a', api: 'api', powersync: 'ps', admin: 'adm' },
     cloudflareZoneId: 'zone',
     cloudflareApiToken: pulumi.output('token'),
     shared,
@@ -63,13 +72,15 @@ const deploy = async (prefix: string, forkPreview: boolean) => {
   await registered
   const mine = created.filter((resource) => resource.name.startsWith(`${prefix}-`))
   const byName = (name: string) => mine.find((resource) => resource.name === `${prefix}-${name}`)?.inputs
-  const containers = JSON.parse(byName('be-task')?.containerDefinitions as string) as {
-    name: string
-    dependsOn?: { containerName: string; condition: string }[]
-    environment?: { name: string; value: string }[]
-    secrets: { name: string; valueFrom: string }[]
-  }[]
-  return { byName, containers }
+  const containersOf = (task: string) =>
+    JSON.parse(byName(task)?.containerDefinitions as string) as {
+      name: string
+      command?: string[]
+      dependsOn?: { containerName: string; condition: string }[]
+      environment?: { name: string; value: string }[]
+      secrets: { name: string; valueFrom: string }[]
+    }[]
+  return { byName, containers: containersOf('be-task'), adminContainers: containersOf('admin-task') }
 }
 
 test('only the db-init container gets the superuser password', async () => {
@@ -105,4 +116,43 @@ test('a fork preview gets no Exa or Tinfoil key', async () => {
   const policy = byName('exec-secrets-policy')?.policy as string
   expect(policy).not.toContain('exaApiKeySecretArn')
   expect(policy).not.toContain('tinfoilApiKeySecretArn')
+})
+
+test('a preview publishes the admin server on its own host and points the backend at it', async () => {
+  const { byName, containers, adminContainers } = await deploy('admin', false)
+  const backend = containers.find((container) => container.name === 'backend')!
+  const [admin] = adminContainers
+
+  expect(backend.environment).toContainEqual({ name: 'ADMIN_API_URL', value: 'https://adm/v1' })
+  expect(adminContainers).toHaveLength(1)
+  expect(admin?.command).toEqual(['admin'])
+  expect(admin?.environment).toContainEqual({ name: 'ADMIN_PORT', value: '8001' })
+  // Same settings and secrets as the backend, apart from the port and the URL that points at itself.
+  const differs = ['PORT', 'ADMIN_PORT', 'ADMIN_API_URL']
+  const settings = (env: { name: string; value: string }[] = []) => env.filter(({ name }) => !differs.includes(name))
+  expect(settings(admin?.environment)).toEqual(settings(backend.environment))
+  expect(admin?.secrets).toEqual(backend.secrets)
+
+  const rule = byName('host-admin-rule') as { conditions: { hostHeader: { values: string[] } }[] } | undefined
+  expect(rule?.conditions).toEqual([{ hostHeader: { values: ['adm'] } }])
+  expect(byName('cname-admin')).toMatchObject({ name: 'adm', proxied: true })
+  expect(byName('admin-svc')?.loadBalancers).toEqual([
+    { targetGroupArn: 'arn:admin-admin-tg', containerName: 'admin', containerPort: 8001 },
+  ])
+})
+
+test('the admin rule never takes the PowerSync rule priority of a nearby PR', () => {
+  const stacks = Array.from({ length: 600 }, (_, i) => `preview-pr-${1500 + i}`)
+  const powersync = new Set(stacks.map(powersyncRulePriority))
+  const admin = stacks.map(adminRulePriority)
+  expect(new Set(admin).size).toBe(stacks.length)
+  expect(admin.filter((priority) => powersync.has(priority))).toEqual([])
+  expect(Math.min(...admin)).toBeGreaterThan(48099)
+  expect(Math.max(...admin)).toBeLessThanOrEqual(50000)
+})
+
+test('the documented collision: an admin rule meets the PowerSync rule of the PR 950 numbers later', () => {
+  expect(adminRulePriority('preview-pr-1000')).toBe(powersyncRulePriority('preview-pr-1950'))
+  expect(adminRulePriority('preview-pr-1000')).not.toBe(powersyncRulePriority('preview-pr-1949'))
+  expect(adminRulePriority('preview-pr-1000')).not.toBe(powersyncRulePriority('preview-pr-1951'))
 })

@@ -4,17 +4,23 @@
 
 // These modules are used by Tauri's command system through macros
 // The compiler can't see the usage, so we allow dead_code warnings
+#[cfg(test)]
+mod app_commands;
+mod app_origin;
 pub mod cli_installer;
 #[allow(dead_code)]
 pub mod commands;
+mod engine_support;
+#[cfg(test)]
+mod frame_origin_acl;
 #[cfg(all(target_os = "macos", feature = "gecko"))]
 mod gecko;
+mod navigation_guard;
 pub mod oauth_server;
 pub mod platform_utils;
-#[cfg(any(target_os = "linux", test))]
-mod preview_guard;
 #[cfg(desktop)]
 mod tray;
+mod webview_permissions;
 #[cfg(any(target_os = "macos", target_os = "ios", test))]
 mod webview_recovery;
 
@@ -23,7 +29,7 @@ use tauri::Manager;
 
 // Shared app builder function
 pub fn create_app() -> tauri::Builder<tauri::Wry> {
-    let mut builder = tauri::Builder::default();
+    let mut builder = webview_permissions::configure(tauri::Builder::default());
 
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     {
@@ -93,11 +99,8 @@ pub fn create_app() -> tauri::Builder<tauri::Wry> {
         builder = builder.plugin(tauri_plugin_devtools::init());
     }
 
-    // Native backstop for the frontend rule that keeps external links out of Linux previews.
-    #[cfg(target_os = "linux")]
-    {
-        builder = builder.plugin(preview_guard::init());
-    }
+    // Keeps previews on web pages and main on the app (see navigation_guard).
+    builder = builder.plugin(navigation_guard::init());
 
     // macOS window vibrancy is configured declaratively in tauri.macos.conf.json
     // (`windowEffects: hudWindow` + `transparent` + `macOSPrivateApi` +

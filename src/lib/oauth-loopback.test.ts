@@ -54,7 +54,7 @@ describe('startOAuthFlowLoopback', () => {
       return unlistenFn
     })
 
-    const result = await startOAuthFlowLoopback(mockHttpClient, 'google')
+    const result = await startOAuthFlowLoopback(mockHttpClient, 'microsoft')
 
     expect(result).not.toBeNull()
     expect(result?.tokens.access_token).toBe('access_token')
@@ -62,7 +62,7 @@ describe('startOAuthFlowLoopback', () => {
     expect(unlistenFn).toHaveBeenCalledTimes(1)
   })
 
-  it('Google error: throws when callback URL contains error_description', async () => {
+  it('provider error: throws when callback URL contains error_description', async () => {
     listenSpy.mockImplementation(async (_event: string, cb: (event: { payload: { url: string } }) => void) => {
       queueMicrotask(() =>
         cb({ payload: { url: 'http://localhost:17421?error=access_denied&error_description=User+denied+access' } }),
@@ -70,7 +70,7 @@ describe('startOAuthFlowLoopback', () => {
       return unlistenFn
     })
 
-    await expect(startOAuthFlowLoopback(mockHttpClient, 'google')).rejects.toThrow('User denied access')
+    await expect(startOAuthFlowLoopback(mockHttpClient, 'microsoft')).rejects.toThrow('User denied access')
     expect(unlistenFn).toHaveBeenCalledTimes(1)
   })
 
@@ -80,7 +80,7 @@ describe('startOAuthFlowLoopback', () => {
       return unlistenFn
     })
 
-    await expect(startOAuthFlowLoopback(mockHttpClient, 'google')).rejects.toThrow('OAuth state mismatch')
+    await expect(startOAuthFlowLoopback(mockHttpClient, 'microsoft')).rejects.toThrow('OAuth state mismatch')
     expect(unlistenFn).toHaveBeenCalledTimes(1)
   })
 
@@ -90,7 +90,7 @@ describe('startOAuthFlowLoopback', () => {
       return unlistenFn
     })
 
-    await expect(startOAuthFlowLoopback(mockHttpClient, 'google')).rejects.toThrow(
+    await expect(startOAuthFlowLoopback(mockHttpClient, 'microsoft')).rejects.toThrow(
       'Missing code or state in OAuth callback',
     )
     expect(unlistenFn).toHaveBeenCalledTimes(1)
@@ -105,7 +105,7 @@ describe('startOAuthFlowLoopback', () => {
       throw new Error('Token exchange failed')
     })
 
-    await expect(startOAuthFlowLoopback(mockHttpClient, 'google')).rejects.toThrow('Token exchange failed')
+    await expect(startOAuthFlowLoopback(mockHttpClient, 'microsoft')).rejects.toThrow('Token exchange failed')
     expect(unlistenFn).toHaveBeenCalledTimes(1)
   })
 
@@ -125,7 +125,7 @@ describe('startOAuthFlowLoopback', () => {
       })
       return unlistenFn
     })
-    const result = await startOAuthFlowLoopback(mockHttpClient, 'google')
+    const result = await startOAuthFlowLoopback(mockHttpClient, 'microsoft')
     expect(result?.tokens.access_token).toBe('access_token')
     expect(unlistenFn).toHaveBeenCalledTimes(1)
   })
@@ -134,7 +134,7 @@ describe('startOAuthFlowLoopback', () => {
     listenSpy.mockImplementation(async () => unlistenFn)
 
     const clock = getClock()
-    const promise = startOAuthFlowLoopback(mockHttpClient, 'google', 1)
+    const promise = startOAuthFlowLoopback(mockHttpClient, 'microsoft', 1)
 
     await clock.tickAsync(10)
 
@@ -154,7 +154,7 @@ describe('startOAuthFlowLoopback', () => {
       return unlistenFn
     })
 
-    await startOAuthFlowLoopback(mockHttpClient, 'google')
+    await startOAuthFlowLoopback(mockHttpClient, 'microsoft')
 
     expect(unlistenFn).toHaveBeenCalledTimes(1)
   })

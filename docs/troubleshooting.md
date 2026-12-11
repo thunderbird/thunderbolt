@@ -59,18 +59,18 @@ Single sign-on adds its own required sets, and a missing member of either one st
 
 ### Emailed sign-in codes (`AUTH_MODE=consumer`)
 
-| Symptom                                                             | Likely cause                                                                                       | Check                                                                                                                                                      |
-| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No email arrives at all                                             | `RESEND_API_KEY` is unset, so nothing is sent                                                      | The log warns at startup when the key is missing. `/v1/health/email` confirms the sending domain is verified, once `RESEND_MONITORING_API_KEY` is also set |
-| A new user gets a waitlist email instead of a code                  | The address has no account and is not approved, so it was put on the waitlist                      | Add its domain to `WAITLIST_AUTO_APPROVE_DOMAINS` and restart, or set its `waitlist` row to `status = 'approved'`. `WAITLIST_ENABLED` has no effect        |
-| Without `RESEND_API_KEY`, the log shows no code for a new user      | Same cause: only approved addresses get a code, so there is nothing to log                         | As above. The log records a waitlist email it would have sent instead                                                                                      |
-| "This code has expired" or "Invalid code"                           | The code timed out or was mistyped                                                                 | Request a new one                                                                                                                                          |
-| "Too many attempts"                                                 | Repeated wrong codes                                                                               | Request a new code                                                                                                                                         |
-| `429` on a sign-in request                                          | Either of two limits: 10 requests per minute per IP, or a 15 second per-address cooldown on resend | Wait out `Retry-After` where it is sent. The resend cooldown returns `code_already_sent` with no header                                                    |
-| The sign-in link opens the wrong host                               | `APP_URL` or `BETTER_AUTH_URL` does not match the public URL                                       | Set both to the URLs users actually reach, then restart                                                                                                    |
-| Sign-in fails only in the browser, with a console CORS error        | The app origin is not in `CORS_ORIGINS`                                                            | Add the exact origin. Wildcards are not accepted                                                                                                           |
-| Connecting a Google or Microsoft account from the desktop app fails | The loopback redirect URIs are not registered                                                      | Register `http://localhost:17421`, `:17422`, and `:17423` with the provider. The same ports serve the desktop SSO callback                                 |
-| Anonymous use is rejected                                           | `AUTH_ALLOW_ANONYMOUS` is `false`, and the client build must agree                                 | Set it on the server and build the client with `VITE_AUTH_ENABLE_ANONYMOUS`                                                                                |
+| Symptom                                                             | Likely cause                                                                                       | Check                                                                                                                                                                    |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| No email arrives at all                                             | `RESEND_API_KEY` is unset, so nothing is sent                                                      | The log warns at startup when the key is missing. `/v1/health/email` confirms the sending domain is verified, once `RESEND_MONITORING_API_KEY` is also set               |
+| A new user gets a waitlist email instead of a code                  | The address has no account and is not approved, so it was put on the waitlist                      | Add its domain to `WAITLIST_AUTO_APPROVE_DOMAINS` and restart, or approve it in the admin app (Members → Filters → Waitlist → Approve). `WAITLIST_ENABLED` has no effect |
+| Without `RESEND_API_KEY`, the log shows no code for a new user      | Same cause: only approved addresses get a code, so there is nothing to log                         | As above. The log records a waitlist email it would have sent instead                                                                                                    |
+| "This code has expired" or "Invalid code"                           | The code timed out or was mistyped                                                                 | Request a new one                                                                                                                                                        |
+| "Too many attempts"                                                 | Repeated wrong codes                                                                               | Request a new code                                                                                                                                                       |
+| `429` on a sign-in request                                          | Either of two limits: 10 requests per minute per IP, or a 15 second per-address cooldown on resend | Wait out `Retry-After` where it is sent. The resend cooldown returns `code_already_sent` with no header                                                                  |
+| The sign-in link opens the wrong host                               | `APP_URL` or `BETTER_AUTH_URL` does not match the public URL                                       | Set both to the URLs users actually reach, then restart                                                                                                                  |
+| Sign-in fails only in the browser, with a console CORS error        | The app origin is not in `CORS_ORIGINS`                                                            | Add the exact origin. Wildcards are not accepted                                                                                                                         |
+| Connecting a Google or Microsoft account from the desktop app fails | The loopback redirect URIs are not registered                                                      | Register `http://localhost:17421`, `:17422`, and `:17423` with the provider. The same ports serve the desktop SSO callback                                               |
+| Anonymous use is rejected                                           | `AUTH_ALLOW_ANONYMOUS` is `false`, and the client build must agree                                 | Set it on the server and build the client with `VITE_AUTH_ENABLE_ANONYMOUS`                                                                                              |
 
 ### When the app itself is broken
 
@@ -92,7 +92,7 @@ Serve the app over HTTPS anywhere other than `localhost`. Browsers grant the loc
 | SAML sign-in says it did not start from the app          | No login cookie: API on HTTP at another site, expired request, or another browser            | Serve `BETTER_AUTH_URL` over HTTPS and sign in again in the same browser                            |
 | Clicking the icon in the IdP dashboard does not sign in  | Thunderbolt refuses SAML responses that answer no login request it sent                      | Point the icon at your app's address, or set `SAML_ALLOW_IDP_INITIATED=true` after reading the risk |
 | Many users get `429` at the same time                    | `TRUSTED_PROXY` is empty behind a CDN or proxy, so every client shares one rate-limit bucket | Set `TRUSTED_PROXY` to `cloudflare` or `akamai`, or to the hop count of a fixed reverse-proxy chain |
-| "Account not linked" on an SSO sign-in                   | The account with that email is not verified                                                  | See [Account not linked](#account-not-linked) below                                                 |
+| "Account not linked" on an SSO sign-in                   | The IdP reports the email as not verified                                                    | See [Account not linked](#account-not-linked) below                                                 |
 
 Point your IdP at the service-provider metadata to check what Thunderbolt is actually sending:
 
@@ -107,42 +107,16 @@ Two behaviours that are not faults:
 
 ### Account not linked
 
-When a sign-in arrives with an identity Thunderbolt has not seen before, and an account with the same email exists, it joins that account only when one of these is true:
+When a sign-in arrives with an identity Thunderbolt has not seen before, and an account with the same email exists, a matching email never joins it on its own. It joins that account only when one of these is true:
 
-- The account's email is verified, because its owner signed in with an emailed code.
-- The account already has an identity from your provider (`provider_id` is `sso`). This covers a new identity for the same person: switching `AUTH_MODE` between `oidc` and `saml`, moving to a different provider, or a provider that changed the user's subject or NameID.
+- The connection claims the email's verified domain (set up in the admin app).
+- An admin approved the link in the Members screen's link review queue, and the person signed in again.
 
-Two things cause "account not linked":
+Any other sign-in is refused with "an administrator needs to approve linking" and waits in the link review queue. An admin approves it there, and the person's next sign-in links.
 
-- The account was never verified and has no `sso` identity, such as a local account with the same address that was never verified. Use the check and the fix below.
-- Your OIDC provider reports the email as not verified (`email_verified` is false in the id_token or userinfo). Thunderbolt never links in that case, even to a verified account. Mark the address verified at the provider and have the user sign in again. Keycloak sets `email_verified` only when the realm makes users confirm the address ("Verify email") or an admin ticks "Email verified". When Keycloak loads users from LDAP, it sends `email_verified` false unless "Trust Email" is turned on in the LDAP user federation settings, so turn it on. SAML has no such claim, so this cause does not apply to it.
+"Account not linked" has one cause: your OIDC provider reports the email as not verified (`email_verified` is false in the id_token or userinfo). Thunderbolt never links in that case, even to a verified account. Mark the address verified at the provider and have the user sign in again. Keycloak sets `email_verified` only when the realm makes users confirm the address ("Verify email") or an admin ticks "Email verified". When Keycloak loads users from LDAP, it sends `email_verified` false unless "Trust Email" is turned on in the LDAP user federation settings, so turn it on. SAML has no such claim, so this cause does not apply to it.
 
 An address with no account at all gets a new one.
-
-Check the account first:
-
-```sql
-SELECT id, email, email_verified, created_at FROM "user" WHERE email = 'person@example.com';
-```
-
-Older releases let any signed-in user add a second identity provider, and its owner could create an unverified account for someone else's address. Marking such an account verified would hand it to the real person with the owner still inside. So list how the account can be reached, with the `id` from above:
-
-```sql
-SELECT provider_id, created_at FROM account WHERE user_id = '<id>';
-SELECT name, created_at FROM apikey WHERE reference_id = '<id>';
-SELECT name, created_at FROM passkey WHERE user_id = '<id>';
-SELECT id, name, device_type, trusted, created_at, last_seen FROM powersync.devices WHERE user_id = '<id>' AND revoked_at IS NULL;
-```
-
-The last query lists the devices that hold the account's encryption keys. A device you cannot account for may belong to whoever set the account up, and so may the recovery phrase they saw when encryption was set up. You cannot revoke a device from the database, because revoking needs a signature from the account's keys. The account's owner does it on a trusted device: **Settings > Devices** to revoke each unknown device, then **Change recovery phrase**. See [Upgrading](./self-hosting/upgrading.md#single-sign-on-changes) for the details and for deleting an account nobody uses.
-
-Anything other than `sso` accounts, or an API key, passkey or device the person did not create, means someone else set the account up. See [Upgrading](./self-hosting/upgrading.md#single-sign-on-changes) before going further. Otherwise, once you are sure the address belongs to the person signing in, mark it verified, and they can sign in again:
-
-```sql
-UPDATE "user" SET email_verified = true WHERE email = 'person@example.com';
-```
-
-Don't delete the `user` row to make room for a fresh account. That is a hard delete: it removes the person's synced data and their encryption keys with it, and none of it comes back. Consider it only for an account you know nobody uses.
 
 ## Chats are not syncing between devices
 
@@ -191,7 +165,7 @@ Rotating `POWERSYNC_JWT_SECRET` invalidates every outstanding sync token, so eve
 | No models in the picker                    | No provider key on the server and none added in the app                                                                                   | Set a provider key, or have users add their own in **Settings → Models**                                                             |
 | `429` with `INFERENCE_REQUEST_IN_PROGRESS` | Another of the user's requests is still running, and this one does not fit beside it under the spending limit                             | Wait for the running request to finish                                                                                               |
 | `429` with `INFERENCE_QUOTA_EXCEEDED`      | The user hit a spending limit, not a request limit                                                                                        | Raise the relevant `INFERENCE_QUOTA_*` value. The limits are rolling 5 hour and 7 day windows, and much lower for anonymous sessions |
-| `429` reading "Too many requests"          | The request rate limit: 60 per minute for standard-tier inference, 100 shared between private chat, the proxy, tools, search and previews | Wait, or investigate a client retry loop                                                                                             |
+| `429` reading "Too many requests"          | The request rate limit: 60 per minute for standard-tier inference, 100 shared between managed Private models, proxy, tools, search and previews | Wait, or investigate a client retry loop                                                                                             |
 | `503` with `INFERENCE_PRICE_UNAVAILABLE`   | A model the deployment pays for has no price on record, so the server will not meter it                                                   | Use one of the shipped models. Models on a user's own key are never price-checked                                                    |
 | `503 Tinfoil provider not configured`      | `TINFOIL_API_KEY` is unset, and the confidential models are the default                                                                   | Set the key, or have users select a model they hold a key for                                                                        |
 | `403 WEB_LOGIN_REQUIRED`                   | A personal access token was used against a confidential model                                                                             | Sign in interactively, or set `CONFIDENTIAL_API_KEYS_ENABLED=true`                                                                   |
@@ -230,7 +204,7 @@ Photos over 10 MB are downscaled before the size check and PDFs get a best-effor
 | An image is ignored rather than refused                           | Only some models accept images. The others are sent a note in its place and answer without having seen it                                                                                                           |
 | No **Upload file** option, and dropped or pasted files do nothing | The deployment's hosted agent takes no attachments yet. Switch to another agent to attach a file; files already in the chat are not sent to it. Files attached to an unsent message must be removed before it sends |
 | The attachment is gone when the chat is opened on another device  | Attachment contents never sync. Open the chat on the device that sent it                                                                                                                                            |
-| The attachment is missing from a data export                      | Exports carry the reference, not the file                                                                                                                                                                           |
+| The attachment is missing from a data export                      | An export holds only the files that were on the device it was made on, and older `.json` exports hold none. Export from the device that sent the file                                                               |
 
 > Attachment contents live in the app's own local store. In a browser, clearing site data removes them from messages already sent. Signing out with "Delete local data" clears them, and so does revoking the device or deleting the account, on each device that notices. A device with sync off, or one that stays offline, keeps its files.
 
@@ -265,6 +239,8 @@ Updates are checked and applied from **Settings → Preferences**, in the App Ve
 ### "Update required" blocks the whole app
 
 The server rejects clients older than `MIN_APP_VERSION`. The screen the user sees offers the update flow directly on desktop, and a reload on the web once you have deployed a newer app build.
+
+The terminal CLI says it is out of date and names the version the server needs. In a terminal, when a published release meets that version, it also offers to update in place and re-run the command. If the session had already run a tool or finished a turn, it updates without re-running, and the user runs the command again. If you set `MIN_APP_VERSION` above the newest CLI release, CLI users are blocked with no update to install. Users can update at any time with `thunderbolt update`. A CLI built from source has to be rebuilt instead.
 
 The check fails closed: a client that sends no version is treated as too old. If a valid, current client is being blocked, verify `MIN_APP_VERSION` is what you intended and restart the server after changing it.
 

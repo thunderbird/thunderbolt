@@ -100,6 +100,7 @@ request.
 | Model providers the user adds                              | The prompt, conversation history, and attachments, plus the user's own API key. With Use Cloud Proxy off (the desktop/mobile default), providers get requests directly from the device and see its IP address                                                           | Point users at a local model server instead                                                                                                     |
 | Tool servers and external agents the user adds             | An MCP server gets the arguments of each tool call; an external agent gets the conversation it answers. Both get the user's own credential. With Use Cloud Proxy off (the desktop/mobile default), servers get requests directly from the device and see its IP address | `ALLOW_CUSTOM_AGENTS=false` hides the add-agent control; it is not enforced server-side. MCP servers have no equivalent switch                  |
 | Managed models you configure                               | Depends on the tier, see below                                                                                                                                                                                                                                          | Leave the provider keys unset                                                                                                                   |
+| Google (when users connect it)                             | Each Google tool call's arguments and results, with the user's token. In the web app they pass through your server (`/v1/proxy`); with Use Cloud Proxy off (the desktop/mobile default), the device calls Google directly                                               | Leave `GOOGLE_CLIENT_ID` unset. An empty `GOOGLE_MCP_SERVICES` only stops new connections                                                       |
 | Exa (web search, page fetch)                               | The search query, and the URL of any page the model reads                                                                                                                                                                                                               | Leave `EXA_API_KEY` unset and neither tool can call out. A user can also switch the **Thunderbolt** connection off under Settings → Connections |
 | Open-Meteo                                                 | A place name or coordinates, for location search and weather                                                                                                                                                                                                            | Not separately configurable today                                                                                                               |
 | Resend                                                     | The recipient address for sign-in codes                                                                                                                                                                                                                                 | Leave `RESEND_API_KEY` unset, which also disables email sign-in                                                                                 |
@@ -116,8 +117,10 @@ bytes and the user's credential untouched and stores neither. Access logs record
 hostname, not the full URL, so a user's browsing is not written into your logs.
 
 > Tracing is the exception. With `OTEL_EXPORTER_OTLP_ENDPOINT` set, each request's headers are
-> recorded alongside the trace, and those headers carry the forwarded credential and the full
-> upstream URL. Drop the `http.request.header.*` attributes at your collector, or leave tracing off.
+> recorded alongside the trace. Your server strips request and response bodies, cookies, credential
+> headers (including every forwarded `X-Proxy-Passthrough-*` header but a few harmless ones) and
+> error messages before export, but the full upstream URL is still recorded (`x-proxy-target-url`,
+> `url.full`). Drop those attributes at your collector, or leave tracing off.
 
 A model server on the user's own machine, such as Ollama or LM Studio, is the exception: the app
 calls it directly, so the prompt and reply never cross your infrastructure. The rest of the turn
@@ -136,6 +139,13 @@ the webview does not request the publisher. That includes thumbnails from a user
 connection: on the web the image address reaches your server in `X-Proxy-Target-Url`. Only Otari and
 Tinfoil search results skip the image request. A browser with no cloud session loads the thumbnail
 directly from the publisher.
+
+Each device keeps a cache of the previews it has shown, in IndexedDB in the signed-in account's local
+data: thumbnail-sized images, page details, and pages or images that failed in the last 12 hours. Reopening
+a chat, or seeing the same link again, makes no request. The cache is never synced, and it is deleted with
+the account's other local data. Deleting a chat also removes what that device cached for the chat's links,
+unless another chat still shows them. Other signed-in devices keep their own cache until the entry is pushed
+out by newer ones or their local data is deleted.
 
 > With debug transcript forwarding on, a user can share one thread at a time from the chat view,
 > after an explicit consent check. A shared transcript carries the whole conversation plus the user id
@@ -203,8 +213,9 @@ Every event the app can send is listed in the published
 
 ## What an administrator can and cannot see
 
-Thunderbolt ships no administrator console, and no screen in the product shows one user another
-user's conversations. What follows is about direct access to your own database and logs.
+The admin app manages members, groups, sign-in methods and the audit log, and no screen in the
+product shows one user another user's conversations. What follows is about direct access to your
+own database and logs.
 
 **You can see**
 
@@ -238,13 +249,13 @@ user's conversations. What follows is about direct access to your own database a
 | Turn sync on or off      | Settings → Preferences → Data | Off keeps everything local to that device                                                                                    |
 | Approve or deny a device | Settings → Devices            | An unapproved device cannot decrypt anything                                                                                 |
 | Revoke a device          | Settings → Devices            | Ends its sessions and replaces the keys it held. Its local data is cleared the next time it connects                         |
-| Export data              | Settings → Preferences → Data | A single JSON file with chats, settings, models, skills, and configuration                                                   |
+| Export data              | Settings → Preferences → Data | One ZIP file with chats, attachments, settings, models, skills, and configuration                                            |
 | Delete account           | Settings → Preferences → Data | Permanently deletes the account record on the server and everything synced with it. Other signed-in devices clear themselves |
 | Delete all local data    | Settings → Preferences → Data | Clears this device only. The account and anything already synced are untouched                                               |
 
-An export file does not include attached file contents.
+An export includes the attached files.
 
-> It does contain the user's provider API keys, tool server credentials and external agent keys in
+> An export contains the user's provider API keys, tool server credentials and external agent keys in
 > plain text, and it is not encrypted at rest. Treat it as a secret. Google and Microsoft tokens are
 > the one credential class left out; the user re-authorizes those on the new device.
 

@@ -71,6 +71,30 @@ describe('useChatAutomation', () => {
     expect(mockChatInstance.regenerate).toHaveBeenCalled()
   })
 
+  it('does not run a prompt that arrived after the chat opened, since the device that sent it runs the turn', async () => {
+    const prompt: ThunderboltUIMessage = { id: 'msg-1', role: 'user', parts: [{ type: 'text', text: 'Hello' }] }
+    const mockChatInstance = createMockChatInstance([], 'ready')
+
+    hydrateStore({
+      chatInstance: mockChatInstance,
+      chatThread: null,
+      id: 'thread-1',
+      selectedModel: null,
+      triggerData: null,
+    })
+    // A merge of another device's saved rows adds the prompt to the open chat.
+    mockChatInstance.messages = [prompt]
+
+    renderHook(() => useChatAutomation({ useChat: createMockUseChat(mockChatInstance) }), {
+      wrapper: createQueryTestWrapper(),
+    })
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+
+    expect(mockChatInstance.regenerate).not.toHaveBeenCalled()
+  })
+
   // THU-791 regression: Stop drops the aborted turn's empty shell, leaving the
   // user message trailing — the exact shape this hook auto-runs. The session's
   // `stopping` flag (lifted only by the next explicit send) must suppress it,
@@ -434,7 +458,7 @@ describe('useChatAutomation', () => {
       return mockChatInstance
     }
 
-    it('refuses to send a private chat to a non-built-in agent, and logs why', async () => {
+    it('runs a legacy private chat on the selected agent', async () => {
       const warn = spyOn(console, 'warn').mockImplementation(() => {})
       const mockChatInstance = setupPrivateAutomationThread(hostedAgent)
 
@@ -453,9 +477,8 @@ describe('useChatAutomation', () => {
         await getClock().runAllAsync()
       })
 
-      expect(mockChatInstance.regenerate).not.toHaveBeenCalled()
-      expect(warn).toHaveBeenCalledTimes(1)
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('Not auto-running private chat'))
+      expect(mockChatInstance.regenerate).toHaveBeenCalledTimes(1)
+      expect(warn).not.toHaveBeenCalled()
       warn.mockRestore()
     })
 

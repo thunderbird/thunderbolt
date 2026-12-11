@@ -1,6 +1,6 @@
 [package]
 name = "thunderbolt"
-version = "0.1.176"
+version = "0.1.178"
 description = "Privacy-respecting AI assistant."
 authors = ["Chris Roth <chris@cjroth.com>"]
 license = "MPL-2.0"
@@ -57,7 +57,10 @@ tauri-plugin-devtools = "2.0.1"
 # plugin always sends the webview Origin, and MCP servers that guard against DNS rebinding answer 403.
 tauri-plugin-http = { version = "2.5.9", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "http2", "charset", "macos-system-configuration", "unsafe-headers"] }
 tauri-plugin-process = "2.3.1"
-tauri-plugin-fs = "2.4.4"
+# Capped at 2.7.x here and in package.json (`@tauri-apps/plugin-fs`; the tauri CLI wants both on the same
+# minor). 2.8 needs tauri 2.13, whose gtk 0.19 conflicts with the direct gtk 0.18 dependency below; lift
+# both caps together with that upgrade. 2.7.1 carries the GHSA-9g54-6x48-9vpw fix (2.5.2).
+tauri-plugin-fs = "~2.7.1"
 tauri-plugin-deep-link = "2.4"
 tauri-plugin-haptics = "2.3"
 tauri-plugin-updater = "2.14.1"
@@ -69,6 +72,10 @@ tauri-plugin-passkey = { path = "plugins/tauri-plugin-passkey" }
 # tauri-plugin-devtools' reqwest stack initializes (otherwise iOS dev panics
 # at first HTTPS call: "No provider set"). Already a transitive dep via reqwest.
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs"] }
+
+[dev-dependencies]
+# MockRuntime and get_ipc_response, so the command ACL can be tested (src/app_commands.rs).
+tauri = { version = "2.12.5", features = ["test"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-single-instance = "2"
@@ -82,10 +89,19 @@ xattr = "1.6.1"
 # Reads the file manager's clipboard entry (platform_utils::copied_files). Already in the lock via tauri.
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18.2"
+# Pins the main webview's top-level document (navigation_guard::linux). Already in the lock via
+# tauri, which turns on the same v2_40 feature.
+webkit2gtk = { version = "2.0.2", features = ["v2_40"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIWindow", "UIView", "UIInterface", "UIScene", "UIWindowScene"] }
 objc2-foundation = "0.3.2"
+
+[target.'cfg(target_os = "android")'.dependencies]
+# Not used directly: a floor for the wry tauri-runtime-wry brings in. From 0.57.2 its Android IPC
+# reports a frame's own origin, so a Mini App frame in main is judged remote and refused main's
+# commands (src/frame_origin_acl.rs). Older wry sent main's URL for every frame.
+wry = { version = "0.57.2", default-features = false }
 
 [profile.dev]
 incremental = true # Compile your binary in smaller steps.

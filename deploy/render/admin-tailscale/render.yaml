@@ -1,0 +1,53 @@
+# Render Blueprint snippet: the admin server as a background worker, reachable
+# only over Tailscale. Merge it into the Blueprint that holds the public API, or
+# create it on its own. See README.md beside this file before the first deploy.
+#
+# A worker has no public URL. run.sh joins the tailnet and publishes the admin
+# server there with `tailscale serve`.
+#
+# Validate: render blueprints validate deploy/render/admin-tailscale/render.yaml
+# (it reports the `thunderbolt-api` group as missing until you have created it).
+version: "1"
+services:
+  - type: worker
+    name: thunderbolt-admin
+    runtime: docker
+    repo: https://github.com/thunderbird/thunderbolt
+    branch: main
+    dockerContext: .
+    dockerfilePath: ./deploy/render/admin-tailscale/Dockerfile
+    # The public API's region, so the database is on Render's private network.
+    region: ohio
+    plan: starter
+    # A disk makes Render stop the old instance before starting the new one, so
+    # the old node logs out and frees its name first. It also keeps the HTTPS
+    # certificate across deploys (run.sh). See README.md.
+    disk:
+      name: tailscale
+      mountPath: /var/data
+      sizeGB: 1
+    # Deploy from the same commits as the public API: the admin server applies
+    # no migrations and expects the schema the public API has applied.
+    autoDeployTrigger: commit
+    envVars:
+      # Tailscale. TS_AUTHKEY: an ephemeral, pre-approved auth key tagged
+      # tag:thunderbolt-admin (README.md). TS_HOSTNAME names the node, so the
+      # admin URL is https://<TS_HOSTNAME>.<tailnet>.ts.net/v1.
+      - key: TS_AUTHKEY
+        sync: false
+      - key: TS_HOSTNAME
+        value: thunderbolt-admin
+      - key: TS_TAGS
+        value: tag:thunderbolt-admin
+      # `tailscale serve` is the one proxy in front of the server and sets
+      # X-Forwarded-For to the tailnet client's address. Safe only because the
+      # tailnet policy admits port 443 alone (README.md), so nothing reaches the
+      # server around serve. Service values win over the group's.
+      - key: TRUSTED_PROXY
+        value: "1"
+      # Everything else comes from the env group the public API also uses, so
+      # the two can't drift: DATABASE_URL, BETTER_AUTH_SECRET, BETTER_AUTH_URL,
+      # APP_URL, CORS_ORIGINS, AUTH_MODE and the identity provider settings,
+      # MIN_APP_VERSION, email. Create the group and attach it to the public API
+      # first (README.md).
+      - fromGroup: thunderbolt-api

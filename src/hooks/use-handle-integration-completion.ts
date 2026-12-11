@@ -4,18 +4,14 @@
 
 import { useDatabase } from '@/contexts'
 import { oauthRetryEvent, getOAuthWidgetKey } from '@/widgets/connect-integration/constants'
-import type { SaveMessagesFunction, ThunderboltUIMessage } from '@/types'
+import type { ThunderboltUIMessage } from '@/types'
 import { useEffect, useEffectEvent, useRef } from 'react'
 import { useChatStore } from '@/chats/chat-store'
 import { useShallow } from 'zustand/react/shallow'
 import { useIntegrationStatus, type IntegrationStatus } from '@/hooks/use-integration-status'
-import { useQueryClient } from '@tanstack/react-query'
-import { v7 as uuidv7 } from 'uuid'
+import { type QueryClient, useQueryClient } from '@tanstack/react-query'
 import { updateMessageCache } from '@/dal/chat-messages'
-
-type UseHandleIntegrationCompletionParams = {
-  saveMessages: SaveMessagesFunction
-}
+import type { AnyDrizzleDatabase } from '@/db/database-interface'
 
 /**
  * Finds the original user message text before the widget message.
@@ -39,21 +35,10 @@ const findOriginalUserText = (chatMessages: ThunderboltUIMessage[], widgetMessag
 }
 
 /**
- * Creates a retry message with the original user text and a note about successful integration.
+ * The retry prompt: the original user text and a note about successful integration.
  */
-const createRetryMessage = (originalUserText: string): ThunderboltUIMessage => ({
-  id: uuidv7(),
-  role: 'user',
-  parts: [
-    {
-      type: 'text',
-      text: `${originalUserText}\n\n[Note: Email integration has been successfully connected. Please proceed with the requested action using the appropriate tools.]`,
-    },
-  ],
-  metadata: {
-    oauthRetry: true,
-  },
-})
+const createRetryText = (originalUserText: string): string =>
+  `${originalUserText}\n\n[Note: Email integration has been successfully connected. Please proceed with the requested action using the appropriate tools.]`
 
 /**
  * Polls for integration status until the provider is confirmed connected.
@@ -126,11 +111,24 @@ const waitForMessageInChat = async (
 }
 
 /**
+ * Hides the connect widget once its integration is connected. A failure only leaves it visible.
+ */
+const hideConnectWidget = async (db: AnyDrizzleDatabase, queryClient: QueryClient, widgetMessageId: string) => {
+  try {
+    await updateMessageCache(db, widgetMessageId, 'connectIntegrationWidget', { isHidden: true })
+    queryClient.invalidateQueries({ queryKey: ['messageCache', widgetMessageId, 'connectIntegrationWidget'] })
+  } catch (err) {
+    console.warn('Failed to mark widget as hidden:', err)
+  }
+}
+
+/**
  * Hook that handles OAuth integration completion events.
  * When an integration is connected, it automatically retries the user's original request
  * by sending a new message with the original text and triggering a response.
+ * The send saves the prompt, as any other send does.
  */
-export const useHandleIntegrationCompletion = ({ saveMessages }: UseHandleIntegrationCompletionParams): void => {
+export const useHandleIntegrationCompletion = (): void => {
   const db = useDatabase()
   const oauthRetryHandledRef = useRef<Set<string>>(new Set())
 
@@ -187,28 +185,13 @@ export const useHandleIntegrationCompletion = ({ saveMessages }: UseHandleIntegr
 
     oauthRetryHandledRef.current.add(widgetMessageId)
 
-    const retryMessage = createRetryMessage(originalUserText)
-    const retryText = retryMessage.parts[0]?.type === 'text' ? retryMessage.parts[0].text : ''
-
     try {
-      await saveMessages({
-        id: chatThreadId,
-        messages: [retryMessage],
-      })
-
-      try {
-        await updateMessageCache(db, widgetMessageId, 'connectIntegrationWidget', { isHidden: true })
-        queryClient.invalidateQueries({
-          queryKey: ['messageCache', widgetMessageId, 'connectIntegrationWidget'],
-        })
-      } catch (err) {
-        console.warn('Failed to mark widget as hidden:', err)
-      }
-
       await waitForChatReady(chatInstance)
+      // Hidden once the retry can start, so a chat that never gets ready keeps its widget.
+      await hideConnectWidget(db, queryClient, widgetMessageId)
 
       await chatInstance.sendMessage({
-        text: retryText,
+        text: createRetryText(originalUserText),
         metadata: {
           oauthRetry: true,
         },

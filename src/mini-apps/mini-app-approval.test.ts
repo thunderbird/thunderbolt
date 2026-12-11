@@ -47,6 +47,7 @@ const makeSession = (id: string): ChatSession =>
     miniAppApprovalQueue: [],
     retryCount: 0,
     retriesExhausted: false,
+    openingPromptId: null,
     stopping: false,
     selectedAgent: builtInAgent,
     agentChosenByUser: false,

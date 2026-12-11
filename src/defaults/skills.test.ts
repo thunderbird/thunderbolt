@@ -12,8 +12,11 @@ import { instructions as weatherForecastWidgetInstruction } from '@/widgets/weat
 import { officeDocxSkill } from '@/office/skills/docx'
 import { officePptxSkill } from '@/office/skills/pptx'
 import { officeXlsxSkill } from '@/office/skills/xlsx'
+import { aboutThunderboltManualLength } from '@/about-thunderbolt'
+import { aboutThunderboltManual } from '@/about-thunderbolt/manual'
 import { stubAppServer } from '@/test-utils/app-server'
 import {
+  defaultSkillAboutThunderbolt,
   defaultSkillDailyBrief,
   defaultSkillImportantEmails,
   defaultSkillAsk,
@@ -32,7 +35,8 @@ import {
   isContractSkillId,
   isOfficeSkillId,
   isWidgetSkillId,
-  officeSkillManual,
+  skillManual,
+  selectListedSkillRows,
   selectOfferedSkillRows,
   skillInstruction,
   skillInstructionLength,
@@ -54,8 +58,8 @@ const computeSnapshotHash = () =>
   defaultSkills.map((skill, index) => `${index}:${skill.id}:${hashSkill(skill)}`).join('|')
 
 const expectedSnapshot = {
-  version: 13,
-  hash: '0:01996330-0000-7000-8000-000000000001:mfmi05|1:01996330-0000-7000-8000-000000000002:-669lkj|2:01996330-0000-7000-8000-000000000003:-30vmih|3:01996330-0000-7000-8000-000000000004:-ypyizk|4:01996330-0000-7000-8000-000000000005:-hc6mv3|5:01996330-0000-7000-8000-000000000006:-o0c0ul|6:01996330-0000-7000-8000-000000000007:atrnpq|7:01996330-0000-7000-8000-000000000008:fhisla|8:01996330-0000-7000-8000-000000000009:-owct6t|9:01996330-0000-7000-8000-000000000010:oywjh5|10:01996330-0000-7000-8000-000000000011:l7i1mb|11:01996330-0000-7000-8000-000000000012:-v6vndz',
+  version: 15,
+  hash: '0:01996330-0000-7000-8000-000000000001:mfmi05|1:01996330-0000-7000-8000-000000000002:-669lkj|2:01996330-0000-7000-8000-000000000003:-30vmih|3:01996330-0000-7000-8000-000000000004:-ypyizk|4:01996330-0000-7000-8000-000000000005:-hc6mv3|5:01996330-0000-7000-8000-000000000006:-o0c0ul|6:01996330-0000-7000-8000-000000000007:-6x55ol|7:01996330-0000-7000-8000-000000000008:fhisla|8:01996330-0000-7000-8000-000000000009:-owct6t|9:01996330-0000-7000-8000-000000000010:oywjh5|10:01996330-0000-7000-8000-000000000011:l7i1mb|11:01996330-0000-7000-8000-000000000012:-v6vndz|12:01996330-0000-7000-8000-000000000013:kn8ote',
 }
 
 describe('defaultSkills version snapshot', () => {
@@ -160,7 +164,7 @@ describe('defaultSkills', () => {
       expect(await skillInstruction(skill)).toBe(body)
       expect(await skillInstruction({ ...skill, instruction: 'Edited on another device' })).toBe(body)
       // The same promise every time, which React's `use()` needs.
-      expect(officeSkillManual(skill.id)).toBe(officeSkillManual(skill.id))
+      expect(skillManual(skill.id)).toBe(skillManual(skill.id))
       expect(skillInstructionLength(skill)).toBe(body.length)
       expect(skill.description).toStartWith('Load before using run_office_script')
       expect(skill.pinnedOrder).toBeNull()
@@ -173,9 +177,54 @@ describe('defaultSkills', () => {
     expect(isOfficeSkillId(defaultSkillWeather.id)).toBe(false)
     expect(isContractSkillId(defaultSkillDailyBrief.id)).toBe(false)
     expect(await skillInstruction(defaultSkillWeather)).toBe(weatherForecastWidgetInstruction)
-    expect(officeSkillManual(defaultSkillWeather.id)).toBeUndefined()
+    expect(skillManual(defaultSkillWeather.id)).toBeUndefined()
     expect(skillInstructionLength(defaultSkillWeather)).toBe(weatherForecastWidgetInstruction.length)
     expect(new Set(defaultSkills.map(({ id }) => id)).size).toBe(defaultSkills.length)
+  })
+
+  it('serves the bundled FAQ for About Thunderbolt and keeps the row as a fallback', async () => {
+    stubAppServer()
+    const skill = defaultSkillAboutThunderbolt
+    expect(defaultSkills).toContain(skill)
+    expect(skill.name).toBe('about-thunderbolt')
+    // The row itself is what an external agent or an older build reads, so it must stand on its own.
+    expect(skill.instruction).toContain('not part of Thunderbird')
+    expect(skill.instruction).toContain('https://thunderbolt.io/docs/faq')
+    expect(await skillInstruction(skill)).toBe(aboutThunderboltManual)
+    expect(await skillInstruction({ ...skill, instruction: 'Edited on another device' })).toBe(aboutThunderboltManual)
+    expect(skillManual(skill.id)).toBe(skillManual(skill.id))
+    // Sized as the bundled FAQ, not as the row's short stub.
+    expect(skillInstructionLength(skill)).toBe(aboutThunderboltManualLength)
+    expect(skillInstructionLength(skill)).toBeGreaterThan(skill.instruction.length * 10)
+    expect(skill.pinnedOrder).toBeNull()
+    expect(isContractSkillId(skill.id)).toBe(true)
+    expect(isOfficeSkillId(skill.id)).toBe(false)
+    expect(isWidgetSkillId(skill.id)).toBe(false)
+    // Offered to every agent, not only requests that carry run_office_script.
+    expect(selectOfferedSkillRows([skill])).toEqual([skill])
+  })
+
+  it('lets the shipped About Thunderbolt row alone answer to its name, enabled or not', () => {
+    const clash = { ...defaultSkillDailyBrief, id: 'user-skill', name: 'about-thunderbolt' }
+    const other = { ...defaultSkillDailyBrief, id: 'other-skill', name: 'other' }
+    const disabled = { ...defaultSkillAboutThunderbolt, enabled: 0 }
+    for (const offersOfficeSkills of [false, true]) {
+      expect(selectOfferedSkillRows([clash, defaultSkillAboutThunderbolt, other], offersOfficeSkills)).toEqual([
+        defaultSkillAboutThunderbolt,
+        other,
+      ])
+      // A user's own `about-thunderbolt` must never stand in as product docs when the shipped row is off.
+      expect(selectOfferedSkillRows([disabled, clash], offersOfficeSkills)).toEqual([disabled])
+    }
+    // Without the shipped row on this device, the user's row keeps its name.
+    expect(selectOfferedSkillRows([clash, other])).toEqual([clash, other])
+    expect(selectListedSkillRows([clash, defaultSkillAboutThunderbolt], true)).toEqual([
+      clash,
+      defaultSkillAboutThunderbolt,
+    ])
+    expect(selectListedSkillRows([clash, defaultSkillAboutThunderbolt], false)).toEqual([clash])
+    // A rebranded deployment drops the shipped row, and the user's row keeps its name.
+    expect(selectOfferedSkillRows([clash, defaultSkillAboutThunderbolt, other], false, false)).toEqual([clash, other])
   })
 
   it('offers the Office rows only on opt-in, and then lets one alone answer to its name', () => {

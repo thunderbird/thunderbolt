@@ -1,0 +1,78 @@
+/* UNLICENSED — license TBD. This file is not licensed under MPL-2.0.
+ * All rights reserved. See admin/LICENSE.
+ * Enterprise support and licensing: contact info@thunderbolt.io. */
+
+import type { AdminGroup, AdminGroupMember } from '@shared/admin-api'
+import type { FakeReply, FakeRequest } from '../../test-utils'
+import { makeMember } from '../members/member-fixtures'
+
+export const ops: AdminGroup = {
+  id: 'g1',
+  name: 'Ops',
+  description: null,
+  memberCount: 1,
+  createdAt: '2026-11-01T00:00:00.000Z',
+  source: { kind: 'local' },
+}
+
+/** A group synced from an IdP: read-only in the admin screens. */
+export const engineering: AdminGroup = {
+  id: 'scim-g1',
+  name: 'Engineering',
+  description: null,
+  memberCount: 2,
+  createdAt: '2026-11-01T00:00:00.000Z',
+  source: { kind: 'scim', connection: { id: 'conn-1', name: 'Northwind', vendor: 'keycloak' } },
+}
+
+export const ada: AdminGroupMember = {
+  userId: 'user-1',
+  email: 'ada@example.com',
+  name: 'Ada Lovelace',
+  addedAt: '2026-11-02T00:00:00.000Z',
+}
+
+export const bob = makeMember({ userId: 'user-2', email: 'bob@example.com', name: 'Bob' })
+
+/**
+ * A backend with the group `ops` holding Ada, and members Ada and Bob. The groups list answers a
+ * search `q` by name. A created group is served back as `g-new`.
+ */
+export const groupBackend = () => {
+  let created: AdminGroup | null = null
+  return ({ method, path, search, body }: FakeRequest): FakeReply => {
+    if (method === 'DELETE') {
+      return { status: 204 }
+    }
+    if (method === 'POST' && path === 'admin/groups') {
+      created = { ...ops, id: 'g-new', ...(body as object), memberCount: 0 }
+      return { body: created }
+    }
+    if (created && path.startsWith('admin/groups/g-new')) {
+      return path.endsWith('/members') ? { body: { items: [], nextCursor: null } } : { body: created }
+    }
+    if (method === 'POST' && path.endsWith('/members')) {
+      return { status: 204 }
+    }
+    if (method === 'PATCH') {
+      return { body: { ...ops, ...(body as object) } }
+    }
+    if (path === 'admin/link-reviews') {
+      return { body: { reviews: [], nextCursor: null } }
+    }
+    if (path === 'admin/invitations') {
+      return { body: { items: [], nextCursor: null } }
+    }
+    if (path === 'admin/members') {
+      return { body: { items: [makeMember(), bob], nextCursor: null } }
+    }
+    if (path === 'admin/groups/g1/members') {
+      return { body: { items: [ada], nextCursor: null } }
+    }
+    if (path === 'admin/groups') {
+      const q = search.get('q')?.toLowerCase()
+      return { body: { items: q && !ops.name.toLowerCase().includes(q) ? [] : [ops], nextCursor: null } }
+    }
+    return { body: ops }
+  }
+}

@@ -3,7 +3,12 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, mock, test } from 'bun:test'
-import { compressionThresholdBytes, maybeCompressAttachment, type CompressDeps } from './compress-attachment'
+import {
+  compressionThresholdBytes,
+  maxCompressiblePdfBytes,
+  maybeCompressAttachment,
+  type CompressDeps,
+} from './compress-attachment'
 
 /** Build a File of a given logical size without allocating real bytes. */
 const fakeFile = (name: string, type: string, size: number): File => {
@@ -75,6 +80,16 @@ describe('maybeCompressAttachment', () => {
     expect(result.name).toBe('report.pdf')
     expect(result.type).toBe('application/pdf')
     expect(result.size).toBe(2048)
+  })
+
+  test('compresses a PDF at the size limit, and leaves one past it to the size cap without reading it', async () => {
+    const d = deps({ compressPdf: mock(async () => smallerBlob(2048, 'application/pdf')) })
+    const atLimit = await maybeCompressAttachment(fakeFile('a.pdf', 'application/pdf', maxCompressiblePdfBytes), d)
+    const pastLimit = fakeFile('b.pdf', 'application/pdf', maxCompressiblePdfBytes + 1)
+
+    expect(atLimit.size).toBe(2048)
+    expect(await maybeCompressAttachment(pastLimit, d)).toBe(pastLimit)
+    expect(d.compressPdf).toHaveBeenCalledTimes(1)
   })
 
   test('passes non-image/pdf types through even when large', async () => {

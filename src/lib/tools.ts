@@ -9,7 +9,6 @@ import { getIntegrationStatus, getSettings } from '@/dal'
 import { getDb } from '@/db/database'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import * as tasksTools from '@/extensions/tasks/tools'
-import { createConfigs as createGoogleConfigs } from '@/integrations/google/tools'
 import { createConfigs as createMicrosoftConfigs } from '@/integrations/microsoft/tools'
 import { createConfigs as createWebSearchTools } from '@/integrations/thunderbolt-pro/tools'
 import { hasProAccess } from '@/integrations/thunderbolt-pro/utils'
@@ -131,9 +130,6 @@ export const getAvailableTools = async (
         },
       })),
     )
-  }
-  if (integrationStatus.googleEnabled) {
-    baseTools.push(...createGoogleConfigs(httpClient))
   }
   if (integrationStatus.microsoftEnabled) {
     baseTools.push(...createMicrosoftConfigs(httpClient))

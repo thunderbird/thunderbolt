@@ -7,13 +7,6 @@ import { useServerAuthentication } from '@/hooks/use-local-providers'
 import { useAppName, useBrandingLinks } from '@/lib/branding-selectors'
 import { useAuth, useDatabase } from '@/contexts'
 import { useSignInModal } from '@/contexts/sign-in-modal-context'
-import { exportUserData, importUserData, summarizeExportEnvelope, type ExportSummary } from '@/dal'
-import { downloadJson, exportFilenameFor } from '@/lib/export-download'
-import { saveErrorMessage } from '@/lib/download'
-import { i18n } from '@/i18n'
-import { chatTitleLabel } from '@/lib/title-generator'
-import { readJsonFile } from '@/lib/import-upload'
-import { getDeviceId } from '@/lib/auth-token'
 import { useLocalStorage } from '@/hooks/use-local-storage'
 import { useLocationNameDisplay } from '@/hooks/use-location-name-display'
 import { fetchEnglishLocationName, type LocationData } from '@/lib/locations'
@@ -25,7 +18,7 @@ import { trackEvent, useTelemetryAvailable } from '@/lib/posthog'
 import { isTauri } from '@/lib/platform'
 import { computeEffectiveProxyEnabled } from '@/lib/proxy-fetch'
 import { useHttpClient } from '@/contexts'
-import { useMemo, useReducer, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useMemo, useReducer, useRef, useState, type FormEvent } from 'react'
 
 import { LocationSearchCombobox } from '@/components/location-search-combobox'
 import { ModificationIndicator } from '@/components/modification-indicator'
@@ -33,6 +26,7 @@ import { ExternalLinkToggleGroup } from '@/components/external-link-toggle-group
 import { ThemeToggleGroup } from '@/components/theme-toggle-group'
 import { TelemetryRequiredModal, type TelemetryRequiredModalRef } from '@/components/telemetry-required-modal'
 import { TelemetryWarningModal, type TelemetryWarningModalRef } from '@/components/telemetry-warning-modal'
+import { DataTransferSection } from './data-transfer'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -65,22 +59,13 @@ import { activeCurrencyCodes, unitDefaultsForRegion, type RegionUnitDefaults } f
 import { useUnitLabels } from '@/i18n/use-unit-labels'
 import { languageLabel, languageOptions } from '@/i18n/language-options'
 import type { AppLocale } from '@shared/i18n/locales'
-import { plural } from '@lingui/core/macro'
 import { Trans, useLingui } from '@lingui/react/macro'
 import { usePowerSyncStatus } from '@/hooks/use-powersync-status'
 import { useSyncEnabledToggle } from '@/hooks/use-sync-enabled-toggle'
 import { SettingsPageShell } from '@/components/settings/settings-list'
 
-type PendingImport = { payload: unknown } & ExportSummary
-
 type PreferencesState = {
   isResetting: boolean
-  isExporting: boolean
-  isImporting: boolean
-  exportError: string | null
-  importError: string | null
-  importSuccess: string | null
-  pendingImport: PendingImport | null
   resetDialogOpen: boolean
   localizationDialogOpen: boolean
   pendingCountryUnits: RegionUnitDefaults | null
@@ -90,14 +75,7 @@ type PreferencesState = {
 
 type PreferencesAction =
   | { type: 'SET_IS_RESETTING'; payload: boolean }
-  | { type: 'SET_IS_EXPORTING'; payload: boolean }
-  | { type: 'SET_IS_IMPORTING'; payload: boolean }
-  | { type: 'SET_EXPORT_ERROR'; payload: string | null }
-  | { type: 'SET_IMPORT_ERROR'; payload: string | null }
-  | { type: 'SET_IMPORT_SUCCESS'; payload: string | null }
-  | { type: 'SET_PENDING_IMPORT'; payload: PendingImport | null }
   | { type: 'SET_RESET_DIALOG_OPEN'; payload: boolean }
-  | { type: 'CLEAR_IMPORT_FEEDBACK' }
   | { type: 'RESET_STATE' }
   | {
       type: 'SUGGEST_LOCATION_DEFAULTS'
@@ -108,12 +86,6 @@ type PreferencesAction =
 
 export const initialPreferencesState: PreferencesState = {
   isResetting: false,
-  isExporting: false,
-  isImporting: false,
-  exportError: null,
-  importError: null,
-  importSuccess: null,
-  pendingImport: null,
   resetDialogOpen: false,
   localizationDialogOpen: false,
   pendingCountryUnits: null,
@@ -125,22 +97,8 @@ export const preferencesReducer = (state: PreferencesState, action: PreferencesA
   switch (action.type) {
     case 'SET_IS_RESETTING':
       return { ...state, isResetting: action.payload }
-    case 'SET_IS_EXPORTING':
-      return { ...state, isExporting: action.payload }
-    case 'SET_IS_IMPORTING':
-      return { ...state, isImporting: action.payload }
-    case 'SET_EXPORT_ERROR':
-      return { ...state, exportError: action.payload }
-    case 'SET_IMPORT_ERROR':
-      return { ...state, importError: action.payload }
-    case 'SET_IMPORT_SUCCESS':
-      return { ...state, importSuccess: action.payload }
-    case 'SET_PENDING_IMPORT':
-      return { ...state, pendingImport: action.payload }
     case 'SET_RESET_DIALOG_OPEN':
       return { ...state, resetDialogOpen: action.payload }
-    case 'CLEAR_IMPORT_FEEDBACK':
-      return { ...state, importError: null, importSuccess: null }
     case 'RESET_STATE':
       return initialPreferencesState
     case 'SUGGEST_LOCATION_DEFAULTS':
@@ -194,12 +152,6 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
   const [state, dispatch] = useReducer(preferencesReducer, initialPreferencesState)
   const {
     isResetting,
-    isExporting,
-    isImporting,
-    exportError,
-    importError,
-    importSuccess,
-    pendingImport,
     resetDialogOpen,
     localizationDialogOpen,
     pendingCountryUnits,
@@ -211,24 +163,6 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
   const { data: session } = authClient.useSession()
   const isAuthenticated = !!session?.user
   const isAnonymous = session?.user?.isAnonymous === true
-  const accountIdentity = { id: session?.user?.id ?? null, email: session?.user?.email ?? null }
-  const pendingChat = pendingImport?.chat ?? null
-  const pendingChatTitle = pendingChat ? chatTitleLabel(i18n, pendingChat.title) : ''
-  const isAccountMismatch = pendingImport?.accountMismatch === true
-
-  /** What a finished import says: the chat it added or updated, or how many rows a backup wrote. */
-  const importSuccessMessage = (total: number): string => {
-    if (!pendingChat) {
-      return plural(total, {
-        one: 'Imported # row. The app may take a moment to reflect new chats.',
-        other: 'Imported # rows. The app may take a moment to reflect new chats.',
-      })
-    }
-    if (pendingChat.isCopy) {
-      return t`Imported a copy of the chat “${pendingChatTitle}”.`
-    }
-    return t`Imported the chat “${pendingChatTitle}”.`
-  }
   const isFullUser = isAuthenticated && !isAnonymous
   const backendAuthenticated = useServerAuthentication()
   const { openSignInModal } = useSignInModal()
@@ -453,102 +387,6 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
     dispatch({ type: 'CLOSE_LANGUAGE_DIALOG' })
   }
 
-  const importFileInputRef = useRef<HTMLInputElement>(null)
-
-  const handleImportClick = () => {
-    dispatch({ type: 'CLEAR_IMPORT_FEEDBACK' })
-    importFileInputRef.current?.click()
-  }
-
-  const handleImportFileSelected = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    // Reset the input value so re-picking the same file fires `change` again.
-    event.target.value = ''
-    if (!file) {
-      return
-    }
-    dispatch({ type: 'CLEAR_IMPORT_FEEDBACK' })
-    try {
-      const payload = await readJsonFile(file)
-      const summary = summarizeExportEnvelope(payload, accountIdentity)
-      if (!summary) {
-        dispatch({ type: 'SET_IMPORT_ERROR', payload: t`This file doesn't look like a ${appName} export.` })
-        return
-      }
-      dispatch({ type: 'SET_PENDING_IMPORT', payload: { payload, ...summary } })
-    } catch (error) {
-      console.error('Failed to read import file:', error)
-      // `readJsonFile` reports the specific problem (an oversized file names its
-      // own size and the limit), so surface its message rather than replacing it
-      // with generic copy.
-      dispatch({
-        type: 'SET_IMPORT_ERROR',
-        payload: error instanceof Error ? error.message : t`Could not read the import file.`,
-      })
-    }
-  }
-
-  const handleConfirmImport = async () => {
-    if (!pendingImport) {
-      return
-    }
-    dispatch({ type: 'SET_IS_IMPORTING', payload: true })
-    dispatch({ type: 'SET_IMPORT_ERROR', payload: null })
-    try {
-      const result = await importUserData(db, pendingImport.payload, { ...accountIdentity, deviceId: getDeviceId() })
-      const total = Object.values(result.tables).reduce((sum, t) => sum + (t?.upserted ?? 0), 0)
-      dispatch({ type: 'SET_IMPORT_SUCCESS', payload: importSuccessMessage(total) })
-      trackEvent('settings_data_import')
-      dispatch({ type: 'SET_PENDING_IMPORT', payload: null })
-    } catch (error) {
-      console.error('Failed to import data:', error)
-      dispatch({
-        type: 'SET_IMPORT_ERROR',
-        payload: error instanceof Error ? error.message : t`Failed to import data.`,
-      })
-    } finally {
-      dispatch({ type: 'SET_IS_IMPORTING', payload: false })
-    }
-  }
-
-  const handleCancelImport = () => {
-    if (isImporting) {
-      return
-    }
-    dispatch({ type: 'SET_PENDING_IMPORT', payload: null })
-  }
-
-  const handleExportData = async () => {
-    const userId = session?.user?.id ?? ''
-    dispatch({ type: 'SET_EXPORT_ERROR', payload: null })
-    dispatch({ type: 'SET_IS_EXPORTING', payload: true })
-    try {
-      const payload = await exportUserData(db, {
-        id: userId,
-        email: session?.user?.email ?? null,
-      })
-      try {
-        await downloadJson(exportFilenameFor(new Date()), payload)
-      } catch (error) {
-        console.error('Failed to save the data export:', error)
-        dispatch({
-          type: 'SET_EXPORT_ERROR',
-          payload: i18n._(saveErrorMessage(error instanceof Error ? error : String(error))),
-        })
-        return
-      }
-      trackEvent('settings_data_export')
-    } catch (error) {
-      console.error('Failed to export data:', error)
-      dispatch({
-        type: 'SET_EXPORT_ERROR',
-        payload: error instanceof Error ? error.message : t`Failed to export data.`,
-      })
-    } finally {
-      dispatch({ type: 'SET_IS_EXPORTING', payload: false })
-    }
-  }
-
   const handleResetDatabase = async () => {
     dispatch({ type: 'SET_IS_RESETTING', payload: true })
     try {
@@ -613,41 +451,6 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
    * moved to the euro, but anyone who picked BGN before still holds it.
    */
   const currencyDisplayValue = currency.value ? unitLabels.currency(currency.value) : ''
-
-  // Bound so the catalog placeholders are named rather than positional.
-  const importSourceEmail = pendingImport?.sourceEmail ?? ''
-  const importExportedAt = pendingImport?.exportedAtLabel ?? ''
-  /**
-   * One whole sentence per provenance combination rather than appending optional
-   * clauses: a translator needs to place "exported by X" and "on Y" in their own
-   * grammar, and each combination needs its own plural forms for the row count.
-   * ICU's `#` formats the count for the active locale, so it doesn't go through
-   * `useFormatters` on the way in.
-   */
-  const importSummary = (rows: number): string => {
-    if (importSourceEmail && importExportedAt) {
-      return plural(rows, {
-        one: `This file contains # row exported by ${importSourceEmail} on ${importExportedAt}.`,
-        other: `This file contains # rows exported by ${importSourceEmail} on ${importExportedAt}.`,
-      })
-    }
-    if (importSourceEmail) {
-      return plural(rows, {
-        one: `This file contains # row exported by ${importSourceEmail}.`,
-        other: `This file contains # rows exported by ${importSourceEmail}.`,
-      })
-    }
-    if (importExportedAt) {
-      return plural(rows, {
-        one: `This file contains # row on ${importExportedAt}.`,
-        other: `This file contains # rows on ${importExportedAt}.`,
-      })
-    }
-    return plural(rows, {
-      one: 'This file contains # row.',
-      other: 'This file contains # rows.',
-    })
-  }
 
   return (
     <SettingsPageShell className="gap-6 md:pb-12">
@@ -1159,73 +962,7 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
 
           {isFullUser && syncEnabled && <ChangeRecoveryKeySection />}
 
-          <>
-            <div className="h-px bg-border -mx-6" />
-
-            <div className="flex flex-col gap-2">
-              <label htmlFor="export-data-button" className="text-sm font-medium">
-                <Trans>Export Your Data</Trans>
-              </label>
-              <p id="export-data-description" className="text-sm text-muted-foreground">
-                <Trans>Export all of your data as JSON.</Trans>
-              </p>
-              {exportError && (
-                <p id="export-data-error" className="text-sm text-destructive" role="alert">
-                  {exportError}
-                </p>
-              )}
-              <Button
-                id="export-data-button"
-                variant="secondary"
-                disabled={isExporting}
-                aria-busy={isExporting}
-                aria-describedby={exportError ? 'export-data-error' : 'export-data-description'}
-                onClick={handleExportData}
-              >
-                {isExporting ? t`Exporting…` : t`Export My Data`}
-              </Button>
-            </div>
-
-            <div className="h-px bg-border -mx-6" />
-
-            <div className="flex flex-col gap-2">
-              <label htmlFor="import-data-button" className="text-sm font-medium">
-                <Trans>Import Your Data</Trans>
-              </label>
-              <p id="import-data-description" className="text-sm text-muted-foreground">
-                <Trans>Import your data from previously exported JSON.</Trans>
-              </p>
-              {importError && (
-                <p id="import-data-error" className="text-sm text-destructive" role="alert">
-                  {importError}
-                </p>
-              )}
-              {importSuccess && (
-                <p id="import-data-success" className="text-sm text-muted-foreground" role="status">
-                  {importSuccess}
-                </p>
-              )}
-              <input
-                ref={importFileInputRef}
-                type="file"
-                accept="application/json,.json"
-                className="hidden"
-                onChange={handleImportFileSelected}
-              />
-              <Button
-                id="import-data-button"
-                variant="secondary"
-                disabled={isImporting}
-                aria-busy={isImporting}
-                aria-describedby={
-                  importError ? 'import-data-error' : importSuccess ? 'import-data-success' : 'import-data-description'
-                }
-                onClick={handleImportClick}
-              >
-                {isImporting ? t`Importing…` : t`Import Data`}
-              </Button>
-            </div>
-          </>
+          <DataTransferSection />
 
           {!isFullUser && (
             <>
@@ -1271,75 +1008,6 @@ const PreferencesSettingsPage = ({ isStandalone = isTauri }: { isStandalone?: ()
       <TelemetryRequiredModal ref={telemetryRequiredModalRef} onEnableTelemetry={handleEnableTelemetry} />
 
       <TelemetryWarningModal ref={telemetryWarningModalRef} onDisableTelemetry={handleDisableTelemetry} />
-
-      <AlertDialog open={pendingImport !== null} onOpenChange={(open) => !open && handleCancelImport()}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {pendingChat ? <Trans>Import this chat?</Trans> : <Trans>Import this backup?</Trans>}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {pendingChat && (
-                <>
-                  {plural(pendingChat.messageCount, {
-                    one: `This file contains the chat “${pendingChatTitle}” with # message.`,
-                    other: `This file contains the chat “${pendingChatTitle}” with # messages.`,
-                  })}{' '}
-                  {/* Signed out, a chat is always a copy, so the update sentence can mention sync. */}
-                  {pendingChat.isCopy ? (
-                    <Trans>Importing it adds a copy of this chat.</Trans>
-                  ) : (
-                    <Trans>
-                      If this chat is already here, it's updated with the file's version and synced to your other
-                      devices.
-                    </Trans>
-                  )}
-                </>
-              )}
-              {pendingImport && !pendingChat && (
-                <>
-                  {importSummary(pendingImport.totalRows)}{' '}
-                  <Trans>
-                    Rows that share an ID with existing data will be overwritten with the file's version and synced to
-                    your other devices. This can't be undone.
-                  </Trans>
-                </>
-              )}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {isAccountMismatch && pendingChat && (
-            <p className="text-sm text-muted-foreground" role="note">
-              <Trans>This chat was exported by a different account ({importSourceEmail}).</Trans>
-            </p>
-          )}
-          {isAccountMismatch && !pendingChat && (
-            <p className="text-sm text-destructive font-medium" role="alert">
-              <Trans>
-                ⚠ This export was made by a different account ({importSourceEmail}). Importing it here will mix that
-                data into your account. Confirm only if you intend to.
-              </Trans>
-            </p>
-          )}
-          {importError && (
-            <p className="text-sm text-destructive" role="alert">
-              {importError}
-            </p>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={isImporting}>
-              <Trans>Cancel</Trans>
-            </AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleConfirmImport}
-              disabled={isImporting}
-              aria-busy={isImporting}
-              variant={pendingChat ? 'default' : 'destructive'}
-            >
-              {isImporting ? t`Importing…` : t`Import`}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
 
       <AlertDialog open={localizationDialogOpen} onOpenChange={(open) => !open && handleDeclineLocalizationSettings()}>
         <AlertDialogContent>

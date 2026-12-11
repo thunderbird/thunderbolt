@@ -2342,6 +2342,10 @@ msgstr "Connect your AI"
 #~ msgid "Connect your own MCP servers to give agents more tools."
 #~ msgstr "Connect your own MCP servers to give agents more tools."
 
+#: src/settings/memory-connections/memory-provider-form.tsx
+msgid "Connect your solstone journal to let your agent use the memories you authorize there. These memories stay in your journal on your own device."
+msgstr "Connect your solstone journal to let your agent use the memories you authorize there. These memories stay in your journal on your own device."
+
 #: src/components/onboarding/onboarding-model-step.tsx
 #: src/components/search-provider-setup/search-provider-setup.tsx
 #: src/components/sidebar-footer.tsx
@@ -4725,6 +4729,10 @@ msgstr "http://localhost:8099"
 msgid "https://otari.example.com"
 msgstr "https://otari.example.com"
 
+#: src/settings/memory-connections/memory-provider-form.tsx
+msgid "https://your-address.solstone.me/mcp"
+msgstr "https://your-address.solstone.me/mcp"
+
 #: src/components/server-connection/server-connection-form.tsx
 msgid "https://your-server.example"
 msgstr "https://your-server.example"
@@ -5185,6 +5193,10 @@ msgstr "Join the waitlist or sign in if you already have access."
 msgid "Joined"
 msgstr "Joined"
 
+#: src/settings/memory-connections/memory-provider-form.tsx
+msgid "Journal address"
+msgstr "Journal address"
+
 #: src/components/sidebar-footer.tsx
 msgid "Just synced"
 msgstr "Just synced"
@@ -5521,6 +5533,10 @@ msgstr "Mainly clear"
 #: admin/screens/members/member-form-panel.tsx
 #~ msgid "Make {memberName} an admin"
 #~ msgstr "Make {memberName} an admin"
+
+#: src/settings/memory-connections/memory-provider-form.tsx
+msgid "Make a pairing code for solstone.me in your journal's agents app before connecting."
+msgstr "Make a pairing code for solstone.me in your journal's agents app before connecting."
 
 #: admin/screens/members/member-roles-section.tsx
 #~ msgid "Make admin"
@@ -6938,6 +6954,10 @@ msgstr "Paste a pairing code or upload its QR image to bind this device to its p
 #: src/settings/connections/mcp-server-form.tsx
 msgid "Paste an <0>mcpServers</0> config. Only remote (http/sse) servers are supported; non-Bearer auth headers are ignored."
 msgstr "Paste an <0>mcpServers</0> config. Only remote (http/sse) servers are supported; non-Bearer auth headers are ignored."
+
+#: src/settings/memory-connections/memory-provider-form.tsx
+msgid "Paste your solstone.me address or full URL from your journal's agents app."
+msgstr "Paste your solstone.me address or full URL from your journal's agents app."
 
 #: src/components/settings/agents/agent-detail.tsx
 msgid "Peer-to-peer via iroh — the connection is verified when a chat starts."

@@ -2358,6 +2358,10 @@ msgstr ""
 #~ msgid "Connect your own MCP servers to give agents more tools."
 #~ msgstr "Connectez vos propres serveurs MCP pour donner plus d'outils aux agents."
 
+#: src/settings/memory-connections/memory-provider-form.tsx
+msgid "Connect your solstone journal to let your agent use the memories you authorize there. These memories stay in your journal on your own device."
+msgstr ""
+
 #: src/components/onboarding/onboarding-model-step.tsx
 #: src/components/search-provider-setup/search-provider-setup.tsx
 #: src/components/sidebar-footer.tsx
@@ -4741,6 +4745,10 @@ msgstr ""
 msgid "https://otari.example.com"
 msgstr ""
 
+#: src/settings/memory-connections/memory-provider-form.tsx
+msgid "https://your-address.solstone.me/mcp"
+msgstr ""
+
 #: src/components/server-connection/server-connection-form.tsx
 msgid "https://your-server.example"
 msgstr ""
@@ -5201,6 +5209,10 @@ msgstr ""
 msgid "Joined"
 msgstr ""
 
+#: src/settings/memory-connections/memory-provider-form.tsx
+msgid "Journal address"
+msgstr ""
+
 #: src/components/sidebar-footer.tsx
 msgid "Just synced"
 msgstr "Synchronisé à l'instant"
@@ -5537,6 +5549,10 @@ msgstr "Plutôt dégagé"
 #: admin/screens/members/member-form-panel.tsx
 #~ msgid "Make {memberName} an admin"
 #~ msgstr ""
+
+#: src/settings/memory-connections/memory-provider-form.tsx
+msgid "Make a pairing code for solstone.me in your journal's agents app before connecting."
+msgstr ""
 
 #: admin/screens/members/member-roles-section.tsx
 #~ msgid "Make admin"
@@ -6946,6 +6962,10 @@ msgstr "Collez un code d'association ou téléversez son image QR pour lier cet 
 #: src/settings/connections/mcp-server-form.tsx
 msgid "Paste an <0>mcpServers</0> config. Only remote (http/sse) servers are supported; non-Bearer auth headers are ignored."
 msgstr "Collez une configuration <0>mcpServers</0>. Seuls les serveurs distants (http/sse) sont pris en charge ; les en-têtes d'authentification autres que Bearer sont ignorés."
+
+#: src/settings/memory-connections/memory-provider-form.tsx
+msgid "Paste your solstone.me address or full URL from your journal's agents app."
+msgstr ""
 
 #: src/components/settings/agents/agent-detail.tsx
 msgid "Peer-to-peer via iroh — the connection is verified when a chat starts."

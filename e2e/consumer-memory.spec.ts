@@ -606,7 +606,7 @@ test('the Memory page opens a filtered connector picker and validates bank setup
   await add.click()
   await expect(page.getByRole('heading', { name: 'New Connection', exact: true })).toBeVisible()
   const logoSources = new Set<string>()
-  for (const name of ['Supermemory', 'Mem0', 'Hindsight Cloud', 'Zep']) {
+  for (const name of ['Supermemory', 'Mem0', 'Hindsight Cloud', 'Zep', 'solstone']) {
     const choice = page.getByRole('button', { name: `${name} Memory`, exact: true })
     await expect(choice).toBeVisible()
     const logo = choice.locator('img')
@@ -617,7 +617,7 @@ test('the Memory page opens a filtered connector picker and validates bank setup
     )
     logoSources.add(source)
   }
-  expect(logoSources.size).toBe(4)
+  expect(logoSources.size).toBe(5)
   await expect(page.getByRole('button', { name: 'OpenRouter', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Supermemory Memory', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Supermemory', exact: true })).toBeVisible()
@@ -638,6 +638,14 @@ test('the Memory page opens a filtered connector picker and validates bank setup
   await expect(page.getByRole('button', { name: 'Connect Hindsight Cloud', exact: true })).toBeDisabled()
   await page.getByRole('textbox', { name: 'Memory bank ID', exact: true }).fill('qa-memory-bank')
   await expect(page.getByRole('button', { name: 'Connect Hindsight Cloud', exact: true })).toBeEnabled()
+  await page.getByRole('button', { name: 'Go back', exact: true }).click()
+  await page.getByRole('button', { name: 'solstone Memory', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'solstone', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Connect solstone', exact: true })).toBeDisabled()
+  await page.getByRole('textbox', { name: 'Journal address', exact: true }).fill('http://abcd2345.solstone.me/mcp')
+  await expect(page.getByRole('button', { name: 'Connect solstone', exact: true })).toBeDisabled()
+  await page.getByRole('textbox', { name: 'Journal address', exact: true }).fill('https://abcd2345.solstone.me/mcp')
+  await expect(page.getByRole('button', { name: 'Connect solstone', exact: true })).toBeEnabled()
   await expect(page).toHaveURL(/\/settings\/memory$/)
   expect(errors).toEqual([])
 })

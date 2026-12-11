@@ -48,7 +48,7 @@ import * as chatgptAuth from '@/providers/chatgpt-auth'
 import * as openrouterAuth from '@/lib/openrouter-auth'
 import * as opener from '@tauri-apps/plugin-opener'
 import { ChatModelSetup } from '@/components/chat/chat-model-setup'
-import { memoryMcpProviders } from '@/memory/providers'
+import { memoryMcpProviders, memoryMcpServerUrl } from '@/memory/providers'
 
 /** A 401 shaped like the real transport error `isUnauthorizedError` recognizes. */
 const unauthorized = () => Object.assign(new Error('Unauthorized'), { code: 401 })
@@ -129,8 +129,10 @@ describe('ConnectionsPage list', () => {
     })
     fireEvent.click(await waitForElement(() => screen.queryByRole('button', { name: 'New Connection' })))
     fireEvent.click(await waitForElement(() => screen.queryByRole('button', { name: `${provider.name} Memory` })))
-    if (provider.bankScoped) {
+    if (provider.scope === 'bank') {
       fireEvent.change(screen.getByLabelText('Memory bank ID'), { target: { value: 'qa-bank' } })
+    } else if (provider.scope === 'subdomain') {
+      fireEvent.change(screen.getByLabelText('Journal address'), { target: { value: 'abcd2345' } })
     }
     fireEvent.click(
       await waitForElement(() => {
@@ -143,10 +145,16 @@ describe('ConnectionsPage list', () => {
     })
     const rows = await getAllMcpServers(getDb())
     expect(rows).toHaveLength(1)
+    const expectedUrl =
+      provider.scope === 'bank'
+        ? memoryMcpServerUrl(provider, 'qa-bank')
+        : provider.scope === 'subdomain'
+          ? memoryMcpServerUrl(provider, 'abcd2345')
+          : provider.url
     expect(rows[0]).toMatchObject({
-      name: provider.bankScoped ? 'Hindsight Cloud · qa-bank' : provider.name,
+      name: provider.scope === 'bank' ? 'Hindsight Cloud · qa-bank' : provider.name,
       type: 'http',
-      url: provider.bankScoped ? `${provider.url}/qa-bank/` : provider.url,
+      url: expectedUrl,
     })
     expect(start).toHaveBeenCalledTimes(1)
     expect(start.mock.calls[0][0]).toMatchObject({ serverId: rows[0].id, serverUrl: rows[0].url })

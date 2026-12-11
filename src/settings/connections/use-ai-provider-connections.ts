@@ -29,8 +29,12 @@ const auditActionByKind = {
   remove: 'user_connection.removed',
 } as const
 
-/** Owns provider metadata controls independently of model and search preferences. */
-export const useAiProviderConnections = () => {
+/**
+ * Owns provider metadata controls independently of model and search preferences.
+ * `onReconnect` receives a connection the user switched on while this device holds no
+ * credentials for it: enabling can't make it usable, so the caller shows how to reconnect.
+ */
+export const useAiProviderConnections = ({ onReconnect }: { onReconnect?: (id: string) => void } = {}) => {
   const { t } = useLingui()
   const db = useDatabase()
   const { isProviderVisible } = useProviderVisibility()
@@ -56,6 +60,14 @@ export const useAiProviderConnections = () => {
         await updateProviderConnection(db, change.id, { enabled: change.enabled })
       } else if (change.kind === 'remove') {
         await deleteProviderConnection(db, change.id)
+        const searchState = useSearchProviderStore.getState()
+        // A removed connection already supplies no search, but an OAuth connection keeps its
+        // `oauth:<provider>` id, so adding it back would quietly restore search. Removal turns
+        // it off here instead. The selection is per device: other devices keep pointing at the
+        // removed id, which supplies nothing until it is added back.
+        if (searchState.selection === 'connection' && searchState.connectionId === change.id) {
+          searchState.selectSearchProvider('none')
+        }
       } else {
         await disconnectProviderConnection(db, change.id)
       }
@@ -88,6 +100,10 @@ export const useAiProviderConnections = () => {
     error: mutation.isError ? t`Could not update the connection. Try again.` : null,
     toggle: (id: string, enabled: boolean) => {
       if (!ready || mutation.isPending) {
+        return
+      }
+      if (enabled && onReconnect && providers.find((provider) => provider.id === id)?.connected === false) {
+        onReconnect(id)
         return
       }
       if (!enabled && (searchConnectionId === id || modelConnections.some(({ connectionId }) => connectionId === id))) {

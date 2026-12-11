@@ -228,7 +228,10 @@ const ConnectionsPage = ({
   const { servers, areServersReady, credentialsById, serverTools } = useMcpServersData(db, mcpServers)
 
   const { otariEnabled, isProviderVisible } = useProviderVisibility()
-  const providerConnections = useAiProviderConnections()
+  // A provider panel for a connection this device isn't signed in to shows the reconnect form.
+  const providerConnections = useAiProviderConnections({
+    onReconnect: (id) => selectConnection({ kind: 'provider', id }),
+  })
   const aiProviders = providerConnections.providers
   const providerSaved = (id: string) => dispatch({ type: 'PROVIDER_SAVED', id })
   const authorization = useProviderAuthorization({ onConnected: providerSaved })

@@ -79,6 +79,45 @@ describe('AI provider connection disabling', () => {
     },
   )
 
+  it.each([
+    { selected: 'removed', isCleared: true },
+    { selected: 'other', isCleared: false },
+  ] as const)(
+    'turns search off only when it used the removed connection ($selected)',
+    async ({ selected, isCleared }) => {
+      const id = await createConnection()
+      const otherId = await createConnection('Personal Otari')
+      useSearchProviderStore.getState().selectSearchConnection(selected === 'removed' ? id : otherId)
+      const { result } = await setup()
+      act(() => result.current.remove(id, () => {}))
+      await settle()
+      expect(useSearchProviderStore.getState()).toMatchObject(
+        isCleared ? { selection: 'none', connectionId: null } : { selection: 'connection', connectionId: otherId },
+      )
+    },
+  )
+
+  it.each([
+    { connected: false, enabled: 1, expectsReconnect: true },
+    { connected: false, enabled: 0, expectsReconnect: true },
+    { connected: true, enabled: 0, expectsReconnect: false },
+  ])('routes switching a connection on to reconnect only when this device is not signed in (%j)', async (state) => {
+    const id = await createConnection()
+    await connections.updateProviderConnection(getDb(), id, { enabled: state.enabled === 1 })
+    if (!state.connected) {
+      await connections.disconnectProviderConnection(getDb(), id)
+    }
+    const onReconnect = mock((_id: string) => {})
+    const view = renderHook(() => useAiProviderConnections({ onReconnect }), { wrapper: createTestProvider() })
+    await settle()
+    act(() => view.result.current.toggle(id, true))
+    await settle()
+    expect(onReconnect.mock.calls).toEqual(state.expectsReconnect ? [[id]] : [])
+    expect(await connections.getProviderConnection(getDb(), id)).toMatchObject({
+      enabled: state.expectsReconnect ? state.enabled : 1,
+    })
+  })
+
   it('reports a removal to the audit log as a client-reported event', async () => {
     const id = await createConnection()
     const { client, requests } = createRecordingClient(() => '')

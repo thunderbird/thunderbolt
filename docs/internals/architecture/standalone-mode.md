@@ -110,8 +110,10 @@ device-approved OAuth binding even if synced connection metadata is changed or r
 
 Each inference request resolves current credentials, including requests within
 long agent turns. A rejected grant requires reconnecting and never falls back to
-Thunderbolt billing. Disabling or disconnecting a connection preserves model
-preferences; availability depends on both the model and its connection. These
+Thunderbolt billing. Disabling, disconnecting or removing a connection preserves
+model preferences; availability depends on both the model and its connection, and
+re-adding a removed connection brings its models back (see
+[provider connections](provider-connections.md)). These
 checks do not recall a request already sent. Billing and subscription cancellation
 remain on Tinfoil's dashboard.
 
@@ -310,7 +312,7 @@ Otherwise setup explains the missing capability and keeps the search step.
 Refresh Models rechecks workspace capabilities; each search turn also rechecks
 the selected server before exposing its search and page-fetch tools. Missing or
 disconnected Otari access never silently changes an explicitly selected search
-provider. Remote result images remain links, as with other local search providers.
+provider; removing the selected connection turns search off on that device. Remote result images remain links, as with other local search providers.
 
 ### Provider connection research
 

@@ -12,6 +12,7 @@ import {
   shouldDisableAddModel,
   isModelAvailable,
   isModelReady,
+  isModelUsable,
   modelRequiresServer,
   needsApiKey,
 } from './model-policy'
@@ -36,6 +37,18 @@ describe('standalone model availability', () => {
     expect(isModelAvailable({ provider: 'openai', isSystem: 0 }, '')).toBe(true)
     expect(isModelAvailable({ provider: 'tinfoil', isSystem: 0 }, '')).toBe(true)
     expect(needsApiKey({ provider: 'openai', isSystem: 0, apiKey: null })).toBe(true)
+  })
+})
+
+describe('isModelUsable', () => {
+  it.each([
+    { enabled: 1, connectionReady: true, expected: true },
+    { enabled: 1, connectionReady: undefined, expected: true },
+    { enabled: 1, connectionReady: false, expected: false },
+    { enabled: 0, connectionReady: true, expected: false },
+    { enabled: 0, connectionReady: false, expected: false },
+  ])('shows the user toggle only while the connection is usable (%j)', ({ expected, ...model }) => {
+    expect(isModelUsable(model)).toBe(expected)
   })
 })
 

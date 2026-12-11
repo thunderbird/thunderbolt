@@ -79,34 +79,32 @@ the actions and their labels are in [`admin/api/audit-action-labels.ts`](../../.
 
 `GET /v1/org/resources` ([`backend/src/org/member-routes.ts`](../../../backend/src/org/member-routes.ts))
 answers what the signed-in member may use, as `OrgResourcesResponse`
-([`shared/org-resources.ts`](../../../shared/org-resources.ts)): policies, the built-in slugs this caller can't use
-(`disabledCatalogModels`), models, MCP servers, skills and agents. It never holds a key, a provider connection's URL or an
-upstream model id. A model carries only its connection's provider type (`openrouter`, `custom`, …),
-which the member's app shows as the model's provider.
+([`shared/org-resources.ts`](../../../shared/org-resources.ts)): policies, MCP servers, skills and agents. It never holds a
+key or a provider connection's URL. It carries no models: those reach the app only through `GET /config`
+([managed-inference.md](managed-inference.md#built-in-models-are-org-models)). A seeded model's `model` is its
+slug and an admin model's is its upstream id, so members can see the upstream id; calls resolve by the row id
+the app sends in `X-Inference-Model-Id`.
 
-- An anonymous user gets the default policies (never the org's own), the deny list, the `everyone` models, and
-  empty lists otherwise. A request without a session, or from a member without access, is a 401.
+- An anonymous user gets the default policies (never the org's own) and empty lists otherwise. A request without a session, or from a member without access, is a 401.
 - Access is computed on every call with no cache (`loadMemberGroups` in
   [`backend/src/org/access.ts`](../../../backend/src/org/access.ts)), so a grant added or removed, or a
   member blocked, applies at the next request.
 
 On the device, [`useOrgResourcesSync`](../../../src/org/use-org-resources-sync.ts) fetches it at start,
 on focus, on reconnect and every 5 minutes, for whoever is signed in.
-[`fetchAndStoreOrgResources`](../../../src/org/org-resources-sync.ts) replaces six local-only tables in
-one transaction: `org_policies`, `org_disabled_catalog_models`, `org_models`, `org_mcp_servers`,
+[`fetchAndStoreOrgResources`](../../../src/org/org-resources-sync.ts) replaces four local-only tables in
+one transaction: `org_policies`, `org_mcp_servers`,
 `org_skills` and `org_agents` (`localOnlyTables` in `src/db/powersync/schema.ts`).
 
 - A 401 empties them; any other failure keeps the cached rows.
 - The abort signal is checked after the reply and again inside the transaction, so a late reply for
   the previous user never lands in the current user's tables.
-- Models are stored as `org:<id>`, the id the member picks and the server resolves.
 - A refresh that changes an org agent's URL or category clears its threads' ACP sessions
   ([acp-agents.md](acp-agents.md#org-agents)).
 - Sign-out empties the tables ([delete-account-and-revoke-device.md](delete-account-and-revoke-device.md)),
   and the export leaves them out ([export-format.md](export-format.md)).
 
-How each surface reads its table: models in [chat-runtime.md](chat-runtime.md) and
-[managed-inference.md](managed-inference.md#org-models), MCP servers in
+How each surface reads its table: MCP servers in
 [mcp-connections.md](mcp-connections.md#org-mcp-servers), skills in
 [skills.md](skills.md#organization-skills), agents in [acp-agents.md](acp-agents.md#org-agents).
 

@@ -24,13 +24,13 @@ rule for changing a default).
 
 ## The five reconciled tables
 
-| Table            | Version constant                                          | Hash                                                           | Key       | Notable options                                                                             |
-| ---------------- | --------------------------------------------------------- | -------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------- |
-| `models`         | `defaultModelsVersion` (`shared/defaults/models.ts:175`)  | `hashModel` (`shared/defaults/models.ts:58`)                   | `id`      | `frozenFields: ['isConfidential', 'provider']`, `metadataFields: ['description', 'vendor']` |
-| `model_profiles` | none (rides the models gate)                              | `hashModelProfile` (`src/defaults/model-profiles/index.ts:20`) | `modelId` | `insertMissing: true`                                                                       |
-| `tasks`          | `defaultTasksVersion` (`src/defaults/tasks.ts:70`)        | `hashTask` (`src/defaults/tasks.ts:13`)                        | `id`      |                                                                                             |
-| `skills`         | `defaultSkillsVersion` (`src/defaults/skills.ts`)         | `hashSkill` (`src/defaults/skills.ts:24`)                      | `id`      | `frozenFields: ['enabled', 'pinnedOrder']` for contract skills (widget + Office) only       |
-| `settings`       | `defaultSettingsVersion` (`src/defaults/settings.ts:268`) | `hashSetting` (`src/defaults/settings.ts:14`)                  | `key`     |                                                                                             |
+| Table            | Version constant                                          | Hash                                                           | Key       | Notable options                                                                                                |
+| ---------------- | --------------------------------------------------------- | -------------------------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------- |
+| `models`         | `defaultModelsVersion` (`shared/defaults/models.ts`)      | `hashModel` (`shared/models.ts`)                               | `id`      | `frozenFields: ['isConfidential', 'provider']`, `metadataFields: ['description', 'vendor']`, `resurrectEdited` |
+| `model_profiles` | none (rides the models gate)                              | `hashModelProfile` (`src/defaults/model-profiles/index.ts:20`) | `modelId` | `insertMissing: true`                                                                                          |
+| `tasks`          | `defaultTasksVersion` (`src/defaults/tasks.ts:70`)        | `hashTask` (`src/defaults/tasks.ts:13`)                        | `id`      |                                                                                                                |
+| `skills`         | `defaultSkillsVersion` (`src/defaults/skills.ts`)         | `hashSkill` (`src/defaults/skills.ts:24`)                      | `id`      | `frozenFields: ['enabled', 'pinnedOrder']` for contract skills (widget + Office) only                          |
+| `settings`       | `defaultSettingsVersion` (`src/defaults/settings.ts:268`) | `hashSetting` (`src/defaults/settings.ts:14`)                  | `key`     |                                                                                                                |
 
 - `prompts` left the list in THU-547, when skills superseded the default automations.
 - `anonymous_id` is created when absent but never reconciled: its value is generated at runtime, so
@@ -107,9 +107,8 @@ options; the latter two default to `canOverwrite`.
 | `insertMissing` | Must this row exist regardless?         | Bypasses ghost-insert protection |
 | `canResurrect`  | Is our view of cloud state trustworthy? | Gates undoing a soft-delete      |
 
-- **`insertMissing`:** `model_profiles` only. A model without its 1:1 profile is a runtime hazard,
-  while a stale profile self-heals on the next sync. Everything else keeps ghost-insert protection,
-  so a closed gate means no new rows.
+- **`insertMissing`:** `model_profiles` only: a profile for a model that exists self-heals on the next
+  sync. Everything else keeps ghost-insert protection, so a closed gate means no new rows.
 - **`canResurrect`** tracks `initialSyncCompleted`, not `canOverwrite`, so an older-bundle-but-synced
   device can still undo a mistaken soft-delete while a mid-sync device stays non-mutating.
 - Resurrection needs the row soft-deleted _and_ `hashFn({ ...existing, deletedAt: null })` still equal
@@ -146,7 +145,6 @@ settings-only `wouldOverwriteUserValue` branch).
 
 Models and profiles share one decision: either pass mutating, or both at target, satisfies the clause
 (`src/lib/reconcile-defaults.ts:589`), so a user-edited profile does not strand the models marker.
-Models add a third condition, `droppedOtaModelIds.length === 0` (see OTA below).
 
 `wouldOverwriteUserValue` is the settings half. User-owned keys (`preferred_name`, `location_*`, the
 unit settings, `language`) ship a **null** value rather than being omitted from `defaultSettings`, and
@@ -169,63 +167,65 @@ locally-derived set of alive model ids that a partial sync would make wrong).
 The sweep **ignores hash match**: retired ids go even from user-edited rows. Field-list drift had
 already broken those hashes, so a "keep edited rows" rule left retired system models stuck on devices
 forever. Customizations to a retired model are lost, which is acceptable: its backend routing is not
-guaranteed to survive anyway.
+guaranteed to survive anyway. For models the sweep runs only with a `/config` payload, and a model an
+admin removes or turns off is absent from the payload, so it is retired the same way.
 
-## The OTA channel (models only)
+A model that comes back later (an admin re-adds it) is resurrected even when the user had edited it:
+the models pass sets `resurrectEdited`, which skips the hash check above. A model the user deleted
+themselves stays deleted, because `deleteModel` scrubs `default_hash`.
 
-`GET /config` ships the backend's lineup as `defaults.models`,
-`{ version, defaultModelId, data, imageSupport }` at
-[`backend/src/api/config.ts:30`](../../../backend/src/api/config.ts). The client caches the whole config
-in a `persist`-backed zustand store ([`src/api/config-store.ts:47`](../../../src/api/config-store.ts)),
-so later boots read the last-known payload synchronously; the app consumes only `version`, `data` and
-`imageSupport`, and never reads `defaultModelId`. `imageSupport` maps each row id to whether it reads
-images and is picked together with `data`, so the app skips the probe for a re-slugged default and the
-CLI sends images to a new catalog model without a client release; changing an entry needs a
-`defaultModelsVersion` bump. The lineup is the org models table, not the bundle: on boot the backend
-seeds a row per slug in `shared/defaults/models.ts` once (a slug added later is seeded on its first
-deploy; existing rows are never rewritten from code), and `/config` maps the seeded rows, deleted ones
-included, back to `SharedModel`. Until an admin writes a row (`updated_at` past `created_at` on any
-row) `/config` ships the bundle itself with `defaultModelsVersion`, as on a deployment without the
-org models table, so a later bundled bump still reaches its devices; so does a failed read of the
-table, which is logged. After a change `version` is the millisecond epoch of the latest
-one, so it stays above every bundled bump and only grows; devices on that deployment then follow the
-table, and a later bundled `defaultModelsVersion` bump no longer reaches them. A removed model stays in
-`data`, so no synced row is soft-deleted and guard 3 below holds; the app hides it through the deny list
-of `GET /v1/org/resources` ([managed-inference.md](managed-inference.md#built-in-models-are-org-models)).
+## The `/config` channel (models only)
 
-`pickModelsDefaults` ([`src/lib/pick-defaults.ts:42`](../../../src/lib/pick-defaults.ts)) takes the
-server payload only if all three guards hold. Trip one and the bundle wins:
+Every model reaches the app through `GET /config`, as `defaults.models`,
+`{ version, defaultModelId, data, imageSupport }` ([`backend/src/api/config.ts`](../../../backend/src/api/config.ts)).
+The client caches the whole config in a `persist`-backed zustand store
+([`src/api/config-store.ts`](../../../src/api/config-store.ts)), so later boots read the last-known
+payload synchronously. The device has no bundled lineup and never imports `shared/defaults/models.ts`
+(an ESLint rule enforces it): `pickModelsDefaults` ([`src/lib/pick-defaults.ts`](../../../src/lib/pick-defaults.ts))
+returns the cached payload when it is well formed and `null` otherwise, and `null` makes reconcile skip
+models and their profiles. That is the state in Local mode and on an offline first launch, and a
+failed read on the backend omits `defaults.models` so a device keeps the lineup it has. A fresh online
+install waits briefly for `/config` before its first reconcile.
 
-1. `version` is finite and **strictly** higher than `defaultModelsVersion`.
-2. `data` is a non-empty array.
-3. **At least one id in `data` overlaps the bundled `defaultModels`.**
+The payload is the org models table's rows the caller may use: each model that is on, on a connection
+that is on, with `members`-only ones kept for a signed-in member. The backend seeds one row per slug in
+`shared/defaults/models.ts` once at boot and never rewrites it from code, so seeded and admin-added
+models are the same thing in the table. Seeded rows ship their slug as `model` and admin rows their
+upstream id. `imageSupport` maps each row id to whether it reads images, and is the only source of
+that fact on the device.
 
-Guard 3 blocks a disjoint payload passing as a wholesale replacement, destructive both ways:
-`cleanupRemovedDefaults` would soft-delete every bundle-known id while the pass inserted nothing,
-since OTA-only ids have no bundled profile. The bundle is the floor: OTA updates or retires ids the
-bundle knows, it never replaces the lineup.
+`version` is what orders devices:
+
+- While no admin has changed a model or a connection it is `defaultModelsVersion`, so a slug added to
+  the bundle reaches untouched deployments only when that constant is bumped.
+- After a change it is the millisecond epoch of the latest one, which only grows. A member's read is
+  one higher than a signed-out read of the same rows, so a stale or signed-out response never
+  overwrites what a member's device already took.
 
 Rollback is monotonic: a server that _lowers_ its declared version cannot overwrite. Retract a bad
-published set by shipping a **higher** version with reverted content.
+set by shipping a **higher** version with reverted content.
 
-Profiles are not on the channel, with two consequences:
+Reconcile on the device, for models:
 
-- OTA models with no bundled profile are **filtered out of the reconcile pass** and logged; inserting
-  the model alone breaks the 1:1 model↔profile invariant `insertMissing: true` protects. Cleanup uses
-  the unfiltered set, so an id the server ships and a newer-bundle peer already synced stays alive.
-- After any filtering the models marker does **not** advance: this device applied a strict subset, and
-  stamping the full version would lock a later, fuller-bundle client out of inserting those models.
-  The returning-boot fast path stays off there until a client build ships the matching profiles.
+- **No profile filter.** A model without a bundled profile is inserted like any other; admin models
+  have none, like models a user adds.
+- **Cleanup is unconditional.** A system row missing from the payload is soft-deleted, as a retired
+  default is.
+- **The marker** advances by the ordinary rule above, with no extra condition.
+- **`defaultModelId`** is read from the cached payload, not from a constant.
+- **Reset** on a Customized model looks the row up in the cached payload, and is hidden when there is
+  none.
 
-Reconcile receives the picked source through `ReconcileDefaultsOverrides`; the returning-boot probe
-gets the same value, so the two cannot disagree.
+Reconcile receives the picked payload through `ReconcileDefaultsOverrides`; the returning-boot probe
+gets the same value, so the two cannot disagree. Account switches clear the cached payload
+(`src/lib/cleanup.ts`), so a payload fetched for one account never reconciles into the next.
 
 ## Changing a default
 
 1. Edit the defaults file.
 2. **Bump its version constant.** The gate requires strictly newer; without the bump nothing changes
    on any existing account. The Office skill manuals are the exception: they are code, not row
-   content, so they ship with the build.
+   content, so they ship with the build. Models differ, below.
 3. Update the colocated snapshot test (`shared/defaults/models.test.ts`,
    `src/defaults/skills.test.ts`, `src/defaults/tasks.test.ts`, `src/defaults/settings.test.ts`). It
    fails on any content change without a matching bump and prints what to update.
@@ -233,9 +233,17 @@ gets the same value, so the two cannot disagree.
 A bump cannot change a frozen field on an existing row (ship a new id) and never overrides a user
 edit, only rows that still hash to the previous default.
 
-**Model profiles** ride `defaultModelsVersion`, so bumping models covers them. In place of a version
-snapshot, `src/defaults/model-profiles.test.ts` asserts the profile set pairs 1:1 with the default
-model set, the bundle-side guard for the invariant `insertMissing: true` enforces at runtime.
+**Models.** `defaultModelsVersion` is only the version an untouched deployment ships on `/config`.
+Adding a slug to the bundle needs the bump, because the backend seeds it at its next boot and devices
+at the current marker would otherwise never insert it; a deployment where an admin already changed
+something ships a newer version and picks the slug up without one. Editing or removing an existing
+slug reaches no running deployment, bump or not, since the seed inserts each slug once. Changing a
+running deployment's lineup is an Admin → Models action, or a one-off backend data migration. Never
+change a bundled `model`: it is the seed key.
+
+**Model profiles** ride the models gate, so a models bump covers them. They are device data keyed by
+seeded ids, written as literals, and `src/defaults/model-profiles.test.ts` asserts the profile set pairs
+1:1 with the bundled models.
 
 **Adding another reconciled table** with its own version constant means adding its marker to
 `versionMarkerKeys` **and** to `defaultsTargets` in the init hook. `Record<VersionMarkerKey, number>`
@@ -248,13 +256,14 @@ why missing it would strand every version bump on returning devices.
 | File                                                                                                              | Role                                                                                   |
 | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | [`src/lib/reconcile-defaults.ts`](../../../src/lib/reconcile-defaults.ts)                                         | Version markers, the gate, the per-table pass, the retirement sweep                    |
-| [`src/lib/pick-defaults.ts`](../../../src/lib/pick-defaults.ts)                                                   | Bundled-vs-OTA choice and its three guards                                             |
+| [`src/lib/pick-defaults.ts`](../../../src/lib/pick-defaults.ts)                                                   | Validates the cached `/config` models payload                                          |
 | [`shared/lib/hash.ts`](../../../shared/lib/hash.ts)                                                               | `hashValues`, the cross-boundary hash contract                                         |
-| [`shared/defaults/models.ts`](../../../shared/defaults/models.ts)                                                 | Shipped models, `hashModel`, `defaultModelsVersion` (shared with backend)              |
+| [`shared/defaults/models.ts`](../../../shared/defaults/models.ts)                                                 | The seed lineup and `defaultModelsVersion`; read by the backend seed, not the app      |
+| [`shared/models.ts`](../../../shared/models.ts)                                                                   | `SharedModel`, `hashModel` and the image-support helpers, shared with the app          |
 | [`src/defaults/`](../../../src/defaults)                                                                          | Shipped tasks, skills, settings, model profiles and their hashes                       |
 | [`src/dal/settings.ts`](../../../src/dal/settings.ts)                                                             | `hasCurrentDefaultsVersions`, `updateSettings`'s `recomputeHash`                       |
-| [`src/api/config-store.ts`](../../../src/api/config-store.ts)                                                     | Persisted `/config` cache carrying the OTA payload                                     |
-| [`backend/src/api/config.ts`](../../../backend/src/api/config.ts)                                                 | The public `/config` endpoint that publishes it                                        |
+| [`src/api/config-store.ts`](../../../src/api/config-store.ts)                                                     | Persisted `/config` cache carrying the models payload                                  |
+| [`backend/src/api/config.ts`](../../../backend/src/api/config.ts)                                                 | The `/config` endpoint that publishes the models payload                               |
 | [`src/lib/data-migrations/upgrade-model-defaults.ts`](../../../src/lib/data-migrations/upgrade-model-defaults.ts) | Model-id lineages: moves a reused id past legacy slugs even when edits block reconcile |
 | [`src/lib/reconcile-defaults.test.ts`](../../../src/lib/reconcile-defaults.test.ts)                               | Both version-gate suites, `everyBundleRowAtTarget`, widget skills, cleanup             |
-| [`src/lib/pick-defaults.test.ts`](../../../src/lib/pick-defaults.test.ts)                                         | One test per OTA guard, including the zero-overlap rejection                           |
+| [`src/lib/pick-defaults.test.ts`](../../../src/lib/pick-defaults.test.ts)                                         | The payload validation                                                                 |

@@ -134,13 +134,18 @@ context, multimodal, tool-calling and reasoning-parameter facts where available.
   change; a lineage entry carries user-edited rows over. Threads, profiles and `selected_model`
   keep working. Legal only for those fields: `seedOrgModels` seeds each slug once and never
   re-reads an existing row, so a changed slug or upstream id would not reach a deployment that
-  already has the row, and the model would stop resolving there. Reaches clients OTA through
-  `/config` only until an admin first edits a built-in model on that deployment.
+  already has the row, and the model would stop resolving there. The slug is the seed key, so never
+  change a bundled `model`. A same-id edit reaches new deployments only: a running one keeps its
+  row, and changing it there is an Admin → Models action or a backend data migration.
 - new id: a changed slug or upstream id always ships as a new bundled id and slug, which seeds a
-  new row, never as an in-place change.
-- new id also when either frozen field flips. Mint a new UUIDv7; the old row leaves `defaultModels` and
-  `cleanupRemovedDefaults` soft-deletes it; threads bound to it fall back to the selected model.
-  Needs a client build.
+  new row at the next boot, never as an in-place change. The bundle entry needs the
+  `defaultModelsVersion` bump, or devices on an untouched deployment never insert it.
+- new id also when either frozen field flips. Mint a new UUIDv7. Dropping the old row from
+  `defaultModels` retires nothing on a running deployment, because the table is the lineup and
+  `/config` keeps shipping its row. Retiring it there is an Admin → Models removal or a backend
+  data migration, which a device then applies like any retired default (`cleanupRemovedDefaults`
+  soft-deletes it; threads bound to it fall back to the selected model). A new profile needs a
+  client build.
 
 Ask in one turn. First question, header `Model id`: "Keep the existing model id or create a new
 one?", the legal recommendation first. Add a second question, header `Context`, only when the

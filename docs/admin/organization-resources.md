@@ -128,8 +128,8 @@ deployment's app name in place of "Thunderbolt" when you set one.
 | Where                  | What appears                                                                                                                                                                                       |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Settings → Connections | Organization MCP servers, marked **Organization**. Members can't edit them or turn them off                                                                                                        |
-| Settings → Models      | Organization models in an **Organization** section, "Managed by your organization", read-only                                                                                                      |
-| The model picker       | Organization models in an **Organization** group, above the member's own. Models that are off, removed or Members only for a non-member are gone                                                   |
+| Settings → Models      | Your models in the same list as the built-in ones, shown as Thunderbolt models. A member can turn one off for themselves or customize it, and reset it                                             |
+| The model picker       | Your models next to the built-in ones. Models that are off, removed or Members only for a non-member are gone                                                                                      |
 | Settings → Skills      | Organization skills under **Organization**, read-only                                                                                                                                              |
 | The `/` menu           | Organization skills with an **Organization** badge, for the built-in agent only                                                                                                                    |
 | Settings → Agents      | The agents granted to the member's groups under **Organization agents**, labeled "Organization agent", and your deployment's agents under **System agents**, labeled "Deployment agent". Read-only |
@@ -138,8 +138,18 @@ deployment's app name in place of "Thunderbolt" when you set one.
 A member's own skill with the same slug or name hides the organization's for that member. Provider
 connections and their keys never reach members' devices: members see only the models on them.
 
-When a company model is turned off or removed, a chat on it shows the model as unavailable and asks
-the member to pick another one. It never moves to a different model on its own.
+Your models reach a member's app through the same channel as the built-in ones, so they appear without
+an extra step at the member's next launch. Some things follow from that:
+
+- A Members only model reaches a member's app at the next launch after they sign in. A signed-out person
+  doesn't get it.
+- Removing a model, or turning it off, behaves like retiring a built-in: the app drops it at its next
+  refresh, and a chat on it moves to the first model the member can use. Until then, sending to it shows
+  the model as unavailable. Adding it back restores it, including a member's own edits to it.
+- A model's confidentiality is fixed once a member has the model. Changing it later reaches only
+  devices that don't have the model yet.
+- Members can see the upstream model ID, since it is the model's ID in their app. They never see the
+  connection's URL or key.
 
 ## Privacy
 

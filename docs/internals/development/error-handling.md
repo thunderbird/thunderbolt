@@ -91,7 +91,7 @@ envelope because the AI SDK's `onError` returns a string, flattening an `APICall
    **trusts** a valid `kind` rather than re-deriving; older payloads predate the field, so it falls
    back to re-classifying from the embedded status and message.
 
-**An org model's refusal is read from its code first.** The backend answers a refused `org:<id>`
+**An org model's refusal is read from its code first.** The backend answers a refused admin-model
 call with `{ error: { code } }` and a fixed status, most of them 502 (codes in
 [`shared/org-model-errors.ts`](../../../shared/org-model-errors.ts)). `getChatErrorKind` reads that code
 before any rule above, from either the flattened or the serialized shape, or every 502 would read as a

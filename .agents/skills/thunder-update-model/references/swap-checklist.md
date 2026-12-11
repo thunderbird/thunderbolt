@@ -57,7 +57,9 @@ writing a new mock.
    `image` is in its `modalities.input` and the provider catalog agrees; `models.test.ts` fails
    without an entry, and the map ships in `/v1/config` under the version item 7 bumps. fresh-id:
    drop the leaving model's entry. Done when each default has one entry.
-7. universal. Bump `defaultModelsVersion` by one. Done when the constant is higher than on `main`.
+7. universal. Bump `defaultModelsVersion` by one. It is the version an untouched deployment ships on
+   `/config`, so it matters for an added slug; an edit to an existing slug reaches no running
+   deployment either way. Done when the constant is higher than on `main`.
 8. universal. Snapshot test: run `bun test shared/defaults --timeout 5000`, paste the new
    `version`, `hash` and `metadataHash` into `expected` in `shared/defaults/models.test.ts`, then
    update the identity assertions (ids, slugs, vendors by name) and the image-support cases. Done
@@ -72,8 +74,8 @@ writing a new mock.
    turns it off. same-id: rename the profile file and constant to match the incoming model.
    fresh-id: new file, delete the leaving model's. Both: update
    `src/defaults/model-profiles/index.ts` (`defaultModelProfiles`) and
-   `src/defaults/model-profiles.ts`. OTA drops a model without a bundled profile, so a fresh id
-   always needs a client build. Done when `bun test src/defaults --timeout 5000` passes.
+   `src/defaults/model-profiles.ts`. A device inserts a model that has no profile, but without its
+   reasoning settings, so a fresh id's profile needs a client build. Done when `bun test src/defaults --timeout 5000` passes.
 10. same-id. `modelLineages` in `src/lib/data-migrations/upgrade-model-defaults.ts`: append the
     leaving model's slug to `legacySlugs` and its display name to `legacyNames` on the lineage whose
     `target` is the incoming model's export; the lineage also carries `vendor`, `description` and
@@ -101,9 +103,9 @@ other item is not applicable.
     and slug (a new row), never in place: an in-place change finds no row under the new slug, the
     insert is dropped on the primary key, and the model stops resolving on every deployment that
     has the old row. A same-id swap is for name, vendor, description and context-window changes
-    only, and it reaches new deployments only. `/config` ships the bundle until an admin first
-    edits a built-in model; after that the table is the lineup and a bundle bump never reaches
-    that deployment. Leaving half, when the leaving model is direct:
+    only, and it reaches new deployments only. `/config` always ships the org models table; a
+    running deployment's lineup changes through Admin → Models or a backend data migration, never
+    through the bundle. Never change a bundled `model`: it is the seed key. Leaving half, when the leaving model is direct:
     nothing to remove; its row stays and an old client sending its slug still resolves it, so say
     so in the report. Incoming half, when the incoming model is direct: set `opusSeed` (the
     upstream id and `maxOutputTokens`), or for a vendor other than Anthropic teach
@@ -198,9 +200,9 @@ Report `experimental` from the provider catalog. Done when `bun run test:agent-c
     `bun test src/acp/built-in-adapter.test.ts src/ai/managed-model-id.test.ts --timeout 5000` and
     `bun run test:agent-core` pass.
 
-18. universal. `/config` publishes the row to every client once the backend deploys, except on a
-    deployment where an admin has edited a built-in model: there the table is the lineup and the
-    bundle no longer reaches it. Older
+18. universal. `/config` publishes the row to every client once the backend has seeded it, which
+    for a running deployment means a new slug only (the table is the lineup, and an edit to an
+    existing slug does not reach it). Older
     clients keep their bundled compatibility table. A slug with no `modelAliases` entry throws
     `compatibility-missing` the moment the row arrives (PR #1269, builds 0.1.128 and 0.1.129); a
     changed `thinkingLevelMap` or Pi `compat` override the old client lacks throws nothing and
@@ -302,10 +304,9 @@ the outcome in the report.
 
 Without a client-side change (as defined in item 18), deploy the backend first or together with
 the clients. The price migration runs at backend boot on Render, so the row exists before any
-client asks; a same-id swap reaches old clients OTA because `/config` publishes
-`shared/defaults/models.ts` with its version, except on a deployment where an admin has edited a
-built-in model (its table is the lineup, and a bump never reaches it), so report the rollout as
-best effort there. With a client-side change, use the rollout order
+client asks. `/config` ships the org models table, so a new slug reaches devices at the next
+boot after the backend seeds it, but a same-id edit or a retirement reaches a running deployment
+only through Admin → Models or a backend data migration, so say which one the rollout needs. With a client-side change, use the rollout order
 from item 18 instead. A new client against an old backend gets "Model not found"
 or is priced as the fallback model. After deploy,
 `curl -H "Authorization: Bearer $MONITORING_TOKEN" "https://<api>/v1/health/models?model=<incoming-slug>"`

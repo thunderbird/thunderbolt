@@ -51,7 +51,7 @@ Beyond these four, an admin can add models on any connection, including the depl
 
 ### Managing the built-in models
 
-Once seeded, each of the four models is a row in **Admin → Models**, listed with the models an admin added and edited the same way. An admin can turn a model off, remove it, restore it by adding it back, and change its visibility (**Everyone**, which includes people who aren't members of the organization, or **Members only**) and its prices (input, output and cache read, in USD per 1M tokens). A model that is off or removed is hidden from every model picker and refused by the server, for everyone. The refusal comes before the spend check, so it is never charged. A picker that is already open keeps showing the model until the app next refreshes (on focus, or within 5 minutes), and sending to it shows the model as unavailable.
+Once seeded, each of the four models is a row in **Admin → Models**, listed with the models an admin added and edited the same way. An admin can turn a model off, remove it, restore it by adding it back, and change its visibility (**Everyone**, which includes people who aren't members of the organization, or **Members only**) and its prices (input, output and cache read, in USD per 1M tokens). A model that is off or removed is hidden from every model picker and refused by the server, for everyone. The refusal comes before the spend check, so it is never charged. A device drops the model when it next reads the server's config, which is at launch, and until then sending to it shows the model as unavailable.
 
 Every model is priced and counted against the spend limits below, so a model with no price is refused with a 503 until an admin sets one. A model also needs its provider's connection. A row on a connection that is off or removed does nothing, and the row says which connection it needs.
 
@@ -202,13 +202,13 @@ curl -H "Authorization: Bearer $MONITORING_TOKEN" https://your-host/v1/health/mo
 
 `{"status":"ok"}` means every model answered. A model an admin switched off is not probed. Otherwise the response is `503` and names each failure:
 
-| Reason           | Meaning                                                                        |
-| ---------------- | ------------------------------------------------------------------------------ |
+| Reason           | Meaning                                                                                                                  |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `not-configured` | That model's provider has no deployment connection or its connection has no key. Off and removed connections are skipped |
-| `missing-price`  | The model has no price entry, so every request will be refused                 |
-| `timeout`        | No answer within 30 seconds                                                    |
-| `upstream-error` | The provider rejected the request. Usually a bad or exhausted key              |
-| `no-text`        | The provider answered but returned nothing usable                              |
+| `missing-price`  | The model has no price entry, so every request will be refused                                                           |
+| `timeout`        | No answer within 30 seconds                                                                                              |
+| `upstream-error` | The provider rejected the request. Usually a bad or exhausted key                                                        |
+| `no-text`        | The provider answered but returned nothing usable                                                                        |
 
 ## Troubleshooting
 

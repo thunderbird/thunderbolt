@@ -18,7 +18,7 @@ const skills: SkillDefinition[] = [
 describe('wire-delivered CLI skills', () => {
   test('lists compact metadata and resolves full instructions through tool', async () => {
     const wireSkills = readWireSkills(buildWireSkillsMeta(skills))
-    const prompt = buildSystemPrompt({ cwd: '/work', skills: wireSkills })
+    const prompt = buildSystemPrompt({ cwd: '/work', tools: [createSkillTool(wireSkills)], skills: wireSkills })
     const result = await createSkillTool(wireSkills).execute('call-1', { name: '/daily-brief' })
 
     expect(prompt).toContain('- daily-brief: Build a concise daily rundown.')

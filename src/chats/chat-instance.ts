@@ -23,8 +23,6 @@ import { createTurnTelemetry as defaultCreateTurnTelemetry, type TurnTelemetry }
 import { createWebToolBudget, type WebToolBudget } from '@/ai/web-tool-budget'
 import { resolveWebToolIntent, webBudgetExhaustedMessage } from '@/ai/turn-web-budget'
 import { updateChatThread as defaultUpdateChatThread } from '@/dal/chat-threads'
-import { queryClient } from '@/lib/query-client'
-import { orgResourcesQueryKey } from '@/org/org-resources-query-key'
 import { getAllSkills as defaultGetAllSkills, getAvailableModels as defaultGetAvailableModels } from '@/dal'
 import { isAgentActive as defaultIsAgentActive } from '@/dal/agents'
 import { isOrgAgent, orgAgentTakesMemberSkills } from '@/dal/org-agents'
@@ -256,8 +254,6 @@ export type CreateChatInstanceDeps = {
   wakeAdapterReconnect?: typeof defaultWakeAdapterReconnect
   createTurnTelemetry?: typeof defaultCreateTurnTelemetry
   trackEvent?: typeof defaultTrackEvent
-  /** Read the org's resources again, after the server said an org model is gone. */
-  refreshOrgResources?: () => void
 }
 
 export type AgentRoutingState = {
@@ -778,8 +774,6 @@ export const createChatInstance = (
   const createTurnTelemetry = deps.createTurnTelemetry ?? defaultCreateTurnTelemetry
   const trackEvent = deps.trackEvent ?? defaultTrackEvent
   const wakeAdapterReconnect = deps.wakeAdapterReconnect ?? defaultWakeAdapterReconnect
-  const refreshOrgResources =
-    deps.refreshOrgResources ?? (() => void queryClient.invalidateQueries({ queryKey: orgResourcesQueryKey }))
   const inFlightTurns = createInFlightTurnStorage(id)
   inFlightTurns.recover(trackEvent)
   let turnBudget = createTurnBudget()
@@ -1192,9 +1186,6 @@ export const createChatInstance = (
       // An admin turned the org model off or removed it, or it needs an admin to fix it: the same
       // request fails again.
       const errorKind = getChatErrorKind(lastError)
-      if (errorKind === 'model-unavailable') {
-        refreshOrgResources()
-      }
       if (errorKind === 'model-unavailable' || errorKind === 'model-setup') {
         markRetriesExhausted(finishedTurn)
         return

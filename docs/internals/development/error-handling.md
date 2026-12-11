@@ -126,8 +126,7 @@ OpenRouter 404, llama.cpp 500), so `classifyErrorKind` matches the wording and r
 
 The retry ladder in `src/chats/chat-instance.ts` consults these one at a time instead of switching on
 the kind; `connection-lost`, `model-unavailable` and `model-setup` are the exceptions, checked as
-kinds because no predicate covers them. The two org kinds are never retried, and `model-unavailable`
-also reads the org's resources again, so the removed model leaves the picker. `getErrorRetryable` exists because "is it a 4xx" buckets a transient 408 with a
+kinds because no predicate covers them. The two org kinds are never retried. `getErrorRetryable` exists because "is it a 4xx" buckets a transient 408 with a
 deterministic 400. Full ladder: [Chat Runtime](../architecture/chat-runtime.md#budgets-and-retries).
 
 ### What must stay in step

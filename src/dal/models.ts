@@ -10,13 +10,11 @@ import {
   integrationsSecretsTable,
   modelsSecretsTable,
   modelsTable,
-  orgDisabledCatalogModelsTable,
   settingsTable,
   providerConnectionsTable as connections,
   providerConnectionSecretsTable as secrets,
 } from '../db/tables'
 import { providerCredentialConnected } from '@/providers/credentials'
-import { defaultModelId } from '@shared/defaults/models'
 import { hashModel, type SharedModel } from '@shared/models'
 import { isSameModelKeyDestination } from '../lib/credential-destination'
 import { clearNullableColumns, nowIso } from '../lib/utils'
@@ -24,9 +22,8 @@ import type { DrizzleQueryWithPromise, Model } from '@/types'
 import { getLastMessage } from './chat-messages'
 import { createDefaultModelProfile, deleteModelProfileForModel } from './model-profiles'
 import { usesLocalProviders } from '@/lib/provider-mode'
-import { isModelAvailable, isModelReady } from '@/settings/models/model-policy'
-import { isOrgModelId } from '@shared/org-model-id'
-import { getOrgModel, orgModelPlaceholder, orgRowToModel } from './org-models'
+import { isModelReady } from '@/settings/models/model-policy'
+import { useConfigStore } from '@/api/config-store'
 
 /** Models whose requests and credentials do not require a Thunderbolt server. */
 const standaloneModelCondition = sql`${modelsTable.provider} != 'thunderbolt' AND (${modelsTable.provider} != 'tinfoil' OR COALESCE(${modelsTable.isSystem}, 0) != 1)`
@@ -96,12 +93,6 @@ const selectModelsWithSecrets = (db: AnyDrizzleDatabase) =>
     .leftJoin(secrets, eq(connections.id, secrets.id))
 
 /**
- * A model the org admin didn't turn off: every model but a built-in one (`is_system`) whose model is a switched-off
- * catalog slug. A personal model with the same model string stays.
- */
-const catalogModelAllowedCondition = sql`NOT (COALESCE(${modelsTable.isSystem}, 0) = 1 AND ${modelsTable.model} IN (SELECT ${orgDisabledCatalogModelsTable.id} FROM ${orgDisabledCatalogModelsTable}))`
-
-/**
  * Gets all models from the database (excluding soft-deleted)
  * Sorted with system models first, then alphabetically by name
  */
@@ -114,20 +105,8 @@ export const getAllModels = (db: AnyDrizzleDatabase) => {
 }
 
 /**
- * The models the Preferences list shows: every live one but a built-in model the org turned off. Unlike
- * `getAllModels`, which the add-model dedupe and onboarding read, so a hidden row is never added again.
- */
-export const getVisibleModels = (db: AnyDrizzleDatabase) => {
-  const query = selectModelsWithSecrets(db)
-    .where(and(isNull(modelsTable.deletedAt), catalogModelAllowedCondition))
-    .orderBy(desc(modelsTable.isSystem), modelsTable.name)
-
-  return query as typeof query & DrizzleQueryWithPromise<Model>
-}
-
-/**
- * Gets all available (enabled) models from the database (excluding soft-deleted), but a built-in model the org
- * turned off. Sorted with system models first, then alphabetically by name
+ * Gets all available (enabled) models from the database (excluding soft-deleted)
+ * Sorted with system models first, then alphabetically by name
  */
 export const getAvailableModels = (db: AnyDrizzleDatabase) => {
   const query = selectModelsWithSecrets(db)
@@ -137,7 +116,6 @@ export const getAvailableModels = (db: AnyDrizzleDatabase) => {
         providerConnectionCondition,
         providerVisibilityCondition,
         isNull(modelsTable.deletedAt),
-        catalogModelAllowedCondition,
         usesLocalProviders() ? standaloneModelCondition : undefined,
       ),
     )
@@ -162,11 +140,10 @@ export const getModelReasoningEffortQuery = (db: AnyDrizzleDatabase, id: string)
 /**
  * Returns a Drizzle query for the currently selected model, falling back to system model.
  * Use with PowerSync's toCompilableQuery, or await the result to execute.
- * Returns the selected model if it exists and is enabled; otherwise the system model. A built-in model the org
- * turned off sorts last rather than being filtered out, so a row always comes back; the server refuses a send to
- * it with a 404 the chat shows as an unavailable model.
+ * Returns the selected model if it exists and is enabled; otherwise the system model, preferring
+ * `defaultModelId` (the one the `/config` payload names) and then by name.
  */
-export const getSelectedModelQuery = (db: AnyDrizzleDatabase) => {
+export const getSelectedModelQuery = (db: AnyDrizzleDatabase, defaultModelId?: string) => {
   const standalone = usesLocalProviders()
   const query = selectModelsWithSecrets(db)
     .leftJoin(
@@ -186,12 +163,11 @@ export const getSelectedModelQuery = (db: AnyDrizzleDatabase) => {
       ),
     )
     .orderBy(
-      sql`CASE WHEN ${catalogModelAllowedCondition} THEN 0 ELSE 1 END`,
       ...(standalone
         ? [sql`CASE WHEN ${standaloneModelCondition} AND ${modelsTable.enabled} = 1 THEN 0 ELSE 1 END`]
         : []),
       sql`CASE WHEN ${settingsTable.value} IS NOT NULL THEN 0 ELSE 1 END`,
-      desc(eq(modelsTable.id, defaultModelId)),
+      ...(defaultModelId ? [desc(eq(modelsTable.id, defaultModelId))] : []),
       modelsTable.name,
     )
     .limit(1)
@@ -203,10 +179,6 @@ export const getSelectedModelQuery = (db: AnyDrizzleDatabase) => {
  * Gets a specific model by ID (excluding soft-deleted)
  */
 export const getModel = async (db: AnyDrizzleDatabase, id: string): Promise<Model | null> => {
-  if (isOrgModelId(id)) {
-    const row = await getOrgModel(db, id)
-    return row ? orgRowToModel(row) : null
-  }
   const model = await getModelQuery(db, id).get()
   return model ? (model as Model) : null
 }
@@ -219,45 +191,56 @@ export const getSystemModel = async (db: AnyDrizzleDatabase): Promise<Model | nu
   return systemModel ? (systemModel as Model) : null
 }
 
+/** Id of the stand-in `getSelectedModel` returns when the device has no model rows. */
+export const noModelId = 'no-model'
+
 /**
- * Gets the currently selected model or falls back to the system default model
- * If the selected model is disabled, automatically falls back to system model
+ * A disabled stand-in for a device with no model rows (Local mode, an offline first launch, every
+ * model turned off). It is never in a list, so the prompt input shows its setup state.
  */
-export const getSelectedModel = async (db: AnyDrizzleDatabase): Promise<Model> => {
-  // The selected-model join can't match an org pick, which has no `models` row.
-  const selected = await db
-    .select({ value: settingsTable.value })
-    .from(settingsTable)
-    .where(eq(settingsTable.key, 'selected_model'))
-    .get()
-  const orgModel = selected?.value && isOrgModelId(selected.value) ? await getOrgModel(db, selected.value) : undefined
-  if (orgModel && isModelReady(orgRowToModel(orgModel))) {
-    return orgRowToModel(orgModel)
-  }
-  const result = await getSelectedModelQuery(db).all()
-  const row = result[0]
-  if (!row) {
-    throw new Error('No system model found')
-  }
-  return row as Model
+export const noModelPlaceholder: Model = {
+  id: noModelId,
+  provider: 'thunderbolt',
+  vendor: null,
+  name: '',
+  model: '',
+  url: null,
+  apiKey: null,
+  isSystem: 0,
+  enabled: 0,
+  toolUsage: 1,
+  isConfidential: 0,
+  startWithReasoning: 0,
+  reasoningEffort: null,
+  supportsParallelToolCalls: 1,
+  contextWindow: null,
+  deletedAt: null,
+  defaultHash: null,
+  description: null,
+  userId: null,
 }
 
 /**
- * Uses the last message's enabled model, falling back to the selected or system default model. A
- * chat last on an org model this device no longer has gets a placeholder the send guard refuses,
- * never another model.
+ * Gets the currently selected model or falls back to the system default model
+ * If the selected model is disabled, automatically falls back to system model.
+ * With no model row at all it returns {@link noModelPlaceholder}.
+ */
+export const getSelectedModel = async (db: AnyDrizzleDatabase): Promise<Model> => {
+  const result = await getSelectedModelQuery(db, getConfigDefaultModelId()).all()
+  return (result[0] as Model | undefined) ?? noModelPlaceholder
+}
+
+/** The default model id the cached `/config` payload names, if any. */
+export const getConfigDefaultModelId = (): string | undefined =>
+  useConfigStore.getState().config.defaults?.models?.defaultModelId
+
+/**
+ * Uses the last message's enabled model, falling back to the selected or system default model.
  */
 export const getDefaultModelForThread = async (db: AnyDrizzleDatabase, threadId: string): Promise<Model> => {
   const lastMessage = await getLastMessage(db, threadId)
 
-  if (lastMessage?.modelId && isOrgModelId(lastMessage.modelId)) {
-    const row = await getOrgModel(db, lastMessage.modelId)
-    const model = row ? orgRowToModel(row) : orgModelPlaceholder(lastMessage.modelId)
-    // In Local mode no org model runs, so the chat takes the selected model, as for any unready one.
-    if (isModelAvailable(model)) {
-      return model
-    }
-  } else if (lastMessage?.modelId) {
+  if (lastMessage?.modelId) {
     const models = (await getAvailableModels(db)) as Model[]
     const model = models.find((candidate) => candidate.id === lastMessage.modelId)
 

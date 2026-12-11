@@ -371,7 +371,7 @@ export const resolvePiModel = async (
       providerBinding,
     }
   }
-  // An org model on the Anthropic wire: no catalog entry can know `org:<id>`, so Pi gets its own facts.
+  // A managed Anthropic-wire model the catalog doesn't know: Pi gets its own facts.
   if (isOrgAnthropicModel(model)) {
     const connection = resolveManagedAnthropicConnection(model, context.getProxyFetch)
     return {

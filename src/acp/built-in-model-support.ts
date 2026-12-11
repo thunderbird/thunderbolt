@@ -6,7 +6,6 @@
 import { ANTHROPIC_MODELS as anthropicModels } from '@earendil-works/pi-ai/providers/anthropic.models'
 import type { Model } from '@/types'
 import { managedAnthropicCatalog } from '@/ai/managed-model-id'
-import { isOrgModelId } from '@shared/org-model-id'
 
 const piProviders = new Set<Model['provider']>([
   'anthropic',
@@ -18,9 +17,11 @@ const piProviders = new Set<Model['provider']>([
   'tinfoil',
 ])
 
-/** Whether a model is an org model on the Anthropic wire, which Pi builds without its catalog. */
-export const isOrgAnthropicModel = (model: Pick<Model, 'id' | 'provider' | 'vendor'>): boolean =>
-  model.provider === 'thunderbolt' && model.vendor === 'anthropic' && isOrgModelId(model.id)
+/** Whether a managed Anthropic-wire model has no catalog entry, so Pi builds it without its catalog. */
+export const isOrgAnthropicModel = (model: Pick<Model, 'provider' | 'vendor' | 'model'>): boolean =>
+  model.provider === 'thunderbolt' &&
+  model.vendor === 'anthropic' &&
+  !Object.hasOwn(anthropicModels, managedAnthropicCatalog(model.model).catalogModelId)
 
 /** Whether a model is eligible for Pi resolution. Tinfoil has no legacy fallback. */
 export const isPiModelCandidate = (model: Pick<Model, 'provider' | 'toolUsage'>): boolean =>
@@ -36,7 +37,7 @@ export const supportsPiCompaction = (
   if (model.provider === 'anthropic') {
     return Object.hasOwn(anthropicModels, model.model)
   }
-  // An org model needs no catalog entry: Pi builds it from the model's own facts.
+  // No catalog entry needs none: Pi builds the model from its own facts.
   if (isOrgAnthropicModel(model)) {
     return true
   }

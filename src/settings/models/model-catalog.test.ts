@@ -7,6 +7,7 @@ import { http } from '@/lib/http'
 import { stubJsonResponse } from '@/test-utils/http'
 import { defaultModels } from '@shared/defaults/models'
 import { i18n } from '@/i18n'
+import { useConfigStore } from '@/api/config-store'
 import {
   canFetchCatalog,
   catalogRequestKey,
@@ -14,7 +15,7 @@ import {
   catalogRowSupportsImages,
   fetchModelsForProvider,
   describeModelFetchError,
-  thunderboltModelCatalog,
+  getThunderboltModelCatalog,
   type CatalogRequest,
 } from './model-catalog'
 
@@ -36,10 +37,18 @@ const stubProxyFetch = () =>
   )
 
 describe('model catalog policy', () => {
-  it('derives Thunderbolt choices from shipped defaults', () => {
-    expect(thunderboltModelCatalog.map((model) => model.id)).toEqual(
-      defaultModels.filter((model) => model.provider === 'thunderbolt').map((model) => model.model),
-    )
+  it('derives Thunderbolt choices from the config payload', () => {
+    const previous = useConfigStore.getState().config
+    useConfigStore.setState({
+      config: { ...previous, defaults: { models: { version: 1, defaultModelId: '', data: [...defaultModels] } } },
+    })
+    try {
+      expect(getThunderboltModelCatalog().map((model) => model.id)).toEqual(
+        defaultModels.filter((model) => model.provider === 'thunderbolt').map((model) => model.model),
+      )
+    } finally {
+      useConfigStore.setState({ config: previous })
+    }
   })
 
   it('invalidates catalog identity when credentials or endpoint change', () => {

@@ -4,12 +4,11 @@
 
 import { act, cleanup } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { createModel, getAllModels, getAvailableModels, updateModel } from '@/dal/models'
+import { createModel, getAllModels, updateModel } from '@/dal/models'
 import { updateSettings } from '@/dal/settings'
 import { saveIntegrationCredentials } from '@/dal/integrations'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
-import { orgDisabledCatalogModelsTable, orgModelsTable } from '@/db/tables'
 import { isModelReady } from '@/settings/models/model-policy'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { resetStore } from '@/test-utils/chat-store-mocks'
@@ -106,30 +105,6 @@ describe('live chat model availability', () => {
     expect(isModelReady(model)).toBe(false)
   })
 
-  it('drops a built-in model from an open chat once the org turns it off', async () => {
-    await createModel(getDb(), {
-      id: 'built-in',
-      name: 'Built-in',
-      // A provider Local mode keeps, so only the switch can hide it.
-      provider: 'openai',
-      model: 'glm-5-3',
-      apiKey: 'built-in-key',
-      isSystem: 1,
-      enabled: 1,
-    })
-    // PowerSync watches the tables a query reads, so the switch table must be one of them.
-    expect(getAvailableModels(getDb()).toSQL().sql).toContain('org_disabled_catalog_models')
-    const { triggerChange } = renderWithReactivity(<Harness />, {
-      tables: ['models', 'models_secrets', 'integrations_secrets', 'org_disabled_catalog_models'],
-    })
-    await settle()
-    expect(modelIds()).toEqual(['built-in', 'byok', 'oauth'])
-    await getDb().insert(orgDisabledCatalogModelsTable).values({ id: 'glm-5-3' })
-    triggerChange(['org_disabled_catalog_models'])
-    await settle()
-    expect(modelIds()).toEqual(['byok', 'oauth'])
-  })
-
   it('ignores callbacks after the chat surface unmounts', async () => {
     const { triggerChange, rerender } = renderWithReactivity(<Harness />, {
       tables: ['models', 'models_secrets', 'integrations_secrets'],
@@ -166,30 +141,5 @@ describe('live chat model availability', () => {
     await settle()
     expect(modelIds()).toEqual(['byok', 'oauth'])
     expect((await getAllModels(getDb())).find(({ id }) => id === 'otari')?.enabled).toBe(1)
-  })
-
-  it('lists the org models first, live from the local org table', async () => {
-    useLocalSettingsStore.setState({ cloudUrl: 'https://cloud.example/v1', localMode: false })
-    const { triggerChange } = renderWithReactivity(<Harness />, { tables: ['models', 'org_models'] })
-    await settle()
-    expect(useChatStore.getState().orgModels).toEqual([])
-    await getDb().insert(orgModelsTable).values({
-      id: 'org:team',
-      name: 'Team model',
-      vendor: null,
-      description: null,
-      wire: 'openai',
-      toolUsage: 1,
-      isConfidential: 0,
-      startWithReasoning: 0,
-      reasoningEffort: null,
-      supportsParallelToolCalls: 1,
-      contextWindow: null,
-      imageSupport: 'unsupported',
-    })
-    act(() => triggerChange(['org_models']))
-    await settle()
-    expect(useChatStore.getState().orgModels).toMatchObject([{ id: 'org:team', imageSupport: 'unsupported' }])
-    expect(useChatStore.getState().models[0].id).toBe('org:team')
   })
 })

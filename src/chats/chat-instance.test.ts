@@ -31,7 +31,7 @@ import type { ChatInit, ChatOnFinishCallback } from 'ai'
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { useConfigStore } from '@/api/config-store'
 import { useChatStore } from './chat-store'
-import { orgModelPlaceholder } from '@/dal/org-models'
+import { noModelPlaceholder } from '@/dal/models'
 import {
   createAgentRoutingFetch as createRoutingFetch,
   createChatInstance,
@@ -271,11 +271,11 @@ describe('createAgentRoutingFetch — connection status', () => {
     },
   )
 
-  it('refuses a chat held on an org model this device no longer has, sending nothing', async () => {
+  it('refuses a chat held on a model this device no longer lists, sending nothing', async () => {
     const fetchModel = mock(async () => new Response('ok'))
-    useChatStore.getState().updateSession(sessionId, { selectedModel: orgModelPlaceholder('org:gone') })
+    useChatStore.getState().updateSession(sessionId, { selectedModel: noModelPlaceholder })
     const fetch = createAgentRoutingFetch(sessionId, async () => {}, httpClient, getProxyFetch, {
-      getAvailableModels: async () => useChatStore.getState().localModels,
+      getAvailableModels: async () => useChatStore.getState().models,
       getOrConnectAdapter: async () => ({ ...makeAdapter(builtInAgent), fetch: fetchModel }),
     })
     await expect(fetch('https://backend.test', { body: '{}' })).rejects.toMatchObject({

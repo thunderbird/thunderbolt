@@ -25,10 +25,7 @@ import { customRowToAgent, systemRowToAgent } from '@/dal/agents'
 import { getAllOrgAgents, orgRowToAgent } from '@/dal/org-agents'
 import { getOrCreateChatThread, updateChatThread } from '@/dal/chat-threads'
 import { useConfigStore } from '@/api/config-store'
-import { getOrgModels, orgRowToModel } from '@/dal/org-models'
 import { getOrgPolicies } from '@/dal/org-policies'
-import { orgResourcesQueryKey } from '@/org/org-resources-query-key'
-import { isOrgModelId } from '@shared/org-model-id'
 import { isBuiltInAgentIncluded } from '@/org/agent-policies'
 import { markChatReady } from '@/lib/init-timing'
 import { useMCP } from '@/lib/mcp-provider'
@@ -43,7 +40,6 @@ import type {
   ThunderboltUIMessage,
 } from '@/types'
 import type { Agent } from '@/types/acp'
-import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { type ChatSession, useChatStore } from './chat-store'
@@ -145,7 +141,6 @@ export const useHydrateChatStore = ({
 }: UseHydrateChatStoreParams) => {
   const db = useDatabase()
   const httpClient = useHttpClient()
-  const queryClient = useQueryClient()
   const getProxyFetch = useProxyFetchGetter()
   const navigate = useNavigate()
 
@@ -254,22 +249,6 @@ export const useHydrateChatStore = ({
     })
   }
 
-  /**
-   * The org models to open the chat with, and its model read again when they had to be fetched. A chat
-   * on an org model that opens before the org tables were ever filled (first boot after sign-in, or
-   * after a 401 emptied them) waits for the signed-in user's org refresh, the same query the sync runs,
-   * then reads again. A refresh that isn't running (signed out, Local mode) is not started.
-   */
-  const loadOrgModels = async (wantedId: string | null | undefined, readModel: () => Promise<Model>, model: Model) => {
-    const rows = await getOrgModels(db)
-    if (rows.length > 0 || !isOrgModelId(wantedId)) {
-      return { orgModels: rows.map(orgRowToModel), threadModel: model }
-    }
-    await queryClient.refetchQueries({ queryKey: orgResourcesQueryKey, type: 'active' }, { cancelRefetch: false })
-    const fetched = await getOrgModels(db)
-    return { orgModels: fetched.map(orgRowToModel), threadModel: fetched.length > 0 ? await readModel() : model }
-  }
-
   const hydrateChatStore = async (signal?: AbortSignal) => {
     if (signal?.aborted) {
       return
@@ -287,14 +266,19 @@ export const useHydrateChatStore = ({
       return
     }
 
-    // If the session already exists, set the current session id and update the mcp clients. Its models are the
-    // live watch's (`useLiveChatModels`), which is mounted with this hook.
+    // If the session already exists, set the current session id and update the mcp clients and models
     if (sessions.has(id)) {
+      const models = await getAvailableModels(db)
+      if (signal?.aborted) {
+        return
+      }
+
       setCurrentSessionId(id)
       // Store the provider's getter (not a snapshot) so each send reads the
       // current connected clients, including any swapped in by a reconnect.
       setGetMcpClients(getEnabledClients)
       setReconnectClient(reconnectClient)
+      setModels(models)
 
       setIsReady(true)
       trackChatReadyOnce()
@@ -337,24 +321,6 @@ export const useHydrateChatStore = ({
       return
     }
 
-    const { orgModels, threadModel } = await loadOrgModels(
-      isNew ? settings.selectedModel : defaultModel.id,
-      () => (isNew ? getSelectedModel(db) : getDefaultModelForThread(db, id)),
-      defaultModel,
-    )
-    if (signal?.aborted) {
-      return
-    }
-    // After the last await. A live watch that has delivered is newer than the reads above, so its lists win, both
-    // for the pick and for the store; until it has, this read is published, the org models before `createSession`
-    // (a re-run without them would swap the pick).
-    const { localModelsLoaded, localModels, orgModelsLoaded, orgModels: storedOrgModels } = useChatStore.getState()
-    const currentModels = localModelsLoaded ? localModels : models
-    const currentOrgModels = orgModelsLoaded ? storedOrgModels : orgModels
-    if (!orgModelsLoaded) {
-      useChatStore.getState().setOrgModels(orgModels)
-    }
-
     // Built-in is implicit (lives in code); the DB rows are customs, system and org agents.
     // Respect the deployment's `disableBuiltInAgent` flag and the org's policy so the resolved agent
     // and the dropdown agree on whether the built-in exists.
@@ -386,7 +352,7 @@ export const useHydrateChatStore = ({
       hasModelPick: !!settings.selectedModel,
       discoveredDefaultAgent,
     })
-    const selectedModel = resolveSessionModel(selectedAgent, threadModel, [...currentOrgModels, ...currentModels])
+    const selectedModel = resolveSessionModel(selectedAgent, defaultModel, models)
 
     // A persisted thread owns its project; a brand-new chat started from a
     // project carries it in the URL (`/chats/new?projectId=…`), which is the only
@@ -434,9 +400,7 @@ export const useHydrateChatStore = ({
     // current connected clients, including any swapped in by a reconnect.
     setGetMcpClients(getEnabledClients)
     setReconnectClient(reconnectClient)
-    if (!localModelsLoaded) {
-      setModels(models)
-    }
+    setModels(models)
 
     setIsReady(true)
     trackChatReadyOnce()

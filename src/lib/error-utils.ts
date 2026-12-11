@@ -210,7 +210,7 @@ export const classifyErrorKind = (error: unknown): ChatErrorKind | undefined => 
 }
 
 /**
- * The backend's code for a refused org model (`org:<id>`) call, `ORG_…`: sent as the body itself
+ * The backend's code for a refused org model call, `ORG_…`: sent as the body itself
  * (`502 {…}`, as pi-ai flattens it) or serialized inside `{ error, status }`. Undefined for any other error.
  */
 const getOrgModelErrorCode = (error: Error): OrgModelErrorCode | undefined => {

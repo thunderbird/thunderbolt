@@ -3,19 +3,13 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useConfigStore } from '@/api/config-store'
-import {
-  defaultModelDeepSeekV41Flash,
-  defaultModelId,
-  defaultModels,
-  defaultModelsVersion,
-} from '@shared/defaults/models'
+import { defaultModelDeepSeekV41Flash } from '@shared/defaults/models'
 import { type ImageSupportModel } from '@shared/models'
-import { beforeEach, describe, expect, it, spyOn } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import {
   clearImageSupportCache,
   getCachedImageSupport,
   getKnownImageSupport,
-  getStaticImageSupport,
   setCachedImageSupport,
 } from './image-support'
 
@@ -85,56 +79,31 @@ describe('getKnownImageSupport', () => {
     expect(getKnownImageSupport(model())).toBe('unsupported')
   })
 
-  describe('with a newer server lineup', () => {
-    const serverOnly = { ...defaultModelDeepSeekV41Flash, id: 'server-only-default', model: 'kimi-k3' }
+  describe('with the config payload', () => {
+    const declared = { ...defaultModelDeepSeekV41Flash, id: 'payload-only', model: 'kimi-k3' }
 
-    it('picks the lineup once per payload, so a rejected one warns once', () => {
-      const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    afterEach(() => {
+      useConfigStore.setState({ config: {} })
+    })
+
+    it('is unknown without a payload', () => {
+      expect(getKnownImageSupport(declared)).toBeUndefined()
+    })
+
+    it('answers for a model only the payload declares', () => {
       useConfigStore.setState({
         config: {
           defaults: {
             models: {
-              version: defaultModelsVersion + 1,
-              defaultModelId: serverOnly.id,
-              data: [serverOnly],
-              imageSupport: { [serverOnly.id]: 'supported' },
+              version: 2,
+              defaultModelId: declared.id,
+              data: [declared],
+              imageSupport: { [declared.id]: 'supported' },
             },
           },
         },
       })
-
-      getKnownImageSupport(serverOnly)
-      getKnownImageSupport(serverOnly)
-
-      expect(getKnownImageSupport(serverOnly)).toBeUndefined()
-      expect(warn).toHaveBeenCalledTimes(1)
-      warn.mockRestore()
+      expect(getKnownImageSupport(declared)).toBe('supported')
     })
-
-    it('answers for a default only the server declares', () => {
-      expect(getKnownImageSupport(serverOnly)).toBeUndefined()
-      useConfigStore.setState({
-        config: {
-          defaults: {
-            models: {
-              version: defaultModelsVersion + 1,
-              defaultModelId,
-              data: [...defaultModels, serverOnly],
-              imageSupport: { [serverOnly.id]: 'supported' },
-            },
-          },
-        },
-      })
-      expect(getKnownImageSupport(serverOnly)).toBe('supported')
-    })
-  })
-})
-
-describe('declared image support', () => {
-  it('takes an org model’s declared support over every rule, so it is never probed', () => {
-    const declared = { provider: 'thunderbolt' as const, model: 'org:team', url: null, vendor: 'anthropic' }
-    expect(getStaticImageSupport({ ...declared, imageSupport: 'unsupported' })).toBe('unsupported')
-    expect(getStaticImageSupport({ ...declared, vendor: null, imageSupport: 'supported' })).toBe('supported')
-    expect(getStaticImageSupport({ ...declared, vendor: null, imageSupport: null })).toBeUndefined()
   })
 })

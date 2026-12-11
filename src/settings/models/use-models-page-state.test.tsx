@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { seedConfigModels } from '@/test-utils/config-models'
 import { act, cleanup, fireEvent, renderHook, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn, mock } from 'bun:test'
 import { useChatStore } from '@/chats/chat-store'
@@ -164,6 +165,7 @@ describe('model settings update active chat availability', () => {
   })
 
   it('refreshes a reset default instead of retaining its edited credentials', async () => {
+    const restoreConfig = seedConfigModels()
     const model = defaultModels[0]
     await createModel(getDb(), { ...model, name: 'Edited default', apiKey: 'stale-key' })
     useChatStore.getState().setModels(await getAvailableModels(getDb()))
@@ -174,5 +176,6 @@ describe('model settings update active chat availability', () => {
       model: model.model,
       apiKey: null,
     })
+    restoreConfig()
   })
 })

@@ -13,9 +13,14 @@ describe('supportsPiCompaction', () => {
 
   it.each(['unlisted-model', 'constructor', '__proto__'])('rejects unknown Anthropic model %s', (model) => {
     expect(supportsPiCompaction(createMockModel({ provider: 'anthropic', model, toolUsage: 1 }))).toBe(false)
+  })
+
+  it('supports a managed Anthropic-wire model with no catalog entry, which Pi builds from its own facts', () => {
     expect(
-      supportsPiCompaction(createMockModel({ provider: 'thunderbolt', vendor: 'anthropic', model, toolUsage: 1 })),
-    ).toBe(false)
+      supportsPiCompaction(
+        createMockModel({ provider: 'thunderbolt', vendor: 'anthropic', model: 'unlisted-model', toolUsage: 1 }),
+      ),
+    ).toBe(true)
   })
 
   it('uses the same managed catalog alias as model resolution', () => {
@@ -49,13 +54,13 @@ describe('supportsPiCompaction', () => {
     for (const vendor of ['anthropic', null]) {
       expect(
         supportsPiCompaction(
-          createMockModel({ id: 'org:m', provider: 'thunderbolt', vendor, model: 'org:m', toolUsage: 1 }),
+          createMockModel({ id: 'team-m', provider: 'thunderbolt', vendor, model: 'team-m', toolUsage: 1 }),
         ),
       ).toBe(true)
     }
     expect(
       supportsPiCompaction(
-        createMockModel({ id: 'org:m', provider: 'thunderbolt', vendor: 'anthropic', model: 'org:m', toolUsage: 0 }),
+        createMockModel({ id: 'team-m', provider: 'thunderbolt', vendor: 'anthropic', model: 'team-m', toolUsage: 0 }),
       ),
     ).toBe(false)
   })

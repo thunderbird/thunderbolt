@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { useConfigStore } from '@/api/config-store'
 import { getDb } from '@/db/database'
 import {
   chatMessagesTable,
@@ -9,8 +10,6 @@ import {
   modelProfilesTable,
   modelsSecretsTable,
   modelsTable,
-  orgDisabledCatalogModelsTable,
-  orgModelsTable,
   promptsTable,
   triggersTable,
 } from '@/db/tables'
@@ -32,9 +31,9 @@ import {
   getSelectedModel,
   getSelectedModelQuery,
   getSystemModel,
-  getVisibleModels,
   resetModelToDefault,
   updateModel,
+  noModelId,
 } from './models'
 import { getAllPrompts, getPrompt } from './prompts'
 import { updateSettings } from './settings'
@@ -191,13 +190,39 @@ describe('Models DAL', () => {
     })
   })
 
+  describe('getSelectedModel with no rows', () => {
+    it('returns the stand-in, which is never ready to send', async () => {
+      const model = await getSelectedModel(getDb())
+      expect(model.id).toBe(noModelId)
+      expect(model.enabled).toBe(0)
+    })
+
+    it('orders the config payload default first when nothing is selected', async () => {
+      await getDb()
+        .insert(modelsTable)
+        .values([...defaultModels])
+      useConfigStore.setState({
+        config: {
+          defaults: { models: { version: 2, defaultModelId: defaultModelOpus55.id, data: [], imageSupport: {} } },
+        },
+      })
+      try {
+        expect((await getSelectedModel(getDb())).id).toBe(defaultModelOpus55.id)
+      } finally {
+        useConfigStore.setState({ config: {} })
+      }
+    })
+  })
+
   describe('getSelectedModelQuery', () => {
-    it('prefers Flash when all defaults exist and no model is selected', async () => {
+    it('prefers the payload default when all defaults exist and no model is selected', async () => {
       await getDb()
         .insert(modelsTable)
         .values([...defaultModels])
 
-      expect((await getSelectedModelQuery(getDb()).get())?.id).toBe(defaultModelDeepSeekV41Flash.id)
+      expect((await getSelectedModelQuery(getDb(), defaultModelDeepSeekV41Flash.id).get())?.id).toBe(
+        defaultModelDeepSeekV41Flash.id,
+      )
     })
 
     it('keeps an explicit selection ahead of the default Flash model', async () => {
@@ -452,59 +477,6 @@ describe('Models DAL', () => {
       const models = await getAvailableModels(getDb())
       expect(models).toHaveLength(1)
       expect(models[0]?.id).toBe(enabledModelId)
-    })
-  })
-
-  describe('built-in models the org turned off', () => {
-    const switchOff = (slug: string) => getDb().insert(orgDisabledCatalogModelsTable).values({ id: slug })
-
-    it('hides a switched-off built-in model from getVisibleModels and getAvailableModels, never from getAllModels', async () => {
-      const db = getDb()
-      await db.insert(modelsTable).values([...defaultModels])
-      const ids = (models: { id: string }[]) => models.map(({ id }) => id)
-      expect(ids(await getVisibleModels(db))).toContain(defaultModelOpus55.id)
-      expect(ids(await getAvailableModels(db))).toContain(defaultModelOpus55.id)
-      await switchOff(defaultModelOpus55.model)
-      expect(ids(await getVisibleModels(db))).not.toContain(defaultModelOpus55.id)
-      expect(ids(await getAvailableModels(db))).not.toContain(defaultModelOpus55.id)
-      expect(ids(await getAllModels(db))).toContain(defaultModelOpus55.id)
-    })
-
-    it('keeps a personal model with the same model string', async () => {
-      const db = getDb()
-      const personalId = uuidv7()
-      await db.insert(modelsTable).values({
-        id: personalId,
-        provider: 'anthropic',
-        name: 'My Opus',
-        model: defaultModelOpus55.model,
-        enabled: 1,
-        isSystem: 0,
-      })
-      await switchOff(defaultModelOpus55.model)
-      expect((await getAvailableModels(db)).map(({ id }) => id)).toContain(personalId)
-      expect((await getVisibleModels(db)).map(({ id }) => id)).toContain(personalId)
-    })
-
-    it('still selects a row, last, when every built-in model is off', async () => {
-      const db = getDb()
-      await db.insert(modelsTable).values([...defaultModels])
-      await updateSettings(db, { selected_model: defaultModelOpus55.id })
-      for (const model of defaultModels) {
-        await switchOff(model.model)
-      }
-      expect(await getAvailableModels(db)).toEqual([])
-      expect((await getSelectedModel(db)).id).toBe(defaultModelOpus55.id)
-    })
-
-    it('orders an allowed model ahead of a switched-off selection', async () => {
-      const db = getDb()
-      await db.insert(modelsTable).values([...defaultModels])
-      await updateSettings(db, { selected_model: defaultModelOpus55.id })
-      expect((await getSelectedModel(db)).id).toBe(defaultModelOpus55.id)
-      await switchOff(defaultModelOpus55.model)
-      // With no selection to honour, the default model (Flash) is chosen.
-      expect((await getSelectedModel(db)).id).toBe(defaultModelDeepSeekV41Flash.id)
     })
   })
 
@@ -1591,81 +1563,5 @@ describe('Models DAL', () => {
         .get()
       expect(profileAfter?.deletedAt).not.toBeNull()
     })
-  })
-})
-
-describe('Models DAL with org models', () => {
-  const cloud = { cloudUrl: 'https://server.example/v1', localMode: false }
-  const orgRow = {
-    id: 'org:model-1',
-    name: 'Team model',
-    vendor: null,
-    description: null,
-    wire: 'openai' as const,
-    toolUsage: 1,
-    isConfidential: 0,
-    startWithReasoning: 0,
-    reasoningEffort: null,
-    supportsParallelToolCalls: 1,
-    contextWindow: null,
-    imageSupport: null,
-  }
-  const saved = useLocalSettingsStore.getState()
-
-  beforeEach(async () => {
-    await resetTestDatabase()
-    useLocalSettingsStore.setState(cloud)
-    await getDb()
-      .insert(modelsTable)
-      .values({ id: uuidv7(), provider: 'thunderbolt', name: 'System', model: 'gpt-oss-120b', isSystem: 1, enabled: 1 })
-  })
-
-  afterAll(() => {
-    useLocalSettingsStore.setState({ cloudUrl: saved.cloudUrl, localMode: saved.localMode })
-  })
-
-  const threadOnModel = async (modelId: string) => {
-    const threadId = uuidv7()
-    await getDb().insert(chatThreadsTable).values({ id: threadId, title: 'Thread', isEncrypted: 0 })
-    await getDb()
-      .insert(chatMessagesTable)
-      .values({ id: uuidv7(), chatThreadId: threadId, role: 'assistant', content: 'Hi', modelId })
-    return threadId
-  }
-
-  it('reads an org pick from the local org table, and nothing for one it lacks', async () => {
-    await getDb().insert(orgModelsTable).values(orgRow)
-    expect(await getModel(getDb(), 'org:model-1')).toMatchObject({
-      id: 'org:model-1',
-      provider: 'thunderbolt',
-      model: 'org:model-1',
-      apiKey: null,
-    })
-    expect(await getModel(getDb(), 'org:missing')).toBeNull()
-  })
-
-  it('starts a new chat on the selected org model', async () => {
-    await getDb().insert(orgModelsTable).values(orgRow)
-    await updateSettings(getDb(), { selected_model: 'org:model-1' })
-    expect((await getSelectedModel(getDb())).id).toBe('org:model-1')
-  })
-
-  it('reopens a chat on its org model', async () => {
-    await getDb().insert(orgModelsTable).values(orgRow)
-    expect((await getDefaultModelForThread(getDb(), await threadOnModel('org:model-1'))).id).toBe('org:model-1')
-  })
-
-  it('reopens a chat on a missing org model with a placeholder the send guard refuses, never another model', async () => {
-    const model = await getDefaultModelForThread(getDb(), await threadOnModel('org:gone'))
-    expect(model).toMatchObject({ id: 'org:gone', enabled: 0 })
-  })
-
-  it('uses no org model in Local mode', async () => {
-    await getDb().insert(orgModelsTable).values(orgRow)
-    await updateSettings(getDb(), { selected_model: 'org:model-1' })
-    const threadId = await threadOnModel('org:model-1')
-    useLocalSettingsStore.setState({ cloudUrl: '' })
-    expect((await getSelectedModel(getDb())).id).not.toBe('org:model-1')
-    expect((await getDefaultModelForThread(getDb(), threadId)).id).not.toBe('org:model-1')
   })
 })

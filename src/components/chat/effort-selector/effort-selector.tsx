@@ -8,9 +8,9 @@ import { NotificationCard } from '@/components/ui/notification-card'
 import { AlertTriangle, ChevronDown } from 'lucide-react'
 import { useLingui } from '@lingui/react/macro'
 import { ResponsivePopover } from '@/components/ui/responsive-popover'
-import { useChatStore, useCurrentChatSession } from '@/chats/chat-store'
-import { isOrgModelId } from '@shared/org-model-id'
+import { useCurrentChatSession } from '@/chats/chat-store'
 import { useEffortSelectorState } from './use-effort-selector-state'
+import { noModelId } from '@/dal/models'
 import { needsApiKey } from '@/settings/models/model-policy'
 import { ModelProviderIcon } from '@/settings/models/model-presentation'
 import { AttestationMenuRow, AttestationModal, useChatAttestationState } from '@/components/chat/attestation'
@@ -22,11 +22,8 @@ import './effort-selector.css'
 export const EffortSelector = ({ modelPicker }: { modelPicker?: (onClose: () => void) => ReactNode }) => {
   const { t } = useLingui()
   const { selectedModel, chatThread } = useCurrentChatSession()
-  // An org model the list no longer has (removed, or another org's) reads as no selection, as the
-  // picker's own trigger does: its stand-in has no name of its own.
-  const isListed = useChatStore(
-    (state) => !isOrgModelId(selectedModel.id) || state.models.some((model) => model.id === selectedModel.id),
-  )
+  // The stand-in for a device with no model has no name of its own: it reads as no selection.
+  const isListed = selectedModel.id !== noModelId
   const effort = useEffortSelectorState()
   const attestation = useChatAttestationState()
   const { choices, value, kind, error, dismissError } = effort

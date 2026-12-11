@@ -31,7 +31,6 @@ import { EditModelForm } from './edit-model-form'
 import { ModelDetail } from './model-detail'
 import { ModelsList } from './models-list'
 import { useModelsPageState } from './use-models-page-state'
-import { isOrgModelId } from '@shared/org-model-id'
 import { loadPersonalModelsAllowed, usePersonalModelsAllowed } from '@/org/model-policies'
 import { useDatabase } from '@/contexts'
 
@@ -45,10 +44,6 @@ const ModelsPage = () => {
   const query = search.trim().toLowerCase()
   const filteredModels = page.models.filter((model) =>
     `${model.name} ${model.model} ${getProviderDisplay(i18n, model, appName)}`.toLowerCase().includes(query),
-  )
-  // An org model's `model` is its pick id, which says nothing to the member, so it isn't searched.
-  const filteredOrgModels = page.orgModels.filter((model) =>
-    `${model.name} ${getProviderDisplay(i18n, model, appName)}`.toLowerCase().includes(query),
   )
 
   const personalModelsAllowed = usePersonalModelsAllowed()
@@ -101,9 +96,8 @@ const ModelsPage = () => {
           model={activeModel}
           onEdit={() => page.openEditPanel(activeModel.id)}
           onDelete={() => page.requestDelete(activeModel.id)}
-          onReset={() => page.resetModel(activeModel.id)}
+          onReset={page.hasModelsPayload ? () => page.resetModel(activeModel.id) : undefined}
           onClose={page.closePanel}
-          readOnly={isOrgModelId(activeModel.id)}
         />
       )
     }
@@ -128,7 +122,7 @@ const ModelsPage = () => {
               description={page.mutationError}
             />
           )}
-          {query && filteredModels.length === 0 && filteredOrgModels.length === 0 ? (
+          {query && filteredModels.length === 0 ? (
             <SettingsNoResults>
               <Trans>No matching models.</Trans>
             </SettingsNoResults>
@@ -142,7 +136,6 @@ const ModelsPage = () => {
                 onAdd={personalModelsAllowed ? page.openAddPanel : undefined}
                 onEdit={page.openEditPanel}
                 onRemove={page.requestDelete}
-                orgModels={filteredOrgModels}
               />
             </SettingsListBody>
           )}

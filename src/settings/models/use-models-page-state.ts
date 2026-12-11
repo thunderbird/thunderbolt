@@ -12,11 +12,9 @@ import { useLingui } from '@lingui/react/macro'
 import { useAsyncAttempt } from '@/hooks/use-async-attempt'
 import { useDatabase } from '@/contexts'
 import { useLocalProviders } from '@/hooks/use-local-providers'
-import { deleteModel, getVisibleModels, getAvailableModels, resetModelToDefault, updateModel } from '@/dal'
+import { deleteModel, getAllModels, getAvailableModels, resetModelToDefault, updateModel } from '@/dal'
 import { useChatStore } from '@/chats/chat-store'
-import { getOrgModels, orgRowToModel } from '@/dal/org-models'
-import { isOrgModelId } from '@shared/org-model-id'
-import { defaultModels } from '@shared/defaults/models'
+import { useConfigStore } from '@/api/config-store'
 import type { EditModelSubmission } from './edit-model-form'
 import { initialModelsPageState, modelsPageReducer, type ModelPanel, type ModelsPageAction } from './page-state'
 import { modelRequiresServer } from './model-policy'
@@ -33,22 +31,15 @@ export const useModelsPageState = () => {
   const isAddPanelOpen = panel?.kind === 'add'
   const activeModelId = panel?.kind === 'detail' || panel?.kind === 'edit' ? panel.modelId : null
   const { data: allModels = [] } = useQuery({
-    queryKey: ['models', 'visible'],
-    query: toCompilableQuery(getVisibleModels(db)),
+    queryKey: ['models'],
+    query: toCompilableQuery(getAllModels(db)),
   })
   const models = allModels.filter(
     (model) => isProviderVisible(model.provider) && (!localProviders || !modelRequiresServer(model)),
   )
-  const { data: orgRows = [] } = useQuery({
-    queryKey: ['org-models'],
-    query: toCompilableQuery(getOrgModels(db)),
-  })
-  // Org models run on the server, so Local mode lists none.
-  const orgModels = localProviders ? [] : orgRows.map(orgRowToModel)
-  const localActiveModel = models.find((model) => model.id === activeModelId)
-  const activeModel = localActiveModel ?? orgModels.find((model) => model.id === activeModelId)
-  // Edits, switches and removals are keyed to the member's own models, so an org id never reaches a write.
-  const editingModel = panel?.kind === 'edit' ? localActiveModel : undefined
+  const activeModel = models.find((model) => model.id === activeModelId)
+  const editingModel = panel?.kind === 'edit' ? activeModel : undefined
+  const hasModelsPayload = useConfigStore((state) => Boolean(state.config.defaults?.models))
   const clearMutationError = useCallback(() => dispatch({ type: 'MUTATION_STARTED' }), [])
 
   const reportFailure = (action: Extract<ModelsPageAction, { type: 'MUTATION_FAILED' }>) => {
@@ -58,15 +49,8 @@ export const useModelsPageState = () => {
   }
   const failMutation = (message: string) => () => reportFailure({ type: 'MUTATION_FAILED', error: message })
   const refreshModels = async () => useChatStore.getState().setModels(await getAvailableModels(db))
-  /** An org model has no row here: a write keyed to its id would reach the member's synced rows. */
-  const refuseOrgModel = (id: string) => {
-    if (isOrgModelId(id)) {
-      throw new Error('An org model is changed by its admin, not on this device')
-    }
-  }
   const toggleMutation = useMutation({
     mutationFn: async ({ id, enabled }: { id: string; enabled: boolean }) => {
-      refuseOrgModel(id)
       await updateModel(db, id, { enabled: enabled ? 1 : 0 })
     },
     onMutate: clearMutationError,
@@ -75,7 +59,6 @@ export const useModelsPageState = () => {
   })
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
-      refuseOrgModel(id)
       await deleteModel(db, id)
     },
     onMutate: clearMutationError,
@@ -89,15 +72,15 @@ export const useModelsPageState = () => {
   const editMutation = useMutation({
     mutationFn: async (values: EditModelSubmission) => {
       const { id, ...fields } = values
-      refuseOrgModel(id)
       await updateModel(db, id, fields)
     },
     onSuccess: refreshModels,
   })
   const resetMutation = useMutation({
     mutationFn: async (id: string) => {
-      refuseOrgModel(id)
-      const defaultModel = defaultModels.find((candidate) => candidate.id === id)
+      const defaultModel = useConfigStore
+        .getState()
+        .config.defaults?.models?.data.find((candidate) => candidate.id === id)
       if (!defaultModel) {
         await deleteModel(db, id)
         return
@@ -149,7 +132,7 @@ export const useModelsPageState = () => {
     panel,
     deleteConfirmId,
     models,
-    orgModels,
+    hasModelsPayload,
     activeModelId,
     activeModel,
     editingModel,

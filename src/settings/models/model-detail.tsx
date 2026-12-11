@@ -16,7 +16,6 @@ import { PrivateBadge } from '@/components/ui/private-badge'
 import { isModelModified } from '@/defaults/utils'
 import type { Model } from '@/types'
 import { useAppName } from '@/lib/branding-selectors'
-import { OrganizationBadge } from '@/skills/organization-badge'
 import { getProviderDisplay, ModelProviderIconTile } from './model-presentation'
 
 /** Copy shown in the actions menu for built-in models. Exported for unit tests. */
@@ -26,32 +25,15 @@ type ModelDetailProps = {
   model: Model
   onEdit: () => void
   onDelete: () => void
-  onReset: () => void
+  /** Absent when there is nothing to reset to (no `/config` payload), which hides the customization notice. */
+  onReset?: () => void
   onClose: () => void
-  /** An organization's model: no ⋯ menu, model id, connection or customization, just a notice. */
-  readOnly?: boolean
 }
 
 /** Read-only detail panel for one model: provider identity, config fields, and the ⋯ actions menu. */
-export const ModelDetail = ({ model, onEdit, onDelete, onReset, onClose, readOnly = false }: ModelDetailProps) => {
+export const ModelDetail = ({ model, onEdit, onDelete, onReset, onClose }: ModelDetailProps) => {
   const { i18n, t } = useLingui()
   const appName = useAppName()
-
-  if (readOnly) {
-    return (
-      <DetailPanel
-        icon={<ModelProviderIconTile model={model} />}
-        title={model.name}
-        subtitle={getProviderDisplay(i18n, model, appName)}
-        actions={<OrganizationBadge />}
-        onClose={onClose}
-      >
-        <p className="text-sm text-muted-foreground">
-          <Trans>Managed by your organization</Trans>
-        </p>
-      </DetailPanel>
-    )
-  }
 
   return (
     <DetailPanel
@@ -115,7 +97,7 @@ export const ModelDetail = ({ model, onEdit, onDelete, onReset, onClose, readOnl
         </>
       )}
 
-      {isModelModified(model) && (
+      {onReset && isModelModified(model) && (
         <>
           <DetailDivider />
           <ModificationIndicator

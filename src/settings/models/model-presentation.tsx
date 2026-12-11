@@ -14,18 +14,10 @@ import { ProviderBrandLogo } from '@/components/provider-brand-logo'
 import { IconTile } from '@/components/settings/icon-tile'
 import { cn } from '@/lib/utils'
 import { useAppName } from '@/lib/branding-selectors'
-import { providerDisplayName } from '@/settings/connections/display'
 import type { Model } from '@/types'
-import { orgCreatableProviders } from '@shared/org-connections'
 
-/**
- * The one provider label that is copy rather than a brand name. An org model on a `custom` connection reads
- * "OpenAI-compatible" instead, as the connection panels name it.
- */
+/** The one provider label that is copy rather than a brand name. */
 export const customProviderLabel = msg`Custom`
-
-/** An org model's provider while this device doesn't know its connection's type yet. */
-const organizationProviderLabel = msg`Organization`
 
 // Brand names, deliberately not translated, in provider-picker menu order.
 // Managed models take the deployment's app name and `custom` is copy, so those
@@ -64,29 +56,14 @@ export const getProviderLabel = (i18n: I18n, provider: Model['provider'], appNam
   return providerBrandNames[provider]
 }
 
-type PresentedModel = Pick<Model, 'provider' | 'isSystem' | 'orgProvider'>
-
-/** An org model runs through the backend as `thunderbolt`, but shows its connection's provider. */
-const isOrgModel = (model: PresentedModel): boolean => model.orgProvider !== undefined
+type PresentedModel = Pick<Model, 'provider' | 'isSystem'>
 
 /** System-managed Tinfoil is a Thunderbolt product; Tinfoil is only its transport. */
 const isThunderboltManagedModel = (model: PresentedModel): boolean =>
   model.provider === 'thunderbolt' || (model.provider === 'tinfoil' && model.isSystem === 1)
 
-/** An org model's mark: the brand the device draws for its connection's type, else a server. */
-const OrgProviderIcon = ({ provider, className }: { provider: Model['orgProvider']; className?: string }) => {
-  const iconBrand = provider ? orgCreatableProviders[provider].iconBrand : null
-  if (iconBrand) {
-    return <ModelProviderIcon model={{ provider: iconBrand, isSystem: 0 }} className={className} />
-  }
-  return <Server className={cn('size-5 text-muted-foreground', className)} aria-hidden="true" />
-}
-
 /** Provider mark shared by compact model selectors and settings icon tiles. */
 export const ModelProviderIcon = ({ model, className }: { model: PresentedModel; className?: string }) => {
-  if (isOrgModel(model)) {
-    return <OrgProviderIcon provider={model.orgProvider} className={className} />
-  }
   if (isThunderboltManagedModel(model)) {
     return <AppLogo size={20} alt="" className={className} />
   }
@@ -128,21 +105,9 @@ export const ModelProviderMark = ({ model }: { model: PresentedModel & Pick<Mode
 }
 
 /**
- * An org model's provider label: its connection's provider, named as the connection panels name it,
- * or "Organization" while that is unknown.
- */
-const getOrgProviderLabel = (i18n: I18n, provider: Model['orgProvider']): string => {
-  if (!provider) {
-    return i18n._(organizationProviderLabel)
-  }
-  return providerDisplayName(i18n, { id: provider, name: orgCreatableProviders[provider].name })
-}
-
-/**
- * Provider label for a model: managed models, system Tinfoil included, carry the app name, and an
- * org model its connection's provider.
+ * Provider label for a model: managed models, system Tinfoil included, carry the app name.
  *
- * @param i18n - For the `custom` and "Organization" labels.
+ * @param i18n - For the `custom` label.
  * @param model - The model to label.
  * @param appName - The deployment's app name, from `useAppName()`.
  */
@@ -151,9 +116,6 @@ export const getProviderDisplay = (
   model: PresentedModel & Pick<Model, 'connectionName'>,
   appName: string,
 ): string => {
-  if (isOrgModel(model)) {
-    return getOrgProviderLabel(i18n, model.orgProvider)
-  }
   const provider = getProviderLabel(i18n, isThunderboltManagedModel(model) ? 'thunderbolt' : model.provider, appName)
   return model.connectionName && model.connectionName !== provider && !isThunderboltManagedModel(model)
     ? `${provider} · ${model.connectionName}`

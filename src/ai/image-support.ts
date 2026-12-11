@@ -14,8 +14,8 @@
  */
 
 import { type AppConfig, useConfigStore } from '@/api/config-store'
-import { type ModelsDefaults, pickModelsDefaults } from '@/lib/pick-defaults'
-import { type ImageSupport, type ImageSupportModel, staticImageSupport } from '@shared/models'
+import { pickModelsDefaults } from '@/lib/pick-defaults'
+import { type ImageSupport, type ImageSupportLineup, type ImageSupportModel, staticImageSupport } from '@shared/models'
 import { z } from 'zod'
 
 const storageKey = 'thunderbolt_image_support'
@@ -65,33 +65,22 @@ export const clearImageSupportCache = (): void => {
 
 type ServerModelsDefaults = NonNullable<NonNullable<AppConfig['defaults']>['models']>
 
-const pickedLineups = new WeakMap<ServerModelsDefaults, ModelsDefaults>()
+const emptyLineup: ImageSupportLineup = { data: [], imageSupport: {} }
 
 /**
- * The lineup image support is judged against: what `pickModelsDefaults` picks from
- * the cached `/config`, once per payload, so its rejection warning fires once
- * rather than on every lookup.
+ * The lineup image support is judged against: the cached `/config` payload, or an
+ * empty one when there is none (the vendor and provider rules and detection apply).
  */
 export const pickImageSupportLineup = (
   server: ServerModelsDefaults | undefined = useConfigStore.getState().config.defaults?.models,
-): ModelsDefaults => {
-  if (!server) {
-    return pickModelsDefaults(undefined)
-  }
-  const picked = pickedLineups.get(server) ?? pickModelsDefaults(server)
-  pickedLineups.set(server, picked)
-  return picked
-}
+): ImageSupportLineup => pickModelsDefaults(server) ?? emptyLineup
 
-/** A model to judge, with the support its owner declared (an org model's), which wins over every rule. */
-type DeclaredImageSupportModel = ImageSupportModel & { imageSupport?: ImageSupport | null }
-
-/** Image support fixed by declaration or rule, judged against the picked lineup. */
+/** Image support fixed by rule, judged against the picked lineup. */
 export const getStaticImageSupport = (
-  model: DeclaredImageSupportModel,
-  lineup: ModelsDefaults = pickImageSupportLineup(),
-): ImageSupport | undefined => model.imageSupport ?? staticImageSupport(model, lineup)
+  model: ImageSupportModel,
+  lineup: ImageSupportLineup = pickImageSupportLineup(),
+): ImageSupport | undefined => staticImageSupport(model, lineup)
 
 /** Image support known right now without a network call, or undefined when it still needs detecting. */
-export const getKnownImageSupport = (model: DeclaredImageSupportModel): ImageSupport | undefined =>
+export const getKnownImageSupport = (model: ImageSupportModel): ImageSupport | undefined =>
   getStaticImageSupport(model) ?? getCachedImageSupport(model)

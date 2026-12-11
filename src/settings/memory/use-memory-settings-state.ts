@@ -13,6 +13,7 @@ import { useDatabase } from '@/contexts'
 import { useSettings } from '@/hooks/use-settings'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { getAvailableModels, getModel, getModelProfile } from '@/dal'
+import { getConfigDefaultModelId } from '@/dal/models'
 import { saveMemoryDocument, MemoryConflictError } from '@/dal/memories'
 import { compactMemories, MemoryCompactionError, type MemoryCompactionFailure } from '@/memory/compact'
 import { getMemoryUsage, MemoryValidationError } from '@/memory/limits'
@@ -20,7 +21,6 @@ import { useProxyFetchGetter } from '@/lib/proxy-fetch-context'
 import { createIdentityController, getIdentitySignal } from '@/lib/identity-lifetime'
 import { i18n } from '@/i18n'
 import { isModelReady } from '@/settings/models/model-policy'
-import { defaultModelId } from '@shared/defaults/models'
 
 /** Guidance for each way an action can fail, resolved when the failure is shown. */
 const errorMessages = {
@@ -75,7 +75,7 @@ export const useMemorySettingsState = ({ initialEditContent }: { initialEditCont
   const model = selectedModel.isLoading
     ? undefined
     : (models.find(({ id }) => id === selectedModel.value) ??
-      models.find(({ id }) => id === defaultModelId) ??
+      models.find(({ id }) => id === getConfigDefaultModelId()) ??
       models[0])
   const text = state.edit?.draft ?? memoryContent.value
   const usage = getMemoryUsage(text)

@@ -95,7 +95,6 @@ import { selectConfigSettled, selectMinimalMode, useConfigStore } from '@/api/co
 import { composerSkillRows } from '@/skills/composer-skill-rows'
 import { unshadowedOrgSkills } from '@/skills/org-skills'
 import { isModelReady } from '@/settings/models/model-policy'
-import { isOrgModelId } from '@shared/org-model-id'
 import { useModelNeedsSetup } from './use-model-needs-setup'
 import { usePersonalModelsAllowed } from '@/org/model-policies'
 import { ComposerAlert } from './composer-alert'
@@ -444,8 +443,6 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
     const modelNeedsSetup = useModelNeedsSetup()
     const personalModelsAllowed = usePersonalModelsAllowed()
     const usableModelExists = useChatStore((state) => state.models.some((model) => isModelReady(model)))
-    // Held on an org model that went away, while others are there: the member chooses one.
-    const heldOnGoneOrgModel = modelNeedsSetup && isOrgModelId(selectedModel.id) && usableModelExists
     const sendBlocked = imageSupportBlocksSend || queuedAttachmentsBlockSend || modelNeedsSetup
     // Deferred callers such as runSkill must read the latest draft, including
     // text restored after their callback was created.
@@ -1120,17 +1117,12 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
                   <Trans>{agentName} can&apos;t take attachments. Remove the attached files to send.</Trans>
                 </ComposerAlert>
               )}
-              {heldOnGoneOrgModel && (
-                <ComposerAlert key="org-model-gone" tone="info">
-                  <Trans>This model is no longer available. Choose another model to continue.</Trans>
-                </ComposerAlert>
-              )}
               {modelNeedsSetup && !personalModelsAllowed && !usableModelExists && (
                 <ComposerAlert key="model-needs-admin" tone="info">
                   <Trans>Your organization hasn&apos;t given you a model yet. Ask your administrator.</Trans>
                 </ComposerAlert>
               )}
-              {modelNeedsSetup && personalModelsAllowed && !heldOnGoneOrgModel && (
+              {modelNeedsSetup && personalModelsAllowed && (
                 <ComposerAlert key="model-needs-setup" tone="info">
                   <Trans>
                     <button

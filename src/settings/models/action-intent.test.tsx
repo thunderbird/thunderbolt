@@ -5,15 +5,13 @@
 import { createModel } from '@/dal'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
-import { orgModelsTable, orgPoliciesTable } from '@/db/tables'
+import { orgPoliciesTable } from '@/db/tables'
 import { getClock } from '@/testing-library'
 import { renderWithReactivity, waitForElement } from '@/test-utils/powersync-reactivity-test'
 import type { EntityActionIntent } from '@/search/actions/types'
 import '@testing-library/jest-dom'
-import { act, cleanup, fireEvent, screen } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
-import * as modelsDal from '@/dal/models'
-import { useLocalSettingsStore } from '@/stores/local-settings-store'
+import { act, cleanup, screen } from '@testing-library/react'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { MemoryRouter } from 'react-router'
 import { v7 as uuidv7 } from 'uuid'
 import ModelsPage from './index'
@@ -64,39 +62,6 @@ describe('ModelsPage palette action intents', () => {
 
     await waitForElement(() => screen.queryByRole('heading', { name: 'Add Model' }))
     expect(screen.getByRole('heading', { name: 'Add Model' })).toBeInTheDocument()
-  })
-
-  it('refuses a remove intent for an org model, writing nothing', async () => {
-    useLocalSettingsStore.setState({ cloudUrl: 'https://cloud.example/v1', localMode: false })
-    await getDb().insert(orgModelsTable).values({
-      id: 'org:team',
-      name: 'Team model',
-      vendor: null,
-      description: null,
-      wire: 'openai',
-      toolUsage: 1,
-      isConfidential: 0,
-      startWithReasoning: 0,
-      reasoningEffort: null,
-      supportsParallelToolCalls: 1,
-      contextWindow: null,
-      imageSupport: null,
-    })
-    const consoleError = spyOn(console, 'error').mockImplementation(() => {})
-    const deleteModel = spyOn(modelsDal, 'deleteModel')
-    try {
-      renderWithIntent({ type: 'remove', id: 'org:team' })
-      const confirm = await waitForElement(() => screen.queryByRole('button', { name: 'Delete' }))
-      await act(async () => {
-        fireEvent.click(confirm)
-        await getClock().runAllAsync()
-      })
-      expect(deleteModel).not.toHaveBeenCalled()
-      expect(consoleError).toHaveBeenCalledWith('Failed to delete the model.')
-    } finally {
-      consoleError.mockRestore()
-      deleteModel.mockRestore()
-    }
   })
 
   it('opens nothing for a create intent when the org turns personal models off, even on a cold mount', async () => {

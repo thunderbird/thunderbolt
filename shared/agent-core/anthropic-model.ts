@@ -87,7 +87,7 @@ export type BuildAnthropicModelOptions = {
   readonly thinkingLevelMap?: Model<typeof apiId>['thinkingLevelMap']
   /**
    * Build the model from these facts instead of Pi's catalog, for a model the catalog can't know
-   * (an org model, whose wire id is `org:<id>`). It reasons not, and costs nothing here.
+   * (an org model, whose wire id is its row id). It reasons not, and costs nothing here.
    */
   readonly synthetic?: { readonly supportsImages: boolean }
 }

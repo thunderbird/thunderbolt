@@ -471,10 +471,10 @@ it.each([
   expect((await loadReasoningCapabilities(createMockModel(model))).efforts).toEqual([])
 })
 
-it('reports no reasoning efforts for an org model, whatever its model id matches', async () => {
+it('offers Opus 5.5 the same efforts under its slug and its upstream id', async () => {
   const load = createReasoningCapabilitiesLoader()
-  // The id decides: even an id the catalog knows reads as none on an org model.
-  const orgModel = createMockModel({ id: 'org:team', provider: 'thunderbolt', vendor: 'openai', model: 'gpt-5.5' })
-  expect(await load(orgModel)).toEqual({ efforts: [] })
-  expect(await load({ ...orgModel, id: 'managed' })).not.toEqual({ efforts: [] })
+  const opus = { provider: 'thunderbolt' as const, vendor: 'anthropic' }
+  const bySlug = await load(createMockModel({ ...opus, model: 'opus-5-5' }))
+  expect(bySlug.efforts).not.toEqual([])
+  expect(await load(createMockModel({ ...opus, model: 'claude-opus-5-5' }))).toEqual(bySlug)
 })

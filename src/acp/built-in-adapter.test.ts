@@ -17,7 +17,7 @@ import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { useSearchProviderStore } from '@/stores/search-provider-store'
 import { defaultModels } from '@shared/defaults/models'
 import { inferenceModelHeader } from '@shared/inference-usage'
-import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { clearImageSupportCache, setCachedImageSupport } from '@/ai/image-support'
 import { addSkillTool, prepareAiRequestConfig, type PreparedAiRequestConfig } from '@/ai/fetch'
 import { createEvalAdapterContext } from '@/ai/eval/runner'
@@ -29,6 +29,7 @@ import {
 } from '@/dal/provider-connections'
 import { updateSkill } from '@/dal/skills'
 import { useConfigStore } from '@/api/config-store'
+import { seedConfigModels } from '@/test-utils/config-models'
 import { updateSettings } from '@/dal/settings'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
@@ -393,10 +394,10 @@ describe('resolvePiModel — managed Anthropic', () => {
 describe('resolvePiModel — org models', () => {
   const orgModel = (vendor: string | null) =>
     ({
-      id: 'org:model-1',
+      id: 'team-model-1',
       name: 'Team model',
       provider: 'thunderbolt',
-      model: 'org:model-1',
+      model: 'team-model-1',
       vendor,
       apiKey: null,
       toolUsage: 1,
@@ -409,7 +410,7 @@ describe('resolvePiModel — org models', () => {
     const resolved = await resolvePiModel({ isKnownAnthropicModel } as never, context, null)
     expect(resolved?.descriptor).toMatchObject({
       kind: 'anthropic',
-      modelId: 'org:model-1',
+      modelId: 'team-model-1',
       baseURL: `${getLocalSetting('cloudUrl')}/chat`,
       apiKey: 'thunderbolt',
       synthetic: { supportsImages: true },
@@ -421,7 +422,7 @@ describe('resolvePiModel — org models', () => {
   it('runs an OpenAI-wire org model on the backend’s completions route', async () => {
     const context = { selectedModel: orgModel(null), getProxyFetch: () => noopFetch } as AgentAdapterContext
     const resolved = await resolvePiModel({} as never, context, null)
-    expect(resolved?.descriptor).toMatchObject({ kind: 'openai-compat', modelId: 'org:model-1' })
+    expect(resolved?.descriptor).toMatchObject({ kind: 'openai-compat', modelId: 'team-model-1' })
   })
 
   it('builds the Anthropic-wire org model with the real agent core', async () => {
@@ -432,7 +433,7 @@ describe('resolvePiModel — org models', () => {
       throw new Error('expected an anthropic descriptor')
     }
     const { model } = realAgentCore.buildAnthropicModel(descriptor)
-    expect(model).toMatchObject({ id: 'org:model-1', reasoning: false })
+    expect(model).toMatchObject({ id: 'team-model-1', reasoning: false })
   })
 })
 
@@ -752,8 +753,15 @@ describe('resolvePiModel — Tinfoil', () => {
   })
 
   describe('image support', () => {
+    const originalConfig = useConfigStore.getState().config
+
+    beforeEach(() => {
+      seedConfigModels()
+    })
+
     afterEach(() => {
       clearImageSupportCache()
+      useConfigStore.setState({ config: originalConfig })
     })
 
     it('strips images for a managed model declared text-only (GLM 5.3)', async () => {
@@ -2270,10 +2278,10 @@ describe('built-in adapter compaction on org models', () => {
     [null, 'openai-compat'],
   ] as const)('runs the Pi compaction on an org model of vendor %s', async (vendor, kind) => {
     const model = {
-      id: 'org:model-1',
+      id: 'team-model-1',
       name: 'Team model',
       provider: 'thunderbolt',
-      model: 'org:model-1',
+      model: 'team-model-1',
       vendor,
       apiKey: null,
       toolUsage: 1,
@@ -2320,8 +2328,8 @@ describe('built-in adapter compaction on org models', () => {
 
     await adapter.compact!(init, tinfoilContext(model, { threadId: `org-compact-${kind}` }))
 
-    expect(prepareConfig.mock.calls[0][0].modelId).toBe('org:model-1')
-    expect(build.mock.calls[0][0].model).toMatchObject({ kind, modelId: 'org:model-1' })
+    expect(prepareConfig.mock.calls[0][0].modelId).toBe('team-model-1')
+    expect(build.mock.calls[0][0].model).toMatchObject({ kind, modelId: 'team-model-1' })
     expect(compactRequest).toHaveBeenCalledTimes(1)
   })
 })

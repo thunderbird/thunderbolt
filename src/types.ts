@@ -9,8 +9,7 @@ import type { DrizzleQuery } from '@powersync/drizzle-driver'
 import type { InferSelectModel } from 'drizzle-orm'
 import type { PostHog } from 'posthog-js'
 import type { z } from 'zod'
-import type { ImageSupport, SharedModel } from '@shared/models'
-import type { OrgCreatableProviderType } from '@shared/org-connections'
+import type { SharedModel } from '@shared/models'
 import type { CompactionCheckpoint } from '@shared/agent-core'
 import type { AcpCompaction, AcpContextUsage } from '@/acp/compaction'
 import type { DebugTranscriptMessageMetadataV1 } from './debug-transcript/types'
@@ -150,13 +149,6 @@ export type Model = Omit<
   oauthProvider?: 'tinfoil' | null
   providerDefault?: number | null
   hasLocalCredentialRecord?: boolean
-  /** Image support its owner declared: an org admin, for an org model. Device rows carry none. */
-  imageSupport?: ImageSupport | null
-  /**
-   * An org model's connection type, which names and draws its provider; null when this device doesn't
-   * know it yet. Undefined on every device model.
-   */
-  orgProvider?: OrgCreatableProviderType | null
 }
 
 /**

@@ -24,17 +24,16 @@ name = "thunderbolt"
 path = "src/main.rs"
 
 [build-dependencies]
-tauri-build = { version = "2.7.4", features = [] }
+tauri-build = { version = "=3.0.0-alpha.4", features = [] }
 
 [dependencies]
-tauri = { version = "2.12.5", features = [
+tauri = { version = "=3.0.0-alpha.6", features = [
     "tray-icon",
     "devtools",
     "unstable",            # Required for webview
-    "macos-private-api",   # Required for the transparent window + sidebar vibrancy
 ] }
-tauri-plugin-opener = "2.5.4"
-tauri-plugin-os = "2.3.2"
+tauri-plugin-opener = "=3.0.0-alpha.3"
+tauri-plugin-os = "=3.0.0-alpha.3"
 serde = { version = "1.0.219", features = ["derive"] }
 serde_json = "1.0.150"
 anyhow = "1.0.99"
@@ -46,19 +45,19 @@ tokio = "1.52.3"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 sha2 = "0.10"
 hex = "0.4"
-tauri-plugin-devtools = "2.0.1"
+tauri-plugin-devtools = "=3.0.0-alpha.0"
 # unsafe-headers lets native-fetch.ts send an empty Origin, which the plugin then strips; without it the
 # plugin always sends the webview Origin, and MCP servers that guard against DNS rebinding answer 403.
-tauri-plugin-http = { version = "2.5.9", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "http2", "charset", "macos-system-configuration", "unsafe-headers"] }
-tauri-plugin-process = "2.3.1"
+tauri-plugin-http = { version = "=3.0.0-alpha.3", default-features = false, features = ["rustls-tls", "http2", "charset", "system-proxy", "unsafe-headers"] }
+tauri-plugin-process = "=3.0.0-alpha.3"
 # Capped at 2.7.x here and in package.json (`@tauri-apps/plugin-fs`; the tauri CLI wants both on the same
 # minor). 2.8 needs tauri 2.13, whose gtk 0.19 conflicts with the direct gtk 0.18 dependency below; lift
 # both caps together with that upgrade. 2.7.1 carries the GHSA-9g54-6x48-9vpw fix (2.5.2).
-tauri-plugin-fs = "~2.7.1"
-tauri-plugin-deep-link = "2.4"
-tauri-plugin-haptics = "2.3"
-tauri-plugin-updater = "2.14.1"
-tauri-plugin-store = "2.4.3"
+tauri-plugin-fs = "=3.0.0-alpha.3"
+tauri-plugin-deep-link = "=3.0.0-alpha.3"
+tauri-plugin-haptics = "=3.0.0-alpha.3"
+tauri-plugin-updater = "=3.0.0-alpha.3"
+tauri-plugin-store = "=3.0.0-alpha.3"
 # Native WebAuthn passkey ceremonies (iOS, macOS, Android, Windows); no-op stub on Linux.
 tauri-plugin-passkey = { path = "plugins/tauri-plugin-passkey" }
 
@@ -69,16 +68,23 @@ rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs"] 
 
 [dev-dependencies]
 # MockRuntime and get_ipc_response, so the command ACL can be tested (src/app_commands.rs).
-tauri = { version = "2.12.5", features = ["test"] }
+tauri = { version = "=3.0.0-alpha.6", features = ["test"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-tauri-plugin-single-instance = "2"
+tauri-plugin-single-instance = "=3.0.0-alpha.3"
 # Decodes the bytes platform_utils::save_to_downloads receives. Already in the lock via tauri.
 base64 = "0.22.1"
 
 # Sets com.apple.quarantine on downloads (platform_utils::save_to_downloads). Already in the lock via tar.
 [target.'cfg(target_os = "macos")'.dependencies]
 xattr = "1.6.1"
+# Spike: the Gecko runtime (spikes/tauri3-gecko-runtime), with the `gecko` feature.
+tauri-runtime-gecko = { path = "../spikes/tauri3-gecko-runtime/runtime", optional = true }
+
+[features]
+# Spike: render every webview with Gecko instead of WKWebView (macOS only).
+gecko = ["dep:tauri-runtime-gecko"]
+custom-protocol = ["tauri/custom-protocol"]
 
 # Reads the file manager's clipboard entry (platform_utils::copied_files). Already in the lock via tauri.
 [target.'cfg(target_os = "linux")'.dependencies]

@@ -26,8 +26,11 @@ mod webview_recovery;
 use tauri::Manager;
 
 // Shared app builder function
-pub fn create_app() -> tauri::Builder<tauri::Wry> {
-    let mut builder = webview_permissions::configure(tauri::Builder::default());
+pub fn create_app() -> tauri::Builder<tauri::DynRuntime> {
+    let builder = tauri::Builder::default();
+    #[cfg(all(target_os = "macos", feature = "gecko"))]
+    let builder = builder.runtime(tauri_runtime_gecko::Gecko::default());
+    let mut builder = webview_permissions::configure(builder);
 
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     {

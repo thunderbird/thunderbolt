@@ -52,10 +52,12 @@ pub mod native {
     pub struct WebviewRecovery(Mutex<RecoveryPolicy>);
 
     /// Replace Tauri's unconditional WebKit reload with a retry budget held outside the renderer.
-    pub fn configure(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    pub fn configure(
+        builder: tauri::Builder<tauri::DynRuntime>,
+    ) -> tauri::Builder<tauri::DynRuntime> {
         builder
             .manage(WebviewRecovery::default())
-            .on_web_content_process_terminate(|webview| {
+            .on_web_content_process_terminate(|webview, _termination| {
                 if webview.label() != "main" {
                     if let Err(error) = webview.reload() {
                         eprintln!(

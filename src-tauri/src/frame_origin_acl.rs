@@ -22,8 +22,8 @@ use tauri::{WebviewUrl, WebviewWindowBuilder};
 const PLUGIN_COMMANDS: &[&str] = &[
     "plugin:opener|open_url",
     "plugin:http|fetch",
+    // Tauri 3's fs plugin writes text through `write_file` too; `write_text_file` is gone.
     "plugin:fs|write_file",
-    "plugin:fs|write_text_file",
     "plugin:process|exit",
     "plugin:process|restart",
     "plugin:store|load",

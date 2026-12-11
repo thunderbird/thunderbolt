@@ -156,8 +156,23 @@ describe('model catalog policy', () => {
         mock(async (_request: RequestInfo | URL) =>
           Response.json({
             data: [
-              { id: 'trustedrouter/auto', architecture: { input_modalities: ['text', 'image'] } },
-              { id: 'acme/text-only', architecture: { input_modalities: ['text'] } },
+              {
+                id: 'trustedrouter/auto',
+                architecture: { input_modalities: ['text', 'image'] },
+                supported_parameters: ['tools', 'tool_choice'],
+                trustedrouter: { supports_chat: true },
+              },
+              {
+                id: 'acme/text-only',
+                architecture: { input_modalities: ['text'] },
+                supported_parameters: ['max_tokens'],
+                trustedrouter: { supports_chat: true },
+              },
+              {
+                id: 'acme/embedding',
+                architecture: { input_modalities: ['text'] },
+                trustedrouter: { supports_chat: false },
+              },
             ],
           }),
         ),
@@ -169,9 +184,11 @@ describe('model catalog policy', () => {
       const sent = new Request(proxyFetch.mock.calls[0][0])
       expect(sent.url).toBe('https://api.trustedrouter.com/v1/models')
       expect(sent.headers.get('Authorization')).toBeNull()
-      expect(models.map(({ id, supports_images }) => ({ id, supports_images }))).toEqual([
-        { id: 'acme/text-only', supports_images: false },
-        { id: 'trustedrouter/auto', supports_images: true },
+      expect(
+        models.map(({ id, supports_images, supports_tools }) => ({ id, supports_images, supports_tools })),
+      ).toEqual([
+        { id: 'acme/text-only', supports_images: false, supports_tools: false },
+        { id: 'trustedrouter/auto', supports_images: true, supports_tools: true },
       ])
     })
 

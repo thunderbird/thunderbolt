@@ -38,8 +38,6 @@ const excludedFromExport = [
   'integrations_secrets',
   'agents_system',
   'org_policies',
-  'org_disabled_catalog_models',
-  'org_models',
   'org_mcp_servers',
   'org_skills',
   'org_agents',

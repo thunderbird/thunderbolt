@@ -5886,7 +5886,6 @@ msgstr "Managed by your deployment — always available, no setup needed."
 
 #: src/components/settings/agents/agent-detail.tsx
 #: src/settings/connections/index.tsx
-#: src/settings/models/model-detail.tsx
 #: src/skills/skill-detail.tsx
 msgid "Managed by your organization"
 msgstr "Managed by your organization"
@@ -7208,8 +7207,6 @@ msgid "Or enter the 8-digit code"
 msgstr "Or enter the 8-digit code"
 
 #: admin/api/audit-action-labels.ts
-#: src/settings/models/model-presentation.tsx
-#: src/settings/models/models-list.tsx
 #: src/skills/organization-badge.tsx
 #: src/skills/skills-list.tsx
 msgid "Organization"
@@ -10615,7 +10612,6 @@ msgstr "This model ID has no prices yet. Enter its prices to save."
 msgid "This model is marked private, but this device cannot verify its provider yet."
 msgstr "This model is marked private, but this device cannot verify its provider yet."
 
-#: src/components/chat/chat-prompt-input.tsx
 #: src/components/chat/error-message.tsx
 msgid "This model is no longer available. Choose another model to continue."
 msgstr "This model is no longer available. Choose another model to continue."

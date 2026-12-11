@@ -14,7 +14,6 @@ export {
   getSelectedModel,
   getSelectedModelQuery,
   getSystemModel,
-  getVisibleModels,
   resetModelToDefault,
   updateModel,
 } from './models'

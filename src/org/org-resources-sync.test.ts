@@ -5,15 +5,7 @@
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
 import * as adapterCache from '@/acp/adapter-cache'
-import {
-  chatThreadsTable,
-  orgAgentsTable,
-  orgDisabledCatalogModelsTable,
-  orgMcpServersTable,
-  orgModelsTable,
-  orgPoliciesTable,
-  orgSkillsTable,
-} from '@/db/tables'
+import { chatThreadsTable, orgAgentsTable, orgMcpServersTable, orgPoliciesTable, orgSkillsTable } from '@/db/tables'
 import { createClient } from '@/lib/http'
 import { orgPolicyDefaults } from '@shared/org-policies'
 import type { OrgResourcesResponse } from '@shared/org-resources'
@@ -23,24 +15,6 @@ import { clearOrgResources, fetchAndStoreOrgResources } from './org-resources-sy
 
 const reply: OrgResourcesResponse = {
   policies: { ...orgPolicyDefaults, personal_models_allowed: false },
-  disabledCatalogModels: ['opus-5-5'],
-  models: [
-    {
-      id: 'model-1',
-      name: 'Team GPT',
-      provider: 'openrouter',
-      vendor: 'openai',
-      description: null,
-      wire: 'openai',
-      toolUsage: true,
-      isConfidential: false,
-      startWithReasoning: false,
-      reasoningEffort: null,
-      supportsParallelToolCalls: true,
-      contextWindow: 128_000,
-      imageSupport: 'supported',
-    },
-  ],
   mcpServers: [{ id: 'mcp-1', name: 'Docs', type: 'http', url: 'https://mcp.test/mcp', viaProxy: true }],
   skills: [{ id: 'skill-1', name: 'summarize', label: 'Summarize', description: null, instruction: 'Summarize.' }],
   agents: [
@@ -58,14 +32,7 @@ const reply: OrgResourcesResponse = {
   ],
 }
 
-const tables = [
-  orgPoliciesTable,
-  orgDisabledCatalogModelsTable,
-  orgModelsTable,
-  orgMcpServersTable,
-  orgSkillsTable,
-  orgAgentsTable,
-]
+const tables = [orgPoliciesTable, orgMcpServersTable, orgSkillsTable, orgAgentsTable]
 
 const rowCounts = async () => Promise.all(tables.map(async (table) => (await getDb().select().from(table)).length))
 
@@ -97,45 +64,11 @@ describe('fetchAndStoreOrgResources', () => {
       { id: 'personal_agents_allowed', value: 'true' },
       { id: 'builtin_agent_allowed', value: 'true' },
     ])
-    expect(await db.select().from(orgDisabledCatalogModelsTable)).toEqual([{ id: 'opus-5-5' }])
-    expect(await db.select().from(orgModelsTable)).toEqual([
-      {
-        id: 'org:model-1',
-        name: 'Team GPT',
-        provider: 'openrouter',
-        vendor: 'openai',
-        description: null,
-        wire: 'openai',
-        toolUsage: 1,
-        isConfidential: 0,
-        startWithReasoning: 0,
-        reasoningEffort: null,
-        supportsParallelToolCalls: 1,
-        contextWindow: 128_000,
-        imageSupport: 'supported',
-      },
-    ])
     expect(await db.select().from(orgMcpServersTable)).toEqual([
       { id: 'mcp-1', name: 'Docs', type: 'http', url: 'https://mcp.test/mcp', viaProxy: 1 },
     ])
     expect(await db.select().from(orgSkillsTable)).toEqual(reply.skills)
     expect(await db.select().from(orgAgentsTable)).toEqual(reply.agents)
-  })
-
-  it("stores no provider for a model from a backend that doesn't send one", async () => {
-    const { provider: _, ...olderModel } = reply.models[0]
-    expect((await store(json({ ...reply, models: [olderModel] }))).status).toBe('stored')
-    expect(await getDb().select({ provider: orgModelsTable.provider }).from(orgModelsTable)).toEqual([
-      { provider: null },
-    ])
-  })
-
-  it('stores no provider for a model whose provider this build does not know', async () => {
-    const newerModel = { ...reply.models[0], provider: 'newprovider' } as unknown as OrgResourcesResponse['models'][0]
-    expect((await store(json({ ...reply, models: [newerModel] }))).status).toBe('stored')
-    expect(await getDb().select({ provider: orgModelsTable.provider }).from(orgModelsTable)).toEqual([
-      { provider: null },
-    ])
   })
 
   it("stores no origin for an agent from a backend that doesn't send one", async () => {
@@ -148,21 +81,19 @@ describe('fetchAndStoreOrgResources', () => {
     await store(json(reply))
     const empty: OrgResourcesResponse = {
       policies: orgPolicyDefaults,
-      disabledCatalogModels: [],
-      models: [],
       mcpServers: [],
       skills: [],
       agents: [{ ...reply.agents[0], id: 'agent-2', name: 'Writer' }],
     }
     expect((await store(json(empty))).status).toBe('stored')
-    expect(await rowCounts()).toEqual([3, 0, 0, 0, 0, 1])
+    expect(await rowCounts()).toEqual([3, 0, 0, 1])
     expect((await getDb().select().from(orgAgentsTable)).map((agent) => agent.id)).toEqual(['agent-2'])
   })
 
   it('empties every table on a 401', async () => {
     await store(json(reply))
     expect((await store(json({ code: 'UNAUTHENTICATED' }, 401))).status).toBe('cleared')
-    expect(await rowCounts()).toEqual([0, 0, 0, 0, 0, 0])
+    expect(await rowCounts()).toEqual([0, 0, 0, 0])
   })
 
   it('keeps the rows on a network error or a server error', async () => {
@@ -171,7 +102,7 @@ describe('fetchAndStoreOrgResources', () => {
       await store(json(reply))
       expect((await store(() => Promise.reject(new TypeError('Failed to fetch')))).status).toBe('kept')
       expect((await store(json({}, 503))).status).toBe('kept')
-      expect(await rowCounts()).toEqual([3, 1, 1, 1, 1, 1])
+      expect(await rowCounts()).toEqual([3, 1, 1, 1])
     } finally {
       warn.mockRestore()
     }
@@ -184,7 +115,7 @@ describe('fetchAndStoreOrgResources', () => {
     controller.abort()
     late.resolve(new Response(JSON.stringify(reply), { status: 200 }))
     expect((await storing).status).toBe('aborted')
-    expect(await rowCounts()).toEqual([0, 0, 0, 0, 0, 0])
+    expect(await rowCounts()).toEqual([0, 0, 0, 0])
   })
 })
 
@@ -271,7 +202,7 @@ describe('org agent wire identity', () => {
 
     await store(twoAgents)
     await clearOrgResources(getDb())
-    expect(await rowCounts()).toEqual([0, 0, 0, 0, 0, 0])
+    expect(await rowCounts()).toEqual([0, 0, 0, 0])
     expect(await sessionOf('t1')).toBe('session-t1')
   })
 })
@@ -283,6 +214,6 @@ describe('clearOrgResources', () => {
   it('empties every org table', async () => {
     await fetchAndStoreOrgResources(getDb(), clientAnswering(json(reply)), new AbortController().signal)
     await clearOrgResources(getDb())
-    expect(await rowCounts()).toEqual([0, 0, 0, 0, 0, 0])
+    expect(await rowCounts()).toEqual([0, 0, 0, 0])
   })
 })

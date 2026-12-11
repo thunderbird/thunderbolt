@@ -6,9 +6,8 @@ import type { WidgetCacheData } from '@/widgets'
 import type { UIMessage } from 'ai'
 import type { UIMessageMetadata } from '@/types'
 import { customAgentTypes, systemAgentTypes } from '@shared/acp-types'
-import { imageSupportValues } from '@shared/models'
 import { orgAgentCategories, type OrgAgentCapabilities, orgAgentTypes } from '@shared/org-agents'
-import { orgCreatableProviderTypes, orgMcpServerTypes } from '@shared/org-connections'
+import { orgMcpServerTypes } from '@shared/org-connections'
 import { orgResourceOrigins } from '@shared/org-resources'
 import { sql } from 'drizzle-orm'
 import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core'
@@ -405,32 +404,6 @@ export const agentsSecretsTable = sqliteTable('agents_secrets', {
 export const orgPoliciesTable = sqliteTable('org_policies', {
   id: text('id').primaryKey(),
   value: text('value').notNull(),
-})
-
-/** The catalog models the admin turned off, by slug. */
-export const orgDisabledCatalogModelsTable = sqliteTable('org_disabled_catalog_models', {
-  id: text('id').primaryKey(),
-})
-
-/**
- * The org models the member may pick. `id` is the pick id, `org:<id>`. `provider` is the type of the
- * connection the model runs on, for its label and icon; null on a row fetched before it was sent, or for a
- * type this build doesn't know.
- */
-export const orgModelsTable = sqliteTable('org_models', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull(),
-  provider: text('provider', { enum: orgCreatableProviderTypes }),
-  vendor: text('vendor'),
-  description: text('description'),
-  wire: text('wire', { enum: ['openai', 'anthropic'] }).notNull(),
-  toolUsage: integer('tool_usage').notNull(),
-  isConfidential: integer('is_confidential').notNull(),
-  startWithReasoning: integer('start_with_reasoning').notNull(),
-  reasoningEffort: text('reasoning_effort'),
-  supportsParallelToolCalls: integer('supports_parallel_tool_calls').notNull(),
-  contextWindow: integer('context_window'),
-  imageSupport: text('image_support', { enum: imageSupportValues }),
 })
 
 /** The org's MCP servers. `via_proxy` is 1 when requests go through the backend proxy. */

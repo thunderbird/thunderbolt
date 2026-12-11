@@ -23,6 +23,7 @@ import { useAcpSessionStore } from '@/acp/session-state-store'
 import { sessionConfigKey } from '@/acp/session-config-store'
 import { useConfigStore } from '@/api/config-store'
 import { CreateItemProvider } from '@/components/create-item/context'
+import { SidebarProvider } from '@/components/ui/sidebar'
 import { ContentViewProvider } from '@/content-view/context'
 import { ActiveContentView } from '@/content-view/active-content-view'
 import { getClock } from '@/testing-library'
@@ -112,10 +113,14 @@ const TestWrapper = ({ children }: { children: ReactNode }) => {
     BrowserRouter,
     null,
     createElement(
-      ContentViewProvider,
+      SidebarProvider,
       null,
-      createElement(CreateItemProvider, null, createElement(queryWrapper, null, children)),
-      createElement(ActiveContentView),
+      createElement(
+        ContentViewProvider,
+        null,
+        createElement(CreateItemProvider, null, createElement(queryWrapper, null, children)),
+        createElement(ActiveContentView),
+      ),
     ),
   )
 }
@@ -1845,12 +1850,15 @@ describe('ChatPromptInput', () => {
       (state: unknown): typeof import('react-router').useLocation =>
       () => ({ pathname: '/chats/new', search: '', hash: '', state, key: 'test' })
 
-    const renderWithState = (state: unknown) => {
+    const renderWithState = (state: unknown, closeMobileSidebar?: () => Promise<void>) => {
       const { mockUseChat } = setupStore()
       const navigate = mock(() => {})
+      const showAndroidKeyboard = mock(async () => {})
       render(
         <ChatPromptInput
           useChat={mockUseChat}
+          useSidebar={closeMobileSidebar ? () => ({ closeMobileSidebar }) : undefined}
+          showAndroidKeyboard={showAndroidKeyboard}
           // Mobile viewport: mount-time autoFocus is off, so focus can only
           // come from the navigation request under test.
           useIsMobile={createMockUseIsMobile(true)}
@@ -1859,32 +1867,66 @@ describe('ChatPromptInput', () => {
         />,
         { wrapper: TestWrapper },
       )
-      return { navigate, textarea: screen.getByPlaceholderText('Ask me anything…') }
+      return { navigate, showAndroidKeyboard, textarea: screen.getByPlaceholderText('Ask me anything…') }
     }
 
-    it('focuses the composer a frame after the navigation asks for it', () => {
+    it('focuses the composer a frame after the navigation asks for it', async () => {
       const { textarea } = renderWithState({ focusComposer: true })
 
       expect(textarea).not.toHaveFocus()
-      act(() => {
-        getClock().tick(20)
+      await act(async () => {
+        await getClock().tickAsync(20)
       })
 
       expect(textarea).toHaveFocus()
     })
 
-    it('consumes the request so back/forward cannot re-raise the keyboard', () => {
-      const { navigate } = renderWithState({ focusComposer: true })
+    it('asks for the Android keyboard once the composer has focus', async () => {
+      const { textarea, showAndroidKeyboard } = renderWithState({ focusComposer: true })
+      const focusAtCall: boolean[] = []
+      showAndroidKeyboard.mockImplementation(async () => {
+        focusAtCall.push(document.activeElement === textarea)
+      })
+
+      await act(async () => {
+        await getClock().tickAsync(20)
+      })
+
+      expect(focusAtCall).toEqual([true])
+    })
+
+    it('waits for the mobile drawer to finish closing before focusing', async () => {
+      const drawerClosed = Promise.withResolvers<void>()
+      const closeMobileSidebar = mock(() => drawerClosed.promise)
+      const { textarea } = renderWithState({ focusComposer: true }, closeMobileSidebar)
 
       act(() => {
         getClock().tick(20)
+      })
+      // The open drawer makes the composer inert, so focusing now would be dropped.
+      expect(closeMobileSidebar).toHaveBeenCalledTimes(1)
+      expect(textarea).not.toHaveFocus()
+
+      await act(async () => {
+        drawerClosed.resolve()
+        await getClock().tickAsync(20)
+      })
+
+      expect(textarea).toHaveFocus()
+    })
+
+    it('consumes the request so back/forward cannot re-raise the keyboard', async () => {
+      const { navigate } = renderWithState({ focusComposer: true })
+
+      await act(async () => {
+        await getClock().tickAsync(20)
       })
 
       expect(navigate).toHaveBeenCalledWith('/chats/new', { replace: true, state: {} })
     })
 
     it('leaves focus alone when the navigation carries no request', () => {
-      const { textarea, navigate } = renderWithState(null)
+      const { textarea, navigate, showAndroidKeyboard } = renderWithState(null)
 
       act(() => {
         getClock().tick(20)
@@ -1892,6 +1934,7 @@ describe('ChatPromptInput', () => {
 
       expect(textarea).not.toHaveFocus()
       expect(navigate).not.toHaveBeenCalled()
+      expect(showAndroidKeyboard).not.toHaveBeenCalled()
     })
   })
 

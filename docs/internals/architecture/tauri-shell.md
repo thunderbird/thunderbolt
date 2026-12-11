@@ -114,6 +114,55 @@ then verify inference and search. Cancel and retry once, and confirm an old call
 cannot reconnect the account. Unit tests cover nonce/URL validation, expiration, cancellation,
 single exchange, StrictMode replay, routing, listener cleanup, and the transactional save guard.
 
+### Home-screen widget (Android)
+
+`AskWidgetProvider.kt` draws an "Ask Thunderbolt" bar with `RemoteViews`. It is launcher-only
+on purpose: the launcher, another app, draws `RemoteViews` content on the home screen, so the
+widget shows no account data, not even chat titles.
+
+A tap sends an explicit `VIEW` intent for `thunderbolt://widget/new-chat` to `MainActivity`.
+The Android deep-link plugin forwards a URL to JS only when it matches a
+`plugins.deep-link.mobile` entry, so
+[`tauri.android.conf.json`](../../../src-tauri/tauri.android.conf.json) declares the
+`thunderbolt` scheme with host `widget`. It lives there, not in `tauri.conf.json`, because on iOS
+the plugin turns every non-App-Link entry into a `CFBundleURLTypes` scheme and forwards every
+opened URL without filtering. The merge replaces the `mobile` array, so the Android file repeats
+the `https` App Link entry; change both together.
+
+That entry also registers a regular intent filter, so any app or page can open the link. The
+handler therefore treats it as untrusted. `isNewChatWidgetLink` in
+[`use-deep-link-listener.ts`](../../../src/hooks/use-deep-link-listener.ts) accepts the exact URL
+only, compared as a string because WebViews older than Chromium 130 parse custom-scheme URLs
+without a host. The OAuth and verify-link parsers require `https:`, so a `thunderbolt://` URL can
+never reach them. A match calls `useCreateNewChat`, the same path as the in-app New Chat button,
+which asks the composer to take focus. The composer closes the mobile drawer first, since a tap
+can arrive with it still open and the open drawer makes the composer `inert`. The drawer returns
+focus to its trigger only when focus is still inside it (`shouldReturnFocusToTrigger`), so it
+does not take focus back from the composer. On a cold start the page has had no user gesture, so
+Android WebView won't raise the keyboard for that focus; the composer asks for it through the
+native `show_keyboard` command (`src/lib/show-android-keyboard.ts`).
+Its `chat_new_clicked` event carries `source: 'widget'`.
+
+The plugin's `getCurrent()` keeps returning the last link it received and never clears it, so the
+listener records a fingerprint of the last batch it handled in `sessionStorage` and skips a startup
+batch that matches. Otherwise a page reload (reset database, change server, sign-in) would replay
+it, while a different link that arrived during the reload is still handled. The fingerprint keeps
+each link's scheme, host, path and OAuth `state` (already in `localStorage`). A magic-link verify
+URL also gets a SHA-256 of its query, which tells apart links that differ only in their code (the
+backend reuses the challenge for a resent code); the random `challengeToken` in that query keeps the
+hash from being reversed or guessed, so no other link's query is hashed. Codes, OTPs, email
+addresses and tokens are never stored as they arrived. A repeat of an identical link, such as a
+second widget tap, during a reload cannot be told apart and is skipped.
+
+Widget strings live in Android resources, not the Lingui catalogs: `res/values/strings.xml` plus a
+`values-<locale>` folder for each shipped locale (`de`, `es`, `fr`, `ja`, `pt-rBR`). Add a folder
+when the app gains a locale. They follow the system language, not the in-app language setting.
+
+Dev builds have no widget: the dev overlay empties `mobile`, and `make dev-android` regenerates
+`gen/android` without the hand-maintained files. To exercise the route, build the
+prod-identifier debug APK (`bun tauri android build --debug --apk`) and run
+`adb shell am start -a android.intent.action.VIEW -d thunderbolt://widget/new-chat`.
+
 ### What the CLI installer does
 
 1. Derives download URLs from the running app's version and the naming scheme
@@ -259,7 +308,8 @@ automatically by filename. Each repeats the whole window, because the merge repl
 array. Imperative half: `lib.rs` `setup` blocks.
 `tauri.dev.conf.json` is a third overlay the `tauri:dev:*` scripts pass explicitly, changing only
 product name and bundle identifier (`.dev`, so dev and prod coexist on a phone) and emptying
-deep-link and updater config.
+deep-link and updater config. It merges after the platform files, so its empty deep-link list also
+replaces the widget entry in `tauri.android.conf.json`.
 
 - **macOS transparency is macOS-only on purpose:** a transparent WebView2 window breaks compositing
   on Windows (dead scrollbars). [`src/index.tsx`](../../../src/index.tsx) adds `mac-vibrancy` before

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_ask_background">#FF2A2A30</color>
+    <color name="widget_ask_text">#FFD4D4DC</color>
+</resources>

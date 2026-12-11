@@ -8,6 +8,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.util.Base64
 import android.util.Log
+import android.view.inputmethod.InputMethodManager
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -65,6 +66,22 @@ class PlatformUtilsPlugin(private val activity: Activity) : Plugin(activity) {
                 }
             }
 
+            invoke.resolve()
+        }
+    }
+
+    /**
+     * Shows the soft keyboard for the field focused in the WebView. Chromium raises it
+     * for a programmatic focus only once the page has had a user gesture, which a page
+     * cold-started from the home-screen widget never has. Called from
+     * `src/lib/show-android-keyboard.ts` right after the composer takes focus.
+     */
+    @Command
+    fun showKeyboard(invoke: Invoke) {
+        activity.runOnUiThread {
+            activity.currentFocus?.let { view ->
+                activity.getSystemService(InputMethodManager::class.java).showSoftInput(view, 0)
+            }
             invoke.resolve()
         }
     }

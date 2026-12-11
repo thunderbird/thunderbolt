@@ -15,5 +15,9 @@ class MainActivity : TauriActivity() {
         webView.setOnScrollChangeListener { v, _, _, _, _ ->
             v.scrollTo(0, 0)
         }
+        // In touch mode Android gives no view initial focus, so until the first touch
+        // the WebView has none and the keyboard cannot attach to a focused field.
+        // PlatformUtilsPlugin.showKeyboard needs it on a cold start from the widget.
+        webView.post { webView.requestFocus() }
     }
 }

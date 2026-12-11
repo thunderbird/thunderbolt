@@ -392,7 +392,12 @@ export const createTinfoilRoutes = (options: CreateTinfoilRoutesOptions) => {
     const modelSlug = request.headers.get(inferenceModelHeader) ?? defaultModelGlm53.model
     // The model is resolved on managed chat only: voice runs on the same default identity.
     const resolved = isManagedChat
-      ? await resolveModelForCall(database, modelSlug, user, createMembershipCheck(auth, database))
+      ? await resolveModelForCall(
+          database,
+          { rowId: null, wire: modelSlug },
+          user,
+          createMembershipCheck(auth, database),
+        )
       : null
     if (
       resolved &&

@@ -53,7 +53,6 @@ import {
   mapEvents,
   readOrgUpstream,
   withBodyFreeError,
-  withPickId,
 } from '@/org/inference'
 import {
   createOrgAnthropicClient,
@@ -70,7 +69,7 @@ import {
 } from '@/org/models'
 import type { DnsLookup } from '@/utils/url-validation'
 import { orgModelWireOf } from '@shared/org-models'
-import { isOrgModelId } from '@shared/org-model-id'
+import { inferenceModelIdHeader } from '@shared/inference-usage'
 
 type Message = { role: string; content: unknown }
 
@@ -261,10 +260,11 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
    */
   const resolveForWire = async (
     wireId: string,
+    rowId: string | null,
     user: ModelCallUser,
     wire: OrgModelUpstream['wire'],
   ): Promise<Response | Extract<ResolvedModel, { state: 'ready' }>> => {
-    const resolved = await resolveModelForCall(database, wireId, user, isMember)
+    const resolved = await resolveModelForCall(database, { rowId, wire: wireId }, user, isMember)
     if (resolved.state === 'unavailable') {
       return modelUnavailableResponse()
     }
@@ -395,7 +395,12 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
         throw new Error('Non-streaming requests are not supported')
       }
 
-      const resolved = await resolveForWire(body.model, ctx.user, 'openai')
+      const resolved = await resolveForWire(
+        body.model,
+        ctx.request.headers.get(inferenceModelIdHeader),
+        ctx.user,
+        'openai',
+      )
       if (resolved instanceof Response) {
         return resolved
       }
@@ -467,11 +472,7 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
         const upstreamResolvedAt = nowFn()
         recordLatency(200, upstreamResolvedAt)
 
-        const events = usageCallbacks.observe(
-          isOrgModelId(body.model)
-            ? withPickId(completion, body.model, (chunk, id) => ({ ...chunk, model: id }))
-            : completion,
-        )
+        const events = usageCallbacks.observe(completion)
         const stream = createSSEStreamFromCompletion(events, {
           ...usageCallbacks,
           onError: (error) => {
@@ -545,7 +546,12 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
         return createErrorResponse(getSafeErrorMessage(400))
       }
       const body = parsedBody.data
-      const resolved = await resolveForWire(body.model, ctx.user, 'anthropic')
+      const resolved = await resolveForWire(
+        body.model,
+        ctx.request.headers.get(inferenceModelIdHeader),
+        ctx.user,
+        'anthropic',
+      )
       if (resolved instanceof Response) {
         return resolved
       }
@@ -633,13 +639,7 @@ export const createInferenceRoutes = (options: CreateInferenceRoutesOptions) => 
         const upstreamResolvedAt = nowFn()
         recordLatency(200, upstreamResolvedAt)
 
-        const events = usageCallbacks.observe(
-          isOrgModelId(body.model)
-            ? withPickId(upstream, body.model, (event, id) =>
-                event.type === 'message_start' ? { ...event, message: { ...event.message, model: id } } : event,
-              )
-            : upstream,
-        )
+        const events = usageCallbacks.observe(upstream)
         const stream = createAnthropicSSEStream(events, {
           ...usageCallbacks,
           onUsage: async (counts) => {

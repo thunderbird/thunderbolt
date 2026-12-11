@@ -27,7 +27,7 @@ import {
 } from '@/test-utils/fake-org-model-provider'
 import { insertTestUsers } from '@/test-utils/identity'
 import type { captureInferenceError } from '@/posthog/client'
-import { toOrgModelId } from '@shared/org-model-id'
+import { inferenceModelIdHeader } from '@shared/inference-usage'
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { Elysia } from 'elysia'
@@ -103,22 +103,36 @@ describe('org model inference', () => {
     return { connection, model }
   }
 
-  const chat = (model: string, init: { signal?: AbortSignal; headers?: Record<string, string> } = {}) =>
+  // The row id rides the header; the body names the same id, which matches no upstream id.
+  const chat = (rowId: string, init: { signal?: AbortSignal; headers?: Record<string, string> } = {}) =>
     app.handle(
       new Request('http://localhost/chat/completions', {
         method: 'POST',
-        headers: { ...(init.headers ?? authHeaders(signTestToken(memberToken))), 'content-type': 'application/json' },
-        body: JSON.stringify({ model, stream: true, messages: [{ role: 'user', content: 'Hi' }] }),
+        headers: {
+          ...(init.headers ?? authHeaders(signTestToken(memberToken))),
+          'content-type': 'application/json',
+          [inferenceModelIdHeader]: rowId,
+        },
+        body: JSON.stringify({ model: rowId, stream: true, messages: [{ role: 'user', content: 'Hi' }] }),
         signal: init.signal,
       }),
     )
 
-  const messages = (model: string) =>
+  const messages = (rowId: string) =>
     app.handle(
       new Request('http://localhost/chat/v1/messages', {
         method: 'POST',
-        headers: { ...authHeaders(signTestToken(memberToken)), 'content-type': 'application/json' },
-        body: JSON.stringify({ model, stream: true, max_tokens: 64, messages: [{ role: 'user', content: 'Hi' }] }),
+        headers: {
+          ...authHeaders(signTestToken(memberToken)),
+          'content-type': 'application/json',
+          [inferenceModelIdHeader]: rowId,
+        },
+        body: JSON.stringify({
+          model: rowId,
+          stream: true,
+          max_tokens: 64,
+          messages: [{ role: 'user', content: 'Hi' }],
+        }),
       }),
     )
 
@@ -129,7 +143,7 @@ describe('org model inference', () => {
       models: [{ model: 'unpriced-model', name: 'Unpriced' }],
       actorId: member.id,
     })
-    const response = await chat(toOrgModelId(unpriced.id))
+    const response = await chat(unpriced.id)
     expect(response.status).toBe(503)
     expect(await response.json()).toEqual({ error: { code: 'INFERENCE_PRICE_UNAVAILABLE' } })
     expect(provider.calls).toHaveLength(0)
@@ -137,27 +151,22 @@ describe('org model inference', () => {
 
   it('streams a completion from the stored URL with the stored model id and the org key', async () => {
     const { model } = await createModel()
-    const response = await chat(toOrgModelId(model.id))
+    const response = await chat(model.id)
     expect(response.status).toBe(200)
     expect(await response.text()).toContain('Hello')
     const [call] = provider.calls
     expect(call).toMatchObject({ host: 'models.test', path: '/v1/chat/completions', redirect: 'manual' })
     expect(call.body.model).toBe('upstream-model')
-    expect(JSON.stringify(call.body)).not.toContain('org:')
     expect(call.headers.get('authorization')).toBe(`Bearer ${key}`)
   })
 
-  it('names the pick id, never the upstream model, in every streamed event on both wires', async () => {
+  it('streams the provider’s own model name back on both wires', async () => {
     const openai = await createModel()
     const anthropic = await createModel('anthropic')
-    const completions = await (await chat(toOrgModelId(openai.model.id))).text()
-    const messagesReply = await (await messages(toOrgModelId(anthropic.model.id))).text()
-    expect(completions).toContain(`"model":"${toOrgModelId(openai.model.id)}"`)
-    expect(messagesReply).toContain(`"model":"${toOrgModelId(anthropic.model.id)}"`)
-    for (const reply of [completions, messagesReply]) {
-      expect(reply).not.toContain(fakeUpstreamModelName)
-      expect(reply).not.toContain('upstream-model')
-    }
+    const completions = await (await chat(openai.model.id)).text()
+    const messagesReply = await (await messages(anthropic.model.id)).text()
+    expect(completions).toContain(`"model":"${fakeUpstreamModelName}"`)
+    expect(messagesReply).toContain(`"model":"${fakeUpstreamModelName}"`)
   })
 
   it.each(['openai', 'anthropic'] as const)(
@@ -173,7 +182,7 @@ describe('org model inference', () => {
       try {
         provider.state.mode = { kind: 'malformed' }
         const send = wire === 'openai' ? chat : messages
-        const reply = await (await send(toOrgModelId(model.id))).text().catch((error: Error) => error.name)
+        const reply = await (await send(model.id)).text().catch((error: Error) => error.name)
         expect(reply).toBe('OrgModelStreamError')
         expect(JSON.stringify([captured.lines, consoleCalls, capture.mock.calls])).not.toContain(key)
       } finally {
@@ -190,9 +199,13 @@ describe('org model inference', () => {
     await app.handle(
       new Request('http://localhost/chat/completions', {
         method: 'POST',
-        headers: { ...authHeaders(signTestToken(memberToken)), 'content-type': 'application/json' },
+        headers: {
+          ...authHeaders(signTestToken(memberToken)),
+          'content-type': 'application/json',
+          [inferenceModelIdHeader]: openai.model.id,
+        },
         body: JSON.stringify({
-          model: toOrgModelId(openai.model.id),
+          model: openai.model.id,
           stream: true,
           temperature: 0.2,
           messages: [{ role: 'user', content: 'Hi' }],
@@ -202,9 +215,13 @@ describe('org model inference', () => {
     await app.handle(
       new Request('http://localhost/chat/v1/messages', {
         method: 'POST',
-        headers: { ...authHeaders(signTestToken(memberToken)), 'content-type': 'application/json' },
+        headers: {
+          ...authHeaders(signTestToken(memberToken)),
+          'content-type': 'application/json',
+          [inferenceModelIdHeader]: anthropic.model.id,
+        },
         body: JSON.stringify({
-          model: toOrgModelId(anthropic.model.id),
+          model: anthropic.model.id,
           stream: true,
           max_tokens: 64,
           temperature: 0.2,
@@ -218,7 +235,7 @@ describe('org model inference', () => {
 
   it('streams an Anthropic reply on the messages route', async () => {
     const { model } = await createModel('anthropic')
-    const response = await messages(toOrgModelId(model.id))
+    const response = await messages(model.id)
     expect(response.status).toBe(200)
     expect(await response.text()).toContain('Hello')
     const [call] = provider.calls
@@ -231,10 +248,7 @@ describe('org model inference', () => {
   it('refuses a model on the other wire with ORG_MODEL_WRONG_API', async () => {
     const openai = await createModel()
     const anthropic = await createModel('anthropic')
-    for (const response of [
-      await messages(toOrgModelId(openai.model.id)),
-      await chat(toOrgModelId(anthropic.model.id)),
-    ]) {
+    for (const response of [await messages(openai.model.id), await chat(anthropic.model.id)]) {
       expect(response.status).toBe(502)
       expect(await response.json()).toEqual({ error: { code: 'ORG_MODEL_WRONG_API' } })
     }
@@ -244,7 +258,7 @@ describe('org model inference', () => {
   it("refuses a blocked member's session before the route", async () => {
     const { model } = await createModel()
     await db.update(orgMembership).set({ blockedAt: new Date() }).where(eq(orgMembership.userId, member.id))
-    expect((await chat(toOrgModelId(model.id))).status).toBe(401)
+    expect((await chat(model.id)).status).toBe(401)
     expect(provider.calls).toEqual([])
   })
 
@@ -260,13 +274,13 @@ describe('org model inference', () => {
       createdAt: now,
       updatedAt: now,
     })
-    const response = await chat(toOrgModelId(model.id), { headers: authHeaders(signTestToken('anon-token')) })
+    const response = await chat(model.id, { headers: authHeaders(signTestToken('anon-token')) })
     expect(response.status).toBe(404)
     expect(await response.json()).toEqual({ error: { code: 'ORG_MODEL_UNAVAILABLE' } })
     expect(provider.calls).toEqual([])
   })
 
-  it('refuses a model or connection that is off or removed, another org’s and an unknown one', async () => {
+  it('refuses a model or connection that is off or removed, and treats another org’s or an unknown one as no model', async () => {
     const modelOff = await createModel()
     await updateOrgModel(db, { id: modelOff.model.id, patch: { enabled: false }, actorId: member.id })
     const connectionOff = await createModel()
@@ -294,18 +308,19 @@ describe('org model inference', () => {
       name: 'Other',
       model: 'other-upstream',
     })
-    const ids = [
-      modelOff.model.id,
-      connectionOff.model.id,
-      modelRemoved.model.id,
-      connectionRemoved.model.id,
-      'other-model',
-      'no-such-model',
-    ]
+    const ids = [modelOff.model.id, connectionOff.model.id, modelRemoved.model.id, connectionRemoved.model.id]
     for (const id of ids) {
-      const response = await chat(toOrgModelId(id))
+      const response = await chat(id)
       expect(response.status).toBe(404)
       expect(await response.json()).toEqual({ error: { code: 'ORG_MODEL_UNAVAILABLE' } })
+    }
+    const errorSpy = spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      for (const id of ['other-model', 'no-such-model']) {
+        expect((await chat(id)).status).toBe(500)
+      }
+    } finally {
+      errorSpy.mockRestore()
     }
     expect(provider.calls).toEqual([])
   })
@@ -319,7 +334,7 @@ describe('org model inference', () => {
       origin: 'deployment',
       catalogModel: 'gpt-oss',
     })
-    const response = await chat(toOrgModelId('catalog-switch'))
+    const response = await chat('catalog-switch')
     expect(response.status).toBe(404)
     expect(provider.calls).toEqual([])
   })
@@ -339,7 +354,7 @@ describe('org model inference', () => {
     ]
     for (const [mode, status, code] of cases) {
       provider.state.mode = mode
-      const response = await chat(toOrgModelId(model.id))
+      const response = await chat(model.id)
       const text = await response.text()
       expect({ status: response.status, body: JSON.parse(text) }).toEqual({ status, body: { error: { code } } })
       expect(text).not.toContain(key)
@@ -362,8 +377,12 @@ describe('org model inference', () => {
     const response = await privateApp.handle(
       new Request('http://localhost/chat/completions', {
         method: 'POST',
-        headers: { ...authHeaders(signTestToken(memberToken)), 'content-type': 'application/json' },
-        body: JSON.stringify({ model: toOrgModelId(model.id), stream: true, messages: [] }),
+        headers: {
+          ...authHeaders(signTestToken(memberToken)),
+          'content-type': 'application/json',
+          [inferenceModelIdHeader]: model.id,
+        },
+        body: JSON.stringify({ model: model.id, stream: true, messages: [] }),
       }),
     )
     expect(response.status).toBe(502)
@@ -379,7 +398,7 @@ describe('org model inference', () => {
       .update(orgSecret)
       .set({ boundUrl: 'https://elsewhere.test/v1' })
       .where(eq(orgSecret.id, row.secretId ?? ''))
-    const response = await chat(toOrgModelId(model.id))
+    const response = await chat(model.id)
     expect(response.status).toBe(502)
     expect(await response.json()).toEqual({ error: { code: 'ORG_MODEL_UPSTREAM_AUTH' } })
     expect(provider.calls).toEqual([])
@@ -395,11 +414,9 @@ describe('org model inference', () => {
   it('keeps the key out of the reply, the logs and telemetry when the provider echoes it', async () => {
     const { model } = await createModel()
     provider.state.mode = { kind: 'status', status: 401 }
-    const refused = await (await chat(toOrgModelId(model.id))).text()
+    const refused = await (await chat(model.id)).text()
     provider.state.mode = { kind: 'stream-error' }
-    const streamed = await (await chat(toOrgModelId(model.id)))
-      .text()
-      .catch((error: Error) => `${error.name}: ${error.message}`)
+    const streamed = await (await chat(model.id)).text().catch((error: Error) => `${error.name}: ${error.message}`)
     expect(streamed).toBe('OrgModelStreamError: The org model stream failed')
     for (const text of [refused, streamed]) {
       expect(text).not.toContain(key)
@@ -418,7 +435,7 @@ describe('org model inference', () => {
     const { model } = await createModel()
     provider.state.mode = { kind: 'hang' }
     const controller = new AbortController()
-    const response = await chat(toOrgModelId(model.id), { signal: controller.signal })
+    const response = await chat(model.id, { signal: controller.signal })
     const reader = response.body?.getReader()
     await reader?.read()
     expect(await db.select().from(inferenceUsage)).toMatchObject([{ settled: false }])
@@ -447,7 +464,7 @@ describe('org model inference', () => {
     const { model } = await createModel()
     provider.state.mode = { kind: 'stall' }
     const controller = new AbortController()
-    const pending = chat(toOrgModelId(model.id), { signal: controller.signal })
+    const pending = chat(model.id, { signal: controller.signal })
     const started = Date.now() + 1000
     while (provider.calls.length === 0 && Date.now() < started) {
       await new Promise((resolve) => setTimeout(resolve, 5))

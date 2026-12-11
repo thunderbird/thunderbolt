@@ -8,7 +8,6 @@ import { createTestDb } from '@/test-utils/db'
 import { seedDeploymentConnection, seedManagedModels } from '@/test-utils/deployment-connections'
 import type { DnsLookup } from '@/utils/url-validation'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
-import { toOrgModelId } from '@shared/org-model-id'
 import { usdPerMTokToNano, nanoToUsdPerMTok } from '@shared/org-models'
 import { and, eq } from 'drizzle-orm'
 import { createOrgProviderConnection, deleteOrgProviderConnection, updateOrgProviderConnection } from './connections'
@@ -212,7 +211,9 @@ describe('org models', () => {
     const [added] = await add(connectionId, [{ model: 'claude-x', name: 'X' }])
     expect(added).toMatchObject({ providerConnectionId: connectionId, provider: 'anthropic', prices: null })
     expect((await listOrgModels(db)).map(({ id }) => id)).toEqual([added.id])
-    expect(await resolveModelForCall(db, toOrgModelId(added.id), member, async () => true)).toMatchObject({
+    expect(
+      await resolveModelForCall(db, { rowId: added.id, wire: 'claude-x' }, member, async () => true),
+    ).toMatchObject({
       state: 'ready',
       identity: { provider: 'anthropic', model: 'claude-x' },
     })
@@ -626,8 +627,8 @@ describe('org models', () => {
   })
 
   describe('resolveModelForCall', () => {
-    const resolve = (wireId: string, isMember = true, isAnonymous = false) =>
-      resolveModelForCall(db, wireId, { id: 'caller', isAnonymous }, async () => isMember)
+    const resolve = (wire: string, isMember = true, isAnonymous = false, rowId: string | null = null) =>
+      resolveModelForCall(db, { rowId, wire }, { id: 'caller', isAnonymous }, async () => isMember)
 
     it('resolves a seeded slug with the bundled window and the model identity', async () => {
       await seedManagedModels(db)
@@ -655,10 +656,71 @@ describe('org models', () => {
       })
     })
 
-    it('answers unknown for a slug that names nothing, and unavailable for an unknown org id', async () => {
+    it('answers unknown for a name that matches nothing, whether or not the header names a row', async () => {
       await seedManagedModels(db)
       expect(await resolve('no-such-model')).toEqual({ state: 'unknown' })
-      expect(await resolve(toOrgModelId('no-such-id'))).toEqual({ state: 'unavailable' })
+      expect(await resolve('no-such-model', true, false, 'no-such-id')).toEqual({ state: 'unknown' })
+    })
+
+    it('falls through to the body when the header names no row', async () => {
+      await seedManagedModels(db)
+      expect(await resolve('opus-5-5', true, false, 'no-such-id')).toMatchObject({
+        state: 'ready',
+        row: { id: opusId },
+      })
+      expect(await resolve('opus-5-5', true, false, 'x'.repeat(300))).toMatchObject({ state: 'ready' })
+    })
+
+    it('resolves the seeded Opus row by its header whatever id the body carries', async () => {
+      await seedManagedModels(db)
+      for (const wire of ['opus-5-5', 'claude-opus-5-5']) {
+        expect(await resolve(wire, true, false, opusId)).toMatchObject({
+          state: 'ready',
+          row: { id: opusId },
+          identity: { provider: 'anthropic', model: 'claude-opus-5-5' },
+        })
+      }
+    })
+
+    it('lets the header win over a row that shares the body upstream id, and orders the rest deterministically', async () => {
+      const first = await createConnection('First')
+      const second = await createConnection('Second')
+      const [older] = await add(first.id, [{ model: 'gpt-x', name: 'Older' }])
+      const [newer] = await add(second.id, [{ model: 'gpt-x', name: 'Newer' }])
+      await db
+        .update(orgModel)
+        .set({ createdAt: new Date('2020-01-01T00:00:00Z') })
+        .where(eq(orgModel.id, older.id))
+      expect(await resolve('gpt-x', true, false, newer.id)).toMatchObject({ row: { id: newer.id } })
+      expect(await resolve('gpt-x')).toMatchObject({ row: { id: older.id } })
+      expect(await resolve('gpt-x')).toMatchObject({ row: { id: older.id } })
+    })
+
+    it('prefers a seeded row to an admin one on the same upstream id', async () => {
+      await seedManagedModels(db)
+      const connection = await createOrgProviderConnection(
+        db,
+        { provider: 'anthropic', name: 'Mine', apiKey: key, actorId },
+        deps,
+      )
+      const [admin] = await add(connection.id, [{ model: 'claude-opus-5-5', name: 'Mine' }])
+      expect(await resolve('claude-opus-5-5')).toMatchObject({ row: { id: opusId } })
+      expect(await resolve('claude-opus-5-5', true, false, admin.id)).toMatchObject({ row: { id: admin.id } })
+    })
+
+    it('answers unavailable for a removed seeded model named by its header or its slug', async () => {
+      await seedManagedModels(db)
+      await db.update(orgModel).set({ deletedAt: new Date() }).where(eq(orgModel.id, opusId))
+      expect(await resolve('opus-5-5', true, false, opusId)).toEqual({ state: 'unavailable' })
+      expect(await resolve('opus-5-5')).toEqual({ state: 'unavailable' })
+    })
+
+    it('limits a members-only model named by its header to members', async () => {
+      const connection = await createConnection()
+      const [model] = await add(connection.id, [{ model: 'gpt-x', name: 'X' }])
+      await db.update(orgModel).set({ visibility: 'members' }).where(eq(orgModel.id, model.id))
+      expect(await resolve('gpt-x', true, false, model.id)).toMatchObject({ state: 'ready' })
+      expect(await resolve('gpt-x', false, false, model.id)).toEqual({ state: 'unavailable' })
     })
 
     it('answers unavailable for a seeded model that is off, or whose connection is off', async () => {
@@ -684,14 +746,17 @@ describe('org models', () => {
     it('falls back to the largest bundled window and the window as the output limit for an admin model', async () => {
       const connection = await createConnection()
       const [model] = await add(connection.id, [{ model: 'gpt-x', name: 'X' }])
-      expect(await resolve(toOrgModelId(model.id))).toMatchObject({
+      expect(await resolve('gpt-x', true, false, model.id)).toMatchObject({
         state: 'ready',
         identity: { provider: 'openai', model: 'gpt-x' },
         contextWindow: 1_048_576,
         maxOutputTokens: 1_048_576,
       })
       await db.update(orgModel).set({ contextWindow: 32_000, maxOutputTokens: 4_000 }).where(eq(orgModel.id, model.id))
-      expect(await resolve(toOrgModelId(model.id))).toMatchObject({ contextWindow: 32_000, maxOutputTokens: 4_000 })
+      expect(await resolve('gpt-x', true, false, model.id)).toMatchObject({
+        contextWindow: 32_000,
+        maxOutputTokens: 4_000,
+      })
     })
   })
 })

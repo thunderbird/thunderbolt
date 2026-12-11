@@ -109,17 +109,6 @@ export const withBodyFreeError = (stream: ReadableStream<Uint8Array>) => {
   })
 }
 
-/**
- * `stream` with the upstream model id replaced by the member's pick id in every event that names
- * one, so the upstream id never reaches the device (Pi keeps a chunk's `model`, and compaction saves
- * it into synced message metadata).
- */
-export const withPickId = <Event>(
-  stream: AsyncIterable<Event> & { controller: AbortController },
-  pickId: string,
-  rename: (event: Event, pickId: string) => Event,
-): AsyncIterable<Event> & { controller: AbortController } => mapEvents(stream, (event) => rename(event, pickId))
-
 /** `stream` with each event passed through `map` on its way out, and the same upstream controller. */
 export const mapEvents = <Event>(
   stream: AsyncIterable<Event> & { controller: AbortController },

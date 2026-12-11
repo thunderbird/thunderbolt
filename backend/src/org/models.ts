@@ -9,7 +9,6 @@ import { insertAuditEvent } from '@/identity/audit/write'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import type { InferenceProviderType, ManagedInferenceIdentity } from '@/inference/usage-ledger'
 import { isOrgCreatableProvider, type OrgProviderType } from '@shared/org-connections'
-import { parseOrgModelId } from '@shared/org-model-id'
 import type { OrgResourceOrigin } from '@shared/org-resources'
 import {
   type CreateOrgModelsBody,
@@ -27,7 +26,7 @@ import {
 import { defaultModels } from '@shared/defaults/models'
 import { type ImageSupport } from '@shared/models'
 import { APIError } from 'better-auth'
-import { and, asc, desc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or, type SQL } from 'drizzle-orm'
 import { loadMemberGroups, type MemberGroups } from './access'
 import { findConnection } from './connections'
 import { deploymentConnectionRowWhere } from './deployment-providers'
@@ -723,40 +722,48 @@ const legacyTinfoilCall = async (database: QueryableDatabase, slug: string): Pro
   }
 }
 
+/** The row a call names: the row id first, then a live row on that upstream id, then a seeded slug. */
+const findCalledRow = async (database: QueryableDatabase, { rowId, wire }: { rowId: string | null; wire: string }) => {
+  const select = (where: SQL | undefined) =>
+    database
+      .select({ model: orgModel, connection: callConnectionColumns })
+      .from(orgModel)
+      .leftJoin(orgProviderConnection, eq(orgProviderConnection.id, orgModel.providerConnectionId))
+      .where(and(eq(orgModel.orgId, getCurrentOrganizationId()), where))
+  if (rowId !== null && rowId.length <= maxModelIdLength) {
+    const [byId] = await select(eq(orgModel.id, rowId))
+    if (byId) {
+      return byId
+    }
+  }
+  const [byModel] = await select(and(eq(orgModel.model, wire), isNull(orgModel.deletedAt)))
+    .orderBy(desc(eq(orgModel.origin, 'deployment')), asc(orgModel.createdAt), asc(orgModel.id))
+    .limit(1)
+  if (byModel) {
+    return byModel
+  }
+  const [bySlug] = await select(eq(orgModel.catalogModel, wire)).limit(1)
+  return bySlug
+}
+
 /**
- * The model a chat call names, as it may run for `user`. `wireId` is `org:<id>` for an admin-added model or a
- * slug for a seeded one; the legacy Tinfoil slugs have no row and run on the deployment Tinfoil connection for
- * everyone. Unavailable when the model or its connection is removed or off, the connection is missing, or the
- * model is members-only and the caller is not a member (`isMember` is asked only then). An id that names nothing
- * is `unknown`, which each route answers as it always has.
+ * The model a chat call names, as it may run for `user`. `rowId` is the `X-Inference-Model-Id` header, and
+ * `wire` the body's `model`: an upstream id, or a seeded slug. The first of these that names a row wins: the
+ * row id, a live row whose upstream id is `wire` (seeded before admin, then oldest), a row whose slug is `wire`.
+ * The legacy Tinfoil slugs have no row and run on the deployment Tinfoil connection for everyone. Unavailable
+ * when the model or its connection is removed or off, the connection is missing, or the model is members-only
+ * and the caller is not a member (`isMember` is asked only then). A name that matches nothing is `unknown`,
+ * which each route answers as it always has.
  */
 export const resolveModelForCall = async (
   database: QueryableDatabase,
-  wireId: string,
+  call: { rowId: string | null; wire: string },
   user: ModelCallUser,
   isMember: (userId: string) => Promise<boolean>,
 ): Promise<ResolvedModel> => {
-  const orgModelId = parseOrgModelId(wireId)
-  if (orgModelId !== null && orgModelId.length > maxModelIdLength) {
-    return { state: 'unavailable' }
-  }
-  const [found] = await database
-    .select({ model: orgModel, connection: callConnectionColumns })
-    .from(orgModel)
-    .leftJoin(orgProviderConnection, eq(orgProviderConnection.id, orgModel.providerConnectionId))
-    .where(
-      and(
-        eq(orgModel.orgId, getCurrentOrganizationId()),
-        orgModelId === null
-          ? eq(orgModel.catalogModel, wireId)
-          : and(eq(orgModel.id, orgModelId), eq(orgModel.origin, 'admin')),
-      ),
-    )
+  const found = await findCalledRow(database, call)
   if (!found) {
-    if (orgModelId !== null) {
-      return { state: 'unavailable' }
-    }
-    return legacyTinfoilSlugs.has(wireId) ? legacyTinfoilCall(database, wireId) : { state: 'unknown' }
+    return legacyTinfoilSlugs.has(call.wire) ? legacyTinfoilCall(database, call.wire) : { state: 'unknown' }
   }
   const { model: row } = found
   const connection = found.connection?.id ? usableConnection(found.connection) : null

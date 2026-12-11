@@ -1,9 +1,14 @@
 # Scope: a Gecko runtime for Thunderbolt on Android
 
 This scopes a follow-up spike: run Thunderbolt's Android app on GeckoView
-instead of the system WebView. Nothing here is built yet. It draws on the one
-public attempt, [tauri-geckoview-template](https://github.com/shittim-plana/tauri-geckoview-template),
+instead of the system WebView. It draws on the one public attempt,
+[tauri-geckoview-template](https://github.com/shittim-plana/tauri-geckoview-template),
 and on what the macOS spike in this directory already proved.
+
+**Status:** M0 is done. The fork builds as a GeckoView AAR, and a bare Java app
+on it passes the macOS checks: app hosts, init scripts, the IPC round trip,
+binary bodies, CSP, the navigation guard and storage across restarts. See
+[android/README.md](android/README.md). Next is M1–M2, the Rust side.
 
 ## Why bother
 
@@ -77,16 +82,15 @@ is no system WebView.
    (`Plugin.load(webView)`, `PluginManager.onWebViewCreated`). Plugins that
    never touch the view are unaffected. The rest need a Gecko-aware path, or a
    shim that hands them a dummy WebView.
-3. **Building the fork's GeckoView AAR.** It needs the Android toolchain in
-   the Firefox checkout (`mach bootstrap` for Android, an `mozconfig` with
-   `--enable-project=mobile/android`), and a local Maven publish so Gradle can
-   use it.
+3. ~~**Building the fork's GeckoView AAR.**~~ Done: an artifact build takes
+   about 10 minutes, and `mach android archive-geckoview` publishes it to a
+   local Maven repo (see [android/README.md](android/README.md)).
 
 ## Milestones
 
 | | Goal | Done when |
 | --- | --- | --- |
-| M0 | Fork AAR | The fork builds as a GeckoView AAR, and a bare Android app shows a page with it. |
+| M0 ✅ | Fork AAR | The fork builds as a GeckoView AAR, and a bare Android app shows a page with it. The probe also passes the embedder checks. |
 | M1 | Stable-origin app host | `https://tauri.localhost/` serves the frontend from Rust's asset handler through the embedder host override. |
 | M2 | Tauri round trip | The `gecko-hello` checks from the macOS README pass on Android: `invoke`, a Rust event, large binary bodies, CSP, the navigation handler, crash recovery. |
 | M3 | Thunderbolt boots | Sign-in works, PowerSync syncs, and the database and keys survive a force-stop and relaunch. |

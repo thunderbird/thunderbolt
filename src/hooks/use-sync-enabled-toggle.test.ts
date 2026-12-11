@@ -133,28 +133,13 @@ describe('useSyncEnabledToggle', () => {
     expect(mockTrackEvent).toHaveBeenCalledWith('settings_sync_disabled')
   })
 
-  it.each([true, false])('disables legacy sync only when setup is needed: %s', async (needsSetup) => {
+  it('leaves the saved preference on for a keyless device, so recovery can still be offered (THU-981)', async () => {
     useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
-    mockNeedsSetup.mockResolvedValue(needsSetup)
-    await act(async () => {
-      renderHook(useSyncEnabledToggle)
-    })
-    expect(mockSetSyncEnabled).toHaveBeenCalledTimes(needsSetup ? 1 : 0)
-    if (needsSetup) {
-      expect(mockSetSyncEnabled).toHaveBeenCalledWith(false)
-    }
-  })
-
-  it('ignores an abandoned migration probe', async () => {
-    useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
-    const response = Promise.withResolvers<boolean>()
-    mockNeedsSetup.mockImplementation(() => response.promise)
-    const { unmount } = renderHook(useSyncEnabledToggle)
-    unmount()
-    await act(async () => {
-      response.resolve(true)
-    })
+    mockNeedsSetup.mockResolvedValue(true)
+    const { result } = renderHook(useSyncEnabledToggle)
+    await act(async () => {})
     expect(mockSetSyncEnabled).not.toHaveBeenCalled()
+    expect(result.current.syncEnabled).toBe(true)
   })
 
   it('enables prepared devices and finishes the setup modal', async () => {

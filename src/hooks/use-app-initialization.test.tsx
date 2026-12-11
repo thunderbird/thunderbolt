@@ -11,11 +11,18 @@ import { createMockHttpClient } from '@/test-utils/http-client'
 import { createClient } from '@/lib/http'
 import { TrayManager } from '@/lib/tray'
 import * as encryption from '@/services/encryption'
+import * as crypto from '@/crypto'
+import * as syncState from '@/db/powersync/sync-state'
 import { createTestProvider } from '@/test-utils/test-provider'
 import { getClock } from '@/testing-library'
 import { act, renderHook } from '@testing-library/react'
-import { afterAll, beforeAll, describe, expect, it, mock, spyOn, test } from 'bun:test'
-import { resolveInitialSyncStep, useAppInitialization, waitForDatabaseReady } from './use-app-initialization'
+import { afterAll, afterEach, beforeAll, describe, expect, it, mock, spyOn, test } from 'bun:test'
+import {
+  resolveInitialSyncStep,
+  runEncryptionInit,
+  useAppInitialization,
+  waitForDatabaseReady,
+} from './use-app-initialization'
 import { closeTestLocalData } from '@/test-utils/local-data'
 import * as reconcile from '@/lib/reconcile-defaults'
 import * as onboarding from '@/lib/returning-user-onboarding'
@@ -566,6 +573,37 @@ describe('useAppInitialization', () => {
  * shared module would violate the no-shared-mocks rule. Testing the
  * extracted branch keeps the observable surface small and honest.
  */
+describe('runEncryptionInit', () => {
+  const keyPair = {} as Awaited<ReturnType<typeof crypto.getKeyPair>>
+
+  /** Run the init check with the given key pair and migration outcome, returning the `resumeSync` spy. */
+  const run = async (
+    existingKeyPair: typeof keyPair | null,
+    outcome: Awaited<ReturnType<typeof encryption.ensureV2Encryption>>,
+  ) => {
+    spyOn(crypto, 'getKeyPair').mockResolvedValue(existingKeyPair)
+    spyOn(encryption, 'ensureV2Encryption').mockResolvedValue(outcome)
+    const resume = spyOn(syncState, 'resumeSync').mockResolvedValue()
+    await runEncryptionInit(createMockHttpClient())
+    return resume
+  }
+
+  afterEach(() => mock.restore())
+
+  it('resumes sync once a v1 device has migrated, since it skipped the connect at boot (THU-981)', async () => {
+    const resume = await run(keyPair, { outcome: 'migrated', recoveryKey: 'phrase' })
+    expect(resume).toHaveBeenCalledTimes(1)
+  })
+
+  it('resumes sync even when the migration check fails, since a follow can store keys before it throws', async () => {
+    spyOn(crypto, 'getKeyPair').mockResolvedValue(keyPair)
+    spyOn(encryption, 'ensureV2Encryption').mockRejectedValue(new Error('network blip'))
+    const resume = spyOn(syncState, 'resumeSync').mockResolvedValue()
+    await runEncryptionInit(createMockHttpClient())
+    expect(resume).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('resolveInitialSyncStep', () => {
   const makeGate = (outcome: InitialSyncOutcome) => ({
     waitForInitialSync: async () => outcome,

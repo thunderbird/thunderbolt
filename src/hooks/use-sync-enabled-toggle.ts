@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { needsSyncSetupWizard } from '@/db/encryption'
-import { isSyncEnabled, setSyncEnabled } from '@/db/powersync/sync-state'
+import { setSyncEnabled } from '@/db/powersync/sync-state'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { trackEvent } from '@/lib/posthog'
 import { useEffect, useRef, useState } from 'react'
@@ -13,9 +13,10 @@ import { useEffect, useRef, useState } from 'react'
  * PreferencesSettingsPage. Manages syncEnabled state, the sync setup modal,
  * and store subscription for external changes (e.g. sign-in flow).
  *
- * On mount, detects pre-encryption users (sync ON + encryption enabled + no CK)
- * and auto-disables sync. The user re-enables sync via the toggle, which opens
- * the wizard through the normal flow.
+ * A keyless device is not auto-disabled on mount: the sync connect itself refuses to
+ * open the stream without a keyring (`connectToSyncNow`), and leaving the preference on
+ * lets the re-enrollment prompt offer recovery; dismissing that wizard without recovering turns
+ * it off (`declineSyncSetup`). Turning sync on opens the wizard when setup is needed.
  * `onSetupRequired` lets a caller dismiss its menu before the wizard takes focus.
  */
 export const useSyncEnabledToggle = (onSetupRequired?: () => void) => {
@@ -23,30 +24,13 @@ export const useSyncEnabledToggle = (onSetupRequired?: () => void) => {
   const [syncSetupOpen, setSyncSetupOpen] = useState(false)
   const intent = useRef(0)
 
-  // Detect pre-encryption users: sync ON + encryption enabled + no CK in IndexedDB
-  useEffect(() => {
-    let cancelled = false
-    const initialIntent = intent.current
-    const checkEncryptionMigration = async () => {
-      if (!isSyncEnabled()) {
-        return
-      }
-      if (!(await needsSyncSetupWizard())) {
-        return
-      }
-      if (cancelled || intent.current !== initialIntent) {
-        return
-      }
-      // Pre-encryption user: disable sync silently.
-      // User will notice sync is off, toggle it on, and the normal wizard flow handles the rest.
-      await setSyncEnabled(false)
-    }
-    void checkEncryptionMigration()
-    return () => {
-      cancelled = true
+  // Unmounting supersedes any toggle still awaiting its setup check, so it cannot enable sync afterwards.
+  useEffect(
+    () => () => {
       intent.current += 1
-    }
-  }, [])
+    },
+    [],
+  )
 
   const handleSyncToggle = async (enabled: boolean) => {
     const currentIntent = ++intent.current

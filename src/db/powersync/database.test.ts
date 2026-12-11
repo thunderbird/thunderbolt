@@ -2,7 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test'
+import 'fake-indexeddb/auto'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -11,11 +12,24 @@ import { getDb } from '@/db/database'
 import { modelsSecretsTable, modelsTable } from '@/db/tables'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { PowerSyncDatabaseImpl } from './database'
+import { powersyncCredentialsInvalid } from './connector'
+import * as syncTracker from './sync-tracker'
+import * as dbEncryption from '@/db/encryption'
+import { clearAuthToken, setAuthToken } from '@/lib/auth-token'
+import { handleAppVersionUnsupported, resetAppVersionBlockedForTesting } from '@/lib/app-version-unsupported'
+import { clearAllKeys, generateAK, generateDEK, storeAK, storeDEK, wrapDEK } from '@/crypto'
 import { WASQLiteVFS } from '@powersync/web'
 import type { CommonPowerSyncDatabase, QueryResult } from '@powersync/common'
 
 const { getPowerSyncDatabaseConfig, getPowerSyncOptions, shouldUseOpfs, waitForOwnDeviceRow } =
   await import('./database')
+
+/** A complete keyring: an AK and one wrapped DEK, so `needsSyncSetupWizard` is false. */
+const provisionKeyring = async () => {
+  const ak = await generateAK()
+  await storeAK(ak, { keyVersion: null, primaryKeyId: '0' })
+  await storeDEK('0', await wrapDEK(await generateDEK(true), ak, '0'))
+}
 
 describe('getPowerSyncDatabaseConfig', () => {
   it('returns default for web + Chrome', () => {
@@ -273,11 +287,22 @@ describe('PowerSync connection ownership', () => {
     return { database, connecting, disconnecting, powerSync, events }
   }
 
+  /** Resolves once native connect has started; the keyring check ahead of it reads IndexedDB, so it is not one tick away. */
+  const nativeConnectStarted = async (powerSync: { connect: { mock: { calls: unknown[] } } }) => {
+    while (powerSync.connect.mock.calls.length === 0) {
+      await Bun.sleep(0)
+    }
+  }
+
   let originalSettings: ReturnType<typeof useLocalSettingsStore.getState>
-  beforeEach(() => {
+  beforeEach(async () => {
     originalSettings = useLocalSettingsStore.getState()
+    await provisionKeyring()
   })
-  afterEach(() => useLocalSettingsStore.setState(originalSettings))
+  afterEach(async () => {
+    useLocalSettingsStore.setState(originalSettings)
+    await clearAllKeys()
+  })
 
   it('keeps standalone storage offline even with a stale enabled preference', async () => {
     const { database, powerSync } = makeDatabase()
@@ -292,7 +317,7 @@ describe('PowerSync connection ownership', () => {
     const { database, connecting, powerSync } = makeDatabase()
     const first = database.connectToSync()
     const second = database.connectToSync()
-    await Promise.resolve()
+    await nativeConnectStarted(powerSync)
     expect(powerSync.connect).toHaveBeenCalledTimes(1)
     connecting.resolve()
     await Promise.all([first, second])
@@ -318,9 +343,9 @@ describe('PowerSync connection ownership', () => {
   })
 
   it('drains startup before closing and cannot reconnect the disposed database', async () => {
-    const { database, connecting, events } = makeDatabase()
+    const { database, connecting, events, powerSync } = makeDatabase()
     const opening = database.connectToSync()
-    await Promise.resolve()
+    await nativeConnectStarted(powerSync)
     const closing = database.close()
     expect(events).toEqual(['connect'])
     connecting.resolve()
@@ -376,6 +401,7 @@ describe('credential binding before sync', () => {
 
   afterAll(async () => {
     await teardownTestDatabase()
+    await clearAllKeys()
     useLocalSettingsStore.getState().setLocalSetting('syncEnabled', false)
   })
 
@@ -399,10 +425,202 @@ describe('credential binding before sync', () => {
     }
     const database = new PowerSyncDatabaseImpl()
     Object.assign(database, { powerSync, _db: db })
+    await provisionKeyring()
     useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
 
     await database.connectAfterBindingCredentials()
 
     expect(boundAtConnect).toEqual(['https://llm.example.com/v1'])
+  })
+
+  it('never opens the stream on a device with no keyring, and keeps the sync preference (THU-981)', async () => {
+    await clearAllKeys()
+    const powerSync = { registerListener: () => () => {}, connect: mock(async () => {}) }
+    const database = new PowerSyncDatabaseImpl()
+    Object.assign(database, { powerSync, _db: getDb() })
+    useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
+
+    await database.connectAfterBindingCredentials()
+
+    expect(powerSync.connect).not.toHaveBeenCalled()
+    // Kept on so the re-enrollment prompt can still offer recovery.
+    expect(useLocalSettingsStore.getState().syncEnabled).toBe(true)
+  })
+
+  it('still asks about the session while refusing a keyless connect, so a 401 prompts sign-in (THU-981)', async () => {
+    await clearAllKeys()
+    const powerSync = { registerListener: () => () => {}, connect: mock(async () => {}) }
+    const database = new PowerSyncDatabaseImpl()
+    Object.assign(database, { powerSync, _db: getDb() })
+    useLocalSettingsStore.setState({ cloudUrl: 'https://cloud.example.com/v1', syncEnabled: true })
+    setAuthToken('test-auth-token')
+    const fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}, { status: 401 }))
+    let requested: string[]
+    // The probe runs outside the sync queue, so the connect resolves before it answers.
+    const invalid = Promise.withResolvers<string>()
+    const onInvalid = (event: Event) => invalid.resolve((event as CustomEvent<{ reason: string }>).detail.reason)
+    window.addEventListener(powersyncCredentialsInvalid, onInvalid)
+
+    try {
+      await database.connectAfterBindingCredentials()
+      expect(await invalid.promise).toBe('session_expired')
+    } finally {
+      window.removeEventListener(powersyncCredentialsInvalid, onInvalid)
+      requested = fetchSpy.mock.calls.map(([url]) => String(url))
+      fetchSpy.mockRestore()
+      clearAuthToken()
+    }
+
+    expect(powerSync.connect).not.toHaveBeenCalled()
+    expect(requested).toEqual(['https://cloud.example.com/v1/encryption/canary'])
+  })
+
+  it('does not hold the sync queue while the keyless canary probe stalls', async () => {
+    await clearAllKeys()
+    const powerSync = { registerListener: () => () => {}, connect: mock(async () => {}) }
+    const database = new PowerSyncDatabaseImpl()
+    Object.assign(database, { powerSync, _db: getDb() })
+    useLocalSettingsStore.setState({ cloudUrl: 'https://cloud.example.com/v1', syncEnabled: true })
+    setAuthToken('test-auth-token')
+    const fetchSpy = spyOn(globalThis, 'fetch').mockReturnValue(new Promise<Response>(() => {}))
+
+    try {
+      await database.connectAfterBindingCredentials()
+      // A later queued operation still runs while the probe's response never arrives.
+      await provisionKeyring()
+      await database.connectToSync()
+    } finally {
+      fetchSpy.mockRestore()
+      clearAuthToken()
+    }
+
+    expect(powerSync.connect).toHaveBeenCalledTimes(1)
+  })
+
+  /** A database whose boot binding stays pending until the returned `binding` resolves. */
+  const makeBindingDatabase = () => {
+    const powerSync = {
+      registerListener: () => () => {},
+      connect: mock(async () => {}),
+      disconnectAndClear: mock(async () => {}),
+      close: mock(async () => {}),
+    }
+    const database = new PowerSyncDatabaseImpl()
+    const binding = Promise.withResolvers<void>()
+    Object.assign(database, { powerSync, _db: getDb(), bindCredentials: () => binding.promise })
+    return { database, powerSync, binding }
+  }
+
+  it('defers a connect requested mid-binding to the boot connect that follows it', async () => {
+    const { database, powerSync, binding } = makeBindingDatabase()
+    await provisionKeyring()
+    useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
+
+    const booting = database.connectAfterBindingCredentials()
+    // A keys-sync announcement or `resumeSync` mid-boot: settles without opening the stream.
+    await database.connectToSync()
+    expect(powerSync.connect).not.toHaveBeenCalled()
+
+    binding.resolve()
+    await booting
+    expect(powerSync.connect).toHaveBeenCalledTimes(1)
+  })
+
+  it('skips a reconnect requested mid-binding instead of recording it as failed', async () => {
+    const { database, powerSync, binding } = makeBindingDatabase()
+    const disconnect = mock(async () => {})
+    Object.assign(powerSync, { disconnect })
+    await provisionKeyring()
+    useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
+    const trackSpy = spyOn(syncTracker, 'trackSyncEvent')
+
+    try {
+      const booting = database.connectAfterBindingCredentials()
+      await database.reconnect('manual')
+      expect(disconnect).not.toHaveBeenCalled()
+      expect(trackSpy.mock.calls.map(([eventName]) => eventName)).not.toContain('sync_reconnect_error')
+
+      binding.resolve()
+      await booting
+    } finally {
+      trackSpy.mockRestore()
+    }
+    expect(powerSync.connect).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not hold close() behind a pending credential binding', async () => {
+    const { database, powerSync, binding } = makeBindingDatabase()
+    await provisionKeyring()
+    useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
+
+    const booting = database.connectAfterBindingCredentials()
+    await database.connectToSync()
+    await database.close()
+    expect(powerSync.close).toHaveBeenCalledTimes(1)
+
+    binding.resolve()
+    await booting
+    // The boot connect found the instance already closed.
+    expect(powerSync.connect).not.toHaveBeenCalled()
+  })
+
+  it('refuses the connect, without rejecting, when the key store cannot be read', async () => {
+    const powerSync = { registerListener: () => () => {}, connect: mock(async () => {}) }
+    const database = new PowerSyncDatabaseImpl()
+    Object.assign(database, { powerSync, _db: getDb() })
+    await provisionKeyring()
+    useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
+    const read = spyOn(dbEncryption, 'needsSyncSetupWizard').mockRejectedValue(new Error('storage blocked'))
+
+    try {
+      await expect(database.connectAfterBindingCredentials()).resolves.toBeUndefined()
+    } finally {
+      read.mockRestore()
+    }
+
+    expect(powerSync.connect).not.toHaveBeenCalled()
+  })
+
+  it('connects a tab that was keyless at boot once another tab announces stored keys (THU-981)', async () => {
+    await clearAllKeys()
+    const powerSync = { registerListener: () => () => {}, connect: mock(async () => {}) }
+    const database = new PowerSyncDatabaseImpl()
+    Object.assign(database, { powerSync, _db: getDb() })
+    useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
+    database['startKeyringListener']()
+
+    try {
+      await database.connectAfterBindingCredentials()
+      expect(powerSync.connect).not.toHaveBeenCalled()
+
+      await provisionKeyring()
+      dbEncryption.postKeysSyncMessage({ type: 'invalidate' })
+      for (let waited = 0; powerSync.connect.mock.calls.length === 0 && waited < 2_000; waited += 10) {
+        await Bun.sleep(10)
+      }
+    } finally {
+      database['stopKeyringListener']()
+    }
+
+    expect(powerSync.connect).toHaveBeenCalledTimes(1)
+  })
+
+  // The keyring check refuses a keyless device as well, so only a full keyring proves the
+  // version gate refuses on its own, whatever order the two checks run in.
+  it('refuses to connect a version-blocked build even when the device holds its keyring', async () => {
+    const powerSync = { registerListener: () => () => {}, connect: mock(async () => {}) }
+    const database = new PowerSyncDatabaseImpl()
+    Object.assign(database, { powerSync, _db: getDb() })
+    await provisionKeyring()
+    useLocalSettingsStore.getState().setLocalSetting('syncEnabled', true)
+    handleAppVersionUnsupported(426)
+
+    try {
+      await database.connectAfterBindingCredentials()
+    } finally {
+      resetAppVersionBlockedForTesting()
+    }
+
+    expect(powerSync.connect).not.toHaveBeenCalled()
   })
 })

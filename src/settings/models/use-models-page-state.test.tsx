@@ -14,6 +14,9 @@ import { renderWithReactivity } from '@/test-utils/powersync-reactivity-test'
 import { defaultModels } from '@shared/defaults/models'
 import * as dal from '@/dal'
 import { createTestProvider } from '@/test-utils/test-provider'
+import { deleteProviderConnection, saveProviderConnection } from '@/dal/provider-connections'
+import { addProviderModels } from '@/providers/models'
+import { getModel } from '@/dal/models'
 import { useModelsPageState } from './use-models-page-state'
 
 const MutationHarness = ({ id }: { id: string }) => {
@@ -57,6 +60,27 @@ describe('model settings update active chat availability', () => {
     cleanup()
     mock.restore()
     resetStore()
+  })
+
+  it('opens the detail of a model whose connection was removed instead of turning it on', async () => {
+    const connectionId = await saveProviderConnection(getDb(), {
+      provider: 'openai',
+      name: 'Work account',
+      authMethod: 'api_key',
+      credentials: { apiKey: 'local-secret' },
+    })
+    const [modelId] = await addProviderModels(getDb(), connectionId, [{ id: 'work-model' }])
+    await deleteProviderConnection(getDb(), connectionId)
+    const { result } = renderHook(useModelsPageState, { wrapper: createTestProvider() })
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    act(() => result.current.toggleModel(modelId, true))
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    expect(result.current.panel).toEqual({ kind: 'detail', modelId })
+    expect(await getModel(getDb(), modelId)).toMatchObject({ enabled: 1, connectionReady: false })
   })
 
   it.each(['success', 'failure'] as const)(

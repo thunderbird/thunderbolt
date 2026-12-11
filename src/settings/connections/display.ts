@@ -2,7 +2,16 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { ProviderConnection } from '@/providers/types'
 import type { McpServer } from '@/types'
+
+/**
+ * Whether a provider connection works on this device: enabled (synced) and holding
+ * this device's credentials (local). Disconnecting one device must not disable the
+ * connection on others, so the per-device "off" is derived here, never written.
+ */
+export const isProviderUsable = (provider: Pick<ProviderConnection, 'enabled' | 'connected'>): boolean =>
+  provider.enabled === 1 && provider.connected
 
 /**
  * Strips the protocol and trailing slash from an MCP server URL for display

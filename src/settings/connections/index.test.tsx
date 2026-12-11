@@ -225,6 +225,66 @@ describe('ConnectionsPage list', () => {
     expect(await waitForElement(() => screen.queryByLabelText('API key'))).toHaveValue('')
   })
 
+  it('shows a connection disconnected from this device as off, keeps it enabled for other devices, and reconnects from its switch', async () => {
+    const id = await saveProviderConnection(getDb(), {
+      provider: 'openai',
+      name: 'Work account',
+      authMethod: 'api_key',
+      credentials: { apiKey: 'local-secret' },
+    })
+    const { triggerChange } = renderWithReactivity(<ConnectionsPage />, {
+      tables: ['provider_connections', 'provider_connection_secrets'],
+      wrapper: McpProviderWrapper,
+    })
+    expect(await waitForElement(() => screen.queryByRole('switch', { name: 'Disable Work account' }))).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Open Work account' }))
+    fireEvent.click(await waitForElement(() => screen.queryByRole('button', { name: 'Disconnect this device' })))
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    triggerChange(['provider_connections', 'provider_connection_secrets'])
+    const toggle = await waitForElement(() => screen.queryByRole('switch', { name: 'Enable Work account' }))
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(await getProviderConnection(getDb(), id)).toMatchObject({ enabled: 1, connected: false })
+    fireEvent.click(screen.getByRole('button', { name: 'Close details' }))
+    expect(screen.queryByLabelText('API key')).toBeNull()
+    fireEvent.click(screen.getByRole('switch', { name: 'Enable Work account' }))
+    expect(await waitForElement(() => screen.queryByLabelText('API key'))).toHaveValue('')
+    expect(await getProviderConnection(getDb(), id)).toMatchObject({ enabled: 1, connected: false })
+  })
+
+  it('turns a connection that was disabled before it was disconnected back on when it reconnects', async () => {
+    const id = await saveProviderConnection(getDb(), {
+      provider: 'openai',
+      name: 'Work account',
+      authMethod: 'api_key',
+      credentials: { apiKey: 'local-secret' },
+      enabled: false,
+    })
+    await disconnectProviderConnection(getDb(), id)
+    const { triggerChange } = renderWithReactivity(<ConnectionsPage />, {
+      tables: ['provider_connections', 'provider_connection_secrets'],
+      wrapper: McpProviderWrapper,
+    })
+    fireEvent.click(await waitForElement(() => screen.queryByRole('switch', { name: 'Enable Work account' })))
+    fireEvent.change(await waitForElement(() => screen.queryByLabelText('API key')), {
+      target: { value: 'new-secret' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save connection' }))
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    expect(await getProviderConnection(getDb(), id)).toMatchObject({ enabled: 1, connected: true })
+    triggerChange(['provider_connections', 'provider_connection_secrets'])
+    expect(await waitForElement(() => screen.queryByRole('switch', { name: 'Disable Work account' }))).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+  })
+
   it.each(['add', 'existing'] as const)(
     'opens the same OAuth details through %s and supports editing or another API-key instance',
     async (entry) => {

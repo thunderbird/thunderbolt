@@ -18,7 +18,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { PageSearch } from '@/components/ui/page-search'
 import { Switch } from '@/components/ui/switch'
 import type { McpServer } from '@/types'
-import { serverDisplayName, serverMatchesQuery } from './display'
+import { isProviderUsable, serverDisplayName, serverMatchesQuery } from './display'
 import { ProviderConnectionIcon } from './provider-connection-icon'
 import { getProviderDefinition } from '@/providers/registry'
 import type { ProviderConnection } from '@/providers/types'
@@ -286,14 +286,16 @@ export const ConnectionsList = ({
                       title={provider.name}
                       leading={<ProviderConnectionIcon provider={provider.provider} />}
                       isActive={activeKey === `provider:${provider.id}`}
-                      isDimmed={!provider.enabled || !provider.connected}
+                      isDimmed={!isProviderUsable(provider)}
                       onSelect={() => onSelectProvider(provider.id)}
                       trailing={
                         <Switch
-                          checked={provider.enabled === 1}
+                          checked={isProviderUsable(provider)}
                           onCheckedChange={(next) => onToggleProvider(provider.id, next)}
                           disabled={!areProvidersReady || isProviderTogglePending}
-                          aria-label={provider.enabled ? t`Disable ${provider.name}` : t`Enable ${provider.name}`}
+                          aria-label={
+                            isProviderUsable(provider) ? t`Disable ${provider.name}` : t`Enable ${provider.name}`
+                          }
                         />
                       }
                     />

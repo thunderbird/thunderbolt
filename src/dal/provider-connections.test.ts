@@ -12,6 +12,7 @@ import * as chatGPTSession from '@/providers/chatgpt-session'
 import type { ProviderCredentials } from '@/providers/types'
 import { listChatGPTAccounts } from '@/providers/chatgpt-registration'
 import { getDb } from '@/db/database'
+import { getClock } from '@/testing-library'
 import { providerConnectionsTable, providerConnectionSecretsTable, modelsSecretsTable, modelsTable } from '@/db/tables'
 import { resetTestDatabase, teardownTestDatabase } from './test-utils'
 import {
@@ -25,10 +26,11 @@ import {
   disconnectProviderConnection,
   deleteProviderConnection,
   resolveProviderConnection,
+  isEnabledAfterConnect,
 } from './provider-connections'
 import { getProviderConnectionAttempt } from '@/lib/provider-connection-attempt'
 import { addProviderModels } from '@/providers/models'
-import { getModel, getAvailableModels } from './models'
+import { getModel, getAvailableModels, updateModel } from './models'
 import { updateSettings } from './settings'
 import { isModelReady } from '@/settings/models/model-policy'
 import { migrateProviderConnections } from '@/lib/data-migrations/provider-connections'
@@ -76,6 +78,18 @@ const connect = (name = 'Work', authMethod: 'oauth' | 'api_key' = 'api_key') =>
     url: 'https://otari.example/api/v1',
     credentials: { apiKey: 'test-key' },
   })
+
+describe('isEnabledAfterConnect', () => {
+  it.each([
+    { existing: undefined, expected: true },
+    { existing: { enabled: 1, connected: false }, expected: true },
+    { existing: { enabled: 0, connected: false }, expected: true },
+    { existing: { enabled: 1, connected: true }, expected: true },
+    { existing: { enabled: 0, connected: true }, expected: false },
+  ])('turns on a new or reconnected connection and keeps a connected one as is (%j)', ({ existing, expected }) => {
+    expect(isEnabledAfterConnect(existing)).toBe(expected)
+  })
+})
 
 describe('provider connections', () => {
   it('waits for partial synced metadata and exposes it once hydrated without requiring timestamps', async () => {
@@ -278,6 +292,60 @@ describe('provider connections', () => {
     await deleteProviderConnection(getDb(), id)
     expect(await getProviderConnections(getDb())).toHaveLength(0)
     expect((await getDb().select().from(providerConnectionsTable))[0].deletedAt).not.toBeNull()
+  })
+  it.each(['api_key', 'oauth'] as const)(
+    'keeps the models of a removed %s connection and reattaches them when the provider is added again',
+    async (authMethod) => {
+      const removed = await connect('Work', authMethod)
+      const [modelId] = await addProviderModels(getDb(), removed, [{ id: 'kept-model' }])
+      await updateModel(getDb(), modelId, { enabled: 0 })
+      await deleteProviderConnection(getDb(), removed)
+      expect(await getModel(getDb(), modelId)).toMatchObject({ deletedAt: null, connectionReady: false, enabled: 0 })
+      const added = await connect('Work again', authMethod)
+      expect(await getModel(getDb(), modelId)).toMatchObject({
+        providerConnectionId: added,
+        connectionReady: true,
+        enabled: 0,
+      })
+    },
+  )
+  it('reattaches only the models of the most recently removed matching connection', async () => {
+    const older = await connect('Older')
+    const newer = await connect('Newer')
+    const [olderModel] = await addProviderModels(getDb(), older, [{ id: 'older-model' }])
+    const [newerModel] = await addProviderModels(getDb(), newer, [{ id: 'newer-model' }])
+    await deleteProviderConnection(getDb(), older)
+    getClock().tick(1000)
+    await deleteProviderConnection(getDb(), newer)
+    const added = await connect('Added')
+    expect(await getModel(getDb(), newerModel)).toMatchObject({ providerConnectionId: added })
+    expect(await getModel(getDb(), olderModel)).toMatchObject({ providerConnectionId: older })
+  })
+  it('leaves a removed model behind rather than duplicate one the revived connection already has', async () => {
+    const apiKey = await connect('Key')
+    const oauth = await connect('Sign-in', 'oauth')
+    const [keyShared, keyOnly] = await addProviderModels(getDb(), apiKey, [{ id: 'shared' }, { id: 'key-only' }])
+    const [oauthShared] = await addProviderModels(getDb(), oauth, [{ id: 'shared' }])
+    await deleteProviderConnection(getDb(), apiKey)
+    await deleteProviderConnection(getDb(), oauth)
+    expect(await connect('Sign-in again', 'oauth')).toBe(oauth)
+    expect(await getModel(getDb(), oauthShared)).toMatchObject({ providerConnectionId: oauth })
+    expect(await getModel(getDb(), keyOnly)).toMatchObject({ providerConnectionId: oauth })
+    expect(await getModel(getDb(), keyShared)).toMatchObject({ providerConnectionId: apiKey })
+  })
+  it('does not reattach models from a removed connection to another endpoint', async () => {
+    const removed = await connect('Work')
+    const [modelId] = await addProviderModels(getDb(), removed, [{ id: 'model' }])
+    await deleteProviderConnection(getDb(), removed)
+    const added = await saveProviderConnection(getDb(), {
+      provider: 'otari',
+      name: 'Elsewhere',
+      authMethod: 'api_key',
+      url: 'https://elsewhere.example/api/v1',
+      credentials: { apiKey: 'test-key' },
+    })
+    expect(await getModel(getDb(), modelId)).toMatchObject({ providerConnectionId: removed })
+    expect(added).not.toBe(removed)
   })
   it.each(['new-key', ''])('preserves a newly saved API-key connection after disconnect (%s)', async (apiKey) => {
     const db = getDb()

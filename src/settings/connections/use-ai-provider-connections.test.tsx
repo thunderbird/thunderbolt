@@ -79,6 +79,25 @@ describe('AI provider connection disabling', () => {
     },
   )
 
+  it.each([
+    { selected: 'removed', expected: { selection: 'none', connectionId: null } },
+    { selected: 'other', expected: { selection: 'connection', connectionId: 'other' } },
+  ] as const)(
+    'turns search off only when it used the removed connection ($selected)',
+    async ({ selected, expected }) => {
+      const id = await createConnection()
+      const otherId = await createConnection('Personal Otari')
+      useSearchProviderStore.getState().selectSearchConnection(selected === 'removed' ? id : otherId)
+      const { result } = await setup()
+      act(() => result.current.remove(id, () => {}))
+      await settle()
+      expect(useSearchProviderStore.getState()).toMatchObject({
+        selection: expected.selection,
+        connectionId: expected.connectionId === 'other' ? otherId : null,
+      })
+    },
+  )
+
   it('reports a removal to the audit log as a client-reported event', async () => {
     const id = await createConnection()
     const { client, requests } = createRecordingClient(() => '')

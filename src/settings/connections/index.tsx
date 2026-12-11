@@ -668,7 +668,15 @@ const ConnectionsPage = ({
             areProvidersReady={providerConnections.ready}
             isProviderTogglePending={providerConnections.pending}
             providerError={providerConnections.error ?? authorization.error}
-            onToggleProvider={providerConnections.toggle}
+            onToggleProvider={(id, enabled) => {
+              // Enabling a connection this device holds no credentials for can't make it usable;
+              // open its panel, which shows the reconnect form.
+              if (enabled && !aiProviders.find((provider) => provider.id === id)?.connected) {
+                selectConnection({ kind: 'provider', id })
+                return
+              }
+              providerConnections.toggle(id, enabled)
+            }}
             onEditProvider={(id) => selectConnection({ kind: 'provider', id, action: 'edit' })}
             onRemoveProvider={(id) => selectConnection({ kind: 'provider', id, action: 'remove' })}
             onRemoveIntegration={(id) => selectConnection({ kind: 'integration', id, action: 'remove' })}

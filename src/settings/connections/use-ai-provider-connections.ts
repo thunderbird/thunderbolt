@@ -56,6 +56,11 @@ export const useAiProviderConnections = () => {
         await updateProviderConnection(db, change.id, { enabled: change.enabled })
       } else if (change.kind === 'remove') {
         await deleteProviderConnection(db, change.id)
+        const search = useSearchProviderStore.getState()
+        // Removal takes search with it; falling back to another provider would be a silent switch.
+        if (search.selection === 'connection' && search.connectionId === change.id) {
+          search.selectSearchProvider('none')
+        }
       } else {
         await disconnectProviderConnection(db, change.id)
       }

@@ -111,3 +111,11 @@ export const shouldDisableAddModel = ({
   provider: Model['provider']
   connectionStatus: 'idle' | 'success' | 'error'
 }): boolean => isPending || !isFormValid || (providerRequiresConnectionTest(provider) && connectionStatus !== 'success')
+
+/**
+ * Whether a model's switch reads as on: the user's own toggle, while its connection is
+ * usable on this device. A removed or disconnected connection shows its models off
+ * without overwriting the toggle, so reconnecting brings them back as they were.
+ */
+export const isModelSwitchOn = (model: Pick<Model, 'enabled' | 'connectionReady'>): boolean =>
+  model.enabled === 1 && model.connectionReady !== false

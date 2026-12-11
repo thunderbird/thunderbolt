@@ -21,6 +21,9 @@ beforeAll(async () => {
   writeFileSync(join(fixtureDir, 'index.html'), '<!doctype html><title>Current build</title>')
   writeFileSync(join(fixtureDir, 'assets', 'entry-current.js'), 'console.log("current")')
   writeFileSync(join(fixtureDir, 'assets', 'entry-current.js.map'), '{}')
+  writeFileSync(join(fixtureDir, 'assets', 'pdf.worker-current.mjs'), 'self.onmessage = () => {}')
+  mkdirSync(join(fixtureDir, 'pdfjs', 'cmaps'), { recursive: true })
+  writeFileSync(join(fixtureDir, 'pdfjs', 'cmaps', 'Current.bcmap'), 'cmap')
   origin = await startNginx(containerName, [
     '--env',
     'THUNDERBOLT_BACKEND_HOST=127.0.0.1',
@@ -77,6 +80,25 @@ describe('deployed frontend caching', () => {
     expect(response.headers.get('cache-control')).toBe('no-cache')
     expect(response.headers.get('cross-origin-opener-policy')).toBe('same-origin')
     expect(await response.text()).toContain('Current build')
+  })
+
+  test('serves .mjs assets as JavaScript, which a module worker needs, with the usual caching', async () => {
+    const response = await fetch(`${origin}/assets/pdf.worker-current.mjs`)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toContain('javascript')
+    expect(response.headers.get('cache-control')).toContain('immutable')
+    expect(response.headers.get('cross-origin-embedder-policy')).toBe('credentialless')
+  })
+
+  test('serves a pdf.js support file, and answers 404 rather than the app shell for a missing one', async () => {
+    const present = await fetch(`${origin}/pdfjs/cmaps/Current.bcmap`)
+    expect(present.status).toBe(200)
+    expect(await present.text()).toBe('cmap')
+
+    const missing = await fetch(`${origin}/pdfjs/cmaps/Missing.bcmap`)
+    expect(missing.status).toBe(404)
+    expect(missing.headers.get('cross-origin-embedder-policy')).toBe('credentialless')
+    expect(await missing.text()).not.toContain('Current build')
   })
 
   test('source maps remain blocked even when present on disk', async () => {

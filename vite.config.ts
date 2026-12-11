@@ -8,6 +8,7 @@ import babelPlugin from '@rolldown/plugin-babel'
 import { storybookTest } from '@storybook/addon-vitest/vitest-plugin'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
+import { readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'path'
 import { type Connect, defineConfig } from 'vite'
@@ -50,6 +51,20 @@ const sourcemap = process.env.ENABLE_SOURCEMAP?.toLowerCase() === 'true' ? 'hidd
 // Set by playwright.config.ts for its prebuilt app servers, so specs that import app modules by dev-server URL
 // still reach the running app's instances.
 const e2eSourceModules = process.env.E2E_SOURCE_MODULES === 'true' ? findE2eSourceModules(dirname) : []
+
+const pdfjsDist = path.resolve(dirname, 'node_modules/pdfjs-dist')
+
+/**
+ * pdfjs's support files, which the app serves at /pdfjs/ (see `pdfDocumentOptions` in src/files/pdf-limits.ts):
+ * standard fonts, character maps, image decoders and a colour profile. Left out are the script engine, for scripts in
+ * PDF forms, which the app never runs, and the decoders' fallbacks for browsers without WebAssembly, which the app
+ * needs anyway.
+ */
+const pdfjsAssets = ['cmaps', 'standard_fonts', 'wasm', 'iccs'].flatMap((folder) =>
+  readdirSync(path.join(pdfjsDist, folder))
+    .filter((file) => !/quickjs|nowasm/i.test(file))
+    .map((file) => `${folder}/${file}`),
+)
 
 /** Response headers for the dev and preview servers, matching deploy/config/security-headers.conf. */
 const setResponseHeaders: Connect.NextHandleFunction = (req, res, next) => {
@@ -172,6 +187,27 @@ export default defineConfig({
       },
     },
     {
+      // The files stay in node_modules and are never committed: a build emits them, the dev server reads them there.
+      name: 'pdfjs-assets',
+      configureServer: (server) => {
+        server.middlewares.use('/pdfjs/', (req, res, next) => {
+          const file = req.url?.split('?')[0].slice(1)
+          if (!file || !pdfjsAssets.includes(file)) {
+            return next()
+          }
+          if (file.endsWith('.wasm')) {
+            res.setHeader('Content-Type', 'application/wasm')
+          }
+          res.end(readFileSync(path.join(pdfjsDist, file)))
+        })
+      },
+      generateBundle() {
+        for (const file of pdfjsAssets) {
+          this.emitFile({ type: 'asset', fileName: `pdfjs/${file}`, source: readFileSync(path.join(pdfjsDist, file)) })
+        }
+      },
+    },
+    {
       // `server.host` sets both the bind and the printed URL. Keep the bind on
       // 127.0.0.1 (see server.host below) but advertise localhost:1420 — the
       // canonical dev origin, and the only one Tauri's devUrl, the Playwright
@@ -210,45 +246,59 @@ export default defineConfig({
       '@radix-ui/react-dismissable-layer',
       '@radix-ui/react-dialog',
     ],
-    alias: {
-      '@': path.resolve(__dirname, './src'),
-      '@shared': path.resolve(__dirname, './shared'),
-      // Exposes PowerSync's internal lib/ so our sync worker can extend SharedSyncImplementation and
-      // import WorkerClient and SharedWorkerConnectionRequest (none is in the public exports map).
-      'powersync-web-internal': path.resolve(__dirname, 'node_modules/@powersync/web/lib'),
-      // The Office sandbox (`src/office/office-script.worker.ts`) evaluates each library's own browser build,
-      // which sets one global. The packages' `exports` maps don't list those files, so these aliases reach them.
-      'office-sandbox-docx': path.resolve(__dirname, 'node_modules/docx/dist'),
-      'office-sandbox-pptxgenjs': path.resolve(__dirname, 'node_modules/pptxgenjs/dist'),
-      // ---- In-browser Pi harness (lazy `@shared/agent-core` chunk) Node shims ----
-      // The harness runs `@earendil-works/pi-agent-core` + `pi-ai` + `just-bash` +
-      // ZenFS in the browser. The four coding tools are now plain `AgentTool`s over
-      // BrowserExecutionEnv (see `shared/agent-core/coding-tools`), so the
-      // `@earendil-works/pi-coding-agent` CLI — and its cross-spawn / which / undici /
-      // graceful-fs / pi-tui cascade — is no longer imported. Only a small residual of
-      // Node-builtin shims remains, for code still on the app path:
-      //
-      // `just-bash`'s browser bundle evaluates `createRequire(import.meta.url)` at
-      // module scope, so `module` must resolve to a shim that exposes `createRequire`.
-      module: path.resolve(__dirname, './shared/agent-core/browser-stubs/node-module.ts'),
-      'node:module': path.resolve(__dirname, './shared/agent-core/browser-stubs/node-module.ts'),
-      // `path` runs at browser runtime; use the battle-tested polyfill.
-      path: 'path-browserify',
-      'node:path': 'path-browserify',
-      // `crypto` delegates to the browser's native Web Crypto (real `randomUUID` /
-      // `randomBytes`); `fs`/`fs/promises` present an empty filesystem (the harness's
-      // real I/O goes through ZenFS). All are reached only lazily — via the
-      // `createRequire` shim above, pi-ai's `process.versions.bun`-guarded
-      // `require("node:fs")` fallback, or optional SDK code paths — never at module
-      // scope. NOTE: `fs/promises` MUST precede `fs` — a string alias also matches the
-      // `fs/promises` subpath, so `fs` would otherwise swallow it.
-      'fs/promises': path.resolve(__dirname, './shared/agent-core/browser-stubs/node-fs-promises.ts'),
-      'node:fs/promises': path.resolve(__dirname, './shared/agent-core/browser-stubs/node-fs-promises.ts'),
-      fs: path.resolve(__dirname, './shared/agent-core/browser-stubs/node-fs.cjs'),
-      'node:fs': path.resolve(__dirname, './shared/agent-core/browser-stubs/node-fs.cjs'),
-      crypto: path.resolve(__dirname, './shared/agent-core/browser-stubs/node-crypto.ts'),
-      'node:crypto': path.resolve(__dirname, './shared/agent-core/browser-stubs/node-crypto.ts'),
-    },
+    alias: [
+      // react-pdf imports pdfjs from these two entry points, as the app does from the first. Both resolve to pdfjs's
+      // legacy build, which supports the oldest Safari and WebKit the app runs on, so only that build ships. They match
+      // exactly, which an entry below cannot: `pdfjs-dist/legacy/...` still resolves to the package.
+      { find: /^pdfjs-dist$/, replacement: path.resolve(__dirname, 'src/files/pdfjs.ts') },
+      {
+        find: /^pdfjs-dist\/web\/pdf_viewer\.mjs$/,
+        replacement: path.resolve(__dirname, 'node_modules/pdfjs-dist/legacy/web/pdf_viewer.mjs'),
+      },
+      // pdf-lib's tslib 1.x resolves to an ES module wrapper around its UMD build, which fails to load in the bundle.
+      // The tslib override removes that copy from a fresh install, but an install updated in place from an older
+      // lockfile (as CI's restored cache is) keeps it, so every tslib import goes to tslib's top-level ES module build.
+      { find: /^tslib$/, replacement: path.resolve(__dirname, 'node_modules/tslib/tslib.es6.mjs') },
+      ...Object.entries({
+        '@': path.resolve(__dirname, './src'),
+        '@shared': path.resolve(__dirname, './shared'),
+        // Exposes PowerSync's internal lib/ so our sync worker can extend SharedSyncImplementation and
+        // import WorkerClient and SharedWorkerConnectionRequest (none is in the public exports map).
+        'powersync-web-internal': path.resolve(__dirname, 'node_modules/@powersync/web/lib'),
+        // The Office sandbox (`src/office/office-script.worker.ts`) evaluates each library's own browser build,
+        // which sets one global. The packages' `exports` maps don't list those files, so these aliases reach them.
+        'office-sandbox-docx': path.resolve(__dirname, 'node_modules/docx/dist'),
+        'office-sandbox-pptxgenjs': path.resolve(__dirname, 'node_modules/pptxgenjs/dist'),
+        // ---- In-browser Pi harness (lazy `@shared/agent-core` chunk) Node shims ----
+        // The harness runs `@earendil-works/pi-agent-core` + `pi-ai` + `just-bash` +
+        // ZenFS in the browser. The four coding tools are now plain `AgentTool`s over
+        // BrowserExecutionEnv (see `shared/agent-core/coding-tools`), so the
+        // `@earendil-works/pi-coding-agent` CLI — and its cross-spawn / which / undici /
+        // graceful-fs / pi-tui cascade — is no longer imported. Only a small residual of
+        // Node-builtin shims remains, for code still on the app path:
+        //
+        // `just-bash`'s browser bundle evaluates `createRequire(import.meta.url)` at
+        // module scope, so `module` must resolve to a shim that exposes `createRequire`.
+        module: path.resolve(__dirname, './shared/agent-core/browser-stubs/node-module.ts'),
+        'node:module': path.resolve(__dirname, './shared/agent-core/browser-stubs/node-module.ts'),
+        // `path` runs at browser runtime; use the battle-tested polyfill.
+        path: 'path-browserify',
+        'node:path': 'path-browserify',
+        // `crypto` delegates to the browser's native Web Crypto (real `randomUUID` /
+        // `randomBytes`); `fs`/`fs/promises` present an empty filesystem (the harness's
+        // real I/O goes through ZenFS). All are reached only lazily — via the
+        // `createRequire` shim above, pi-ai's `process.versions.bun`-guarded
+        // `require("node:fs")` fallback, or optional SDK code paths — never at module
+        // scope. NOTE: `fs/promises` MUST precede `fs` — a string alias also matches the
+        // `fs/promises` subpath, so `fs` would otherwise swallow it.
+        'fs/promises': path.resolve(__dirname, './shared/agent-core/browser-stubs/node-fs-promises.ts'),
+        'node:fs/promises': path.resolve(__dirname, './shared/agent-core/browser-stubs/node-fs-promises.ts'),
+        fs: path.resolve(__dirname, './shared/agent-core/browser-stubs/node-fs.cjs'),
+        'node:fs': path.resolve(__dirname, './shared/agent-core/browser-stubs/node-fs.cjs'),
+        crypto: path.resolve(__dirname, './shared/agent-core/browser-stubs/node-crypto.ts'),
+        'node:crypto': path.resolve(__dirname, './shared/agent-core/browser-stubs/node-crypto.ts'),
+      }).map(([find, replacement]) => ({ find, replacement })),
+    ],
     conditions: ['browser'],
   },
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
@@ -300,6 +350,9 @@ export default defineConfig({
     },
   },
   optimizeDeps: {
+    // Only the PDF compression worker imports pdf-lib, when a large PDF is attached. Found then, pre-bundling would
+    // reload the page and lose the upload, so it is pre-bundled at startup.
+    include: ['pdf-lib'],
     // The Office sandbox Worker loads these on first use. Pre-bundling found them only then and reloaded the
     // page mid-run, and it also wrapped the library files' `?url` imports as modules. The PPTX preview's
     // renderer is the same case: its browser build is one self-contained module, loaded when a deck opens.

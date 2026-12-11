@@ -8896,6 +8896,10 @@ msgstr "Smileys & Menschen"
 msgid "Snow grains"
 msgstr "Schneegriesel"
 
+#: src/widgets/document-result/pdf-sidebar-viewer.tsx
+msgid "Some pages have too much content to select text or open links here. Download the file to use them in full."
+msgstr "Einige Seiten haben zu viel Inhalt, um hier Text auszuwählen oder Links zu öffnen. Laden Sie die Datei herunter, um sie vollständig zu nutzen."
+
 #: admin/api/error-messages.ts
 msgid "Someone has already decided this review."
 msgstr ""

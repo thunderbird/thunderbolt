@@ -8908,6 +8908,10 @@ msgstr "Smileys & people"
 msgid "Snow grains"
 msgstr "Snow grains"
 
+#: src/widgets/document-result/pdf-sidebar-viewer.tsx
+msgid "Some pages have too much content to select text or open links here. Download the file to use them in full."
+msgstr "Some pages have too much content to select text or open links here. Download the file to use them in full."
+
 #: admin/api/error-messages.ts
 msgid "Someone has already decided this review."
 msgstr "Someone has already decided this review."

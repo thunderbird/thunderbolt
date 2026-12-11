@@ -8876,6 +8876,10 @@ msgstr "顔と人"
 msgid "Snow grains"
 msgstr "霧雪"
 
+#: src/widgets/document-result/pdf-sidebar-viewer.tsx
+msgid "Some pages have too much content to select text or open links here. Download the file to use them in full."
+msgstr "一部のページは内容が多すぎるため、ここではテキストを選択したりリンクを開いたりできません。すべて利用するには、ファイルをダウンロードしてください。"
+
 #: admin/api/error-messages.ts
 msgid "Someone has already decided this review."
 msgstr ""

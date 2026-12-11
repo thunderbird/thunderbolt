@@ -4,7 +4,7 @@ import PackageDescription
 let package = Package(
     name: "PasskeyBridge",
     platforms: [
-        .macOS(.v10_15)
+        .macOS(.v13)
     ],
     products: [
         .library(name: "PasskeyBridge", type: .static, targets: ["PasskeyBridge"])

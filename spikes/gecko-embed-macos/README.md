@@ -95,6 +95,34 @@ frontend or are keyed on "is a mobile build" rather than in Gecko core:
   `security-state` (revocation / intermediate CA) dumps for every `mobile/*` app, relying on a
   runtime fetch. A production desktop target should bundle them.
 - Fission (`fission.autostart`) defaults to true for all apps, so per-site processes are on.
+- **Lockdown Mode.** On macOS it changes only WebKit: it turns off WebKit's JIT and parts of the web
+  platform in every app, but not in other engines. Gecko's own check (`nsXPConnect.cpp`) was iOS-only,
+  so the Gecko pane ignored it while Thunderbolt's WKWebViews followed it. The fork now follows it:
+  with Lockdown Mode on, the parent turns off the JIT in content processes, plus WebAssembly, WebGL,
+  WebRTC and downloadable fonts, and locks those prefs before any content process starts. Apple
+  doesn't publish the full list of what it turns off in WebKit, so this list is a best guess.
+- **OS exploit mitigations.** WebKit's web-page, network and GPU processes are `arm64e`, so they
+  have pointer authentication. They also carry Apple's Enhanced Security entitlements
+  (`com.apple.developer.hardened-process`, IPC containment, checked allocations, and memory tagging on
+  M5 Macs). Gecko is built as plain `arm64` and uses none of them, and neither does Mozilla's Firefox
+  (`mozglue/misc/StackWalk.cpp` says Gecko isn't built as `arm64e`). An `arm64e` Gecko needs
+  pointer-authentication support in SpiderMonkey's ARM64 JIT, which has none, and a Rust toolchain
+  that builds `std` for `arm64e-apple-darwin`, a target with no prebuilt standard library. That's a
+  large effort, best taken up with Mozilla. Gecko already has stricter libc++ hardening
+  (`EXTENSIVE`) than Enhanced Security's default, and initializes stack variables with a pattern.
+- **Enhanced Security without `arm64e`.** Some Enhanced Security entitlements don't need `arm64e`,
+  so we tried them on the helper and the content processes (ad hoc signed, dev bundle only):
+  - With `platform-restrictions-string` "2" (dyld and Mach messaging checks), Gecko dies at startup.
+    The kernel kills the helper with `EXC_GUARD` (`GUARD_TYPE_MACH_PORT`, `ILLEGAL_MOVE`) when
+    `CrashReporter::OOPInit` sends the crash helper a port over Mach IPC
+    (`crash_helper_common::platform::mach::mach_msg_send`). Gecko's other Mach IPC, such as IPC
+    setup in `ipc/glue`, may break the same rule once the crash helper is fixed.
+  - Without it, everything else runs: `hardened-process`, `enhanced-security-version-string` "2",
+    `dyld-ro`, and `checked-allocations` in soft mode. The helper and every content process ran
+    with them, pages loaded, and JavaScript speed didn't change. Browsing produced no
+    memory-tagging reports, but that proves little: Gecko allocates through its own allocator
+    (mozjemalloc), not the system one that `checked-allocations` tags, so memory tagging only
+    covers Gecko's heap once mozjemalloc learns to tag.
 
 ## Gecko changes (branch `thunderbolt/gecko-embed-macos`)
 
@@ -113,6 +141,7 @@ frontend or are keyed on "is a mobile build" rather than in Gecko core:
 | `widget/cocoa/nsMenuBarX.mm` | Guard an unconditional include of `browser/`'s `nsIShellService.h` |
 | `dom/push`, `toolkit/components/{passwordmgr,prompts}` `components.conf` | "Is GeckoView" was spelled `toolkit in (android, uikit)`; also exclude `MOZ_GECKOVIEW_MACOS` |
 | `services/settings/dumps/gen_last_modified.py` | Know where `mobile/macos` keeps its dumps |
+| `js/xpconnect/src/nsXPConnect.cpp` | Follow macOS Lockdown Mode: no JIT in content processes, and no WebAssembly, WebGL, WebRTC or downloadable fonts |
 
 History uses Places for now; `MOZ_GECKOVIEW_HISTORY` (embedder-owned history) needs a per-window
 `EventDispatcher` on the cocoa widget first.
@@ -506,6 +535,11 @@ Gecko build. The engine work is the easy part.
 5. **Restated security defaults** (see "Security findings"): keep the desktop sandbox level in
    `mobile/macos/app/mobile.js`, and bundle the blocklist and `security-state` Remote Settings
    dumps, which every `mobile/*` app skips today.
+6. **OS exploit mitigations.** Build Gecko as `arm64e`, with pointer authentication in
+   SpiderMonkey's JIT, and adopt Enhanced Security, including memory tagging on M5 Macs, to match
+   WebKit's processes (see "Security findings"). The entitlements that don't need `arm64e` can
+   ship first. Mach platform restrictions need Gecko's Mach IPC fixed, starting with the crash
+   helper, and memory tagging needs tagging in mozjemalloc.
 
 ### In the host
 

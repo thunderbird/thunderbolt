@@ -226,6 +226,23 @@ module keeps running:
 - **Startup:** about 1.5 s from runtime start to page shown, with the startup
   cache cleared (release Gecko, debug Rust); not yet compared with WKWebView.
   Before first paint the window is empty.
+- **Size: Gecko adds about 260 MiB to the app, or 95 MiB zipped.** Measured
+  on the `SIGN=production` bundle from `make-bundle.sh` (Apple Silicon only),
+  counting everything except Thunderbolt's own binary:
+
+  | Gecko payload | Size |
+  | --- | --- |
+  | As built | 321 MiB |
+  | Stripped (`strip -S -x`) | 258 MiB, of which XUL is 172 MiB |
+  | Zip-compressed (`ditto -c -k`, roughly what a DMG or updater archive costs) | 95 MiB |
+  | xz -9 | 62 MiB |
+
+  That matches the first spike's 276 MiB stripped, and is in line with the
+  ~170 MB that the GeckoView Android template (see Prior art) adds to an arm64
+  APK. A universal (Intel and Apple Silicon) build roughly doubles it.
+  `libonnxruntime` and `libmozinference` (14 MiB together) serve Firefox's
+  local ML features, which Thunderbolt doesn't use, and could be left out of
+  the build.
 - **Tauri 2 would do as well.** `tauri::Builder::<R>` already takes a custom
   runtime: `tauri-runtime-servo` and `tauri-runtime-verso` run on stock Tauri
   2. Tauri 3 mainly makes the choice first-class
@@ -300,6 +317,25 @@ today.
   - macOS only.
   - Linux and Windows would need GeckoView-style embedding there (Gecko has no
     supported embedding API on either).
-  - Android would need a separate GeckoView (Java) runtime.
+  - Android would need a separate GeckoView (Java) runtime; see
+    [ANDROID.md](ANDROID.md) for a scoped spike.
   - iOS can't use Gecko outside the EU's BrowserEngineKit rules, which only
     allow browser apps.
+
+## Prior art
+
+Tauri's maintainers have long said Firefox isn't an option because no
+Firefox-based webview library exists
+([tauri-apps/tauri#4219](https://github.com/tauri-apps/tauri/discussions/4219),
+[#8524](https://github.com/tauri-apps/tauri/discussions/8524)). Tauri 3 makes
+the runtime pluggable ([Implementing a runtime](https://v3.tauri.app/develop/webview-runtime/#implementing-a-runtime)),
+which is the opening this spike uses. Other attempts, and where this spike
+differs:
+
+| Project | What it does | Where this spike goes further |
+| --- | --- | --- |
+| [shittim-plana/tauri-geckoview-template](https://github.com/shittim-plana/tauri-geckoview-template) (Android, GeckoView 128 ESR) | Keeps Tauri's Wry runtime and its system WebView, hidden, and lays a GeckoView over it. A WebExtension gives every page and frame `window.ipc.postMessage`, which reaches Rust through the hidden WebView's IPC. Assets come from a localhost server on a random port. | Replies and events: the template's go to the hidden system WebView, so `invoke` never resolves in Gecko; here Gecko is the runtime, so `invoke`, events and binary bodies round-trip. One engine, not two. IPC is offered only to the app's own hosts, not to every URL and frame. The app origin is fixed (`https://tauri.localhost`), so storage survives restarts, where a random port gives a new origin each launch. |
+| [Sailfish OS gecko-embedlite](https://github.com/sailfishos/gecko-embedlite) (EmbedLite, on [sailfishos/gecko-dev](https://github.com/sailfishos/gecko-dev)) | A long-maintained Gecko embedding API for Qt on Linux phones. | Not used: it tracks old ESRs and targets Qt. This spike builds on GeckoView, which Mozilla ships and keeps current, through the GeckoView-for-macOS port of the first spike. |
+| [mozilla/qbrt](https://github.com/mozilla/qbrt) (archived) | Ran desktop apps on the Firefox runtime, like Electron. | qbrt was an app runtime, not a webview: no Rust host and no Tauri, and it is archived. |
+| [gluon-framework/gluon](https://github.com/gluon-framework/gluon) | Drives the user's installed Firefox or Chromium from Node, as a browser window. | Gluon depends on whichever browser the user has and shares its profile and update cycle. This spike ships its own Gecko inside the app window, with Tauri's IPC, CSP and navigation guard. |
+

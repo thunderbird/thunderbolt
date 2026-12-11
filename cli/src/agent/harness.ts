@@ -7,9 +7,11 @@
  * selected model provider. It opens an in-memory session, resolves the model,
  * and registers coding tools bound to the working directory (real bash +
  * filesystem). Workspace-root harnesses omit bash because arbitrary shell
- * commands cannot be confined to that workspace.
+ * commands cannot be confined to that workspace. Context compaction reuses the
+ * app's session-backed implementation, so both agents summarize the same way.
  */
 
+import { createHarnessCompaction, estimatePromptOverhead } from '../../../shared/agent-core/compaction.ts'
 import { isReasoningEffort } from '../../../shared/reasoning-effort.ts'
 import { AgentHarness, InMemorySessionRepo, toError } from '@earendil-works/pi-agent-core'
 import type { AgentTool, Session } from '@earendil-works/pi-agent-core'
@@ -49,6 +51,12 @@ export const createHarnessRuntime = async (
     const models = createModels()
     installPreparedBinding(models, binding)
     const tools = createHarnessTools(config)
+    const systemPrompt = buildSystemPrompt({
+      cwd: config.cwd,
+      modelId: config.announceModel ? binding.wireModel : undefined,
+      bashEnabled: tools.some((tool) => tool.name === 'bash'),
+      skills: config.skills,
+    })
     const harness = new AgentHarness({
       session: activeSession,
       models,
@@ -56,12 +64,7 @@ export const createHarnessRuntime = async (
       tools,
       activeToolNames: tools.map((tool) => tool.name),
       thinkingLevel,
-      systemPrompt: buildSystemPrompt({
-        cwd: config.cwd,
-        modelId: config.announceModel ? binding.wireModel : undefined,
-        bashEnabled: tools.some((tool) => tool.name === 'bash'),
-        skills: config.skills,
-      }),
+      systemPrompt,
     })
     const unsubscribeWebSearch = harness.on('before_provider_payload', ({ model: requestModel, payload }) => ({
       payload: configureNativeWebSearch(requestModel, payload),
@@ -70,6 +73,8 @@ export const createHarnessRuntime = async (
       harness,
       models,
       binding,
+      compaction: createHarnessCompaction(harness, activeSession),
+      overheadTokens: estimatePromptOverhead(systemPrompt, tools),
       cleanupHarness: async () => {
         const errors = await collectCleanupErrors([unsubscribeWebSearch])
         if (errors.length > 0) throw cleanupFailure('Harness cleanup failed.', errors)

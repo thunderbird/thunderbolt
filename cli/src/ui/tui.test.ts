@@ -7,14 +7,17 @@ import type { AssistantMessageEvent } from '@earendil-works/pi-ai'
 import { Container, TUI, visibleWidth } from '@earendil-works/pi-tui'
 import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 import type { HarnessRuntime, ProviderRuntime, ProviderSnapshot, ProviderStatus } from '../provider-runtime/types.ts'
+import { type CompactionCheckpoint, NothingToCompactError } from '../../../shared/agent-core/compaction.ts'
+import { compactionCancelledText, compactionResultText } from '../agent/compaction-text.ts'
 import { appVersionGateResponse } from '../update/test-fixtures.ts'
 import {
   AppVersionUnsupportedError,
   detectAppVersionRejection,
   resetAppVersionRejectionForTesting,
 } from '../update/version-gate.ts'
-import { workingStatusText } from './render.ts'
-import { assistantMessage, assistantUpdate, MemoryTerminal, rendererEvents } from './test-fixtures.ts'
+import { compactingStatusText, workingStatusText } from './render.ts'
+import { assistantMessage, assistantUpdate, compactionEvents, MemoryTerminal, rendererEvents } from './test-fixtures.ts'
+import { symbols } from './theme.ts'
 import { Footer, formatTuiInputEcho, runTuiRepl, subscribeTuiRenderer } from './tui.ts'
 
 test('sanitizes terminal control sequences in the displayed prompt echo', () => {
@@ -71,6 +74,8 @@ const tuiHarness = (overrides: Partial<HarnessRuntime> = {}) => {
     },
     steer: async () => {},
     prompt: async () => assistantMessage(),
+    compact: async () => null,
+    onCompactionStatus: () => () => {},
     abort: async () => {},
     currentProviderId: () => 'thunderbolt',
     switchBinding: async () => {},
@@ -184,6 +189,58 @@ describe('TUI renderer status', () => {
     expect(render('authentication required')).toContain('Session expired')
     expect(render('authenticated')).not.toContain('Session expired')
     expect(render('authenticated')).toContain('401 "Unauthorized"')
+  })
+
+  test('shows a compacting status and notes an automatic compaction, then resumes the turn status', () => {
+    const events = rendererEvents()
+    const tui = new TUI(new MemoryTerminal())
+    const scrollback = new Container()
+    const status = new Container()
+    spyOn(tui, 'requestRender').mockImplementation(() => {})
+    const cleanup = subscribeTuiRenderer(events.runtime, signedIn, tui, scrollback, status)
+
+    events.emit({ type: 'agent_start' })
+    events.emitCompaction(compactionEvents.compacting, 'automatic')
+    expect(status.render(120).join('\n')).toContain(compactingStatusText)
+
+    events.emitCompaction(compactionEvents.compacted, 'automatic')
+    expect(status.render(120).join('\n')).toContain(workingStatusText)
+    expect(scrollback.render(120).join('\n')).toContain('earlier conversation was summarized')
+    cleanup()
+  })
+
+  test('notes an automatic compaction that failed and resumes the turn status', () => {
+    const events = rendererEvents()
+    const tui = new TUI(new MemoryTerminal())
+    const scrollback = new Container()
+    const status = new Container()
+    spyOn(tui, 'requestRender').mockImplementation(() => {})
+    const cleanup = subscribeTuiRenderer(events.runtime, signedIn, tui, scrollback, status)
+
+    events.emit({ type: 'agent_start' })
+    events.emitCompaction(compactionEvents.compacting, 'automatic')
+    events.emitCompaction(compactionEvents.failed, 'automatic')
+
+    expect(status.render(120).join('\n')).toContain(workingStatusText)
+    expect(scrollback.render(120).join('\n')).toContain("earlier conversation couldn't be summarized: provider down")
+    cleanup()
+  })
+
+  test('leaves the result of a manual compaction to the command and clears its status', () => {
+    const events = rendererEvents()
+    const tui = new TUI(new MemoryTerminal())
+    const scrollback = new Container()
+    const status = new Container()
+    spyOn(tui, 'requestRender').mockImplementation(() => {})
+    const cleanup = subscribeTuiRenderer(events.runtime, signedIn, tui, scrollback, status)
+
+    events.emitCompaction(compactionEvents.compacting, 'manual')
+    expect(status.render(120).join('\n')).toContain(compactingStatusText)
+    events.emitCompaction(compactionEvents.compacted, 'manual')
+
+    expect(status.children).toEqual([])
+    expect(scrollback.children).toEqual([])
+    cleanup()
   })
 })
 
@@ -509,6 +566,315 @@ describe('runTuiRepl', () => {
     expect(output).toContain('1. keep after failure')
     expect(output).toContain('steer failed')
     expect(output).not.toContain('[steering]')
+  })
+
+  /** A harness whose `/compact` waits until released, recording every prompt and steer. */
+  const compactingHarness = (finish: () => Promise<void>) => {
+    const compactStarted = Promise.withResolvers<void>()
+    const promptStarted = Promise.withResolvers<string>()
+    const steered: string[] = []
+    const events = tuiHarness({
+      compact: async () => {
+        compactStarted.resolve()
+        await finish()
+        return { version: 1, summary: 'summary', tokensBefore: 50_000, contextTokens: 5_000, retainedTail: [] }
+      },
+      prompt: async (text) => {
+        promptStarted.resolve(text)
+        return assistantMessage()
+      },
+      steer: async (text) => {
+        steered.push(text)
+      },
+    })
+    return { events, compactStarted, promptStarted, steered }
+  }
+
+  test('text queued during /compact is sent once the compaction ends', async () => {
+    const terminal = new MemoryTerminal()
+    const release = Promise.withResolvers<void>()
+    const { events, compactStarted, promptStarted, steered } = compactingHarness(() => release.promise)
+    const running = runHarnessTui(terminal, events.harness)
+    await settleTuiSetup()
+
+    terminal.send('/compact')
+    terminal.send('\r')
+    await compactStarted.promise
+    terminal.send('next task')
+    terminal.send('\r')
+    await terminal.waitForOutput('Queued (1)')
+    release.resolve()
+
+    expect(await promptStarted.promise).toBe('next task')
+    expect(steered).toEqual([])
+    await terminal.waitForOutput(compactionResultText({ tokensBefore: 50_000, contextTokens: 5_000 }))
+    terminal.send('\x04')
+    await running
+  })
+
+  test('a cancelled /compact reports that the conversation is unchanged', async () => {
+    const terminal = new MemoryTerminal()
+    const running = runHarnessTui(terminal, tuiHarness({ compact: async () => null }).harness)
+    await settleTuiSetup()
+
+    terminal.send('/compact')
+    terminal.send('\r')
+    await terminal.waitForOutput(compactionCancelledText)
+
+    terminal.send('\x04')
+    await running
+  })
+
+  /** A harness whose `/compact` settles only when Esc aborts it, the way the real runtime does. */
+  const abortableCompactHarness = (onAbort: () => Promise<CompactionCheckpoint | null>) => {
+    const compactStarted = Promise.withResolvers<void>()
+    const aborted = Promise.withResolvers<void>()
+    const prompts: string[] = []
+    const events = tuiHarness({
+      compact: async () => {
+        compactStarted.resolve()
+        await aborted.promise
+        return onAbort()
+      },
+      abort: async () => {
+        aborted.resolve()
+      },
+      prompt: async (text) => {
+        prompts.push(text)
+        return assistantMessage()
+      },
+    })
+    return { events, compactStarted, prompts }
+  }
+
+  test('Esc cancels a running /compact and keeps the queued text', async () => {
+    const terminal = new MemoryTerminal()
+    const { events, compactStarted, prompts } = abortableCompactHarness(async () => null)
+    const running = runHarnessTui(terminal, events.harness)
+    await settleTuiSetup()
+
+    terminal.send('/compact')
+    terminal.send('\r')
+    await compactStarted.promise
+    terminal.send('kept prompt')
+    terminal.send('\r')
+    await terminal.waitForOutput('Queued (1)')
+    terminal.send('\x1b')
+    await terminal.waitForOutput(compactionCancelledText)
+
+    expect(prompts).toEqual([])
+    expect(terminal.writes.join('')).toContain('1. kept prompt')
+    terminal.send('\x04')
+    await running
+  })
+
+  test('a /compact failure that races Esc is shown rather than dropped', async () => {
+    const terminal = new MemoryTerminal()
+    const { events, compactStarted } = abortableCompactHarness(async () => {
+      throw new Error('Could not restore the compacted session')
+    })
+    const running = runHarnessTui(terminal, events.harness)
+    await settleTuiSetup()
+
+    terminal.send('/compact')
+    terminal.send('\r')
+    await compactStarted.promise
+    terminal.send('\x1b')
+    await terminal.waitForOutput('Could not restore the compacted session')
+
+    expect(terminal.writes.join('')).toContain(`${symbols.fail} Could not restore the compacted session`)
+    expect(terminal.writes.join('')).not.toContain(compactionCancelledText)
+    terminal.send('\x04')
+    await running
+  })
+
+  test('send now during /compact keeps the item instead of steering, then sends it when the compaction ends', async () => {
+    const terminal = new MemoryTerminal()
+    const release = Promise.withResolvers<void>()
+    const { events, compactStarted, promptStarted, steered } = compactingHarness(() => release.promise)
+    const running = runHarnessTui(terminal, events.harness)
+    await settleTuiSetup()
+
+    terminal.send('/compact')
+    terminal.send('\r')
+    await compactStarted.promise
+    terminal.send('next task')
+    terminal.send('\r')
+    terminal.send('\x1b[A')
+    terminal.send('\r')
+    await settleTuiSetup()
+
+    expect(steered).toEqual([])
+    expect(terminal.writes.join('')).not.toContain('[steering]')
+    release.resolve()
+    expect(await promptStarted.promise).toBe('next task')
+    terminal.send('\x04')
+    await running
+  })
+
+  test('text queued during a /compact with nothing to compact is still sent', async () => {
+    const terminal = new MemoryTerminal()
+    const release = Promise.withResolvers<void>()
+    const { events, compactStarted, promptStarted } = compactingHarness(async () => {
+      await release.promise
+      throw new NothingToCompactError()
+    })
+    const running = runHarnessTui(terminal, events.harness)
+    await settleTuiSetup()
+
+    terminal.send('/compact')
+    terminal.send('\r')
+    await compactStarted.promise
+    terminal.send('next task')
+    terminal.send('\r')
+    await terminal.waitForOutput('Queued (1)')
+    release.resolve()
+
+    expect(await promptStarted.promise).toBe('next task')
+    await terminal.waitForOutput('Nothing to compact yet')
+    terminal.send('\x04')
+    await running
+  })
+
+  test('/compact with nothing to compact shows a status line, not an error', async () => {
+    const terminal = new MemoryTerminal()
+    const { events, compactStarted } = compactingHarness(async () => {
+      throw new NothingToCompactError()
+    })
+    const running = runHarnessTui(terminal, events.harness)
+    await settleTuiSetup()
+
+    terminal.send('/compact')
+    terminal.send('\r')
+    await compactStarted.promise
+    await terminal.waitForOutput(`${symbols.compacted} Nothing to compact yet`)
+
+    expect(terminal.writes.join('')).not.toContain(`${symbols.fail} Nothing to compact yet`)
+    terminal.send('\x04')
+    await running
+  })
+
+  /**
+   * Runs a TUI whose provider goes away on `deactivate`. Like the real runtime,
+   * forwarding text once no provider is left fails with "Harness runtime is deactivated".
+   */
+  const runDeactivatingTui = (
+    terminal: MemoryTerminal,
+    runtime: ProviderRuntime,
+    initialProviderId: string,
+    beforeDeactivate: () => Promise<void> = async () => {},
+  ) => {
+    const applied: string[] = []
+    const deactivated = Promise.withResolvers<void>()
+    let providerId: string | null = initialProviderId
+    const running = runTuiRepl(runtime, {
+      connect: async () => ({
+        harness: tuiHarness({ currentProviderId: () => providerId }).harness,
+        model: 'managed-default',
+      }),
+      initialPermissionMode: 'yolo',
+      fullscreen: false,
+      thinking: 'medium',
+      terminal,
+      applyOutcome: async (outcome) => {
+        applied.push(outcome.kind)
+        if (outcome.kind === 'forward' && providerId === null) throw new Error('Harness runtime is deactivated.')
+        if (outcome.kind === 'deactivate') {
+          await beforeDeactivate()
+          providerId = null
+          deactivated.resolve()
+        }
+        return null
+      },
+    })
+    return { running, applied, deactivated: deactivated.promise }
+  }
+
+  /** Lets a drained queue item, had there been one, reach `applyOutcome` and fail. */
+  const settleDrain = async (): Promise<void> => {
+    await settleTuiSetup()
+    await settleTuiSetup()
+  }
+
+  test('text queued during /logout stays queued once no provider is left to send it to', async () => {
+    const terminal = new MemoryTerminal()
+    const logoutStarted = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const { running, applied, deactivated } = runDeactivatingTui(
+      terminal,
+      {
+        ...providerRuntime(),
+        manage: async (command) => {
+          if (command.type === 'logout') {
+            logoutStarted.resolve()
+            await release.promise
+          }
+          return providerSnapshot()
+        },
+      },
+      'thunderbolt',
+    )
+    await settleTuiSetup()
+
+    terminal.send('/logout')
+    terminal.send('\r')
+    await logoutStarted.promise
+    terminal.send('next task')
+    terminal.send('\r')
+    await terminal.waitForOutput('Queued (1)')
+    release.resolve()
+    await deactivated
+    await settleDrain()
+
+    expect(applied).toEqual(['deactivate'])
+    expect(terminal.writes.join('')).not.toContain('Harness runtime is deactivated')
+    terminal.send('\x04')
+    await running
+  })
+
+  test('text queued while /providers removes the active profile stays queued', async () => {
+    const terminal = new MemoryTerminal()
+    const removing = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const snapshot = (): ProviderSnapshot => ({
+      ...providerSnapshot(),
+      activeProviderId: 'byok-active',
+      providers: [
+        { id: 'byok-active', label: 'Active key', provider: 'openai', status: 'authenticated', defaultModel: 'gpt-5' },
+      ],
+    })
+    const { running, applied, deactivated } = runDeactivatingTui(
+      terminal,
+      { ...providerRuntime(), snapshot },
+      'byok-active',
+      async () => {
+        removing.resolve()
+        await release.promise
+      },
+    )
+    await settleTuiSetup()
+
+    terminal.send('/providers')
+    terminal.send('\r')
+    await terminal.waitForOutput('Active key')
+    terminal.send('\x1b[B')
+    terminal.send('\r')
+    await terminal.waitForOutput('Remove provider')
+    terminal.send('\x1b[B')
+    terminal.send('\x1b[B')
+    terminal.send('\r')
+    await removing.promise
+    terminal.send('next task')
+    terminal.send('\r')
+    await terminal.waitForOutput('Queued (1)')
+    release.resolve()
+    await deactivated
+    await settleDrain()
+
+    expect(applied).toEqual(['deactivate'])
+    expect(terminal.writes.join('')).not.toContain('Harness runtime is deactivated')
+    terminal.send('\x04')
+    await running
   })
 
   test.each(['high', 'none', undefined] as const)(

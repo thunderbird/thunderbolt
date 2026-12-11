@@ -17,6 +17,8 @@ import { appVersionGateResponse } from '../update/test-fixtures.ts'
 import { detectAppVersionRejection, resetAppVersionRejectionForTesting } from '../update/version-gate.ts'
 import {
   attachRenderer,
+  compactingStatusText,
+  formatCompactionOutcomeLine,
   formatToolEnd,
   formatToolStart,
   formatTurnError,
@@ -25,8 +27,9 @@ import {
   type ToolResultPreview,
   workingStatusText,
 } from './render.ts'
+import { compactionCancelledText } from '../agent/compaction-text.ts'
 import type { ProviderStatus } from '../provider-runtime/types.ts'
-import { assistantMessage, assistantUpdate, rendererEvents } from './test-fixtures.ts'
+import { assistantMessage, assistantUpdate, compactionEvents, rendererEvents } from './test-fixtures.ts'
 
 /** A Pi tool result carrying a single text content block. */
 const textResult = (text: string): ToolResultPreview => ({ content: [{ type: 'text', text }] })
@@ -379,5 +382,98 @@ describe('formatTurnError — error gate', () => {
   test('a non-error turn returns undefined', () => {
     const message = { stopReason: 'endTurn' } as unknown as AgentMessage
     expect(formatTurnError(message, 'thunderbolt', 'authenticated')).toBeUndefined()
+  })
+})
+
+describe('compaction rendering', () => {
+  test('status ladder names the compaction phase with its elapsed time', () => {
+    expect(statusLadderMessage(1_000, 6_000, 'compacting')).toBe(`${compactingStatusText} 5s`)
+  })
+
+  test('renders a cancelled compaction with the shared text', () => {
+    expect(formatCompactionOutcomeLine({ kind: 'cancelled', text: compactionCancelledText })).toContain(
+      compactionCancelledText,
+    )
+  })
+
+  test('plain renderer shows compaction status on a TTY and notes only automatic runs', () => {
+    const events = rendererEvents()
+    const stdout: string[] = []
+    const stderr: string[] = []
+    attachRenderer(events.runtime, signedIn, {
+      stdout: { write: (text) => stdout.push(text) },
+      stderr: { isTTY: true, write: (text) => stderr.push(text) },
+    })
+
+    events.emitCompaction(compactionEvents.compacting, 'manual')
+    expect(stderr.join('')).toContain(compactingStatusText)
+    events.emitCompaction(compactionEvents.compacted, 'manual')
+    expect(stderr.at(-1)).toContain('\x1b[2K')
+    expect(stdout).toEqual([])
+
+    events.emitCompaction(compactionEvents.compacting, 'automatic')
+    events.emitCompaction(compactionEvents.compacted, 'automatic')
+    expect(stdout.join('')).toContain('earlier conversation was summarized')
+    // The turn carries on, so its status comes back until the model streams.
+    expect(stderr.at(-1)).toContain(workingStatusText)
+  })
+
+  test('plain renderer notes an automatic compaction that failed', () => {
+    const events = rendererEvents()
+    const stdout: string[] = []
+    attachRenderer(events.runtime, signedIn, {
+      stdout: { write: (text) => stdout.push(text) },
+      stderr: { isTTY: false, write: () => {} },
+    })
+
+    events.emitCompaction(compactionEvents.compacting, 'automatic')
+    events.emitCompaction(compactionEvents.failed, 'automatic')
+
+    expect(stdout.join('')).toContain("earlier conversation couldn't be summarized: provider down")
+  })
+
+  test('plain renderer strips terminal escapes from an automatic compaction failure reason', () => {
+    const events = rendererEvents()
+    const stdout: string[] = []
+    attachRenderer(events.runtime, signedIn, {
+      stdout: { write: (text) => stdout.push(text) },
+      stderr: { isTTY: false, write: () => {} },
+    })
+
+    events.emitCompaction(
+      { status: 'failed', error: new Error('bad key\x1b]0;spoofed\x07'), rethrown: false },
+      'automatic',
+    )
+
+    const output = stdout.join('')
+    expect(output).toContain("couldn't be summarized: bad key")
+    expect(output).not.toContain('spoofed')
+  })
+
+  test('plain renderer leaves a rethrown automatic failure to the turn error', () => {
+    const events = rendererEvents()
+    const stdout: string[] = []
+    attachRenderer(events.runtime, signedIn, {
+      stdout: { write: (text) => stdout.push(text) },
+      stderr: { isTTY: false, write: () => {} },
+    })
+
+    events.emitCompaction({ ...compactionEvents.failed, rethrown: true }, 'automatic')
+
+    expect(stdout.join('')).not.toContain("couldn't be summarized")
+  })
+
+  test('plain renderer writes no notice when an automatic compaction is cancelled', () => {
+    const events = rendererEvents()
+    const stdout: string[] = []
+    attachRenderer(events.runtime, signedIn, {
+      stdout: { write: (text) => stdout.push(text) },
+      stderr: { isTTY: false, write: () => {} },
+    })
+
+    events.emitCompaction(compactionEvents.compacting, 'automatic')
+    events.emitCompaction(compactionEvents.cancelled, 'automatic')
+
+    expect(stdout).toEqual([])
   })
 })

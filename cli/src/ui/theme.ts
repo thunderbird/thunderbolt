@@ -135,4 +135,6 @@ export const symbols = {
   thinking: '∴',
   /** Interrupted turn marker. */
   interrupted: '✻',
+  /** Marks a context compaction. */
+  compacted: '↻',
 } as const

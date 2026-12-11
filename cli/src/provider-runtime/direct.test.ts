@@ -102,6 +102,24 @@ describe('createManagedDirectBinding — generic managed model', () => {
       }),
     ).rejects.toMatchObject({ code: 'config-invalid' })
   })
+
+  test('falls back to the shared 128K context window when the catalog lists no size', async () => {
+    const sized = await createManagedDirectBinding({
+      supportsImages: false,
+      credential: patCredential(),
+      model: { ...futureDirectModel, contextWindow: 200_000 },
+      observeResponse: async () => {},
+    })
+    const unsized = await createManagedDirectBinding({
+      supportsImages: false,
+      credential: patCredential(),
+      model: { ...futureDirectModel, contextWindow: null },
+      observeResponse: async () => {},
+    })
+
+    expect(sized.piModel.contextWindow).toBe(200_000)
+    expect(unsized.piModel.contextWindow).toBe(128_000)
+  })
 })
 
 describe('createManagedDirectBinding — app-version gate', () => {

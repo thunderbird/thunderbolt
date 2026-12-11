@@ -45,7 +45,13 @@ export {
   type WorkspaceFileRead,
   type WorkspaceWriteFailure,
 } from './build-app-harness.ts'
-export type { CompactionCheckpoint, CompactionStatus, HarnessCompaction } from './compaction.ts'
+export type { CompactionCheckpoint, CompactionEvent, CompactionStatus, HarnessCompaction } from './compaction.ts'
+export {
+  compactBeforeEachRequest,
+  estimatePromptOverhead,
+  NothingToCompactError,
+  toCompactionStatus,
+} from './compaction.ts'
 export { ensureBufferPolyfill } from './ensure-buffer.ts'
 export { toPiAgentTools } from './mcp-tools.ts'
 export type { SeedTurn } from './seed-history.ts'

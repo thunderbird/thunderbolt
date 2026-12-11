@@ -9932,6 +9932,10 @@ msgstr "This model is marked private, but this device cannot verify its provider
 msgid "This model or agent does not offer context compaction."
 msgstr "This model or agent does not offer context compaction."
 
+#: src/components/chat/error-message.tsx
+msgid "This model's context window is too small for the assistant's instructions and tools. Turn off tools, or choose a model with a larger context window."
+msgstr "This model's context window is too small for the assistant's instructions and tools. Turn off tools, or choose a model with a larger context window."
+
 #: admin/api/error-messages.ts
 msgid "This needs an admin's signed-in session, not an API key."
 msgstr "This needs an admin's signed-in session, not an API key."

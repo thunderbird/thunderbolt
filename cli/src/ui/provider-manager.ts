@@ -258,7 +258,9 @@ const readTuiText = (
   signal?: AbortSignal,
 ): Promise<string | null> =>
   new Promise((resolve) => {
-    appendText(tui, scrollback, prompt)
+    const promptText = sanitizeTerminalText(prompt).replace(/\n$/, '')
+    const promptLine = new Text(promptText)
+    scrollback.addChild(promptLine)
     const previousSubmit = editor.onSubmit
     const previousDisableSubmit = editor.disableSubmit
     const previousText = editor.getText()
@@ -275,6 +277,8 @@ const readTuiText = (
       editor.onSubmit = previousSubmit
       editor.disableSubmit = previousDisableSubmit
       editor.setText(value === null ? previousText : '')
+      // Echo the answer after its prompt, as a terminal would; secrets use readTuiSecret instead.
+      if (value !== null) promptLine.setText(`${promptText}${sanitizeTerminalText(value.trim())}`)
       tui.setFocus(editor)
       tui.requestRender()
       resolve(value)

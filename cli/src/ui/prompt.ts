@@ -51,6 +51,10 @@ export const createTerminalIOFromStreams = (
   }
   const onSigint = (): void => close()
   options.signalSource?.on('SIGINT', onSigint)
+  // A TTY in raw mode delivers Ctrl+C to readline as a keystroke, not as a
+  // process signal, so a cancel while no question is pending (a turn or a
+  // /compact) would otherwise wait for the next prompt.
+  rl.on('SIGINT', onSigint)
   rl.on('close', () => inputClosed.abort())
 
   /** Reads one answer while suppressing terminal echo only for secrets. */

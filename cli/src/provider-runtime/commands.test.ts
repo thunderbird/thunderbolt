@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, test } from 'bun:test'
-import { createCommandRouter, mustApplyAfterCancellation } from './commands.ts'
+import { createCommandRouter, mustApplyAfterCancellation, parseSlashCommand, slashCommands } from './commands.ts'
 import type { CommandOutcome, ProviderManagerMode, ProviderManagerRunner } from './types.ts'
 
 const managerReturning =
@@ -17,6 +17,12 @@ const managerReturning =
 const permissionsUnused = async (): Promise<CommandOutcome> => {
   throw new Error('permissions must not open')
 }
+
+const compactUnused = async (): Promise<CommandOutcome> => {
+  throw new Error('compact must not run')
+}
+
+const localUnused = { permissions: permissionsUnused, compact: compactUnused }
 
 describe('createCommandRouter', () => {
   test('applies deactivation reconciliation after cancellation but skips other outcomes', () => {
@@ -36,7 +42,7 @@ describe('createCommandRouter', () => {
   test('/providers returns the provider manager outcome', async () => {
     const calls: ProviderManagerMode[] = []
     const outcome: CommandOutcome = { kind: 'handled' }
-    const router = createCommandRouter(managerReturning('providers', outcome, calls), permissionsUnused)
+    const router = createCommandRouter(managerReturning('providers', outcome, calls), localUnused)
 
     expect(await router.handle('/providers')).toBe(outcome)
     expect(calls).toEqual(['providers'])
@@ -50,7 +56,7 @@ describe('createCommandRouter', () => {
       persist: { type: 'select-model', providerId: 'thunderbolt', model: 'opus-5' },
       forceReplace: false,
     }
-    const router = createCommandRouter(managerReturning('models', outcome, calls), permissionsUnused)
+    const router = createCommandRouter(managerReturning('models', outcome, calls), localUnused)
 
     expect(await router.handle('/models')).toEqual({
       kind: 'switch',
@@ -65,7 +71,7 @@ describe('createCommandRouter', () => {
     const calls: ProviderManagerMode[] = []
     const router = createCommandRouter(
       managerReturning('login', { kind: 'handled' }, calls),
-      permissionsUnused,
+      localUnused,
     )
 
     expect(await router.handle('/login')).toEqual({ kind: 'handled' })
@@ -80,7 +86,7 @@ describe('createCommandRouter', () => {
       persist: { type: 'use', providerId: 'thunderbolt' },
       forceReplace: true,
     }
-    const router = createCommandRouter(managerReturning('login', outcome, calls), permissionsUnused)
+    const router = createCommandRouter(managerReturning('login', outcome, calls), localUnused)
 
     expect(await router.handle('/login')).toBe(outcome)
     expect(calls).toEqual(['login'])
@@ -89,7 +95,7 @@ describe('createCommandRouter', () => {
   test('/logout returns deactivation after the manager completes remote logout', async () => {
     const calls: ProviderManagerMode[] = []
     const outcome: CommandOutcome = { kind: 'deactivate', persist: { type: 'clear-active' } }
-    const router = createCommandRouter(managerReturning('logout', outcome, calls), permissionsUnused)
+    const router = createCommandRouter(managerReturning('logout', outcome, calls), localUnused)
 
     expect(await router.handle('/logout')).toEqual({ kind: 'deactivate', persist: { type: 'clear-active' } })
     expect(calls).toEqual(['logout'])
@@ -99,7 +105,7 @@ describe('createCommandRouter', () => {
     const manager: ProviderManagerRunner = async () => {
       throw new Error('exit must not open the manager')
     }
-    const router = createCommandRouter(manager, permissionsUnused)
+    const router = createCommandRouter(manager, localUnused)
 
     expect(await router.handle('exit')).toEqual({ kind: 'exit' })
     expect(await router.handle('quit')).toEqual({ kind: 'exit' })
@@ -109,7 +115,7 @@ describe('createCommandRouter', () => {
     const manager: ProviderManagerRunner = async () => {
       throw new Error('unknown input must not open the manager')
     }
-    const router = createCommandRouter(manager, permissionsUnused)
+    const router = createCommandRouter(manager, localUnused)
 
     expect(await router.handle('/other text')).toEqual({ kind: 'forward', text: '/other text' })
     expect(await router.handle('/exit')).toEqual({ kind: 'forward', text: '/exit' })
@@ -119,7 +125,7 @@ describe('createCommandRouter', () => {
     const manager: ProviderManagerRunner = async () => {
       throw new Error('ordinary text must not open the manager')
     }
-    const router = createCommandRouter(manager, permissionsUnused)
+    const router = createCommandRouter(manager, localUnused)
 
     expect(await router.handle('  keep spacing  ')).toEqual({ kind: 'forward', text: '  keep spacing  ' })
   })
@@ -129,12 +135,71 @@ describe('createCommandRouter', () => {
     const manager: ProviderManagerRunner = async () => {
       throw new Error('permissions must not open the provider manager')
     }
-    const router = createCommandRouter(manager, async () => {
-      calls += 1
-      return { kind: 'handled' }
+    const router = createCommandRouter(manager, {
+      permissions: async () => {
+        calls += 1
+        return { kind: 'handled' }
+      },
+      compact: compactUnused,
     })
 
     expect(await router.handle('/permissions')).toEqual({ kind: 'handled' })
     expect(calls).toBe(1)
+  })
+
+  test('/compact runs locally with optional trimmed instructions and never opens the provider manager', async () => {
+    const manager: ProviderManagerRunner = async () => {
+      throw new Error('compact must not open the provider manager')
+    }
+    const received: (string | undefined)[] = []
+    const router = createCommandRouter(manager, {
+      permissions: permissionsUnused,
+      compact: async (instructions) => {
+        received.push(instructions)
+        return { kind: 'handled' }
+      },
+    })
+
+    expect(await router.handle('/compact')).toEqual({ kind: 'handled' })
+    expect(await router.handle('/compact   keep the API decisions  ')).toEqual({ kind: 'handled' })
+    expect(await router.handle('/compact\nfocus on tests')).toEqual({ kind: 'handled' })
+    expect(received).toEqual([undefined, 'keep the API decisions', 'focus on tests'])
+  })
+
+  test('text that only starts with /compact is forwarded to the model', async () => {
+    const router = createCommandRouter(async () => {
+      throw new Error('must not open the manager')
+    }, localUnused)
+
+    expect(await router.handle('/compacted')).toEqual({ kind: 'forward', text: '/compacted' })
+    expect(await router.handle('please /compact')).toEqual({ kind: 'forward', text: 'please /compact' })
+  })
+})
+
+describe('parseSlashCommand', () => {
+  const modeAndArgs = (text: string) => {
+    const parsed = parseSlashCommand(text)
+    return parsed && { mode: parsed.command.mode, args: parsed.args }
+  }
+
+  test('accepts arguments only for a command with an argument hint', () => {
+    expect(modeAndArgs('/compact')).toEqual({ mode: 'compact', args: undefined })
+    expect(modeAndArgs('/compact  ')).toEqual({ mode: 'compact', args: undefined })
+    expect(modeAndArgs('/compact summarize the plan')).toEqual({ mode: 'compact', args: 'summarize the plan' })
+    expect(modeAndArgs('/models')).toEqual({ mode: 'models', args: undefined })
+    expect(modeAndArgs('/models gpt')).toBeNull()
+    expect(modeAndArgs('/models ')).toBeNull()
+  })
+
+  test('treats leading whitespace, unknown names and longer names as text for the model', () => {
+    expect(modeAndArgs('  /compact')).toBeNull()
+    expect(modeAndArgs('  /models')).toBeNull()
+    expect(modeAndArgs('/compactor')).toBeNull()
+    expect(modeAndArgs('/other text')).toBeNull()
+    expect(modeAndArgs('hello')).toBeNull()
+  })
+
+  test('is offered in autocomplete with an argument hint', () => {
+    expect(slashCommands.find(({ name }) => name === 'compact')).toMatchObject({ argumentHint: '[instructions]' })
   })
 })

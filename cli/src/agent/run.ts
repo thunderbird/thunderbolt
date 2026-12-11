@@ -21,7 +21,7 @@ import type {
   ProviderManagerIO,
   ProviderRuntime,
 } from '../provider-runtime/types.ts'
-import { attachRenderer, sanitizeTerminalText } from '../ui/render.ts'
+import { attachRenderer, formatCompactionOutcome, sanitizeTerminalText } from '../ui/render.ts'
 import { createPlainProviderManagerIO } from '../ui/provider-manager.ts'
 import { createTerminalIO } from '../ui/prompt.ts'
 import type { TerminalIO } from '../ui/prompt.ts'
@@ -96,6 +96,11 @@ export const bootstrapBeforeHarness = async (
 
   if (!terminal.interactive) {
     throw new Error('Run thunderbolt in a terminal to choose a provider before starting inference.')
+  }
+  // The profile chosen below doesn't exist yet, so the flag would have nothing to
+  // override; the setup asks for an OpenAI-compatible model's window instead.
+  if (config.selection.contextWindow !== undefined) {
+    throw new Error('--context-window needs a provider profile. Run thunderbolt without it to set one up first.')
   }
 
   const outcome = await manager(io, runtime, 'first-run', terminal.signal)
@@ -207,13 +212,22 @@ const runPlainRepl = async (
   manager: typeof runProviderManager,
 ): Promise<void> => {
   const { signal } = terminal
-  const router = createCommandRouter(
-    (mode) => manager(managerIO, runtime, mode, signal, harness.currentProviderId),
-    async () => {
+  const router = createCommandRouter((mode) => manager(managerIO, runtime, mode, signal, harness.currentProviderId), {
+    permissions: async () => {
       permissionState.mode = await choosePermissionMode(managerIO, permissionState.mode)
       return { kind: 'handled' }
     },
-  )
+    compact: async (instructions) => {
+      // A clean cancel resolves null, so a rejection is a real failure even
+      // when it raced Ctrl+C, and the loop's catch drops errors once cancelled.
+      try {
+        terminal.write(`${await formatCompactionOutcome(harness.compact(instructions))}\n`)
+      } catch (error) {
+        terminal.write(interactiveError(toError(error)))
+      }
+      return { kind: 'handled' }
+    },
+  })
   const cancellation = abortOnSignal(harness, signal)
   try {
     while (true) {

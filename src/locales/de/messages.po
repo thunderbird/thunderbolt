@@ -9920,6 +9920,10 @@ msgstr ""
 msgid "This model or agent does not offer context compaction."
 msgstr ""
 
+#: src/components/chat/error-message.tsx
+msgid "This model's context window is too small for the assistant's instructions and tools. Turn off tools, or choose a model with a larger context window."
+msgstr ""
+
 #: admin/api/error-messages.ts
 msgid "This needs an admin's signed-in session, not an API key."
 msgstr ""

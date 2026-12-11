@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import type { CompactionCheckpoint, CompactionEvent } from '../../../shared/agent-core/compaction.ts'
 import type { ReasoningCapabilities, ReasoningEffort } from '../../../shared/reasoning-effort.ts'
 import type { AgentHarness, AgentHarnessEvent, ToolCallEvent, ToolCallResult } from '@earendil-works/pi-agent-core'
 import type { Api, AssistantMessage, Model, MutableModels } from '@earendil-works/pi-ai'
@@ -57,7 +58,15 @@ export type ByokProfile = {
 } & (
   | { readonly provider: Exclude<BuiltinProvider, 'fireworks'> }
   | { readonly provider: 'fireworks'; readonly modelApi?: FireworksModelApi }
-  | { readonly provider: 'openai-compat'; readonly baseUrl: string }
+  | {
+      readonly provider: 'openai-compat'
+      readonly baseUrl: string
+      /**
+       * Context window of `defaultModel` in tokens. The endpoint does not report
+       * it, and compaction otherwise assumes the shared 128K default.
+       */
+      readonly contextWindow?: number
+    }
 )
 
 export type CliConfig = {
@@ -94,6 +103,8 @@ export type InvocationSelection = {
   readonly model?: string
   readonly apiKey?: string
   readonly baseUrl?: string
+  /** Per-process context window for an OpenAI-compatible model, in tokens. */
+  readonly contextWindow?: number
 }
 export type ProviderSwitchCommand =
   | { readonly type: 'use'; readonly providerId: 'thunderbolt' | string; readonly model?: string }
@@ -131,6 +142,8 @@ export type ProviderSnapshot = {
     readonly defaultModel: string
     readonly models?: readonly ProviderManagerItem[]
     readonly modelApi?: FireworksModelApi
+    readonly baseUrl?: string
+    readonly contextWindow?: number
   }[]
 }
 
@@ -179,6 +192,13 @@ export const noopBindingLifecycle = {
   dispose: async () => {},
 } satisfies Pick<PreparedPiBinding, 'attach' | 'dispose'>
 
+/** Whether `/compact` asked for a compaction or the context filled up mid-prompt. */
+export type CompactionTrigger = 'manual' | 'automatic'
+
+export type { CompactionEvent }
+
+export type CompactionStatusListener = (event: CompactionEvent, trigger: CompactionTrigger) => void
+
 export type HarnessRuntime = {
   readonly reasoning: {
     readonly capabilities: () => ReasoningCapabilities
@@ -189,6 +209,10 @@ export type HarnessRuntime = {
   readonly registerToolCallGate: (handler: (event: ToolCallEvent) => Promise<ToolCallResult | undefined>) => void
   readonly steer: (text: string) => Promise<void>
   readonly prompt: (text: string) => Promise<AssistantMessage>
+  /** Summarize earlier history now; resolves `null` when `abort` cancels it. */
+  readonly compact: (instructions?: string) => Promise<CompactionCheckpoint | null>
+  /** Observe manual and automatic compaction, including the automatic runs inside a prompt. */
+  readonly onCompactionStatus: (listener: CompactionStatusListener) => () => void
   readonly abort: () => Promise<void>
   readonly currentProviderId: () => string | null
   readonly switchBinding: (

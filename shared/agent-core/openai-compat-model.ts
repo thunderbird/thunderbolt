@@ -66,7 +66,7 @@ const apiName = 'openai-completions'
 
 /** Context window used when the app model carries none. Pi clamps the output
  *  budget ({@link defaultMaxTokens}) to what is left of it after the prompt. */
-const defaultContextWindow = 128_000
+export const defaultContextWindow = 128_000
 /** Output budget when the caller passes none. Pi sends it on every request
  *  (`max_completion_tokens` on completions, `max_output_tokens` on Responses),
  *  clamped to the room left in the context window, and reasoning counts against

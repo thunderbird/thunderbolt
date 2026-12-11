@@ -7,6 +7,7 @@ import type { Api, AssistantMessage, Model } from '@earendil-works/pi-ai'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { getEventListeners } from 'node:events'
 import { PassThrough } from 'node:stream'
+import { NothingToCompactError } from '../../../shared/agent-core/compaction.ts'
 import { bundledManagedCatalog } from '../provider-runtime/catalog.ts'
 import { defaultProviderStageContext } from '../provider-runtime/provider-stage.ts'
 import { createProviderManager, runProviderManager } from '../provider-runtime/manager.ts'
@@ -23,6 +24,7 @@ import type {
   ProviderSnapshot,
 } from '../provider-runtime/types.ts'
 import { providerRuntimeError } from '../provider-runtime/types.ts'
+import { compactionCancelledText, compactionResultText } from './compaction-text.ts'
 import { createTerminalIOFromStreams, type TerminalIO } from '../ui/prompt.ts'
 import { hasSessionProgress, resetSessionProgressForTesting } from '../update/session-progress.ts'
 import { appVersionGateResponse } from '../update/test-fixtures.ts'
@@ -84,6 +86,8 @@ const harnessRuntime = (overrides: Partial<HarnessRuntime> = {}): HarnessRuntime
   subscribe: () => () => {},
   registerToolCallGate: () => {},
   prompt: async () => successMessage,
+  compact: async () => null,
+  onCompactionStatus: () => () => {},
   steer: async () => {},
   abort: async () => {},
   currentProviderId: () => activeProviderId,
@@ -275,6 +279,26 @@ describe('bootstrapBeforeHarness', () => {
     )
     expect(state.prepared).toEqual([])
     expect(state.managed).toEqual([])
+  })
+
+  test('rejects --context-window on first run instead of dropping it after onboarding', async () => {
+    const state = runtime({ initial: snapshot(null) })
+    let choices = 0
+    const io: ProviderManagerIO = {
+      ...managerIO(),
+      choose: async () => {
+        choices += 1
+        return null
+      },
+    }
+
+    await expect(
+      bootstrapBeforeHarness(oneshot({ selection: { contextWindow: 32_768 } }), state.runtime, io, {
+        interactive: true,
+      }),
+    ).rejects.toThrow('--context-window needs a provider profile')
+    expect(choices).toBe(0)
+    expect(state.prepared).toEqual([])
   })
 
   test('does not reopen onboarding for an active migrated authentication-required profile', async () => {
@@ -621,6 +645,99 @@ describe('runAgent orchestration', () => {
     expect(disposals).toBe(1)
   })
 
+  test('plain REPL /compact passes its instructions and reports a result or a cancellation', async () => {
+    const terminal = terminalIO(['/compact keep the plan', '/compact', 'exit'])
+    const state = runtime({ initial: snapshot('thunderbolt') })
+    const results = [
+      { version: 1 as const, summary: 'summary', tokensBefore: 120_000, contextTokens: 9_000, retainedTail: [] },
+      null,
+    ]
+    const instructions: (string | undefined)[] = []
+    const runner = makeRunner({
+      createTerminalIO: () => terminal.terminal,
+      createHarnessRuntime: async () =>
+        harnessRuntime({
+          compact: async (text) => {
+            instructions.push(text)
+            return results.shift() ?? null
+          },
+        }),
+    })
+
+    await runner(repl({ selection: { providerId: activeProviderId } }), state.runtime)
+
+    const output = terminal.writes.join('')
+    expect(instructions).toEqual(['keep the plan', undefined])
+    expect(output).toContain(compactionResultText({ tokensBefore: 120_000, contextTokens: 9_000 }))
+    expect(output).toContain(compactionCancelledText)
+  })
+
+  test('plain REPL Ctrl+C during a pending /compact aborts the harness and reports the cancellation', async () => {
+    const terminal = terminalIO(['/compact', 'exit'])
+    const state = runtime({ initial: snapshot('thunderbolt') })
+    const compaction = Promise.withResolvers<null>()
+    let aborts = 0
+    const runner = makeRunner({
+      createTerminalIO: () => terminal.terminal,
+      createHarnessRuntime: async () =>
+        harnessRuntime({
+          compact: () => {
+            // Ctrl+C arrives while the summary request is still in flight.
+            queueMicrotask(() => terminal.abort())
+            return compaction.promise
+          },
+          abort: async () => {
+            aborts += 1
+            compaction.resolve(null)
+          },
+        }),
+    })
+
+    await runner(repl({ selection: { providerId: activeProviderId } }), state.runtime)
+
+    expect(aborts).toBe(1)
+    expect(terminal.writes.join('')).toContain(compactionCancelledText)
+  })
+
+  test('plain REPL shows a /compact failure that races Ctrl+C rather than dropping it', async () => {
+    const terminal = terminalIO(['/compact', 'exit'])
+    const state = runtime({ initial: snapshot('thunderbolt') })
+    const runner = makeRunner({
+      createTerminalIO: () => terminal.terminal,
+      createHarnessRuntime: async () =>
+        harnessRuntime({
+          compact: async () => {
+            terminal.abort()
+            throw new Error('Could not restore the compacted session')
+          },
+        }),
+    })
+
+    await runner(repl({ selection: { providerId: activeProviderId } }), state.runtime)
+
+    expect(terminal.writes.join('')).toContain('Error: Could not restore the compacted session')
+  })
+
+  test('plain REPL answers a /compact with nothing to compact as a status line, not an error', async () => {
+    const terminal = terminalIO(['/compact', 'exit'])
+    const state = runtime({ initial: snapshot('thunderbolt') })
+    const runner = makeRunner({
+      createTerminalIO: () => terminal.terminal,
+      createHarnessRuntime: async () =>
+        harnessRuntime({
+          compact: async () => {
+            throw new NothingToCompactError()
+          },
+        }),
+    })
+
+    await runner(repl({ selection: { providerId: activeProviderId } }), state.runtime)
+
+    const output = terminal.writes.join('')
+    expect(output).toContain('Nothing to compact yet')
+    expect(output).not.toContain('Error:')
+  })
+
   test('keeps an initial BYOK override live for /models without replacing the saved Thunderbolt default', async () => {
     const terminal = terminalIO(['/models', '1', 'exit'])
     const state = runtime({ initial: snapshot('thunderbolt') })
@@ -851,7 +968,7 @@ describe('runAgent orchestration', () => {
       }
       const baseUrl = 'https://models.example.test/v1'
       const customProviderChoice = String(builtinProviders.length + 3)
-      const terminal = terminalIO(['2', customProviderChoice, 'Task profile', baseUrl, 'private-key', '2'])
+      const terminal = terminalIO(['2', customProviderChoice, 'Task profile', baseUrl, 'private-key', '2', ''])
       const prompts: string[] = []
       let constructions = 0
       const runner = makeRunner({

@@ -226,9 +226,10 @@ no profile yet), until a `/providers` repair saves a new one; pass it with
 model left at 128K, the conversation overflows before compaction starts. The
 smallest window the CLI accepts is 16,384 tokens. Below that, the system prompt
 and tools nearly fill the space before compaction starts, so a summary can't
-bring the context back under it. For any model, a request fails with an error
-naming the window it needs when the system prompt and tools leave no room for a
-summary and the recent messages. After a summary request fails, automatic
+bring the context back under it. For any model, once the conversation needs a
+summary, a request fails with an error naming the window it needs if the system
+prompt and tools leave no room for a summary and the recent messages. Shorter
+conversations still work. After a summary request fails, automatic
 compaction tries again once the context grows by another 5% of the window.
 
 A saved window is a new key in the profile. CLI releases from before context

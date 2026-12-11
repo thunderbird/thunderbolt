@@ -194,12 +194,25 @@ describe('Pi context compaction', () => {
     expect(f.requests).toHaveLength(calls)
   })
 
-  it('rejects a window whose prompt and tools leave no room for a summary and the retained tail', async () => {
+  it('serves a short chat on a window too small to compact, sending no summary', async () => {
     const f = await fixture()
     await f.harness.appendMessage({ role: 'user', content: 'Continue', timestamp: 1 })
     const { messages } = await f.session.buildContext()
+    // 3,000 tokens of overhead leave no room to compact in a 10K window, but the chat is still under its threshold.
+    expect(await f.compaction.prepareRequest(messages, { overheadTokens: 3_000 })).toBe(messages)
+    expect(f.requests).toHaveLength(0)
+  })
+
+  it('rejects a window with no room for a summary and the retained tail once a summary is needed', async () => {
     // The 10K window compacts at 3,904 tokens; a 1,000-token summary and its 1,000-token tail need 2,000 of them.
-    expect(await f.compaction.prepareRequest(messages, { overheadTokens: 1_904 })).toBe(messages)
+    const fits = await fixture()
+    await fits.seed(4_000)
+    await fits.compaction.prepareRequest((await fits.session.buildContext()).messages, { overheadTokens: 1_904 })
+    expect(fits.requests.length).toBeGreaterThan(0)
+
+    const f = await fixture()
+    await f.seed(4_000)
+    const { messages } = await f.session.buildContext()
     await expect(f.compaction.prepareRequest(messages, { overheadTokens: 1_905 })).rejects.toThrow(
       "This model's context window of 10000 tokens is too small for the instructions and tools (about 1905 tokens). " +
         'Choose a model with a window of at least 16384 tokens',
@@ -212,8 +225,9 @@ describe('Pi context compaction', () => {
     expect(minimumContextWindowFor(6_500)).toBe(17_408)
     expect(minimumContextWindowFor(0)).toBe(16_384)
     const f = await fixture(undefined, undefined, { contextWindow: 17_408 })
-    await f.harness.appendMessage({ role: 'user', content: 'Continue', timestamp: 1 })
+    await f.seed(9_500)
     const { messages } = await f.session.buildContext()
+    // 9,500 reported tokens: under the 17,408 window's 9,831 threshold, over the 16,384 window's 9,012.
     expect(await f.compaction.prepareRequest(messages, { overheadTokens: 6_500 })).toBe(messages)
     await f.harness.setModel({ ...f.harness.getModel(), contextWindow: 16_384 })
     await expect(f.compaction.prepareRequest(messages, { overheadTokens: 6_500 })).rejects.toThrow('at least 17408')

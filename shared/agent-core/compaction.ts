@@ -185,7 +185,7 @@ export const minimumContextWindowFor = (overheadTokens: number): number => {
   return Math.ceil(search(minContextWindow, 2 ** 30) / 1024) * 1024
 }
 
-/** Fail before the request when the prompt and tools leave the conversation no usable room. */
+/** Fail when a summary is needed but the prompt and tools leave no room for one and the recent tail. */
 const assertRoomForHistory = (contextWindow: number, overheadTokens: number): void => {
   if (leavesRoomForHistory(contextWindow, overheadTokens)) {
     return
@@ -611,7 +611,6 @@ export const createHarnessCompaction = (
         return messages
       }
       const overheadTokens = request.overheadTokens ?? 0
-      assertRoomForHistory(window, overheadTokens)
       // A cleared or replaced conversation ends any wait set for the old one.
       if (state.retry && historyTokens(messages) < state.retry.historyTokens) {
         state.retry = null
@@ -633,6 +632,10 @@ export const createHarnessCompaction = (
       if (tokens < threshold) {
         return prepared
       }
+      // Only now is a summary needed. A window too small to fit one beside the prompt
+      // and tools still serves a short chat, but fails here rather than paying for a
+      // summary on every request that cannot bring the context under the threshold.
+      assertRoomForHistory(window, overheadTokens)
       // Prompt and tool overhead cannot be compacted. Preserve already-small
       // history instead of paying for another summary on every tool step.
       if (tokens < window && historyTokens(prepared) <= recentContextBudget(window)) {

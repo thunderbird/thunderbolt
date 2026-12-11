@@ -12,7 +12,7 @@ import Anthropic, {
 } from '@anthropic-ai/sdk'
 import type { OrgConnectionTestFailure, OrgCreatableProviderType } from '@shared/org-connections'
 import { catalogRowSupportsImages } from '@shared/model-catalog'
-import type { MemberOrgModel, OrgModelCatalogResult, OrgModelTestResult } from '@shared/org-models'
+import type { OrgModelCatalogResult, OrgModelTestResult, OrgModelWire } from '@shared/org-models'
 import OpenAI, { APIConnectionError, APIError, APIUserAbortError } from 'openai'
 import { z } from 'zod'
 import { isToolRejectionStatus, needsToolRejectionConfirmation } from '@shared/model-tool-probe'
@@ -32,7 +32,7 @@ import {
  * request carries the headers its wire needs and exactly one credential, the org's.
  */
 
-type Wire = MemberOrgModel['wire']
+type Wire = OrgModelWire
 
 /** Where a model's calls go: its connection's stored URL, with the key bound to it, if any. */
 export type OrgModelUpstream = {

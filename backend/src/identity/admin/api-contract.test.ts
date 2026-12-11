@@ -9,7 +9,6 @@ import type {
   membershipSourceStatuses,
   orgAgent,
   orgMcpServer,
-  orgModel,
   orgProviderConnection,
   orgResourceGrant,
 } from '@/db/schema'
@@ -26,12 +25,10 @@ import type { listConnectionAgentGrants, listLocalGroupAgentGrants, listMemberAg
 import type { listMemberMcpServers, OrgMcpServerView, testOrgMcpServer } from '@/org/mcp-servers'
 import type { createOrgMcpServerBody, testOrgMcpServerBody, updateOrgMcpServerBody } from '@/org/mcp-servers-routes'
 import type { createOrgMemberRoutes } from '@/org/member-routes'
-import type { listDisabledBuiltinModels } from '@/org/builtin-models'
 import type { listDeploymentAgents, setDeploymentAgentEnabled } from '@/org/deployment-agents'
 import type { updateOrgDeploymentAgentBody } from '@/org/deployment-agents-routes'
 import type {
   createOrgModels,
-  listMemberModels,
   listOrgModelCatalog,
   listOrgModels,
   OrgModelView,
@@ -78,7 +75,6 @@ import type {
 } from '@shared/org-connections'
 import type {
   CreateOrgModelsBody,
-  MemberOrgModel,
   OrgModel,
   OrgModelCatalogResult,
   OrgModelTestResult,
@@ -180,8 +176,6 @@ describe('admin API contract', () => {
       contract<Same<Static<typeof orgPolicyPatchSchema>, Partial<OrgPolicyValues>>>(),
       // Org resources
       contract<Same<MemberResourcesReply, OrgResourcesResponse>>(),
-      contract<Same<Resolved<typeof listMemberModels>, MemberOrgModel[]>>(),
-      contract<Same<Resolved<typeof listDisabledBuiltinModels>, string[]>>(),
       contract<Same<Resolved<typeof listDeploymentAgents>, OrgDeploymentAgent[]>>(),
       contract<Same<Resolved<typeof setDeploymentAgentEnabled>, OrgDeploymentAgent>>(),
       contract<Same<Static<typeof updateOrgDeploymentAgentBody>, UpdateOrgDeploymentAgentBody>>(),
@@ -197,9 +191,6 @@ describe('admin API contract', () => {
       contract<Same<(typeof orgProviderConnection.$inferSelect)['provider'], OrgProviderType>>(),
       contract<Same<(typeof orgProviderConnection.$inferSelect)['origin'], OrgResourceOrigin>>(),
       contract<Same<(typeof orgMcpServer.$inferSelect)['type'], OrgMcpServerType>>(),
-      contract<
-        Same<NonNullable<(typeof orgModel.$inferSelect)['imageSupport']>, NonNullable<MemberOrgModel['imageSupport']>>
-      >(),
       contract<Same<(typeof orgAgent.$inferSelect)['category'], OrgAgentCategory>>(),
       contract<Same<(typeof orgAgent.$inferSelect)['origin'], OrgResourceOrigin>>(),
       contract<Same<(typeof orgResourceGrant.$inferSelect)['resourceType'], OrgGrantableResourceType>>(),

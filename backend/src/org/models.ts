@@ -12,7 +12,6 @@ import { isOrgCreatableProvider, type OrgProviderType } from '@shared/org-connec
 import type { OrgResourceOrigin } from '@shared/org-resources'
 import {
   type CreateOrgModelsBody,
-  type MemberOrgModel,
   nanoToUsdPerMTok,
   type OrgModelCatalogResult,
   type OrgModelPricesInput,
@@ -27,7 +26,7 @@ import { defaultModels } from '@shared/defaults/models'
 import { type ImageSupport } from '@shared/models'
 import { APIError } from 'better-auth'
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or, type SQL } from 'drizzle-orm'
-import { loadMemberGroups, type MemberGroups } from './access'
+import { loadMemberGroups } from './access'
 import { findConnection } from './connections'
 import { deploymentConnectionRowWhere } from './deployment-providers'
 import { createConfidentialTransport } from '@/inference/model-probe'
@@ -85,20 +84,6 @@ type ModelProvider = (typeof modelProviders)[number]
 
 const isModelProvider = (provider: string): provider is ModelProvider =>
   (modelProviders as readonly string[]).includes(provider)
-
-/**
- * The current org's live admin-added models on a live connection whose provider has a wire, deployment
- * connections included: the ones a member can add to their own list as `org:<id>`. Built-in models reach
- * members through the `/config` lineup and its deny list.
- */
-const liveAdminModels = () =>
-  and(
-    eq(orgModel.orgId, getCurrentOrganizationId()),
-    eq(orgModel.origin, 'admin'),
-    isNull(orgModel.deletedAt),
-    isNull(orgProviderConnection.deletedAt),
-    inArray(orgProviderConnection.provider, wireProviders),
-  )
 
 /** The current org's live models, each on a live connection that can hold models or on none. */
 const listedModels = () =>
@@ -586,47 +571,6 @@ export const testOrgModel = async (
   }
   const { provider, url, key } = await connectionUpstream(database, providerConnectionId)
   return testOrgModelUpstream({ wire: orgModelWires[provider], url, key }, model.trim(), deps)
-}
-
-/**
- * The org models the caller may use: every enabled, live one on an enabled, live connection whose
- * provider has a wire, by name. A member (`groups`) gets all of them; an anonymous user or a non-member
- * (`null`) only those open to everyone. Never the upstream model id, the URL or the connection; only the
- * connection's provider type, for the caller's label and icon.
- */
-export const listMemberModels = async (
-  database: QueryableDatabase,
-  groups: MemberGroups | null,
-): Promise<MemberOrgModel[]> => {
-  const rows = await database
-    .select({
-      id: orgModel.id,
-      name: orgModel.name,
-      vendor: orgModel.vendor,
-      description: orgModel.description,
-      provider: orgProviderConnection.provider,
-      toolUsage: orgModel.toolUsage,
-      isConfidential: orgModel.isConfidential,
-      startWithReasoning: orgModel.startWithReasoning,
-      reasoningEffort: orgModel.reasoningEffort,
-      supportsParallelToolCalls: orgModel.supportsParallelToolCalls,
-      contextWindow: orgModel.contextWindow,
-      imageSupport: orgModel.imageSupport,
-    })
-    .from(orgModel)
-    .innerJoin(orgProviderConnection, eq(orgProviderConnection.id, orgModel.providerConnectionId))
-    .where(
-      and(
-        liveAdminModels(),
-        eq(orgModel.enabled, true),
-        eq(orgProviderConnection.enabled, true),
-        groups === null ? eq(orgModel.visibility, 'everyone') : undefined,
-      ),
-    )
-    .orderBy(asc(orgModel.name), asc(orgModel.id))
-  return rows.flatMap(({ provider, name, ...row }) =>
-    isOrgCreatableProvider(provider) ? [{ ...row, name: name ?? '', provider, wire: orgModelWires[provider] }] : [],
-  )
 }
 
 /** The tokens a request may use when its model states no context window: the largest the bundle ships. */

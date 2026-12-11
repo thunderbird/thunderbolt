@@ -10,26 +10,8 @@ import {
   type OrgProviderType,
 } from './org-connections'
 
-/**
- * An org model as a member's app sees it. The app picks it as `org:<id>`; no upstream id, URL or
- * connection, only the type of provider the connection is, for its label and icon.
- */
-export type MemberOrgModel = {
-  id: string
-  name: string
-  provider: OrgCreatableProviderType
-  vendor: string | null
-  description: string | null
-  /** The request format the backend speaks to the model's connection. */
-  wire: 'openai' | 'anthropic'
-  toolUsage: boolean
-  isConfidential: boolean
-  startWithReasoning: boolean
-  reasoningEffort: string | null
-  supportsParallelToolCalls: boolean
-  contextWindow: number | null
-  imageSupport: ImageSupport | null
-}
+/** The request format the backend speaks to a model's connection. */
+export type OrgModelWire = 'openai' | 'anthropic'
 
 /**
  * The request format each creatable provider's models speak. A connection whose provider has none
@@ -41,10 +23,10 @@ export const orgModelWires = {
   fireworks: 'openai',
   custom: 'openai',
   anthropic: 'anthropic',
-} as const satisfies Record<OrgCreatableProviderType, MemberOrgModel['wire']>
+} as const satisfies Record<OrgCreatableProviderType, OrgModelWire>
 
 /** The wire of `provider`'s models, or null when it can't hold one. */
-export const orgModelWireOf = (provider: OrgProviderType): MemberOrgModel['wire'] | null =>
+export const orgModelWireOf = (provider: OrgProviderType): OrgModelWire | null =>
   isOrgCreatableProvider(provider) ? orgModelWires[provider] : null
 
 /** Who sees a model: every user, signed out included, or only org members. */

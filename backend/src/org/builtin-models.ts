@@ -186,18 +186,6 @@ export const getConfigModels = async (
   }
 }
 
-/**
- * The slugs an admin's choice keeps this caller from using: the model is removed or off, its connection is
- * removed or off, or it is members-only and the caller is no member. A model with no connection is not listed.
- */
-export const listDisabledBuiltinModels = async (
-  database: SelectDatabase,
-  { isMember }: { isMember: boolean },
-): Promise<string[]> =>
-  (await listBuiltinModels(database))
-    .filter((model) => !isBuiltinModelOn(model) || (model.row.visibility === 'members' && !isMember))
-    .map(({ row }) => row.catalogModel!)
-
 /** What the health check probes: the seeded model's slug and the managed identity it runs as. */
 export type ProbeTarget = { model: string; identity: { provider: 'anthropic' | 'tinfoil'; model: string } }
 

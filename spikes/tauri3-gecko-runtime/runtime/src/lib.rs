@@ -2,20 +2,25 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-//! Spike: a Tauri 3 runtime whose webviews are GeckoView for macOS sessions.
+//! Spike: a Tauri 3 runtime whose webviews are GeckoView sessions, on macOS
+//! (GeckoView for macOS) and Android.
 //!
 //! Tao owns the windows and the event loop, as in `tauri-runtime-wry`. Each
 //! webview is a Gecko [`engine::Session`] shown in its window. Select it with
-//! `tauri::Builder::default().runtime(tauri_runtime_gecko::Gecko::default())`.
+//! `tauri::Builder::default().runtime(tauri_runtime_gecko::Gecko::default())`;
+//! on Android, start the app with [`android_binding!`] instead of
+//! `#[tauri::mobile_entry_point]`, which only knows Wry.
 //!
 //! Threading: all window and webview state lives on the main thread, in
 //! [`MainThread`]. Dispatchers reach it with [`Context::on_main`], which runs
 //! the closure in place on the main thread and posts it to the event loop
 //! (and waits) from any other. State is never borrowed while Tauri's
-//! callbacks run, since they call straight back into the runtime.
+//! callbacks run, since they call straight back into the runtime. On Android
+//! the main thread is tao's event loop thread, not Android's UI thread; the
+//! engine bridges the two.
 
-#[cfg(not(target_os = "macos"))]
-compile_error!("tauri-runtime-gecko only supports macOS (GeckoView for macOS)");
+#[cfg(not(any(target_os = "macos", target_os = "android")))]
+compile_error!("tauri-runtime-gecko supports macOS (GeckoView for macOS) and Android");
 
 pub mod engine;
 mod webview;
@@ -42,14 +47,15 @@ use tao::{
     EventLoopWindowTarget,
   },
   monitor::MonitorHandle,
-  platform::{
-    macos::{EventLoopExtMacOS, EventLoopWindowTargetExtMacOS},
-    run_return::EventLoopExtRunReturn,
-  },
+  platform::run_return::EventLoopExtRunReturn,
   window::WindowId as TaoWindowId,
 };
+#[cfg(target_os = "macos")]
+use tao::platform::macos::{EventLoopExtMacOS, EventLoopWindowTargetExtMacOS};
+#[cfg(target_os = "macos")]
+use tauri_runtime::ActivationPolicy;
 use tauri_runtime::{
-  ActivationPolicy, DeviceEventFilter, Error, EventLoopProxy, ExitRequestedEventAction, Result,
+  DeviceEventFilter, Error, EventLoopProxy, ExitRequestedEventAction, Result,
   RunEvent, Runtime, RuntimeHandle, RuntimeInitArgs, RuntimeInitAttrs, UserEvent,
   dpi::{PhysicalPosition, PhysicalRect},
   monitor::Monitor,
@@ -59,6 +65,60 @@ use tauri_runtime::{
 use tauri_utils::Theme;
 
 pub use engine::set_labels;
+
+#[cfg(target_os = "android")]
+#[doc(hidden)]
+pub use {engine::backend::setup as android_setup, tao};
+
+/// Starts the Android app on this runtime, in place of
+/// `#[tauri::mobile_entry_point]` (which calls Wry's binding). `$main` is the
+/// app's entry point; the app's activity must extend
+/// `net.thunderbird.geckoruntime.GeckoTauriActivity`, which calls these
+/// bindings through `net.thunderbird.geckoruntime.Rust`.
+///
+/// Expands, in the app crate, to tao's lifecycle bindings and the two JNI
+/// functions Tauri's `PluginManager` calls.
+#[cfg(target_os = "android")]
+#[macro_export]
+macro_rules! android_binding {
+  ($main:ident) => {
+    // Tao's macro expands to a block, so it goes in a function, as in
+    // `#[tauri::mobile_entry_point]`; the `#[no_mangle]` functions it
+    // defines are exported all the same.
+    #[allow(dead_code)]
+    fn __tauri_runtime_gecko_android_binding() {
+      $crate::tao::android_binding!(
+        net_thunderbird,
+        geckoruntime,
+        Rust,
+        $crate::android_setup,
+        $main,
+        $crate::tao
+      );
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_app_tauri_plugin_PluginManager_handlePluginResponse(
+      mut env: $crate::tao::platform::android::prelude::JNIEnv,
+      _: $crate::tao::platform::android::prelude::JClass,
+      id: i32,
+      success: $crate::tao::platform::android::prelude::JString,
+      error: $crate::tao::platform::android::prelude::JString,
+    ) {
+      ::tauri::handle_android_plugin_response(&mut env, id, success, error);
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_app_tauri_plugin_PluginManager_sendChannelData(
+      mut env: $crate::tao::platform::android::prelude::JNIEnv,
+      _: $crate::tao::platform::android::prelude::JClass,
+      id: i64,
+      data: $crate::tao::platform::android::prelude::JString,
+    ) {
+      ::tauri::send_channel_data(&mut env, id, data);
+    }
+  };
+}
 pub use webview::{GeckoWebviewDispatcher, Webview};
 pub use window::{GeckoWindowBuilder, GeckoWindowDispatcher};
 
@@ -306,6 +366,7 @@ impl<T: UserEvent> RuntimeHandle<T> for GeckoHandle<T> {
     EventProxy(self.context.proxy.clone())
   }
 
+  #[cfg(target_os = "macos")]
   fn set_activation_policy(&self, activation_policy: ActivationPolicy) -> Result<()> {
     self.context.post(move |main| {
       main
@@ -314,6 +375,7 @@ impl<T: UserEvent> RuntimeHandle<T> for GeckoHandle<T> {
     })
   }
 
+  #[cfg(target_os = "macos")]
   fn set_dock_visibility(&self, visible: bool) -> Result<()> {
     self
       .context
@@ -345,7 +407,10 @@ impl<T: UserEvent> RuntimeHandle<T> for GeckoHandle<T> {
   }
 
   fn display_handle(&self) -> std::result::Result<DisplayHandle<'_>, HandleError> {
-    Ok(DisplayHandle::appkit())
+    #[cfg(target_os = "macos")]
+    return Ok(DisplayHandle::appkit());
+    #[cfg(target_os = "android")]
+    return Ok(DisplayHandle::android());
   }
 
   fn primary_monitor(&self) -> Result<Option<Monitor>> {
@@ -383,12 +448,14 @@ impl<T: UserEvent> RuntimeHandle<T> for GeckoHandle<T> {
       .post(move |main| main.window_target.set_theme(tao_theme(theme)));
   }
 
+  #[cfg(target_os = "macos")]
   fn show(&self) -> Result<()> {
     self
       .context
       .post(|main| main.window_target.show_application())
   }
 
+  #[cfg(target_os = "macos")]
   fn hide(&self) -> Result<()> {
     self
       .context
@@ -415,9 +482,45 @@ impl<T: UserEvent> RuntimeHandle<T> for GeckoHandle<T> {
   }
 
   fn webview_version(&self) -> Result<String> {
-    Ok("GeckoView for macOS (spike)".into())
+    #[cfg(target_os = "macos")]
+    return Ok("GeckoView for macOS (spike)".into());
+    #[cfg(target_os = "android")]
+    return Ok("GeckoView for Android (spike)".into());
   }
 
+  /// Finds a class of the app's own, through the activity's class loader, as
+  /// `tauri-runtime-wry` does.
+  #[cfg(target_os = "android")]
+  fn find_class<'a>(
+    &self,
+    env: &mut jni::JNIEnv<'a>,
+    activity: &jni::objects::JObject<'_>,
+    name: impl Into<String>,
+  ) -> std::result::Result<jni::objects::JClass<'a>, jni::errors::Error> {
+    let name = env.new_string(name.into().replace('/', "."))?;
+    let class = env
+      .call_method(
+        activity,
+        "getAppClass",
+        "(Ljava/lang/String;)Ljava/lang/Class;",
+        &[(&name).into()],
+      )?
+      .l()?;
+    Ok(class.into())
+  }
+
+  /// Runs `f` on Android's UI thread with the activity. There is no system
+  /// WebView, so its third argument is null; Tauri's `PluginManager` takes
+  /// that.
+  #[cfg(target_os = "android")]
+  fn run_on_android_context<F>(&self, f: F)
+  where
+    F: FnOnce(&mut jni::JNIEnv, &jni::objects::JObject, &jni::objects::JObject) + Send + 'static,
+  {
+    engine::backend::run_on_ui(Box::new(f));
+  }
+
+  #[cfg(target_os = "macos")]
   fn fetch_data_store_identifiers<F: FnOnce(Vec<[u8; 16]>) + Send + 'static>(
     &self,
     cb: F,
@@ -426,6 +529,7 @@ impl<T: UserEvent> RuntimeHandle<T> for GeckoHandle<T> {
     Ok(())
   }
 
+  #[cfg(target_os = "macos")]
   fn remove_data_store<F: FnOnce(Result<()>) + Send + 'static>(
     &self,
     _uuid: [u8; 16],
@@ -436,6 +540,7 @@ impl<T: UserEvent> RuntimeHandle<T> for GeckoHandle<T> {
   }
 }
 
+#[cfg(target_os = "macos")]
 fn tao_activation_policy(policy: ActivationPolicy) -> tao::platform::macos::ActivationPolicy {
   match policy {
     ActivationPolicy::Regular => tao::platform::macos::ActivationPolicy::Regular,
@@ -479,6 +584,13 @@ impl<T: UserEvent> Runtime<T> for GeckoRuntime<T> {
 
   fn new(args: RuntimeInitArgs<Gecko>) -> Result<Self> {
     let event_loop = EventLoopBuilder::<Message<T>>::with_user_event().build();
+    #[cfg(target_os = "android")]
+    {
+      let proxy = std::sync::Mutex::new(event_loop.create_proxy());
+      engine::backend::set_main_thread_poster(move |task| {
+        let _ = proxy.lock().unwrap().send_event(Message::Task(task));
+      });
+    }
     engine::init(&args.identifier, &args.custom_schemes);
     let main = Arc::new(MainThread {
       window_target: (*event_loop).clone(),
@@ -548,24 +660,29 @@ impl<T: UserEvent> Runtime<T> for GeckoRuntime<T> {
     self.event_loop.set_theme(tao_theme(theme));
   }
 
+  #[cfg(target_os = "macos")]
   fn set_activation_policy(&mut self, activation_policy: ActivationPolicy) {
     self
       .event_loop
       .set_activation_policy(tao_activation_policy(activation_policy));
   }
 
+  #[cfg(target_os = "macos")]
   fn set_activate_ignoring_other_apps(&mut self, ignore: bool) {
     self.event_loop.set_activate_ignoring_other_apps(ignore);
   }
 
+  #[cfg(target_os = "macos")]
   fn set_dock_visibility(&mut self, visible: bool) {
     self.event_loop.set_dock_visibility(visible);
   }
 
+  #[cfg(target_os = "macos")]
   fn show(&self) {
     self.event_loop.show_application();
   }
 
+  #[cfg(target_os = "macos")]
   fn hide(&self) {
     self.event_loop.hide_application();
   }
@@ -576,6 +693,7 @@ impl<T: UserEvent> Runtime<T> for GeckoRuntime<T> {
       .set_device_event_filter(tao_device_event_filter(filter));
   }
 
+  #[cfg(not(target_os = "android"))]
   fn run_iteration<F: FnMut(RunEvent<T>) + 'static>(&mut self, mut callback: F) {
     let context = self.context.clone();
     self.event_loop.run_return(|event, _target, control_flow| {
@@ -617,6 +735,7 @@ fn handle_event<T: UserEvent>(
     Event::MainEventsCleared => callback(RunEvent::MainEventsCleared),
     Event::LoopDestroyed => callback(RunEvent::Exit),
     Event::Opened { urls } => callback(RunEvent::Opened { urls }),
+    #[cfg(target_os = "macos")]
     Event::Reopen {
       has_visible_windows,
       ..
@@ -750,7 +869,7 @@ fn request_exit<T: UserEvent>(
   }
 }
 
-/// `RawWindow` carries no handles on macOS, only its lifetime marker.
+/// `RawWindow` carries no handles on macOS or Android, only its lifetime marker.
 pub(crate) fn raw_window() -> RawWindow<'static> {
   RawWindow {
     _marker: &PhantomData,

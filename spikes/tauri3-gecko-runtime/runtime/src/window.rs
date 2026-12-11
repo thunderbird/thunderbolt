@@ -4,12 +4,16 @@
 
 //! Windows: plain tao windows, as in `tauri-runtime-wry`.
 
+#[cfg(target_os = "macos")]
 use std::ptr::NonNull;
 
-use raw_window_handle::{AppKitWindowHandle, HandleError, RawWindowHandle, WindowHandle};
+#[cfg(target_os = "macos")]
+use raw_window_handle::{AppKitWindowHandle, RawWindowHandle};
+use raw_window_handle::{HandleError, WindowHandle};
+#[cfg(target_os = "macos")]
+use tao::platform::macos::{WindowBuilderExtMacOS, WindowExtMacOS};
 use tao::{
   dpi::{LogicalPosition as TaoLogicalPosition, LogicalSize as TaoLogicalSize},
-  platform::macos::{WindowBuilderExtMacOS, WindowExtMacOS},
   window::{Fullscreen, Window, WindowBuilder as TaoWindowBuilder},
 };
 use tauri_runtime::{
@@ -32,6 +36,18 @@ use crate::{
   Context, GeckoRuntime, MainThread, Message, WindowEntry, monitor, raw_window, tao_theme,
   tauri_theme, webview,
 };
+
+/// What the engine opens a window's sessions in: its NSWindow on macOS.
+/// Android has one activity, which the engine finds itself.
+pub(crate) fn engine_window(window: &Window) -> *mut std::ffi::c_void {
+  #[cfg(target_os = "macos")]
+  return window.ns_window();
+  #[cfg(target_os = "android")]
+  {
+    let _ = window;
+    std::ptr::null_mut()
+  }
+}
 
 /// Builds a tao window.
 #[derive(Debug, Clone, Default)]
@@ -58,9 +74,10 @@ impl WindowBuilderBase for GeckoWindowBuilder {}
 
 impl WindowBuilder for GeckoWindowBuilder {
   fn new() -> Self {
-    Self::default()
-      .focused(true)
-      .title_bar_style(TitleBarStyle::Visible)
+    let builder = Self::default().focused(true);
+    #[cfg(target_os = "macos")]
+    let builder = builder.title_bar_style(TitleBarStyle::Visible);
+    builder
   }
 
   fn with_config(config: &WindowConfig) -> Self {
@@ -79,16 +96,20 @@ impl WindowBuilder for GeckoWindowBuilder {
       .always_on_top(config.always_on_top)
       .transparent(config.transparent)
       .shadow(config.shadow)
-      .hidden_title(config.hidden_title)
-      .title_bar_style(config.title_bar_style)
       .theme(config.theme);
-    if let Some(position) = &config.traffic_light_position {
-      builder = builder.traffic_light_position(tauri_runtime::dpi::LogicalPosition::new(
-        position.x, position.y,
-      ));
-    }
-    if let Some(identifier) = &config.tabbing_identifier {
-      builder = builder.tabbing_identifier(identifier);
+    #[cfg(target_os = "macos")]
+    {
+      builder = builder
+        .hidden_title(config.hidden_title)
+        .title_bar_style(config.title_bar_style);
+      if let Some(position) = &config.traffic_light_position {
+        builder = builder.traffic_light_position(tauri_runtime::dpi::LogicalPosition::new(
+          position.x, position.y,
+        ));
+      }
+      if let Some(identifier) = &config.tabbing_identifier {
+        builder = builder.tabbing_identifier(identifier);
+      }
     }
     if let Some(color) = config.background_color {
       builder = builder.background_color(color);
@@ -221,13 +242,21 @@ impl WindowBuilder for GeckoWindowBuilder {
   }
 
   fn shadow(self, enable: bool) -> Self {
-    self.map(|b| b.with_has_shadow(enable))
+    #[cfg(target_os = "macos")]
+    return self.map(|b| b.with_has_shadow(enable));
+    #[cfg(target_os = "android")]
+    {
+      let _ = enable;
+      self
+    }
   }
 
+  #[cfg(target_os = "macos")]
   fn parent(self, _parent: *mut std::ffi::c_void) -> Self {
     self
   }
 
+  #[cfg(target_os = "macos")]
   fn title_bar_style(self, style: TitleBarStyle) -> Self {
     let (transparent, fullsize) = title_bar_flags(style);
     self.map(|b| {
@@ -236,17 +265,31 @@ impl WindowBuilder for GeckoWindowBuilder {
     })
   }
 
+  #[cfg(target_os = "macos")]
   fn traffic_light_position<P: Into<tauri_runtime::dpi::Position>>(self, position: P) -> Self {
     let position = position.into();
     self.map(|b| b.with_traffic_light_inset(position))
   }
 
+  #[cfg(target_os = "macos")]
   fn hidden_title(self, hidden: bool) -> Self {
     self.map(|b| b.with_title_hidden(hidden))
   }
 
+  #[cfg(target_os = "macos")]
   fn tabbing_identifier(self, identifier: &str) -> Self {
     self.map(|b| b.with_tabbing_identifier(identifier))
+  }
+
+  /// Android has one activity, which shows every window.
+  #[cfg(target_os = "android")]
+  fn activity_name<S: Into<String>>(self, _class_name: S) -> Self {
+    self
+  }
+
+  #[cfg(target_os = "android")]
+  fn created_by_activity_name<S: Into<String>>(self, _class_name: S) -> Self {
+    self
   }
 
   fn theme(mut self, theme: Option<Theme>) -> Self {
@@ -474,6 +517,20 @@ impl<T: UserEvent> WindowDispatch<T> for GeckoWindowDispatcher<T> {
     self.window(|w| w.available_monitors().map(monitor).collect())
   }
 
+  #[cfg(target_os = "android")]
+  fn window_handle(&self) -> std::result::Result<WindowHandle<'_>, HandleError> {
+    Err(HandleError::NotSupported)
+  }
+
+  /// The activity tao recorded for the window's context.
+  #[cfg(target_os = "android")]
+  fn activity_name(&self) -> Result<String> {
+    tao::platform::android::prelude::main_android_context()
+      .map(|context| context.activity_name)
+      .ok_or(Error::WindowNotFound)
+  }
+
+  #[cfg(target_os = "macos")]
   fn window_handle(&self) -> std::result::Result<WindowHandle<'_>, HandleError> {
     let ns_view = self
       .window(|w| w.ns_view() as usize)
@@ -580,7 +637,13 @@ impl<T: UserEvent> WindowDispatch<T> for GeckoWindowDispatcher<T> {
   }
 
   fn set_shadow(&self, enable: bool) -> Result<()> {
-    self.window(move |w| w.set_has_shadow(enable))
+    #[cfg(target_os = "macos")]
+    return self.window(move |w| w.set_has_shadow(enable));
+    #[cfg(target_os = "android")]
+    {
+      let _ = enable;
+      Ok(())
+    }
   }
 
   fn set_always_on_bottom(&self, always_on_bottom: bool) -> Result<()> {
@@ -631,6 +694,7 @@ impl<T: UserEvent> WindowDispatch<T> for GeckoWindowDispatcher<T> {
     self.set_fullscreen(true)
   }
 
+  #[cfg(target_os = "macos")]
   fn set_simple_fullscreen(&self, enable: bool) -> Result<()> {
     self.window(move |w| {
       w.set_simple_fullscreen(enable);
@@ -685,9 +749,11 @@ impl<T: UserEvent> WindowDispatch<T> for GeckoWindowDispatcher<T> {
     // when NSApp's current event (which tao's drag_window uses) is no longer
     // the mouse-down, so drag from the press the view recorded.
     self.window(|w| {
-      if !crate::engine::start_window_drag(w.ns_window()) {
-        let _ = w.drag_window();
+      #[cfg(target_os = "macos")]
+      if crate::engine::start_window_drag(w.ns_window()) {
+        return;
       }
+      let _ = w.drag_window();
     })
   }
 
@@ -712,15 +778,29 @@ impl<T: UserEvent> WindowDispatch<T> for GeckoWindowDispatcher<T> {
   }
 
   fn set_title_bar_style(&self, style: TitleBarStyle) -> Result<()> {
-    let (transparent, fullsize) = title_bar_flags(style);
-    self.window(move |w| {
-      w.set_titlebar_transparent(transparent);
-      w.set_fullsize_content_view(fullsize);
-    })
+    #[cfg(target_os = "macos")]
+    {
+      let (transparent, fullsize) = title_bar_flags(style);
+      self.window(move |w| {
+        w.set_titlebar_transparent(transparent);
+        w.set_fullsize_content_view(fullsize);
+      })
+    }
+    #[cfg(target_os = "android")]
+    {
+      let _ = style;
+      Ok(())
+    }
   }
 
   fn set_traffic_light_position(&self, position: Position) -> Result<()> {
-    self.window(move |w| w.set_traffic_light_inset(position))
+    #[cfg(target_os = "macos")]
+    return self.window(move |w| w.set_traffic_light_inset(position));
+    #[cfg(target_os = "android")]
+    {
+      let _ = position;
+      Ok(())
+    }
   }
 
   fn set_theme(&self, theme: Option<Theme>) -> Result<()> {
@@ -733,6 +813,7 @@ impl<T: UserEvent> WindowDispatch<T> for GeckoWindowDispatcher<T> {
 /// Wry keeps one only to stop WKWebView's devtools pushing the page out, and
 /// here the Gecko container fills the content view, so it would sit under the
 /// opaque title bar.
+#[cfg(target_os = "macos")]
 fn title_bar_flags(style: TitleBarStyle) -> (bool, bool) {
   match style {
     TitleBarStyle::Transparent => (true, false),

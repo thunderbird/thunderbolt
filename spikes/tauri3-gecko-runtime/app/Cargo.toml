@@ -7,6 +7,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[lib]
+name = "gecko_hello"
+crate-type = ["rlib", "cdylib"]
+
 [build-dependencies]
 tauri-build = { version = "=3.0.0-alpha.4", default-features = false }
 

@@ -5,10 +5,11 @@ instead of the system WebView. It draws on the one public attempt,
 [tauri-geckoview-template](https://github.com/shittim-plana/tauri-geckoview-template),
 and on what the macOS spike in this directory already proved.
 
-**Status:** M0 is done. The fork builds as a GeckoView AAR, and a bare Java app
-on it passes the macOS checks: app hosts, init scripts, the IPC round trip,
-binary bodies, CSP, the navigation guard and storage across restarts. See
-[android/README.md](android/README.md). Next is M1–M2, the Rust side.
+**Status:** M0 and M1 are done, and M2 is done except for two items.
+`tauri-runtime-gecko` has an Android backend, and `gecko-hello` runs on it:
+seven of its eight checks pass on an arm64 emulator. Raw request bodies fail
+because Tauri itself turns off its fetch-based IPC on Android. Crash recovery
+is untested. See [android/README.md](android/README.md).
 
 ## Why bother
 
@@ -72,27 +73,33 @@ is no system WebView.
 
 ### Blockers to clear first
 
-1. **Tauri's Android entry point is tied to Wry.** `tauri::mobile_entry_point`
-   expands to `::tauri_runtime_wry::android_binding!`, which defines the JNI
-   functions `TauriActivity` calls. A Gecko runtime needs its own binding, so
-   either Thunderbolt writes its own entry point (the macro is small) or
-   Tauri gains a runtime-provided hook upstream. Check upstream first; this is
-   likely to come up for the CEF runtime too.
+1. ~~**Tauri's Android entry point is tied to Wry.**~~ Worked around:
+   `tauri::mobile_entry_point` expands to `::tauri_runtime_wry::android_binding!`,
+   so the runtime ships its own `tauri_runtime_gecko::android_binding!`, with
+   tao's activity binding plus the two `PluginManager` callbacks Tauri needs.
+   A runtime-provided hook upstream would remove the copy; the CEF runtime
+   will need one too.
 2. **Tauri's Kotlin plugin API passes `android.webkit.WebView`**
-   (`Plugin.load(webView)`, `PluginManager.onWebViewCreated`). Plugins that
-   never touch the view are unaffected. The rest need a Gecko-aware path, or a
-   shim that hands them a dummy WebView.
+   (`Plugin.load(webView)`, `PluginManager.onWebViewCreated`). Tauri's own
+   plugins (`app`, `path`) load with a null WebView and work. Plugins that
+   use the view need a Gecko-aware path; M4 audits them.
 3. ~~**Building the fork's GeckoView AAR.**~~ Done: an artifact build takes
    about 10 minutes, and `mach android archive-geckoview` publishes it to a
    local Maven repo (see [android/README.md](android/README.md)).
+4. **Tauri decides the IPC transport by OS, not by runtime.**
+   `scripts/ipc-protocol.js` sends invokes through `postMessage` whenever
+   `osName === 'android'`, because the system WebView can't read request
+   bodies. GeckoView can, but raw binary arguments still arrive as JSON. The
+   fix belongs upstream: let the runtime tell Tauri it supports the custom
+   protocol IPC.
 
 ## Milestones
 
 | | Goal | Done when |
 | --- | --- | --- |
 | M0 ✅ | Fork AAR | The fork builds as a GeckoView AAR, and a bare Android app shows a page with it. The probe also passes the embedder checks. |
-| M1 | Stable-origin app host | `https://tauri.localhost/` serves the frontend from Rust's asset handler through the embedder host override. |
-| M2 | Tauri round trip | The `gecko-hello` checks from the macOS README pass on Android: `invoke`, a Rust event, large binary bodies, CSP, the navigation handler, crash recovery. |
+| M1 ✅ | Stable-origin app host | `https://tauri.localhost/` serves the frontend from Rust's asset handler through the embedder host override. |
+| M2 ◐ | Tauri round trip | The `gecko-hello` checks from the macOS README pass on Android: `invoke`, a Rust event, large binary bodies, CSP, the navigation handler, crash recovery. Raw request bodies wait on blocker 4; crash recovery is untested. |
 | M3 | Thunderbolt boots | Sign-in works, PowerSync syncs, and the database and keys survive a force-stop and relaunch. |
 | M4 | Plugin audit | Each Android plugin works or has a plan: haptics, deep-link, fs, passkey, opener, os, process, store, `PlatformUtilsPlugin`, and `MainActivity.kt`'s keyboard scroll lock. |
 | M5 | Preview pane | Link previews open in a private session under the navigation guard. |

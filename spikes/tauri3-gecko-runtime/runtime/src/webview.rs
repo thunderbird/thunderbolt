@@ -13,7 +13,6 @@ use std::{
 };
 
 use http::{Request, Response, StatusCode};
-use tao::platform::macos::WindowExtMacOS;
 use tauri_runtime::{
   Cookie, Error, Result, UserEvent, WebviewDispatch,
   dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize, Position, Rect, Size},
@@ -112,7 +111,7 @@ pub(crate) fn create<T: UserEvent>(
   let label = pending.label;
   let attributes = pending.webview_attributes;
 
-  let (ns_window, scale_factor, fill_frame) = {
+  let (native_window, scale_factor, fill_frame) = {
     let state = main.state.borrow();
     let window = &state
       .windows
@@ -120,7 +119,7 @@ pub(crate) fn create<T: UserEvent>(
       .ok_or(Error::WindowNotFound)?
       .window;
     (
-      window.ns_window(),
+      crate::window::engine_window(window),
       window.scale_factor(),
       window_frame(window),
     )
@@ -158,11 +157,12 @@ pub(crate) fn create<T: UserEvent>(
     window_id: window_id_cell,
     webview_id: id,
   };
-  // SAFETY: `ns_window` is the NSWindow of a window this runtime holds, and
-  // webviews are created on the main thread after the runtime's `init`.
+  // SAFETY: `native_window` comes from a window this runtime holds (its
+  // NSWindow on macOS), and webviews are created on the main thread after
+  // the runtime's `init`.
   let session = unsafe {
     Session::open(
-      ns_window,
+      native_window,
       OpenOptions {
         label: label.clone(),
         url: pending.url.clone(),
@@ -306,7 +306,11 @@ impl<T: UserEvent> EngineHost for WebviewHost<T> {
       NewWindowResponse::Deny => {}
       // There is no default window to open, and a created one would need
       // Gecko's opener session, which this runtime doesn't hand out.
-      NewWindowResponse::Allow | NewWindowResponse::Create { .. } => {
+      #[cfg(target_os = "macos")]
+      NewWindowResponse::Create { .. } => {
+        log::info!("gecko: {} asked for a new window, which isn't supported", self.label);
+      }
+      NewWindowResponse::Allow => {
         log::info!("gecko: {} asked for a new window, which isn't supported", self.label);
       }
     }

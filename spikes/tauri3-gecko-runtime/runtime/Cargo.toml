@@ -1,7 +1,7 @@
 [package]
 name = "tauri-runtime-gecko"
 version = "0.0.0"
-description = "Spike: a Tauri 3 runtime whose webviews are GeckoView for macOS sessions"
+description = "Spike: a Tauri 3 runtime whose webviews are GeckoView sessions (macOS and Android)"
 publish = false
 edition.workspace = true
 rust-version.workspace = true
@@ -16,6 +16,9 @@ url = "2"
 raw-window-handle = "0.6"
 log = "0.4"
 serde_json = "1"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
 
 [build-dependencies]
 cc = "1"

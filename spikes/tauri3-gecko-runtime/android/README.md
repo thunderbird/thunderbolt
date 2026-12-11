@@ -1,4 +1,63 @@
-# Android: embedder probe
+# Android
+
+Two steps toward the plan in [../ANDROID.md](../ANDROID.md): a bare Java probe
+of the fork's embedder messages (M0), then `gecko-hello` on
+`tauri-runtime-gecko`'s Android backend (M1–M2).
+
+## Gecko Hello on the runtime
+
+The same Tauri 3 app as on macOS, with the same Rust code, runs on an arm64
+emulator (API 37):
+
+| Check | Result |
+| --- | --- |
+| Origin | ✅ `https://tauri.localhost` |
+| `invoke` | ✅ `pong: hello from Gecko` |
+| Rust event | ✅ `"hello from Rust"` |
+| 6 MB download | ✅ 6291456 bytes, intact |
+| 5 MB upload | ❌ `not a raw body`: Tauri's IPC script uses `postMessage` on every Android runtime (see blocker 4 in ANDROID.md) |
+| CSP | ✅ `eval` and the external image blocked |
+| Navigation guard | ✅ Refused, still on `https://tauri.localhost` |
+
+The incognito child webview is left out on Android: tao has no child windows
+there, so `gecko-hello` skips it (the page's last line still mentions it).
+Crash recovery is untested, because a production emulator image doesn't let
+adb kill Gecko's isolated content processes.
+
+### How it fits together
+
+- **Rust** (`runtime/src/engine.rs`) holds what both platforms share:
+  sessions, the custom scheme answers, the navigation and IPC handlers.
+  `engine/macos.rs` talks to the glue as before; `engine/android.rs` calls
+  static methods on `GeckoBridge` over JNI.
+- **Java** (`runtime/android`, an Android library):
+  - `GeckoTauriActivity` is the activity base class, in place of Tauri's
+    `WryActivity`. It loads the app's library, forwards the lifecycle to tao
+    and Tauri's `PluginManager`, and holds the sessions' views.
+  - `GeckoBridge` owns the `GeckoRuntime` and one `GeckoSession` per
+    webview, on the UI thread. It answers the fork's `GeckoView:Embedder:*`
+    messages through Rust.
+- **Threads:** tao runs Tauri's event loop on its own thread, and GeckoView
+  needs the UI thread. Calls into Java post to the UI looper. Calls into Rust
+  are queued onto the event loop. Navigation checks and host requests are
+  answered asynchronously by ID.
+- **Entry point:** `tauri_runtime_gecko::android_binding!(main)` replaces
+  `tauri::mobile_entry_point`, which only knows Wry.
+
+### Build and run
+
+```sh
+tools/build-android.sh <firefox>/obj-gv-android-arm64
+adb install -r app/android/app/build/outputs/apk/debug/app-debug.apk
+adb logcat -s RustStdoutStderr GeckoRuntime
+```
+
+The script cross-compiles `libgecko_hello.so` with the NDK, copies it into
+the Gradle project and runs `assembleDebug` against the fork's local Maven
+repo and the Tauri crate's Android library. `app/android/local.properties`
+points at the bootstrapped SDK (`~/.mozbuild/android-sdk-macosx`).
+
+## Embedder probe
 
 `probe/` is a bare Android app (Java, no Tauri) on the Firefox fork's
 GeckoView. It checks that the fork's embedder messages, written for GeckoView
@@ -7,7 +66,7 @@ for Tauri: it serves the app from `https://tauri.localhost`, answers
 `window.ipc.postMessage`, and evaluates scripts in the page. See
 [../ANDROID.md](../ANDROID.md) for the plan this is the first step of.
 
-## Result
+### Result
 
 All checks pass on an arm64 emulator (API 37), and again after a force-stop
 and relaunch:
@@ -23,7 +82,7 @@ and relaunch:
 | Navigation guard (`NavigationDelegate.onLoadRequest` denies example.com) | ✅ The page stays put |
 | Storage survives a restart | ✅ `localStorage` launch count 1 → 2, same origin |
 
-## What the fork needed for Android
+### What the fork needed for Android
 
 Two changes on top of the macOS ones, on the Firefox fork's
 `thunderbolt/tauri3-gecko-runtime` branch:
@@ -42,7 +101,7 @@ Two changes on top of the macOS ones, on the Firefox fork's
 Android's GeckoView already asks Java about every top-level load, so the
 `CheckNavigation` message the macOS build needs isn't used here.
 
-## Build and run
+### Build and run
 
 ```sh
 # In the Firefox checkout (one-time: Mozilla's JDK, SDK and NDK)

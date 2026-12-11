@@ -7,6 +7,11 @@
 //! tools/build-helper.sh: the host never loads it.
 
 fn main() {
+  // Android has no glue: GeckoView's Java API stands in for it
+  // (src/engine/android.rs).
+  if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
+    return;
+  }
   let glue = [
     "glue/geckoview_glue.m",
     "glue/gv_prompts.m",

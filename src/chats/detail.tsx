@@ -63,6 +63,8 @@ export const ChatHydrateHandler = ({
   // not change under a chat the user is mid-way through composing. A genuinely
   // different chat arrives as a different key and remounts this.
   const [id] = useState(() => existingId ?? newChatId)
+  // Pages the agent opens (open_in_browser) show only while this chat is on screen.
+  usePreviewRequests(id)
   const needsOwnModel = useLocalProviders()
   const cloudUrl = useLocalSettingsStore((state) => state.cloudUrl)
   useLiveChatModels()
@@ -208,7 +210,6 @@ export default function ChatDetailPage() {
   const projectId = isNew ? searchParams.get('projectId') : null
   const requestedId = (location.state as { newChatRequestId?: string } | null)?.newChatRequestId
   const newChatId = useNewChatId(isNew, projectId, requestedId)
-  usePreviewRequests(isNew ? newChatId : chatThreadId)
 
   // Overlap the renderer load with existing-chat hydration. Blank chats warm it
   // from ChatContentReady after the composer renders (typing also preloads it).

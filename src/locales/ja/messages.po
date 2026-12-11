@@ -889,7 +889,7 @@ msgstr "追加中…"
 
 #: src/content-view/preview-address-bar.tsx
 msgid "Address"
-msgstr ""
+msgstr "アドレス"
 
 #: admin/screens/members/member-badges.tsx
 #: admin/screens/members/member-form-panel.tsx
@@ -978,7 +978,7 @@ msgstr "すべてのスキルがピン留めされています"
 
 #: src/content-view/use-sidebar-gecko.ts
 msgid "Allow"
-msgstr ""
+msgstr "許可"
 
 #: src/settings/connections/provider-connection-summary.tsx
 msgid "Allow access to your ChatGPT plan to use its models. You can also add an API-key connection."
@@ -1006,19 +1006,19 @@ msgstr ""
 
 #: src/content-view/use-sidebar-gecko.ts
 msgid "Allow this site to see your location?"
-msgstr ""
+msgstr "このサイトに位置情報の使用を許可しますか？"
 
 #: src/content-view/use-sidebar-gecko.ts
 msgid "Allow this site to use your camera and microphone?"
-msgstr ""
+msgstr "このサイトにカメラとマイクの使用を許可しますか？"
 
 #: src/content-view/use-sidebar-gecko.ts
 msgid "Allow this site to use your camera?"
-msgstr ""
+msgstr "このサイトにカメラの使用を許可しますか？"
 
 #: src/content-view/use-sidebar-gecko.ts
 msgid "Allow this site to use your microphone?"
-msgstr ""
+msgstr "このサイトにマイクの使用を許可しますか？"
 
 #: admin/screens/members/member-form-panel.tsx
 #~ msgid "Already an admin through a group."
@@ -1396,7 +1396,7 @@ msgstr "利用できるツール:"
 #: src/components/onboarding/onboarding-action-buttons.tsx
 #: src/content-view/preview-navigation-buttons.tsx
 msgid "Back"
-msgstr ""
+msgstr "戻る"
 
 #: src/components/account-deleted.tsx
 #: src/components/device-revoked.tsx
@@ -1558,15 +1558,15 @@ msgstr ""
 
 #: src/content-view/preview-load-error-notice.tsx
 msgid "Can’t connect securely"
-msgstr ""
+msgstr "安全に接続できません"
 
 #: src/content-view/preview-load-error-notice.tsx
 msgid "Can’t connect to this site"
-msgstr ""
+msgstr "このサイトに接続できません"
 
 #: src/content-view/preview-load-error-notice.tsx
 msgid "Can’t find this site"
-msgstr ""
+msgstr "このサイトが見つかりません"
 
 #: admin/api/error-messages.ts
 msgid "Can't reach the admin server. Connect to your organization's private network."
@@ -1715,7 +1715,7 @@ msgstr "今すぐ確認"
 
 #: src/content-view/preview-load-error-notice.tsx
 msgid "Check the address for typos, or try again later."
-msgstr ""
+msgstr "アドレスに入力ミスがないか確認するか、しばらくしてからもう一度お試しください。"
 
 #: src/components/sign-in/sign-in-otp-step.tsx
 msgid "Check the backend logs"
@@ -1744,7 +1744,7 @@ msgstr "メールを確認してください"
 
 #: src/content-view/preview-load-error-notice.tsx
 msgid "Check your internet connection, then try again."
-msgstr ""
+msgstr "インターネット接続を確認してから、もう一度お試しください。"
 
 #: src/components/sync-setup/approval-waiting-step.tsx
 #~ msgid "Checking automatically…"
@@ -2021,7 +2021,7 @@ msgstr "閉じる"
 
 #: src/content-view/preview-tab-strip.tsx
 msgid "Close {label}"
-msgstr ""
+msgstr "{label} を閉じる"
 
 #: src/mini-apps/mini-app-page.tsx
 #~ msgid "Close chat"
@@ -2495,11 +2495,11 @@ msgstr "接続に失敗しました"
 
 #: src/content-view/preview-security-indicator.tsx
 msgid "Connection is not secure"
-msgstr ""
+msgstr "接続は安全ではありません"
 
 #: src/content-view/preview-security-indicator.tsx
 msgid "Connection is secure"
-msgstr ""
+msgstr "接続は安全です"
 
 #: src/components/provider-authorization-result.tsx
 msgid "Connection not completed"
@@ -2574,7 +2574,7 @@ msgstr "接続"
 
 #: src/content-view/preview-load-error-notice.tsx
 msgid "Connections to this address aren’t allowed."
-msgstr ""
+msgstr "このアドレスへの接続は許可されていません。"
 
 #: src/components/app-error-screen.tsx
 msgid "Contact Support"
@@ -2698,7 +2698,7 @@ msgstr ""
 
 #: src/content-view/use-sidebar-gecko.ts
 msgid "Copy Link"
-msgstr ""
+msgstr "リンクをコピー"
 
 #: src/components/chat/copy-message-button.tsx
 msgid "Copy message"
@@ -3794,7 +3794,7 @@ msgstr ""
 
 #: src/content-view/use-sidebar-gecko.ts
 msgid "Don’t Allow"
-msgstr ""
+msgstr "許可しない"
 
 #: src/components/onboarding/onboarding-celebration-step.tsx
 msgid "Donate anonymous usage data"
@@ -4125,11 +4125,11 @@ msgstr "wss:// または ws:// の URL、あるいは iroh チケットを入力
 
 #: src/content-view/preview-address-bar.tsx
 msgid "Enter an address"
-msgstr ""
+msgstr "アドレスを入力"
 
 #: src/content-view/preview-tab-view.tsx
 msgid "Enter an address above to open a page."
-msgstr ""
+msgstr "上にアドレスを入力すると、ページが開きます。"
 
 #: src/settings/models/connection-test-section.tsx
 msgid "Enter an API key to test the connection before saving."
@@ -4513,7 +4513,7 @@ msgstr "食べ物と飲み物"
 
 #: src/content-view/preview-navigation-buttons.tsx
 msgid "Forward"
-msgstr ""
+msgstr "進む"
 
 #: admin/screens/audit-log/audit-log-filters.tsx
 msgid "From"
@@ -4990,7 +4990,7 @@ msgstr "バージョンのプレフィックス（例: /v1）を含めてくだ�
 
 #: src/content-view/use-sidebar-gecko.ts
 msgid "Information you’ve entered may not be saved."
-msgstr ""
+msgstr "入力した情報は保存されない可能性があります。"
 
 #: src/content-view/object-sidebar-content.tsx
 msgid "Input"
@@ -5205,7 +5205,7 @@ msgstr ""
 
 #: src/content-view/preview-load-error-notice.tsx
 msgid "It’s been reported as deceptive or harmful, so the page wasn’t loaded."
-msgstr ""
+msgstr "詐欺または有害なサイトとして報告されているため、ページを読み込みませんでした。"
 
 #: src/components/onboarding/onboarding-celebration-step.tsx
 msgid "It's optional. You can turn this off now or change it later in Settings."
@@ -5365,11 +5365,11 @@ msgstr "データをデバイスに残す"
 
 #: src/content-view/use-sidebar-gecko.ts
 msgid "Leave Page"
-msgstr ""
+msgstr "ページを離れる"
 
 #: src/content-view/use-sidebar-gecko.ts
 msgid "Leave this page?"
-msgstr ""
+msgstr "このページを離れますか？"
 
 #: admin/components/resource-page-dialogs.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
@@ -6181,7 +6181,7 @@ msgstr "次の質問"
 
 #: src/content-view/use-sidebar-gecko.ts
 msgid "No"
-msgstr ""
+msgstr "いいえ"
 
 #: admin/screens/members/member-badges.tsx
 msgid "No access"
@@ -6653,7 +6653,7 @@ msgstr ""
 
 #: src/content-view/use-sidebar-gecko.ts
 msgid "OK"
-msgstr ""
+msgstr "OK"
 
 #: admin/screens/identity-providers/provider-presets.ts
 msgid "Okta"
@@ -6780,7 +6780,7 @@ msgstr "リンクを開く"
 
 #: src/content-view/use-sidebar-gecko.ts
 msgid "Open Link in New Tab"
-msgstr ""
+msgstr "リンクを新しいタブで開く"
 
 #. placeholder {0}: review.incomingEmail
 #: admin/screens/members/members-page.tsx
@@ -6793,7 +6793,7 @@ msgstr ""
 
 #: src/content-view/preview-tab-strip.tsx
 msgid "Open pages"
-msgstr ""
+msgstr "開いているページ"
 
 #: admin/screens/members/member-labels.ts
 msgid "Open sign-up"
@@ -6976,7 +6976,7 @@ msgstr "曇り"
 
 #: src/content-view/preview-load-progress.tsx
 msgid "Page loading"
-msgstr ""
+msgstr "ページを読み込み中"
 
 #: src/components/set-node-id-dialog.tsx
 msgid "Pair {deviceName}"
@@ -7032,7 +7032,7 @@ msgstr ""
 
 #: src/content-view/use-sidebar-gecko.ts
 msgid "Password"
-msgstr ""
+msgstr "パスワード"
 
 #: src/components/set-node-id-dialog.tsx
 msgid "Paste a pairing code or upload its QR image to bind this device to its peer-to-peer identity."
@@ -7709,7 +7709,7 @@ msgstr ""
 
 #: src/content-view/use-sidebar-gecko.ts
 msgid "Resend"
-msgstr ""
+msgstr "再送信"
 
 #: src/components/chat/file-card.tsx
 msgid "Resend as images"
@@ -7729,7 +7729,7 @@ msgstr "メールを再送信"
 
 #: src/content-view/use-sidebar-gecko.ts
 msgid "Resend information?"
-msgstr ""
+msgstr "情報を再送信しますか？"
 
 #: src/settings/preferences.tsx
 msgid "Reset Database"
@@ -9011,7 +9011,7 @@ msgstr "霧雪"
 
 #: src/content-view/preview-load-error-notice.tsx
 msgid "Someone could be impersonating the site, so the page wasn’t loaded."
-msgstr ""
+msgstr "第三者がこのサイトになりすましている可能性があるため、ページを読み込みませんでした。"
 
 #: admin/api/error-messages.ts
 msgid "Someone has already decided this review."
@@ -9034,7 +9034,7 @@ msgstr "ファイルの保存中に問題が発生しました。"
 
 #: src/content-view/preview-load-error-notice.tsx
 msgid "Something went wrong while showing it. Try again to reload it."
-msgstr ""
+msgstr "表示中に問題が発生しました。再試行すると再読み込みします。"
 
 #: src/components/chat/chat-skills-bar.tsx
 #: src/components/chat/error-message.tsx
@@ -9120,7 +9120,7 @@ msgstr "ステータス"
 
 #: src/content-view/use-sidebar-gecko.ts
 msgid "Stay on Page"
-msgstr ""
+msgstr "ページに留まる"
 
 #: src/components/xlsx-preview/chart-labels.ts
 msgid "Stock chart"
@@ -9136,7 +9136,7 @@ msgstr "生成を停止"
 
 #: src/content-view/preview-navigation-buttons.tsx
 msgid "Stop loading"
-msgstr ""
+msgstr "読み込みを中止"
 
 #: src/components/ui/prompt-input.tsx
 msgid "Stopping"
@@ -9667,11 +9667,11 @@ msgstr "サインインサービスを現在利用できません。接続を確
 
 #: src/content-view/preview-load-error-notice.tsx
 msgid "The site may be down or busy. Try again later."
-msgstr ""
+msgstr "サイトが停止しているか、混み合っている可能性があります。しばらくしてからもう一度お試しください。"
 
 #: src/content-view/preview-load-error-notice.tsx
 msgid "The site’s secure connection failed, so the page wasn’t loaded."
-msgstr ""
+msgstr "サイトの安全な接続に失敗したため、ページを読み込みませんでした。"
 
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
 #~ msgid "The Thunderbolt team, plus whoever operates the server you're connected to, for debugging. It's tied to your account — it isn't anonymous."
@@ -10083,15 +10083,15 @@ msgstr ""
 
 #: src/content-view/preview-load-error-notice.tsx
 msgid "This page couldn’t load"
-msgstr ""
+msgstr "このページを読み込めませんでした"
 
 #: src/content-view/preview-load-error-notice.tsx
 msgid "This page stopped working"
-msgstr ""
+msgstr "このページが応答しなくなりました"
 
 #: src/content-view/preview-load-error-notice.tsx
 msgid "This page was blocked"
-msgstr ""
+msgstr "このページはブロックされました"
 
 #: src/components/sync-setup/passkey-enroll-step.tsx
 msgid "This passkey can sign you in, but it can't unlock sync. You can still approve new devices or use your recovery phrase."
@@ -10242,11 +10242,11 @@ msgstr "このサインインリクエストは有効期限が切れています
 
 #: src/content-view/preview-load-error-notice.tsx
 msgid "This site may be harmful"
-msgstr ""
+msgstr "このサイトは有害な可能性があります"
 
 #: src/content-view/preview-load-error-notice.tsx
 msgid "This site’s certificate isn’t valid"
-msgstr ""
+msgstr "このサイトの証明書は無効です"
 
 #: src/components/share-debug-transcript/use-share-debug-transcript-state.ts
 msgid "This transcript is too large to upload."
@@ -10471,7 +10471,7 @@ msgstr ""
 
 #: src/content-view/use-sidebar-gecko.ts
 msgid "To show this page, the information you sent before must be sent again, which repeats any action it took, such as a purchase."
-msgstr ""
+msgstr "このページを表示するには、前に送信した情報をもう一度送信する必要があります。購入など、その送信で行われた操作も繰り返されます。"
 
 #: src/settings/memory-connections/use-memory-providers-unavailable.ts
 msgid "To use a memory provider in the browser, sign in to a Thunderbolt account or use the desktop or mobile app."
@@ -10587,7 +10587,7 @@ msgstr ""
 
 #: src/content-view/preview-load-error-notice.tsx
 msgid "Try again, or open it in your browser."
-msgstr ""
+msgstr "再試行するか、ブラウザーで開いてください。"
 
 #: src/components/chat/image-support-notice.tsx
 msgid "Try anyway"
@@ -10945,7 +10945,7 @@ msgstr "ユーザー体験"
 
 #: src/content-view/use-sidebar-gecko.ts
 msgid "Username"
-msgstr ""
+msgstr "ユーザー名"
 
 #: src/components/context-usage/context-usage-indicator.tsx
 msgid "Using {usedTokensLabel} of {maxTokensLabel} Context Window"
@@ -11356,7 +11356,7 @@ msgstr "wss://example.com/ws または iroh チケットを貼り付け"
 
 #: src/content-view/use-sidebar-gecko.ts
 msgid "Yes"
-msgstr ""
+msgstr "はい"
 
 #: src/components/context-usage/retained-context-message.tsx
 msgid "You"
@@ -11471,7 +11471,7 @@ msgstr "サインインしました。"
 
 #: src/content-view/preview-load-error-notice.tsx
 msgid "You’re offline"
-msgstr ""
+msgstr "オフラインです"
 
 #: src/components/recovery-continuity/recovery-continuity-banner.tsx
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx

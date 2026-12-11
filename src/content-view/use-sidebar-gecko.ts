@@ -8,7 +8,7 @@ import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { type RefObject, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { borderOffset } from './constants'
-import { type GeckoEvent, toPageChange } from './gecko-events'
+import { type GeckoEvent, takeReportedUrl, toPageChange } from './gecko-events'
 import type { PreviewNavigation } from './preview-tabs'
 import type { SidebarWebviewConfig, SidebarWebviewHandle } from './use-sidebar-webview'
 
@@ -70,6 +70,8 @@ export const useSidebarGecko = (
   const url = config?.url
   // Where the session is, so a `url` the page reported isn't loaded again.
   const locationRef = useRef(url)
+  // The page's locations that haven't rendered yet (takeReportedUrl).
+  const reportedRef = useRef<string[]>([])
 
   const hasUrl = Boolean(url)
   const readUrl = useEffectEvent(() => url)
@@ -158,10 +160,19 @@ export const useSidebarGecko = (
   }, [hasUrl, containerRef])
 
   useEffect(() => {
-    if (sessionId === null || !url || url === locationRef.current) {
+    if (sessionId === null || !url) {
+      return
+    }
+    const laterReports = takeReportedUrl(reportedRef.current, url)
+    if (laterReports) {
+      reportedRef.current = laterReports
+      return
+    }
+    if (url === locationRef.current) {
       return
     }
     locationRef.current = url
+    reportedRef.current = []
     invoke('gecko_load', { id: sessionId, url })
   }, [sessionId, url])
 
@@ -183,6 +194,7 @@ export const useSidebarGecko = (
     }
     if (change.url !== undefined) {
       locationRef.current = change.url
+      reportedRef.current.push(change.url)
     }
     config?.onPageChange?.(change)
   })

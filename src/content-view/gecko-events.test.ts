@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, test } from 'bun:test'
-import { toPageChange } from './gecko-events'
+import { takeReportedUrl, toPageChange } from './gecko-events'
 
 const event = (type: string, value = '') => ({ id: 1, type, value })
 
@@ -26,6 +26,17 @@ describe('toPageChange', () => {
     expect(toPageChange(event('pagestop'))).toEqual({ loading: false })
   })
 
+  test('a new load clears the last failure', () => {
+    expect(toPageChange(event('pagestart'))).toHaveProperty('loadError', undefined)
+  })
+
+  test('reports a failed load at its URL and drops the old title', () => {
+    const value = JSON.stringify({ error: 0x804b001e, errorClass: 0, uri: 'https://missing.example/' })
+    const change = toPageChange(event('loaderror', value))
+    expect(change).toEqual({ loadError: 'unknownHost', loading: false, url: 'https://missing.example/' })
+    expect(change).toHaveProperty('title', undefined)
+  })
+
   test('treats anything but secure as insecure', () => {
     expect(toPageChange(event('security', 'secure'))).toEqual({ security: 'secure' })
     expect(toPageChange(event('security', 'insecure'))).toEqual({ security: 'insecure' })
@@ -35,5 +46,28 @@ describe('toPageChange', () => {
   test('ignores events that are not about the page', () => {
     expect(toPageChange(event('newtab', 'https://b.example/'))).toBeNull()
     expect(toPageChange(event('crash'))).toBeNull()
+  })
+})
+
+describe('takeReportedUrl', () => {
+  const a = 'https://a.example/'
+  const b = 'https://b.example/'
+  const c = 'https://c.example/'
+
+  test('treats an address the page never reported as new', () => {
+    expect(takeReportedUrl([], a)).toBeNull()
+    expect(takeReportedUrl([a, b], c)).toBeNull()
+  })
+
+  test('recognizes an older report rendered after a newer one arrived', () => {
+    expect(takeReportedUrl([a, b], a)).toEqual([b])
+  })
+
+  test('consumes every report up to the rendered one', () => {
+    expect(takeReportedUrl([a, b, c], c)).toEqual([])
+  })
+
+  test('consumes only the first of repeated reports', () => {
+    expect(takeReportedUrl([a, b, a], a)).toEqual([b, a])
   })
 })

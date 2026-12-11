@@ -4,6 +4,7 @@
 
 import { Trans } from '@lingui/react/macro'
 import { type Ref, type RefObject, useImperativeHandle } from 'react'
+import { PreviewLoadErrorNotice } from './preview-load-error-notice'
 import type { PreviewNavigation, PreviewNewTabRequest, PreviewPageChange, PreviewTab } from './preview-tabs'
 import { useSidebarWebview } from './use-sidebar-webview'
 
@@ -23,7 +24,8 @@ type PreviewTabViewProps = {
 
 /**
  * One tab's native view over `containerRef`. Every tab keeps its own webview
- * or Gecko session; only the active one is shown.
+ * or Gecko session; only the active one is shown. A page that didn't load is
+ * replaced by the reason, so the native view hides under it.
  */
 export const PreviewTabView = ({
   tab,
@@ -42,11 +44,17 @@ export const PreviewTabView = ({
       openerSession: tab.openerSession,
     },
     containerRef,
-    hidden || !active,
+    hidden || !active || Boolean(tab.loadError),
   )
   useImperativeHandle(ref, () => ({ navigate }), [navigate])
 
-  if (!active || isInitialized) {
+  if (!active) {
+    return null
+  }
+  if (tab.loadError) {
+    return <PreviewLoadErrorNotice error={tab.loadError} onRetry={() => navigate?.('reload')} />
+  }
+  if (isInitialized) {
     return null
   }
   return (

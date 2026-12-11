@@ -13,12 +13,14 @@
 
 // Gecko → host events: type is "ready" (session is NULL), "location",
 // "title", "security", "pagestart", "progress", "pagestop", "cangoback",
-// "cangoforward", "crash", "newtab" or "popupblocked"; value is the URL, title,
-// "secure"/"insecure", the load's progress from 0 to 100, "true"/"false" for
-// whether the session's history can go that way (sent with every location
-// change), the link to open in a new tab (Command-click, middle click, the
-// link menu, target=_blank or window.open), the URL of a popup Gecko's
-// blocker stopped, or empty.
+// "cangoforward", "crash", "newtab", "popupblocked" or "loaderror"; value is the
+// URL, title, "secure"/"insecure", the load's progress from 0 to 100,
+// "true"/"false" for whether the session's history can go that way (sent with
+// every location change), the link to open in a new tab (Command-click, middle
+// click, the link menu, target=_blank or window.open), the URL of a popup
+// Gecko's blocker stopped, a failed top-level load's Gecko codes as JSON
+// ({"error": nsresult, "errorClass": nsINSSErrorsService class}; the failed URL
+// arrives as the next "location"), or empty.
 typedef void (*gv_event_fn)(void* session, const char* type, const char* value);
 
 // Set the event callback and the profile folder's name (created in the

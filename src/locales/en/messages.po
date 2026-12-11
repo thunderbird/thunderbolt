@@ -913,6 +913,18 @@ msgstr "By continuing, you agree to our <0>Terms of Service</0> and <1>Privacy P
 msgid "Calendar"
 msgstr "Calendar"
 
+#: src/content-view/preview-load-error-notice.tsx
+msgid "Can’t connect securely"
+msgstr "Can’t connect securely"
+
+#: src/content-view/preview-load-error-notice.tsx
+msgid "Can’t connect to this site"
+msgstr "Can’t connect to this site"
+
+#: src/content-view/preview-load-error-notice.tsx
+msgid "Can’t find this site"
+msgstr "Can’t find this site"
+
 #: src/components/app-error-screen.tsx
 #: src/components/approve-device/approve-device-dialog.tsx
 #: src/components/approve-device/fingerprint-confirmation.tsx
@@ -1034,6 +1046,10 @@ msgstr "Check for updates"
 msgid "Check now"
 msgstr "Check now"
 
+#: src/content-view/preview-load-error-notice.tsx
+msgid "Check the address for typos, or try again later."
+msgstr "Check the address for typos, or try again later."
+
 #: src/components/sign-in/sign-in-otp-step.tsx
 msgid "Check the backend logs"
 msgstr "Check the backend logs"
@@ -1054,6 +1070,10 @@ msgstr "Check your connection and open the file again, or download it to open it
 #: src/waitlist/waitlist-content.tsx
 msgid "Check your email"
 msgstr "Check your email"
+
+#: src/content-view/preview-load-error-notice.tsx
+msgid "Check your internet connection, then try again."
+msgstr "Check your internet connection, then try again."
 
 #: src/components/sync-setup/approval-waiting-step.tsx
 #~ msgid "Checking automatically…"
@@ -1718,6 +1738,10 @@ msgstr "Connection Verified"
 #: src/settings/connections/connections-list.tsx
 msgid "Connections"
 msgstr "Connections"
+
+#: src/content-view/preview-load-error-notice.tsx
+msgid "Connections to this address aren’t allowed."
+msgstr "Connections to this address aren’t allowed."
 
 #: src/components/app-error-screen.tsx
 msgid "Contact Support"
@@ -3563,6 +3587,10 @@ msgstr "It may be damaged. Download the file to open it in a word processor."
 #: src/components/recovery-continuity/recovery-continuity-banner.tsx
 msgid "It was created before a security update. A new phrase lets recovery confirm your keys are yours."
 msgstr "It was created before a security update. A new phrase lets recovery confirm your keys are yours."
+
+#: src/content-view/preview-load-error-notice.tsx
+msgid "It’s been reported as deceptive or harmful, so the page wasn’t loaded."
+msgstr "It’s been reported as deceptive or harmful, so the page wasn’t loaded."
 
 #: src/components/onboarding/onboarding-celebration-step.tsx
 msgid "It's optional. You can turn this off now or change it later in Settings."
@@ -5925,6 +5953,10 @@ msgstr "Smileys & people"
 msgid "Snow grains"
 msgstr "Snow grains"
 
+#: src/content-view/preview-load-error-notice.tsx
+msgid "Someone could be impersonating the site, so the page wasn’t loaded."
+msgstr "Someone could be impersonating the site, so the page wasn’t loaded."
+
 #: src/components/sync-setup/sync-setup-modal.tsx
 #: src/settings/models/add-model-form.tsx
 #: src/settings/models/edit-model-form.tsx
@@ -6376,6 +6408,14 @@ msgstr "The sign-in service cannot be reached from this app. Check your connecti
 msgid "The sign-in service is unavailable right now. Check your connection and try again."
 msgstr "The sign-in service is unavailable right now. Check your connection and try again."
 
+#: src/content-view/preview-load-error-notice.tsx
+msgid "The site may be down or busy. Try again later."
+msgstr "The site may be down or busy. Try again later."
+
+#: src/content-view/preview-load-error-notice.tsx
+msgid "The site’s secure connection failed, so the page wasn’t loaded."
+msgstr "The site’s secure connection failed, so the page wasn’t loaded."
+
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
 #~ msgid "The Thunderbolt team, plus whoever operates the server you're connected to, for debugging. It's tied to your account — it isn't anonymous."
 #~ msgstr "The Thunderbolt team, plus whoever operates the server you're connected to, for debugging. It's tied to your account — it isn't anonymous."
@@ -6585,6 +6625,14 @@ msgstr "This model no longer matches the conversation’s privacy setting."
 msgid "This model or agent does not offer context compaction."
 msgstr "This model or agent does not offer context compaction."
 
+#: src/content-view/preview-load-error-notice.tsx
+msgid "This page couldn’t load"
+msgstr "This page couldn’t load"
+
+#: src/content-view/preview-load-error-notice.tsx
+msgid "This page was blocked"
+msgstr "This page was blocked"
+
 #: src/components/sync-setup/passkey-enroll-step.tsx
 msgid "This passkey can sign you in, but it can't unlock sync. You can still approve new devices or use your recovery phrase."
 msgstr "This passkey can sign you in, but it can't unlock sync. You can still approve new devices or use your recovery phrase."
@@ -6687,6 +6735,14 @@ msgstr "This sign-in did not start from {appName}. Open {appName} and sign in fr
 #: src/lib/device-grant.ts
 msgid "This sign-in request has expired. Start a new one from your terminal."
 msgstr "This sign-in request has expired. Start a new one from your terminal."
+
+#: src/content-view/preview-load-error-notice.tsx
+msgid "This site may be harmful"
+msgstr "This site may be harmful"
+
+#: src/content-view/preview-load-error-notice.tsx
+msgid "This site’s certificate isn’t valid"
+msgstr "This site’s certificate isn’t valid"
 
 #: src/components/share-debug-transcript/use-share-debug-transcript-state.ts
 msgid "This transcript is too large to upload."
@@ -6973,6 +7029,7 @@ msgstr "Trusted devices"
 #: src/components/sso-error.tsx
 #: src/components/sso-redirect.tsx
 #: src/components/sync-setup/sync-setup-modal.tsx
+#: src/content-view/preview-load-error-notice.tsx
 #: src/content-view/viewer-load-failure.tsx
 #: src/webview-recovery/index.ts
 #: src/widgets/ask/display.tsx
@@ -6986,6 +7043,10 @@ msgstr "Try again, or download the file."
 #: src/webview-recovery/index.ts
 msgid "Try again, or install available system updates and reopen Thunderbolt if the problem continues."
 msgstr "Try again, or install available system updates and reopen Thunderbolt if the problem continues."
+
+#: src/content-view/preview-load-error-notice.tsx
+msgid "Try again, or open it in your browser."
+msgstr "Try again, or open it in your browser."
 
 #: src/components/chat/image-support-notice.tsx
 msgid "Try anyway"
@@ -7701,6 +7762,10 @@ msgstr "You're all set! 🎉"
 #: src/components/sign-in/sign-in-success-step.tsx
 msgid "You're now signed in."
 msgstr "You're now signed in."
+
+#: src/content-view/preview-load-error-notice.tsx
+msgid "You’re offline"
+msgstr "You’re offline"
 
 #: src/components/recovery-continuity/recovery-continuity-banner.tsx
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx

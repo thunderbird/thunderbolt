@@ -113,8 +113,21 @@ typedef void (^GVHandler)(NSString* type, NSDictionary* message,
 @property(nonatomic) BOOL hasFrame;
 // The id Gecko knows the session by, and names its window after.
 @property(nonatomic, copy) NSString* geckoSessionId;
+// From a failed load until the next load starts, and the URL that failed.
+@property(nonatomic) BOOL showingErrorPage;
+@property(nonatomic, copy) NSString* failedURI;
+// Whether Gecko made the failed load a history entry. When the load had moved
+// the tab to a new process it doesn't: the entry is still the page before.
+@property(nonatomic) BOOL errorPageCommitted;
+// Whether any page has committed, so there is one to go back to.
+@property(nonatomic) BOOL hasCommittedPage;
+// The page being loaded, from the request until it stops.
+@property(nonatomic, copy) NSString* loadingURI;
 - (void)applyFrame;
 @end
+
+// What a failed load shows in Gecko: nothing, under the host's own message.
+static NSString* const kErrorPageURI = @"data:text/html;charset=utf-8,";
 
 static NSDictionary* SessionInitData(void) {
   // Nullable settings must be explicit nulls; GeckoView checks `!== null`.
@@ -280,14 +293,53 @@ BOOL GVEngineQuitIfRunning(void) {
     [callback sendSuccess:@([self handleNewWindowRequest:message])];
     return;
   }
+  if ([type isEqualToString:@"GeckoView:OnLoadError"]) {
+    self.showingErrorPage = YES;
+    self.errorPageCommitted = NO;
+    self.failedURI = NonEmptyString(message[@"uri"]);
+    [self reportLoadError:message];
+    [callback sendSuccess:kErrorPageURI];
+    return;
+  }
+  if ([type isEqualToString:@"GeckoView:PageStop"]) {
+    self.loadingURI = nil;
+  }
   if ([type isEqualToString:@"GeckoView:LocationChange"]) {
-    if ([message[@"isTopLevel"] boolValue]) {
+    BOOL topLevel = [message[@"isTopLevel"] boolValue];
+    BOOL canGoBack = [message[@"canGoBack"] boolValue];
+    // A load that moves the tab to a new process starts there on an about:blank,
+    // with no history: neither is where the tab is going.
+    BOOL transientBlank = [message[@"uri"] isEqual:@"about:blank"] && self.loadingURI &&
+                          ![self.loadingURI isEqual:@"about:blank"];
+    if (topLevel && transientBlank && !self.showingErrorPage) {
+      [callback sendSuccess:nil];
+      return;
+    }
+    if (topLevel && self.showingErrorPage) {
+      // A failed load that moved the tab to a new process leaves Gecko on an
+      // about:blank instead of an error page with the failed URL. The host
+      // keeps the failed URL, and Back returns to the page before (-goBack).
+      self.errorPageCommitted = [message[@"uri"] isEqual:self.failedURI];
+      canGoBack = canGoBack || (!self.errorPageCommitted && self.hasCommittedPage);
+    } else if (topLevel) {
+      self.hasCommittedPage = self.hasCommittedPage || ![message[@"uri"] isEqual:@"about:blank"];
       [self emit:@"location" value:message[@"uri"]];
     }
-    [self emit:@"cangoback" value:[message[@"canGoBack"] boolValue] ? @"true" : @"false"];
+    [self emit:@"cangoback" value:canGoBack ? @"true" : @"false"];
     [self emit:@"cangoforward" value:[message[@"canGoForward"] boolValue] ? @"true" : @"false"];
   } else if ([type isEqualToString:@"GeckoView:PageStart"]) {
-    [self emit:@"pagestart" value:nil];
+    // The error page's own load isn't a page the host should show as loading.
+    if (![message[@"uri"] isEqual:kErrorPageURI]) {
+      self.showingErrorPage = NO;
+      self.failedURI = nil;
+      self.loadingURI = NonEmptyString(message[@"uri"]);
+      [self emit:@"pagestart" value:nil];
+    }
+  } else if (self.showingErrorPage &&
+             ([type isEqualToString:@"GeckoView:ProgressChanged"] ||
+              [type isEqualToString:@"GeckoView:PageStop"] ||
+              [type isEqualToString:@"GeckoView:PageTitleChanged"])) {
+    // Nothing to report: the host shows its own message over the error page.
   } else if ([type isEqualToString:@"GeckoView:ProgressChanged"]) {
     [self emit:@"progress" value:[message[@"progress"] stringValue]];
   } else if ([type isEqualToString:@"GeckoView:PageStop"]) {
@@ -310,6 +362,20 @@ BOOL GVEngineQuitIfRunning(void) {
     [self emit:@"crash" value:nil];
   }
   [callback sendSuccess:nil];
+}
+
+// A top-level load failed (LoadURIDelegate). The host shows the message, in the
+// app's language, so the reply is an empty page for Gecko to show under it. The
+// host gets Gecko's raw codes and the failed URL, and decides what they mean.
+- (void)reportLoadError:(NSDictionary*)message {
+  NSNumber* error = [message[@"error"] isKindOfClass:NSNumber.class] ? message[@"error"] : @0;
+  NSNumber* errorClass =
+      [message[@"errorClass"] isKindOfClass:NSNumber.class] ? message[@"errorClass"] : @0;
+  NSData* json = [NSJSONSerialization
+      dataWithJSONObject:@{@"error" : error, @"errorClass" : errorClass, @"uri" : self.failedURI ?: @""}
+                 options:0
+                   error:nil];
+  [self emit:@"loaderror" value:[[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]];
 }
 
 // window.open, target=_blank and other loads into a new window ask here first
@@ -453,6 +519,7 @@ static const NSInteger kPermissionDeny = 2;
 static const NSInteger kLoadFlagsExternal = 1 << 2;  // GeckoSession.LOAD_FLAGS_EXTERNAL
 
 - (void)load:(NSString*)url {
+  self.loadingURI = url;
   [self.dispatcher dispatch:@"GeckoView:LoadUri"
                     message:@{
                       @"uri" : url,
@@ -462,6 +529,11 @@ static const NSInteger kLoadFlagsExternal = 1 << 2;  // GeckoSession.LOAD_FLAGS_
 }
 
 - (void)goBack {
+  // Gecko's history is still on the page before an uncommitted failure.
+  if (self.showingErrorPage && !self.errorPageCommitted) {
+    [self.dispatcher dispatch:@"GeckoView:Reload" message:@{@"flags" : @0}];
+    return;
+  }
   [self.dispatcher dispatch:@"GeckoView:GoBack" message:@{@"userInteraction" : @YES}];
 }
 
@@ -469,7 +541,15 @@ static const NSInteger kLoadFlagsExternal = 1 << 2;  // GeckoSession.LOAD_FLAGS_
   [self.dispatcher dispatch:@"GeckoView:GoForward" message:@{@"userInteraction" : @YES}];
 }
 
+// Reload on an uncommitted failed load tries that load again: Gecko's own
+// reload would reload the page before it, the last one that committed.
 - (void)reload {
+  BOOL retry = self.showingErrorPage && !self.errorPageCommitted && self.failedURI;
+  NSURL* failed = retry ? [NSURL URLWithString:self.failedURI] : nil;
+  if ([failed.scheme isEqualToString:@"https"] || [failed.scheme isEqualToString:@"http"]) {
+    [self load:self.failedURI];
+    return;
+  }
   [self.dispatcher dispatch:@"GeckoView:Reload" message:@{@"flags" : @0}];
 }
 
@@ -488,7 +568,8 @@ static const NSInteger kLoadFlagsExternal = 1 << 2;  // GeckoSession.LOAD_FLAGS_
                                                                                withString:@""];
   session.dispatcher = [GVDispatcher new];
   session.dispatcher.listenedTypes = [NSSet setWithArray:@[
-    @"GeckoView:LocationChange", @"GeckoView:OnLoadRequest", @"GeckoView:PageStart",
+    @"GeckoView:LocationChange", @"GeckoView:OnLoadRequest", @"GeckoView:OnLoadError",
+    @"GeckoView:PageStart",
     @"GeckoView:PageStop", @"GeckoView:ProgressChanged", @"GeckoView:SecurityChanged",
     @"GeckoView:PageTitleChanged", @"GeckoView:ContentCrash", @"GeckoView:ContentKill",
     @"GeckoView:ContextMenu", @"GeckoView:OpenInNewTab", @"GeckoView:Prompt",

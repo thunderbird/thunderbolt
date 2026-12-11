@@ -20,6 +20,8 @@ export type PreviewTab = {
   progress?: number
   /** Whether the connection is secure, once the engine has checked it. */
   security?: PreviewSecurity
+  /** Why the page didn't load, until the next load starts. */
+  loadError?: PreviewLoadError
   /**
    * The engine session whose page opened this tab. Gecko loads the tab with that page's permissions, never the app's,
    * so a page can't use a new tab to reach what it couldn't navigate to itself.
@@ -31,6 +33,17 @@ export type PreviewTab = {
 export type PreviewNewTabRequest = { url: string; openerId: string; openerSession?: number }
 
 export type PreviewSecurity = 'secure' | 'insecure'
+
+/** Why a page didn't load, grouped by what the user can do about it. */
+export type PreviewLoadError =
+  | 'offline'
+  | 'unknownHost'
+  | 'connection'
+  | 'certificate'
+  | 'secureConnection'
+  | 'dangerous'
+  | 'blocked'
+  | 'other'
 
 /** A browser toolbar's history and loading commands. */
 export type PreviewNavigation = 'back' | 'forward' | 'reload' | 'stop'

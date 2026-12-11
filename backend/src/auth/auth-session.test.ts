@@ -221,7 +221,7 @@ describe('authoritative session lookup', () => {
       expect(await second.authorize()).toMatchObject({ ok: true })
       expect(await other.authorize()).toMatchObject({ ok: true })
       await Bun.sleep(justBeforeTickMs)
-      expect(await first.check()).toBe(true) // Refresh the one-second cache just before the timer tick.
+      expect(await first.check()).toBe(true) // Refresh the cache just before the timer tick.
       await db.delete(session).where(eq(session.id, revoked.sessionId))
       expect(await first.check()).toBe(true) // The short success window is intentional.
       const deadline = Date.now() + guardTiming.pollMs * 2.2

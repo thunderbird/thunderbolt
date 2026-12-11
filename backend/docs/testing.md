@@ -169,6 +169,10 @@ bun run test:backend:ws
 # two WebSocket suites and keeps the 5s per-test timeout.
 bun run test:backend:5x
 
+# Replay one of main's backend-tests runs: its command, plus the seed printed at the
+# end of its log. The same seed only gives the same order over the same files.
+cd backend && bun test --timeout 3600000 --randomize --seed=<n> $(find src \( -name '*.test.ts' -o -name '*.test.tsx' \) -not -path '*proxy/ws-e2e.test.ts' -not -path '*haystack/routes.test.ts')
+
 # A single file
 cd backend && bun test src/waitlist/routes.test.ts --timeout 5000
 ```

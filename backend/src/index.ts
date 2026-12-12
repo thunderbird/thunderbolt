@@ -39,7 +39,6 @@ import {
   createUserTierRateLimit,
   createRateLimitConsumer,
 } from '@/middleware/rate-limit'
-import { createOrgAgentRelayTargetGuard } from '@/org/agent-relay'
 import { createOrgAgentWsRoutes } from '@/org/agent-ws'
 import { createOrgResourceDenialRecorder } from '@/org/audit'
 import { createOrgMcpProxyResolver } from '@/org/mcp-proxy'
@@ -201,7 +200,6 @@ export const createApp = async (deps?: AppDeps) => {
           rateLimit: proRateLimit,
           wsFactory: deps?.upstreamWsFactory,
           observability: proxyObservability,
-          targetGuard: createOrgAgentRelayTargetGuard(auth, database),
         }),
       )
       .use(

@@ -21,7 +21,7 @@ export const proxyForbiddenCloseCode = 4003
 export const serverErrorCloseCode = 1011
 
 /** Close codes that mean "do not bother reconnecting", governing both phases:
- *  a clean close, an auth rejection, the proxy's two hard rejects, and a
+ *  a clean close, an auth rejection, the backend's two hard rejects, and a
  *  server-internal error. A remote 1000 is the bridge deliberately shutting
  *  down — the CLI spawns one subprocess per accepted connection, so
  *  auto-reconnecting would resurrect a doomed subprocess on a dead endpoint. */

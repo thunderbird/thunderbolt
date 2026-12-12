@@ -103,7 +103,7 @@ describe('classifyWsCloseCode', () => {
     expect(classifyWsCloseCode(wsCloseCodes.invalidSubprotocol)).toBe('invalid_target')
   })
 
-  it('maps forbidden (4003), a target guard refusal, to auth_reject', () => {
+  it('maps forbidden (4003), a refused target, to auth_reject', () => {
     expect(classifyWsCloseCode(wsCloseCodes.forbidden)).toBe('auth_reject')
   })
 

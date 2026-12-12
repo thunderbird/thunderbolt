@@ -129,10 +129,8 @@ use, whatever the device holds.
   current as the member's last refresh.
 - **A keyless MCP server** connects like the member's own, so turning it off applies at the next
   refresh, not the next request.
-- **The route does not stop someone who knows the agent's URL.** The universal proxy still refuses a member
-  without a grant who dials an admin agent's URL (`org/agent-relay.ts`), but someone who knows the
-  URL reaches the agent with another spelling of it, a direct dial or another ACP client
-  ([acp-agents.md](acp-agents.md#limits)).
+- **The route does not stop someone who knows the agent's URL.** See
+  [acp-agents.md](acp-agents.md#limits).
 
 ## Trace redaction
 

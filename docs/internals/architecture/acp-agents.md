@@ -580,16 +580,6 @@ the app drop that agent's sessions. The route ignores it.
   `org_agent_lookup_failed`, `org_agent_denial_record_failed`, `org_agent_usage_record_failed`).
   Never the URL, the error message or the agent's text.
 
-### The relay check
-
-The universal proxy carries only the member's own agents now. Its target guard
-([backend/src/org/agent-relay.ts](../../../backend/src/org/agent-relay.ts)) still stands for anyone
-who dials an admin agent's URL directly through `/v1/proxy/ws`: a target that matches a live admin
-agent's URL (`isSameOrgUrl`, after dropping credentials, query and fragment) is refused with close
-code 4003 unless the agent is enabled and granted to one of the member's groups. The refusal is
-recorded as `org_resource.access_denied`, within a per-caller budget. A guard that throws closes
-with 1011 and dials nothing. A personal agent at the same URL is refused too: it is the same agent.
-
 ### Limits
 
 The route is the only way the app reaches an admin's agent. The app refuses an admin agent row still
@@ -600,8 +590,8 @@ unmetered connections to that agent until its agent list refreshes. The route is
 boundary for the agent itself. Someone who already knows
 the URL can reach the agent without it:
 
-- Through the proxy with a different spelling of the URL: an extra path segment, a percent-encoded
-  or recased path, a trailing dot on the host, an IP address, another host name for the same server.
+- Through the universal proxy, as a personal agent. The proxy knows nothing of the organization: a
+  URL that passes its usual address checks gets no group check and no audit row on that path.
 - From desktop with Use Cloud Proxy off, as a personal agent.
 - From any other ACP client.
 

@@ -106,3 +106,37 @@ export const approveWaitlistRequest = async (
   }
   return toWaitlistRequestView(approved)
 }
+
+/**
+ * Take a pending request off the list. The row stays, marked removed, so the audit trail keeps its
+ * target. A request that is no longer pending is left as it is.
+ */
+export const removeWaitlistRequest = async (
+  database: typeof DbType,
+  { id, actorId }: { id: string; actorId: string },
+): Promise<void> => {
+  await database.transaction(async (tx) => {
+    const [row] = await tx
+      .update(waitlist)
+      .set({ status: 'removed' })
+      .where(and(eq(waitlist.id, id), eq(waitlist.status, 'pending')))
+      .returning()
+    if (row) {
+      await insertAuditEvent(tx, {
+        action: 'waitlist.removed',
+        outcome: 'success',
+        actor: { type: 'user', id: actorId },
+        target: { type: 'waitlist_request', id },
+        changes: { status: { from: 'pending', to: 'removed' } },
+      })
+      return
+    }
+    const [existing] = await tx.select({ id: waitlist.id }).from(waitlist).where(eq(waitlist.id, id))
+    if (!existing) {
+      throw new APIError('NOT_FOUND', {
+        message: 'Waitlist request not found',
+        code: 'WAITLIST_REQUEST_NOT_FOUND',
+      })
+    }
+  })
+}

@@ -91,6 +91,11 @@ const backend = ({ method, path, search, body }: FakeRequest): FakeReply => {
     waitlist = waitlist.filter((request) => request.id !== approved[1])
     return { body: { id: approved[1], status: 'approved' } }
   }
+  const removed = path.match(/^admin\/waitlist\/([^/]+)$/)
+  if (method === 'DELETE' && removed) {
+    waitlist = waitlist.filter((request) => request.id !== removed[1])
+    return { status: 204 }
+  }
   if (method === 'GET' && path === 'admin/invitations') {
     const items = invitations.filter(
       (item) =>
@@ -799,6 +804,23 @@ describe('MembersPage', () => {
 
       expect(harness.requests.some((request) => request.path === 'admin/waitlist/w1/approve')).toBe(true)
       expect(screen.queryByRole('heading', { name: 'asks@example.com', level: 2 })).toBeNull()
+    })
+
+    it("removes a request from its row's context menu after a confirm", async () => {
+      waitlist = [asking]
+      const harness = await renderPage()
+      await showWaitlist()
+
+      fireEvent.contextMenu(screen.getByRole('button', { name: 'Open waitlist request for asks@example.com' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove' }))
+      const dialog = screen.getByRole('alertdialog')
+      expect(within(dialog).getByText('Remove asks@example.com from the waitlist?')).toBeInTheDocument()
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }))
+      await flush()
+
+      const sent = harness.requests.find((request) => request.method === 'DELETE')
+      expect(sent?.path).toBe('admin/waitlist/w1')
+      expect(screen.queryByRole('button', { name: 'Open waitlist request for asks@example.com' })).toBeNull()
     })
   })
 })

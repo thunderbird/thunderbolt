@@ -406,7 +406,7 @@ export type Invitation = {
 /** `q` matches part of the email or name; `expired` keeps only the ones past (`true`) or before (`false`) their expiry. */
 export type ListInvitationsQuery = PageQuery & { status?: InvitationStatus; q?: string; expired?: boolean }
 
-export type WaitlistStatus = 'pending' | 'approved'
+export type WaitlistStatus = 'pending' | 'approved' | 'removed'
 
 export type WaitlistRequest = { id: string; email: string; status: WaitlistStatus; createdAt: Timestamp }
 
@@ -524,6 +524,7 @@ export const auditActions = [
   'invitation.revoked',
   'invitation.override_used',
   'waitlist.approved',
+  'waitlist.removed',
   'invitation.held_for_review',
   'domain.added',
   'domain.verified',

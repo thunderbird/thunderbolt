@@ -35,7 +35,7 @@ import type { MemberListRow } from './member-list-rows'
 import { MemberPanel } from './member-panel'
 import { MembersFiltersButton } from './members-filters'
 import { useMembersPageState } from './use-members-page-state'
-import { waitlistEditId } from './waitlist-rules'
+import { parseWaitlistEditId, waitlistEditId } from './waitlist-rules'
 import { WaitlistRequestPanel } from './waitlist-request-panel'
 
 /** When an invitation's link expires, or when it was sent once revoked. */
@@ -84,13 +84,19 @@ export const MembersPage = () => {
   // The confirm names what it removes: an invitation's address, or the member.
   const removingInvitationId = parseInvitationEditId(page.removeId)
   const removingInvitation = invitations.find((item) => item.id === removingInvitationId)
+  const removingWaitlistId = parseWaitlistEditId(page.removeId)
+  const removingWaitlistEmail = state.waitlistEmail(removingWaitlistId)
   const removingMember = page.removeId ? state.findMember(page.removeId) : undefined
-  const removingName =
-    removingInvitationId !== null
-      ? (removingInvitation?.email ?? '')
-      : removingMember
-        ? removingMember.name || removingMember.email
-        : ''
+  const removingLabel = () => {
+    if (removingInvitationId !== null) {
+      return removingInvitation?.email ?? ''
+    }
+    if (removingWaitlistId !== null) {
+      return removingWaitlistEmail
+    }
+    return removingMember ? removingMember.name || removingMember.email : ''
+  }
+  const removingName = removingLabel()
 
   /**
    * The one remove confirm, worded for what it removes: dismissing an invitation in review, revoking
@@ -115,6 +121,14 @@ export const MembersPage = () => {
         onConfirm: state.revokeInvitation,
       }
     }
+    if (removingWaitlistId !== null) {
+      return {
+        title: t`Remove ${removingName} from the waitlist?`,
+        description: t`They won't be listed again, but an invitation still lets them in.`,
+        confirmLabel: t`Remove`,
+        onConfirm: () => state.removeWaitlistRequest(removingWaitlistId),
+      }
+    }
     return {
       title: t`Delete ${removingName} permanently?`,
       description: t`Their account and all their data are deleted. This can't be undone.`,
@@ -135,7 +149,8 @@ export const MembersPage = () => {
   const reviewActionsOf = (review: LinkReview) =>
     linkReviewActions(review, { selfId: state.selfId, onDecide: (choice) => state.decide(review, choice) })
 
-  const waitlistActionsOf = (request: WaitlistRequest) => waitlistActions(request, { onApprove: state.startApproving })
+  const waitlistActionsOf = (request: WaitlistRequest) =>
+    waitlistActions(request, { page, onApprove: state.startApproving })
 
   const panel = () => {
     if (page.selectedId === 'new') {

@@ -9,7 +9,7 @@ import { insertTestUsers } from '@/test-utils/identity'
 import type { AppLocale } from '@shared/i18n/locales'
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { eq } from 'drizzle-orm'
-import { approveWaitlistRequest, listWaitlistRequests } from './waitlist'
+import { approveWaitlistRequest, listWaitlistRequests, removeWaitlistRequest } from './waitlist'
 
 describe('waitlist admin service', () => {
   let db: Awaited<ReturnType<typeof createTestDb>>['db']
@@ -28,7 +28,7 @@ describe('waitlist admin service', () => {
 
   const addRequest = async (
     email: string,
-    { status = 'pending', createdAt }: { status?: 'pending' | 'approved'; createdAt?: Date } = {},
+    { status = 'pending', createdAt }: { status?: 'pending' | 'approved' | 'removed'; createdAt?: Date } = {},
   ) => {
     const id = crypto.randomUUID()
     await db.insert(waitlist).values({ id, email, status, ...(createdAt ? { createdAt } : {}) })
@@ -173,6 +173,50 @@ describe('waitlist admin service', () => {
       const [row] = await db.select().from(waitlist).where(eq(waitlist.id, id))
       expect(row.status).toBe('approved')
       expect(await approvalEvents()).toHaveLength(1)
+    })
+  })
+
+  describe('removeWaitlistRequest', () => {
+    const actorId = 'actor-1'
+    const removalEvents = () => db.select().from(auditEvent).where(eq(auditEvent.action, 'waitlist.removed'))
+    const statusOf = async (id: string) => (await db.select().from(waitlist).where(eq(waitlist.id, id)))[0].status
+
+    it('marks a pending request removed, drops it from the list and writes one event', async () => {
+      const id = await addRequest('gone@remove.test')
+
+      await removeWaitlistRequest(db, { id, actorId })
+
+      expect(await statusOf(id)).toBe('removed')
+      expect(await listEmails({ q: '@remove.test' })).toEqual([])
+      expect(await removalEvents()).toMatchObject([
+        {
+          outcome: 'success',
+          actorType: 'user',
+          actorId,
+          targetType: 'waitlist_request',
+          targetId: id,
+          changes: { status: { from: 'pending', to: 'removed' } },
+        },
+      ])
+    })
+
+    it('leaves an approved or removed request as it is, without an event', async () => {
+      const approved = await addRequest('approved@remove.test', { status: 'approved' })
+      const removed = await addRequest('removed@remove.test', { status: 'removed' })
+
+      await removeWaitlistRequest(db, { id: approved, actorId })
+      await removeWaitlistRequest(db, { id: removed, actorId })
+
+      expect(await statusOf(approved)).toBe('approved')
+      expect(await statusOf(removed)).toBe('removed')
+      expect(await removalEvents()).toHaveLength(0)
+    })
+
+    it('answers an unknown id with 404 WAITLIST_REQUEST_NOT_FOUND', async () => {
+      await expect(removeWaitlistRequest(db, { id: 'missing', actorId })).rejects.toMatchObject({
+        status: 'NOT_FOUND',
+        body: { code: 'WAITLIST_REQUEST_NOT_FOUND' },
+      })
     })
   })
 })

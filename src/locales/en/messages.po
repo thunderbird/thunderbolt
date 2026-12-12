@@ -7922,6 +7922,8 @@ msgid "Remembers context across a session"
 msgstr "Remembers context across a session"
 
 #: admin/components/remove-membership-dialog.tsx
+#: admin/screens/members/member-actions.tsx
+#: admin/screens/members/members-page.tsx
 #: admin/screens/org-connections/org-connections-page.tsx
 #: admin/screens/org-connections/org-provider-connection-panel.tsx
 #: admin/screens/org-models/org-model-panel.tsx
@@ -7970,6 +7972,10 @@ msgstr "Remove {integrationName}?"
 #: admin/components/remove-membership-dialog.tsx
 msgid "Remove {person} from {group}?"
 msgstr "Remove {person} from {group}?"
+
+#: admin/screens/members/members-page.tsx
+msgid "Remove {removingName} from the waitlist?"
+msgstr "Remove {removingName} from the waitlist?"
 
 #: admin/screens/agents/agents-page.tsx
 #: admin/screens/org-models/org-models-page.tsx
@@ -10251,6 +10257,10 @@ msgstr "These models do not support tools and cannot use features like web searc
 msgid "These settings are for a different sign-in protocol."
 msgstr "These settings are for a different sign-in protocol."
 
+#: admin/screens/members/members-page.tsx
+#~ msgid "They can request access again."
+#~ msgstr "They can request access again."
+
 #: admin/screens/members/link-review-confirm-dialog.tsx
 msgid "They can't sign in from {connection} until an admin approves the link."
 msgstr "They can't sign in from {connection} until an admin approves the link."
@@ -10266,6 +10276,10 @@ msgstr "They can't sign in from {connection} until an admin approves the link."
 #: admin/components/remove-membership-dialog.tsx
 msgid "They leave the group when you save."
 msgstr "They leave the group when you save."
+
+#: admin/screens/members/members-page.tsx
+msgid "They won't be listed again, but an invitation still lets them in."
+msgstr "They won't be listed again, but an invitation still lets them in."
 
 #: admin/screens/members/approve-waitlist-dialog.tsx
 msgid "They'll get an email and can sign in with an email code."
@@ -11732,6 +11746,10 @@ msgstr "Waitlist request"
 #: admin/api/audit-action-labels.ts
 msgid "Waitlist request approved"
 msgstr "Waitlist request approved"
+
+#: admin/api/audit-action-labels.ts
+msgid "Waitlist request removed"
+msgstr "Waitlist request removed"
 
 #: src/waitlist/waitlist-content.tsx
 msgid "Want early access?"

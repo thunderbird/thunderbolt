@@ -8,6 +8,7 @@ import type { AdminMember, Invitation, LinkReview, WaitlistRequest } from '@shar
 import type { ItemAction } from '../../components/item-actions'
 import type { ResourcePageState } from '../../components/use-resource-page-state'
 import { invitationEditId } from './invitation-rules'
+import { waitlistEditId } from './waitlist-rules'
 import { getBlockState, getPurgeState, type ConnectionStatusById } from './member-rules'
 import type { LinkReviewDecision } from './use-link-review-decision'
 
@@ -93,8 +94,16 @@ export const linkReviewActions = (
     : []),
 ]
 
-/** What an admin can do to a waitlist request: approve it. The list only holds pending ones. */
+/** What an admin can do to a waitlist request: approve or remove it. The list only holds pending ones. */
 export const waitlistActions = (
   request: WaitlistRequest,
-  { onApprove }: { onApprove: (request: WaitlistRequest) => void },
-): ItemAction[] => [{ id: 'approve', label: <Trans>Approve</Trans>, icon: Check, onSelect: () => onApprove(request) }]
+  { page, onApprove }: { page: Pick<ResourcePageState, 'patch'>; onApprove: (request: WaitlistRequest) => void },
+): ItemAction[] => [
+  { id: 'approve', label: <Trans>Approve</Trans>, icon: Check, onSelect: () => onApprove(request) },
+  {
+    id: 'remove',
+    label: <Trans>Remove</Trans>,
+    icon: Trash2,
+    onSelect: () => page.patch({ removeId: waitlistEditId(request.id) }),
+  },
+]

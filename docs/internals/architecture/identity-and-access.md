@@ -344,6 +344,8 @@ screens do.
   that already belongs to a member; `POST …/:requestId/approve` approves one, writes a
   `waitlist.approved` event and emails the person a sign-in code in the admin's language. Approving an
   approved request changes nothing and sends nothing; an unknown id is `WAITLIST_REQUEST_NOT_FOUND`.
+  `DELETE …/:requestId` removes a pending one (soft: its status becomes `removed`, with a
+  `waitlist.removed` event); it never comes back to the list, and an invitation or auto-approved domain still admits the person.
 - **Lists** page by an opaque `cursor`, at most 100 rows a page (`limit`, default 50). Domains
   and connections are per-org configuration and come back whole.
 - **A connection's detail** (`GET /v1/admin/connections/:id`) adds its SSO settings (never the client secret or the certificate),

@@ -34,11 +34,11 @@ An email address without an account is let in only once it is approved. Until th
 puts the address on a waitlist and sends it a waitlist email instead of a code. Anyone who already has
 an account always gets a code.
 
-| To let in                      | Do this                                                                                                                      |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| Everyone at your email domains | In the admin app, open **Sign In**, add the domain, verify it with the DNS record, and turn on domain enrollment; no restart |
-| Same, without the admin app    | List the domains in `WAITLIST_AUTO_APPROVE_DOMAINS`, comma-separated, and restart the API; no DNS check                      |
-| One address outside them       | In the admin app, open Members, switch on Filters → Waitlist, and choose Approve; they get an email code                     |
+| To let in                      | Do this                                                                                                                           |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| Everyone at your email domains | In the admin app, open **Sign In**, add the domain, verify it with the DNS record, and turn on domain enrollment; no restart      |
+| Same, without the admin app    | List the domains in `WAITLIST_AUTO_APPROVE_DOMAINS`, comma-separated, and restart the API; no DNS check                           |
+| One address outside them       | In the admin app, open Members, switch on Filters → Waitlist, and choose Approve; they get an email code (Remove drops a request) |
 
 Prefer the admin domain: it proves you own the domain, and turning enrollment off takes effect at once.
 Both can be on during a move. To move a domain off the env var, open it to enrollment in the admin app

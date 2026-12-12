@@ -97,6 +97,7 @@ const adminRoutes: { method: string; path: string; body?: unknown; query?: strin
   { method: 'POST', path: '/v1/admin/link-reviews/:reviewId/reject' },
   { method: 'GET', path: '/v1/admin/waitlist' },
   { method: 'POST', path: '/v1/admin/waitlist/:requestId/approve' },
+  { method: 'DELETE', path: '/v1/admin/waitlist/:requestId' },
   { method: 'GET', path: '/v1/admin/policies' },
   { method: 'PATCH', path: '/v1/admin/policies', body: { personal_models_allowed: false } },
   { method: 'GET', path: '/v1/admin/org-skills' },
@@ -1316,6 +1317,19 @@ describe('admin API', () => {
         expect(response.status).toBe(502)
         expect(await response.json()).toMatchObject({ code: 'WAITLIST_APPROVAL_EMAIL_FAILED' })
         expect(await events('waitlist.approved')).toHaveLength(1)
+      })
+
+      it('removes a pending request with a 204 and audits it, and answers an unknown one 404', async () => {
+        const id = await addRequest('leaving@waitlist-route.test')
+
+        expect((await call('DELETE', `/v1/admin/waitlist/${id}`)).status).toBe(204)
+        expect(await events('waitlist.removed')).toMatchObject([
+          { targetType: 'waitlist_request', targetId: id, actorId: adminId },
+        ])
+
+        const missing = await call('DELETE', '/v1/admin/waitlist/nope')
+        expect(missing.status).toBe(404)
+        expect(await missing.json()).toMatchObject({ code: 'WAITLIST_REQUEST_NOT_FOUND' })
       })
 
       it('answers an unknown request 404, and a malformed cursor 400', async () => {

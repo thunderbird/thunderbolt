@@ -7929,6 +7929,8 @@ msgid "Remembers context across a session"
 msgstr ""
 
 #: admin/components/remove-membership-dialog.tsx
+#: admin/screens/members/member-actions.tsx
+#: admin/screens/members/members-page.tsx
 #: admin/screens/org-connections/org-connections-page.tsx
 #: admin/screens/org-connections/org-provider-connection-panel.tsx
 #: admin/screens/org-models/org-model-panel.tsx
@@ -7976,6 +7978,10 @@ msgstr ""
 
 #: admin/components/remove-membership-dialog.tsx
 msgid "Remove {person} from {group}?"
+msgstr ""
+
+#: admin/screens/members/members-page.tsx
+msgid "Remove {removingName} from the waitlist?"
 msgstr ""
 
 #: admin/screens/agents/agents-page.tsx
@@ -10258,6 +10264,10 @@ msgstr ""
 msgid "These settings are for a different sign-in protocol."
 msgstr ""
 
+#: admin/screens/members/members-page.tsx
+#~ msgid "They can request access again."
+#~ msgstr ""
+
 #: admin/screens/members/link-review-confirm-dialog.tsx
 msgid "They can't sign in from {connection} until an admin approves the link."
 msgstr ""
@@ -10272,6 +10282,10 @@ msgstr ""
 
 #: admin/components/remove-membership-dialog.tsx
 msgid "They leave the group when you save."
+msgstr ""
+
+#: admin/screens/members/members-page.tsx
+msgid "They won't be listed again, but an invitation still lets them in."
 msgstr ""
 
 #: admin/screens/members/approve-waitlist-dialog.tsx
@@ -11738,6 +11752,10 @@ msgstr ""
 
 #: admin/api/audit-action-labels.ts
 msgid "Waitlist request approved"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Waitlist request removed"
 msgstr ""
 
 #: src/waitlist/waitlist-content.tsx

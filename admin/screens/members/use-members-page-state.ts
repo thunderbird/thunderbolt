@@ -330,6 +330,12 @@ export const useMembersPageState = () => {
     onError: refreshAfterApproval,
   })
 
+  /** Remove a waitlist request; the list refetches without it. */
+  const removeWaitlistRequest = async (requestId: string) => {
+    await api.waitlist.remove(requestId)
+    await refreshAfterApproval()
+  }
+
   // Blocking and unblocking run from a member's row and from their panel alike.
   const selfId = useAuth().useSession().data?.user.id ?? null
   const connections = useConnections()
@@ -388,6 +394,10 @@ export const useMembersPageState = () => {
     },
     cancelApproving: () => dispatch({ type: 'setApproving', approving: null }),
     approve,
+    removeWaitlistRequest,
+    /** The address of a loaded waitlist request, for the remove confirm. */
+    waitlistEmail: (requestId: string | null) =>
+      waitlist.items.find((request) => request.id === requestId)?.email ?? '',
     selectedWaitlistRequest,
     listError,
     /** The error of a shown kind's list, apart from the break-glass read. */

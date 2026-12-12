@@ -47,7 +47,7 @@ The 429 `message` is English prose that the sign-in form renders verbatim (`getS
 | ----------- | --------- | -------------------------------------- |
 | `id`        | text      | UUID primary key                       |
 | `email`     | text      | Unique, lowercase email                |
-| `status`    | enum      | `pending` or `approved`                |
+| `status`    | enum      | `pending`, `approved` or `removed`     |
 | `batchId`   | text      | Optional, for bulk approval operations |
 | `createdAt` | timestamp | Auto-generated                         |
 | `updatedAt` | timestamp | Auto-updated                           |

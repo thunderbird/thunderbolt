@@ -34,6 +34,7 @@ export const auditActionLabels: Record<AuditAction, MessageDescriptor> = {
   'invitation.revoked': msg`Invitation revoked`,
   'invitation.override_used': msg`Identity provider override used`,
   'waitlist.approved': msg`Waitlist request approved`,
+  'waitlist.removed': msg`Waitlist request removed`,
   'invitation.held_for_review': msg`Invitation held for review`,
   'domain.added': msg`Domain added`,
   'domain.verified': msg`Domain verified`,

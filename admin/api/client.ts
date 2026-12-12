@@ -226,6 +226,8 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
           http.get('admin/waitlist', { searchParams: { ...page(query), q: query.q || undefined } }),
         ),
       approve: (requestId: string) => read<WaitlistRequest>(http.post(`admin/waitlist/${segment(requestId)}/approve`)),
+      /** Take a pending request off the list; it stays off, though an invitation still admits the person. */
+      remove: (requestId: string) => send(http.delete(`admin/waitlist/${segment(requestId)}`)),
     },
     domains: {
       list: async () => (await read<{ items: OrgDomain[] }>(http.get('admin/domains'))).items,

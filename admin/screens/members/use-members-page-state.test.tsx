@@ -110,6 +110,20 @@ describe('useMembersPageState', () => {
     expect(harness.requests.filter((request) => request.path === 'admin/members')).toHaveLength(2)
   })
 
+  it('removes a waitlist request and refetches the waitlist', async () => {
+    const harness = createAdminTestHarness(backend)
+    const { result } = renderHook(useMembersPageState, { wrapper: harness.wrapper })
+    await flush()
+    act(() => result.current.toggleKind('waitlist', true))
+    await flush()
+
+    await act(() => result.current.removeWaitlistRequest('w1'))
+    await flush()
+
+    expect(harness.requests.find((request) => request.method === 'DELETE')?.path).toBe('admin/waitlist/w1')
+    expect(waitlistRequests(harness)).toHaveLength(2)
+  })
+
   describe('the kind filter', () => {
     it('shows members, invitations and link reviews by default, and not the waitlist', async () => {
       const harness = createAdminTestHarness(backend)

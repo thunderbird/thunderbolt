@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Gecko Hello</title>
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="main.js"></script>
+  </head>
+  <body>
+    <h1>Tauri 3 on Gecko</h1>
+    <ul>
+      <li>Origin: <code id="origin"></code></li>
+      <li>Engine: <code id="engine"></code></li>
+      <li>Invoke: <code id="invoke">waiting</code></li>
+      <li>Event: <code id="event">waiting</code></li>
+      <li>Download (6 MB): <code id="download">waiting</code></li>
+      <li>Upload (5 MB): <code id="upload">waiting</code></li>
+      <li>CSP: <code id="csp">waiting</code></li>
+      <li>Navigation guard: <code id="navigation">waiting</code></li>
+    </ul>
+    <p id="web-note">Below: example.org in an incognito child webview, in the web helper.</p>
+  </body>
+</html>

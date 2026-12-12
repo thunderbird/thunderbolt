@@ -6,14 +6,6 @@
   "platforms": ["iOS"],
   "permissions": [
     {
-      "identifier": "fs:allow-write-text-file",
-      "allow": [
-        {
-          "path": "$DOCUMENT/*"
-        }
-      ]
-    },
-    {
       "identifier": "fs:allow-write-file",
       "allow": [
         {

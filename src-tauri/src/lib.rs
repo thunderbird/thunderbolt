@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+#[cfg(target_os = "android")]
+mod android_tls;
 // These modules are used by Tauri's command system through macros
 // The compiler can't see the usage, so we allow dead_code warnings
 #[cfg(test)]
@@ -17,6 +19,8 @@ mod navigation_guard;
 pub mod oauth_server;
 pub mod platform_utils;
 #[cfg(desktop)]
+mod preview;
+#[cfg(desktop)]
 mod tray;
 mod webview_permissions;
 #[cfg(any(target_os = "macos", target_os = "ios", test))]
@@ -26,8 +30,11 @@ mod webview_recovery;
 use tauri::Manager;
 
 // Shared app builder function
-pub fn create_app() -> tauri::Builder<tauri::Wry> {
-    let mut builder = webview_permissions::configure(tauri::Builder::default());
+pub fn create_app() -> tauri::Builder<tauri::DynRuntime> {
+    let builder = tauri::Builder::default();
+    #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "gecko"))]
+    let builder = builder.runtime(tauri_runtime_gecko::Gecko::default());
+    let mut builder = webview_permissions::configure(builder);
 
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     {
@@ -69,6 +76,18 @@ pub fn create_app() -> tauri::Builder<tauri::Wry> {
             commands::install_thunderbolt_cli,
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             webview_recovery::native::retry_webview_after_crash,
+            #[cfg(desktop)]
+            preview::preview_open,
+            #[cfg(desktop)]
+            preview::preview_set_frame,
+            #[cfg(desktop)]
+            preview::preview_load,
+            #[cfg(desktop)]
+            preview::preview_set_hidden,
+            #[cfg(desktop)]
+            preview::preview_navigate,
+            #[cfg(desktop)]
+            preview::preview_close,
         ]);
 
     #[cfg(debug_assertions)]
@@ -130,6 +149,15 @@ pub fn create_app() -> tauri::Builder<tauri::Wry> {
     // bleed through the status-bar and home-indicator safe areas, so the status
     // bar reads as white on the light theme. Forcing opaque makes those regions
     // paint the web canvas (the themed --color-background) instead.
+    // Native HTTPS (tauri-plugin-http) verifies certificates through Android.
+    #[cfg(target_os = "android")]
+    {
+        builder = builder.setup(|app| {
+            android_tls::init(app);
+            Ok(())
+        });
+    }
+
     #[cfg(target_os = "ios")]
     {
         builder = builder.setup(|app| {
@@ -150,8 +178,12 @@ pub fn create_app() -> tauri::Builder<tauri::Wry> {
     builder
 }
 
-// Android/iOS entry point for Tauri 2 mobile builds
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
+// Android/iOS entry point for Tauri mobile builds. mobile_entry_point only knows
+// Wry, so the Gecko runtime brings its own Android binding.
+#[cfg_attr(
+    all(mobile, not(all(target_os = "android", feature = "gecko"))),
+    tauri::mobile_entry_point
+)]
 pub fn run() {
     std::env::set_var("RUST_BACKTRACE", "1");
 
@@ -167,3 +199,6 @@ pub fn run() {
             }
         });
 }
+
+#[cfg(all(target_os = "android", feature = "gecko"))]
+tauri_runtime_gecko::android_binding!(run);

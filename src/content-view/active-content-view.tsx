@@ -42,7 +42,7 @@ export const ActiveContentView = () => {
   const { state, close, previewHidden } = useContentView()
   return (
     <>
-      {state.type === 'preview' && <SidebarWebview config={state.data} onClose={close} hidden={previewHidden} />}
+      {state.type === 'preview' && <SidebarWebview tabs={state.data} onClose={close} hidden={previewHidden} />}
       {state.type === 'object-view' && <ObjectSidebarContent content={state.data} onClose={close} />}
       {state.type === 'sideview' && <Sideview />}
       {state.type === 'compaction-summary' && (

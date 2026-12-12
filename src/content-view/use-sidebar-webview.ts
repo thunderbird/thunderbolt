@@ -7,25 +7,45 @@ import { Webview, type WebviewOptions } from '@tauri-apps/api/webview'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { type RefObject, useEffect, useRef, useState } from 'react'
 import { previewsBlockedByEngine } from '@/lib/browser-panel'
-import { borderOffset, coordinateOffset, previewHeaderHeight } from './constants'
+import { borderOffset, coordinateOffset } from './constants'
+import type { PreviewNavigation, PreviewPageChange } from './preview-tabs'
+import { useSidebarGecko } from './use-sidebar-gecko'
 
 export type SidebarWebviewConfig = {
   url: string
+  /** Changes each time the user enters an address, so Gecko loads `url` again (`PreviewTab.loadRequest`). */
+  loadRequest?: number
   onClose?: () => void
+  /** The page navigated or retitled itself. Only Gecko reports this; a Tauri child webview can't. */
+  onPageChange?: (change: PreviewPageChange) => void
+  /**
+   * The page asked to open a link in a new tab (Command-click, middle click, the link menu, target=_blank,
+   * window.open). Gecko only. The page chose `url`, so it is untrusted.
+   */
+  onOpenInNewTab?: (url: string) => void
+}
+
+export type SidebarWebviewHandle = {
+  webview: Webview | null
+  isInitialized: boolean
+  closeWebview: () => Promise<void>
+  /** Goes back, forward, reloads or stops the page. Gecko only; see {@link previewReportsNavigation}. */
+  navigate?: (action: PreviewNavigation) => Promise<void>
 }
 
 /**
- * Hook to manage a single webview positioned in a sidebar container
- *
- * This tracks the sidebar's DOM element and creates a webview that fills it.
- * The webview automatically resizes when the sidebar dimensions change and
- * repositions when the window moves.
+ * Whether the engine reports the page's history, loading and security and
+ * takes {@link SidebarWebviewHandle.navigate}. Gecko does. A Tauri child webview
+ * reports none of it, so the preview shows no toolbar for it.
  */
-export const useSidebarWebview = (
+export const previewReportsNavigation = import.meta.env.VITE_BROWSER_ENGINE === 'gecko'
+
+/** The preview as a Tauri child webview filling `containerRef`, the shipping implementation. */
+const useTauriSidebarWebview = (
   config: SidebarWebviewConfig | null,
   containerRef: RefObject<HTMLElement | null>,
   hidden = false,
-) => {
+): SidebarWebviewHandle => {
   const [isInitialized, setIsInitialized] = useState(false)
   const webviewRef = useRef<Webview | null>(null)
   const closingWebviewRef = useRef<Webview | null>(null)
@@ -62,8 +82,8 @@ export const useSidebarWebview = (
 
       const rect = containerRef.current.getBoundingClientRect()
 
-      const webviewTop = Math.floor(rect.top) + previewHeaderHeight + coordinateOffset
-      const webviewHeight = Math.floor(rect.height) - previewHeaderHeight
+      const webviewTop = Math.floor(rect.top) + coordinateOffset
+      const webviewHeight = Math.floor(rect.height)
 
       try {
         await currentWebview.setPosition(new LogicalPosition(Math.floor(rect.left) + borderOffset, webviewTop))
@@ -116,8 +136,8 @@ export const useSidebarWebview = (
         // Get container position relative to viewport
         const rect = containerRef.current.getBoundingClientRect()
 
-        const webviewTop = Math.floor(rect.top) + previewHeaderHeight + coordinateOffset
-        const webviewHeight = Math.floor(rect.height) - previewHeaderHeight
+        const webviewTop = Math.floor(rect.top) + coordinateOffset
+        const webviewHeight = Math.floor(rect.height)
 
         const webviewOptions: WebviewOptions = {
           url,
@@ -267,3 +287,14 @@ export const useSidebarWebview = (
     closeWebview,
   }
 }
+
+/**
+ * Hook to manage a single webview positioned in a sidebar container
+ *
+ * This tracks the container element and creates a webview that fills it.
+ * The webview automatically resizes when the sidebar dimensions change and
+ * repositions when the window moves. With `VITE_BROWSER_ENGINE=gecko` (the
+ * spikes/tauri3-gecko-runtime build) it is built natively and reports its page
+ * (`src-tauri/src/preview.rs`).
+ */
+export const useSidebarWebview = previewReportsNavigation ? useSidebarGecko : useTauriSidebarWebview

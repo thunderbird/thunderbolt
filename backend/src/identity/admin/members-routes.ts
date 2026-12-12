@@ -32,9 +32,15 @@ export const createMemberAdminRoutes = (auth: Auth, database: typeof DbType) =>
       '/admin/members',
       async ({ query }) => {
         const [after] = cursorParts(query.cursor, 1) ?? []
-        return listMembers(database, { q: query.q, after, limit: query.limit ?? adminPageSize })
+        return listMembers(database, { q: query.q, role: query.role, after, limit: query.limit ?? adminPageSize })
       },
-      { query: t.Object({ ...pageQuery, q: t.Optional(t.String({ minLength: 1, maxLength: 200 })) }) },
+      {
+        query: t.Object({
+          ...pageQuery,
+          q: t.Optional(t.String({ minLength: 1, maxLength: 200 })),
+          role: t.Optional(t.Literal('admin')),
+        }),
+      },
     )
     .get('/admin/members/:userId', ({ params }) => getMember(database, params.userId), {
       params: userParams,

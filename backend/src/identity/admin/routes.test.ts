@@ -384,6 +384,24 @@ describe('admin API', () => {
         expect((await call('GET', '/v1/admin/members/nobody')).status).toBe(404)
       })
 
+      it('lists only the members with an admin grant when asked for role=admin, paging through them', async () => {
+        await addMember('a-local@example.com')
+        const second = await addMember('b-local@example.com')
+        await grantAdmin(second)
+
+        const first = await json<{ items: { userId: string }[]; nextCursor: string }>(
+          await call('GET', '/v1/admin/members?role=admin&limit=1'),
+        )
+        const rest = await json<{ items: { userId: string }[]; nextCursor: string | null }>(
+          await call('GET', `/v1/admin/members?role=admin&limit=1&cursor=${first.nextCursor}`),
+        )
+        expect(new Set([...first.items, ...rest.items].map((member) => member.userId))).toEqual(
+          new Set([adminId, second]),
+        )
+        expect(rest.nextCursor).toBeNull()
+        expect((await call('GET', '/v1/admin/members?role=owner')).status).toBe(422)
+      })
+
       it('renames a local member, and refuses the name of one an IdP manages with the reason', async () => {
         const local = await addMember()
         const { userId: managed, connectionId } = await addIdpManagedMember()

@@ -202,7 +202,7 @@ export type AdminMember = {
 /** A role change that can take admin away also answers with a break-glass warning. */
 export type AdminMemberWithWarning = AdminMember & BreakGlassWarning
 
-export type ListMembersQuery = PageQuery & { q?: string }
+export type ListMembersQuery = PageQuery & { q?: string; role?: 'admin' }
 
 export type UpdateMemberBody = { name: string }
 

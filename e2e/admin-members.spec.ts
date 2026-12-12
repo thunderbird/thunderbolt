@@ -16,6 +16,7 @@ import {
   openMember,
   panelMenu,
   retireConnection,
+  searchMembers,
   uniqueName,
 } from './admin/helpers'
 
@@ -248,4 +249,22 @@ test('a member in a granted group lists the agent, and a removed grant drops it'
   await expect(builtInLink).toBeVisible()
   await expect(page.getByText('Everyone', { exact: true })).toBeVisible()
   await expect(agentLink).toHaveCount(0)
+})
+
+test('Admins only shows only admins', async ({ page, adminApi }) => {
+  const admin = await adminApi.seedMember()
+  const member = await adminApi.seedMember()
+  await adminApi.grantAdmin(admin.userId)
+
+  await searchMembers(page, member.email)
+  await expect(page.getByText(member.email, { exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: /^Filters/ }).click()
+  await page.getByRole('switch', { name: 'Admins only' }).click()
+  await page.keyboard.press('Escape')
+  await expect(page.getByText('No matching members.')).toBeVisible()
+  await expect(page.getByText(member.email, { exact: true })).toHaveCount(0)
+
+  await page.getByPlaceholder('Search members').fill(admin.email)
+  await expect(page.getByText(admin.email, { exact: true })).toBeVisible()
 })

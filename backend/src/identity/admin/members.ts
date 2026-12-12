@@ -187,15 +187,24 @@ const toMemberViews = async (database: QueryableDatabase, rows: MembershipWithUs
   })
 }
 
-/** The org's members by email, one page at a time. `q` matches part of the email or name. */
+/** The org's members by email, one page at a time. `q` matches part of the email or name; `role: 'admin'` keeps those with an admin grant. */
 export const listMembers = async (
   database: QueryableDatabase,
-  { q, after, limit }: { q?: string; after?: string; limit: number },
+  { q, role, after, limit }: { q?: string; role?: 'admin'; after?: string; limit: number },
 ): Promise<Page<MemberView>> => {
   const pattern = q ? `%${escapeLike(q)}%` : null
   const rows = await selectMemberships(
     database,
     pattern ? or(ilike(user.email, pattern), ilike(user.name, pattern)) : undefined,
+    role
+      ? inArray(
+          orgMembership.id,
+          database
+            .select({ id: memberRoleGrant.membershipId })
+            .from(memberRoleGrant)
+            .where(and(eq(memberRoleGrant.orgId, getCurrentOrganizationId()), eq(memberRoleGrant.role, adminRole))),
+        )
+      : undefined,
     after ? gt(user.email, after) : undefined,
   )
     .orderBy(asc(user.email))

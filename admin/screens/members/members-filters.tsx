@@ -20,6 +20,8 @@ import type { MemberRowKind } from './member-list-rows'
 
 type MembersFiltersButtonProps = {
   kinds: Record<MemberRowKind, boolean>
+  adminsOnly: boolean
+  onAdminsOnlyChange: (on: boolean) => void
   /** How many switches differ from their default. */
   activeCount: number
   onToggle: (kind: MemberRowKind, on: boolean) => void
@@ -33,29 +35,37 @@ const kindSwitches: { kind: MemberRowKind; label: MessageDescriptor }[] = [
   { kind: 'waitlist', label: msg`Waitlist` },
 ]
 
-const KindSwitch = ({
+const FilterSwitch = ({
   id,
   label,
   checked,
+  disabled,
   onChange,
 }: {
   id: string
   label: string
   checked: boolean
+  disabled?: boolean
   onChange: (on: boolean) => void
 }) => (
   <div className="flex items-center justify-between gap-4">
     <Label htmlFor={id}>{label}</Label>
-    <Switch id={id} checked={checked} onCheckedChange={onChange} />
+    <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} />
   </div>
 )
 
 /**
- * The Members page's filter: one switch per kind of row, in a popover behind an icon button in the
+ * The Members page's filter: one switch per kind of row and an Admins only switch, in a popover behind an icon button in the
  * page header. It resets when the page is reopened. The Waitlist switch shows only when the
  * deployment's `/config` sets `waitlistEnabled`.
  */
-export const MembersFiltersButton = ({ kinds, activeCount, onToggle }: MembersFiltersButtonProps) => {
+export const MembersFiltersButton = ({
+  kinds,
+  adminsOnly,
+  onAdminsOnlyChange,
+  activeCount,
+  onToggle,
+}: MembersFiltersButtonProps) => {
   const { t, i18n } = useLingui()
   const { isMobile } = useIsMobile()
   const portalTarget = useMobileForegroundPortalTarget()
@@ -91,14 +101,21 @@ export const MembersFiltersButton = ({ kinds, activeCount, onToggle }: MembersFi
       </PopoverTrigger>
       <PopoverContent align="end" className="flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-3">
         {switches.map(({ kind, label }) => (
-          <KindSwitch
+          <FilterSwitch
             key={kind}
             id={`members-filter-${kind}`}
             label={i18n._(label)}
             checked={kinds[kind]}
+            disabled={adminsOnly}
             onChange={(on) => onToggle(kind, on)}
           />
         ))}
+        <FilterSwitch
+          id="members-filter-admins-only"
+          label={t`Admins only`}
+          checked={adminsOnly}
+          onChange={onAdminsOnlyChange}
+        />
       </PopoverContent>
     </Popover>
   )

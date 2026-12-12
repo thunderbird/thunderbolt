@@ -987,6 +987,10 @@ msgstr ""
 msgid "Administration"
 msgstr ""
 
+#: admin/screens/members/members-filters.tsx
+msgid "Admins only"
+msgstr ""
+
 #: admin/api/audit-action-labels.ts
 msgid "Admission policy updated"
 msgstr ""

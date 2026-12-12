@@ -323,6 +323,8 @@ export const MembersPage = () => {
           <>
             <MembersFiltersButton
               kinds={state.kinds}
+              adminsOnly={state.adminsOnly}
+              onAdminsOnlyChange={state.setAdminsOnly}
               activeCount={state.activeFilterCount}
               onToggle={state.toggleKind}
             />

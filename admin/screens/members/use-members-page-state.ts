@@ -74,6 +74,8 @@ type PageUiState = {
   blocking: AdminMember | null
   /** Which kinds of row the filter shows. */
   kinds: Record<MemberRowKind, boolean>
+  /** Whether only members with the admin role are listed, and nothing else. */
+  adminsOnly: boolean
   /** The waitlist request the approve dialog is open for. */
   approving: WaitlistRequest | null
   /** Whether the last block or unblock left no admin who signs in without the identity provider. */
@@ -90,6 +92,7 @@ type PageUiAction =
   | { type: 'block'; blocking: AdminMember | null }
   | { type: 'blockApplied'; warning: boolean }
   | { type: 'toggleKind'; kind: MemberRowKind; on: boolean }
+  | { type: 'setAdminsOnly'; on: boolean }
   | { type: 'setApproving'; approving: WaitlistRequest | null }
   | { type: 'invited'; invitation: Invitation }
 
@@ -111,6 +114,8 @@ const pageUiReducer = (state: PageUiState, action: PageUiAction): PageUiState =>
       return { ...state, blockWarning: action.warning }
     case 'toggleKind':
       return { ...state, kinds: { ...state.kinds, [action.kind]: action.on } }
+    case 'setAdminsOnly':
+      return { ...state, adminsOnly: action.on }
     case 'setApproving':
       return { ...state, approving: action.approving }
     case 'invited':
@@ -120,6 +125,14 @@ const pageUiReducer = (state: PageUiState, action: PageUiAction): PageUiState =>
 
 const defaultKinds: Record<MemberRowKind, boolean> = { review: true, invitation: true, member: true, waitlist: false }
 
+/** Only members are listed when admins only is on: no other kind has a role. */
+const adminsOnlyKinds: Record<MemberRowKind, boolean> = {
+  review: false,
+  invitation: false,
+  member: true,
+  waitlist: false,
+}
+
 const initialPageUi: PageUiState = {
   search: '',
   deciding: null,
@@ -127,6 +140,7 @@ const initialPageUi: PageUiState = {
   blocking: null,
   blockWarning: false,
   kinds: defaultKinds,
+  adminsOnly: false,
   approving: null,
   invited: null,
 }
@@ -144,12 +158,14 @@ export const useMembersPageState = () => {
   const queryClient = useQueryClient()
   const page = useResourcePageState()
   const [ui, dispatch] = useReducer(pageUiReducer, initialPageUi)
-  const { deciding, applying, blocking, blockWarning, kinds, approving } = ui
+  const { deciding, applying, blocking, blockWarning, adminsOnly, approving } = ui
+  const kinds = adminsOnly ? adminsOnlyKinds : ui.kinds
+  const role = adminsOnly ? 'admin' : undefined
   const q = useDebounce(ui.search.trim(), searchDebounceMs) || undefined
 
   const list = useCursorList<AdminMember>({
-    queryKey: adminQueryKeys.members.list(q),
-    fetchPage: (cursor) => api.members.list({ q, cursor, limit: adminPageSize }),
+    queryKey: adminQueryKeys.members.list(q, role),
+    fetchPage: (cursor) => api.members.list({ q, role, cursor, limit: adminPageSize }),
     enabled: kinds.member,
   })
   const pendingReviews = useLinkReviewList('pending', q, kinds.review)
@@ -163,9 +179,9 @@ export const useMembersPageState = () => {
     fetchPage: (cursor) => api.waitlist.list({ q, cursor, limit: adminPageSize }),
     enabled: kinds.waitlist,
   })
-  const activeFilterCount = (Object.keys(defaultKinds) as MemberRowKind[]).filter(
-    (kind) => kinds[kind] !== defaultKinds[kind],
-  ).length
+  const activeFilterCount =
+    (Object.keys(defaultKinds) as MemberRowKind[]).filter((kind) => ui.kinds[kind] !== defaultKinds[kind]).length +
+    (adminsOnly ? 1 : 0)
   const breakGlass = useQuery({ queryKey: adminQueryKeys.breakGlass, queryFn: api.breakGlass.get })
   const noLocalAdmin = breakGlass.data?.allAdminsIdpManaged === true
 
@@ -225,6 +241,15 @@ export const useMembersPageState = () => {
           : selectedMemberId !== null
             ? 'member'
             : null
+
+  /** True when showing only `nextKinds` would hide a panel with unsaved edits; then it asks first, and the admin switches again after. */
+  const hidesDirtyPanel = (nextKinds: Record<MemberRowKind, boolean>) => {
+    if (!page.dirty || openPanelKind === null || nextKinds[openPanelKind]) {
+      return false
+    }
+    page.requestSelect(null)
+    return true
+  }
 
   /** Delete a member for good; the confirm dialog closes the panel. Only the lists refetch: the detail would 404. */
   const purge = async (userId: string) => {
@@ -343,10 +368,15 @@ export const useMembersPageState = () => {
     kinds,
     activeFilterCount,
     isFiltered: activeFilterCount > 0,
+    adminsOnly,
+    setAdminsOnly: (on: boolean) => {
+      if (hidesDirtyPanel(on ? adminsOnlyKinds : ui.kinds)) {
+        return
+      }
+      dispatch({ type: 'setAdminsOnly', on })
+    },
     toggleKind: (kind: MemberRowKind, on: boolean) => {
-      // Hiding the kind of a panel with unsaved edits asks first; the admin turns it off again after.
-      if (!on && page.dirty && openPanelKind === kind) {
-        page.requestSelect(null)
+      if (hidesDirtyPanel({ ...ui.kinds, [kind]: on })) {
         return
       }
       dispatch({ type: 'toggleKind', kind, on })

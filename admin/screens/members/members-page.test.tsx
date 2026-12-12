@@ -749,6 +749,25 @@ describe('MembersPage', () => {
       expect(screen.getByRole('button', { name: 'Invite Member' })).toBeInTheDocument()
     })
 
+    it('offers an Admins only switch, off by default, that asks the server for admins and counts as a filter', async () => {
+      const harness = await renderPage()
+      await openFilters()
+      const adminsOnly = screen.getByRole('switch', { name: 'Admins only' })
+      expect(adminsOnly.getAttribute('aria-checked')).toBe('false')
+
+      fireEvent.click(adminsOnly)
+      await flush()
+
+      expect(
+        harness.requests
+          .filter((request) => request.path === 'admin/members')
+          .at(-1)
+          ?.search.get('role'),
+      ).toBe('admin')
+      expect(screen.getByRole('button', { name: 'Filters (1)' })).toBeInTheDocument()
+      expect(screen.getByRole('switch', { name: 'Members' })).toBeDisabled()
+    })
+
     it("approves a request from its row's context menu after a confirm", async () => {
       waitlist = [asking]
       const harness = await renderPage()

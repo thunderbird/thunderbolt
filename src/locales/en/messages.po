@@ -968,6 +968,10 @@ msgstr "Admin API key revoked"
 msgid "Administration"
 msgstr "Administration"
 
+#: admin/screens/members/members-filters.tsx
+msgid "Admins only"
+msgstr "Admins only"
+
 #: admin/api/audit-action-labels.ts
 msgid "Admission policy updated"
 msgstr "Admission policy updated"

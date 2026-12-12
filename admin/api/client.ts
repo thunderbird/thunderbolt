@@ -139,7 +139,7 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
       list: (query: ListMembersQuery = {}) =>
         // The API refuses an empty `q`: a cleared search lists everyone.
         read<Page<AdminMember>>(
-          http.get('admin/members', { searchParams: { ...page(query), q: query.q || undefined } }),
+          http.get('admin/members', { searchParams: { ...page(query), q: query.q || undefined, role: query.role } }),
         ),
       get: (userId: string) => read<AdminMember>(http.get(`admin/members/${segment(userId)}`)),
       update: (userId: string, body: UpdateMemberBody) =>

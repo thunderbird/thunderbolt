@@ -89,7 +89,9 @@ fn logical_frame(rect: Rect, scale_factor: f64) -> Frame {
 }
 
 fn window_frame(window: &tao::window::Window) -> Frame {
-  let size: LogicalSize<f64> = window.inner_size().to_logical(window.scale_factor());
+  let size: LogicalSize<f64> = window
+    .inner_size()
+    .to_logical(crate::window::scale_factor(window));
   Frame {
     x: 0.0,
     y: 0.0,
@@ -120,7 +122,7 @@ pub(crate) fn create<T: UserEvent>(
       .window;
     (
       crate::window::engine_window(window),
-      window.scale_factor(),
+      crate::window::scale_factor(window),
       window_frame(window),
     )
   };
@@ -382,7 +384,7 @@ impl<T: UserEvent> GeckoWebviewDispatcher<T> {
         return;
       };
       let current = entry.frame.unwrap_or_else(|| window_frame(&window.window));
-      let frame = update(current, window.window.scale_factor());
+      let frame = update(current, crate::window::scale_factor(&window.window));
       entry.frame = Some(frame);
       entry.session.set_frame(frame);
     })
@@ -395,7 +397,7 @@ impl<T: UserEvent> GeckoWebviewDispatcher<T> {
         state.windows.get(&entry.window_id).map(|window| {
           (
             entry.frame.unwrap_or_else(|| window_frame(&window.window)),
-            window.window.scale_factor(),
+            crate::window::scale_factor(&window.window),
           )
         })
       })?

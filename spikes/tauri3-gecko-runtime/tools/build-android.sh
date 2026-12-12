@@ -13,7 +13,7 @@
 # Mozilla's JDK from ~/.mozbuild/jdk unless JAVA_HOME is set.
 set -euo pipefail
 
-objdir=${1:?usage: tools/build-android.sh <firefox android objdir>}
+objdir=${1:?usage: tools/build-android.sh <firefox objdir>}
 here=$(cd "$(dirname "$0")/.." && pwd)
 
 ndk=${ANDROID_NDK_HOME:-$(ls -d "$HOME"/Library/Android/sdk/ndk/* | sort -V | tail -1)}
@@ -26,7 +26,8 @@ if [ -z "${JAVA_HOME:-}" ]; then
   export JAVA_HOME
 fi
 
-cargo build --manifest-path "$here/Cargo.toml" -p gecko-hello --lib --target aarch64-linux-android
+cargo build --manifest-path "$here/Cargo.toml" -p gecko-hello --lib \
+  --target aarch64-linux-android
 
 jni=$here/app/android/app/src/main/jniLibs/arm64-v8a
 mkdir -p "$jni"

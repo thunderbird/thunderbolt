@@ -321,6 +321,10 @@ pub(crate) fn monitor(handle: MonitorHandle) -> Monitor {
     size,
     position,
     work_area: PhysicalRect { position, size },
+    // tao reports 1.0 on Android (see window::scale_factor).
+    #[cfg(target_os = "android")]
+    scale_factor: engine::backend::density(),
+    #[cfg(not(target_os = "android"))]
     scale_factor: handle.scale_factor(),
   }
 }
@@ -479,6 +483,11 @@ impl<T: UserEvent> RuntimeHandle<T> for GeckoHandle<T> {
       "{}://{scheme}.localhost",
       if https { "https" } else { "http" }
     )
+  }
+
+  /// Gecko hands the embedder every request body, Android included.
+  fn custom_protocol_ipc(&self) -> bool {
+    true
   }
 
   fn webview_version(&self) -> Result<String> {

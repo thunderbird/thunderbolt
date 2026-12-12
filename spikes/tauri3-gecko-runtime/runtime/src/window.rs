@@ -49,6 +49,18 @@ pub(crate) fn engine_window(window: &Window) -> *mut std::ffi::c_void {
   }
 }
 
+/// The window's scale factor. tao reports 1.0 on Android, where it never
+/// reads the display's configuration, so there it is the activity's density.
+pub(crate) fn scale_factor(window: &Window) -> f64 {
+  #[cfg(target_os = "macos")]
+  return window.scale_factor();
+  #[cfg(target_os = "android")]
+  {
+    let _ = window;
+    crate::engine::backend::density()
+  }
+}
+
 /// Builds a tao window.
 #[derive(Debug, Clone, Default)]
 pub struct GeckoWindowBuilder {
@@ -426,7 +438,7 @@ impl<T: UserEvent> WindowDispatch<T> for GeckoWindowDispatcher<T> {
   }
 
   fn scale_factor(&self) -> Result<f64> {
-    self.window(|w| w.scale_factor())
+    self.window(scale_factor)
   }
 
   fn inner_position(&self) -> Result<PhysicalPosition<i32>> {

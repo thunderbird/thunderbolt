@@ -72,11 +72,16 @@ public final class GeckoBridge {
     double[] frame;
     boolean hidden;
     boolean canGoBack;
+    /** The last committed location, what a reload after a crash loads. */
+    String url;
+    /** The latest initialization scripts, which a reopened session needs again. */
+    String scriptsJson;
 
-    Entry(final long handle, final boolean web, final GeckoSession session) {
+    Entry(final long handle, final boolean web, final GeckoSession session, final String url) {
       this.handle = handle;
       this.web = web;
       this.session = session;
+      this.url = url;
     }
   }
 
@@ -159,7 +164,7 @@ public final class GeckoBridge {
   }
 
   public static void load(final long handle, final String url) {
-    onSession(handle, entry -> entry.session.loadUri(url));
+    onSession(handle, entry -> loadFromHost(entry.session, url));
   }
 
   public static void setFrame(
@@ -195,11 +200,24 @@ public final class GeckoBridge {
     onSession(
         handle,
         entry -> {
-          // A crash closes the session; Tauri's answer to one is a reload.
-          if (!entry.session.isOpen()) {
-            entry.session.open(runtime());
+          if (entry.session.isOpen()) {
+            entry.session.reload();
+            return;
           }
-          entry.session.reload();
+          // A crash closes the session, and Tauri's answer to one is a reload. The
+          // reopened session starts with no history and no scripts, and the view
+          // needs to take it again to get a new display.
+          if (entry.view != null) {
+            entry.view.releaseSession();
+          }
+          entry.session.open(runtime());
+          if (entry.view != null) {
+            entry.view.setSession(entry.session);
+          }
+          if (entry.scriptsJson != null) {
+            setScriptsOnUi(entry, entry.scriptsJson);
+          }
+          loadFromHost(entry.session, entry.url);
         });
   }
 
@@ -333,7 +351,7 @@ public final class GeckoBridge {
         web
             ? new GeckoSession(new GeckoSessionSettings.Builder().usePrivateMode(true).build())
             : new GeckoSession();
-    final Entry entry = new Entry(handle, web, session);
+    final Entry entry = new Entry(handle, web, session, url);
     sSessions.put(handle, entry);
     if (!web && sMainSession == 0) {
       sMainSession = handle;
@@ -353,10 +371,23 @@ public final class GeckoBridge {
     }
     show(entry);
     if (web) {
-      session.loadUri(url);
+      loadFromHost(session, url);
     } else {
-      afterHosts(() -> session.loadUri(url));
+      afterHosts(() -> loadFromHost(session, url));
     }
+  }
+
+  /**
+   * Loads `url` as a link from outside the browser: a null principal and only
+   * CORS-safelisted headers, as the macOS glue does. A plain loadUri would give
+   * the load the system principal, which can open file:, chrome: and about: pages.
+   */
+  private static void loadFromHost(final GeckoSession session, final String url) {
+    session.load(
+        new GeckoSession.Loader()
+            .uri(url)
+            .flags(GeckoSession.LOAD_FLAGS_EXTERNAL)
+            .headerFilter(GeckoSession.HEADER_FILTER_CORS_SAFELISTED));
   }
 
   private static void show(final Entry entry) {
@@ -393,6 +424,7 @@ public final class GeckoBridge {
   }
 
   private static void setScriptsOnUi(final Entry entry, final String scriptsJson) {
+    entry.scriptsJson = scriptsJson;
     try {
       final JSONObject json = new JSONObject(scriptsJson);
       final JSONArray origins = json.getJSONArray("origins");
@@ -475,6 +507,7 @@ public final class GeckoBridge {
               final java.util.List<GeckoSession.PermissionDelegate.ContentPermission> perms,
               final Boolean hasUserGesture) {
             if (url != null) {
+              entry.url = url;
               onEvent(handle, "location", url);
             }
           }

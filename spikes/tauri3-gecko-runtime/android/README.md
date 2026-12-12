@@ -15,14 +15,20 @@ emulator (API 37):
 | `invoke` | ✅ `pong: hello from Gecko` |
 | Rust event | ✅ `"hello from Rust"` |
 | 6 MB download | ✅ 6291456 bytes, intact |
-| 5 MB upload | ❌ `not a raw body`: Tauri's IPC script uses `postMessage` on every Android runtime (see blocker 4 in ANDROID.md) |
+| 5 MB upload | ✅ 5242880 bytes, intact, through the `ipc` custom protocol (blocker 4 in ANDROID.md) |
 | CSP | ✅ `eval` and the external image blocked |
 | Navigation guard | ✅ Refused, still on `https://tauri.localhost` |
 
-The incognito child webview is left out on Android: tao has no child windows
-there, so `gecko-hello` skips it (the page's last line still mentions it).
-Crash recovery is untested, because a production emulator image doesn't let
-adb kill Gecko's isolated content processes.
+The incognito child webview is left out on Android: child webviews are
+desktop-only in Tauri, so `gecko-hello` skips it.
+
+**Crash recovery** works: `adb shell am crash <pid>` on a content process
+(`…:sandboxed_tab…`) reaches Rust as a crash, the app's
+`on_web_content_process_terminate` handler reloads, and the page comes back
+in a new process. A crash closes the session, so the reload reopens it,
+sends its initialization scripts again, has the view take it again (or it
+stays blank) and loads the last committed URL. A page can't crash itself:
+`about:crashcontent` needs a privileged load, and the runtime's aren't.
 
 ### How it fits together
 
@@ -43,6 +49,13 @@ adb kill Gecko's isolated content processes.
   answered asynchronously by ID.
 - **Entry point:** `tauri_runtime_gecko::android_binding!(main)` replaces
   `tauri::mobile_entry_point`, which only knows Wry.
+- **Loads from Rust** use `LOAD_FLAGS_EXTERNAL`, a null principal, as the
+  macOS glue does. A plain `loadUri` gets the system principal, which can
+  open `file:`, `chrome:` and privileged `about:` pages.
+- **Scale factor:** tao reports 1.0 on Android (it never reads the display's
+  configuration) next to sizes in physical pixels, so the runtime uses the
+  activity's `DisplayMetrics.density` instead. Without it, views came out
+  2.6× too large and pages laid out at 1087 CSS px wide.
 
 ### Build and run
 
@@ -56,6 +69,29 @@ The script cross-compiles `libgecko_hello.so` with the NDK, copies it into
 the Gradle project and runs `assembleDebug` against the fork's local Maven
 repo and the Tauri crate's Android library. `app/android/local.properties`
 points at the bootstrapped SDK (`~/.mozbuild/android-sdk-macosx`).
+
+## Thunderbolt on the runtime
+
+`src-tauri` with the `gecko` feature selects the runtime and its Android
+binding. `thunderbolt/android` is its Gradle project, apart from the Wry one
+in `src-tauri/gen/android`: GeckoView 164 needs compileSdk 37.2 and so AGP 9,
+while the Wry build stays on AGP 8.5. It shares the Wry project's resources
+and `PlatformUtilsPlugin`, and gets the plugin list the same way the Wry build
+does: `tauri-build` writes `tauri.settings.gradle` into whatever project
+`TAURI_ANDROID_PROJECT_PATH` names.
+
+```sh
+tools/build-thunderbolt-android.sh <firefox>/obj-gv-android-arm64
+adb reverse tcp:8000 tcp:8000      # the dev backend, at localhost:8000
+adb install -r thunderbolt/android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+So far it boots to onboarding at phone size; config comes from the backend,
+the PowerSync database opens on OPFS in the app's data directory, and the
+Kotlin plugins (path, deep-link, haptics) answer. On a second launch the
+search index is already there, so the database survives a force-stop. The
+passkey plugin's Gradle file moved from `kotlinOptions` to `compilerOptions`,
+as Tauri's own plugins have, since Kotlin 2.2+ rejects the former.
 
 ## Embedder probe
 

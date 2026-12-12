@@ -30,7 +30,7 @@ use tauri::Manager;
 // Shared app builder function
 pub fn create_app() -> tauri::Builder<tauri::DynRuntime> {
     let builder = tauri::Builder::default();
-    #[cfg(all(target_os = "macos", feature = "gecko"))]
+    #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "gecko"))]
     let builder = builder.runtime(tauri_runtime_gecko::Gecko::default());
     let mut builder = webview_permissions::configure(builder);
 
@@ -167,8 +167,12 @@ pub fn create_app() -> tauri::Builder<tauri::DynRuntime> {
     builder
 }
 
-// Android/iOS entry point for Tauri 2 mobile builds
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
+// Android/iOS entry point for Tauri mobile builds. mobile_entry_point only knows
+// Wry, so the Gecko runtime brings its own Android binding.
+#[cfg_attr(
+    all(mobile, not(all(target_os = "android", feature = "gecko"))),
+    tauri::mobile_entry_point
+)]
 pub fn run() {
     std::env::set_var("RUST_BACKTRACE", "1");
 
@@ -184,3 +188,6 @@ pub fn run() {
             }
         });
 }
+
+#[cfg(all(target_os = "android", feature = "gecko"))]
+tauri_runtime_gecko::android_binding!(run);

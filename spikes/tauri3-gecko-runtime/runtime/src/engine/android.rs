@@ -18,7 +18,10 @@
 use std::{
   borrow::Cow,
   ffi::c_void,
-  sync::{Mutex, OnceLock},
+  sync::{
+    Mutex, OnceLock,
+    atomic::{AtomicU32, Ordering},
+  },
 };
 
 use http::Response;
@@ -60,6 +63,7 @@ pub unsafe fn setup(
   _looper: &tao::platform::android::prelude::ndk::looper::ThreadLooper,
   activity: GlobalRef,
 ) {
+  store_density(&mut env, &activity);
   if let Some(bridge) = BRIDGE.get() {
     // A new activity after the old one went away: the runtime and its
     // sessions carry on, shown in the new one.
@@ -76,6 +80,34 @@ pub unsafe fn setup(
     class,
     activity: Mutex::new(activity),
   });
+}
+
+/// The display density (`DisplayMetrics.density`, physical pixels per logical
+/// point) as f32 bits, read from each new activity.
+static DENSITY: AtomicU32 = AtomicU32::new(0);
+
+fn store_density(env: &mut JNIEnv, activity: &GlobalRef) {
+  let density = (|| {
+    let resources = env
+      .call_method(activity, "getResources", "()Landroid/content/res/Resources;", &[])?
+      .l()?;
+    let metrics = env
+      .call_method(&resources, "getDisplayMetrics", "()Landroid/util/DisplayMetrics;", &[])?
+      .l()?;
+    env.get_field(&metrics, "density", "F")?.f()
+  })();
+  match density {
+    Ok(density) => DENSITY.store(density.to_bits(), Ordering::Relaxed),
+    Err(error) => log::error!("gecko: couldn't read the display density: {error}"),
+  }
+}
+
+/// Physical pixels per logical point, which tao doesn't know on Android.
+pub(crate) fn density() -> f64 {
+  match DENSITY.load(Ordering::Relaxed) {
+    0 => 1.0,
+    bits => f64::from(f32::from_bits(bits)),
+  }
 }
 
 /// Lets the engine post its reports to the event loop. Set by the runtime

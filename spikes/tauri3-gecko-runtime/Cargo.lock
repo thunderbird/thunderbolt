@@ -2977,8 +2977,7 @@ checksum = "61c41af27dd6d1e27b1b16b489db798443478cef1f06a660c96db617ba5de3b1"
 [[package]]
 name = "tauri"
 version = "3.0.0-alpha.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4b0cad7bd420aa41bdf7beab9a95e02d83c4cab1cb6f7b94fe4fd1e0c605feaa"
+source = "git+https://github.com/rdeprey/tauri?branch=thunderbolt%2Fruntime-custom-protocol-ipc#49b0eb8d391029a48036329ff86a15b0a43e1ebb"
 dependencies = [
  "anyhow",
  "bytes",
@@ -3023,8 +3022,7 @@ dependencies = [
 [[package]]
 name = "tauri-build"
 version = "3.0.0-alpha.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3bf3bd7e580cd55f08875c218f3767960a2f31e1ec53da7b9075d24c70de0365"
+source = "git+https://github.com/rdeprey/tauri?branch=thunderbolt%2Fruntime-custom-protocol-ipc#49b0eb8d391029a48036329ff86a15b0a43e1ebb"
 dependencies = [
  "anyhow",
  "cargo_toml",
@@ -3046,8 +3044,7 @@ dependencies = [
 [[package]]
 name = "tauri-codegen"
 version = "3.0.0-alpha.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "00a131939ec52c5ddc649b9f027018ac7272426fbd343d91c45589d40b8f46ce"
+source = "git+https://github.com/rdeprey/tauri?branch=thunderbolt%2Fruntime-custom-protocol-ipc#49b0eb8d391029a48036329ff86a15b0a43e1ebb"
 dependencies = [
  "base64 0.23.1",
  "ico",
@@ -3072,8 +3069,7 @@ dependencies = [
 [[package]]
 name = "tauri-macros"
 version = "3.0.0-alpha.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a80c303997eb5937b21a3d88864bd97a16509839e0502eed784bece0e56f0b72"
+source = "git+https://github.com/rdeprey/tauri?branch=thunderbolt%2Fruntime-custom-protocol-ipc#49b0eb8d391029a48036329ff86a15b0a43e1ebb"
 dependencies = [
  "heck 0.5.0",
  "proc-macro2",
@@ -3086,8 +3082,7 @@ dependencies = [
 [[package]]
 name = "tauri-runtime"
 version = "3.0.0-alpha.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ade3281587f58a4878192946ae2007ce03cb6d208d082e1350c5ec95554596f3"
+source = "git+https://github.com/rdeprey/tauri?branch=thunderbolt%2Fruntime-custom-protocol-ipc#49b0eb8d391029a48036329ff86a15b0a43e1ebb"
 dependencies = [
  "cookie",
  "dpi",
@@ -3123,8 +3118,7 @@ dependencies = [
 [[package]]
 name = "tauri-utils"
 version = "3.0.0-alpha.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9c3cdcb9197912803ec66bc303844b68ffd374c52d225344f7eb03d14bc23aa7"
+source = "git+https://github.com/rdeprey/tauri?branch=thunderbolt%2Fruntime-custom-protocol-ipc#49b0eb8d391029a48036329ff86a15b0a43e1ebb"
 dependencies = [
  "anyhow",
  "cargo_metadata",

@@ -52,6 +52,11 @@ const checkNavigation = async () => {
   return `refused, still on ${location.origin}`
 }
 
+// Child webviews are desktop-only in Tauri, so Android has no web pane.
+if (/Android/.test(navigator.userAgent)) {
+  document.getElementById('web-note').hidden = true
+}
+
 show('origin', location.origin)
 show('engine', navigator.userAgent)
 window.__TAURI__.event.listen('greeting', (event) => show('event', JSON.stringify(event.payload)))

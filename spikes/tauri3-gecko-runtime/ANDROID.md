@@ -5,11 +5,12 @@ instead of the system WebView. It draws on the one public attempt,
 [tauri-geckoview-template](https://github.com/shittim-plana/tauri-geckoview-template),
 and on what the macOS spike in this directory already proved.
 
-**Status:** M0 and M1 are done, and M2 is done except for two items.
-`tauri-runtime-gecko` has an Android backend, and `gecko-hello` runs on it:
-seven of its eight checks pass on an arm64 emulator. Raw request bodies fail
-because Tauri itself turns off its fetch-based IPC on Android. Crash recovery
-is untested. See [android/README.md](android/README.md).
+**Status:** M0–M2 are done and M3 is under way. `tauri-runtime-gecko` has an
+Android backend: `gecko-hello` passes all its checks on an arm64 emulator,
+crash recovery included, and Thunderbolt itself boots on it to onboarding,
+with its database surviving a restart. Sign-in and sync are next. Both need a
+Tauri branch with one added runtime method (blocker 4). See
+[android/README.md](android/README.md).
 
 ## Why bother
 
@@ -73,12 +74,12 @@ is no system WebView.
 
 ### Blockers to clear first
 
-1. ~~**Tauri's Android entry point is tied to Wry.**~~ Worked around:
+1. ~~**Tauri's Android entry point is tied to Wry.**~~ Done as Tauri intends:
    `tauri::mobile_entry_point` expands to `::tauri_runtime_wry::android_binding!`,
-   so the runtime ships its own `tauri_runtime_gecko::android_binding!`, with
-   tao's activity binding plus the two `PluginManager` callbacks Tauri needs.
-   A runtime-provided hook upstream would remove the copy; the CEF runtime
-   will need one too.
+   and Tauri exposes `handle_android_plugin_response` and `send_channel_data`
+   so other runtimes can write their own binding. The runtime's is
+   `tauri_runtime_gecko::android_binding!`: tao's activity binding plus those
+   two callbacks.
 2. **Tauri's Kotlin plugin API passes `android.webkit.WebView`**
    (`Plugin.load(webView)`, `PluginManager.onWebViewCreated`). Tauri's own
    plugins (`app`, `path`) load with a null WebView and work. Plugins that
@@ -86,12 +87,15 @@ is no system WebView.
 3. ~~**Building the fork's GeckoView AAR.**~~ Done: an artifact build takes
    about 10 minutes, and `mach android archive-geckoview` publishes it to a
    local Maven repo (see [android/README.md](android/README.md)).
-4. **Tauri decides the IPC transport by OS, not by runtime.**
-   `scripts/ipc-protocol.js` sends invokes through `postMessage` whenever
+4. **Tauri decides the IPC transport by OS, not by runtime.** Patched:
+   `scripts/ipc-protocol.js` sent invokes through `postMessage` whenever
    `osName === 'android'`, because the system WebView can't read request
-   bodies. GeckoView can, but raw binary arguments still arrive as JSON. The
-   fix belongs upstream: let the runtime tell Tauri it supports the custom
-   protocol IPC.
+   bodies, so raw binary arguments arrived as JSON. The branch
+   `thunderbolt/runtime-custom-protocol-ipc` on
+   [rdeprey/tauri](https://github.com/rdeprey/tauri) adds
+   `RuntimeHandle::custom_protocol_ipc` (default: false on Android), which the
+   script now asks; the Gecko runtime answers true. Both workspaces pull it in
+   with `[patch.crates-io]` until Tauri ships it. Not proposed upstream yet.
 
 ## Milestones
 
@@ -99,8 +103,8 @@ is no system WebView.
 | --- | --- | --- |
 | M0 ✅ | Fork AAR | The fork builds as a GeckoView AAR, and a bare Android app shows a page with it. The probe also passes the embedder checks. |
 | M1 ✅ | Stable-origin app host | `https://tauri.localhost/` serves the frontend from Rust's asset handler through the embedder host override. |
-| M2 ◐ | Tauri round trip | The `gecko-hello` checks from the macOS README pass on Android: `invoke`, a Rust event, large binary bodies, CSP, the navigation handler, crash recovery. Raw request bodies wait on blocker 4; crash recovery is untested. |
-| M3 | Thunderbolt boots | Sign-in works, PowerSync syncs, and the database and keys survive a force-stop and relaunch. |
+| M2 ✅ | Tauri round trip | The `gecko-hello` checks from the macOS README pass on Android: `invoke`, a Rust event, large binary bodies, CSP, the navigation handler, crash recovery. |
+| M3 ◐ | Thunderbolt boots | Sign-in works, PowerSync syncs, and the database and keys survive a force-stop and relaunch. |
 | M4 | Plugin audit | Each Android plugin works or has a plan: haptics, deep-link, fs, passkey, opener, os, process, store, `PlatformUtilsPlugin`, and `MainActivity.kt`'s keyboard scroll lock. |
 | M5 | Preview pane | Link previews open in a private session under the navigation guard. |
 

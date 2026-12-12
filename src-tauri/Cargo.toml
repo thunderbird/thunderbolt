@@ -78,11 +78,13 @@ base64 = "0.22.1"
 # Sets com.apple.quarantine on downloads (platform_utils::save_to_downloads). Already in the lock via tar.
 [target.'cfg(target_os = "macos")'.dependencies]
 xattr = "1.6.1"
+
 # Spike: the Gecko runtime (spikes/tauri3-gecko-runtime), with the `gecko` feature.
+[target.'cfg(any(target_os = "macos", target_os = "android"))'.dependencies]
 tauri-runtime-gecko = { path = "../spikes/tauri3-gecko-runtime/runtime", optional = true }
 
 [features]
-# Spike: render every webview with Gecko instead of WKWebView (macOS only).
+# Spike: render every webview with Gecko instead of the system webview (macOS and Android).
 gecko = ["dep:tauri-runtime-gecko"]
 custom-protocol = ["tauri/custom-protocol"]
 
@@ -112,3 +114,14 @@ lto = true        # Enables link-time-optimizations.
 opt-level = "s"   # Prioritizes small binary size. Use `3` if you prefer speed.
 panic = "abort"   # Higher performance by disabling panic handlers.
 strip = true      # Ensures debug symbols are removed.
+
+# Spike: the Gecko runtime (spikes/tauri3-gecko-runtime) implements
+# RuntimeHandle::custom_protocol_ipc, which is on this Tauri branch only. It is
+# 3.0.0-alpha.6 plus that method; Wry keeps its default. Drop once Tauri ships it.
+[patch.crates-io]
+tauri = { git = "https://github.com/rdeprey/tauri", branch = "thunderbolt/runtime-custom-protocol-ipc" }
+tauri-runtime = { git = "https://github.com/rdeprey/tauri", branch = "thunderbolt/runtime-custom-protocol-ipc" }
+tauri-utils = { git = "https://github.com/rdeprey/tauri", branch = "thunderbolt/runtime-custom-protocol-ipc" }
+tauri-macros = { git = "https://github.com/rdeprey/tauri", branch = "thunderbolt/runtime-custom-protocol-ipc" }
+tauri-codegen = { git = "https://github.com/rdeprey/tauri", branch = "thunderbolt/runtime-custom-protocol-ipc" }
+tauri-build = { git = "https://github.com/rdeprey/tauri", branch = "thunderbolt/runtime-custom-protocol-ipc" }

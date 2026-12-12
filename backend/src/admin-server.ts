@@ -13,6 +13,7 @@ import { resultRows } from '@/db/result-rows'
 import { createIdentityAdminRoutes } from '@/identity/admin/routes'
 import { createAuditRequestContext } from '@/identity/audit/request-context'
 import { createAuditRoutes } from '@/identity/audit/routes'
+import { createUsageAdminRoutes } from '@/inference/admin-usage'
 import { createAppVersionMiddleware } from '@/middleware/app-version'
 import { createErrorHandlingMiddleware } from '@/middleware/error-handling'
 import { createHttpLoggingMiddleware } from '@/middleware/http-logging'
@@ -64,6 +65,7 @@ export const createAdminApp = async ({ database, logger, settings = getSettings(
     .use(createErrorHandlingMiddleware())
     .get('/health', () => ({ status: 'ok' }))
     .use(createAuditRoutes(auth, database))
+    .use(createUsageAdminRoutes(auth, database))
     .use(createIdentityAdminRoutes(auth, database))
     .use(createOrgAdminRoutes(auth, database, upstream))
 }

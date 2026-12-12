@@ -648,3 +648,34 @@ export type AuditEventQuery = PageQuery & {
    */
   qActions?: AuditAction[]
 }
+
+// Usage
+
+/** One metered turn: an org agent's or a managed model's. */
+export type UsageEvent = {
+  id: string
+  createdAt: Timestamp
+  member: { id: string; name: string; email: string }
+  /** The agent's name, even after it was removed, or its id when the row is gone; a model's id. */
+  source: { kind: 'agent' | 'model'; name: string }
+  inputTokens: number
+  outputTokens: number
+  totalTokens: number
+  /** Nano-dollars, as a string: the `bigint` column can outgrow a JS number. */
+  costNanoUsd: string
+}
+
+/** The wire shape of `GET /admin/usage-events`; the admin client returns it as a `Page`. */
+export type UsageEventPage = { events: UsageEvent[]; nextCursor: string | null }
+
+/**
+ * `from` and `to` are `YYYY-MM-DDTHH:MM:SS`, with up to six fractional digits, then `Z` or `±HH:MM`; anything else
+ * is a 422 `ORG_INVALID_REQUEST`. Without `to`, up to now; without `from`, the 30 days before `to`, or before now. A
+ * `cursor` keeps the first page's "now".
+ */
+export type UsageQuery = { userId?: string; from?: Timestamp; to?: Timestamp }
+
+export type UsageEventQuery = PageQuery & UsageQuery
+
+/** `GET /admin/usage-totals`: the sums over every page of the filter. */
+export type UsageTotals = { turns: number; inputTokens: number; outputTokens: number; costNanoUsd: string }

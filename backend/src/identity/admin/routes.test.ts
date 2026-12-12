@@ -53,6 +53,8 @@ const adminRoutes: { method: string; path: string; body?: unknown; query?: strin
   { method: 'DELETE', path: '/v1/admin/api-keys/:keyId' },
   { method: 'GET', path: '/v1/admin/audit-events' },
   { method: 'GET', path: '/v1/admin/audit-events/:eventId' },
+  { method: 'GET', path: '/v1/admin/usage-events' },
+  { method: 'GET', path: '/v1/admin/usage-totals' },
   { method: 'GET', path: '/v1/admin/members' },
   { method: 'GET', path: '/v1/admin/members/:userId' },
   { method: 'PATCH', path: '/v1/admin/members/:userId', body: { name: 'New name' } },

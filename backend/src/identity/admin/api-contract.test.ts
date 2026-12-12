@@ -13,6 +13,7 @@ import type {
   orgProviderConnection,
   orgResourceGrant,
 } from '@/db/schema'
+import type { getUsageTotals, listUsageEvents } from '@/inference/admin-usage'
 import type { getAdminAgent, listAdminAgents, listMemberAgents, OrgAgentView } from '@/org/agents'
 import type {
   connectionAgentGrantsQuerySchema,
@@ -170,6 +171,9 @@ describe('admin API contract', () => {
       contract<Same<Wire<Resolved<typeof approveLinkReview>>, Api.LinkReviewRecord>>(),
       // Audit
       contract<Same<Wire<typeof auditEvent.$inferSelect> & AuditLabels, Api.AuditEvent>>(),
+      // Usage
+      contract<Same<Wire<Resolved<typeof listUsageEvents>>, Api.UsageEventPage>>(),
+      contract<Same<Resolved<typeof getUsageTotals>, Api.UsageTotals>>(),
       // Admin pass and admin API keys
       contract<Same<Resolved<typeof signAdminPass>, Api.AdminPassResponse>>(),
       contract<Same<Wire<Resolved<typeof listAdminApiKeys>>[number], Api.AdminApiKey>>(),

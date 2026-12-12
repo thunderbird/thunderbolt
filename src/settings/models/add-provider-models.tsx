@@ -12,8 +12,7 @@ import { Combobox } from '@/components/ui/combobox'
 import { FormFooter } from '@/components/ui/form-footer'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { getProviderDefinition } from '@/providers/registry'
-import { providerTypes, type ProviderType } from '@/providers/types'
+import { providerCatalog } from '@/providers/catalog'
 import { type ConnectionProviderId, ProviderConnectionIcon } from '@/settings/connections/provider-connection-icon'
 import type { AvailableModel } from './model-catalog'
 import { getModelDisplayName } from './model-display-name'
@@ -50,23 +49,13 @@ export type AddProviderModelsState = {
 type AddProviderModelsProps = AddProviderModelsState & {
   /** Where "Manage connections" goes. */
   manageConnectionsTo?: string
-  /** The provider's name, which the connection search also matches. */
-  getProviderName?: (provider: ConnectionProviderId) => string
   /** Fields for the models picked, shown under the picker, e.g. the admin's visibility and prices. */
   extra?: ReactNode
 }
 
-const isDeviceProvider = (provider: ConnectionProviderId): provider is ProviderType =>
-  (providerTypes as readonly string[]).includes(provider)
-
-/** The device registry's name for a provider; an org-only provider has none, so its id stands in. */
-const deviceProviderName = (provider: ConnectionProviderId) =>
-  isDeviceProvider(provider) ? getProviderDefinition(provider).name : provider
-
 /** Connection-first, searchable model selection without copying provider credentials. */
 export const AddProviderModels = ({
   manageConnectionsTo = '/settings/connections',
-  getProviderName = deviceProviderName,
   extra,
   ...state
 }: AddProviderModelsProps) => {
@@ -88,7 +77,7 @@ export const AddProviderModels = ({
           items={state.connections.map((connection) => ({
             id: connection.id,
             label: connection.name,
-            filterValue: getProviderName(connection.provider),
+            filterValue: providerCatalog[connection.provider].name,
             icon: <ProviderConnectionIcon provider={connection.provider} />,
           }))}
           value={state.connectionId}

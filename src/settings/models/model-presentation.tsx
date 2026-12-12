@@ -9,6 +9,7 @@ import { SiAnthropic } from '@icons-pack/react-simple-icons'
 import { Server } from 'lucide-react'
 
 import openAiLogoSrc from '@/assets/openai.svg'
+import { providerCatalog } from '@/providers/catalog'
 import { AppLogo } from '@/components/app-logo'
 import { ProviderBrandLogo } from '@/components/provider-brand-logo'
 import { IconTile } from '@/components/settings/icon-tile'
@@ -24,11 +25,11 @@ export const customProviderLabel = msg`Custom`
 // two are resolved by `getProviderLabel`; any other new provider must be added
 // here or `getProviderLabel` fails to compile.
 const providerBrandNames: Record<Exclude<Model['provider'], 'thunderbolt' | 'custom'>, string> = {
-  tinfoil: 'Tinfoil',
-  otari: 'Otari',
-  openai: 'OpenAI',
-  openrouter: 'OpenRouter',
-  anthropic: 'Anthropic',
+  tinfoil: providerCatalog.tinfoil.name,
+  otari: providerCatalog.otari.name,
+  openai: providerCatalog.openai.name,
+  openrouter: providerCatalog.openrouter.name,
+  anthropic: providerCatalog.anthropic.name,
 }
 
 /** Every provider, in provider-picker menu order: managed models first, custom last. */

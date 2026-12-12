@@ -309,11 +309,7 @@ describe('AddProviderModels with its state from outside', () => {
   it('links "Manage connections" where the caller says', async () => {
     render(
       <MemoryRouter>
-        <AddProviderModels
-          {...state}
-          manageConnectionsTo="/admin/thunderbolt/connections"
-          getProviderName={(provider) => `Org ${provider}`}
-        />
+        <AddProviderModels {...state} manageConnectionsTo="/admin/thunderbolt/connections" />
       </MemoryRouter>,
     )
     expect(screen.getByRole('link', { name: 'Manage connections' }).getAttribute('href')).toBe(

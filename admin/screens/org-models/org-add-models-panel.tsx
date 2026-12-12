@@ -5,14 +5,9 @@
 import { useLingui } from '@lingui/react/macro'
 import { DetailPanel } from '@/components/detail-panel'
 import { AddProviderModels } from '@/settings/models/add-provider-models'
-import { orgProviderTypes, type OrgProviderType } from '@shared/org-connections'
 import type { OrgModel } from '@shared/org-models'
-import { getOrgProviderDefinition } from '../org-connections/org-provider-definitions'
 import { OrgModelPriceFields, OrgModelVisibilitySelect } from './org-model-extra-fields'
 import { useOrgAddModels } from './use-org-add-models'
-
-const isOrgProvider = (provider: string): provider is OrgProviderType =>
-  (orgProviderTypes as readonly string[]).includes(provider)
 
 /** Adding models on one of the org's connections, with the member's picker plus visibility and prices. */
 export const OrgAddModelsPanel = ({ models, onClose }: { models: OrgModel[]; onClose: () => void }) => {
@@ -23,7 +18,6 @@ export const OrgAddModelsPanel = ({ models, onClose }: { models: OrgModel[]; onC
       <AddProviderModels
         {...picker}
         manageConnectionsTo="/admin/thunderbolt/connections"
-        getProviderName={(provider) => (isOrgProvider(provider) ? getOrgProviderDefinition(provider).name : provider)}
         extra={
           <div className="flex shrink-0 flex-col gap-4">
             <OrgModelVisibilitySelect

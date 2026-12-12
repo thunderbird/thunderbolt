@@ -8,8 +8,9 @@ and on what the macOS spike in this directory already proved.
 **Status:** M0–M2 are done and M3 is under way. `tauri-runtime-gecko` has an
 Android backend: `gecko-hello` passes all its checks on an arm64 emulator,
 crash recovery included, and Thunderbolt itself boots on it to onboarding,
-with its database surviving a restart. Sign-in and sync are next. Both need a
-Tauri branch with one added runtime method (blocker 4). See
+with its database surviving a restart and native HTTPS working. It runs on
+a Tauri branch with one added runtime method (blocker 4), pulled in with
+`[patch.crates-io]`. Sign-in and sync are next. See
 [android/README.md](android/README.md).
 
 ## Why bother

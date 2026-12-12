@@ -1,8 +1,11 @@
-# Spike: Tauri 3 with Gecko as the runtime (macOS)
+# Spike: Tauri 3 with Gecko as the runtime (macOS and Android)
 
 Can Tauri render the whole app with Gecko, the main window included, instead of
 WKWebView? This spike builds a Tauri 3 runtime whose webviews are GeckoView for
-macOS sessions, and runs a tiny Tauri 3 app on it.
+macOS sessions, and runs a tiny Tauri 3 app on it. This README covers macOS.
+The runtime has an Android backend too, on GeckoView; see
+[ANDROID.md](ANDROID.md) for the plan and [android/README.md](android/README.md)
+for results.
 
 It builds on the preview-pane spike (`spikes/gecko-embed-macos` on
 `spike/gecko-embed-macos`, PR #1724). The glue in `runtime/glue` started as a
@@ -314,11 +317,10 @@ These are the engine-specific pieces in `src-tauri/`:
 `with_webview` here only hands over the label. Nothing on macOS needs more
 today.
 - **Platforms:**
-  - macOS only.
+  - macOS and Android. The Android backend shares `engine.rs` and drives
+    GeckoView over JNI; see [android/README.md](android/README.md).
   - Linux and Windows would need GeckoView-style embedding there (Gecko has no
     supported embedding API on either).
-  - Android would need a separate GeckoView (Java) runtime; see
-    [ANDROID.md](ANDROID.md) for a scoped spike.
   - iOS can't use Gecko outside the EU's BrowserEngineKit rules, which only
     allow browser apps.
 

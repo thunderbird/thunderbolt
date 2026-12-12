@@ -11,6 +11,7 @@ import { OrgConnectionsPage } from './screens/org-connections/org-connections-pa
 import { OrgModelsPage } from './screens/org-models/org-models-page'
 import { OrgSkillsPage } from './screens/org-skills/org-skills-page'
 import { SignInMethodsPage } from './screens/sign-in-methods/sign-in-methods-page'
+import { UsagePage } from './screens/usage/usage-page'
 
 /** The admin screens, mounted at `/admin/*`. A detail panel is page state, never a nested route. */
 const AdminRoutes = () => (
@@ -24,6 +25,7 @@ const AdminRoutes = () => (
     <Route path="thunderbolt/models" element={<OrgModelsPage />} />
     <Route path="sign-in-methods" element={<SignInMethodsPage />} />
     <Route path="audit-log" element={<AuditLogPage />} />
+    <Route path="usage" element={<UsagePage />} />
     <Route path="*" element={<Navigate to="/admin/members" replace />} />
   </Routes>
 )

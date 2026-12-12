@@ -22,6 +22,37 @@ describe('percent', () => {
   })
 })
 
+describe('nanoUsd', () => {
+  const en = getFormatters('en')
+
+  test('shows a small cost to four decimals, whole cents to two', () => {
+    expect(en.nanoUsd('9399500')).toBe('$0.0094')
+    expect(en.nanoUsd('1500000000')).toBe('$1.50')
+    expect(en.nanoUsd('0')).toBe('$0.00')
+  })
+
+  test('formats a cost beyond what a whole number of nano-dollars holds in a double', () => {
+    expect(en.nanoUsd('123456789012345678')).toBe('$123,456,789.0123')
+  })
+
+  test('rounds the exact decimal, not a double of it', () => {
+    // 9,007,199.254749999 dollars: a double rounds the fifth decimal up and reads $9,007,199.2548.
+    expect(en.nanoUsd('9007199254749999')).toBe('$9,007,199.2547')
+    expect(en.nanoUsd('9007199254750000')).toBe('$9,007,199.2548')
+  })
+
+  test('shows a positive cost below the four-decimal precision as a nonzero amount', () => {
+    expect(en.nanoUsd('1')).toBe('$0.000000001')
+    expect(en.nanoUsd('49999')).toBe('$0.00005')
+    expect(en.nanoUsd('50000')).toBe('$0.0001')
+    expect(en.nanoUsd('1000')).toBe('$0.000001')
+  })
+
+  test('follows the locale separators', () => {
+    expect(getFormatters('de').nanoUsd('9399500')).toContain('0,0094')
+  })
+})
+
 describe('toDate', () => {
   test('parses a bare YYYY-MM-DD as local midnight', () => {
     const parsed = toDate('2026-08-26')

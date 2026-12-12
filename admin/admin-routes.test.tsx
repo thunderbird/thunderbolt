@@ -21,6 +21,7 @@ const screens = [
   ['/admin/thunderbolt/models', 'Models'],
   ['/admin/sign-in-methods', 'Sign In'],
   ['/admin/audit-log', 'Audit Log'],
+  ['/admin/usage', 'Usage'],
 ]
 
 const CurrentPath = () => <output aria-label="path">{useLocation().pathname}</output>
@@ -29,6 +30,8 @@ const CurrentPath = () => <output aria-label="path">{useLocation().pathname}</ou
 const emptyReads: Record<string, unknown> = {
   'admin/link-reviews': { reviews: [], nextCursor: null },
   'admin/audit-events': { events: [], nextCursor: null },
+  'admin/usage-events': { events: [], nextCursor: null },
+  'admin/usage-totals': { turns: 0, inputTokens: 0, outputTokens: 0, costNanoUsd: '0' },
   'admin/break-glass': { allAdminsIdpManaged: false, adminCount: 1, localAdminCount: 1 },
   'admin/policies': orgPolicyDefaults,
 }

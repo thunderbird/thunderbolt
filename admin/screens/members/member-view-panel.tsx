@@ -3,8 +3,10 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { Trans, useLingui } from '@lingui/react/macro'
+import { Link } from 'react-router'
 import { DetailDivider, DetailPanel } from '@/components/detail-panel'
 import { DetailField } from '@/components/settings/detail-field'
+import { usagePath } from '../../api/usage-url'
 import { AgentAccessSummary } from '../../components/agent-access-summary'
 import { ItemActionsMenu, type ItemAction } from '../../components/item-actions'
 import { MemberAccessSection } from './member-access-section'
@@ -78,6 +80,13 @@ export const MemberViewPanel = ({ state, actions, onClose }: MemberViewPanelProp
       <DetailField label={<Trans>Agents with access</Trans>}>
         <AgentAccessSummary items={agents} error={state.agents.error} empty={<Trans>No agents with access.</Trans>} />
       </DetailField>
+      <DetailDivider />
+      <Link
+        to={usagePath({ userId: member.userId })}
+        className="text-[length:var(--font-size-sm)] text-primary underline"
+      >
+        <Trans>View usage</Trans>
+      </Link>
     </DetailPanel>
   )
 }

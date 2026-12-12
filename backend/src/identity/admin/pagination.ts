@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { adminPageMaxSize } from '@shared/admin-api'
+import { isRealDateTime } from '@shared/timestamp-bounds'
 import { type AnyColumn, sql } from 'drizzle-orm'
 import { t } from 'elysia'
 
@@ -48,20 +49,6 @@ export const toPage = <T>(rows: T[], limit: number, cursorOf: (row: T) => string
 export const exactTimestamp = (column: AnyColumn) => sql<string>`${column}::text`
 
 const exactTimestampPattern = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?$/
-
-/**
- * Whether `YYYY-MM-DD` and `HH:MM:SS` name a moment Postgres accepts. It fails on a 30 February, an hour 25, and
- * year 0000, which its calendar lacks.
- */
-export const isRealDateTime = (date: string, time: string) => {
-  const iso = `${date}T${time}Z`
-  const parsed = new Date(iso)
-  return (
-    !date.startsWith('0000') &&
-    !Number.isNaN(parsed.getTime()) &&
-    parsed.toISOString().slice(0, 19) === iso.slice(0, 19)
-  )
-}
 
 /** Whether `at` is `exactTimestamp` text naming a real date and time. */
 export const isExactTimestamp = (at: string) =>

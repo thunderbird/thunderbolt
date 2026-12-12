@@ -3,7 +3,7 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { msg } from '@lingui/core/macro'
-import { BookOpen, Bot, Boxes, Cpu, KeyRound, Plug, ScrollText, Users } from 'lucide-react'
+import { BookOpen, Bot, Boxes, ChartColumn, Cpu, KeyRound, Plug, ScrollText, Users } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { SectionSidebar, type SectionNavGroup } from '@/layout/sidebar/section-sidebar'
 import type { SidebarSection } from '@/layout/sidebar/types'
@@ -41,6 +41,7 @@ export const adminNavGroups = (appName: string): SectionNavGroup[] => [
     items: [
       { path: '/admin/sign-in-methods', label: msg`Sign In`, icon: KeyRound },
       { path: '/admin/audit-log', label: msg`Audit Log`, icon: ScrollText },
+      { path: '/admin/usage', label: msg`Usage`, icon: ChartColumn },
     ],
   },
 ]

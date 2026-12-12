@@ -20,7 +20,8 @@ Open the **Admin** section in the app's sidebar. Organization resources sit in t
 | Thunderbolt agent | Models      | Models on those connections, the built-in models included, and the model policy   |
 
 Models, skills, connections and MCP servers are open to every member. Agents are the one resource
-granted to groups. Every change is recorded in the **Audit Log**.
+granted to groups. Every change is recorded in the **Audit Log**. What they cost is on
+[Usage](#usage).
 
 ## Connections
 
@@ -114,6 +115,27 @@ Thunderbolt agent** is on. A member who can't sign in has none.
 > them. It does not stop someone who knows the agent's URL from reaching it another way. Protect an
 > agent that must stay private on the agent itself. See
 > [ACP agents](../internals/architecture/acp-agents.md#limits).
+
+## Usage
+
+**Usage**, in the Security group beside the **Audit Log**, shows what your agents and managed models
+used. The screen only measures. It adds no quota, and no agent turn is blocked by it. The spend and rate
+limits on managed [models](#models) still apply and can refuse a model request.
+
+The top shows the totals for the current filters: turns, input tokens, output tokens and cost. Below
+them, each turn lists when it ran, who ran it, the agent or model that served it, its input and output
+tokens, and its cost. Newest turns come first; **Load more** adds older ones.
+
+- **Filters.** Member, **From** and **To**. With no dates the screen covers the last 30 days. The
+  filters live in the page address, so a link opens the same view. A member's detail has a **View
+  usage** link that opens the screen for that member.
+- **Cost.** The turn's tokens at the price you set on the agent or model, in USD. A cost under a cent
+  shows up to four decimals, as in $0.0094, and a cost too small for that shows enough digits to be
+  above zero. A turn that cost nothing, such as one from an agent with no price, shows a dash.
+- **What counts.** The agents you register, the Haystack pipelines and the managed models. A member's
+  own agents are not counted. One exception: your server sees only the address of an agent it relays
+  to. If a member adds a personal agent with the same address as one you registered, and the chat goes
+  through your server, its turns are counted as the registered agent's.
 
 ## Policies
 

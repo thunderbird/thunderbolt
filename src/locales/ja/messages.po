@@ -958,6 +958,7 @@ msgid "Advanced (JSON)"
 msgstr "詳細設定（JSON）"
 
 #: admin/api/audit-action-labels.ts
+#: admin/screens/usage/usage-event-list.tsx
 msgid "Agent"
 msgstr ""
 
@@ -2046,6 +2047,7 @@ msgid "Clear date"
 msgstr ""
 
 #: admin/screens/audit-log/audit-log-filters.tsx
+#: admin/screens/usage/usage-filters.tsx
 msgid "Clear filters"
 msgstr ""
 
@@ -2831,6 +2833,10 @@ msgstr "クリップボードにコピー"
 #: src/settings/connections/mcp-server-detail.tsx
 msgid "Copy URL"
 msgstr "URL をコピー"
+
+#: admin/screens/usage/usage-totals.tsx
+msgid "Cost"
+msgstr ""
 
 #: src/settings/models/use-add-provider-models.ts
 msgid "Could not add the models. Try again."
@@ -4654,6 +4660,7 @@ msgstr "食べ物と飲み物"
 #~ msgstr ""
 
 #: admin/screens/audit-log/audit-log-filters.tsx
+#: admin/screens/usage/usage-filters.tsx
 msgid "From"
 msgstr ""
 
@@ -5144,6 +5151,14 @@ msgstr ""
 msgid "Input price"
 msgstr ""
 
+#: admin/screens/usage/usage-totals.tsx
+msgid "Input tokens"
+msgstr ""
+
+#: admin/screens/usage/usage-event-list.tsx
+msgid "Input: {inputTokens}"
+msgstr ""
+
 #: src/components/settings/agents/thunderbolt-cli.tsx
 msgid "Install"
 msgstr "インストール"
@@ -5511,6 +5526,10 @@ msgstr ""
 #: src/waitlist/waitlist-language-picker.tsx
 msgid "Language"
 msgstr "言語"
+
+#: admin/screens/usage/usage-filters.tsx
+msgid "Last 30 days"
+msgstr ""
 
 #: admin/screens/domains/domain-verification-section.tsx
 msgid "Last checked {lastChecked}"
@@ -5940,6 +5959,7 @@ msgstr ""
 
 #: admin/screens/members/member-panel.tsx
 #: admin/screens/members/member-roles-section.tsx
+#: admin/screens/usage/usage-filters.tsx
 msgid "Member"
 msgstr ""
 
@@ -6124,6 +6144,7 @@ msgstr "CSRF ステートがありません。認可をやり直してくださ�
 
 #: admin/api/audit-action-labels.ts
 #: admin/screens/org-models/org-model-panel.tsx
+#: admin/screens/usage/usage-event-list.tsx
 #: src/components/ui/model-selector/model-selector.tsx
 #: src/settings/models/add-model-form.tsx
 #: src/settings/models/edit-model-form-view.tsx
@@ -6660,6 +6681,10 @@ msgstr "一致するスキルはありません"
 msgid "No matching skills."
 msgstr "一致するスキルはありません。"
 
+#: admin/screens/usage/usage-event-list.tsx
+msgid "No matching usage."
+msgstr ""
+
 #: admin/screens/groups/group-panel.tsx
 #~ msgid "No members to add."
 #~ msgstr ""
@@ -6777,6 +6802,10 @@ msgstr "「{searchQuery}」に一致するタスクが見つかりません"
 #: src/tasks/index.tsx
 msgid "No tasks yet"
 msgstr "まだタスクはありません"
+
+#: admin/screens/usage/usage-event-list.tsx
+msgid "No usage yet"
+msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "No verification record was found. DNS changes can take a while to appear."
@@ -6913,6 +6942,10 @@ msgstr ""
 
 #: src/services/revoke-failure.ts
 msgid "Nothing was changed. The device was not revoked."
+msgstr ""
+
+#: admin/screens/usage/usage-filters.tsx
+msgid "Now"
 msgstr ""
 
 #: src/lib/mcp-auth/callback-validation.ts
@@ -7317,6 +7350,14 @@ msgstr "Outlook とカレンダー"
 #: admin/screens/org-models/org-model-extra-fields.tsx
 #: admin/screens/org-models/org-model-panel.tsx
 msgid "Output price"
+msgstr ""
+
+#: admin/screens/usage/usage-totals.tsx
+msgid "Output tokens"
+msgstr ""
+
+#: admin/screens/usage/usage-event-list.tsx
+msgid "Output: {outputTokens}"
 msgstr ""
 
 #: src/widgets/weather-forecast/lib.ts
@@ -11006,6 +11047,7 @@ msgid "Tinfoil web search failed. Check your connection and subscription, then t
 msgstr ""
 
 #: admin/screens/audit-log/audit-log-filters.tsx
+#: admin/screens/usage/usage-filters.tsx
 msgid "To"
 msgstr ""
 
@@ -11096,6 +11138,10 @@ msgstr ""
 msgid "Tools"
 msgstr ""
 
+#: admin/screens/usage/usage-totals.tsx
+msgid "Totals"
+msgstr ""
+
 #: src/components/share-debug-transcript/share-debug-transcript-toast.tsx
 msgid "Transcript sent — thank you."
 msgstr ""
@@ -11121,6 +11167,7 @@ msgid "Trusted devices"
 msgstr "信頼済みのデバイス"
 
 #: admin/components/list-error-state.tsx
+#: admin/screens/usage/usage-totals.tsx
 #: src/components/approve-device/approve-device-dialog.tsx
 #: src/components/auth-gate/browser-check.tsx
 #: src/components/chat/attestation/attestation-panel.tsx
@@ -11196,6 +11243,10 @@ msgstr "テレメトリーを無効にすると、すべてのプレビュー機
 #: admin/screens/identity-providers/scim-section.tsx
 #~ msgid "Turning on SCIM makes sign-in through this connection SSO-only, and a person needs a SCIM record before their first sign-in: your identity provider has to provision them first."
 #~ msgstr ""
+
+#: admin/screens/usage/usage-totals.tsx
+msgid "Turns"
+msgstr ""
 
 #: admin/screens/domains/domain-record-section.tsx
 msgid "Type"
@@ -11376,6 +11427,11 @@ msgstr "カスタムプロバイダーには URL が必要です"
 
 #: src/settings/models/use-add-model-form.ts
 msgid "URL is required for this provider"
+msgstr ""
+
+#: admin/admin-sidebar.tsx
+#: admin/screens/usage/usage-page.tsx
+msgid "Usage"
 msgstr ""
 
 #: admin/screens/org-connections/org-pipeline-prices.tsx
@@ -11648,6 +11704,10 @@ msgstr "引用を見る"
 #: src/components/context-usage/compaction-notice.tsx
 #: src/components/context-usage/context-usage-indicator.tsx
 msgid "View summary"
+msgstr ""
+
+#: admin/screens/members/member-view-panel.tsx
+msgid "View usage"
 msgstr ""
 
 #: src/components/onboarding/onboarding-auth-step.tsx

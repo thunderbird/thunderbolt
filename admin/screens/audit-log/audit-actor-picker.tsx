@@ -18,8 +18,8 @@ type AuditActorPickerProps = {
 }
 
 /**
- * Picks a member as the audit actor. Other actors (a SCIM connection) only arrive by a link, and
- * show by their raw id.
+ * Picks a member, as the audit actor or as the member a usage view is for. An id from a link that
+ * names no member (a SCIM connection) shows as its raw id.
  */
 export const AuditActorPicker = ({ id, actorId, onChange }: AuditActorPickerProps) => {
   const { t } = useLingui()
@@ -31,6 +31,14 @@ export const AuditActorPicker = ({ id, actorId, onChange }: AuditActorPickerProp
     queryKey: adminQueryKeys.members.list(q),
     queryFn: () => api.members.list({ q }),
   })
+  // A member a link named, not one picked here, is looked up so the field shows their name.
+  const linked = useQuery({
+    queryKey: adminQueryKeys.members.detail(actorId ?? ''),
+    queryFn: () => api.members.get(actorId!),
+    enabled: !!actorId && picked?.id !== actorId,
+    retry: false,
+  })
+  const linkedName = linked.data?.name || linked.data?.email
   const items = (members.data?.items ?? []).map((member) => ({
     id: member.userId,
     label: member.name || member.email,
@@ -42,7 +50,7 @@ export const AuditActorPicker = ({ id, actorId, onChange }: AuditActorPickerProp
       id={id}
       items={items}
       value={actorId}
-      displayValue={actorId ? (picked?.id === actorId ? picked.label : actorId) : undefined}
+      displayValue={actorId ? (picked?.id === actorId ? picked.label : (linkedName ?? actorId)) : undefined}
       onValueChange={(userId) => {
         setPicked(items.find((item) => item.id === userId) ?? null)
         onChange(userId)

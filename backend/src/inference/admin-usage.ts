@@ -11,7 +11,6 @@ import {
   decodeCursor,
   exactUtcTimestamp,
   isExactTimestamp,
-  isRealDateTime,
   pageQuery,
   toPage,
 } from '@/identity/admin/pagination'
@@ -19,25 +18,21 @@ import { invalidCursor } from '@/identity/admin/route-helpers'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { orgInvalidRequest } from '@/org/resource-secrets'
 import { adminPageSize } from '@shared/admin-api'
+import { isTimestampBound, usageUserIdMaxLength } from '@shared/timestamp-bounds'
 import { and, desc, eq, sql } from 'drizzle-orm'
 import { t } from 'elysia'
 import { agentUsageProvider } from './usage-ledger'
 
 // The bounds stay text, which `timestampBound` checks: a `Date` would drop their microseconds.
 const usageQuery = {
-  userId: t.Optional(t.String({ minLength: 1, maxLength: 255 })),
+  userId: t.Optional(t.String({ minLength: 1, maxLength: usageUserIdMaxLength })),
   from: t.Optional(t.String()),
   to: t.Optional(t.String()),
 }
 
-// Postgres reads a timestamp without an offset in the session's time zone, and rounds past six fractional digits.
-const timestampBoundPattern =
-  /^(?<date>\d{4}-\d{2}-\d{2})T(?<time>\d{2}:\d{2}:\d{2})(\.\d{1,6})?(Z|[+-](0\d|1[0-5]):[0-5]\d)$/
-
 /** A `from` or `to` bound, as sent, once it names a real instant with an offset. Anything else is a 422. */
 const timestampBound = (bound: string) => {
-  const groups = timestampBoundPattern.exec(bound)?.groups
-  if (!groups || !isRealDateTime(groups.date, groups.time)) {
+  if (!isTimestampBound(bound)) {
     throw orgInvalidRequest()
   }
   return bound

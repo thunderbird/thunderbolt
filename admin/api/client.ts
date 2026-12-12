@@ -43,6 +43,11 @@ import type {
   UpdateGroupBody,
   UpdateMemberBody,
   UpdateSsoConnectionBody,
+  UsageEvent,
+  UsageEventPage,
+  UsageEventQuery,
+  UsageQuery,
+  UsageTotals,
 } from '@shared/admin-api'
 import { createOrgAgentsApi } from './org-agents'
 import { createOrgConnectionsApi } from './org-connections'
@@ -266,6 +271,15 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
         return { items: events, nextCursor }
       },
       get: (eventId: string) => read<AuditEvent>(http.get(`admin/audit-events/${segment(eventId)}`)),
+    },
+    usage: {
+      events: async (query: UsageEventQuery = {}): Promise<Page<UsageEvent>> => {
+        const { events, nextCursor } = await read<UsageEventPage>(
+          http.get('admin/usage-events', { searchParams: query }),
+        )
+        return { items: events, nextCursor }
+      },
+      totals: (query: UsageQuery = {}) => read<UsageTotals>(http.get('admin/usage-totals', { searchParams: query })),
     },
     orgPolicies: createOrgPoliciesApi(http, helpers),
     orgConnections: createOrgConnectionsApi(http, helpers),

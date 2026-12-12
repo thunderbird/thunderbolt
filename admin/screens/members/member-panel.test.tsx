@@ -171,6 +171,14 @@ describe('MemberPanel', () => {
       expect(edit).toHaveBeenCalledWith('user-1')
     })
 
+    it("links to the usage screen filtered to the member's id", async () => {
+      const harness = createAdminTestHarness(backend(makeMember()))
+      renderPanel(harness)
+      await flush()
+
+      expect(screen.getByRole('link', { name: 'View usage' })).toHaveAttribute('href', '/admin/usage?userId=user-1')
+    })
+
     it('labels what the IdP manages', async () => {
       const harness = createAdminTestHarness(backend(makeScimMember('active', { requiresSso: true })))
       renderPanel(harness)

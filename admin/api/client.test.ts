@@ -207,6 +207,24 @@ describe('createAdminApi', () => {
     expect(new URL(requests[1].url).searchParams.has('qActions')).toBe(false)
   })
 
+  it('reads usage events as a page and the totals under the same filters', async () => {
+    const filter = { userId: 'u1', from: '2026-11-01T00:00:00.000Z' }
+    const events = setup({ body: { events: [{ id: 'x1' }], nextCursor: 'n' } })
+    expect(await events.api.usage.events({ ...filter, cursor: 'c1' })).toMatchObject({
+      items: [{ id: 'x1' }],
+      nextCursor: 'n',
+    })
+    const totals = setup({ body: { turns: 2, inputTokens: 3, outputTokens: 4, costNanoUsd: '5' } })
+    expect(await totals.api.usage.totals(filter)).toMatchObject({ turns: 2, costNanoUsd: '5' })
+
+    const eventsUrl = new URL(events.requests[0].url)
+    expect(eventsUrl.pathname).toBe('/v1/admin/usage-events')
+    expect([eventsUrl.searchParams.get('userId'), eventsUrl.searchParams.get('cursor')]).toEqual(['u1', 'c1'])
+    const totalsUrl = new URL(totals.requests[0].url)
+    expect(totalsUrl.pathname).toBe('/v1/admin/usage-totals')
+    expect(totalsUrl.searchParams.get('from')).toBe(filter.from)
+  })
+
   it('returns audit events and link reviews as pages', async () => {
     const event = { id: 'e1' }
     const events = await setup({ body: { events: [event], nextCursor: 'n' } }).api.auditEvents.list()

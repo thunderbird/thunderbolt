@@ -101,6 +101,12 @@ export type Formatters = {
   number: (value: number) => string
   /** A whole number with no grouping, for positions such as a spreadsheet row: "5000" in every locale. */
   ungroupedInteger: (value: number) => string
+  /**
+   * A cost in nano-dollars, as the decimal string the API sends, in US dollars: two decimals, up to four for a
+   * fraction of a cent ("$0.0094"). A positive cost below $0.00005 keeps two significant digits, so it never reads
+   * as zero. Zero is "$0.00"; callers that want a dash for it choose that themselves.
+   */
+  nanoUsd: (nanoUsd: string) => string
   /** A fraction rendered as a locale-aware whole percentage. */
   percent: (value: number) => string
   /** An elapsed span, sub-second in milliseconds: "800ms", "1.5s", "1,5s" —
@@ -123,6 +129,18 @@ const createFormatters = (locale: AppLocale): Formatters => {
   const compactFormat = new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 })
   const numberFormat = new Intl.NumberFormat(locale)
   const percentFormat = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 })
+  const usdFormat = new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 4,
+  })
+  // Below the smallest cost `usdFormat` shows as nonzero, significant digits keep a real charge from reading "$0.00".
+  const tinyUsdFormat = new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency: 'USD',
+    maximumSignificantDigits: 2,
+  })
   // The number is localized; the unit is the SI symbol, appended by us. This is
   // the one place the layer does not let CLDR name a unit, and it is deliberate:
   // `unitDisplay: 'narrow'` for seconds is not stable across ICU builds, so the
@@ -159,11 +177,30 @@ const createFormatters = (locale: AppLocale): Formatters => {
     number: (value) => numberFormat.format(value),
     ungroupedInteger: (value) => ungroupedIntegerFormat.format(value),
     percent: (value) => percentFormat.format(value),
+    nanoUsd: (nanoUsd) => {
+      const dollars = nanoToDollars(nanoUsd)
+      return Number(nanoUsd) > 0 && Number(nanoUsd) < smallestRoundedNanoUsd
+        ? tinyUsdFormat.format(dollars)
+        : usdFormat.format(dollars)
+    },
     // Rounded before the branch is chosen, for the same reason `selectRelativeUnit`
     // promotes: 999.6ms rounds to 1000 and would otherwise print `1000ms`, not `1.0s`.
     duration: (ms) =>
       Math.round(ms) < second ? `${ungroupedIntegerFormat.format(ms)}ms` : `${secondsFormat.format(ms / second)}s`,
   }
+}
+
+/** Half of 0.0001 dollars: from here up, four decimals show a nonzero amount. */
+const smallestRoundedNanoUsd = 50_000
+
+/**
+ * Nano-dollars as an exact decimal dollar string, by moving the point in the digits. A double would round a
+ * large cost's last shown digit.
+ */
+const nanoToDollars = (nanoUsd: string): `${number}` => {
+  const padded = nanoUsd.padStart(10, '0')
+  // TypeScript can't see that slices of a digit string stay numeric.
+  return `${padded.slice(0, -9)}.${padded.slice(-9)}` as `${number}`
 }
 
 const cache = new Map<AppLocale, Formatters>()

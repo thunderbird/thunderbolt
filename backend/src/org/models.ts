@@ -75,6 +75,12 @@ const priceRequired = () =>
 const connectionDisabled = () =>
   new APIError('CONFLICT', { message: 'The connection is turned off', code: 'ORG_CONNECTION_DISABLED' })
 
+const modelConnectionDisabled = () =>
+  new APIError('CONFLICT', {
+    message: 'The connection is turned off; turn it on before turning this model on',
+    code: 'ORG_MODEL_CONNECTION_DISABLED',
+  })
+
 const wireProviders = Object.keys(orgModelWires) as (keyof typeof orgModelWires)[]
 
 /** The providers whose connections hold models: those with a wire, and Tinfoil, whose models the sealed transport serves. */
@@ -416,6 +422,8 @@ const refuseTakenModel = async (tx: QueryableDatabase, connectionId: string, cur
 /**
  * Rename a model, change its model id, tool use, visibility or prices, or turn it on or off. A change to
  * nothing writes nothing. A Tinfoil model's id can't change (a 422), and prices need a connection (a 422).
+ * Turning a model on while its connection is off is a 409 `ORG_MODEL_CONNECTION_DISABLED`; every other
+ * edit, and turning it off, stays open.
  */
 export const updateOrgModel = async (
   database: typeof DbType,
@@ -438,6 +446,13 @@ export const updateOrgModel = async (
     const priceModel = next.model ?? current.model
     if (prices && (provider === null || !priceModel)) {
       throw orgInvalidRequest()
+    }
+    if (next.enabled === true && !current.enabled && current.providerConnectionId !== null) {
+      // Locked, as the connection's own toggle is, so it can't switch off between this check and the write.
+      const connection = await findModelConnection(tx, current.providerConnectionId, { forUpdate: true })
+      if (!connection.enabled) {
+        throw modelConnectionDisabled()
+      }
     }
     if (repointed && current.providerConnectionId !== null) {
       await refuseTakenModel(tx, current.providerConnectionId, current.id, next.model ?? '')

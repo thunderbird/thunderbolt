@@ -42,6 +42,8 @@ type ModelsListProps = {
   renderLeading?: (row: ModelsListRow) => ReactNode
   /** The row's subtitle; the model's provider by default. */
   getSubtitle?: (row: ModelsListRow) => string
+  /** Why a row's switch is locked, if it is; the switch is then disabled and carries this as its hint. */
+  getToggleLockedReason?: (row: ModelsListRow) => string | undefined
   /** Whether a row warns that its API key is missing. */
   showKeyWarning?: boolean
   /** The empty state's description; `null` shows none. */
@@ -61,6 +63,7 @@ export const ModelsList = ({
   onRemove,
   renderLeading,
   getSubtitle,
+  getToggleLockedReason,
   showKeyWarning = true,
   emptyDescription,
   isLoaded = true,
@@ -73,6 +76,7 @@ export const ModelsList = ({
       {models.map((model) => {
         const isEnabled = model.enabled === 1
         const modelName = model.name
+        const lockedReason = getToggleLockedReason?.(model)
         return (
           <SettingsSelectableRow
             key={model.id}
@@ -112,6 +116,8 @@ export const ModelsList = ({
               <Switch
                 checked={isEnabled}
                 onCheckedChange={(checked) => onToggle(model.id, checked)}
+                disabled={Boolean(lockedReason)}
+                title={lockedReason}
                 className="cursor-pointer"
                 aria-label={isEnabled ? t`Disable ${modelName}` : t`Enable ${modelName}`}
               />

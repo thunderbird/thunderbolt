@@ -100,6 +100,12 @@ export const OrgModelsPage = () => {
               const model = byId.get(row.id)
               return model ? subtitle(model) : ''
             }}
+            getToggleLockedReason={(row) => {
+              const model = byId.get(row.id)
+              return model?.providerConnectionId && !model.connectionEnabled && !model.enabled
+                ? t`Turn the connection on to turn this model on`
+                : undefined
+            }}
             showKeyWarning={false}
             emptyDescription={null}
             isLoaded={models.list.data !== undefined}

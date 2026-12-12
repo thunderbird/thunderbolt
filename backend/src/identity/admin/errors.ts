@@ -49,6 +49,7 @@ export const inputConflictCodes = new Set([
   // Inert while model create isn't wrapped in `auditRefusals`; kept so a wrapper added later records neither.
   'ORG_CONNECTION_DISABLED',
   'ORG_MODEL_TAKEN',
+  'ORG_MODEL_CONNECTION_DISABLED',
 ])
 
 /** The violated unique constraint's name: PGlite reports `constraint`, postgres.js `constraint_name`. */

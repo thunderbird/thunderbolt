@@ -61,6 +61,7 @@ Haystack pipeline agent on or off. See
 from the models the provider lists, or enter a model ID. Each model can be edited, turned off or removed
 later. Adding a removed model back restores it as it was.
 Turning a connection off also turns off every model on it. Turning the connection back on leaves those models off: turn each one on again.
+A model can't be turned on while its connection is off; its switch is disabled until you turn the connection back on. Its other settings stay editable.
 A model on a connection that is turned off shows "Connection off" and doesn't reach members.
 
 Every model has a visibility and prices, set when you add it and editable later. **Everyone** includes

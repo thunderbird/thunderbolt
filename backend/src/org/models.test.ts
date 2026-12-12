@@ -163,6 +163,45 @@ describe('org models', () => {
     expect(event.metadata).toBeNull()
   })
 
+  it('refuses turning a model on while its connection is off, and nothing else', async () => {
+    const connection = await createConnection()
+    const [model] = await add(connection.id, [{ model: 'gpt-a', name: 'A' }])
+    await updateOrgModel(db, { id: model.id, patch: { enabled: false }, actorId })
+    await updateOrgProviderConnection(db, { id: connection.id, enabled: false, actorId }, deps)
+    const updates = await events('org_model.updated')
+    expect(
+      await thrown(() => updateOrgModel(db, { id: model.id, patch: { enabled: true, name: 'B' }, actorId })),
+    ).toMatchObject({ statusCode: 409, body: { code: 'ORG_MODEL_CONNECTION_DISABLED' } })
+    expect((await listOrgModels(db))[0]).toMatchObject({ name: 'A', enabled: false })
+    expect(await events('org_model.updated')).toHaveLength(updates.length)
+    // An unchanged off model, and its other fields, stay editable.
+    expect(
+      await updateOrgModel(db, {
+        id: model.id,
+        patch: { enabled: false, name: 'C', visibility: 'everyone', prices: { input: 3, output: 4 } },
+        actorId,
+      }),
+    ).toMatchObject({ name: 'C', enabled: false, visibility: 'everyone', prices: { input: 3, output: 4 } })
+    await updateOrgProviderConnection(db, { id: connection.id, enabled: true, actorId }, deps)
+    expect(await updateOrgModel(db, { id: model.id, patch: { enabled: true }, actorId })).toMatchObject({
+      enabled: true,
+    })
+  })
+
+  it('lets a model be turned off and removed while its connection is off', async () => {
+    const connection = await createConnection()
+    const [model, other] = await add(connection.id, [
+      { model: 'gpt-a', name: 'A' },
+      { model: 'gpt-b', name: 'B' },
+    ])
+    await updateOrgProviderConnection(db, { id: connection.id, enabled: false, actorId }, deps)
+    expect(await updateOrgModel(db, { id: model.id, patch: { enabled: false }, actorId })).toMatchObject({
+      enabled: false,
+    })
+    await deleteOrgModel(db, { id: other.id, actorId })
+    expect((await listOrgModels(db)).map(({ name }) => name)).toEqual(['A'])
+  })
+
   it('writes nothing for a change to nothing', async () => {
     const connection = await createConnection()
     const [model] = await add(connection.id, [{ model: 'gpt-a', name: 'A' }])

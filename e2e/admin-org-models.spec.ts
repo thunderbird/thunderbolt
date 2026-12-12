@@ -399,3 +399,47 @@ test('turning a connection off turns its models off, and turning it on leaves th
     await removeQuietly(adminApi, `admin/org-connections/${connection.id}`)
   }
 })
+
+test('a model cannot be turned on while its connection is off, and can once it is back on', async ({
+  page,
+  adminApi,
+}) => {
+  const connection = await adminApi.request<OrgProviderConnection>('POST', 'admin/org-connections', {
+    provider: 'custom',
+    name: uniqueName('Org provider'),
+    url: orgProviderUrl,
+    apiKey: e2eOrgModelKey,
+  })
+  const {
+    items: [model],
+  } = await adminApi.request<{ items: OrgModel[] }>('POST', 'admin/org-models', {
+    providerConnectionId: connection.id,
+    models: [{ model: fakeOpenAiModelId, name: uniqueName('Locked model'), prices: { input: 1, output: 3 } }],
+  })
+  // A connection with the URL of a removed one is that connection added back, so its model may keep an older name.
+  const modelName = model.name
+  const modelEnabled = async () =>
+    (await adminApi.request<{ items: OrgModel[] }>('GET', 'admin/org-models')).items.find(
+      (item) => item.id === model.id,
+    )?.enabled
+  try {
+    await adminApi.request('PATCH', `admin/org-connections/${connection.id}`, { enabled: false })
+    expect(await modelEnabled()).toBe(false)
+    await expect(adminApi.request('PATCH', `admin/org-models/${model.id}`, { enabled: true })).rejects.toThrow(
+      'ORG_MODEL_CONNECTION_DISABLED',
+    )
+    expect(await modelEnabled()).toBe(false)
+
+    await page.goto('/admin/thunderbolt/models')
+    await expect(page.getByRole('switch', { name: `Enable ${modelName}` })).toBeDisabled()
+
+    await adminApi.request('PATCH', `admin/org-connections/${connection.id}`, { enabled: true })
+    await page.reload()
+    await page.getByRole('switch', { name: `Enable ${modelName}` }).click()
+    await expect(page.getByRole('switch', { name: `Disable ${modelName}` })).toBeVisible()
+    expect(await modelEnabled()).toBe(true)
+  } finally {
+    await removeQuietly(adminApi, `admin/org-models/${model.id}`)
+    await removeQuietly(adminApi, `admin/org-connections/${connection.id}`)
+  }
+})

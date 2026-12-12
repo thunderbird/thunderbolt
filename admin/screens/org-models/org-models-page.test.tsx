@@ -74,6 +74,17 @@ describe('OrgModelsPage', () => {
     expect(screen.getByText('Team gateway · Connection off')).toBeInTheDocument()
   })
 
+  it('locks the switch of an off model on an off connection, and leaves an on one free to turn off', async () => {
+    const off = { ...teamModel, connectionEnabled: false, enabled: false }
+    const on = { ...teamModel, id: 'model-2', name: 'Still On', connectionEnabled: false }
+    renderPage(modelBackend(undefined, { models: [off, on] }))
+    await flush()
+    const locked = screen.getByRole('switch', { name: 'Enable Team Llama' })
+    expect(locked).toBeDisabled()
+    expect(locked).toHaveAttribute('title', 'Turn the connection on to turn this model on')
+    expect(screen.getByRole('switch', { name: 'Disable Still On' })).toBeEnabled()
+  })
+
   it('shows no empty state before the first read, nor after a failed one', async () => {
     renderPage(modelBackend((request) => (request.path === 'admin/org-models' ? { status: 500, body: {} } : undefined)))
     expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument()

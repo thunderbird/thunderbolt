@@ -93,6 +93,7 @@ export const adminErrorMessages: Record<AdminErrorCode, MessageDescriptor> = {
   ORG_SECRET_REQUIRED: msg`Enter an API key for this provider.`,
   ORG_MODEL_NOT_FOUND: msg`This model no longer exists.`,
   ORG_CONNECTION_DISABLED: msg`This connection is turned off. Turn it on to add models.`,
+  ORG_MODEL_CONNECTION_DISABLED: msg`This model's connection is turned off. Turn the connection on to turn the model on.`,
   ORG_MODEL_TAKEN: msg`This connection already has a model with this ID.`,
   ORG_MODEL_PRICE_REQUIRED: msg`This model ID has no prices yet. Enter its prices to save.`,
 }

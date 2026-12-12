@@ -10636,6 +10636,10 @@ msgid "This model or agent does not offer context compaction."
 msgstr ""
 
 #: admin/api/error-messages.ts
+msgid "This model's connection is turned off. Turn the connection on to turn the model on."
+msgstr ""
+
+#: admin/api/error-messages.ts
 msgid "This needs an admin's signed-in session, not an API key."
 msgstr ""
 
@@ -11179,6 +11183,10 @@ msgstr "Activez la synchronisation sur vos nouveaux appareils avec votre seule c
 #: src/settings/encryption/use-remove-passkey.ts
 msgid "Turn on sync on this device to remove this passkey."
 msgstr "Activez la synchronisation sur cet appareil pour supprimer cette clé d'accès."
+
+#: admin/screens/org-models/org-models-page.tsx
+msgid "Turn the connection on to turn this model on"
+msgstr ""
 
 #: admin/screens/org-models/catalog-models-section.tsx
 #~ msgid "Turned off for everyone, including people who aren't members."

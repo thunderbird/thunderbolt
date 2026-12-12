@@ -340,11 +340,20 @@ describe('MemberPanel', () => {
       expect(memberAccessReads(harness)).toHaveLength(2)
     })
 
-    it('offers permanent deletion only without access, and not while the IdP has only suspended them', async () => {
-      renderPanel(createAdminTestHarness(backend(makeMember())))
+    it('offers permanent deletion, disabled while the IdP vouches for or has only suspended them', async () => {
+      const { patch: patchActive } = renderPanel(createAdminTestHarness(backend(makeMember())))
       await flush()
+      await chooseMenuItem('Delete')
+      expect(patchActive).toHaveBeenCalledWith({ removeId: 'user-1' })
+      cleanup()
+
+      renderPanel(createAdminTestHarness(backend(makeScimMember('active'))))
+      await flush()
+      expect(
+        screen.getAllByText('The identity provider still vouches for them. Remove them there first.'),
+      ).not.toHaveLength(0)
       await openMenu()
-      expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument()
+      expect(screen.getByRole('menuitem', { name: 'Delete' })).toHaveAttribute('aria-disabled', 'true')
       cleanup()
 
       const suspended = makeScimMember('suspended', { access: { allowed: false, reason: 'deprovisioned' } })

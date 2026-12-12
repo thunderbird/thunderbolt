@@ -59,12 +59,21 @@ export const getDetachState = (
 }
 
 /**
- * Permanent deletion, for a member who has lost access. Null while they have access: the action
- * isn't offered at all. An IdP that only suspended them can still reactivate them.
+ * Permanent deletion: offered for anyone but yourself. Disabled while an identity provider could
+ * bring them back: it still vouches for them, or only suspended them and can reactivate them.
  */
-export const getPurgeState = (member: AdminMember, connectionStatusById: ConnectionStatusById): Availability | null => {
-  if (member.access.allowed) {
+export const getPurgeState = (
+  member: AdminMember,
+  selfId: string | null,
+  connectionStatusById: ConnectionStatusById,
+): Availability | null => {
+  if (member.userId === selfId) {
     return null
+  }
+  if (member.access.allowed) {
+    return member.idpManaged
+      ? unavailable(msg`The identity provider still vouches for them. Remove them there first.`)
+      : available
   }
   const suspendedByIdp = member.sources.some(
     (source) =>

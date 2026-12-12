@@ -7011,8 +7011,8 @@ msgid "OneDrive Access"
 msgstr "Acceso a OneDrive"
 
 #: admin/api/error-messages.ts
-msgid "Only a removed member can be deleted. Remove their access first."
-msgstr ""
+#~ msgid "Only a removed member can be deleted. Remove their access first."
+#~ msgstr ""
 
 #: src/components/ui/model-selector/model-selector.tsx
 #~ msgid "Only available in private chats."
@@ -10033,6 +10033,10 @@ msgstr ""
 
 #: admin/screens/members/member-rules.ts
 msgid "The identity provider only suspended them. Delete the user there first."
+msgstr ""
+
+#: admin/api/error-messages.ts
+msgid "The identity provider still manages this member. Remove them there first."
 msgstr ""
 
 #: admin/api/error-messages.ts

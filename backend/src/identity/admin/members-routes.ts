@@ -122,7 +122,7 @@ export const createMemberAdminRoutes = (auth: Auth, database: typeof DbType) =>
     )
     .delete(
       '/admin/members/:userId',
-      // A purged member has no access, so never holds admin: nothing here can leave the org without one.
+      // The purge holds the admin-set lock and refuses the last admin, as a block does.
       async ({ params, user, set }) => {
         await auditRefusals(
           database,

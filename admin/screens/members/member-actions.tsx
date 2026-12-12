@@ -21,11 +21,11 @@ type MemberActionContext = {
 
 /**
  * What an admin can do to a member, in their row's right-click menu and their panel's ⋯ menu:
- * edit; block or unblock (never yourself); and delete permanently once they've lost access,
- * disabled while their identity provider could still reactivate them.
+ * edit; block or unblock (never yourself); and delete permanently (never yourself), disabled
+ * while their identity provider still vouches for them or could reactivate them.
  */
 export const memberActions = (member: AdminMember, context: MemberActionContext): ItemAction[] => {
-  const purgeState = getPurgeState(member, context.connectionStatusById)
+  const purgeState = getPurgeState(member, context.selfId, context.connectionStatusById)
   const canBlock = getBlockState(member, context.selfId).available
   return [
     { id: 'edit', label: <Trans>Edit</Trans>, icon: SquarePen, onSelect: () => context.page.edit(member.userId) },

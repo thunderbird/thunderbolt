@@ -514,7 +514,7 @@ describe('admin API', () => {
         expect(await refused.json()).toMatchObject({ code: 'LAST_ADMIN' })
       })
 
-      it('refuses blocking the last admin, and a purge of one is refused while they have access', async () => {
+      it('refuses blocking the last admin, and a purge of one is refused too', async () => {
         const actor = await addMember()
 
         const blocked = await blockMember(harness.db, { userId: adminId, actorId: actor }).catch((error) => error)
@@ -522,7 +522,7 @@ describe('admin API', () => {
         expect((await membershipOf(adminId)).blockedAt).toBeNull()
 
         const purged = await purgeMember(harness.db, { userId: adminId, actorId: actor }).catch((error) => error)
-        expect(purged).toMatchObject({ body: { code: 'MEMBER_HAS_ACCESS' } })
+        expect(purged).toMatchObject({ body: { code: 'LAST_ADMIN' } })
         expect(await harness.db.$count(user, eq(user.id, adminId))).toBe(1)
       })
 
@@ -556,22 +556,26 @@ describe('admin API', () => {
         expect((await call('DELETE', `/v1/admin/members/${other}/roles/admin`)).status).toBe(404)
       })
 
-      it('purges a blocked member, and records the refusal for one who still has access', async () => {
+      it('purges an active member, then a blocked one, and records the refusals', async () => {
+        const active = await addMember()
         const target = await addMember()
 
-        const refused = await call('DELETE', `/v1/admin/members/${target}`)
-        expect(refused.status).toBe(409)
-        expect(await refused.json()).toMatchObject({ code: 'MEMBER_HAS_ACCESS' })
-        expect(await events('member.purged', 'denied')).toMatchObject([{ reason: 'MEMBER_HAS_ACCESS' }])
+        expect((await call('DELETE', `/v1/admin/members/${active}`)).status).toBe(204)
+        expect(await harness.db.$count(user, eq(user.id, active))).toBe(0)
+        expect(await events('member.purged')).toMatchObject([{ metadata: { hadAccess: true } }])
 
         const self = await call('DELETE', `/v1/admin/members/${adminId}`)
         expect(self.status).toBe(400)
-        expect(await events('member.purged', 'denied')).toHaveLength(2)
+        const managed = await call('DELETE', `/v1/admin/members/${(await addIdpManagedMember()).userId}`)
+        expect(managed.status).toBe(409)
+        expect(await managed.json()).toMatchObject({ code: 'MEMBER_IDP_MANAGED' })
+        const denied = await events('member.purged', 'denied')
+        expect(denied.map((event) => event.reason).sort()).toEqual(['MEMBER_IDP_MANAGED', 'PURGE_SELF'])
 
         await call('POST', `/v1/admin/members/${target}/block`, {})
         expect((await call('DELETE', `/v1/admin/members/${target}`)).status).toBe(204)
         expect(await harness.db.$count(user, eq(user.id, target))).toBe(0)
-        expect(await events('member.purged')).toHaveLength(1)
+        expect(await events('member.purged')).toHaveLength(2)
       })
 
       it('flags break-glass when every admin needs SSO, counting a SCIM-only admin as local', async () => {

@@ -265,11 +265,11 @@ export const breakGlassWarning = async (database: QueryableDatabase) =>
  * Take a transaction-scoped lock on the org's admin set, so two changes that each leave the other
  * admin standing can't both commit. Take it before reading the admins.
  */
-const lockAdminSet = (tx: QueryableDatabase) =>
+export const lockAdminSet = (tx: QueryableDatabase) =>
   tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`admin-set:${getCurrentOrganizationId()}`}))`)
 
 /** Refuse a change that would take away the only admin who can still act: 409 `LAST_ADMIN`. */
-const assertNotLastAdmin = async (tx: QueryableDatabase, userId: string) => {
+export const assertNotLastAdmin = async (tx: QueryableDatabase, userId: string) => {
   const admins = await listAdmins(tx)
   if (admins.length === 1 && admins[0].userId === userId) {
     throw new APIError('CONFLICT', { message: 'The organization needs at least one admin', code: 'LAST_ADMIN' })

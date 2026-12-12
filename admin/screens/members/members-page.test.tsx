@@ -375,7 +375,7 @@ describe('MembersPage', () => {
 
     fireEvent.contextMenu(screen.getByRole('button', { name: 'Open Ada Lovelace' }))
     const items = (await screen.findAllByRole('menuitem')).map((item) => item.textContent)
-    expect(items).toEqual(['Edit', 'Block'])
+    expect(items).toEqual(['Edit', 'Block', 'Delete'])
   })
 
   it('invites an address from Members, then opens the new invitation', async () => {

@@ -25,7 +25,7 @@ export const adminErrorMessages: Record<AdminErrorCode, MessageDescriptor> = {
   MEMBER_NOT_FOUND: msg`This member no longer exists.`,
   MEMBER_ROLE_NOT_FOUND: msg`This member doesn't hold that role.`,
   MEMBER_LINK_NOT_FOUND: msg`This member isn't linked to that identity provider.`,
-  MEMBER_HAS_ACCESS: msg`Only a removed member can be deleted. Remove their access first.`,
+  MEMBER_IDP_MANAGED: msg`The identity provider still manages this member. Remove them there first.`,
   MEMBER_SUSPENDED_BY_IDP: msg`The identity provider has suspended this member. Remove them there first.`,
   BLOCK_SELF: msg`You can't block yourself.`,
   LAST_ADMIN: msg`This is the last admin. Make someone else an admin first.`,

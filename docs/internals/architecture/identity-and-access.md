@@ -253,13 +253,16 @@ answers `ADMIN_REQUIRED`.
 ## Permanent purge
 
 `purgeMember` ([purge.ts](../../../backend/src/identity/purge.ts)), for the admin routes, hard-deletes a
-member who has lost access: the user row cascades to their data, devices, `org_envelopes` and SCIM
-records, the tombstone included. It is allowed for a member an IdP removed with `DELETE`, one an admin
-blocked, or a local member with no live source. It is refused while the member has access, while an
-IdP has only suspended them (`active:false` can be reversed), and for the admin themselves. Access is
-checked under `lockAccessState`, as account deletion does, so a concurrent SCIM restore or link is
-either seen or finds the member gone. The `member.purged` event has no foreign key, so it outlives the
-user.
+member, with or without access: the user row cascades to their data, devices, sessions, `org_envelopes`
+and SCIM records, the tombstone included. It takes the admin-set lock and refuses the last admin
+(`LAST_ADMIN`), as a block does, so two admins deleting each other can't both commit. It is refused
+for the admin themselves, for a member with access that an active SCIM connection still vouches for
+(`MEMBER_IDP_MANAGED`: the IdP would recreate them), and while an IdP has only suspended them
+(`active:false` can be reversed). A member an IdP removed with `DELETE`, one an admin blocked, or a
+local member is allowed. Access is checked under `lockAccessState`, as account deletion does, so a
+concurrent SCIM restore or link is either seen or finds the member gone. The `member.purged` event
+records `{ hadAccess: true }` for a member with access, or the `reason` they lost it, and has no
+foreign key, so it outlives the user.
 
 ## Bootstrap admin
 

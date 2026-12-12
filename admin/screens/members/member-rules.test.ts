@@ -89,8 +89,18 @@ describe('getDetachState', () => {
 })
 
 describe('getPurgeState', () => {
-  it('is not offered while the member has access', () => {
-    expect(getPurgeState(makeMember(), active)).toBeNull()
+  it('is not offered for your own row', () => {
+    expect(getPurgeState(makeMember({ userId: 'admin-1' }), 'admin-1', active)).toBeNull()
+  })
+
+  it('is available for an active local member', () => {
+    expect(getPurgeState(makeMember(), 'admin-1', active)).toEqual({ available: true })
+  })
+
+  it('is disabled for an active member an IdP still vouches for', () => {
+    expect(reasonOf(getPurgeState(makeScimMember('active'), 'admin-1', active))).toBe(
+      'The identity provider still vouches for them. Remove them there first.',
+    )
   })
 
   it('is available for a blocked member or one the IdP deleted', () => {
@@ -99,13 +109,13 @@ describe('getPurgeState', () => {
       blocked: { at: '2026-11-02T00:00:00.000Z', by: 'admin-1', reason: null },
     })
     const deprovisioned = makeScimMember('removed', { access: { allowed: false, reason: 'deprovisioned' } })
-    expect(getPurgeState(blocked, active)).toEqual({ available: true })
-    expect(getPurgeState(deprovisioned, active)).toEqual({ available: true })
+    expect(getPurgeState(blocked, 'admin-1', active)).toEqual({ available: true })
+    expect(getPurgeState(deprovisioned, 'admin-1', active)).toEqual({ available: true })
   })
 
   it('refuses while the IdP has only suspended the member', () => {
     const suspended = makeScimMember('suspended', { access: { allowed: false, reason: 'deprovisioned' } })
-    expect(getPurgeState(suspended, active)?.available).toBe(false)
-    expect(getPurgeState(suspended, retired)).toEqual({ available: true })
+    expect(getPurgeState(suspended, 'admin-1', active)?.available).toBe(false)
+    expect(getPurgeState(suspended, 'admin-1', retired)).toEqual({ available: true })
   })
 })

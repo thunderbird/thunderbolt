@@ -185,6 +185,24 @@ test('after a SCIM DELETE, detaching the link lets a local member sign in by ema
   expect(await signInStatus(request, member.email)).toBe(200)
 })
 
+test('an active member can be deleted', async ({ page, adminApi }) => {
+  const member = await adminApi.seedMember()
+
+  await openMember(page, member.email)
+  await choosePanelAction(page, 'Delete')
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete member' }).click()
+
+  await expect(page.getByRole('alertdialog')).toBeHidden()
+  await expect
+    .poll(() =>
+      adminApi.request('GET', `admin/members/${member.userId}`).then(
+        () => 'found',
+        (error: Error) => error.message,
+      ),
+    )
+    .toMatch(/answered 404/)
+})
+
 test('a member who lost access can be deleted permanently', async ({ page, adminApi }) => {
   const member = await adminApi.seedMember()
   await adminApi.request('POST', `admin/members/${member.userId}/block`, {})

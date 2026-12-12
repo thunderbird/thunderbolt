@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+#[cfg(target_os = "android")]
+mod android_tls;
 // These modules are used by Tauri's command system through macros
 // The compiler can't see the usage, so we allow dead_code warnings
 #[cfg(test)]
@@ -147,6 +149,15 @@ pub fn create_app() -> tauri::Builder<tauri::DynRuntime> {
     // bleed through the status-bar and home-indicator safe areas, so the status
     // bar reads as white on the light theme. Forcing opaque makes those regions
     // paint the web canvas (the themed --color-background) instead.
+    // Native HTTPS (tauri-plugin-http) verifies certificates through Android.
+    #[cfg(target_os = "android")]
+    {
+        builder = builder.setup(|app| {
+            android_tls::init(app);
+            Ok(())
+        });
+    }
+
     #[cfg(target_os = "ios")]
     {
         builder = builder.setup(|app| {

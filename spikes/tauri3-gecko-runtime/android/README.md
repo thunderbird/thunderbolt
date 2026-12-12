@@ -93,6 +93,20 @@ search index is already there, so the database survives a force-stop. The
 passkey plugin's Gradle file moved from `kotlinOptions` to `compilerOptions`,
 as Tauri's own plugins have, since Kotlin 2.2+ rejects the former.
 
+Native HTTPS (tauri-plugin-http, which search and the model providers go
+through) verifies certificates with rustls-platform-verifier. On Android
+that asks the system's trust store through JNI, and panics on the first
+request unless the app hands it the JVM and context first, which nothing in
+Tauri does. `src-tauri/src/android_tls.rs` does that from a setup hook, on
+the UI thread. The verifier's Java half comes from a local Maven repository
+in the `rustls-platform-verifier-android` crate, which
+`thunderbolt/android/settings.gradle.kts` finds with `cargo metadata`. Over
+the remote debugger, `plugin:http|fetch` gets 200 from example.com and
+api.search.brave.com, and refuses expired.badssl.com and
+self-signed.badssl.com. The Wry project in `src-tauri/gen/android` needs the
+same Gradle repository and dependency (not done yet, and untested): it runs
+the same initialization, but can't verify anything without the Java class.
+
 ## Embedder probe
 
 `probe/` is a bare Android app (Java, no Tauri) on the Firefox fork's

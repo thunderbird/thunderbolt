@@ -53,6 +53,8 @@ tasks.named("preBuild") { dependsOn(syncWrySources) }
 dependencies {
     implementation(project(":gecko-runtime"))
     implementation("com.google.android.material:material:1.13.0")
+    // The version cargo locked; its repository holds only that one.
+    implementation("rustls:rustls-platform-verifier:latest.release")
 }
 
 apply(from = "tauri.build.gradle.kts")

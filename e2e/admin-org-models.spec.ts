@@ -366,3 +366,36 @@ test('the model settings open at every width, the phone layout included', async 
   await page.getByRole('button', { name: 'Model settings' }).click()
   await expect(page.getByRole('switch', { name: 'Allow personal models' })).toBeVisible()
 })
+
+test('turning a connection off turns its models off, and turning it on leaves them off', async ({ page, adminApi }) => {
+  const connection = await adminApi.request<OrgProviderConnection>('POST', 'admin/org-connections', {
+    provider: 'custom',
+    name: uniqueName('Org provider'),
+    url: orgProviderUrl,
+    apiKey: e2eOrgModelKey,
+  })
+  const {
+    items: [model],
+  } = await adminApi.request<{ items: OrgModel[] }>('POST', 'admin/org-models', {
+    providerConnectionId: connection.id,
+    models: [{ model: fakeOpenAiModelId, name: uniqueName('Switched model'), prices: { input: 1, output: 3 } }],
+  })
+  const modelEnabled = async () =>
+    (await adminApi.request<{ items: OrgModel[] }>('GET', 'admin/org-models')).items.find(
+      (item) => item.id === model.id,
+    )?.enabled
+  try {
+    expect(await modelEnabled()).toBe(true)
+    await page.goto('/admin/thunderbolt/connections')
+    await page.getByRole('switch', { name: `Disable ${connection.name}` }).click()
+    await expect(page.getByRole('switch', { name: `Enable ${connection.name}` })).toBeVisible()
+    expect(await modelEnabled()).toBe(false)
+
+    await page.getByRole('switch', { name: `Enable ${connection.name}` }).click()
+    await expect(page.getByRole('switch', { name: `Disable ${connection.name}` })).toBeVisible()
+    expect(await modelEnabled()).toBe(false)
+  } finally {
+    await removeQuietly(adminApi, `admin/org-models/${model.id}`)
+    await removeQuietly(adminApi, `admin/org-connections/${connection.id}`)
+  }
+})

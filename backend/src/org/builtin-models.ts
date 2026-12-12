@@ -153,7 +153,7 @@ const isUntouched = (models: BuiltinModel[]) =>
 
 /**
  * The ms epoch of the latest write to any model or to a connection one is bound to, deleted models included.
- * It only grows and is above any bundled version. A connection toggle leaves the model rows alone, so it counts.
+ * It only grows and is above any bundled version. Turning a connection on leaves the model rows alone, so it counts.
  */
 const changedVersion = (models: BuiltinModel[]) =>
   Math.max(...models.flatMap(({ row, connection }) => [row.updatedAt.getTime(), connection?.updatedAt.getTime() ?? 0]))

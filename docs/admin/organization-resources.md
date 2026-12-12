@@ -60,6 +60,7 @@ Haystack pipeline agent on or off. See
 **Models** → **New Model** (on an empty list, **Add Model**) adds models on one of your connections. Choose a connection, then choose
 from the models the provider lists, or enter a model ID. Each model can be edited, turned off or removed
 later. Adding a removed model back restores it as it was.
+Turning a connection off also turns off every model on it. Turning the connection back on leaves those models off: turn each one on again.
 A model on a connection that is turned off shows "Connection off" and doesn't reach members.
 
 Every model has a visibility and prices, set when you add it and editable later. **Everyone** includes

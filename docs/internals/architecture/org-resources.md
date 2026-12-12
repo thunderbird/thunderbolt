@@ -119,7 +119,7 @@ use, whatever the device holds.
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | Model                   | `/v1/chat/*` and `/v1/tinfoil/*`, `resolveModelForCall` in [`org/models.ts`](../../../backend/src/org/models.ts) | The model and its connection on and not removed; `members` visibility needs a member; the wire matches the route; then admission |
 | Org MCP server with key | `/v1/proxy`, [`org/mcp-proxy.ts`](../../../backend/src/org/mcp-proxy.ts)                                         | A member with access; the server live and on; the target is its stored URL                                                       |
-| Org agent               | `/v1/proxy/ws`, [`org/agent-relay.ts`](../../../backend/src/org/agent-relay.ts)                                  | A target matching a live admin agent's URL needs it on and granted to one of the member's groups                                 |
+| Org agent               | `/v1/org/agents/ws`, [`org/agent-ws.ts`](../../../backend/src/org/agent-ws.ts)                                   | A live admin agent of the org, on, and granted to one of the member's groups; checked at every connection                        |
 | Haystack pipeline       | `/v1/haystack/ws`, [`haystack/routes.ts`](../../../backend/src/haystack/routes.ts)                               | `ENABLED_AGENTS` allows it, it and its connection are on, and `canUseOrgResource`                                                |
 
 - A member's refusal of an agent or MCP server is recorded as `org_resource.access_denied`, at most 10
@@ -129,8 +129,10 @@ use, whatever the device holds.
   current as the member's last refresh.
 - **A keyless MCP server** connects like the member's own, so turning it off applies at the next
   refresh, not the next request.
-- **The relay check is not a boundary.** Another spelling of the URL, a direct dial or another ACP
-  client reaches the agent ([acp-agents.md](acp-agents.md#limits)).
+- **The route does not stop someone who knows the agent's URL.** The universal proxy still refuses a member
+  without a grant who dials an admin agent's URL (`org/agent-relay.ts`), but someone who knows the
+  URL reaches the agent with another spelling of it, a direct dial or another ACP client
+  ([acp-agents.md](acp-agents.md#limits)).
 
 ## Trace redaction
 

@@ -847,7 +847,7 @@ export const prChecks: PrCheck[] = [
   { name: 'backend: Lint backend', run: 'cd backend\nbun run lint\n', paths: backendPaths },
   {
     name: 'backend: Test backend (excludes same-process WS event-delivery flakes)',
-    run: "cd backend && bun test --timeout 3600000 --randomize --rerun-each \"${RERUN_EACH:-1}\" $(find src \\( -name '*.test.ts' -o -name '*.test.tsx' \\) -not -path '*proxy/ws-e2e.test.ts' -not -path '*haystack/routes.test.ts')",
+    run: "cd backend && bun test --timeout 3600000 --randomize --rerun-each \"${RERUN_EACH:-1}\" $(find src \\( -name '*.test.ts' -o -name '*.test.tsx' \\) -not -path '*proxy/ws-e2e.test.ts' -not -path '*haystack/routes.test.ts' -not -path '*org/agent-ws.test.ts')",
     paths: backendPaths,
   },
   {

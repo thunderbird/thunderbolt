@@ -25,7 +25,7 @@ const turnResult = z.object({
   }),
 })
 
-/** A WebSocket frame as the relay receives it: text, or one of the binary forms a socket can deliver. */
+/** A WebSocket frame as a route receives it: text, or one of the binary forms a socket can deliver. */
 export type AgentFrame = string | ArrayBuffer | SharedArrayBuffer | ArrayBufferView | Blob
 
 /**

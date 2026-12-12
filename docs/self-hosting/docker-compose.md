@@ -134,6 +134,8 @@ The `curl` goes through the app's own address, so a JSON reply means the browser
 
 **There is no TLS.** Everything is plain HTTP. Don't let this stack leave your machine without a reverse proxy such as Caddy, nginx or Traefik in front of it. Browsers grant the local-database and isolation capabilities the app depends on only to secure origins, which means `localhost` or HTTPS and nothing in between. On a plain-HTTP hostname the app cannot open its local database at all, so it does not start.
 
+**The bundled frontend carries no WebSockets.** Its nginx forwards `/v1/` as plain HTTP. It drops the WebSocket upgrade, and it gives the backend its own container address as the host instead of the public one. So on this setup the web app can't connect to agents an admin registers. The same is already true of agent sockets relayed through the server's proxy and of Haystack pipelines. All of them need an ingress that forwards WebSocket upgrades on `/v1/` and passes on the public host.
+
 **Rate limiting is off** and Keycloak runs in its development mode. Don't put this stack in front of real users.
 
 **PostgreSQL 17 is pinned.** The bundled database is version 17 and its data volume is mounted at the path version 17 expects. Don't swap the image for 18 or later: PostgreSQL 18 moved that path, so it refuses to start against an existing volume.

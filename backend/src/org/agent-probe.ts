@@ -24,7 +24,7 @@ const maxTextLength = 200
 /** Opens the probe's socket. `headers` and `tls` pin a resolved address to the real host name. */
 export type OrgAgentSocketFactory = (
   url: string,
-  options: { headers: Record<string, string>; tls?: { serverName: string; ca?: string } },
+  options: { headers: Record<string, string>; tls?: { serverName: string; ca?: string }; perMessageDeflate?: false },
 ) => WebSocket
 
 export type OrgAgentProbeDeps = { dnsLookup?: DnsLookup; timeoutMs?: number; openSocket?: OrgAgentSocketFactory }
@@ -44,7 +44,7 @@ export const openProbeSocket: OrgAgentSocketFactory = (url, options) =>
  * Drop the socket at once on a refusal: a close frame alone lets a peer that ignores it keep
  * streaming until Bun's close timeout. A clean end still sends `close(1000)`.
  */
-const dropSocket = (socket: WebSocket) => {
+export const dropSocket = (socket: WebSocket) => {
   const bunSocket = socket as WebSocket & { terminate?: () => void }
   if (bunSocket.terminate) {
     bunSocket.terminate()
@@ -66,7 +66,12 @@ const notAcp = () => probeError('ORG_AGENT_NOT_ACP', "The agent's reply isn't AC
 /** The address to dial: loopback in development and tests as is, anything else resolved, checked and pinned. */
 type DialTarget = { url: string; headers: Record<string, string>; tls: { serverName: string } | undefined }
 
-const resolveTarget = async (
+/**
+ * The address to dial for an agent URL. Shared with the org agent route, which dials the same way
+ * on every connection. Throws `BlockedUrlError` for a private address, the signal's reason once it
+ * aborts, and `UnreachableError` when the name doesn't resolve.
+ */
+export const resolveTarget = async (
   url: string,
   dnsLookup: DnsLookup | undefined,
   signal: AbortSignal,
@@ -95,7 +100,8 @@ const raceAbort = <T>(promise: Promise<T>, signal: AbortSignal) =>
     promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort))
   })
 
-const waitForOpen = (socket: WebSocket, signal: AbortSignal) =>
+/** Resolves when `socket` opens; rejects when it fails or closes first, or `signal` aborts. */
+export const waitForOpen = (socket: WebSocket, signal: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
     socket.addEventListener('open', () => resolve(), { once: true })
     socket.addEventListener('error', () => reject(new UnreachableError()), { once: true })

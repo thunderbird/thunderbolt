@@ -33,7 +33,10 @@ export type OrgAgentCapabilities = {
   models: { id: string; name: string }[]
 }
 
-/** The agent descriptor kinds an org agent reaches the device as. Haystack pipelines are `managed-acp`. */
+/**
+ * The agent descriptor kinds an org agent reaches the device as. Admin agents and Haystack pipelines are `managed-acp`, on
+ * this backend; only a deployment agent with a URL of its own is `remote-acp`.
+ */
 export const orgAgentTypes = customAgentTypes
 
 export type OrgAgentType = (typeof orgAgentTypes)[number]

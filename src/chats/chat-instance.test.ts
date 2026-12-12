@@ -463,6 +463,27 @@ describe('createAgentRoutingFetch — connection status', () => {
     expect(fetchModel).toHaveBeenCalledTimes(1)
   })
 
+  it('refuses a send to an admin agent row still stored as remote-acp, before connecting', async () => {
+    const legacyAdmin: Agent = {
+      ...builtInAgent,
+      id: 'legacy-admin',
+      type: 'remote-acp',
+      transport: 'websocket',
+      url: 'wss://agent.example.test/acp',
+      orgCategory: 'sealed',
+      orgOrigin: 'admin',
+    }
+    useChatStore.getState().updateSession(sessionId, { selectedAgent: legacyAdmin })
+    const getOrConnectAdapter = mock(async () => makeAdapter(legacyAdmin))
+    const fetch = createAgentRoutingFetch(sessionId, async () => {}, httpClient, getProxyFetch, {
+      getAvailableModels: async () => useChatStore.getState().models,
+      getOrConnectAdapter,
+      getDb: () => ({}) as never,
+    })
+    await expect(fetch('https://backend.test', { body: '{}' })).rejects.toThrow('"kind":"agent-unavailable"')
+    expect(getOrConnectAdapter).not.toHaveBeenCalled()
+  })
+
   it.each(['prompt', 'compact'] as const)('resolves the saved effort before routing %s', async (operation) => {
     const effort = Promise.withResolvers<'high'>()
     const getChatReasoningEffort = mock(() => effort.promise)

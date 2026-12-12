@@ -5,7 +5,13 @@
 import { getDb } from '@/db/database'
 import { orgAgentsTable } from '@/db/tables'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { getAllOrgAgents, getOrgAgentCategory, isDeploymentOrgAgent, orgRowToAgent } from './org-agents'
+import {
+  getAllOrgAgents,
+  getOrgAgentCategory,
+  isAdminOrgAgent,
+  isDeploymentOrgAgent,
+  orgRowToAgent,
+} from './org-agents'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from './test-utils'
 
 const row = {
@@ -51,6 +57,17 @@ describe('org agents DAL', () => {
     expect(isDeploymentOrgAgent(agent({ origin: 'admin', type: 'remote-acp' }))).toBe(false)
     expect(isDeploymentOrgAgent(agent({ origin: null, type: 'managed-acp' }))).toBe(true)
     expect(isDeploymentOrgAgent(agent({ origin: null, type: 'remote-acp' }))).toBe(false)
+  })
+
+  it("reads an admin agent on this backend's route, which is managed-acp, as an admin agent", () => {
+    const routed = orgRowToAgent({
+      ...row,
+      type: 'managed-acp',
+      url: 'wss://app.test/v1/org/agents/ws?agent=org-1&rev=abc',
+      origin: 'admin',
+    })
+    expect(isAdminOrgAgent(routed)).toBe(true)
+    expect(isDeploymentOrgAgent(routed)).toBe(false)
   })
 
   it('lists the rows by name', async () => {

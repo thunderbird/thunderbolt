@@ -4,8 +4,13 @@
 
 import { expect } from '@playwright/test'
 import { defaultModelOpus55 } from '../shared/defaults/models'
+import { memberInNewGroup, seedOrgAgent } from './admin/agents'
 import { adminTest as test, openMember } from './admin/helpers'
 import { fakeProviderReply } from './fake-provider'
+import { sendChatPrompt } from './helpers'
+
+/** What the fake ACP agent streams for every prompt (`fakeAcpReplyText` in backend/src/test-utils/fake-acp-agent.ts). */
+const fakeAgentReply = 'Hello from the fake agent.'
 
 test("a member's chat turn on a managed model shows as their usage row and in the totals", async ({
   page,
@@ -40,6 +45,39 @@ test("a member's chat turn on a managed model shows as their usage row and in th
   await expect(reply.first()).toContainText('Output: 8')
   await expect(reply.first()).toContainText(member.email)
   await expect(reply.first()).toContainText('Model')
+})
+
+test("a member's turn with an agent the admin registered shows as their usage row for that agent", async ({
+  page,
+  adminApi,
+  memberPage,
+}) => {
+  const member = await memberInNewGroup(memberPage, adminApi)
+  const agent = await seedOrgAgent(adminApi, [{ localGroupId: member.group.id }])
+
+  // The backend dials the agent for the member, so this works on every platform without Use Cloud Proxy.
+  await member.page.goto('/chats/new')
+  await member.page.getByTestId('agent-selector-trigger').click()
+  await member.page.getByRole('button', { name: agent.name, exact: true }).click()
+  await expect(member.page.getByTestId('agent-selector-trigger')).toContainText(agent.name)
+  await sendChatPrompt(member.page, 'Please greet me briefly.')
+  await expect(member.page.getByText(fakeAgentReply, { exact: true })).toBeVisible({ timeout: 30_000 })
+
+  const { userId } = await adminApi.findMember(member.email)
+  const row = page
+    .getByRole('listitem')
+    .filter({ has: page.locator('time') })
+    .filter({ hasText: agent.name })
+  // The turn settles after the reply, so reload until it shows.
+  await expect(async () => {
+    await page.goto(`/admin/usage?userId=${userId}`)
+    await expect(row.first()).toBeVisible({ timeout: 3_000 })
+  }).toPass({ timeout: 30_000 })
+
+  await expect(row.first()).toContainText('Agent')
+  await expect(row.first()).toContainText(member.email)
+  // The fake reports 3725 input and 29 output tokens for a turn.
+  await expect(row.first()).toContainText('Output: 29')
 })
 
 test('the usage screen lists turns or says there are none, and a member filter narrows it', async ({

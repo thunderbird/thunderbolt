@@ -15,7 +15,7 @@ transaction.
 - Tests that call `createTestDb()` run inside a transaction rolled back in `afterEach`.
 - Global `fetch` is mocked to prevent accidental network calls.
 
-PGlite initializes in preload, so these suites run in tens of milliseconds per test. The two segregated WebSocket suites are the exception (see [Running Tests](#running-tests)).
+PGlite initializes in preload, so these suites run in tens of milliseconds per test. The segregated WebSocket suites are the exception (see [Running Tests](#running-tests)).
 
 ## Key Components
 
@@ -163,11 +163,11 @@ From the repo root:
 # Backend suite, 5s per-test timeout, randomized order
 bun run test:backend
 
-# The segregated WebSocket/Haystack suites (very long timeout)
+# The segregated WebSocket suites (very long timeout)
 bun run test:backend:ws
 
 # Stability gate: the same suite five times. Unlike CI, this includes the
-# two WebSocket suites and keeps the 5s per-test timeout.
+# segregated WebSocket suites and keeps the 5s per-test timeout.
 bun run test:backend:5x
 
 # A single file
@@ -182,4 +182,4 @@ Never run a bare `bun test` from the repo root: it discovers every `*.test.*` fi
 
 - **No meaningful per-test timeout** (`--timeout 3600000`; `--timeout 0` hangs async tests in Bun). The 10-minute step cap is the real ceiling, so a test only slow under CI/PGlite contention does not fail spuriously.
 - **Everything runs `--rerun-each 5`.** A test that passes once but not five times is a failing test.
-- **`src/proxy/ws-e2e.test.ts` and `src/haystack/routes.test.ts` are excluded from that run**, then run once afterwards under a retry wrapper (up to 5 attempts). Both wait on same-process WebSocket close/message events that Bun drops or delays under load. The systematic causes (shared PGlite, missing event waits, over-strict close codes) are fixed; the residual drop is irreducible, so one run with retries self-heals while five consecutive failures still red CI. Keep new WebSocket e2e tests in those files, or they inherit the 5x exposure.
+- **`src/proxy/ws-e2e.test.ts`, `src/haystack/routes.test.ts` and `src/org/agent-ws.test.ts` are excluded from that run**, then run once afterwards under a retry wrapper (up to 5 attempts). All three wait on same-process WebSocket close/message events that Bun drops or delays under load. The systematic causes (shared PGlite, missing event waits, over-strict close codes) are fixed; the residual drop is irreducible, so one run with retries self-heals while five consecutive failures still red CI. Keep new WebSocket e2e tests in those files, or they inherit the 5x exposure.

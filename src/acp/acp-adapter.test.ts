@@ -266,6 +266,23 @@ const enabledSkills: SkillDefinition[] = [
   },
 ]
 
+describe('connectAcpAdapter — transport inputs', () => {
+  it.each([
+    ['an admin org agent', 'admin' as const, true],
+    ['a deployment pipeline', 'deployment' as const, false],
+  ])('tells the transport whether %s is one an admin registered', async (_, orgOrigin, expected) => {
+    const agent: Agent = { ...remoteAgent, type: 'managed-acp', isSystem: 1, orgCategory: 'sealed', orgOrigin }
+    const seen: Array<boolean | undefined> = []
+    await connectAcpAdapter(agent, baseCtx(), {
+      openTransport: async (inputs) => {
+        seen.push(inputs.isAdminOrgAgent)
+        throw new Error('stop after the transport inputs')
+      },
+    }).catch(() => {})
+    expect(seen).toEqual([expected])
+  })
+})
+
 describe('connectAcpAdapter — handshake failure modes', () => {
   it('rejects after handshakeTimeoutMs when initialize never resolves and tears down the transport', async () => {
     const { transport, closeCalls } = buildFakeTransport()

@@ -91,7 +91,7 @@ license-check).
 
 ### Why the WebSocket suite is excluded
 
-`src/proxy/ws-e2e.test.ts` and `src/haystack/routes.test.ts` run once, in a retry action
+`src/proxy/ws-e2e.test.ts`, `src/haystack/routes.test.ts` and `src/org/agent-ws.test.ts` run once, in a retry action
 with up to five attempts: they wait on same-process WebSocket close and message events
 that Bun drops or delays under load. Five consecutive non-zero attempts still red the
 build.

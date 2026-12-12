@@ -26,6 +26,7 @@ import {
   type MemberGroups,
 } from './access'
 import { probeOrgAgent } from './agent-probe'
+import { orgAgentWsUrl } from './agent-ws'
 import { changeAgentGrants, listAgentGrants } from './grants'
 import { agentPriceTarget, selectAgentsWithPrices, toAgentPrices, writePrices } from './prices'
 import { isSameOrgUrl, validateOrgUrl } from './url'
@@ -334,9 +335,12 @@ export const removeAdminAgent = async (database: typeof DbType, id: string, acto
 
 /**
  * The org agents the member may use, by name: the enabled, live agents the deployment ships, plus
- * the admin's ones granted to one of their groups. An admin agent is always `remote-acp`, so the
- * member's bearer never travels to its URL. Only a deployment agent whose URL is built from
- * `request` (this backend's Haystack socket) is `managed-acp`.
+ * the admin's ones granted to one of their groups. Every `managed-acp` URL is built from `request`,
+ * because the app sends the member's bearer to it: an admin agent points at this backend's org
+ * agent route, which dials the agent's own URL, so that URL stays out of the routing data, and a
+ * Haystack pipeline at this backend's Haystack socket. Only a deployment agent with a URL of its own
+ * is `remote-acp`. Name, description, icon and capabilities are passed on as stored, including what
+ * the agent said about itself.
  */
 export const listMemberAgents = async (
   database: QueryableDatabase,
@@ -362,19 +366,31 @@ export const listMemberAgents = async (
       ({ agent, liveConnectionId }) =>
         agent.origin === 'admin' || isUsableDeploymentAgent(agent, liveConnectionId !== null),
     )
-    .map(({ agent: row }) => {
-      // Served by this backend: a deployment row with no URL of its own. Every deployment row has a key.
-      const isBackendSocket = row.origin === 'deployment' && row.url === null
-      return {
-        id: row.id,
-        name: row.name,
-        description: row.description,
-        icon: row.icon,
-        url: isBackendSocket ? haystackPipelineUrl(request, row.deploymentKey!) : row.url!,
-        category: row.category,
-        capabilities: row.capabilities,
-        type: isBackendSocket ? 'managed-acp' : 'remote-acp',
-        origin: row.origin,
-      }
-    })
+    .map(({ agent: row }) => ({
+      id: row.id,
+      name: row.name,
+      description: row.description,
+      icon: row.icon,
+      category: row.category,
+      capabilities: row.capabilities,
+      origin: row.origin,
+      ...memberAgentEndpoint(row, request),
+    }))
+}
+
+/**
+ * Where the member's app connects for `row`. An admin row always has a URL; a deployment row has a
+ * key, and no URL when this backend serves it.
+ */
+const memberAgentEndpoint = (
+  row: typeof orgAgent.$inferSelect,
+  request: Request,
+): Pick<MemberOrgAgent, 'url' | 'type'> => {
+  if (row.origin === 'admin') {
+    return { url: orgAgentWsUrl(request, row.id, row.url!), type: 'managed-acp' }
+  }
+  if (row.url === null) {
+    return { url: haystackPipelineUrl(request, row.deploymentKey!), type: 'managed-acp' }
+  }
+  return { url: row.url, type: 'remote-acp' }
 }

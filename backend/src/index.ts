@@ -40,6 +40,8 @@ import {
   createRateLimitConsumer,
 } from '@/middleware/rate-limit'
 import { createOrgAgentRelayTargetGuard } from '@/org/agent-relay'
+import { createOrgAgentWsRoutes } from '@/org/agent-ws'
+import { createOrgResourceDenialRecorder } from '@/org/audit'
 import { createOrgMcpProxyResolver } from '@/org/mcp-proxy'
 import { createDeploymentConnectionReader } from '@/org/deployment-connections'
 import { importDeploymentProviders } from '@/org/deployment-import'
@@ -270,6 +272,16 @@ export const createApp = async (deps?: AppDeps) => {
       .use(createInvitationRoutes({ database, ipRateLimit: createAuthIpRateLimit(database, ipRateLimitSettings) }))
       .use(createAgentsRoutes(auth))
       .use(createHaystackRoutes({ settings, auth, database, deploymentConnections, deps: { fetchFn } }))
+      // No rate limit, as for Haystack: the `pro` bucket can't see a WebSocket handshake (docs/internals/architecture/backend-api-surface.md).
+      .use(
+        createOrgAgentWsRoutes({
+          auth,
+          database,
+          recordDenial: createOrgResourceDenialRecorder(database),
+          deps: { dnsLookup: deps?.dnsLookup },
+          logger: appLogger,
+        }),
+      )
   )
 }
 

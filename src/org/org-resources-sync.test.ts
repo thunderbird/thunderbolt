@@ -243,6 +243,26 @@ describe('org agent wire identity', () => {
     }
   })
 
+  it('resets an admin agent whose route URL changed, as the backend does when the admin moves it', async () => {
+    const routed = (rev: string) => ({
+      ...agentBase,
+      type: 'managed-acp' as const,
+      url: `wss://app.test/v1/org/agents/ws?agent=agent-1&rev=${rev}`,
+    })
+    const dispose = spyOn(adapterCache, 'disposeAdapter')
+    try {
+      await store({ ...reply, agents: [routed('first')] })
+      await seedThread('t1', 'agent-1')
+      dispose.mockClear()
+      const result = await store({ ...reply, agents: [routed('moved')] })
+      expect(result.wireIdentityChangedAgents.map((agent) => agent.id)).toEqual(['agent-1'])
+      expect(await sessionOf('t1')).toBeNull()
+      expect(dispose.mock.calls.map(([id]) => id)).toEqual(['agent-1'])
+    } finally {
+      dispose.mockRestore()
+    }
+  })
+
   it('reports nothing when the agents stay as they were', async () => {
     await store(twoAgents)
     await seedThread('t1', 'agent-1')

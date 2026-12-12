@@ -20,10 +20,11 @@
 
 import '@/testing-library'
 
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { wsTargetPrefix } from '@shared/proxy-protocol'
 import { encodeBase64Url } from '@shared/base64url'
 import { encodeWsBearer } from '@shared/ws-bearer'
+import { resolveAbsoluteBackendUrl } from '@/lib/url-utils'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { openTransport } from './index'
 import { type WebSocketEventMap } from './websocket'
@@ -112,6 +113,7 @@ const stubHttpClient = {
 
 describe('openTransport — agent-type routing', () => {
   it('managed-acp on Web offers thunderbolt.v1 + thunderbolt.bearer.<token>', async () => {
+    useLocalSettingsStore.setState({ cloudUrl: 'https://cloud.test/v1' })
     const transport = await openTransport({
       url: 'wss://cloud.test/v1/haystack/ws?pipeline=p1',
       transport: 'websocket',
@@ -138,6 +140,7 @@ describe('openTransport — agent-type routing', () => {
     // OFF is still authenticated against `httpClient`, so the transport must
     // offer the bearer — bailing here is the bug that surfaced as 4001
     // `unauthorized` in production on Tauri desktop.
+    useLocalSettingsStore.setState({ cloudUrl: 'https://cloud.test/v1' })
     const transport = await openTransport({
       url: 'wss://cloud.test/v1/haystack/ws?pipeline=p1',
       transport: 'websocket',
@@ -175,6 +178,8 @@ describe('openTransport — agent-type routing', () => {
     // Edge case: backend is wired but the bearer hasn't landed yet. We still
     // advertise the carrier so the upgrade completes; the server then closes
     // 4001 because no bearer entry was offered.
+    useLocalSettingsStore.setState({ cloudUrl: 'https://cloud.test/v1' })
+    const getToken = mock(() => null)
     const transport = await openTransport({
       url: 'wss://cloud.test/v1/haystack/ws?pipeline=p1',
       transport: 'websocket',
@@ -182,9 +187,10 @@ describe('openTransport — agent-type routing', () => {
       signal: new AbortController().signal,
       isStandalone: () => false,
       httpClient: stubHttpClient,
-      getAuthToken: () => null,
+      getAuthToken: getToken,
     })
 
+    expect(getToken).toHaveBeenCalled()
     expect(FakeBrowserSocket.instances).toHaveLength(1)
     const socket = FakeBrowserSocket.instances[0]
     expect(socket.protocols).toEqual(['thunderbolt.v1'])
@@ -252,5 +258,114 @@ describe('openTransport — agent-type routing', () => {
     expect(socket.protocols).toEqual([])
 
     transport.close()
+  })
+})
+
+describe('openTransport — where a managed-acp bearer may go', () => {
+  const bearer = `thunderbolt.bearer.${encodeWsBearer('token-abc')}`
+  const routeUrl = 'wss://cloud.test/v1/org/agents/ws?agent=a1&rev=r'
+  const open = (url: string, isAdminOrgAgent: boolean, isDevelopment = false) =>
+    openTransport({
+      url,
+      transport: 'websocket',
+      agentType: 'managed-acp',
+      isAdminOrgAgent,
+      isDevelopment: () => isDevelopment,
+      signal: new AbortController().signal,
+      isStandalone: () => false,
+      httpClient: stubHttpClient,
+      getAuthToken: () => 'token-abc',
+    })
+
+  beforeEach(() => {
+    useLocalSettingsStore.setState({ cloudUrl: 'https://cloud.test/v1' })
+  })
+
+  it("offers an admin agent's bearer on the active backend's own origin", async () => {
+    const transport = await open(routeUrl, true)
+    expect(FakeBrowserSocket.instances.map((socket) => socket.protocols)).toEqual([['thunderbolt.v1', bearer]])
+    transport.close()
+  })
+
+  it.each([
+    ['another host', 'wss://elsewhere.test/v1/org/agents/ws?agent=a1&rev=r'],
+    ['an insecure scheme', 'ws://cloud.test/v1/org/agents/ws?agent=a1&rev=r'],
+  ])('refuses an admin agent on %s before any socket is created', async (_, url) => {
+    await expect(open(url, true)).rejects.toThrow()
+    expect(FakeBrowserSocket.instances).toHaveLength(0)
+  })
+
+  it('offers no bearer to a pipeline on another host', async () => {
+    const transport = await open('wss://elsewhere.test/v1/haystack/ws?pipeline=p1', false)
+    expect(FakeBrowserSocket.instances.map((socket) => socket.protocols)).toEqual([['thunderbolt.v1']])
+    transport.close()
+  })
+
+  describe('with a relative backend URL', () => {
+    const originalHref = window.location.href
+
+    beforeEach(() => {
+      window.happyDOM?.setURL('http://localhost:1420/chats')
+      useLocalSettingsStore.setState({ cloudUrl: '/v1' })
+    })
+
+    afterEach(() => {
+      window.happyDOM?.setURL(originalHref)
+    })
+
+    it('resolves it against the page and allows plain ws to loopback in development', async () => {
+      const transport = await open('ws://localhost:1420/v1/org/agents/ws?agent=a1&rev=r', true, true)
+      expect(FakeBrowserSocket.instances.map((socket) => socket.protocols)).toEqual([['thunderbolt.v1', bearer]])
+      transport.close()
+    })
+
+    it('refuses plain ws to loopback outside development', async () => {
+      await expect(open('ws://localhost:1420/v1/org/agents/ws?agent=a1&rev=r', true)).rejects.toThrow()
+      expect(FakeBrowserSocket.instances).toHaveLength(0)
+    })
+
+    it('reads a backend without slashes against the page, as the REST client does', async () => {
+      window.happyDOM?.setURL('https://app.test/chats')
+      useLocalSettingsStore.setState({ cloudUrl: 'https:api.test/v1' })
+      expect(new URL(resolveAbsoluteBackendUrl('https:api.test/v1')).host).toBe('app.test')
+      await expect(open('wss://api.test/v1/org/agents/ws?agent=a1&rev=r', true)).rejects.toThrow()
+      expect(FakeBrowserSocket.instances).toHaveLength(0)
+      const transport = await open('wss://app.test/api.test/v1/org/agents/ws?agent=a1&rev=r', true)
+      expect(FakeBrowserSocket.instances.map((socket) => socket.protocols)).toEqual([['thunderbolt.v1', bearer]])
+      transport.close()
+    })
+  })
+
+  describe('with no usable backend', () => {
+    const originalHref = window.location.href
+
+    afterEach(() => {
+      window.happyDOM?.setURL(originalHref)
+    })
+
+    it("never takes the page's origin for a backend when none is selected", async () => {
+      window.happyDOM?.setURL('https://app.test/chats')
+      useLocalSettingsStore.setState({ cloudUrl: '' })
+      await expect(open('wss://app.test/v1/org/agents/ws?agent=a1&rev=r', true)).rejects.toThrow()
+      expect(FakeBrowserSocket.instances).toHaveLength(0)
+    })
+
+    it.each([
+      ['no backend', ''],
+      ['a relative backend', '/v1'],
+    ])('gives a pipeline only the carrier with %s in a webview whose origin is "null"', async (_, cloudUrl) => {
+      expect(window.location.origin).toBe('null')
+      useLocalSettingsStore.setState({ cloudUrl })
+      const transport = await open('wss://cloud.test/v1/haystack/ws?pipeline=p1', false)
+      expect(FakeBrowserSocket.instances.map((socket) => socket.protocols)).toEqual([['thunderbolt.v1']])
+      transport.close()
+    })
+
+    it('compares an absolute backend without the page, even when its origin is "null"', async () => {
+      expect(window.location.origin).toBe('null')
+      const transport = await open(routeUrl, true)
+      expect(FakeBrowserSocket.instances.map((socket) => socket.protocols)).toEqual([['thunderbolt.v1', bearer]])
+      transport.close()
+    })
   })
 })

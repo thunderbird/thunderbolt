@@ -11,9 +11,9 @@ import { collectPageErrors } from './helpers'
 
 /*
  * Org agents end to end: an admin registers an ACP agent on the fake, grants a group, and a member
- * of that group sees it while others don't. The spec checks what the member sees, not a chat: a
- * member's ACP dial goes through the relay, which carries only `wss` and never loopback. The
- * org-wide policies are in admin-agents.policies.spec.ts, which runs after every admin spec.
+ * of that group sees it while others don't. A member's chat with such an agent, and the usage it
+ * records, are in admin-usage.spec.ts. The org-wide policies are in admin-agents.policies.spec.ts,
+ * which runs after every admin spec.
  */
 
 test('an admin registers an agent for a group, whose members see it and others do not', async ({

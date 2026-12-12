@@ -111,9 +111,12 @@ group's detail lists **Agents shared with this group**. A member's list, and the
 invite and edit forms, start with the built-in agent, marked **Everyone**, while **Built-in
 Thunderbolt agent** is on. A member who can't sign in has none.
 
-> Granting an agent to a group controls what members see in the app and what your server relays for
-> them. It does not stop someone who knows the agent's URL from reaching it another way. Protect an
-> agent that must stay private on the agent itself. See
+> Members reach an agent through your server, which checks the grant and connects to the agent for
+> them. Thunderbolt doesn't send the agent's address to their devices, but it does show the name,
+> description and capabilities the agent reports, so an agent that names itself after its address
+> reveals it. Nor does any of this stop someone who already knows the URL from reaching the agent
+> another way. Protect an agent that must stay private on the agent itself.
+> See
 > [ACP agents](../internals/architecture/acp-agents.md#limits).
 
 ## Usage
@@ -135,14 +138,11 @@ tokens, and its cost. Newest turns come first; **Load more** adds older ones.
   A managed-model request that ends without a usage report, for example when its stream breaks, can
   keep the cost your server set aside for it, and that charge shows as a turn with no tokens. If the
   provider refuses every attempt, the request costs nothing.
-- **What counts.** The agents you register, the Haystack pipelines and the managed models. A
-  registered agent's turn counts only when the chat goes through your server: always in the web app,
-  and in the desktop or mobile app only with **Use Cloud Proxy** on. With it off, the device talks to
-  the agent directly and the turn leaves no row. An agent or pipeline that reports no token usage for
-  a turn is not counted either. A member's own agents are not counted. One exception: your server sees
-  only the address of an agent it relays to. If a member adds a personal agent with the same address
-  as one you registered, and the chat goes through your server, its turns are counted as the
-  registered agent's.
+- **What counts.** The agents you register, the Haystack pipelines and the managed models. Every turn
+  with a registered agent counts, in the web, desktop and mobile apps alike, whatever **Use Cloud
+  Proxy** is set to: the app always reaches the agent through your server. An agent or pipeline that
+  reports no token usage for a turn is not counted. A member's own agents are never counted, even at
+  the same address as one you registered.
 
 ## Policies
 

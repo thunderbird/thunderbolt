@@ -87,10 +87,10 @@ describe('listMemberAgents', () => {
         name: 'Coder',
         description: null,
         icon: null,
-        url: 'wss://coder.test/acp',
+        url: expect.stringMatching(/^wss:\/\/app\.example\.test\/v1\/org\/agents\/ws\?agent=custom&rev=[\w-]{16}$/),
         category: 'sealed',
         capabilities: null,
-        type: 'remote-acp',
+        type: 'managed-acp',
         origin: 'admin',
       },
     ])
@@ -98,6 +98,67 @@ describe('listMemberAgents', () => {
 
     await db.delete(orgResourceGrant)
     expect(await agentIdsOf(granted.userId)).toEqual([])
+  })
+
+  it("points an admin agent at this backend's route, never at the agent's own address", async () => {
+    const granted = await seedMember()
+    await seedLocalGroup(db, 'group-a', [granted.membershipId])
+    await grantLocal('group-a')
+    const groups = (await loadMemberGroups({ adapter, database: db }, granted.userId))!
+    const routeUrl = async () => (await listMemberAgents(db, groups, request))[0].url
+
+    const first = await routeUrl()
+    expect(JSON.stringify(await listMemberAgents(db, groups, request))).not.toContain('coder.test')
+    // Name, description, category and a new probe snapshot leave the URL alone, so the app keeps its sessions.
+    await db
+      .update(orgAgent)
+      .set({ name: 'Renamed', description: 'New', category: 'extensible', capabilitiesProbedAt: new Date() })
+      .where(eq(orgAgent.id, 'custom'))
+    expect(await routeUrl()).toBe(first)
+    // A new address changes it, which makes the app drop the agent's sessions.
+    await db.update(orgAgent).set({ url: 'wss://coder.test/moved' }).where(eq(orgAgent.id, 'custom'))
+    const moved = await routeUrl()
+    expect(moved).not.toBe(first)
+    expect(new URL(moved).searchParams.get('agent')).toBe('custom')
+  })
+
+  it("keys the URL's revision with the server secret, so a guess of the agent's address can't be checked", async () => {
+    const granted = await seedMember()
+    await seedLocalGroup(db, 'group-a', [granted.membershipId])
+    await grantLocal('group-a')
+    const groups = (await loadMemberGroups({ adapter, database: db }, granted.userId))!
+    const saved = process.env.BETTER_AUTH_SECRET
+    const revisionWith = async (secret: string) => {
+      process.env.BETTER_AUTH_SECRET = secret
+      clearSettingsCache()
+      return new URL((await listMemberAgents(db, groups, request))[0].url).searchParams.get('rev')
+    }
+    try {
+      expect(await revisionWith('first-test-secret-0123456789abcdef')).not.toBe(
+        await revisionWith('second-test-secret-0123456789abcdef'),
+      )
+    } finally {
+      if (saved === undefined) {
+        delete process.env.BETTER_AUTH_SECRET
+      } else {
+        process.env.BETTER_AUTH_SECRET = saved
+      }
+      clearSettingsCache()
+    }
+  })
+
+  it("puts every managed agent's URL on the request's host", async () => {
+    const member = await seedMember()
+    await seedLocalGroup(db, 'group-a', [member.membershipId])
+    await grantLocal('group-a')
+    const connectionId = await seedDeploymentConnection(db, { provider: 'haystack', url: 'https://haystack.test/' })
+    await seedDeploymentAgent(db, { slug: 'research', name: 'Research', connectionId })
+    const groups = (await loadMemberGroups({ adapter, database: db }, member.userId))!
+    const managed = (await listMemberAgents(db, groups, request)).filter((agent) => agent.type === 'managed-acp')
+    expect(managed.map((agent) => agent.origin).sort()).toEqual(['admin', 'deployment'])
+    for (const agent of managed) {
+      expect(new URL(agent.url).host).toBe('app.example.test')
+    }
   })
 
   it('lists a SCIM group agent while the member is active on the connection', async () => {
@@ -221,7 +282,7 @@ describe('listMemberAgents', () => {
     })
   })
 
-  it('makes a deployment agent with a stored URL remote, like every admin agent, and keeps its origin', async () => {
+  it('makes a deployment agent with a stored URL remote, and keeps its origin', async () => {
     const member = await seedMember()
     await db.insert(orgAgent).values({
       id: 'stored',

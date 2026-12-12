@@ -5,6 +5,8 @@ inference and catalogs, MCP sessions, and ACP agent sockets. Web uses the relay;
 remote ACP WebSockets opt in with Use Cloud Proxy. Loopback models, HTTP/SSE MCP servers and
 external agents always connect directly on Tauri desktop and mobile. An org MCP server with a key
 always uses the relay, which adds the key ([mcp-connections.md](mcp-connections.md#org-mcp-servers)).
+The ACP sockets it carries are the member's own agents; an agent an admin registered has its own
+route ([acp-agents.md](acp-agents.md#the-org-agent-route)).
 
 | Endpoint          | Implementation                                                      |
 | ----------------- | ------------------------------------------------------------------- |

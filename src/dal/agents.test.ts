@@ -24,6 +24,7 @@ import {
   updateAgent,
 } from './agents'
 import { getChatThread } from './chat-threads'
+import { orgRowToAgent } from './org-agents'
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from './test-utils'
 import type { Agent } from '@/types/acp'
 
@@ -339,18 +340,69 @@ describe('agents DAL', () => {
     })
 
     it('accepts an org agent only while the org still gives it to the member', async () => {
-      const orgAgent = { id: 'org-1', type: 'remote-acp', isSystem: 1, orgCategory: 'sealed' } as Agent
+      const orgAgent = {
+        id: 'org-1',
+        type: 'managed-acp',
+        isSystem: 1,
+        orgCategory: 'sealed',
+        orgOrigin: 'admin',
+      } as Agent
       await getDb().insert(orgAgentsTable).values({
         id: 'org-1',
         name: 'Org',
-        url: 'wss://org.test',
+        url: 'wss://app.test/v1/org/agents/ws?agent=org-1',
         category: 'sealed',
-        type: 'remote-acp',
+        type: 'managed-acp',
+        origin: 'admin',
       })
       expect(await isAgentActive(getDb(), orgAgent)).toBe(true)
 
       await getDb().delete(orgAgentsTable).where(eq(orgAgentsTable.id, 'org-1'))
       expect(await isAgentActive(getDb(), orgAgent)).toBe(false)
+    })
+
+    describe('an admin agent row stored before admin agents moved to the backend route', () => {
+      const legacyRow = (id: string, origin: 'admin' | 'deployment' | null) => ({
+        id,
+        name: 'Legacy',
+        url: 'wss://agent.example.test/acp',
+        category: 'sealed' as const,
+        type: 'remote-acp' as const,
+        origin,
+      })
+      const asOrgAgent = (row: ReturnType<typeof legacyRow>) =>
+        orgRowToAgent({ ...row, description: null, icon: null, capabilities: null })
+
+      it.each([
+        ['an admin row', 'admin' as const],
+        ['a row stored before origin existed', null],
+      ])('is unavailable when it is %s still stored as remote-acp', async (_, origin) => {
+        const row = legacyRow('legacy-org', origin)
+        await getDb().insert(orgAgentsTable).values(row)
+        expect(await isAgentActive(getDb(), asOrgAgent(row))).toBe(false)
+      })
+
+      it('leaves a deployment agent with a URL of its own available', async () => {
+        const row = legacyRow('deployment-remote', 'deployment')
+        await getDb().insert(orgAgentsTable).values(row)
+        expect(await isAgentActive(getDb(), asOrgAgent(row))).toBe(true)
+      })
+
+      it('is never dialed, by the warm-up or a send, which both connect through the adapter cache', async () => {
+        const row = legacyRow('legacy-dial', 'admin')
+        await getDb().insert(orgAgentsTable).values(row)
+        const openTransport = mock(async () => {
+          throw new Error('dialed a legacy admin agent')
+        })
+        await expect(
+          getOrConnectAdapter(
+            asOrgAgent(row),
+            { httpClient: {} as HttpClient, getProxyFetch: () => null as never },
+            { openTransport },
+          ),
+        ).rejects.toThrow('"kind":"agent-unavailable"')
+        expect(openTransport).not.toHaveBeenCalled()
+      })
     })
 
     it.each([

@@ -589,11 +589,15 @@ Not findings. Documented trade-offs, listed so review does not relitigate them.
   and MCP servers, not the project: `resolveAcpProjectSection` (`src/chats/chat-instance.ts`) sends
   a project chat's instructions and knowledge to any non-built-in agent. That is context the member
   chose for the chat, not a skill. Only a finding if it reaches an agent outside the chat's project.
-- **The relay's org-agent check is bypassable.** The `/v1/proxy/ws` target guard refuses a member
-  without a grant only when the target URL matches the agent's spelling; another spelling, a direct
-  dial, or another ACP client reaches the agent
-  ([acp-agents.md](acp-agents.md#limits)). A grant is UI scoping, not access control; only the
-  agent's own auth can refuse.
+- **The server reads org agent turns.** The app reaches an admin's agent only through
+  `/v1/org/agents/ws`, which checks the grant on every connection, relays the frames in plain text
+  and reads each turn result to meter its tokens
+  ([acp-agents.md](acp-agents.md#the-org-agent-route)). Not a finding: that content never had E2EE.
+- **An org agent is reachable without the route.** The routing data devices get never holds the
+  agent's URL, though the agent's own name, description and capabilities are shown as it gives
+  them. Someone who knows the URL reaches the agent through the proxy under another spelling, by a
+  direct dial, or with another ACP client ([acp-agents.md](acp-agents.md#limits)). A grant only covers the route; only
+  the agent's own auth can refuse the other paths.
 
 ## Consumers
 

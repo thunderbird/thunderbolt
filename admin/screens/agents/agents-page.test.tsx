@@ -120,6 +120,67 @@ describe('AgentsPage', () => {
     expect(screen.getByLabelText('ACP URL')).toHaveValue('wss://slow.example.com')
   })
 
+  it("fills an agent's price, has no cache price field, and saves a price change as just prices", async () => {
+    const harness = renderPage(agentBackend({ agents: [makeOrgAgent({ prices: { input: 2, output: 8 } })] }))
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Coder' }))
+    await flush()
+    expect(screen.getByLabelText('Input price')).toHaveValue('2')
+    expect(screen.getByLabelText('Output price')).toHaveValue('8')
+    expect(screen.queryByLabelText('Cache read price')).toBeNull()
+
+    fireEvent.change(screen.getByLabelText('Output price'), { target: { value: '9' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await flush()
+    expect(harness.requests.filter((request) => request.method === 'PATCH')).toMatchObject([
+      { body: { prices: { input: 2, output: 9 } } },
+    ])
+  })
+
+  it.each(['1,5', '1x5', 'abc', '1e', '-1'])('keeps %s as typed and sends nothing', async (text) => {
+    const harness = renderPage()
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Coder' }))
+    await flush()
+    fireEvent.change(screen.getByLabelText('Input price'), { target: { value: text } })
+    fireEvent.change(screen.getByLabelText('Output price'), { target: { value: '6' } })
+
+    expect(screen.getByLabelText('Input price')).toHaveValue(text)
+    expect(screen.getByText(/Enter both prices/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    fireEvent.submit(screen.getByLabelText('Input price').closest('form')!)
+    await flush()
+    expect(harness.requests.filter((request) => request.method === 'PATCH')).toEqual([])
+  })
+
+  it('states the largest price and ties the error to both inputs', async () => {
+    renderPage()
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Coder' }))
+    await flush()
+    fireEvent.change(screen.getByLabelText('Input price'), { target: { value: '1000000.01' } })
+    fireEvent.change(screen.getByLabelText('Output price'), { target: { value: '5' } })
+    const alert = screen.getByText(/Enter both prices/)
+    expect(alert).toHaveTextContent('from 0 to 1,000,000,')
+    for (const label of ['Input price', 'Output price']) {
+      expect(screen.getByLabelText(label)).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getByLabelText(label)).toHaveAttribute('aria-describedby', alert.id)
+    }
+  })
+
+  it('shows an error and blocks Save while only one price is filled', async () => {
+    const harness = renderPage()
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Coder' }))
+    await flush()
+    expect(screen.queryByText(/Enter both prices/)).toBeNull()
+
+    fireEvent.change(screen.getByLabelText('Input price'), { target: { value: '1' } })
+    expect(screen.getByText(/Enter both prices/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    expect(harness.requests.filter((request) => request.method === 'PATCH')).toEqual([])
+  })
+
   it('asks before taking a saved group off an agent, and removes it only once saved', async () => {
     const harness = renderPage()
     await flush()

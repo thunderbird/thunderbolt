@@ -1679,6 +1679,7 @@ msgid "Can't reach the admin server. Connect to your organization's private netw
 msgstr ""
 
 #: admin/screens/agents/agent-editor.tsx
+#: admin/screens/org-connections/org-pipeline-prices.tsx
 #: src/components/app-error-screen.tsx
 #: src/components/approve-device/approve-device-dialog.tsx
 #: src/components/approve-device/fingerprint-confirmation.tsx
@@ -4097,6 +4098,15 @@ msgstr ""
 msgid "Edit Model"
 msgstr ""
 
+#: admin/screens/org-connections/org-pipeline-prices.tsx
+msgid "Edit prices"
+msgstr ""
+
+#. placeholder {0}: pipeline.name
+#: admin/screens/org-connections/org-pipeline-prices.tsx
+msgid "Edit prices for {0}"
+msgstr ""
+
 #: src/projects/index.tsx
 #~ msgid "Edit project"
 #~ msgstr ""
@@ -4298,6 +4308,14 @@ msgstr ""
 
 #: src/settings/models/connection-test-section.tsx
 msgid "Enter an API key to test the connection before saving."
+msgstr ""
+
+#: admin/screens/agents/agent-price-fields.tsx
+#~ msgid "Enter both prices as numbers from 0 up. Enter 0 for a free agent."
+#~ msgstr ""
+
+#: admin/screens/agents/agent-price-fields.tsx
+msgid "Enter both prices as plain numbers from 0 to {max}, with a period for decimals. Enter 0 for a free agent."
 msgstr ""
 
 #: src/components/sync-setup/recovery-key-entry-step.tsx
@@ -5134,6 +5152,10 @@ msgstr ""
 
 #: src/content-view/object-sidebar-content.tsx
 msgid "Input"
+msgstr ""
+
+#: admin/screens/org-connections/org-pipeline-prices.tsx
+msgid "Input {input} · Output {output} USD per 1M tokens"
 msgstr ""
 
 #: admin/screens/org-models/org-model-extra-fields.tsx
@@ -7582,8 +7604,15 @@ msgstr ""
 msgid "Previous question"
 msgstr ""
 
+#: admin/screens/agents/agent-editor.tsx
+#: admin/screens/org-connections/org-pipeline-prices.tsx
 #: admin/screens/org-models/org-model-panel.tsx
 msgid "Prices"
+msgstr ""
+
+#. placeholder {0}: pipeline.name
+#: admin/screens/org-connections/org-pipeline-prices.tsx
+msgid "Prices for {0}"
 msgstr ""
 
 #: src/settings/models/model-detail.tsx
@@ -8431,6 +8460,7 @@ msgstr ""
 #: admin/screens/groups/group-form-panel.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
 #: admin/screens/members/member-form-panel.tsx
+#: admin/screens/org-connections/org-pipeline-prices.tsx
 #: src/components/set-node-id-dialog.tsx
 #: src/components/settings/agents/editable-field.tsx
 #: src/layout/sidebar/rename-chat-dialog.tsx
@@ -8470,6 +8500,15 @@ msgstr ""
 
 #: admin/screens/members/member-profile-section.tsx
 #~ msgid "Save name"
+#~ msgstr ""
+
+#: admin/screens/org-connections/org-pipeline-prices.tsx
+#~ msgid "Save prices"
+#~ msgstr ""
+
+#. placeholder {0}: pipeline.name
+#: admin/screens/org-connections/org-pipeline-prices.tsx
+#~ msgid "Save prices for {0}"
 #~ msgstr ""
 
 #: src/app.tsx
@@ -11358,6 +11397,7 @@ msgstr ""
 msgid "URL is required for this provider"
 msgstr ""
 
+#: admin/screens/org-connections/org-pipeline-prices.tsx
 #: admin/screens/org-models/org-model-extra-fields.tsx
 #: admin/screens/org-models/org-model-panel.tsx
 msgid "USD per 1M tokens"

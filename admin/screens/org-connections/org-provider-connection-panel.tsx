@@ -56,6 +56,9 @@ const orgProviderConnectionActions = (
   ]
 }
 
+/** The key as the admin sees it, with when it changed: two replacements in one millisecond still differ by suffix. */
+const keyRevision = (connection: OrgProviderConnection) => JSON.stringify([connection.updatedAt, connection.credential])
+
 /** The key's line: its last 4, that one is set when it is too short to show them, or that it has none. */
 const KeyStatus = ({ credential }: { credential: OrgProviderConnection['credential'] }) => {
   if (!credential.set) {
@@ -89,6 +92,25 @@ const useStoredKeyLabel = (credential: OrgProviderConnection['credential'] | und
   return credential.last4 === null ? t`Key set` : t`Key ending in ••••${credential.last4}`
 }
 
+/** A test with the stored key. Keyed by the connection's revision where it is used, so a result never outlives the row it described. */
+const OrgConnectionTest = ({
+  connection,
+  provider,
+}: {
+  connection: OrgProviderConnection
+  provider: OrgCreatableProviderType
+}) => {
+  const { i18n } = useLingui()
+  const api = useAdminApi()
+  const test = useMutation({
+    mutationFn: () => api.orgConnections.test({ provider, connectionId: connection.id }),
+  })
+  const outcome = providerTestMutationOutcome(i18n, test, connection.provider === 'custom')
+  return (
+    <ProviderConnectionTestControl test={{ run: () => test.mutate(), isTesting: test.isPending, result: outcome }} />
+  )
+}
+
 /** A saved connection: the provider, its key's last 4, a test with the stored key, and its actions. */
 const OrgProviderConnectionView = ({
   page,
@@ -100,23 +122,20 @@ const OrgProviderConnectionView = ({
   /** The provider's definition when admins can create it: only then can it be edited or tested. */
   creatable: ProviderDefinition<OrgCreatableProviderType> | undefined
 }) => {
-  const { i18n, t } = useLingui()
+  const { t } = useLingui()
   const api = useAdminApi()
   const queryClient = useQueryClient()
-  const [isRemovingKey, setIsRemovingKey] = useState(false)
+  // The revision the confirm was opened on: a newer one (a replaced key) closes it, so it never clears that key.
+  const [removeKeyRevision, setRemoveKeyRevision] = useState<string | null>(null)
+  const isRemovingKey = removeKeyRevision === keyRevision(connection)
   const definition = getOrgProviderDefinition(connection.provider)
-  const test = useMutation({
-    mutationFn: (provider: OrgCreatableProviderType) =>
-      api.orgConnections.test({ provider, connectionId: connection.id }),
-  })
   const removeKey = useMutation({
     mutationFn: () => api.orgConnections.update(connection.id, { apiKey: null }),
     onSuccess: async () => {
-      setIsRemovingKey(false)
+      setRemoveKeyRevision(null)
       await queryClient.invalidateQueries({ queryKey: adminQueryKeys.orgConnections.all })
     },
   })
-  const outcome = providerTestMutationOutcome(i18n, test, connection.provider === 'custom')
   const isDeployment = connection.origin === 'deployment'
 
   return (
@@ -127,7 +146,10 @@ const OrgProviderConnectionView = ({
         <ItemActionsMenu
           actions={orgProviderConnectionActions(page, connection, {
             isEditable: Boolean(creatable) || isDeployment,
-            onRemoveKey: () => setIsRemovingKey(true),
+            onRemoveKey: () => {
+              removeKey.reset()
+              setRemoveKeyRevision(keyRevision(connection))
+            },
           })}
         />
       }
@@ -158,9 +180,7 @@ const OrgProviderConnectionView = ({
       </section>
       {creatable && (
         <div className="flex shrink-0 flex-col gap-2">
-          <ProviderConnectionTestControl
-            test={{ run: () => test.mutate(creatable.id), isTesting: test.isPending, result: outcome }}
-          />
+          <OrgConnectionTest key={connection.updatedAt} connection={connection} provider={creatable.id} />
         </div>
       )}
       {isDeployment && connection.provider === 'haystack' && <OrgDeploymentPipelines />}
@@ -177,9 +197,14 @@ const OrgProviderConnectionView = ({
         isPending={removeKey.isPending}
         onCancel={() => {
           removeKey.reset()
-          setIsRemovingKey(false)
+          setRemoveKeyRevision(null)
         }}
-        onConfirm={() => removeKey.mutate()}
+        onConfirm={() => {
+          // A closing confirm stays clickable through its exit animation.
+          if (isRemovingKey) {
+            removeKey.mutate()
+          }
+        }}
       />
     </DetailPanel>
   )

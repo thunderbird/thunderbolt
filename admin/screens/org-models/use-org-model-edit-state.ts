@@ -14,7 +14,7 @@ import { getAdminErrorMessage } from '../../api/error-messages'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
 import { providerTestFailureMessage } from '../org-connections/org-connection-test-copy'
-import { priceChange, priceFieldsOf, samePriceFields, type PriceFields } from './org-model-pricing'
+import { priceChange, priceFieldsOf, samePrices, type PriceFields } from './org-model-pricing'
 import { orgModelCatalogQuery } from './use-admin-org-models'
 import { useOrgModelTest } from './use-org-model-test'
 
@@ -36,7 +36,7 @@ const openedExtras = (model: OrgModel): OrgModelExtras => ({
 })
 
 const extrasChanged = (opened: OrgModel, extras: OrgModelExtras) =>
-  extras.visibility !== opened.visibility || !samePriceFields(extras.prices, priceFieldsOf(opened.prices))
+  extras.visibility !== opened.visibility || !samePrices(extras.prices, priceFieldsOf(opened.prices))
 
 /**
  * The fields that differ from the model the form opened with, so a save never sends back an edit

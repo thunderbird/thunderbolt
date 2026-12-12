@@ -147,6 +147,95 @@ describe('useAgentEditorState', () => {
     ])
   })
 
+  describe('prices', () => {
+    const typed = (input: string, output: string) => ({ input, output, cacheRead: '' })
+
+    it('registers with both prices, and without a prices key when both are empty', async () => {
+      const priced = renderEditor()
+      act(() => priced.result.current.editor.patch({ url: 'wss://agent.example.com', prices: typed('1.5', '6') }))
+      await act(() => priced.result.current.editor.save.mutateAsync())
+      await flush()
+      expect(saves(priced.harness.requests)[0].body).toMatchObject({ prices: { input: 1.5, output: 6 } })
+
+      const free = renderEditor()
+      act(() => free.result.current.editor.patch({ url: 'wss://agent.example.com' }))
+      await act(() => free.result.current.editor.save.mutateAsync())
+      await flush()
+      expect(saves(free.harness.requests)[0].body).not.toHaveProperty('prices')
+    })
+
+    it('opens with the stored prices and, when only they change, saves a body of just prices', async () => {
+      const { harness, result } = renderEditor(makeOrgAgent({ prices: { input: 2, output: 8 } }))
+      expect(result.current.editor.draft.prices).toEqual(typed('2', '8'))
+      expect(result.current.editor.isDirty).toBe(false)
+
+      act(() => result.current.editor.patch({ prices: typed('2', '9') }))
+      expect(result.current.editor.isDirty).toBe(true)
+      expect(result.current.page.dirty).toBe(true)
+      expect(result.current.editor.canSave).toBe(true)
+      await act(() => result.current.editor.save.mutateAsync())
+      await flush()
+
+      expect(saves(harness.requests).map((request) => request.body)).toEqual([{ prices: { input: 2, output: 9 } }])
+      expect(result.current.editor.isDirty).toBe(false)
+    })
+
+    it("does not count 2 retyped as 2.00 as a change, so another admin's newer price is not overwritten", async () => {
+      const { harness, result } = renderEditor(makeOrgAgent({ prices: { input: 2, output: 8 } }))
+      act(() => result.current.editor.patch({ prices: typed('2.00', '8') }))
+      expect(result.current.editor.isDirty).toBe(false)
+      expect(result.current.page.dirty).toBe(false)
+      expect(result.current.editor.canSave).toBe(false)
+
+      // Saved with a rename, the retyped price stays out of the body.
+      act(() => result.current.editor.patch({ name: 'Renamed' }))
+      expect(result.current.editor.isDirty).toBe(true)
+      await act(() => result.current.editor.save.mutateAsync())
+      await flush()
+      expect(saves(harness.requests).map((request) => request.body)).toEqual([{ name: 'Renamed' }])
+    })
+
+    it('lets an agent with no price be saved with the fields left empty', () => {
+      const { result } = renderEditor(makeOrgAgent())
+      act(() => result.current.editor.patch({ name: 'Renamed' }))
+      expect(result.current.editor.priceIsInvalid).toBe(false)
+      expect(result.current.editor.canSave).toBe(true)
+    })
+
+    it.each([
+      ['a negative value', typed('-1', '5')],
+      ['a non-numeric value', typed('abc', '5')],
+      ['a decimal comma', typed('1,5', '5')],
+      ['a half-typed exponent', typed('1e', '5')],
+      ['a value over the maximum', typed('1000000.01', '5')],
+      ['only the input filled', typed('1', '')],
+      ['only the output filled', typed('', '1')],
+    ])('blocks the save for %s', (_name, prices) => {
+      const { result } = renderEditor(makeOrgAgent())
+      act(() => result.current.editor.patch({ prices }))
+      expect(result.current.editor.priceIsInvalid).toBe(true)
+      expect(result.current.editor.canSave).toBe(false)
+
+      const created = renderEditor()
+      act(() => created.result.current.editor.patch({ url: 'wss://agent.example.com', prices }))
+      expect(created.result.current.editor.priceIsInvalid).toBe(true)
+      expect(created.result.current.editor.canSave).toBe(false)
+    })
+
+    it('blocks emptying both fields of an agent that has a price; 0 is the way to zero it', async () => {
+      const { harness, result } = renderEditor(makeOrgAgent({ prices: { input: 2, output: 8 } }))
+      act(() => result.current.editor.patch({ prices: typed('', '') }))
+      expect(result.current.editor.priceIsInvalid).toBe(true)
+      expect(result.current.editor.canSave).toBe(false)
+
+      act(() => result.current.editor.patch({ prices: typed('0', '0') }))
+      expect(result.current.editor.canSave).toBe(true)
+      await act(() => result.current.editor.save.mutateAsync())
+      await flush()
+      expect(saves(harness.requests).map((request) => request.body)).toEqual([{ prices: { input: 0, output: 0 } }])
+    })
+  })
+
   it('needs a name to save a saved agent', () => {
     const { result } = renderEditor(makeOrgAgent())
     act(() => result.current.editor.patch({ name: '   ' }))

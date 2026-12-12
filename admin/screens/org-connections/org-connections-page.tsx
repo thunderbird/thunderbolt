@@ -121,9 +121,8 @@ export const OrgConnectionsPage = () => {
     if (open?.kind === 'provider') {
       return (
         <OrgProviderConnectionPanel
-          // The view remounts with each saved version, so a test result never outlives the row it
-          // described; a form keeps its draft through a refetch.
-          key={`${page.selectedId}:${page.isEditing ? 'edit' : (open.connection?.updatedAt ?? 'new')}`}
+          // A revision of the row must not remount the panel: an open price dialog keeps its draft through it.
+          key={`${page.selectedId}:${page.isEditing ? 'edit' : 'view'}`}
           page={page}
           definition={open.definition}
           connection={open.connection}

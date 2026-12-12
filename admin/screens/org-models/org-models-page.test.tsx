@@ -170,6 +170,24 @@ describe('OrgModelsPage', () => {
     expect(screen.getByRole('button', { name: 'Open Qwen 3' })).toBeInTheDocument()
   })
 
+  it('keeps a mistyped model price as typed and refuses it, rather than reading 1,5 as 15', async () => {
+    const harness = renderPage(modelBackend(undefined, { models: [] }))
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Add Model' }))
+    await flush()
+    fireEvent.click(screen.getByRole('combobox', { name: 'Connection' }))
+    fireEvent.click(await screen.findByRole('option', { name: /Team gateway/ }))
+    await flush()
+    fireEvent.click(screen.getByRole('combobox', { name: 'Models' }))
+    fireEvent.click(await screen.findByRole('option', { name: /Qwen 3/ }))
+    fireEvent.change(screen.getByLabelText('Input price'), { target: { value: '1,5' } })
+    fireEvent.change(screen.getByLabelText('Output price'), { target: { value: '6' } })
+
+    expect(screen.getByLabelText('Input price')).toHaveValue('1,5')
+    expect(screen.getByRole('button', { name: 'Add models' })).toBeDisabled()
+    expect(writes(harness.requests)).toEqual([])
+  })
+
   it('turns "Allow personal models" off', async () => {
     const harness = renderPage()
     await flush()

@@ -7,6 +7,7 @@ import type { AdminOrgAgent } from '../shared/org-agents'
 import type { OrgResourcesResponse } from '../shared/org-resources'
 import { memberInNewGroup, openMemberAgents, orgResourcesReply, uniqueAgentUrl } from './admin/agents'
 import { adminTest as test } from './admin/helpers'
+import { collectPageErrors } from './helpers'
 
 /*
  * Org agents end to end: an admin registers an ACP agent on the fake, grants a group, and a member
@@ -71,6 +72,58 @@ test('an admin registers an agent for a group, whose members see it and others d
     agentId,
   )
   await expect(granted.page.getByRole('button', { name: `Open ${title}`, exact: true })).toHaveCount(0)
+})
+
+test('an admin registers an agent with a price, and reopening it shows the price', async ({ page, adminApi }) => {
+  const pageErrors = collectPageErrors(page)
+  const { title, url } = uniqueAgentUrl()
+
+  await page.goto('/admin/agents')
+  await page.getByRole('button', { name: /^(Register Agent|Register your first agent)$/ }).click()
+  await page.getByLabel('ACP URL').fill(url)
+  // One price alone is refused before anything is sent.
+  await page.getByLabel('Input price').fill('1.5')
+  await expect(page.getByText(/Enter both prices/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Register agent' }).last()).toBeDisabled()
+  await expect(page.getByLabel('Cache read price')).toHaveCount(0)
+  // The browser keeps what is typed: a decimal comma or a partial exponent is refused, never read as another rate.
+  await page.getByLabel('Output price').fill('')
+  await page.getByLabel('Input price').fill('')
+  for (const mistyped of ['1,5', '1x5', 'abc', '1e']) {
+    await page.getByLabel('Input price').fill('')
+    await page.getByLabel('Input price').pressSequentially(mistyped)
+    await page.getByLabel('Output price').pressSequentially('6')
+    await expect(page.getByLabel('Input price')).toHaveValue(mistyped)
+    await expect(page.getByText(/Enter both prices/)).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Register agent' }).last()).toBeDisabled()
+    await page.getByLabel('Output price').fill('')
+  }
+  await page.getByLabel('Input price').fill('1.5')
+  await page.getByLabel('Output price').fill('6')
+  await page.getByRole('button', { name: 'Register agent' }).last().click()
+  await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible({ timeout: 30_000 })
+
+  const saved = (await adminApi.request<{ items: AdminOrgAgent[] }>('GET', 'admin/org-agents')).items.find(
+    (agent) => agent.name === title,
+  )!
+  expect(saved.prices).toEqual({ input: 1.5, output: 6 })
+
+  await page.reload()
+  await page.getByRole('button', { name: title, exact: true }).click()
+  await expect(page.getByLabel('Input price')).toHaveValue('1.5')
+  await expect(page.getByLabel('Output price')).toHaveValue('6')
+
+  // The same rate with other zeroes is not a change.
+  await page.getByLabel('Input price').fill('1.50')
+  await expect(page.getByRole('button', { name: 'Save changes' })).toHaveCount(0)
+
+  // A stored price can be zeroed with 0 but not emptied.
+  await page.getByLabel('Input price').fill('')
+  await page.getByLabel('Output price').fill('')
+  await expect(page.getByText(/Enter both prices/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+
+  expect(pageErrors).toEqual([])
 })
 
 test('the agent settings open at every width, the phone layout included', async ({ page }) => {

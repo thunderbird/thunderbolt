@@ -3,11 +3,13 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
+import { forceMobileViewport, restoreViewport } from '@/test-utils/viewport'
 import type { OrgMcpServer, OrgProviderConnection, RemovedOrgConnection } from '@shared/org-connections'
 import { focusManager } from '@tanstack/react-query'
 import '@testing-library/jest-dom'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test'
+import { adminQueryKeys } from '../../api/query-keys'
 import { createAdminTestHarness, type FakeReply, type FakeRequest, flush } from '../../test-utils'
 import { OrgConnectionsPage } from './org-connections-page'
 
@@ -229,8 +231,8 @@ describe('OrgConnectionsPage with keyed rows', () => {
   /** A backend whose rows change as the page edits them, each change a new `updatedAt`. */
   const renderKeyed = async (
     mcpTest: () => { status?: number; body?: unknown } = () => ({ body: { ok: true, tools: ['echo'] } }),
+    connections: OrgProviderConnection[] = [keyedCustom],
   ) => {
-    const connections = [keyedCustom]
     const harness = createAdminTestHarness((request) => {
       if (request.method === 'GET' && request.path === 'admin/org-connections/removed') {
         return { body: { items: [] } }
@@ -286,6 +288,55 @@ describe('OrgConnectionsPage with keyed rows', () => {
     await flush()
     expect(screen.getByText('No key')).toBeInTheDocument()
     expect(screen.queryByText('Reached the server')).not.toBeInTheDocument()
+  })
+
+  it('drops an open remove-key confirm when the key is replaced behind it, so it never clears the new key', async () => {
+    const connections = [keyedCustom]
+    const harness = await renderKeyed(undefined, connections)
+    fireEvent.click(screen.getByRole('button', { name: 'Open Local' }))
+    await flush()
+    await chooseMenuItem('Remove key')
+    expect(screen.getByText('Requests to this connection go out without a key.')).toBeInTheDocument()
+
+    // Two replacements can land in the same millisecond, so updatedAt alone does not reveal the new key.
+    connections[0] = { ...keyedCustom, credential: { set: true, last4: '9876' } }
+    await act(() => harness.queryClient.invalidateQueries({ queryKey: adminQueryKeys.orgConnections.all }))
+    await flush()
+
+    expect(screen.getByText('Key ending in ••••9876')).toBeInTheDocument()
+    expect(screen.queryByText('Requests to this connection go out without a key.')).not.toBeInTheDocument()
+    expect(writes(harness.requests)).toEqual([])
+  })
+
+  it('ignores a Remove key click on a confirm that is animating out after the key was replaced', async () => {
+    // Radix keeps a closing dialog mounted while its exit animation runs.
+    const animations = document.createElement('style')
+    animations.textContent =
+      '[role="alertdialog"][data-state="open"] { animation-name: enter } [role="alertdialog"][data-state="closed"] { animation-name: exit }'
+    document.head.append(animations)
+    try {
+      const connections = [keyedCustom]
+      const harness = await renderKeyed(undefined, connections)
+      fireEvent.click(screen.getByRole('button', { name: 'Open Local' }))
+      await flush()
+      await chooseMenuItem('Remove key')
+
+      connections[0] = {
+        ...keyedCustom,
+        credential: { set: true, last4: '9876' },
+        updatedAt: '2026-12-01T09:00:00.000Z',
+      }
+      await act(() => harness.queryClient.invalidateQueries({ queryKey: adminQueryKeys.orgConnections.all }))
+      await flush()
+
+      const closing = screen.getByRole('alertdialog', { hidden: true })
+      expect(closing).toHaveAttribute('data-state', 'closed')
+      fireEvent.click(within(closing).getByRole('button', { name: 'Remove key', hidden: true }))
+      await flush()
+      expect(writes(harness.requests)).toEqual([])
+    } finally {
+      animations.remove()
+    }
   })
 
   it('tests a saved server once, not again when the window regains focus', async () => {
@@ -364,16 +415,20 @@ describe('OrgConnectionsPage with deployment rows', () => {
 
   let removedRows: RemovedOrgConnection[] = []
 
-  /** A backend holding the two deployment rows and one pipeline; `pipelines` answers the pipelines list. */
+  /**
+   * A backend holding the two deployment rows and one pipeline; `pipelines` answers the pipelines list and
+   * `connections` the connections list.
+   */
   const renderDeployment = async (
     pipelines: () => FakeReply | Promise<FakeReply> = () => ({ body: { items: [hr, legal] } }),
+    connections: () => OrgProviderConnection[] = () => [anthropic, haystack],
   ) => {
     const harness = createAdminTestHarness((request) => {
       if (request.method === 'GET' && request.path === 'admin/org-connections/removed') {
         return { body: { items: removedRows } }
       }
       if (request.method === 'GET' && request.path === 'admin/org-connections') {
-        return { body: { items: [anthropic, haystack] } }
+        return { body: { items: connections() } }
       }
       if (request.method === 'GET' && request.path === 'admin/org-mcp-servers') {
         return { body: { items: [] } }
@@ -481,6 +536,46 @@ describe('OrgConnectionsPage with deployment rows', () => {
     ])
     await chooseMenuItem('Edit')
     expect(screen.getByLabelText('Workspace')).toHaveValue('docs')
+  })
+
+  describe('the pipeline price dialog', () => {
+    const openPrices = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Open Haystack' }))
+      await flush()
+      fireEvent.click(screen.getByRole('button', { name: 'Edit prices for HR Docs' }))
+      await flush()
+    }
+    afterEach(restoreViewport)
+
+    it('keeps what is typed when the connection behind it is refreshed with a new revision', async () => {
+      let haystackNow = haystack
+      const harness = await renderDeployment(undefined, () => [anthropic, haystackNow])
+      await openPrices()
+      fireEvent.change(screen.getByLabelText('Input price'), { target: { value: '3' } })
+
+      haystackNow = { ...haystack, updatedAt: '2026-12-01T09:00:00.000Z' }
+      await act(() => harness.queryClient.invalidateQueries({ queryKey: adminQueryKeys.orgConnections.all }))
+      await flush()
+
+      expect(screen.getByLabelText('Input price')).toHaveValue('3')
+    })
+
+    it('at a phone width, keeps focus in the fields and lets Escape close only the price dialog', async () => {
+      forceMobileViewport()
+      await renderDeployment()
+      await openPrices()
+      const input = screen.getByLabelText('Input price')
+      input.focus()
+      fireEvent.change(input, { target: { value: '4' } })
+      expect(input).toHaveFocus()
+      expect(input).toHaveValue('4')
+
+      fireEvent.keyDown(input, { key: 'Escape' })
+      await flush()
+      expect(screen.queryByText('Prices for HR Docs')).not.toBeInTheDocument()
+      expect(screen.getByRole('dialog', { name: 'Haystack' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Edit prices for HR Docs' })).toHaveFocus()
+    })
   })
 
   it('lets a keyless Haystack row move to a new URL, with the key marked optional and not required', async () => {

@@ -32,6 +32,7 @@ export const adminErrorMessages: Record<AdminErrorCode, MessageDescriptor> = {
   DETACH_SELF: msg`You can't detach your own identity provider link.`,
   PURGE_SELF: msg`You can't delete yourself.`,
   FIELD_MANAGED_BY_IDP: msg`The identity provider manages this field. Change it there.`,
+  MEMBER_EMAIL_TAKEN: msg`Another member already uses this email.`,
   LINK_NOT_DETACHABLE: msg`This link can't be detached.`,
   LINK_SOURCE_ACTIVE: msg`The identity provider still provisions this member. Remove them there first.`,
   LINK_SOURCE_SUSPENDED: msg`The identity provider has suspended this member's link.`,

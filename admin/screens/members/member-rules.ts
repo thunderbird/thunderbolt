@@ -29,6 +29,9 @@ export const canSignInWithoutIdp = (member: AdminMember) => member.access.allowe
 /** Whether an IdP mirrors the member's name, so it would overwrite an edit. */
 export const isNameIdpManaged = (member: AdminMember) => member.idpManaged?.fields.includes('name') ?? false
 
+/** Whether an IdP mirrors the member's email, so it would overwrite an edit. */
+export const isEmailIdpManaged = (member: AdminMember) => member.idpManaged?.fields.includes('email') ?? false
+
 /** Whether the member can be blocked: anyone but yourself. */
 export const getBlockState = (member: AdminMember, selfId: string | null): Availability =>
   member.userId === selfId ? unavailable(msg`You can't block yourself.`) : available

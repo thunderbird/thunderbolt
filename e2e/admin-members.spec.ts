@@ -17,6 +17,7 @@ import {
   panelMenu,
   retireConnection,
   searchMembers,
+  uniqueEmail,
   uniqueName,
 } from './admin/helpers'
 
@@ -43,6 +44,25 @@ test('an admin finds a member by search and renames them', async ({ page, adminA
   await page.getByLabel('Name', { exact: true }).fill(name)
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+})
+
+test("an admin changes a local member's email and they sign in with the new one", async ({
+  page,
+  adminApi,
+  request,
+}) => {
+  test.slow()
+  const member = await adminApi.seedMember()
+  const email = uniqueEmail('changed')
+
+  await openMember(page, member.email)
+  await choosePanelAction(page, 'Edit')
+  await page.getByLabel('Email', { exact: true }).fill(email)
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText(email, { exact: true }).first()).toBeVisible()
+
+  expect(await signInStatus(request, email)).toBe(200)
+  expect((await adminApi.findMember(email)).userId).toBe(member.userId)
 })
 
 test('leaving Members from the sidebar asks first while a name edit is unsaved', async ({ page, adminApi }) => {

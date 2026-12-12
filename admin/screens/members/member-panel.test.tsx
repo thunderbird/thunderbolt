@@ -410,6 +410,27 @@ describe('MemberPanel', () => {
       expect(screen.getByLabelText('Name')).toBeDisabled()
     })
 
+    it('changes a local member email', async () => {
+      const harness = createAdminTestHarness(backend(makeMember()))
+      renderPanel(harness, { isEditing: true })
+      await flush()
+
+      fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'ada@new.test' } })
+      await save()
+
+      expect(changes(harness).map(({ method, path, body }) => ({ method, path, body }))).toEqual([
+        { method: 'PATCH', path: 'admin/members/user-1', body: { email: 'ada@new.test' } },
+      ])
+    })
+
+    it('keeps the email read-only when the IdP manages it', async () => {
+      const harness = createAdminTestHarness(backend(makeScimMember('active')))
+      renderPanel(harness, { isEditing: true })
+      await flush()
+
+      expect(screen.getByLabelText('Email')).toBeDisabled()
+    })
+
     it('keeps an unsaved name edit when a refresh brings in another admin’s rename', async () => {
       const shared = sharedMemberBackend()
       const harness = createAdminTestHarness(shared.respond)

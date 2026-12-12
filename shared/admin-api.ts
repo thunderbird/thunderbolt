@@ -49,6 +49,7 @@ export type AdminErrorCode =
   | 'DETACH_SELF'
   | 'PURGE_SELF'
   | 'FIELD_MANAGED_BY_IDP'
+  | 'MEMBER_EMAIL_TAKEN'
   | 'LINK_NOT_DETACHABLE'
   | 'LINK_SOURCE_ACTIVE'
   | 'LINK_SOURCE_SUSPENDED'
@@ -204,7 +205,7 @@ export type AdminMemberWithWarning = AdminMember & BreakGlassWarning
 
 export type ListMembersQuery = PageQuery & { q?: string; role?: 'admin' }
 
-export type UpdateMemberBody = { name: string }
+export type UpdateMemberBody = { name?: string; email?: string }
 
 export type BlockMemberBody = { reason?: string }
 

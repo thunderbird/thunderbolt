@@ -424,7 +424,64 @@ describe('admin API', () => {
         expect(await events('member.updated', 'denied')).toMatchObject([
           { targetId: managed, reason: 'FIELD_MANAGED_BY_IDP', actorId: adminId },
         ])
-        expect((await call('PATCH', `/v1/admin/members/${local}`, { email: 'new@example.com' })).status).toBe(422)
+        expect((await call('PATCH', `/v1/admin/members/${local}`, { email: 'not-an-email' })).status).toBe(422)
+      })
+
+      it('changes a local member email: normalized, unverified, audited from to', async () => {
+        const local = await addMember('old@example.com')
+
+        const changed = await call('PATCH', `/v1/admin/members/${local}`, { email: 'New@Example.COM' })
+        expect(await json(changed)).toMatchObject({ email: 'new@example.com' })
+        const [row] = await harness.db.select().from(user).where(eq(user.id, local))
+        expect(row).toMatchObject({ email: 'new@example.com', emailVerified: false, name: 'Member' })
+        expect(await events('member.updated')).toMatchObject([
+          {
+            targetId: local,
+            metadata: { fields: ['email'], changes: { email: { from: 'old@example.com', to: 'new@example.com' } } },
+          },
+        ])
+      })
+
+      it('changes name and email in one request, and an unchanged email stays verified', async () => {
+        const local = await addMember('same@example.com')
+
+        await call('PATCH', `/v1/admin/members/${local}`, { email: 'SAME@example.com' })
+        const [unchanged] = await harness.db.select().from(user).where(eq(user.id, local))
+        expect(unchanged.emailVerified).toBe(true)
+        expect(await events('member.updated')).toHaveLength(0)
+
+        await call('PATCH', `/v1/admin/members/${local}`, { name: 'Ada', email: 'ada@example.com' })
+        const [changed] = await harness.db.select().from(user).where(eq(user.id, local))
+        expect(changed).toMatchObject({ name: 'Ada', email: 'ada@example.com', emailVerified: false })
+        expect(await events('member.updated')).toMatchObject([{ metadata: { fields: ['name', 'email'] } }])
+      })
+
+      it('answers 409 MEMBER_EMAIL_TAKEN for an address in use, changes nothing and does not audit a denial', async () => {
+        const local = await addMember('mine@example.com')
+        await addMember('taken@example.com')
+
+        const refused = await call('PATCH', `/v1/admin/members/${local}`, { email: 'Taken@example.com' })
+        expect(refused.status).toBe(409)
+        expect(await refused.json()).toMatchObject({ code: 'MEMBER_EMAIL_TAKEN' })
+        const [row] = await harness.db.select().from(user).where(eq(user.id, local))
+        expect(row).toMatchObject({ email: 'mine@example.com', emailVerified: true })
+        expect(await events('member.updated', 'denied')).toHaveLength(0)
+        expect(await events('member.updated')).toHaveLength(0)
+      })
+
+      it('refuses the email of a member an IdP manages', async () => {
+        const { userId: managed, connectionId } = await addIdpManagedMember()
+
+        const refused = await call('PATCH', `/v1/admin/members/${managed}`, { email: 'other@example.com' })
+        expect(refused.status).toBe(409)
+        expect(await refused.json()).toMatchObject({
+          code: 'FIELD_MANAGED_BY_IDP',
+          field: 'email',
+          managedBy: [connectionId],
+        })
+        expect(await events('member.updated', 'denied')).toMatchObject([
+          { targetId: managed, reason: 'FIELD_MANAGED_BY_IDP' },
+        ])
       })
 
       it('blocks a member: their sessions go, with one event each; unblocking lifts it', async () => {

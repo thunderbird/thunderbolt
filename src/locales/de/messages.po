@@ -1201,6 +1201,10 @@ msgstr ""
 msgid "Another device changed the account keys. Refreshing fetches the current key, then the revoke runs again."
 msgstr ""
 
+#: admin/api/error-messages.ts
+msgid "Another member already uses this email."
+msgstr ""
+
 #: admin/screens/members/invitation-hold-labels.ts
 msgid "Another sign-in connection claims this address's domain."
 msgstr ""
@@ -4128,6 +4132,7 @@ msgid "Editing…"
 msgstr "Wird bearbeitet…"
 
 #: admin/screens/members/invite-panel.tsx
+#: admin/screens/members/member-form-panel.tsx
 #: src/components/onboarding/onboarding-auth-step.tsx
 #: src/components/sign-in/sign-in-email-step.tsx
 #: src/waitlist/waitlist-content.tsx

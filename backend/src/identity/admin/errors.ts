@@ -26,6 +26,7 @@ const admissionErrorStatus: Record<AdmissionErrorCode, number> = {
 
 /** Unique constraints an admin can hit with ordinary input, and the code each answers with. */
 const uniqueViolationCodes: Record<string, string> = {
+  user_email_unique: 'MEMBER_EMAIL_TAKEN',
   identity_connection_org_id_name_uidx: 'CONNECTION_NAME_TAKEN',
   org_domain_org_id_domain_unique: 'DOMAIN_EXISTS',
   local_group_org_id_name_uidx: 'GROUP_NAME_TAKEN',
@@ -40,6 +41,7 @@ const uniqueViolationCodes: Record<string, string> = {
  */
 export const inputConflictCodes = new Set([
   'GROUP_NAME_TAKEN',
+  'MEMBER_EMAIL_TAKEN',
   'DOMAIN_EXISTS',
   'CONNECTION_NAME_TAKEN',
   'SSO_PROVIDER_ID_TAKEN',

@@ -10,6 +10,7 @@ import {
   getDetachState,
   getPurgeState,
   isAdmin,
+  isEmailIdpManaged,
   isNameIdpManaged,
   type ConnectionStatusById,
 } from './member-rules'
@@ -28,6 +29,16 @@ describe('isNameIdpManaged', () => {
 
   it('is true while an IdP manages the name', () => {
     expect(isNameIdpManaged(makeScimMember('active'))).toBe(true)
+  })
+})
+
+describe('isEmailIdpManaged', () => {
+  it('is false for a local member', () => {
+    expect(isEmailIdpManaged(makeMember())).toBe(false)
+  })
+
+  it('is true while an IdP manages the email', () => {
+    expect(isEmailIdpManaged(makeScimMember('active'))).toBe(true)
   })
 })
 

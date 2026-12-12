@@ -69,6 +69,32 @@ describe('useMemberFormState', () => {
     })
   })
 
+  it('sends a changed name and email in one update, and only the changed one alone', async () => {
+    const { harness, result } = renderForm(makeMember())
+    await flush()
+
+    act(() => result.current.setEmail(' new@example.com '))
+    act(() => result.current.save.mutate())
+    await flush()
+    act(() => result.current.setName('Ada'))
+    act(() => result.current.save.mutate())
+    await flush()
+
+    expect(changes(harness.requests).map(({ method, path, body }) => ({ method, path, body }))).toEqual([
+      { method: 'PATCH', path: 'admin/members/user-1', body: { email: 'new@example.com' } },
+      { method: 'PATCH', path: 'admin/members/user-1', body: { name: 'Ada', email: 'new@example.com' } },
+    ])
+  })
+
+  it('cannot save an emptied email', async () => {
+    const { result } = renderForm(makeMember())
+    await flush()
+
+    act(() => result.current.setEmail(' '))
+
+    expect(result.current.canSave).toBe(false)
+  })
+
   it('leaves groups before revoking the admin grant of an admin editing themselves', async () => {
     const self = makeMember({ userId: 'admin-1', groups: [ops, design], roles: [{ role: adminRole, from: 'local' }] })
     const { harness, result } = renderForm(self)

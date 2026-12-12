@@ -296,9 +296,17 @@ screens do.
   the action it attempted, unless its service records it itself. Input conflicts such as a taken
   name are not.
 - **What an IdP manages.** A member `isIdpManaged` has their email, name, SCIM groups and SCIM
-  status owned by the IdP; the member view lists them under `idpManaged.fields`. Renaming such a
-  member is refused with `FIELD_MANAGED_BY_IDP`. No admin can change anyone's email: the address is
-  how a member signs in. The admin grant and the local block stay editable on every member.
+  status owned by the IdP; the member view lists them under `idpManaged.fields`. Changing the name or
+  email of such a member is refused with `FIELD_MANAGED_BY_IDP`. An admin can change a local member's
+  email with `PATCH /v1/admin/members/:userId` (`{ name?, email? }`): it is stored normalized with
+  `emailVerified=false`, so the member proves the new address at their next email-code sign-in (a
+  passkey sign-in does not count as verified until then), and an address in use answers 409
+  `MEMBER_EMAIL_TAKEN`, an input conflict that is not audited as denied. An email change needs an admin pass (an admin API key
+  gets `403 PASS_REQUIRED`; a name change does not). Sessions stay; a linked SSO
+  member still signs in through their account, and `member.updated` records `changes.email`
+  from and to. The risk: an admin can point a member at an address they control and sign in as that
+  member by email code, with server-side access only (E2EE content still needs device approval or
+  recovery); the audit row is the only record, and the old address is not notified. The admin grant and the local block stay editable on every member.
 - **Blocking** sets `org_membership.blocked_at`, which the access check reads first. The member's
   sessions are deleted (one `auth.session_revoked` each, the admin as actor, the member as target,
   `metadata.reason: 'member_blocked'`); devices and API keys stay, refused while
@@ -359,8 +367,8 @@ screens do.
   expiry (`API_KEY_DEFAULT_EXPIRES_IN`), which nothing can change. Only the admin server's Better
   Auth instance declares that configuration, so on the public server an admin key is no session and
   its `/api-key/*` routes can't list, read, update or delete it, by the key or by its owner's
-  session. Issuing needs a pass, as do granting a role and creating a SCIM connection or credential (a key
-  gets `403 PASS_REQUIRED`), so a leaked key can't mint the keys, admins or SCIM tokens that would
+  session. Issuing needs a pass, as do granting a role, changing a member's email and creating a SCIM connection or credential (a key
+  gets `403 PASS_REQUIRED`), so a leaked key can't mint the keys, admins, mailboxes that sign in as a member or SCIM tokens that would
   outlive its own revocation. Issuing and revoking each commit with their event, `admin_api_key.issued` and
   `admin_api_key.revoked`. There is no screen for them yet.
 
@@ -442,7 +450,7 @@ What this protects, stated honestly:
   nothing, mints no personal key and can't extend its own life. It can still do what the other admin
   routes allow, such as blocking a member or creating an SSO connection, so a responder revokes the
   key and then reviews the audit log for what it did. Revoking it ends the key's own access and nothing it could not create: it can't grant a role,
-  issue a key or create SCIM credentials.
+  change a member's email, issue a key or create SCIM credentials.
 - **Secrets at rest.** An SSO client secret is stored in `sso_provider.oidc_config` in plain text,
   where the SSO plugin reads it: the env OIDC client secret once `ensureEnvSsoConnection` has
   written it at boot, and every secret an admin adds. Anyone who can read the database can read them.

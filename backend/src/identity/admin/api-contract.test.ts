@@ -104,6 +104,7 @@ import type { ConnectionView, getConnection } from './connections'
 import type { GroupMemberView, GroupView, ScimGroupView } from './groups'
 import type { BreakGlassStatus, breakGlassWarning, idpManagedFields, MemberView } from './members'
 import type { Page } from './pagination'
+import type { updateMemberBody } from './members-routes'
 
 /** What JSON makes of a value: a `Date` arrives as its ISO string. */
 type Wire<T> = T extends Date
@@ -145,6 +146,7 @@ describe('admin API contract', () => {
       contract<Same<(typeof membershipSourceStatuses)[number], Api.MembershipSourceStatus>>(),
       contract<Same<(typeof idpManagedFields)[number], Api.IdpManagedField>>(),
       contract<Same<Wire<MemberView>, Api.AdminMember>>(),
+      contract<Same<Static<typeof updateMemberBody>, Api.UpdateMemberBody>>(),
       // Groups
       contract<Same<Wire<GroupView>, Api.AdminGroup>>(),
       contract<Same<Wire<GroupMemberView>, Api.AdminGroupMember>>(),

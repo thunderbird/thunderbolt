@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { maxPostgresInteger } from '@/db/limits'
 import { z } from 'zod'
 
 /**
@@ -113,14 +114,16 @@ export type DeepsetResultPayload = z.infer<typeof deepsetResultPayloadSchema>
 
 /**
  * The generator's usage, in the OpenAI Responses shape the pipeline relays on its closing `delta` frame. Deepset's
- * documentation does not promise the field.
+ * documentation does not promise the field. A billed count the ledger's `integer` columns cannot hold reads as no
+ * usage, so the turn's missing-usage warning fires instead of the observer dropping it silently.
  */
 const tokenCount = z.number().int().min(0)
+const billedTokenCount = tokenCount.max(maxPostgresInteger)
 
 export const deepsetUsageSchema = z.object({
-  input_tokens: tokenCount,
-  output_tokens: tokenCount,
-  total_tokens: tokenCount,
+  input_tokens: billedTokenCount,
+  output_tokens: billedTokenCount,
+  total_tokens: billedTokenCount,
   input_tokens_details: z.object({ cached_tokens: tokenCount }).optional(),
 })
 

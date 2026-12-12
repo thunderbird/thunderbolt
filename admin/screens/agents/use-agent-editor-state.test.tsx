@@ -4,14 +4,14 @@
 
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { useQuery } from '@tanstack/react-query'
-import { act, renderHook } from '@testing-library/react'
+import { act, render, renderHook } from '@testing-library/react'
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import type { AdminOrgAgent, OrgAgentGrantTarget } from '@shared/org-agents'
 import { adminQueryKeys } from '../../api/query-keys'
 import { createAdminTestHarness, flush, type FakeRequest } from '../../test-utils'
-import { useResourcePageState } from '../../components/use-resource-page-state'
+import { type ResourcePageState, useResourcePageState } from '../../components/use-resource-page-state'
 import { agentBackend, makeOrgAgent } from './agent-fixtures'
-import { useAgentEditorState, validateOrgAgentUrl } from './use-agent-editor-state'
+import { type AgentEditorState, useAgentEditorState, validateOrgAgentUrl } from './use-agent-editor-state'
 
 const targets = new Map<string, OrgAgentGrantTarget>([
   ['local:g1', { localGroupId: 'g1' }],
@@ -41,6 +41,12 @@ const renderEditor = (agent?: AdminOrgAgent) => {
 }
 
 const saves = (requests: FakeRequest[]) => requests.filter((request) => request.method !== 'GET')
+
+/** Press Save and let the answer, and the refetch after it, land. */
+const submit = async (editor: { submit: () => void }) => {
+  await act(async () => editor.submit())
+  await flush()
+}
 
 describe('useAgentEditorState', () => {
   beforeAll(setupTestDatabase)
@@ -116,7 +122,7 @@ describe('useAgentEditorState', () => {
     act(() =>
       result.current.editor.patch({ url: ' wss://agent.example.com ', groupKeys: ['local:g2', 'scim:conn-1:scim-1'] }),
     )
-    await act(() => result.current.editor.save.mutateAsync())
+    await submit(result.current.editor)
     await flush()
 
     expect(saves(harness.requests)).toEqual([
@@ -136,9 +142,9 @@ describe('useAgentEditorState', () => {
   it('saves only what changed, sending groups only when they changed', async () => {
     const { harness, result } = renderEditor(makeOrgAgent())
     act(() => result.current.editor.patch({ category: 'extensible' }))
-    await act(() => result.current.editor.save.mutateAsync())
+    await submit(result.current.editor)
     act(() => result.current.editor.patch({ groupKeys: ['local:g1', 'local:g2'] }))
-    await act(() => result.current.editor.save.mutateAsync())
+    await submit(result.current.editor)
     await flush()
 
     expect(saves(harness.requests).map((request) => request.body)).toEqual([
@@ -153,13 +159,13 @@ describe('useAgentEditorState', () => {
     it('registers with both prices, and without a prices key when both are empty', async () => {
       const priced = renderEditor()
       act(() => priced.result.current.editor.patch({ url: 'wss://agent.example.com', prices: typed('1.5', '6') }))
-      await act(() => priced.result.current.editor.save.mutateAsync())
+      await submit(priced.result.current.editor)
       await flush()
       expect(saves(priced.harness.requests)[0].body).toMatchObject({ prices: { input: 1.5, output: 6 } })
 
       const free = renderEditor()
       act(() => free.result.current.editor.patch({ url: 'wss://agent.example.com' }))
-      await act(() => free.result.current.editor.save.mutateAsync())
+      await submit(free.result.current.editor)
       await flush()
       expect(saves(free.harness.requests)[0].body).not.toHaveProperty('prices')
     })
@@ -173,7 +179,7 @@ describe('useAgentEditorState', () => {
       expect(result.current.editor.isDirty).toBe(true)
       expect(result.current.page.dirty).toBe(true)
       expect(result.current.editor.canSave).toBe(true)
-      await act(() => result.current.editor.save.mutateAsync())
+      await submit(result.current.editor)
       await flush()
 
       expect(saves(harness.requests).map((request) => request.body)).toEqual([{ prices: { input: 2, output: 9 } }])
@@ -190,7 +196,7 @@ describe('useAgentEditorState', () => {
       // Saved with a rename, the retyped price stays out of the body.
       act(() => result.current.editor.patch({ name: 'Renamed' }))
       expect(result.current.editor.isDirty).toBe(true)
-      await act(() => result.current.editor.save.mutateAsync())
+      await submit(result.current.editor)
       await flush()
       expect(saves(harness.requests).map((request) => request.body)).toEqual([{ name: 'Renamed' }])
     })
@@ -208,6 +214,8 @@ describe('useAgentEditorState', () => {
       ['a decimal comma', typed('1,5', '5')],
       ['a half-typed exponent', typed('1e', '5')],
       ['a value over the maximum', typed('1000000.01', '5')],
+      ['a positive value the ledger would store as free', typed('0.0004', '5')],
+      ['a value with more than 3 decimals', typed('2.0004', '5')],
       ['only the input filled', typed('1', '')],
       ['only the output filled', typed('', '1')],
     ])('blocks the save for %s', (_name, prices) => {
@@ -230,7 +238,7 @@ describe('useAgentEditorState', () => {
 
       act(() => result.current.editor.patch({ prices: typed('0', '0') }))
       expect(result.current.editor.canSave).toBe(true)
-      await act(() => result.current.editor.save.mutateAsync())
+      await submit(result.current.editor)
       await flush()
       expect(saves(harness.requests).map((request) => request.body)).toEqual([{ prices: { input: 0, output: 0 } }])
     })
@@ -262,7 +270,7 @@ describe('useAgentEditorState', () => {
     expect(result.current.page.dirty).toBe(true)
 
     act(() => result.current.editor.patch({ groupKeys: [] }))
-    await act(() => result.current.editor.save.mutateAsync())
+    await submit(result.current.editor)
     await flush()
 
     // Only the category and the removal of g1 are this admin's; the rename and g2 are left alone.
@@ -275,7 +283,7 @@ describe('useAgentEditorState', () => {
     // Another admin added g2 on the server; this tab's list never refetched, so it still shows g1 only.
     const { harness, result } = renderEditor(makeOrgAgent())
     act(() => result.current.editor.patch({ groupKeys: ['local:g1', 'scim:conn-1:scim-1'] }))
-    await act(() => result.current.editor.save.mutateAsync())
+    await submit(result.current.editor)
     await flush()
 
     expect(saves(harness.requests).map((request) => request.body)).toEqual([
@@ -307,13 +315,125 @@ describe('useAgentEditorState', () => {
       { wrapper: harness.wrapper },
     )
     act(() => result.current.editor.patch({ url: 'wss://mine.example.com/acp' }))
-    await act(async () => {
-      await result.current.editor.save.mutateAsync().catch(() => {})
-    })
-    await flush()
+    await submit(result.current.editor)
 
     expect(result.current.editor.draft.url).toBe('wss://elsewhere.example.com/acp')
     expect(result.current.editor.isDirty).toBe(false)
     expect(result.current.editor.save.error).toMatchObject({ code: 'ORG_AGENT_CHANGED' })
+  })
+
+  it("keeps another agent's unsaved edit when a delayed save of the first one lands", async () => {
+    const typed = (output: string) => ({ input: '2', output, cacheRead: '' })
+    const agentA = makeOrgAgent({ id: 'agent-a', name: 'A', prices: { input: 2, output: 8 } })
+    const agentB = makeOrgAgent({ id: 'agent-b', name: 'B', prices: { input: 2, output: 8 } })
+    const base = agentBackend({ agents: [agentA, agentB] })
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const harness = createAdminTestHarness(async (request) => {
+      if (request.method !== 'PATCH') {
+        return base(request)
+      }
+      await held
+      return { body: { ...agentA, ...(request.body as Partial<AdminOrgAgent>) } }
+    })
+    harness.queryClient.setQueryData(adminQueryKeys.orgAgents.list(), [agentA, agentB])
+
+    // The page owns the selection and mounts one editor per agent, as the screen does.
+    type Latest = { page?: ResourcePageState; editor?: AgentEditorState }
+    const latest: Latest = {}
+    const EditorOf = ({ agent, page }: { agent?: AdminOrgAgent; page: ResourcePageState }) => {
+      latest.editor = useAgentEditorState({ agent, page, targets, groups })
+      return null
+    }
+    const Page = () => {
+      const page = useResourcePageState()
+      latest.page = page
+      const list = useQuery<AdminOrgAgent[]>({ queryKey: adminQueryKeys.orgAgents.list(), enabled: false })
+      return (
+        <EditorOf key={page.selectedId} agent={list.data?.find((item) => item.id === page.selectedId)} page={page} />
+      )
+    }
+    render(<Page />, { wrapper: harness.wrapper })
+
+    act(() => latest.page?.select('agent-a'))
+    act(() => latest.editor?.patch({ prices: typed('9') }))
+    act(() => latest.editor?.submit())
+    // The admin moves on to B while A's save is still on the wire, and edits B's price.
+    act(() => latest.page?.select('agent-b'))
+    act(() => latest.editor?.patch({ prices: typed('10') }))
+    expect(latest.page?.dirty).toBe(true)
+
+    release()
+    await flush()
+
+    expect(latest.page?.dirty).toBe(true)
+    expect(latest.page?.selectedId).toBe('agent-b')
+    expect(latest.editor?.isDirty).toBe(true)
+    expect(latest.editor?.draft.prices).toEqual(typed('10'))
+    // The list still learns what A saved.
+    expect(
+      harness.queryClient
+        .getQueryData<AdminOrgAgent[]>(adminQueryKeys.orgAgents.list())
+        ?.find((a) => a.id === 'agent-a')?.prices,
+    ).toEqual({ input: 2, output: 9 })
+  })
+
+  it("keeps another agent's unsaved edit when the re-read after a conflict on the first one lands late", async () => {
+    const agentA = makeOrgAgent({ id: 'agent-a', name: 'A' })
+    const agentB = makeOrgAgent({ id: 'agent-b', name: 'B' })
+    const elsewhere = { ...agentA, url: 'wss://elsewhere.example.com/acp' }
+    const base = agentBackend({ agents: [agentA, agentB] })
+    let holdReads = false
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const harness = createAdminTestHarness((request) =>
+      request.method === 'PATCH' ? { status: 409, body: { code: 'ORG_AGENT_CHANGED' } } : base(request),
+    )
+
+    type Latest = { page?: ResourcePageState; editor?: AgentEditorState }
+    const latest: Latest = {}
+    const EditorOf = ({ agent, page }: { agent?: AdminOrgAgent; page: ResourcePageState }) => {
+      latest.editor = useAgentEditorState({ agent, page, targets, groups })
+      return null
+    }
+    const Page = () => {
+      const page = useResourcePageState()
+      latest.page = page
+      const list = useQuery<AdminOrgAgent[]>({
+        queryKey: adminQueryKeys.orgAgents.list(),
+        queryFn: async () => {
+          if (holdReads) {
+            await held
+          }
+          return holdReads ? [elsewhere, agentB] : [agentA, agentB]
+        },
+        staleTime: Infinity,
+      })
+      return (
+        <EditorOf key={page.selectedId} agent={list.data?.find((item) => item.id === page.selectedId)} page={page} />
+      )
+    }
+    render(<Page />, { wrapper: harness.wrapper })
+    await flush()
+
+    act(() => latest.page?.select('agent-a'))
+    act(() => latest.editor?.patch({ url: 'wss://mine.example.com/acp' }))
+    holdReads = true
+    await act(async () => latest.editor?.submit())
+    // A's conflict re-read is still pending when the admin moves to B and edits its name.
+    act(() => latest.page?.select('agent-b'))
+    act(() => latest.editor?.patch({ name: 'B renamed' }))
+    expect(latest.page?.dirty).toBe(true)
+
+    release()
+    await flush()
+
+    expect(latest.page?.dirty).toBe(true)
+    expect(latest.page?.selectedId).toBe('agent-b')
+    expect(latest.editor?.draft.name).toBe('B renamed')
   })
 })

@@ -171,16 +171,20 @@ export const useAgentEditorState = ({ agent, page, targets, groups }: UseAgentEd
 
   const pendingGroup = groups.find((group) => group.id === pendingRemoval)
 
-  /** Show the saved agent at once, so the form compares against it before the list refetches. */
-  const applySaved = async (result: AdminOrgAgent) => {
+  /** Show the saved agent in the list cache at once, then refetch. Runs however the save ends up. */
+  const cacheSaved = (result: AdminOrgAgent) => {
     queryClient.setQueryData<AdminOrgAgent[]>(adminQueryKeys.orgAgents.list(), (list) =>
       list?.some((item) => item.id === result.id)
         ? list.map((item) => (item.id === result.id ? result : item))
         : [...(list ?? []), result],
     )
-    dispatch({ type: 'saved', agent: result })
+    return invalidateAgentReads(queryClient)
+  }
+
+  /** Reopen the form on `saved`, so it compares against it. */
+  const reopen = (saved: AdminOrgAgent) => {
+    dispatch({ type: 'saved', agent: saved })
     page.patch({ dirty: false })
-    await invalidateAgentReads(queryClient)
   }
 
   /**
@@ -188,18 +192,31 @@ export const useAgentEditorState = ({ agent, page, targets, groups }: UseAgentEd
    * reopen the form on their version, so a retry can't silently replace their URL. The error stays
    * shown and says so.
    */
-  const reopenOnConflict = async (error: unknown) => {
-    if (!(error instanceof AdminApiError) || error.code !== 'ORG_AGENT_CHANGED' || !agent) {
-      return
+  const isConflict = (error: Error) => error instanceof AdminApiError && error.code === 'ORG_AGENT_CHANGED'
+
+  /** The re-read of a conflict: the cache is updated whether or not this editor is still there. */
+  const refetchOnConflict = async (error: Error) => {
+    if (isConflict(error) && agent) {
+      await queryClient.refetchQueries({ queryKey: adminQueryKeys.orgAgents.list() })
     }
-    await queryClient.refetchQueries({ queryKey: adminQueryKeys.orgAgents.list() })
-    const fresh = queryClient
-      .getQueryData<AdminOrgAgent[]>(adminQueryKeys.orgAgents.list())
-      ?.find((item) => item.id === agent.id)
+  }
+
+  /** Reopen on the re-read agent, synchronously, so it can't land after the admin moved on. */
+  const reopenFromCache = (error: Error) => {
+    const fresh =
+      isConflict(error) && agent
+        ? queryClient
+            .getQueryData<AdminOrgAgent[]>(adminQueryKeys.orgAgents.list())
+            ?.find((item) => item.id === agent.id)
+        : undefined
     if (fresh) {
-      dispatch({ type: 'saved', agent: fresh })
-      page.patch({ dirty: false })
+      reopen(fresh)
     }
+  }
+
+  const reopenOnConflict = async (error: Error) => {
+    await refetchOnConflict(error)
+    reopenFromCache(error)
   }
 
   const save = useMutation({
@@ -216,14 +233,25 @@ export const useAgentEditorState = ({ agent, page, targets, groups }: UseAgentEd
       }
       return api.orgAgents.update(agent.id, updateBody(draft, opened, targets))
     },
-    onSuccess: async (result) => {
-      await applySaved(result)
-      if (!agent) {
-        page.select(result.id)
-      }
-    },
-    onError: reopenOnConflict,
+    onSuccess: cacheSaved,
+    onError: refetchOnConflict,
   })
+
+  /**
+   * Save. The form reset, the selection and the page's dirty flag follow only while this editor is
+   * still mounted: a save that lands after the admin moved to another agent must not clear that
+   * agent's unsaved edits. The list cache is updated either way, by the mutation itself.
+   */
+  const submit = () =>
+    save.mutate(undefined, {
+      onSuccess: (result) => {
+        reopen(result)
+        if (!agent) {
+          page.select(result.id)
+        }
+      },
+      onError: reopenFromCache,
+    })
 
   const setEnabled = useMutation({
     mutationFn: ({ agentId, enabled }: { agentId: string; enabled: boolean }) =>
@@ -256,6 +284,7 @@ export const useAgentEditorState = ({ agent, page, targets, groups }: UseAgentEd
       (!agent || (isDirty && draft.name.trim() !== '')) &&
       !save.isPending,
     save,
+    submit,
     discard: () => {
       dispatch({ type: 'discarded' })
       page.patch({ dirty: false })

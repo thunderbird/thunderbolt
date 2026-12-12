@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { describe, expect, it } from 'bun:test'
-import { decodeTimestampCursor, encodeCursor } from './pagination'
+import { decodeCursor, decodeTimestampCursor, encodeCursor } from './pagination'
 
 describe('decodeTimestampCursor', () => {
   it('keeps every microsecond digit', () => {
@@ -15,6 +15,11 @@ describe('decodeTimestampCursor', () => {
 
   it('refuses a cursor with characters outside base64url, which Buffer would skip', () => {
     expect(decodeTimestampCursor(`${encodeCursor(['2026-03-01 10:00:00', 'id'])}!`)).toBeNull()
+  })
+
+  it('refuses a cursor whose id holds a NUL, which Postgres text cannot store', () => {
+    expect(decodeTimestampCursor(encodeCursor(['2026-03-01 10:00:00', 'i\0d']))).toBeNull()
+    expect(decodeCursor(encodeCursor(['a', 'b\0']), 2)).toBeNull()
   })
 
   it.each([

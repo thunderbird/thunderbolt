@@ -145,13 +145,26 @@ describe('/v1/admin/org-models', () => {
     expect((await call('GET', 'org-models/prices?providerConnectionId=missing')).status).toBe(404)
   })
 
-  it('refuses a negative price, a price with no output and an unknown visibility', async () => {
+  it('refuses a negative price, a price with no output, one finer than storage and an unknown visibility', async () => {
     await makeAdmin()
     const connection = await createConnection()
     const model = await addModel(connection.id)
-    for (const body of [{ prices: { input: -1, output: 2 } }, { prices: { input: 1 } }, { visibility: 'public' }]) {
+    for (const body of [
+      { prices: { input: -1, output: 2 } },
+      { prices: { input: 1 } },
+      { prices: { input: 0.0004, output: 2 } },
+      { prices: { input: 1, output: 2, cacheRead: 2.0004 } },
+      { visibility: 'public' },
+    ]) {
       expect((await call('PATCH', `org-models/${model.id}`, body)).status).toBe(422)
     }
+    const added = await call('POST', 'org-models', {
+      providerConnectionId: connection.id,
+      models: [{ model: 'fine', name: 'Fine', prices: { input: 1, output: 2.0004 } }],
+    })
+    expect(added.status).toBe(422)
+    const listed = (await (await call('GET', 'org-models')).json()) as { items: { model: string }[] }
+    expect(listed.items.map((item) => item.model)).not.toContain('fine')
   })
 
   it('refuses fields past their limits, a blank model id and an empty change', async () => {

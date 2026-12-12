@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { OrgModelVisibility } from '@shared/org-models'
-import type { PriceFields } from './org-model-pricing'
+import { hasTooManyDecimals, type PriceFields } from './org-model-pricing'
 
 /** Who sees the model: everyone, or only members. */
 export const OrgModelVisibilitySelect = ({
@@ -91,7 +91,7 @@ export const OrgModelPriceFields = ({
   onChange,
   disabled,
   hideCacheRead,
-  error,
+  error: formError,
 }: {
   idPrefix: string
   /** Names the group, so several models' fields are told apart. */
@@ -100,9 +100,15 @@ export const OrgModelPriceFields = ({
   onChange: (field: keyof PriceFields, value: string) => void
   disabled?: boolean
   hideCacheRead?: boolean
+  /** The form's complaint; a price finer than the ledger stores gets its own, shown instead. */
   error?: ReactNode
 }) => {
   const { t } = useLingui()
+  const error = hasTooManyDecimals(fields) ? (
+    <Trans>Use at most 3 decimal places. A finer price can't be stored exactly.</Trans>
+  ) : (
+    formError
+  )
   const errorId = error ? `${idPrefix}-error` : undefined
   return (
     <>

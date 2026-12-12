@@ -23,9 +23,10 @@ import { and, desc, eq, sql } from 'drizzle-orm'
 import { t } from 'elysia'
 import { agentUsageProvider } from './usage-ledger'
 
-// The bounds stay text, which `timestampBound` checks: a `Date` would drop their microseconds.
+// The bounds stay text, which `timestampBound` checks: a `Date` would drop their microseconds. A NUL in `userId`
+// is refused here, since Postgres text cannot hold one.
 const usageQuery = {
-  userId: t.Optional(t.String({ minLength: 1, maxLength: usageUserIdMaxLength })),
+  userId: t.Optional(t.String({ minLength: 1, maxLength: usageUserIdMaxLength, pattern: '^[^\\u0000]*$' })),
   from: t.Optional(t.String()),
   to: t.Optional(t.String()),
 }

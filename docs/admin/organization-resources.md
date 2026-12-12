@@ -132,10 +132,17 @@ tokens, and its cost. Newest turns come first; **Load more** adds older ones.
 - **Cost.** The turn's tokens at the price you set on the agent or model, in USD. A cost under a cent
   shows up to four decimals, as in $0.0094, and a cost too small for that shows enough digits to be
   above zero. A turn that cost nothing, such as one from an agent with no price, shows a dash.
-- **What counts.** The agents you register, the Haystack pipelines and the managed models. A member's
-  own agents are not counted. One exception: your server sees only the address of an agent it relays
-  to. If a member adds a personal agent with the same address as one you registered, and the chat goes
-  through your server, its turns are counted as the registered agent's.
+  A managed-model request that ends without a usage report, for example when its stream breaks, can
+  keep the cost your server set aside for it, and that charge shows as a turn with no tokens. If the
+  provider refuses every attempt, the request costs nothing.
+- **What counts.** The agents you register, the Haystack pipelines and the managed models. A
+  registered agent's turn counts only when the chat goes through your server: always in the web app,
+  and in the desktop or mobile app only with **Use Cloud Proxy** on. With it off, the device talks to
+  the agent directly and the turn leaves no row. An agent or pipeline that reports no token usage for
+  a turn is not counted either. A member's own agents are not counted. One exception: your server sees
+  only the address of an agent it relays to. If a member adds a personal agent with the same address
+  as one you registered, and the chat goes through your server, its turns are counted as the
+  registered agent's.
 
 ## Policies
 

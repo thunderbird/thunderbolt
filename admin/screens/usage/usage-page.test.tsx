@@ -13,7 +13,7 @@ import { UsagePage } from './usage-page'
 const makeEvent = (overrides: Partial<UsageEvent> = {}): UsageEvent => ({
   id: crypto.randomUUID(),
   createdAt: '2026-11-17T10:00:00.000Z',
-  member: { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com' },
+  member: { id: 'u1', name: 'Member One', email: 'ada@example.com' },
   source: { kind: 'agent', name: 'Reviewer' },
   inputTokens: 1200,
   outputTokens: 340,
@@ -31,7 +31,7 @@ const threeEvents = [
 ]
 
 const members = [
-  { userId: 'u1', name: 'Ada Lovelace', email: 'ada@example.com' },
+  { userId: 'u1', name: 'Member One', email: 'ada@example.com' },
   { userId: 'u2', name: '', email: 'grace@example.com' },
 ]
 
@@ -104,7 +104,7 @@ describe('UsagePage', () => {
     const [agent, model, unnamed] = screen.getAllByRole('listitem')
     expect(agent).toHaveTextContent('Reviewer')
     expect(agent).toHaveTextContent('Agent')
-    expect(agent).toHaveTextContent('Ada Lovelace')
+    expect(agent).toHaveTextContent('Member One')
     expect(agent).toHaveTextContent('Input: 1,200')
     expect(agent).toHaveTextContent('Output: 340')
     expect(agent.querySelector('time')).toHaveAttribute('datetime', '2026-11-17T10:00:00.000Z')
@@ -137,7 +137,7 @@ describe('UsagePage', () => {
       const [first] = usageRequests(requests, path)
       expect([first.search.get('userId'), first.search.get('from')]).toEqual(['u1', from])
     }
-    expect(screen.getByRole('combobox', { name: 'Member' })).toHaveTextContent('Ada Lovelace')
+    expect(screen.getByRole('combobox', { name: 'Member' })).toHaveTextContent('Member One')
     expect(screen.getByLabelText('From')).toHaveTextContent('Nov 1, 2026')
   })
 

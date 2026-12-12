@@ -28,6 +28,17 @@ describe('toUsageRangeEnd', () => {
     }
   })
 
+  it('stops at the end of a day whose midnight a clock change skips', () => {
+    const zone = process.env.TZ
+    // Santiago springs forward at midnight on 6 September 2026, so that day starts at 01:00.
+    process.env.TZ = 'America/Santiago'
+    try {
+      expect(toUsageRangeEnd('2026-09-06')).toBe('2026-09-07T02:59:59.999999Z')
+    } finally {
+      process.env.TZ = zone ?? 'UTC'
+    }
+  })
+
   it('is a bound the server accepts, and reads back as the same day', () => {
     const end = toUsageRangeEnd('2026-11-17')
 

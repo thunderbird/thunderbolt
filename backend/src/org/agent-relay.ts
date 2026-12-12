@@ -32,14 +32,22 @@ const comparableTarget = (targetUrl: string) => {
   return target.href
 }
 
+/** The address the relay dials, as stored URLs are written. The fragment never leaves the client. */
+const dialedEndpoint = (targetUrl: string) => {
+  const target = new URL(targetUrl)
+  target.hash = ''
+  return target.href
+}
+
 type RelayGuardDeps = { auth: Auth; database: QueryableDatabase }
 
 /**
  * Whether `userId` may dial `targetUrl`. A URL that is no live admin agent's is allowed: the relay
  * carries any `wss` URL for personal agents, and names no agent. A match is allowed when any matching
- * agent is enabled and granted to one of the user's groups, and names the oldest such agent; otherwise
- * it is `DISABLED` when every match is turned off, and `NOT_GRANTED` when not. The user's groups are
- * loaded once per call.
+ * agent is enabled and granted to one of the user's groups; otherwise it is `DISABLED` when every match
+ * is turned off, and `NOT_GRANTED` when not. An allowed match names the oldest such agent whose stored
+ * URL is exactly the dialed address, since only that agent's turns may be metered: another query, path
+ * or credentials can reach a different agent on the same host. The user's groups are loaded once per call.
  */
 export const createOrgAgentRelayCheck =
   ({ auth, database }: RelayGuardDeps) =>
@@ -61,9 +69,11 @@ export const createOrgAgentRelayCheck =
     const { adapter } = await auth.$context
     const groups = await loadMemberGroups({ adapter, database }, userId)
     const granted = groups ? await grantedResourceIds(database, groups, 'agent') : []
-    const usable = enabled.find((row) => granted.includes(row.id))
-    if (usable) {
-      return { allowed: true, agentId: usable.id }
+    const usable = enabled.filter((row) => granted.includes(row.id))
+    if (usable.length > 0) {
+      const dialed = dialedEndpoint(targetUrl)
+      const agentId = usable.find((row) => row.url === dialed)?.id
+      return agentId ? { allowed: true, agentId } : { allowed: true }
     }
     return { allowed: false, agentId: enabled[0].id, reason: 'NOT_GRANTED' }
   }

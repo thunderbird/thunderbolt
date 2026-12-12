@@ -77,6 +77,29 @@ describe('createOrgAgentRelayCheck', () => {
     }
   })
 
+  it('allows a granted member any spelling of the URL, but names the agent only for the exact address', async () => {
+    for (const target of [agentUrl, 'wss://AGENT.example.test:443/acp#frag']) {
+      expect(await guard(grantedUserId, target)).toEqual({ allowed: true, agentId: 'agent' })
+    }
+    for (const target of [
+      `${agentUrl}?workspace=mine`,
+      `${agentUrl}?`,
+      `${agentUrl}/`,
+      'wss://someone:secret@agent.example.test/acp',
+    ]) {
+      expect(await guard(grantedUserId, target)).toStrictEqual({ allowed: true })
+    }
+  })
+
+  it('names the granted agent whose URL is the exact address when two differ only by a trailing slash', async () => {
+    await db.insert(orgAgent).values({ id: 'slash', orgId, name: 'Slash', url: `${agentUrl}/`, createdAt: new Date(0) })
+    await db
+      .insert(orgResourceGrant)
+      .values({ id: crypto.randomUUID(), orgId, resourceType: 'agent', resourceId: 'slash', localGroupId: 'group-a' })
+    expect(await guard(grantedUserId, agentUrl)).toEqual({ allowed: true, agentId: 'agent' })
+    expect(await guard(grantedUserId, `${agentUrl}/`)).toEqual({ allowed: true, agentId: 'slash' })
+  })
+
   it('refuses a turned-off agent to everyone', async () => {
     await db.update(orgAgent).set({ enabled: false }).where(eq(orgAgent.id, 'agent'))
     expect(await guard(grantedUserId, agentUrl)).toEqual({ allowed: false, agentId: 'agent', reason: 'DISABLED' })

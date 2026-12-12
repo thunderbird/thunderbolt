@@ -6,6 +6,7 @@ import { adminPageMaxSize } from '@shared/admin-api'
 import { isRealDateTime } from '@shared/timestamp-bounds'
 import { type AnyColumn, sql } from 'drizzle-orm'
 import { t } from 'elysia'
+import { z } from 'zod'
 
 /** `limit` and `cursor`, for every paged admin list. */
 export const pageQuery = {
@@ -16,17 +17,18 @@ export const pageQuery = {
 /** A page boundary: the sort key of the page's last row, so pages stay stable while rows arrive. */
 export const encodeCursor = (parts: string[]) => Buffer.from(JSON.stringify(parts)).toString('base64url')
 
-/** The parts `encodeCursor` packed, or null when the cursor isn't one of ours. */
+// Postgres text cannot hold a NUL, so a part with one would fail in the query instead of here.
+const cursorParts = z.array(z.string().refine((part) => !part.includes('\0')))
+
+/** The parts `encodeCursor` packed, or null when the cursor isn't one of ours or a part holds a NUL. */
 export const decodeCursor = (cursor: string, length: number): string[] | null => {
   // Buffer skips characters outside the alphabet, so a cursor with a stray suffix would still decode.
   if (!/^[A-Za-z0-9_-]+$/.test(cursor)) {
     return null
   }
   try {
-    const parts = JSON.parse(Buffer.from(cursor, 'base64url').toString()) as unknown
-    return Array.isArray(parts) && parts.length === length && parts.every((part) => typeof part === 'string')
-      ? parts
-      : null
+    const parts = cursorParts.length(length).safeParse(JSON.parse(Buffer.from(cursor, 'base64url').toString()))
+    return parts.success ? parts.data : null
   } catch {
     return null
   }

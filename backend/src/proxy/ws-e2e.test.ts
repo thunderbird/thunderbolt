@@ -1264,6 +1264,8 @@ describe('Universal proxy WS relay — target guard', () => {
       }
 
       await turn(`wss://personal-${suffix}.relay.test/acp`)
+      // A personal agent on the admin agent's host and path, at a different query.
+      await turn(`${agentUrl}?workspace=mine`)
       expect(observedTestFrames()).toEqual([])
       expect(await usageRows()).toEqual([])
 

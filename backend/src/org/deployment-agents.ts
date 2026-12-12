@@ -4,17 +4,17 @@
 
 import { getSettings, isAgentAllowed } from '@/config/settings'
 import type { db as DbType, QueryableDatabase } from '@/db/client'
-import { inferencePrices, orgAgent, orgProviderConnection } from '@/db/schema'
+import { orgAgent, orgProviderConnection } from '@/db/schema'
 import { insertAuditEvent } from '@/identity/audit/write'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import type { OrgAgentPrices, OrgDeploymentAgent, OrgDeploymentAgentConfig } from '@shared/org-agents'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { agentNotFound } from './agents'
 import {
-  agentPriceColumns,
-  agentPriceJoin,
+  type AgentWithPricesRow,
   agentPriceTarget,
   type PriceChange,
+  selectAgentsWithPrices,
   toAgentPrices,
   writePrices,
 } from './prices'
@@ -56,18 +56,7 @@ const deploymentAgentWhere = (id?: string) =>
     id === undefined ? undefined : eq(orgAgent.id, id),
   )
 
-/** Deployment agents with their price, read in one statement. */
-const selectDeploymentAgents = (database: QueryableDatabase) =>
-  database
-    .select({ agent: orgAgent, ...agentPriceColumns })
-    .from(orgAgent)
-    .leftJoin(inferencePrices, agentPriceJoin())
-
-const toDeploymentAgent = ({
-  agent,
-  priceInput,
-  priceOutput,
-}: Awaited<ReturnType<ReturnType<typeof selectDeploymentAgents>['where']>>[number]): OrgDeploymentAgent => ({
+const toDeploymentAgent = ({ agent, priceInput, priceOutput }: AgentWithPricesRow): OrgDeploymentAgent => ({
   id: agent.id,
   name: agent.name,
   description: agent.description,
@@ -81,7 +70,7 @@ const toDeploymentAgent = ({
  * through.
  */
 export const listDeploymentAgents = async (database: QueryableDatabase): Promise<OrgDeploymentAgent[]> => {
-  const rows = await selectDeploymentAgents(database)
+  const rows = await selectAgentsWithPrices(database)
     .where(deploymentAgentWhere())
     .orderBy(asc(orgAgent.name), asc(orgAgent.id))
   return rows.map(toDeploymentAgent)
@@ -122,6 +111,6 @@ export const updateDeploymentAgent = (
         changes,
       })
     }
-    const [updated] = await selectDeploymentAgents(tx).where(deploymentAgentWhere(id))
+    const [updated] = await selectAgentsWithPrices(tx).where(deploymentAgentWhere(id))
     return toDeploymentAgent(updated)
   })

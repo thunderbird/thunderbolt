@@ -3,7 +3,12 @@
  * Enterprise support and licensing: contact info@thunderbolt.io. */
 
 import type { OrgAgentPrices } from '@shared/org-agents'
-import { maxOrgModelPriceUsdPerMTok, type OrgModelPricesInput, type OrgModelVisibility } from '@shared/org-models'
+import {
+  isExactPrice,
+  maxOrgModelPriceUsdPerMTok,
+  type OrgModelPricesInput,
+  type OrgModelVisibility,
+} from '@shared/org-models'
 
 /** What a new model is visible to unless the admin picks otherwise; the backend's own default. */
 export const defaultOrgModelVisibility: OrgModelVisibility = 'members'
@@ -24,20 +29,57 @@ export const priceFieldsOf = (prices: OrgModelPricesInput | null): PriceFields =
  * exponent, which `Number()` would read as another rate or reject. The integer digits can match only one
  * way, so a long malformed entry fails fast.
  */
-const plainDecimal = /^(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i
+const plainDecimal = /^(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:e([+-]?\d+))?$/i
 
-const parsePrice = (value: string): number | null => {
-  const text = value.trim()
-  if (!plainDecimal.test(text)) {
-    return null
+/** Decimal places the ledger keeps for a price: whole nano-USD per token is three of USD per 1M tokens. */
+const storedDecimals = 3
+
+/**
+ * How many decimal places a price needs, read off its digits and exponent as typed: `2.0000` needs none and
+ * `1e-3` three, while `1e-324` needs 324 though `Number` would call it 0.
+ */
+const decimalPlaces = (whole: string, fraction: string, exponent: string) => {
+  const digits = `${whole}${fraction}`.replace(/^0+/, '')
+  if (digits === '') {
+    return 0
   }
-  const price = Number(text)
-  return Number.isFinite(price) && price <= maxOrgModelPriceUsdPerMTok ? price : null
+  // A backward scan, not /0+$/, which restarts at every zero of an inner run and turns a pasted value quadratic.
+  const trailingZeros = digits.length - 1 - [...digits].findLastIndex((digit) => digit !== '0')
+  return Math.max(0, fraction.length - Number(exponent) - trailingZeros)
 }
 
 /**
- * The prices to send for typed fields, or null when input or output is blank, malformed or out of range, or
- * a cache read is typed but malformed or out of range. A blank cache read is sent as null, which clears a stored one.
+ * A well-formed, in-range typed price as a number, and whether the ledger stores it exactly. Precision is
+ * judged on the text, then again on the number, so a value too fine for a double never passes as a rounded one.
+ */
+const readPrice = (value: string) => {
+  const text = value.trim()
+  const match = plainDecimal.exec(text)
+  const price = Number(text)
+  if (!match || !Number.isFinite(price) || price > maxOrgModelPriceUsdPerMTok) {
+    return null
+  }
+  const [, whole = '', fraction = '', fractionOnly = '', exponent = '0'] = match
+  const exact = decimalPlaces(whole, fraction || fractionOnly, exponent) <= storedDecimals && isExactPrice(price)
+  return { price, exact }
+}
+
+const parsePrice = (value: string): number | null => {
+  const read = readPrice(value)
+  return read?.exact ? read.price : null
+}
+
+/**
+ * Whether a typed price is a well-formed, in-range number with more decimals than the ledger keeps, so the
+ * form can say so instead of its generic complaint.
+ */
+export const hasTooManyDecimals = (fields: PriceFields) =>
+  [fields.input, fields.output, fields.cacheRead].some((value) => readPrice(value)?.exact === false)
+
+/**
+ * The prices to send for typed fields, or null when input or output is blank, malformed, out of range or
+ * finer than the ledger stores, or a cache read is typed but any of those. A blank cache read is sent as
+ * null, which clears a stored one.
  */
 export const parsePriceFields = (fields: PriceFields): OrgModelPricesInput | null => {
   const input = parsePrice(fields.input)

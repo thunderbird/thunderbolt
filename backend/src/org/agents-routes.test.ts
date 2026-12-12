@@ -264,12 +264,14 @@ describe('/v1/admin/org-agents', () => {
       expect(fresh.map(({ costNanoUsd }) => costNanoUsd)).toEqual([11_000_000n])
     })
 
-    it('refuses a negative price, one over the maximum, a cache price and half a price', async () => {
+    it('refuses a negative price, one over the maximum, one finer than storage, a cache price and half a price', async () => {
       await makeAdmin()
       const created = await create()
       const bad = [
         { input: -1, output: 1 },
         { input: 1, output: maxOrgModelPriceUsdPerMTok + 1 },
+        { input: 0.0004, output: 1 },
+        { input: 1, output: 2.0004 },
         { input: 1, output: 1, cacheRead: 0.1 },
         { input: 1 },
         { output: 1 },

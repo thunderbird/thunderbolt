@@ -192,6 +192,11 @@ describe('admin usage API', () => {
       expect((await get('usage-totals?userId=')).status).toBe(422)
     })
 
+    it('refuses a member filter holding a NUL, which Postgres text cannot store', async () => {
+      expect((await get('usage-events?userId=a%00b')).status).toBe(422)
+      expect((await get('usage-totals?userId=a%00b')).status).toBe(422)
+    })
+
     it('covers the last 30 days without dates, and earlier turns with an earlier `from`', async () => {
       const ana = await addUser('Ana')
       const old = await addUsage({ userId: ana.id, createdAt: daysAgo(40) })
@@ -323,6 +328,7 @@ describe('admin usage API', () => {
       ['an invalid clock', encodeCursor(['2026-03-01 10:00:00.000000', 'id', '2026-02-30 10:00:00.000'])],
       ['in year 0000', encodeCursor(['0000-03-01 10:00:00.000000', 'id', '2026-03-01 10:00:00.000'])],
       ['clocked in year 0000', encodeCursor(['2026-03-01 10:00:00.000000', 'id', '0000-03-01 10:00:00.000'])],
+      ['an id with a NUL', encodeCursor(['2026-03-01 10:00:00.000000', 'i\0d', '2026-03-01 10:00:00.000'])],
     ])('answers 400 for a cursor that is %s', async (_, cursor) => {
       const res = await get(`usage-events?cursor=${cursor}`)
 

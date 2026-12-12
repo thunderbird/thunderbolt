@@ -68,6 +68,13 @@ const nanoPerUsdPerMTok = 1000
 /** A price in USD per 1M tokens as the stored nano-USD per token. */
 export const usdPerMTokToNano = (usdPerMTok: number): bigint => BigInt(Math.round(usdPerMTok * nanoPerUsdPerMTok))
 
+/**
+ * Whether a price in USD per 1M tokens stores without rounding, which needs at most three decimals. A finer one
+ * would be billed as a different rate: 0.0004 stores as free, and 2.0004 as 2.
+ */
+export const isExactPrice = (usdPerMTok: number): boolean =>
+  Math.round(usdPerMTok * nanoPerUsdPerMTok) / nanoPerUsdPerMTok === usdPerMTok
+
 /** A stored nano-USD per token price as USD per 1M tokens. */
 export const nanoToUsdPerMTok = (nano: bigint): number => Number(nano) / nanoPerUsdPerMTok
 

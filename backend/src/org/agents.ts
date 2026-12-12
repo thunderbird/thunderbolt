@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { db as DbType, QueryableDatabase } from '@/db/client'
-import { inferencePrices, orgAgent, orgProviderConnection } from '@/db/schema'
+import { orgAgent, orgProviderConnection } from '@/db/schema'
 import { insertAuditEvent } from '@/identity/audit/write'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import type {
@@ -27,7 +27,7 @@ import {
 } from './access'
 import { probeOrgAgent } from './agent-probe'
 import { changeAgentGrants, listAgentGrants } from './grants'
-import { agentPriceColumns, agentPriceJoin, agentPriceTarget, toAgentPrices, writePrices } from './prices'
+import { agentPriceTarget, selectAgentsWithPrices, toAgentPrices, writePrices } from './prices'
 import { isSameOrgUrl, validateOrgUrl } from './url'
 
 /*
@@ -93,16 +93,9 @@ const toView = (row: OrgAgentRow, grants: OrgAgentGrant[], prices: OrgAgentPrice
   updatedAt: row.updatedAt,
 })
 
-/** Admin agents with their price, read in one statement. */
-const selectAgentViews = (database: QueryableDatabase) =>
-  database
-    .select({ agent: orgAgent, ...agentPriceColumns })
-    .from(orgAgent)
-    .leftJoin(inferencePrices, agentPriceJoin())
-
 /** The org's live admin agents by name, each with its grants. */
 export const listAdminAgents = async (database: QueryableDatabase): Promise<OrgAgentView[]> => {
-  const rows = await selectAgentViews(database)
+  const rows = await selectAgentsWithPrices(database)
     .where(liveOrgAgentsWhere('admin'))
     .orderBy(asc(orgAgent.name), asc(orgAgent.id))
   const grants = await listAgentGrants(
@@ -116,7 +109,7 @@ export const listAdminAgents = async (database: QueryableDatabase): Promise<OrgA
 
 /** One live admin agent with its grants, or a 404 `ORG_AGENT_NOT_FOUND`. */
 export const getAdminAgent = async (database: QueryableDatabase, id: string): Promise<OrgAgentView> => {
-  const [row] = await selectAgentViews(database).where(liveAdminAgentWhere(id))
+  const [row] = await selectAgentsWithPrices(database).where(liveAdminAgentWhere(id))
   if (!row) {
     throw agentNotFound()
   }

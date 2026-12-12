@@ -276,9 +276,10 @@ exfiltration attempt stay distinguishable: `ssrf`, `dns_timeout`, `idle_timeout`
 when it refuses a request for an org MCP server; the WebSocket relay files it for a 4003 close,
 normally a target guard refusal (an upstream's own 4003 is relayed and filed the same way). A
 `proxy_ws_relay` event never carries a close reason the client or the upstream wrote, since the relay
-logs nothing they send. When the relay closes the client itself, its own fixed reason (`upstream
-error`, `upstream connect failed`, `unavailable`, `unauthorized`) goes in `error`, next to
-`error_type` when the close code has one.
+logs nothing they send. When the relay closes the client itself, its own fixed reason goes in
+`error`, next to `error_type` when the close code has one. Examples are `upstream error`, `upstream
+connect failed`, `unavailable` and `unauthorized`; every such close goes through
+`closeForRelayReason` in [backend/src/proxy/ws.ts](../../../backend/src/proxy/ws.ts).
 
 ## The client side: which fetch to use
 

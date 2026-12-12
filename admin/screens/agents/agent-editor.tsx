@@ -82,7 +82,7 @@ export const AgentEditor = ({
           onSubmit={(event) => {
             event.preventDefault()
             if (editor.canSave) {
-              editor.save.mutate()
+              editor.submit()
             }
           }}
         >

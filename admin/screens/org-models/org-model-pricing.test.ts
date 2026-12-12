@@ -6,6 +6,7 @@ import { describe, expect, it } from 'bun:test'
 import {
   agentPriceChange,
   emptyPriceFields,
+  hasTooManyDecimals,
   parsePriceFields,
   priceChange,
   priceFieldsOf,
@@ -78,9 +79,52 @@ describe('typed prices', () => {
     expect(parsePriceFields({ input: '1', output: '2', cacheRead: '1e-3' })?.cacheRead).toBe(0.001)
   })
 
+  it('refuses a rate the ledger cannot store exactly, which would otherwise round to another rate or to free', () => {
+    // Prices are stored as whole nano-USD per token: three decimals of USD per 1M tokens.
+    expect(parsePriceFields(typed('0.001'))?.input).toBe(0.001)
+    expect(parsePriceFields(typed('1.1'))?.input).toBe(1.1)
+    expect(parsePriceFields(typed('999999.999'))?.input).toBe(999_999.999)
+    for (const inexact of ['0.0004', '2.0004', '0.0005', '1e-10', '0.0001']) {
+      expect(parsePriceFields(typed(inexact))).toBeNull()
+      expect(hasTooManyDecimals(typed(inexact))).toBe(true)
+    }
+    // The text is judged before it becomes a number, which would round these to 0, 2 and the maximum.
+    for (const rounded of ['1e-324', '2.0000000000000001', '1000000.00000000001', '10000e-8']) {
+      expect(parsePriceFields(typed(rounded))).toBeNull()
+      expect(hasTooManyDecimals(typed(rounded))).toBe(true)
+    }
+    // Trailing zeros and an exponent that lands on three decimals or fewer are exact.
+    expect(parsePriceFields(typed('2.0000'))?.input).toBe(2)
+    expect(parsePriceFields(typed('1e-3'))?.input).toBe(0.001)
+    expect(parsePriceFields(typed('1000e-3'))?.input).toBe(1)
+    expect(parsePriceFields(typed('.0001e1'))?.input).toBe(0.001)
+    expect(parsePriceFields(typed('0e-999'))?.input).toBe(0)
+    expect(parsePriceFields(typed('0.00'))?.input).toBe(0)
+    expect(parsePriceFields({ input: '1', output: '1', cacheRead: '0.0004' })).toBeNull()
+    expect(hasTooManyDecimals({ input: '1', output: '1', cacheRead: '0.0004' })).toBe(true)
+    // A malformed or exact entry is not a precision problem.
+    expect(hasTooManyDecimals(typed('1,5'))).toBe(false)
+    expect(hasTooManyDecimals(typed('2.001'))).toBe(false)
+    expect(hasTooManyDecimals(emptyPriceFields)).toBe(false)
+  })
+
+  it('counts 2.000 as the stored 2, and flags a longer entry rather than offering a no-op save', () => {
+    const stored = priceFieldsOf({ input: 2, output: 8, cacheRead: null })
+    expect(priceChange(typed('2.000', '8'), stored)).toEqual({ prices: undefined, isInvalid: false })
+    expect(priceChange(typed('2.0004', '8'), stored)).toEqual({ prices: undefined, isInvalid: true })
+    expect(agentPriceChange(typed('0.0004', '8'), emptyPriceFields)).toEqual({ prices: undefined, isInvalid: true })
+    expect(agentPriceChange(typed('0.001', '8'), emptyPriceFields).prices).toEqual({ input: 0.001, output: 8 })
+  })
+
   it('refuses a long malformed entry without stalling', () => {
     const started = performance.now()
     expect(parsePriceFields(typed(`${'1'.repeat(50_000)}x`))).toBeNull()
+    expect(performance.now() - started).toBeLessThan(500)
+  })
+
+  it('refuses a long well-formed entry with inner zeros without stalling', () => {
+    const started = performance.now()
+    expect(parsePriceFields(typed(`1.${'0'.repeat(50_000)}1`, '8'))).toBeNull()
     expect(performance.now() - started).toBeLessThan(500)
   })
 

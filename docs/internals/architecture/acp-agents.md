@@ -425,6 +425,18 @@ half of ACP over the socket's text frames, driving the Deepset pipeline over SSE
   socket picks up a change.
 - The carrier subprotocol is echoed back so strict clients see their offer accepted. The bearer entry
   is deliberately _not_, keeping it out of `WebSocket.protocol` and proxy response logs.
+- Usage comes from the pipeline's closing `delta` frame, under `meta.response.usage` (the OpenAI
+  Responses shape; Deepset does not document it). Its text, often empty, is still sent. The server
+  reports those counts as the ACP `usage` of the `session/prompt` result. Once that result has gone
+  out, the route writes one `inference_usage` row for the member and the pipeline
+  (`observeAgentUsage`, then `recordAgentUsage`) and does not wait for the write. A frame Bun drops
+  is not metered.
+- A cancel that lands after the closing frame was read still ends the turn as `cancelled`, and that
+  turn is not metered.
+- Two log lines cover the gaps, and neither carries conversation text. A completed turn without
+  usable usage (none, another shape, or a count past what the ledger's `integer` columns hold) logs
+  `haystack turn finished without usable usage` once and leaves `usage` off. A failed write logs a
+  `haystack_usage_record_failed` event with the error's name only.
 
 #### `GET /v1/haystack/files/:fileId`
 
@@ -539,8 +551,12 @@ the same agent.
 
 ### Usage through the relay
 
-When the guard allows an admin agent, it also tells the relay which one: the oldest agent, by
-creation time, that matches the URL and is enabled and granted to the member. On that connection the
+When the guard allows an admin agent, it can also tell the relay which one: the oldest agent, by
+creation time, that is enabled, granted to the member, and stored at exactly the dialed address.
+Exact means the same scheme, host, port, path and query, with no credentials; only the fragment,
+which never leaves the client, is ignored. The grant check above matches looser spellings, but a
+gateway can serve a different agent at the same path with a trailing slash or a workspace query, so
+such a dial is allowed and not metered. On an exact, granted match the
 relay delivers each text frame from the agent unchanged and then reads it for a turn result
 (`observeAgentUsage`, [backend/src/inference/acp-usage.ts](../../../backend/src/inference/acp-usage.ts)).
 The token counts become one `inference_usage` row for the member and the agent. The relay does not
@@ -551,9 +567,9 @@ token counts, the relay keeps and logs nothing an agent sends, close reasons inc
 `proxy_ws_relay` event carries the close code, plus the relay's own reason when the relay closed the
 client.
 
-For a URL that is no admin agent's, the guard names no agent and the relay reads none of the
-frames, so personal agents are never metered. The relay sees only the URL, though, so a personal
-agent at an admin agent's URL is metered as that agent. A dial that skips the relay (see
+For any other address, the guard names no agent and the relay reads none of the frames, so
+personal agents are never metered. The relay sees only the URL, though, so a personal agent at an
+identical URL is metered as that admin agent. A dial that skips the relay (see
 [Limits](#limits)) is not metered.
 
 ### Limits

@@ -6,8 +6,9 @@ import type { QueryableDatabase } from '@/db/client'
 import { inferencePrices, orgAgent } from '@/db/schema'
 import { agentUsageProvider } from '@/inference/usage-ledger'
 import type { OrgAgentPrices } from '@shared/org-agents'
-import { nanoToUsdPerMTok, type OrgModelPricesInput, usdPerMTokToNano } from '@shared/org-models'
+import { isExactPrice, nanoToUsdPerMTok, type OrgModelPricesInput, usdPerMTokToNano } from '@shared/org-models'
 import { and, eq } from 'drizzle-orm'
+import { orgInvalidRequest } from './resource-secrets'
 
 /*
  * The `inference_prices` rows an admin edits: a model's, keyed by its provider type and upstream id, and an
@@ -50,12 +51,16 @@ export const findPrice = async (tx: QueryableDatabase, { provider, model }: Pric
 /**
  * Write the price a model is sent, on its (provider type, upstream model) key, and answer with the audited
  * change, or null when it equals the stored one. An omitted `cacheRead` keeps the stored one; null clears it.
+ * A price that would not store exactly is a 422 `ORG_INVALID_REQUEST`, which rolls back the caller's transaction.
  */
 export const writePrices = async (
   tx: QueryableDatabase,
   target: PriceTarget,
   prices: OrgModelPricesInput,
 ): Promise<PriceChange | null> => {
+  if (![prices.input, prices.output, prices.cacheRead ?? 0].every(isExactPrice)) {
+    throw orgInvalidRequest()
+  }
   const current = await findPrice(tx, target)
   const input = usdPerMTokToNano(prices.input)
   const output = usdPerMTokToNano(prices.output)
@@ -96,16 +101,24 @@ export const writePrices = async (
 }
 
 /**
- * The admin reads join an agent to its price row in one statement, so the price and the agent's fields always
- * come from one committed state. Left-join `inferencePrices` on this and select these columns.
+ * Org agents left-joined to their price row, in one statement, so the price and the agent's fields always come from
+ * one committed state. The caller adds which agents it reads.
  */
-export const agentPriceJoin = () =>
-  and(eq(inferencePrices.provider, agentUsageProvider), eq(inferencePrices.model, orgAgent.id))
+export const selectAgentsWithPrices = (database: QueryableDatabase) =>
+  database
+    .select({
+      agent: orgAgent,
+      priceInput: inferencePrices.inputNanoUsdPerToken,
+      priceOutput: inferencePrices.outputNanoUsdPerToken,
+    })
+    .from(orgAgent)
+    .leftJoin(
+      inferencePrices,
+      and(eq(inferencePrices.provider, agentUsageProvider), eq(inferencePrices.model, orgAgent.id)),
+    )
 
-export const agentPriceColumns = {
-  priceInput: inferencePrices.inputNanoUsdPerToken,
-  priceOutput: inferencePrices.outputNanoUsdPerToken,
-}
+/** A row of `selectAgentsWithPrices`. */
+export type AgentWithPricesRow = Awaited<ReturnType<typeof selectAgentsWithPrices>>[number]
 
 /** The joined price columns of an agent as USD per 1M tokens, or null when the agent has no price row. */
 export const toAgentPrices = (input: bigint | null, output: bigint | null): OrgAgentPrices | null =>

@@ -11518,6 +11518,10 @@ msgstr ""
 msgid "Use API Key instead"
 msgstr ""
 
+#: admin/screens/org-models/org-model-extra-fields.tsx
+msgid "Use at most 3 decimal places. A finer price can't be stored exactly."
+msgstr ""
+
 #: src/settings/preferences.tsx
 msgid "Use Cloud Proxy"
 msgstr "Usar o proxy na nuvem"

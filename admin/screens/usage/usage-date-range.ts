@@ -12,5 +12,7 @@ import { toDate } from '@/i18n/format'
 export const toUsageRangeEnd = (day: string): string => {
   const nextMidnight = toDate(day)
   nextMidnight.setDate(nextMidnight.getDate() + 1)
+  // A day that starts at 01:00 because a clock change skipped its midnight would keep that hour here.
+  nextMidnight.setHours(0, 0, 0, 0)
   return new Date(nextMidnight.getTime() - 1).toISOString().replace('Z', '999Z')
 }

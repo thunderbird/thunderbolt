@@ -152,6 +152,8 @@ describe('deployment agent switches', () => {
         { prices: { input: 1, output: 1, cacheRead: 1 } },
         { prices: { input: -1, output: 1 } },
         { prices: { input: 1, output: maxOrgModelPriceUsdPerMTok + 1 } },
+        { prices: { input: 0.0004, output: 1 } },
+        { prices: { input: 1, output: 2.0004 } },
       ]) {
         expect((await switchAgent('hr-docs', body)).status).toBe(422)
       }

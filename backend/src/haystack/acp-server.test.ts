@@ -21,6 +21,7 @@
  */
 
 import { AGENT_METHODS, PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
+import { maxPostgresInteger } from '@/db/limits'
 import { completedDeltaFrame, completedUsage, malformedUsage } from '@/test-utils/haystack-frames'
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { HaystackAcpServer, type HaystackUpstream } from './acp-server'
@@ -282,6 +283,18 @@ describe('HaystackAcpServer', () => {
       ])
       expect(result).toEqual({ stopReason: 'end_turn' })
       expect(warn.mock.calls).toEqual([[noUsageWarning]])
+    })
+
+    it('leaves usage off and warns when a count is past what the ledger can store', async () => {
+      for (const key of ['input_tokens', 'output_tokens', 'total_tokens'] as const) {
+        warn.mockClear()
+        const { result } = await promptResult([
+          completedDeltaFrame({ ...completedUsage, [key]: maxPostgresInteger + 1 }),
+          '[DONE]',
+        ])
+        expect(result).toEqual({ stopReason: 'end_turn' })
+        expect(warn.mock.calls).toEqual([[noUsageWarning]])
+      }
     })
 
     it('does not meter a turn cancelled after the closing frame was read, and does not warn', async () => {

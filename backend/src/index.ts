@@ -27,7 +27,6 @@ import { ensureEnvSsoConnection } from '@/identity/sso-connections'
 import { createSsoRoutes } from '@/identity/sso-routes'
 import { releaseOpenHolds } from '@/inference/managed-request'
 import { createInferenceRoutes } from '@/inference/routes'
-import { recordAgentUsage } from '@/inference/usage-ledger'
 import { createAppVersionMiddleware } from '@/middleware/app-version'
 import { deleteEnvelopesOfRevokedDevices, deleteExpiredCaptchaChallenges, deleteExpiredOrConsumedNonces } from '@/dal'
 import { sweepIdleAnonymousUsers } from '@/auth/idle-anonymous-users'
@@ -201,9 +200,6 @@ export const createApp = async (deps?: AppDeps) => {
           wsFactory: deps?.upstreamWsFactory,
           observability: proxyObservability,
           targetGuard: createOrgAgentRelayTargetGuard(auth, database),
-          recordAgentUsage: async (userId, agentId, usage) => {
-            await recordAgentUsage(database, userId, agentId, usage)
-          },
         }),
       )
       .use(

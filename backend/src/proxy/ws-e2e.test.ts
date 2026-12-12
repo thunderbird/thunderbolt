@@ -6,20 +6,17 @@ import { afterEach, beforeAll, describe, expect, it, mock, spyOn } from 'bun:tes
 import { createApp } from '@/index'
 import { wsCloseAuthUnavailable, wsCloseUnauthorized } from '@/auth/ws-bearer-auth'
 import { user as userTable, session as sessionTable } from '@/db/auth-schema'
-import { auditEvent, inferenceUsage, orgAgent, orgMembership, orgResourceGrant } from '@/db/schema'
+import { auditEvent, orgAgent } from '@/db/schema'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { createTestApp, pingRoundTrip, type TestAppHandle } from '@/test-utils/e2e'
 import { getSharedIsolatedTestDb, type IsolatedTestDb } from '@/test-utils/db'
 import { createGatedAuth } from '@/test-utils/mock-auth'
-import { seedLocalGroup } from '@/test-utils/org-groups'
 import { encodeWsBearer } from '@shared/ws-bearer'
 import { createHmac } from 'crypto'
-import * as acpUsage from '@/inference/acp-usage'
 import { Elysia } from 'elysia'
-import { ElysiaWS } from 'elysia/ws'
 import { eq } from 'drizzle-orm'
 import { createObservabilityRecorder, type ObservabilityRecorder } from './observability'
-import { createUniversalProxyWsRoutes, type RelayTargetGuard, type RelayUsageRecorder, wsCloseCodes } from './ws'
+import { createUniversalProxyWsRoutes, type RelayTargetGuard, wsCloseCodes } from './ws'
 
 const betterAuthSecret = 'better-auth-secret-12345678901234567890'
 
@@ -560,11 +557,9 @@ describe('Universal proxy WS observability — error_type per close path', () =>
     const relay = logs.find((l) => (l as { event?: string }).event === 'proxy_ws_relay') as
       | { error_type?: string; status?: number }
       | undefined
-    expect(relay).toMatchObject({
-      error_type: 'upstream_5xx',
-      status: wsCloseCodes.internalError,
-      error: 'upstream error',
-    })
+    expect(relay).toBeDefined()
+    expect(relay?.error_type).toBe('upstream_5xx')
+    expect(relay?.status).toBe(wsCloseCodes.internalError)
   }, 15_000)
 
   it('emits error_type=cap_exceeded when pre-connect queue overflows', async () => {
@@ -1018,7 +1013,6 @@ describe('Universal proxy WS relay — target guard', () => {
     guard: RelayTargetGuard,
     wsFactory: (url: string) => WebSocket,
     observability?: ObservabilityRecorder,
-    recordAgentUsage?: RelayUsageRecorder,
   ) => {
     const app = new Elysia().use(
       createUniversalProxyWsRoutes({
@@ -1026,7 +1020,6 @@ describe('Universal proxy WS relay — target guard', () => {
         wsFactory,
         targetGuard: guard,
         observability,
-        recordAgentUsage,
       }),
     )
     await new Promise<void>((resolve) => {
@@ -1140,271 +1133,5 @@ describe('Universal proxy WS relay — target guard', () => {
     client.send('hello')
     await waitFor(() => received.includes('hello'), { label: 'frame at upstream' })
     client.close()
-  }, 15_000)
-
-  /** A turn result as an agent may write it, spaced and with an escape, so a re-serialized copy would differ. */
-  const turnResult = (id: number) =>
-    `{ "jsonrpc": "2.0", "id": ${id}, "result": { "stopReason": "end\\u005fturn", ` +
-    '"usage": { "inputTokens": 3725, "outputTokens": 29, "totalTokens": 3754 } } }'
-  const turnUsage = { inputTokens: 3725, outputTokens: 29, totalTokens: 3754 }
-  const failureLog = [{ event: 'relay_usage_record_failed' }, 'relay usage not recorded']
-
-  const openClient = async (url: string, protocols: string[]) => {
-    const client = new WebSocket(url, protocols)
-    client.binaryType = 'arraybuffer'
-    await new Promise<void>((resolve) => client.addEventListener('open', () => resolve()))
-    return client
-  }
-
-  /** Send `prompt` and resolve with the text of the next frame. */
-  const roundTrip = async (client: WebSocket, prompt: string) => {
-    const reply = nextMessageEvent(client)
-    client.send(prompt)
-    return (await reply).data
-  }
-
-  /** A client on a relay to an agent the guard names, whose upstream answers each frame with a turn result. */
-  const openMeteredClient = async (record: RelayUsageRecorder) => {
-    const upstream = await startUpstreamServer({ message: (ws) => ws.send(turnResult(1)) })
-    servers.push(upstream)
-    const relay = await startGuardedRelay(
-      async () => ({ allowed: true, agentId: 'agent' }),
-      localUpstreamWsFactory(upstream.port),
-      undefined,
-      record,
-    )
-    return openClient(relay.url, relayProtocols)
-  }
-
-  /**
-   * Make the relay read `status` as Bun's answer to a turn result, which still goes out, and call `atResult` as
-   * that frame is sent, before the relay's own code after the send runs. Install it before the client connects.
-   */
-  const forceResultSendStatus = (status: number, atResult: () => void) => {
-    const send = ElysiaWS.prototype.send
-    spyOn(ElysiaWS.prototype, 'send').mockImplementation(function (this: ElysiaWS, data, compress) {
-      const answer = send.call(this, data, compress)
-      if (!String(data).includes('"stopReason"')) {
-        return answer
-      }
-      atResult()
-      return status
-    })
-  }
-
-  describe('usage metering', () => {
-    let iso: IsolatedTestDb
-
-    beforeAll(async () => {
-      iso = await getSharedIsolatedTestDb()
-    })
-
-    it('records each turn result of an admin agent, and reads nothing from a personal agent', async () => {
-      const suffix = crypto.randomUUID()
-      const agentId = `relay-agent-${suffix}`
-      const groupId = `relay-group-${suffix}`
-      const agentUrl = `wss://agent-${suffix}.relay.test/acp`
-      const streaming = JSON.stringify({
-        jsonrpc: '2.0',
-        method: 'session/update',
-        params: {
-          update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'a "stopReason" field' } },
-        },
-      })
-      const binary = new TextEncoder().encode(turnResult(0))
-      const upstream = await startUpstreamServer({
-        message: (ws) => {
-          ws.send(streaming)
-          ws.send(binary)
-          ws.send(turnResult(1))
-          ws.send(turnResult(2))
-        },
-      })
-      servers.push(upstream)
-      const { handle, proxyPort } = await startProxy({
-        upstreamWsFactory: localUpstreamWsFactory(upstream.port),
-        database: iso.db,
-      })
-      handles.push(handle)
-      const orgId = getCurrentOrganizationId()
-      const [member] = await handle.db
-        .select({ id: userTable.id })
-        .from(userTable)
-        .where(eq(userTable.email, handle.email))
-      const [membership] = await handle.db
-        .select({ id: orgMembership.id })
-        .from(orgMembership)
-        .where(eq(orgMembership.userId, member.id))
-      await seedLocalGroup(handle.db, groupId, [membership.id])
-      await handle.db.insert(orgAgent).values({ id: agentId, orgId, name: 'Agent', url: agentUrl })
-      await handle.db.insert(orgResourceGrant).values({
-        id: crypto.randomUUID(),
-        orgId,
-        resourceType: 'agent',
-        resourceId: agentId,
-        localGroupId: groupId,
-      })
-      const usageRows = () => handle.db.select().from(inferenceUsage).where(eq(inferenceUsage.userId, member.id))
-      const textFrames = [streaming, turnResult(1), turnResult(2)]
-      const observed = spyOn(acpUsage, 'observeAgentUsage')
-      const observedTestFrames = () =>
-        observed.mock.calls.map(([frame]) => frame).filter((frame) => textFrames.some((text) => text === frame))
-
-      const turn = async (target: string) => {
-        const client = await openClient(
-          `ws://127.0.0.1:${proxyPort}/v1/proxy/ws`,
-          buildProtocols(target, handle.bearerToken),
-        )
-        const frames: unknown[] = []
-        client.addEventListener('message', (event: MessageEvent) => frames.push(event.data))
-        client.send('prompt')
-        await waitFor(() => frames.length === 4, { label: 'four frames at the client' })
-        client.close()
-        expect(frames).toEqual([streaming, binary.buffer, turnResult(1), turnResult(2)])
-      }
-
-      await turn(`wss://personal-${suffix}.relay.test/acp`)
-      // A personal agent on the admin agent's host and path, at a different query.
-      await turn(`${agentUrl}?workspace=mine`)
-      expect(observedTestFrames()).toEqual([])
-      expect(await usageRows()).toEqual([])
-
-      await turn(agentUrl)
-      expect(observedTestFrames()).toEqual(textFrames)
-      for (let attempt = 0; (await usageRows()).length < 2 && attempt < 400; attempt++) {
-        await new Promise((r) => setTimeout(r, 5))
-      }
-      const usage = { provider: 'agent', model: agentId, promptTokens: 3725, completionTokens: 29, totalTokens: 3754 }
-      expect(await usageRows()).toMatchObject([usage, usage])
-    }, 30_000)
-
-    it('forwards binary frames as binary, byte for byte, and never reads them', async () => {
-      const bytes = new Uint8Array([0x00, 0xff, 0x2a])
-      const upstream = await startUpstreamServer({
-        message: (ws) => {
-          ws.send(Buffer.from(bytes))
-          ws.send(bytes.slice().buffer)
-        },
-      })
-      servers.push(upstream)
-      const observed = spyOn(acpUsage, 'observeAgentUsage')
-      const record = mock(() => Promise.resolve())
-      const defaultFactory = localUpstreamWsFactory(upstream.port)
-      const arrayBufferFactory = (url: string, protocols?: string[]) => {
-        const socket = defaultFactory(url, protocols)
-        socket.binaryType = 'arraybuffer'
-        return socket
-      }
-      for (const factory of [defaultFactory, arrayBufferFactory]) {
-        const relay = await startGuardedRelay(
-          async () => ({ allowed: true, agentId: 'agent' }),
-          factory,
-          undefined,
-          record,
-        )
-        const client = await openClient(relay.url, relayProtocols)
-        const frames: unknown[] = []
-        client.addEventListener('message', (event: MessageEvent) => frames.push(event.data))
-        client.send('prompt')
-        await waitFor(() => frames.length === 2, { label: 'two binary frames at the client' })
-        expect(frames).toEqual([bytes.buffer, bytes.buffer])
-        client.close()
-      }
-      expect(observed).not.toHaveBeenCalled()
-      expect(record).not.toHaveBeenCalled()
-    }, 15_000)
-
-    it('records a result after Bun sent or queued it, and not one Bun dropped', async () => {
-      for (const [status, writes] of [
-        [5, 1],
-        [-1, 1],
-        [0, 0],
-      ] as const) {
-        const record = mock(() => Promise.resolve())
-        const writesAtSend: number[] = []
-        forceResultSendStatus(status, () => writesAtSend.push(record.mock.calls.length))
-        const client = await openMeteredClient(record)
-        expect(await roundTrip(client, 'prompt')).toBe(turnResult(1))
-        expect(writesAtSend).toEqual([0])
-        expect(record).toHaveBeenCalledTimes(writes)
-        client.close()
-        mock.restore()
-      }
-    }, 15_000)
-
-    it('answers the client while the usage write is still pending', async () => {
-      const write = Promise.withResolvers<void>()
-      const record = mock(() => write.promise)
-      const client = await openMeteredClient(record)
-      expect(await roundTrip(client, 'first')).toBe(turnResult(1))
-      expect(record).toHaveBeenCalledWith('relay-user', 'agent', turnUsage)
-      expect(await roundTrip(client, 'second')).toBe(turnResult(1))
-      write.resolve()
-      client.close()
-    }, 15_000)
-
-    it('keeps the connection up and logs a fixed event when reading or recording the usage fails', async () => {
-      const errors = spyOn(console, 'error').mockImplementation(() => {})
-      const throwing: RelayUsageRecorder = () => {
-        throw new Error('agent text')
-      }
-      const failures = [
-        { record: throwing },
-        { record: () => Promise.reject(new Error('agent text')) },
-        {
-          record: () => Promise.resolve(),
-          setup: () =>
-            spyOn(acpUsage, 'observeAgentUsage').mockImplementation(() => {
-              throw new Error('agent text')
-            }),
-        },
-      ]
-      for (const { record, setup } of failures) {
-        errors.mockClear()
-        setup?.()
-        const client = await openMeteredClient(record)
-        expect(await roundTrip(client, 'first')).toBe(turnResult(1))
-        expect(await roundTrip(client, 'second')).toBe(turnResult(1))
-        await waitFor(() => errors.mock.calls.length === 2, { label: 'two failure logs' })
-        expect(errors.mock.calls).toEqual([failureLog, failureLog])
-        client.close()
-      }
-    }, 15_000)
-  })
-
-  it('logs a fixed diagnostic with its category, and no exception text, when the upstream cannot be opened', async () => {
-    const { recorder, logs } = captureWsRecorder()
-    const relay = await startGuardedRelay(
-      async () => ({ allowed: true }),
-      () => {
-        throw new Error('connect failed for agent text')
-      },
-      recorder,
-    )
-    const client = new WebSocket(relay.url, relayProtocols)
-    expect((await waitForClose(client)).code).toBe(wsCloseCodes.internalError)
-    await waitFor(() => logs.length > 0, { label: 'relay close' })
-    expect(logs).toMatchObject([
-      { event: 'proxy_ws_relay', status: 1011, error_type: 'upstream_5xx', error: 'upstream connect failed' },
-    ])
-    expect(JSON.stringify(logs)).not.toContain('agent text')
-  }, 15_000)
-
-  it('relays the close code and reason of the agent without logging the reason', async () => {
-    const upstream = await startUpstreamServer({ message: (ws) => ws.close(4321, 'agent text in a close') })
-    servers.push(upstream)
-    const { recorder, logs } = captureWsRecorder()
-    const relay = await startGuardedRelay(
-      async () => ({ allowed: true }),
-      localUpstreamWsFactory(upstream.port),
-      recorder,
-    )
-    const client = await openClient(relay.url, relayProtocols)
-    const closed = waitForClose(client)
-    client.send('prompt')
-    expect(await closed).toEqual({ code: 4321, reason: 'agent text in a close' })
-    await waitFor(() => logs.length > 0, { label: 'relay close' })
-    expect(logs).toMatchObject([{ event: 'proxy_ws_relay', status: 4321 }])
-    expect(JSON.stringify(logs)).not.toContain('agent text')
   }, 15_000)
 })

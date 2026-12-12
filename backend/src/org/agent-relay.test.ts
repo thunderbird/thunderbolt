@@ -48,20 +48,9 @@ describe('createOrgAgentRelayCheck', () => {
     await cleanup()
   })
 
-  it('allows a URL that is no org agent with no agent id, and a granted member with the agent id', async () => {
-    expect(await guard(otherUserId, 'wss://personal.example.test/')).toStrictEqual({ allowed: true })
-    expect(await guard(grantedUserId, agentUrl)).toEqual({ allowed: true, agentId: 'agent' })
-  })
-
-  it('names the oldest usable agent when two granted agents share the URL', async () => {
-    await db.insert(orgAgent).values({ id: 'older', orgId, name: 'Older', url: agentUrl, createdAt: new Date(0) })
-    await db
-      .insert(orgResourceGrant)
-      .values({ id: crypto.randomUUID(), orgId, resourceType: 'agent', resourceId: 'older', localGroupId: 'group-a' })
-    expect(await guard(grantedUserId, agentUrl)).toEqual({ allowed: true, agentId: 'older' })
-
-    await db.update(orgAgent).set({ enabled: false }).where(eq(orgAgent.id, 'older'))
-    expect(await guard(grantedUserId, agentUrl)).toEqual({ allowed: true, agentId: 'agent' })
+  it('allows a URL that is no org agent, and a granted member', async () => {
+    expect(await guard(otherUserId, 'wss://personal.example.test/')).toEqual({ allowed: true })
+    expect(await guard(grantedUserId, agentUrl)).toEqual({ allowed: true })
   })
 
   it('refuses a member without a grant, matching other spellings of the same URL', async () => {
@@ -77,37 +66,14 @@ describe('createOrgAgentRelayCheck', () => {
     }
   })
 
-  it('allows a granted member any spelling of the URL, but names the agent only for the exact address', async () => {
-    for (const target of [agentUrl, 'wss://AGENT.example.test:443/acp#frag']) {
-      expect(await guard(grantedUserId, target)).toEqual({ allowed: true, agentId: 'agent' })
-    }
-    for (const target of [
-      `${agentUrl}?workspace=mine`,
-      `${agentUrl}?`,
-      `${agentUrl}/`,
-      'wss://someone:secret@agent.example.test/acp',
-    ]) {
-      expect(await guard(grantedUserId, target)).toStrictEqual({ allowed: true })
-    }
-  })
-
-  it('names the granted agent whose URL is the exact address when two differ only by a trailing slash', async () => {
-    await db.insert(orgAgent).values({ id: 'slash', orgId, name: 'Slash', url: `${agentUrl}/`, createdAt: new Date(0) })
-    await db
-      .insert(orgResourceGrant)
-      .values({ id: crypto.randomUUID(), orgId, resourceType: 'agent', resourceId: 'slash', localGroupId: 'group-a' })
-    expect(await guard(grantedUserId, agentUrl)).toEqual({ allowed: true, agentId: 'agent' })
-    expect(await guard(grantedUserId, `${agentUrl}/`)).toEqual({ allowed: true, agentId: 'slash' })
-  })
-
   it('refuses a turned-off agent to everyone', async () => {
     await db.update(orgAgent).set({ enabled: false }).where(eq(orgAgent.id, 'agent'))
     expect(await guard(grantedUserId, agentUrl)).toEqual({ allowed: false, agentId: 'agent', reason: 'DISABLED' })
   })
 
   it('allows when one of two agents on the URL is usable', async () => {
-    await db.insert(orgAgent).values({ id: 'twin', orgId, name: 'Twin', url: agentUrl, createdAt: new Date(0) })
-    expect(await guard(grantedUserId, agentUrl)).toEqual({ allowed: true, agentId: 'agent' })
+    await db.insert(orgAgent).values({ id: 'twin', orgId, name: 'Twin', url: agentUrl })
+    expect(await guard(grantedUserId, agentUrl)).toEqual({ allowed: true })
     expect(await guard(otherUserId, agentUrl)).toMatchObject({ allowed: false, reason: 'NOT_GRANTED' })
   })
 

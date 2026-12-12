@@ -27,7 +27,7 @@ import type { listMemberMcpServers, OrgMcpServerView, testOrgMcpServer } from '@
 import type { createOrgMcpServerBody, testOrgMcpServerBody, updateOrgMcpServerBody } from '@/org/mcp-servers-routes'
 import type { createOrgMemberRoutes } from '@/org/member-routes'
 import type { listDisabledBuiltinModels } from '@/org/builtin-models'
-import type { listDeploymentAgents, setDeploymentAgentEnabled } from '@/org/deployment-agents'
+import type { listDeploymentAgents, updateDeploymentAgent } from '@/org/deployment-agents'
 import type { updateOrgDeploymentAgentBody } from '@/org/deployment-agents-routes'
 import type {
   createOrgModels,
@@ -183,7 +183,7 @@ describe('admin API contract', () => {
       contract<Same<Resolved<typeof listMemberModels>, MemberOrgModel[]>>(),
       contract<Same<Resolved<typeof listDisabledBuiltinModels>, string[]>>(),
       contract<Same<Resolved<typeof listDeploymentAgents>, OrgDeploymentAgent[]>>(),
-      contract<Same<Resolved<typeof setDeploymentAgentEnabled>, OrgDeploymentAgent>>(),
+      contract<Same<Resolved<typeof updateDeploymentAgent>, OrgDeploymentAgent>>(),
       contract<Same<Static<typeof updateOrgDeploymentAgentBody>, UpdateOrgDeploymentAgentBody>>(),
       contract<Same<Resolved<typeof listMemberMcpServers>, MemberOrgMcpServer[]>>(),
       contract<Same<Resolved<typeof listMemberSkills>, MemberOrgSkill[]>>(),

@@ -14,15 +14,12 @@ import type { OrgResourceOrigin } from '@shared/org-resources'
 import {
   type CreateOrgModelsBody,
   type MemberOrgModel,
-  nanoToUsdPerMTok,
   type OrgModelCatalogResult,
-  type OrgModelPricesInput,
   type OrgModelPricesResponse,
   type OrgModelTestResult,
   type OrgModelVisibility,
   orgModelWires,
   type UpdateOrgModelBody,
-  usdPerMTokToNano,
 } from '@shared/org-models'
 import { defaultModels, type ImageSupport } from '@shared/defaults/models'
 import { APIError } from 'better-auth'
@@ -32,6 +29,7 @@ import { findConnection } from './connections'
 import { deploymentConnectionRowWhere } from './deployment-providers'
 import { createConfidentialTransport } from '@/inference/model-probe'
 import { fetchOrgModelCatalog, testOrgModelUpstream } from './model-upstream'
+import { findPrice, type OrgModelPriceView, toPriceView, writePrices } from './prices'
 import { orgInvalidRequest, orgSecretUrlChanged } from './resource-secrets'
 import { OrgSecretNotFoundError, OrgSecretUrlMismatchError, readOrgSecretForUrl } from './secrets'
 import type { OrgUpstreamDeps } from './upstream'
@@ -42,8 +40,6 @@ import type { OrgUpstreamDeps } from './upstream'
  * removed drops out of every read without a write; one with no connection (a built-in model whose key was
  * never set) is listed and reads as off. Removal is a soft delete, and adding a removed model back restores it.
  */
-
-type OrgModelPriceView = { input: number; output: number; cacheRead: number | null }
 
 export type OrgModelView = {
   id: string
@@ -142,20 +138,6 @@ const selectViews = (database: QueryableDatabase) =>
 
 type ViewRow = Awaited<ReturnType<ReturnType<typeof selectViews>['where']>>[number]
 
-/** A stored price in USD per 1M tokens, or null when there is no row. */
-const toPriceView = (
-  input: bigint | null,
-  output: bigint | null,
-  cacheRead: bigint | null,
-): OrgModelPriceView | null =>
-  input === null || output === null
-    ? null
-    : {
-        input: nanoToUsdPerMTok(input),
-        output: nanoToUsdPerMTok(output),
-        cacheRead: cacheRead === null ? null : nanoToUsdPerMTok(cacheRead),
-      }
-
 /** A row always has a name and a model id once seeded or added; a null reads as blank. */
 const toView = ({
   name,
@@ -212,61 +194,6 @@ const dedupeByModel = (models: CreateOrgModelsBody['models']) => {
       seen.add(entry.model)
       return true
     })
-}
-
-type PriceTarget = { provider: string; model: string }
-
-/** The price row of a provider type and upstream model, or undefined. */
-const findPrice = async (tx: QueryableDatabase, { provider, model }: PriceTarget) => {
-  const [row] = await tx
-    .select()
-    .from(inferencePrices)
-    .where(and(eq(inferencePrices.provider, provider), eq(inferencePrices.model, model)))
-  return row
-}
-
-/**
- * Write the price a model is sent, on its (provider type, upstream model) key, and answer with the audited
- * change, or null when it equals the stored one. An omitted `cacheRead` keeps the stored one; null clears it.
- */
-const writePrices = async (tx: QueryableDatabase, target: PriceTarget, prices: OrgModelPricesInput) => {
-  const current = await findPrice(tx, target)
-  const input = usdPerMTokToNano(prices.input)
-  const output = usdPerMTokToNano(prices.output)
-  const cacheRead = prices.cacheRead == null ? prices.cacheRead : usdPerMTokToNano(prices.cacheRead)
-  const unchanged =
-    current !== undefined &&
-    current.inputNanoUsdPerToken === input &&
-    current.outputNanoUsdPerToken === output &&
-    (cacheRead === undefined || current.cacheReadNanoUsdPerToken === cacheRead)
-  if (unchanged) {
-    return null
-  }
-  await tx
-    .insert(inferencePrices)
-    .values({
-      ...target,
-      inputNanoUsdPerToken: input,
-      outputNanoUsdPerToken: output,
-      cacheReadNanoUsdPerToken: cacheRead ?? null,
-    })
-    .onConflictDoUpdate({
-      target: [inferencePrices.provider, inferencePrices.model],
-      set: {
-        inputNanoUsdPerToken: input,
-        outputNanoUsdPerToken: output,
-        // Undefined is left out of the update, so an omitted cache read keeps the stored one.
-        cacheReadNanoUsdPerToken: cacheRead,
-        updatedAt: new Date(),
-      },
-    })
-  const next = await findPrice(tx, target)
-  return {
-    from: current
-      ? toPriceView(current.inputNanoUsdPerToken, current.outputNanoUsdPerToken, current.cacheReadNanoUsdPerToken)
-      : null,
-    to: next ? toPriceView(next.inputNanoUsdPerToken, next.outputNanoUsdPerToken, next.cacheReadNanoUsdPerToken) : null,
-  }
 }
 
 /**

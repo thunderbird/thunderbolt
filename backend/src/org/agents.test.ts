@@ -4,7 +4,15 @@
 
 import { createAuth } from '@/auth/auth'
 import type { db as DbType } from '@/db/client'
-import { orgAgent, orgMembership, orgProviderConnection, orgResourceGrant, scimUser, user } from '@/db/schema'
+import {
+  inferencePrices,
+  orgAgent,
+  orgMembership,
+  orgProviderConnection,
+  orgResourceGrant,
+  scimUser,
+  user,
+} from '@/db/schema'
 import type { AuthAdapter } from '@/identity/access'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { clearSettingsCache } from '@/config/settings'
@@ -52,6 +60,19 @@ describe('listMemberAgents', () => {
     db
       .insert(orgResourceGrant)
       .values({ id: crypto.randomUUID(), orgId, resourceType: 'agent', resourceId, localGroupId })
+
+  it('carries no price to a member, whatever the agent costs', async () => {
+    const granted = await seedMember()
+    await seedLocalGroup(db, 'group-a', [granted.membershipId])
+    await grantLocal('group-a')
+    await db
+      .insert(inferencePrices)
+      .values({ provider: 'agent', model: 'custom', inputNanoUsdPerToken: 2_500n, outputNanoUsdPerToken: 3_000n })
+    const groups = await loadMemberGroups({ adapter, database: db }, granted.userId)
+    const [agent] = await listMemberAgents(db, groups!, request)
+    expect(agent.id).toBe('custom')
+    expect(Object.keys(agent)).not.toContain('prices')
+  })
 
   it("lists a local group's agent to its members only, and drops it once the grant goes", async () => {
     const granted = await seedMember()

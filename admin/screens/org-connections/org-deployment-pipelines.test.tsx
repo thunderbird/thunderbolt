@@ -16,8 +16,16 @@ const hr: OrgDeploymentAgent = {
   description: 'Answers from the HR handbook.',
   enabled: true,
   allowedByEnv: true,
+  prices: null,
 }
-const legal: OrgDeploymentAgent = { id: 'legal', name: 'Legal', description: null, enabled: false, allowedByEnv: false }
+const legal: OrgDeploymentAgent = {
+  id: 'legal',
+  name: 'Legal',
+  description: null,
+  enabled: false,
+  allowedByEnv: false,
+  prices: null,
+}
 
 /** The section under a sibling the panel always shows, so an absence is checked against a rendered panel. */
 const renderPipelines = async (reply: () => FakeReply | Promise<FakeReply>) => {

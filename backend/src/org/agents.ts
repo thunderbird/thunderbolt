@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { db as DbType, QueryableDatabase } from '@/db/client'
-import { orgAgent, orgProviderConnection } from '@/db/schema'
+import { inferencePrices, orgAgent, orgProviderConnection } from '@/db/schema'
 import { insertAuditEvent } from '@/identity/audit/write'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import type {
@@ -12,6 +12,7 @@ import type {
   OrgAgentCapabilities,
   OrgAgentGrantTarget,
   OrgAgentGrant,
+  OrgAgentPrices,
   UpdateOrgAgentBody,
 } from '@shared/org-agents'
 import { APIError } from 'better-auth'
@@ -26,6 +27,7 @@ import {
 } from './access'
 import { probeOrgAgent } from './agent-probe'
 import { changeAgentGrants, listAgentGrants } from './grants'
+import { agentPriceColumns, agentPriceJoin, agentPriceTarget, toAgentPrices, writePrices } from './prices'
 import { isSameOrgUrl, validateOrgUrl } from './url'
 
 /*
@@ -48,6 +50,7 @@ export type OrgAgentView = {
   capabilities: OrgAgentCapabilities | null
   capabilitiesProbedAt: Date | null
   grants: OrgAgentGrant[]
+  prices: OrgAgentPrices | null
   createdAt: Date
   updatedAt: Date
 }
@@ -74,7 +77,7 @@ const findAdminAgent = async (database: QueryableDatabase, id: string, { lock = 
   return row
 }
 
-const toView = (row: OrgAgentRow, grants: OrgAgentGrant[]): OrgAgentView => ({
+const toView = (row: OrgAgentRow, grants: OrgAgentGrant[], prices: OrgAgentPrices | null): OrgAgentView => ({
   id: row.id,
   name: row.name,
   description: row.description,
@@ -85,29 +88,40 @@ const toView = (row: OrgAgentRow, grants: OrgAgentGrant[]): OrgAgentView => ({
   capabilities: row.capabilities,
   capabilitiesProbedAt: row.capabilitiesProbedAt,
   grants,
+  prices,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
 })
 
+/** Admin agents with their price, read in one statement. */
+const selectAgentViews = (database: QueryableDatabase) =>
+  database
+    .select({ agent: orgAgent, ...agentPriceColumns })
+    .from(orgAgent)
+    .leftJoin(inferencePrices, agentPriceJoin())
+
 /** The org's live admin agents by name, each with its grants. */
 export const listAdminAgents = async (database: QueryableDatabase): Promise<OrgAgentView[]> => {
-  const rows = await database
-    .select()
-    .from(orgAgent)
+  const rows = await selectAgentViews(database)
     .where(liveOrgAgentsWhere('admin'))
     .orderBy(asc(orgAgent.name), asc(orgAgent.id))
   const grants = await listAgentGrants(
     database,
-    rows.map((row) => row.id),
+    rows.map(({ agent }) => agent.id),
   )
-  return rows.map((row) => toView(row, grants.get(row.id)!))
+  return rows.map(({ agent, priceInput, priceOutput }) =>
+    toView(agent, grants.get(agent.id)!, toAgentPrices(priceInput, priceOutput)),
+  )
 }
 
 /** One live admin agent with its grants, or a 404 `ORG_AGENT_NOT_FOUND`. */
 export const getAdminAgent = async (database: QueryableDatabase, id: string): Promise<OrgAgentView> => {
-  const row = await findAdminAgent(database, id)
+  const [row] = await selectAgentViews(database).where(liveAdminAgentWhere(id))
+  if (!row) {
+    throw agentNotFound()
+  }
   const grants = await listAgentGrants(database, [id])
-  return toView(row, grants.get(id)!)
+  return toView(row.agent, grants.get(id)!, toAgentPrices(row.priceInput, row.priceOutput))
 }
 
 const validateAgentUrl = (raw: string) => validateOrgUrl(raw, { schemes: ['wss'] })
@@ -160,6 +174,16 @@ export const createAdminAgent = async (database: typeof DbType, body: CreateOrgA
       metadata: { name, category: body.category, urlOrigin: urlOrigin(url) },
     })
     await changeAgentGrants(tx, { agentId: id, added: body.grants, actorId })
+    const priceChange = body.prices ? await writePrices(tx, agentPriceTarget(id), body.prices) : null
+    if (priceChange) {
+      await insertAuditEvent(tx, {
+        action: 'org_agent.updated',
+        outcome: 'success',
+        actor: { type: 'user', id: actorId },
+        target: { type: 'org_agent', id },
+        changes: { prices: priceChange },
+      })
+    }
   })
   return getAdminAgent(database, id)
 }
@@ -207,14 +231,18 @@ const describeChanges = (row: OrgAgentRow, next: Partial<OrgAgentRow>, snapshot:
  * one agent run one after the other. `build` sees the locked row. A snapshot is written only when
  * the URL it probed is the URL the row ends up with; otherwise another save changed the URL while
  * this one probed, and the save is refused with a 409 `ORG_AGENT_CHANGED`. One `.updated` event for
- * the agent's own fields, none when nothing changed; grants write their own.
+ * the agent's own fields and prices, none when nothing changed; grants write their own.
  */
 const writeAgentUpdate = async (
   database: typeof DbType,
   id: string,
   actorId: string,
   build: (row: OrgAgentRow) => Partial<OrgAgentRow>,
-  { snapshot = null, grants }: { snapshot?: Snapshot | null; grants?: GrantChanges } = {},
+  {
+    snapshot = null,
+    grants,
+    prices,
+  }: { snapshot?: Snapshot | null; grants?: GrantChanges; prices?: OrgAgentPrices } = {},
 ) => {
   await database.transaction(async (tx) => {
     const row = await findAdminAgent(tx, id, { lock: true })
@@ -226,9 +254,15 @@ const writeAgentUpdate = async (
       ...fields,
       ...(snapshot ? { capabilities: snapshot.capabilities, capabilitiesProbedAt: snapshot.probedAt } : {}),
     }
-    const { changes, metadata, isEmpty } = describeChanges(row, next, snapshot)
-    if (!isEmpty) {
+    const { changes, metadata, isEmpty: rowUnchanged } = describeChanges(row, next, snapshot)
+    const priceChange = prices ? await writePrices(tx, agentPriceTarget(id), prices) : null
+    if (priceChange) {
+      changes.prices = priceChange
+    }
+    if (!rowUnchanged) {
       await tx.update(orgAgent).set(next).where(eq(orgAgent.id, id))
+    }
+    if (!rowUnchanged || priceChange) {
       await insertAuditEvent(tx, {
         action: 'org_agent.updated',
         outcome: 'success',
@@ -277,7 +311,7 @@ export const updateAdminAgent = async (
         ...(isNewUrl ? { url } : {}),
       }
     },
-    { snapshot, grants: { added: body.addedGroups, removed: body.removedGroups } },
+    { snapshot, grants: { added: body.addedGroups, removed: body.removedGroups }, prices: body.prices },
   )
 }
 

@@ -28,6 +28,7 @@ export const makeOrgAgent = (overrides: Partial<AdminOrgAgent> = {}): AdminOrgAg
   },
   capabilitiesProbedAt: '2026-11-30T10:00:00.000Z',
   grants: [{ id: 'grant-1', target: { kind: 'local_group', groupId: 'g1', name: 'Ops' } }],
+  prices: null,
   createdAt: '2026-11-30T10:00:00.000Z',
   updatedAt: '2026-11-30T10:00:00.000Z',
   ...overrides,

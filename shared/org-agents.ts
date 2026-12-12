@@ -52,6 +52,12 @@ export type MemberOrgAgent = {
   origin: OrgResourceOrigin
 }
 
+/**
+ * What an agent or pipeline costs, in USD per 1M tokens, each from 0 up to `maxOrgModelPriceUsdPerMTok`. The
+ * admin sends both together; to zero a price it sends 0 for each. The member's app never sees it.
+ */
+export type OrgAgentPrices = { input: number; output: number }
+
 /** What a deployment (Haystack pipeline) agent stores in `org_agent.config`. */
 export type OrgDeploymentAgentConfig = {
   pipelineName: string
@@ -69,11 +75,14 @@ export type OrgDeploymentAgent = {
   description: string | null
   enabled: boolean
   allowedByEnv: boolean
+  /** Null while no price is set. */
+  prices: OrgAgentPrices | null
 }
 
 export type OrgDeploymentAgentsResponse = { items: OrgDeploymentAgent[] }
 
-export type UpdateOrgDeploymentAgentBody = { enabled: boolean }
+/** At least one key. */
+export type UpdateOrgDeploymentAgentBody = { enabled?: boolean; prices?: OrgAgentPrices }
 
 // Admin API, `/v1/admin/org-agents`
 
@@ -99,6 +108,8 @@ export type AdminOrgAgent = {
   capabilities: OrgAgentCapabilities | null
   capabilitiesProbedAt: Timestamp | null
   grants: OrgAgentGrant[]
+  /** Null while no price is set. */
+  prices: OrgAgentPrices | null
   createdAt: Timestamp
   updatedAt: Timestamp
 }
@@ -110,6 +121,7 @@ export type CreateOrgAgentBody = {
   url: string
   category: OrgAgentCategory
   grants: OrgAgentGrantTarget[]
+  prices?: OrgAgentPrices
 }
 
 /**

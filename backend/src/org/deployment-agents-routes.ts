@@ -7,12 +7,16 @@ import type { db as DbType } from '@/db/client'
 import { createAdminRoutes } from '@/identity/admin-macro'
 import type { OrgDeploymentAgentsResponse } from '@shared/org-agents'
 import { t } from 'elysia'
-import { listDeploymentAgents, setDeploymentAgentEnabled } from './deployment-agents'
+import { orgAgentPricesSchema } from './agents-routes'
+import { listDeploymentAgents, updateDeploymentAgent } from './deployment-agents'
 
-/** A switch change: only `enabled`. */
-export const updateOrgDeploymentAgentBody = t.Object({ enabled: t.Boolean() }, { additionalProperties: false })
+/** A change to a pipeline: its switch, its prices or both; at least one. */
+export const updateOrgDeploymentAgentBody = t.Object(
+  { enabled: t.Optional(t.Boolean()), prices: t.Optional(orgAgentPricesSchema) },
+  { additionalProperties: false, minProperties: 1 },
+)
 
-/** `GET /admin/deployment-agents` and `PATCH /admin/deployment-agents/:id`: the Haystack pipelines and their switches. */
+/** `GET /admin/deployment-agents` and `PATCH /admin/deployment-agents/:id`: the Haystack pipelines, their switches and prices. */
 export const createOrgDeploymentAgentAdminRoutes = (auth: Auth, database: typeof DbType) =>
   createAdminRoutes('org-deployment-agent-admin-routes', auth, database)
     .get(
@@ -21,8 +25,7 @@ export const createOrgDeploymentAgentAdminRoutes = (auth: Auth, database: typeof
     )
     .patch(
       '/admin/deployment-agents/:id',
-      ({ params, body, user }) =>
-        setDeploymentAgentEnabled(database, { id: params.id, enabled: body.enabled, actorId: user.id }),
+      ({ params, body, user }) => updateDeploymentAgent(database, { id: params.id, ...body, actorId: user.id }),
       {
         params: t.Object({ id: t.String({ minLength: 1, maxLength: 200 }) }),
         body: updateOrgDeploymentAgentBody,

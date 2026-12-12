@@ -68,6 +68,37 @@ describe('AgentDetail — system agents', () => {
     expect(screen.queryByText(/managed by your deployment/i)).not.toBeInTheDocument()
   })
 
+  it("shows an admin agent's endpoint as the deployment's server, not the route host", () => {
+    renderDetail(
+      customAgent({
+        isSystem: 1,
+        userId: null,
+        orgCategory: 'sealed',
+        orgOrigin: 'admin',
+        type: 'managed-acp',
+        url: 'wss://tb.corp.test/x',
+      }),
+    )
+
+    expect(screen.getByText("Your deployment's server")).toBeInTheDocument()
+    expect(screen.queryByText('tb.corp.test')).not.toBeInTheDocument()
+  })
+
+  it('keeps the host as the endpoint of a deployment pipeline', () => {
+    renderDetail(
+      customAgent({
+        isSystem: 1,
+        userId: null,
+        orgCategory: 'sealed',
+        orgOrigin: 'deployment',
+        url: 'wss://rag.corp.test/acp',
+      }),
+    )
+
+    expect(screen.getByText('rag.corp.test')).toBeInTheDocument()
+    expect(screen.queryByText("Your deployment's server")).not.toBeInTheDocument()
+  })
+
   it('says a pipeline the deployment serves is managed by the deployment, never that it is always available', () => {
     renderDetail(customAgent({ isSystem: 1, userId: null, orgCategory: 'sealed', type: 'managed-acp' }))
 

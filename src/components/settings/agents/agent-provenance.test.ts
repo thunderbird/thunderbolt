@@ -58,10 +58,10 @@ describe('agentProvenanceLine', () => {
 })
 
 describe('agentProvenanceLine for an org agent', () => {
-  it('names the organization and the host', () => {
+  it('names only the organization for an admin agent, never the host', () => {
     expect(
       agentProvenanceLine(i18n, customAgent({ isSystem: 1, orgCategory: 'sealed', url: 'wss://agent.corp.test/acp' })),
-    ).toBe('Organization agent · agent.corp.test')
+    ).toBe('Organization agent')
   })
 
   it('names the deployment for a pipeline the deployment serves', () => {
@@ -86,6 +86,6 @@ describe('agentProvenanceLine for an org agent', () => {
       url: 'wss://rag.corp.test/acp',
     })
     expect(agentProvenanceLine(i18n, agent)).toBe('Deployment agent · rag.corp.test')
-    expect(agentProvenanceLine(i18n, { ...agent, orgOrigin: 'admin' })).toBe('Organization agent · rag.corp.test')
+    expect(agentProvenanceLine(i18n, { ...agent, orgOrigin: 'admin' })).toBe('Organization agent')
   })
 })

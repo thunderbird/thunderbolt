@@ -289,7 +289,9 @@ const SystemBody = ({ agent }: { agent: Agent }) => {
         <div className="flex flex-col gap-1">
           <FieldLabel>{t`Endpoint`}</FieldLabel>
           <p className="truncate text-base text-foreground">
-            {agent.type === 'managed-http' ? t`Your deployment's server` : acpEndpointLabel(i18n, agent)}
+            {agent.type === 'managed-http' || isAdminOrgAgent(agent)
+              ? t`Your deployment's server`
+              : acpEndpointLabel(i18n, agent)}
           </p>
         </div>
         <p className="text-sm text-muted-foreground">

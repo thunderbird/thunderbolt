@@ -7258,13 +7258,13 @@ msgstr ""
 msgid "Organization"
 msgstr ""
 
-#: admin/screens/agents/agent-editor.tsx
-#~ msgid "Organization agent"
-#~ msgstr ""
+#: src/components/settings/agents/agent-provenance.ts
+msgid "Organization agent"
+msgstr ""
 
 #: src/components/settings/agents/agent-provenance.ts
-msgid "Organization agent · {host}"
-msgstr ""
+#~ msgid "Organization agent · {host}"
+#~ msgstr ""
 
 #: admin/screens/agents/agents-page.tsx
 #: src/components/settings/agents/agent-list.tsx

@@ -7270,13 +7270,13 @@ msgstr "Or enter the 8-digit code"
 msgid "Organization"
 msgstr "Organization"
 
-#: admin/screens/agents/agent-editor.tsx
-#~ msgid "Organization agent"
-#~ msgstr "Organization agent"
+#: src/components/settings/agents/agent-provenance.ts
+msgid "Organization agent"
+msgstr "Organization agent"
 
 #: src/components/settings/agents/agent-provenance.ts
-msgid "Organization agent · {host}"
-msgstr "Organization agent · {host}"
+#~ msgid "Organization agent · {host}"
+#~ msgstr "Organization agent · {host}"
 
 #: admin/screens/agents/agents-page.tsx
 #: src/components/settings/agents/agent-list.tsx

@@ -7444,8 +7444,8 @@ msgstr "People who joined through this domain stay members. Adding it again need
 
 #: admin/screens/org-models/org-model-extra-fields.tsx
 #: admin/screens/org-models/org-model-panel.tsx
-msgid "per 1M tokens"
-msgstr "per 1M tokens"
+#~ msgid "per 1M tokens"
+#~ msgstr "per 1M tokens"
 
 #: src/settings/account/delete-account-section.tsx
 msgid "Permanently delete your account and all data on our servers and this device."

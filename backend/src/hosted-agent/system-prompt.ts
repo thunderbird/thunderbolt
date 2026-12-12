@@ -75,7 +75,7 @@ export const buildAgentSystemPrompt = ({
   // the same language, instructions and tools. `system` is sent ahead of the messages, though, so on a Fireworks
   // model, whose prompt cache reuses the conversation per user, a change here invalidates the cached history. Hour
   // granularity limits that to once an hour, and a server going down or coming back to once per change; later turns
-  // reuse system plus history. Anthropic models are sent without cache control, so nothing is cached for them.
+  // reuse system plus history. Anthropic models are sent with request-level cache control, so the same applies to them.
   const date = currentDateTimeLine(now, { timeZone, granularity: 'hour' })
   return [operatorPrompt, tools, userSection, language, date, unavailableToolsNote(unavailableServers)]
     .filter(Boolean)

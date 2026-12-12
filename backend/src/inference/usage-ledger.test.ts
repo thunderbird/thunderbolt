@@ -9,6 +9,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { resolve } from 'path'
 import { maxPostgresInteger } from '@/db/limits'
+import { observeAgentUsage } from './acp-usage'
 import {
   calculateInferenceCost,
   checkManagedInferenceAdmission,
@@ -17,6 +18,7 @@ import {
   InferenceCostOverflowError,
   InferenceTokenCountOutOfRangeError,
   loadInferencePrice,
+  recordAgentUsage,
   recordInferenceUsage,
   releaseInferenceHold,
   releaseInferenceHolds,
@@ -659,6 +661,111 @@ describe('inference usage ledger', () => {
       await database.execute(sql`drop table inference_prices`)
 
       await expect(loadInferencePrice(database, deepseekIdentity)).rejects.toThrow()
+    })
+  })
+
+  describe('agent usage', () => {
+    const agentId = 'agent-under-test'
+    const agentRows = (userId: string) =>
+      database.select().from(inferenceUsage).where(eq(inferenceUsage.userId, userId))
+
+    it('records a settled agent row priced from the agent price', async () => {
+      const userId = 'agent-priced-user'
+      await insertUser(database, userId)
+      await database
+        .insert(inferencePrices)
+        .values({ provider: 'agent', model: agentId, inputNanoUsdPerToken: 2_500n, outputNanoUsdPerToken: 3_000n })
+
+      const result = await recordAgentUsage(database, userId, agentId, {
+        inputTokens: 3725,
+        outputTokens: 29,
+        totalTokens: 3754,
+      })
+
+      expect(result).toBe('inserted')
+      const [row] = await agentRows(userId)
+      expect(row).toMatchObject({
+        provider: 'agent',
+        model: agentId,
+        promptTokens: 3725,
+        completionTokens: 29,
+        totalTokens: 3754,
+        costNanoUsd: 9_399_500n,
+        settled: true,
+      })
+      expect(row.id).toMatch(/^[0-9a-f-]{36}$/)
+    })
+
+    it('records the row at zero cost when the agent has no price', async () => {
+      const userId = 'agent-unpriced-user'
+      await insertUser(database, userId)
+
+      await recordAgentUsage(database, userId, agentId, { inputTokens: 10, outputTokens: 5, totalTokens: 15 })
+
+      const [row] = await agentRows(userId)
+      expect(row).toMatchObject({ provider: 'agent', model: agentId, totalTokens: 15, costNanoUsd: 0n, settled: true })
+    })
+
+    it('writes one row per observed turn', async () => {
+      const userId = 'agent-two-turns-user'
+      await insertUser(database, userId)
+      const usage = { inputTokens: 1, outputTokens: 1, totalTokens: 2 }
+
+      await recordAgentUsage(database, userId, agentId, usage)
+      await recordAgentUsage(database, userId, agentId, usage)
+
+      expect(await agentRows(userId)).toHaveLength(2)
+    })
+
+    it('prices only input and output when cached tokens exceed the input', async () => {
+      const userId = 'agent-cached-user'
+      await insertUser(database, userId)
+      await database
+        .insert(inferencePrices)
+        .values({ provider: 'agent', model: agentId, inputNanoUsdPerToken: 2_500n, outputNanoUsdPerToken: 3_000n })
+      // Cache counts are dropped by the observer, so the recorder never sees them; this is the shape it passes.
+      const usage = observeAgentUsage(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          result: {
+            stopReason: 'end_turn',
+            usage: { inputTokens: 100, outputTokens: 10, totalTokens: 150, cachedReadTokens: 500 },
+          },
+        }),
+      )
+
+      await recordAgentUsage(database, userId, agentId, usage!)
+
+      const [row] = await agentRows(userId)
+      expect(row.totalTokens).toBe(150)
+      expect(row.costNanoUsd).toBe(100n * 2_500n + 10n * 3_000n)
+    })
+
+    it('leaves a user limit unchanged, while a managed row still counts', async () => {
+      const userId = 'agent-limit-user'
+      await insertUser(database, userId)
+      const limits = { fiveHourCents: 1, sevenDayCents: 1 }
+      await database
+        .insert(inferencePrices)
+        .values({ provider: 'agent', model: agentId, inputNanoUsdPerToken: 1_000_000n, outputNanoUsdPerToken: 0n })
+
+      await recordAgentUsage(database, userId, agentId, { inputTokens: 100, outputTokens: 0, totalTokens: 100 })
+      const afterAgent = await checkInferenceQuota(database, userId, limits)
+
+      expect(afterAgent.fiveHourSpentNanoUsd).toBe(0n)
+      expect(afterAgent.allowed).toBe(true)
+
+      const managedPrice: InferencePrice = {
+        provider: 'tinfoil',
+        model: 'synthetic-managed-model',
+        inputNanoUsdPerToken: 1_000n,
+        outputNanoUsdPerToken: 2_000n,
+      }
+      await recordInferenceUsage(database, usageInput('agent-limit-managed', userId, managedPrice))
+      const afterManaged = await checkInferenceQuota(database, userId, limits)
+
+      expect(afterManaged.fiveHourSpentNanoUsd).toBe(10n * 1_000n + 20n * 2_000n)
     })
   })
 

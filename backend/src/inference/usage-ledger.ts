@@ -7,11 +7,16 @@ import type { db } from '@/db/client'
 import { inferencePrices, inferenceUsage } from '@/db/inference-usage-schema'
 import { maxPostgresInteger } from '@/db/limits'
 import type { OrgCreatableProviderType } from '@shared/org-connections'
-import { and, eq, gte, inArray, sql } from 'drizzle-orm'
+import { and, eq, gte, inArray, ne, sql } from 'drizzle-orm'
+import type { AgentUsage } from './acp-usage'
 
 /** The providers a metered call can run on: every connection type that holds a model. */
 export type InferenceProviderType = OrgCreatableProviderType | 'tinfoil'
+/** Ledger provider of an org agent's rows. Kept out of `InferenceProviderType`: an agent holds no model connection. */
+export const agentUsageProvider = 'agent'
 export type ManagedInferenceIdentity = Readonly<{ provider: InferenceProviderType; model: string }>
+/** What a price and a ledger row key on: a managed model, or an org agent. Admission takes only the narrow type. */
+export type LedgerIdentity = Readonly<{ provider: InferenceProviderType | typeof agentUsageProvider; model: string }>
 export type InferenceTokenCounts = Readonly<{
   promptTokens: number
   completionTokens: number
@@ -20,13 +25,15 @@ export type InferenceTokenCounts = Readonly<{
   cacheCreation1hTokens?: number
   cacheReadTokens?: number
 }>
-export type InferencePrice = ManagedInferenceIdentity &
-  Readonly<{
-    inputNanoUsdPerToken: bigint
-    outputNanoUsdPerToken: bigint
-    /** The provider's cached-input rate; absent means cache reads bill at the input rate (Anthropic: a tenth of it). */
-    cacheReadNanoUsdPerToken?: bigint
-  }>
+type PriceRates = Readonly<{
+  inputNanoUsdPerToken: bigint
+  outputNanoUsdPerToken: bigint
+  /** The provider's cached-input rate; absent means cache reads bill at the input rate (Anthropic: a tenth of it). */
+  cacheReadNanoUsdPerToken?: bigint
+}>
+export type InferencePrice = ManagedInferenceIdentity & PriceRates
+/** A price the ledger can bill: a managed model's, or an org agent's. */
+export type LedgerPrice = LedgerIdentity & PriceRates
 export type InferenceQuotaLimits = Readonly<{ fiveHourCents: number; sevenDayCents: number }>
 export type InferenceQuotaDecision =
   | Readonly<{
@@ -63,7 +70,7 @@ export type RecordInferenceUsageInput = Readonly<{
   id: string
   userId: string
   counts: InferenceTokenCounts
-  price: InferencePrice
+  price: LedgerPrice
 }>
 
 const postgresBigintMax = 9_223_372_036_854_775_807n
@@ -72,11 +79,7 @@ const nanoUsdPerCent = 10_000_000n
 export class InferenceTokenCountOutOfRangeError extends Error {}
 export class InferenceCostOverflowError extends Error {}
 
-/** Load the exact current price for a canonical provider and model. */
-export const loadInferencePrice = async (
-  database: InferenceDatabase,
-  identity: ManagedInferenceIdentity,
-): Promise<InferencePrice | null> => {
+const loadPriceRates = async (database: InferenceDatabase, identity: LedgerIdentity): Promise<PriceRates | null> => {
   const [price] = await database
     .select({
       inputNanoUsdPerToken: inferencePrices.inputNanoUsdPerToken,
@@ -91,16 +94,23 @@ export const loadInferencePrice = async (
   }
 
   const { cacheReadNanoUsdPerToken, ...rates } = price
-  return cacheReadNanoUsdPerToken === null
-    ? { ...identity, ...rates }
-    : { ...identity, ...rates, cacheReadNanoUsdPerToken }
+  return cacheReadNanoUsdPerToken === null ? rates : { ...rates, cacheReadNanoUsdPerToken }
+}
+
+/** Load the exact current price for a canonical provider and model. */
+export const loadInferencePrice = async (
+  database: InferenceDatabase,
+  identity: ManagedInferenceIdentity,
+): Promise<InferencePrice | null> => {
+  const rates = await loadPriceRates(database, identity)
+  return rates && { ...identity, ...rates }
 }
 
 /**
  * Cost of the cache-read tokens: the row's cached-input rate when it has one, otherwise Anthropic's tenth of
  * the input rate. Any other provider without a rate bills them as ordinary input, as before the column existed.
  */
-const cacheReadCost = (cacheReadTokens: number, price: InferencePrice): bigint => {
+const cacheReadCost = (cacheReadTokens: number, price: LedgerPrice): bigint => {
   if (price.cacheReadNanoUsdPerToken !== undefined) {
     return BigInt(cacheReadTokens) * price.cacheReadNanoUsdPerToken
   }
@@ -111,7 +121,7 @@ const cacheReadCost = (cacheReadTokens: number, price: InferencePrice): bigint =
 }
 
 /** Calculate usage cost, applying Anthropic's cache write multipliers and each row's cache-read rate. */
-export const calculateInferenceCost = (counts: InferenceTokenCounts, price: InferencePrice): bigint => {
+export const calculateInferenceCost = (counts: InferenceTokenCounts, price: LedgerPrice): bigint => {
   const cacheCreationTokens = price.provider === 'anthropic' ? (counts.cacheCreationTokens ?? 0) : 0
   const cacheCreation1hTokens = price.provider === 'anthropic' ? (counts.cacheCreation1hTokens ?? 0) : 0
   const cacheReadTokens = counts.cacheReadTokens ?? 0
@@ -183,6 +193,27 @@ export const recordInferenceUsage = async (
 }
 
 /**
+ * Record one turn of an org agent as a settled row. The agent's price comes from `inference_prices`; an agent
+ * without one costs nothing, and its row is still written. Only input, output and total tokens are kept.
+ */
+export const recordAgentUsage = async (
+  database: InferenceDatabase,
+  userId: string,
+  agentId: string,
+  usage: AgentUsage,
+): Promise<'inserted' | 'duplicate'> => {
+  const identity = { provider: agentUsageProvider, model: agentId } as const
+  const rates = (await loadPriceRates(database, identity)) ?? { inputNanoUsdPerToken: 0n, outputNanoUsdPerToken: 0n }
+  const price: LedgerPrice = { ...identity, ...rates }
+  return recordInferenceUsage(database, {
+    id: crypto.randomUUID(),
+    userId,
+    price,
+    counts: { promptTokens: usage.inputTokens, completionTokens: usage.outputTokens, totalTokens: usage.totalTokens },
+  })
+}
+
+/**
  * Delete the hold of a request that never reached the provider or that the provider refused, so it costs nothing. A
  * settled row is never touched.
  */
@@ -233,7 +264,13 @@ const readInferenceSpend = async (database: InferenceDatabase, userId: string): 
         ),
     })
     .from(inferenceUsage)
-    .where(and(eq(inferenceUsage.userId, userId), gte(inferenceUsage.createdAt, sql`now() - interval '7 days'`)))
+    .where(
+      and(
+        eq(inferenceUsage.userId, userId),
+        ne(inferenceUsage.provider, agentUsageProvider),
+        gte(inferenceUsage.createdAt, sql`now() - interval '7 days'`),
+      ),
+    )
   return spend
 }
 

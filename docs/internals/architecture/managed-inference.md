@@ -77,13 +77,14 @@ Defaults, overridden by the `INFERENCE_QUOTA_*` knobs:
 | 5 h    | 10¢               | 1500¢              |
 | 7 d    | 60¢               | 7500¢              |
 
-- Admission reads the spend with `readInferenceSpend`, inside `checkManagedInferenceAdmission`'s transaction. It sums `inference_usage.cost_nano_usd` over both windows in one aggregate using Postgres's own `now()`, keeping windows consistent across replicas. The sum includes holds.
+- Admission reads the spend with `readInferenceSpend`, inside `checkManagedInferenceAdmission`'s transaction. It sums `inference_usage.cost_nano_usd` of the managed-model rows over both windows in one aggregate using Postgres's own `now()`, keeping windows consistent across replicas. The sum includes holds.
+- **Agent rows do not count toward the limit.** `inference_usage` also holds rows with `provider = 'agent'` and `model` set to an organization agent's id, written by `recordAgentUsage` from the token counts `observeAgentUsage` ([`acp-usage.ts`](../../../backend/src/inference/acp-usage.ts)) reads out of an ACP turn result. They are priced from an `inference_prices` row with the same key, or cost zero when there is none. `readInferenceSpend` and the `usage-report` command skip them, so an agent never uses up a member's managed-model limit.
 - Limits are integer cents, split anonymous from registered (`getInferenceQuotaLimits`), because anonymous sessions are free to create. Knobs: [configuration.md](../../self-hosting/configuration.md#managed-inference-quotas).
 - Settlement is idempotent on the event id: `recordInferenceUsage` overwrites only an unsettled row and returns `'inserted'` or `'duplicate'`. A replayed write cannot change the charge, which is what lets `createUsageCallbacks` retry a failed write twice, after 100 ms and 500 ms, with the same id. A third failure is logged and the hold stays charged.
 
 ### Holds
 
-Admission writes the request's ledger row before the provider is called. Until the request's usage arrives, that row is a hold: `settled` is false and `cost_nano_usd` is the request's maximum cost, capped at what was left of the limit. The quota sums every row in the window, so a request that is still running counts at its hold.
+Admission writes the request's ledger row before the provider is called. Until the request's usage arrives, that row is a hold: `settled` is false and `cost_nano_usd` is the request's maximum cost, capped at what was left of the limit. The quota sums the managed-model rows in the window, holds included, so a request that is still running counts at its hold. Agent rows are not in that sum.
 
 - **One user, one admission at a time.** The quota check and the hold insert run in one transaction under `pg_advisory_xact_lock` keyed on the user. A second admission for that user, on any backend process, waits for the first to commit and then sees its hold.
 - **Admission never lets settled spend plus holds pass a limit.** Beside requests still running, a request is admitted only if its whole maximum cost fits in what is left of both windows. A request that does not fit gets `request-in-progress`, and this check runs before the limit check. The request is admitted alone once the others end, so the app shows a plain rate limit rather than a spent quota. A request with no other request still running is admitted while both windows are below their limits. Its hold is its maximum cost or what is left, whichever is less. That request's usage can still take spend past the limit by up to its own cost. When the hold is capped at what is left, no other request fits while it runs.
@@ -232,6 +233,7 @@ Full descriptions: [configuration.md](../../self-hosting/configuration.md#models
 | `backend/src/inference/routes.ts`                          | direct tier: `/chat/completions`, `/chat/v1/messages`                 |
 | `backend/src/inference/managed-models.ts`                  | the hosted agent's model identities                                   |
 | `backend/src/inference/usage-ledger.ts`                    | price lookup, cost math, rolling windows, admission and holds         |
+| `backend/src/inference/acp-usage.ts`                       | reads token usage from an ACP turn result (pure, no database)         |
 | `backend/src/inference/usage-responses.ts`                 | the stable 503 / 429 bodies                                           |
 | `backend/src/inference/managed-request.ts`                 | admission for both tiers, hold sizing, and the ledger-write callbacks |
 | `backend/src/utils/streaming.ts`, `anthropic-streaming.ts` | SSE relays that read the provider stream to its final usage           |

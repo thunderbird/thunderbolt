@@ -160,6 +160,27 @@ describe('OrgConnectionsPage', () => {
     expect(document.body.textContent).not.toContain(key)
   })
 
+  it('keeps the key and URL help behind info icons in the create forms', async () => {
+    await renderPage()
+    fireEvent.click(screen.getByRole('button', { name: 'New Connection' }))
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'OpenAI Models' }))
+    await flush()
+    const keyHelp = 'Stored on the server and sent only to this URL. Members never see it.'
+    expect(screen.queryByText(keyHelp)).not.toBeInTheDocument()
+    fireEvent.focus(screen.getByRole('button', { name: 'What is this for?' }))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(keyHelp)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Go back' }))
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'MCP server' }))
+    await flush()
+    const urlHelp = /An HTTPS URL\. With a key, members reach it only through .+\./
+    expect(screen.queryByText(urlHelp)).not.toBeInTheDocument()
+    fireEvent.focus(screen.getByRole('button', { name: 'What is this for?' }))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(urlHelp)
+  })
+
   it('goes back from a create form to the picker', async () => {
     await renderPage()
     fireEvent.click(screen.getByRole('button', { name: 'New Connection' }))

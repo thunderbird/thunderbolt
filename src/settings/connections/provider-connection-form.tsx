@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { FormFooter } from '@/components/ui/form-footer'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { LabelTooltip } from '@/components/ui/label-tooltip'
 import { StatusCard } from '@/components/ui/status-card'
 import { ProviderConnectionButton } from '@/components/provider-connection-button'
 import type { ProviderAuthMethod, ProviderConnection, ProviderType } from '@/providers/types'
@@ -117,7 +118,7 @@ export const ProviderConnectionFormView = ({
   onBack,
   onAddApiKey,
   hideName = false,
-  credentialHelp,
+  credentialTooltip,
   storedKeyLabel,
   submitLabel,
   test,
@@ -133,7 +134,7 @@ export const ProviderConnectionFormView = ({
   onAddApiKey?: () => void
   hideName?: boolean
   /** Under the API key. Defaults to saying credentials stay on this device. */
-  credentialHelp?: ReactNode
+  credentialTooltip?: ReactNode
   /** The API key's placeholder while an edit keeps the stored key. */
   storedKeyLabel?: string
   /** The create button's label. Defaults to Continue with `onBack`, Save connection without. */
@@ -219,9 +220,12 @@ export const ProviderConnectionFormView = ({
         )}
       {state.authMethod === 'api_key' && (
         <div className="flex flex-col gap-2">
-          <Label htmlFor="connection-api-key">
-            {state.keyOptional ? <Trans>API key (optional)</Trans> : <Trans>API key</Trans>}
-          </Label>
+          <div className="flex items-center gap-2">
+            <Label htmlFor="connection-api-key">
+              {state.keyOptional ? <Trans>API key (optional)</Trans> : <Trans>API key</Trans>}
+            </Label>
+            {credentialTooltip && <LabelTooltip>{credentialTooltip}</LabelTooltip>}
+          </div>
           <Input
             id="connection-api-key"
             type="password"
@@ -230,12 +234,14 @@ export const ProviderConnectionFormView = ({
             required={!state.keyOptional && (!state.editing || state.urlChanged)}
             disabled={state.busy || state.oauthLocked}
             autoComplete="off"
-            aria-describedby="connection-api-key-help"
+            aria-describedby={credentialTooltip ? undefined : 'connection-api-key-help'}
             placeholder={state.editing && !state.urlChanged ? (storedKeyLabel ?? t`********`) : undefined}
           />
-          <p id="connection-api-key-help" className="text-xs text-muted-foreground">
-            {credentialHelp ?? <Trans>Credentials stay on this device.</Trans>}
-          </p>
+          {!credentialTooltip && (
+            <p id="connection-api-key-help" className="text-xs text-muted-foreground">
+              <Trans>Credentials stay on this device.</Trans>
+            </p>
+          )}
         </div>
       )}
       {test && <ProviderConnectionTestControl test={test} />}

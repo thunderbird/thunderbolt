@@ -14,6 +14,7 @@ import { BackButton } from '@/components/ui/back-button'
 import { FormFooter } from '@/components/ui/form-footer'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { LabelTooltip } from '@/components/ui/label-tooltip'
 import { ResponsiveModalCancel } from '@/components/ui/responsive-modal'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { StatusCard } from '@/components/ui/status-card'
@@ -116,7 +117,7 @@ export const McpServerForm = ({
   errorPanel,
   appNodeId,
   allowJsonImport = true,
-  urlHint,
+  urlTooltip,
   transportHint,
   hideTokenField = false,
   urlValidation,
@@ -145,7 +146,7 @@ export const McpServerForm = ({
   /** Offer the Advanced (JSON) import mode. */
   allowJsonImport?: boolean
   /** Under the URL field. Defaults to the iroh ticket hint. */
-  urlHint?: ReactNode
+  urlTooltip?: ReactNode
   /** Under the Transport select. */
   transportHint?: ReactNode
   /** Hide the credential field, for a server that may not take one. */
@@ -286,9 +287,12 @@ export const McpServerForm = ({
             </div>
 
             <div className="grid grid-cols-1 gap-2">
-              <Label htmlFor="url">
-                <Trans>Server URL</Trans>
-              </Label>
+              <div className="flex items-center gap-2">
+                <Label htmlFor="url">
+                  <Trans>Server URL</Trans>
+                </Label>
+                {urlTooltip && <LabelTooltip>{urlTooltip}</LabelTooltip>}
+              </div>
               <Input
                 id="url"
                 placeholder="http://localhost:8000/mcp/"
@@ -304,14 +308,14 @@ export const McpServerForm = ({
               {urlValidation?.ok === false && (
                 <p className="text-[length:var(--font-size-xs)] text-destructive">{i18n._(urlValidation.reason)}</p>
               )}
-              <p className="text-[length:var(--font-size-xs)] text-muted-foreground">
-                {urlHint ?? (
+              {!urlTooltip && (
+                <p className="text-[length:var(--font-size-xs)] text-muted-foreground">
                   <Trans>
                     A URL, or paste an iroh ticket from your bridge for a peer-to-peer connection (a bare NodeId works
                     only if the peer is discoverable).
                   </Trans>
-                )}
-              </p>
+                </p>
+              )}
             </div>
 
             {/* iroh dials a peer bridge by NodeId/ticket — no transport

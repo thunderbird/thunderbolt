@@ -77,7 +77,7 @@ const OrgMcpServerFormPanel = ({ page, server }: { page: ResourcePageState; serv
       <McpServerForm
         form={controller.form}
         allowJsonImport={false}
-        urlHint={<Trans>An HTTPS URL. With a key, members reach it only through {appName}.</Trans>}
+        urlTooltip={<Trans>An HTTPS URL. With a key, members reach it only through {appName}.</Trans>}
         transportHint={controller.transportHint}
         hideTokenField={controller.hideTokenField}
         errorPanel={controller.errorPanel}

@@ -11825,6 +11825,7 @@ msgid "What agents use"
 msgstr "エージェントが使うもの"
 
 #: admin/components/form-field.tsx
+#: src/components/ui/label-tooltip.tsx
 #: src/skills/skill-detail.tsx
 #: src/skills/skill-form.tsx
 msgid "What is this for?"

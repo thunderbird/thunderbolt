@@ -211,7 +211,7 @@ const OrgProviderConnectionForm = ({
         onCancel={connection ? page.cancelEdit : page.close}
         onBack={connection ? undefined : () => page.requestSelect(newConnectionItemId)}
         submitLabel={<Trans>Save connection</Trans>}
-        credentialHelp={<KeyHelp provider={definition.id} />}
+        credentialTooltip={<KeyHelp provider={definition.id} />}
         storedKeyLabel={storedKeyLabel}
         test={test}
       />
@@ -256,7 +256,7 @@ const OrgDeploymentConnectionForm = ({
         connection={connection}
         onCancel={page.cancelEdit}
         hideName
-        credentialHelp={<KeyHelp provider={connection.provider} />}
+        credentialTooltip={<KeyHelp provider={connection.provider} />}
         storedKeyLabel={storedKeyLabel}
         test={test}
       />

@@ -22,7 +22,7 @@ import { useSearchProviderStore } from '@/stores/search-provider-store'
 import { getProviderDefinition, type ProviderDefinition } from '@/providers/registry'
 import type { ProviderAuthMethod, ProviderConnection, ProviderType, OAuthProviderType } from '@/providers/types'
 import type { useProviderAuthorization } from '@/providers/use-provider-authorization'
-import type { ConnectionProviderId } from './provider-connection-icon'
+import type { ConnectionProviderId } from '@/providers/catalog'
 
 type FormState = { name: string; authMethod: ProviderAuthMethod; url: string; apiKey: string; customUrl: boolean }
 type FormAction = { [Key in keyof FormState]: { field: Key; value: FormState[Key] } }[keyof FormState]

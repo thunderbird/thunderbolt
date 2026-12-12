@@ -9,7 +9,8 @@ import { Button } from '@/components/ui/button'
 import { getProviderDefinition, type ProviderDefinition } from '@/providers/registry'
 import type { ProviderConnection, ProviderType } from '@/providers/types'
 import { providerDisplayName } from './display'
-import { type ConnectionProviderId, ProviderConnectionIcon } from './provider-connection-icon'
+import type { ConnectionProviderId } from '@/providers/catalog'
+import { ProviderConnectionIcon } from './provider-connection-icon'
 
 /** What the summary reads of a connection, whose provider is `Id`. */
 type SummaryConnection<Id extends ConnectionProviderId> = Pick<ProviderConnection, 'url'> &

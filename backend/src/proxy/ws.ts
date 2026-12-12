@@ -4,6 +4,7 @@
 
 import type { Auth } from '@/auth/elysia-plugin'
 import { createWsSessionGuard } from '@/auth/ws-bearer-auth'
+import { observeAgentUsage, type AgentUsage } from '@/inference/acp-usage'
 import { isPrivateAddress } from '@/utils/url-validation'
 import { isBoundedWsJson } from '@/utils/ws-message'
 import { wsCarrierSubprotocol } from '@shared/ws-bearer'
@@ -163,15 +164,18 @@ const messageByteLength = (msg: string | ArrayBuffer | Uint8Array): number => {
 const sharedEncoder = new TextEncoder()
 
 /**
- * Decides whether a signed-in user may dial a target, once per connect. A refusal closes with
- * `forbidden` and then runs `onRefused` (an audit write, say); its failure is logged and changes
- * nothing. A guard
- * that throws closes with `internalError`. Either way nothing is dialled.
+ * Decides whether a signed-in user may dial a target, once per connect. An allowed target that is an
+ * admin agent carries its `agentId`, and only then are the agent's turn results metered. A refusal
+ * closes with `forbidden` and then runs `onRefused` (an audit write, say); its failure is logged and
+ * changes nothing. A guard that throws closes with `internalError`. Either way nothing is dialled.
  */
 export type RelayTargetGuard = (
   userId: string,
   targetUrl: string,
-) => Promise<{ allowed: true } | { allowed: false; onRefused: () => Promise<void> }>
+) => Promise<{ allowed: true; agentId?: string } | { allowed: false; onRefused: () => Promise<void> }>
+
+/** Writes the usage of one admin agent turn. Injected so the relay never touches the database. */
+export type RelayUsageRecorder = (userId: string, agentId: string, usage: AgentUsage) => Promise<void>
 
 export type WsConnectArgs = { targetUrl: string; callerProtocols: string[] }
 
@@ -184,7 +188,9 @@ type WsExtras = {
   connectArgs?: WsConnectArgs
   relay?: RelayState
   observe?: () => void
-  recordClose?: (code: number, reason?: string) => void
+  recordClose?: (code: number) => void
+  /** The first reason the relay itself closed the client with; see `closeForRelayReason`. */
+  closeDiagnostic?: string
 }
 
 const wsExtras = (ws: { data: unknown }): WsExtras => ws.data as WsExtras
@@ -235,43 +241,55 @@ const safeWsClose = (ws: { close: (code?: number, reason?: string) => void }, co
   }
 }
 
+type DownstreamSocket = { data: unknown; close: (code?: number, reason?: string) => void }
+
+/**
+ * Close the client for a reason the relay decided, which `proxy_ws_relay` logs as `error`. Pass a fixed string,
+ * never text a peer wrote or an exception message.
+ */
+const closeForRelayReason = (ws: DownstreamSocket, code: number, reason: string) => {
+  wsExtras(ws).closeDiagnostic ??= reason
+  safeWsClose(ws, code, reason)
+}
+
 /** Open the upstream WebSocket. Returns null and closes downstream on failure. */
 const openUpstream = (
   wsFactory: (url: string, protocols?: string[]) => WebSocket,
   targetUrl: string,
   callerProtocols: string[],
-  downstream: { close: (code?: number, reason?: string) => void },
+  downstream: DownstreamSocket,
 ): WebSocket | null => {
   try {
     return wsFactory(targetUrl, callerProtocols)
-  } catch (err) {
-    downstream.close(wsCloseCodes.internalError, err instanceof Error ? err.message : 'connect failed')
+  } catch {
+    closeForRelayReason(downstream, wsCloseCodes.internalError, 'upstream connect failed')
     return null
   }
 }
 
 /**
- * Run the target guard. Fails closed: a guard that throws refuses with `internalError`. A refusal
- * closes before `onRefused` runs, so a slow or failing audit write can't hold the socket open.
+ * Run the target guard: the allowed decision, or null once refused. Fails closed: a guard that throws
+ * refuses with `internalError`. A refusal closes before `onRefused` runs, so a slow or failing audit
+ * write can't hold the socket open.
  */
 const passesTargetGuard = async (
   guard: RelayTargetGuard,
   userId: string,
   targetUrl: string,
   refuse: (code: number, reason: string) => void,
-): Promise<boolean> => {
+): Promise<{ agentId?: string } | null> => {
   try {
     const decision = await guard(userId, targetUrl)
     if (decision.allowed) {
-      return true
+      return decision
     }
     refuse(wsCloseCodes.forbidden, 'forbidden')
     await decision.onRefused().catch((error: unknown) => console.error('Relay refusal record failed', error))
-    return false
+    return null
   } catch (error) {
     console.error('Relay target check failed', error)
     refuse(wsCloseCodes.internalError, 'unavailable')
-    return false
+    return null
   }
 }
 
@@ -297,6 +315,8 @@ export const createUniversalProxyWsRoutes = (options: {
   observability?: ObservabilityRecorder
   /** Checked once per connect, after auth and before the dial. */
   targetGuard?: RelayTargetGuard
+  /** Called, not awaited, for each delivered turn result of an agent the guard named. */
+  recordAgentUsage?: RelayUsageRecorder
 }) => {
   const { auth } = options
   const wsFactory = options.wsFactory ?? ((url, protocols) => new WebSocket(url, protocols))
@@ -351,9 +371,9 @@ export const createUniversalProxyWsRoutes = (options: {
       const startedAt = performance.now()
       const extras = wsExtras(ws)
       const requestId = crypto.randomUUID()
-      let observedClose: { code: number; reason?: string } | null = null
-      extras.recordClose = (code, reason) => {
-        observedClose = { code, reason }
+      let observedCloseCode: number | null = null
+      extras.recordClose = (code) => {
+        observedCloseCode = code
       }
 
       // Attached before the bearer check awaits: Bun can deliver frames together with the upgrade,
@@ -375,7 +395,7 @@ export const createUniversalProxyWsRoutes = (options: {
         if (state.upstream) {
           safeWsClose(state.upstream)
         }
-        ws.close(code, reason)
+        closeForRelayReason(ws, code, reason)
       }
 
       // Validate the bearer on open, then recheck the live session. The bearer rides
@@ -403,21 +423,22 @@ export const createUniversalProxyWsRoutes = (options: {
       const targetUrl = connectArgs.targetUrl
 
       extras.observe = () => {
-        if (!observedClose) {
+        if (observedCloseCode === null) {
           return
         }
-        const errorType = classifyWsCloseCode(observedClose.code)
+        const errorType = classifyWsCloseCode(observedCloseCode)
+        // Only the relay's own close reason: a peer writes the others, and the relay logs nothing a peer sends.
         observability.proxyWsRelay({
           method: 'WS',
           target_url: targetUrl,
-          close_code: observedClose.code,
+          close_code: observedCloseCode,
           duration_ms: Math.round(performance.now() - startedAt),
           user_id: userId,
           request_id: requestId,
           ...(errorType ? { error_type: errorType } : {}),
-          ...(observedClose.reason ? { error: observedClose.reason } : {}),
+          error: extras.closeDiagnostic,
         })
-        observedClose = null
+        observedCloseCode = null
       }
 
       const refuseUnlessClosed = (code: number, reason: string) => {
@@ -425,10 +446,10 @@ export const createUniversalProxyWsRoutes = (options: {
           refuse(code, reason)
         }
       }
-      if (
-        options.targetGuard &&
-        !(await passesTargetGuard(options.targetGuard, userId, targetUrl, refuseUnlessClosed))
-      ) {
+      const access = options.targetGuard
+        ? await passesTargetGuard(options.targetGuard, userId, targetUrl, refuseUnlessClosed)
+        : {}
+      if (!access) {
         state.guard.stop()
         extras.observe()
         return
@@ -464,15 +485,37 @@ export const createUniversalProxyWsRoutes = (options: {
         state.pendingBytes = 0
       })
 
-      upstream.addEventListener('message', (event: MessageEvent) => {
+      upstream.binaryType = 'arraybuffer'
+      const { agentId } = access
+      const record = options.recordAgentUsage
+      upstream.addEventListener('message', (event: MessageEvent<string | ArrayBuffer>) => {
         if (state.closing) {
           return
         }
+        const frame = event.data
+        const binary = frame instanceof ArrayBuffer
         try {
-          ws.send(event.data as never)
+          // A Buffer view, since Elysia's `send` serializes an ArrayBuffer to text. Bun answers 0 for a dropped
+          // frame, which is not metered, and -1 for one queued under backpressure.
+          if (ws.send(binary ? Buffer.from(frame) : frame) === 0) {
+            return
+          }
         } catch {
           // downstream gone; nothing to do
+          return
         }
+        if (binary || !agentId || !record) {
+          return
+        }
+        // After the send and not awaited, so metering never delays a frame. The error is not logged: an agent can
+        // write its text.
+        const meter = async () => {
+          const usage = observeAgentUsage(frame)
+          if (usage) {
+            await record(userId, agentId, usage)
+          }
+        }
+        meter().catch(() => console.error({ event: 'relay_usage_record_failed' }, 'relay usage not recorded'))
       })
 
       upstream.addEventListener('close', (event: CloseEvent) => {
@@ -490,7 +533,7 @@ export const createUniversalProxyWsRoutes = (options: {
         }
         state.closing = true
         state.guard?.stop()
-        safeWsClose(ws, wsCloseCodes.internalError, 'upstream error')
+        closeForRelayReason(ws, wsCloseCodes.internalError, 'upstream error')
       })
     },
     async message(ws, message) {
@@ -512,7 +555,7 @@ export const createUniversalProxyWsRoutes = (options: {
         if (state.upstream) {
           safeWsClose(state.upstream, 1000)
         }
-        safeWsClose(
+        closeForRelayReason(
           ws,
           state.upstreamReady ? wsCloseCodes.messageTooLarge : wsCloseCodes.queueOverflow,
           'JSON message limit exceeded',
@@ -545,7 +588,7 @@ export const createUniversalProxyWsRoutes = (options: {
         if (state.upstream) {
           safeWsClose(state.upstream, 1000)
         }
-        safeWsClose(ws, wsCloseCodes.queueOverflow, 'pre-connect queue overflow')
+        closeForRelayReason(ws, wsCloseCodes.queueOverflow, 'pre-connect queue overflow')
         return
       }
       state.pending.push(payload)
@@ -553,7 +596,7 @@ export const createUniversalProxyWsRoutes = (options: {
     },
     close(ws, code, reason) {
       const extras = wsExtras(ws)
-      extras.recordClose?.(code, reason)
+      extras.recordClose?.(code)
       extras.observe?.()
       const state = extras.relay
       if (!state) {

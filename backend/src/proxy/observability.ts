@@ -63,11 +63,8 @@ export type ProxyRequestFields = Omit<ProxyEventBase, 'target_host'> & { target_
 export type ProxyWsRelayFields = Omit<ProxyEventBase, 'target_host' | 'status' | 'bytes_in' | 'bytes_out'> & {
   target_url: string
   close_code: number
-  /** Optional free-form failure reason — used to surface upstream-derived
-   *  diagnostic text the typed `error_type` enum cannot capture (e.g. the
-   *  upstream WS server's `CloseEvent.reason`, or the OS-level message from a
-   *  synchronous `new WebSocket(url)` failure). Categorical alerting should
-   *  key off `error_type`; this field is for incident-response context only. */
+  /** The fixed reason the relay closed with, for incident response next to `error_type`. Never text a peer
+   *  wrote (a close reason) or an exception message, which may carry it. */
   error?: string
 }
 

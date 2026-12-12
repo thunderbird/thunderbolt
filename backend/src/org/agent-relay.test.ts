@@ -48,9 +48,20 @@ describe('createOrgAgentRelayCheck', () => {
     await cleanup()
   })
 
-  it('allows a URL that is no org agent, and a granted member', async () => {
-    expect(await guard(otherUserId, 'wss://personal.example.test/')).toEqual({ allowed: true })
-    expect(await guard(grantedUserId, agentUrl)).toEqual({ allowed: true })
+  it('allows a URL that is no org agent with no agent id, and a granted member with the agent id', async () => {
+    expect(await guard(otherUserId, 'wss://personal.example.test/')).toStrictEqual({ allowed: true })
+    expect(await guard(grantedUserId, agentUrl)).toEqual({ allowed: true, agentId: 'agent' })
+  })
+
+  it('names the oldest usable agent when two granted agents share the URL', async () => {
+    await db.insert(orgAgent).values({ id: 'older', orgId, name: 'Older', url: agentUrl, createdAt: new Date(0) })
+    await db
+      .insert(orgResourceGrant)
+      .values({ id: crypto.randomUUID(), orgId, resourceType: 'agent', resourceId: 'older', localGroupId: 'group-a' })
+    expect(await guard(grantedUserId, agentUrl)).toEqual({ allowed: true, agentId: 'older' })
+
+    await db.update(orgAgent).set({ enabled: false }).where(eq(orgAgent.id, 'older'))
+    expect(await guard(grantedUserId, agentUrl)).toEqual({ allowed: true, agentId: 'agent' })
   })
 
   it('refuses a member without a grant, matching other spellings of the same URL', async () => {
@@ -72,8 +83,8 @@ describe('createOrgAgentRelayCheck', () => {
   })
 
   it('allows when one of two agents on the URL is usable', async () => {
-    await db.insert(orgAgent).values({ id: 'twin', orgId, name: 'Twin', url: agentUrl })
-    expect(await guard(grantedUserId, agentUrl)).toEqual({ allowed: true })
+    await db.insert(orgAgent).values({ id: 'twin', orgId, name: 'Twin', url: agentUrl, createdAt: new Date(0) })
+    expect(await guard(grantedUserId, agentUrl)).toEqual({ allowed: true, agentId: 'agent' })
     expect(await guard(otherUserId, agentUrl)).toMatchObject({ allowed: false, reason: 'NOT_GRANTED' })
   })
 

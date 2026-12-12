@@ -5,6 +5,7 @@
 import type { Auth } from '@/auth/auth'
 import type { db as DbType, QueryableDatabase } from '@/db/client'
 import { orgAgent } from '@/db/schema'
+import { asc } from 'drizzle-orm'
 import type { RelayTargetGuard } from '@/proxy/ws'
 import { grantedResourceIds, liveOrgAgentsWhere, loadMemberGroups } from './access'
 import { createOrgResourceDenialRecorder } from './audit'
@@ -18,7 +19,7 @@ import { isSameOrgUrl } from './url'
  */
 
 export type OrgAgentRelayDecision =
-  | { allowed: true }
+  | { allowed: true; agentId?: string }
   | { allowed: false; agentId: string; reason: 'NOT_GRANTED' | 'DISABLED' }
 
 /** The target as compared: no credentials, query or fragment, which `isSameOrgUrl` would refuse to match. */
@@ -35,9 +36,10 @@ type RelayGuardDeps = { auth: Auth; database: QueryableDatabase }
 
 /**
  * Whether `userId` may dial `targetUrl`. A URL that is no live admin agent's is allowed: the relay
- * carries any `wss` URL for personal agents. A match is allowed when any matching agent is enabled
- * and granted to one of the user's groups; otherwise it is `DISABLED` when every match is turned
- * off, and `NOT_GRANTED` when not. The user's groups are loaded once per call.
+ * carries any `wss` URL for personal agents, and names no agent. A match is allowed when any matching
+ * agent is enabled and granted to one of the user's groups, and names the oldest such agent; otherwise
+ * it is `DISABLED` when every match is turned off, and `NOT_GRANTED` when not. The user's groups are
+ * loaded once per call.
  */
 export const createOrgAgentRelayCheck =
   ({ auth, database }: RelayGuardDeps) =>
@@ -47,6 +49,7 @@ export const createOrgAgentRelayCheck =
       .select({ id: orgAgent.id, url: orgAgent.url, enabled: orgAgent.enabled })
       .from(orgAgent)
       .where(liveOrgAgentsWhere('admin'))
+      .orderBy(asc(orgAgent.createdAt), asc(orgAgent.id))
     const matches = rows.filter((row) => row.url !== null && isSameOrgUrl(row.url, target))
     if (matches.length === 0) {
       return { allowed: true }
@@ -58,8 +61,9 @@ export const createOrgAgentRelayCheck =
     const { adapter } = await auth.$context
     const groups = await loadMemberGroups({ adapter, database }, userId)
     const granted = groups ? await grantedResourceIds(database, groups, 'agent') : []
-    if (enabled.some((row) => granted.includes(row.id))) {
-      return { allowed: true }
+    const usable = enabled.find((row) => granted.includes(row.id))
+    if (usable) {
+      return { allowed: true, agentId: usable.id }
     }
     return { allowed: false, agentId: enabled[0].id, reason: 'NOT_GRANTED' }
   }

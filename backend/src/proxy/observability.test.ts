@@ -175,21 +175,6 @@ describe('createObservabilityRecorder — proxyWsRelay', () => {
     expect(JSON.stringify(e)).not.toContain('/socket')
   })
 
-  it('forwards optional free-form `error` field on WS close', () => {
-    const { logger, events } = captureLogger()
-    const rec = createObservabilityRecorder({ logger })
-    rec.proxyWsRelay({
-      method: 'WS',
-      target_url: 'wss://realtime.example.com/socket',
-      close_code: 1006,
-      duration_ms: 200,
-      user_id: 'u',
-      request_id: 'r',
-      error: 'abnormal closure',
-    })
-    expect(events[0].error).toBe('abnormal closure')
-  })
-
   it('forwards categorical error_type for proxy-initiated WS closes', () => {
     const { logger, events } = captureLogger()
     const rec = createObservabilityRecorder({ logger })
@@ -223,10 +208,7 @@ describe('createObservabilityRecorder — proxyWsRelay', () => {
     expect(events[0]).not.toHaveProperty('error_type')
   })
 
-  it('keeps `error` and `error_type` independent — both can coexist', () => {
-    // The free-form `error` carries upstream-derived text (CloseEvent.reason,
-    // sync constructor failure message) that the typed enum cannot capture;
-    // the recorder must surface both side-by-side for incident response.
+  it("logs the relay's own close diagnostic next to its category", () => {
     const { logger, events } = captureLogger()
     const rec = createObservabilityRecorder({ logger })
     rec.proxyWsRelay({
@@ -237,10 +219,9 @@ describe('createObservabilityRecorder — proxyWsRelay', () => {
       user_id: 'u',
       request_id: 'r',
       error_type: 'upstream_5xx',
-      error: 'connect ECONNREFUSED 127.0.0.1:1',
+      error: 'upstream connect failed',
     })
-    expect(events[0].error_type).toBe('upstream_5xx')
-    expect(events[0].error).toBe('connect ECONNREFUSED 127.0.0.1:1')
+    expect(events[0]).toMatchObject({ error_type: 'upstream_5xx', error: 'upstream connect failed' })
   })
 })
 

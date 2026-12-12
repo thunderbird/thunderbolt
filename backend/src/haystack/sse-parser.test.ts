@@ -14,6 +14,7 @@
  *  - the `result` payload → references/documents pipeline.
  */
 
+import { completedDeltaFrame, completedUsage } from '@/test-utils/haystack-frames'
 import { describe, expect, it } from 'bun:test'
 import { extractDocuments, extractReferences, HaystackSseParseError, parseHaystackSseStream } from './sse-parser'
 import type { DeepsetResultPayload } from './types'
@@ -39,11 +40,31 @@ const collect = async <T>(iter: AsyncIterableIterator<T>): Promise<T[]> => {
   return out
 }
 
+/** The usage as the parser hands it over: the counts it uses, without the reasoning detail. */
+const keptUsage = {
+  input_tokens: 3725,
+  input_tokens_details: { cached_tokens: 0 },
+  output_tokens: 29,
+  total_tokens: 3754,
+}
+
 describe('parseHaystackSseStream', () => {
   it('parses a single Deepset delta envelope', async () => {
     const stream = streamFromChunks(['data: {"type":"delta","delta":{"text":"hi"}}\n\n'])
     const events = await collect(parseHaystackSseStream(stream))
     expect(events).toEqual([{ type: 'delta', text: 'hi' }])
+  })
+
+  it('hands over the usage of a closing frame whose text is empty', async () => {
+    const stream = streamFromChunks([`data: ${JSON.stringify(completedDeltaFrame())}\n\n`])
+    const events = await collect(parseHaystackSseStream(stream))
+    expect(events).toEqual([{ type: 'delta', text: '', usage: keptUsage }])
+  })
+
+  it('hands over both the text and the usage of one frame', async () => {
+    const stream = streamFromChunks([`data: ${JSON.stringify(completedDeltaFrame(completedUsage, 'last words'))}\n\n`])
+    const events = await collect(parseHaystackSseStream(stream))
+    expect(events).toEqual([{ type: 'delta', text: 'last words', usage: keptUsage }])
   })
 
   it('parses multiple deltas + a final result in one chunk', async () => {

@@ -17,7 +17,13 @@ import {
 } from '@agentclientprotocol/sdk'
 import { z } from 'zod'
 import { extractDocuments, extractReferences, parseHaystackSseStream } from './sse-parser'
-import type { HaystackDocumentMeta, HaystackEvent, HaystackReferenceMeta, HaystackSessionContext } from './types'
+import type {
+  DeepsetUsage,
+  HaystackDocumentMeta,
+  HaystackEvent,
+  HaystackReferenceMeta,
+  HaystackSessionContext,
+} from './types'
 
 /**
  * Minimal JSON-RPC 2.0 envelope. We don't pull the SDK's `AnyMessage` type
@@ -125,6 +131,15 @@ const searchSessionResponseSchema = z.object({
 const temporaryFileResponseSchema = z.object({
   file_id: z.string().min(1),
 })
+
+/** Map the usage of a closing frame to the ACP `usage` of a prompt result. */
+const toAcpUsage = (usage: DeepsetUsage | undefined): PromptResponse['usage'] =>
+  usage && {
+    inputTokens: usage.input_tokens,
+    outputTokens: usage.output_tokens,
+    totalTokens: usage.total_tokens,
+    cachedReadTokens: usage.input_tokens_details?.cached_tokens,
+  }
 
 /** A file pulled out of an ACP embedded `resource` block, ready to upload. */
 type PromptResource = {
@@ -450,13 +465,20 @@ export class HaystackAcpServer {
         return
       }
 
-      const { references, documents, stopReason } = await this.streamUpstream(
+      const { references, documents, stopReason, usage } = await this.streamUpstream(
         ctx,
         streamResponse.body,
         turnAbort.signal,
       )
+      // A cancel can land after the closing frame was read and before the result is built; that turn is not metered.
+      const cancelled = turnAbort.signal.aborted
+      const acpUsage = cancelled ? undefined : toAcpUsage(usage)
+      if (!cancelled && !acpUsage) {
+        console.warn('haystack turn finished without usable usage')
+      }
       const promptResponse: PromptResponse = {
-        stopReason,
+        stopReason: cancelled ? 'cancelled' : stopReason,
+        usage: acpUsage,
         ...(references.length > 0 || documents.length > 0
           ? { _meta: { haystackReferences: references, haystackDocuments: documents } }
           : {}),
@@ -669,23 +691,29 @@ export class HaystackAcpServer {
     references: HaystackReferenceMeta[]
     documents: HaystackDocumentMeta[]
     stopReason: PromptResponse['stopReason']
+    /** The usage the closing frame carried. Unset for a cancelled turn. */
+    usage?: DeepsetUsage
   }> {
     let references: HaystackReferenceMeta[] = []
     let documents: HaystackDocumentMeta[] = []
+    let usage: DeepsetUsage | undefined
 
     for await (const event of parseHaystackSseStream(body)) {
       if (signal.aborted) {
         return { references, documents, stopReason: 'cancelled' }
+      }
+      if (event.type === 'delta' && event.usage !== undefined) {
+        usage = event.usage
       }
       const terminal = this.translateEvent(ctx, event, (refs, docs) => {
         references = refs
         documents = docs
       })
       if (terminal !== null) {
-        return { references, documents, stopReason: terminal }
+        return { references, documents, stopReason: terminal, usage }
       }
     }
-    return { references, documents, stopReason: 'end_turn' }
+    return { references, documents, stopReason: 'end_turn', usage }
   }
 
   private translateEvent(

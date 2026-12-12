@@ -21,7 +21,8 @@
  */
 
 import { AGENT_METHODS, PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
-import { describe, expect, it } from 'bun:test'
+import { completedDeltaFrame, completedUsage, malformedUsage } from '@/test-utils/haystack-frames'
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { HaystackAcpServer, type HaystackUpstream } from './acp-server'
 
 const buildUpstream = (overrides: Partial<HaystackUpstream> = {}): HaystackUpstream => ({
@@ -68,6 +69,8 @@ const buildServer = (opts: {
   supportsFiles?: boolean
   upstreamConnection?: Partial<HaystackUpstream>
   persistentSearchSessions?: Map<string, string>
+  /** Called with each frame the server sends, after it is recorded in `sent`. */
+  onSend?: (payload: string) => void
 }) => {
   const sent: string[] = []
   const captures: Captured[] = []
@@ -102,7 +105,10 @@ const buildServer = (opts: {
   const idQueue = [...(opts.sessionIds ?? [])]
   const server = new HaystackAcpServer({
     userId: opts.userId ?? 'user-1',
-    send: (payload) => sent.push(payload),
+    send: (payload) => {
+      sent.push(payload)
+      opts.onSend?.(payload)
+    },
     pipelineId: opts.pipelineId ?? 'pipe-uuid-1',
     pipelineName: opts.pipelineName ?? 'pipe-slug-1',
     supportsFiles: opts.supportsFiles,
@@ -212,6 +218,165 @@ describe('HaystackAcpServer', () => {
     const updates = sessionUpdates(sent)
     expect(updates.map((u) => u.update.content.text)).toEqual(['Hello ', 'world'])
     expect(findResponse(sent, 2).result.stopReason).toBe('end_turn')
+  })
+
+  describe('token usage', () => {
+    /** Run one turn against a chat-stream that sends `frames`, and return the `session/prompt` response. */
+    const promptResult = async (frames: Parameters<typeof sseResponse>[0]) => {
+      const { server, sent } = buildServer({ upstream: happyUpstream(frames), sessionIds: ['ses-usage'] })
+      await server.handleMessage(JSON.stringify({ jsonrpc: '2.0', id: 1, method: AGENT_METHODS.session_new }))
+      await server.handleMessage(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: 2,
+          method: AGENT_METHODS.session_prompt,
+          params: { sessionId: 'ses-usage', prompt: [{ type: 'text', text: 'Say hi' }] },
+        }),
+      )
+      return { result: findResponse(sent, 2).result, sent }
+    }
+
+    const noUsageWarning = 'haystack turn finished without usable usage'
+    let warn: ReturnType<typeof spyOn<Console, 'warn'>>
+
+    beforeEach(() => {
+      warn = spyOn(console, 'warn').mockImplementation(() => {})
+    })
+
+    afterEach(() => {
+      warn.mockRestore()
+    })
+
+    it('reports the usage of the closing frame on the prompt result', async () => {
+      const { result } = await promptResult([
+        { type: 'delta', delta: { text: 'Hello' } },
+        completedDeltaFrame(),
+        '[DONE]',
+      ])
+      expect(result.stopReason).toBe('end_turn')
+      expect(result.usage).toEqual({ inputTokens: 3725, outputTokens: 29, totalTokens: 3754, cachedReadTokens: 0 })
+      expect(warn).not.toHaveBeenCalled()
+    })
+
+    it('keeps the text of a frame that carries usage too', async () => {
+      const { result, sent } = await promptResult([completedDeltaFrame(completedUsage, 'tail'), '[DONE]'])
+      expect(sessionUpdates(sent).map((u) => u.update.content.text)).toEqual(['tail'])
+      expect(result.usage.totalTokens).toBe(3754)
+    })
+
+    it('warns once, without the conversation, when a completed turn carries no usage', async () => {
+      const { result } = await promptResult([
+        { type: 'delta', delta: { text: 'secret one' } },
+        { type: 'delta', delta: { text: 'secret two' } },
+        '[DONE]',
+      ])
+      expect(result).toEqual({ stopReason: 'end_turn' })
+      expect(warn.mock.calls).toEqual([[noUsageWarning]])
+    })
+
+    it('leaves usage off, warns once without the conversation, and ends the turn when the usage has another shape', async () => {
+      const { result } = await promptResult([
+        completedDeltaFrame(malformedUsage, 'secret text'),
+        completedDeltaFrame(malformedUsage, 'more secret text'),
+        '[DONE]',
+      ])
+      expect(result).toEqual({ stopReason: 'end_turn' })
+      expect(warn.mock.calls).toEqual([[noUsageWarning]])
+    })
+
+    it('does not meter a turn cancelled after the closing frame was read, and does not warn', async () => {
+      const textSent = Promise.withResolvers<void>()
+      const body = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>()
+      const upstream: Upstream = (input) => {
+        if (input.toString().endsWith('/search_sessions')) {
+          return Promise.resolve(jsonResponse(200, { search_session_id: 'sess-late-cancel' }))
+        }
+        return Promise.resolve(
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(completedDeltaFrame())}\n\n`))
+                body.resolve(controller)
+              },
+            }),
+            { status: 200, headers: { 'content-type': 'text/event-stream' } },
+          ),
+        )
+      }
+      // The empty text chunk is sent once the server has taken the usage off the closing frame.
+      const { server, sent } = buildServer({
+        upstream,
+        sessionIds: ['ses-late-cancel'],
+        onSend: (payload) => payload.includes('session/update') && textSent.resolve(),
+      })
+      await server.handleMessage(JSON.stringify({ jsonrpc: '2.0', id: 1, method: AGENT_METHODS.session_new }))
+      const prompt = server.handleMessage(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: 2,
+          method: AGENT_METHODS.session_prompt,
+          params: { sessionId: 'ses-late-cancel', prompt: [{ type: 'text', text: 'go' }] },
+        }),
+      )
+      await textSent.promise
+      await server.handleMessage(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          method: AGENT_METHODS.session_cancel,
+          params: { sessionId: 'ses-late-cancel' },
+        }),
+      )
+      // The body then ends normally, with no abort error to take the cancelled path.
+      ;(await body.promise).close()
+      await prompt
+      expect(findResponse(sent, 2).result).toEqual({ stopReason: 'cancelled' })
+      expect(warn).not.toHaveBeenCalled()
+    })
+
+    it('leaves usage off a cancelled turn', async () => {
+      let abortSignal: AbortSignal | undefined
+      const landed = Promise.withResolvers<void>()
+      const upstream: Upstream = (input, init) => {
+        if (input.toString().endsWith('/search_sessions')) {
+          return Promise.resolve(jsonResponse(200, { search_session_id: 'sess-cancel' }))
+        }
+        abortSignal = init?.signal ?? undefined
+        return Promise.resolve(
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(completedDeltaFrame())}\n\n`))
+                landed.resolve()
+                abortSignal?.addEventListener('abort', () => {
+                  controller.error(Object.assign(new Error('aborted'), { name: 'AbortError' }))
+                })
+              },
+            }),
+            { status: 200, headers: { 'content-type': 'text/event-stream' } },
+          ),
+        )
+      }
+      const { server, sent } = buildServer({ upstream, sessionIds: ['ses-usage-cancel'] })
+      await server.handleMessage(JSON.stringify({ jsonrpc: '2.0', id: 1, method: AGENT_METHODS.session_new }))
+      const prompt = server.handleMessage(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: 2,
+          method: AGENT_METHODS.session_prompt,
+          params: { sessionId: 'ses-usage-cancel', prompt: [{ type: 'text', text: 'go' }] },
+        }),
+      )
+      await landed.promise
+      await server.handleMessage(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          method: AGENT_METHODS.session_cancel,
+          params: { sessionId: 'ses-usage-cancel' },
+        }),
+      )
+      await prompt
+      expect(findResponse(sent, 2).result).toEqual({ stopReason: 'cancelled' })
+    })
   })
 
   it('retries a transient 503 (cold pipeline) on chat-stream until it warms up', async () => {

@@ -29,7 +29,9 @@ import { createTestApp, pingRoundTrip } from '@/test-utils/e2e'
 import { getSharedIsolatedTestDb, type IsolatedTestDb } from '@/test-utils/db'
 import { createAuth } from '@/auth/auth'
 import type { Settings } from '@/config/settings'
+import { inferenceUsage } from '@/db/inference-usage-schema'
 import { orgAgent, orgProviderConnection } from '@/db/schema'
+import { completedDeltaFrame } from '@/test-utils/haystack-frames'
 import { seedDeploymentAgent, seedDeploymentConnection } from '@/test-utils/deployment-connections'
 import { addTestMembership } from '@/test-utils/identity'
 import type { DeploymentConnectionReader } from '@/org/deployment-connections'
@@ -39,6 +41,8 @@ import { encodeWsBearer } from '@shared/ws-bearer'
 import { afterAll, afterEach, beforeAll, describe, expect, it, mock, spyOn } from 'bun:test'
 import { createHmac } from 'crypto'
 import { Elysia } from 'elysia'
+import { ElysiaWS } from 'elysia/ws'
+import type { Logger } from 'pino'
 import { eq } from 'drizzle-orm'
 import type { HaystackAcpDeps } from './acp-server'
 import { createHaystackRoutes } from './routes'
@@ -83,12 +87,19 @@ const observeWsTermination = (ws: WebSocket): Promise<{ code: number; reason: st
     ws.addEventListener('error', () => finish(0, '', true))
   })
 
-/** Wait for a single message from the socket. Used to assert initialize. */
-const nextMessage = (ws: WebSocket): Promise<string> =>
+/**
+ * Wait for a message from the socket: the next one, or the next that `accepts` when given. Rejects when the socket
+ * closes or errors first, and drops its listeners either way.
+ */
+const nextMessage = (ws: WebSocket, accepts: (message: string) => boolean = () => true): Promise<string> =>
   new Promise((resolve, reject) => {
     const onMessage = (event: MessageEvent) => {
+      const message = String(event.data)
+      if (!accepts(message)) {
+        return
+      }
       cleanup()
-      resolve(typeof event.data === 'string' ? event.data : '')
+      resolve(message)
     }
     const onError = () => {
       cleanup()
@@ -126,14 +137,27 @@ const startGatedHaystack = async (
     deps,
     settings = {},
     deploymentConnections,
-  }: { deps?: HaystackAcpDeps; settings?: Partial<Settings>; deploymentConnections?: DeploymentConnectionReader } = {},
+    logger,
+  }: {
+    deps?: HaystackAcpDeps
+    settings?: Partial<Settings>
+    deploymentConnections?: DeploymentConnectionReader
+    logger?: Pick<Logger, 'debug' | 'error'>
+  } = {},
 ) => {
   const authGate = Promise.withResolvers<void>()
   const auth = createGatedAuth(gatedUserId, authGate.promise)
   // The member check reads memberships through Better Auth's adapter.
   Object.defineProperty(auth, '$context', { value: createAuth(database).$context })
   const app = new Elysia().use(
-    createHaystackRoutes({ settings: createTestSettings(settings), auth, database, deps, deploymentConnections }),
+    createHaystackRoutes({
+      settings: createTestSettings(settings),
+      auth,
+      database,
+      deps,
+      deploymentConnections,
+      logger,
+    }),
   )
   await new Promise<void>((resolve) => {
     app.listen({ port: 0, hostname: '127.0.0.1' }, () => resolve())
@@ -605,6 +629,173 @@ describe('WS /v1/haystack/ws — auth gating', () => {
     })
     client.close()
   }, 15000)
+
+  describe('agent usage', () => {
+    // A chat-stream that ends with the closing frame, which carries the turn's usage.
+    const usageTurnDeps = (): HaystackAcpDeps => ({
+      generateSessionId: () => 'ses-usage',
+      retryBaseDelayMs: 0,
+      fetchFn: Object.assign(
+        async (input: RequestInfo | URL) => {
+          if (String(input).endsWith('/search_sessions')) {
+            return Response.json({ search_session_id: 'deepset-sess' })
+          }
+          const body = [completedDeltaFrame(), '[DONE]']
+            .map((frame) => `data: ${frame === '[DONE]' ? frame : JSON.stringify(frame)}\n\n`)
+            .join('')
+          return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+        },
+        { preconnect: () => undefined },
+      ),
+    })
+
+    const isResponseTo = (id: number) => (message: string) => JSON.parse(message).id === id
+
+    /** Open a socket on the gated route, run one prompt turn, and return its response. */
+    const runTurn = async (database: IsolatedTestDb['db'], logger?: Pick<Logger, 'debug' | 'error'>) => {
+      const gated = await startGatedHaystack(database, { deps: usageTurnDeps(), logger })
+      cleanups.push(gated.stop)
+      const client = await openGatedClient(gated.url)
+      cleanups.push(async () => client.close())
+      gated.releaseAuth()
+      const created = nextMessage(client, isResponseTo(1))
+      client.send(
+        JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'session/new', params: { cwd: '/', mcpServers: [] } }),
+      )
+      await created
+      const turn = nextMessage(client, isResponseTo(2))
+      client.send(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'session/prompt',
+          params: { sessionId: 'ses-usage', prompt: [{ type: 'text', text: 'Hi' }] },
+        }),
+      )
+      return { client, response: JSON.parse(await turn) }
+    }
+
+    const usageRows = () => iso.db.select().from(inferenceUsage).where(eq(inferenceUsage.userId, gatedUserId))
+
+    // The commit has no event to wait on, so poll for it, as the proxy WebSocket suite does for its own late effects.
+    const waitForUsageRow = async () => {
+      const deadline = Date.now() + 2_000
+      while ((await usageRows()).length === 0 && Date.now() < deadline) {
+        await Bun.sleep(5)
+      }
+    }
+
+    /** `iso.db` with a count of the price lookups, the first thing the ledger does for a turn. */
+    const countPriceLookups = () => {
+      const lookups = { count: 0 }
+      const database: IsolatedTestDb['db'] = Object.create(iso.db, {
+        select: {
+          value: (...args: Parameters<typeof iso.db.select>) => {
+            lookups.count++
+            return iso.db.select(...args)
+          },
+        },
+      })
+      return { database, lookups }
+    }
+
+    /**
+     * Make the route read `status` as Bun's answer to the turn's result frame, which still goes out, and call
+     * `atResult` as that frame is sent: the route's own code after the send has not run yet.
+     */
+    const forceResultSendStatus = (status: number, atResult: () => void) => {
+      const send = ElysiaWS.prototype.send
+      spyOn(ElysiaWS.prototype, 'send').mockImplementation(function (this: ElysiaWS, data, compress) {
+        const answer = send.call(this, data, compress)
+        if (!String(data).includes('"stopReason"')) {
+          return answer
+        }
+        atResult()
+        return status
+      })
+    }
+
+    afterEach(async () => {
+      await iso.db.delete(inferenceUsage).where(eq(inferenceUsage.userId, gatedUserId))
+    })
+
+    it('records the turn as an agent row for the member', async () => {
+      const { response } = await runTurn(iso.db)
+      expect(response.result.usage).toEqual({
+        inputTokens: 3725,
+        outputTokens: 29,
+        totalTokens: 3754,
+        cachedReadTokens: 0,
+      })
+      await waitForUsageRow()
+      expect(await usageRows()).toEqual([
+        expect.objectContaining({
+          userId: gatedUserId,
+          provider: 'agent',
+          model: 'rag',
+          promptTokens: 3725,
+          completionTokens: 29,
+          totalTokens: 3754,
+        }),
+      ])
+    })
+
+    it('does not record a result that Bun dropped', async () => {
+      const { database, lookups } = countPriceLookups()
+      const atResult = Promise.withResolvers<number>()
+      forceResultSendStatus(0, () => atResult.resolve(lookups.count))
+      await runTurn(database)
+      // This resumes after the route's code that follows the send, so a lookup it started would show here.
+      expect(lookups.count).toBe(await atResult.promise)
+      expect(await usageRows()).toEqual([])
+    })
+
+    it('records a result that Bun queued under backpressure', async () => {
+      const { database, lookups } = countPriceLookups()
+      const atResult = Promise.withResolvers<number>()
+      forceResultSendStatus(-1, () => atResult.resolve(lookups.count))
+      await runTurn(database)
+      expect(lookups.count).toBe((await atResult.promise) + 1)
+      await waitForUsageRow()
+      expect(await usageRows()).toHaveLength(1)
+    })
+
+    it('answers the client while the write is pending, logs a failed write without detail, and keeps the socket open', async () => {
+      const writeStarted = Promise.withResolvers<void>()
+      const write = Promise.withResolvers<never>()
+      const held: IsolatedTestDb['db'] = Object.create(iso.db, {
+        insert: {
+          value: () => ({
+            values: () => ({
+              onConflictDoUpdate: () => ({
+                returning: () => {
+                  writeStarted.resolve()
+                  return write.promise
+                },
+              }),
+            }),
+          }),
+        },
+      })
+      const logged = Promise.withResolvers<unknown[]>()
+      const logger = { debug: () => {}, error: (...entry: unknown[]) => logged.resolve(entry) }
+
+      // The client has its result while the write is still held, so the send does not wait for the database.
+      const { client, response } = await runTurn(held, logger)
+      expect(response.result.usage).toBeDefined()
+      await writeStarted.promise
+      write.reject(new Error('database down'))
+
+      expect(await logged.promise).toEqual([
+        { event: 'haystack_usage_record_failed', errorName: 'Error' },
+        'haystack usage not recorded',
+      ])
+      const reply = nextMessage(client, isResponseTo(3))
+      client.send(initializeFrame(3))
+      expect(JSON.parse(await reply).result).toBeDefined()
+      expect(await usageRows()).toEqual([])
+    }, 15000)
+  })
 
   it('closes 4001 when the ?pipeline= slug names no imported pipeline', async () => {
     const handle = await createTestApp({ database: iso.db })

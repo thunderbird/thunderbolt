@@ -7,6 +7,8 @@ import { createWsSessionGuard, wsCloseAuthUnavailable, wsCloseUnauthorized } fro
 import { createStandaloneLogger } from '@/config/logger'
 import { isAgentAllowed, type Settings } from '@/config/settings'
 import type { QueryableDatabase } from '@/db/client'
+import { observeAgentUsage } from '@/inference/acp-usage'
+import { recordAgentUsage } from '@/inference/usage-ledger'
 import { canUseOrgResource } from '@/org/access'
 import { createDeploymentConnectionReader, type DeploymentConnectionReader } from '@/org/deployment-connections'
 import { findUsableDeploymentAgent } from '@/org/deployment-agents'
@@ -16,6 +18,7 @@ import { isBoundedWsJson } from '@/utils/ws-message'
 import type { User } from '@shared/types/auth'
 import { wsCarrierSubprotocol } from '@shared/ws-bearer'
 import { Elysia, t } from 'elysia'
+import type { Logger } from 'pino'
 import { HaystackAcpServer, haystackWorkspaceUrl, type HaystackAcpDeps } from './acp-server'
 
 /** Per-socket state. */
@@ -58,6 +61,8 @@ export type CreateHaystackRoutesOptions = {
   /** The deployment's provider connections; defaults to reading them from `database` per request. */
   deploymentConnections?: DeploymentConnectionReader
   deps?: HaystackAcpDeps
+  /** Where the routes log; defaults to the standalone logger built from `settings`. */
+  logger?: Pick<Logger, 'debug' | 'error'>
 }
 
 /**
@@ -83,7 +88,7 @@ export type CreateHaystackRoutesOptions = {
  */
 export const createHaystackRoutes = ({ settings, auth, database, deps, ...options }: CreateHaystackRoutesOptions) => {
   const fetchFn = deps?.fetchFn ?? globalThis.fetch
-  const log = createStandaloneLogger(settings)
+  const log = options.logger ?? createStandaloneLogger(settings)
   const deploymentConnections = options.deploymentConnections ?? createDeploymentConnectionReader(database)
 
   /**
@@ -266,8 +271,25 @@ export const createHaystackRoutes = ({ settings, auth, database, deps, ...option
         const server = new HaystackAcpServer({
           userId: user.id,
           send: (payload) => {
-            if (!state.closing) {
-              ws.send(payload)
+            if (state.closing) {
+              return
+            }
+            // Bun answers 0 for a dropped frame, which is not metered, and -1 for one queued under backpressure.
+            if (ws.send(payload) === 0) {
+              return
+            }
+            // After the send, and not awaited: metering never delays a turn, and a failed write is only logged.
+            const usage = observeAgentUsage(payload)
+            if (usage) {
+              recordAgentUsage(database, user.id, agent.id, usage).catch((error) =>
+                log.error(
+                  {
+                    event: 'haystack_usage_record_failed',
+                    errorName: error instanceof Error ? error.name : 'UnknownError',
+                  },
+                  'haystack usage not recorded',
+                ),
+              )
             }
           },
           pipelineId: descriptor.pipelineId,

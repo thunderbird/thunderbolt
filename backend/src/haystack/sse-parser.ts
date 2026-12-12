@@ -2,8 +2,10 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { z } from 'zod'
 import {
   deepsetResultPayloadSchema,
+  deepsetUsageSchema,
   type DeepsetResultPayload,
   type HaystackDocumentMeta,
   type HaystackEvent,
@@ -26,6 +28,14 @@ export class HaystackSseParseError extends Error {
   }
 }
 
+const deltaTextSchema = z.object({ text: z.string() })
+
+// The usage the generator relays under a `delta` frame's `meta.response`. One in another shape reads as absent;
+// the ACP server warns once if the turn ends with none.
+const deltaUsageSchema = z.object({
+  meta: z.object({ response: z.object({ usage: deepsetUsageSchema.optional().catch(undefined) }) }),
+})
+
 /**
  * Translate a parsed Deepset SSE JSON object into our normalized
  * {@link HaystackEvent}. Returns `null` for envelope shapes we don't care
@@ -33,7 +43,7 @@ export class HaystackSseParseError extends Error {
  * silently so a forward-compatible upstream extension can't break the stream.
  *
  * The Deepset envelopes we observe in production:
- *  - `{ type: "delta", delta: { text: string } }`
+ *  - `{ type: "delta", delta: { text: string, meta?: { response: { usage } } } }`
  *  - `{ type: "result", result: { answers, documents } }`
  *  - `{ type: "error", message: string }`
  *
@@ -47,11 +57,14 @@ const translateDeepsetEnvelope = (
 ): HaystackEvent | null => {
   const type = raw.type
   if (type === 'delta') {
-    const delta = raw.delta as Record<string, unknown> | undefined
-    if (delta && typeof delta.text === 'string') {
-      return { type: 'delta', text: delta.text }
+    const text = deltaTextSchema.safeParse(raw.delta)
+    const frame = deltaUsageSchema.safeParse(raw.delta)
+    const usage = frame.success ? frame.data.meta.response.usage : undefined
+    // The closing frame has empty text and carries the usage, so a frame with either is kept.
+    if (!text.success && usage === undefined) {
+      return null
     }
-    return null
+    return { type: 'delta', text: text.success ? text.data.text : '', usage }
   }
   if (type === 'result') {
     const parsed = deepsetResultPayloadSchema.safeParse(raw.result)

@@ -112,6 +112,21 @@ export const deepsetResultPayloadSchema = z.object({
 export type DeepsetResultPayload = z.infer<typeof deepsetResultPayloadSchema>
 
 /**
+ * The generator's usage, in the OpenAI Responses shape the pipeline relays on its closing `delta` frame. Deepset's
+ * documentation does not promise the field.
+ */
+const tokenCount = z.number().int().min(0)
+
+export const deepsetUsageSchema = z.object({
+  input_tokens: tokenCount,
+  output_tokens: tokenCount,
+  total_tokens: tokenCount,
+  input_tokens_details: z.object({ cached_tokens: tokenCount }).optional(),
+})
+
+export type DeepsetUsage = z.infer<typeof deepsetUsageSchema>
+
+/**
  * Normalized SSE event surface the parser yields. The Deepset envelope
  * (`{type, delta:{text}, ...}`) is collapsed here so downstream code never
  * touches raw upstream shapes.
@@ -120,6 +135,8 @@ export const haystackEventSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('delta'),
     text: z.string(),
+    /** The usage of the closing frame, when it carries one in the expected shape. */
+    usage: deepsetUsageSchema.optional(),
   }),
   z.object({
     type: z.literal('result'),

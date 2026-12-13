@@ -6,6 +6,7 @@ import type { Settings } from '@/config/settings'
 import type { db as DbType } from '@/db/client'
 import * as schema from '@/db/schema'
 import { auditEvent, orgAgent, orgProviderConnection, orgSecret } from '@/db/schema'
+import { isSealed } from '@/lib/secret-box'
 import { createTestDb } from '@/test-utils/db'
 import { createPostgresTestDb, postgresTestUrl } from '@/test-utils/postgres'
 import { createTestSettings } from '@/test-utils/settings'
@@ -158,6 +159,9 @@ describe('importDeploymentProviders', () => {
       .innerJoin(orgProviderConnection, eq(orgProviderConnection.secretId, orgSecret.id))
       .where(eq(orgProviderConnection.provider, 'anthropic'))
     expect(anthropic.value).toBe(anthropicKey)
+    const raw = await db.select({ value: sql<string>`${orgSecret.value}` }).from(orgSecret)
+    expect(raw.length).toBeGreaterThan(0)
+    expect(raw.every((row) => isSealed(row.value))).toBe(true)
   })
 
   it('stays silent on an unset URL variable after an admin changed the URL', async () => {
@@ -222,8 +226,9 @@ describe('importDeploymentProviders', () => {
   })
 
   it('logs only the event and the provider when a write fails', async () => {
-    // A key with a NUL byte makes Postgres refuse the secret insert, with an error that can quote the row.
-    const poisonedKey = 'sk-ant-poisoned\u0000key-value'
+    // A key ending in a NUL byte makes Postgres refuse the secret insert (its last 4 are stored as text),
+    // with an error that can quote the row.
+    const poisonedKey = 'sk-ant-poisoned-key\u0000'
     const log = createCapturingLogger()
     await importDeploymentProviders(db, settingsWith({ anthropicApiKey: poisonedKey }), log.logger, {})
     expect(log.entries).toEqual([

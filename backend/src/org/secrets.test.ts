@@ -8,7 +8,8 @@ import { createAdminRoutes } from '@/identity/admin-macro'
 import { type ConsoleSpies, setupConsoleSpy } from '@/test-utils/console-spies'
 import { createTestDb } from '@/test-utils/db'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
-import { eq } from 'drizzle-orm'
+import { isSealed } from '@/lib/secret-box'
+import { eq, sql } from 'drizzle-orm'
 import { t } from 'elysia'
 import {
   importOrgSecret,
@@ -76,6 +77,16 @@ describe('org secrets', () => {
 
     await deleteOrgSecret(db, id)
     expect(await db.select().from(orgSecret)).toEqual([])
+  })
+
+  it('stores the key sealed, never in the clear', async () => {
+    const id = await putOrgSecret(db, { secretId: null, value: key, url, actorId: 'admin-1' })
+    const [raw] = await db
+      .select({ value: sql<string>`${orgSecret.value}` })
+      .from(orgSecret)
+      .where(eq(orgSecret.id, id))
+    expect(isSealed(raw.value)).toBe(true)
+    expect(raw.value).not.toContain(key)
   })
 
   it('refuses to replace a key whose row is gone', async () => {

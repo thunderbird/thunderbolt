@@ -25,7 +25,7 @@ export const MemberViewPanel = ({ state, actions, onClose }: MemberViewPanelProp
   const { t, i18n } = useLingui()
   const member = state.member.data!
   const memberName = member.name || member.email
-  const purgeState = getPurgeState(member, state.connectionStatusById)
+  const purgeState = getPurgeState(member, state.selfId, state.connectionStatusById)
   const managedBy = member.idpManaged?.connections.map((connection) => connection.name).join(', ')
   // What the identity provider controls says so in the subtitle, as a built-in skill says it's read-only.
   const subtitle = [

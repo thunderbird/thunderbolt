@@ -4,8 +4,17 @@
 
 import { appVersionUnsupported } from '@/lib/app-version-unsupported'
 import { createAuthenticatedClient, HttpError } from '@/lib/http'
-import { afterEach, describe, expect, it } from 'bun:test'
-import { AdminServerUnavailableError, createAdminHttpClient, isLocalNetworkAccessDenied } from './admin-http'
+import { QueryClient } from '@tanstack/react-query'
+import { getClock } from '@/testing-library'
+import { afterEach, describe, expect, it, jest } from 'bun:test'
+import {
+  adminReadTimeoutMs,
+  AdminServerUnavailableError,
+  createAdminHttpClient,
+  isLocalNetworkAccessDenied,
+  retryAdminQuery,
+  setAdminQueryDefaults,
+} from './admin-http'
 import type { AdminPassSource } from './admin-pass'
 
 const adminApiUrl = 'http://admin.test/v1'
@@ -164,6 +173,94 @@ describe('createAdminHttpClient', () => {
     expect((error as AdminServerUnavailableError).cause).toBeInstanceOf(TypeError)
   })
 
+  /** A fake network that never answers, but honors the request's abort like a real fetch. */
+  const hangingFetch =
+    (requests: Request[] = []) =>
+    (input: RequestInfo | URL) => {
+      const request = input as Request
+      requests.push(request)
+      return new Promise<Response>((_, reject) => {
+        request.signal.addEventListener('abort', () => reject(request.signal.reason))
+      })
+    }
+
+  it('says the admin server is unreachable when a read gets no answer in time', async () => {
+    const admin = createAdminHttpClient(adminApiUrl, createPasses().source, {
+      fetch: hangingFetch(),
+      localNetworkAccessDenied: async () => false,
+    })
+
+    const result = admin.get('admin/members').catch((caught: unknown) => caught)
+    await getClock().tickAsync(adminReadTimeoutMs)
+    const error = await result
+    expect(error).toBeInstanceOf(AdminServerUnavailableError)
+    expect((error as AdminServerUnavailableError).problem).toBe('unreachable')
+  })
+
+  it('keeps the deadline running while the body is read', async () => {
+    const admin = createAdminHttpClient(adminApiUrl, createPasses().source, {
+      // Headers arrive at once; the body then stalls until the request is aborted, like a real fetch.
+      fetch: async (input) => {
+        const { signal } = input as Request
+        const body = new ReadableStream({
+          start: (controller) => signal.addEventListener('abort', () => controller.error(signal.reason)),
+        })
+        return new Response(body, { status: 200 })
+      },
+    })
+
+    const response = await admin.get('admin/members')
+    // Read the stream itself: happy-dom rewraps errors a real fetch body would reject with.
+    const result = response
+      .body!.getReader()
+      .read()
+      .catch((caught: unknown) => caught)
+    await getClock().tickAsync(adminReadTimeoutMs)
+    const error = await result
+    expect(error).toBeInstanceOf(AdminServerUnavailableError)
+    expect((error as AdminServerUnavailableError).problem).toBe('unreachable')
+  })
+
+  it('stops the deadline once the body is read', async () => {
+    const { fetch, requests } = setup()
+    const admin = createAdminHttpClient(adminApiUrl, createPasses().source, { fetch })
+
+    expect(await admin.get('admin/members').json()).toEqual({ ok: true })
+    await getClock().tickAsync(adminReadTimeoutMs * 2)
+
+    expect(requests[0].signal.aborted).toBe(false)
+  })
+
+  it('gives a write no timeout', async () => {
+    const requests: Request[] = []
+    const admin = createAdminHttpClient(adminApiUrl, createPasses().source, { fetch: hangingFetch(requests) })
+
+    const settled = jest.fn()
+    admin.post('admin/members', { json: {} }).then(settled, settled)
+    await getClock().tickAsync(adminReadTimeoutMs * 10)
+    expect(requests[0].signal.aborted).toBe(false)
+    expect(settled).not.toHaveBeenCalled()
+  })
+
+  it('hands a write its response untouched, so a 204 stays one', async () => {
+    const response = new Response(null, { status: 204 })
+    const admin = createAdminHttpClient(adminApiUrl, createPasses().source, { fetch: async () => response })
+
+    expect(await admin.delete('admin/domains/example.com')).toBe(response)
+  })
+
+  it('does not call a cancelled read unreachable', async () => {
+    const admin = createAdminHttpClient(adminApiUrl, createPasses().source, { fetch: hangingFetch() })
+    const controller = new AbortController()
+
+    const result = admin.get('admin/members', { signal: controller.signal }).catch((caught: unknown) => caught)
+    await getClock().tickAsync(1)
+    controller.abort()
+    const error = await result
+    expect(error).not.toBeInstanceOf(AdminServerUnavailableError)
+    expect((error as Error).name).toBe('AbortError')
+  })
+
   it('says the browser blocks local network access when it does', async () => {
     const { fetch } = setup(() => null)
     const admin = createAdminHttpClient(adminApiUrl, createPasses().source, {
@@ -229,5 +326,51 @@ describe('isLocalNetworkAccessDenied', () => {
   it("reads a browser that doesn't know the permission as not denied", async () => {
     stubPermissions(() => Promise.reject(new TypeError("'local-network-access' is not a valid permission name")))
     expect(await isLocalNetworkAccessDenied()).toBe(false)
+  })
+})
+
+describe('retryAdminQuery', () => {
+  it('never retries an admin server that did not answer', () => {
+    expect(retryAdminQuery(0, new AdminServerUnavailableError('unreachable'))).toBe(false)
+    expect(retryAdminQuery(0, new AdminServerUnavailableError('not_configured'))).toBe(false)
+  })
+
+  it('retries other errors up to three times', () => {
+    expect(retryAdminQuery(0, new Error('boom'))).toBe(true)
+    expect(retryAdminQuery(2, new Error('boom'))).toBe(true)
+    expect(retryAdminQuery(3, new Error('boom'))).toBe(false)
+  })
+})
+
+describe('setAdminQueryDefaults', () => {
+  const countAttempts = async (queryKey: string[], error: Error) => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } })
+    setAdminQueryDefaults(queryClient)
+    let attempts = 0
+    const fetched = queryClient
+      .fetchQuery({
+        queryKey,
+        queryFn: async () => {
+          attempts++
+          throw error
+        },
+      })
+      .catch(() => {})
+    // Retry delays run on the suite's fake clock.
+    await getClock().runAllAsync()
+    await fetched
+    return attempts
+  }
+
+  it('asks an unreachable admin server once for any admin read', async () => {
+    expect(await countAttempts(['admin', 'anything'], new AdminServerUnavailableError('unreachable'))).toBe(1)
+  })
+
+  it('retries other failures of an admin read three times', async () => {
+    expect(await countAttempts(['admin', 'anything'], new Error('boom'))).toBe(4)
+  })
+
+  it('leaves reads outside the admin keys alone', async () => {
+    expect(await countAttempts(['other'], new Error('boom'))).toBe(1)
   })
 })

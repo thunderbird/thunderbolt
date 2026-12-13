@@ -11,6 +11,7 @@ import type {
   AdminErrorCode,
   AdminMember,
   AdminMemberWithWarning,
+  BreakGlassWarning,
   AssignableRole,
   AuditEvent,
   AuditEventPage,
@@ -118,7 +119,7 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
       list: (query: ListMembersQuery = {}) =>
         // The API refuses an empty `q`: a cleared search lists everyone.
         read<Page<AdminMember>>(
-          http.get('admin/members', { searchParams: { ...page(query), q: query.q || undefined } }),
+          http.get('admin/members', { searchParams: { ...page(query), q: query.q || undefined, role: query.role } }),
         ),
       get: (userId: string) => read<AdminMember>(http.get(`admin/members/${segment(userId)}`)),
       update: (userId: string, body: UpdateMemberBody) =>
@@ -132,7 +133,7 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
         read<AdminMemberWithWarning>(http.delete(`admin/members/${segment(userId)}/roles/${segment(role)}`)),
       detachLink: (userId: string, connectionId: string) =>
         read<AdminMember>(http.post(`admin/members/${segment(userId)}/connections/${segment(connectionId)}/detach`)),
-      purge: (userId: string) => send(http.delete(`admin/members/${segment(userId)}`)),
+      purge: (userId: string) => read<BreakGlassWarning>(http.delete(`admin/members/${segment(userId)}`)),
     },
     breakGlass: {
       get: () => read<BreakGlassStatus>(http.get('admin/break-glass')),
@@ -202,6 +203,8 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
           http.get('admin/waitlist', { searchParams: { ...page(query), q: query.q || undefined } }),
         ),
       approve: (requestId: string) => read<WaitlistRequest>(http.post(`admin/waitlist/${segment(requestId)}/approve`)),
+      /** Take a pending request off the list; it stays off, though an invitation still admits the person. */
+      remove: (requestId: string) => send(http.delete(`admin/waitlist/${segment(requestId)}`)),
     },
     domains: {
       list: async () => (await read<{ items: OrgDomain[] }>(http.get('admin/domains'))).items,

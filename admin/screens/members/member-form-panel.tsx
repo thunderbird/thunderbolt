@@ -28,10 +28,11 @@ type MemberFormPanelProps = {
   onSaved: () => void
 }
 
-/** Edit a member: their name, their own admin grant and their local groups, saved together. */
+/** Edit a member: their name, email, their own admin grant and their local groups, saved together. */
 export const MemberFormPanel = ({ member, selfId, onCancel, onDirtyChange, onSaved }: MemberFormPanelProps) => {
   const { t } = useLingui()
   const nameId = useId()
+  const emailId = useId()
   const adminId = useId()
   const groupsId = useId()
   const form = useMemberFormState(member, selfId, { onDirtyChange, onSaved })
@@ -65,6 +66,18 @@ export const MemberFormPanel = ({ member, selfId, onCancel, onDirtyChange, onSav
               maxLength={200}
               disabled={form.isNameIdpManaged}
               onChange={(event) => form.setName(event.target.value)}
+              className="md:h-9"
+            />
+          </FormField>
+          <FormField id={emailId} label={<Trans>Email</Trans>}>
+            <Input
+              id={emailId}
+              type="email"
+              value={form.draft.email}
+              required
+              maxLength={320}
+              disabled={form.isEmailIdpManaged}
+              onChange={(event) => form.setEmail(event.target.value)}
               className="md:h-9"
             />
           </FormField>

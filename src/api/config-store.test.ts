@@ -10,6 +10,7 @@ import {
   selectConfigSettled,
   selectDebugTranscriptsEnabled,
   selectMinimalMode,
+  selectWaitlistEnabled,
   useConfigStore,
 } from './config-store'
 
@@ -100,6 +101,17 @@ describe('selectAllowCustomAgents', () => {
 
   it('is forbidden only when explicitly false', () => {
     expect(selectAllowCustomAgents({ allowCustomAgents: false })).toBe(false)
+  })
+})
+
+describe('selectWaitlistEnabled', () => {
+  it('is hidden when the flag is absent, as from an older backend', () => {
+    expect(selectWaitlistEnabled({})).toBe(false)
+  })
+
+  it('is shown only when explicitly true', () => {
+    expect(selectWaitlistEnabled({ waitlistEnabled: true })).toBe(true)
+    expect(selectWaitlistEnabled({ waitlistEnabled: false })).toBe(false)
   })
 })
 

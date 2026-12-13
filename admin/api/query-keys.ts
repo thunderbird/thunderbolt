@@ -12,7 +12,7 @@ export const adminQueryKeys = {
   all: ['admin'] as const,
   members: {
     all: ['admin', 'members'] as const,
-    list: (q?: string) => ['admin', 'members', 'list', { q }] as const,
+    list: (q?: string, role?: 'admin') => ['admin', 'members', 'list', { q, role }] as const,
     detail: (userId: string) => ['admin', 'members', 'detail', userId] as const,
   },
   groups: {

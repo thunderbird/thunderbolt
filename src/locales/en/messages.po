@@ -452,6 +452,14 @@ msgstr[1] "# skills reference this. If you disable it, they may no longer resolv
 msgid "{day}, selected"
 msgstr "{day}, selected"
 
+#: admin/screens/members/members-page.tsx
+msgid "{email} · <0/>"
+msgstr "{email} · <0/>"
+
+#: admin/screens/members/invitation-panel.tsx
+msgid "{email} · Invitation"
+msgstr "{email} · Invitation"
+
 #. js-lingui:icu=%7BemptyConversations%2C+plural%2C+one+%7B%23+conversation+with+nothing+to+import%7D+other+%7B%23+conversations+with+nothing+to+import%7D%7D&pluralize_on=emptyConversations
 #: src/settings/data-transfer/conversation-import-summary.tsx
 msgid "# conversation with nothing to import"
@@ -469,6 +477,13 @@ msgstr[1] "# skills"
 #: src/mini-apps/mini-app-download-prompt.tsx
 msgid "{fileName} will be saved to your Downloads folder."
 msgstr "{fileName} will be saved to your Downloads folder."
+
+#. js-lingui:icu=%7BgroupCount%2C+plural%2C+one+%7BIt+adds+them+to+this+group%3A%7D+other+%7BIt+adds+them+to+these+groups%3A%7D%7D&pluralize_on=groupCount
+#: admin/screens/members/invitation-apply-dialog.tsx
+msgid "It adds them to this group:"
+msgid_plural "It adds them to these groups:"
+msgstr[0] "It adds them to this group:"
+msgstr[1] "It adds them to these groups:"
 
 #: admin/screens/members/link-review-confirm-dialog.tsx
 #~ msgid "{incoming} (subject <0>{subject}</0>) from {connection} stays unlinked from {existing}, and is refused until an admin approves the link."
@@ -651,6 +666,14 @@ msgstr[1] "# pictures the preview does not draw"
 #: src/lib/tool-metadata.ts
 msgid "{verbPhrase}…"
 msgstr "{verbPhrase}…"
+
+#: admin/screens/members/invitation-joined.tsx
+msgid "{who} joined through {connection}."
+msgstr "{who} joined through {connection}."
+
+#: admin/screens/members/invitation-joined.tsx
+msgid "{who} joined."
+msgstr "{who} joined."
 
 #: src/components/sync-setup/recovery-key-entry-step.tsx
 msgid "{wordCount}/24 words"
@@ -956,6 +979,7 @@ msgid "Add failed"
 msgstr "Add failed"
 
 #: admin/screens/agents/agent-access-panel.tsx
+#: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 msgid "Add group"
 msgstr "Add group"
@@ -1185,6 +1209,17 @@ msgstr "Agent updated"
 msgid "Agents"
 msgstr "Agents"
 
+#: admin/screens/groups/group-view-panel.tsx
+#: admin/screens/identity-providers/scim-groups-section.tsx
+msgid "Agents shared with this group"
+msgstr "Agents shared with this group"
+
+#: admin/screens/members/invite-panel.tsx
+#: admin/screens/members/member-form-panel.tsx
+#: admin/screens/members/member-view-panel.tsx
+msgid "Agents with access"
+msgstr "Agents with access"
+
 #: src/components/onboarding/onboarding-model-step.tsx
 msgid "AI provider"
 msgstr "AI provider"
@@ -1343,6 +1378,10 @@ msgstr "Another export or import is still running."
 msgid "Another member already uses this email."
 msgstr "Another member already uses this email."
 
+#: admin/screens/members/invitation-hold-labels.ts
+msgid "Another sign-in connection claims this address's domain."
+msgstr "Another sign-in connection claims this address's domain."
+
 #: src/widgets/ask/display.tsx
 msgid "Answer"
 msgstr "Answer"
@@ -1423,9 +1462,19 @@ msgstr "App Version"
 #~ msgid "Applied to every chat in this project."
 #~ msgstr "Applied to every chat in this project."
 
+#: admin/screens/members/invitation-apply-dialog.tsx
+#: admin/screens/members/member-actions.tsx
 #: src/settings/memory/memory-document-panel.tsx
 msgid "Apply"
 msgstr "Apply"
+
+#: admin/screens/members/invitation-panel.tsx
+msgid "Apply or dismiss it."
+msgstr "Apply or dismiss it."
+
+#: admin/screens/members/invitation-apply-dialog.tsx
+msgid "Apply the invitation to {title}?"
+msgstr "Apply the invitation to {title}?"
 
 #: src/components/sync-setup/approval-waiting-step.tsx
 msgid "Approval code"
@@ -4065,9 +4114,18 @@ msgstr "Discovery URL"
 msgid "Dismiss"
 msgstr "Dismiss"
 
+#: admin/screens/members/member-actions.tsx
+#: admin/screens/members/members-page.tsx
+msgid "Dismiss invitation"
+msgstr "Dismiss invitation"
+
 #: src/components/ui/notification-card.tsx
 msgid "Dismiss notification"
 msgstr "Dismiss notification"
+
+#: admin/screens/members/members-page.tsx
+msgid "Dismiss the invitation to {removingName}?"
+msgstr "Dismiss the invitation to {removingName}?"
 
 #: src/settings/models/add-model-form.tsx
 msgid "Display Name"
@@ -4572,6 +4630,10 @@ msgstr "Event"
 #~ msgid "Every member of this group is an admin."
 #~ msgstr "Every member of this group is an admin."
 
+#: admin/components/agent-access-summary.tsx
+msgid "Everyone"
+msgstr "Everyone"
+
 #: admin/screens/groups/group-form-panel.tsx
 #~ msgid "Everyone in this group is an admin."
 #~ msgstr "Everyone in this group is an admin."
@@ -4898,6 +4960,10 @@ msgstr "From {0}"
 #~ msgid "From {groupName} in {connectionName}"
 #~ msgstr "From {groupName} in {connectionName}"
 
+#: admin/components/agent-access-summary.tsx
+msgid "From {name}"
+msgstr "From {name}"
+
 #: admin/screens/members/member-roles-section.tsx
 #~ msgid "From <0>{groupName}</0>"
 #~ msgstr "From <0>{groupName}</0>"
@@ -5078,6 +5144,8 @@ msgstr "Group updated"
 #: admin/screens/audit-log/audit-filter-options.ts
 #: admin/screens/groups/groups-page.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
+#: admin/screens/members/invitation-panel.tsx
+#: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 #: admin/screens/members/member-view-panel.tsx
 msgid "Groups"
@@ -5466,6 +5534,10 @@ msgstr "Invitation accepted"
 #~ msgstr "Invitation expires {expiresOn}"
 
 #: admin/api/audit-action-labels.ts
+msgid "Invitation held for review"
+msgstr "Invitation held for review"
+
+#: admin/api/audit-action-labels.ts
 msgid "Invitation revoked"
 msgstr "Invitation revoked"
 
@@ -5640,6 +5712,10 @@ msgstr "Its members lose access to this agent when you save."
 #~ msgid "Its members lose any role this group gives them."
 #~ msgstr "Its members lose any role this group gives them."
 
+#: admin/screens/members/members-page.tsx
+msgid "Its name and groups never apply. The person who joined stays a member."
+msgstr "Its name and groups never apply. The person who joined stays a member."
+
 #: admin/screens/identity-providers/scim-section.tsx
 msgid "Its token stops working at once."
 msgstr "Its token stops working at once."
@@ -5664,6 +5740,7 @@ msgstr "Its tokens stop working at once, and people lose the access it gave them
 #~ msgid "Join the waitlist or sign in if you already have access."
 #~ msgstr "Join the waitlist or sign in if you already have access."
 
+#: admin/screens/members/invitation-panel.tsx
 #: admin/screens/members/member-profile-section.tsx
 msgid "Joined"
 msgstr "Joined"
@@ -6467,6 +6544,7 @@ msgstr "My Agent"
 #: admin/screens/identity-providers/new-scim-connection-form.tsx
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
+#: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/link-review-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 #: src/components/onboarding/onboarding-name-step.tsx
@@ -6658,6 +6736,17 @@ msgstr "No admin can sign in without your identity provider"
 msgid "No agents found"
 msgstr "No agents found"
 
+#: admin/screens/groups/group-view-panel.tsx
+#: admin/screens/identity-providers/scim-groups-section.tsx
+msgid "No agents shared with this group."
+msgstr "No agents shared with this group."
+
+#: admin/screens/members/invite-panel.tsx
+#: admin/screens/members/member-form-panel.tsx
+#: admin/screens/members/member-view-panel.tsx
+msgid "No agents with access."
+msgstr "No agents with access."
+
 #: admin/screens/agents/agents-page.tsx
 msgid "No agents yet"
 msgstr "No agents yet"
@@ -6731,6 +6820,7 @@ msgstr "No groups yet"
 msgid "No groups yet."
 msgstr "No groups yet."
 
+#: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 msgid "No groups."
 msgstr "No groups."
@@ -6975,6 +7065,7 @@ msgstr "Nobody can sign in through it any more, and members only it admitted los
 #~ msgstr "Nobody's name or email matches that search."
 
 #: admin/screens/agents/agent-tags.tsx
+#: admin/screens/members/invitation-panel.tsx
 #: admin/screens/members/member-view-panel.tsx
 msgid "None"
 msgstr "None"
@@ -7212,6 +7303,7 @@ msgstr "Open {modelName}"
 msgid "Open {skillName}"
 msgstr "Open {skillName}"
 
+#: admin/screens/members/members-page.tsx
 #: src/settings/connections/connections-list.tsx
 msgid "Open {title}"
 msgstr "Open {title}"
@@ -8160,6 +8252,7 @@ msgstr "Remove connection"
 msgid "Remove domain"
 msgstr "Remove domain"
 
+#: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 msgid "Remove from {name}"
 msgstr "Remove from {name}"
@@ -8474,6 +8567,7 @@ msgstr "Review compacted memory"
 msgid "Review devices"
 msgstr "Review devices"
 
+#: admin/screens/members/invitation-panel.tsx
 #: admin/screens/members/member-badges.tsx
 msgid "Review pending"
 msgstr "Review pending"
@@ -8775,6 +8869,10 @@ msgstr "SCIM group updated"
 msgid "SCIM provisioning"
 msgstr "SCIM provisioning"
 
+#: admin/screens/identity-providers/scim-groups-section.tsx
+msgid "SCIM provisioning is off, so no one gets the agents shared with these groups."
+msgstr "SCIM provisioning is off, so no one gets the agents shared with these groups."
+
 #: admin/screens/identity-providers/scim-section.tsx
 msgid "SCIM provisioning is retired."
 msgstr "SCIM provisioning is retired."
@@ -8912,6 +9010,7 @@ msgstr "Search for a command to run…"
 
 #: admin/screens/agents/agent-access-panel.tsx
 #: admin/screens/groups/groups-page.tsx
+#: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
 msgid "Search groups"
 msgstr "Search groups"
@@ -10165,6 +10264,10 @@ msgstr "The compacted memory was still over the limit, so memory was not changed
 msgid "The connection could not be verified. A verified connection is required before sending to this provider."
 msgstr "The connection could not be verified. A verified connection is required before sending to this provider."
 
+#: admin/screens/members/invitation-hold-labels.ts
+msgid "The connection they came through doesn't claim this address's domain."
+msgstr "The connection they came through doesn't claim this address's domain."
+
 #: src/services/revoke-failure.ts
 msgid "The device lost access, but your account key was not replaced, so it can still read your data — the recovery keys the server offered could not be verified against this device. This can indicate tampering."
 msgstr "The device lost access, but your account key was not replaced, so it can still read your data — the recovery keys the server offered could not be verified against this device. This can indicate tampering."
@@ -10301,6 +10404,10 @@ msgstr "The new device isn't showing a code"
 msgid "The passkey check was cancelled. Try again when you're ready."
 msgstr "The passkey check was cancelled. Try again when you're ready."
 
+#: admin/api/error-messages.ts
+msgid "The person who joined is no longer a member with access."
+msgstr "The person who joined is no longer a member with access."
+
 #: src/components/xlsx-preview/xlsx-preview.tsx
 #: src/content-view/viewer-load-failure.tsx
 #: src/widgets/document-result/pdf-sidebar-viewer.tsx
@@ -10418,6 +10525,10 @@ msgstr "The ZIP is damaged, encrypted, or exceeds the import size limit. Downloa
 #: admin/screens/members/members-page.tsx
 msgid "Their account and all their data are deleted. This can't be undone."
 msgstr "Their account and all their data are deleted. This can't be undone."
+
+#: admin/screens/members/invitation-hold-labels.ts
+msgid "Their identity provider didn't confirm they own this address."
+msgstr "Their identity provider didn't confirm they own this address."
 
 #: admin/screens/members/link-review-confirm-dialog.tsx
 msgid "Their next sign-in from {connection} uses {existing}'s account."
@@ -11437,6 +11548,7 @@ msgstr "Unknown (code {code})"
 #~ msgid "Unknown error"
 #~ msgstr "Unknown error"
 
+#: admin/components/agent-access-summary.tsx
 #: admin/screens/agents/agent-editor.tsx
 #: admin/screens/agents/agents-page.tsx
 msgid "Unknown group"

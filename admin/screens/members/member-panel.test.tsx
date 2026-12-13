@@ -4,6 +4,7 @@
 
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import type { AdminConnection, AdminMember } from '@shared/admin-api'
+import type { GroupOrgAgentGrant, MemberOrgAgentAccess } from '@shared/org-agents'
 import '@testing-library/jest-dom'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from 'bun:test'
@@ -24,9 +25,18 @@ const connection = (status: AdminConnection['status']): AdminConnection => ({
   createdAt: '2026-11-01T00:00:00.000Z',
 })
 
+const reviewerAccess: MemberOrgAgentAccess = {
+  agent: { id: 'a1', name: 'Reviewer', origin: 'admin' },
+  sources: [{ kind: 'local_group', groupId: 'g1', name: 'Ops' }],
+}
+
+/** Design's one agent grant. */
+const designerGrant: GroupOrgAgentGrant = { grantId: 'grant-2', agent: { id: 'a2', name: 'Designer' } }
+
 /**
- * A backend holding `member`, answering every change with `changeReply` (the member by default). A
- * successful change's member is what later reads return.
+ * A backend holding `member`, granting them the agent Reviewer through Ops, and Designer to Design, answering every change
+ * with `changeReply` (the member by default). A successful change's member is what later reads
+ * return.
  */
 const synced = {
   id: 'scim-g1',
@@ -36,7 +46,7 @@ const synced = {
 
 const backend = (member: AdminMember, changeReply?: FakeReply, connections = [connection('active')]) => {
   let current = member
-  return ({ method, path }: FakeRequest): FakeReply => {
+  return ({ method, path, search }: FakeRequest): FakeReply => {
     if (path === 'admin/connections') {
       return { body: { items: connections } }
     }
@@ -45,6 +55,12 @@ const backend = (member: AdminMember, changeReply?: FakeReply, connections = [co
     }
     if (method === 'POST' && path.startsWith('admin/groups/')) {
       return { status: 204 }
+    }
+    if (path.startsWith('admin/org-agents/member-access/')) {
+      return { body: { items: [reviewerAccess] } }
+    }
+    if (path === 'admin/org-agents/grants') {
+      return { body: { items: search.get('localGroupId') === 'g2' ? [designerGrant] : [] } }
     }
     if (method === 'GET') {
       return { body: current }
@@ -98,6 +114,9 @@ const chooseMenuItem = async (name: string) => {
   fireEvent.click(screen.getByRole('menuitem', { name }))
   await flush()
 }
+
+const memberAccessReads = (harness: ReturnType<typeof createAdminTestHarness>) =>
+  harness.requests.filter((request) => request.path === 'admin/org-agents/member-access/user-1')
 
 const changes = (harness: ReturnType<typeof createAdminTestHarness>) =>
   harness.requests.filter((request) => request.method !== 'GET')
@@ -288,6 +307,39 @@ describe('MemberPanel', () => {
       expect(screen.getByText('Northwind')).toBeInTheDocument()
     })
 
+    it('lists the agents the member may use, and the group each reaches them through', async () => {
+      const harness = createAdminTestHarness(backend(makeMember()))
+      renderPanel(harness)
+      await flush()
+
+      expect(screen.getByRole('link', { name: 'Reviewer' })).toHaveAttribute('href', '/admin/agents')
+      expect(screen.getByText('From Ops')).toBeInTheDocument()
+    })
+
+    it('says so when the member may use no agent', async () => {
+      const respond = backend(makeMember())
+      const harness = createAdminTestHarness((request) =>
+        request.path === 'admin/org-agents/member-access/user-1' ? { body: { items: [] } } : respond(request),
+      )
+      renderPanel(harness)
+      await flush()
+
+      expect(screen.getByText('No agents with access.')).toBeInTheDocument()
+    })
+
+    it('reads their agents again after a detach, which can drop the groups that reached one', async () => {
+      const harness = createAdminTestHarness(backend(makeScimMember('removed')))
+      renderPanel(harness)
+      await flush()
+      expect(memberAccessReads(harness)).toHaveLength(1)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Detach from Okta' }))
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Detach' }))
+      await flush()
+
+      expect(memberAccessReads(harness)).toHaveLength(2)
+    })
+
     it('offers permanent deletion, disabled while the IdP vouches for or has only suspended them', async () => {
       const { patch: patchActive } = renderPanel(createAdminTestHarness(backend(makeMember())))
       await flush()
@@ -432,6 +484,42 @@ describe('MemberPanel', () => {
       expect(changes(harness)).toMatchObject([{ method: 'DELETE', path: 'admin/members/user-1/roles/admin' }])
     })
 
+    it('previews the agents the edited groups reach', async () => {
+      const ops = { id: 'g1', name: 'Ops', source: localSource }
+      const harness = createAdminTestHarness(backend(makeMember({ groups: [ops] })))
+      renderPanel(harness, { isEditing: true })
+      await flush()
+      expect(screen.getByText('Reviewer')).toBeInTheDocument()
+
+      await pickGroup('Design')
+      expect(screen.getByText('Designer')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Remove from Ops' }))
+      const confirm = screen.getByRole('alertdialog', { name: 'Remove Ada Lovelace from Ops?' })
+      fireEvent.click(within(confirm).getByRole('button', { name: 'Remove' }))
+      await flush()
+      expect(screen.queryByText('Reviewer')).not.toBeInTheDocument()
+      expect(changes(harness)).toEqual([])
+    })
+
+    it('previews no agents for a member without access, whatever groups the edit picks', async () => {
+      const blocked = makeMember({
+        access: { allowed: false, reason: 'blocked' },
+        blocked: { at: '2026-11-02T00:00:00.000Z', by: 'admin-1', reason: null },
+      })
+      const respond = backend(blocked)
+      const harness = createAdminTestHarness((request) =>
+        request.path.startsWith('admin/org-agents/member-access/') ? { body: { items: [] } } : respond(request),
+      )
+      renderPanel(harness, { isEditing: true })
+      await flush()
+
+      await pickGroup('Design')
+
+      expect(screen.queryByText('Designer')).not.toBeInTheDocument()
+      expect(screen.getByText('No agents with access.')).toBeInTheDocument()
+    })
+
     it('adds the member to a group on Save', async () => {
       const harness = createAdminTestHarness(backend(makeMember()))
       renderPanel(harness, { isEditing: true })
@@ -494,6 +582,18 @@ describe('MemberPanel', () => {
       await save()
 
       expect(changes(harness)).toMatchObject([{ method: 'DELETE', path: 'admin/groups/g1/members/user-1' }])
+    })
+
+    it('reads their agents again after a group change, since the read stays mounted under the form', async () => {
+      const harness = createAdminTestHarness(backend(makeMember()))
+      renderPanel(harness, { isEditing: true })
+      await flush()
+      expect(memberAccessReads(harness)).toHaveLength(1)
+
+      await pickGroup('Design')
+      await save()
+
+      expect(memberAccessReads(harness)).toHaveLength(2)
     })
 
     it('loads every page of groups into the picker', async () => {

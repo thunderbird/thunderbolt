@@ -21,6 +21,8 @@ import { LoadMoreFooter } from '../../components/load-more-footer'
 import { ResourcePageDialogs } from '../../components/resource-page-dialogs'
 import { ApproveWaitlistDialog } from './approve-waitlist-dialog'
 import { BlockMemberDialog } from './block-member-dialog'
+import { InvitationApplyDialog } from './invitation-apply-dialog'
+import { InvitationJoined } from './invitation-joined'
 import { InvitationPanel } from './invitation-panel'
 import { invitationEditId, isExpiredInvitation, parseInvitationEditId } from './invitation-rules'
 import { InvitePanel } from './invite-panel'
@@ -36,8 +38,8 @@ import { useMembersPageState } from './use-members-page-state'
 import { parseWaitlistEditId, waitlistEditId } from './waitlist-rules'
 import { WaitlistRequestPanel } from './waitlist-request-panel'
 
-/** What an invitation's row says under the address: when it expires, or when it was sent once revoked. */
-const InvitationSubtitle = ({ invitation }: { invitation: Invitation }) => {
+/** When an invitation's link expires, or when it was sent once revoked. */
+const InvitationDate = ({ invitation }: { invitation: Invitation }) => {
   const formatters = useFormatters()
   if (invitation.status === 'revoked') {
     const invitedOn = formatters.date(invitation.createdAt)
@@ -45,6 +47,24 @@ const InvitationSubtitle = ({ invitation }: { invitation: Invitation }) => {
   }
   const expiresOn = formatters.date(invitation.expiresAt)
   return isExpiredInvitation(invitation) ? <Trans>Expired {expiresOn}</Trans> : <Trans>Expires {expiresOn}</Trans>
+}
+
+/**
+ * What an invitation's row says under its title: who joined and how while it waits in review;
+ * otherwise the address when a name is the title, then the date.
+ */
+const InvitationSubtitle = ({ invitation }: { invitation: Invitation }) => {
+  const { email } = invitation
+  if (invitation.status === 'in_review' && invitation.joined) {
+    return <InvitationJoined joined={invitation.joined} />
+  }
+  return invitation.name ? (
+    <Trans>
+      {email} · <InvitationDate invitation={invitation} />
+    </Trans>
+  ) : (
+    <InvitationDate invitation={invitation} />
+  )
 }
 
 /**
@@ -57,18 +77,19 @@ export const MembersPage = () => {
   const { t } = useLingui()
   const formatters = useFormatters()
   const state = useMembersPageState()
-  const { page, rows, invitations } = state
+  const { page, rows, invitations, applying } = state
   /** A row is highlighted while its view is open, not its edit form, as in Skills. */
   const isOpen = (id: string) => page.selectedId === id && !page.isEditing
 
   // The confirm names what it removes: an invitation's address, or the member.
   const removingInvitationId = parseInvitationEditId(page.removeId)
+  const removingInvitation = invitations.find((item) => item.id === removingInvitationId)
   const removingWaitlistId = parseWaitlistEditId(page.removeId)
   const removingWaitlistEmail = state.waitlistEmail(removingWaitlistId)
   const removingMember = page.removeId ? state.findMember(page.removeId) : undefined
   const removingLabel = () => {
     if (removingInvitationId !== null) {
-      return invitations.find((item) => item.id === removingInvitationId)?.email ?? ''
+      return removingInvitation?.email ?? ''
     }
     if (removingWaitlistId !== null) {
       return removingWaitlistEmail
@@ -78,10 +99,20 @@ export const MembersPage = () => {
   const removingName = removingLabel()
 
   /**
-   * The one remove confirm, worded for what it removes: revoking an invitation, removing a waitlist
-   * request, or deleting a member. A revoked invitation stays listed, dimmed, at the end.
+   * The one remove confirm, worded for what it removes: dismissing an invitation in review, revoking
+   * a pending one, removing a waitlist request, or deleting a member. A dismissed or revoked
+   * invitation stays listed, dimmed.
    */
   const removeConfirm = () => {
+    if (removingInvitation?.status === 'in_review') {
+      return {
+        title: t`Dismiss the invitation to ${removingName}?`,
+        description: t`Its name and groups never apply. The person who joined stays a member.`,
+        confirmLabel: t`Dismiss invitation`,
+        closesPanel: false,
+        onConfirm: state.revokeInvitation,
+      }
+    }
     if (removingInvitationId !== null) {
       return {
         title: t`Revoke the invitation to ${removingName}?`,
@@ -134,7 +165,7 @@ export const MembersPage = () => {
           key={state.selectedInvitation.id}
           invitation={state.selectedInvitation}
           onClose={page.close}
-          actions={invitationActions(state.selectedInvitation, page)}
+          actions={invitationActions(state.selectedInvitation, page, state.startApplying)}
         />
       )
     }
@@ -211,14 +242,15 @@ export const MembersPage = () => {
 
   const invitationRow = (invitation: Invitation) => {
     const editId = invitationEditId(invitation.id)
+    const title = invitation.name || invitation.email
     return (
       <SettingsSelectableRow
-        ariaLabel={t`Open ${invitation.email}`}
+        ariaLabel={t`Open ${title}`}
         isSelected={isOpen(editId)}
         isDimmed={invitation.status === 'revoked' || isExpiredInvitation(invitation)}
         onSelect={() => page.requestSelect(editId)}
-        contextMenuItems={itemContextMenuItems(invitationActions(invitation, page))}
-        title={invitation.email}
+        contextMenuItems={itemContextMenuItems(invitationActions(invitation, page, state.startApplying))}
+        title={title}
         subtitle={<InvitationSubtitle invitation={invitation} />}
         trailingIcon={<InvitationBadge invitation={invitation} />}
       />
@@ -323,6 +355,15 @@ export const MembersPage = () => {
         {body()}
       </AdminPage>
       {state.blocking && <BlockMemberDialog member={state.blocking} block={state.block} onClose={state.stopBlocking} />}
+      {applying && (
+        <InvitationApplyDialog
+          invitation={applying}
+          isPending={state.apply.isPending}
+          error={state.apply.error}
+          onConfirm={() => state.confirmApply(applying)}
+          onCancel={() => state.cancelApplying(applying)}
+        />
+      )}
       {state.deciding && (
         <LinkReviewConfirmDialog
           review={state.deciding.review}

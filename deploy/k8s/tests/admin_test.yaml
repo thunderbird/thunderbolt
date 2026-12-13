@@ -5,6 +5,7 @@ templates:
   - templates/ingress.yaml
 set:
   backend.betterAuthSecretBase64: dGVzdA==
+  backend.secretsEncryptionKeyBase64: bW9WcExpbnltOU5aY1BXYjJKVnh5eU1FREZEbVJFM0F4TUw0SmlrendlYz0=
 tests:
   - it: deploys the admin server from the backend image, in admin mode, behind a ClusterIP Service
     template: templates/admin.yaml
@@ -164,9 +165,9 @@ tests:
   - it: gets the same environment as the backend
     documentSelector: { path: kind, value: Deployment }
     asserts:
-      - lengthEqual: { path: 'spec.template.spec.containers[0].env', count: 30 }
+      - lengthEqual: { path: 'spec.template.spec.containers[0].env', count: 31 }
         template: templates/admin.yaml
-      - lengthEqual: { path: 'spec.template.spec.containers[0].env', count: 30 }
+      - lengthEqual: { path: 'spec.template.spec.containers[0].env', count: 31 }
         template: templates/backend.yaml
       - notContains:
           path: spec.template.spec.containers[0].env

@@ -84,6 +84,18 @@ Usage:
     secretKeyRef:
       name: thunderbolt-secrets
       key: better-auth-secret
+- name: SECRETS_ENCRYPTION_KEY
+  valueFrom:
+    secretKeyRef:
+      name: thunderbolt-secrets
+      key: secrets-encryption-key
+{{- with .Values.backend.secretsDecryptionKeysBase64 }}
+- name: SECRETS_DECRYPTION_KEYS
+  valueFrom:
+    secretKeyRef:
+      name: thunderbolt-secrets
+      key: secrets-decryption-keys
+{{- end }}
 - name: BETTER_AUTH_URL
   value: {{ .Values.appUrl }}
 - name: APP_URL

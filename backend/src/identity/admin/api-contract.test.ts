@@ -27,6 +27,8 @@ import type { listConnectionAgentGrants, listLocalGroupAgentGrants, listMemberAg
 import type { listMemberMcpServers, OrgMcpServerView, testOrgMcpServer } from '@/org/mcp-servers'
 import type { createOrgMcpServerBody, testOrgMcpServerBody, updateOrgMcpServerBody } from '@/org/mcp-servers-routes'
 import type { createOrgMemberRoutes } from '@/org/member-routes'
+import type { listDeploymentAgents, setDeploymentAgentEnabled } from '@/org/deployment-agents'
+import type { updateOrgDeploymentAgentBody } from '@/org/deployment-agents-routes'
 import type { createOrgSkill, listMemberSkills, listOrgSkills, updateOrgSkill } from '@/org/skills'
 import type { createOrgSkillBodySchema, updateOrgSkillBodySchema } from '@/org/skills-routes'
 import type {
@@ -39,6 +41,8 @@ import type {
   LocalGroupAgentGrantsQuery,
   MemberOrgAgent,
   OrgAgentCategory,
+  OrgDeploymentAgent,
+  UpdateOrgDeploymentAgentBody,
   OrgGrantableResourceType,
   UpdateOrgAgentBody,
 } from '@shared/org-agents'
@@ -156,6 +160,9 @@ describe('admin API contract', () => {
       contract<Same<Static<typeof orgPolicyPatchSchema>, Partial<OrgPolicyValues>>>(),
       // Org resources
       contract<Same<MemberResourcesReply, OrgResourcesResponse>>(),
+      contract<Same<Resolved<typeof listDeploymentAgents>, OrgDeploymentAgent[]>>(),
+      contract<Same<Resolved<typeof setDeploymentAgentEnabled>, OrgDeploymentAgent>>(),
+      contract<Same<Static<typeof updateOrgDeploymentAgentBody>, UpdateOrgDeploymentAgentBody>>(),
       contract<Same<Resolved<typeof listMemberMcpServers>, MemberOrgMcpServer[]>>(),
       contract<Same<Resolved<typeof listMemberSkills>, MemberOrgSkill[]>>(),
       contract<Same<Resolved<typeof listMemberAgents>, MemberOrgAgent[]>>(),

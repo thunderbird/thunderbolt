@@ -35,7 +35,7 @@ export type AppDeps = {
   dnsLookup?: DnsLookup
   /** Stubbed Exa client used by the /search route. Tests inject a fake to
    *  avoid `mock.module('exa-js')`, which leaks across files. Default:
-   *  resolved from EXA_API_KEY at request time. */
+   *  read from the stored Exa connection per request. */
   searchExaClient?: SearchExaClient | null
   /** Deadline for the /preview page fetch. Tests pass a short one to cover the timeout without waiting
    *  10s. Default: 10s. */

@@ -5,6 +5,8 @@
 import type {
   auditEvent,
   identityConnectionStatuses,
+  invitationHoldReasons,
+  invitationStatuses,
   membershipSourceKinds,
   membershipSourceStatuses,
   orgAgent,
@@ -99,6 +101,8 @@ describe('admin API contract', () => {
       contract<Same<AccessRefusal, Api.AccessRefusal>>(),
       contract<Same<AccessDecision, Api.AccessDecision>>(),
       contract<Same<(typeof membershipSourceKinds)[number], Api.MembershipSourceKind>>(),
+      contract<Same<(typeof invitationStatuses)[number], Api.InvitationStatus>>(),
+      contract<Same<(typeof invitationHoldReasons)[number], Api.InvitationHoldReason>>(),
       contract<Same<(typeof membershipSourceStatuses)[number], Api.MembershipSourceStatus>>(),
       contract<Same<(typeof idpManagedFields)[number], Api.IdpManagedField>>(),
       contract<Same<Wire<MemberView>, Api.AdminMember>>(),

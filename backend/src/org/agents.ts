@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { db as DbType, QueryableDatabase } from '@/db/client'
-import { orgAgent } from '@/db/schema'
+import { orgAgent, orgProviderConnection } from '@/db/schema'
 import { insertAuditEvent } from '@/identity/audit/write'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import type {
@@ -18,7 +18,13 @@ import { orgAgentNameMaxLength } from '@shared/org-agents'
 import { APIError } from 'better-auth'
 import { haystackPipelineUrl } from '@/haystack/provider'
 import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm'
-import { grantedResourceIds, liveOrgAgentsWhere, type MemberGroups } from './access'
+import {
+  grantedResourceIds,
+  isUsableDeploymentAgent,
+  liveOrgAgentsWhere,
+  liveProviderConnectionJoin,
+  type MemberGroups,
+} from './access'
 import { probeOrgAgent } from './agent-probe'
 import { changeAgentGrants, listAgentGrants } from './grants'
 import { validateOrgUrl } from './url'
@@ -310,8 +316,9 @@ export const listMemberAgents = async (
 ): Promise<MemberOrgAgent[]> => {
   const grantedIds = await grantedResourceIds(database, groups, 'agent')
   const rows = await database
-    .select()
+    .select({ agent: orgAgent, liveConnectionId: orgProviderConnection.id })
     .from(orgAgent)
+    .leftJoin(orgProviderConnection, liveProviderConnectionJoin())
     .where(
       and(
         eq(orgAgent.orgId, getCurrentOrganizationId()),
@@ -321,19 +328,24 @@ export const listMemberAgents = async (
       ),
     )
     .orderBy(asc(orgAgent.name), asc(orgAgent.id))
-  return rows.map((row) => {
-    // Served by this backend: a deployment row with no URL of its own. Every deployment row has a key.
-    const isBackendSocket = row.origin === 'deployment' && row.url === null
-    return {
-      id: row.id,
-      name: row.name,
-      description: row.description,
-      icon: row.icon,
-      url: isBackendSocket ? haystackPipelineUrl(request, row.deploymentKey!) : row.url!,
-      category: row.category,
-      capabilities: row.capabilities,
-      type: isBackendSocket ? 'managed-acp' : 'remote-acp',
-      origin: row.origin,
-    }
-  })
+  return rows
+    .filter(
+      ({ agent, liveConnectionId }) =>
+        agent.origin === 'admin' || isUsableDeploymentAgent(agent, liveConnectionId !== null),
+    )
+    .map(({ agent: row }) => {
+      // Served by this backend: a deployment row with no URL of its own. Every deployment row has a key.
+      const isBackendSocket = row.origin === 'deployment' && row.url === null
+      return {
+        id: row.id,
+        name: row.name,
+        description: row.description,
+        icon: row.icon,
+        url: isBackendSocket ? haystackPipelineUrl(request, row.deploymentKey!) : row.url!,
+        category: row.category,
+        capabilities: row.capabilities,
+        type: isBackendSocket ? 'managed-acp' : 'remote-acp',
+        origin: row.origin,
+      }
+    })
 }

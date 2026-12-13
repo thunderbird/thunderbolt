@@ -5,6 +5,7 @@
 import { adminPageSize } from '@shared/admin-api'
 import type { Auth } from '@/auth/auth'
 import type { db as DbType } from '@/db/client'
+import { invitationStatuses } from '@/db/schema'
 import { resolveEmailLocale } from '@/emails/i18n'
 import { getSettings } from '@/config/settings'
 import { APIError } from 'better-auth'
@@ -18,9 +19,9 @@ import {
   unclaimOrgDomain,
   verifyOrgDomain,
 } from '../domains'
-import { createInvitation, revokeInvitation } from '../invitations/invitations'
+import { applyReviewedInvitation, createInvitation, revokeInvitation } from '../invitations/invitations'
 import { isSsoAuthMode } from '../sso-connections'
-import { getDomain, listDomains, listInvitations, toInvitationView } from './admission'
+import { getDomain, listDomains, listInvitations, toInvitationViews } from './admission'
 import { pageQuery } from './pagination'
 import { auditRefusals, timestampCursor } from './route-helpers'
 
@@ -59,7 +60,7 @@ export const createAdmissionAdminRoutes = (auth: Auth, database: typeof DbType) 
       {
         query: t.Object({
           ...pageQuery,
-          status: t.Optional(t.Union([t.Literal('pending'), t.Literal('accepted'), t.Literal('revoked')])),
+          status: t.Optional(t.Union(invitationStatuses.map((s) => t.Literal(s)))),
           q: t.Optional(t.String({ minLength: 1, maxLength: 200 })),
           expired: t.Optional(t.Boolean()),
         }),
@@ -67,20 +68,40 @@ export const createAdmissionAdminRoutes = (auth: Auth, database: typeof DbType) 
     )
     .post(
       '/admin/invitations',
-      async ({ body, user, request }) =>
-        toInvitationView(
-          await createInvitation(database, {
-            email: body.email,
-            idpOverride: body.idpOverride,
-            invitedBy: user.id,
-            // The email goes out in the inviting admin's language.
-            locale: resolveEmailLocale(request.headers.get('X-App-Language')),
-          }),
-        ),
+      async ({ body, user, request }) => {
+        const created = await createInvitation(database, {
+          email: body.email,
+          idpOverride: body.idpOverride,
+          invitedBy: user.id,
+          // The email goes out in the inviting admin's language.
+          locale: resolveEmailLocale(request.headers.get('X-App-Language')),
+          name: body.name,
+          localGroupIds: body.groupIds,
+        })
+        const [view] = await toInvitationViews(database, [created])
+        return view
+      },
       {
-        body: t.Object({ email: t.String({ format: 'email', maxLength: 320 }), idpOverride: t.Optional(t.Boolean()) }),
+        body: t.Object({
+          email: t.String({ format: 'email', maxLength: 320 }),
+          idpOverride: t.Optional(t.Boolean()),
+          name: t.Optional(t.String({ maxLength: 200 })),
+          groupIds: t.Optional(t.Array(id, { maxItems: 100 })),
+        }),
       },
     )
+    .post(
+      '/admin/invitations/:invitationId/apply',
+      async ({ params, user, set }) => {
+        await applyReviewedInvitation(
+          { adapter: (await auth.$context).adapter, database },
+          { invitationId: params.invitationId, actorId: user.id },
+        )
+        set.status = 204
+      },
+      { params: t.Object({ invitationId: id }) },
+    )
+    // Revokes a pending invitation, and dismisses one waiting in review.
     .post(
       '/admin/invitations/:invitationId/revoke',
       async ({ params, user, set }) => {

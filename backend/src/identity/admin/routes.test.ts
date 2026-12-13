@@ -14,6 +14,7 @@ import {
   orgAgent,
   orgDomain,
   orgMembership,
+  orgPolicy,
   orgResourceGrant,
   orgSkill,
   scimIdentityTombstone,
@@ -83,6 +84,7 @@ const adminRoutes: { method: string; path: string; body?: unknown; query?: strin
   { method: 'POST', path: '/v1/admin/connections/:connectionId/scim/retire' },
   { method: 'GET', path: '/v1/admin/invitations' },
   { method: 'POST', path: '/v1/admin/invitations', body: { email: 'contractor@example.org' } },
+  { method: 'POST', path: '/v1/admin/invitations/:invitationId/apply' },
   { method: 'POST', path: '/v1/admin/invitations/:invitationId/revoke' },
   { method: 'GET', path: '/v1/admin/domains' },
   { method: 'POST', path: '/v1/admin/domains', body: { domain: 'corp.test' } },
@@ -115,6 +117,7 @@ const adminRoutes: { method: string; path: string; body?: unknown; query?: strin
   },
   { method: 'GET', path: '/v1/admin/org-agents/grants', query: '?localGroupId=group-1' },
   { method: 'GET', path: '/v1/admin/org-agents/member-access/:userId' },
+  { method: 'GET', path: '/v1/admin/org-agents/open-access' },
   { method: 'GET', path: '/v1/admin/org-agents/:agentId' },
   { method: 'PATCH', path: '/v1/admin/org-agents/:agentId', body: { name: 'Agent' } },
   { method: 'POST', path: '/v1/admin/org-agents/:agentId/probe' },
@@ -240,6 +243,7 @@ describe('admin API', () => {
             harness.db.$count(orgSkill),
             harness.db.$count(orgAgent),
             harness.db.$count(orgResourceGrant),
+            harness.db.$count(orgPolicy),
           ])
         // The row the waitlist approve route's filled path names: a refused approval leaves it pending.
         await harness.db.insert(waitlist).values({ id: 'requestId-1', email: 'pending@denied.test', status: 'pending' })
@@ -911,6 +915,13 @@ describe('admin API', () => {
 
         // A delete records the member count from before its cascade.
         await call('POST', `/v1/admin/groups/${group.id}/members`, { userId: member })
+        const invited = await json<{ id: string }>(
+          await call('POST', '/v1/admin/invitations', { email: 'invitee@example.org', groupIds: [group.id] }),
+        )
+        const held = await json<{ id: string }>(
+          await call('POST', '/v1/admin/invitations', { email: 'held@example.org', groupIds: [group.id] }),
+        )
+        await harness.db.update(invitation).set({ status: 'in_review' }).where(eq(invitation.id, held.id))
         await harness.db.insert(orgAgent).values({ id: 'agent-1', orgId, name: 'Agent', url: 'wss://agent.test' })
         await harness.db.insert(orgResourceGrant).values({
           id: crypto.randomUUID(),
@@ -922,7 +933,14 @@ describe('admin API', () => {
         expect((await call('DELETE', `/v1/admin/groups/${group.id}`)).status).toBe(204)
         expect(await harness.db.$count(orgResourceGrant)).toBe(0)
         expect(await events('local_group.deleted')).toMatchObject([
-          { metadata: { name: 'Admins', memberCount: 1, orgAgentGrants: ['agent-1'] } },
+          {
+            metadata: {
+              name: 'Admins',
+              memberCount: 1,
+              orgAgentGrants: ['agent-1'],
+              pendingInvitationIds: expect.arrayContaining([invited.id, held.id]),
+            },
+          },
         ])
       })
 
@@ -1133,6 +1151,77 @@ describe('admin API', () => {
         const existing = await call('POST', '/v1/admin/invitations', { email: harness.email })
         expect(existing.status).toBe(409)
         expect(await existing.json()).toEqual({ code: 'ALREADY_MEMBER' })
+      })
+
+      it('applies or dismisses an invitation in review through the routes, refusing one whose member has no access', async () => {
+        const joinedId = await addMember()
+        const inReview = async (email: string) => {
+          const { id } = await json<{ id: string }>(await call('POST', '/v1/admin/invitations', { email }))
+          await harness.db
+            .update(invitation)
+            .set({ status: 'in_review', joinedUserId: joinedId, joinedVia: 'sso', heldReason: 'email_unverified' })
+            .where(eq(invitation.id, id))
+          return id
+        }
+        const dismissed = await inReview('dismissed@example.org')
+        const refused = await inReview('refused@example.org')
+
+        const listed = await json<{ items: { id: string; heldReason: string; joined: { userId: string } }[] }>(
+          await call('GET', '/v1/admin/invitations?status=in_review'),
+        )
+        expect(listed.items.find((item) => item.id === dismissed)).toMatchObject({
+          heldReason: 'email_unverified',
+          joined: { userId: joinedId },
+        })
+
+        expect((await call('POST', `/v1/admin/invitations/${dismissed}/revoke`)).status).toBe(204)
+        const [row] = await harness.db.select().from(invitation).where(eq(invitation.id, dismissed))
+        expect(row.status).toBe('revoked')
+        expect((await call('POST', `/v1/admin/invitations/${dismissed}/apply`)).status).toBe(404)
+
+        await harness.db.update(orgMembership).set({ blockedAt: new Date() }).where(eq(orgMembership.userId, joinedId))
+        const response = await call('POST', `/v1/admin/invitations/${refused}/apply`)
+        expect(response.status).toBe(409)
+        expect(await response.json()).toMatchObject({ code: 'INVITATION_MEMBER_UNAVAILABLE' })
+      })
+
+      it('invites with a name and groups, and lists them with the groups by name', async () => {
+        await harness.db.insert(localGroup).values([
+          { id: 'eng', orgId, name: 'Engineering' },
+          { id: 'design', orgId, name: 'Design' },
+        ])
+        const response = await call('POST', '/v1/admin/invitations', {
+          email: 'ada@example.org',
+          name: 'Ada Lovelace',
+          groupIds: ['eng', 'design'],
+        })
+        expect(response.status).toBe(200)
+        const carried = {
+          name: 'Ada Lovelace',
+          groups: [
+            { id: 'design', name: 'Design' },
+            { id: 'eng', name: 'Engineering' },
+          ],
+        }
+        expect(await response.json()).toMatchObject({ email: 'ada@example.org', ...carried })
+        await call('POST', '/v1/admin/invitations', { email: 'grace@example.org' })
+
+        const page = await json<{ items: { email: string; joined: unknown }[] }>(
+          await call('GET', '/v1/admin/invitations'),
+        )
+        const listed = (email: string) => page.items.find((item) => item.email === email)
+        expect(listed('ada@example.org')).toMatchObject(carried)
+        expect(listed('grace@example.org')).toMatchObject({ name: null, groups: [] })
+        const byName = await json<{ items: { email: string }[] }>(await call('GET', '/v1/admin/invitations?q=lovelace'))
+        expect(byName.items.map((item) => item.email)).toEqual(['ada@example.org'])
+
+        expect(await json(await call('POST', '/v1/admin/invitations/nope/apply'))).toEqual({
+          code: 'INVITATION_NOT_FOUND',
+        })
+        expect(page.items.every((item) => item.joined === null)).toBe(true)
+        const foreign = await call('POST', '/v1/admin/invitations', { email: 'x@example.org', groupIds: ['nope'] })
+        expect(foreign.status).toBe(404)
+        expect(await foreign.json()).toMatchObject({ code: 'GROUP_NOT_FOUND' })
       })
     })
 

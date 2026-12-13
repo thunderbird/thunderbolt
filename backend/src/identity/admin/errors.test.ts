@@ -36,6 +36,7 @@ describe('toAdminErrorResponse', () => {
     ['LINK_REVIEW_RESOLVED', 409],
     ['LINK_REVIEW_SELF', 409],
     ['LINK_REVIEW_RECORD_EXISTS', 409],
+    ['INVITATION_MEMBER_UNAVAILABLE', 409],
   ] as const)('maps AdmissionError %s to %i', (code, status) => {
     expect(toAdminErrorResponse(new AdmissionError(code))).toEqual({ status, body: { code } })
   })

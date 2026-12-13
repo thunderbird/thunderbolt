@@ -84,6 +84,7 @@ export type AdminErrorCode =
   | 'SSO_MODE_REQUIRED'
   | 'ALREADY_MEMBER'
   | 'INVITATION_NOT_FOUND'
+  | 'INVITATION_MEMBER_UNAVAILABLE'
   | 'LINK_REVIEW_NOT_FOUND'
   | 'LINK_REVIEW_RESOLVED'
   | 'LINK_REVIEW_SELF'
@@ -364,11 +365,32 @@ export const scimBasePath = '/api/auth/scim/v2'
 
 // Invitations and domains
 
-export type InvitationStatus = 'pending' | 'accepted' | 'revoked'
+/** `in_review`: the person joined another way that can't vouch for the address, and an admin decides. */
+export type InvitationStatus = 'pending' | 'in_review' | 'accepted' | 'revoked'
+
+export type InvitationHoldReason = 'email_unverified' | 'domain_claimed_elsewhere' | 'domain_unclaimed'
 
 export type Invitation = {
   id: string
   email: string
+  /**
+   * Why it waits in review: the provider didn't confirm the address (`email_unverified`), another
+   * connection claims its domain (`domain_claimed_elsewhere`), or the connection, which has SCIM,
+   * doesn't claim it (`domain_unclaimed`). Null unless it was held.
+   */
+  heldReason: InvitationHoldReason | null
+  /** Who joined while it was pending, and how: set when it is held for review, and kept once it is applied or dismissed. */
+  joined: {
+    userId: string
+    name: string
+    email: string
+    via: MembershipSourceKind
+    connection: { id: string; name: string } | null
+  } | null
+  /** The name the person gets on acceptance when they have none. */
+  name: string | null
+  /** The local groups accepting adds them to. A group deleted since is gone from the list. */
+  groups: { id: string; name: string }[]
   status: InvitationStatus
   expiresAt: Timestamp
   idpOverride: boolean
@@ -376,7 +398,10 @@ export type Invitation = {
   createdAt: Timestamp
 }
 
-/** `expired` keeps only the invitations past (`true`) or before (`false`) their expiry. */
+/**
+ * `q` matches part of the email or name; `expired` keeps only the invitations past (`true`) or
+ * before (`false`) their expiry.
+ */
 export type ListInvitationsQuery = PageQuery & { status?: InvitationStatus; q?: string; expired?: boolean }
 
 export type WaitlistStatus = 'pending' | 'approved' | 'removed'
@@ -385,7 +410,13 @@ export type WaitlistRequest = { id: string; email: string; status: WaitlistStatu
 
 export type ListWaitlistQuery = PageQuery & { q?: string }
 
-export type CreateInvitationBody = { email: string; idpOverride?: boolean }
+export type CreateInvitationBody = {
+  email: string
+  idpOverride?: boolean
+  name?: string
+  /** Local groups of the org; any other id is refused with `GROUP_NOT_FOUND`. */
+  groupIds?: string[]
+}
 
 /** Why the last verification check failed. */
 export type DomainCheckError = 'TXT_RECORD_NOT_FOUND' | 'TXT_RECORD_MISMATCH' | 'DNS_LOOKUP_FAILED'
@@ -490,6 +521,7 @@ export const auditActions = [
   'invitation.accepted',
   'invitation.revoked',
   'invitation.override_used',
+  'invitation.held_for_review',
   'waitlist.approved',
   'waitlist.removed',
   'domain.added',

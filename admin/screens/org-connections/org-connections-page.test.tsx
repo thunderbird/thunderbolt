@@ -7,7 +7,8 @@ import type { OrgMcpServer, OrgProviderConnection, RemovedOrgConnection } from '
 import { focusManager } from '@tanstack/react-query'
 import '@testing-library/jest-dom'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test'
+import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from 'bun:test'
+import { adminQueryKeys } from '../../api/query-keys'
 import { createAdminTestHarness, type FakeReply, type FakeRequest, flush } from '../../test-utils'
 import { OrgConnectionsPage } from './org-connections-page'
 
@@ -307,6 +308,17 @@ describe('OrgConnectionsPage with keyed rows', () => {
     await flush()
     expect(screen.getByText('No key')).toBeInTheDocument()
     expect(screen.queryByText('Reached the server')).not.toBeInTheDocument()
+  })
+
+  it('drops every cached model catalog when a key is removed', async () => {
+    const harness = await renderKeyed()
+    const invalidate = spyOn(harness.queryClient, 'invalidateQueries')
+    fireEvent.click(screen.getByRole('button', { name: 'Open Local' }))
+    await flush()
+    await chooseMenuItem('Remove key')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove key' }))
+    await flush()
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: adminQueryKeys.orgModels.catalogs })
   })
 
   it('tests a saved server once, not again when the window regains focus', async () => {

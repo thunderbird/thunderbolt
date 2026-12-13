@@ -43,6 +43,16 @@ describe('fetchConfig', () => {
     expect(useConfigStore.getState().config).toEqual({ builtInAgentEnabled: true })
   })
 
+  it('keeps the cached model lineup when the response carries no defaults.models', async () => {
+    const models = { version: 3, defaultModelId: 'model-a', data: [] }
+    useConfigStore.getState().updateConfig({ defaults: { models } })
+
+    const result = await fetchConfig('http://test-api.local', createMockHttpClient({ builtInAgentEnabled: true }))
+
+    expect(result).toEqual({ builtInAgentEnabled: true, defaults: { models } })
+    expect(useConfigStore.getState().config.defaults?.models).toEqual(models)
+  })
+
   it('settles locally and clears stale server policy without a request in standalone mode', async () => {
     useConfigStore.setState({ config: { minimalMode: true, minAppVersion: '99.0.0' }, forceUpgrade: true })
     const client = createMockHttpClient({})

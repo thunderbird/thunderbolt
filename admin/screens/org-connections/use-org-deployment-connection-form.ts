@@ -58,6 +58,7 @@ export const useOrgDeploymentConnectionForm = ({ connection, onSaved, onDirty }:
       api.orgConnections.update(opened.id, { url: sentUrl, apiKey, expectedUrl: apiKey ? opened.url : undefined }),
     onSuccess: async (saved) => {
       await queryClient.invalidateQueries({ queryKey: adminQueryKeys.orgConnections.all })
+      await queryClient.invalidateQueries({ queryKey: adminQueryKeys.orgModels.catalogs })
       onSaved(saved.id)
     },
   })

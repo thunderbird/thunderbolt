@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { seedConfigModels } from '@/test-utils/config-models'
 import { act, cleanup, fireEvent, renderHook, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn, mock } from 'bun:test'
 import { useChatStore } from '@/chats/chat-store'
@@ -189,15 +190,20 @@ describe('model settings update active chat availability', () => {
   })
 
   it('refreshes a reset default instead of retaining its edited credentials', async () => {
+    const restoreConfig = seedConfigModels()
     const model = defaultModels[0]
-    await createModel(getDb(), { ...model, name: 'Edited default', apiKey: 'stale-key' })
-    useChatStore.getState().setModels(await getAvailableModels(getDb()))
-    renderWithReactivity(<MutationHarness id={model.id} />, { tables: ['models'] })
-    await click('reset')
-    expect(useChatStore.getState().models.find((row) => row.id === model.id)).toMatchObject({
-      name: model.name,
-      model: model.model,
-      apiKey: null,
-    })
+    try {
+      await createModel(getDb(), { ...model, name: 'Edited default', apiKey: 'stale-key' })
+      useChatStore.getState().setModels(await getAvailableModels(getDb()))
+      renderWithReactivity(<MutationHarness id={model.id} />, { tables: ['models'] })
+      await click('reset')
+      expect(useChatStore.getState().models.find((row) => row.id === model.id)).toMatchObject({
+        name: model.name,
+        model: model.model,
+        apiKey: null,
+      })
+    } finally {
+      restoreConfig()
+    }
   })
 })

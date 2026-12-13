@@ -16,7 +16,7 @@ import { adminPaths } from '../../admin-paths'
 export const ThunderboltAgentPanel = ({ onClose }: { onClose: () => void }) => {
   const { t } = useLingui()
   const appName = useAppName()
-  const { skillCount, mcpServerCount } = useThunderboltAgentPanelState()
+  const { skillCount, mcpServerCount, modelCount } = useThunderboltAgentPanelState()
   return (
     <DetailPanel
       title={builtInAgent.name}
@@ -55,6 +55,16 @@ export const ThunderboltAgentPanel = ({ onClose }: { onClose: () => void }) => {
                 <Plural value={mcpServerCount} one="# MCP server" other="# MCP servers" />
               ),
             to: adminPaths.connections,
+          },
+          {
+            label: t`Models`,
+            summary:
+              modelCount === undefined ? (
+                <Trans>Manage models</Trans>
+              ) : (
+                <Plural value={modelCount} one="# model" other="# models" />
+              ),
+            to: adminPaths.models,
           },
         ]}
       />

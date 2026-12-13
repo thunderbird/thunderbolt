@@ -94,6 +94,11 @@ export const adminErrorMessages: Record<AdminErrorCode, MessageDescriptor> = {
   ORG_CONNECTION_NOT_FOUND: msg`This connection no longer exists.`,
   ORG_MCP_SERVER_NOT_FOUND: msg`This MCP server no longer exists.`,
   ORG_SECRET_REQUIRED: msg`Enter an API key for this provider.`,
+  ORG_MODEL_NOT_FOUND: msg`This model no longer exists.`,
+  ORG_CONNECTION_DISABLED: msg`This connection is turned off. Turn it on to add models.`,
+  ORG_MODEL_CONNECTION_DISABLED: msg`This model's connection is turned off. Turn the connection on to turn the model on.`,
+  ORG_MODEL_TAKEN: msg`This connection already has a model with this ID.`,
+  ORG_MODEL_PRICE_REQUIRED: msg`This model ID has no prices yet. Enter its prices to save.`,
 }
 
 /** Why a domain's last verification check failed. */

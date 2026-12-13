@@ -186,6 +186,14 @@ msgstr[1] ""
 #~ msgstr[0] ""
 #~ msgstr[1] ""
 
+#. placeholder {0}: state.selected.length
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+model+selected%7D+other+%7B%23+models+selected%7D%7D&pluralize_on=0
+#: src/settings/models/add-provider-models.tsx
+msgid "# model selected"
+msgid_plural "# models selected"
+msgstr[0] ""
+msgstr[1] ""
+
 #. placeholder {0}: sensitive.modelsWithOwnUrl.count
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+model+with+its+own+address%3A+%7BmodelOrigins%7D%7D+other+%7B%23+models+with+their+own+address%3A+%7BmodelOrigins%7D%7D%7D&pluralize_on=0
 #: src/settings/data-transfer/sensitive-list.tsx
@@ -401,6 +409,10 @@ msgstr ""
 #~ msgid "{connection}, {lastSeen}"
 #~ msgstr ""
 
+#: admin/screens/org-models/org-models-page.tsx
+msgid "{connectionName} · Connection off"
+msgstr ""
+
 #: admin/screens/groups/group-view-panel.tsx
 #~ msgid "{connectionName} decides who is in this group. Change it there."
 #~ msgstr ""
@@ -544,6 +556,13 @@ msgstr[1] ""
 #: admin/screens/org-connections/org-connections-page.tsx
 msgid "{model} stops working."
 msgstr ""
+
+#. js-lingui:icu=%7BmodelCount%2C+plural%2C+one+%7B%23+model%7D+other+%7B%23+models%7D%7D&pluralize_on=modelCount
+#: admin/screens/agents/thunderbolt-agent-panel.tsx
+msgid "# model"
+msgid_plural "# models"
+msgstr[0] ""
+msgstr[1] ""
 
 #: src/components/chat/image-support-notice.tsx
 msgid "{modelName} can't read images. Switch to a model that can, or remove the image."
@@ -1002,6 +1021,7 @@ msgstr ""
 #~ msgid "Add model"
 #~ msgstr ""
 
+#: admin/screens/org-models/org-add-models-panel.tsx
 #: src/components/create-item/context.tsx
 #: src/components/ui/model-selector/model-selector.tsx
 #: src/settings/models/add-model-form.tsx
@@ -1085,8 +1105,8 @@ msgid "Add Your First Task"
 msgstr "最初のタスクを追加"
 
 #: src/settings/models/provider-model-option.tsx
-msgid "Added"
-msgstr ""
+#~ msgid "Added"
+#~ msgstr ""
 
 #. placeholder {0}: formatters.date(passkey.createdAt)
 #: src/settings/passkeys.tsx
@@ -1095,6 +1115,11 @@ msgstr ""
 
 #: admin/screens/members/member-labels.ts
 msgid "Added by an admin"
+msgstr ""
+
+#. placeholder {0}: model.id
+#: src/settings/models/add-provider-models.tsx
+msgid "Added: {0}"
 msgstr ""
 
 #: admin/screens/identity-providers/sso-settings-section.tsx
@@ -1268,6 +1293,10 @@ msgstr "エージェントが以前のチャットセッションを参照でき
 msgid "Allow personal agents"
 msgstr ""
 
+#: admin/screens/org-models/org-model-policy.tsx
+msgid "Allow personal models"
+msgstr ""
+
 #: src/settings/connections/provider-connection-detail.tsx
 msgid "Allow plan access"
 msgstr ""
@@ -1435,7 +1464,7 @@ msgstr "API キー"
 
 #: src/components/onboarding/onboarding-model-step.tsx
 #: src/settings/models/add-model-form.tsx
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 msgid "API Key"
 msgstr "API キー"
 
@@ -1819,6 +1848,11 @@ msgstr "組み込みスキル · 読み取り専用"
 msgid "By continuing, you agree to our <0>Terms of Service</0> and <1>Privacy Policy</1>."
 msgstr "続行すると、<0>利用規約</0>と<1>プライバシーポリシー</1>に同意したものとみなされます。"
 
+#: admin/screens/org-models/org-model-extra-fields.tsx
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "Cache read price"
+msgstr ""
+
 #: src/components/export-options/export-options-step.tsx
 msgid "Calculating size…"
 msgstr ""
@@ -2168,6 +2202,10 @@ msgstr "サインイン方法を選択"
 msgid "Choose model"
 msgstr "モデルを選択"
 
+#: src/settings/models/add-provider-models.tsx
+msgid "Choose models"
+msgstr ""
+
 #: src/widgets/ask/display.tsx
 msgid "Choose one"
 msgstr "1 つ選択"
@@ -2279,7 +2317,7 @@ msgstr "ローカルデータベースを消去"
 msgid "Clear Local Database?"
 msgstr "ローカルデータベースを消去しますか？"
 
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 msgid "Clear saved API key"
 msgstr "保存された API キーを消去"
 
@@ -2774,6 +2812,7 @@ msgstr "接続しています…"
 #: admin/screens/audit-log/audit-event-panel.tsx
 #: admin/screens/audit-log/audit-log-filters.tsx
 #: admin/screens/identity-providers/connection-editor.tsx
+#: admin/screens/org-models/org-model-panel.tsx
 #: src/components/settings/agents/agent-detail.tsx
 #: src/settings/models/add-provider-models.tsx
 #: src/settings/models/model-detail.tsx
@@ -2812,6 +2851,10 @@ msgstr "接続に失敗しました"
 
 #: src/components/provider-authorization-result.tsx
 msgid "Connection not completed"
+msgstr ""
+
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "Connection off"
 msgstr ""
 
 #: src/components/chat/attestation/attestation-modal.tsx
@@ -4302,7 +4345,7 @@ msgid "e.g., GPT-4 Turbo"
 msgstr "例: GPT-4 Turbo"
 
 #: src/settings/models/add-model-form.tsx
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 msgid "e.g., gpt-4-turbo-preview"
 msgstr "例: gpt-4-turbo-preview"
 
@@ -4325,6 +4368,7 @@ msgstr ""
 #: admin/screens/groups/group-actions.tsx
 #: admin/screens/members/member-actions.tsx
 #: admin/screens/org-connections/org-provider-connection-panel.tsx
+#: admin/screens/org-models/org-model-panel.tsx
 #: admin/screens/sign-in-methods/sign-in-method-actions.tsx
 #: src/components/settings/detail-actions-menu.tsx
 #: src/components/settings/edit-delete-context-menu.tsx
@@ -4370,6 +4414,7 @@ msgstr "MCP サーバーを編集"
 msgid "Edit Member"
 msgstr ""
 
+#: admin/screens/org-models/org-model-panel.tsx
 #: src/settings/models/index.tsx
 msgid "Edit Model"
 msgstr "モデルを編集"
@@ -4657,6 +4702,7 @@ msgstr ""
 #~ msgstr ""
 
 #: admin/components/agent-access-summary.tsx
+#: admin/screens/org-models/org-model-visibility-labels.ts
 msgid "Everyone"
 msgstr ""
 
@@ -5499,6 +5545,11 @@ msgstr "バージョンのプレフィックス（例: /v1）を含めてくだ�
 msgid "Input"
 msgstr "入力"
 
+#: admin/screens/org-models/org-model-extra-fields.tsx
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "Input price"
+msgstr ""
+
 #: src/components/settings/agents/thunderbolt-cli.tsx
 msgid "Install"
 msgstr "インストール"
@@ -5807,7 +5858,7 @@ msgstr "現在の単位を維持"
 msgid "Keep editing"
 msgstr "編集を続ける"
 
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 msgid "Keep saved API key"
 msgstr "保存された API キーを維持"
 
@@ -6198,9 +6249,9 @@ msgstr ""
 #~ msgid "Manage integrations"
 #~ msgstr "連携を管理"
 
-#: src/settings/connections/provider-connection-detail.tsx
-#~ msgid "Manage models"
-#~ msgstr ""
+#: admin/screens/agents/thunderbolt-agent-panel.tsx
+msgid "Manage models"
+msgstr ""
 
 #: src/settings/models/edit-model-form.tsx
 msgid "Manage provider connection"
@@ -6334,6 +6385,10 @@ msgstr ""
 msgid "Members"
 msgstr ""
 
+#: admin/screens/org-models/org-model-policy.tsx
+msgid "Members can add their own models and keys."
+msgstr ""
+
 #: admin/screens/org-skills/org-skills-page.tsx
 msgid "Members can no longer use it once their app next loads the organization's skills."
 msgstr ""
@@ -6347,11 +6402,16 @@ msgid "Members lose it on their next refresh, and its key is deleted."
 msgstr ""
 
 #: admin/screens/org-connections/org-connections-page.tsx
+#: admin/screens/org-models/org-models-page.tsx
 msgid "Members lose it on their next refresh."
 msgstr ""
 
 #: admin/screens/agents/agents-page.tsx
 msgid "Members of its groups lose access to it. Its group grants are kept, unused."
+msgstr ""
+
+#: admin/screens/org-models/org-model-visibility-labels.ts
+msgid "Members only"
 msgstr ""
 
 #: admin/screens/agents/agent-capabilities.tsx
@@ -6481,9 +6541,10 @@ msgid "Missing CSRF state — restart the authorization."
 msgstr "CSRF ステートがありません。認可をやり直してください。"
 
 #: admin/api/audit-action-labels.ts
+#: admin/screens/org-models/org-model-panel.tsx
 #: src/components/ui/model-selector/model-selector.tsx
 #: src/settings/models/add-model-form.tsx
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 #: src/settings/models/model-detail.tsx
 msgid "Model"
 msgstr "モデル"
@@ -6508,10 +6569,14 @@ msgstr ""
 #~ msgid "Model may not be compatible"
 #~ msgstr "このモデルは対応していない可能性があります"
 
+#: src/settings/models/model-form-rules.ts
 #: src/settings/models/use-add-model-form.ts
-#: src/settings/models/use-edit-model-form-state.ts
 msgid "Model name is required."
 msgstr "モデル名は必須です。"
+
+#: admin/screens/org-models/org-model-policy.tsx
+msgid "Model settings"
+msgstr ""
 
 #: admin/api/audit-action-labels.ts
 msgid "Model updated"
@@ -6525,7 +6590,10 @@ msgstr ""
 msgid "Model: {modelName}. Reasoning effort: {effortName}"
 msgstr ""
 
+#: admin/admin-sidebar.tsx
 #: admin/screens/agents/agent-capabilities.tsx
+#: admin/screens/agents/thunderbolt-agent-panel.tsx
+#: admin/screens/org-models/org-models-page.tsx
 #: src/layout/sidebar/settings-sidebar.tsx
 #: src/search/commands/navigation.ts
 #: src/search/palette/entity-meta.ts
@@ -6620,7 +6688,7 @@ msgstr "マイエージェント"
 #: src/projects/project-form.tsx
 #: src/settings/connections/mcp-server-form.tsx
 #: src/settings/connections/provider-connection-form.tsx
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 #: src/skills/skill-form.tsx
 msgid "Name"
 msgstr "名前"
@@ -6629,8 +6697,8 @@ msgstr "名前"
 msgid "Name from the agent's endpoint"
 msgstr ""
 
+#: src/settings/models/model-form-rules.ts
 #: src/settings/models/use-add-model-form.ts
-#: src/settings/models/use-edit-model-form-state.ts
 msgid "Name is required."
 msgstr "名前は必須です。"
 
@@ -6723,6 +6791,7 @@ msgstr "新しいデバイスが待機中"
 msgid "New Group"
 msgstr ""
 
+#: admin/screens/org-models/org-models-page.tsx
 #: src/settings/models/index.tsx
 msgid "New Model"
 msgstr "新しいモデル"
@@ -6980,6 +7049,7 @@ msgstr ""
 msgid "No matching members."
 msgstr ""
 
+#: admin/screens/org-models/org-models-page.tsx
 #: src/settings/models/index.tsx
 msgid "No matching models."
 msgstr ""
@@ -7032,8 +7102,8 @@ msgid "No models available yet"
 msgstr ""
 
 #: src/settings/models/models-list.tsx
-msgid "No models configured"
-msgstr "モデルが設定されていません"
+#~ msgid "No models configured"
+#~ msgstr "モデルが設定されていません"
 
 #: src/components/ui/model-selector/model-selector.tsx
 msgid "No models found"
@@ -7042,13 +7112,17 @@ msgstr "モデルが見つかりません"
 #: src/components/otari-connection/otari-connection.tsx
 #: src/settings/models/add-model-form.tsx
 #: src/settings/models/add-provider-models.tsx
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 msgid "No models found."
 msgstr "モデルが見つかりません。"
 
 #: src/settings/voice.tsx
 msgid "No models returned (server unreachable, or it doesn’t list models). Enter model and voice ids manually."
 msgstr "モデルが返されませんでした（サーバーに到達できない、またはモデルを列挙していません）。モデル ID と音声 ID を手動で入力してください。"
+
+#: src/settings/models/models-list.tsx
+msgid "No models yet"
+msgstr ""
 
 #. placeholder {0}: group.name
 #: admin/screens/groups/group-view-panel.tsx
@@ -7284,6 +7358,7 @@ msgstr "OAuth のステートが一致しません。CSRF の可能性がある�
 msgid "Objects"
 msgstr "物"
 
+#: admin/screens/org-models/org-model-panel.tsx
 #: src/components/chat/effort-selector/use-effort-selector-state.ts
 msgid "Off"
 msgstr ""
@@ -7320,6 +7395,7 @@ msgstr ""
 #~ msgid "Okta, Entra ID, Keycloak…"
 #~ msgstr ""
 
+#: admin/screens/org-models/org-model-panel.tsx
 #: src/components/chat/effort-selector/use-effort-selector-state.ts
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "On"
@@ -7679,6 +7755,11 @@ msgstr ""
 msgid "Outlook & Calendar"
 msgstr "Outlook とカレンダー"
 
+#: admin/screens/org-models/org-model-extra-fields.tsx
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "Output price"
+msgstr ""
+
 #: src/widgets/weather-forecast/lib.ts
 msgid "Overcast"
 msgstr "曇り"
@@ -7951,6 +8032,10 @@ msgstr ""
 #: src/widgets/ask/step-control.tsx
 msgid "Previous question"
 msgstr "前の質問"
+
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "Prices"
+msgstr ""
 
 #: src/settings/models/model-detail.tsx
 msgid "Privacy"
@@ -8287,6 +8372,8 @@ msgstr ""
 #: admin/screens/members/members-page.tsx
 #: admin/screens/org-connections/org-connections-page.tsx
 #: admin/screens/org-connections/org-provider-connection-panel.tsx
+#: admin/screens/org-models/org-model-panel.tsx
+#: admin/screens/org-models/org-models-page.tsx
 #: admin/screens/sign-in-methods/sign-in-method-actions.tsx
 #: src/components/remove-bridge-dialog.tsx
 #: src/components/settings/edit-delete-context-menu.tsx
@@ -8337,6 +8424,7 @@ msgid "Remove {removingName} from the waitlist?"
 msgstr ""
 
 #: admin/screens/agents/agents-page.tsx
+#: admin/screens/org-models/org-models-page.tsx
 #: admin/screens/org-skills/org-skills-page.tsx
 #: admin/screens/sign-in-methods/sign-in-methods-page.tsx
 msgid "Remove {removingName}?"
@@ -8441,6 +8529,10 @@ msgstr "このブリッジを削除しますか？"
 
 #: admin/screens/org-connections/org-connections-page.tsx
 msgid "Remove this connection?"
+msgstr ""
+
+#: admin/screens/org-models/org-models-page.tsx
+msgid "Remove this model?"
 msgstr ""
 
 #: admin/screens/org-skills/org-skills-page.tsx
@@ -8833,7 +8925,7 @@ msgstr ""
 #: src/layout/sidebar/rename-chat-dialog.tsx
 #: src/mini-apps/mini-app-download-prompt.tsx
 #: src/settings/memory/memory-document-panel.tsx
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 #: src/skills/skill-form.tsx
 msgid "Save"
 msgstr "保存"
@@ -8922,7 +9014,7 @@ msgstr ""
 #: admin/screens/members/member-form-panel.tsx
 #: src/projects/project-form.tsx
 #: src/settings/connections/mcp-server-form.tsx
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 #: src/skills/skill-form.tsx
 msgid "Saving…"
 msgstr "保存しています…"
@@ -9148,7 +9240,7 @@ msgstr "場所を検索…"
 msgid "Search members"
 msgstr ""
 
-#: src/settings/models/add-provider-models.tsx
+#: admin/screens/org-models/org-models-page.tsx
 #: src/settings/models/index.tsx
 msgid "Search models"
 msgstr ""
@@ -9160,7 +9252,7 @@ msgstr "モデルを検索"
 #: src/components/otari-connection/otari-connection.tsx
 #: src/settings/models/add-model-form.tsx
 #: src/settings/models/add-provider-models.tsx
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 msgid "Search models…"
 msgstr "モデルを検索…"
 
@@ -9273,12 +9365,13 @@ msgstr ""
 msgid "Select location…"
 msgstr "場所を選択…"
 
+#: src/components/chat/effort-selector/effort-selector.tsx
 #: src/components/ui/model-selector/model-selector.tsx
 msgid "Select model"
 msgstr "モデルを選択"
 
 #: src/settings/models/add-model-form.tsx
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 msgid "Select model…"
 msgstr "モデルを選択…"
 
@@ -9913,7 +10006,7 @@ msgid "Someone has already decided this review."
 msgstr ""
 
 #: src/settings/models/add-model-form.tsx
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 #: src/settings/models/index.tsx
 msgid "Something went wrong"
 msgstr "問題が発生しました"
@@ -10594,7 +10687,7 @@ msgstr ""
 msgid "The request was denied. You can safely close this page."
 msgstr "リクエストは拒否されました。このページは閉じても問題ありません。"
 
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 msgid "The saved API key is only sent to the URL it was saved for. Enter it again to use this URL."
 msgstr ""
 
@@ -10816,6 +10909,10 @@ msgstr ""
 msgid "This agent was disabled or deleted. Choose another agent to continue."
 msgstr ""
 
+#: src/components/chat/error-message.tsx
+msgid "This agent's model provider isn't set up. Ask your administrator to check it, or choose another agent."
+msgstr ""
+
 #: admin/api/error-messages.ts
 msgid "This app's address isn't allowed by the server. Ask your administrator to add it to CORS_ORIGINS."
 msgstr ""
@@ -10863,6 +10960,10 @@ msgid "This code has expired. Please request a new one."
 msgstr "このコードは有効期限が切れています。新しいコードをリクエストしてください。"
 
 #: admin/api/error-messages.ts
+msgid "This connection already has a model with this ID."
+msgstr ""
+
+#: admin/api/error-messages.ts
 #: admin/screens/identity-providers/scim-section.tsx
 msgid "This connection can't take SCIM provisioning."
 msgstr ""
@@ -10898,6 +10999,10 @@ msgstr ""
 #: src/settings/memory-connections/memory-connection-status.tsx
 msgid "This connection is disabled."
 msgstr "この接続は無効になっています。"
+
+#: admin/api/error-messages.ts
+msgid "This connection is turned off. Turn it on to add models."
+msgstr ""
 
 #: src/components/provider-authorization-result.tsx
 msgid "This connection link is no longer valid. Return to Thunderbolt and start a new connection."
@@ -11132,8 +11237,20 @@ msgstr ""
 msgid "This model has already been added."
 msgstr ""
 
+#: admin/api/error-messages.ts
+msgid "This model ID has no prices yet. Enter its prices to save."
+msgstr ""
+
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "This model is marked private, but this device cannot verify its provider yet."
+msgstr ""
+
+#: src/components/chat/error-message.tsx
+msgid "This model is no longer available. Choose another model to continue."
+msgstr ""
+
+#: admin/api/error-messages.ts
+msgid "This model no longer exists."
 msgstr ""
 
 #: src/chats/chat-instance.ts
@@ -11144,12 +11261,20 @@ msgstr ""
 msgid "This model or agent does not offer context compaction."
 msgstr ""
 
+#: admin/api/error-messages.ts
+msgid "This model's connection is turned off. Turn the connection on to turn the model on."
+msgstr ""
+
 #: src/components/chat/error-message.tsx
 msgid "This model's context window is too small for the assistant's instructions and tools. Turn off tools, or choose a model with a larger context window."
 msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "This needs an admin's signed-in session, not an API key."
+msgstr ""
+
+#: src/components/chat/error-message.tsx
+msgid "This organization model isn't working. Ask your administrator to check it, or choose another model."
 msgstr ""
 
 #: src/components/sync-setup/passkey-enroll-step.tsx
@@ -11599,6 +11724,10 @@ msgstr "ツールの入力"
 msgid "Tool result"
 msgstr ""
 
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "Tools"
+msgstr ""
+
 #: src/components/share-debug-transcript/share-debug-transcript-toast.tsx
 msgid "Transcript sent — thank you."
 msgstr ""
@@ -11687,6 +11816,10 @@ msgstr "パスキーだけで、新しいデバイスの同期を承認なしで
 #: src/settings/encryption/use-remove-passkey.ts
 msgid "Turn on sync on this device to remove this passkey."
 msgstr "このパスキーを削除するには、このデバイスで同期を有効にしてください。"
+
+#: admin/screens/org-models/org-models-page.tsx
+msgid "Turn the connection on to turn this model on"
+msgstr ""
 
 #: src/components/telemetry-warning-modal.tsx
 msgid "Turning off telemetry will disable all preview features. Are you sure you want to continue?"
@@ -11881,7 +12014,7 @@ msgid "Upload file"
 msgstr "ファイルをアップロード"
 
 #: src/settings/models/add-model-form.tsx
-#: src/settings/models/edit-model-form.tsx
+#: src/settings/models/edit-model-form-view.tsx
 #: src/settings/models/model-detail.tsx
 msgid "URL"
 msgstr "URL"
@@ -11892,6 +12025,11 @@ msgstr "カスタムプロバイダーには URL が必要です"
 
 #: src/settings/models/use-add-model-form.ts
 msgid "URL is required for this provider"
+msgstr ""
+
+#: admin/screens/org-models/org-model-extra-fields.tsx
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "USD per 1M tokens"
 msgstr ""
 
 #. placeholder {0}: connection.name
@@ -12174,6 +12312,11 @@ msgstr "予定と今後のイベントを表示します。"
 #: src/widgets/weather-forecast/lib.ts
 msgid "Violent rain showers"
 msgstr "激しいにわか雨"
+
+#: admin/screens/org-models/org-model-extra-fields.tsx
+#: admin/screens/org-models/org-model-panel.tsx
+msgid "Visibility"
+msgstr ""
 
 #: src/layout/sidebar/settings-sidebar.tsx
 #: src/search/commands/navigation.ts
@@ -12809,6 +12952,10 @@ msgstr ""
 
 #: src/components/recovery-phrase-change-dialogs.tsx
 msgid "Your old recovery phrase no longer works. Write down these 24 words in order and store them somewhere safe. This phrase won't be shown again."
+msgstr ""
+
+#: src/components/chat/chat-prompt-input.tsx
+msgid "Your organization hasn't given you a model yet. Ask your administrator."
 msgstr ""
 
 #: src/lib/sso-error-messages.ts

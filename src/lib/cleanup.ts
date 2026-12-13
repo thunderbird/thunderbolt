@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { disposeAllAdapters } from '@/acp/adapter-cache'
+import { useConfigStore } from '@/api/config-store'
 import { clearImageSupportCache } from '@/ai/image-support'
 import { clearIrohClientSecret } from '@/acp/iroh/iroh-transport'
 import { getDb } from '@/db/database'
@@ -139,6 +140,10 @@ const clearLocalDataLocked = async (
       report(new Error('Failed to clear org resources', { cause: error }))
     }
   }
+
+  // The cached models payload was shipped to this account's session (a member's lineup differs
+  // from a signed-out one), so the next account must not reconcile it before its own fetch.
+  useConfigStore.setState((state) => ({ config: { ...state.config, defaults: undefined } }))
 
   // What is tied to the database goes with it. A switch (`keepSession`) keeps the session but opens
   // another account's database. The locale mirror caches the synced `language` row, so it would boot

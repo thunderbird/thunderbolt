@@ -12,6 +12,7 @@ import { Elysia } from 'elysia'
 import { getAccess } from '@/identity/access'
 import { loadMemberGroups } from './access'
 import { listMemberAgents } from './agents'
+import { listMemberMcpServers } from './mcp-servers'
 import { getOrgPolicies } from './policies'
 import { listMemberSkills } from './skills'
 
@@ -33,16 +34,18 @@ export const createOrgMemberRoutes = (auth: Auth, database: typeof DbType) =>
         if (!groups) {
           return {
             policies: orgPolicyDefaults,
+            mcpServers: [],
             skills: [],
             agents: [],
           }
         }
-        const [policies, skills, agents] = await Promise.all([
+        const [policies, mcpServers, skills, agents] = await Promise.all([
           getOrgPolicies(database),
+          listMemberMcpServers(database),
           listMemberSkills(database),
           listMemberAgents(database, groups, request),
         ])
-        return { policies, skills, agents }
+        return { policies, mcpServers, skills, agents }
       },
       { auth: true },
     )

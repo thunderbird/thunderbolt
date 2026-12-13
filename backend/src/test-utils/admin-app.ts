@@ -9,7 +9,7 @@ import { session as sessionTable, user } from '@/db/schema'
 import { adminApiKeyPermissions } from '@/identity/admin-macro'
 import { signAdminPass } from '@/identity/admin-pass'
 import { eq } from 'drizzle-orm'
-import { authHeaders, createTestApp, type TestAppHandle } from './e2e'
+import { authHeaders, createTestApp, e2eDnsLookup, type TestAppHandle } from './e2e'
 
 const silentLogger = { info: () => {} }
 
@@ -48,7 +48,11 @@ const withPass = async (harness: TestAppHandle, request: Request) => {
  */
 export const createAdminTestApp = async (options: Parameters<typeof createTestApp>[0] = {}): Promise<TestAppHandle> => {
   const harness = await createTestApp(options)
-  const adminApp = await createAdminApp({ database: harness.db, logger: silentLogger })
+  const adminApp = await createAdminApp({
+    database: harness.db,
+    logger: silentLogger,
+    upstream: { fetchFn: options.fetchFn, dnsLookup: options.dnsLookup ?? e2eDnsLookup },
+  })
   const publicApp = harness.app
   const app = {
     handle: async (request: Request) =>

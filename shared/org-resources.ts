@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { MemberOrgAgent } from './org-agents'
+import type { MemberOrgMcpServer } from './org-connections'
 import type { OrgPolicyValues } from './org-policies'
 import type { MemberOrgSkill } from './org-skills'
 
@@ -27,6 +28,7 @@ export type OrgResourceTargetType = (typeof orgResourceTargetTypes)[number]
 /** The reply of `GET /v1/org/resources`: what the member may use. It never holds a key or a connection URL. */
 export type OrgResourcesResponse = {
   policies: OrgPolicyValues
+  mcpServers: MemberOrgMcpServer[]
   skills: MemberOrgSkill[]
   agents: MemberOrgAgent[]
 }

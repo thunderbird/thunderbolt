@@ -46,6 +46,7 @@ export const inputConflictCodes: ReadonlySet<string> = new Set<AdminErrorCode>([
   'CONNECTION_NAME_TAKEN',
   'SSO_PROVIDER_ID_TAKEN',
   'ORG_SKILL_NAME_TAKEN',
+  'ORG_SKILL_NAME_RESERVED',
   'ORG_GRANT_EXISTS',
 ])
 

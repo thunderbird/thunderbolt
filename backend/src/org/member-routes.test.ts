@@ -2,17 +2,20 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { orgMembership, session as sessionTable, user } from '@/db/schema'
+import { organization, orgMembership, orgSkill, session as sessionTable, user } from '@/db/schema'
 import { signTestToken } from '@/test-utils/auth-token'
 import { createAdminTestApp } from '@/test-utils/admin-app'
 import { authHeaders, type TestAppHandle } from '@/test-utils/e2e'
 import { grantTestAdmin } from '@/test-utils/identity'
+import { getCurrentOrganizationId } from '@/identity/current-organization'
 import { orgPolicyDefaults } from '@shared/org-policies'
 import type { OrgResourcesResponse } from '@shared/org-resources'
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import type { MemberOrgSkill } from '@shared/org-skills'
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { eq } from 'drizzle-orm'
+import * as skillsModule from './skills'
 
-const responseKeys: (keyof OrgResourcesResponse)[] = ['policies']
+const responseKeys: (keyof OrgResourcesResponse)[] = ['policies', 'skills']
 
 describe('GET /v1/org/resources', () => {
   let harness: TestAppHandle
@@ -84,9 +87,12 @@ describe('GET /v1/org/resources', () => {
     expect(await response.json()).toEqual({ code: 'UNAUTHENTICATED' })
   })
 
-  it('answers a member with the default policies, under exactly the response keys', async () => {
+  it('answers a member with the default policies and empty lists, under exactly the response keys', async () => {
     const body = await resourcesOf()
-    expect(body).toEqual({ policies: orgPolicyDefaults })
+    expect(body).toEqual({
+      policies: orgPolicyDefaults,
+      skills: [],
+    })
     expect(Object.keys(body).sort()).toEqual([...responseKeys].sort())
   })
 
@@ -97,10 +103,20 @@ describe('GET /v1/org/resources', () => {
   })
 
   it("answers an anonymous user with the default policies, never the org's", async () => {
-    await makeAdmin()
-    expect((await patchPolicies({ personal_models_allowed: false })).status).toBe(200)
+    const skills = spyOn(skillsModule, 'listMemberSkills')
+    try {
+      await makeAdmin()
+      expect((await patchPolicies({ personal_models_allowed: false })).status).toBe(200)
 
-    expect(await resourcesOf(await anonymousHeaders())).toEqual({ policies: orgPolicyDefaults })
+      const body = await resourcesOf(await anonymousHeaders())
+      expect(body).toEqual({
+        policies: orgPolicyDefaults,
+        skills: [],
+      })
+      expect(skills).not.toHaveBeenCalled()
+    } finally {
+      skills.mockRestore()
+    }
   })
 
   it("refuses a blocked member's session and API key", async () => {
@@ -114,5 +130,56 @@ describe('GET /v1/org/resources', () => {
       expect(response.status).toBe(401)
       expect(await response.json()).toEqual({ code: 'UNAUTHENTICATED' })
     }
+  })
+
+  it('refuses a user with no membership', async () => {
+    await harness.db.delete(orgMembership).where(eq(orgMembership.userId, userId))
+    expect((await getResources()).status).toBe(401)
+  })
+
+  it("returns each module's rows", async () => {
+    const skill: MemberOrgSkill = {
+      id: 'skill-1',
+      name: 'summarize',
+      label: 'Summarize',
+      description: null,
+      instruction: 'Summarize.',
+    }
+    const lister = spyOn(skillsModule, 'listMemberSkills').mockResolvedValue([skill])
+    try {
+      expect((await resourcesOf()).skills).toEqual([skill])
+      expect(lister).toHaveBeenCalledTimes(1)
+    } finally {
+      lister.mockRestore()
+    }
+  })
+
+  it('lists the enabled, live org skills by slug, and none of another org', async () => {
+    const orgId = getCurrentOrganizationId()
+    await harness.db.insert(organization).values({ id: 'other-org', name: 'Other', slug: 'other-org' })
+    const skill = (id: string, fields: Partial<typeof orgSkill.$inferInsert> = {}) => ({
+      id,
+      orgId,
+      name: id,
+      label: `Label ${id}`,
+      description: null,
+      instruction: `Instruction ${id}.`,
+      ...fields,
+    })
+    await harness.db
+      .insert(orgSkill)
+      .values([
+        skill('zeta'),
+        skill('alpha'),
+        skill('off', { enabled: false }),
+        skill('removed', { deletedAt: new Date() }),
+        skill('theirs', { orgId: 'other-org' }),
+      ])
+
+    expect((await resourcesOf()).skills).toEqual([
+      { id: 'alpha', name: 'alpha', label: 'Label alpha', description: null, instruction: 'Instruction alpha.' },
+      { id: 'zeta', name: 'zeta', label: 'Label zeta', description: null, instruction: 'Instruction zeta.' },
+    ])
+    expect((await resourcesOf(await anonymousHeaders())).skills).toEqual([])
   })
 })

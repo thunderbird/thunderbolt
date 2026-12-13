@@ -9,12 +9,14 @@ import { safeErrorHandler } from '@/middleware/error-handling'
 import { orgPolicyDefaults } from '@shared/org-policies'
 import type { OrgResourcesResponse } from '@shared/org-resources'
 import { Elysia } from 'elysia'
+import { getAccess } from '@/identity/access'
 import { getOrgPolicies } from './policies'
+import { listMemberSkills } from './skills'
 
 /**
  * `GET /org/resources`: what the signed-in member may use, which the app copies into local-only tables. An
- * anonymous user gets the default policies (never the org's own). A request with no session, or from a member
- * without access (whose session the identity plugin refuses), is a 401.
+ * anonymous user gets the default policies (never the org's own) and empty lists. A request with no session, or
+ * from a member without access (whose session the identity plugin refuses), is a 401.
  */
 export const createOrgMemberRoutes = (auth: Auth, database: typeof DbType) =>
   new Elysia({ name: 'org-member-routes' })
@@ -22,8 +24,17 @@ export const createOrgMemberRoutes = (auth: Auth, database: typeof DbType) =>
     .use(createAuthMacro(auth))
     .get(
       '/org/resources',
-      async ({ user }): Promise<OrgResourcesResponse> => ({
-        policies: user.isAnonymous ? orgPolicyDefaults : await getOrgPolicies(database),
-      }),
+      async ({ user }): Promise<OrgResourcesResponse> => {
+        const { adapter } = await auth.$context
+        const allowed = !user.isAnonymous && (await getAccess(adapter, user.id)).allowed
+        if (!allowed) {
+          return {
+            policies: orgPolicyDefaults,
+            skills: [],
+          }
+        }
+        const [policies, skills] = await Promise.all([getOrgPolicies(database), listMemberSkills(database)])
+        return { policies, skills }
+      },
       { auth: true },
     )

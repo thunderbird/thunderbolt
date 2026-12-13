@@ -64,6 +64,10 @@ export const localOnlyTables = {
     tableDefinition: tables.orgSkillsTable,
     options: { localOnly: true },
   } satisfies DrizzleTableWithPowerSyncOptions,
+  org_agents: {
+    tableDefinition: tables.orgAgentsTable,
+    options: { localOnly: true },
+  } satisfies DrizzleTableWithPowerSyncOptions,
 }
 
 /**

@@ -14,7 +14,7 @@ import {
 import { clearLocalData, clearLocalDataOrThrow } from './cleanup'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
-import { orgAgentsTable, orgPoliciesTable, orgSkillsTable } from '@/db/tables'
+import { orgAgentsTable, orgMcpServersTable, orgPoliciesTable, orgSkillsTable } from '@/db/tables'
 import { withKeyStoreLock } from '@/crypto/key-store-lock'
 import { getCachedSession, setCachedSession } from './session-cache'
 import { captureKeyStorageLifetime } from '@/crypto/key-storage-lifetime'
@@ -167,12 +167,15 @@ describe('clearLocalData', () => {
     localStorage.removeItem('retained-local-preference')
   })
 
-  const orgTables = [orgPoliciesTable, orgSkillsTable, orgAgentsTable]
+  const orgTables = [orgPoliciesTable, orgMcpServersTable, orgSkillsTable, orgAgentsTable]
 
   /** One row in each org resource table, as a refresh leaves them. */
   const seedOrgResources = async () => {
     const db = getDb()
     await db.insert(orgPoliciesTable).values({ id: 'personal_models_allowed', value: 'false' })
+    await db
+      .insert(orgMcpServersTable)
+      .values({ id: 'mcp-1', name: 'Docs', type: 'http', url: 'https://mcp.test', viaProxy: 1 })
     await db.insert(orgSkillsTable).values({ id: 'skill-1', name: 'summarize', instruction: 'Summarize.' })
     await db.insert(orgAgentsTable).values({
       id: 'agent-1',
@@ -189,13 +192,13 @@ describe('clearLocalData', () => {
   it('empties the org resource tables when the database stays', async () => {
     await seedOrgResources()
     await clearLocalData({ ...onlyLocalSteps, clearDatabase: false })
-    expect(await orgRowCounts()).toEqual([0, 0, 0])
+    expect(await orgRowCounts()).toEqual([0, 0, 0, 0])
   })
 
   it("leaves the org resource tables to their account on a switch, whose slot isn't this one", async () => {
     await seedOrgResources()
     await clearLocalData({ ...onlyLocalSteps, clearDatabase: false, keepSession: true })
-    expect(await orgRowCounts()).toEqual([1, 1, 1])
+    expect(await orgRowCounts()).toEqual([1, 1, 1, 1])
     await clearLocalData({ ...onlyLocalSteps, clearDatabase: false })
   })
 

@@ -7,6 +7,7 @@ import type { UIMessage } from 'ai'
 import type { UIMessageMetadata } from '@/types'
 import { customAgentTypes, systemAgentTypes } from '@shared/acp-types'
 import { orgAgentCategories, type OrgAgentCapabilities, orgAgentTypes } from '@shared/org-agents'
+import { orgMcpServerTypes } from '@shared/org-connections'
 import { orgResourceOrigins } from '@shared/org-resources'
 import { sql } from 'drizzle-orm'
 import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core'
@@ -403,6 +404,15 @@ export const agentsSecretsTable = sqliteTable('agents_secrets', {
 export const orgPoliciesTable = sqliteTable('org_policies', {
   id: text('id').primaryKey(),
   value: text('value').notNull(),
+})
+
+/** The org's MCP servers. `via_proxy` is 1 when requests go through the backend proxy. */
+export const orgMcpServersTable = sqliteTable('org_mcp_servers', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  type: text('type', { enum: orgMcpServerTypes }).notNull(),
+  url: text('url').notNull(),
+  viaProxy: integer('via_proxy').notNull(),
 })
 
 /** The org's skills. `name` is the slash slug. */

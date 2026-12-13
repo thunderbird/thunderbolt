@@ -519,6 +519,13 @@ msgstr[1] "# Diagramme oder Bilder nicht vollständig angezeigt"
 #~ msgstr[0] ""
 #~ msgstr[1] ""
 
+#. js-lingui:icu=%7BmcpServerCount%2C+plural%2C+one+%7B%23+MCP+server%7D+other+%7B%23+MCP+servers%7D%7D&pluralize_on=mcpServerCount
+#: admin/screens/agents/thunderbolt-agent-panel.tsx
+msgid "# MCP server"
+msgid_plural "# MCP servers"
+msgstr[0] ""
+msgstr[1] ""
+
 #. js-lingui:icu=%7Bmissing%2C+plural%2C+one+%7B%23+attachment+wasn%27t+on+this+device%2C+so+it+isn%27t+in+the+file.%7D+other+%7B%23+attachments+weren%27t+on+this+device%2C+so+they+aren%27t+in+the+file.%7D%7D&pluralize_on=missing
 #: src/settings/data-transfer/export-done-step.tsx
 msgid "# attachment wasn't on this device, so it isn't in the file."
@@ -984,6 +991,7 @@ msgstr ""
 msgid "Add instructions to chat"
 msgstr "Anweisungen zum Chat hinzufügen"
 
+#: admin/screens/org-connections/org-mcp-server-panel.tsx
 #: src/settings/connections/index.tsx
 msgid "Add MCP Server"
 msgstr "MCP-Server hinzufügen"
@@ -1326,6 +1334,10 @@ msgstr ""
 msgid "An existing {appName} account already uses this email. Your administrator needs to approve linking it to this sign-in."
 msgstr "Ein bestehendes {appName}-Konto verwendet bereits diese E-Mail-Adresse. Ihr Administrator muss die Verknüpfung mit dieser Anmeldung genehmigen."
 
+#: admin/screens/org-connections/org-mcp-server-panel.tsx
+msgid "An HTTPS URL. With a key, members reach it only through {appName}."
+msgstr ""
+
 #: admin/api/error-messages.ts
 msgid "An identity provider claims this domain."
 msgstr ""
@@ -1419,6 +1431,7 @@ msgid "Anything else you'd like to share?"
 msgstr ""
 
 #: admin/api/audit-action-labels.ts
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
 #: src/components/search-provider-setup/search-provider-setup.tsx
 #: src/settings/connections/provider-connection-form.tsx
 #: src/settings/voice.tsx
@@ -2859,10 +2872,16 @@ msgstr ""
 msgid "Connection Verified"
 msgstr ""
 
+#: admin/screens/org-connections/org-connection-test-copy.ts
+msgid "Connection works"
+msgstr ""
+
 #: admin/screens/audit-log/audit-log-filters.tsx
 msgid "Connection: {connectionLabel}"
 msgstr ""
 
+#: admin/admin-sidebar.tsx
+#: admin/screens/agents/thunderbolt-agent-panel.tsx
 #: admin/screens/audit-log/audit-filter-options.ts
 #: src/components/chat/chat-add-menu.tsx
 #: src/components/settings/agents/agent-detail.tsx
@@ -3126,6 +3145,7 @@ msgid "Could not connect to the model. Check your connection and credentials, th
 msgstr ""
 
 #: src/settings/connections/mcp-server-detail.tsx
+#: src/settings/memory-connections/memory-connection-status.tsx
 msgid "Could not connect to this server. Check the URL and that the server is reachable."
 msgstr "Verbindung zu diesem Server nicht möglich. Prüfen Sie die URL und ob der Server erreichbar ist."
 
@@ -3199,6 +3219,10 @@ msgstr ""
 #~ msgid "Could not parse \"{filename}\" in the ZIP as JSON."
 #~ msgstr ""
 
+#: admin/screens/org-connections/org-connection-test-copy.ts
+msgid "Could not reach the server"
+msgstr ""
+
 #: src/components/set-node-id-dialog.tsx
 msgid "Could not read QR code"
 msgstr "Der QR-Code konnte nicht gelesen werden"
@@ -3235,12 +3259,20 @@ msgstr "Das Projekt konnte nicht gespeichert werden."
 msgid "Could not save the provider connection on this device."
 msgstr ""
 
+#: admin/screens/org-connections/use-org-mcp-server-form.ts
+msgid "Could not save the server"
+msgstr ""
+
 #: src/components/onboarding/onboarding-dialog.tsx
 msgid "Could not save your preference. Please try again."
 msgstr ""
 
 #: src/hooks/use-mcp-server-oauth.ts
 msgid "Could not start authorization. Please try again."
+msgstr ""
+
+#: admin/screens/org-connections/org-connection-test-copy.ts
+msgid "Could not test the connection"
 msgstr ""
 
 #: src/settings/memory/use-memory-settings-state.ts
@@ -4297,6 +4329,7 @@ msgstr ""
 
 #: admin/screens/groups/group-actions.tsx
 #: admin/screens/members/member-actions.tsx
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
 #: admin/screens/sign-in-methods/sign-in-method-actions.tsx
 #: src/components/settings/detail-actions-menu.tsx
 #: src/components/settings/edit-delete-context-menu.tsx
@@ -4313,6 +4346,7 @@ msgstr "Bearbeiten"
 #~ msgstr ""
 
 #: admin/screens/identity-providers/connection-editor.tsx
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
 msgid "Edit Connection"
 msgstr ""
 
@@ -4328,6 +4362,7 @@ msgstr "Datei bearbeiten"
 msgid "Edit Group"
 msgstr ""
 
+#: admin/screens/org-connections/org-mcp-server-panel.tsx
 #: src/settings/connections/index.tsx
 msgid "Edit MCP Server"
 msgstr "MCP-Server bearbeiten"
@@ -4535,6 +4570,10 @@ msgstr "Geben Sie eine wss://- oder ws://-URL oder ein iroh-Ticket ein"
 
 #: admin/screens/agents/use-agent-editor-state.ts
 msgid "Enter a wss:// URL. Organization agents can't use iroh."
+msgstr ""
+
+#: admin/api/error-messages.ts
+msgid "Enter an API key for this provider."
 msgstr ""
 
 #: src/settings/models/connection-test-section.tsx
@@ -5789,6 +5828,15 @@ msgstr ""
 #~ msgid "Keep your data synced across devices."
 #~ msgstr "Halten Sie Ihre Daten geräteübergreifend synchron."
 
+#. placeholder {0}: connection.credential.last4
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
+msgid "Key ending in ••••{0}"
+msgstr ""
+
+#: admin/screens/org-connections/org-mcp-server-panel.tsx
+msgid "Key ending in ••••{last4}. Members reach this server through {appName}."
+msgstr ""
+
 #: admin/screens/identity-providers/provider-presets.ts
 msgid "Keycloak"
 msgstr ""
@@ -6121,6 +6169,7 @@ msgstr ""
 msgid "Manage connection"
 msgstr ""
 
+#: admin/screens/agents/thunderbolt-agent-panel.tsx
 #: src/components/settings/agents/agent-detail.tsx
 #: src/settings/models/add-provider-models.tsx
 msgid "Manage connections"
@@ -6175,6 +6224,7 @@ msgid "Managed by your deployment — always available, no setup needed."
 msgstr "Von Ihrer Bereitstellung verwaltet – immer verfügbar, keine Einrichtung nötig."
 
 #: src/components/settings/agents/agent-detail.tsx
+#: src/settings/connections/index.tsx
 #: src/skills/skill-detail.tsx
 msgid "Managed by your organization"
 msgstr ""
@@ -6267,6 +6317,18 @@ msgstr ""
 
 #: admin/screens/org-skills/org-skills-page.tsx
 msgid "Members can no longer use it once their app next loads the organization's skills."
+msgstr ""
+
+#: admin/screens/org-connections/org-connections-page.tsx
+msgid "Members can't use it from their next request, and its key is deleted."
+msgstr ""
+
+#: admin/screens/org-connections/org-connections-page.tsx
+msgid "Members lose it on their next refresh, and its key is deleted."
+msgstr ""
+
+#: admin/screens/org-connections/org-connections-page.tsx
+msgid "Members lose it on their next refresh."
 msgstr ""
 
 #: admin/screens/agents/agents-page.tsx
@@ -6621,6 +6683,7 @@ msgstr ""
 #~ msgid "New connection"
 #~ msgstr ""
 
+#: admin/screens/org-connections/org-connections-page.tsx
 #: src/components/create-item/context.tsx
 #: src/settings/connections/connections-list.tsx
 #: src/settings/connections/index.tsx
@@ -6832,6 +6895,14 @@ msgstr "Keine Einträge gefunden"
 #: src/components/ui/combobox.tsx
 msgid "No items found."
 msgstr "Keine Einträge gefunden."
+
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
+msgid "No key"
+msgstr ""
+
+#: admin/screens/org-connections/org-mcp-server-panel.tsx
+msgid "No key. Members connect to this server directly."
+msgstr ""
 
 #: admin/screens/link-reviews/link-reviews-page.tsx
 #~ msgid "No links are waiting for review."
@@ -7127,6 +7198,14 @@ msgstr "Nicht getestet"
 #~ msgid "Nothing admits them any more"
 #~ msgstr ""
 
+#: admin/screens/org-connections/org-connection-test-copy.ts
+msgid "Nothing answered at this address"
+msgstr ""
+
+#: src/settings/connections/mcp-connection-error-copy.ts
+msgid "Nothing answered at this URL. Check the address."
+msgstr ""
+
 #. placeholder {0}: app.url
 #: src/mini-apps/mini-app-frame.tsx
 msgid "Nothing completed the handshake at {0}. Check that the app is running, and that it allows this origin in its <0>frame-ancestors</0>."
@@ -7380,9 +7459,9 @@ msgstr ""
 msgid "Open waitlist request for {0}"
 msgstr ""
 
-#: src/settings/connections/new-connection-picker.tsx
-#~ msgid "OpenAI-compatible"
-#~ msgstr ""
+#: src/settings/connections/display.ts
+msgid "OpenAI-compatible"
+msgstr ""
 
 #: src/settings/connections/new-connection-picker.tsx
 msgid "OpenAI-compatible model provider"
@@ -7964,6 +8043,10 @@ msgstr "Erneut autorisieren"
 msgid "Reachable {relative}"
 msgstr "Erreichbar {relative}"
 
+#: admin/screens/org-connections/org-connection-test-copy.ts
+msgid "Reached the server"
+msgstr ""
+
 #: src/components/onboarding/onboarding-auth-step.tsx
 msgid "Read your emails and compose drafts."
 msgstr "Ihre E-Mails lesen und Entwürfe schreiben."
@@ -8166,6 +8249,8 @@ msgstr ""
 #: admin/components/remove-membership-dialog.tsx
 #: admin/screens/members/member-actions.tsx
 #: admin/screens/members/members-page.tsx
+#: admin/screens/org-connections/org-connections-page.tsx
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
 #: admin/screens/sign-in-methods/sign-in-method-actions.tsx
 #: src/components/remove-bridge-dialog.tsx
 #: src/components/settings/edit-delete-context-menu.tsx
@@ -8181,6 +8266,8 @@ msgid "Remove {0} from the group"
 msgstr ""
 
 #. placeholder {0}: connection.name
+#. placeholder {0}: removing.name
+#: admin/screens/org-connections/org-connections-page.tsx
 #: src/settings/connections/provider-connection-detail.tsx
 msgid "Remove {0}?"
 msgstr ""
@@ -8251,6 +8338,10 @@ msgstr "Aus Projekt entfernen"
 msgid "Remove icon"
 msgstr "Symbol entfernen"
 
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
+msgid "Remove key"
+msgstr ""
+
 #: admin/screens/groups/group-panel.tsx
 #~ msgid "Remove me from the group"
 #~ msgstr ""
@@ -8283,6 +8374,11 @@ msgstr ""
 msgid "Remove the end date"
 msgstr ""
 
+#. placeholder {0}: connection.name
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
+msgid "Remove the key from {0}?"
+msgstr ""
+
 #: admin/screens/audit-log/audit-log-filters.tsx
 msgid "Remove the outcome filter"
 msgstr ""
@@ -8306,6 +8402,10 @@ msgstr ""
 #: src/components/remove-bridge-dialog.tsx
 msgid "Remove this bridge?"
 msgstr "Diese Bridge entfernen?"
+
+#: admin/screens/org-connections/org-connections-page.tsx
+msgid "Remove this connection?"
+msgstr ""
 
 #: admin/screens/org-skills/org-skills-page.tsx
 msgid "Remove this skill?"
@@ -8388,6 +8488,10 @@ msgstr ""
 #: admin/screens/identity-providers/sync-errors-section.tsx
 #~ msgid "Requests from your identity provider that {appName} rejected. Requests that never authenticated aren't listed, because they can't be tied to a connection."
 #~ msgstr ""
+
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
+msgid "Requests to this connection go out without a key."
+msgstr ""
 
 #: src/components/chat/file-card.tsx
 msgid "Resend as images"
@@ -8716,6 +8820,7 @@ msgstr "Änderungen speichern"
 msgid "Save Changes"
 msgstr "Änderungen speichern"
 
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
 #: src/settings/connections/provider-connection-form.tsx
 msgid "Save connection"
 msgstr ""
@@ -9816,6 +9921,14 @@ msgstr "Spreche"
 msgid "Speech-to-text and text-to-speech run in Thunderbolt’s confidential enclave."
 msgstr "Sprache-zu-Text und Text-zu-Sprache laufen in der Confidential Enclave von Thunderbolt."
 
+#: admin/screens/org-connections/use-org-mcp-server-form.ts
+msgid "SSE servers can't use a key."
+msgstr ""
+
+#: admin/screens/org-connections/use-org-mcp-server-form.ts
+msgid "SSE servers can't use a key. Saving removes the stored key."
+msgstr ""
+
 #: admin/screens/domains/domain-rules.ts
 msgid "SSO"
 msgstr ""
@@ -9890,6 +10003,10 @@ msgstr ""
 #: src/components/storage-unavailable-screen.tsx
 msgid "Storage is disabled"
 msgstr "Speicher ist deaktiviert"
+
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
+msgid "Stored on the server and sent only to this URL. Members never see it."
+msgstr ""
 
 #: src/settings/voice.tsx
 msgid "STT model"
@@ -10080,6 +10197,7 @@ msgstr "Temperatureinheit"
 #: src/components/settings/agents/add-custom-agent-form.tsx
 #: src/components/settings/agents/agent-detail.tsx
 #: src/settings/connections/mcp-server-form.tsx
+#: src/settings/connections/provider-connection-form.tsx
 #: src/settings/voice.tsx
 msgid "Test connection"
 msgstr "Verbindung testen"
@@ -10101,6 +10219,7 @@ msgid "Testing agent…"
 msgstr "Agent wird getestet…"
 
 #: src/settings/connections/mcp-server-form.tsx
+#: src/settings/connections/provider-connection-form.tsx
 msgid "Testing connection…"
 msgstr "Verbindung wird getestet…"
 
@@ -10244,6 +10363,10 @@ msgstr ""
 msgid "The connection they came through doesn't claim this address's domain."
 msgstr ""
 
+#: src/settings/connections/mcp-connection-error-copy.ts
+msgid "The connection wasn't authorized. If this keeps happening, ask your administrator."
+msgstr ""
+
 #: src/services/revoke-failure.ts
 msgid "The device lost access, but your account key was not replaced, so it can still read your data — the recovery keys the server offered could not be verified against this device. This can indicate tampering."
 msgstr ""
@@ -10336,6 +10459,10 @@ msgstr ""
 msgid "The instructions from your skills or project are too long for this agent. Shorten a long skill or the project's instructions, then try again."
 msgstr "Die Anweisungen aus Ihren Skills oder Ihrem Projekt sind für diesen Agenten zu lang. Kürzen Sie einen langen Skill oder die Anweisungen des Projekts und versuchen Sie es dann erneut."
 
+#: admin/screens/org-connections/org-connection-test-copy.ts
+msgid "The key was refused"
+msgstr ""
+
 #: admin/screens/domains/domain-verification-section.tsx
 msgid "The last check failed"
 msgstr ""
@@ -10398,8 +10525,16 @@ msgstr "Die Vorschau öffnet Arbeitsmappen bis {limit} MB. Laden Sie die Datei h
 msgid "The previous account's data on this device could not be secured. Reload to try again."
 msgstr "Die Daten des vorherigen Kontos auf diesem Gerät konnten nicht geschützt werden. Laden Sie neu, um es erneut zu versuchen."
 
+#: admin/screens/org-connections/org-connection-test-copy.ts
+msgid "The provider answered with an error"
+msgstr ""
+
 #: admin/api/error-messages.ts
 msgid "The provider ID can only use lowercase letters, numbers and hyphens."
+msgstr ""
+
+#: admin/screens/org-connections/org-connection-test-copy.ts
+msgid "The provider is limiting requests. Try again later."
 msgstr ""
 
 #: src/components/onboarding/provider-setup-error.ts
@@ -10450,8 +10585,28 @@ msgstr "Der ausgewählte Anbieter ist auf diesem Gerät nicht verbunden. Fügen 
 msgid "The server"
 msgstr ""
 
+#: admin/screens/org-connections/org-connection-test-copy.ts
+msgid "The server didn't answer as an MCP server"
+msgstr ""
+
 #: admin/api/error-messages.ts
 msgid "The server doesn't trust the discovery URL's origin."
+msgstr ""
+
+#: src/settings/connections/mcp-connection-error-copy.ts
+msgid "The server is having trouble. Try again later."
+msgstr ""
+
+#: src/settings/connections/mcp-connection-error-copy.ts
+msgid "The server refused the connection."
+msgstr ""
+
+#: admin/screens/org-connections/org-connection-test-copy.ts
+msgid "The server refused the key"
+msgstr ""
+
+#: src/settings/connections/mcp-connection-error-copy.ts
+msgid "The server rejected the credential."
 msgstr ""
 
 #: src/settings/connections/mcp-server-form.tsx
@@ -10595,6 +10750,10 @@ msgstr ""
 #: src/components/ui/chat-nav-button.tsx
 msgid "This action cannot be undone. This will permanently delete this chat and all its messages."
 msgstr "Diese Aktion kann nicht rückgängig gemacht werden. Dieser Chat und alle seine Nachrichten werden endgültig gelöscht."
+
+#: admin/screens/org-connections/org-connection-test-copy.ts
+msgid "This address isn't allowed"
+msgstr ""
 
 #: admin/api/error-messages.ts
 msgid "This admin API key no longer exists."
@@ -10878,6 +11037,10 @@ msgstr "Diese Adresse kann von der App nicht geöffnet werden."
 
 #: admin/api/error-messages.ts
 msgid "This list changed. Reload it and try again."
+msgstr ""
+
+#: admin/api/error-messages.ts
+msgid "This MCP server no longer exists."
 msgstr ""
 
 #: admin/api/error-messages.ts
@@ -12134,6 +12297,7 @@ msgid "What agents use"
 msgstr "Was Agenten nutzen"
 
 #: admin/components/form-field.tsx
+#: src/components/ui/label-tooltip.tsx
 #: src/skills/skill-detail.tsx
 #: src/skills/skill-form.tsx
 msgid "What is this for?"
@@ -12604,6 +12768,10 @@ msgstr "Ihre Organisation verlangt die Anmeldung per Single Sign-On."
 
 #: src/lib/sso-error-messages.ts
 msgid "Your organization signs in with a different provider. Use that one instead."
+msgstr ""
+
+#: src/settings/connections/mcp-connection-error-copy.ts
+msgid "Your organization turned this server off or removed your access to it."
 msgstr ""
 
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx

@@ -16,6 +16,7 @@ import { createAuditRoutes } from '@/identity/audit/routes'
 import { createAppVersionMiddleware } from '@/middleware/app-version'
 import { createErrorHandlingMiddleware } from '@/middleware/error-handling'
 import { createHttpLoggingMiddleware } from '@/middleware/http-logging'
+import { createOrgAdminRoutes } from '@/org/routes'
 import { sql } from 'drizzle-orm'
 import { Elysia } from 'elysia'
 import { readFile } from 'node:fs/promises'
@@ -61,6 +62,7 @@ export const createAdminApp = async ({ database, logger, settings = getSettings(
     .get('/health', () => ({ status: 'ok' }))
     .use(createAuditRoutes(auth, database))
     .use(createIdentityAdminRoutes(auth, database))
+    .use(createOrgAdminRoutes(auth, database))
 }
 
 /** When the newest migration this build ships was generated: Drizzle records it as `created_at`. */

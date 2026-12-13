@@ -9,26 +9,17 @@ import { challengeTokenHeader, testSignInOtp } from '@/auth/otp-constants'
 import * as settingsModule from '@/config/settings'
 import type { Settings } from '@/config/settings'
 import type { db as DbType } from '@/db/client'
-import * as schema from '@/db/schema'
 import { auditEvent, identityConnection, membershipSource, orgMembership, ssoProvider, user } from '@/db/schema'
 import { createFakeOidcIdps, type FakeOidcIdps, fakeOidcClientId } from '@/test-utils/fake-oidc'
 import { createTestChallenge } from '@/test-utils/otp-challenge'
-import { postgresTestUrl } from '@/test-utils/postgres'
+import { type FreshDatabase, migrationsFolder, migrationsUpTo, upgradeTestDatabases } from '@/test-utils/migrations'
 import { createTestSettings } from '@/test-utils/settings'
 import { defaultKeyHasher } from '@better-auth/api-key'
-import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test'
 import { createHmac } from 'crypto'
 import { eq, sql } from 'drizzle-orm'
-import { drizzle as drizzlePglite } from 'drizzle-orm/pglite'
-import { migrate as migratePglite } from 'drizzle-orm/pglite/migrator'
-import { drizzle as drizzlePostgres } from 'drizzle-orm/postgres-js'
-import { migrate as migratePostgres } from 'drizzle-orm/postgres-js/migrator'
 import { Elysia } from 'elysia'
-import { cp, mkdtemp, readFile, rm, writeFile } from 'fs/promises'
-import { tmpdir } from 'os'
-import { join, resolve } from 'path'
-import postgres from 'postgres'
+import { rm } from 'fs/promises'
 import { ensureImplicitOrganization } from './organization'
 import { ensureEnvSsoConnection, envSsoConnectionId, envSsoProviderId } from './sso-connections'
 
@@ -40,63 +31,6 @@ import { ensureEnvSsoConnection, envSsoConnectionId, envSsoProviderId } from './
 
 /** The last migration of the release before organizations. */
 const lastOldMigration = '0046_passkey-continuity'
-
-const migrationsFolder = resolve(import.meta.dir, '../../drizzle')
-
-/** A temporary copy of the migrations that stops at `tag`, as the older release shipped them. */
-const migrationsUpTo = async (tag: string) => {
-  const folder = await mkdtemp(join(tmpdir(), 'migrations-'))
-  await cp(migrationsFolder, folder, { recursive: true })
-  const journalPath = join(folder, 'meta', '_journal.json')
-  const journal = JSON.parse(await readFile(journalPath, 'utf8')) as { entries: { tag: string }[] }
-  const last = journal.entries.findIndex((entry) => entry.tag === tag)
-  if (last === -1) {
-    throw new Error(`No migration ${tag}`)
-  }
-  journal.entries = journal.entries.slice(0, last + 1)
-  await writeFile(journalPath, JSON.stringify(journal))
-  return folder
-}
-
-type FreshDatabase = {
-  db: typeof DbType
-  migrate: (folder: string) => Promise<void>
-  close: () => Promise<void>
-}
-
-const openPglite = async (): Promise<FreshDatabase> => {
-  const client = new PGlite()
-  const db = drizzlePglite({ client, schema })
-  return {
-    db: db as unknown as typeof DbType,
-    migrate: (folder) => migratePglite(db, { migrationsFolder: folder }),
-    close: () => client.close(),
-  }
-}
-
-const openPostgres = async (): Promise<FreshDatabase> => {
-  const name = `test_${crypto.randomUUID().replaceAll('-', '')}`
-  const admin = postgres(postgresTestUrl!, { max: 1, onnotice: () => {} })
-  await admin.unsafe(`create database "${name}"`)
-  const url = new URL(postgresTestUrl!)
-  url.pathname = `/${name}`
-  const client = postgres(url.toString(), { onnotice: () => {} })
-  const db = drizzlePostgres({ client, schema })
-  return {
-    db: db as unknown as typeof DbType,
-    migrate: (folder) => migratePostgres(db, { migrationsFolder: folder }),
-    close: async () => {
-      await client.end()
-      await admin.unsafe(`drop database "${name}" with (force)`)
-      await admin.end()
-    },
-  }
-}
-
-const databases = [
-  { name: 'PGlite', skip: false, open: openPglite },
-  { name: 'Postgres', skip: !postgresTestUrl, open: openPostgres },
-]
 
 const envIssuer = 'https://legacy.idp.test'
 
@@ -119,7 +53,7 @@ const oldEnvSettings: Settings = createTestSettings({
 const signed = (token: string) =>
   `${token}.${createHmac('sha256', oldEnvSettings.betterAuthSecret).update(token).digest('base64')}`
 
-describe.each(databases)('upgrading an existing deployment on $name', ({ skip, open }) => {
+describe.each(upgradeTestDatabases)('upgrading an existing deployment on $name', ({ skip, open }) => {
   if (skip) {
     it.skip('needs TEST_POSTGRES_URL', () => {})
     return

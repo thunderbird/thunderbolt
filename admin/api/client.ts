@@ -46,6 +46,7 @@ import type {
   UpdateSsoConnectionBody,
 } from '@shared/admin-api'
 import { createOrgPoliciesApi } from './org-policies'
+import { createOrgSkillsApi } from './org-skills'
 
 /** A refused admin request, with the API's error code and, on the SSO field errors, the field. */
 export class AdminApiError extends Error {
@@ -72,7 +73,8 @@ export const toAdminApiError = async (error: unknown): Promise<unknown> => {
   return new AdminApiError(error.response.status, code, body)
 }
 
-const segment = encodeURIComponent
+/** A path segment, encoded. */
+export const segment = encodeURIComponent
 
 /**
  * The request helpers `createAdminApi` hands to each resource's client file, so a failed request
@@ -259,6 +261,7 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
       get: (eventId: string) => read<AuditEvent>(http.get(`admin/audit-events/${segment(eventId)}`)),
     },
     orgPolicies: createOrgPoliciesApi(http, helpers),
+    orgSkills: createOrgSkillsApi(http, helpers),
   }
 }
 

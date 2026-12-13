@@ -348,6 +348,8 @@ export default defineConfig({
         BOOTSTRAP_ADMIN_EMAILS: adminBootstrapEmails,
         // Every email-code sign-in becomes a member, so specs can seed members without invitations.
         OPEN_SIGNUP_ENABLED: 'true',
+        // Shows the Members page's Waitlist filter for `admin-waitlist.spec.ts`.
+        WAITLIST_ENABLED: 'true',
         NODE_ENV: 'test',
         BETTER_AUTH_URL: `http://localhost:${adminBackendPort}`,
         BETTER_AUTH_SECRET: 'e2e-test-secret-at-least-32-characters-long',

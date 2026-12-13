@@ -89,7 +89,7 @@ Under `AUTH_MODE=consumer`, an address with no account gets a sign-in code only 
 
 Each entry must equal everything after the `@`, ignoring case, so `example.com` does not cover `mail.example.com`. The list is read once at startup, so restart the API after changing it.
 
-To let in one address outside those domains, an admin approves its request in the admin app under Members, Filters, Waitlist; the person is emailed a sign-in code. You can also set its row in the `waitlist` table to `status = 'approved'`.
+To let in one address outside those domains, an admin approves its request in the admin app under Members, Filters, Waitlist (needs `WAITLIST_ENABLED=true`); the person is emailed a sign-in code. You can also set its row in the `waitlist` table to `status = 'approved'`.
 
 | Variable              | Default | What it does                                                                   |
 | --------------------- | ------- | ------------------------------------------------------------------------------ |
@@ -107,7 +107,7 @@ Each address is granted once. Removing the role later, deleting the account, or 
 
 On Kubernetes, set these through the chart's `backend.env.openSignupEnabled` and `backend.env.bootstrapAdminEmails`. On Docker Compose, put them in `.env`. The AWS stack doesn't pass them through.
 
-> `WAITLIST_ENABLED` appears in the packaged Compose, Helm and AWS configurations but has no effect. Unless `OPEN_SIGNUP_ENABLED` is on, the waitlist applies to every new address that has no invitation and isn't on an approved organization domain.
+> `WAITLIST_ENABLED` does not turn the waitlist on or off. It only shows the **Waitlist** filter on the admin Members page, and the packaged Compose, Helm and AWS configurations set it to `false`, which hides that filter. Unless `OPEN_SIGNUP_ENABLED` is on, the waitlist applies to every new address that has no invitation and isn't on an approved organization domain, so set `WAITLIST_ENABLED=true` to approve requests in the admin app.
 
 ### OIDC
 
@@ -484,14 +484,14 @@ The symptom is many users getting `429` at the same moment, most often when a te
 
 Apart from anonymous sign-in, the limits are not configurable:
 
-| Request group                                                                    | Limit          |
-| -------------------------------------------------------------------------------- | -------------- |
-| Standard-tier chat responses                                                     | 60 per minute  |
-| Managed Private models, the bring-your-own-key relay, tools, search, previews    | 100 per minute |
-| Sign-in                                                                          | 10 per minute  |
-| Command-line sign-in checking whether the user has approved it                   | 60 per minute  |
-| Debug transcript upload                                                          | 10 per hour    |
-| Google and Microsoft integration token exchange                                  | 30 per minute  |
+| Request group                                                                 | Limit          |
+| ----------------------------------------------------------------------------- | -------------- |
+| Standard-tier chat responses                                                  | 60 per minute  |
+| Managed Private models, the bring-your-own-key relay, tools, search, previews | 100 per minute |
+| Sign-in                                                                       | 10 per minute  |
+| Command-line sign-in checking whether the user has approved it                | 60 per minute  |
+| Debug transcript upload                                                       | 10 per hour    |
+| Google and Microsoft integration token exchange                               | 30 per minute  |
 
 The second row is one shared bucket per user, not one per group. A Private model on a user's own Tinfoil key goes straight to the enclave and is not counted. Authenticated requests to the chat and upload routes are counted per user, anonymous accounts included, since those have a user record too. Sign-in requests have no session and are counted per IP address, and so are the approval page's code lookup, approve and deny, so two people approving CLI logins behind one address share that budget; when an IP cannot be determined they share a single bucket rather than skipping the limit, so that protection cannot quietly turn itself off.
 

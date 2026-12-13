@@ -6,9 +6,9 @@ import { expect, type Page } from '@playwright/test'
 import { adminTest as test } from './admin/helpers'
 
 /*
- * The deployment Anthropic connection, removed and added back. Removing it takes the connection off
- * the org's list for every admin spec running at the time, so this file runs only in the opt-in
- * `admin-policies` project, one test at a time.
+ * The deployment Anthropic connection, removed and added back. Removing it takes the built-in Opus
+ * model off the org's list for every admin spec running at the time, so this file runs only in the
+ * opt-in `admin-policies` project, one test at a time.
  */
 
 const providerKey = 'sk-test-org-provider-e2e-ABCD'
@@ -25,7 +25,7 @@ const addBackAnthropic = async (page: Page) => {
   await expect(page.getByText('Key ending in ••••ABCD')).toBeVisible()
 }
 
-test('the deployment Anthropic connection can be edited, removed and added back', async ({ page }) => {
+test('the deployment Anthropic connection can be edited, removed and added back with its models', async ({ page }) => {
   await page.goto('/admin/thunderbolt/connections')
   const row = page.getByRole('button', { name: 'Open Anthropic', exact: true })
   await expect(row).toBeVisible()
@@ -54,15 +54,25 @@ test('the deployment Anthropic connection can be edited, removed and added back'
     'Provided by your deployment. Its environment variable is no longer read.',
   )
 
+  // Removing it names Opus, and the model leaves Models until the connection is added back.
   await page.getByRole('button', { name: 'More' }).click()
   await page.getByRole('menuitem', { name: 'Remove', exact: true }).click()
+  await expect(page.getByText('Opus 5.5 stops working.')).toBeVisible()
   try {
     await page.getByRole('button', { name: 'Remove', exact: true }).click()
     await expect(row).toHaveCount(0)
+
+    await page.goto('/admin/thunderbolt/models')
+    await expect(page.getByRole('heading', { name: 'Models', level: 1 })).toBeVisible()
+    await expect(page.getByText('Opus 5.5', { exact: true })).toHaveCount(0)
   } finally {
     // Whatever failed, a retry and the specs after this one need the connection back.
+    await page.goto('/admin/thunderbolt/connections')
     if ((await row.count()) === 0) {
       await addBackAnthropic(page)
     }
   }
+
+  await page.goto('/admin/thunderbolt/models')
+  await expect(page.getByText('Opus 5.5', { exact: true }).first()).toBeVisible()
 })

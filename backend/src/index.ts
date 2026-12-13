@@ -16,6 +16,7 @@ import { createCorsMiddleware } from '@/config/cors'
 import { listenHostname, serverIdleTimeoutSecs } from '@/config/listen'
 import { getCorsOriginsList, getSettings } from '@/config/settings'
 import { runMigrations } from '@/db/client'
+import { reencryptStoredSecrets } from '@/db/reencrypt-secrets'
 import { createAdminPassRoutes } from '@/identity/admin-pass-routes'
 import { createClientAuditRoutes } from '@/identity/audit/client-routes'
 import { createAuditRequestContext } from '@/identity/audit/request-context'
@@ -318,6 +319,8 @@ const startServer = async () => {
     // existing users' memberships must exist before the first request.
     const { db: bootDb } = await import('@/db/client')
     await ensureImplicitOrganization(bootDb)
+    // Seals plaintext rows and rows under a retired key; refuses to boot on a key it cannot open.
+    await reencryptStoredSecrets(bootDb, log)
     await ensureEnvSsoConnection(bootDb, settings)
     await importDeploymentProviders(bootDb, settings, log)
     await seedOrgModels(bootDb)
@@ -372,6 +375,12 @@ const startServer = async () => {
         await resumeScimRetirements(scimRetirementAuth)
       } catch (err) {
         log.error({ err }, 'Failed to resume SCIM connection retirements')
+      }
+      try {
+        // Seals plaintext that an instance of the previous release wrote during a rolling deploy.
+        await reencryptStoredSecrets(sweepDb, log)
+      } catch (err) {
+        log.error({ err }, 'Failed to re-encrypt stored secrets')
       }
     }
     void sweepExpiredRows()

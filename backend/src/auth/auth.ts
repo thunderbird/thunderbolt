@@ -183,6 +183,8 @@ export const createAuth = (
       transaction: true,
     }),
     trustedOrigins,
+    // Access and refresh tokens are encrypted with a key derived from BETTER_AUTH_SECRET.
+    account: { encryptOAuthTokens: true },
     // NOTE: Uses in-memory storage by default — not shared across instances in
     // horizontally-scaled deployments. Provides single-instance defence only. The DB-backed
     // `auth` IP tier holds across instances, and CAPTCHA_PROVIDER=altcha (with an app built with

@@ -168,7 +168,10 @@ describe('AgentsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Thunderbolt' }))
     await flush()
     expect(screen.getByText('What it uses')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '0 skills' })).toHaveAttribute('href', '/admin/thunderbolt/skills')
+    expect(screen.getByRole('link', { name: '0 MCP servers' })).toHaveAttribute(
+      'href',
+      '/admin/thunderbolt/connections',
+    )
     cleanup()
 
     renderPage(agentBackend({ policies: { ...orgPolicyDefaults, builtin_agent_allowed: false } }))

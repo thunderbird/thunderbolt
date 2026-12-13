@@ -46,6 +46,8 @@ import type {
   UpdateSsoConnectionBody,
 } from '@shared/admin-api'
 import { createOrgAgentsApi } from './org-agents'
+import { createOrgConnectionsApi } from './org-connections'
+import { createOrgMcpServersApi } from './org-mcp-servers'
 import { createOrgPoliciesApi } from './org-policies'
 import { createOrgSkillsApi } from './org-skills'
 
@@ -265,6 +267,8 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
       get: (eventId: string) => read<AuditEvent>(http.get(`admin/audit-events/${segment(eventId)}`)),
     },
     orgPolicies: createOrgPoliciesApi(http, helpers),
+    orgConnections: createOrgConnectionsApi(http, helpers),
+    orgMcpServers: createOrgMcpServersApi(http, helpers),
     orgSkills: createOrgSkillsApi(http, helpers),
     orgAgents: createOrgAgentsApi(http, helpers),
   }

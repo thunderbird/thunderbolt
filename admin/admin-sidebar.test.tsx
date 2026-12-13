@@ -47,7 +47,7 @@ describe('AdminSidebar', () => {
     const onNavigate = mock((_path: string) => {})
     renderSidebar('/admin/members', onNavigate)
 
-    const labels = ['Members', 'Groups', 'Agents', 'Skills', 'Sign In', 'Audit Log']
+    const labels = ['Members', 'Groups', 'Agents', 'Skills', 'Connections', 'Sign In', 'Audit Log']
     const listed = screen.getAllByRole('button').map((button) => button.textContent?.trim() ?? '')
     expect(listed.filter((name) => labels.includes(name))).toEqual(labels)
     fireEvent.click(screen.getByRole('button', { name: 'Audit Log' }))

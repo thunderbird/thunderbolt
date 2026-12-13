@@ -565,6 +565,7 @@ export const auditActions = [
   'org_connection.created',
   'org_connection.updated',
   'org_connection.deleted',
+  'org_connection.restored',
   'org_connection.imported',
   'org_mcp_server.created',
   'org_mcp_server.updated',

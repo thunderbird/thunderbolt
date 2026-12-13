@@ -40,7 +40,8 @@ All in [`backend/src/db/org-schema.ts`](../../../backend/src/db/org-schema.ts), 
   keys as they were written.
 - **Write-only through the API.** A key is 16 to 4096 printable ASCII characters (`orgSecretMinLength`),
   trimmed, so the last 4 are never a large share of it. A view is `{ set: false }` or
-  `{ set: true, last4 }`. Audit events record only that the credential changed.
+  `{ set: true, last4 }`. An imported key under 12 characters stores a masked `last4` and shows
+  `last4: null`. Audit events record only that the credential changed.
 - **Bound to one URL.** A key is read only for the URL it was saved with (`bound_url`), and a read for
   any other URL throws `OrgSecretUrlMismatchError`. Changing an owner's URL needs the key again
   (`ORG_SECRET_URL_CHANGED`). A URL must follow the admin rules (`https`, no credentials, query or

@@ -8,16 +8,18 @@ import { createAdminRoutes } from '@/identity/admin-macro'
 import { type ConsoleSpies, setupConsoleSpy } from '@/test-utils/console-spies'
 import { createTestDb } from '@/test-utils/db'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { eq } from 'drizzle-orm'
 import { t } from 'elysia'
 import {
+  importOrgSecret,
   deleteOrgSecret,
+  lastFour,
   OrgSecretNotFoundError,
   orgSecretMaxLength,
   OrgSecretUrlMismatchError,
   putOrgSecret,
   readOrgSecretForUrl,
   sanitizeOrgSecretRequestError,
-  secretFollowsUrl,
   toOrgSecretView,
 } from './secrets'
 
@@ -119,18 +121,30 @@ describe('org secrets', () => {
     expect(await thrown(() => readOrgSecretForUrl(db, 'missing', url))).toBeInstanceOf(OrgSecretNotFoundError)
   })
 
-  it('lets a key follow its owner only to the same normalized URL', () => {
-    expect(secretFollowsUrl({ boundUrl: url }, ` ${url}/ `)).toBe(true)
-    expect(secretFollowsUrl({ boundUrl: `${url}/` }, url)).toBe(true)
-    expect(secretFollowsUrl({ boundUrl: url }, 'https://api.openai.com/v2')).toBe(false)
-  })
-
   it('shows set and the last 4, never a value', () => {
     expect(toOrgSecretView(null)).toEqual({ set: false })
     const stored: { last4: string; value: string } = { last4: 'abcd', value: key }
     const view = toOrgSecretView(stored)
     expect(view).toEqual({ set: true, last4: 'abcd' })
     expect(Object.keys(view)).not.toContain('value')
+  })
+
+  it('shows only that a key is set when it is too short for its last 4 to show', async () => {
+    const secretId = await db.transaction((tx) => importOrgSecret(tx, { value: 'short-key01', url }))
+    const [stored] = await db.select().from(orgSecret).where(eq(orgSecret.id, secretId))
+    expect(toOrgSecretView(stored)).toEqual({ set: true, last4: null })
+    expect(lastFour('short-key012')).toBe('y012')
+  })
+
+  it('reads a key bound to a plain-http URL by its exact parse, and refuses any other URL', async () => {
+    const plainUrl = 'http://llm.internal:8080/'
+    const secretId = await db.transaction((tx) => importOrgSecret(tx, { value: 'short1', url: plainUrl }))
+    expect(await readOrgSecretForUrl(db, secretId, plainUrl)).toBe('short1')
+    // The same URL without its trailing slash parses to the stored string.
+    expect(await readOrgSecretForUrl(db, secretId, 'http://llm.internal:8080')).toBe('short1')
+    expect(await thrown(() => readOrgSecretForUrl(db, secretId, 'http://llm.internal:9090/'))).toBeInstanceOf(
+      OrgSecretUrlMismatchError,
+    )
   })
 })
 

@@ -6,6 +6,7 @@ import { user } from '@/db/schema'
 import { createAdminTestApp } from '@/test-utils/admin-app'
 import { type ConsoleSpies, setupConsoleSpy } from '@/test-utils/console-spies'
 import { authHeaders, type TestAppHandle } from '@/test-utils/e2e'
+import { deploymentDefaultUrls, seedDeploymentConnection } from '@/test-utils/deployment-connections'
 import { grantTestAdmin } from '@/test-utils/identity'
 import type { OrgProviderConnection } from '@shared/org-connections'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
@@ -89,11 +90,40 @@ describe('/v1/admin/org-connections', () => {
     expect(await gone.json()).toMatchObject({ code: 'ORG_CONNECTION_NOT_FOUND' })
   })
 
+  it('removes and adds back a deployment connection, listing the removed ones', async () => {
+    await makeAdmin()
+    const id = await seedDeploymentConnection(harness.db, { provider: 'anthropic', key })
+    expect((await call('DELETE', `/${id}`)).status).toBe(204)
+    expect((await (await call('GET')).json()).items).toEqual([])
+    const removed = await (await call('GET', '/removed')).json()
+    expect(removed).toEqual({
+      items: [{ id, provider: 'anthropic', name: 'anthropic', url: deploymentDefaultUrls.anthropic }],
+    })
+
+    const added = await call('POST', '', {
+      provider: 'anthropic',
+      name: 'Anthropic',
+      url: deploymentDefaultUrls.anthropic,
+      apiKey: key,
+    })
+    expect(added.status).toBe(200)
+    expect(await added.json()).toMatchObject({ id, origin: 'deployment', enabled: true, credential: { set: true } })
+    expect((await (await call('GET', '/removed')).json()).items).toEqual([])
+  })
+
+  it('refuses Tinfoil without a removed row as a 422, and needs the admin role for the removed list', async () => {
+    await makeAdmin()
+    const response = await call('POST', '', { provider: 'tinfoil', name: 'T', apiKey: key })
+    expect(response.status).toBe(422)
+    expect(await response.json()).toMatchObject({ code: 'ORG_INVALID_REQUEST' })
+    expect((await call('GET', '/removed', undefined, {})).status).toBe(401)
+  })
+
   it('answers a body that fails validation, or does not parse, with a bare 422 that never echoes the key', async () => {
     await makeAdmin()
     for (const body of [
       { provider: 'openai', name: 5, apiKey: key },
-      { provider: 'tinfoil', name: 'T', apiKey: key },
+      { provider: 'bogus', name: 'T', apiKey: key },
       `{"provider": "openai", "name": "O", "apiKey": ${key}}`,
     ]) {
       const response = await call('POST', '', body)

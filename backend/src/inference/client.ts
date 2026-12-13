@@ -74,7 +74,10 @@ export type InferenceRouteLog =
 
 type InferenceLogContext = InferenceUpstreamAttemptLog | InferenceProxyLatencyLog | InferenceRouteLog
 
-type InferenceErrorLog = ManagedInferenceIdentity & { event: 'inference_price_unavailable' }
+type InferenceErrorLog =
+  | (ManagedInferenceIdentity & { event: 'inference_price_unavailable' })
+  // A deployment connection a request needs is off or has no key. Names the provider only.
+  | { event: 'deployment_connection_unavailable'; provider: 'tinfoil' }
 
 export type InferenceLogger = {
   info: (context: InferenceLogContext, message: string) => void

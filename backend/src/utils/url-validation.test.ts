@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import { generateTestCert } from '@/test-utils/tls-cert'
 import {
   BlockedUrlError,
+  createPublicOnlyLookup,
   createSafeFetch,
   isPrivateAddress,
   TooManyRedirectsError,
@@ -338,6 +339,31 @@ describe('validateAndPin', () => {
     const [pinnedUrl, , tls] = await validateAndPin('http://93.184.216.34/ok', undefined, testLookup)
     expect(pinnedUrl).toBe('http://93.184.216.34/ok')
     expect(tls).toBeUndefined()
+  })
+})
+
+describe('createPublicOnlyLookup', () => {
+  type Answer = { error: Error | null; address: unknown; family?: number }
+  const resolve = (lookup: ReturnType<typeof createPublicOnlyLookup>, all: boolean) =>
+    new Promise<Answer>((done) =>
+      lookup('host.test', { all }, (error, address, family) => done({ error, address, family })),
+    )
+  const answering =
+    (address: string, family = 4): DnsLookup =>
+    async () => [{ address, family }]
+
+  it('answers a public address in the shape the caller asked for', async () => {
+    const lookup = createPublicOnlyLookup(answering('93.184.216.34'))
+    expect(await resolve(lookup, false)).toEqual({ error: null, address: '93.184.216.34', family: 4 })
+    expect(await resolve(lookup, true)).toMatchObject({
+      error: null,
+      address: [{ address: '93.184.216.34', family: 4 }],
+    })
+  })
+
+  it('refuses a host resolving to a private address', async () => {
+    const { error } = await resolve(createPublicOnlyLookup(answering('10.0.0.5')), false)
+    expect(error).toBeInstanceOf(BlockedUrlError)
   })
 })
 

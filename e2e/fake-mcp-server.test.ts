@@ -32,3 +32,22 @@ test('the fake MCP server lists and calls its echo tool', async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 })
+
+test('the fake MCP server answers 401 without its required bearer', async () => {
+  const server = await createFakeMcpServer(0, { requiredBearer: 'sk-test-fake-bearer' })
+  try {
+    const address = server.address()
+    if (typeof address !== 'object' || address === null) {
+      throw new Error('Fake MCP server has no TCP address')
+    }
+    const url = `http://127.0.0.1:${address.port}/mcp`
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
+    const post = (headers: Record<string, string>) =>
+      fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body })
+    expect((await post({})).status).toBe(401)
+    expect((await post({ authorization: 'Bearer wrong' })).status).toBe(401)
+    expect((await post({ authorization: 'Bearer sk-test-fake-bearer' })).status).toBe(200)
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})

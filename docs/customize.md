@@ -21,8 +21,9 @@ credential of any kind is ever synced.
 
 The rest stays on the device where you set it. That covers API keys and tokens, the MCP servers you
 add, your Google and Microsoft authorizations, the theme, haptics, link-opening behaviour and speech
-engine, the cloud proxy, and whether this device syncs at all. MCP servers are device-local in full,
-the server entry as well as its secret, because an entry without its credential cannot connect.
+engine, the cloud proxy, and whether this device syncs at all. MCP servers you add are device-local in
+full, the server entry as well as its secret, because an entry without its credential cannot connect.
+Servers your admin adds for the organization come from your Thunderbolt server instead.
 
 The export under **Preferences → Data** carries your provider keys, MCP servers and their
 credentials, and agent credentials to a second device. It does not carry your Google or Microsoft
@@ -196,8 +197,9 @@ use:
 - `https` is required for any public host. Plain `http` is accepted only for `localhost` and private
   network addresses. Desktop and mobile always connect directly to loopback servers;
   private-network servers need Use Cloud Proxy off (the default).
-- Servers and their credentials are device-local. Adding a server on one machine does not add it
-  anywhere else, though a data export carries them across on restore.
+- Servers you add and their credentials are device-local. Adding a server on one machine does not add
+  it anywhere else, though a data export carries them across on restore. Servers your admin adds for
+  the organization appear on every device, and their keys stay on the server.
 - Deleting a server deletes its stored credential with it.
 
 > A `localhost` HTTP/SSE MCP server always connects directly in desktop and mobile.

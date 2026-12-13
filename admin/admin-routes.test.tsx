@@ -17,6 +17,7 @@ const screens = [
   ['/admin/groups', 'Groups'],
   ['/admin/agents', 'Agents'],
   ['/admin/thunderbolt/skills', 'Skills'],
+  ['/admin/thunderbolt/connections', 'Connections'],
   ['/admin/sign-in-methods', 'Sign In'],
   ['/admin/audit-log', 'Audit Log'],
 ]

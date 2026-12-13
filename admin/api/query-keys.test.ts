@@ -34,6 +34,7 @@ describe('adminQueryKeys', () => {
       adminQueryKeys.orgPolicies,
       adminQueryKeys.orgConnections.list(),
       adminQueryKeys.orgMcpServers.list(),
+      adminQueryKeys.orgMcpServers.test('s1', '2026-11-30T12:00:00.000Z'),
       adminQueryKeys.orgModels.list(),
       adminQueryKeys.orgSkills.list(),
       adminQueryKeys.orgAgents.list(),

@@ -16,6 +16,10 @@ import { haystackPipelinesEnvSchema } from './types'
  */
 export const haystackProviderId = 'haystack'
 
+/** The socket a Haystack pipeline agent is reached at on this backend, built from the incoming request. */
+export const haystackPipelineUrl = (request: Request, pipelineId: string) =>
+  buildWebSocketUrl(request, `/haystack/ws?pipeline=${encodeURIComponent(pipelineId)}`)
+
 /**
  * Build the Haystack provider. Reads `HAYSTACK_PIPELINES` (JSON array) from
  * the injected `settings`. An empty / missing / malformed value yields an
@@ -42,7 +46,7 @@ export const createHaystackProvider = (): AgentProvider => ({
       transport: 'websocket',
       // URL carries the public slug — the WS route resolves it back to the
       // Deepset pipelineName / pipelineId from the same env-driven descriptor.
-      url: buildWebSocketUrl(request, `/haystack/ws?pipeline=${encodeURIComponent(pipeline.id)}`),
+      url: haystackPipelineUrl(request, pipeline.id),
       description: pipeline.description ?? null,
       icon: pipeline.icon ?? null,
       isSystem: 1,

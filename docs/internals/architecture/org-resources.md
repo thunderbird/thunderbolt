@@ -63,7 +63,7 @@ deployment-agent rule as the member's own list (`isUsableDeploymentAgent` in
 
 `GET /v1/org/resources` ([`backend/src/org/member-routes.ts`](../../../backend/src/org/member-routes.ts))
 answers what the signed-in member may use, as `OrgResourcesResponse`
-([`shared/org-resources.ts`](../../../shared/org-resources.ts)): policies, skills and agents. It never
+([`shared/org-resources.ts`](../../../shared/org-resources.ts)): policies, MCP servers, skills and agents. It never
 holds a key.
 
 - An anonymous user gets the default policies (never the org's own) and empty lists. A request without
@@ -74,8 +74,8 @@ holds a key.
 
 On the device, [`useOrgResourcesSync`](../../../src/org/use-org-resources-sync.ts) fetches it at start,
 on focus, on reconnect and every 5 minutes, for whoever is signed in.
-[`fetchAndStoreOrgResources`](../../../src/org/org-resources-sync.ts) replaces three local-only tables
-in one transaction: `org_policies`, `org_skills` and `org_agents` (`localOnlyTables` in
+[`fetchAndStoreOrgResources`](../../../src/org/org-resources-sync.ts) replaces four local-only tables
+in one transaction: `org_policies`, `org_mcp_servers`, `org_skills` and `org_agents` (`localOnlyTables` in
 `src/db/powersync/schema.ts`).
 
 - A 401 empties them; any other failure keeps the cached rows.

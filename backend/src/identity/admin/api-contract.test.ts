@@ -21,7 +21,11 @@ import type {
   localGroupAgentGrantsQuerySchema,
   updateOrgAgentSchema,
 } from '@/org/agents-routes'
+import type { OrgProviderConnectionView, testOrgProviderConnection } from '@/org/connections'
+import type { createOrgConnectionBody, testOrgConnectionBody, updateOrgConnectionBody } from '@/org/connections-routes'
 import type { listConnectionAgentGrants, listLocalGroupAgentGrants, listMemberAgentAccess } from '@/org/grants'
+import type { listMemberMcpServers, OrgMcpServerView, testOrgMcpServer } from '@/org/mcp-servers'
+import type { createOrgMcpServerBody, testOrgMcpServerBody, updateOrgMcpServerBody } from '@/org/mcp-servers-routes'
 import type { createOrgMemberRoutes } from '@/org/member-routes'
 import type { createOrgSkill, listMemberSkills, listOrgSkills, updateOrgSkill } from '@/org/skills'
 import type { createOrgSkillBodySchema, updateOrgSkillBodySchema } from '@/org/skills-routes'
@@ -38,7 +42,21 @@ import type {
   OrgGrantableResourceType,
   UpdateOrgAgentBody,
 } from '@shared/org-agents'
-import type { OrgMcpServerType, OrgProviderType } from '@shared/org-connections'
+import type {
+  CreateOrgMcpServerBody,
+  CreateOrgProviderConnectionBody,
+  MemberOrgMcpServer,
+  OrgMcpServer,
+  OrgMcpServerTestResult,
+  OrgConnectionTestResult,
+  OrgMcpServerType,
+  OrgProviderConnection,
+  OrgProviderType,
+  TestOrgMcpServerBody,
+  TestOrgProviderConnectionBody,
+  UpdateOrgMcpServerBody,
+  UpdateOrgProviderConnectionBody,
+} from '@shared/org-connections'
 import type { OrgResourceOrigin, OrgResourcesResponse } from '@shared/org-resources'
 import type { CreateOrgSkillBody, MemberOrgSkill, OrgSkill, UpdateOrgSkillBody } from '@shared/org-skills'
 import type { getOrgPolicies, updateOrgPolicies } from '@/org/policies'
@@ -138,6 +156,7 @@ describe('admin API contract', () => {
       contract<Same<Static<typeof orgPolicyPatchSchema>, Partial<OrgPolicyValues>>>(),
       // Org resources
       contract<Same<MemberResourcesReply, OrgResourcesResponse>>(),
+      contract<Same<Resolved<typeof listMemberMcpServers>, MemberOrgMcpServer[]>>(),
       contract<Same<Resolved<typeof listMemberSkills>, MemberOrgSkill[]>>(),
       contract<Same<Resolved<typeof listMemberAgents>, MemberOrgAgent[]>>(),
       // Org skills
@@ -163,6 +182,18 @@ describe('admin API contract', () => {
       contract<Same<Static<typeof connectionAgentGrantsQuerySchema>, ConnectionOrgAgentGrantsQuery>>(),
       contract<Same<Resolved<typeof listConnectionAgentGrants>, ConnectionOrgAgentGrant[]>>(),
       contract<Same<Resolved<typeof listMemberAgentAccess>, MemberOrgAgentAccess[]>>(),
+      // Org provider connections
+      contract<Same<Wire<OrgProviderConnectionView>, OrgProviderConnection>>(),
+      contract<Same<Static<typeof createOrgConnectionBody>, CreateOrgProviderConnectionBody>>(),
+      contract<Same<Static<typeof updateOrgConnectionBody>, UpdateOrgProviderConnectionBody>>(),
+      contract<Same<Static<typeof testOrgConnectionBody>, TestOrgProviderConnectionBody>>(),
+      contract<Same<Resolved<typeof testOrgProviderConnection>, OrgConnectionTestResult>>(),
+      // Org MCP servers
+      contract<Same<Wire<OrgMcpServerView>, OrgMcpServer>>(),
+      contract<Same<Static<typeof createOrgMcpServerBody>, CreateOrgMcpServerBody>>(),
+      contract<Same<Static<typeof updateOrgMcpServerBody>, UpdateOrgMcpServerBody>>(),
+      contract<Same<Static<typeof testOrgMcpServerBody>, TestOrgMcpServerBody>>(),
+      contract<Same<Resolved<typeof testOrgMcpServer>, OrgMcpServerTestResult>>(),
     ]
     expect(checks.every(Boolean)).toBe(true)
   })

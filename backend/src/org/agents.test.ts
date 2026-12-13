@@ -7,13 +7,16 @@ import type { db as DbType } from '@/db/client'
 import { orgAgent, orgMembership, orgProviderConnection, orgResourceGrant, scimUser, user } from '@/db/schema'
 import type { AuthAdapter } from '@/identity/access'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
+import { clearSettingsCache } from '@/config/settings'
 import { createTestDb } from '@/test-utils/db'
+import { seedDeploymentAgent, seedDeploymentConnection } from '@/test-utils/deployment-connections'
 import { addTestMembership } from '@/test-utils/identity'
 import { seedLocalGroup, seedScimConnection, seedScimMembership } from '@/test-utils/org-groups'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { eq } from 'drizzle-orm'
 import { loadMemberGroups } from './access'
 import { listMemberAgents } from './agents'
+import { listMemberAgentAccess, listOpenAgentAccess } from './grants'
 
 const orgId = getCurrentOrganizationId()
 const request = new Request('https://app.example.test/v1/org/resources')
@@ -136,6 +139,65 @@ describe('listMemberAgents', () => {
     expect(await agentIdsOf(member.userId)).toEqual([])
     await db.update(orgAgent).set({ enabled: true, deletedAt: new Date() }).where(eq(orgAgent.id, 'pipeline'))
     expect(await agentIdsOf(member.userId)).toEqual([])
+  })
+
+  describe('an imported pipeline', () => {
+    const seedPipeline = async () => {
+      const connectionId = await seedDeploymentConnection(db, { provider: 'haystack' })
+      await seedDeploymentAgent(db, { slug: 'hr-docs', connectionId })
+    }
+
+    /** The agent ids of the three lists that must agree: what the member gets, their admin view, and the invite preview's. */
+    const listedEverywhere = async (userId: string) => {
+      const groups = await loadMemberGroups({ adapter, database: db }, userId)
+      const ids = (items: { agent: { id: string } }[]) => items.map((item) => item.agent.id)
+      return {
+        member: await agentIdsOf(userId),
+        memberAccess: ids(await listMemberAgentAccess(db, groups)),
+        openAccess: ids(await listOpenAgentAccess(db)),
+      }
+    }
+    const nowhere = { member: [], memberAccess: [], openAccess: [] }
+    const everywhere = { member: ['hr-docs'], memberAccess: ['hr-docs'], openAccess: ['hr-docs'] }
+
+    it('is listed for every member with no grant, as a managed agent', async () => {
+      await seedPipeline()
+      const first = await seedMember()
+      const second = await seedMember()
+      expect(await agentIdsOf(first.userId)).toEqual(['hr-docs'])
+      expect(await agentIdsOf(second.userId)).toEqual(['hr-docs'])
+    })
+
+    it('is listed nowhere while its connection is off or removed', async () => {
+      await seedPipeline()
+      const member = await seedMember()
+      expect(await listedEverywhere(member.userId)).toEqual(everywhere)
+      await db.update(orgProviderConnection).set({ enabled: false })
+      expect(await listedEverywhere(member.userId)).toEqual(nowhere)
+      await db.update(orgProviderConnection).set({ enabled: true, deletedAt: new Date() })
+      expect(await listedEverywhere(member.userId)).toEqual(nowhere)
+    })
+
+    it('is listed nowhere while ENABLED_AGENTS leaves it out', async () => {
+      await seedPipeline()
+      const member = await seedMember()
+      const saved = process.env.ENABLED_AGENTS
+      process.env.ENABLED_AGENTS = 'another-agent'
+      clearSettingsCache()
+      try {
+        expect(await listedEverywhere(member.userId)).toEqual(nowhere)
+        process.env.ENABLED_AGENTS = 'another-agent,hr-docs'
+        clearSettingsCache()
+        expect(await listedEverywhere(member.userId)).toEqual(everywhere)
+      } finally {
+        if (saved === undefined) {
+          delete process.env.ENABLED_AGENTS
+        } else {
+          process.env.ENABLED_AGENTS = saved
+        }
+        clearSettingsCache()
+      }
+    })
   })
 
   it('makes a deployment agent with a stored URL remote, like every admin agent, and keeps its origin', async () => {

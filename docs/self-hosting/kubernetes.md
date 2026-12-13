@@ -32,10 +32,11 @@ No CPU or memory requests are set by default, so the scheduler treats every pod 
 
 ## Generate the secrets
 
-Two values need generating. The first has no default and the chart refuses to render without it.
+Three values need generating. `BETTER_AUTH_SECRET` and `SECRETS_ENCRYPTION_KEY` have no default and the chart refuses to render without them.
 
 ```bash
 BETTER_AUTH_SECRET=$(openssl rand -base64 32 | tr -d '\n' | base64)
+SECRETS_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr -d '\n' | base64)
 POWERSYNC_JWT_SECRET=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
 ```
 
@@ -62,6 +63,7 @@ helm install thunderbolt deploy/k8s \
   --set ingress.className=traefik-nginx \
   --set ingress.host="thunderbolt.example.com" \
   --set backend.betterAuthSecretBase64="$BETTER_AUTH_SECRET" \
+  --set backend.secretsEncryptionKeyBase64="$SECRETS_ENCRYPTION_KEY" \
   --set powersync.jwt.secretBase64="$POWERSYNC_JWT_SECRET" \
   --set keycloak.demoUserEnabled=false
 ```
@@ -147,6 +149,7 @@ Whichever you choose, set `appUrl` to the `https://` URL. It decides which brows
 | Value                                 | Default                 | What it controls                                                                                                                                                                                                                                                                                                   |
 | ------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `backend.betterAuthSecretBase64`      | none, **required**      | Base64 of the secret that signs sessions.                                                                                                                                                                                                                                                                          |
+| `backend.secretsEncryptionKeyBase64`  | none, **required**      | Base64 of the key that seals stored provider keys and SSO client secrets (itself base64 of 32 random bytes). Back it up with the database. `backend.secretsDecryptionKeysBase64` holds retired keys while rotating; see [Secrets at rest](./configuration.md#secrets-at-rest).                                     |
 | `appUrl`                              | `http://localhost`      | Public base URL. CORS, auth callbacks, Keycloak redirect URIs.                                                                                                                                                                                                                                                     |
 | `ingress.enabled`                     | `true`                  | Whether the chart creates an Ingress at all.                                                                                                                                                                                                                                                                       |
 | `ingress.host`                        | empty                   | Hostname for the path-based rules. Empty means any host.                                                                                                                                                                                                                                                           |
@@ -207,7 +210,8 @@ helm install thunderbolt deploy/k8s \
   -n thunderbolt --create-namespace \
   --set ingress.className=traefik-nginx \
   --set appUrl=http://localhost:8080 \
-  --set backend.betterAuthSecretBase64="$(openssl rand -base64 32 | tr -d '\n' | base64)"
+  --set backend.betterAuthSecretBase64="$(openssl rand -base64 32 | tr -d '\n' | base64)" \
+  --set backend.secretsEncryptionKeyBase64="$(openssl rand -base64 32 | tr -d '\n' | base64)"
 
 kubectl port-forward -n traefik svc/traefik 8080:80
 ```

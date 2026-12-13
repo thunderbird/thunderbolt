@@ -14,7 +14,7 @@ All in [`backend/src/db/org-schema.ts`](../../../backend/src/db/org-schema.ts), 
 
 | Table                     | Holds                                                                                                                         | Delete |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------ |
-| `org_secret`              | One key, its `last4` and the `bound_url` it may be sent to. Plaintext                                                         | Hard   |
+| `org_secret`              | One key, its `last4` and the `bound_url` it may be sent to. The value is sealed                                               | Hard   |
 | `org_provider_connection` | An AI, search or agent provider (`provider`, `url`, typed `config`), pointing at its key through `secret_id`                  | Soft   |
 | `org_mcp_server`          | An HTTP or SSE MCP server, with an optional key                                                                               | Soft   |
 | `org_model`               | A model on a connection: one an admin added (`origin = 'admin'`) or a built-in seeded once per slug (`origin = 'deployment'`) | Soft   |
@@ -44,8 +44,21 @@ All in [`backend/src/db/org-schema.ts`](../../../backend/src/db/org-schema.ts), 
 [`backend/src/org/secrets.ts`](../../../backend/src/org/secrets.ts) is the only reader and writer of
 `org_secret`.
 
-- **Plaintext, for now.** Encryption, KMS and rotation are out of scope. Database backups hold the
-  keys as they were written.
+- **Sealed at rest.** `org_secret.value` goes through the `encryptedText` column codec
+  ([`encrypted-text.ts`](../../../backend/src/db/encrypted-text.ts)), so `secrets.ts` and every other
+  reader see plaintext and the database holds an envelope. [`secret-box.ts`](../../../backend/src/lib/secret-box.ts)
+  encapsulates to an ML-KEM-768 public key per value, expands the shared secret with HKDF-SHA-256 into
+  an AES-256-GCM key and nonce, and stores `$tbs1$<kid>$<base64url(kem ciphertext, ciphertext, tag)>`.
+  The key pair is derived from `SECRETS_ENCRYPTION_KEY`; `kid` is the first 8 hex characters of the
+  SHA-256 of the public key. A value that is not an envelope reads as plaintext, so rows an older
+  release wrote keep working until the sweep seals them. The same codec seals
+  `sso_provider.oidc_config` ([identity-and-access.md](identity-and-access.md#secrets-at-rest)).
+- **Rotation and backfill.** `reencryptStoredSecrets`
+  ([`reencrypt-secrets.ts`](../../../backend/src/db/reencrypt-secrets.ts)) runs at boot and hourly. It
+  seals plaintext rows and reseals rows under a retired key (`SECRETS_DECRYPTION_KEYS`), in batches,
+  replacing a value only if it is unchanged since it was read. A row under a key id that is in
+  neither variable makes boot fail, naming the column and key id, never the value. Operator steps:
+  [Secrets at rest](../../self-hosting/configuration.md#secrets-at-rest).
 - **Write-only through the API.** A key is 16 to 4096 printable ASCII characters (`orgSecretMinLength`),
   trimmed, so the last 4 are never a large share of it. A view is `{ set: false }` or
   `{ set: true, last4 }`. An imported key under 12 characters stores a masked `last4` and shows
@@ -165,6 +178,9 @@ OpenTelemetry upgrade.
 | -------------------------------------------------------- | -------------------------------------------------- |
 | `backend/src/db/org-schema.ts`                           | the tables                                         |
 | `backend/src/org/secrets.ts`                             | the key store                                      |
+| `backend/src/lib/secret-box.ts`                          | the ML-KEM + AES-256-GCM envelope                  |
+| `backend/src/db/encrypted-text.ts`                       | the column codec that seals on write               |
+| `backend/src/db/reencrypt-secrets.ts`                    | the boot and hourly backfill and rotation sweep    |
 | `backend/src/org/access.ts`                              | member groups, grants, `canUseOrgResource`         |
 | `backend/src/org/member-routes.ts`                       | `GET /v1/org/resources`                            |
 | `backend/src/org/deployment-import.ts`                   | the boot import of env keys and Haystack pipelines |

@@ -189,8 +189,17 @@ same confidential route but are not metered or charged against those caps. See
 The provider keys in the environment are imported once into the database at startup, and from then
 on they live there, beside any key an admin enters for an organization connection or MCP server.
 
-- **Plaintext.** Keys are stored unencrypted in the `org_secret` table, so database backups hold them in
-  plaintext too. Protect backups as you protect the environment that held the keys.
+- **Encrypted at rest.** Keys in the `org_secret` table, and the OIDC provider configuration
+  including client secrets, are sealed with `SECRETS_ENCRYPTION_KEY` (ML-KEM-768 and AES-256-GCM), so a
+  database dump or backup does not expose them. This does not protect against someone who holds the key
+  or can run commands in the API's environment. Keep the key with your backups: a lost key cannot be recovered, and
+  the API will not start until the values sealed under it are cleared and entered again. SAML provider
+  configuration holds no secret and is not sealed. See
+  [Secrets at rest](../self-hosting/configuration.md#secrets-at-rest).
+- **Sign-in tokens.** OAuth access and refresh tokens stored for linked Google and Microsoft accounts
+  are encrypted by Better Auth with a key derived from `BETTER_AUTH_SECRET`. The ID token is stored as
+  issued: a signed token carrying the user's identity claims. Rows written before this release stay
+  plain until the user next signs in.
 - **Shown as "set".** The admin API never returns a key. It shows whether one is set and, from 12
   characters, its last 4; a shorter key shows only that it is set. Audit events record only whether a
   key changed, never its value or last 4.
@@ -222,7 +231,7 @@ encryption.
   server relays for them, but a member who knows an agent's URL can reach it another way. See
   [ACP agents](../internals/architecture/acp-agents.md#limits).
 - **Skills and settings are stored in plain text.** Organization skills, models, connections and
-  policies are server rows readable from your database, and their keys are stored unencrypted (see
+  policies are server rows readable from your database, and their keys are encrypted at rest (see
   [Stored provider keys](#stored-provider-keys)). Members' devices hold a copy of what they may use,
   never a key.
 
@@ -277,8 +286,8 @@ direct access to your own database and logs.
   and managed models except confidential inference. Direct device requests bypass the relay.
   Encryption covers stored rows.
 - Plaintext prompts, replies and attachments of every chat on a company model, and every provider
-  and MCP server key stored for the organization, imported or entered by an admin, which are stored
-  unencrypted.
+  and MCP server key stored for the organization, imported or entered by an admin, to anyone who holds
+  `SECRETS_ENCRYPTION_KEY` or can run commands in the API's environment. They are encrypted in the database.
 
 **You cannot see**
 
@@ -314,6 +323,7 @@ An export includes the attached files.
 | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Replace every credential in the evaluation Compose file               | It ships a fixed PowerSync secret, OIDC client secret and Postgres password so the stack starts unattended                                                   |
 | Generate `BETTER_AUTH_SECRET` with `openssl rand -hex 32`             | It signs sessions and is the one value with no default                                                                                                       |
+| Generate `SECRETS_ENCRYPTION_KEY` with `openssl rand -base64 32`      | It seals stored provider keys and SSO client secrets; the API will not start without it. Back it up with the database                                        |
 | Set `CORS_ORIGINS` to your exact origins                              | Wildcards are not accepted, and the default only covers local evaluation                                                                                     |
 | Leave `RATE_LIMIT_ENABLED` at `true`                                  | Sign-in and inference limits protect spend and accounts                                                                                                      |
 | Set `TRUSTED_PROXY` only if you know what fronts the server           | The wrong value lets a client claim any IP and walk past those limits. Empty behind a CDN puts every client in one bucket, and many users get `429` together |

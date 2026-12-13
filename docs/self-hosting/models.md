@@ -30,7 +30,7 @@ Set these on the API service and restart. They are read once: on the first start
 
 After the import, the server no longer reads these variables. Changing or removing one has no effect, and each start logs `deployment_env_ignored` with the variable names (never the values) while the variable differs from the stored connection. Setting a variable for a provider that was never imported does import it on the next start. See [Upgrading](./upgrading.md#provider-keys-move-into-the-database).
 
-Changing an imported key needs an admin, so set [`BOOTSTRAP_ADMIN_EMAILS`](./configuration.md#first-admin) before the first start: a deployment with no admin can't rotate its keys until someone holds the role. The keys are stored unencrypted in the database for now; see [Stored provider keys](../admin/security-and-privacy.md#stored-provider-keys).
+Changing an imported key needs an admin, so set [`BOOTSTRAP_ADMIN_EMAILS`](./configuration.md#first-admin) before the first start: a deployment with no admin can't rotate its keys until someone holds the role. The keys are sealed with `SECRETS_ENCRYPTION_KEY` before they reach the database; see [Stored provider keys](../admin/security-and-privacy.md#stored-provider-keys).
 
 | Variable              | Default                           | Enables                                                                 |
 | --------------------- | --------------------------------- | ----------------------------------------------------------------------- |

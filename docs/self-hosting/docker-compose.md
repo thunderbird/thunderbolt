@@ -20,11 +20,13 @@ cd thunderbolt/deploy
 cp .env.example .env
 ```
 
-Open `deploy/.env` and set `BETTER_AUTH_SECRET`; Compose refuses to start while it is empty. Generate one with:
+Open `deploy/.env` and set `BETTER_AUTH_SECRET` and `SECRETS_ENCRYPTION_KEY`; Compose refuses to start while either is empty. Generate each with:
 
 ```bash
 openssl rand -base64 32
 ```
+
+`SECRETS_ENCRYPTION_KEY` seals the stored provider keys and SSO client secrets. Keep a copy with your database backups: see [Secrets at rest](./configuration.md#secrets-at-rest).
 
 Then bring the stack up:
 
@@ -117,16 +119,16 @@ The `curl` goes through the app's own address, so a JSON reply means the browser
 
 ## First-run problems
 
-| Symptom                                                            | Cause and fix                                                                                                                                                                                         |
-| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Compose exits immediately complaining about `BETTER_AUTH_SECRET`   | It is unset in `deploy/.env`. Set it and retry.                                                                                                                                                       |
-| A port is already allocated                                        | Pick a free number in `deploy/.env` and restart.                                                                                                                                                      |
-| The app loads but the first sign-in fails or returns an error      | The API is still applying migrations on first boot. Watch `docker compose logs -f backend` for "Starting server", then retry.                                                                         |
-| Sign-in redirects to a page that will not load                     | Keycloak is still starting. It is the slowest service on first boot. Wait for `docker compose ps` to report it healthy.                                                                               |
-| The sync service restarts in a loop after an upgrade or a re-clone | Its database account is created only when the PostgreSQL volume is first initialised, so a volume from an older run will not have it. Run `docker compose down -v` to start clean, which erases data. |
-| The app loads but data never syncs between two windows             | The browser must reach the sync service directly. Check that `POWERSYNC_PORT` is reachable from the browser, not only from inside Docker.                                                             |
-| No models appear in the model picker                               | No provider key is set on the server and none has been added in the app. Add one of either.                                                                                                           |
-| The build fails on a machine with less than 4 GB RAM               | The app build is the memory-hungry step. Raise Docker's memory limit in Docker Desktop's settings.                                                                                                    |
+| Symptom                                                                                      | Cause and fix                                                                                                                                                                                         |
+| -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Compose exits immediately complaining about `BETTER_AUTH_SECRET` or `SECRETS_ENCRYPTION_KEY` | It is unset in `deploy/.env`. Set it and retry.                                                                                                                                                       |
+| A port is already allocated                                                                  | Pick a free number in `deploy/.env` and restart.                                                                                                                                                      |
+| The app loads but the first sign-in fails or returns an error                                | The API is still applying migrations on first boot. Watch `docker compose logs -f backend` for "Starting server", then retry.                                                                         |
+| Sign-in redirects to a page that will not load                                               | Keycloak is still starting. It is the slowest service on first boot. Wait for `docker compose ps` to report it healthy.                                                                               |
+| The sync service restarts in a loop after an upgrade or a re-clone                           | Its database account is created only when the PostgreSQL volume is first initialised, so a volume from an older run will not have it. Run `docker compose down -v` to start clean, which erases data. |
+| The app loads but data never syncs between two windows                                       | The browser must reach the sync service directly. Check that `POWERSYNC_PORT` is reachable from the browser, not only from inside Docker.                                                             |
+| No models appear in the model picker                                                         | No provider key is set on the server and none has been added in the app. Add one of either.                                                                                                           |
+| The build fails on a machine with less than 4 GB RAM                                         | The app build is the memory-hungry step. Raise Docker's memory limit in Docker Desktop's settings.                                                                                                    |
 
 ## Known limits of this setup
 

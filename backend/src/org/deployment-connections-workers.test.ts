@@ -4,6 +4,7 @@
 
 import { user } from '@/db/schema'
 import { createTestDb } from '@/test-utils/db'
+import { seedOrgModels } from '@/org/seed-models'
 import { seedDeploymentConnection } from '@/test-utils/deployment-connections'
 import { createAdminTestApp } from '@/test-utils/admin-app'
 import { authHeaders, type TestAppHandle } from '@/test-utils/e2e'
@@ -73,6 +74,16 @@ describe('a deployment key changed on one worker', () => {
       }),
     )
 
+  const messagesRequest = {
+    method: 'POST',
+    body: JSON.stringify({
+      model: 'opus-5-5',
+      stream: true,
+      max_tokens: 16,
+      messages: [{ role: 'user', content: 'Hi' }],
+    }),
+  }
+
   /**
    * Serve one request through B on the first key, rotate it through A, then serve one more through B. A cache
    * filled by B's first request would send the first key again.
@@ -85,6 +96,20 @@ describe('a deployment key changed on one worker', () => {
     await sendThroughB()
     return { before, after: [...upstream] }
   }
+
+  it('reaches Anthropic Messages through the other worker', async () => {
+    const id = await seedDeploymentConnection(database, { provider: 'anthropic', key: 'sk-ant-before-rotation' })
+    await seedOrgModels(database)
+    const { before, after } = await beforeAndAfterRotation(id, 'sk-ant-after-rotation-01', () =>
+      throughB('/chat/v1/messages', messagesRequest),
+    )
+    expect(before).toContainEqual(expect.objectContaining({ apiKey: 'sk-ant-before-rotation' }))
+    expect(after.map(({ url, apiKey }) => ({ url, apiKey }))).toContainEqual({
+      url: 'https://api.anthropic.com/v1/messages',
+      apiKey: 'sk-ant-after-rotation-01',
+    })
+    expect(after.map(({ apiKey }) => apiKey)).not.toContain('sk-ant-before-rotation')
+  })
 
   it('reaches the Tinfoil enclave through the other worker', async () => {
     const id = await seedDeploymentConnection(database, { provider: 'tinfoil', key: 'tinfoil-before-rotation' })

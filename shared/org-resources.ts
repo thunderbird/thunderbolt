@@ -25,7 +25,7 @@ export const orgResourceTargetTypes = [
 
 export type OrgResourceTargetType = (typeof orgResourceTargetTypes)[number]
 
-/** The reply of `GET /v1/org/resources`: what the member may use. It never holds a key or a connection URL. */
+/** The reply of `GET /v1/org/resources`: what the member may use besides models, which `/config` ships. It never holds a key or a connection URL. */
 export type OrgResourcesResponse = {
   policies: OrgPolicyValues
   mcpServers: MemberOrgMcpServer[]

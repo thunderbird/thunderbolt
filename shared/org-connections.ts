@@ -51,6 +51,15 @@ export type OrgCreatableProviderType = (typeof orgCreatableProviderTypes)[number
 export const isOrgCreatableProvider = (provider: string): provider is OrgCreatableProviderType =>
   (orgCreatableProviderTypes as readonly string[]).includes(provider)
 
+/** The providers whose connections hold models: the creatable ones, and Tinfoil, whose models the sealed transport serves. */
+export const orgModelProviderTypes = [...orgCreatableProviderTypes, 'tinfoil'] as const
+
+export type OrgModelProviderType = (typeof orgModelProviderTypes)[number]
+
+/** Whether a connection of `provider` can hold models. */
+export const isOrgModelProvider = (provider: string): provider is OrgModelProviderType =>
+  (orgModelProviderTypes as readonly string[]).includes(provider)
+
 /**
  * The fixed upstream root of each creatable provider but `custom`, which takes the admin's URL. A key
  * binds to the exact URL, so inference must use these as they are. Anthropic's is the SDK's API root.

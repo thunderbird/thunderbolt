@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import * as adapterCache from '@/acp/adapter-cache'
 import { clearImageSupportCache, getCachedImageSupport, setCachedImageSupport } from '@/ai/image-support'
 import {
@@ -12,6 +12,9 @@ import {
   setDebugTranscriptCaptureEnabled,
 } from '@/debug-transcript/recorder'
 import { clearLocalData, clearLocalDataOrThrow } from './cleanup'
+import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
+import { getDb } from '@/db/database'
+import { orgPoliciesTable } from '@/db/tables'
 import { withKeyStoreLock } from '@/crypto/key-store-lock'
 import { getCachedSession, setCachedSession } from './session-cache'
 import { captureKeyStorageLifetime } from '@/crypto/key-storage-lifetime'
@@ -65,6 +68,10 @@ describe('clearLocalData', () => {
   // Only the image-support side effects are under test, so skip the steps that
   // need a real database, adapters, sync, encryption keys, or auth state.
   const onlyLocalSteps = { disableSync: false, clearEncryptionKeys: false, clearAuth: false }
+
+  // A sign-out that keeps the database empties its org tables, so the tests need a database.
+  beforeAll(setupTestDatabase)
+  afterAll(teardownTestDatabase)
 
   beforeEach(() => {
     spyOn(fs, 'resetAppDir').mockResolvedValue()
@@ -158,6 +165,25 @@ describe('clearLocalData', () => {
     expect(fs.resetAppDir).not.toHaveBeenCalled()
     expect(localStorage.getItem('retained-local-preference')).toBe('x')
     localStorage.removeItem('retained-local-preference')
+  })
+
+  /** A policy row, as a refresh leaves it. */
+  const seedOrgResources = () =>
+    getDb().insert(orgPoliciesTable).values({ id: 'personal_models_allowed', value: 'false' })
+
+  const orgRowCount = async () => (await getDb().select().from(orgPoliciesTable)).length
+
+  it('empties the org resource tables when the database stays', async () => {
+    await seedOrgResources()
+    await clearLocalData({ ...onlyLocalSteps, clearDatabase: false })
+    expect(await orgRowCount()).toBe(0)
+  })
+
+  it("leaves the org resource tables to their account on a switch, whose slot isn't this one", async () => {
+    await seedOrgResources()
+    await clearLocalData({ ...onlyLocalSteps, clearDatabase: false, keepSession: true })
+    expect(await orgRowCount()).toBe(1)
+    await clearLocalData({ ...onlyLocalSteps, clearDatabase: false })
   })
 
   it('rejects late integration and MCP callbacks after retained-data identity teardown', async () => {

@@ -29,6 +29,21 @@ describe('adminQueryKeys', () => {
     expect(startsWith(adminQueryKeys.auditEvents.detail('e1'), adminQueryKeys.auditEvents.all)).toBe(true)
   })
 
+  it('puts every org resource key under admin', () => {
+    const keys = [
+      adminQueryKeys.orgPolicies,
+      adminQueryKeys.orgConnections.list(),
+      adminQueryKeys.orgMcpServers.list(),
+      adminQueryKeys.orgModels.list(),
+      adminQueryKeys.orgSkills.list(),
+      adminQueryKeys.orgAgents.list(),
+      adminQueryKeys.orgGrants.forLocalGroup('g1'),
+    ]
+    for (const key of keys) {
+      expect(startsWith(key, adminQueryKeys.all)).toBe(true)
+    }
+  })
+
   it('keys a list on its whole query', () => {
     expect(adminQueryKeys.linkReviews.list({ status: 'pending', limit: 100 })).not.toEqual(
       adminQueryKeys.linkReviews.list({ status: 'pending' }),

@@ -59,6 +59,22 @@ test('a link to one target lists it alone, and outcome and date filters narrow i
   await expect(page.getByText('No matching events.')).toBeVisible()
 })
 
+test('the action and target filters offer the organization resource events', async ({ page, adminApi }) => {
+  await adminApi.setPolicy('personal_models_allowed', false)
+  await adminApi.setPolicy('personal_models_allowed', true)
+
+  await page.goto('/admin/audit-log')
+  await openFilters(page)
+  await pick(page, 'Action', 'Policy updated')
+  await expect(page).toHaveURL(/[?&]action=org_policy\.updated/)
+  await expect(eventRows(page).first()).toContainText('Policy updated')
+  await expect(eventRows(page).filter({ hasNotText: 'Policy updated' })).toHaveCount(0)
+
+  await pick(page, 'Target type', 'Policy')
+  await expect(page).toHaveURL(/[?&]targetType=org_policy/)
+  await expect(eventRows(page).first()).toContainText('Policy updated')
+})
+
 test('a sign-in names its person once, with a readable client and the IP', async ({ page, adminApi }) => {
   const member = await adminApi.seedMember()
   const { events } = await adminApi.request<AuditEventPage>(

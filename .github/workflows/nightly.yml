@@ -174,7 +174,9 @@ jobs:
   macos:
     if: github.ref == 'refs/heads/main'
     runs-on: macos-latest
-    timeout-minutes: 180
+    # The WebKit run went from 1h 24m (Dec 11) to over 3h (Dec 12) and 2h 37m (Dec 13) with the same tests.
+    # Back to 180 once the slowdown is found, or the job is split like linux.
+    timeout-minutes: 240
     environment: preview
     env:
       E2E_EXTENDED_UNIQUE_USERS: 'true'

@@ -6,6 +6,8 @@ import type { WidgetCacheData } from '@/widgets'
 import type { UIMessage } from 'ai'
 import type { UIMessageMetadata } from '@/types'
 import { customAgentTypes, systemAgentTypes } from '@shared/acp-types'
+import { orgAgentCategories, type OrgAgentCapabilities, orgAgentTypes } from '@shared/org-agents'
+import { orgResourceOrigins } from '@shared/org-resources'
 import { sql } from 'drizzle-orm'
 import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
@@ -410,4 +412,17 @@ export const orgSkillsTable = sqliteTable('org_skills', {
   label: text('label'),
   description: text('description'),
   instruction: text('instruction').notNull(),
+})
+
+/** The org agents the member may use. `capabilities` is the agent's capabilities snapshot. */
+export const orgAgentsTable = sqliteTable('org_agents', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  description: text('description'),
+  icon: text('icon'),
+  url: text('url').notNull(),
+  category: text('category', { enum: orgAgentCategories }).notNull(),
+  capabilities: text('capabilities', { mode: 'json' }).$type<OrgAgentCapabilities | null>(),
+  type: text('type', { enum: orgAgentTypes }).notNull(),
+  origin: text('origin', { enum: orgResourceOrigins }).notNull(),
 })

@@ -79,6 +79,12 @@ export const adminQueryKeys = {
   /** Group grants, read per group. An agent's own grants come with `orgAgents.list`. */
   orgGrants: {
     all: ['admin', 'org-grants'] as const,
+    forMember: (userId: string) => ['admin', 'org-grants', 'member', userId] as const,
+    /** What every member reaches before any group, for the invite form. */
+    openAccess: ['admin', 'org-grants', 'open-access'] as const,
     forLocalGroup: (groupId: string) => ['admin', 'org-grants', 'local-group', groupId] as const,
+    /** Every SCIM group's grants on one connection, read in one request. */
+    forConnection: (identityConnectionId: string) =>
+      ['admin', 'org-grants', 'connection', identityConnectionId] as const,
   },
 }

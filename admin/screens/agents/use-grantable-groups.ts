@@ -7,6 +7,7 @@ import type { OrgAgentGrant, OrgAgentGrantTarget } from '@shared/org-agents'
 import { listAllGroups, listAllScimGroups } from '../../api/fetch-all-pages'
 import { adminQueryKeys } from '../../api/query-keys'
 import { useAdminApi } from '../../api/use-admin-api'
+import { grantTargetLabel } from '../../components/grant-target-label'
 import { useConnections } from '../../api/use-connections'
 
 /** A group an agent can be granted to, keyed `local:<id>` or `scim:<connectionId>:<scimGroupId>`. */
@@ -24,10 +25,6 @@ export const grantBodyTarget = ({ target }: OrgAgentGrant): OrgAgentGrantTarget 
     ? { localGroupId: target.groupId }
     : { identityConnectionId: target.connectionId, scimGroupId: target.scimGroupId }
 
-/** A saved grant's group name, or `unknownGroup` when the group's name is gone (a retired SCIM group). */
-export const grantTargetLabel = ({ target }: OrgAgentGrant, unknownGroup: string) =>
-  (target.kind === 'local_group' ? target.name : target.displayName) || unknownGroup
-
 /**
  * The group picker's items: every grantable group, plus each of `grants` whose group can no longer
  * be picked (a retired SCIM connection, a nameless group), labelled from the grant so it can still
@@ -38,7 +35,7 @@ export const accessItems = (grantable: GrantableGroup[], grants: OrgAgentGrant[]
   const orphans = grants.flatMap((grant): GrantableGroup[] => {
     const target = grantBodyTarget(grant)
     const id = grantTargetKey(target)
-    return known.has(id) ? [] : [{ id, label: grantTargetLabel(grant, unknownGroup), target }]
+    return known.has(id) ? [] : [{ id, label: grantTargetLabel(grant.target, unknownGroup), target }]
   })
   const items = [...grantable, ...orphans]
   return { items, targets: new Map(items.map((item) => [item.id, item.target])) }

@@ -73,9 +73,13 @@ export const updateBody = (
   }
 }
 
-/** Refresh every agent read. */
+/** Refresh every agent read, and the group grants that list the agents. */
 export const invalidateAgentReads = (queryClient: QueryClient) =>
-  queryClient.invalidateQueries({ queryKey: adminQueryKeys.orgAgents.all })
+  Promise.all(
+    [adminQueryKeys.orgAgents.all, adminQueryKeys.orgGrants.all].map((queryKey) =>
+      queryClient.invalidateQueries({ queryKey }),
+    ),
+  )
 
 /** The draft, and the values the editor opened with (or last saved), which it diffs against. */
 type EditorFields = {

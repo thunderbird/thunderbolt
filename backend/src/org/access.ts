@@ -15,6 +15,7 @@ import {
 import { type AuthAdapter, computeAccess, loadAccessState } from '@/identity/access'
 import { getCurrentOrganizationId } from '@/identity/current-organization'
 import type { OrgGrantableResourceType } from '@shared/org-agents'
+import type { OrgResourceOrigin } from '@shared/org-resources'
 import { and, eq, inArray, isNull, or } from 'drizzle-orm'
 
 /*
@@ -76,21 +77,32 @@ export const loadMemberGroups = async (
   return { userId, membershipId, localGroupIds: localGroups.map((group) => group.id), scimGroups }
 }
 
+/**
+ * The conditions matching a grant that reaches the member through one of their groups, one per
+ * group kind and SCIM group; empty when they are in none. Every read of "what is granted to this
+ * member" builds on it, so they can't drift apart.
+ */
+export const memberGrantTargetsWhere = (groups: MemberGroups) => [
+  ...(groups.localGroupIds.length > 0 ? [inArray(orgResourceGrant.localGroupId, groups.localGroupIds)] : []),
+  ...groups.scimGroups.map((group) =>
+    and(
+      eq(orgResourceGrant.identityConnectionId, group.identityConnectionId),
+      eq(orgResourceGrant.scimGroupId, group.scimGroupId),
+    ),
+  ),
+]
+
+/** The live (not deleted) agents of the current org that have `origin`. */
+export const liveOrgAgentsWhere = (origin: OrgResourceOrigin) =>
+  and(eq(orgAgent.orgId, getCurrentOrganizationId()), eq(orgAgent.origin, origin), isNull(orgAgent.deletedAt))
+
 /** The ids of `type` the member holds a grant on, through any of their groups. */
 export const grantedResourceIds = async (
   database: QueryableDatabase,
   groups: MemberGroups,
   type: OrgGrantableResourceType,
 ): Promise<string[]> => {
-  const targets = [
-    ...(groups.localGroupIds.length > 0 ? [inArray(orgResourceGrant.localGroupId, groups.localGroupIds)] : []),
-    ...groups.scimGroups.map((group) =>
-      and(
-        eq(orgResourceGrant.identityConnectionId, group.identityConnectionId),
-        eq(orgResourceGrant.scimGroupId, group.scimGroupId),
-      ),
-    ),
-  ]
+  const targets = memberGrantTargetsWhere(groups)
   if (targets.length === 0) {
     return []
   }

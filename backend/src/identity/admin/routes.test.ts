@@ -11,8 +11,10 @@ import {
   localGroup,
   memberRoleGrant,
   membershipSource,
+  orgAgent,
   orgDomain,
   orgMembership,
+  orgResourceGrant,
   orgSkill,
   scimIdentityTombstone,
   session,
@@ -44,7 +46,8 @@ const oidcBody = (providerId: string) => ({
  * Every admin route, with a body that passes validation. A test below checks this list against the
  * routes the app registers, so a new admin route can't skip the 403 checks.
  */
-const adminRoutes: { method: string; path: string; body?: unknown }[] = [
+/** `query` is sent with the call, for a route whose query is validated before the admin check. */
+const adminRoutes: { method: string; path: string; body?: unknown; query?: string }[] = [
   { method: 'GET', path: '/v1/admin/api-keys' },
   { method: 'POST', path: '/v1/admin/api-keys', body: { name: 'Deploy bot' } },
   { method: 'DELETE', path: '/v1/admin/api-keys/:keyId' },
@@ -104,6 +107,18 @@ const adminRoutes: { method: string; path: string; body?: unknown }[] = [
   },
   { method: 'PATCH', path: '/v1/admin/org-skills/:skillId', body: { enabled: false } },
   { method: 'DELETE', path: '/v1/admin/org-skills/:skillId' },
+  { method: 'GET', path: '/v1/admin/org-agents' },
+  {
+    method: 'POST',
+    path: '/v1/admin/org-agents',
+    body: { url: 'wss://agent.example.test', category: 'sealed', grants: [] },
+  },
+  { method: 'GET', path: '/v1/admin/org-agents/grants', query: '?localGroupId=group-1' },
+  { method: 'GET', path: '/v1/admin/org-agents/member-access/:userId' },
+  { method: 'GET', path: '/v1/admin/org-agents/:agentId' },
+  { method: 'PATCH', path: '/v1/admin/org-agents/:agentId', body: { name: 'Agent' } },
+  { method: 'POST', path: '/v1/admin/org-agents/:agentId/probe' },
+  { method: 'DELETE', path: '/v1/admin/org-agents/:agentId' },
 ]
 
 /** A route template with each `:param` filled; `:role` gets a role the schema accepts. */
@@ -223,13 +238,15 @@ describe('admin API', () => {
             harness.db.$count(linkReview),
             harness.db.$count(waitlist, eq(waitlist.status, 'pending')),
             harness.db.$count(orgSkill),
+            harness.db.$count(orgAgent),
+            harness.db.$count(orgResourceGrant),
           ])
         // The row the waitlist approve route's filled path names: a refused approval leaves it pending.
         await harness.db.insert(waitlist).values({ id: 'requestId-1', email: 'pending@denied.test', status: 'pending' })
         const before = await configRows()
         const earlierEvents = await harness.db.$count(auditEvent)
 
-        const response = await call(route.method, fillPath(route.path), route.body)
+        const response = await call(route.method, `${fillPath(route.path)}${route.query ?? ''}`, route.body)
 
         expect(response.status).toBe(403)
         expect(await response.json()).toEqual({ code: 'ADMIN_REQUIRED' })
@@ -894,8 +911,19 @@ describe('admin API', () => {
 
         // A delete records the member count from before its cascade.
         await call('POST', `/v1/admin/groups/${group.id}/members`, { userId: member })
+        await harness.db.insert(orgAgent).values({ id: 'agent-1', orgId, name: 'Agent', url: 'wss://agent.test' })
+        await harness.db.insert(orgResourceGrant).values({
+          id: crypto.randomUUID(),
+          orgId,
+          resourceType: 'agent',
+          resourceId: 'agent-1',
+          localGroupId: group.id,
+        })
         expect((await call('DELETE', `/v1/admin/groups/${group.id}`)).status).toBe(204)
-        expect(await events('local_group.deleted')).toMatchObject([{ metadata: { name: 'Admins', memberCount: 1 } }])
+        expect(await harness.db.$count(orgResourceGrant)).toBe(0)
+        expect(await events('local_group.deleted')).toMatchObject([
+          { metadata: { name: 'Admins', memberCount: 1, orgAgentGrants: ['agent-1'] } },
+        ])
       })
 
       it('has no role-mapping routes, and does not treat a SCIM group id as a local group', async () => {

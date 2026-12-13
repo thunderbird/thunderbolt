@@ -12,16 +12,36 @@ import type {
   orgProviderConnection,
   orgResourceGrant,
 } from '@/db/schema'
+import type { getAdminAgent, listAdminAgents, listMemberAgents, OrgAgentView } from '@/org/agents'
+import type {
+  connectionAgentGrantsQuerySchema,
+  createOrgAgentSchema,
+  localGroupAgentGrantsQuerySchema,
+  updateOrgAgentSchema,
+} from '@/org/agents-routes'
+import type { listConnectionAgentGrants, listLocalGroupAgentGrants, listMemberAgentAccess } from '@/org/grants'
 import type { createOrgMemberRoutes } from '@/org/member-routes'
 import type { createOrgSkill, listMemberSkills, listOrgSkills, updateOrgSkill } from '@/org/skills'
 import type { createOrgSkillBodySchema, updateOrgSkillBodySchema } from '@/org/skills-routes'
+import type {
+  AdminOrgAgent,
+  CreateOrgAgentBody,
+  ConnectionOrgAgentGrant,
+  ConnectionOrgAgentGrantsQuery,
+  GroupOrgAgentGrant,
+  MemberOrgAgentAccess,
+  LocalGroupAgentGrantsQuery,
+  MemberOrgAgent,
+  OrgAgentCategory,
+  OrgGrantableResourceType,
+  UpdateOrgAgentBody,
+} from '@shared/org-agents'
+import type { OrgMcpServerType, OrgProviderType } from '@shared/org-connections'
 import type { OrgResourceOrigin, OrgResourcesResponse } from '@shared/org-resources'
 import type { CreateOrgSkillBody, MemberOrgSkill, OrgSkill, UpdateOrgSkillBody } from '@shared/org-skills'
 import type { getOrgPolicies, updateOrgPolicies } from '@/org/policies'
 import type { orgPolicyPatchSchema } from '@/org/policies-routes'
 import type * as Api from '@shared/admin-api'
-import type { OrgAgentCategory, OrgGrantableResourceType } from '@shared/org-agents'
-import type { OrgMcpServerType, OrgProviderType } from '@shared/org-connections'
 import type { OrgPolicyValues } from '@shared/org-policies'
 import { describe, expect, it } from 'bun:test'
 import type { Static } from 'elysia'
@@ -115,6 +135,7 @@ describe('admin API contract', () => {
       // Org resources
       contract<Same<MemberResourcesReply, OrgResourcesResponse>>(),
       contract<Same<Resolved<typeof listMemberSkills>, MemberOrgSkill[]>>(),
+      contract<Same<Resolved<typeof listMemberAgents>, MemberOrgAgent[]>>(),
       // Org skills
       contract<Same<Wire<Resolved<typeof listOrgSkills>>, OrgSkill[]>>(),
       contract<Same<Wire<Resolved<typeof createOrgSkill>>, OrgSkill>>(),
@@ -127,6 +148,17 @@ describe('admin API contract', () => {
       contract<Same<(typeof orgAgent.$inferSelect)['category'], OrgAgentCategory>>(),
       contract<Same<(typeof orgAgent.$inferSelect)['origin'], OrgResourceOrigin>>(),
       contract<Same<(typeof orgResourceGrant.$inferSelect)['resourceType'], OrgGrantableResourceType>>(),
+      // Org agents
+      contract<Same<Wire<OrgAgentView>, AdminOrgAgent>>(),
+      contract<Same<Wire<Resolved<typeof getAdminAgent>>, AdminOrgAgent>>(),
+      contract<Same<Wire<Resolved<typeof listAdminAgents>>, AdminOrgAgent[]>>(),
+      contract<Same<Static<typeof createOrgAgentSchema>, CreateOrgAgentBody>>(),
+      contract<Same<Static<typeof updateOrgAgentSchema>, UpdateOrgAgentBody>>(),
+      contract<Same<Static<typeof localGroupAgentGrantsQuerySchema>, LocalGroupAgentGrantsQuery>>(),
+      contract<Same<Resolved<typeof listLocalGroupAgentGrants>, GroupOrgAgentGrant[]>>(),
+      contract<Same<Static<typeof connectionAgentGrantsQuerySchema>, ConnectionOrgAgentGrantsQuery>>(),
+      contract<Same<Resolved<typeof listConnectionAgentGrants>, ConnectionOrgAgentGrant[]>>(),
+      contract<Same<Resolved<typeof listMemberAgentAccess>, MemberOrgAgentAccess[]>>(),
     ]
     expect(checks.every(Boolean)).toBe(true)
   })

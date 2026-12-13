@@ -5,6 +5,7 @@
 import type { Auth } from '@/auth/auth'
 import type { db as DbType } from '@/db/client'
 import { Elysia } from 'elysia'
+import { createOrgAgentAdminRoutes } from './agents-routes'
 import { createOrgPolicyAdminRoutes } from './policies-routes'
 import { createOrgSkillAdminRoutes } from './skills-routes'
 
@@ -16,3 +17,4 @@ export const createOrgAdminRoutes = (auth: Auth, database: typeof DbType) =>
   new Elysia({ name: 'org-admin-routes' })
     .use(createOrgPolicyAdminRoutes(auth, database))
     .use(createOrgSkillAdminRoutes(auth, database))
+    .use(createOrgAgentAdminRoutes(auth, database))

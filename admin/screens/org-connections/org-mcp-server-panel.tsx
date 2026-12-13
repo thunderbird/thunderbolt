@@ -17,11 +17,14 @@ import { mcpTestFailureMessage } from './org-connection-test-copy'
 import { orgMcpServerTestQuery, orgMcpServerTestStatus } from './org-mcp-server-test'
 import { useOrgMcpServerForm } from './use-org-mcp-server-form'
 
-/** How members reach a server, by its key: its last 4, or none. */
+/** How members reach a server, by its key: its last 4, only that one is set when it is short, or none. */
 const KeyNotice = ({ credential }: { credential: OrgMcpServer['credential'] }) => {
   const appName = useAppName()
   if (!credential.set) {
     return <Trans>No key. Members connect to this server directly.</Trans>
+  }
+  if (credential.last4 === null) {
+    return <Trans>Key set. Members reach this server through {appName}.</Trans>
   }
   const last4 = credential.last4
   return (

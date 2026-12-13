@@ -31,6 +31,16 @@ const cliDeviceRegistrationEnabled = config.getBoolean('cliDeviceRegistrationEna
 const confidentialApiKeysEnabled = config.getBoolean('confidentialApiKeysEnabled') ?? false
 const forkPreview = config.getBoolean('forkPreview') ?? false
 const branding = config.get('branding') ?? ''
+
+/**
+ * The at-rest secrets key: base64 of 32 random bytes. Override with `pulumi config set --secret
+ * secretsEncryptionKey`; otherwise one is generated per stack and kept in Pulumi state. There is no
+ * shared default, because anyone holding the key can read every stored secret.
+ */
+const secretsEncryptionKey = (prefix: string): pulumi.Output<string> =>
+  config.getSecret('secretsEncryptionKey') ??
+  new random.RandomBytes(`${prefix}-secrets-encryption-key`, { length: 32 }).base64
+
 const email = {
   from: config.get('emailFrom'),
   resendApiKey: config.getSecret('resendApiKey'),
@@ -129,6 +139,8 @@ if (isSharedStack) {
     config.getSecret('betterAuthSecret') ??
     new random.RandomPassword(`${name}-better-auth-secret`, { length: 64, special: false }).result
 
+  const secretsEncryptionKeyInput = secretsEncryptionKey(name)
+
   const perPrOutputs = createPerPrStack({
     stackName,
     name,
@@ -146,6 +158,7 @@ if (isSharedStack) {
     cloudflareApiToken: cloudflareApiTokenInput,
     shared: sharedOutputs,
     betterAuthSecret: betterAuthSecretInput,
+    secretsEncryptionKey: secretsEncryptionKeyInput,
     thunderboltInferenceUrl: config.get('thunderboltInferenceUrl'),
     tinfoilEnclaveUrl: config.get('tinfoilEnclaveUrl'),
     minAppVersion,
@@ -258,6 +271,7 @@ if (isSharedStack) {
     betterAuthSecret:
       config.getSecret('betterAuthSecret') ??
       previewSecret('better-auth-secret', 'enterprise-thunderbolt-better-auth-default-secret', 64),
+    secretsEncryptionKey: secretsEncryptionKey(name),
     powersyncDbPassword:
       config.getSecret('powersyncDbPassword') ?? previewSecret('powersync-db-password', 'myhighlyrandompassword'),
     // AI provider keys — empty default so enterprise stacks don't need them set.
@@ -300,6 +314,7 @@ if (isSharedStack) {
       privateSubnetIds: privateSubnets.map((s) => s.id),
       ghcrToken: config.getSecret('ghcrToken'),
       betterAuthSecretBase64: secrets.betterAuthSecret.apply((s) => Buffer.from(s).toString('base64')),
+      secretsEncryptionKeyBase64: secrets.secretsEncryptionKey.apply((s) => Buffer.from(s).toString('base64')),
       branding,
       admin,
     })

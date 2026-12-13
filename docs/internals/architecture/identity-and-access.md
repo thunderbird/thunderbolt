@@ -126,7 +126,8 @@ link to `/invite/<token>`; only the token's SHA-256 is stored. The link opens th
 screen, which looks the invitation up with `GET /v1/invitations/:token` (404 for anything no longer
 usable) and offers the email code for the invited address. Admission matches the verified address,
 not the token: the email-code sign-in for that address consumes the invitation with a status-guarded
-update, so a second sign-in, or one racing it, finds nothing to consume.
+update, so a second sign-in, or one racing it, finds nothing to consume. Someone who joins another
+way first has it settled instead (below), by the same guarded update.
 
 - An address on a domain an IdP claims is refused (`DOMAIN_CLAIMED_BY_IDP`, audited as a denied
   `invitation.created`) unless the admin sets `idpOverride`, which is recorded on the row and audited as
@@ -136,6 +137,31 @@ update, so a second sign-in, or one racing it, finds nothing to consume.
   pending invitation.
 - The email goes out from the inviting admin's request, so its language is the admin's, passed in as
   `locale`.
+- An invitation can carry a name and local groups (`invitation_local_group`, refused with
+  `GROUP_NOT_FOUND` unless each is the org's). Right after the sign-in creates the membership,
+  `applyInvitation` adds the person to each group and sets the name only on a user with none (an
+  email-code sign-up starts with an empty one). Each group add is audited (`local_group.member_added`)
+  with the invitation's id in its metadata. A group deleted since takes its row with it, so it is
+  skipped, and its `local_group.deleted` event lists the invitations, pending or in review, that
+  carried it. The app's onboarding offers the account's name as the name it asks for, and saves it
+  only when the person goes on. A name applied this way is audited as `member.updated` (`fields: ['name']`,
+  with the invitation's id).
+- Someone who joins another way while their invitation is pending has it settled in the same
+  transaction by `settlePendingInvitation`, through the adapter only. The SSO rule and SCIM provisioning
+  settle it; the bootstrap admin grant settles it only on an SSO sign-in, since an email-code sign-in
+  has its own rule. One check decides, `invitationHoldReason` in `linking.ts`: the link rules (without
+  SCIM, an email the provider didn't deny was verified; with SCIM, a domain the connection claims), plus
+  one stricter rule, a domain another connection claims. An invitation a later domain claim has closed
+  is not settled by an SSO or SCIM sign-in either: `settlePendingInvitation` leaves it, as the email code
+  does. When it vouches, the invitation is accepted and
+  applied as above. Otherwise it becomes `in_review`, with `joined_user_id`, `joined_via`,
+  `joined_connection_id` and `held_reason` (`email_unverified`, `domain_claimed_elsewhere` or
+  `domain_unclaimed`), audited as `invitation.held_for_review`. `POST /v1/admin/invitations/:id/apply`
+  grants it as the admin and refuses with `INVITATION_MEMBER_UNAVAILABLE` once the member has no access;
+  the revoke route dismisses it, in one status-guarded update that loses to an Apply that came first.
+- Every path writes `invitation.accepted` in one shape: `via`, `userId` and `reviewed` in its metadata,
+  and the connection, if any, in its `connectionId`. The person acting is the one signing in, the SCIM
+  connection that provisioned them, or the admin who applied it.
 
 ### Approved domains
 

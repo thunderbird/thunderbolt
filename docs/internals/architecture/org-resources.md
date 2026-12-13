@@ -1,0 +1,127 @@
+# Organization Resources
+
+What an org admin sets up for every member: skills, agents, group grants and policies. The admin
+screens are in `admin/screens/` (`agents`, `org-skills`); the user-facing guide is
+[docs/admin/organization-resources.md](../../admin/organization-resources.md).
+
+The shape in one line: **server-only Postgres tables, copied to each member's device through one
+signed-in read, checked again by the server on every use.** None of it syncs through PowerSync.
+
+## Tables
+
+All in [`backend/src/db/org-schema.ts`](../../../backend/src/db/org-schema.ts), keyed by `org_id`.
+
+| Table                | Holds                                                                                                       | Delete |
+| -------------------- | ----------------------------------------------------------------------------------------------------------- | ------ |
+| `org_secret`         | One key, its `last4` and the `bound_url` it may be sent to. Plaintext                                       | Hard   |
+| `org_skill`          | A skill the built-in agent loads for every member; `name` is the slash slug                                 | Soft   |
+| `org_agent`          | An admin's ACP agent with its category and probed capabilities, or a pipeline agent the deployment provides | Soft   |
+| `org_resource_grant` | A local group, or a SCIM group by its stable id, granted one resource. Agents only today                    | Hard   |
+| `org_policy`         | One policy override as text. A missing row reads as the default                                             | Never  |
+
+- **Not synced.** None of these is in `powersyncTableNames`, so the upload endpoint refuses them and
+  no sync rule reads them.
+- **Two origins.** `origin` (`shared/org-resources.ts`) is `admin` for what an admin made and
+  `deployment` for what the deployment provides. The admin API touches only the `admin` agents.
+- **Open or granted.** Skills are open to every member with access. Admin agents need a grant reaching
+  one of the member's groups; deployment agents don't. `org_resource_grant.resource_id` has no foreign
+  key, so a grant on a removed resource stays inert.
+- **Policies** are a registry in [`shared/org-policies.ts`](../../../shared/org-policies.ts): each key,
+  its default and its parser: `personal_models_allowed`, `personal_agents_allowed` and
+  `builtin_agent_allowed`, all default `true`. The admin screens switch the last two. They hide UI
+  only; the server refuses nothing by them. An unknown or unparsable row reads as the default.
+
+## Secrets
+
+[`backend/src/org/secrets.ts`](../../../backend/src/org/secrets.ts) is the only reader and writer of
+`org_secret`.
+
+- **Plaintext, for now.** Encryption, KMS and rotation are out of scope. Database backups hold the
+  keys as they were written.
+- **Write-only through the API.** A key is 16 to 4096 printable ASCII characters (`orgSecretMinLength`),
+  trimmed, so the last 4 are never a large share of it. A view is `{ set: false }` or
+  `{ set: true, last4 }`. Audit events record only that the credential changed.
+- **Bound to one URL.** A key is read only for the URL it was saved with (`bound_url`), and a read for
+  any other URL throws `OrgSecretUrlMismatchError`. Changing an owner's URL needs the key again
+  (`ORG_SECRET_URL_CHANGED`). A URL must follow the admin rules (`https`, no credentials, query or
+  fragment, no private address; `validateOrgUrl` and `refuseBlockedOrgUrl`).
+
+Nothing in the module logs, and no error carries a key or its URL.
+
+## Admin API
+
+Every route is in `backend/src/org/*-routes.ts`, under `/v1/admin` on the admin server
+(`createOrgAdminRoutes` in `backend/src/org/routes.ts`), behind an admin pass or an admin API key:
+`org-skills`, `org-agents` (with `/:agentId/probe`, `/grants`, `/member-access/:userId` and
+`/open-access`) and `policies`. The member-access and open-access reads apply the same
+deployment-agent rule as the member's own list (`isUsableDeploymentAgent` in
+`backend/src/org/access.ts`), so the admin previews match it. Each write is audited; the actions are
+`auditActions` in [`shared/admin-api.ts`](../../../shared/admin-api.ts) and their labels are in
+[`admin/api/audit-action-labels.ts`](../../../admin/api/audit-action-labels.ts).
+
+## Distribution
+
+`GET /v1/org/resources` ([`backend/src/org/member-routes.ts`](../../../backend/src/org/member-routes.ts))
+answers what the signed-in member may use, as `OrgResourcesResponse`
+([`shared/org-resources.ts`](../../../shared/org-resources.ts)): policies, skills and agents. It never
+holds a key.
+
+- An anonymous user gets the default policies (never the org's own) and empty lists. A request without
+  a session, or from a member without access, is a 401.
+- Access is computed on every call with no cache (`loadMemberGroups` in
+  [`backend/src/org/access.ts`](../../../backend/src/org/access.ts)), so a grant added or removed, or a
+  member blocked, applies at the next request.
+
+On the device, [`useOrgResourcesSync`](../../../src/org/use-org-resources-sync.ts) fetches it at start,
+on focus, on reconnect and every 5 minutes, for whoever is signed in.
+[`fetchAndStoreOrgResources`](../../../src/org/org-resources-sync.ts) replaces three local-only tables
+in one transaction: `org_policies`, `org_skills` and `org_agents` (`localOnlyTables` in
+`src/db/powersync/schema.ts`).
+
+- A 401 empties them; any other failure keeps the cached rows.
+- The abort signal is checked after the reply and again inside the transaction, so a late reply for
+  the previous user never lands in the current user's tables.
+- A refresh that changes an org agent's URL or category clears its threads' ACP sessions
+  ([acp-agents.md](acp-agents.md#org-agents)).
+- Sign-out empties the tables ([delete-account-and-revoke-device.md](delete-account-and-revoke-device.md)),
+  and the export leaves them out ([export-format.md](export-format.md)).
+
+How each surface reads its table: skills in [skills.md](skills.md#organization-skills), agents in
+[acp-agents.md](acp-agents.md#org-agents).
+
+## Enforcement at use
+
+The local tables decide what the app shows. The server decides what runs, and checks again at each
+use, whatever the device holds.
+
+| Resource  | Where it is checked                                                             | What is checked                                                                                  |
+| --------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Org agent | `/v1/proxy/ws`, [`org/agent-relay.ts`](../../../backend/src/org/agent-relay.ts) | A target matching a live admin agent's URL needs it on and granted to one of the member's groups |
+
+- A member's refusal is recorded as `org_resource.access_denied`, at most 10 per user an hour
+  ([`org/audit.ts`](../../../backend/src/org/audit.ts)), never for anonymous callers.
+- **Skills have no server check.** The built-in agent runs on the device, so an org skill is only as
+  current as the member's last refresh.
+- **The relay check is not a boundary.** Another spelling of the URL, a direct dial or another ACP
+  client reaches the agent ([acp-agents.md](acp-agents.md#limits)).
+
+## Accepted limits
+
+- **Sealed agents still get the chat's project context**, since that is context the member chose,
+  not a skill ([acp-agents.md](acp-agents.md#sealed-and-extensible)).
+- **Policies are UI only.** Nothing on the server refuses a personal model or agent.
+
+## Files
+
+| File                                                     | What it is                                    |
+| -------------------------------------------------------- | --------------------------------------------- |
+| `backend/src/db/org-schema.ts`                           | the tables                                    |
+| `backend/src/org/secrets.ts`                             | the key store                                 |
+| `backend/src/org/access.ts`                              | member groups, grants, `canUseOrgResource`    |
+| `backend/src/org/member-routes.ts`                       | `GET /v1/org/resources`                       |
+| `backend/src/org/audit.ts`                               | the access-denied recorder and its budget     |
+| `shared/org-policies.ts`                                 | the policy registry                           |
+| `shared/org-resources.ts`                                | origins, audit target types, the member reply |
+| `src/org/org-resources-sync.ts`                          | the fetch-and-replace of the local tables     |
+| `src/org/use-org-resources-sync.ts`                      | when the app refreshes                        |
+| `src/org/agent-policies.ts`, `src/org/model-policies.ts` | the member-side policy reads                  |

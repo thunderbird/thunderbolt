@@ -718,6 +718,10 @@ msgstr "A new version is available. See the update prompt to install."
 #~ msgid "A skill named \"{slug}\" already exists."
 #~ msgstr "A skill named \"{slug}\" already exists."
 
+#: admin/api/error-messages.ts
+msgid "A skill with this name already exists."
+msgstr "A skill with this name already exists."
+
 #: src/settings/connections/mcp-server-form.tsx
 msgid "A URL, or paste an iroh ticket from your bridge for a peer-to-peer connection (a bare NodeId works only if the peer is discoverable)."
 msgstr "A URL, or paste an iroh ticket from your bridge for a peer-to-peer connection (a bare NodeId works only if the peer is discoverable)."
@@ -1083,9 +1087,37 @@ msgstr "Admission policy updated"
 msgid "Advanced (JSON)"
 msgstr "Advanced (JSON)"
 
+#: admin/api/audit-action-labels.ts
+msgid "Agent"
+msgstr "Agent"
+
+#: admin/api/audit-action-labels.ts
+msgid "Agent access"
+msgstr "Agent access"
+
+#: admin/api/audit-action-labels.ts
+msgid "Agent access granted"
+msgstr "Agent access granted"
+
+#: admin/api/audit-action-labels.ts
+msgid "Agent access removed"
+msgstr "Agent access removed"
+
+#: admin/api/audit-action-labels.ts
+msgid "Agent added"
+msgstr "Agent added"
+
+#: admin/api/audit-action-labels.ts
+msgid "Agent deleted"
+msgstr "Agent deleted"
+
 #: src/components/chat/attestation/use-attestation-display.ts
 msgid "Agent privacy"
 msgstr "Agent privacy"
+
+#: admin/api/audit-action-labels.ts
+msgid "Agent updated"
+msgstr "Agent updated"
 
 #: src/layout/sidebar/settings-sidebar.tsx
 #: src/routes/settings/agents/index.tsx
@@ -4306,9 +4338,17 @@ msgstr "Enter a different code"
 msgid "Enter a model ID"
 msgstr "Enter a model ID"
 
+#: admin/api/error-messages.ts
+msgid "Enter a secure URL with no username, password, query or fragment."
+msgstr "Enter a secure URL with no username, password, query or fragment."
+
 #: src/components/otari-connection/use-otari-connection-state.ts
 msgid "Enter a valid HTTPS server URL, or an HTTP localhost URL for local development."
 msgstr "Enter a valid HTTPS server URL, or an HTTP localhost URL for local development."
+
+#: admin/api/error-messages.ts
+msgid "Enter a valid key, with no spaces."
+msgstr "Enter a valid key, with no spaces."
 
 #: src/lib/mcp-url-validation.ts
 msgid "Enter a valid URL"
@@ -6108,6 +6148,7 @@ msgstr "Minimize"
 msgid "Missing CSRF state — restart the authorization."
 msgstr "Missing CSRF state — restart the authorization."
 
+#: admin/api/audit-action-labels.ts
 #: src/components/ui/model-selector/model-selector.tsx
 #: src/settings/models/add-model-form.tsx
 #: src/settings/models/edit-model-form.tsx
@@ -6115,9 +6156,17 @@ msgstr "Missing CSRF state — restart the authorization."
 msgid "Model"
 msgstr "Model"
 
+#: admin/api/audit-action-labels.ts
+msgid "Model added"
+msgstr "Model added"
+
 #: src/components/chat/effort-selector/effort-selector.tsx
 msgid "Model and reasoning effort"
 msgstr "Model and reasoning effort"
+
+#: admin/api/audit-action-labels.ts
+msgid "Model deleted"
+msgstr "Model deleted"
 
 #: src/settings/models/add-provider-models.tsx
 msgid "Model ID"
@@ -6131,6 +6180,10 @@ msgstr "Model ID"
 #: src/settings/models/use-edit-model-form-state.ts
 msgid "Model name is required."
 msgstr "Model name is required."
+
+#: admin/api/audit-action-labels.ts
+msgid "Model updated"
+msgstr "Model updated"
 
 #: src/components/chat/effort-selector/effort-selector.tsx
 msgid "Model: {modelName}"
@@ -7121,6 +7174,46 @@ msgstr "Organization"
 msgid "Organization domain"
 msgstr "Organization domain"
 
+#: admin/api/audit-action-labels.ts
+msgid "Organization MCP server"
+msgstr "Organization MCP server"
+
+#: admin/api/audit-action-labels.ts
+msgid "Organization MCP server added"
+msgstr "Organization MCP server added"
+
+#: admin/api/audit-action-labels.ts
+msgid "Organization MCP server deleted"
+msgstr "Organization MCP server deleted"
+
+#: admin/api/audit-action-labels.ts
+msgid "Organization MCP server updated"
+msgstr "Organization MCP server updated"
+
+#: admin/api/audit-action-labels.ts
+msgid "Organization provider connection"
+msgstr "Organization provider connection"
+
+#: admin/api/audit-action-labels.ts
+msgid "Organization provider connection added"
+msgstr "Organization provider connection added"
+
+#: admin/api/audit-action-labels.ts
+msgid "Organization provider connection deleted"
+msgstr "Organization provider connection deleted"
+
+#: admin/api/audit-action-labels.ts
+msgid "Organization provider connection imported"
+msgstr "Organization provider connection imported"
+
+#: admin/api/audit-action-labels.ts
+msgid "Organization provider connection updated"
+msgstr "Organization provider connection updated"
+
+#: admin/screens/audit-log/audit-filter-options.ts
+msgid "Organization resources"
+msgstr "Organization resources"
+
 #: src/layout/sidebar/project-tree-menu.tsx
 #: src/layout/sidebar/project-tree.tsx
 msgid "Organize chats with projects."
@@ -7407,6 +7500,14 @@ msgstr "Please wait while we verify your link."
 msgid "Point at any server exposing /v1/audio/transcriptions and /v1/audio/speech. Its CORS must allow this app’s origin."
 msgstr "Point at any server exposing /v1/audio/transcriptions and /v1/audio/speech. Its CORS must allow this app’s origin."
 
+#: admin/api/audit-action-labels.ts
+msgid "Policy"
+msgstr "Policy"
+
+#: admin/api/audit-action-labels.ts
+msgid "Policy updated"
+msgstr "Policy updated"
+
 #: src/layout/sidebar/settings-sidebar.tsx
 #: src/search/commands/navigation.ts
 #: src/settings/preferences.tsx
@@ -7512,6 +7613,22 @@ msgstr "Provider"
 #: admin/api/audit-action-labels.ts
 msgid "Provider connection"
 msgstr "Provider connection"
+
+#: admin/api/audit-action-labels.ts
+#~ msgid "Provider connection added"
+#~ msgstr "Provider connection added"
+
+#: admin/api/audit-action-labels.ts
+#~ msgid "Provider connection deleted"
+#~ msgstr "Provider connection deleted"
+
+#: admin/api/audit-action-labels.ts
+#~ msgid "Provider connection imported"
+#~ msgstr "Provider connection imported"
+
+#: admin/api/audit-action-labels.ts
+#~ msgid "Provider connection updated"
+#~ msgstr "Provider connection updated"
 
 #: admin/screens/identity-providers/sso-connection-form.tsx
 #: admin/screens/identity-providers/sso-settings-section.tsx
@@ -7981,6 +8098,10 @@ msgstr "Reset to Default"
 #: src/settings/preferences.tsx
 msgid "Resetting…"
 msgstr "Resetting…"
+
+#: admin/api/audit-action-labels.ts
+msgid "Resource access denied"
+msgstr "Resource access denied"
 
 #: src/components/update-notification.tsx
 msgid "Restart Now"
@@ -9205,10 +9326,23 @@ msgstr "Single sign-on"
 #~ msgid "Single sign-on with SAML"
 #~ msgstr "Single sign-on with SAML"
 
+#: admin/api/audit-action-labels.ts
 #: src/components/create-item/context.tsx
 #: src/components/create-item/skill-detail-panel.tsx
 msgid "Skill"
 msgstr "Skill"
+
+#: admin/api/audit-action-labels.ts
+msgid "Skill added"
+msgstr "Skill added"
+
+#: admin/api/audit-action-labels.ts
+msgid "Skill deleted"
+msgstr "Skill deleted"
+
+#: admin/api/audit-action-labels.ts
+msgid "Skill updated"
+msgstr "Skill updated"
 
 #: src/components/settings/agents/agent-detail.tsx
 #: src/layout/sidebar/settings-sidebar.tsx
@@ -9267,6 +9401,10 @@ msgstr "Smileys & people"
 #: src/widgets/weather-forecast/lib.ts
 msgid "Snow grains"
 msgstr "Snow grains"
+
+#: admin/api/error-messages.ts
+msgid "Some of these values aren't valid. Check them and try again."
+msgstr "Some of these values aren't valid. Check them and try again."
 
 #: src/widgets/document-result/pdf-sidebar-viewer.tsx
 msgid "Some pages have too much content to select text or open links here. Download the file to use them in full."
@@ -9960,6 +10098,10 @@ msgstr "The sign-in service is unavailable right now. Check your connection and 
 msgid "The transcript was rejected by the server."
 msgstr "The transcript was rejected by the server."
 
+#: admin/api/error-messages.ts
+msgid "The URL changed. Enter the key again to send it to the new URL."
+msgstr "The URL changed. Enter the key again to send it to the new URL."
+
 #: src/settings/data-transfer/transfer-messages.ts
 msgid "The ZIP contains duplicate conversation filenames."
 msgstr "The ZIP contains duplicate conversation filenames."
@@ -10281,6 +10423,10 @@ msgstr "This file is incomplete. It may not have finished saving or downloading.
 #: src/settings/data-transfer/transfer-messages.ts
 msgid "This file was made by a newer version of {appName}. Update the app, then try again."
 msgstr "This file was made by a newer version of {appName}. Update the app, then try again."
+
+#: admin/api/error-messages.ts
+msgid "This group already has access."
+msgstr "This group already has access."
 
 #: admin/api/error-messages.ts
 #~ msgid "This group already has that role."

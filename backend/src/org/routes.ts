@@ -6,10 +6,13 @@ import type { Auth } from '@/auth/auth'
 import type { db as DbType } from '@/db/client'
 import { Elysia } from 'elysia'
 import { createOrgPolicyAdminRoutes } from './policies-routes'
+import { createOrgSkillAdminRoutes } from './skills-routes'
 
 /**
  * The org resources admin API under `/v1/admin`, each group built on `createAdminRoutes`. Mounted on
  * the admin server, beside the identity admin routes.
  */
 export const createOrgAdminRoutes = (auth: Auth, database: typeof DbType) =>
-  new Elysia({ name: 'org-admin-routes' }).use(createOrgPolicyAdminRoutes(auth, database))
+  new Elysia({ name: 'org-admin-routes' })
+    .use(createOrgPolicyAdminRoutes(auth, database))
+    .use(createOrgSkillAdminRoutes(auth, database))

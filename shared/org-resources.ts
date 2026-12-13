@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { OrgPolicyValues } from './org-policies'
+import type { MemberOrgSkill } from './org-skills'
 
 /** Who made an org resource: an admin, or an import of what the deployment ships (its env keys, Haystack pipelines, catalog). */
 export const orgResourceOrigins = ['admin', 'deployment'] as const
@@ -25,4 +26,5 @@ export type OrgResourceTargetType = (typeof orgResourceTargetTypes)[number]
 /** The reply of `GET /v1/org/resources`: what the member may use. It never holds a key or a connection URL. */
 export type OrgResourcesResponse = {
   policies: OrgPolicyValues
+  skills: MemberOrgSkill[]
 }

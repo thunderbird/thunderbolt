@@ -45,6 +45,7 @@ import type {
   UpdateMemberBody,
   UpdateSsoConnectionBody,
 } from '@shared/admin-api'
+import { createOrgAgentsApi } from './org-agents'
 import { createOrgPoliciesApi } from './org-policies'
 import { createOrgSkillsApi } from './org-skills'
 
@@ -262,6 +263,7 @@ export const createAdminApi = (http: HttpClient, { onAdminRequired }: AdminApiOp
     },
     orgPolicies: createOrgPoliciesApi(http, helpers),
     orgSkills: createOrgSkillsApi(http, helpers),
+    orgAgents: createOrgAgentsApi(http, helpers),
   }
 }
 

@@ -75,6 +75,35 @@ describe('createAdminApi', () => {
     expect(await requests[2].json()).toEqual({ enabled: false })
   })
 
+  it('sends the org agent calls to their routes', async () => {
+    const { api, requests } = setup({ body: { items: [] } })
+    await api.orgAgents.list()
+    await api.orgAgents.create({ url: 'wss://agent.test', category: 'sealed', grants: [{ localGroupId: 'g1' }] })
+    await api.orgAgents.update('a/1', { enabled: false })
+    await api.orgAgents.probe('a1')
+
+    const [list, create, update, probe] = requests
+    expect(list.url).toBe('http://backend.test/v1/admin/org-agents')
+    expect(create.method).toBe('POST')
+    expect(await create.json()).toEqual({
+      url: 'wss://agent.test',
+      category: 'sealed',
+      grants: [{ localGroupId: 'g1' }],
+    })
+    expect(update.method).toBe('PATCH')
+    expect(update.url).toBe('http://backend.test/v1/admin/org-agents/a%2F1')
+    expect(await update.json()).toEqual({ enabled: false })
+    expect(probe.method).toBe('POST')
+    expect(probe.url).toBe('http://backend.test/v1/admin/org-agents/a1/probe')
+  })
+
+  it('removes an org agent with a DELETE', async () => {
+    const { api, requests } = setup({ status: 204 })
+    await api.orgAgents.remove('a1')
+    expect(requests[0].method).toBe('DELETE')
+    expect(requests[0].url).toBe('http://backend.test/v1/admin/org-agents/a1')
+  })
+
   it('sends no q for a cleared member search', async () => {
     const { api, requests } = setup({ body: { items: [], nextCursor: null } })
     await api.members.list({ q: '' })

@@ -42,6 +42,7 @@ describe('adminQueryKeys', () => {
     for (const key of keys) {
       expect(startsWith(key, adminQueryKeys.all)).toBe(true)
     }
+    expect(startsWith(adminQueryKeys.orgGrants.forLocalGroup('g1'), adminQueryKeys.orgGrants.all)).toBe(true)
   })
 
   it('keys a list on its whole query', () => {

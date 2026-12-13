@@ -6,6 +6,7 @@ import { Navigate, Route, Routes } from 'react-router'
 import { AuditLogPage } from './screens/audit-log/audit-log-page'
 import { GroupsPage } from './screens/groups/groups-page'
 import { MembersPage } from './screens/members/members-page'
+import { OrgSkillsPage } from './screens/org-skills/org-skills-page'
 import { SignInMethodsPage } from './screens/sign-in-methods/sign-in-methods-page'
 import { adminPaths } from './admin-paths'
 
@@ -15,6 +16,7 @@ const AdminRoutes = () => (
     <Route index element={<Navigate to="members" replace />} />
     <Route path="members" element={<MembersPage />} />
     <Route path="groups" element={<GroupsPage />} />
+    <Route path="thunderbolt/skills" element={<OrgSkillsPage />} />
     <Route path="sign-in-methods" element={<SignInMethodsPage />} />
     <Route path="audit-log" element={<AuditLogPage />} />
     <Route path="*" element={<Navigate to={adminPaths.members} replace />} />

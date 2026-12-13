@@ -484,14 +484,14 @@ The symptom is many users getting `429` at the same moment, most often when a te
 
 Apart from anonymous sign-in, the limits are not configurable:
 
-| Request group                                                                    | Limit          |
-| -------------------------------------------------------------------------------- | -------------- |
-| Standard-tier chat responses                                                     | 60 per minute  |
-| Managed Private models, the bring-your-own-key relay, tools, search, previews    | 100 per minute |
-| Sign-in                                                                          | 10 per minute  |
-| Command-line sign-in checking whether the user has approved it                   | 60 per minute  |
-| Debug transcript upload                                                          | 10 per hour    |
-| Google and Microsoft integration token exchange                                  | 30 per minute  |
+| Request group                                                                 | Limit          |
+| ----------------------------------------------------------------------------- | -------------- |
+| Standard-tier chat responses                                                  | 60 per minute  |
+| Managed Private models, the bring-your-own-key relay, tools, search, previews | 100 per minute |
+| Sign-in                                                                       | 10 per minute  |
+| Command-line sign-in checking whether the user has approved it                | 60 per minute  |
+| Debug transcript upload                                                       | 10 per hour    |
+| Google and Microsoft integration token exchange                               | 30 per minute  |
 
 The second row is one shared bucket per user, not one per group. A Private model on a user's own Tinfoil key goes straight to the enclave and is not counted. Authenticated requests to the chat and upload routes are counted per user, anonymous accounts included, since those have a user record too. Sign-in requests have no session and are counted per IP address, and so are the approval page's code lookup, approve and deny, so two people approving CLI logins behind one address share that budget; when an IP cannot be determined they share a single bucket rather than skipping the limit, so that protection cannot quietly turn itself off.
 

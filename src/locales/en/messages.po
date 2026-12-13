@@ -1075,6 +1075,10 @@ msgstr "Admin API key revoked"
 msgid "Administration"
 msgstr "Administration"
 
+#: admin/screens/members/members-filters.tsx
+msgid "Admins only"
+msgstr "Admins only"
+
 #: admin/api/audit-action-labels.ts
 msgid "Admission policy updated"
 msgstr "Admission policy updated"
@@ -1238,6 +1242,10 @@ msgstr "Another device changed the account keys. Refreshing fetches the current 
 #: src/lib/start-archive-export.ts
 msgid "Another export or import is still running."
 msgstr "Another export or import is still running."
+
+#: admin/api/error-messages.ts
+msgid "Another member already uses this email."
+msgstr "Another member already uses this email."
 
 #: src/widgets/ask/display.tsx
 msgid "Answer"
@@ -3188,6 +3196,10 @@ msgstr "Couldn't load this app's pairing identity: {error}"
 msgid "Couldn't load this invitation"
 msgstr "Couldn't load this invitation"
 
+#: admin/components/list-error-state.tsx
+msgid "Couldn't load this list"
+msgstr "Couldn't load this list"
+
 #: src/components/sync-setup/sync-setup-modal.tsx
 msgid "Couldn't load your account"
 msgstr "Couldn't load your account"
@@ -4161,6 +4173,7 @@ msgid "Editing…"
 msgstr "Editing…"
 
 #: admin/screens/members/invite-panel.tsx
+#: admin/screens/members/member-form-panel.tsx
 #: src/account-entry/account-entry-content.tsx
 #: src/components/onboarding/onboarding-auth-step.tsx
 #: src/components/sign-in/sign-in-email-step.tsx
@@ -6903,8 +6916,8 @@ msgid "OneDrive Access"
 msgstr "OneDrive Access"
 
 #: admin/api/error-messages.ts
-msgid "Only a removed member can be deleted. Remove their access first."
-msgstr "Only a removed member can be deleted. Remove their access first."
+#~ msgid "Only a removed member can be deleted. Remove their access first."
+#~ msgstr "Only a removed member can be deleted. Remove their access first."
 
 #: src/components/ui/model-selector/model-selector.tsx
 #~ msgid "Only available in private chats."
@@ -7730,6 +7743,8 @@ msgid "Reload"
 msgstr "Reload"
 
 #: admin/components/remove-membership-dialog.tsx
+#: admin/screens/members/member-actions.tsx
+#: admin/screens/members/members-page.tsx
 #: admin/screens/sign-in-methods/sign-in-method-actions.tsx
 #: src/components/remove-bridge-dialog.tsx
 #: src/components/settings/edit-delete-context-menu.tsx
@@ -7772,6 +7787,10 @@ msgstr "Remove {integrationName}?"
 #: admin/components/remove-membership-dialog.tsx
 msgid "Remove {person} from {group}?"
 msgstr "Remove {person} from {group}?"
+
+#: admin/screens/members/members-page.tsx
+msgid "Remove {removingName} from the waitlist?"
+msgstr "Remove {removingName} from the waitlist?"
 
 #: admin/screens/sign-in-methods/sign-in-methods-page.tsx
 msgid "Remove {removingName}?"
@@ -9800,6 +9819,10 @@ msgid "The identity provider only suspended them. Delete the user there first."
 msgstr "The identity provider only suspended them. Delete the user there first."
 
 #: admin/api/error-messages.ts
+msgid "The identity provider still manages this member. Remove them there first."
+msgstr "The identity provider still manages this member. Remove them there first."
+
+#: admin/api/error-messages.ts
 msgid "The identity provider still provisions this member. Remove them there first."
 msgstr "The identity provider still provisions this member. Remove them there first."
 
@@ -10008,6 +10031,10 @@ msgstr "These settings are for a different sign-in protocol."
 #~ msgid "These skills mention /{0} and will need updating: {1}"
 #~ msgstr "These skills mention /{0} and will need updating: {1}"
 
+#: admin/screens/members/members-page.tsx
+msgid "They can join the waitlist again by requesting to sign in. An invitation still lets them in."
+msgstr "They can join the waitlist again by requesting to sign in. An invitation still lets them in."
+
 #: admin/screens/members/link-review-confirm-dialog.tsx
 msgid "They can't sign in from {connection} until an admin approves the link."
 msgstr "They can't sign in from {connection} until an admin approves the link."
@@ -10019,6 +10046,10 @@ msgstr "They can't sign in from {connection} until an admin approves the link."
 #: admin/components/remove-membership-dialog.tsx
 msgid "They leave the group when you save."
 msgstr "They leave the group when you save."
+
+#: admin/screens/members/members-page.tsx
+#~ msgid "They won't be listed again, but an invitation still lets them in."
+#~ msgstr "They won't be listed again, but an invitation still lets them in."
 
 #: admin/screens/members/approve-waitlist-dialog.tsx
 msgid "They'll get an email and can sign in with an email code."
@@ -10463,6 +10494,10 @@ msgid "This replaces your 24-word phrase. The one you have now will stop working
 msgstr "This replaces your 24-word phrase. The one you have now will stop working, and you will need to save the new one."
 
 #: admin/api/error-messages.ts
+msgid "This request is no longer waiting."
+msgstr "This request is no longer waiting."
+
+#: admin/api/error-messages.ts
 msgid "This request no longer exists."
 msgstr "This request no longer exists."
 
@@ -10842,6 +10877,7 @@ msgstr "Treemap chart"
 msgid "Trusted devices"
 msgstr "Trusted devices"
 
+#: admin/components/list-error-state.tsx
 #: src/components/approve-device/approve-device-dialog.tsx
 #: src/components/auth-gate/browser-check.tsx
 #: src/components/chat/attestation/attestation-panel.tsx
@@ -11441,6 +11477,10 @@ msgstr "Waitlist request"
 #: admin/api/audit-action-labels.ts
 msgid "Waitlist request approved"
 msgstr "Waitlist request approved"
+
+#: admin/api/audit-action-labels.ts
+msgid "Waitlist request removed"
+msgstr "Waitlist request removed"
 
 #: src/waitlist/waitlist-content.tsx
 #~ msgid "Want early access?"

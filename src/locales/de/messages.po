@@ -1075,6 +1075,10 @@ msgstr ""
 msgid "Administration"
 msgstr ""
 
+#: admin/screens/members/members-filters.tsx
+msgid "Admins only"
+msgstr ""
+
 #: admin/api/audit-action-labels.ts
 msgid "Admission policy updated"
 msgstr ""
@@ -1237,6 +1241,10 @@ msgstr ""
 
 #: src/lib/start-archive-export.ts
 msgid "Another export or import is still running."
+msgstr ""
+
+#: admin/api/error-messages.ts
+msgid "Another member already uses this email."
 msgstr ""
 
 #: src/widgets/ask/display.tsx
@@ -3184,6 +3192,10 @@ msgstr "Die Kopplungsidentität dieser App konnte nicht geladen werden: {error}"
 msgid "Couldn't load this invitation"
 msgstr "Diese Einladung konnte nicht geladen werden"
 
+#: admin/components/list-error-state.tsx
+msgid "Couldn't load this list"
+msgstr ""
+
 #: src/components/sync-setup/sync-setup-modal.tsx
 msgid "Couldn't load your account"
 msgstr ""
@@ -4157,6 +4169,7 @@ msgid "Editing…"
 msgstr "Wird bearbeitet…"
 
 #: admin/screens/members/invite-panel.tsx
+#: admin/screens/members/member-form-panel.tsx
 #: src/account-entry/account-entry-content.tsx
 #: src/components/onboarding/onboarding-auth-step.tsx
 #: src/components/sign-in/sign-in-email-step.tsx
@@ -6891,8 +6904,8 @@ msgid "OneDrive Access"
 msgstr "OneDrive-Zugriff"
 
 #: admin/api/error-messages.ts
-msgid "Only a removed member can be deleted. Remove their access first."
-msgstr ""
+#~ msgid "Only a removed member can be deleted. Remove their access first."
+#~ msgstr ""
 
 #: src/components/ui/model-selector/model-selector.tsx
 #~ msgid "Only available in private chats."
@@ -7718,6 +7731,8 @@ msgid "Reload"
 msgstr "Neu laden"
 
 #: admin/components/remove-membership-dialog.tsx
+#: admin/screens/members/member-actions.tsx
+#: admin/screens/members/members-page.tsx
 #: admin/screens/sign-in-methods/sign-in-method-actions.tsx
 #: src/components/remove-bridge-dialog.tsx
 #: src/components/settings/edit-delete-context-menu.tsx
@@ -7759,6 +7774,10 @@ msgstr ""
 
 #: admin/components/remove-membership-dialog.tsx
 msgid "Remove {person} from {group}?"
+msgstr ""
+
+#: admin/screens/members/members-page.tsx
+msgid "Remove {removingName} from the waitlist?"
 msgstr ""
 
 #: admin/screens/sign-in-methods/sign-in-methods-page.tsx
@@ -9788,6 +9807,10 @@ msgid "The identity provider only suspended them. Delete the user there first."
 msgstr ""
 
 #: admin/api/error-messages.ts
+msgid "The identity provider still manages this member. Remove them there first."
+msgstr ""
+
+#: admin/api/error-messages.ts
 msgid "The identity provider still provisions this member. Remove them there first."
 msgstr ""
 
@@ -9996,6 +10019,10 @@ msgstr ""
 #~ msgid "These skills mention /{0} and will need updating: {1}"
 #~ msgstr "Diese Skills erwähnen /{0} und müssen angepasst werden: {1}"
 
+#: admin/screens/members/members-page.tsx
+msgid "They can join the waitlist again by requesting to sign in. An invitation still lets them in."
+msgstr ""
+
 #: admin/screens/members/link-review-confirm-dialog.tsx
 msgid "They can't sign in from {connection} until an admin approves the link."
 msgstr ""
@@ -10007,6 +10034,10 @@ msgstr ""
 #: admin/components/remove-membership-dialog.tsx
 msgid "They leave the group when you save."
 msgstr ""
+
+#: admin/screens/members/members-page.tsx
+#~ msgid "They won't be listed again, but an invitation still lets them in."
+#~ msgstr ""
 
 #: admin/screens/members/approve-waitlist-dialog.tsx
 msgid "They'll get an email and can sign in with an email code."
@@ -10451,6 +10482,10 @@ msgid "This replaces your 24-word phrase. The one you have now will stop working
 msgstr ""
 
 #: admin/api/error-messages.ts
+msgid "This request is no longer waiting."
+msgstr ""
+
+#: admin/api/error-messages.ts
 msgid "This request no longer exists."
 msgstr ""
 
@@ -10830,6 +10865,7 @@ msgstr "Treemap-Diagramm"
 msgid "Trusted devices"
 msgstr "Vertrauenswürdige Geräte"
 
+#: admin/components/list-error-state.tsx
 #: src/components/approve-device/approve-device-dialog.tsx
 #: src/components/auth-gate/browser-check.tsx
 #: src/components/chat/attestation/attestation-panel.tsx
@@ -11428,6 +11464,10 @@ msgstr ""
 
 #: admin/api/audit-action-labels.ts
 msgid "Waitlist request approved"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
+msgid "Waitlist request removed"
 msgstr ""
 
 #: src/waitlist/waitlist-content.tsx

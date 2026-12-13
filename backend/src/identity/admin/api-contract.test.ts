@@ -29,6 +29,20 @@ import type { createOrgMcpServerBody, testOrgMcpServerBody, updateOrgMcpServerBo
 import type { createOrgMemberRoutes } from '@/org/member-routes'
 import type { listDeploymentAgents, setDeploymentAgentEnabled } from '@/org/deployment-agents'
 import type { updateOrgDeploymentAgentBody } from '@/org/deployment-agents-routes'
+import type {
+  createOrgModels,
+  listOrgModelCatalog,
+  listOrgModels,
+  OrgModelView,
+  testOrgModel,
+  updateOrgModel,
+} from '@/org/models'
+import type {
+  createOrgModelsBodySchema,
+  orgModelCatalogQuerySchema,
+  testOrgModelBodySchema,
+  updateOrgModelBodySchema,
+} from '@/org/models-routes'
 import type { createOrgSkill, listMemberSkills, listOrgSkills, updateOrgSkill } from '@/org/skills'
 import type { createOrgSkillBodySchema, updateOrgSkillBodySchema } from '@/org/skills-routes'
 import type {
@@ -61,6 +75,14 @@ import type {
   UpdateOrgMcpServerBody,
   UpdateOrgProviderConnectionBody,
 } from '@shared/org-connections'
+import type {
+  CreateOrgModelsBody,
+  OrgModel,
+  OrgModelCatalogResult,
+  OrgModelTestResult,
+  TestOrgModelBody,
+  UpdateOrgModelBody,
+} from '@shared/org-models'
 import type { OrgResourceOrigin, OrgResourcesResponse } from '@shared/org-resources'
 import type { CreateOrgSkillBody, MemberOrgSkill, OrgSkill, UpdateOrgSkillBody } from '@shared/org-skills'
 import type { getOrgPolicies, updateOrgPolicies } from '@/org/policies'
@@ -201,6 +223,17 @@ describe('admin API contract', () => {
       contract<Same<Static<typeof updateOrgMcpServerBody>, UpdateOrgMcpServerBody>>(),
       contract<Same<Static<typeof testOrgMcpServerBody>, TestOrgMcpServerBody>>(),
       contract<Same<Resolved<typeof testOrgMcpServer>, OrgMcpServerTestResult>>(),
+      // Org models
+      contract<Same<Wire<OrgModelView>, OrgModel>>(),
+      contract<Same<Wire<Resolved<typeof listOrgModels>>, OrgModel[]>>(),
+      contract<Same<Wire<Resolved<typeof createOrgModels>>, OrgModel[]>>(),
+      contract<Same<Wire<Resolved<typeof updateOrgModel>>, OrgModel>>(),
+      contract<Same<Static<typeof createOrgModelsBodySchema>, CreateOrgModelsBody>>(),
+      contract<Same<Static<typeof updateOrgModelBodySchema>, UpdateOrgModelBody>>(),
+      contract<Same<Static<typeof testOrgModelBodySchema>, TestOrgModelBody>>(),
+      contract<Same<Static<typeof orgModelCatalogQuerySchema>['providerConnectionId'], string>>(),
+      contract<Same<Resolved<typeof listOrgModelCatalog>, OrgModelCatalogResult>>(),
+      contract<Same<Resolved<typeof testOrgModel>, OrgModelTestResult>>(),
     ]
     expect(checks.every(Boolean)).toBe(true)
   })

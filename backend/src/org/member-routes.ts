@@ -17,9 +17,9 @@ import { getOrgPolicies } from './policies'
 import { listMemberSkills } from './skills'
 
 /**
- * `GET /org/resources`: what the signed-in member may use, which the app copies into local-only tables. An
- * anonymous user gets the default policies (never the org's own) and empty lists. A request with no session, or
- * from a member without access (whose session the identity plugin refuses), is a 401.
+ * `GET /org/resources`: what the signed-in member may use besides models, which the app copies into local-only
+ * tables. An anonymous user gets the default policies (never the org's own) and empty lists. A request with no session, or from a member without access (whose session the
+ * identity plugin refuses), is a 401.
  */
 export const createOrgMemberRoutes = (auth: Auth, database: typeof DbType) =>
   new Elysia({ name: 'org-member-routes' })

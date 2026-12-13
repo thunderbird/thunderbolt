@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { createHash } from 'node:crypto'
-import { isKnownToReadImages, type SharedModel } from '../../../shared/defaults/models.ts'
+import { isKnownToReadImages, type SharedModel } from '../../../shared/models.ts'
 import { toError } from '@earendil-works/pi-agent-core'
 import { builtinModels as piBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 import type { CliDeviceMetadata, ensureRegisteredSession } from '../auth/account-client.ts'
@@ -93,13 +93,20 @@ const cloneConfig = (config: CliConfig): CliConfig => ({
   providers: config.providers.map(cloneProfile),
 })
 
+/** Finds a managed model by stable UUID or public slug. */
+const findManagedModel = (catalog: ManagedCatalog, selector: string): SharedModel | undefined =>
+  catalog.data.find(({ id }) => id === selector) ?? catalog.data.find(({ model }) => model === selector)
+
 /** Resolves a managed model by stable UUID or public slug. */
 const managedModel = (catalog: ManagedCatalog, selector: string): SharedModel => {
-  const model =
-    catalog.data.find(({ id }) => id === selector) ?? catalog.data.find(({ model }) => model === selector)
+  const model = findManagedModel(catalog, selector)
   if (model) return model
   throw providerRuntimeError('model-not-found', `Managed model "${selector}" was not found.`)
 }
+
+/** The saved default while the catalog still has it, else the catalog's own default. */
+const defaultManagedModel = (catalog: ManagedCatalog, savedId: string): SharedModel =>
+  findManagedModel(catalog, savedId) ?? managedModel(catalog, catalog.defaultModelId)
 
 /** Returns the persisted Fireworks protocol only for Pi's two supported APIs. */
 const knownFireworksModelApi = (modelId: string): FireworksModelApi | undefined => {
@@ -386,7 +393,7 @@ export const createProviderRuntime = async (dependencies: ProviderRuntimeDepende
           effectiveCredential === null ? authCredentialIdentity(auth) : accountCredentialIdentity(effectiveCredential)
         accountGeneration += 1
         revision += 1
-        latestCatalog = await dependencies.loadCatalog(auth.backendUrl)
+        latestCatalog = await dependencies.loadCatalog(auth.backendUrl, effectiveCredential)
         return snapshot()
       }
 
@@ -436,7 +443,7 @@ export const createProviderRuntime = async (dependencies: ProviderRuntimeDepende
             'Thunderbolt login or THUNDERBOLT_TOKEN is required to load managed models.',
           )
         }
-        latestCatalog = await dependencies.loadCatalog(credential.backendUrl)
+        latestCatalog = await dependencies.loadCatalog(credential.backendUrl, credential)
         revision += 1
         return snapshot()
       }
@@ -516,7 +523,7 @@ export const createProviderRuntime = async (dependencies: ProviderRuntimeDepende
             'Thunderbolt login is required before selecting a managed model.',
           )
         }
-        const catalog = latestCatalog ?? (await dependencies.loadCatalog(credential.backendUrl))
+        const catalog = latestCatalog ?? (await dependencies.loadCatalog(credential.backendUrl, credential))
         latestCatalog = catalog
         const model = managedModel(catalog, requested.model)
         await commitConfig(
@@ -658,9 +665,12 @@ export const createProviderRuntime = async (dependencies: ProviderRuntimeDepende
     if (accountCredentialIdentity(credential) !== preparedIdentity) {
       throw staleAccountPreparationError()
     }
-    const catalog = await dependencies.loadCatalog(credential.backendUrl)
+    const catalog = await dependencies.loadCatalog(credential.backendUrl, credential)
     assertAccountStateIsCurrent()
-    const model = managedModel(catalog, selection.model ?? currentConfig.thunderbolt.defaultModelId)
+    const model =
+      selection.model === undefined
+        ? defaultManagedModel(catalog, currentConfig.thunderbolt.defaultModelId)
+        : managedModel(catalog, selection.model)
     if (credential.type === 'pat' && model.isConfidential === 1) throw webLoginRequiredError()
 
     const registeredCredential = await (async (): Promise<ResolvedAccountCredential> => {

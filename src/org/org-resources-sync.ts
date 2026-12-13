@@ -3,13 +3,13 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
-import { orgPoliciesTable } from '@/db/tables'
+import { orgPoliciesTable, orgSkillsTable } from '@/db/tables'
 import { HttpError, isFetchNetworkError, type HttpClient } from '@/lib/http'
 import { orgPolicyKeys, serializeOrgPolicy } from '@shared/org-policies'
 import type { OrgResourcesResponse } from '@shared/org-resources'
 
 /** Every local-only table filled from `GET /v1/org/resources`. */
-const orgResourceTables = [orgPoliciesTable]
+const orgResourceTables = [orgPoliciesTable, orgSkillsTable]
 
 /**
  * What a refresh did: wrote the reply (`stored`), emptied the tables on a 401 (`cleared`), kept
@@ -75,19 +75,26 @@ export const fetchAndStoreOrgResources = async (
   if (reply.kind === 'error') {
     return 'kept'
   }
-  const { policies } = reply.data
-  // An older backend may not send a newer client's policy; its row stays absent and reads as the default.
-  const rows = orgPolicyKeys
-    .filter((key) => policies[key] !== undefined)
-    .map((key) => ({ id: key, value: serializeOrgPolicy(key, policies[key]) }))
+  // An older backend sends no `skills`.
+  const { policies, skills = [] } = reply.data
+  const rows = {
+    // An older backend may not send a newer client's policy; its row stays absent and reads as the default.
+    policies: orgPolicyKeys
+      .filter((key) => policies[key] !== undefined)
+      .map((key) => ({ id: key, value: serializeOrgPolicy(key, policies[key]) })),
+    skills,
+  }
   const stored = await db.transaction(async (tx) => {
     if (signal.aborted) {
       return false
     }
     await deleteOrgResources(tx)
-    // Drizzle refuses an insert with no rows.
-    if (rows.length > 0) {
-      await tx.insert(orgPoliciesTable).values(rows)
+    // Drizzle refuses an insert with no rows, so each table is written only when it has some.
+    if (rows.policies.length > 0) {
+      await tx.insert(orgPoliciesTable).values(rows.policies)
+    }
+    if (rows.skills.length > 0) {
+      await tx.insert(orgSkillsTable).values(rows.skills)
     }
     return true
   })

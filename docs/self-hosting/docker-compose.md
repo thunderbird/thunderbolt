@@ -64,7 +64,7 @@ Data lives in a single Docker volume that `docker volume ls` lists as `deploy_pg
 
 ## Add a model provider
 
-Users can add their own provider keys in the app, so the stack is usable without any server-side key. To make a provider available to everyone, set its key in `deploy/.env` and restart:
+Users can add their own provider keys in the app, so the stack is usable without any server-side key. To make a provider available to everyone, set its key in `deploy/.env` before the first start. The API imports each key once, into a connection that admins manage under **Admin → Connections** from then on, so changing the variable later does nothing:
 
 ```bash
 ANTHROPIC_API_KEY=

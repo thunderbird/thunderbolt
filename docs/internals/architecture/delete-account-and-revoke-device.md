@@ -73,7 +73,7 @@ Revocation and deletion outrank session expiry: once a reset or the sign-in moda
 3. `resetAppDir()` (which deletes the attachment stores and link preview caches too), the local-settings store and cached locale, then all of `localStorage` and `sessionStorage`. That last step runs after group 4, so other tabs see the sign-out.
 4. Clear the auth token, device id, user cache secret, iroh client secret and cached session. An account switch passes `keepSession`, which keeps the auth token and cached session of the account signing in.
 
-A sign-out that leaves data on the device (neither `clearDatabase` nor `keepSession`) also empties the local-only `org_policies` and `org_skills` tables with `clearOrgResources`; the database wipe in group 3 takes it with everything else.
+A sign-out that leaves data on the device (neither `clearDatabase` nor `keepSession`) also empties the local-only `org_policies`, `org_skills` and `org_agents` tables with `clearOrgResources`, which disposes the org agents' warm adapters; the database wipe in group 3 takes it with everything else.
 
 Each step logs and continues on failure so one bad step can't strand the user half-signed-out. Callers navigate, not `clearLocalData`; reset uses `window.location.replace` rather than a reload so the cleared state isn't reachable with Back. The account switch below uses `clearLocalDataOrThrow`, which runs the same steps and then rejects if any of them failed.
 

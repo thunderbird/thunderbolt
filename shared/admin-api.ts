@@ -42,18 +42,20 @@ export type AdminErrorCode =
   | 'MEMBER_NOT_FOUND'
   | 'MEMBER_ROLE_NOT_FOUND'
   | 'MEMBER_LINK_NOT_FOUND'
-  | 'MEMBER_HAS_ACCESS'
+  | 'MEMBER_IDP_MANAGED'
   | 'MEMBER_SUSPENDED_BY_IDP'
   | 'BLOCK_SELF'
   | 'LAST_ADMIN'
   | 'DETACH_SELF'
   | 'PURGE_SELF'
   | 'FIELD_MANAGED_BY_IDP'
+  | 'MEMBER_EMAIL_TAKEN'
   | 'LINK_NOT_DETACHABLE'
   | 'LINK_SOURCE_ACTIVE'
   | 'LINK_SOURCE_SUSPENDED'
   // Groups
   | 'GROUP_NOT_FOUND'
+  | 'SCIM_GROUP_NOT_FOUND'
   | 'GROUP_NAME_TAKEN'
   | 'GROUP_MANAGED_BY_IDP'
   // Connections
@@ -87,6 +89,7 @@ export type AdminErrorCode =
   | 'LINK_REVIEW_SELF'
   | 'LINK_REVIEW_RECORD_EXISTS'
   | 'WAITLIST_REQUEST_NOT_FOUND'
+  | 'WAITLIST_REQUEST_NOT_PENDING'
   | 'WAITLIST_APPROVAL_EMAIL_FAILED'
   // Audit log
   | 'AUDIT_EVENT_NOT_FOUND'
@@ -176,9 +179,9 @@ export type AdminMember = {
 /** A role change that can take admin away also answers with a break-glass warning. */
 export type AdminMemberWithWarning = AdminMember & BreakGlassWarning
 
-export type ListMembersQuery = PageQuery & { q?: string }
+export type ListMembersQuery = PageQuery & { q?: string; role?: 'admin' }
 
-export type UpdateMemberBody = { name: string }
+export type UpdateMemberBody = { name?: string; email?: string }
 
 export type BlockMemberBody = { reason?: string }
 
@@ -359,7 +362,7 @@ export type Invitation = {
 /** `expired` keeps only the invitations past (`true`) or before (`false`) their expiry. */
 export type ListInvitationsQuery = PageQuery & { status?: InvitationStatus; q?: string; expired?: boolean }
 
-export type WaitlistStatus = 'pending' | 'approved'
+export type WaitlistStatus = 'pending' | 'approved' | 'removed'
 
 export type WaitlistRequest = { id: string; email: string; status: WaitlistStatus; createdAt: Timestamp }
 
@@ -471,6 +474,7 @@ export const auditActions = [
   'invitation.revoked',
   'invitation.override_used',
   'waitlist.approved',
+  'waitlist.removed',
   'domain.added',
   'domain.verified',
   'domain.removed',

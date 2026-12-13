@@ -19,6 +19,8 @@ describe('adminQueryKeys', () => {
     expect(startsWith(adminQueryKeys.waitlist.list({ q: 'ada' }), adminQueryKeys.waitlist.all)).toBe(true)
     expect(startsWith(adminQueryKeys.waitlist.all, adminQueryKeys.all)).toBe(true)
     expect(startsWith(adminQueryKeys.members.detail('u1'), adminQueryKeys.all)).toBe(true)
+    expect(startsWith(adminQueryKeys.members.list('ada', 'admin'), adminQueryKeys.members.all)).toBe(true)
+    expect(adminQueryKeys.members.list('ada', 'admin')).not.toEqual(adminQueryKeys.members.list('ada'))
   })
 
   it("keeps an audit event's own read out of the lists an open panel takes its placeholder from", () => {

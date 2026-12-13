@@ -15,6 +15,7 @@ import { useClaimDomain, useClaimableConnections, useReleaseDomain } from './use
 import { InlineError } from '../../components/inline-error'
 import { connectionEditId } from '../sign-in-methods/sign-in-method-ids'
 import { adminItemLink } from '../../components/use-resource-page-state'
+import { adminPaths } from '../../admin-paths'
 
 const hintClass = 'text-[length:var(--font-size-sm)] text-muted-foreground'
 
@@ -34,7 +35,7 @@ const ClaimPicker = ({ domain }: { domain: OrgDomain }) => {
       <p className={hintClass}>
         <Trans>
           No identity provider can claim this domain yet.{' '}
-          <Link to="/admin/sign-in-methods" className={linkClass}>
+          <Link to={adminPaths.signInMethods} className={linkClass}>
             Add an identity provider
           </Link>{' '}
           first.
@@ -95,7 +96,7 @@ const ClaimHolder = ({ domain, claimedBy }: { domain: OrgDomain; claimedBy: NonN
         <p className="min-w-0 text-[length:var(--font-size-sm)]">
           <Trans>
             Claimed by{' '}
-            <Link {...adminItemLink('/admin/sign-in-methods', connectionEditId(claimedBy.id))} className={linkClass}>
+            <Link {...adminItemLink(adminPaths.signInMethods, connectionEditId(claimedBy.id))} className={linkClass}>
               {name}
             </Link>
           </Trans>

@@ -288,11 +288,20 @@ describe('MemberPanel', () => {
       expect(screen.getByText('Northwind')).toBeInTheDocument()
     })
 
-    it('offers permanent deletion only without access, and not while the IdP has only suspended them', async () => {
-      renderPanel(createAdminTestHarness(backend(makeMember())))
+    it('offers permanent deletion, disabled while the IdP vouches for or has only suspended them', async () => {
+      const { patch: patchActive } = renderPanel(createAdminTestHarness(backend(makeMember())))
       await flush()
+      await chooseMenuItem('Delete')
+      expect(patchActive).toHaveBeenCalledWith({ removeId: 'user-1' })
+      cleanup()
+
+      renderPanel(createAdminTestHarness(backend(makeScimMember('active'))))
+      await flush()
+      expect(
+        screen.getAllByText('The identity provider still vouches for them. Remove them there first.'),
+      ).not.toHaveLength(0)
       await openMenu()
-      expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument()
+      expect(screen.getByRole('menuitem', { name: 'Delete' })).toHaveAttribute('aria-disabled', 'true')
       cleanup()
 
       const suspended = makeScimMember('suspended', { access: { allowed: false, reason: 'deprovisioned' } })
@@ -347,6 +356,27 @@ describe('MemberPanel', () => {
       await flush()
 
       expect(screen.getByLabelText('Name')).toBeDisabled()
+    })
+
+    it('changes a local member email', async () => {
+      const harness = createAdminTestHarness(backend(makeMember()))
+      renderPanel(harness, { isEditing: true })
+      await flush()
+
+      fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'ada@new.test' } })
+      await save()
+
+      expect(changes(harness).map(({ method, path, body }) => ({ method, path, body }))).toEqual([
+        { method: 'PATCH', path: 'admin/members/user-1', body: { email: 'ada@new.test' } },
+      ])
+    })
+
+    it('keeps the email read-only when the IdP manages it', async () => {
+      const harness = createAdminTestHarness(backend(makeScimMember('active')))
+      renderPanel(harness, { isEditing: true })
+      await flush()
+
+      expect(screen.getByLabelText('Email')).toBeDisabled()
     })
 
     it('keeps an unsaved name edit when a refresh brings in another admin’s rename', async () => {

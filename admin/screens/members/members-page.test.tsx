@@ -82,6 +82,11 @@ const backend = ({ method, path, search, body }: FakeRequest): FakeReply => {
     waitlist = waitlist.filter((request) => request.id !== approved[1])
     return { body: { id: approved[1], status: 'approved' } }
   }
+  const removed = path.match(/^admin\/waitlist\/([^/]+)$/)
+  if (method === 'DELETE' && removed) {
+    waitlist = waitlist.filter((request) => request.id !== removed[1])
+    return { status: 204 }
+  }
   if (method === 'GET' && path === 'admin/invitations') {
     const items = invitations.filter(
       (item) =>
@@ -187,6 +192,21 @@ describe('MembersPage', () => {
     expect(within(row('revoked@example.com')).getByText('Revoked')).toBeInTheDocument()
     expect(within(row('revoked@example.com')).getByText(/^Invited /)).toBeInTheDocument()
     expect(screen.queryByText('accepted@example.com')).not.toBeInTheDocument()
+  })
+
+  it('shows an error state with Try again when the members cannot load', async () => {
+    const harness = createAdminTestHarness(
+      () => {
+        throw new TypeError('Failed to fetch')
+      },
+      { initialEntries: ['/admin/members'] },
+    )
+    render(<MembersPage />, { wrapper: harness.wrapper })
+    await flush()
+
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load this list")
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(screen.queryByText('No members yet')).toBeNull()
   })
 
   it('pages through the pending reviews before the members, with one Load more', async () => {
@@ -324,7 +344,7 @@ describe('MembersPage', () => {
 
     fireEvent.contextMenu(screen.getByRole('button', { name: 'Open Ada Lovelace' }))
     const items = (await screen.findAllByRole('menuitem')).map((item) => item.textContent)
-    expect(items).toEqual(['Edit', 'Block'])
+    expect(items).toEqual(['Edit', 'Block', 'Delete'])
   })
 
   it('invites an address from Members, then opens the new invitation', async () => {
@@ -486,6 +506,25 @@ describe('MembersPage', () => {
       expect(screen.getByRole('button', { name: 'Invite Member' })).toBeInTheDocument()
     })
 
+    it('offers an Admins only switch, off by default, that asks the server for admins and counts as a filter', async () => {
+      const harness = await renderPage()
+      await openFilters()
+      const adminsOnly = screen.getByRole('switch', { name: 'Admins only' })
+      expect(adminsOnly.getAttribute('aria-checked')).toBe('false')
+
+      fireEvent.click(adminsOnly)
+      await flush()
+
+      expect(
+        harness.requests
+          .filter((request) => request.path === 'admin/members')
+          .at(-1)
+          ?.search.get('role'),
+      ).toBe('admin')
+      expect(screen.getByRole('button', { name: 'Filters (1)' })).toBeInTheDocument()
+      expect(screen.getByRole('switch', { name: 'Members' })).toBeDisabled()
+    })
+
     it("approves a request from its row's context menu after a confirm", async () => {
       waitlist = [asking]
       const harness = await renderPage()
@@ -517,6 +556,23 @@ describe('MembersPage', () => {
 
       expect(harness.requests.some((request) => request.path === 'admin/waitlist/w1/approve')).toBe(true)
       expect(screen.queryByRole('heading', { name: 'asks@example.com', level: 2 })).toBeNull()
+    })
+
+    it("removes a request from its row's context menu after a confirm", async () => {
+      waitlist = [asking]
+      const harness = await renderPage()
+      await showWaitlist()
+
+      fireEvent.contextMenu(screen.getByRole('button', { name: 'Open waitlist request for asks@example.com' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove' }))
+      const dialog = screen.getByRole('alertdialog')
+      expect(within(dialog).getByText('Remove asks@example.com from the waitlist?')).toBeInTheDocument()
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }))
+      await flush()
+
+      const sent = harness.requests.find((request) => request.method === 'DELETE')
+      expect(sent?.path).toBe('admin/waitlist/w1')
+      expect(screen.queryByRole('button', { name: 'Open waitlist request for asks@example.com' })).toBeNull()
     })
   })
 })

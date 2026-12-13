@@ -7,6 +7,7 @@ import { AuditLogPage } from './screens/audit-log/audit-log-page'
 import { GroupsPage } from './screens/groups/groups-page'
 import { MembersPage } from './screens/members/members-page'
 import { SignInMethodsPage } from './screens/sign-in-methods/sign-in-methods-page'
+import { adminPaths } from './admin-paths'
 
 /** The admin screens, mounted at `/admin/*`. A detail panel is page state, never a nested route. */
 const AdminRoutes = () => (
@@ -16,7 +17,7 @@ const AdminRoutes = () => (
     <Route path="groups" element={<GroupsPage />} />
     <Route path="sign-in-methods" element={<SignInMethodsPage />} />
     <Route path="audit-log" element={<AuditLogPage />} />
-    <Route path="*" element={<Navigate to="/admin/members" replace />} />
+    <Route path="*" element={<Navigate to={adminPaths.members} replace />} />
   </Routes>
 )
 

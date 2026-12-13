@@ -8,6 +8,7 @@ import type { AdminMember, Invitation, LinkReview, WaitlistRequest } from '@shar
 import type { ItemAction } from '../../components/item-actions'
 import type { ResourcePageState } from '../../components/use-resource-page-state'
 import { invitationEditId } from './invitation-rules'
+import { waitlistEditId } from './waitlist-rules'
 import { getBlockState, getPurgeState, type ConnectionStatusById } from './member-rules'
 import type { LinkReviewDecision } from './use-link-review-decision'
 
@@ -21,11 +22,11 @@ type MemberActionContext = {
 
 /**
  * What an admin can do to a member, in their row's right-click menu and their panel's ⋯ menu:
- * edit; block or unblock (never yourself); and delete permanently once they've lost access,
- * disabled while their identity provider could still reactivate them.
+ * edit; block or unblock (never yourself); and delete permanently (never yourself), disabled
+ * while their identity provider still vouches for them or could reactivate them.
  */
 export const memberActions = (member: AdminMember, context: MemberActionContext): ItemAction[] => {
-  const purgeState = getPurgeState(member, context.connectionStatusById)
+  const purgeState = getPurgeState(member, context.selfId, context.connectionStatusById)
   const canBlock = getBlockState(member, context.selfId).available
   return [
     { id: 'edit', label: <Trans>Edit</Trans>, icon: SquarePen, onSelect: () => context.page.edit(member.userId) },
@@ -85,8 +86,16 @@ export const linkReviewActions = (
     : []),
 ]
 
-/** What an admin can do to a waitlist request: approve it. The list only holds pending ones. */
+/** What an admin can do to a waitlist request: approve or remove it. The list only holds pending ones. */
 export const waitlistActions = (
   request: WaitlistRequest,
-  { onApprove }: { onApprove: (request: WaitlistRequest) => void },
-): ItemAction[] => [{ id: 'approve', label: <Trans>Approve</Trans>, icon: Check, onSelect: () => onApprove(request) }]
+  { page, onApprove }: { page: Pick<ResourcePageState, 'patch'>; onApprove: (request: WaitlistRequest) => void },
+): ItemAction[] => [
+  { id: 'approve', label: <Trans>Approve</Trans>, icon: Check, onSelect: () => onApprove(request) },
+  {
+    id: 'remove',
+    label: <Trans>Remove</Trans>,
+    icon: Trash2,
+    onSelect: () => page.patch({ removeId: waitlistEditId(request.id) }),
+  },
+]

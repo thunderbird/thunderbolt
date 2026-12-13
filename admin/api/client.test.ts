@@ -100,7 +100,7 @@ describe('createAdminApi', () => {
   })
 
   it('accepts an empty 204 answer', async () => {
-    await expect(setup({ status: 204 }).api.members.purge('u1')).resolves.toBeUndefined()
+    await expect(setup({ status: 204 }).api.waitlist.remove('w1')).resolves.toBeUndefined()
   })
 
   it('throws the API error code', async () => {

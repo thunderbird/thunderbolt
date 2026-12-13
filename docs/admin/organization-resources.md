@@ -157,5 +157,5 @@ an extra step at the member's next launch. Some things follow from that:
 ## Privacy
 
 Company models are not confidential. Your server relays every prompt and reply on them, and the
-provider you connected receives them. Keys are stored unencrypted for now. See
+provider you connected receives them. Keys are stored encrypted in your database. See
 [Security and privacy](./security-and-privacy.md#organization-resources).

@@ -90,6 +90,8 @@ kubectl get svc -n traefik traefik \
 | `betterAuthSecret`      | A published fixed string              |
 | `powersyncJwtSecret`    | A published fixed string              |
 
+`secretsEncryptionKey` is not in this table: it has no published default. Unset, each stack generates its own key and keeps it in Pulumi state, so back the state up. Set it with `pulumi config set --secret secretsEncryptionKey "$(openssl rand -base64 32)"` to supply your own, before the first `pulumi up`: changing it on a stack that already ran leaves the stored values unreadable and the API will not start. The stacks have no input for retired keys, so they cannot rotate it yet; see [Secrets at rest](./configuration.md#secrets-at-rest).
+
 > Every credential you leave unset falls back to a fixed value published in this repository, and nothing is generated for you. Set all six as secrets before anyone outside your team can reach the deployment.
 
 Keycloak also imports a demo user, `demo@thunderbolt.io` / `demo`, exactly as on the other deployment paths. Remove it in the Keycloak admin console once your own identity provider or users are in place.
@@ -138,33 +140,34 @@ On EKS, `adminApiUrl` and `adminTrustedProxy` set the chart's [`admin.publicUrl`
 
 The Target column says which compute target reads the value; anything marked Fargate is ignored on EKS, where the equivalent is a Helm chart value instead.
 
-| Key                            | Target  | Secret | Purpose                                                                          |
-| ------------------------------ | ------- | ------ | -------------------------------------------------------------------------------- |
-| `aws:region`                   | Both    |        | AWS region.                                                                      |
-| `platform`                     | Both    |        | `fargate` (default) or `k8s`.                                                    |
-| `version`                      | Both    |        | Image tag to deploy. Required.                                                   |
-| `ghcrToken`                    | Both    | yes    | Token for pulling the container images, if you have made them private.           |
-| `betterAuthSecret`             | Both    | yes    | Signs user sessions. 32 characters or more.                                      |
-| `appUrl`                       | EKS     |        | The address users will reach the deployment on. Defaults to `http://localhost`.  |
-| `powersyncJwtSecret`           | Fargate | yes    | Signs sync tokens. 32 characters or more.                                        |
-| `postgresPassword`             | Fargate | yes    | Database password.                                                               |
-| `powersyncDbPassword`          | Fargate | yes    | Replication password for the sync service.                                       |
-| `keycloakAdminPassword`        | Fargate | yes    | Keycloak administrator password.                                                 |
-| `oidcClientSecret`             | Fargate | yes    | Secret shared between the API and Keycloak.                                      |
-| `anthropicApiKey`              | Fargate | yes    | AI provider key. `fireworksApiKey` and `tinfoilApiKey` are also accepted.        |
-| `exaApiKey`                    | Fargate | yes    | Enables web search.                                                              |
-| `thunderboltInferenceUrl`      | Fargate |        | Managed inference gateway address, with `thunderboltInferenceApiKey` as its key. |
-| `tinfoilEnclaveUrl`            | Fargate |        | Overrides the confidential-tier endpoint. Keep the `/v1` suffix.                 |
-| `confidentialApiKeysEnabled`   | Fargate |        | Let a personal access token reach confidential models. Off by default.           |
-| `marketingHostname` and others | Fargate |        | Per-service hostnames. See above.                                                |
-| `cloudflareZoneId`             | Fargate |        | Required whenever any hostname is set.                                           |
-| `cloudflareApiToken`           | Fargate | yes    | Required whenever any hostname is set.                                           |
-| `minAppVersion`                | Fargate |        | Refuse requests from clients older than this version. Off when unset.            |
-| `cliDeviceRegistrationEnabled` | Fargate |        | Allow command-line clients to register devices. Off by default.                  |
-| `adminAllowedCidrs`            | Fargate |        | CIDRs that may reach the [admin server](#admin-server). Empty by default.        |
-| `adminApiUrl`                  | Both    |        | Admin server URL in admins' browsers, ending in `/v1`. Unset: no admin screens.  |
-| `adminTrustedProxy`            | Both    |        | Proxy trust for the TLS proxy in front of the admin server. Empty by default.    |
-| `branding`                     | Both    |        | [Branding](./configuration.md#branding) as a JSON string. See below.             |
+| Key                            | Target  | Secret | Purpose                                                                                              |
+| ------------------------------ | ------- | ------ | ---------------------------------------------------------------------------------------------------- |
+| `aws:region`                   | Both    |        | AWS region.                                                                                          |
+| `platform`                     | Both    |        | `fargate` (default) or `k8s`.                                                                        |
+| `version`                      | Both    |        | Image tag to deploy. Required.                                                                       |
+| `ghcrToken`                    | Both    | yes    | Token for pulling the container images, if you have made them private.                               |
+| `betterAuthSecret`             | Both    | yes    | Signs user sessions. 32 characters or more.                                                          |
+| `secretsEncryptionKey`         | Both    | yes    | Seals stored provider keys and SSO secrets. Base64 of 32 random bytes. Generated per stack if unset. |
+| `appUrl`                       | EKS     |        | The address users will reach the deployment on. Defaults to `http://localhost`.                      |
+| `powersyncJwtSecret`           | Fargate | yes    | Signs sync tokens. 32 characters or more.                                                            |
+| `postgresPassword`             | Fargate | yes    | Database password.                                                                                   |
+| `powersyncDbPassword`          | Fargate | yes    | Replication password for the sync service.                                                           |
+| `keycloakAdminPassword`        | Fargate | yes    | Keycloak administrator password.                                                                     |
+| `oidcClientSecret`             | Fargate | yes    | Secret shared between the API and Keycloak.                                                          |
+| `anthropicApiKey`              | Fargate | yes    | AI provider key. `fireworksApiKey` and `tinfoilApiKey` are also accepted.                            |
+| `exaApiKey`                    | Fargate | yes    | Enables web search.                                                                                  |
+| `thunderboltInferenceUrl`      | Fargate |        | Managed inference gateway address, with `thunderboltInferenceApiKey` as its key.                     |
+| `tinfoilEnclaveUrl`            | Fargate |        | Overrides the confidential-tier endpoint. Keep the `/v1` suffix.                                     |
+| `confidentialApiKeysEnabled`   | Fargate |        | Let a personal access token reach confidential models. Off by default.                               |
+| `marketingHostname` and others | Fargate |        | Per-service hostnames. See above.                                                                    |
+| `cloudflareZoneId`             | Fargate |        | Required whenever any hostname is set.                                                               |
+| `cloudflareApiToken`           | Fargate | yes    | Required whenever any hostname is set.                                                               |
+| `minAppVersion`                | Fargate |        | Refuse requests from clients older than this version. Off when unset.                                |
+| `cliDeviceRegistrationEnabled` | Fargate |        | Allow command-line clients to register devices. Off by default.                                      |
+| `adminAllowedCidrs`            | Fargate |        | CIDRs that may reach the [admin server](#admin-server). Empty by default.                            |
+| `adminApiUrl`                  | Both    |        | Admin server URL in admins' browsers, ending in `/v1`. Unset: no admin screens.                      |
+| `adminTrustedProxy`            | Both    |        | Proxy trust for the TLS proxy in front of the admin server. Empty by default.                        |
+| `branding`                     | Both    |        | [Branding](./configuration.md#branding) as a JSON string. See below.                                 |
 
 Provider keys are optional. Leave them unset if your users will supply their own keys in the app. Everything else the services read is in the [Configuration reference](./configuration.md).
 

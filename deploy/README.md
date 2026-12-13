@@ -134,11 +134,11 @@ The fastest way to run the full stack locally.
 ```bash
 cd deploy
 cp .env.example .env
-# Set BETTER_AUTH_SECRET in .env — generate one with: openssl rand -base64 32
+# Set BETTER_AUTH_SECRET and SECRETS_ENCRYPTION_KEY in .env — generate each with: openssl rand -base64 32
 docker compose up --build
 ```
 
-The `.env` file is not optional: the backend service declares `env_file: .env`, and `BETTER_AUTH_SECRET` has no default (`docker-compose.yml`), so compose fails without it. `.env.example` also carries the published host ports, which is why they differ from the fallbacks baked into `docker-compose.yml`.
+The `.env` file is not optional: the backend service declares `env_file: .env`, and `BETTER_AUTH_SECRET` and `SECRETS_ENCRYPTION_KEY` have no default (`docker-compose.yml`), so compose fails without them. Back up the encryption key with the database: it seals stored provider keys and SSO client secrets, and without it they must be entered again. `.env.example` also carries the published host ports, which is why they differ from the fallbacks baked into `docker-compose.yml`.
 
 First boot takes a few minutes as images build and Keycloak initializes.
 
@@ -246,17 +246,19 @@ The chart renders the marketing Deployment unconditionally, so all six images ar
 
 ### Deploy with Helm
 
-The chart requires `backend.betterAuthSecretBase64`. Generate one and install:
+The chart requires `backend.betterAuthSecretBase64` and `backend.secretsEncryptionKeyBase64`. Generate them and install:
 
 ```bash
 cd deploy/k8s
 
 BETTER_AUTH_SECRET=$(openssl rand -base64 32 | tr -d '\n' | base64)
+SECRETS_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr -d '\n' | base64)
 
 helm install thunderbolt . -n thunderbolt --create-namespace \
   --set ingress.className=traefik-nginx \
   --set appUrl=http://localhost:8080 \
-  --set backend.betterAuthSecretBase64="$BETTER_AUTH_SECRET"
+  --set backend.betterAuthSecretBase64="$BETTER_AUTH_SECRET" \
+  --set backend.secretsEncryptionKeyBase64="$SECRETS_ENCRYPTION_KEY"
 ```
 
 Default image repos point at the public images at
@@ -268,6 +270,7 @@ To customize for a production deploy:
 helm install thunderbolt . -n thunderbolt --create-namespace \
   --set ingress.className=traefik-nginx \
   --set backend.betterAuthSecretBase64="$BETTER_AUTH_SECRET" \
+  --set backend.secretsEncryptionKeyBase64="$SECRETS_ENCRYPTION_KEY" \
   --set appUrl=https://thunderbolt.your-domain.com \
   --set ingress.host=thunderbolt.your-domain.com \
   --set frontend.image.tag=0.1.95 \
@@ -348,7 +351,7 @@ See `deploy/k8s/values.yaml` for all configurable values. Key ones:
 | `ingress.enabled`   | `true`             | Create Ingress resource                                                                                  |
 | `ingress.className` | `nginx`            | Defaults to `nginx` for existing installations. Set `traefik-nginx` for the supplied Traefik controller. |
 | `ingress.host`      | `""`               | Set for production (empty = default rule)                                                                |
-| `admin.enabled`     | `true`             | Deploy the admin server (ClusterIP Service `thunderbolt-admin`, port 8001, no route on the main Ingress)  |
+| `admin.enabled`     | `true`             | Deploy the admin server (ClusterIP Service `thunderbolt-admin`, port 8001, no route on the main Ingress) |
 | `admin.publicUrl`   | `""`               | Admin server URL in admins' browsers, ending in `/v1`; sets the backend's `ADMIN_API_URL`                |
 | `admin.ingress.*`   | disabled           | Optional Ingress of its own (`enabled`, `host`, `className`, `annotations`). Restrict who reaches it.    |
 
@@ -447,14 +450,15 @@ pulumi config set --secret powersyncDbPassword <password> -s <stack-name>
 
 Secrets are stored encrypted in the Pulumi stack config (`Pulumi.<stack>.yaml` in Pulumi Cloud). Once set, every subsequent `pulumi up` — whether from the CLI or GitHub Actions — picks them up automatically. No need to configure them as GitHub secrets.
 
-| Secret                  | Default                                               | Description                                            |
-| ----------------------- | ----------------------------------------------------- | ------------------------------------------------------ |
-| `postgresPassword`      | `postgres`                                            | PostgreSQL admin password                              |
-| `keycloakAdminPassword` | `admin`                                               | Keycloak admin console password                        |
-| `oidcClientSecret`      | `thunderbolt-enterprise-secret`                       | OIDC client secret shared between Backend and Keycloak |
-| `powersyncJwtSecret`    | `enterprise-thunderbolt-powersync-jwt-default-secret` | JWT secret shared between Backend and PowerSync        |
-| `betterAuthSecret`      | `enterprise-thunderbolt-better-auth-default-secret`   | Better Auth session secret                             |
-| `powersyncDbPassword`   | `myhighlyrandompassword`                              | PowerSync replication role password                    |
+| Secret                  | Default                                               | Description                                                                        |
+| ----------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `postgresPassword`      | `postgres`                                            | PostgreSQL admin password                                                          |
+| `keycloakAdminPassword` | `admin`                                               | Keycloak admin console password                                                    |
+| `oidcClientSecret`      | `thunderbolt-enterprise-secret`                       | OIDC client secret shared between Backend and Keycloak                             |
+| `powersyncJwtSecret`    | `enterprise-thunderbolt-powersync-jwt-default-secret` | JWT secret shared between Backend and PowerSync                                    |
+| `betterAuthSecret`      | `enterprise-thunderbolt-better-auth-default-secret`   | Better Auth session secret                                                         |
+| `secretsEncryptionKey`  | none: generated per stack and kept in Pulumi state    | Seals stored provider keys and SSO client secrets; the stacks cannot rotate it yet |
+| `powersyncDbPassword`   | `myhighlyrandompassword`                              | PowerSync replication role password                                                |
 
 The PowerSync default is long on purpose: the backend refuses to start with a `powersyncJwtSecret` shorter than 32 characters whenever `POWERSYNC_URL` is set (`backend/src/config/settings.ts`). Any replacement must clear the same bar.
 
@@ -643,7 +647,7 @@ All deployment paths use the same defaults, with one exception noted below. Over
 | Better Auth secret   | `enterprise-thunderbolt-better-auth-default-secret` (Pulumi only) | Backend            |
 | Demo user            | `demo@thunderbolt.io` / `demo`                                    | Keycloak           |
 
-The Better Auth secret is the exception: only the Pulumi stacks carry a default. Docker Compose requires `BETTER_AUTH_SECRET` in `deploy/.env` and the Helm chart requires `backend.betterAuthSecretBase64` — neither has a fallback, by design, because that secret signs session cookies and bearer tokens.
+The Better Auth secret is the exception: only the Pulumi stacks carry a default. Docker Compose requires `BETTER_AUTH_SECRET` in `deploy/.env` and the Helm chart requires `backend.betterAuthSecretBase64` — neither has a fallback, by design, because that secret signs session cookies and bearer tokens. The secrets encryption key has no default anywhere: Compose and Helm require it, and Pulumi generates one per stack, because anyone holding it can read the stored secrets.
 
 The PowerSync JWT secret is long rather than friendly because the backend rejects anything under 32 characters once `POWERSYNC_URL` is set (`backend/src/config/settings.ts`).
 

@@ -5,9 +5,9 @@ pipeline. The wire is the [Agent Client Protocol](https://agentclientprotocol.co
 over a bidirectional byte stream. Client library: [`src/acp/`](../../../src/acp); the agent the CLI
 serves (`thunderbolt acp serve`) is in [cli/README.md](../../../cli/README.md).
 
-## Four kinds of agent, three places rows live
+## Kinds of agent, and where rows live
 
-`AgentType` ([shared/acp-types.ts](../../../shared/acp-types.ts)) has four members.
+`AgentType` ([shared/acp-types.ts](../../../shared/acp-types.ts)) has four members; an org agent is not a fifth type.
 
 | Type           | What it is                                                      | Where the row lives                                                                                        |
 | -------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
@@ -15,11 +15,15 @@ serves (`thunderbolt acp serve`) is in [cli/README.md](../../../cli/README.md).
 | `remote-acp`   | An agent the user added in Settings → Agents                    | Synced `agents` table; credentials in the local-only `agents_secrets`                                      |
 | `managed-acp`  | An agent the backend itself serves (today: Haystack/Deepset)    | Local-only `agents_system`, re-hydrated from `GET /v1/agents` on every bootstrap                           |
 | `managed-http` | The backend's hosted agent (`POST /v1/agent/chat`), no ACP wire | Local-only `agents_system`, same as `managed-acp`                                                          |
+| org agent      | An ACP agent the org admin granted one of the member's groups   | Local-only `org_agents`, replaced from `GET /v1/org/resources` on start, focus and every five minutes      |
 
-- Both local-only tables sit under `localOnlyTables` in
+- An org agent is a `remote-acp` (or, for a Haystack pipeline, `managed-acp`) agent whose row
+  carries a `category`; it reads as a system agent, read-only to the member. See
+  [Org agents](#org-agents).
+- The local-only tables sit under `localOnlyTables` in
   [src/db/powersync/schema.ts](../../../src/db/powersync/schema.ts) and never leave the device:
-  deliberate for `agents_secrets` (API keys), structural for `agents_system` (the backend is source
-  of truth, so a synced cache would only create conflicts).
+  deliberate for `agents_secrets` (API keys), structural for `agents_system` and `org_agents` (the
+  backend is source of truth, so a synced cache would only create conflicts).
 - The synced `agents` table is **not** in `encryptedColumnsMap`
   ([e2e-encryption.md](e2e-encryption.md)).
 
@@ -436,6 +440,99 @@ visible but hold the send until they are removed, and the adapter replaces any f
 the history (a chat that switched agents) with one "could not be delivered" note per user turn. The
 content reaches the backend unencrypted. Any chat can move onto it, or onto any ACP agent, without a
 confirmation ([chat-runtime.md](chat-runtime.md#one-send-end-to-end)).
+
+## Org agents
+
+An org admin registers ACP agents in the admin Agents screen and grants each one to groups
+([backend/src/org/agents.ts](../../../backend/src/org/agents.ts)). A member sees an org agent only
+while a grant reaches one of their groups; a deployment (Haystack) agent is open to every member.
+
+On the device the rows live in `org_agents` ([src/dal/org-agents.ts](../../../src/dal/org-agents.ts))
+and join the agent list between the system agents and the member's own. `isAgentActive` rereads
+the row before every connect and send, so an agent whose grant was removed stops at the next
+refresh, even in an open chat. A refresh that changes the URL or category of an agent still listed
+clears its threads' ACP sessions and disposes its adapter
+([src/org/org-resources-sync.ts](../../../src/org/org-resources-sync.ts)). Each row carries its
+`origin`, `admin` or `deployment`, which labels it an organization or a deployment agent. An
+agent the reply no longer gives has its adapter disposed but keeps its sessions, as a removed system
+agent does: `chat_threads` is synced, and turning an agent off for a minute must not end its chats
+on every device. Only the tab that ran the refresh disposes; another tab's warm adapter closes on
+its own, and its next connect or send is refused by the missing row. For an agent that stays listed but whose
+URL changed, another tab keeps its adapter on the old URL until its own refresh or close, which is
+accepted because an admin chose that URL. Sign-out
+and a 401 empty the local tables and dispose the adapters, and leave the sessions alone too.
+
+### Sealed and extensible
+
+An org agent's `category` decides what of the member's it gets, read fresh from `org_agents` when
+each session starts and on each turn, so an admin's change applies to the next session:
+
+- **Sealed:** none of the member's skills. No wire skills or fallback disclosure at session time
+  (`connect.ts`), no forced `/slug` instructions (`chat-instance.ts`), and the composer offers no
+  skills, skills bar or highlight; the agent's own commands stay in the slash menu.
+- **Extensible:** the member's own enabled skills, as any external ACP agent gets them. Org skills
+  are for the built-in agent only and never reach it.
+- Either way, no MCP servers: `session/new` always sends `mcpServers: []`.
+- Either way, the chat's project context: a chat in a project sends its instructions and knowledge
+  to the agent (`resolveAcpProjectSection` in `chat-instance.ts`), sealed or not. That is context
+  the member chose for the chat, not a skill, so the category doesn't gate it.
+
+### The save-time probe
+
+Registering an agent, a save that changes its URL, and "Check again" run `probeOrgAgent`
+([backend/src/org/agent-probe.ts](../../../backend/src/org/agent-probe.ts)): connect, `initialize`,
+`session/new`, close. A failed probe refuses the save. The write checks under the row lock that the
+probed URL is still the agent's, and refuses with `ORG_AGENT_CHANGED` when another save changed it,
+so the stored capabilities snapshot is always one the agent's URL gave.
+
+- The URL is resolved with `validateAndPin`, so a host that resolves to a private or internal
+  address is refused (`ORG_URL_BLOCKED`). The socket dials the pinned IP with the real `Host`
+  (port included) and the real name for TLS. Plain `ws://` loopback is dialled as is, in
+  development and tests only.
+- One 30-second deadline covers the DNS lookup through `session/new`. The deadline and every refusal
+  drop the connection at once (`terminate()`), so a peer that ignores a close frame can't keep
+  streaming; only a full handshake ends with `close(1000)`.
+- The agent's frames are checked before the ACP SDK sees them: text JSON-RPC only, at most 64
+  frames and 1 MiB per probe, 256 KiB per frame. The agent's own requests are answered by the probe
+  (cancelled, or method not found).
+- The probe offers no `permessage-deflate`, so those budgets count bytes as they arrive rather than
+  an inflated copy. They still run only once Bun has buffered a whole message, and Bun's client has
+  no maximum payload, so one uncompressed message can reach Bun's own ceiling (about 128 MiB)
+  before the probe refuses it. The 1 MiB is a bound on what the probe keeps, not on what Bun
+  allocates.
+- No error quotes the URL or the agent's text.
+- `session/new` creates a real session on the agent each time. ACP v1 has no call to close it.
+- The pinned `wss` path is tested against a local TLS server with a certificate generated at test
+  time (`agent-probe.test.ts`). If a Bun upgrade breaks dialling an IP with `Host` and
+  `tls.serverName`, the probe fails closed (`ORG_AGENT_UNREACHABLE`). The fallback is then to keep
+  the address check but dial the host name, which reopens the DNS-rebinding gap the relay has.
+
+### The relay check
+
+A member's `remote-acp` dial goes through `/v1/proxy/ws` on web, and on desktop with Use Cloud
+Proxy on. Before it dials, the relay asks a target guard
+([backend/src/org/agent-relay.ts](../../../backend/src/org/agent-relay.ts)): a target that matches a
+live admin agent's URL (`isSameOrgUrl`, after dropping credentials, query and fragment) is refused
+with close code 4003 unless the agent is enabled and granted to one of the member's groups. The
+refusal is recorded as `org_resource.access_denied`, within a per-caller budget. A guard that
+throws closes with 1011 and dials nothing. A personal agent at the same URL is refused too: it is
+the same agent.
+
+### Limits
+
+The relay check is a guard on the default path, not a security boundary. These reach the agent
+without it:
+
+- A different spelling of the URL: an extra path segment, a percent-encoded or recased path, a
+  trailing dot on the host, an IP address, another host name for the same server.
+- Desktop with Use Cloud Proxy off, and loopback, which dial directly.
+- Any other ACP client.
+
+An open relay is not cut when a grant is removed; only the next connect is refused. An agent on a
+private network can't be registered, because the probe refuses private addresses; that holds at save
+time only, since the relay's own dial checks the host name, not what it resolves to. Only the
+agent's own auth can refuse the paths above, and org agents behind a secret are not supported.
+Do not read `org_resource.access_denied` as proof that no member without a grant reached an agent.
 
 ## Where the code lives
 

@@ -1,8 +1,8 @@
 # Organization Resources
 
-An admin can set up the skills and agents that every member of the organization uses, and two
-policies around them. Without any of this, each member sets these up alone, on their own device. This
-page covers the admin screens and what members see.
+An admin can set up the agents, connections, models and skills that every member of the
+organization uses, and three policies around them. Without any of this, each member sets these up
+alone, on their own device. This page covers the admin screens and what members see.
 
 All of it lives on your Thunderbolt server and reaches members through their app, never through sync.
 Members get changes the next time their app reads the organization's resources: at start, when the
@@ -12,12 +12,14 @@ window regains focus, and every 5 minutes while it is open.
 
 Open the **Admin** section in the app's sidebar. Organization resources sit in two groups:
 
-| Group             | Screen | What it holds                                                                     |
-| ----------------- | ------ | --------------------------------------------------------------------------------- |
-| Agents            | Agents | External ACP agents for chosen groups, the built-in agent, and the agent policies |
-| Thunderbolt agent | Skills | Skills the built-in agent loads for every member                                  |
+| Group             | Screen      | What it holds                                                                     |
+| ----------------- | ----------- | --------------------------------------------------------------------------------- |
+| Agents            | Agents      | External ACP agents for chosen groups, the built-in agent, and the agent policies |
+| Thunderbolt agent | Skills      | Skills the built-in agent loads for every member                                  |
+| Thunderbolt agent | Connections | Model providers and MCP servers, including the ones your deployment provides      |
+| Thunderbolt agent | Models      | Models on those connections, the built-in models included, and the model policy   |
 
-Skills, connections and MCP servers are open to every member. Agents are the one resource
+Models, skills, connections and MCP servers are open to every member. Agents are the one resource
 granted to groups. Every change is recorded in the **Audit Log**.
 
 ## Connections
@@ -26,7 +28,8 @@ granted to groups. Every change is recorded in the **Audit Log**.
 OpenAI-compatible model provider, and an MCP server.
 
 - **Model providers.** Give it a name, a URL where the provider needs one, and an API key. **Test
-  connection** checks the key before you save.
+  connection** checks the key before you save. A connection on its own gives members nothing; add
+  models on it under **Models**.
 - **MCP servers.** Give it a name, an HTTPS URL and, optionally, a key. With a key, members reach the
   server only through your Thunderbolt server, which adds the key to each request, so the key never
   reaches a device. Without one, members connect to it directly. An SSE server can't take a key.
@@ -38,8 +41,42 @@ OpenAI-compatible model provider, and an MCP server.
   or agent on your internal network can't be added. Only a development or test server accepts plain
   `http` or `ws` on `localhost`.
 
-Removing a connection deletes its key, and members lose it at their next
-refresh. Removing an MCP server with a key stops it from the next request.
+Removing a connection deletes its key, and members lose it, and any models on it, at their next
+refresh. The dialog lists what stops. Removing an MCP server with a key stops it from the next request.
+
+### Connections your deployment provides
+
+The provider keys in your server's environment (`ANTHROPIC_API_KEY`, `TINFOIL_API_KEY`,
+`FIREWORKS_API_KEY`, `EXA_API_KEY` and the `HAYSTACK_*` settings) appear here as connections; the API key
+tooltip on each says "Provided by your deployment". They are imported once, at the first start that sees them, and from
+then on the environment variable is no longer read. Change their key or URL here, turn them off, or
+remove them: a removed one is never imported again, and **New Connection** → **Add back** restores it
+with its models once you enter a key. The Haystack connection also has a **Pipelines** section, which turns each
+Haystack pipeline agent on or off. See
+[Configuration](../self-hosting/configuration.md#models-and-inference).
+
+## Models
+
+**Models** → **New Model** (on an empty list, **Add Model**) adds models on one of your connections. Choose a connection, then choose
+from the models the provider lists, or enter a model ID. Each model can be edited, turned off or removed
+later. Adding a removed model back restores it as it was.
+Turning a connection off also turns off every model on it. Turning the connection back on leaves those models off: turn each one on again.
+A model can't be turned on while its connection is off; its switch is disabled until you turn the connection back on. Its other settings stay editable.
+A model on a connection that is turned off shows "Connection off" and doesn't reach members.
+
+Every model has a visibility and prices, set when you add it and editable later. **Everyone** includes
+people who aren't members of the organization; **Members only** is the default for a model you add.
+Prices are input, output and cache read, in USD per 1M tokens, and a model with no price is refused with
+a 503. Requests go through your Thunderbolt server, which adds the connection's key, and count against
+the spend limits and the per-user request rate limit.
+
+### Built-in models
+
+The models your deployment ships are rows in this list, seeded once, visible to **Everyone**, and
+managed like any other: edit, turn off, remove, or add back. A model that is off or removed is hidden
+from every model picker and refused by the server, for everyone, including people who aren't members of
+the organization. It needs its provider's connection too, and the row names it. A confidential model's
+ID can't be changed. See [Managing the built-in models](../self-hosting/models.md#managing-the-built-in-models).
 
 ## Skills
 
@@ -55,13 +92,15 @@ it saves, to read its name and what it can do, and refuses the save if the agent
 it isn't an ACP agent, or if it asks for a sign-in. Agents behind a sign-in aren't supported.
 
 - **Category.** **Sealed** runs only what it came with: members' skills aren't shared with it.
-  **Extensible** gets each member's own enabled skills. Neither gets organization skills. Both get the instructions and knowledge of the member's project when the chat is in one.
+  **Extensible** gets each member's own enabled skills. Neither gets organization skills or MCP
+  servers. Both get the instructions and knowledge of the member's project when the chat is in one.
 - **Groups with access.** Only members of the groups you pick see the agent. Local groups and groups
   from your identity provider both work.
 - **Capabilities.** What the agent reported when it was checked: its modes, its models, and whether it
   accepts images or audio. **Check again** reads them once more.
 
-The list also shows the built-in **Thunderbolt agent**, open to everyone, with a link to its skills.
+The list also shows the built-in **Thunderbolt agent**, open to everyone, with links to its skills,
+connections and models.
 
 The same access shows from the other side: a member's detail lists **Agents with access**, and a
 group's detail lists **Agents shared with this group**. A member's list, and the previews in the
@@ -75,24 +114,48 @@ Thunderbolt agent** is on. A member who can't sign in has none.
 
 ## Policies
 
-Two switches, both on by default, behind the gear button on **Agents**. They hide parts of the app
-only: your server refuses nothing by them, and what a member already set up keeps working.
+Three switches, all on by default. They hide parts of the app only: your server refuses nothing by
+them, and what a member already set up keeps working.
 
-| Policy                     | Off hides                                                                                    |
-| -------------------------- | -------------------------------------------------------------------------------------------- |
-| Allow personal agents      | **New Agent**, in Settings and in the agent picker. `ALLOW_CUSTOM_AGENTS=false` hides it too |
-| Built-in Thunderbolt agent | The built-in agent from the agent list. `DISABLE_BUILT_IN_AGENT=true` removes it too         |
+| Policy                     | Where                   | Off hides                                                                                    |
+| -------------------------- | ----------------------- | -------------------------------------------------------------------------------------------- |
+| Allow personal models      | Models, the gear button | The ways to add a model of one's own: **New Model**, the picker's add action, the palette    |
+| Allow personal agents      | Agents, the gear button | **New Agent**, in Settings and in the agent picker. `ALLOW_CUSTOM_AGENTS=false` hides it too |
+| Built-in Thunderbolt agent | Agents, the gear button | The built-in agent from the agent list. `DISABLE_BUILT_IN_AGENT=true` removes it too         |
 
-The built-in agent's switch, and the sidebar section for its skills, carry your deployment's app name
-in place of "Thunderbolt" when you set one.
+The built-in agent's switch, and the sidebar section for its skills, connections and models, carry your
+deployment's app name in place of "Thunderbolt" when you set one.
 
 ## What members see
 
-| Where             | What appears                                                                                                                                                                                       |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Settings → Skills | Organization skills under **Organization**, read-only                                                                                                                                              |
-| The `/` menu      | Organization skills with an **Organization** badge, for the built-in agent only                                                                                                                    |
-| Settings → Agents | The agents granted to the member's groups under **Organization agents**, labeled "Organization agent", and your deployment's agents under **System agents**, labeled "Deployment agent". Read-only |
-| The agent picker  | The same agents in one list without headings, after the built-in assistant and before the member's own                                                                                             |
+| Where                  | What appears                                                                                                                                                                                       |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Settings → Connections | Organization MCP servers, marked **Organization**. Members can't edit them or turn them off                                                                                                        |
+| Settings → Models      | Your models in the same list as the built-in ones, shown as Thunderbolt models. A member can turn one off for themselves or customize it, and reset it                                             |
+| The model picker       | Your models next to the built-in ones. Models that are off, removed or Members only for a non-member are gone                                                                                      |
+| Settings → Skills      | Organization skills under **Organization**, read-only                                                                                                                                              |
+| The `/` menu           | Organization skills with an **Organization** badge, for the built-in agent only                                                                                                                    |
+| Settings → Agents      | The agents granted to the member's groups under **Organization agents**, labeled "Organization agent", and your deployment's agents under **System agents**, labeled "Deployment agent". Read-only |
+| The agent picker       | The same agents in one list without headings, after the built-in assistant and before the member's own                                                                                             |
 
-A member's own skill with the same slug or name hides the organization's for that member.
+A member's own skill with the same slug or name hides the organization's for that member. Provider
+connections and their keys never reach members' devices: members see only the models on them.
+
+Your models reach a member's app through the same channel as the built-in ones, so they appear without
+an extra step at the member's next launch. Some things follow from that:
+
+- A Members only model reaches a member's app at the next launch after they sign in. A signed-out person
+  doesn't get it.
+- Removing a model, or turning it off, behaves like retiring a built-in: the app drops it at its next
+  refresh, and a chat on it moves to the first model the member can use. Until then, sending to it shows
+  the model as unavailable. Adding it back restores it, including a member's own edits to it.
+- A model's confidentiality is fixed once a member has the model. Changing it later reaches only
+  devices that don't have the model yet.
+- Members can see the upstream model ID, since it is the model's ID in their app. They never see the
+  connection's URL or key.
+
+## Privacy
+
+Company models are not confidential. Your server relays every prompt and reply on them, and the
+provider you connected receives them. Keys are stored unencrypted for now. See
+[Security and privacy](./security-and-privacy.md#organization-resources).

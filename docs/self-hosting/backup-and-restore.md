@@ -11,7 +11,7 @@ A meaningful part of each user's data is deliberately kept off the server. Read 
 | The application database   | PostgreSQL, database `postgres`          | **Yes.** This is the critical piece.                                               |
 | `BETTER_AUTH_SECRET`       | Your configuration or secret store       | **Yes.** Losing it signs every user out; they can sign back in.                    |
 | `POWERSYNC_JWT_SECRET`     | Your configuration or secret store       | **Yes.** The API and the sync service must keep sharing one value.                 |
-| Model provider keys        | Your configuration or secret store       | Yes, or reissue them at the provider.                                              |
+| Model provider keys        | The application database, once imported  | Covered by the database backup, unencrypted. Protect the dump as you protect the keys. |
 | Identity provider data     | Your own identity provider               | Yes, on its own schedule. See [the identity provider](#the-identity-provider).     |
 | Sync service storage       | PostgreSQL, database `powersync_storage` | No. It is derived from the application database and rebuilds itself.               |
 | Each user's on-device data | The browser, desktop app, or phone       | Not possible from the server. See [below](#what-a-server-backup-does-not-recover). |
@@ -28,6 +28,7 @@ Don't restore into an older release than the dump came from; there is no downgra
 | Encryption metadata          | A copy of the account's content key locked separately for each approved device, plus the check value that confirms a recovery key is correct. |
 | Personal access tokens       | Only if you issue them: the tokens used for command-line and programmatic access.                                                             |
 | Token usage and cost records | Only when the server supplies model access: what each user spent, for the per-user spending caps.                                             |
+| Organization resources       | The connections, models, MCP servers, skills, agents, group grants and policies an admin set up, and the provider and MCP server keys, stored unencrypted. See [Organization resources](../admin/organization-resources.md). |
 
 Content reaches the database only for users who turn sync on. With sync off, a backup still holds their account, any personal access tokens they issued and their usage records, but none of their content.
 

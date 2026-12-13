@@ -60,6 +60,7 @@ export const adminQueryKeys = {
   orgConnections: {
     all: ['admin', 'org-connections'] as const,
     list: () => ['admin', 'org-connections', 'list'] as const,
+    removed: () => ['admin', 'org-connections', 'removed'] as const,
   },
   orgMcpServers: {
     all: ['admin', 'org-mcp-servers'] as const,
@@ -74,6 +75,8 @@ export const adminQueryKeys = {
   orgSkills: {
     list: () => ['admin', 'org-skills', 'list'] as const,
   },
+  /** The deployment's Haystack pipelines, shown on the Haystack connection's panel. */
+  orgDeploymentAgents: ['admin', 'org-deployment-agents'] as const,
   orgAgents: {
     all: ['admin', 'org-agents'] as const,
     list: () => ['admin', 'org-agents', 'list'] as const,

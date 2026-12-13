@@ -567,6 +567,10 @@ msgid_plural "Exported. # attachments weren't on this device, so they aren't in 
 msgstr[0] ""
 msgstr[1] ""
 
+#: admin/screens/org-connections/org-connections-page.tsx
+msgid "{model} stops working."
+msgstr ""
+
 #: src/components/chat/image-support-notice.tsx
 msgid "{modelName} can't read images. Switch to a model that can, or remove the image."
 msgstr "{modelName} não consegue ler imagens. Mude para um modelo que consiga ou remova a imagem."
@@ -977,6 +981,16 @@ msgstr "Adicionar agente"
 #: src/settings/connections/provider-connection-form.tsx
 #: src/settings/connections/provider-connection-summary.tsx
 msgid "Add another instance via API key"
+msgstr ""
+
+#: admin/screens/org-connections/org-add-back-panel.tsx
+#: admin/screens/org-connections/org-connections-page.tsx
+msgid "Add back"
+msgstr ""
+
+#: admin/screens/org-connections/org-add-back-panel.tsx
+#: admin/screens/org-connections/org-connections-page.tsx
+msgid "Add back {name}"
 msgstr ""
 
 #: src/settings/connections/connections-list.tsx
@@ -1451,6 +1465,7 @@ msgid "Anything else you'd like to share?"
 msgstr ""
 
 #: admin/api/audit-action-labels.ts
+#: admin/screens/org-connections/org-add-back-panel.tsx
 #: admin/screens/org-connections/org-provider-connection-panel.tsx
 #: src/components/search-provider-setup/search-provider-setup.tsx
 #: src/settings/connections/provider-connection-form.tsx
@@ -5222,6 +5237,10 @@ msgstr ""
 msgid "Having a problem with this chat?"
 msgstr ""
 
+#: admin/screens/org-connections/org-connections-page.tsx
+msgid "Haystack pipelines stop."
+msgstr ""
+
 #: src/widgets/weather-forecast/lib.ts
 msgid "Heavy freezing rain"
 msgstr "Chuva congelante forte"
@@ -5254,6 +5273,10 @@ msgstr "Ajude a melhorar o app enviando informações de uso anônimas, como fal
 #: src/skills/skill-form.tsx
 msgid "Helps the agent decide when to use this skill. Be specific about when it applies."
 msgstr "Ajuda o agente a decidir quando usar esta habilidade. Seja específico sobre quando ela se aplica."
+
+#: admin/screens/org-connections/org-deployment-pipelines.tsx
+msgid "Hidden by the deployment's <0>ENABLED_AGENTS</0>."
+msgstr ""
 
 #: src/settings/devices.tsx
 msgid "Hide QR"
@@ -5763,8 +5786,16 @@ msgstr ""
 #~ msgid "Its members lose any role this group gives them."
 #~ msgstr ""
 
+#: admin/screens/org-connections/org-add-back-panel.tsx
+msgid "Its models and pipelines return with it. Enter a key to use."
+msgstr ""
+
 #: admin/screens/members/members-page.tsx
 msgid "Its name and groups never apply. The person who joined stays a member."
+msgstr ""
+
+#: admin/screens/org-connections/org-add-back-panel.tsx
+msgid "Its pipelines return with it. The key is optional."
 msgstr ""
 
 #: admin/screens/identity-providers/scim-section.tsx
@@ -5848,13 +5879,21 @@ msgstr ""
 #~ msgid "Keep your data synced across devices."
 #~ msgstr "Mantenha seus dados sincronizados entre dispositivos."
 
-#. placeholder {0}: connection.credential.last4
+#. placeholder {0}: credential.last4
 #: admin/screens/org-connections/org-provider-connection-panel.tsx
 msgid "Key ending in ••••{0}"
 msgstr ""
 
 #: admin/screens/org-connections/org-mcp-server-panel.tsx
 msgid "Key ending in ••••{last4}. Members reach this server through {appName}."
+msgstr ""
+
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
+msgid "Key set"
+msgstr ""
+
+#: admin/screens/org-connections/org-mcp-server-panel.tsx
+msgid "Key set. Members reach this server through {appName}."
 msgstr ""
 
 #: admin/screens/identity-providers/provider-presets.ts
@@ -6613,6 +6652,7 @@ msgstr "Meu agente"
 #: admin/screens/members/invite-panel.tsx
 #: admin/screens/members/link-review-panel.tsx
 #: admin/screens/members/member-form-panel.tsx
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
 #: src/components/onboarding/onboarding-name-step.tsx
 #: src/components/settings/agents/add-custom-agent-form.tsx
 #: src/components/settings/agents/agent-detail.tsx
@@ -7589,6 +7629,10 @@ msgid "Organization provider connection added"
 msgstr ""
 
 #: admin/api/audit-action-labels.ts
+msgid "Organization provider connection added back"
+msgstr ""
+
+#: admin/api/audit-action-labels.ts
 msgid "Organization provider connection deleted"
 msgstr ""
 
@@ -7862,6 +7906,10 @@ msgstr "Limite de itens fixados atingido ({maxPinnedSkills}). Desafixe um primei
 msgid "Pinned skill {label}"
 msgstr "Habilidade fixada {label}"
 
+#: admin/screens/org-connections/org-deployment-pipelines.tsx
+msgid "Pipelines"
+msgstr ""
+
 #: src/voice/speakable.ts
 msgid "Please choose one of the options on screen."
 msgstr "Escolha uma das opções na tela."
@@ -7991,6 +8039,10 @@ msgstr "Memória proposta"
 msgid "Protected"
 msgstr ""
 
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
+msgid "Provided by your deployment. Its environment variable is no longer read."
+msgstr ""
+
 #: src/settings/search/index.tsx
 #~ msgid "Provided by your server"
 #~ msgstr ""
@@ -8006,6 +8058,10 @@ msgstr ""
 
 #: admin/api/audit-action-labels.ts
 #~ msgid "Provider connection added"
+#~ msgstr ""
+
+#: admin/api/audit-action-labels.ts
+#~ msgid "Provider connection added back"
 #~ msgstr ""
 
 #: admin/api/audit-action-labels.ts
@@ -9371,6 +9427,7 @@ msgstr "O servidor respondeu com um erro desconhecido."
 msgid "Server responded with status {status}."
 msgstr ""
 
+#: admin/screens/org-connections/org-add-back-panel.tsx
 #: src/settings/connections/mcp-server-detail.tsx
 #: src/settings/connections/mcp-server-form.tsx
 #: src/settings/connections/provider-connection-form.tsx
@@ -10028,6 +10085,10 @@ msgstr "O armazenamento está desativado"
 msgid "Stored on the server and sent only to this URL. Members never see it."
 msgstr ""
 
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
+msgid "Stored on the server and sent to this URL and to the Tinfoil enclave it assigns. Members never see it."
+msgstr ""
+
 #: src/settings/voice.tsx
 msgid "STT model"
 msgstr "Modelo de STT"
@@ -10438,6 +10499,10 @@ msgstr "A impressão digital não confere. Confira a impressão digital mostrada
 #: src/lib/download.ts
 msgid "The folder to save into does not exist."
 msgstr "A pasta de destino não existe."
+
+#: admin/screens/org-connections/org-connections-page.tsx
+msgid "The hosted agent stops."
+msgstr ""
 
 #: admin/screens/members/member-rules.ts
 msgid "The identity provider can reactivate them. Delete the user there first."
@@ -10892,6 +10957,10 @@ msgstr "Esta conversa é grande demais para a janela de contexto do modelo. Come
 
 #: admin/api/error-messages.ts
 msgid "This deployment has no admin server configured."
+msgstr ""
+
+#: admin/screens/org-connections/org-deployment-pipelines.tsx
+msgid "This deployment has no pipelines."
 msgstr ""
 
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
@@ -12160,6 +12229,10 @@ msgstr "Motor de voz"
 msgid "Voice mode: {status}"
 msgstr "Modo de voz: {status}"
 
+#: admin/screens/org-connections/org-connections-page.tsx
+msgid "Voice stops."
+msgstr ""
+
 #: src/components/context-usage/context-usage-indicator.tsx
 msgid "Wait for the current response to finish before compacting."
 msgstr ""
@@ -12288,6 +12361,10 @@ msgstr ""
 msgid "Web search isn’t set up in this Otari workspace."
 msgstr ""
 
+#: admin/screens/org-connections/org-connections-page.tsx
+msgid "Web search stops."
+msgstr ""
+
 #: src/integrations/standalone-search/api.ts
 #~ msgid "Web tools can only fetch public HTTP or HTTPS pages without embedded credentials."
 #~ msgstr ""
@@ -12407,6 +12484,10 @@ msgstr "palavra1 palavra2 palavra3 ..."
 #: src/components/sso-sign-in/sso-email-step.tsx
 msgid "Work email"
 msgstr "E-mail de trabalho"
+
+#: admin/screens/org-connections/org-provider-connection-panel.tsx
+msgid "Workspace"
+msgstr ""
 
 #: src/settings/preferences.tsx
 msgid "Would you like to change the language to {suggestedLanguageLabel}?"

@@ -5,13 +5,8 @@
 import { resetTestDatabase, setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
 import { modelsTable } from '@/db/tables'
-import {
-  defaultModelGlm53,
-  defaultModelDeepSeekV41Flash,
-  defaultModelOpus55,
-  hashModel,
-  type SharedModel,
-} from '@shared/defaults/models'
+import { defaultModelGlm53, defaultModelDeepSeekV41Flash, defaultModelOpus55 } from '@shared/defaults/models'
+import { hashModel, type SharedModel } from '@shared/models'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { eq } from 'drizzle-orm'
 

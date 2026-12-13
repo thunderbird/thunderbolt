@@ -9,27 +9,15 @@ import { eq, inArray, isNull, sql } from 'drizzle-orm'
 import type { SQLiteTableWithColumns } from 'drizzle-orm/sqlite-core'
 import { v7 as uuidv7 } from 'uuid'
 import { modelProfilesTable, modelsTable, settingsTable, skillsTable, tasksTable } from '../db/tables'
-import { defaultModelProfiles, hashModelProfile } from '../defaults/model-profiles'
-import {
-  defaultModelImageSupport,
-  defaultModels,
-  defaultModelsVersion,
-  hashModel,
-  type SharedModel,
-} from '@shared/defaults/models'
+import { defaultModelProfiles, defaultModelProfilesVersion, hashModelProfile } from '../defaults/model-profiles'
+import { hashModel, type SharedModel } from '@shared/models'
 import { defaultSettings, defaultSettingsVersion, hashSetting, shipsWithoutValue } from '../defaults/settings'
 import { defaultSkills, defaultSkillsVersion, hashSkill, isContractSkillId } from '../defaults/skills'
 import { defaultTasks, defaultTasksVersion, hashTask } from '../defaults/tasks'
 import type { ModelsDefaults } from './pick-defaults'
 import { restampWidgetSkillDefaultHashes } from './data-migrations/restamp-widget-skill-default-hashes'
-import { normalizeModelDefault, upgradeModelDefaults } from './data-migrations/upgrade-model-defaults'
+import { upgradeModelDefaults } from './data-migrations/upgrade-model-defaults'
 import { nowIso } from './utils'
-
-const bundledModelsDefaults: ModelsDefaults = {
-  version: defaultModelsVersion,
-  data: defaultModels,
-  imageSupport: defaultModelImageSupport,
-}
 
 /**
  * Settings keys holding the highest defaults version ever applied to this
@@ -43,6 +31,7 @@ const bundledModelsDefaults: ModelsDefaults = {
  */
 export const versionMarkerKeys = {
   models: 'defaults_version.models',
+  modelProfiles: 'defaults_version.model_profiles',
   tasks: 'defaults_version.tasks',
   skills: 'defaults_version.skills',
   settings: 'defaults_version.settings',
@@ -159,8 +148,8 @@ const advanceVersionMarker = async (
  *   the stored `defaultHash` reflects that post-freeze state. Protects
  *   identity-critical columns whose values establish downstream contracts —
  *   e.g. `isConfidential` on models (it selects the enclave route)
- *   and `provider` (routing). A server-shipped OTA payload cannot flip these
- *   on a bundle-known id; a new value ships under a fresh id. Only applies to
+ *   and `provider` (routing). A `/config` payload cannot flip these
+ *   on an existing id; a new value ships under a fresh id. Only applies to
  *   updates — inserts use the default as-is.
  * @property metadataFields - Server-owned fields intentionally excluded from
  *   the user-edit hash. Differences in these fields still trigger an update
@@ -173,6 +162,12 @@ export type ReconcileDefaultsForTableOptions<T> = {
   canOverwrite?: boolean
   insertMissing?: boolean
   canResurrect?: boolean
+  /**
+   * Also undo a soft-delete of a row the user has edited. A user's own delete
+   * scrubs `defaultHash`, so only a cleanup soft-delete (which keeps it) can
+   * match, and the user's edits come back with the row.
+   */
+  resurrectEdited?: boolean
   frozenFields?: readonly FrozenField<T>[] | ((defaultItem: T) => readonly FrozenField<T>[])
   metadataFields?: readonly FrozenField<T>[]
   /**
@@ -229,6 +224,7 @@ export const reconcileDefaultsForTable = async <T extends { defaultHash: string 
     canOverwrite = true,
     insertMissing = canOverwrite,
     canResurrect = canOverwrite,
+    resurrectEdited = false,
     frozenFields = [],
     metadataFields = [],
     skipMissingWhen,
@@ -253,9 +249,9 @@ export const reconcileDefaultsForTable = async <T extends { defaultHash: string 
 
   for (const defaultItem of defaults) {
     const keyValue = (defaultItem as any)[keyField]
-    const existing = existingByKey.get(keyValue)
+    const stored = existingByKey.get(keyValue)
 
-    if (!existing) {
+    if (!stored) {
       // Defaults whose absence is the target state stay absent — see
       // `skipMissingWhen`. `everyBundleRowAtTarget` is deliberately untouched.
       if (skipMissingWhen?.(defaultItem)) {
@@ -284,30 +280,36 @@ export const reconcileDefaultsForTable = async <T extends { defaultHash: string 
     //      preserved. User-driven `deleteModel` scrubs every nullable column
     //      via `clearNullableColumns`, including `defaultHash`, so a
     //      user-initiated soft-delete cannot satisfy the hash check below.
-    //   2. `hashFn({...existing, deletedAt: null}) === existing.defaultHash`
+    //   2. `hashFn({...stored, deletedAt: null}) === stored.defaultHash`
     //      confirms the row's content still matches the exact default that
     //      the previous reconciler stamped — this can only be a cleanup
     //      soft-delete of a still-shipped default that just needs undoing.
+    //      `resurrectEdited` skips this check: a surviving `defaultHash` alone
+    //      says cleanup deleted it, so edits come back with the row.
     // Gated by `canResurrect` (not `canOverwrite`): a device with an older
     // bundle but fully-synced state can still safely un-delete a mistaken
     // cleanup, but a device mid-sync must not act on a possibly-partial
-    // view of "soft-deleted". Regardless of the write decision, we `continue`
-    // past this row — a cleanup-shaped row shouldn't fall through to the
-    // user-edit branch (its `deletedAt` would trip that as a false positive).
-    if (
-      (existing as { deletedAt?: string | null }).deletedAt &&
-      existing.defaultHash &&
-      hashFn({ ...existing, deletedAt: null }) === existing.defaultHash
-    ) {
-      if (canResurrect) {
-        await db.update(table).set({ deletedAt: null }).where(eq(table[keyField], keyValue))
-        mutated = true
-      } else {
+    // view of "soft-deleted". A resurrected row goes on below as alive, so its
+    // `deletedAt` cannot trip the user-edit branch as a false positive.
+    const isUnedited = hashFn({ ...stored, deletedAt: null }) === stored.defaultHash
+    const isCleanupDeleted =
+      Boolean((stored as { deletedAt?: string | null }).deletedAt) &&
+      Boolean(stored.defaultHash) &&
+      (resurrectEdited || isUnedited)
+    if (isCleanupDeleted) {
+      if (!canResurrect) {
         // Row is soft-deleted and we can't resurrect it right now — not at target.
         everyBundleRowAtTarget = false
+        continue
       }
-      continue
+      await db.update(table).set({ deletedAt: null }).where(eq(table[keyField], keyValue))
+      mutated = true
+      // An edited row comes back as the user left it; an unedited one goes on to take the current default below.
+      if (!isUnedited || !canOverwrite) {
+        continue
+      }
     }
+    const existing = isCleanupDeleted ? { ...stored, deletedAt: null } : stored
 
     // Any write against an existing row requires authority.
     if (!canOverwrite) {
@@ -356,7 +358,7 @@ export const reconcileDefaultsForTable = async <T extends { defaultHash: string 
     }
 
     // Skip update if the effective default matches what's already stored
-    // (prevents empty PATCH operations, and collapses OTA payloads that only
+    // (prevents empty PATCH operations, and collapses payloads that only
     // touch frozen fields to a no-op). Server-owned metadata is intentionally
     // outside the hash, so compare it explicitly before declaring the row at
     // target.
@@ -424,8 +426,8 @@ export const reconcileDefaultsForTable = async <T extends { defaultHash: string 
  */
 export const cleanupRemovedDefaults = async (
   db: AnyDrizzleDatabase,
-  canOverwriteModels: boolean = true,
-  models: readonly SharedModel[] = defaultModels,
+  canOverwriteModels: boolean,
+  models: readonly SharedModel[],
   initialSyncCompleted: boolean = true,
 ) => {
   if (!canOverwriteModels && !initialSyncCompleted) {
@@ -476,10 +478,94 @@ export const cleanupRemovedDefaults = async (
   }
 }
 
+/**
+ * Reconcile the `/config` models payload into `models` and their profiles.
+ *
+ * The models gate is the `/config` version and the profiles gate is
+ * `defaultModelProfilesVersion`, each with its own account marker, which keeps
+ * devices from ping-ponging a synced lineup (see `computeCanOverwrite`). Cleanup soft-deletes system rows
+ * the payload no longer ships; a Customized row an admin removed and re-adds
+ * comes back with the user's edits.
+ */
+const reconcileModels = async (
+  tx: AnyDrizzleDatabase,
+  source: ModelsDefaults,
+  appliedVersions: AppliedVersions,
+  hasAnyModelRow: boolean,
+  hasAnyProfileRow: boolean,
+  initialSyncCompleted: boolean,
+) => {
+  const gate = computeCanOverwrite(
+    appliedVersions,
+    versionMarkerKeys.models,
+    source.version,
+    hasAnyModelRow,
+    initialSyncCompleted,
+  )
+
+  await cleanupRemovedDefaults(tx, gate.canOverwrite, source.data, initialSyncCompleted)
+
+  // A cached payload older than the applied marker may still list a model a
+  // newer version removed, so it must not undo that removal.
+  const canResurrect = initialSyncCompleted && source.version >= (gate.stored.version ?? Number.NEGATIVE_INFINITY)
+
+  // `frozenFields` protects two identity-critical columns from drift:
+  // - `isConfidential`: preserves the connection's declared confidentiality
+  //   across catalog updates. This is a provider property, not a chat lock.
+  // - `provider`: routes inference to the correct upstream; flipping it
+  //   under an existing id would silently misroute or break sends.
+  const modelsPass = await reconcileDefaultsForTable(tx, modelsTable, source.data, hashModel, {
+    canOverwrite: gate.canOverwrite,
+    canResurrect,
+    resurrectEdited: true,
+    frozenFields: ['isConfidential', 'provider'],
+    metadataFields: ['description', 'vendor'],
+  })
+  await upgradeModelDefaults(tx)
+
+  // Profiles are bundled with the app, not served by `/config`, so they carry
+  // their own version and marker. Bounded to the payload's ids so a retired
+  // model never gets an orphan profile; a model with no bundled profile (an
+  // admin's) simply has none.
+  const profilesGate = computeCanOverwrite(
+    appliedVersions,
+    versionMarkerKeys.modelProfiles,
+    defaultModelProfilesVersion,
+    hasAnyProfileRow,
+    initialSyncCompleted,
+  )
+  const canResurrectProfiles =
+    initialSyncCompleted && defaultModelProfilesVersion >= (profilesGate.stored.version ?? Number.NEGATIVE_INFINITY)
+  const payloadIds = new Set(source.data.map((m) => m.id))
+  const profilesPass = await reconcileDefaultsForTable(
+    tx,
+    modelProfilesTable,
+    defaultModelProfiles.filter((p) => payloadIds.has(p.modelId)),
+    hashModelProfile,
+    {
+      keyField: 'modelId',
+      canOverwrite: profilesGate.canOverwrite,
+      insertMissing: true,
+      canResurrect: canResurrectProfiles,
+    },
+  )
+
+  // Advance each marker only under its open gate (otherwise peers would believe
+  // a version was applied here that never was), and only when something was
+  // written or every row is verifiably at target; an all-user-edited lineup must
+  // not tell fresh-install peers to stop seeding.
+  if (gate.canOverwrite && (modelsPass.mutated || modelsPass.everyBundleRowAtTarget)) {
+    await advanceVersionMarker(tx, versionMarkerKeys.models, source.version, gate.stored)
+  }
+  if (profilesGate.canOverwrite && (profilesPass.mutated || profilesPass.everyBundleRowAtTarget)) {
+    await advanceVersionMarker(tx, versionMarkerKeys.modelProfiles, defaultModelProfilesVersion, profilesGate.stored)
+  }
+}
+
 export type ReconcileDefaultsOverrides = {
-  /** Models defaults source (server OTA payload or bundled). Falls back to
-   *  the shipped `defaultModels` + `defaultModelsVersion` when omitted. */
-  models?: ModelsDefaults
+  /** The `/config` models payload. The device has no bundled lineup, so when
+   *  this is absent reconcile leaves models and their profiles untouched. */
+  models?: ModelsDefaults | null
   /** Did PowerSync's initial-sync gate finish this boot? When false (timed out
    *  or failed) we can't trust that a missing local stored version means "never
    *  applied" — cloud may hold both the version marker and newer rows we
@@ -488,11 +574,7 @@ export type ReconcileDefaultsOverrides = {
 }
 
 export const reconcileDefaults = async (db: AnyDrizzleDatabase, overrides?: ReconcileDefaultsOverrides) => {
-  const pickedModelsSource = overrides?.models ?? bundledModelsDefaults
-  const modelsSource = {
-    ...pickedModelsSource,
-    data: pickedModelsSource.data.map(normalizeModelDefault),
-  }
+  const modelsSource = overrides?.models
   const initialSyncCompleted = overrides?.initialSyncCompleted ?? true
 
   await db.transaction(async (tx) => {
@@ -506,12 +588,14 @@ export const reconcileDefaults = async (db: AnyDrizzleDatabase, overrides?: Reco
     const [populated] = await tx
       .select({
         models: sql<number>`EXISTS (SELECT 1 FROM ${modelsTable})`,
+        modelProfiles: sql<number>`EXISTS (SELECT 1 FROM ${modelProfilesTable})`,
         tasks: sql<number>`EXISTS (SELECT 1 FROM ${tasksTable})`,
         skills: sql<number>`EXISTS (SELECT 1 FROM ${skillsTable})`,
         settings: sql<number>`EXISTS (SELECT 1 FROM ${settingsTable})`,
       })
       .from(sql`(SELECT 1)`)
     const hasAnyModelRow = Boolean(populated.models)
+    const hasAnyProfileRow = Boolean(populated.modelProfiles)
     const hasAnyTaskRow = Boolean(populated.tasks)
     const hasAnySkillRow = Boolean(populated.skills)
     const hasAnySettingsRow = Boolean(populated.settings)
@@ -521,120 +605,10 @@ export const reconcileDefaults = async (db: AnyDrizzleDatabase, overrides?: Reco
       .where(inArray(settingsTable.key, Object.values(versionMarkerKeys)))
     const appliedVersions: AppliedVersions = new Map(markers.map(({ key, value }) => [key, value]))
 
-    // Version gate for models. Returns the stored marker snapshot so the
-    // per-table write-back can INSERT vs UPDATE without a second read. See
-    // `computeCanOverwrite` for the full rationale — in short, prevents an
-    // older-bundle device from downgrading newer synced rows (THU-637).
-    // Tasks/skills/settings gate the same way, folded into the loop
-    // near the bottom of this transaction (THU-677).
-    const modelsGate = computeCanOverwrite(
-      appliedVersions,
-      versionMarkerKeys.models,
-      modelsSource.version,
-      hasAnyModelRow,
-      initialSyncCompleted,
-    )
-
-    // OTA can ship models whose id isn't in this bundle's `defaultModelProfiles`
-    // — profiles are not part of the OTA channel, so we have no profile to
-    // pair with them. Inserting the model row alone violates the 1:1 model↔
-    // profile invariant `insertMissing: true` is meant to preserve. Filter
-    // those ids out and log the drop; cleanup still uses the unfiltered set
-    // so a genuinely-shipped-elsewhere row (present locally via sync from a
-    // newer-bundle peer) stays alive.
-    const bundledProfileModelIds = new Set(defaultModelProfiles.map((p) => p.modelId))
-    const modelsForReconcile = modelsSource.data.filter((m) => bundledProfileModelIds.has(m.id))
-    const droppedOtaModelIds = modelsSource.data.filter((m) => !bundledProfileModelIds.has(m.id)).map((m) => m.id)
-    if (droppedOtaModelIds.length > 0) {
-      console.warn(
-        `[reconcileDefaults] Dropped ${droppedOtaModelIds.length} OTA model(s) without a bundled profile: ` +
-          `${droppedOtaModelIds.join(', ')}. OTA can only re-version or retire models this bundle knows; ` +
-          `adding a new model id requires a client build so its profile ships alongside.`,
-      )
-    }
-
-    // Soft-delete removed system defaults before reconciling current ones.
-    // Cleanup uses the unfiltered OTA set so any id the server still ships
-    // (including new-to-us ones synced from a newer-bundle peer) stays alive.
-    //
-    // Safety invariant enforced upstream by `pickModelsDefaults`:
-    // `modelsSource.data` overlaps with `defaultModels` by at least one id.
-    // A fully-disjoint payload would otherwise let cleanup soft-delete every
-    // bundle-known row (none appear in the passed-in `currentModelIds`).
-    await cleanupRemovedDefaults(tx, modelsGate.canOverwrite, modelsSource.data, initialSyncCompleted)
-
-    // AI models. `canResurrect` uses initialSyncCompleted so an older-bundle
-    // but fully-synced device can still un-delete a pre-THU-637 mistake, while
-    // a mid-sync device stays non-mutating.
-    //
-    // `frozenFields` protects two identity-critical columns from OTA drift:
-    // - `isConfidential`: preserves the connection's declared confidentiality
-    //   across OTA catalog updates. This is a provider property, not a chat lock.
-    // - `provider`: routes inference to the correct upstream; flipping it
-    //   under an existing id would silently misroute or break sends.
-    // OTA can still update name, description, contextWindow, tool flags, etc.
-    // To change a frozen field, ship the new value under a fresh model id.
-    const modelsPass = await reconcileDefaultsForTable(tx, modelsTable, modelsForReconcile, hashModel, {
-      canOverwrite: modelsGate.canOverwrite,
-      canResurrect: initialSyncCompleted,
-      frozenFields: ['isConfidential', 'provider'],
-      metadataFields: ['description', 'vendor'],
-    })
-    await upgradeModelDefaults(tx)
-
-    // Model profiles ship 1:1 with models and mutate together in practice, so
-    // they ride the same authority gate as models — otherwise an older-bundle
-    // device would revert profile settings (temperature, tools, addenda) that
-    // a newer bundle just shipped alongside its model changes, reintroducing
-    // THU-637 on the profile side. `insertMissing: true` ensures a bundle-
-    // known model always has its bundled profile to pair with, even when
-    // canOverwrite is closed.
-    //
-    // Bounded to `modelsForReconcile`: this excludes both OTA-only-new ids
-    // (no bundled profile exists) and OTA-retired ids (dropped from the
-    // payload). Without this filter, `insertMissing: true` would insert a
-    // profile for a model the OTA channel just retired — an orphan profile
-    // with no live model — reintroducing the very 1:1 hazard `insertMissing`
-    // exists to prevent, from the OTA-retire direction.
-    const aliveModelIdsForReconcile = new Set(modelsForReconcile.map((m) => m.id))
-    const profilesForReconcile = defaultModelProfiles.filter((p) => aliveModelIdsForReconcile.has(p.modelId))
-    const profilesPass = await reconcileDefaultsForTable(
-      tx,
-      modelProfilesTable,
-      profilesForReconcile,
-      hashModelProfile,
-      {
-        keyField: 'modelId',
-        canOverwrite: modelsGate.canOverwrite,
-        insertMissing: true,
-        canResurrect: initialSyncCompleted,
-      },
-    )
-
-    // Advance the models version marker. Three conditions:
-    //   1. `canOverwrite` — writing the marker under a closed gate would let
-    //      peers falsely believe the picked version was applied here and stop
-    //      their own in-place upgrades even though we never wrote the content.
-    //   2. Either pass mutated OR both passes have every row at target.
-    //      The mutation-OR clause covers the common case: a bundle bump
-    //      writes to models (or profiles), and the marker legitimately
-    //      advances even if the OTHER pass is a no-op — e.g. a user who
-    //      customized a model profile shouldn't strand the models marker
-    //      just because their profile is user-edited (hash mismatch). The
-    //      at-target-AND clause covers the existing-user upgrade case:
-    //      pre-THU-677 rows already hash to the current bundle, both
-    //      passes verify without writing, and the marker still needs to
-    //      advance. The "all rows user-edited" case still refuses because
-    //      neither pass mutated and neither is at target — advancing would
-    //      tell fresh-install peers to stop seeding their own rows.
-    //   3. `droppedOtaModelIds.length === 0` — our apply is a strict subset
-    //      of the picked version when we filter OTA models, and stamping the
-    //      full version would lock later fuller-bundle clients out of
-    //      inserting the missing models.
-    const eitherPassMutated = modelsPass.mutated || profilesPass.mutated
-    const bothPassesAtTarget = modelsPass.everyBundleRowAtTarget && profilesPass.everyBundleRowAtTarget
-    if (modelsGate.canOverwrite && (eitherPassMutated || bothPassesAtTarget) && droppedOtaModelIds.length === 0) {
-      await advanceVersionMarker(tx, versionMarkerKeys.models, modelsSource.version, modelsGate.stored)
+    // Models reconcile only from the `/config` payload. Without one (Local
+    // mode, offline first launch) rows stay as they are: no insert, no cleanup.
+    if (modelsSource) {
+      await reconcileModels(tx, modelsSource, appliedVersions, hasAnyModelRow, hasAnyProfileRow, initialSyncCompleted)
     }
 
     // Tasks / skills / settings share the same shape: gate on the

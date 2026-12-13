@@ -6,10 +6,11 @@ import type { I18n } from '@lingui/core'
 import { msg } from '@lingui/core/macro'
 import { resolveOpenAiCompatConnection } from '@/ai/fetch'
 import { getTinfoilClient } from '@/ai/tinfoil-client'
+import { useConfigStore } from '@/api/config-store'
 import { http } from '@/lib/http'
 import type { FetchFn } from '@/lib/proxy-fetch'
 import type { Model } from '@/types'
-import { defaultModels } from '@shared/defaults/models'
+import { catalogRowSupportsImages, type ModalityCatalogRow } from '@shared/model-catalog'
 import { catalogRequiresApiKey, providerRequiresUrl } from './model-policy'
 
 export type AvailableModel = {
@@ -23,23 +24,17 @@ export type AvailableModel = {
   supports_images?: boolean
 }
 
-/** OpenRouter-style catalog rows report accepted inputs under `architecture`. */
-type ModalityCatalogRow = AvailableModel & { architecture?: { input_modalities?: string[] } }
-
-/** Read image support from `architecture.input_modalities`, leaving it unknown when absent. */
-export const catalogRowSupportsImages = (row: ModalityCatalogRow): boolean | undefined =>
-  row.architecture?.input_modalities ? row.architecture.input_modalities.includes('image') : undefined
-
 export type CatalogRequest = {
   provider: Model['provider']
   apiKey?: string
   url?: string
 }
 
-/** Built-in catalog derived from the shipped default models; never fetched. */
-export const thunderboltModelCatalog: AvailableModel[] = defaultModels
-  .filter((model) => model.provider === 'thunderbolt')
-  .map((model) => ({ id: model.model, name: model.name, supports_tools: model.toolUsage === 1 }))
+/** Built-in catalog derived from the config payload's models; never fetched. */
+export const getThunderboltModelCatalog = (): AvailableModel[] =>
+  (useConfigStore.getState().config.defaults?.models?.data ?? [])
+    .filter((model) => model.provider === 'thunderbolt')
+    .map((model) => ({ id: model.model, name: model.name, supports_tools: model.toolUsage === 1 }))
 
 /** Anthropic's models endpoint is not OpenAI-compatible: auth is `x-api-key` (not a
  *  bearer), a version header is mandatory, and rows carry `display_name`. Listing
@@ -108,7 +103,7 @@ export const fetchModelsForProvider = async (
 ): Promise<AvailableModel[]> => {
   signal?.throwIfAborted()
   if (provider === 'thunderbolt') {
-    return thunderboltModelCatalog
+    return getThunderboltModelCatalog()
   }
   if (provider === 'anthropic') {
     return apiKey ? fetchAnthropicModels(apiKey, getProxyFetch, signal) : []
@@ -140,7 +135,7 @@ export const fetchModelsForProvider = async (
       fetch: connection.fetch,
       signal,
     })
-    .json<{ data: ModalityCatalogRow[] }>()
+    .json<{ data: (AvailableModel & ModalityCatalogRow)[] }>()
   return response.data
     .map((model) => ({ ...model, supports_images: catalogRowSupportsImages(model) }))
     .sort((left, right) => left.id.localeCompare(right.id))

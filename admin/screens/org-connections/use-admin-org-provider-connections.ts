@@ -21,11 +21,16 @@ export const useAdminOrgProviderConnections = () => {
   const invalidate = () => queryClient.invalidateQueries({ queryKey: adminQueryKeys.orgConnections.all })
   const toggle = useMutation({
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => api.orgConnections.update(id, { enabled }),
-    onSettled: invalidate,
+    // Turning a connection off turns its models off, so the models list refetches too.
+    onSettled: async () => {
+      await invalidate()
+      await queryClient.invalidateQueries({ queryKey: adminQueryKeys.orgModels.all })
+    },
   })
   const remove = async (id: string) => {
     await api.orgConnections.remove(id)
     await invalidate()
+    queryClient.removeQueries({ queryKey: adminQueryKeys.orgModels.catalog(id) })
   }
   return { list, items: list.data ?? [], removed, removedItems: removed.data ?? [], toggle, remove }
 }

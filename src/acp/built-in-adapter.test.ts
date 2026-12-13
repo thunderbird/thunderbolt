@@ -17,7 +17,7 @@ import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { useSearchProviderStore } from '@/stores/search-provider-store'
 import { defaultModels } from '@shared/defaults/models'
 import { inferenceModelHeader } from '@shared/inference-usage'
-import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { clearImageSupportCache, setCachedImageSupport } from '@/ai/image-support'
 import { addSkillTool, prepareAiRequestConfig, type PreparedAiRequestConfig } from '@/ai/fetch'
 import { createEvalAdapterContext } from '@/ai/eval/runner'
@@ -29,6 +29,7 @@ import {
 } from '@/dal/provider-connections'
 import { updateSkill } from '@/dal/skills'
 import { useConfigStore } from '@/api/config-store'
+import { seedConfigModels } from '@/test-utils/config-models'
 import { updateSettings } from '@/dal/settings'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
@@ -232,6 +233,12 @@ describe('harnessSignature', () => {
     )
   })
 
+  it('changes when the model row changes but the descriptor does not', () => {
+    expect(harnessSignature({ ...anthropic(), modelRowId: 'row-a' }, 'sys')).not.toBe(
+      harnessSignature({ ...anthropic(), modelRowId: 'row-b' }, 'sys'),
+    )
+  })
+
   it('changes when the api key changes', () => {
     expect(harnessSignature(anthropic(), 'sys')).not.toBe(harnessSignature(anthropic({ apiKey: 'sk-b' }), 'sys'))
   })
@@ -387,6 +394,52 @@ describe('resolvePiModel — managed Anthropic', () => {
       contextWindow: shippedOpus.contextWindow,
     })
     expect(resolved?.thinkingLevel).toBe('medium')
+  })
+})
+
+describe('resolvePiModel — org models', () => {
+  const orgModel = (vendor: string | null) =>
+    ({
+      id: 'team-model-1',
+      name: 'Team model',
+      provider: 'thunderbolt',
+      model: 'team-model-1',
+      vendor,
+      apiKey: null,
+      toolUsage: 1,
+      contextWindow: null,
+    }) as Model
+
+  it('builds an Anthropic-wire org model without Pi’s catalog, on the backend’s Messages route', async () => {
+    const isKnownAnthropicModel = mock(() => false)
+    const context = { selectedModel: orgModel('anthropic'), getProxyFetch: () => noopFetch } as AgentAdapterContext
+    const resolved = await resolvePiModel({ isKnownAnthropicModel } as never, context, null)
+    expect(resolved?.descriptor).toMatchObject({
+      kind: 'anthropic',
+      modelId: 'team-model-1',
+      baseURL: `${getLocalSetting('cloudUrl')}/chat`,
+      apiKey: 'thunderbolt',
+      synthetic: { supportsImages: true },
+    })
+    expect(resolved?.descriptor).not.toHaveProperty('catalogModelId')
+    expect(isKnownAnthropicModel).not.toHaveBeenCalled()
+  })
+
+  it('runs an OpenAI-wire org model on the backend’s completions route', async () => {
+    const context = { selectedModel: orgModel(null), getProxyFetch: () => noopFetch } as AgentAdapterContext
+    const resolved = await resolvePiModel({} as never, context, null)
+    expect(resolved?.descriptor).toMatchObject({ kind: 'openai-compat', modelId: 'team-model-1' })
+  })
+
+  it('builds the Anthropic-wire org model with the real agent core', async () => {
+    const context = { selectedModel: orgModel('anthropic'), getProxyFetch: () => noopFetch } as AgentAdapterContext
+    const resolved = await resolvePiModel(realAgentCore, context, null)
+    const descriptor = resolved!.descriptor
+    if (descriptor.kind !== 'anthropic') {
+      throw new Error('expected an anthropic descriptor')
+    }
+    const { model } = realAgentCore.buildAnthropicModel(descriptor)
+    expect(model).toMatchObject({ id: 'team-model-1', reasoning: false })
   })
 })
 
@@ -706,8 +759,15 @@ describe('resolvePiModel — Tinfoil', () => {
   })
 
   describe('image support', () => {
+    const originalConfig = useConfigStore.getState().config
+
+    beforeEach(() => {
+      seedConfigModels()
+    })
+
     afterEach(() => {
       clearImageSupportCache()
+      useConfigStore.setState({ config: originalConfig })
     })
 
     it('strips images for a managed model declared text-only (GLM 5.3)', async () => {
@@ -2331,6 +2391,70 @@ describe('attachments in the harness workspace', () => {
     } finally {
       consoleError.mockRestore()
     }
+  })
+})
+
+describe('built-in adapter compaction on org models', () => {
+  it.each([
+    ['anthropic', 'anthropic'],
+    [null, 'openai-compat'],
+  ] as const)('runs the Pi compaction on an org model of vendor %s', async (vendor, kind) => {
+    const model = {
+      id: 'team-model-1',
+      name: 'Team model',
+      provider: 'thunderbolt',
+      model: 'team-model-1',
+      vendor,
+      apiKey: null,
+      toolUsage: 1,
+      contextWindow: null,
+    } as Model
+    const config: PreparedAiRequestConfig = {
+      model,
+      profile: null,
+      supportsTools: true,
+      sourceCollector: [],
+      toolset: {},
+      skills: [],
+      stableSystemPrompt: 'stable',
+      volatileSystemPrompt: 'volatile',
+      embeddedSurface: null,
+      mcpToolsMetadata: undefined,
+      connectionToolNames: new Set<string>(),
+    }
+    const compactRequest = mock(async () => undefined)
+    const harness = {
+      ...compactionStub,
+      compaction: { ...compactionStub.compaction, compact: compactRequest },
+      getTools: () => [],
+      setTools: async () => {},
+      waitForIdle: async () => {},
+      on: () => () => {},
+    } as unknown as AgentHarness
+    const build = mock(async (_options: BuildAppHarnessOptions) => harness)
+    const agentCore = {
+      isKnownAnthropicModel: () => false,
+      buildAppHarness: build,
+      estimatePromptOverhead: realAgentCore.estimatePromptOverhead,
+      removeAgentWorkspace: async () => {},
+      toPiAgentTools: async () => [],
+      writeAgentWorkspaceFiles: async () => [],
+      piHarnessToUiMessageStream: realAgentCore.piHarnessToUiMessageStream,
+    } as unknown as Awaited<ReturnType<NonNullable<BuiltInAdapterOptions['loadAgentCore']>>>
+    const prepareConfig = mock(async (_params: { modelId: string }) => config)
+    const adapter = createBuiltInAdapter({ id: 'built-in', type: 'built-in' } as Agent, {
+      loadAgentCore: async () => agentCore,
+      prepareConfig,
+    })
+    const init = {
+      body: JSON.stringify({ messages: [{ id: 'user', role: 'user', parts: [{ type: 'text', text: 'hello' }] }] }),
+    }
+
+    await adapter.compact!(init, tinfoilContext(model, { threadId: `org-compact-${kind}` }))
+
+    expect(prepareConfig.mock.calls[0][0].modelId).toBe('team-model-1')
+    expect(build.mock.calls[0][0].model).toMatchObject({ kind, modelId: 'team-model-1' })
+    expect(compactRequest).toHaveBeenCalledTimes(1)
   })
 })
 

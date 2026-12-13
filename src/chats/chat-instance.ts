@@ -1208,6 +1208,14 @@ export const createChatInstance = (
         return
       }
 
+      // An admin turned the org model off or removed it, or it needs an admin to fix it: the same
+      // request fails again.
+      const errorKind = getChatErrorKind(lastError)
+      if (errorKind === 'model-unavailable' || errorKind === 'model-setup') {
+        markRetriesExhausted(finishedTurn)
+        return
+      }
+
       // A transport loss may have interrupted the turn after the agent performed
       // side effects. Only the user may choose to submit it again.
       if (getChatErrorKind(lastError) === 'connection-lost') {

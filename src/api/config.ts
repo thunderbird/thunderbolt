@@ -6,6 +6,15 @@ import { createClient, type HttpClient } from '@/lib/http'
 import { isCurrentServer } from '@/stores/local-settings-store'
 import { useConfigStore, type AppConfig } from './config-store'
 
+/** A response without `defaults.models` means the backend could not read them; keep the cached lineup. */
+const keepCachedModels = (config: AppConfig): AppConfig => {
+  const cached = useConfigStore.getState().config.defaults?.models
+  if (config.defaults?.models || !cached) {
+    return config
+  }
+  return { ...config, defaults: { ...config.defaults, models: cached } }
+}
+
 /**
  * Fetches the public app config from the backend and updates the config store on success.
  * On failure the store retains its persisted localStorage value, and the config still counts as loaded.
@@ -18,10 +27,11 @@ export const fetchConfig = async (cloudUrl: string, httpClient?: HttpClient): Pr
   }
   try {
     const client = httpClient ?? createClient({ prefixUrl: cloudUrl })
-    const config = await client.get('config', { timeout: 5_000 }).json<AppConfig>()
+    const response = await client.get('config', { timeout: 5_000 }).json<AppConfig>()
     if (!isCurrentServer(cloudUrl)) {
       return null
     }
+    const config = keepCachedModels(response)
     useConfigStore.getState().updateConfig(config)
     return config
   } catch {

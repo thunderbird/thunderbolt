@@ -27,6 +27,7 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/pg-core'
 import { user } from './auth-schema'
+import { encryptedText } from './encrypted-text'
 import { identityConnection, localGroup, organization } from './identity-schema'
 
 /*
@@ -40,7 +41,7 @@ import { identityConnection, localGroup, organization } from './identity-schema'
 /** A SQL `in` list of constant values. Trusted constants only: the values are quoted, not bound. */
 const sqlList = (values: readonly string[]): SQL => sql.raw(values.map((value) => `'${value}'`).join(', '))
 
-/** One stored key, plaintext for now. Its value is sent only to `bound_url`; owners point at it through `secret_id`. */
+/** One stored key, sealed at rest. Its value is sent only to `bound_url`; owners point at it through `secret_id`. */
 export const orgSecret = pgTable(
   'org_secret',
   {
@@ -48,7 +49,7 @@ export const orgSecret = pgTable(
     orgId: text('org_id')
       .notNull()
       .references(() => organization.id),
-    value: text('value').notNull(),
+    value: encryptedText('value').notNull(),
     last4: text('last4').notNull(),
     boundUrl: text('bound_url').notNull(),
     createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),

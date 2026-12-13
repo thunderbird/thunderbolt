@@ -25,6 +25,12 @@ import { assignableRoleSchema, auditRefusals, cursorParts, passRequiredBody } fr
 
 const userParams = t.Object({ userId: t.String({ maxLength: 255 }) })
 
+/** The editable profile fields; each is optional, and an email edit needs an admin pass. */
+export const updateMemberBody = t.Object({
+  name: t.Optional(t.String({ minLength: 1, maxLength: 200 })),
+  email: t.Optional(t.String({ format: 'email', maxLength: 320 })),
+})
+
 /** Members: who they are, where they came from, what the IdP manages; block, roles, profile, IdP links and purge. */
 export const createMemberAdminRoutes = (auth: Auth, database: typeof DbType) =>
   createAdminRoutes('member-admin-routes', auth, database)
@@ -32,24 +38,40 @@ export const createMemberAdminRoutes = (auth: Auth, database: typeof DbType) =>
       '/admin/members',
       async ({ query }) => {
         const [after] = cursorParts(query.cursor, 1) ?? []
-        return listMembers(database, { q: query.q, after, limit: query.limit ?? adminPageSize })
+        return listMembers(database, { q: query.q, role: query.role, after, limit: query.limit ?? adminPageSize })
       },
-      { query: t.Object({ ...pageQuery, q: t.Optional(t.String({ minLength: 1, maxLength: 200 })) }) },
+      {
+        query: t.Object({
+          ...pageQuery,
+          q: t.Optional(t.String({ minLength: 1, maxLength: 200 })),
+          role: t.Optional(t.Literal('admin')),
+        }),
+      },
     )
     .get('/admin/members/:userId', ({ params }) => getMember(database, params.userId), {
       params: userParams,
     })
     .patch(
       '/admin/members/:userId',
-      async ({ params, body, user }) => {
+      async ({ params, body, user, credential, status }) => {
+        // Pointing a member's email at a mailbox the caller controls would outlive the key's revocation.
+        if (body.email !== undefined && credential !== 'pass') {
+          return status(403, passRequiredBody)
+        }
         await auditRefusals(
           database,
           { action: 'member.updated', actorId: user.id, target: { type: 'user', id: params.userId } },
-          () => updateMemberProfile(database, { userId: params.userId, name: body.name, actorId: user.id }),
+          () =>
+            updateMemberProfile(database, {
+              userId: params.userId,
+              name: body.name,
+              email: body.email,
+              actorId: user.id,
+            }),
         )
         return getMember(database, params.userId)
       },
-      { params: userParams, body: t.Object({ name: t.String({ minLength: 1, maxLength: 200 }) }) },
+      { params: userParams, body: updateMemberBody },
     )
     .post(
       '/admin/members/:userId/block',
@@ -116,14 +138,14 @@ export const createMemberAdminRoutes = (auth: Auth, database: typeof DbType) =>
     )
     .delete(
       '/admin/members/:userId',
-      // A purged member has no access, so never holds admin: nothing here can leave the org without one.
-      async ({ params, user, set }) => {
+      // The purge holds the admin-set lock and refuses the last admin, as a block does.
+      async ({ params, user }) => {
         await auditRefusals(
           database,
           { action: 'member.purged', actorId: user.id, target: { type: 'user', id: params.userId } },
           () => purgeMember(database, { userId: params.userId, actorId: user.id }),
         )
-        set.status = 204
+        return breakGlassWarning(database)
       },
       { params: userParams },
     )

@@ -92,6 +92,7 @@ const adminRoutes: { method: string; path: string; body?: unknown }[] = [
   { method: 'POST', path: '/v1/admin/link-reviews/:reviewId/reject' },
   { method: 'GET', path: '/v1/admin/waitlist' },
   { method: 'POST', path: '/v1/admin/waitlist/:requestId/approve' },
+  { method: 'DELETE', path: '/v1/admin/waitlist/:requestId' },
 ]
 
 /** A route template with each `:param` filled; `:role` gets a role the schema accepts. */
@@ -315,6 +316,24 @@ describe('admin API', () => {
         expect((await call('GET', '/v1/admin/members/nobody')).status).toBe(404)
       })
 
+      it('lists only the members with an admin grant when asked for role=admin, paging through them', async () => {
+        await addMember('a-local@example.com')
+        const second = await addMember('b-local@example.com')
+        await grantAdmin(second)
+
+        const first = await json<{ items: { userId: string }[]; nextCursor: string }>(
+          await call('GET', '/v1/admin/members?role=admin&limit=1'),
+        )
+        const rest = await json<{ items: { userId: string }[]; nextCursor: string | null }>(
+          await call('GET', `/v1/admin/members?role=admin&limit=1&cursor=${first.nextCursor}`),
+        )
+        expect(new Set([...first.items, ...rest.items].map((member) => member.userId))).toEqual(
+          new Set([adminId, second]),
+        )
+        expect(rest.nextCursor).toBeNull()
+        expect((await call('GET', '/v1/admin/members?role=owner')).status).toBe(422)
+      })
+
       it('renames a local member, and refuses the name of one an IdP manages with the reason', async () => {
         const local = await addMember()
         const { userId: managed, connectionId } = await addIdpManagedMember()
@@ -336,7 +355,65 @@ describe('admin API', () => {
         expect(await events('member.updated', 'denied')).toMatchObject([
           { targetId: managed, reason: 'FIELD_MANAGED_BY_IDP', actorId: adminId },
         ])
-        expect((await call('PATCH', `/v1/admin/members/${local}`, { email: 'new@example.com' })).status).toBe(422)
+        expect((await call('PATCH', `/v1/admin/members/${local}`, { email: 'not-an-email' })).status).toBe(422)
+      })
+
+      it('changes a local member email: normalized, unverified, audited from to', async () => {
+        const local = await addMember('old@example.com')
+
+        const changed = await call('PATCH', `/v1/admin/members/${local}`, { email: 'New@Example.COM' })
+        expect(await json(changed)).toMatchObject({ email: 'new@example.com' })
+        const [row] = await harness.db.select().from(user).where(eq(user.id, local))
+        expect(row).toMatchObject({ email: 'new@example.com', emailVerified: false, name: 'Member' })
+        expect(await events('member.updated')).toMatchObject([
+          {
+            targetId: local,
+            metadata: { fields: ['email'] },
+            changes: { email: { from: 'old@example.com', to: 'new@example.com' } },
+          },
+        ])
+      })
+
+      it('changes name and email in one request, and an unchanged email stays verified', async () => {
+        const local = await addMember('same@example.com')
+
+        await call('PATCH', `/v1/admin/members/${local}`, { email: 'SAME@example.com' })
+        const [unchanged] = await harness.db.select().from(user).where(eq(user.id, local))
+        expect(unchanged.emailVerified).toBe(true)
+        expect(await events('member.updated')).toHaveLength(0)
+
+        await call('PATCH', `/v1/admin/members/${local}`, { name: 'Ada', email: 'ada@example.com' })
+        const [changed] = await harness.db.select().from(user).where(eq(user.id, local))
+        expect(changed).toMatchObject({ name: 'Ada', email: 'ada@example.com', emailVerified: false })
+        expect(await events('member.updated')).toMatchObject([{ metadata: { fields: ['name', 'email'] } }])
+      })
+
+      it('answers 409 MEMBER_EMAIL_TAKEN for an address in use, changes nothing and does not audit a denial', async () => {
+        const local = await addMember('mine@example.com')
+        await addMember('taken@example.com')
+
+        const refused = await call('PATCH', `/v1/admin/members/${local}`, { email: 'Taken@example.com' })
+        expect(refused.status).toBe(409)
+        expect(await refused.json()).toMatchObject({ code: 'MEMBER_EMAIL_TAKEN' })
+        const [row] = await harness.db.select().from(user).where(eq(user.id, local))
+        expect(row).toMatchObject({ email: 'mine@example.com', emailVerified: true })
+        expect(await events('member.updated', 'denied')).toHaveLength(0)
+        expect(await events('member.updated')).toHaveLength(0)
+      })
+
+      it('refuses the email of a member an IdP manages', async () => {
+        const { userId: managed, connectionId } = await addIdpManagedMember()
+
+        const refused = await call('PATCH', `/v1/admin/members/${managed}`, { email: 'other@example.com' })
+        expect(refused.status).toBe(409)
+        expect(await refused.json()).toMatchObject({
+          code: 'FIELD_MANAGED_BY_IDP',
+          field: 'email',
+          managedBy: [connectionId],
+        })
+        expect(await events('member.updated', 'denied')).toMatchObject([
+          { targetId: managed, reason: 'FIELD_MANAGED_BY_IDP' },
+        ])
       })
 
       it('blocks a member: their sessions go, with one event each; unblocking lifts it', async () => {
@@ -427,7 +504,7 @@ describe('admin API', () => {
         expect(await refused.json()).toMatchObject({ code: 'LAST_ADMIN' })
       })
 
-      it('refuses blocking the last admin, and a purge of one is refused while they have access', async () => {
+      it('refuses blocking the last admin, and a purge of one is refused too', async () => {
         const actor = await addMember()
 
         const blocked = await blockMember(harness.db, { userId: adminId, actorId: actor }).catch((error) => error)
@@ -435,7 +512,7 @@ describe('admin API', () => {
         expect((await membershipOf(adminId)).blockedAt).toBeNull()
 
         const purged = await purgeMember(harness.db, { userId: adminId, actorId: actor }).catch((error) => error)
-        expect(purged).toMatchObject({ body: { code: 'MEMBER_HAS_ACCESS' } })
+        expect(purged).toMatchObject({ body: { code: 'LAST_ADMIN' } })
         expect(await harness.db.$count(user, eq(user.id, adminId))).toBe(1)
       })
 
@@ -469,22 +546,49 @@ describe('admin API', () => {
         expect((await call('DELETE', `/v1/admin/members/${other}/roles/admin`)).status).toBe(404)
       })
 
-      it('purges a blocked member, and records the refusal for one who still has access', async () => {
+      it('purges an active member, then a blocked one, and records the refusals', async () => {
+        const active = await addMember()
         const target = await addMember()
 
-        const refused = await call('DELETE', `/v1/admin/members/${target}`)
-        expect(refused.status).toBe(409)
-        expect(await refused.json()).toMatchObject({ code: 'MEMBER_HAS_ACCESS' })
-        expect(await events('member.purged', 'denied')).toMatchObject([{ reason: 'MEMBER_HAS_ACCESS' }])
+        const purgedActive = await call('DELETE', `/v1/admin/members/${active}`)
+        expect(purgedActive.status).toBe(200)
+        expect(await purgedActive.json()).toEqual({})
+        expect(await harness.db.$count(user, eq(user.id, active))).toBe(0)
+        expect(await events('member.purged')).toMatchObject([{ metadata: { hadAccess: true } }])
 
         const self = await call('DELETE', `/v1/admin/members/${adminId}`)
         expect(self.status).toBe(400)
-        expect(await events('member.purged', 'denied')).toHaveLength(2)
+        const managed = await call('DELETE', `/v1/admin/members/${(await addIdpManagedMember()).userId}`)
+        expect(managed.status).toBe(409)
+        expect(await managed.json()).toMatchObject({ code: 'MEMBER_IDP_MANAGED' })
+        const denied = await events('member.purged', 'denied')
+        expect(denied.map((event) => event.reason).sort()).toEqual(['MEMBER_IDP_MANAGED', 'PURGE_SELF'])
 
         await call('POST', `/v1/admin/members/${target}/block`, {})
-        expect((await call('DELETE', `/v1/admin/members/${target}`)).status).toBe(204)
+        expect((await call('DELETE', `/v1/admin/members/${target}`)).status).toBe(200)
         expect(await harness.db.$count(user, eq(user.id, target))).toBe(0)
-        expect(await events('member.purged')).toHaveLength(1)
+        expect(await events('member.purged')).toHaveLength(2)
+      })
+
+      it('warns when purging the last local admin leaves only admins who need SSO', async () => {
+        // The acting admin signs in through SSO, so the member purged is the only local admin.
+        const { connectionId } = await addIdpManagedMember({ sso: true })
+        await harness.db.insert(membershipSource).values({
+          id: crypto.randomUUID(),
+          orgId,
+          membershipId: (await membershipOf(adminId)).id,
+          kind: 'scim',
+          identityConnectionId: connectionId,
+          ref: 'scim-admin',
+        })
+        const local = await addMember()
+        await grantAdmin(local)
+        expect((await getBreakGlassStatus(harness.db)).localAdminCount).toBe(1)
+
+        const purged = await call('DELETE', `/v1/admin/members/${local}`)
+
+        expect(purged.status).toBe(200)
+        expect(await purged.json()).toEqual({ warning: 'NO_LOCAL_ADMIN' })
       })
 
       it('flags break-glass when every admin needs SSO, counting a SCIM-only admin as local', async () => {
@@ -1129,6 +1233,23 @@ describe('admin API', () => {
         expect(response.status).toBe(502)
         expect(await response.json()).toMatchObject({ code: 'WAITLIST_APPROVAL_EMAIL_FAILED' })
         expect(await events('waitlist.approved')).toHaveLength(1)
+      })
+
+      it('removes a pending request with a 204 and audits it, and answers an unknown one 404', async () => {
+        const id = await addRequest('leaving@waitlist-route.test')
+
+        expect((await call('DELETE', `/v1/admin/waitlist/${id}`)).status).toBe(204)
+        expect(await events('waitlist.removed')).toMatchObject([
+          { targetType: 'waitlist_request', targetId: id, actorId: adminId },
+        ])
+
+        const missing = await call('DELETE', '/v1/admin/waitlist/nope')
+        expect(missing.status).toBe(404)
+        expect(await missing.json()).toMatchObject({ code: 'WAITLIST_REQUEST_NOT_FOUND' })
+
+        const again = await call('DELETE', `/v1/admin/waitlist/${id}`)
+        expect(again.status).toBe(409)
+        expect(await again.json()).toMatchObject({ code: 'WAITLIST_REQUEST_NOT_PENDING' })
       })
 
       it('answers an unknown request 404, and a malformed cursor 400', async () => {

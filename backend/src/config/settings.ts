@@ -127,6 +127,31 @@ const brandingField = z
   // Keeps the key optional on `Settings`, so hand-built settings objects needn't list it.
   .optional()
 
+const secretsKeyLength = 32
+
+/** Whether `value` is base64 that decodes to exactly 32 bytes. */
+const isSecretsKey = (value: string): boolean =>
+  /^[A-Za-z0-9+/]+={0,2}$/.test(value) && Buffer.from(value, 'base64').length === secretsKeyLength
+
+const secretsKeyMessage = (name: string) =>
+  `${name} must be base64 of exactly ${secretsKeyLength} random bytes (generate one with: openssl rand -base64 32)`
+
+const secretsEncryptionKeyField = z
+  .string({ error: secretsKeyMessage('SECRETS_ENCRYPTION_KEY') + '; it is required' })
+  .refine(isSecretsKey, { message: secretsKeyMessage('SECRETS_ENCRYPTION_KEY') })
+
+/** Comma-separated keys in the same format; empty entries are ignored. */
+const secretsDecryptionKeysField = z
+  .string()
+  .default('')
+  .transform((value) =>
+    value
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter(Boolean),
+  )
+  .refine((keys) => keys.every(isSecretsKey), { message: secretsKeyMessage('SECRETS_DECRYPTION_KEYS') })
+
 const settingsSchema = z
   .object({
     // API Keys
@@ -189,6 +214,10 @@ const settingsSchema = z
     samlAllowIdpInitiated: z.boolean().default(false),
     betterAuthUrl: z.string().default('http://localhost:8000'),
     betterAuthSecret: z.string().min(1),
+    /** Root of the key that seals org secrets and OIDC provider configs at rest; seals and opens. */
+    secretsEncryptionKey: secretsEncryptionKeyField,
+    /** Retired keys, kept so values sealed under them still open until the sweep re-seals them. */
+    secretsDecryptionKeys: secretsDecryptionKeysField,
 
     // Device Authorization Grant (RFC 8628) — used by the `thunderbolt` CLI to log in
     // headless. `deviceAuthExpiresIn` is how long the device/user code stays valid before
@@ -671,6 +700,8 @@ const parseSettings = (): Settings => {
     samlAllowIdpInitiated: process.env.SAML_ALLOW_IDP_INITIATED === 'true',
     betterAuthUrl: process.env.BETTER_AUTH_URL || 'http://localhost:8000',
     betterAuthSecret: process.env.BETTER_AUTH_SECRET,
+    secretsEncryptionKey: process.env.SECRETS_ENCRYPTION_KEY,
+    secretsDecryptionKeys: process.env.SECRETS_DECRYPTION_KEYS,
     deviceAuthExpiresIn: process.env.DEVICE_AUTH_EXPIRES_IN || '30m',
     deviceAuthInterval: process.env.DEVICE_AUTH_INTERVAL || '5s',
     apiKeyDefaultExpiresInSeconds: process.env.API_KEY_DEFAULT_EXPIRES_IN,

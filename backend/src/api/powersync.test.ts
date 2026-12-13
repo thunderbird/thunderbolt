@@ -10,6 +10,7 @@ import { devicesTable, modelsTable, orgMembership, orgPolicy, promptsTable, sett
 import { encryptionMetadataTable } from '@/db/encryption-schema'
 import { betterAuthTestSecret, signTestToken as signToken } from '@/test-utils/auth-token'
 import { createTestDb } from '@/test-utils/db'
+import { testSecretsEncryptionKey } from '@/test-utils/settings'
 import { eq } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { Elysia } from 'elysia'
@@ -65,6 +66,8 @@ const powersyncSettings: Settings = {
   oidcDiscoveryUrl: '',
   betterAuthUrl: 'http://localhost:8000',
   betterAuthSecret: betterAuthTestSecret,
+  secretsEncryptionKey: testSecretsEncryptionKey,
+  secretsDecryptionKeys: [],
   deviceAuthExpiresIn: '30m',
   deviceAuthInterval: '5s',
   apiKeyDefaultExpiresInSeconds: 90 * 24 * 60 * 60,

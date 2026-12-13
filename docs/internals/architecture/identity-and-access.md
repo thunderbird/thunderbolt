@@ -38,8 +38,8 @@ The org's own resources live in server-only `org_*` tables, none synced through 
 `org_agent` and `org_resource_grant` ([org-schema.ts](../../../backend/src/db/org-schema.ts)). A member
 reads what applies to them from `GET /v1/org/resources`.
 
-Policies are the first resource a device copies: the app writes them into the local-only `org_policies`
-table (`src/org/org-resources-sync.ts`). They hide UI only; the server refuses nothing by them. Policy
+Policies and skills are copied by a device: the app writes them into the local-only `org_policies` and
+`org_skills` tables (`src/org/org-resources-sync.ts`). They hide UI only; the server refuses nothing by them. Policy
 keys are snake_case on the wire (`personal_models_allowed`), by design: the key is the stored row's
 key and the audit target id, so it reads the same everywhere.
 

@@ -14,7 +14,7 @@ import {
 import { clearLocalData, clearLocalDataOrThrow } from './cleanup'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { getDb } from '@/db/database'
-import { orgPoliciesTable } from '@/db/tables'
+import { orgPoliciesTable, orgSkillsTable } from '@/db/tables'
 import { withKeyStoreLock } from '@/crypto/key-store-lock'
 import { getCachedSession, setCachedSession } from './session-cache'
 import { captureKeyStorageLifetime } from '@/crypto/key-storage-lifetime'
@@ -167,22 +167,27 @@ describe('clearLocalData', () => {
     localStorage.removeItem('retained-local-preference')
   })
 
-  /** A policy row, as a refresh leaves it. */
-  const seedOrgResources = () =>
-    getDb().insert(orgPoliciesTable).values({ id: 'personal_models_allowed', value: 'false' })
+  const orgTables = [orgPoliciesTable, orgSkillsTable]
 
-  const orgRowCount = async () => (await getDb().select().from(orgPoliciesTable)).length
+  /** One row in each org resource table, as a refresh leaves them. */
+  const seedOrgResources = async () => {
+    const db = getDb()
+    await db.insert(orgPoliciesTable).values({ id: 'personal_models_allowed', value: 'false' })
+    await db.insert(orgSkillsTable).values({ id: 'skill-1', name: 'summarize', instruction: 'Summarize.' })
+  }
+
+  const orgRowCounts = () => Promise.all(orgTables.map(async (table) => (await getDb().select().from(table)).length))
 
   it('empties the org resource tables when the database stays', async () => {
     await seedOrgResources()
     await clearLocalData({ ...onlyLocalSteps, clearDatabase: false })
-    expect(await orgRowCount()).toBe(0)
+    expect(await orgRowCounts()).toEqual([0, 0])
   })
 
   it("leaves the org resource tables to their account on a switch, whose slot isn't this one", async () => {
     await seedOrgResources()
     await clearLocalData({ ...onlyLocalSteps, clearDatabase: false, keepSession: true })
-    expect(await orgRowCount()).toBe(1)
+    expect(await orgRowCounts()).toEqual([1, 1])
     await clearLocalData({ ...onlyLocalSteps, clearDatabase: false })
   })
 

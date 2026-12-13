@@ -41,6 +41,7 @@ import { useWarmAcpCommands as useWarmAcpCommands_default } from '@/chats/use-wa
 import {
   useEnabledSkills as useEnabledSkills_default,
   useLibrarySkills as useLibrarySkills_default,
+  useOrgSkills as useOrgSkills_default,
 } from '@/skills/use-skills'
 import { type AttachmentData, type Model, type Skill } from '@/types'
 import { useChat as useChat_default } from '@ai-sdk/react'
@@ -92,6 +93,8 @@ import { isBuiltInAgent } from '@/defaults/agents'
 import { selectOfferedSkillRows, skillInstructionLength } from '@/defaults/skills'
 import { selectConfigSettled, selectMinimalMode, useConfigStore } from '@/api/config-store'
 import { selectOperatorAppName } from '@/lib/branding-selectors'
+import { composerSkillRows } from '@/skills/composer-skill-rows'
+import { unshadowedOrgSkills } from '@/skills/org-skills'
 import { useModelNeedsSetup } from './use-model-needs-setup'
 import { ComposerAlert } from './composer-alert'
 import { ImageSupportNotice } from './image-support-notice'
@@ -223,6 +226,7 @@ type ChatPromptInputProps = {
   useIsMobile?: typeof useIsMobile_default
   useLibrarySkills?: typeof useLibrarySkills_default
   useEnabledSkills?: typeof useEnabledSkills_default
+  useOrgSkills?: typeof useOrgSkills_default
   /** Inject for tests that need to drive the unavailable-agent fallback. */
   isAgentAvailable?: typeof isAgentAvailable_default
   useImageSupportCheck?: typeof useImageSupportCheck_default
@@ -245,6 +249,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
       useIsMobile = useIsMobile_default,
       useLibrarySkills = useLibrarySkills_default,
       useEnabledSkills = useEnabledSkills_default,
+      useOrgSkills = useOrgSkills_default,
       isAgentAvailable = isAgentAvailable_default,
       useImageSupportCheck = useImageSupportCheck_default,
       useWarmAcpCommands = useWarmAcpCommands_default,
@@ -293,15 +298,26 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
     const summaryView = useCompactionSummaryState(messages)
 
     const { skills: storedSkills } = useLibrarySkills()
+    const { orgSkills, orgSkillIds } = useOrgSkills()
     // The Office skills teach the built-in agent's `run_office_script`, which a model without tools and every other
     // agent lack. The send paths leave them out there, so the menu, the highlight, the token estimate and the pinned
     // chips do too. Where they are offered, an Office row owns its name, as it does on the send path.
     const officeSkillsUsable = isBuiltInAgent(selectedAgent) && selectedModel.toolUsage !== 0
     // A rebranded deployment does not offer About Thunderbolt, as on the send path.
     const keepsThunderboltName = useConfigStore((state) => selectOperatorAppName(state.config) === undefined)
+    // Org skills reach the built-in agent only; a member's own skill keeps its slug and its name.
     const library = useMemo(
-      () => selectOfferedSkillRows(storedSkills, officeSkillsUsable, keepsThunderboltName),
-      [keepsThunderboltName, officeSkillsUsable, storedSkills],
+      () =>
+        selectOfferedSkillRows(
+          composerSkillRows({
+            agent: selectedAgent,
+            personalSkills: storedSkills,
+            orgSkills: unshadowedOrgSkills(storedSkills, orgSkills),
+          }),
+          officeSkillsUsable,
+          keepsThunderboltName,
+        ),
+      [keepsThunderboltName, officeSkillsUsable, storedSkills, orgSkills, selectedAgent],
     )
     const librarySkillIds = useMemo(() => new Set(library.map(({ id }) => id)), [library])
     const { isEnabled } = useEnabledSkills()
@@ -481,6 +497,7 @@ const ChatPromptInputComponent = forwardRef<ChatPromptInputRef, ChatPromptInputP
       isEnabled: isValidSkillSlug,
       agentCommands,
       enabled: !minimalMode,
+      orgSkillIds,
     })
 
     const addSkillChip = useCallback(

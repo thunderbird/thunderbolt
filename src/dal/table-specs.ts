@@ -25,6 +25,7 @@ const excludedFromExport = [
   'integrations_secrets',
   'agents_system',
   'org_policies',
+  'org_skills',
 ] as const satisfies readonly AllTableName[]
 type ExcludedTableName = (typeof excludedFromExport)[number]
 export type IncludedTableName = Exclude<AllTableName, ExcludedTableName>

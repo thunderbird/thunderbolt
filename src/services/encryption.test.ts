@@ -1404,7 +1404,7 @@ describe('encryption service (v2)', () => {
       expectOrgKeyRouteUntouched(server)
     })
 
-    it('revokeDeviceAndRotate refuses a P-256-only pin before revoking anything', async () => {
+    it('revokeDeviceAndRotate still revokes on a P-256-only pin, leaving the lockout to finish', async () => {
       const server = createFakeServer()
       const kp = await generateFullKeyPair()
       storedKeyPair = kp
@@ -1416,9 +1416,11 @@ describe('encryption service (v2)', () => {
         revokeDeviceAndRotate(clientFor(server), 'other-device', {
           listTrustedDevices: async () => [await deviceKeysFor(kp, 'test-device-id')],
         }),
-      ).rejects.toThrow(/P-256 only/)
+      ).rejects.toBeInstanceOf(LockoutIncompleteError)
 
-      expect(server.requests).not.toContain('POST /account/devices/other-device/revoke')
+      // A misconfigured build must never stop the emergency cut (THU-887): the
+      // device is revoked, and only the rotation that follows is left pending.
+      expect(server.requests).toContain('POST /account/devices/other-device/revoke')
     })
   })
 

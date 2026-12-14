@@ -22,7 +22,6 @@ import {
   rewrapAK,
   unwrapAK,
   importOrgPublicKey,
-  type OrgPublicKey,
   wrapAKForOrg,
   wrapDEK,
   unwrapDEK,
@@ -563,18 +562,11 @@ const buildProof = async (
  * the device envelopes) — never the old one.
  */
 export const buildOrgEnvelope = async (ak: CryptoKey, userId: string): Promise<string | undefined> => {
-  const orgPublicKey = await loadPinnedOrgEscrowKey()
-  return orgPublicKey && wrapAKForOrg(ak, orgPublicKey, userId)
-}
-
-/**
- * Import the build's pinned escrow key, or `undefined` when this build escrows
- * nothing. Throws on a P-256-only or malformed pin, so a flow that cannot afford
- * to fail halfway (device revocation) can check the pin before it commits.
- */
-const loadPinnedOrgEscrowKey = async (): Promise<OrgPublicKey | undefined> => {
   const pinnedPublicKey = pinnedOrgEscrowPublicKey()
-  return pinnedPublicKey ? importOrgPublicKey(pinnedPublicKey) : undefined
+  if (!pinnedPublicKey) {
+    return undefined
+  }
+  return wrapAKForOrg(ak, await importOrgPublicKey(pinnedPublicKey), userId)
 }
 
 // =============================================================================
@@ -2760,9 +2752,11 @@ const revokeDeviceAndRotate = async (
   // otherwise be silently reverted by this stale-but-verified copy. One extra
   // metadata fetch is the price of that, and it buys the narrower window.
   await readStoredRecoveryPlan(httpClient, canaryKey)
-  // The rotation also seals a new escrow envelope, and a P-256-only or malformed
-  // pin would fail it every time: check the pin here, before the cut.
-  await loadPinnedOrgEscrowKey()
+  // The escrow pin is deliberately NOT checked here. A P-256-only or malformed
+  // pin is a build misconfiguration that no retry can fix, so failing before the
+  // cut would leave the user unable to cut off a lost device at all. Past the
+  // cut it fails the rotation into `LockoutIncompleteError` instead, with the
+  // device already offline and the lockout finishable once the build is fixed.
 
   assertCurrent()
   await revokeDeviceWithProof(httpClient, deviceId, canaryKey)

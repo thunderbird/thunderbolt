@@ -56,7 +56,7 @@ export const importOutcomeOf = (job: TransferJob): ImportOutcome | null => {
   const { memoryContent } = importSummaryOf(preview)
   return {
     state: 'done',
-    conversationSource: preview.source === 'json' ? preview.conversations?.source : undefined,
+    conversationSource: preview.source === 'conversations' ? preview.conversations.source : undefined,
     chat: importSummaryOf(preview).chat,
     chats,
     messages,

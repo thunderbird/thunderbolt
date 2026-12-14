@@ -162,18 +162,14 @@ export const useDataTransferState = (deps: ExportPlatformDeps = defaultExportPla
         if (picked.source === 'archive') {
           return { source: 'archive', archive: await inspectArchive(picked.file, importingUser()) }
         }
+        if (picked.source === 'conversations') {
+          return picked
+        }
         const summary = summarizeExportEnvelope(picked.payload, accountIdentity)
         if (!summary) {
           throw new NotAnExportError()
         }
-        return {
-          source: 'json',
-          payload: picked.payload,
-          summary: picked.conversations
-            ? { ...summary, chat: null, exportedAtLabel: null, accountMismatch: false }
-            : summary,
-          conversations: picked.conversations,
-        }
+        return { source: 'json', payload: picked.payload, summary }
       },
       describeImport,
     )
@@ -186,9 +182,9 @@ export const useDataTransferState = (deps: ExportPlatformDeps = defaultExportPla
     dispatch({ type: 'IMPORT_CONFIRMED' })
     confirmTransferJob(async (preview, { report }) => {
       const result =
-        preview.source === 'json'
-          ? await importUserData(db, preview.payload, importingUser())
-          : await importArchive(db, preview.archive, importingUser(), { report })
+        preview.source === 'archive'
+          ? await importArchive(db, preview.archive, importingUser(), { report })
+          : await importUserData(db, preview.payload, importingUser())
       trackEvent('settings_data_import')
       return { kind: 'import', result, preview }
     }, describeImport)

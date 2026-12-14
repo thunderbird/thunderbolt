@@ -33,7 +33,7 @@ const jsonFile = (name: string, payload: unknown) => ({
 test('previews, cancels, reselects and imports split ChatGPT files', async ({ page }) => {
   await loginViaEmailCode(page)
   await page.goto('/settings/preferences')
-  const input = page.getByLabel('Choose import files', { exact: true })
+  const input = page.getByTestId('import-data-file')
   const files = [
     jsonFile('conversations-001.json', [conversation('one', 'ChatGPT imported one')]),
     jsonFile('conversations-002.json', [conversation('two', 'ChatGPT imported two')]),
@@ -62,7 +62,7 @@ test('previews, cancels, reselects and imports split ChatGPT files', async ({ pa
 test('rejects malformed exports and still accepts native backups', async ({ page }) => {
   await loginViaEmailCode(page)
   await page.goto('/settings/preferences')
-  const input = page.getByLabel('Choose import files', { exact: true })
+  const input = page.getByTestId('import-data-file')
   await input.setInputFiles(jsonFile('conversations.json', [conversation('one', 'Valid'), { title: 'Invalid' }]))
   await expect(page.locator('#import-data-error')).toContainText('missing its message mapping')
   await expect(page.getByRole('alertdialog')).not.toBeVisible()

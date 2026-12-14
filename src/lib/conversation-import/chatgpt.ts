@@ -9,6 +9,7 @@ import type { ConversationImportAdapter, ImportedConversation, ImportedMessage, 
 type JsonRecord = Record<string, unknown>
 type MessageNode = { parent: string | null; message: JsonRecord | null }
 
+/** True for a plain JSON object: not null and not an array. */
 const isRecord = (value: unknown): value is JsonRecord =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -25,6 +26,11 @@ const timestampFrom = (value: unknown): number | null => {
   return Number.isFinite(milliseconds) && milliseconds >= 0 && milliseconds < 2 ** 48 ? Math.trunc(milliseconds) : null
 }
 
+/**
+ * The conversation list in one ChatGPT payload: a bare array (`conversations.json` or a split part) or an object with a
+ * `conversations` array. Returns the list as-is, so an empty array is a valid empty export; null means the payload is
+ * not a ChatGPT conversations file.
+ */
 const conversationsFrom = (payload: unknown): unknown[] | null =>
   Array.isArray(payload)
     ? payload
@@ -178,7 +184,7 @@ const parseChatGpt = (payloads: readonly unknown[]): ParsedConversations => {
         continue
       }
       conversations.push({
-        title: typeof value.title === 'string' && value.title.trim() ? value.title : 'ChatGPT chat',
+        title: typeof value.title === 'string' && value.title.trim() ? value.title : null,
         timestamp: timestampFrom(value.create_time),
         messages,
       })

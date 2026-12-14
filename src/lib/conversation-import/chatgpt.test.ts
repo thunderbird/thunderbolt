@@ -210,6 +210,11 @@ describe('ChatGPT import', () => {
     expect(b).toBe(a! + 1)
   })
 
+  it('leaves an untitled conversation without a title so the app shows its translated label', () => {
+    const untitled = { ...fixtureConversation(), title: '  ' }
+    expect(convert([untitled]).payload.tables.chat_threads[0]?.title).toBeNull()
+  })
+
   it('dates a conversation without its own timestamp from its first dated message, not today', () => {
     const parsed = {
       conversations: [

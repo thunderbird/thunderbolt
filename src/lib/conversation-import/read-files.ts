@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { ArchiveImportError, manifestEntryName } from '@/dal/archive-format'
+import type { ExportSummary } from '@/dal/import'
 import { readImportFile, type ImportFile } from '@/lib/import-upload'
 import { openZip, readEntryText, ZipStructureError } from '@/lib/zip'
 import { conversationImportAdapters, prepareConversationImport } from './index'
@@ -12,7 +13,26 @@ import type { ConversationImportAdapter, ConversationImportStats } from './types
 const maxConversationBytes = 200 * 1024 * 1024
 
 export type ConversationImportInfo = { source: string; stats: ConversationImportStats }
-type PreparedSelection = ImportFile & { conversations?: ConversationImportInfo }
+/** A provider export converted to the backup format, with its own summary and what the conversion kept or skipped. */
+export type ConversationSelection = {
+  source: 'conversations'
+  payload: unknown
+  summary: ExportSummary
+  conversations: ConversationImportInfo
+}
+type PreparedSelection = ImportFile | ConversationSelection
+
+const toSelection = ({
+  payload,
+  summary,
+  source,
+  stats,
+}: NonNullable<ReturnType<typeof prepareConversationImport>>): ConversationSelection => ({
+  source: 'conversations',
+  payload,
+  summary,
+  conversations: { source, stats },
+})
 
 /**
  * Read only the provider's conversation entries, including split exports in a folder.
@@ -114,22 +134,10 @@ export const readImportSelection = async (files: readonly File[]): Promise<Prepa
     const picked = await readImportFile(files[0]!)
     if (picked.source === 'archive') {
       const converted = await readConversationArchive(picked.file)
-      return converted
-        ? {
-            source: 'json',
-            payload: converted.payload,
-            conversations: { source: converted.source, stats: converted.stats },
-          }
-        : picked
+      return converted ? toSelection(converted) : picked
     }
     const converted = prepareConversationImport([picked.payload])
-    return converted
-      ? {
-          source: 'json',
-          payload: converted.payload,
-          conversations: { source: converted.source, stats: converted.stats },
-        }
-      : picked
+    return converted ? toSelection(converted) : picked
   }
   if (files.reduce((total, file) => total + file.size, 0) > maxConversationBytes) {
     throw new ConversationImportError(
@@ -155,9 +163,5 @@ export const readImportSelection = async (files: readonly File[]): Promise<Prepa
       'Select conversation JSON files from one supported provider.',
     )
   }
-  return {
-    source: 'json',
-    payload: converted.payload,
-    conversations: { source: converted.source, stats: converted.stats },
-  }
+  return toSelection(converted)
 }

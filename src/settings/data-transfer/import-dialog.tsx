@@ -64,8 +64,7 @@ export const ImportDialog = ({ job, isClosed, onConfirm, onClose, onDismiss, ret
     }
   }
 
-  const importingConversations =
-    shown?.step === 'progress' && shown.job.preview?.source === 'json' && shown.job.preview.conversations
+  const importingConversations = shown?.step === 'progress' && shown.job.preview?.source === 'conversations'
   const progressTitle = importingConversations
     ? t`Importing conversations`
     : shown?.step === 'progress' && shown.job.preview && importSummaryOf(shown.job.preview).chat

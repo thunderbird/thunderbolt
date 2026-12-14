@@ -26,7 +26,7 @@ type ImportConfirmStepProps = {
 export const ImportConfirmStep = ({ preview, onConfirm }: ImportConfirmStepProps) => {
   const { t } = useLingui()
   const formatters = useFormatters()
-  const conversations = preview.source === 'json' ? preview.conversations : undefined
+  const conversations = preview.source === 'conversations' ? preview.conversations : undefined
   const archive = preview.source === 'archive' ? preview.archive : null
   const summary = importSummaryOf(preview)
   const pendingChat = summary.chat

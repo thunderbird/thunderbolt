@@ -6,6 +6,7 @@ import { v7 as uuidv7 } from 'uuid'
 import { ConversationImportError } from './errors'
 
 import type { chatMessagesTable, chatThreadsTable } from '@/db/tables'
+import type { ExportSummary } from '@/dal/import'
 import { chatGptImportAdapter } from './chatgpt'
 import type { ConversationImportAdapter, ParsedConversations } from './types'
 
@@ -62,10 +63,22 @@ export const createConversationImport = (
       user: { id: `${adapter.id}-import`, email: null },
       tables: { chat_threads: threads, chat_messages: messages },
     },
+    summary: conversationImportSummary(threads.length + messages.length),
     source: adapter.label,
     stats: parsed.stats,
   }
 }
+
+/** A conversation import writes only chats it creates, so there is no account, single chat, memory or key to flag. */
+const conversationImportSummary = (totalRows: number): ExportSummary => ({
+  totalRows,
+  exportedAtLabel: null,
+  sourceEmail: null,
+  accountMismatch: false,
+  chat: null,
+  memoryContent: null,
+  sensitive: null,
+})
 
 /** Detect a provider and prepare a preview without writing any data. Null means unrecognized input. */
 export const prepareConversationImport = (payloads: readonly unknown[], adapters = conversationImportAdapters) => {

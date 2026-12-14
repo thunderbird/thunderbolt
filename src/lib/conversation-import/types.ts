@@ -10,7 +10,8 @@ export type ImportedMessage = {
 }
 
 export type ImportedConversation = {
-  title: string
+  /** Null when the export has none; the app then shows its translated "Untitled chat" label. */
+  title: string | null
   timestamp: number | null
   messages: ImportedMessage[]
 }

@@ -1885,8 +1885,8 @@ msgid "Choose how you use Thunderbolt."
 msgstr "Choose how you use Thunderbolt."
 
 #: src/settings/data-transfer/data-transfer-section.tsx
-msgid "Choose import files"
-msgstr "Choose import files"
+#~ msgid "Choose import files"
+#~ msgstr "Choose import files"
 
 #: src/components/ui/model-selector/model-selector.tsx
 msgid "Choose model"

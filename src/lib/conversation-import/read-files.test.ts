@@ -26,9 +26,10 @@ describe('conversation import files', () => {
   it('reads a ChatGPT ZIP by signature regardless of its filename and preserves Unicode', async () => {
     const file = await buildTestArchive([{ name: 'conversations.json', text: json() }])
     const picked = await readImportSelection([new File([file], 'download.bin')])
-    expect(picked.source).toBe('json')
-    expect(picked.conversations?.stats.importedMessages).toBe(1)
-    if (picked.source === 'json') {
+    expect(picked.source).toBe('conversations')
+    if (picked.source === 'conversations') {
+      expect(picked.conversations.stats.importedMessages).toBe(1)
+      expect(picked.summary).toMatchObject({ chat: null, accountMismatch: false, exportedAtLabel: null })
       expect(picked.payload).toMatchObject({ tables: { chat_messages: [{ content: 'Hello 🌍 日本語' }] } })
     }
   })
@@ -108,7 +109,10 @@ describe('conversation import files', () => {
       payload: native,
     })
     const files = [new File([json('one')], 'one.json'), new File([json('two')], 'two.json')]
-    expect((await readImportSelection(files)).conversations?.stats.importedConversations).toBe(2)
+    expect(await readImportSelection(files)).toMatchObject({
+      source: 'conversations',
+      conversations: { stats: { importedConversations: 2 } },
+    })
     const zip = await buildTestArchive([{ name: 'conversations.json', text: json() }])
     await expect(readImportSelection([zip, files[0]!])).rejects.toThrow('Choose one ZIP')
     await expect(readImportSelection([files[0]!, files[0]!])).rejects.toThrow('duplicate')

@@ -83,10 +83,7 @@ export const DataTransferSection = ({ deps }: { deps?: ExportPlatformDeps }) => 
           data-testid="import-data-file"
           multiple
           disabled={state.isImporting}
-          aria-label={t`Choose import files`}
-          aria-describedby={state.importError ? 'import-data-error' : 'import-data-description'}
-          aria-invalid={Boolean(state.importError)}
-          className="sr-only focus:not-sr-only"
+          className="hidden"
           onChange={state.handleFileSelected}
         />
         <Button

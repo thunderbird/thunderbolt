@@ -839,8 +839,10 @@ export const importOrgPublicKey = async (base64: string): Promise<OrgPublicKey> 
   }
 }
 
+/** Format a byte as `0x..` for error messages. */
 const hexByte = (byte: number): string => `0x${byte.toString(16).padStart(2, '0')}`
 
+/** Decode the base64 escrow pin; throws `EncryptionError` when it is not base64. */
 const decodeOrgPin = (base64: string): Uint8Array => {
   try {
     return base64ToUint8Array(base64)

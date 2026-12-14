@@ -63,6 +63,7 @@ export type OperatorPrivateKey = { ecdhPkcs8: Uint8Array; mlkemSecretKey: Uint8A
 
 const base64ToBytes = (base64: string): Uint8Array => new Uint8Array(Buffer.from(base64, 'base64'))
 
+/** Format a byte as `0x..` for error messages. */
 const hexByte = (byte: number): string => `0x${byte.toString(16).padStart(2, '0')}`
 
 /**
@@ -102,6 +103,7 @@ export const parseOperatorPrivateKey = (privateKeyBase64: string): OperatorPriva
   }
 }
 
+/** Import the P-256 half of the operator key (PKCS8) for ECDH; throws a descriptive error when it will not import. */
 const importEcdhPrivateKey = async (pkcs8: Uint8Array): Promise<CryptoKey> => {
   try {
     return await crypto.subtle.importKey('pkcs8', pkcs8 as BufferSource, { name: 'ECDH', namedCurve: 'P-256' }, false, [
@@ -115,6 +117,7 @@ const importEcdhPrivateKey = async (pkcs8: Uint8Array): Promise<CryptoKey> => {
   }
 }
 
+/** The error every failed open reports: wrong key, wrong account or tampered row look the same by design. */
 const mismatchError = (cause: unknown): Error =>
   new Error(
     'Failed to unwrap the Account Key — the private key does not match the escrow envelope ' +
@@ -123,6 +126,7 @@ const mismatchError = (cause: unknown): Error =>
     { cause },
   )
 
+/** ECDH between the envelope's ephemeral key and the operator's P-256 key; an invalid point throws `mismatchError`. */
 const ecdhSharedSecret = async (ephPubRaw: Uint8Array, privateKey: CryptoKey): Promise<Uint8Array> => {
   try {
     const ephemeralPublicKey = await crypto.subtle.importKey(
@@ -139,9 +143,9 @@ const ecdhSharedSecret = async (ephPubRaw: Uint8Array, privateKey: CryptoKey): P
 }
 
 /**
- * The client's hybrid seal, inverted. ECDH and ML-KEM shared secrets →
+ * Derive the client's hybrid seal key: ECDH and ML-KEM shared secrets →
  * HKDF-SHA256(ikm = ssEcdh ‖ ssMlkem, salt = ephPub ‖ mlkemCiphertext,
- * info = orgEscrowSealHkdfInfo) → AES-256-GCM open with AAD = [0x02] ‖ userId.
+ * info = orgEscrowSealHkdfInfo). `openSealedAk` then opens the AK with it.
  */
 const deriveSealKey = async (
   envelope: OrgEnvelope,
@@ -172,6 +176,7 @@ const deriveSealKey = async (
   }
 }
 
+/** AES-GCM open of the sealed AK with AAD `[0x02] ‖ userId`; a tag failure throws `mismatchError`. */
 const openSealedAk = async (envelope: OrgEnvelope, sealKey: CryptoKey, userId: string): Promise<Uint8Array> => {
   try {
     const plaintext = await crypto.subtle.decrypt(

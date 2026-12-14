@@ -33,6 +33,7 @@ import {
   mintKeyringAnchor,
   type KeyringAnchor,
   type StoredKeyPair,
+  OrgEscrowKeyError,
 } from '@/crypto'
 import {
   deriveSigningKeyPair,
@@ -1412,15 +1413,16 @@ describe('encryption service (v2)', () => {
       await checkApprovalAndUnwrap(clientFor(server))
       await pinLegacyOrgEscrowKey()
 
-      await expect(
-        revokeDeviceAndRotate(clientFor(server), 'other-device', {
-          listTrustedDevices: async () => [await deviceKeysFor(kp, 'test-device-id')],
-        }),
-      ).rejects.toBeInstanceOf(LockoutIncompleteError)
+      const error = await revokeDeviceAndRotate(clientFor(server), 'other-device', {
+        listTrustedDevices: async () => [await deviceKeysFor(kp, 'test-device-id')],
+      }).catch((err: unknown) => err)
 
       // A misconfigured build must never stop the emergency cut (THU-887): the
-      // device is revoked, and only the rotation that follows is left pending.
+      // device is revoked, and only the rotation that follows fails, on the pin.
+      expect(error).toBeInstanceOf(LockoutIncompleteError)
+      expect(error).toMatchObject({ cause: expect.any(OrgEscrowKeyError) })
       expect(server.requests).toContain('POST /account/devices/other-device/revoke')
+      expect(server.requests).not.toContain('POST /encryption/rotate')
     })
   })
 

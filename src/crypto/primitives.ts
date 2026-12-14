@@ -17,7 +17,7 @@ import {
   p256RawPublicKeyLength,
   type KeyId,
 } from '@shared/e2ee-types'
-import { DecryptionError, EncryptionError } from './errors'
+import { DecryptionError, EncryptionError, OrgEscrowKeyError } from './errors'
 
 const ecdhAlgorithm = 'ECDH'
 const ecdhCurve = 'P-256'
@@ -809,13 +809,13 @@ export type OrgPublicKey = { ecdhPublicKey: CryptoKey; mlkemPublicKey: Uint8Arra
 export const importOrgPublicKey = async (base64: string): Promise<OrgPublicKey> => {
   const raw = decodeOrgPin(base64)
   if (raw.length === p256RawPublicKeyLength) {
-    throw new EncryptionError(
+    throw new OrgEscrowKeyError(
       'Org escrow key is P-256 only, which is no longer accepted. Generate a hybrid key with ' +
         '`bun scripts/org-escrow-keygen.ts` and rebuild with the new VITE_ORG_ESCROW_PUBLIC_KEY.',
     )
   }
   if (raw.length !== orgEscrowPublicKeyLength || raw[0] !== orgEscrowKeyVersion) {
-    throw new EncryptionError(
+    throw new OrgEscrowKeyError(
       `Invalid org escrow key: ${raw.length} bytes with version ${hexByte(raw[0] ?? 0)}, ` +
         `expected ${orgEscrowPublicKeyLength} bytes with version ${hexByte(orgEscrowKeyVersion)}`,
     )
@@ -823,7 +823,7 @@ export const importOrgPublicKey = async (base64: string): Promise<OrgPublicKey> 
   const ecdhRaw = raw.slice(1, 1 + p256RawPublicKeyLength)
   const mlkemPublicKey = raw.slice(1 + p256RawPublicKeyLength)
   if (!isUsableMlKemPublicKey(mlkemPublicKey)) {
-    throw new EncryptionError('Invalid org escrow key: the ML-KEM-768 half is not a valid public key')
+    throw new OrgEscrowKeyError('Invalid org escrow key: the ML-KEM-768 half is not a valid public key')
   }
   try {
     const ecdhPublicKey = await crypto.subtle.importKey(
@@ -835,7 +835,7 @@ export const importOrgPublicKey = async (base64: string): Promise<OrgPublicKey> 
     )
     return { ecdhPublicKey, mlkemPublicKey }
   } catch (err) {
-    throw new EncryptionError('Invalid org escrow key: the P-256 half is not a valid point', { cause: err })
+    throw new OrgEscrowKeyError('Invalid org escrow key: the P-256 half is not a valid point', { cause: err })
   }
 }
 
@@ -847,7 +847,7 @@ const decodeOrgPin = (base64: string): Uint8Array => {
   try {
     return base64ToUint8Array(base64)
   } catch (err) {
-    throw new EncryptionError('Invalid org escrow key: not base64', { cause: err })
+    throw new OrgEscrowKeyError('Invalid org escrow key: not base64', { cause: err })
   }
 }
 

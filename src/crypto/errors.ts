@@ -10,6 +10,18 @@ export class EncryptionError extends Error {
   }
 }
 
+/**
+ * The build's org escrow pin cannot be used: P-256 only, malformed, or not a
+ * valid hybrid key. A build misconfiguration that no retry can fix — only a
+ * rebuild with the key `scripts/org-escrow-keygen.ts` prints.
+ */
+export class OrgEscrowKeyError extends EncryptionError {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'OrgEscrowKeyError'
+  }
+}
+
 /** Thrown when decryption or unwrapping fails (wrong key, corrupted data, etc.). */
 export class DecryptionError extends Error {
   constructor(message: string, options?: ErrorOptions) {

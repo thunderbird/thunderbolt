@@ -79,4 +79,11 @@ export {
 } from './key-storage'
 
 // Errors
-export { EncryptionError, DecryptionError, StorageError, ValidationError, KeyDerivationError } from './errors'
+export {
+  EncryptionError,
+  DecryptionError,
+  StorageError,
+  ValidationError,
+  KeyDerivationError,
+  OrgEscrowKeyError,
+} from './errors'

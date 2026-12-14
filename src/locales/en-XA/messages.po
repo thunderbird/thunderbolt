@@ -9335,6 +9335,10 @@ msgid "The device lost access, but your account key was not replaced, so it can 
 msgstr ""
 
 #: src/services/revoke-failure.ts
+msgid "The device lost access, but your account key was not replaced, so it can still read your data — this app is built with an organization escrow key it can no longer use. Finishing will keep failing until your administrator updates the app."
+msgstr ""
+
+#: src/services/revoke-failure.ts
 msgid "The device lost access, but your account key was not replaced, so it can still read your data — this device refused the account key the server offered. This can indicate tampering."
 msgstr ""
 

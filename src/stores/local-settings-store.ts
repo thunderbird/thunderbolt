@@ -60,6 +60,8 @@ type LocalSettingsState = {
   isNativeFetchEnabled: boolean
   hapticsEnabled: boolean
   syncEnabled: boolean
+  /** A successful sign-in requests encrypted sync setup, including across redirects. */
+  syncSetupPending: boolean
   /** A recovery phrase was minted but the user has not confirmed saving it.
    *  Survives reload/crash so the app can re-prompt — the phrase itself is
    *  unrecoverable (AK = PBKDF2(seed, salt)), so the prompt offers a rotation. */
@@ -94,6 +96,7 @@ export const initialLocalSettings: LocalSettingsState = {
   isNativeFetchEnabled: false,
   hapticsEnabled: true,
   syncEnabled: false,
+  syncSetupPending: false,
   recoveryPhrasePending: false,
   recoveryContinuityUpdateRequiredFor: null,
   theme: null,
@@ -152,6 +155,7 @@ export const useLocalSettingsStore = create<LocalSettingsStore>()(
         isNativeFetchEnabled: s.isNativeFetchEnabled,
         hapticsEnabled: s.hapticsEnabled,
         syncEnabled: s.syncEnabled,
+        syncSetupPending: s.syncSetupPending,
         recoveryPhrasePending: s.recoveryPhrasePending,
         recoveryContinuityUpdateRequiredFor: s.recoveryContinuityUpdateRequiredFor,
         theme: s.theme,

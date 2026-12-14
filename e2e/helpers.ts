@@ -32,12 +32,23 @@ export const createOtpCooldown = (
 
 const otpCooldown = createOtpCooldown()
 
+/** Non-sync scenarios defer encryption setup; sync scenarios complete the automatically offered wizard. */
+const dismissAutomaticSyncSetup = async (page: Page) => {
+  await page.addLocatorHandler(
+    page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true }),
+    async (dialog) => {
+      await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+    },
+  )
+}
+
 /**
  * Signs in up to the code and awaits nothing after it, so it works with onboarding on. Signing in again with the same
  * address first waits out the backend's cooldown. Returns the address.
  */
 export const enterEmailCode = async (page: Page, email = `e2e-${crypto.randomUUID()}@thunderbolt.test`) => {
-  await page.goto('/')
+  await dismissAutomaticSyncSetup(page)
+  await page.goto('/sign-in')
   await otpCooldown.wait(email)
   await page.getByPlaceholder('Email', { exact: true }).fill(email)
   const codeRequested = page.waitForResponse((response) => new URL(response.url()).pathname === '/v1/waitlist/join')
@@ -54,10 +65,6 @@ export const enterEmailCode = async (page: Page, email = `e2e-${crypto.randomUUI
  * Pass the email a previous call returned to sign a second browser context into the same account.
  */
 export const loginViaEmailCode = async (page: Page, email?: string) => {
-  // Returning users can see this dialog after the chat has already rendered.
-  await page.addLocatorHandler(page.getByRole('dialog', { name: 'Welcome', exact: true }), async (dialog) => {
-    await dialog.getByRole('button', { name: 'Continue', exact: true }).click()
-  })
   const signedIn = await enterEmailCode(page, email)
   await expect(page.locator('textarea')).toBeVisible({ timeout: 30_000 })
   return signedIn
@@ -75,6 +82,7 @@ export const loginViaEmailCode = async (page: Page, email?: string) => {
  * (auto-approves) -> backend callback -> token exchange -> session -> app
  */
 export const loginViaOidc = async (page: Page) => {
+  await dismissAutomaticSyncSetup(page)
   await page.goto('/')
   const textarea = page.locator('textarea')
   await expect(textarea).toBeVisible({ timeout: 30_000 })
@@ -85,6 +93,7 @@ export const loginViaOidc = async (page: Page) => {
  * (auto-generates SAMLResponse) -> POST to ACS -> session -> app
  */
 export const loginViaSaml = async (page: Page) => {
+  await dismissAutomaticSyncSetup(page)
   await page.goto('/')
   const textarea = page.locator('textarea')
   await expect(textarea).toBeVisible({ timeout: 30_000 })

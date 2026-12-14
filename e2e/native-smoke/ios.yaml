@@ -20,10 +20,8 @@ env:
             - tapOn: Toggle Sidebar
       - assertVisible: Sign in
 - tapOn: Sign in
-- tapOn: Cloud \(Waitlist\)
-- tapOn: Continue
 - extendedWaitUntil:
-    visible: Want early access?
+    visible: Continue with email
     timeout: 300000
 - waitForAnimationToEnd
 # Each retry block re-checks its own outcome. The simulator can drop a focus tap, and inputText
@@ -48,7 +46,7 @@ env:
     visible: Set up sync
     timeout: 120000
 - tapOn: Close
-# Cloud sign-in does not require enabling sync. Close the sidebar before choosing a model.
+# Defer the automatic encryption setup in this chat smoke. Sync setup has its own browser coverage.
 - tapOn:
     point: 95%,50%
 - extendedWaitUntil:

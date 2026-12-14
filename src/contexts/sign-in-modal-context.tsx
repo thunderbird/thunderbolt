@@ -10,20 +10,22 @@ import { useAuth } from '@/contexts/auth-context'
 import { isSyncEnabled, setSyncEnabled } from '@/db/powersync/sync-state'
 import { needsSyncSetupWizard } from '@/db/encryption'
 import { showSignInModalEvent, signInSuccessEvent } from '@/hooks/use-credential-events'
+import { captureAuthRequestLifetime } from '@/lib/auth-token'
 import { isSsoMode } from '@/lib/auth-mode'
-import { createHandleError } from '@/lib/error-utils'
 import { isPrPreview } from '@/lib/platform'
-import { trackError, trackEvent } from '@/lib/posthog'
-import { getLocalSetting } from '@/stores/local-settings-store'
+import { trackEvent } from '@/lib/posthog'
+import { getLocalSetting, useLocalSettingsStore } from '@/stores/local-settings-store'
 
 type SignInModalContextValue = {
   openSignInModal: () => void
+  syncSetupActive: boolean
 }
 
 export type ReEnrollmentCheckDeps = {
   /** Session has resolved AND a user is present. */
   isSignedIn: boolean
   syncEnabled: () => boolean
+  syncRequested?: boolean
   needsWizard: () => Promise<boolean>
 }
 
@@ -31,7 +33,8 @@ export type ReEnrollmentCheckDeps = {
  * Whether an already signed-in session must be pushed back through the sync
  * setup wizard because this device can no longer decrypt what it is syncing.
  *
- * Every condition is load-bearing: without `syncEnabled` we would nag devices
+ * A successful sign-in requests setup even when sync was off. Otherwise,
+ * `syncEnabled` prevents nagging devices
  * that deliberately keep sync off (a missing keyring is not a problem until
  * something is replicating), and without `isSignedIn` the wizard's calls would
  * fire unauthenticated against a stale local sync preference.
@@ -39,9 +42,10 @@ export type ReEnrollmentCheckDeps = {
 export const shouldPromptReEnrollment = async ({
   isSignedIn,
   syncEnabled,
+  syncRequested = false,
   needsWizard,
 }: ReEnrollmentCheckDeps): Promise<boolean> => {
-  if (!isSignedIn || !syncEnabled()) {
+  if (!isSignedIn || (!syncRequested && !syncEnabled())) {
     return false
   }
   return needsWizard()
@@ -71,7 +75,13 @@ export const SignInModalProvider = ({ children }: SignInModalProviderProps) => {
   const openSignInModal = () => setSignInOpen(true)
 
   const { data: session, isPending: sessionPending } = useAuth().useSession()
-  const isSignedIn = !sessionPending && !!session
+  const isSignedIn = !sessionPending && !!session?.user && !session.user.isAnonymous
+  const syncSetupPending = useLocalSettingsStore((state) => state.syncSetupPending)
+  const syncSetupActive = syncSetupPending || syncSetupOpen
+  if (syncSetupActive && signInOpen) {
+    setSignInOpen(false)
+    dismissRedirectsToLoggedOutRef.current = false
+  }
 
   useEffect(() => {
     const handler = () => {
@@ -82,45 +92,53 @@ export const SignInModalProvider = ({ children }: SignInModalProviderProps) => {
     return () => window.removeEventListener(showSignInModalEvent, handler)
   }, [])
 
-  /**
-   * Re-enrollment gate for an ALREADY signed-in session.
-   *
-   * The wizard used to be reachable only from sign-in and the sync toggle, so a
-   * device that lost its keyring mid-session never got offered a way back: a
-   * plain reload is neither event, nothing re-evaluated readiness, and PowerSync
-   * kept replicating rows the codec could not decrypt — which surfaces as raw
-   * `__enc:v2:…` ciphertext in the UI rather than a prompt.
-   *
-   * The path that motivated this: a v1 device is excluded from the new AK's
-   * envelopes when a *peer* migrates the account to v2 (`listEnvelopeCapableDevices`
-   * requires an ML-KEM public key, which v1 builds never published), so it can
-   * never self-heal over the key-request channel. It has to re-enroll — approval
-   * from a trusted device, or the recovery phrase — and the wizard's `detecting`
-   * step already routes exactly there for an existing account.
-   *
-   * Legitimate useEffect: async IndexedDB read once the session has settled.
-   */
+  // Async key-store readiness belongs to the authenticated session, so redirects and
+  // embedded sign-in forms get the same setup flow as the sign-in modal.
   useEffect(() => {
+    if (!isSignedIn) {
+      return
+    }
     let cancelled = false
+    const isCurrentAuth = captureAuthRequestLifetime()
     const check = async () => {
       try {
+        if (!syncSetupPending && !isSyncEnabled()) {
+          return
+        }
+        if (syncSetupPending) {
+          window.dispatchEvent(new CustomEvent(signInSuccessEvent))
+        }
         const needed = await shouldPromptReEnrollment({
           isSignedIn,
           syncEnabled: isSyncEnabled,
+          syncRequested: syncSetupPending,
           needsWizard: needsSyncSetupWizard,
         })
-        if (needed && !cancelled) {
+        if (cancelled || !isCurrentAuth()) {
+          return
+        }
+        if (needed) {
           setSyncSetupOpen(true)
+        } else if (syncSetupPending && !isSyncEnabled()) {
+          await setSyncEnabled(true)
+          trackEvent('settings_sync_enabled')
+        }
+        if (syncSetupPending && !cancelled && isCurrentAuth()) {
+          useLocalSettingsStore.getState().setLocalSetting('syncSetupPending', false)
         }
       } catch (error) {
-        console.warn('[sync-setup] Startup encryption-readiness check failed:', error)
+        console.warn('[sync-setup] Encryption-readiness check failed:', error)
+        if (!cancelled && isCurrentAuth()) {
+          setSyncSetupOpen(true)
+          useLocalSettingsStore.getState().setLocalSetting('syncSetupPending', false)
+        }
       }
     }
     void check()
     return () => {
       cancelled = true
     }
-  }, [isSignedIn])
+  }, [isSignedIn, session?.user.id, syncSetupPending])
 
   const handleOpenChange = (open: boolean) => {
     setSignInOpen(open)
@@ -132,43 +150,34 @@ export const SignInModalProvider = ({ children }: SignInModalProviderProps) => {
     if (shouldBypassWaitlist || getLocalSetting('localMode')) {
       return
     }
-    window.location.replace(isSsoMode() ? '/sso-redirect' : '/waitlist')
+    window.location.replace(isSsoMode() ? '/sso-redirect' : '/sign-in')
   }
 
   const handleSignInSuccess = () => {
     dismissRedirectsToLoggedOutRef.current = false
     setSignInOpen(false)
-    window.dispatchEvent(new CustomEvent(signInSuccessEvent))
-    const enableSync = async () => {
-      if (await needsSyncSetupWizard()) {
-        setSyncSetupOpen(true)
-        return
-      }
-      // Re-auth from a session-expiry flow lands here with sync already enabled — skip the
-      // redundant write and analytics so we only track the first-enable transition.
-      if (isSyncEnabled()) {
-        return
-      }
-      await setSyncEnabled(true)
-      trackEvent('settings_sync_enabled')
-    }
-    enableSync().catch((error) => {
-      console.error('Failed to enable sync after sign-in:', error)
-      trackError(createHandleError('SYNC_ENABLE_FAILED', 'Failed to enable sync after sign-in', error))
-    })
   }
 
   const handleSyncSetupComplete = async () => {
     await setSyncEnabled(true)
     trackEvent('settings_sync_enabled')
-    setSyncSetupOpen(false)
   }
 
   return (
-    <SignInModalContext.Provider value={{ openSignInModal }}>
+    <SignInModalContext.Provider value={{ openSignInModal, syncSetupActive }}>
       {children}
-      <SignInModal open={signInOpen} onOpenChange={handleOpenChange} onSuccess={handleSignInSuccess} />
-      <SyncSetupModal open={syncSetupOpen} onOpenChange={setSyncSetupOpen} onComplete={handleSyncSetupComplete} />
+      {(syncSetupPending || syncSetupOpen) && (
+        <div data-testid="sync-setup-backdrop" aria-hidden="true" className="fixed inset-0 z-40 bg-background" />
+      )}
+      {!syncSetupActive && (
+        <SignInModal open={signInOpen} onOpenChange={handleOpenChange} onSuccess={handleSignInSuccess} />
+      )}
+      <SyncSetupModal
+        open={syncSetupOpen || syncSetupPending}
+        checking={syncSetupPending && !syncSetupOpen}
+        onOpenChange={setSyncSetupOpen}
+        onComplete={handleSyncSetupComplete}
+      />
     </SignInModalContext.Provider>
   )
 }

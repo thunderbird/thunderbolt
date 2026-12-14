@@ -136,6 +136,7 @@ beforeEach(() => {
     cloudUrl: 'https://test-api.local/v1',
     localMode: false,
     serverHasAuthenticated: true,
+    syncSetupPending: false,
   })
   globalClock = installFakeTimers()
   webHapticsTriggerMock.mockClear()

@@ -45,6 +45,7 @@ import {
   isCurrentServer,
   markServerAuthenticated,
   onServerChangedInOtherTab,
+  useLocalSettingsStore,
 } from '@/stores/local-settings-store'
 import {
   createContext,
@@ -148,7 +149,7 @@ const bindSessionToLocalData = (client: ReturnType<typeof createAuthClient>, clo
  * Seed Better Auth's session atom from the localStorage cache so the app can
  * boot offline for previously-authenticated users.
  *
- * Without this, the gate-protected routes redirect to /waitlist whenever the
+ * Without this, the gate-protected routes redirect to /sign-in whenever the
  * initial `/get-session` request fails (THU-580). Better Auth's `useAuthQuery`
  * preserves non-null `data` on non-401 errors, so the cached value survives the
  * failing offline fetch and is replaced as soon as a real refetch succeeds
@@ -279,6 +280,11 @@ export const buildFetchOptions = (platform: string, ssoMode = isSsoMode(), cloud
       assertCurrentRequest(ctx.request)
       const token = ctx.response.headers.get('set-auth-token')
       if (token) {
+        // Provider availability reacts synchronously to token publication. Claim
+        // the sync surface first so onboarding cannot switch to its next screen.
+        if (isSignInRequest(ctx.request.url)) {
+          useLocalSettingsStore.getState().setLocalSetting('syncSetupPending', true)
+        }
         setAuthToken(token, cloudUrl)
       }
     },

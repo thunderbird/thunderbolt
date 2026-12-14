@@ -4,10 +4,10 @@
 
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, mock } from 'bun:test'
-import { SignInOtpStep } from './sign-in-otp-step'
+import { ConfirmIdentityCodeStep } from './confirm-identity-code-step'
 
 describe('OTP resend controls', () => {
-  it.each(['modal', 'page'] as const)(
+  it.each(['modal', 'wizard'] as const)(
     'disables code entry and verification during resend in the %s layout',
     (variant) => {
       const props = {
@@ -21,15 +21,18 @@ describe('OTP resend controls', () => {
         onResend: async () => false,
         onCancel: mock(),
       }
-      const { rerender } = render(<SignInOtpStep {...props} status="resending" />)
+      const { rerender } = render(<ConfirmIdentityCodeStep {...props} status="resending" />)
       expect(screen.getByRole('textbox')).toBeDisabled()
       expect(screen.getByRole('button', { name: 'Resend Email' })).toBeDisabled()
-      if (variant === 'page') {
+      if (variant !== 'modal') {
         expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
       } else {
         expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled()
       }
-      rerender(<SignInOtpStep {...props} status="sent" otp="" errorMessage="Try again later" />)
+      if (variant === 'wizard') {
+        expect(screen.getByRole('button', { name: 'Go back' })).toBeDisabled()
+      }
+      rerender(<ConfirmIdentityCodeStep {...props} status="sent" otp="" errorMessage="Try again later" />)
       expect(screen.getByRole('textbox')).toBeEnabled()
       expect(screen.getByRole('button', { name: 'Resend Email' })).toBeEnabled()
       expect(screen.getByText('Try again later')).toBeInTheDocument()

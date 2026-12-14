@@ -72,6 +72,10 @@ msgstr ""
 msgid "{appName} (hosted, private)"
 msgstr "{appName} (hospedado, privado)"
 
+#: src/components/chat/chat-model-setup.tsx
+msgid "{appName} is free to use without an account. It runs on your device as a client for the AI and search providers you connect. Those providers may charge for usage."
+msgstr ""
+
 #: src/components/settings/agents/agent-detail.tsx
 msgid "{appName} is the agent built into the app — always here, no setup needed. It draws on everything you have enabled in your library (skills, connections, and MCP servers) to help with whatever you are working on."
 msgstr "O {appName} é o agente embutido no app — sempre presente, sem configuração. Ele usa tudo o que você ativou na sua biblioteca (habilidades, conexões e servidores MCP) para ajudar no que você estiver fazendo."
@@ -329,10 +333,6 @@ msgstr "Adicione <0>~/.local/bin</0> ao seu PATH e reinicie o shell:"
 #~ msgid "Add a connection"
 #~ msgstr ""
 
-#: src/components/onboarding/onboarding-model-step.tsx
-msgid "Add a model"
-msgstr ""
-
 #: src/tasks/index.tsx
 msgid "Add a new task…"
 msgstr "Adicionar uma nova tarefa…"
@@ -344,6 +344,10 @@ msgstr ""
 #: src/components/onboarding/onboarding-passkey-step.tsx
 #~ msgid "Add a passkey to sign in with your fingerprint, face, or device PIN instead of an email code. You can always use your email too."
 #~ msgstr ""
+
+#: src/components/onboarding/onboarding-model-step.tsx
+msgid "Add a provider"
+msgstr ""
 
 #: src/components/otari-connection/otari-connection.tsx
 msgid "Add a provider in your Otari workspace, then refresh to choose a model."
@@ -368,7 +372,6 @@ msgstr "Adicionar agente"
 msgid "Add another instance via API key"
 msgstr ""
 
-#: src/components/chat/chat-model-setup.tsx
 #: src/settings/connections/connections-list.tsx
 #: src/settings/search/index.tsx
 msgid "Add connection"
@@ -800,7 +803,7 @@ msgstr "Modelos integrados não podem ser editados nem removidos"
 msgid "Built-in skill · Read-only"
 msgstr "Habilidade integrada · Somente leitura"
 
-#: src/waitlist/waitlist-content.tsx
+#: src/account-entry/account-entry-content.tsx
 msgid "By continuing, you agree to our <0>Terms of Service</0> and <1>Privacy Policy</1>."
 msgstr "Ao continuar, você concorda com nossos <0>termos de serviço</0> e nossa <1>política de privacidade</1>."
 
@@ -819,9 +822,9 @@ msgstr "Agenda"
 #: src/components/revoke-device-dialog.tsx
 #: src/components/set-node-id-dialog.tsx
 #: src/components/settings/agents/agent-detail.tsx
-#: src/components/sign-in/sign-in-otp-step.tsx
 #: src/components/step-up-code-dialog.tsx
 #: src/components/sync-enable-warning-dialog.tsx
+#: src/components/sync-setup/confirm-identity-code-step.tsx
 #: src/components/telemetry-required-modal.tsx
 #: src/components/telemetry-warning-modal.tsx
 #: src/components/ui/chat-nav-button.tsx
@@ -864,10 +867,6 @@ msgstr ""
 
 #: src/settings/encryption/change-recovery-key-section.tsx
 msgid "Change Recovery Phrase"
-msgstr ""
-
-#: src/components/server-connection/change-server-button.tsx
-msgid "Change server"
 msgstr ""
 
 #: src/settings/encryption/change-recovery-key-section.tsx
@@ -921,12 +920,12 @@ msgstr "Verificar atualizações"
 msgid "Check now"
 msgstr "Verificar agora"
 
-#: src/components/sign-in/sign-in-otp-step.tsx
+#: src/components/sync-setup/confirm-identity-code-step.tsx
 msgid "Check the backend logs"
 msgstr "Confira os logs do backend"
 
-#: src/components/sign-in/sign-in-otp-step.tsx
-#: src/waitlist/waitlist-content.tsx
+#: src/account-entry/account-entry-content.tsx
+#: src/components/sync-setup/confirm-identity-code-step.tsx
 msgid "Check your email"
 msgstr "Confira seu e-mail"
 
@@ -976,10 +975,6 @@ msgstr ""
 msgid "Choose a provider"
 msgstr ""
 
-#: src/components/onboarding/onboarding-model-step.tsx
-msgid "Choose a provider to power your agents."
-msgstr ""
-
 #: src/components/ui/agent-selector/agent-selector.tsx
 msgid "Choose agent"
 msgstr "Escolher agente"
@@ -1000,10 +995,6 @@ msgstr "Escolha uma opção"
 msgid "Choose ChatGPT account"
 msgstr ""
 
-#: src/components/server-connection/server-connection-modal.tsx
-msgid "Choose Cloud or Enterprise to connect your account."
-msgstr ""
-
 #: src/components/chat/effort-selector/effort-controls.tsx
 #: src/components/chat/effort-selector/effort-selector.tsx
 msgid "Choose effort"
@@ -1011,10 +1002,6 @@ msgstr ""
 
 #: src/settings/models/add-provider-models.tsx
 msgid "Choose from available models"
-msgstr ""
-
-#: src/components/onboarding/onboarding-server-step.tsx
-msgid "Choose how you use Thunderbolt."
 msgstr ""
 
 #: src/components/ui/model-selector/model-selector.tsx
@@ -1052,10 +1039,6 @@ msgstr "Escolha seu provedor de e-mail para acessar seu e-mail"
 #: src/widgets/connect-integration/widget.tsx
 msgid "Choose your email provider to access your email and calendar"
 msgstr "Escolha seu provedor de e-mail para acessar seu e-mail e sua agenda"
-
-#: src/components/onboarding/onboarding-server-step.tsx
-msgid "Choose your setup"
-msgstr ""
 
 #: src/settings/preferences.tsx
 msgid "City or region"
@@ -1138,14 +1121,6 @@ msgstr "Fechar a reordenação"
 #: src/components/provider-authorization-result.tsx
 #~ msgid "Close this window"
 #~ msgstr ""
-
-#: src/components/onboarding/onboarding-server-step.tsx
-msgid "Cloud"
-msgstr ""
-
-#: src/components/onboarding/onboarding-server-step.tsx
-msgid "Cloud (Waitlist)"
-msgstr ""
 
 #: src/components/sidebar-footer.tsx
 msgid "Cloud Sync"
@@ -1283,10 +1258,6 @@ msgstr ""
 msgid "Connect {providerName}"
 msgstr "Conectar {providerName}"
 
-#: src/components/onboarding/onboarding-model-step.tsx
-msgid "Connect a local model or use an API key."
-msgstr ""
-
 #: src/components/chat/chat-model-setup.tsx
 #~ msgid "Connect a model provider or add your own model to start chatting."
 #~ msgstr ""
@@ -1314,6 +1285,10 @@ msgstr "Conectar Google"
 #: src/settings/connections/use-integrations-controller.tsx
 msgid "Connect Microsoft"
 msgstr "Conectar Microsoft"
+
+#: src/account-entry/own-ai-option.tsx
+#~ msgid "Connect my own AI instead"
+#~ msgstr ""
 
 #: src/settings/connections/provider-connection-detail.tsx
 msgid "Connect on this device"
@@ -1353,20 +1328,12 @@ msgstr ""
 msgid "Connect to the official Otari server."
 msgstr ""
 
-#: src/components/server-connection/server-connection-modal.tsx
+#: src/account-entry/account-entry-modal.tsx
 msgid "Connect to Thunderbolt"
-msgstr ""
-
-#: src/components/onboarding/onboarding-server-step.tsx
-msgid "Connect to your organization's server."
 msgstr ""
 
 #: src/components/otari-connection/otari-connection.tsx
 msgid "Connect to your Otari server."
-msgstr ""
-
-#: src/components/onboarding/onboarding-server-step.tsx
-msgid "Connect to your server"
 msgstr ""
 
 #: src/settings/connections/provider-connection-form.tsx
@@ -1377,17 +1344,9 @@ msgstr ""
 #~ msgid "Connect with a paid Tinfoil subscription."
 #~ msgstr ""
 
-#: src/components/onboarding/onboarding-search-step.tsx
-msgid "Connect with an API key."
-msgstr ""
-
 #: src/settings/search/index.tsx
 #~ msgid "Connect with your own API key"
 #~ msgstr ""
-
-#: src/components/onboarding/onboarding-server-step.tsx
-msgid "Connect your account"
-msgstr ""
 
 #: src/settings/connections/integration-detail.tsx
 msgid "Connect your account to make these tools available to agents."
@@ -1472,7 +1431,6 @@ msgid "Connecting to the new device…"
 msgstr "Conectando ao novo dispositivo…"
 
 #: src/components/connect-provider-button.tsx
-#: src/components/onboarding/onboarding-dialog.tsx
 #: src/components/onboarding/onboarding-model-step.tsx
 #: src/components/provider-connection-button.tsx
 #: src/components/server-connection/server-connection-form.tsx
@@ -1592,19 +1550,16 @@ msgstr ""
 msgid "Context Window Exceeded"
 msgstr "Janela de contexto excedida"
 
+#: src/account-entry/account-entry-content.tsx
 #: src/components/device-approval.tsx
-#: src/components/magic-link-verify.tsx
 #: src/components/onboarding/onboarding-action-buttons.tsx
 #: src/components/onboarding/onboarding-dialog.tsx
-#: src/components/server-connection/server-connection-modal.tsx
-#: src/components/sign-in/sign-in-email-step.tsx
-#: src/components/sign-in/sign-in-otp-step.tsx
-#: src/components/sign-in/sign-in-success-step.tsx
+#: src/components/sync-setup/confirm-identity-code-step.tsx
 #: src/components/sync-setup/passkey-enroll-step.tsx
+#: src/components/sync-setup/recovery-key-display-step.tsx
 #: src/components/sync-setup/sync-setup-modal.tsx
 #: src/settings/connections/connection-setup-footer.tsx
 #: src/settings/connections/provider-connection-form.tsx
-#: src/waitlist/waitlist-content.tsx
 msgid "Continue"
 msgstr "Continuar"
 
@@ -1617,16 +1572,25 @@ msgstr ""
 msgid "Continue locally"
 msgstr ""
 
-#: src/components/onboarding/onboarding-server-step.tsx
-msgid "Continue setup without signing in"
-msgstr ""
-
 #: src/settings/connections/provider-connection-form.tsx
 msgid "Continue with ChatGPT"
 msgstr ""
 
+#: src/account-entry/account-entry-content.tsx
+#: src/components/chat/chat-model-setup.tsx
+msgid "Continue with email"
+msgstr ""
+
+#: src/components/chat/chat-model-setup.tsx
+#~ msgid "Continue with Email"
+#~ msgstr ""
+
 #: src/components/sign-in-modal.tsx
 msgid "Continue with organization"
+msgstr ""
+
+#: src/account-entry/account-entry-modal.tsx
+msgid "Continue with your email address."
 msgstr ""
 
 #: src/components/sign-in-modal.tsx
@@ -1750,6 +1714,10 @@ msgstr ""
 #: src/components/search-provider-setup/use-search-provider-setup.ts
 msgid "Could not connect. Check your API key and connection, then try again."
 msgstr ""
+
+#: src/account-entry/use-account-entry-page-state.ts
+#~ msgid "Could not continue setup. Please try again."
+#~ msgstr ""
 
 #: src/projects/use-project-create-state.ts
 msgid "Could not create the project."
@@ -1897,6 +1865,10 @@ msgstr "Não foi possível verificar atualizações: {error}"
 msgid "Couldn't check for updates."
 msgstr "Não foi possível verificar atualizações."
 
+#: src/hooks/use-sync-setup.ts
+msgid "Couldn't check sync setup. Please try again."
+msgstr ""
+
 #: src/components/otari-connection/otari-connection.tsx
 msgid "Couldn’t check whether this Otari workspace has web search."
 msgstr ""
@@ -1908,6 +1880,10 @@ msgstr "Não foi possível concluir a aprovação. Feche esta janela e confira a
 
 #: src/components/server-connection/use-server-connection-state.ts
 msgid "Couldn't connect to this Thunderbolt server. Check the address and try again."
+msgstr ""
+
+#: src/account-entry/use-account-connection-state.ts
+msgid "Couldn't connect. Please try again."
 msgstr ""
 
 #: src/components/sync-setup/approval-waiting-step.tsx
@@ -1925,6 +1901,10 @@ msgstr "Não foi possível baixar a atualização: {error}"
 #: src/settings/app-version-section.tsx
 msgid "Couldn't download the update."
 msgstr "Não foi possível baixar a atualização."
+
+#: src/hooks/use-sync-setup.ts
+msgid "Couldn't enable sync. Please try again."
+msgstr ""
 
 #: src/components/sync-setup/approval-waiting-step.tsx
 msgid "Couldn't get a code."
@@ -1950,8 +1930,8 @@ msgstr ""
 msgid "Couldn't pin {name}."
 msgstr "Não foi possível fixar {name}."
 
-#: src/components/onboarding/use-onboarding-server-state.ts
-msgid "Couldn't reach Thunderbolt Cloud. Try again, or set up without a server for now."
+#: src/hooks/use-sync-setup.ts
+msgid "Couldn't prepare sync setup. Please try again."
 msgstr ""
 
 #: src/settings/encryption/use-remove-passkey.ts
@@ -1990,8 +1970,7 @@ msgstr ""
 msgid "Couldn't set up the passkey. Please try again."
 msgstr "Não foi possível configurar a chave de acesso. Tente novamente."
 
-#: src/components/sign-in/use-sign-in-form-state.ts
-#: src/waitlist/use-waitlist-state.ts
+#: src/account-entry/use-account-entry-state.ts
 msgid "Couldn't sign in with your passkey. Please try again or use your email."
 msgstr "Não foi possível entrar com sua chave de acesso. Tente novamente ou use seu e-mail."
 
@@ -2559,10 +2538,6 @@ msgstr "ex.: gpt-4-turbo-preview"
 msgid "e.g., llama3.3"
 msgstr ""
 
-#: src/components/sign-in/sign-in-email-step.tsx
-msgid "Early Access Login"
-msgstr "Login de acesso antecipado"
-
 #: src/components/settings/detail-actions-menu.tsx
 #: src/components/settings/edit-delete-context-menu.tsx
 #: src/projects/project-action-menu-items.tsx
@@ -2604,15 +2579,10 @@ msgstr "Editando {fileName}…"
 msgid "Editing…"
 msgstr "Editando…"
 
+#: src/account-entry/account-entry-content.tsx
 #: src/components/onboarding/onboarding-auth-step.tsx
-#: src/components/sign-in/sign-in-email-step.tsx
-#: src/waitlist/waitlist-content.tsx
 msgid "Email"
 msgstr "E-mail"
-
-#: src/components/sign-in/sign-in-email-step.tsx
-msgid "Email address"
-msgstr "Endereço de e-mail"
 
 #. placeholder {0}: provider.name
 #: src/settings/connections/connections-list.tsx
@@ -2638,10 +2608,6 @@ msgstr "Ativar {skillName}"
 #: src/settings/connections/connections-list.tsx
 msgid "Enable {title}"
 msgstr "Ativar {title}"
-
-#: src/components/sidebar-footer.tsx
-msgid "Enable cloud sync"
-msgstr "Ativar a sincronização na nuvem"
 
 #: src/components/onboarding/onboarding-search-step.tsx
 msgid "Enable connection"
@@ -2699,10 +2665,6 @@ msgstr ""
 #~ msgid "Encrypted connection"
 #~ msgstr ""
 
-#: src/components/onboarding/onboarding-server-step.tsx
-msgid "Encrypted syncing and AI hosted by Thunderbolt"
-msgstr ""
-
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Encryption"
 msgstr ""
@@ -2747,9 +2709,13 @@ msgstr "Inserir a frase de recuperação"
 msgid "Enter the 24-word recovery phrase you saved when you first set up sync."
 msgstr "Insira a frase de recuperação de 24 palavras que você salvou ao configurar a sincronização."
 
-#: src/components/sign-in/sign-in-otp-step.tsx
+#: src/components/sync-setup/confirm-identity-code-step.tsx
 msgid "Enter the 8-digit code"
 msgstr "Insira o código de 8 dígitos"
+
+#: src/components/sync-setup/confirm-identity-code-step.tsx
+msgid "Enter the 8-digit code to confirm it’s you."
+msgstr ""
 
 #: src/components/device-approval.tsx
 msgid "Enter the code shown in your terminal to continue."
@@ -2767,20 +2733,12 @@ msgstr "Digite esta impressão digital no seu dispositivo confiável antes de ap
 msgid "Enter your API key"
 msgstr ""
 
-#: src/components/sign-in-modal.tsx
-msgid "Enter your code"
-msgstr "Insira seu código"
-
 #: src/components/onboarding/onboarding-name-step.tsx
 msgid "Enter your name"
 msgstr "Insira seu nome"
 
 #: src/components/step-up-code-dialog.tsx
 msgid "Enter your verification code"
-msgstr ""
-
-#: src/components/onboarding/onboarding-server-step.tsx
-msgid "Enterprise"
 msgstr ""
 
 #: src/settings/search/search-connection-detail.tsx
@@ -2900,7 +2858,7 @@ msgstr "Não foi possível registrar o dispositivo"
 msgid "Failed to remove MCP server"
 msgstr "Não foi possível remover o servidor MCP"
 
-#: src/components/sign-in/use-sign-in-form-state.ts
+#: src/account-entry/use-account-entry-state.ts
 msgid "Failed to resend verification code. Please check your connection."
 msgstr "Não foi possível reenviar o código de verificação. Verifique sua conexão."
 
@@ -2917,7 +2875,6 @@ msgstr ""
 msgid "Failed to send the verification code"
 msgstr ""
 
-#: src/components/sign-in/use-sign-in-form-state.ts
 #: src/components/sync-setup/use-confirm-identity-state.ts
 msgid "Failed to send verification code. Please check your connection."
 msgstr "Não foi possível enviar o código de verificação. Verifique sua conexão."
@@ -2954,10 +2911,6 @@ msgstr ""
 msgid "Finish securing after revoking {deviceName}"
 msgstr ""
 
-#: src/components/sync-setup/sync-setup-modal.tsx
-msgid "First device setup"
-msgstr "Configuração do primeiro dispositivo"
-
 #: src/projects/emoji-catalog.ts
 msgid "Flags"
 msgstr "Bandeiras"
@@ -2987,10 +2940,6 @@ msgstr ""
 #: src/components/unsaved-recovery-phrase-prompt.tsx
 msgid "Generate new phrase"
 msgstr ""
-
-#: src/components/sync-setup/sync-setup-modal.tsx
-msgid "Generating keys…"
-msgstr "Gerando chaves…"
 
 #: src/components/chat/inline-artifact-card.tsx
 #: src/components/recovery-phrase-change-dialogs.tsx
@@ -3027,7 +2976,6 @@ msgstr "Obtendo o tempo…"
 msgid "Gmail & Calendar"
 msgstr "Gmail e Agenda"
 
-#: src/components/sync-setup/sync-setup-modal.tsx
 #: src/components/ui/back-button.tsx
 #: src/components/ui/header.tsx
 msgid "Go back"
@@ -3126,6 +3074,10 @@ msgstr ""
 msgid "How {appName} salutes you"
 msgstr "Como o {appName} se dirige a você"
 
+#: src/components/onboarding/onboarding-model-step.tsx
+msgid "How would you like to power your agent?"
+msgstr ""
+
 #: src/settings/connections/provider-connection-form.tsx
 msgid "http://localhost:11434/v1"
 msgstr ""
@@ -3162,11 +3114,7 @@ msgstr "Salvei minha frase de recuperação"
 msgid "If you are using iOS Lockdown Mode, exclude {appName} from the \"Configure Web Browsing\" setting, then reopen the app."
 msgstr "Se você usa o Modo de Isolamento do iOS, exclua o {appName} da configuração “Configurar navegação na web” e abra o app novamente."
 
-#: src/components/sign-in/sign-in-otp-step.tsx
-msgid "If you have access, we've sent an 8-digit code to <0>{email}</0>"
-msgstr "Se você tiver acesso, enviamos um código de 8 dígitos para <0>{email}</0>"
-
-#: src/waitlist/waitlist-content.tsx
+#: src/account-entry/account-entry-content.tsx
 msgid "If you received a code to log in, enter it here:"
 msgstr "Se você recebeu um código para entrar, insira-o aqui:"
 
@@ -3290,10 +3238,6 @@ msgstr ""
 msgid "Its instructions are removed. Chats in the project are kept and become ordinary chats."
 msgstr "As instruções dele são removidas. As conversas do projeto são mantidas e se tornam conversas comuns."
 
-#: src/waitlist/waitlist-content.tsx
-msgid "Join the waitlist or sign in if you already have access."
-msgstr ""
-
 #: src/components/sidebar-footer.tsx
 msgid "Just synced"
 msgstr "Sincronizado agora"
@@ -3326,17 +3270,9 @@ msgstr "Manter a credencial salva"
 msgid "Keep the new device on its approval screen, or tap New code there, then try again."
 msgstr "Deixe o novo dispositivo na tela de aprovação, ou toque em Novo código nele, e tente novamente."
 
-#: src/components/sync-setup/sync-setup-modal.tsx
-msgid "Keep your data in sync across all your devices. Everything is encrypted end-to-end. Only your devices can read your data."
-msgstr "Mantenha seus dados sincronizados em todos os seus dispositivos. Tudo é criptografado de ponta a ponta. Só os seus dispositivos podem ler seus dados."
-
-#: src/components/sidebar-footer.tsx
-msgid "Keep your data synced across devices."
-msgstr "Mantenha seus dados sincronizados entre dispositivos."
-
+#: src/account-entry/account-entry-language-picker.tsx
 #: src/components/onboarding/onboarding-language-step.tsx
 #: src/settings/preferences.tsx
-#: src/waitlist/waitlist-language-picker.tsx
 msgid "Language"
 msgstr "Idioma"
 
@@ -3352,6 +3288,10 @@ msgstr "Mais tarde"
 
 #: src/mini-apps/mini-app-approval-prompt.tsx
 msgid "Later calls run without asking, with whatever details the model sends, until Thunderbolt reloads."
+msgstr ""
+
+#: src/components/chat/chat-model-setup.tsx
+msgid "Learn more"
 msgstr ""
 
 #: src/components/logout-modal.tsx
@@ -3439,10 +3379,6 @@ msgstr "Carregando a identidade de emparelhamento deste app…"
 #: src/widgets/connect-integration/widget.tsx
 msgid "Loading…"
 msgstr "Carregando…"
-
-#: src/components/onboarding/onboarding-server-step.tsx
-msgid "Local"
-msgstr ""
 
 #: src/components/onboarding/onboarding-privacy-step.tsx
 #~ msgid "Local Storage"
@@ -3780,6 +3716,15 @@ msgstr "Nova aba"
 msgid "New Task"
 msgstr "Nova tarefa"
 
+#: src/account-entry/own-ai-option.tsx
+#: src/components/chat/chat-model-setup.tsx
+msgid "No {appName} account needed"
+msgstr ""
+
+#: src/components/chat/chat-model-setup.tsx
+#~ msgid "No {appName} account needed."
+#~ msgstr ""
+
 #: src/components/ui/agent-selector/agent-selector.tsx
 msgid "No agents found"
 msgstr "Nenhum agente encontrado"
@@ -3824,10 +3769,6 @@ msgstr "Nenhum item encontrado."
 #: src/components/location-search-combobox.tsx
 msgid "No locations found."
 msgstr "Nenhum local encontrado."
-
-#: src/components/sign-in/sign-in-email-step.tsx
-msgid "No logs or training on your data"
-msgstr "Sem logs nem treinamento com seus dados"
 
 #: src/settings/devices.tsx
 msgid "No longer accepts device connections"
@@ -4206,18 +4147,17 @@ msgstr "Opcional — deixe em branco para servidores locais que não exigem aute
 msgid "Optionally let your agent search the web"
 msgstr ""
 
-#: src/components/sign-in/sign-in-email-step.tsx
-#: src/waitlist/waitlist-content.tsx
+#: src/account-entry/account-entry-content.tsx
 msgid "or"
 msgstr "ou"
 
-#: src/components/sign-in/sign-in-otp-step.tsx
-msgid "Or click the magic link in your email"
-msgstr "Ou clique no link mágico no seu e-mail"
+#: src/components/chat/chat-model-setup.tsx
+#~ msgid "Or sign in to use built-in models"
+#~ msgstr ""
 
-#: src/components/sign-in/sign-in-otp-step.tsx
-msgid "Or enter the 8-digit code"
-msgstr "Ou insira o código de 8 dígitos"
+#: src/components/chat/chat-model-setup.tsx
+#~ msgid "Or use built-in models"
+#~ msgstr ""
 
 #: src/layout/sidebar/project-tree-menu.tsx
 #: src/layout/sidebar/project-tree.tsx
@@ -4298,11 +4238,6 @@ msgstr "Chave de acesso"
 msgid "Passkey needs an update"
 msgstr ""
 
-#: src/components/sign-in/use-sign-in-form-state.ts
-#: src/waitlist/use-waitlist-state.ts
-#~ msgid "Passkey sign-in failed. Please try again or use your email."
-#~ msgstr ""
-
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
 msgid "Passkey updated"
 msgstr ""
@@ -4379,10 +4314,6 @@ msgstr "Escolha uma das opções na tela."
 #~ msgid "Please select a location from the dropdown to get coordinates."
 #~ msgstr "Selecione um local na lista para obter as coordenadas."
 
-#: src/components/sync-setup/sync-setup-modal.tsx
-msgid "Please store your recovery key somewhere safe. You'll need it to access your data if you ever lose all your devices."
-msgstr "Guarde sua chave de recuperação em um lugar seguro. Você vai precisar dela para acessar seus dados caso perca todos os seus dispositivos."
-
 #: src/components/magic-link-verify.tsx
 msgid "Please wait while we verify your link."
 msgstr "Aguarde enquanto verificamos seu link."
@@ -4404,6 +4335,10 @@ msgstr "Preferências"
 #: src/settings/preferences.tsx
 msgid "Preferred Name"
 msgstr "Nome preferido"
+
+#: src/components/sync-setup/sync-setup-modal.tsx
+msgid "Preparing sync setup"
+msgstr ""
 
 #: src/content-view/sidebar-webview.tsx
 msgid "Preview"
@@ -4597,10 +4532,6 @@ msgstr ""
 msgid "Refreshing keys…"
 msgstr ""
 
-#: src/components/sync-setup/sync-setup-modal.tsx
-msgid "Registering this device and detecting your account status."
-msgstr "Registrando este dispositivo e detectando o status da sua conta."
-
 #: src/components/chat/attestation/attestation-details.tsx
 msgid "Release digest"
 msgstr ""
@@ -4717,7 +4648,8 @@ msgstr "Reenviar como texto"
 msgid "Resend code"
 msgstr ""
 
-#: src/components/sign-in/sign-in-otp-step.tsx
+#: src/account-entry/account-entry-content.tsx
+#: src/components/sync-setup/confirm-identity-code-step.tsx
 msgid "Resend Email"
 msgstr "Reenviar o e-mail"
 
@@ -5075,19 +5007,11 @@ msgstr "Selecione um provedor"
 msgid "Select…"
 msgstr "Selecionar…"
 
-#: src/components/onboarding/onboarding-server-step.tsx
-msgid "Selected server"
-msgstr ""
-
 #: src/components/recovery-phrase-change-dialogs.tsx
 #: src/components/sync-setup/confirm-identity-step.tsx
 #: src/settings/account/delete-account-section.tsx
 msgid "Send code"
 msgstr ""
-
-#: src/components/sign-in/sign-in-email-step.tsx
-msgid "Send Magic Link"
-msgstr "Enviar link mágico"
 
 #: src/components/ui/prompt-input.tsx
 msgid "Send message"
@@ -5107,16 +5031,15 @@ msgstr ""
 msgid "Sending code…"
 msgstr ""
 
+#: src/account-entry/account-entry-content.tsx
 #: src/components/share-debug-transcript/share-debug-transcript-dialog.tsx
 #: src/components/share-debug-transcript/use-share-debug-transcript-state.ts
-#: src/components/sign-in/sign-in-email-step.tsx
 #: src/components/ui/action-feedback-button.tsx
 #: src/lib/tool-metadata.ts
-#: src/waitlist/waitlist-content.tsx
 msgid "Sending…"
 msgstr "Enviando…"
 
-#: src/components/sign-in/sign-in-otp-step.tsx
+#: src/components/sync-setup/confirm-identity-code-step.tsx
 #: src/components/ui/action-feedback-button.tsx
 msgid "Sent"
 msgstr "Enviado"
@@ -5182,14 +5105,6 @@ msgstr "Configurar o emparelhamento de {deviceName}"
 #: src/components/sync-setup/sync-setup-modal.tsx
 msgid "Set up sync"
 msgstr "Configurar a sincronização"
-
-#: src/components/sync-setup/sync-setup-modal.tsx
-msgid "Setting up encryption…"
-msgstr "Configurando a criptografia…"
-
-#: src/components/sync-setup/sync-setup-modal.tsx
-msgid "Setting up…"
-msgstr "Configurando…"
 
 #: src/layout/sidebar/nav-toggle.tsx
 #: src/layout/sidebar/settings-sidebar.tsx
@@ -5283,7 +5198,6 @@ msgstr "Entrar novamente"
 msgid "Sign in"
 msgstr "Entrar"
 
-#: src/components/onboarding/onboarding-server-step.tsx
 #: src/components/sign-in-modal.tsx
 #: src/settings/preferences.tsx
 msgid "Sign In"
@@ -5294,34 +5208,13 @@ msgstr "Entrar"
 msgid "Sign in faster next time"
 msgstr "Entre mais rápido da próxima vez"
 
-#: src/components/sign-in-modal.tsx
-msgid "Sign in to {appName}"
-msgstr "Entrar no {appName}"
-
 #: src/components/share-debug-transcript/use-share-debug-transcript-state.ts
 #~ msgid "Sign in to a full account to share a debug transcript."
 #~ msgstr ""
 
-#: src/components/onboarding/onboarding-server-step.tsx
-msgid "Sign in to access the services available on this server."
-msgstr ""
-
 #: src/components/onboarding/onboarding-model-step.tsx
 #~ msgid "Sign in to connect Otari"
 #~ msgstr ""
-
-#: src/components/onboarding/onboarding-model-step.tsx
-msgid "Sign in to connect Otari."
-msgstr ""
-
-#: src/components/onboarding/onboarding-model-step.tsx
-#: src/components/onboarding/onboarding-search-step.tsx
-msgid "Sign in to connect your account."
-msgstr ""
-
-#: src/components/onboarding/onboarding-model-step.tsx
-msgid "Sign in to connect your private AI."
-msgstr ""
 
 #: src/components/device-approval.tsx
 msgid "Sign in to continue"
@@ -5339,21 +5232,28 @@ msgstr "Entre na sua conta para ativar o proxy na nuvem."
 msgid "Sign in to reconnect {name} on this device."
 msgstr ""
 
-#: src/components/onboarding/onboarding-server-step.tsx
-msgid "Sign in to sync your workspace and access more features."
-msgstr ""
-
 #: src/components/device-approval.tsx
 msgid "Sign in to the CLI"
 msgstr "Entrar na CLI"
 
-#: src/components/sign-in/sign-in-email-step.tsx
-#: src/waitlist/waitlist-content.tsx
+#: src/components/chat/chat-model-setup.tsx
+#~ msgid "Sign in to Thunderbolt"
+#~ msgstr ""
+
+#: src/account-entry/account-entry-content.tsx
+msgid "Sign in to use built-in models and sync your chats."
+msgstr ""
+
+#: src/account-entry/account-entry-content.tsx
 msgid "Sign in with passkey"
 msgstr "Entrar com chave de acesso"
 
 #: src/components/device-approval.tsx
 msgid "Sign in with your {appName} account to approve this CLI request."
+msgstr ""
+
+#: src/components/chat/chat-model-setup.tsx
+msgid "Sign in with your email to use the built-in models."
 msgstr ""
 
 #: src/settings/passkeys.tsx
@@ -5381,10 +5281,6 @@ msgstr "Login recusado"
 msgid "Sign-in failed"
 msgstr ""
 
-#: src/components/welcome-dialog.tsx
-msgid "Sign-in successful"
-msgstr "Login bem-sucedido"
-
 #: src/lib/sso-error-messages.ts
 msgid "Sign-in was cancelled, or your identity provider did not grant access."
 msgstr ""
@@ -5400,10 +5296,6 @@ msgstr ""
 #: src/components/signed-out.tsx
 msgid "Signed Out"
 msgstr "Sessão encerrada"
-
-#: src/components/sign-in/sign-in-form.tsx
-msgid "Signing in…"
-msgstr ""
 
 #: src/components/revoked-device-modal.tsx
 #~ msgid "Signing out…"
@@ -5465,17 +5357,15 @@ msgstr "Carinhas e pessoas"
 msgid "Snow grains"
 msgstr "Grãos de neve"
 
-#: src/components/sync-setup/sync-setup-modal.tsx
 #: src/settings/models/add-model-form.tsx
 #: src/settings/models/edit-model-form.tsx
 #: src/settings/models/index.tsx
 msgid "Something went wrong"
 msgstr "Algo deu errado"
 
+#: src/account-entry/use-account-entry-state.ts
 #: src/components/chat/error-message.tsx
 #: src/components/magic-link-verify.tsx
-#: src/components/sign-in/sign-in-email-step.tsx
-#: src/waitlist/use-waitlist-state.ts
 msgid "Something went wrong. Please try again."
 msgstr "Algo deu errado. Tente novamente."
 
@@ -5572,6 +5462,18 @@ msgstr "Mudar para {suggestedLanguageLabel}"
 #: src/projects/emoji-catalog.ts
 msgid "Symbols"
 msgstr "Símbolos"
+
+#: src/components/sidebar-footer.tsx
+msgid "Sync is off. You can enable it in Settings."
+msgstr ""
+
+#: src/components/sync-setup/sync-setup-modal.tsx
+msgid "Sync is on"
+msgstr ""
+
+#: src/components/sync-setup/sync-setup-modal.tsx
+msgid "Sync setup progress"
+msgstr ""
 
 #: src/settings/preferences.tsx
 msgid "Sync This Device With Cloud"
@@ -5948,10 +5850,6 @@ msgstr ""
 msgid "This device couldn't be verified"
 msgstr ""
 
-#: src/components/sync-setup/sync-setup-modal.tsx
-msgid "This device has been approved and sync is now enabled across your devices."
-msgstr "Este dispositivo foi aprovado e a sincronização já está ativa em todos os seus dispositivos."
-
 #: src/components/revoked-device-modal.tsx
 #~ msgid "This device has been signed out remotely. Choose what to do with your local data."
 #~ msgstr "A sessão deste dispositivo foi encerrada remotamente. Escolha o que fazer com seus dados locais."
@@ -5983,10 +5881,6 @@ msgstr "Este arquivo não parece ser uma exportação do {appName}."
 #: src/components/onboarding/onboarding-location-step.tsx
 msgid "This helps us personalize your experience with local settings and features."
 msgstr "Isso nos ajuda a personalizar sua experiência com configurações e recursos locais."
-
-#: src/components/sync-setup/sync-setup-modal.tsx
-msgid "This is the first device on your account. We'll create an encryption key to protect your data and give you a recovery key to keep safe."
-msgstr "Este é o primeiro dispositivo da sua conta. Vamos criar uma chave de criptografia para proteger seus dados e fornecer uma chave de recuperação para você guardar em segurança."
 
 #: src/lib/otp-error-messages.ts
 msgid "This link has expired. Please request a new one."
@@ -6204,9 +6098,9 @@ msgstr "CLI do Thunderbolt"
 msgid "Thunderbolt couldn't verify this device's encryption keys, so it can't update your recovery phrase or passkey. To verify it, sign out with \"Delete data from device\", sign in again, and approve it from a device that was trusted before."
 msgstr ""
 
-#: src/components/sign-in/sign-in-email-step.tsx
-msgid "Thunderbolt is open-source"
-msgstr "O Thunderbolt é código aberto"
+#: src/components/chat/chat-model-setup.tsx
+#~ msgid "Thunderbolt is free to use without an account. It runs on your device as a client for the AI and search providers you connect. Those providers may charge for usage."
+#~ msgstr ""
 
 #: src/settings/connections/use-integrations-controller.tsx
 msgid "Thunderbolt Pro is not available yet. Stay tuned!"
@@ -6530,12 +6424,12 @@ msgstr ""
 msgid "Update required"
 msgstr "Atualização necessária"
 
-#: src/components/server-connection/use-server-connection-state.ts
-msgid "Update Thunderbolt before connecting to this server. You can continue using your local models."
+#: src/account-entry/use-account-connection-state.ts
+msgid "Update Thunderbolt before connecting to this server."
 msgstr ""
 
-#: src/components/onboarding/use-onboarding-server-state.ts
-msgid "Update Thunderbolt to connect to Thunderbolt Cloud. You can still set up without a server."
+#: src/components/server-connection/use-server-connection-state.ts
+msgid "Update Thunderbolt before connecting to this server. You can continue using your local models."
 msgstr ""
 
 #: src/settings/preferences.tsx
@@ -6580,6 +6474,10 @@ msgstr ""
 #: src/settings/search/index.tsx
 msgid "Use {0}"
 msgstr ""
+
+#: src/components/chat/chat-model-setup.tsx
+#~ msgid "Use {appName} without an account"
+#~ msgstr ""
 
 #: src/settings/search/index.tsx
 #~ msgid "Use {name}"
@@ -6627,6 +6525,11 @@ msgstr "Usar a impressão digital do dispositivo"
 msgid "Use https:// (http is only allowed for localhost or a local network)"
 msgstr "Use https:// (http só é permitido para localhost ou uma rede local)"
 
+#: src/account-entry/own-ai-option.tsx
+#: src/components/chat/chat-model-setup.tsx
+msgid "Use my own provider"
+msgstr ""
+
 #: src/components/sync-setup/approval-waiting-step.tsx
 msgid "Use my recovery key"
 msgstr "Usar minha chave de recuperação"
@@ -6668,10 +6571,6 @@ msgstr ""
 msgid "Use the official Otari server"
 msgstr ""
 
-#: src/components/onboarding/onboarding-search-step.tsx
-msgid "Use this connection."
-msgstr ""
-
 #: src/components/otari-connection/otari-connection.tsx
 msgid "Use this model"
 msgstr ""
@@ -6684,14 +6583,14 @@ msgstr ""
 msgid "Use Thunderbolt from the command line."
 msgstr "Use o Thunderbolt pela linha de comando."
 
+#: src/components/chat/chat-model-setup.tsx
+#~ msgid "Use Thunderbolt without an account"
+#~ msgstr ""
+
 #: src/components/onboarding/onboarding-passkey-step.tsx
 #: src/components/sync-setup/passkey-enroll-step.tsx
 msgid "Use your fingerprint, face, or device PIN to sign in instead of an email code. Email sign-in still works too."
 msgstr "Entre com sua digital, seu rosto ou o PIN do dispositivo em vez de um código por e-mail. O login por e-mail continua funcionando."
-
-#: src/components/onboarding/onboarding-server-step.tsx
-msgid "Use your own API keys without a server."
-msgstr ""
 
 #: src/components/sync-setup/passkey-enroll-step.tsx
 #~ msgid "Use your passkey to turn on sync on new devices, without approving them from another device. Anyone who can use this passkey will be able to unlock your data."
@@ -6717,10 +6616,9 @@ msgstr ""
 msgid "Verification Failed"
 msgstr "Falha na verificação"
 
-#: src/components/sign-in/use-sign-in-form-state.ts
+#: src/account-entry/use-account-entry-state.ts
 #: src/components/sync-setup/use-confirm-identity-state.ts
 #: src/lib/otp-error-messages.ts
-#: src/waitlist/use-waitlist-state.ts
 msgid "Verification failed. Please try again."
 msgstr "Falha na verificação. Tente novamente."
 
@@ -6744,9 +6642,9 @@ msgstr ""
 msgid "Verifying connection…"
 msgstr ""
 
-#: src/components/sign-in/sign-in-otp-step.tsx
+#: src/account-entry/account-entry-content.tsx
+#: src/components/sync-setup/confirm-identity-code-step.tsx
 #: src/components/sync-setup/recovery-key-entry-step.tsx
-#: src/waitlist/waitlist-content.tsx
 msgid "Verifying…"
 msgstr "Verificando…"
 
@@ -6830,14 +6728,6 @@ msgstr "Aguardando aprovação"
 msgid "Waiting for your other device…"
 msgstr ""
 
-#: src/components/onboarding/onboarding-server-step.tsx
-msgid "Waitlist"
-msgstr ""
-
-#: src/waitlist/waitlist-content.tsx
-msgid "Want early access?"
-msgstr "Quer acesso antecipado?"
-
 #: src/components/share-debug-transcript/use-share-debug-transcript-state.ts
 msgid "We could not send the transcript. Please check your connection and try again."
 msgstr ""
@@ -6858,7 +6748,7 @@ msgstr "Não conseguimos verificar seu navegador. Verifique sua conexão e tente
 #~ msgid "We don't train models on your data."
 #~ msgstr "Não treinamos modelos com seus dados."
 
-#: src/components/sign-in/sign-in-otp-step.tsx
+#: src/components/sync-setup/confirm-identity-code-step.tsx
 msgid "We sent a code to <0>{email}</0>"
 msgstr "Enviamos um código para <0>{email}</0>"
 
@@ -6871,9 +6761,9 @@ msgstr ""
 msgid "We sent an 8-digit code to your account email. Enter it to permanently delete your account."
 msgstr ""
 
-#: src/waitlist/waitlist-content.tsx
-msgid "We've sent an email to <0>{email}</0> with your next steps."
-msgstr "Enviamos um e-mail para <0>{email}</0> com os próximos passos."
+#: src/components/sync-setup/sync-setup-modal.tsx
+msgid "We'll secure your data with end-to-end encryption and connect this device. You'll save a recovery phrase if this is your first device."
+msgstr ""
 
 #: src/widgets/weather-forecast/display.tsx
 msgid "Weather data provided by Open-Meteo.com"
@@ -6891,26 +6781,9 @@ msgstr ""
 #~ msgid "Web tools can only fetch public HTTP or HTTPS pages without embedded credentials."
 #~ msgstr ""
 
-#: src/components/welcome-dialog.tsx
-msgid "Welcome"
-msgstr "Bem-vindo"
-
 #: src/components/onboarding/onboarding-privacy-step.tsx
 msgid "Welcome to {appName}!"
 msgstr "Bem-vindo ao {appName}!"
-
-#: src/components/magic-link-verify.tsx
-msgid "Welcome, {displayName}"
-msgstr "Bem-vindo, {displayName}"
-
-#: src/components/sign-in/sign-in-success-step.tsx
-msgid "Welcome, {displayName}!"
-msgstr "Bem-vindo, {displayName}!"
-
-#: src/components/magic-link-verify.tsx
-#: src/components/sign-in/sign-in-success-step.tsx
-msgid "Welcome!"
-msgstr "Bem-vindo!"
 
 #: src/layout/sidebar/settings-sidebar.tsx
 msgid "What agents use"
@@ -7009,7 +6882,7 @@ msgstr "wss://example.com/ws ou cole um ticket iroh"
 msgid "You"
 msgstr ""
 
-#: src/components/sign-in/sign-in-otp-step.tsx
+#: src/components/sync-setup/confirm-identity-code-step.tsx
 msgid "You appear to be using a <0>localhost</0> backend. Check your backend server logs for the code or magic link."
 msgstr "Parece que você está usando um backend em <0>localhost</0>. Procure o código ou o link mágico nos logs do seu servidor backend."
 
@@ -7066,18 +6939,9 @@ msgstr ""
 msgid "You'll lose what you've added so far."
 msgstr "Você perderá o que adicionou até agora."
 
-#: src/components/sync-setup/sync-setup-modal.tsx
-msgid "You're all set!"
-msgstr "Tudo pronto!"
-
 #: src/components/onboarding/onboarding-celebration-step.tsx
 msgid "You're all set! 🎉"
 msgstr "Tudo pronto! 🎉"
-
-#: src/components/magic-link-verify.tsx
-#: src/components/sign-in/sign-in-success-step.tsx
-msgid "You're now signed in."
-msgstr "Você entrou na sua conta."
 
 #: src/components/recovery-continuity/recovery-continuity-banner.tsx
 #: src/components/recovery-continuity/recovery-continuity-status-card.tsx
@@ -7177,6 +7041,10 @@ msgstr "Suas conversas e configurações continuarão neste dispositivo para a p
 #~ msgid "Your connection seems to be down. Waiting for it to come back."
 #~ msgstr "Parece que sua conexão caiu. Aguardando que ela volte."
 
+#: src/components/sync-setup/sync-setup-modal.tsx
+msgid "Your data is encrypted and ready to sync across your devices."
+msgstr ""
+
 #: src/components/settings/agents/agent-detail.tsx
 msgid "Your deployment's server"
 msgstr "O servidor da sua implantação"
@@ -7203,10 +7071,6 @@ msgstr ""
 
 #: src/app.tsx
 msgid "Your encryption was upgraded and a new 24-word recovery phrase was generated. Write it down in order and store it somewhere safe. This phrase won't be shown again."
-msgstr ""
-
-#: src/components/onboarding/onboarding-server-step.tsx
-msgid "Your local data stays on this device until you enable sync."
 msgstr ""
 
 #: src/components/context-overflow-modal.tsx

@@ -27,6 +27,9 @@ import { SupportsToolsSwitch } from './supports-tools-switch'
 import type { AddModelFormValues } from './use-add-model-form'
 
 type AddModelFormProps = {
+  id?: string
+  showFooter?: boolean
+  showSupportsTools?: boolean
   form: UseFormReturn<AddModelFormValues>
   modelItems: ComboboxItem[]
   selectedModelId: string | null
@@ -52,6 +55,9 @@ type AddModelFormProps = {
 
 /** Presentational add-model form; provider and mutation behavior stays in the page controller. */
 export const AddModelForm = ({
+  id,
+  showFooter = true,
+  showSupportsTools = true,
   form,
   modelItems,
   selectedModelId,
@@ -93,7 +99,7 @@ export const AddModelForm = ({
 
   return (
     <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-1 flex-col gap-4 pb-2 pt-4">
+      <form id={id} onSubmit={form.handleSubmit(onSubmit)} className="flex flex-1 flex-col gap-4 pb-2 pt-4">
         {showProvider && (
           <FormField
             control={form.control}
@@ -279,9 +285,9 @@ export const AddModelForm = ({
           onTest={onTestConnection}
           status={connectionStatus}
           error={connectionError}
-          toolSupport={toolSupport}
+          toolSupport={showSupportsTools ? toolSupport : null}
         />
-        {provider !== 'thunderbolt' && (
+        {showSupportsTools && provider !== 'thunderbolt' && (
           <SupportsToolsSwitch
             checked={supportsTools}
             onCheckedChange={(checked) => form.setValue('supportsTools', checked)}
@@ -295,22 +301,24 @@ export const AddModelForm = ({
             description={submitError}
           />
         )}
-        <FormFooter>
-          {showCancel && <ResponsiveModalCancel onClick={onCancel} />}
-          <Button
-            type="submit"
-            isLoading={isPending}
-            loadingLabel={t`Adding…`}
-            disabled={shouldDisableAddModel({
-              isPending,
-              isFormValid: form.formState.isValid,
-              provider,
-              connectionStatus,
-            })}
-          >
-            <Trans>Add Model</Trans>
-          </Button>
-        </FormFooter>
+        {showFooter && (
+          <FormFooter>
+            {showCancel && <ResponsiveModalCancel onClick={onCancel} />}
+            <Button
+              type="submit"
+              isLoading={isPending}
+              loadingLabel={t`Adding…`}
+              disabled={shouldDisableAddModel({
+                isPending,
+                isFormValid: form.formState.isValid,
+                provider,
+                connectionStatus,
+              })}
+            >
+              <Trans>Add Model</Trans>
+            </Button>
+          </FormFooter>
+        )}
       </form>
     </Form>
   )

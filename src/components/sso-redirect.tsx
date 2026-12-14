@@ -54,6 +54,7 @@ const SsoRedirect = () => {
         }
         if (token) {
           setAuthToken(token, cloudUrl)
+          useLocalSettingsStore.getState().setLocalSetting('syncSetupPending', true)
           window.location.replace('/')
         } else {
           setStatus('error') // timeout
@@ -86,6 +87,7 @@ const SsoRedirect = () => {
 
       // Persist only the conversion marker before the browser navigates away.
       analytics.persistForSso()
+      useLocalSettingsStore.getState().setLocalSetting('syncSetupPending', true)
       window.location.href = data.url
     } catch (err) {
       if (signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {

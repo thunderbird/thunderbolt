@@ -2,10 +2,14 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { afterEach, expect, it } from 'bun:test'
+import { afterAll, afterEach, beforeAll, expect, it } from 'bun:test'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router'
 import { CreateItemProvider, useCreateItem } from '@/components/create-item/context'
+import { SignInModalProvider } from '@/contexts'
+import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
+import { createMockAuthClient } from '@/test-utils/auth-client'
+import { createTestProvider } from '@/test-utils/test-provider'
 import { ChatModelSetup } from './chat-model-setup'
 
 const Destination = () => {
@@ -14,32 +18,57 @@ const Destination = () => {
   return <output>{JSON.stringify({ pathname: location.pathname, request: request?.kind })}</output>
 }
 
-const renderSetup = () =>
-  render(
+const renderSetup = (authClient = createMockAuthClient()) => {
+  const Provider = createTestProvider({ authClient })
+  return render(
     <MemoryRouter initialEntries={['/chats/new']}>
-      <CreateItemProvider>
-        <ChatModelSetup />
-        <Destination />
-      </CreateItemProvider>
+      <SignInModalProvider>
+        <CreateItemProvider>
+          <ChatModelSetup />
+          <Destination />
+        </CreateItemProvider>
+      </SignInModalProvider>
     </MemoryRouter>,
+    { wrapper: Provider },
   )
+}
 
+beforeAll(setupTestDatabase)
 afterEach(cleanup)
+afterAll(teardownTestDatabase)
 
-it('shows a title and one action without descriptive text', () => {
+it('keeps the explanations in the help dialog and accessible on the setup buttons', () => {
   renderSetup()
   expect(screen.getByRole('heading', { name: 'Connect your AI' })).toBeVisible()
-  expect(screen.getAllByRole('button')).toHaveLength(1)
-  expect(screen.getByRole('button', { name: 'Add connection' })).toBeVisible()
-  expect(screen.getByRole('region')).not.toHaveAttribute('aria-describedby')
-  expect(screen.getByRole('region').querySelector('p')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Use my own provider' })).toHaveAccessibleDescription(
+    'No Thunderbolt account needed',
+  )
+  expect(screen.getByRole('button', { name: 'Continue with email' })).toHaveAccessibleDescription(
+    'Sign in with your email to use the built-in models.',
+  )
+  expect(screen.queryByText('No Thunderbolt account needed')).toBeNull()
+  expect(screen.queryByText(/built-in models/)).toBeNull()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Learn more' }))
+  expect(screen.getByRole('dialog', { name: 'Connect your AI' })).toHaveAccessibleDescription(
+    /free to use without an account.*built-in models/,
+  )
 })
 
 it('opens the connection aside without leaving chat', () => {
   renderSetup()
-  fireEvent.click(screen.getByRole('button', { name: 'Add connection' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Use my own provider' }))
   expect(JSON.parse(screen.getByRole('status').textContent ?? '')).toEqual({
     pathname: '/chats/new',
     request: 'connection',
   })
+})
+
+it('offers only provider setup to a signed-in account', () => {
+  renderSetup(createMockAuthClient({ session: { user: { id: 'test', email: 'test@example.com' } } }))
+  expect(screen.queryByRole('button', { name: 'Continue with email' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Use my own provider' })).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Learn more' }))
+  expect(screen.getByRole('dialog', { name: 'Connect your AI' })).toHaveAccessibleDescription(/AI and search providers/)
+  expect(screen.queryByText(/built-in models/)).toBeNull()
 })

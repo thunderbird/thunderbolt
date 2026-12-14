@@ -2,11 +2,16 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { useId } from 'react'
+import { shouldDisableAddModel } from '@/settings/models/model-policy'
 import { useProviderVisibility } from '@/providers/use-provider-visibility'
 import { getOtariBrowserReturn, getOtariBrowserDraft } from '@/lib/otari-browser-auth'
 import { OtariConnection } from '@/components/otari-connection'
 import { Trans, useLingui } from '@lingui/react/macro'
-import { Loader2, Monitor, Sparkles } from 'lucide-react'
+import { Loader2, Monitor } from 'lucide-react'
+import { AppLogo } from '@/components/app-logo'
+import { AccountEntryForm } from '@/account-entry/account-entry-form'
+import { useAccountConnectionState } from '@/account-entry/use-account-connection-state'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -16,41 +21,78 @@ import { AddModelForm } from '@/settings/models/add-model-form'
 import { OnboardingChoiceCard } from './onboarding-choice-card'
 import { OnboardingActionButtons } from './onboarding-action-buttons'
 import { OnboardingStepHeader } from './onboarding-step-header'
-import { OnboardingProviderLogo } from './onboarding-provider-logo'
+import { ProviderBrandLogo } from '@/components/provider-brand-logo'
 import { useOnboardingModelState } from './use-onboarding-model-state'
 import { useOnboardingProviderState } from './use-onboarding-provider-state'
 
-type OnboardingModelStepProps = { onBack?: () => void; onContinue?: () => void; onSkip?: () => void }
+type OnboardingModelStepProps = {
+  onBack?: () => void
+  onContinue?: () => void
+  onSkip?: () => void
+  onOwnAi?: () => void
+  initialView?: 'cloud' | 'choices'
+}
 
 const OnboardingModelStep = (props: OnboardingModelStepProps) => {
   const { otariEnabled, isLoading } = useProviderVisibility()
-  if (isLoading) {
+  const modelState = useOnboardingModelState()
+  if (isLoading || modelState.isLoading) {
     return <Loader2 className="size-6 animate-spin self-center text-muted-foreground" />
   }
-  return <OnboardingModelStepContent key={String(otariEnabled)} {...props} otariEnabled={otariEnabled} />
+  return (
+    <OnboardingModelStepContent
+      key={String(otariEnabled)}
+      {...props}
+      otariEnabled={otariEnabled}
+      modelState={modelState}
+    />
+  )
 }
 
 const OnboardingModelStepContent = ({
   onBack,
   onContinue,
   onSkip,
+  onOwnAi,
+  initialView = 'choices',
   otariEnabled,
-}: OnboardingModelStepProps & { otariEnabled: boolean }) => {
+  modelState,
+}: OnboardingModelStepProps & { otariEnabled: boolean; modelState: ReturnType<typeof useOnboardingModelState> }) => {
   const { t } = useLingui()
-  const { connectedProviders, isLoading, disconnectProvider } = useOnboardingModelState()
+  const addProviderFormId = useId()
+  const { connectedProviders, isLoading, disconnectProvider } = modelState
+  const serverState = useAccountConnectionState()
   const state = useOnboardingProviderState(
     connectedProviders,
     undefined,
     onContinue,
     otariEnabled && (getOtariBrowserReturn('onboarding') || getOtariBrowserDraft('onboarding'))
       ? { initialProvider: 'otari', initialView: 'otari' }
-      : {},
+      : {
+          initialProvider: connectedProviders[0] ?? 'openrouter',
+          initialView,
+        },
   )
-  const busy = state.isConnecting || state.isDisconnecting || state.addForm.isPending
+  const busy = state.isConnecting || state.isDisconnecting || state.addForm.isPending || serverState.isBusy
   const isConnectionStep = state.view === 'openrouter' || state.view === 'tinfoil'
+  const addProviderDisabled = shouldDisableAddModel({
+    isPending: state.addForm.isPending,
+    isFormValid: state.addForm.form.formState.isValid,
+    provider: state.addForm.form.watch('provider'),
+    connectionStatus: state.addForm.connectionStatus,
+  })
   const providerName = state.provider === 'tinfoil' ? 'Tinfoil' : 'OpenRouter'
   const back = () => {
-    if (state.view === 'choices') {
+    if (state.view === 'cloud') {
+      if (serverState.isBusy) {
+        return
+      }
+      const isCheckingEmail = serverState.waitlist.state.status === 'checkEmail'
+      serverState.goBack()
+      if (!isCheckingEmail) {
+        onBack?.()
+      }
+    } else if (state.view === 'choices') {
       onBack?.()
     } else if (state.view === 'manual' || state.showApiKey) {
       state.cancelConnection()
@@ -69,19 +111,24 @@ const OnboardingModelStepContent = ({
         <div className={cn('flex flex-1 flex-col gap-5', state.view !== 'other' && 'justify-center')}>
           {state.view === 'choices' && (
             <>
-              <OnboardingStepHeader
-                icon={<Sparkles className="size-10 text-foreground/80" aria-hidden="true" />}
-                title={<Trans>Connect your AI</Trans>}
-                description={<Trans>Choose a provider to power your agents.</Trans>}
-              />
-              <fieldset aria-label={t`AI provider`} className="flex min-w-0 flex-col gap-2">
+              <div className="mb-2 flex flex-col items-center gap-4 text-center font-sans">
+                <AppLogo size={64} />
+                <div className="space-y-2">
+                  <h2 className="font-heading text-2xl font-normal tracking-tight">
+                    <Trans>Connect your AI</Trans>
+                  </h2>
+                  <p className="text-sm text-muted-foreground">
+                    <Trans>How would you like to power your agent?</Trans>
+                  </p>
+                </div>
+              </div>
+              <fieldset aria-label={t`AI provider`} className="flex min-w-0 flex-col gap-3 [&_label>span]:font-normal">
                 <OnboardingChoiceCard
                   name="ai-provider"
                   value="openrouter"
                   label={t`OpenRouter`}
                   disabled={busy}
-                  description={<Trans>Sign in to connect your account.</Trans>}
-                  icon={<OnboardingProviderLogo provider="openrouter" />}
+                  icon={<ProviderBrandLogo provider="openrouter" />}
                   checked={state.selection === 'openrouter'}
                   onSelect={() => state.selectProvider('openrouter')}
                 />
@@ -90,8 +137,7 @@ const OnboardingModelStepContent = ({
                   value="tinfoil"
                   label={t`Tinfoil`}
                   disabled={busy}
-                  description={<Trans>Sign in to connect your private AI.</Trans>}
-                  icon={<OnboardingProviderLogo provider="tinfoil" />}
+                  icon={<ProviderBrandLogo provider="tinfoil" />}
                   checked={state.selection === 'tinfoil'}
                   onSelect={() => state.selectProvider('tinfoil')}
                 />
@@ -101,8 +147,7 @@ const OnboardingModelStepContent = ({
                     value="otari"
                     label={t`Otari`}
                     disabled={busy}
-                    description={<Trans>Sign in to connect Otari.</Trans>}
-                    icon={<OnboardingProviderLogo provider="otari" />}
+                    icon={<ProviderBrandLogo provider="otari" />}
                     checked={state.selection === 'otari'}
                     onSelect={() => state.selectProvider('otari')}
                   />
@@ -112,7 +157,6 @@ const OnboardingModelStepContent = ({
                   value="custom"
                   label={t`Other provider`}
                   disabled={busy}
-                  description={<Trans>Connect a local model or use an API key.</Trans>}
                   icon={<Monitor className="size-6" aria-hidden="true" />}
                   checked={state.selection === 'custom'}
                   onSelect={() => state.selectProvider('custom')}
@@ -120,10 +164,19 @@ const OnboardingModelStepContent = ({
               </fieldset>
             </>
           )}
+          {state.view === 'cloud' && (
+            <AccountEntryForm
+              serverState={serverState}
+              onOwnAi={() => {
+                serverState.leaveSignIn()
+                onOwnAi?.()
+              }}
+            />
+          )}
           {isConnectionStep && (
             <>
               <OnboardingStepHeader
-                icon={<OnboardingProviderLogo provider={state.provider} className="size-10" />}
+                icon={<ProviderBrandLogo provider={state.provider} className="size-10" />}
                 title={<Trans>Connect {providerName}</Trans>}
                 description={<Trans>Connect your account to power your agents.</Trans>}
               />
@@ -202,7 +255,7 @@ const OnboardingModelStepContent = ({
           {state.view === 'manual' && (
             <>
               <OnboardingStepHeader
-                icon={<OnboardingProviderLogo provider={state.provider} className="size-10" />}
+                icon={<ProviderBrandLogo provider={state.provider} className="size-10" />}
                 title={<Trans>Connect {providerName}</Trans>}
                 description={<Trans>Finish connecting in your browser, then paste the authorization code here.</Trans>}
               />
@@ -228,8 +281,14 @@ const OnboardingModelStepContent = ({
           )}
           {state.view === 'other' && (
             <>
-              <OnboardingStepHeader title={<Trans>Add a model</Trans>} />
-              <AddModelForm {...state.addForm} showCancel={false} />
+              <OnboardingStepHeader title={<Trans>Add a provider</Trans>} />
+              <AddModelForm
+                {...state.addForm}
+                id={addProviderFormId}
+                showFooter={false}
+                showSupportsTools={false}
+                onSubmit={(values) => state.addForm.onSubmit({ ...values, supportsTools: true })}
+              />
             </>
           )}
           {state.error && (
@@ -242,17 +301,30 @@ const OnboardingModelStepContent = ({
       <div className="relative flex w-full shrink-0 px-5 pt-2">
         <OnboardingActionButtons
           onBack={back}
-          onContinue={state.continueSelection}
+          onContinue={state.view === 'other' ? undefined : state.continueSelection}
+          continueForm={state.view === 'other' ? addProviderFormId : undefined}
           onSkip={() => {
-            state.cancelConnection()
+            if (serverState.isBusy) {
+              return
+            }
+            if (state.view === 'cloud') {
+              serverState.leaveSignIn()
+            } else {
+              state.cancelConnection()
+            }
             onSkip?.()
           }}
           showBack
-          showSkip={Boolean(onSkip)}
-          skipDisabled={state.isDisconnecting || state.addForm.isPending}
-          showContinue={state.view === 'choices' || isConnectionStep}
+          showSkip={Boolean(onSkip) && state.view !== 'cloud'}
+          skipDisabled={state.isDisconnecting || state.addForm.isPending || serverState.isBusy}
+          showContinue={state.view === 'choices' || state.view === 'other' || isConnectionStep}
           backDisabled={busy}
-          continueDisabled={busy || isLoading || (isConnectionStep && !state.isConnected)}
+          continueDisabled={
+            busy ||
+            isLoading ||
+            (isConnectionStep && !state.isConnected) ||
+            (state.view === 'other' && addProviderDisabled)
+          }
         />
       </div>
     </div>

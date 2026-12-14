@@ -25,7 +25,7 @@ type AuthGateProps = {
  * sign-in first shows a browser check while it solves the captcha.
  *
  * @example
- * // Require authentication — redirects to /sso-redirect (SSO mode) or /waitlist (consumer mode),
+ * // Require authentication — redirects to /sso-redirect (SSO mode) or /sign-in (consumer mode),
  * // or auto-creates an anonymous session when `VITE_AUTH_ENABLE_ANONYMOUS=true` on a bypass-waitlist
  * // / PR-preview deployment.
  * <Route element={<AuthGate require="authenticated" />}>
@@ -35,15 +35,15 @@ type AuthGateProps = {
  * @example
  * // Require unauthenticated — redirects to / if already logged in.
  * <Route element={<AuthGate require="unauthenticated" />}>
- *   <Route path="waitlist" element={<WaitlistLayout />} />
+ *   <Route path="sign-in" element={<AccountEntryLayout />} />
  * </Route>
  */
 export const AuthGate = ({ require }: AuthGateProps) => {
   const cloudUrl = useLocalSettingsStore((state) => state.cloudUrl)
   const localMode = useLocalSettingsStore((state) => state.localMode)
   useConfigStore((state) => state.config.authMode)
-  if (!cloudUrl || localMode) {
-    return require === 'unauthenticated' ? <Navigate to="/" replace /> : <Outlet />
+  if (require === 'authenticated' && (!cloudUrl || localMode)) {
+    return <Outlet />
   }
   return <ConnectedAuthGate require={require} />
 }

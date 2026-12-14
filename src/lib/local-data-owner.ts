@@ -460,17 +460,24 @@ export const bindLocalData = (userId: string, options: BindOptions = {}): boolea
 /**
  * Bind the account a sign-in returned, once its token is stored and before the session listeners hear
  * of it. An anonymous session the sign-in replaced passes its slot along (`promotedFrom`).
+ * Persist sync setup intent before switching slots so redirect/reload sign-ins receive the same setup.
  * @returns Whether the open slot is now `user`'s; false while a switch takes the device there
  */
 export const bindSignedInAccount = (
   user: { id: string; isAnonymous?: boolean | null } | undefined,
   previousUser: { id: string; isAnonymous?: boolean | null } | undefined,
-): boolean =>
-  user !== undefined &&
-  bindLocalData(user.id, {
+): boolean => {
+  if (!user) {
+    return false
+  }
+  if (!user.isAnonymous) {
+    useLocalSettingsStore.getState().setLocalSetting('syncSetupPending', true)
+  }
+  return bindLocalData(user.id, {
     isAnonymous: user.isAnonymous,
     promotedFrom: previousUser?.isAnonymous ? previousUser.id : undefined,
   })
+}
 
 /** Bind `openSlot` to `userId` when it is theirs or theirs to claim. False when only a switch can bind them. */
 const claimOpenSlot = (openSlot: string, userId: string, { isAnonymous, promotedFrom }: BindOptions): boolean => {

@@ -96,6 +96,7 @@ const logOut = async (page: Page, option: 'keep' | 'delete') => {
   }
   await dialog.getByRole('button', { name: 'Log out', exact: true }).click()
   await expect(page.getByPlaceholder('Email', { exact: true })).toBeVisible({ timeout: 30_000 })
+  await expect(page).toHaveURL(/\/sign-in$/)
 }
 
 /** Runs "Export My Data" and parses the file. The file holds the bearer, so it is read here and not kept. */

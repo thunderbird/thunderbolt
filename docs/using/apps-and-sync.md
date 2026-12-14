@@ -30,7 +30,9 @@ Every install holds a full local database. Reads and writes go there first, so t
 
 ## Turning sync on and off
 
-Sync is a per-device switch under **Settings → Preferences → Data**, labeled **Sync This Device With Cloud**, and repeated as **Cloud Sync** in the sidebar account menu. A device that has never been signed in has sync off, and anonymous sessions cannot sync at all. Signing in from inside the app runs a short setup step on that device, and sync turns on when it finishes. You can turn it back off from the same screen at any time. That leaves the local database intact and stops the device exchanging changes.
+Sync is a per-device switch under **Settings → Preferences → Data**, labeled **Sync This Device With Cloud**. The sidebar account menu shows sync status and a retry action. A device that has never been signed in has sync off, and anonymous sessions cannot sync at all. Signing in automatically starts encrypted sync setup on that device, whether you use Thunderbolt Cloud or a custom server. Sync turns on when setup finishes; an already trusted device starts syncing immediately. No separate toggle is needed.
+
+You can turn sync off in **Settings → Preferences → Data** at any time. That leaves the local database intact and stops the device exchanging changes. Signing out returns to the local app in standalone mode. A web app that requires an account returns to its email sign-in screen.
 
 Synced data is always end-to-end encrypted. Save the current 24 word recovery phrase shown during setup. A later device unlocks through fingerprint approval from a trusted device, the current recovery phrase, or an available passkey enrolled for sync.
 

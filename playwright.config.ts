@@ -67,6 +67,11 @@ export default defineConfig({
       },
     },
     {
+      name: 'onboarding',
+      testMatch: /onboarding-.*\.spec\.ts$/,
+      use: { ...desktopChrome, baseURL: 'http://localhost:1425' },
+    },
+    {
       name: 'oidc',
       // ACP + proxy specs use the OIDC mock IdP via `loginViaOidc`, so they
       // belong in this project alongside the auth flow tests. Anchor to
@@ -114,23 +119,21 @@ export default defineConfig({
     },
   ],
   webServer: [
-    // --- Consumer frontend ---
-    {
-      command: `bun run dev -- --port ${consumerVitePort}`,
-      url: `http://localhost:${consumerVitePort}`,
+    // Exercise both returning chat and the real first-run wizard against the consumer backend.
+    ...[consumerVitePort, 1425].map((port) => ({
+      command: `bun run dev -- --port ${port}`,
+      url: `http://localhost:${port}`,
       reuseExistingServer: !isCI,
       timeout: 120_000,
       env: {
-        // A shell/.env VITE_AUTH_MODE=sso would otherwise use SSO against a consumer backend.
         VITE_AUTH_MODE: 'thunderbolt',
-        VITE_SKIP_ONBOARDING: 'true',
-        // Keep the email entry page instead of silently creating an anonymous session.
+        VITE_SKIP_ONBOARDING: port === consumerVitePort ? 'true' : 'false',
         VITE_AUTH_ENABLE_ANONYMOUS: 'false',
         VITE_BYPASS_WAITLIST: 'false',
         VITE_THUNDERBOLT_CLOUD_URL: `http://localhost:${consumerBackendPort}/v1`,
         VITE_THUNDERBOLT_CLOUD_SERVICE_URL: `http://localhost:${consumerBackendPort}/v1`,
       },
-    },
+    })),
     // --- Consumer backend ---
     {
       command: 'cd backend && bun run --watch src/index.ts',
@@ -150,8 +153,8 @@ export default defineConfig({
         BETTER_AUTH_URL: `http://localhost:${consumerBackendPort}`,
         BETTER_AUTH_SECRET: 'e2e-test-secret-at-least-32-characters-long',
         APP_URL: `http://localhost:${consumerVitePort}`,
-        CORS_ORIGINS: `http://localhost:${consumerVitePort}`,
-        TRUSTED_ORIGINS: `http://localhost:${consumerVitePort}`,
+        CORS_ORIGINS: `http://localhost:${consumerVitePort},http://localhost:1425`,
+        TRUSTED_ORIGINS: `http://localhost:${consumerVitePort},http://localhost:1425`,
         RATE_LIMIT_ENABLED: 'false',
         DATABASE_DRIVER: 'pglite',
       },

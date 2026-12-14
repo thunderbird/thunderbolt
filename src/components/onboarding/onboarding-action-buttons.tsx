@@ -10,7 +10,8 @@ import type { ReactNode } from 'react'
 type OnboardingActionButtonsProps = {
   onBack?: () => void
   onSkip?: () => void
-  onContinue: () => void
+  onContinue?: () => void
+  continueForm?: string
   showBack?: boolean
   showSkip?: boolean
   showContinue?: boolean
@@ -24,6 +25,7 @@ export const OnboardingActionButtons = ({
   onBack,
   onSkip,
   onContinue,
+  continueForm,
   showBack = true,
   showSkip = true,
   showContinue = true,
@@ -54,8 +56,10 @@ export const OnboardingActionButtons = ({
             <Trans>Skip</Trans>
           </Button>
         )}
-        {showContinue && onContinue && (
+        {showContinue && (onContinue || continueForm) && (
           <Button
+            type={continueForm ? 'submit' : 'button'}
+            form={continueForm}
             onClick={onContinue}
             disabled={continueDisabled}
             className={!showBack && !showSkip ? 'w-full' : undefined}

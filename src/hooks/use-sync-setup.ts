@@ -5,7 +5,9 @@
 import { useLingui } from '@lingui/react/macro'
 import { i18n } from '@/i18n'
 import { msg } from '@lingui/core/macro'
-import { useReducer } from 'react'
+import { useEffect, useEffectEvent, useReducer, useRef } from 'react'
+import { setSyncEnabled } from '@/db/powersync/sync-state'
+import { dispatchE2eeProvisioningSettled } from './use-e2ee-ready'
 import { useAsyncAttempt } from './use-async-attempt'
 import { getEncryptionErrorMessage } from '@/lib/encryption-error-message'
 import { EncryptedSyncUnsupportedError } from '@/lib/encrypted-sync-support'
@@ -25,14 +27,12 @@ import {
   PasskeyContinuityError,
 } from '@/services/encryption'
 import { kdfSaltRequiresContinuity } from '@/crypto/kdf-salt'
-import { getPasskeyPrfOutput, isPasskeyCancellation } from '@/lib/passkey'
+import { getPasskeyPrfOutput, isPasskeyCancellation, usePasskeyAvailable } from '@/lib/passkey'
 import { checkCanaryExists, fetchEncryptionMetadataOrNull } from '@/api/encryption'
 import type { EncryptionMetadataResponse } from '@shared/e2ee-types'
 
 type SyncSetupStep =
   | 'intro'
-  | 'detecting'
-  | 'first-device-setup'
   | 'recovery-key-display'
   | 'approval-waiting'
   | 'recovery-key-entry'
@@ -42,16 +42,13 @@ type SyncSetupStep =
 
 type IntroOutcome = 'first-device' | 'migrated' | 'already-trusted' | 'additional-device' | 'error'
 
-/** Where the wizard goes once the optional passkey step is done: close (first device) or the success step. */
-type AfterPasskey = 'close' | 'complete'
-
 type SyncSetupState = {
+  entryChecked: boolean
   step: SyncSetupStep
   /** Credential id of the account's passkey slot, from the metadata read at detection; null when none. */
   passkeySlotCredentialId: string | null
   /** The account's phrase predates the continuity seal (untagged `kdf_salt`), so recovery is unverified. */
   legacyRecoveryPhrase: boolean
-  afterPasskey: AfterPasskey
   recoveryKey: string
   recoveryKeyInput: string
   recoveryKeyError: string | null
@@ -64,7 +61,7 @@ type SyncSetupState = {
 type SyncSetupAction =
   | { type: 'SET_APPROVAL_FINGERPRINT'; payload: string }
   | { type: 'CONTINUE_INTRO' }
-  | { type: 'DETECTED_FIRST_DEVICE' }
+  | { type: 'ENTRY_READY' }
   | { type: 'DETECTED_ADDITIONAL_DEVICE' }
   | { type: 'RETURN_TO_APPROVAL' }
   | { type: 'SET_RECOVERY_KEY'; payload: string }
@@ -80,15 +77,14 @@ type SyncSetupAction =
   | { type: 'DEVICE_DENIED' }
   | { type: 'SET_PASSKEY_SLOT'; payload: string | null }
   | { type: 'SET_LEGACY_RECOVERY_PHRASE'; payload: boolean }
-  | { type: 'GO_TO_PASSKEY_ENROLL'; payload: AfterPasskey }
-  | { type: 'GO_BACK' }
+  | { type: 'GO_TO_PASSKEY_ENROLL' }
   | { type: 'RESET' }
 
 export const initialState: SyncSetupState = {
+  entryChecked: false,
   step: 'intro',
   passkeySlotCredentialId: null,
   legacyRecoveryPhrase: false,
-  afterPasskey: 'complete',
   recoveryKey: '',
   recoveryKeyInput: '',
   recoveryKeyError: null,
@@ -99,13 +95,17 @@ export const initialState: SyncSetupState = {
 }
 
 export const reducer = (state: SyncSetupState, action: SyncSetupAction): SyncSetupState => {
+  // Once ready, late polling results cannot return the wizard to an earlier screen.
+  if (state.step === 'setup-complete' && action.type !== 'RESET') {
+    return state
+  }
   switch (action.type) {
+    case 'ENTRY_READY':
+      return { ...state, entryChecked: true, isLoading: false }
     case 'SET_APPROVAL_FINGERPRINT':
       return { ...state, approvalFingerprint: action.payload }
     case 'CONTINUE_INTRO':
-      return { ...state, step: 'detecting', isLoading: true, error: null }
-    case 'DETECTED_FIRST_DEVICE':
-      return { ...state, step: 'first-device-setup', isLoading: false }
+      return { ...state, isLoading: true, error: null }
     case 'DETECTED_ADDITIONAL_DEVICE':
       return { ...state, step: 'approval-waiting', isLoading: false }
     case 'RETURN_TO_APPROVAL':
@@ -132,7 +132,7 @@ export const reducer = (state: SyncSetupState, action: SyncSetupAction): SyncSet
     case 'CLEAR_ERROR':
       return { ...state, error: null }
     case 'SETUP_COMPLETE':
-      return { ...state, step: 'setup-complete', isLoading: false }
+      return { ...state, step: 'setup-complete', recoveryKey: '', recoveryKeyInput: '', isLoading: false }
     case 'DEVICE_DENIED':
       return { ...state, step: 'denied', isLoading: false }
     case 'SET_PASSKEY_SLOT':
@@ -140,12 +140,7 @@ export const reducer = (state: SyncSetupState, action: SyncSetupAction): SyncSet
     case 'SET_LEGACY_RECOVERY_PHRASE':
       return { ...state, legacyRecoveryPhrase: action.payload }
     case 'GO_TO_PASSKEY_ENROLL':
-      return { ...state, step: 'passkey-enroll', afterPasskey: action.payload, isLoading: false }
-    case 'GO_BACK':
-      if (state.isLoading) {
-        return state
-      }
-      return { ...initialState, step: 'intro' }
+      return { ...state, step: 'passkey-enroll', recoveryKey: '', isLoading: false }
     case 'RESET':
       return initialState
     default:
@@ -179,32 +174,48 @@ const describeApprovalFailure = (error: Error): string =>
     : i18n._(approvalUnverifiedMessage)
 
 /**
- * State machine for the sync setup wizard.
- * Orchestrates device registration, key generation, and encryption setup flows.
+ * Options for one mounted sync-setup attempt.
  */
-export const useSyncSetup = () => {
+type UseSyncSetupOptions = {
+  active?: boolean
+  prepareOnOpen?: boolean
+  /** Enable the connection before publishing the final confirmation; never closes the wizard. */
+  onComplete?: () => void | Promise<void>
+}
+
+/** Own registration, key setup, passkey routing, and sync activation as a single state machine. */
+export const useSyncSetup = ({
+  active = true,
+  prepareOnOpen = false,
+  onComplete = () => setSyncEnabled(true),
+}: UseSyncSetupOptions = {}) => {
   const { t } = useLingui()
   const httpClient = useHttpClient()
   const [state, dispatch] = useReducer(reducer, initialState)
   const operation = useAsyncAttempt()
+  const passkeyAvailable = usePasskeyAvailable()
+  const hasEnabledSync = useRef(false)
+  const isActive = useRef(active)
+  isActive.current = active
 
   /** Admit one operation synchronously; only its current attempt may publish UI transitions. */
   const runOperation = async <T>(
     fallback: T,
     run: (update: (action: SyncSetupAction) => void, isCurrent: () => boolean) => Promise<T>,
   ): Promise<T> => {
-    const attempt = operation.begin()
+    const attempt = isActive.current ? operation.begin() : null
     if (!attempt) {
       return fallback
     }
+    const isCurrent = () => isActive.current && attempt.isCurrent()
     const update = (action: SyncSetupAction) => {
-      if (attempt.isCurrent()) {
+      if (isCurrent()) {
         dispatch(action)
       }
     }
     try {
-      const result = await run(update, attempt.isCurrent)
-      return attempt.isCurrent() ? result : fallback
+      const result = await run(update, isCurrent)
+      return isCurrent() ? result : fallback
     } finally {
       attempt.finish()
     }
@@ -212,12 +223,70 @@ export const useSyncSetup = () => {
 
   /** Polling must not override a manual operation before React cleans up its subscription. */
   const updateWhileIdle = (action: SyncSetupAction) => {
-    const attempt = operation.begin()
+    const attempt = isActive.current ? operation.begin() : null
     if (!attempt) {
       return
     }
     dispatch(action)
     attempt.finish()
+  }
+
+  /** Enable sync exactly once, keeping the current step visible until it is ready. */
+  const finishSetup = async (update: (action: SyncSetupAction) => void, isCurrent: () => boolean) => {
+    if (!isCurrent()) {
+      return
+    }
+    update({ type: 'START_LOADING' })
+    if (!hasEnabledSync.current) {
+      await onComplete()
+      if (!isCurrent()) {
+        return
+      }
+      hasEnabledSync.current = true
+      dispatchE2eeProvisioningSettled()
+    }
+    update({ type: 'SETUP_COMPLETE' })
+  }
+
+  /** Choose the next visible step once, without briefly publishing success before a passkey offer. */
+  const keysReady = async (
+    update: (action: SyncSetupAction) => void,
+    isCurrent: () => boolean,
+    credentialId = state.passkeySlotCredentialId,
+    allowPasskey = true,
+  ) => {
+    if (!isCurrent()) {
+      return
+    }
+    if (allowPasskey && passkeyAvailable && !credentialId) {
+      update({ type: 'GO_TO_PASSKEY_ENROLL' })
+      return
+    }
+    await finishSetup(update, isCurrent)
+  }
+
+  /** Bootstrap in the same operation as registration, so no intermediate setup screen can paint. */
+  const bootstrap = async (update: (action: SyncSetupAction) => void): Promise<IntroOutcome> => {
+    try {
+      const recoveryKey = await completeFirstDeviceSetup(httpClient)
+      update({ type: 'SET_RECOVERY_KEY', payload: recoveryKey })
+      return 'first-device'
+    } catch (err) {
+      // A second device may have bootstrapped the account while this one was registering.
+      if (err instanceof HttpError && err.response.status === 403) {
+        try {
+          if (await checkCanaryExists(httpClient)) {
+            update({ type: 'DETECTED_ADDITIONAL_DEVICE' })
+            return 'additional-device'
+          }
+        } catch {
+          update({ type: 'SET_ERROR', payload: t`Couldn't check sync setup. Please try again.` })
+          return 'error'
+        }
+      }
+      update({ type: 'SET_ERROR', payload: getEncryptionErrorMessage(err, t`Failed to set up encryption`) })
+      return 'error'
+    }
   }
 
   /**
@@ -252,8 +321,7 @@ export const useSyncSetup = () => {
 
           if (accountState === 'none') {
             // No server-side encryption yet — this device bootstraps it.
-            update({ type: 'DETECTED_FIRST_DEVICE' })
-            return done('first-device')
+            return done(await bootstrap(update))
           }
 
           // v1 or v2 account: the idempotent migrator/follower dispatcher decides
@@ -273,7 +341,7 @@ export const useSyncSetup = () => {
               return done('migrated')
             case 'followed':
             case 'already-v2':
-              update({ type: 'SETUP_COMPLETE' })
+              await keysReady(update, isCurrent, passkeySlotCredentialId)
               return done('already-trusted')
             case 'awaiting-approval':
             case 'not-applicable':
@@ -297,33 +365,46 @@ export const useSyncSetup = () => {
       },
     )
 
-  const goBack = () => dispatch({ type: 'GO_BACK' })
-
-  const continueFirstDeviceSetup = () =>
-    runOperation<void>(undefined, async (update) => {
+  /** Existing accounts enter approval directly; new accounts consent before minting keys. */
+  const prepareEntry = async () => {
+    const hasEncryption = await runOperation(false, async (update) => {
       update({ type: 'START_LOADING' })
-
       try {
-        const recoveryKey = await completeFirstDeviceSetup(httpClient)
-        update({ type: 'SET_RECOVERY_KEY', payload: recoveryKey })
-      } catch (err) {
-        // Another device may have completed first-device setup — check canary and switch flow
-        if (err instanceof HttpError && err.response.status === 403) {
-          try {
-            const hasCanary = await checkCanaryExists(httpClient)
-            if (hasCanary) {
-              update({ type: 'DETECTED_ADDITIONAL_DEVICE' })
-              return
-            }
-          } catch {
-            update({ type: 'RESET' })
-            return
-          }
+        const metadata = await fetchEncryptionMetadataOrNull(httpClient)
+        if (metadata) {
+          return true
         }
-        const message = getEncryptionErrorMessage(err, t`Failed to set up encryption`)
-        update({ type: 'SET_ERROR', payload: message })
+        update({ type: 'ENTRY_READY' })
+      } catch (error) {
+        update({ type: 'ENTRY_READY' })
+        update({
+          type: 'SET_ERROR',
+          payload: getEncryptionErrorMessage(error, t`Couldn't prepare sync setup. Please try again.`),
+        })
+      }
+      return false
+    })
+    if (hasEncryption) {
+      await continueIntro()
+      updateWhileIdle({ type: 'ENTRY_READY' })
+    }
+  }
+  const prepare = useEffectEvent(prepareEntry)
+  const shouldPrepare = active && prepareOnOpen && !state.entryChecked && state.step === 'intro' && !state.error
+  useEffect(() => {
+    if (!shouldPrepare) {
+      return
+    }
+    let cancelled = false
+    queueMicrotask(() => {
+      if (!cancelled) {
+        void prepare()
       }
     })
+    return () => {
+      cancelled = true
+    }
+  }, [shouldPrepare])
 
   const goToRecoveryKeyEntry = () => dispatch({ type: 'GO_TO_RECOVERY_KEY_ENTRY' })
   const chooseAdditionalDevice = () => dispatch({ type: 'RETURN_TO_APPROVAL' })
@@ -331,7 +412,7 @@ export const useSyncSetup = () => {
   const setRecoveryKeyInput = (value: string) => dispatch({ type: 'SET_RECOVERY_KEY_INPUT', payload: value })
 
   const submitRecoveryKey = () =>
-    runOperation(false, async (update) => {
+    runOperation(false, async (update, isCurrent) => {
       const normalized = state.recoveryKeyInput.trim().toLowerCase().replace(/\s+/g, ' ')
       const wordCount = normalized ? normalized.split(' ').length : 0
 
@@ -347,6 +428,7 @@ export const useSyncSetup = () => {
 
       try {
         await recoverWithKey(httpClient, normalized)
+        await keysReady(update, isCurrent, state.passkeySlotCredentialId, !state.legacyRecoveryPhrase)
         return true
       } catch (err) {
         if (err instanceof ValidationError) {
@@ -372,7 +454,7 @@ export const useSyncSetup = () => {
     updateWhileIdle({ type: 'SET_APPROVAL_ERROR', payload: describeApprovalFailure(error) })
 
   const confirmApproval = () =>
-    runOperation(false, async (update) => {
+    runOperation(false, async (update, isCurrent) => {
       update({ type: 'START_LOADING' })
 
       try {
@@ -384,7 +466,7 @@ export const useSyncSetup = () => {
           })
           return false
         }
-        update({ type: 'STOP_LOADING' })
+        await keysReady(update, isCurrent)
         return true
       } catch (err) {
         if (err instanceof HttpError && err.response.status === 422) {
@@ -426,6 +508,7 @@ export const useSyncSetup = () => {
           return false
         }
         await unlockWithPasskeySlot(httpClient, { credentialId, prfOutput })
+        await finishSetup(update, isCurrent)
         return true
       } catch (err) {
         if (isPasskeyCancellation(err)) {
@@ -446,19 +529,51 @@ export const useSyncSetup = () => {
       }
     })
 
-  const goToPasskeyEnroll = (after: AfterPasskey) => updateWhileIdle({ type: 'GO_TO_PASSKEY_ENROLL', payload: after })
-  const completeSetup = () => updateWhileIdle({ type: 'SETUP_COMPLETE' })
+  const acknowledgeRecoveryKey = () =>
+    runOperation(undefined, async (update, isCurrent) => {
+      try {
+        await keysReady(update, isCurrent)
+      } catch (err) {
+        update({
+          type: 'SET_ERROR',
+          payload: getEncryptionErrorMessage(err, t`Couldn't enable sync. Please try again.`),
+        })
+      }
+    })
+
+  const approvalReceived = () => {
+    if (state.step !== 'approval-waiting') {
+      return
+    }
+    return acknowledgeRecoveryKey()
+  }
+
+  const completeSetup = () =>
+    runOperation(undefined, async (update, isCurrent) => {
+      try {
+        await finishSetup(update, isCurrent)
+      } catch (err) {
+        update({
+          type: 'SET_ERROR',
+          payload: getEncryptionErrorMessage(err, t`Couldn't enable sync. Please try again.`),
+        })
+      }
+    })
+  // A headless migration owns the new phrase and supersedes any in-flight wizard operation.
+  const completeMigration = () => {
+    operation.cancel()
+    return completeSetup()
+  }
   const deviceDenied = () => updateWhileIdle({ type: 'DEVICE_DENIED' })
   const reset = () => {
     operation.cancel()
+    hasEnabledSync.current = false
     dispatch({ type: 'RESET' })
   }
 
   return {
     ...state,
     continueIntro,
-    goBack,
-    continueFirstDeviceSetup,
     goToRecoveryKeyEntry,
     chooseAdditionalDevice,
     setRecoveryKeyInput,
@@ -467,8 +582,10 @@ export const useSyncSetup = () => {
     approvalVerificationFailed,
     approvalCheckFailed,
     unlockWithPasskey,
-    goToPasskeyEnroll,
+    acknowledgeRecoveryKey,
+    approvalReceived,
     completeSetup,
+    completeMigration,
     deviceDenied,
     reset,
   }

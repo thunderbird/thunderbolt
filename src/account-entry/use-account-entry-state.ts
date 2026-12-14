@@ -2,71 +2,48 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import type { AuthClient } from '@/contexts'
 import { signInWithOtp } from '@/lib/sign-in-with-otp'
+import type { AuthClient } from '@/contexts/auth-context'
+import { useHttpClient } from '@/contexts/http-client-context'
+import type { WaitlistJoinResponse } from '@shared/waitlist'
 import { i18n } from '@/i18n'
 import { msg } from '@lingui/core/macro'
 import { otpLength } from '@/lib/constants'
 import { useAnonymousPromotionAnalytics } from '@/lib/analytics/use-anonymous-promotion-analytics'
-import { HttpError, type HttpClient } from '@/lib/http'
 import { getOtpErrorMessage } from '@/lib/otp-error-messages'
 import { isPasskeyCancellation, signInWithPasskey } from '@/lib/passkey'
 import { isValidEmailFormat } from '@/lib/utils'
-import { useAuthAttempt } from '@/hooks/use-auth-attempt'
 import { useReducer, type FormEvent } from 'react'
+import { useAuthAttempt } from '@/hooks/use-auth-attempt'
+import type { HttpClient } from '@/lib/http'
 
-const sendFailed = msg`Failed to send verification code. Please check your connection.`
+const joinFailed = msg`Something went wrong. Please try again.`
 const resendFailed = msg`Failed to resend verification code. Please check your connection.`
 const verifyFailed = msg`Verification failed. Please try again.`
 const passkeyFailed = msg`Couldn't sign in with your passkey. Please try again or use your email.`
 
-/** Extract a user-facing error message from an HttpError response body, or return the fallback. */
-const getServerErrorMessage = async (error: unknown, fallback: string): Promise<string> => {
-  if (!(error instanceof HttpError)) {
-    return fallback
-  }
-  try {
-    const body = await error.response.json()
-    if (typeof body?.message === 'string' && body.message) {
-      return body.message
-    }
-  } catch (e) {
-    console.info('Could not parse error response body as JSON:', e)
-  }
-  return fallback
-}
-
-type FormStatus =
-  | 'idle'
-  | 'sending'
-  | 'sent'
-  | 'resending'
-  | 'verifying'
-  | 'completing'
-  | 'success'
-  | 'error'
-  | 'passkey'
+type AccountEntryStatus = 'idle' | 'joining' | 'checkEmail' | 'resending' | 'verifying' | 'passkey' | 'error'
 
 type State = {
   email: string
   otp: string
   challengeToken: string
-  status: FormStatus
+  status: AccountEntryStatus
   errorMessage: string
 }
 
 type Action =
   | { type: 'SET_EMAIL'; payload: string }
   | { type: 'SET_OTP'; payload: string }
-  | { type: 'START_SENDING'; resend: boolean }
-  | { type: 'SEND_SUCCESS'; payload: string }
-  | { type: 'SEND_ERROR'; payload: string; resend: boolean }
+  | { type: 'START_JOINING' }
+  | { type: 'START_RESENDING' }
+  | { type: 'RESEND_ERROR'; payload: string }
+  | { type: 'CANCEL_JOINING' }
+  | { type: 'JOIN_SUCCESS'; payload: Partial<WaitlistJoinResponse> }
+  | { type: 'JOIN_ERROR'; payload: string }
   | { type: 'START_VERIFYING' }
-  | { type: 'AUTHENTICATED' }
-  | { type: 'VERIFY_SUCCESS' }
   | { type: 'VERIFY_ERROR'; payload: string }
   | { type: 'RESET' }
-  | { type: 'GO_BACK' }
   | { type: 'PASSKEY_START' }
   | { type: 'PASSKEY_ERROR'; payload: string }
   | { type: 'PASSKEY_CANCEL' }
@@ -82,27 +59,31 @@ const initialState: State = {
 const reducer = (state: State, action: Action): State => {
   switch (action.type) {
     case 'SET_EMAIL':
-      return { ...state, email: action.payload }
+      return { ...state, email: action.payload, errorMessage: '' }
     case 'SET_OTP':
       return { ...state, otp: action.payload }
-    case 'START_SENDING':
-      return { ...state, status: action.resend ? 'resending' : 'sending', otp: '', errorMessage: '' }
-    case 'SEND_SUCCESS':
-      return { ...state, status: 'sent', challengeToken: action.payload, otp: '', errorMessage: '' }
-    case 'SEND_ERROR':
-      return { ...state, status: action.resend ? 'sent' : 'error', errorMessage: action.payload }
+    case 'START_JOINING':
+      return { ...state, status: 'joining', errorMessage: '' }
+    case 'START_RESENDING':
+      return { ...state, status: 'resending', otp: '', errorMessage: '' }
+    case 'RESEND_ERROR':
+      return { ...state, status: 'checkEmail', errorMessage: action.payload }
+    case 'CANCEL_JOINING':
+      return { ...state, status: 'idle' }
+    case 'JOIN_SUCCESS':
+      return {
+        ...state,
+        status: 'checkEmail',
+        challengeToken: action.payload.challengeToken ?? '',
+      }
+    case 'JOIN_ERROR':
+      return { ...state, status: 'error', errorMessage: action.payload }
     case 'START_VERIFYING':
       return { ...state, status: 'verifying', errorMessage: '' }
-    case 'AUTHENTICATED':
-      return { ...state, status: 'completing', errorMessage: '' }
-    case 'VERIFY_SUCCESS':
-      return { ...state, status: 'success' }
     case 'VERIFY_ERROR':
-      return { ...state, status: 'sent', otp: '', errorMessage: action.payload }
+      return { ...state, status: 'checkEmail', otp: '', errorMessage: action.payload }
     case 'RESET':
       return initialState
-    case 'GO_BACK':
-      return { ...state, status: 'idle', otp: '', errorMessage: '' }
     case 'PASSKEY_START':
       return { ...state, status: 'passkey', errorMessage: '' }
     case 'PASSKEY_ERROR':
@@ -114,64 +95,63 @@ const reducer = (state: State, action: Action): State => {
   }
 }
 
-type UseSignInFormStateOptions = {
+type UseAccountEntryStateOptions = {
   authClient: AuthClient
-  httpClient: HttpClient
-  onCancel?: () => void
-  onEmailSent?: () => void
-  /** Pre-fill the email input (user still needs to click submit) */
-  initialEmail?: string
+  onSuccess?: () => void
+  prepareSignIn?: (signal: AbortSignal) => Promise<HttpClient | null>
 }
 
 /**
- * State hook for SignInModal
- * Separates computation/logic from display for easier testing
+ * State hook for the shared email and passkey sign-in flow.
+ * Handles email submission via the waitlist API, then OTP verification for approved users.
+ * The caller reacts to the authenticated session; post-sign-in work can finish after the form unmounts.
+ *
+ * Every submission shows the same check-email flow; access and waitlist details stay in email.
  */
-export const useSignInFormState = ({
-  authClient,
-  httpClient,
-  onCancel,
-  onEmailSent,
-  initialEmail,
-}: UseSignInFormStateOptions) => {
-  const [state, dispatch] = useReducer(reducer, {
-    ...initialState,
-    email: initialEmail ?? '',
-  })
-
-  const operation = useAuthAttempt()
+export const useAccountEntryState = ({ authClient, onSuccess, prepareSignIn }: UseAccountEntryStateOptions) => {
+  const httpClient = useHttpClient()
   const analytics = useAnonymousPromotionAnalytics()
+  const [state, dispatch] = useReducer(reducer, initialState)
+  const operation = useAuthAttempt()
+
   const isValidEmail = isValidEmailFormat(state.email.trim())
 
   const sendCode = async (resend: boolean): Promise<boolean> => {
-    const email = state.email.trim()
-    if (!isValidEmailFormat(email)) {
+    const trimmedEmail = state.email.trim()
+    if (!trimmedEmail || !isValidEmailFormat(trimmedEmail)) {
       return false
     }
+
     const attempt = operation.begin()
     if (!attempt) {
       return false
     }
-    dispatch({ type: 'START_SENDING', resend })
+    dispatch({ type: resend ? 'START_RESENDING' : 'START_JOINING' })
+
     try {
-      const { challengeToken } = await httpClient
-        .post('waitlist/join', { json: { email }, signal: attempt.signal })
-        .json<{ success: boolean; challengeToken?: string }>()
+      const client = prepareSignIn ? await prepareSignIn(attempt.signal) : httpClient
       if (!attempt.isCurrent()) {
         return false
       }
-      dispatch({ type: 'SEND_SUCCESS', payload: challengeToken ?? '' })
-      if (!resend) {
-        onEmailSent?.()
+      if (!client) {
+        dispatch({ type: 'CANCEL_JOINING' })
+        return false
       }
-      return true
+      const response = await client
+        .post('waitlist/join', { json: { email: trimmedEmail }, signal: attempt.signal })
+        .json<Partial<WaitlistJoinResponse>>()
+
+      if (attempt.isCurrent()) {
+        dispatch({ type: 'JOIN_SUCCESS', payload: response })
+        return true
+      }
+      return false
     } catch (error) {
       if (!attempt.isCancellation(error)) {
-        console.error('Failed to send verification OTP:', error)
+        console.error('Waitlist join error:', error)
       }
-      const message = await getServerErrorMessage(error, i18n._(resend ? resendFailed : sendFailed))
       if (attempt.isCurrent()) {
-        dispatch({ type: 'SEND_ERROR', payload: message, resend })
+        dispatch({ type: resend ? 'RESEND_ERROR' : 'JOIN_ERROR', payload: i18n._(resend ? resendFailed : joinFailed) })
       }
       attempt.finish('failed')
       return false
@@ -189,11 +169,13 @@ export const useSignInFormState = ({
     if (value.length !== otpLength) {
       return
     }
+
     const attempt = operation.begin()
     if (!attempt) {
       return
     }
     dispatch({ type: 'START_VERIFYING' })
+
     try {
       await analytics.captureAnonymousSession(authClient)
       if (!attempt.isCurrent()) {
@@ -204,24 +186,22 @@ export const useSignInFormState = ({
         otp: value,
         challengeToken: state.challengeToken,
         signal: attempt.signal,
-        onAuthenticated: () => {
-          attempt.commit()
-          if (attempt.isCurrent()) {
-            dispatch({ type: 'AUTHENTICATED' })
-          }
-        },
+        onAuthenticated: attempt.commit,
       })
-      if (!attempt.isCurrent()) {
+
+      if (!attempt.isCurrent() && !attempt.isCommitted()) {
         return
       }
+
       if (result.error) {
-        dispatch({ type: 'VERIFY_ERROR', payload: i18n._(getOtpErrorMessage(result.error, 'code')) })
+        if (attempt.isCurrent()) {
+          dispatch({ type: 'VERIFY_ERROR', payload: i18n._(getOtpErrorMessage(result.error, 'code')) })
+        }
         return
       }
-      if (result.data?.user?.id) {
-        analytics.onPromotionSuccess()
-      }
-      dispatch({ type: 'VERIFY_SUCCESS' })
+
+      analytics.onPromotionSuccess()
+      onSuccess?.()
     } catch (error) {
       if (!attempt.isCancellation(error)) {
         console.error('OTP verification error:', error)
@@ -241,6 +221,7 @@ export const useSignInFormState = ({
       return
     }
     dispatch({ type: 'PASSKEY_START' })
+
     try {
       await analytics.captureAnonymousSession(authClient)
       if (!attempt.isCurrent()) {
@@ -248,18 +229,16 @@ export const useSignInFormState = ({
       }
       await signInWithPasskey(authClient, {
         signal: attempt.signal,
-        onAuthenticated: () => {
-          attempt.commit()
-          if (attempt.isCurrent()) {
-            dispatch({ type: 'AUTHENTICATED' })
-          }
-        },
+        onAuthenticated: attempt.commit,
       })
-      if (!attempt.isCurrent()) {
+
+      if (!attempt.isCurrent() && !attempt.isCommitted()) {
         return
       }
+
       analytics.onPromotionSuccess()
-      dispatch({ type: 'VERIFY_SUCCESS' })
+
+      onSuccess?.()
     } catch (error) {
       const cancelled = !attempt.isCommitted() && (isPasskeyCancellation(error) || attempt.isCancellation(error))
       if (!cancelled) {
@@ -274,38 +253,27 @@ export const useSignInFormState = ({
     }
   }
 
-  const handleCancel = () => {
-    if (!operation.cancel()) {
-      return
-    }
-    dispatch({ type: 'RESET' })
-    onCancel?.()
-  }
   const setEmail = (email: string) => dispatch({ type: 'SET_EMAIL', payload: email })
   const setOtp = (otp: string) => dispatch({ type: 'SET_OTP', payload: otp })
-  const goBack = () => {
+  const reset = () => {
     if (!operation.cancel()) {
       return false
     }
-    dispatch({ type: 'GO_BACK' })
+    dispatch({ type: 'RESET' })
     return true
   }
-  const handleResend = () => sendCode(true)
 
   return {
     state: { ...state, passkeyPending: state.status === 'passkey' },
     isValidEmail,
     actions: {
       handleSubmit,
+      handleResend: () => sendCode(true),
       handleOtpComplete,
       handlePasskeySignIn,
-      handleCancel,
-      handleResend,
-      goBack,
       setEmail,
       setOtp,
+      reset,
     },
   }
 }
-
-export type { FormStatus, State as SignInFormState }

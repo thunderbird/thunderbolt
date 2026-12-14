@@ -9,7 +9,13 @@ import { devicesTable } from '@/db/tables'
 import * as fs from '@/lib/fs'
 import { setActiveLocale } from '@/i18n/active-locale'
 import { resetAppVersionBlockedForTesting } from '@/lib/app-version-unsupported'
-import { clearAuthToken, getAuthToken, invalidateAuthRequests, setAuthToken } from '@/lib/auth-token'
+import {
+  clearAuthToken,
+  getAuthToken,
+  invalidateAuthRequests,
+  setAuthToken,
+  subscribeAuthToken,
+} from '@/lib/auth-token'
 import { getIdentitySignal } from '@/lib/identity-lifetime'
 import { getOAuthState, setOAuthState } from '@/lib/oauth-state'
 import { getMcpOAuthState, isMcpOAuthCallback, setMcpOAuthState } from '@/lib/mcp-auth/mcp-oauth-state'
@@ -805,6 +811,23 @@ describe('Better Auth response ownership', () => {
     expect(getAuthToken()).toBe(token)
   })
 
+  it('claims sync setup before token observers can change onboarding screens', () => {
+    clearAuthToken()
+    useLocalSettingsStore.setState({ syncSetupPending: false })
+    const observations: boolean[] = []
+    const unsubscribe = subscribeAuthToken(() => observations.push(useLocalSettingsStore.getState().syncSetupPending))
+    try {
+      buildFetchOptions('web').onSuccess({
+        request: { ...request(null), url: 'https://api.test/v1/api/auth/sign-in/email-otp' },
+        response: new Response(null, { headers: { 'set-auth-token': 'new' } }),
+      })
+      expect(observations).toEqual([true])
+    } finally {
+      unsubscribe()
+      useLocalSettingsStore.setState({ syncSetupPending: false })
+    }
+  })
+
   it('accepts a token for the current sign-in and ignores an aborted completion', () => {
     clearAuthToken()
     const options = buildFetchOptions('web')
@@ -932,7 +955,7 @@ describe('AuthProvider — local data ownership (THU-963)', () => {
   beforeEach(async () => {
     previousLocalSettings = useLocalSettingsStore.getState()
     localStorage.clear()
-    useLocalSettingsStore.setState({ cloudUrl: 'https://api.test/v1' })
+    useLocalSettingsStore.setState({ cloudUrl: 'https://api.test/v1', localMode: false })
     spyOn(platform, 'isOpfsAvailable').mockResolvedValue(false)
     spyOn(platform, 'hasIndexedDbDatabase').mockResolvedValue(false)
     spyOn(adapterCache, 'disposeAllAdapters').mockResolvedValue()
@@ -1226,6 +1249,8 @@ describe('AuthProvider — local data ownership (THU-963)', () => {
   })
 
   it('renders no app content while switching accounts, and a blocked screen if it fails', async () => {
+    const redirected = Promise.withResolvers<void>()
+    const replace = spyOn(window.location, 'replace').mockImplementation(() => redirected.resolve())
     const wipe = Promise.withResolvers<void>()
     spyOn(encryption, 'handleFullWipe').mockReturnValue(wipe.promise)
     const signOut = mock(async () => ({ data: { success: true }, error: null }))
@@ -1246,7 +1271,8 @@ describe('AuthProvider — local data ownership (THU-963)', () => {
     // Signing out is the way off this screen; it drops only the new account's session.
     setAuthToken('token-of-b')
     view.getByRole('button', { name: 'Sign out' }).click()
-    await reload.promise
+    await redirected.promise
+    expect(replace).toHaveBeenCalledWith('/sign-in')
     expect(signOut).toHaveBeenCalledTimes(1)
     expect(getAuthToken()).toBeNull()
   })

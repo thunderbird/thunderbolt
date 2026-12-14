@@ -79,14 +79,14 @@ and `batch_id`. `batchId` is carried for bulk approvals but no code reads or wri
 
 ## What the client does
 
-The two code-requesting surfaces post the same body to `waitlist/join`, store `challengeToken ?? ''` and
-replay it as `x-challenge-token` on the Better Auth call; the magic-link route takes its token from the URL.
+The shared account-entry form posts the same body to `waitlist/join`, stores `challengeToken ?? ''` and
+replays it as `x-challenge-token` on the Better Auth call; the magic-link route takes its token from the URL.
 
-| Surface                   | State hook                                                                                     | Reached from                                                                                                                                |
-| ------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/waitlist` page          | [use-waitlist-state.ts:103-134](../../../src/waitlist/use-waitlist-state.ts)                   | The unauthenticated redirect target under email-code sign-in                                                                                |
-| Sign-in modal             | [use-sign-in-form-state.ts:197-232](../../../src/components/sign-in/use-sign-in-form-state.ts) | The sidebar footer and Preferences sign-in buttons, device approval for an anonymous visitor, and session expiry; also resend at `:270-275` |
-| `/auth/verify` magic link | [magic-link-verify.tsx:43-74](../../../src/components/magic-link-verify.tsx)                   | The link in the email, or a Tauri deep link                                                                                                 |
+| Surface                   | State hook                                                                                  | Reached from                                                                                                     |
+| ------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `/sign-in` page           | [use-account-entry-state.ts:103-134](../../../src/account-entry/use-account-entry-state.ts) | The unauthenticated redirect target under email-code sign-in                                                     |
+| Sign-in modal             | [use-account-entry-state.ts](../../../src/account-entry/use-account-entry-state.ts)         | The sidebar footer and Preferences sign-in buttons, device approval for an anonymous visitor, and session expiry |
+| `/auth/verify` magic link | [magic-link-verify.tsx:43-74](../../../src/components/magic-link-verify.tsx)                | The link in the email, or a Tauri deep link                                                                      |
 
 ### Shared headers come from `authRequestHeaders`
 
@@ -111,27 +111,37 @@ production-only; a self-hosted `APP_URL` still works in the browser.
 
 Whichever branch the server took, page and modal both advance to "Check your email" and offer the OTP input,
 with hedged copy: _"If you received a code to log in, enter it here:"_
-([waitlist-page.tsx:38-98](../../../src/waitlist/waitlist-page.tsx)). Only the emails differ, which is why
-neither state hook branches on an empty `challengeToken`.
+([account-entry-content.tsx](../../../src/account-entry/account-entry-content.tsx)). Only the emails differ, which is why
+the state hook never branches on an empty `challengeToken`.
 
 The cost is a poor error for a queued user who types a code from somewhere:
 
 - **`401 Challenge token required`**: the before-hook's answer to an empty token. `getOtpErrorMessage`
   ([otp-error-messages.ts:38-47](../../../src/lib/otp-error-messages.ts)) does not map it, so Better Auth's
   English message renders verbatim.
-- **`429` from the cooldown**: `getServerErrorMessage`
-  ([use-sign-in-form-state.ts:23-36](../../../src/components/sign-in/use-sign-in-form-state.ts)) renders the
-  server's English `message` as-is.
+- **`429` from the cooldown**: account entry shows a localized request failure and keeps the form retryable.
 
-Localizing either means giving the backend a code the client can map, not translating the backend string.
+All consumer entry points share `AccountEntryContent` and `useAccountEntryState`: onboarding, `/sign-in`,
+and the in-app sign-in modal (including session expiry). There is no additional welcome step after successful
+sign-in. The authenticated provider keeps a covered, fixed-size sync surface visible while it checks local
+keys, then opens setup when keys are missing or enables sync directly for an already trusted device.
+Onboarding and account-entry dialogs unmount while this surface is active, so their portals and exit animations
+cannot expose another screen during authentication. Accounts with encryption already configured enter device
+approval directly; only first devices see the setup introduction before creating their recovery phrase. Magic links also return directly to the app after verification.
+
+Consumer sign-out returns to the local app when local mode is active, including after
+deleting local data. Otherwise it opens `/sign-in`, which contains only email sign-in.
+The account-free provider path stays in onboarding, and local users can sign in later
+through the account icon.
+`/waitlist` is only a compatibility redirect for old links. SSO still uses `/signed-out` to avoid an automatic IdP login loop.
 
 ## Which switches actually change the flow
 
-| Switch                          | Where                                                                     | Effect                                                                                                       |
-| ------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `WAITLIST_AUTO_APPROVE_DOMAINS` | Backend env, read through `getSettings()`                                 | The only server-side way to let addresses through without touching rows                                      |
-| `VITE_BYPASS_WAITLIST`          | Build-time flag, [src/lib/auth-mode.ts:16](../../../src/lib/auth-mode.ts) | Drops the `/waitlist` route, but not on its own the redirect to it (below). UI only; the backend still gates |
-| `VITE_AUTH_MODE=sso`            | Build-time flag, [src/lib/auth-mode.ts:5](../../../src/lib/auth-mode.ts)  | Replaces the whole flow with an IdP redirect; SSO sign-in never reaches the waitlist code                    |
+| Switch                          | Where                                                                     | Effect                                                                                    |
+| ------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `WAITLIST_AUTO_APPROVE_DOMAINS` | Backend env, read through `getSettings()`                                 | The only server-side way to let addresses through without touching rows                   |
+| `VITE_BYPASS_WAITLIST`          | Build-time flag, [src/lib/auth-mode.ts:16](../../../src/lib/auth-mode.ts) | Allows guest entry when paired with the anonymous overlay; `/sign-in` remains available   |
+| `VITE_AUTH_MODE=sso`            | Build-time flag, [src/lib/auth-mode.ts:5](../../../src/lib/auth-mode.ts)  | Replaces the whole flow with an IdP redirect; SSO sign-in never reaches the waitlist code |
 
 `getSettings()` memoizes per process, so an auto-approve-domain change needs a backend restart; the `VITE_`
 flags are baked into the bundle and need a rebuild.
@@ -140,19 +150,15 @@ The gate itself is **always on in the backend**. `WAITLIST_ENABLED` is parsed in
 and read by nothing outside test fixtures, even though several deployment configs set it; reasoning and the
 full env table are in [Self-hosting § Configuration](../../self-hosting/configuration.md).
 
-### A bypass build without the anonymous overlay strands unauthenticated visitors
+### Anonymous previews keep account entry available
 
-`VITE_BYPASS_WAITLIST=true` removes the `/waitlist` route from the tree
-([src/app.tsx:240-246](../../../src/app.tsx)), but `useAuthGate` only skips the waitlist redirect when the
-anonymous overlay is _also_ enabled
-([use-auth-gate.ts:51,174-185](../../../src/components/auth-gate/use-auth-gate.ts)). With the flag alone the
-visitor is redirected to a route that no longer exists and lands on `/not-found` via the catch-all. Pair it
-with `VITE_AUTH_ENABLE_ANONYMOUS=true` (and the backend's `AUTH_ALLOW_ANONYMOUS`), or
-leave both off.
+`VITE_BYPASS_WAITLIST=true` paired with `VITE_AUTH_ENABLE_ANONYMOUS=true` lets the gate create a guest
+session. With the bypass flag alone, signed-out visitors use `/sign-in`; the route is always present in consumer
+builds, so this combination no longer redirects to a missing page.
 
 ### Render PR previews
 
-Dismissing the sign-in modal after a session expiry skips the `/waitlist` (or `/sso-redirect`) bounce when
+Dismissing the sign-in modal after a session expiry skips the `/sign-in` (or `/sso-redirect`) bounce when
 `isPrPreview()` matches the hostname
 ([sign-in-modal-context.tsx:59-63](../../../src/contexts/sign-in-modal-context.tsx),
 [platform.ts:11](../../../src/lib/platform.ts)). Nothing else in the routing layer consults it.
@@ -179,28 +185,27 @@ Lingui setup:
 is unset or `NODE_ENV=test`; `sendSignInEmail` logs the verify URL and code to the backend console instead
 ([backend/src/auth/utils.tsx:56-61](../../../backend/src/auth/utils.tsx)). It never tests for `development` as
 such, and in production an unconfigured client throws rather than skipping, so the usual dev setup never
-exercises the real send path. When the configured cloud URL is localhost the OTP step swaps its copy to
-"Check the backend logs" ([sign-in-otp-step.tsx:137-149](../../../src/components/sign-in/sign-in-otp-step.tsx)).
+exercises the real send path. Account entry keeps the same neutral email instructions in local previews.
+Use the backend log to retrieve the code; the test environment uses its fixed test OTP.
 
 ## Where the code lives
 
-| File                                                                                  | Role                                                          |
-| ------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| [backend/src/waitlist/routes.ts](../../../backend/src/waitlist/routes.ts)             | `/v1/waitlist/join`, approval resolution, per-email cooldown  |
-| [backend/src/waitlist/utils.tsx](../../../backend/src/waitlist/utils.tsx)             | Auto-approve matching and the three waitlist email senders    |
-| [backend/src/auth/auth.ts](../../../backend/src/auth/auth.ts)                         | The second gate copy in `sendVerificationOTP`, both OTP hooks |
-| [backend/src/dal/otp-challenge.ts](../../../backend/src/dal/otp-challenge.ts)         | Challenge issue / validate / cleanup                          |
-| [backend/src/dal/waitlist.ts](../../../backend/src/dal/waitlist.ts)                   | Waitlist reads and the approve write                          |
-| [src/waitlist/](../../../src/waitlist)                                                | The `/waitlist` page, its state hook and language picker      |
-| [src/components/sign-in/](../../../src/components/sign-in)                            | The reusable form, its three steps and state hook             |
-| [src/components/magic-link-verify.tsx](../../../src/components/magic-link-verify.tsx) | `/auth/verify`                                                |
-| [src/lib/auth-mode.ts](../../../src/lib/auth-mode.ts)                                 | The build-time flags                                          |
-| [backend/src/waitlist/README.md](../../../backend/src/waitlist/README.md)             | Module-local endpoint and schema reference                    |
+| File                                                                                  | Role                                                                 |
+| ------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| [backend/src/waitlist/routes.ts](../../../backend/src/waitlist/routes.ts)             | `/v1/waitlist/join`, approval resolution, per-email cooldown         |
+| [backend/src/waitlist/utils.tsx](../../../backend/src/waitlist/utils.tsx)             | Auto-approve matching and the three waitlist email senders           |
+| [backend/src/auth/auth.ts](../../../backend/src/auth/auth.ts)                         | The second gate copy in `sendVerificationOTP`, both OTP hooks        |
+| [backend/src/dal/otp-challenge.ts](../../../backend/src/dal/otp-challenge.ts)         | Challenge issue / validate / cleanup                                 |
+| [backend/src/dal/waitlist.ts](../../../backend/src/dal/waitlist.ts)                   | Waitlist reads and the approve write                                 |
+| [src/account-entry/](../../../src/account-entry)                                      | Shared email form, connection state, page, modal and language picker |
+| [src/components/magic-link-verify.tsx](../../../src/components/magic-link-verify.tsx) | `/auth/verify`                                                       |
+| [src/lib/auth-mode.ts](../../../src/lib/auth-mode.ts)                                 | The build-time flags                                                 |
+| [backend/src/waitlist/README.md](../../../backend/src/waitlist/README.md)             | Module-local endpoint and schema reference                           |
 
 Tests worth reading before changing any of this:
 
 - Backend (`bun run test:backend`): `backend/src/waitlist/routes.test.ts`,
   `backend/src/auth/waitlist-integration.test.ts`, `backend/src/auth/otp-security.test.ts`,
   `backend/src/dal/otp-challenge.test.ts`
-- Client (`bun run test`): `src/components/sign-in/use-sign-in-form-state.test.ts`,
-  `src/waitlist/waitlist-page.test.tsx`, `src/components/auth-gate/use-auth-gate.test.ts`
+- Client (`bun run test`): `src/account-entry/use-account-entry-state.test.ts`,
+  `src/account-entry/account-entry-page.test.tsx`, `src/components/auth-gate/use-auth-gate.test.ts`

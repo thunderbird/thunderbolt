@@ -10,6 +10,7 @@ import { clearCachedSession, setCachedSession } from '@/lib/session-cache'
 import { createSpyHttpClient } from '@/test-utils/http-client-spy'
 import { waitForElement } from '@/test-utils/powersync-reactivity-test'
 import { createTestProvider } from '@/test-utils/test-provider'
+import { createMockHttpClient } from '@/test-utils/http-client'
 import { getClock } from '@/testing-library'
 import '@testing-library/jest-dom'
 import 'fake-indexeddb/auto'
@@ -17,10 +18,9 @@ import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-li
 import { afterAll, afterEach, beforeAll, describe, expect, it, mock, spyOn } from 'bun:test'
 import * as setupHook from '@/hooks/use-sync-setup'
 import * as encryption from '@/services/encryption'
-import * as passkeys from '@/lib/passkey'
 import { SyncSetupModal } from './sync-setup-modal'
 
-const fireMigration = () => act(() => dispatchMigrationRecoveryKey('word '.repeat(24).trim()))
+const fireMigration = () => act(async () => dispatchMigrationRecoveryKey('word '.repeat(24).trim()))
 
 describe('SyncSetupModal', () => {
   beforeAll(async () => {
@@ -42,7 +42,7 @@ describe('SyncSetupModal', () => {
   const renderModal = (open = true) => {
     const onOpenChange = mock(() => {})
     const onComplete = mock(() => {})
-    const TestProvider = createTestProvider()
+    const TestProvider = createTestProvider({ httpClient: createMockHttpClient(null) })
     render(<SyncSetupModal open={open} onOpenChange={onOpenChange} onComplete={onComplete} />, {
       wrapper: TestProvider,
     })
@@ -103,9 +103,6 @@ describe('SyncSetupModal', () => {
     const view = render(<SyncSetupModal open onOpenChange={onOpenChange} onComplete={onComplete} />, {
       wrapper: createTestProvider({ httpClient }),
     })
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    })
     // Registration and checks include native crypto/IndexedDB work, so fake-time
     // progress alone cannot bound how long they take to finish under load.
     expect(await waitForElement(() => screen.queryByText('Approve this device'))).toBeVisible()
@@ -121,7 +118,7 @@ describe('SyncSetupModal', () => {
     const pollsBeforeClose = requests.filter((path) => path.endsWith('/envelope')).length
     expect(pollsBeforeClose).toBeGreaterThan(1)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Close' })))
     expect(onOpenChange).toHaveBeenCalledWith(false)
     view.rerender(<SyncSetupModal open={false} onOpenChange={onOpenChange} onComplete={onComplete} />)
     await act(async () => {
@@ -132,12 +129,13 @@ describe('SyncSetupModal', () => {
     expect(onComplete).not.toHaveBeenCalled()
 
     view.rerender(<SyncSetupModal open onOpenChange={onOpenChange} onComplete={onComplete} />)
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeVisible()
-    expect(screen.queryByText('Approve this device')).toBeNull()
+    await act(async () => getClock().tickAsync(0))
+    const reopened = await waitForElement(() => screen.queryByText('Approve this device'))
+    expect(reopened).toBeVisible()
     await act(async () => {
       await getClock().tickAsync(3001)
     })
-    expect(requests.filter((path) => path.endsWith('/envelope'))).toHaveLength(pollsBeforeClose)
+    expect(requests.filter((path) => path.endsWith('/envelope')).length).toBeGreaterThan(pollsBeforeClose)
   })
 
   it.each([true, false])('warns before a legacy recovery only when flagged (%p)', (legacyRecoveryPhrase) => {
@@ -157,75 +155,47 @@ describe('SyncSetupModal', () => {
     }
   })
 
-  it('skips the passkey offer after a legacy recovery, which leaves the device unverified', async () => {
-    const wrapper = createTestProvider()
-    const hook = renderHook(() => setupHook.useSyncSetup(), { wrapper })
-    const completeSetup = mock(() => {})
-    const goToPasskeyEnroll = mock(() => {})
-    const setup = {
-      ...hook.result.current,
-      step: 'recovery-key-entry' as const,
-      legacyRecoveryPhrase: true,
-      recoveryKeyInput: Array(24).fill('word').join(' '),
-      submitRecoveryKey: async () => true,
-      completeSetup,
-      goToPasskeyEnroll,
-      reset: () => {},
-    }
-    hook.unmount()
-    const useSetup = spyOn(setupHook, 'useSyncSetup').mockReturnValue(setup)
-    const available = spyOn(passkeys, 'usePasskeyAvailable').mockReturnValue(true)
-    try {
-      render(<SyncSetupModal open onOpenChange={mock()} onComplete={mock()} />, { wrapper })
-      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Submit' })))
-      expect(completeSetup).toHaveBeenCalledTimes(1)
-      expect(goToPasskeyEnroll).not.toHaveBeenCalled()
-    } finally {
-      useSetup.mockRestore()
-      available.mockRestore()
-    }
-  })
-
   describe('yielding to the seamless v1→v2 migration', () => {
-    it('completes setup rather than just closing', () => {
+    it('completes setup rather than just closing', async () => {
       // The migration provisioned this device's keys — the wizard's whole success
       // condition. Closing without completing drops the user's request to enable
       // sync, so the toggle they just flipped snaps back off.
       const { onOpenChange, onComplete } = renderModal()
 
-      fireMigration()
+      await fireMigration()
 
       expect(onComplete).toHaveBeenCalledTimes(1)
       expect(onOpenChange).toHaveBeenCalledWith(false)
     })
 
-    it('ignores the migration while closed', () => {
+    it('ignores the migration while closed', async () => {
       const { onOpenChange, onComplete } = renderModal(false)
 
-      fireMigration()
+      await fireMigration()
 
       expect(onComplete).not.toHaveBeenCalled()
       expect(onOpenChange).not.toHaveBeenCalled()
     })
 
-    it('asks every key-trust reader to re-read once setup completes', () => {
+    it('asks every key-trust reader to re-read once setup completes', async () => {
       // Preferences stays mounted under the wizard; without this its guards
       // keep the trust they read before the keys changed.
       const settled = mock(() => {})
       window.addEventListener(e2eeProvisioningSettledEvent, settled)
       renderModal()
 
-      fireMigration()
+      await fireMigration()
 
       window.removeEventListener(e2eeProvisioningSettledEvent, settled)
       expect(settled).toHaveBeenCalledTimes(1)
     })
 
-    it('asks key-trust readers to re-read when the wizard is dismissed', () => {
+    it('asks key-trust readers to re-read when the wizard is dismissed', async () => {
       // A recovery can leave the unverified marker behind even when it fails.
       const settled = mock(() => {})
       window.addEventListener(e2eeProvisioningSettledEvent, settled)
       renderModal()
+      await act(async () => getClock().runAllAsync())
 
       fireEvent.click(screen.getByRole('button', { name: 'Close' }))
 
@@ -233,11 +203,11 @@ describe('SyncSetupModal', () => {
       expect(settled).toHaveBeenCalledTimes(1)
     })
 
-    it('completes only once when the migration event fires twice', () => {
+    it('completes only once when the migration event fires twice', async () => {
       const { onComplete } = renderModal()
 
-      fireMigration()
-      fireMigration()
+      await fireMigration()
+      await fireMigration()
 
       expect(onComplete).toHaveBeenCalledTimes(1)
     })

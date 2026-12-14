@@ -163,9 +163,9 @@ describe('DeviceApproval', () => {
       const { fetch, getLastLocation } = renderPage({ code: 'ABCD1234', session: anonymousSession })
       await flush()
 
-      expect(screen.queryByRole('dialog', { name: 'Sign In' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('dialog', { name: 'Connect to Thunderbolt' })).not.toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
-      expect(screen.getByRole('dialog', { name: 'Sign In' })).toBeInTheDocument()
+      expect(screen.getByRole('dialog', { name: 'Connect to Thunderbolt' })).toBeInTheDocument()
       expect(getLastLocation()).toBe('/device?user_code=ABCD1234')
       expect(fetch).not.toHaveBeenCalled()
       expect(takeDeviceApprovalReturn()).toBeNull()

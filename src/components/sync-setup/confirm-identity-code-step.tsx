@@ -4,6 +4,7 @@
 
 import { ActionFeedbackButton } from '@/components/ui/action-feedback-button'
 import { Button } from '@/components/ui/button'
+import { WizardStep } from '@/components/ui/wizard-step'
 import { GradientMail } from '@/components/ui/gradient-mail'
 import { GradientTriangleAlert } from '@/components/ui/gradient-triangle-alert'
 import { InputOTP, InputOTPSlots } from '@/components/ui/input-otp'
@@ -13,7 +14,7 @@ import { Trans, useLingui } from '@lingui/react/macro'
 import { REGEXP_ONLY_DIGITS } from 'input-otp'
 import { Check, Loader2 } from 'lucide-react'
 
-type SignInOtpStepProps = {
+type ConfirmIdentityCodeStepProps = {
   email: string
   otp: string
   status: 'sent' | 'resending' | 'verifying'
@@ -23,18 +24,16 @@ type SignInOtpStepProps = {
   onOtpComplete: (otp: string) => void
   onResend: () => Promise<boolean>
   onCancel: () => void
-  variant: 'modal' | 'page'
-  /** Mention the magic link in the email (modal variant). Off where only the code can finish the flow. */
-  showMagicLinkHint?: boolean
+  variant: 'modal' | 'wizard'
 }
 
 /**
- * OTP verification step for sign-in form.
+ * OTP confirmation for operations that require a recent sign-in.
  *
- * Page variant: title + subtitle centered, OTP input at bottom (matches Figma).
  * Modal variant: icon + headline + OTP input + cancel button.
+ * Wizard variant: shared step frame with verification controls in the footer.
  */
-export const SignInOtpStep = ({
+export const ConfirmIdentityCodeStep = ({
   email,
   otp,
   status,
@@ -45,16 +44,12 @@ export const SignInOtpStep = ({
   onResend,
   onCancel,
   variant,
-  showMagicLinkHint = true,
-}: SignInOtpStepProps) => {
+}: ConfirmIdentityCodeStepProps) => {
   const { t } = useLingui()
   const isVerifying = status === 'verifying'
   const isBusy = status !== 'sent'
 
-  // Shared building blocks — the page and modal variants are pure layout
-  // around these, so the OTP wiring and copy can't drift between them.
-  // `autoComplete` differs: the page invites the OS code suggestion, the
-  // modal opts out because its input sits beside magic-link instructions.
+  // Share code-entry behavior across inline dialogs and the sync wizard.
   const renderOtpInput = (autoComplete: 'one-time-code' | 'off') => (
     <InputOTP
       maxLength={otpLength}
@@ -94,43 +89,31 @@ export const SignInOtpStep = ({
     </ActionFeedbackButton>
   )
 
-  if (variant === 'page') {
+  if (variant === 'wizard') {
     return (
-      <div className="flex h-full w-full flex-col items-center">
-        {/* Title + subtitle — centered vertically */}
-        <div className="my-auto flex flex-col items-center text-center">
-          <p className="font-sans text-[28px] font-medium leading-normal text-foreground">
-            <Trans>Check your email</Trans>
-          </p>
-          <p className="mt-2 text-base text-foreground">
-            <Trans>
-              If you have access, we&apos;ve sent an 8-digit code to <span className="font-bold">{email}</span>
-            </Trans>
-          </p>
-          {renderResendButton('mt-1')}
-        </div>
-
-        {/* OTP input + feedback at bottom */}
-        <div className="flex w-full flex-col items-center gap-4">
-          {renderOtpInput('one-time-code')}
-
-          {errorLine}
-
+      <WizardStep
+        icon={<GradientMail className="size-12" />}
+        title={<Trans>Check your email</Trans>}
+        description={<Trans>Enter the 8-digit code to confirm it’s you.</Trans>}
+        onBack={onCancel}
+        backDisabled={isBusy}
+        actions={
           <Button
-            type="button"
             onClick={() => onOtpComplete(otp)}
             isLoading={isVerifying}
             loadingLabel={t`Verifying…`}
             disabled={isBusy || otp.length !== otpLength}
-            // Deliberate hero-CTA treatment for the auth flows (taller than
-            // the standard button and rounded-xl instead of the usual
-            // rounded-lg atom tier) — matches waitlist-page.tsx.
-            className="h-[46px] w-full rounded-xl bg-foreground text-background text-base font-medium hover:bg-foreground/90 disabled:bg-muted disabled:text-muted-foreground"
           >
             <Trans>Continue</Trans>
           </Button>
+        }
+      >
+        <div className="flex w-full flex-col items-center gap-3">
+          {renderOtpInput('one-time-code')}
+          {errorLine}
+          {renderResendButton()}
         </div>
-      </div>
+      </WizardStep>
     )
   }
 
@@ -161,7 +144,7 @@ export const SignInOtpStep = ({
 
         <div className="mt-6 flex w-full flex-col items-center gap-3">
           <p className="text-sm text-muted-foreground">
-            {showMagicLinkHint ? <Trans>Or enter the 8-digit code</Trans> : <Trans>Enter the 8-digit code</Trans>}
+            <Trans>Enter the 8-digit code</Trans>
           </p>
           {renderOtpInput('off')}
 
@@ -175,12 +158,6 @@ export const SignInOtpStep = ({
           {errorLine}
 
           {renderResendButton()}
-
-          {showMagicLinkHint && !isLocalhost && (
-            <p className="text-xs text-muted-foreground">
-              <Trans>Or click the magic link in your email</Trans>
-            </p>
-          )}
         </div>
       </div>
 

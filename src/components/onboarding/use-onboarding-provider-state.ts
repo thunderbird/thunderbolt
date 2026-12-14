@@ -42,7 +42,7 @@ import { useAddModelForm } from '@/settings/models/use-add-model-form'
 import { useProxyFetchGetter } from '@/lib/proxy-fetch-context'
 import { prepareProviderDefaultModel, type OnboardingProvider } from './provider-default-model'
 
-type SetupView = 'choices' | 'openrouter' | 'tinfoil' | 'otari' | 'other' | 'manual'
+type SetupView = 'cloud' | 'choices' | 'openrouter' | 'tinfoil' | 'otari' | 'other' | 'manual'
 type ProviderState = {
   selection: OnboardingProvider | 'otari' | 'custom'
   view: SetupView

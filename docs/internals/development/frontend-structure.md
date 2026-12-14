@@ -45,7 +45,7 @@ there is no `src/components/skills/` or `src/components/projects/`.
 ### Which directories are routed features?
 
 The route table in [src/app.tsx](../../../src/app.tsx) is the index: `src/chats/`,
-`src/settings/`, `src/tasks/`, `src/projects/`, `src/skills/`, `src/waitlist/`,
+`src/settings/`, `src/tasks/`, `src/projects/`, `src/skills/`, `src/account-entry/`,
 `src/routes/settings/agents/`. Non-route surfaces follow the same shape:
 `src/search/palette/` (Cmd+K), `src/content-view/` (panel beside the chat), `src/voice/ui/`.
 

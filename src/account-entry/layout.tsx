@@ -7,10 +7,9 @@ import { Suspense } from 'react'
 import { Outlet } from 'react-router'
 
 /**
- * Full-screen layout for waitlist pages.
- * Dark background, centered content with safe area handling for mobile.
+ * Full-screen account entry with safe area handling for mobile.
  */
-export const WaitlistLayout = () => {
+export const AccountEntryLayout = () => {
   return (
     <div
       className="flex h-dvh w-full flex-col items-center justify-center overflow-hidden bg-background"
@@ -26,4 +25,4 @@ export const WaitlistLayout = () => {
   )
 }
 
-export default WaitlistLayout
+export default AccountEntryLayout

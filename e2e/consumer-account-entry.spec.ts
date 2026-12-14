@@ -1,0 +1,124 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+import { collectPageErrors, loginViaEmailCode, openSidebarOnMobile } from './helpers'
+import { expect, test } from './test'
+
+for (const viewport of [
+  { width: 320, height: 480 },
+  { width: 390, height: 844 },
+  { width: 1280, height: 900 },
+]) {
+  test.describe(`account entry at ${viewport.width}px`, () => {
+    test.use({ viewport, hasTouch: viewport.width < 768 })
+
+    for (const option of ['keep', 'delete'] as const) {
+      test(`account-mode sign-out returns to email after choosing ${option}`, async ({ page }, testInfo) => {
+        const errors = collectPageErrors(page)
+        await loginViaEmailCode(page)
+        await openSidebarOnMobile(page)
+        await page.getByRole('button', { name: 'Account menu', exact: true }).click()
+        await page.getByRole('button', { name: 'Log out', exact: true }).click()
+        const dialog = page.getByRole('dialog', { name: 'Log out', exact: true })
+        if (option === 'delete') {
+          await dialog.getByText('Delete data from device', { exact: true }).click()
+        }
+        await dialog.getByRole('button', { name: 'Log out', exact: true }).click()
+        await expect(page).toHaveURL(/\/sign-in$/)
+        await expect(page.getByRole('heading', { name: 'Continue with email', exact: true })).toBeVisible()
+        await expect(page.getByRole('textbox', { name: 'Email', exact: true })).toBeFocused()
+        await expect(page.getByRole('button', { name: 'Use my own provider', exact: true })).toHaveCount(0)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width)
+        await page.screenshot({ path: testInfo.outputPath('signed-out-entry.png') })
+        expect(errors).toEqual([])
+      })
+
+      test(`standalone sign-out returns to local use after choosing ${option}`, async ({ page }) => {
+        const errors = collectPageErrors(page)
+        await page.goto('/sign-in')
+        await page.evaluate(() => {
+          localStorage.setItem(
+            'thunderbolt-local-settings',
+            JSON.stringify({
+              state: { cloudUrl: '', localMode: true, serverHasAuthenticated: false },
+              version: 1,
+            }),
+          )
+        })
+        await page.goto('/chats/new')
+        await openSidebarOnMobile(page)
+        await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+        await page.addLocatorHandler(
+          page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true }),
+          async (syncDialog) => {
+            await syncDialog.getByRole('button', { name: 'Close', exact: true }).click()
+          },
+        )
+        const email = `standalone-logout-${crypto.randomUUID()}@thunderbolt.test`
+        await page
+          .getByRole('dialog', { name: 'Connect to Thunderbolt', exact: true })
+          .getByRole('textbox', { name: 'Email' })
+          .fill(email)
+        const codeRequested = page.waitForResponse(
+          (response) => new URL(response.url()).pathname === '/v1/waitlist/join',
+        )
+        await page
+          .getByRole('dialog', { name: 'Connect to Thunderbolt', exact: true })
+          .getByRole('button', { name: 'Continue', exact: true })
+          .click()
+        await codeRequested
+        await page.locator('input[autocomplete="one-time-code"]').fill('12345678')
+        await expect(page.getByRole('button', { name: 'Account menu', exact: true })).toBeVisible()
+        await openSidebarOnMobile(page)
+        await page.getByRole('button', { name: 'Account menu', exact: true }).click()
+        await page.getByRole('button', { name: 'Log out', exact: true }).click()
+        const dialog = page.getByRole('dialog', { name: 'Log out', exact: true })
+        if (option === 'delete') {
+          await dialog.getByText('Delete data from device', { exact: true }).click()
+        }
+        await dialog.getByRole('button', { name: 'Log out', exact: true }).click()
+        await expect(page).toHaveURL(/\/chats\/new$/)
+        await expect(page.getByRole('region', { name: 'Connect your AI', exact: true })).toBeVisible()
+        expect(
+          await page.evaluate(() => ({
+            token: localStorage.getItem('thunderbolt_auth_token'),
+            localMode: JSON.parse(localStorage.getItem('thunderbolt-local-settings')!).state.localMode,
+          })),
+        ).toEqual({ token: null, localMode: true })
+        await openSidebarOnMobile(page)
+        await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+        await expect(page.getByRole('dialog', { name: 'Connect to Thunderbolt', exact: true })).toBeVisible()
+        expect(errors).toEqual([])
+      })
+    }
+  })
+}
+
+test('old entry links redirect to the shared email screen', async ({ page }) => {
+  for (const route of ['/waitlist', '/signed-out']) {
+    await page.goto(route)
+    await expect(page).toHaveURL(/\/sign-in$/)
+    await expect(page.getByRole('textbox', { name: 'Email', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Use my own provider', exact: true })).toHaveCount(0)
+  }
+})
+
+test('resetting standalone data returns to local onboarding', async ({ page }) => {
+  await page.goto('/sign-in')
+  await page.evaluate(() => {
+    localStorage.setItem(
+      'thunderbolt-local-settings',
+      JSON.stringify({ state: { cloudUrl: '', localMode: true, serverHasAuthenticated: false }, version: 1 }),
+    )
+  })
+  await page.goto('/settings/preferences')
+  await page.getByRole('button', { name: 'Reset Database', exact: true }).click()
+  const confirm = page.getByRole('alertdialog', { name: 'Reset Local Database?' })
+  await confirm.getByRole('button', { name: 'Reset Database', exact: true }).click()
+  await expect(page).toHaveURL(/\/chats\/new$/)
+  await expect(page.getByRole('heading', { name: 'Connect your AI', exact: true })).toBeVisible()
+  expect(
+    await page.evaluate(() => JSON.parse(localStorage.getItem('thunderbolt-local-settings')!).state),
+  ).toMatchObject({ cloudUrl: '', localMode: true, serverHasAuthenticated: false })
+})

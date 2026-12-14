@@ -13,8 +13,8 @@ import { getDb } from '@/db/database'
 import { getActiveLocale, setActiveLocale } from '@/i18n/active-locale'
 import { getClock } from '@/testing-library'
 import { createTestProvider } from '@/test-utils/test-provider'
-import { WaitlistPage } from './waitlist-page'
-import { WaitlistLanguagePicker } from './waitlist-language-picker'
+import { AccountEntryPage } from './account-entry-page'
+import { AccountEntryLanguagePicker } from './account-entry-language-picker'
 
 const TestProvider = createTestProvider({ mockResponse: { success: true } })
 const Wrapper = ({ children }: { children: ReactNode }) => (
@@ -23,7 +23,7 @@ const Wrapper = ({ children }: { children: ReactNode }) => (
   </TestProvider>
 )
 
-describe('WaitlistLanguagePicker', () => {
+describe('AccountEntryLanguagePicker', () => {
   beforeAll(setupTestDatabase)
   afterAll(teardownTestDatabase)
   afterEach(async () => {
@@ -34,13 +34,13 @@ describe('WaitlistLanguagePicker', () => {
   })
 
   it('renders unauthenticated, without a signed-in account', () => {
-    render(<WaitlistLanguagePicker />, { wrapper: Wrapper })
+    render(<AccountEntryLanguagePicker />, { wrapper: Wrapper })
 
     expect(screen.getByRole('combobox', { name: 'Language' })).toBeInTheDocument()
   })
 
   it('shows the language the app is currently rendering in', () => {
-    render(<WaitlistLanguagePicker />, { wrapper: Wrapper })
+    render(<AccountEntryLanguagePicker />, { wrapper: Wrapper })
 
     // The endonym, not the tag — the list has to read naturally to someone who
     // cannot yet read the surrounding UI.
@@ -48,7 +48,7 @@ describe('WaitlistLanguagePicker', () => {
   })
 
   it('sits below the legal text on the waitlist entry screen', () => {
-    render(<WaitlistPage />, { wrapper: Wrapper })
+    render(<AccountEntryPage />, { wrapper: Wrapper })
 
     const terms = screen.getByText(/By continuing, you agree to our/)
     const picker = screen.getByRole('combobox', { name: 'Language' })
@@ -66,7 +66,7 @@ describe('WaitlistLanguagePicker', () => {
    * persists as an explicit edit.
    */
   it('publishes, mirrors and persists a picked language', async () => {
-    render(<WaitlistLanguagePicker />, { wrapper: Wrapper })
+    render(<AccountEntryLanguagePicker />, { wrapper: Wrapper })
 
     const trigger = screen.getByRole('combobox', { name: 'Language' })
     fireEvent.pointerDown(trigger, { button: 0, pointerId: 1 })

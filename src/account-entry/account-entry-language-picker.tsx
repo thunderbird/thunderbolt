@@ -10,7 +10,7 @@ import { useLingui } from '@lingui/react/macro'
 import { Globe } from 'lucide-react'
 
 /**
- * Language picker for the unauthenticated waitlist screen.
+ * Language picker for the signed-out entry screen.
  *
  * Writes the same synced `language` setting the Preferences picker does — the
  * settings database is local-first and mounted above the router, so it is
@@ -26,7 +26,7 @@ import { Globe } from 'lucide-react'
  * Styled as quiet chrome rather than a form control — it sits under the legal
  * text and must not compete with the email field or the submit button.
  */
-export const WaitlistLanguagePicker = () => {
+export const AccountEntryLanguagePicker = () => {
   const { t } = useLingui()
   const { setLanguage } = useLanguageSetting()
   // The published locale, not the raw setting: while the setting is still unset

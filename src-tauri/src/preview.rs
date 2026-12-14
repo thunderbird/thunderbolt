@@ -40,6 +40,7 @@ pub struct Frame {
 /// spikes/tauri3-gecko-runtime/runtime/glue/geckoview_glue.h documents.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(not(all(target_os = "macos", feature = "gecko")), allow(dead_code))]
 pub struct Labels {
     open_in_new_tab: String,
     copy_link: String,

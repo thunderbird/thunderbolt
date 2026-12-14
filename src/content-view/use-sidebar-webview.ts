@@ -13,7 +13,10 @@ import { useSidebarGecko } from './use-sidebar-gecko'
 
 export type SidebarWebviewConfig = {
   url: string
-  /** Changes each time the user enters an address, so Gecko loads `url` again (`PreviewTab.loadRequest`). */
+  /**
+   * Changes each time the user enters an address, so `url` loads again even when it is unchanged
+   * (`PreviewTab.loadRequest`). Gecko loads it in the same session; a Tauri webview is rebuilt on it.
+   */
   loadRequest?: number
   onClose?: () => void
   /** The page navigated or retitled itself. Only Gecko reports this; a Tauri child webview can't. */
@@ -57,6 +60,8 @@ const useTauriSidebarWebview = (
   const unloadListenerRegisteredRef = useRef<boolean>(false)
 
   const url = config?.url
+  // A Tauri webview can't be told to navigate from here, so a new load request rebuilds it at `url`.
+  const loadRequest = config?.loadRequest
   useEffect(() => {
     if (!url || !containerRef.current) {
       return
@@ -238,7 +243,7 @@ const useTauriSidebarWebview = (
       }
       cleanupWebview()
     }
-  }, [url, containerRef])
+  }, [url, loadRequest, containerRef])
 
   // Hide/show the native webview when overlaid by DOM elements (e.g. dialogs)
   useEffect(() => {

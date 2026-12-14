@@ -32,6 +32,9 @@ tauri = { version = "=3.0.0-alpha.6", features = [
     "devtools",
     "unstable",            # Required for webview
 ] }
+# Tauri 3 runs no runtime unless one is selected (create_app). Wry is the default; the `gecko`
+# feature swaps in the spike's Gecko runtime on macOS and Android.
+tauri-runtime-wry = { version = "=3.0.0-alpha.6", features = ["devtools"] }
 tauri-plugin-opener = "=3.0.0-alpha.3"
 tauri-plugin-os = "=3.0.0-alpha.3"
 serde = { version = "1.0.219", features = ["derive"] }
@@ -131,3 +134,4 @@ tauri-utils = { git = "https://github.com/rdeprey/tauri", branch = "thunderbolt/
 tauri-macros = { git = "https://github.com/rdeprey/tauri", branch = "thunderbolt/runtime-custom-protocol-ipc" }
 tauri-codegen = { git = "https://github.com/rdeprey/tauri", branch = "thunderbolt/runtime-custom-protocol-ipc" }
 tauri-build = { git = "https://github.com/rdeprey/tauri", branch = "thunderbolt/runtime-custom-protocol-ipc" }
+tauri-runtime-wry = { git = "https://github.com/rdeprey/tauri", branch = "thunderbolt/runtime-custom-protocol-ipc" }

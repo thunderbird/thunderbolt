@@ -29,7 +29,9 @@ static const NSUInteger kGVMaxBodyLength = 256 * 1024 * 1024;
 // The most either side holds in received messages not yet handled, or in
 // messages not yet written; one message always fits when nothing else waits.
 // The reader stops reading at the first limit; a sender that reaches the
-// second closes the connection, since the other side stopped reading.
+// second closes the connection, since the other side stopped reading. A
+// message larger than the limit is held apart from it while it is written,
+// so the traffic sent meanwhile still has the whole limit to itself.
 static const size_t kGVMaxQueuedBytes = 64 * 1024 * 1024;
 
 // A cursor image's largest side, in pixels and in points.

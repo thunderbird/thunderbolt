@@ -7,13 +7,24 @@ import type { PreviewLoadError } from './preview-tabs'
 
 // nsresult values as xpcom/base/ErrorList.py builds them: severity, module + 0x45, code.
 const moduleBaseOffset = 0x45
+
+/**
+ * The failure nsresult for `code` in Gecko error module `module`, as an unsigned 32-bit number:
+ * the severity bit, then the module plus 0x45 in bits 16–28, then the code in the low 16 bits.
+ */
 const failure = (module: number, code: number) => (0x80000000 | ((module + moduleBaseOffset) << 16) | code) >>> 0
+
+/** The Gecko error module of an nsresult, undoing the 0x45 offset `failure` adds. */
 const moduleOf = (error: number) => ((error >>> 16) - moduleBaseOffset) & 0x1fff
 
 const networkModule = 6
 const securityModule = 21
 const uriLoaderModule = 24
+
+/** The nsresult for `code` in the network module (NS_ERROR_MODULE_NETWORK), e.g. `network(30)` is NS_ERROR_UNKNOWN_HOST. */
 const network = (code: number) => failure(networkModule, code)
+
+/** The nsresult for `code` in the URI loader module (NS_ERROR_MODULE_URILOADER), e.g. `uriLoader(30)` is NS_ERROR_MALWARE_URI. */
 const uriLoader = (code: number) => failure(uriLoaderModule, code)
 
 // nsINSSErrorsService's classes, for errors in the security module.

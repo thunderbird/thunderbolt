@@ -523,7 +523,7 @@ BOOL GVEngineQuitIfRunning(void) {
       self.showingErrorPage = NO;
       self.failedURI = nil;
       self.loadingURI = NonEmptyString(message[@"uri"]);
-      [self emit:@"pagestart" value:nil];
+      [self emit:@"pagestart" value:message[@"uri"]];
     }
   } else if (self.showingErrorPage &&
              ([type isEqualToString:@"GeckoView:ProgressChanged"] ||

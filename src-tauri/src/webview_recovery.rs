@@ -42,7 +42,11 @@ impl RecoveryPolicy {
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[cfg(any(
+    target_os = "macos",
+    target_os = "ios",
+    all(target_os = "android", feature = "gecko")
+))]
 pub mod native {
     use super::{RecoveryAction, RecoveryPolicy};
     use std::{sync::Mutex, time::Instant};
@@ -51,7 +55,8 @@ pub mod native {
     #[derive(Default)]
     pub struct WebviewRecovery(Mutex<RecoveryPolicy>);
 
-    /// Replace Tauri's unconditional WebKit reload with a retry budget held outside the renderer.
+    /// Replace Tauri's unconditional WebKit reload (Gecko's runtime has none) with a retry
+    /// budget held outside the renderer.
     pub fn configure(
         builder: tauri::Builder<tauri::DynRuntime>,
     ) -> tauri::Builder<tauri::DynRuntime> {

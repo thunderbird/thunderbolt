@@ -23,7 +23,12 @@ mod preview;
 #[cfg(desktop)]
 mod tray;
 mod webview_permissions;
-#[cfg(any(target_os = "macos", target_os = "ios", test))]
+#[cfg(any(
+    target_os = "macos",
+    target_os = "ios",
+    all(target_os = "android", feature = "gecko"),
+    test
+))]
 mod webview_recovery;
 
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "ios"))]
@@ -34,9 +39,17 @@ pub fn create_app() -> tauri::Builder<tauri::DynRuntime> {
     let builder = tauri::Builder::default();
     #[cfg(all(any(target_os = "macos", target_os = "android"), feature = "gecko"))]
     let builder = builder.runtime(tauri_runtime_gecko::Gecko::default());
+    #[cfg(not(all(any(target_os = "macos", target_os = "android"), feature = "gecko")))]
+    let builder = builder.runtime(tauri_runtime_wry::Wry::default());
     let mut builder = webview_permissions::configure(builder);
 
-    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    // Gecko on Android closes its session when the content process dies and reopens it only
+    // on reload, so it needs the same recovery as WebKit.
+    #[cfg(any(
+        target_os = "macos",
+        target_os = "ios",
+        all(target_os = "android", feature = "gecko")
+    ))]
     {
         builder = webview_recovery::native::configure(builder);
     }
@@ -74,7 +87,11 @@ pub fn create_app() -> tauri::Builder<tauri::DynRuntime> {
             commands::start_oauth_server,
             commands::stop_oauth_server,
             commands::install_thunderbolt_cli,
-            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            #[cfg(any(
+                target_os = "macos",
+                target_os = "ios",
+                all(target_os = "android", feature = "gecko")
+            ))]
             webview_recovery::native::retry_webview_after_crash,
             #[cfg(desktop)]
             preview::preview_open,
@@ -164,6 +181,9 @@ pub fn create_app() -> tauri::Builder<tauri::DynRuntime> {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.with_webview(|webview| {
                     use objc2_ui_kit::UIView;
+                    let Some(webview) = webview.downcast_ref::<tauri_runtime_wry::Webview>() else {
+                        return;
+                    };
                     // SAFETY: on iOS `inner()` returns the WKWebView, a UIView subclass.
                     unsafe {
                         let view = &*(webview.inner() as *const UIView);

@@ -30,7 +30,8 @@
 # each entitlement set. A Developer ID identity doesn't need it.
 set -euo pipefail
 
-OBJDIR="$1"
+# Absolute, because development bundles link to entries under it from inside the bundle.
+OBJDIR="$(cd "$1" && pwd)"
 EXE="$2"
 PLIST="$3"
 APP="$4"

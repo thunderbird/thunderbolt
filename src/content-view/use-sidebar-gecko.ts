@@ -105,6 +105,17 @@ export const useSidebarGecko = (
       locationTitle: t`Allow this site to see your location?`,
     } satisfies Record<GeckoDialogLabel, string>,
   }))
+  const reportPageChange = useEffectEvent((event: GeckoEvent) => {
+    if (event.type === 'newtab') {
+      config?.onOpenInNewTab?.(event.value)
+      return
+    }
+    const change = toPageChange(event)
+    if (!change) {
+      return
+    }
+    config?.onPageChange?.(change)
+  })
   useEffect(() => {
     const container = containerRef.current
     const initialUrl = readUrl()
@@ -114,11 +125,27 @@ export const useSidebarGecko = (
     // The session opens on the address the user entered.
     loadedRequestRef.current = readLoadRequest()
 
-    const session = invoke<number>('preview_open', {
-      url: initialUrl,
-      frame: frameOf(container),
-      labels: readLabels(),
+    let isActive = true
+    // Subscribed before the page opens, since a fast redirect or failed load can report
+    // before `preview_open` returns; reports are held until the session's id is known.
+    let openedId: number | null = null
+    const earlyEvents: GeckoEvent[] = []
+    const unlistenPreview = listen<GeckoEvent>('preview', ({ payload }) => {
+      if (openedId === null) {
+        earlyEvents.push(payload)
+      } else if (isActive && payload.id === openedId) {
+        reportPageChange(payload)
+      }
     })
+    const open = async () => {
+      await unlistenPreview
+      return invoke<number>('preview_open', {
+        url: initialUrl,
+        frame: frameOf(container),
+        labels: readLabels(),
+      })
+    }
+    const session = open()
     sessionRef.current = session
 
     let frameRequest: number | undefined
@@ -136,12 +163,15 @@ export const useSidebarGecko = (
     const closeOnUnload = async () => invoke('preview_close', { id: await session })
     window.addEventListener('unload', closeOnUnload)
 
-    let isActive = true
     const markOpen = async () => {
       const id = await session
-      if (isActive) {
-        setSessionId(id)
+      if (!isActive) {
+        return
       }
+      openedId = id
+      earlyEvents.filter((event) => event.id === id).forEach(reportPageChange)
+      earlyEvents.length = 0
+      setSessionId(id)
     }
     markOpen()
 
@@ -151,6 +181,7 @@ export const useSidebarGecko = (
       resizeObserver.disconnect()
       window.removeEventListener('unload', closeOnUnload)
       const cleanup = async () => {
+        ;(await unlistenPreview)()
         ;(await unlistenResize)()
         await invoke('preview_close', { id: await session })
       }
@@ -175,32 +206,6 @@ export const useSidebarGecko = (
     }
     invoke('preview_set_hidden', { id: sessionId, hidden })
   }, [sessionId, hidden])
-
-  const reportPageChange = useEffectEvent((event: GeckoEvent) => {
-    if (event.type === 'newtab') {
-      config?.onOpenInNewTab?.(event.value)
-      return
-    }
-    const change = toPageChange(event)
-    if (!change) {
-      return
-    }
-    config?.onPageChange?.(change)
-  })
-  useEffect(() => {
-    if (sessionId === null) {
-      return
-    }
-    const unlisten = listen<GeckoEvent>('preview', ({ payload }) => {
-      if (payload.id === sessionId) {
-        reportPageChange(payload)
-      }
-    })
-    return () => {
-      const cleanup = async () => (await unlisten)()
-      cleanup()
-    }
-  }, [sessionId])
 
   const closeWebview = async () => {
     const session = sessionRef.current

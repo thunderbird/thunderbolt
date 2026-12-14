@@ -150,13 +150,18 @@ fn call<'local>(
   }
 }
 
-/// Runs `f` with an env for this thread, attaching it if needed.
+/// Runs `f` with an env for this thread, attaching it if needed, in a local
+/// frame of its own. A thread attached from native code never returns to Java,
+/// so without the frame every local reference `f` makes (strings, arrays,
+/// response bodies) would stay alive until the thread exits.
 fn with_env<R>(f: impl FnOnce(&mut JNIEnv) -> R) -> R {
   let mut env = bridge()
     .vm
     .attach_current_thread_as_daemon()
     .expect("attach to the Java VM");
-  f(&mut env)
+  env
+    .with_local_frame(16, |env| Ok::<_, jni::errors::Error>(f(env)))
+    .expect("a JNI local frame")
 }
 
 fn string<'local>(env: &mut JNIEnv<'local>, value: &str) -> JString<'local> {

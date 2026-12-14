@@ -53,8 +53,11 @@ static BOOL WriteAll(int fd, const void* buffer, size_t length) {
   // while there are too many, so a busy main thread slows the sender down.
   NSCondition* _inboundCondition;
   size_t _inboundBytes;
-  // Bytes queued for writing; too many means the other side stopped reading.
+  // Bytes queued for writing, and the part of them that belongs to messages
+  // larger than kGVMaxQueuedBytes. Too many of the rest means the other side
+  // stopped reading.
   atomic_size_t _outboundBytes;
+  atomic_size_t _oversizedBytes;
 }
 
 - (instancetype)initWithFD:(int)fd
@@ -194,15 +197,15 @@ static NSArray<NSData*>* Frames(NSDictionary* message) {
   for (NSData* frame in frames) {
     size += sizeof(uint32_t) + frame.length;
   }
-  size_t queued = atomic_fetch_add(&_outboundBytes, size);
-  if (queued && queued + size > kGVMaxQueuedBytes) {
+  BOOL oversized = size > kGVMaxQueuedBytes;
+  if (![self admit:size oversized:oversized]) {
     NSLog(@"[gv] the other side stopped reading; closing the connection");
-    atomic_fetch_sub(&_outboundBytes, size);
     [self close];
     return;
   }
   // One block, so a body's parts are never split by another message.
   dispatch_async(_writeQueue, ^{
+    size_t unwritten = size;
     for (NSData* frame in frames) {
       if (self->_closed) {
         break;
@@ -212,9 +215,43 @@ static NSArray<NSData*>* Frames(NSDictionary* message) {
           !WriteAll(self->_fd, frame.bytes, frame.length)) {
         break;
       }
+      // Released part by part, so a long body stops counting as it goes out.
+      size_t written = sizeof length + frame.length;
+      [self didWrite:written oversized:oversized];
+      unwritten -= written;
     }
-    atomic_fetch_sub(&self->_outboundBytes, size);
+    [self didWrite:unwritten oversized:oversized];
   });
+}
+
+// Counts `size` bytes as queued, unless the other side has stopped reading:
+// the ordinary messages already waiting leave no room for it, or (for a
+// message larger than the limit) another such message is still being written.
+- (BOOL)admit:(size_t)size oversized:(BOOL)oversized {
+  @synchronized(self) {
+    // In the order -didWrite: lowers them, so `ordinary` can't underflow.
+    size_t total = atomic_load(&_outboundBytes);
+    size_t big = atomic_load(&_oversizedBytes);
+    size_t ordinary = total - big;
+    BOOL stalled = oversized ? big > 0 || ordinary > kGVMaxQueuedBytes
+                             : ordinary && ordinary + size > kGVMaxQueuedBytes;
+    if (stalled) {
+      return NO;
+    }
+    atomic_fetch_add(&_outboundBytes, size);
+    if (oversized) {
+      atomic_fetch_add(&_oversizedBytes, size);
+    }
+    return YES;
+  }
+}
+
+// Stops counting `size` bytes once written, or dropped by a closed connection.
+- (void)didWrite:(size_t)size oversized:(BOOL)oversized {
+  if (oversized) {
+    atomic_fetch_sub(&_oversizedBytes, size);
+  }
+  atomic_fetch_sub(&_outboundBytes, size);
 }
 
 - (void)close {

@@ -140,6 +140,37 @@ pub fn init(identifier: &str, schemes: &[String]) {
   backend::init(identifier, &hosts);
 }
 
+/// In a debug build, makes the dev server an app session opens on (Tauri's
+/// `devUrl`, e.g. `http://localhost:1420`) an app origin, so its pages get the
+/// init scripts and IPC that `<scheme>.localhost` pages get. Only loopback
+/// http(s) origins qualify, and only that exact origin is added.
+fn trust_dev_server(url: &str) {
+  if !cfg!(debug_assertions) {
+    return;
+  }
+  let Some(origin) = dev_server_origin(url) else {
+    return;
+  };
+  APP_ORIGINS.with(|origins| {
+    let mut origins = origins.borrow_mut();
+    if !origins.contains(&origin) {
+      origins.push(origin);
+    }
+  });
+}
+
+/// `url`'s origin if it is a loopback http(s) server, as a dev server is.
+fn dev_server_origin(url: &str) -> Option<String> {
+  let url = Url::parse(url).ok()?;
+  let loopback = match url.host()? {
+    url::Host::Domain(domain) => domain == "localhost",
+    url::Host::Ipv4(ip) => ip.is_loopback(),
+    url::Host::Ipv6(ip) => ip.is_loopback(),
+  };
+  let http = matches!(url.scheme(), "http" | "https");
+  (loopback && http).then(|| url.origin().ascii_serialization())
+}
+
 /// The scripts an app session runs, with the origins they run for, as the
 /// fork's `GeckoView:Embedder:SetScripts` takes them.
 fn scripts_json(scripts: &[InitScript]) -> String {
@@ -343,6 +374,9 @@ impl Session {
       if options.web { "web" } else { "app" },
       options.init_scripts.len(),
     );
+    if !options.web {
+      trust_dev_server(&options.url);
+    }
     let scripts = scripts_json(&options.init_scripts);
     // SAFETY: passed on from the caller.
     let handle = unsafe { backend::open(window, &options.url, options.web, &scripts) };
@@ -431,5 +465,35 @@ impl Drop for Session {
   fn drop(&mut self) {
     SESSIONS.with(|sessions| sessions.borrow_mut().remove(&self.handle));
     backend::close(self.handle);
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::dev_server_origin;
+
+  #[test]
+  fn dev_server_origin_takes_loopback_http_origins() {
+    assert_eq!(
+      dev_server_origin("http://localhost:1420/").as_deref(),
+      Some("http://localhost:1420")
+    );
+    assert_eq!(
+      dev_server_origin("https://127.0.0.1:5173/chat").as_deref(),
+      Some("https://127.0.0.1:5173")
+    );
+    assert_eq!(
+      dev_server_origin("http://[::1]:1420").as_deref(),
+      Some("http://[::1]:1420")
+    );
+  }
+
+  #[test]
+  fn dev_server_origin_refuses_everything_else() {
+    assert_eq!(dev_server_origin("https://example.com/"), None);
+    assert_eq!(dev_server_origin("http://tauri.localhost/"), None);
+    assert_eq!(dev_server_origin("http://localhost.example.com/"), None);
+    assert_eq!(dev_server_origin("file:///index.html"), None);
+    assert_eq!(dev_server_origin("not a url"), None);
   }
 }

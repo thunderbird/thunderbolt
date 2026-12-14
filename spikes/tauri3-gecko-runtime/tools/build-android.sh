@@ -13,7 +13,7 @@
 # Mozilla's JDK from ~/.mozbuild/jdk unless JAVA_HOME is set.
 set -euo pipefail
 
-objdir=${1:?usage: tools/build-android.sh <firefox objdir>}
+objdir=$(cd "${1:?usage: tools/build-android.sh <firefox objdir>}" && pwd)
 here=$(cd "$(dirname "$0")/.." && pwd)
 
 ndk=${ANDROID_NDK_HOME:-$(ls -d "$HOME"/Library/Android/sdk/ndk/* | sort -V | tail -1)}

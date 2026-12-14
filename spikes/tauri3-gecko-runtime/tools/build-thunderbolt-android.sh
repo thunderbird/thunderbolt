@@ -13,7 +13,7 @@
 # SKIP_FRONTEND=1 to reuse dist/.
 set -euo pipefail
 
-objdir=${1:?usage: tools/build-thunderbolt-android.sh <firefox objdir>}
+objdir=$(cd "${1:?usage: tools/build-thunderbolt-android.sh <firefox objdir>}" && pwd)
 here=$(cd "$(dirname "$0")/.." && pwd)
 repo=$(cd "$here/../.." && pwd)
 project=$here/thunderbolt/android

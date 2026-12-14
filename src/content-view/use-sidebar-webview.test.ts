@@ -100,6 +100,26 @@ describe('useSidebarWebview', () => {
     expect(result.current.isInitialized).toBe(true)
   })
 
+  it('loads the same address again when a new load request arrives', async () => {
+    const containerRef = { current: document.createElement('div') }
+    const { rerender } = renderHook(
+      (loadRequest: number) => useSidebarWebview({ url: 'https://example.com', loadRequest }, containerRef),
+      { initialProps: 1 },
+    )
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    expect(createWebview).toHaveBeenCalledTimes(1)
+
+    rerender(2)
+    await act(async () => {
+      await getClock().runAllAsync()
+    })
+    expect(mockWebview.close).toHaveBeenCalledTimes(1)
+    expect(createWebview).toHaveBeenCalledTimes(2)
+    expect(createWebview.mock.calls[1]?.[2]).toMatchObject({ url: 'https://example.com' })
+  })
+
   it.each(['resize', 'move'])('unsubscribes a %s listener that registers after unmount', async (stage) => {
     const pending = Promise.withResolvers<() => void>()
     const unlisten = mock(() => {})

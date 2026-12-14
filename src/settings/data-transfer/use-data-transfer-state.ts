@@ -3,6 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useAuth, useDatabase } from '@/contexts'
+import { importConversations } from '@/lib/conversation-import/write-files'
 import { importUserData, summarizeExportEnvelope } from '@/dal'
 import { exportArchive } from '@/dal/archive-export'
 import { importArchive, inspectArchive } from '@/dal/archive-import'
@@ -184,7 +185,9 @@ export const useDataTransferState = (deps: ExportPlatformDeps = defaultExportPla
       const result =
         preview.source === 'archive'
           ? await importArchive(db, preview.archive, importingUser(), { report })
-          : await importUserData(db, preview.payload, importingUser())
+          : preview.source === 'conversations'
+            ? await importConversations(db, preview, importingUser(), report)
+            : await importUserData(db, preview.payload, importingUser())
       trackEvent('settings_data_import')
       return { kind: 'import', result, preview }
     }, describeImport)

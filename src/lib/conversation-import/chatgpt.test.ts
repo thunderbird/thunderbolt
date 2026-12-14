@@ -153,6 +153,79 @@ describe('ChatGPT import', () => {
     expect(result.stats.omittedContentParts).toBe(1)
   })
 
+  it('references uploaded images and documents once each, preferring the listed name and type', () => {
+    const conversation = fixtureConversation()
+    conversation.mapping.user.message!.content = {
+      content_type: 'multimodal_text',
+      parts: [
+        { content_type: 'image_asset_pointer', asset_pointer: 'file-service://file-Photo1' },
+        { content_type: 'image_asset_pointer', asset_pointer: 'sediment://file_00ab12' },
+        { content_type: 'audio_asset_pointer', asset_pointer: 'sediment://file_00cd34' },
+        'What is this?',
+      ],
+    }
+    conversation.mapping.user.message!.metadata = {
+      attachments: [
+        { id: 'file-Photo1', name: 'cat.jpg', mime_type: 'image/jpeg' },
+        { id: 'file-Report9', name: 'report.pdf', mime_type: 'application/pdf' },
+        { id: '../escape', name: 'bad.pdf' },
+      ],
+    }
+    const [user] = chatGptImportAdapter.parse([[conversation]]).conversations[0]!.messages
+    expect(user?.text).toBe('What is this?')
+    expect(user?.attachments).toEqual([
+      { sourceId: 'file-Photo1', filename: 'cat.jpg', mimeType: 'image/jpeg' },
+      { sourceId: 'file-Report9', filename: 'report.pdf', mimeType: 'application/pdf' },
+      { sourceId: 'file_00ab12', filename: null, mimeType: null },
+    ])
+    expect(chatGptImportAdapter.parse([[conversation]]).stats.omittedContentParts).toBe(1)
+  })
+
+  it('moves images a tool generated onto the reply that follows, or onto their own reply', () => {
+    const image = (id: string) => ({
+      content_type: 'multimodal_text',
+      parts: [{ content_type: 'image_asset_pointer', asset_pointer: `file-service://${id}` }],
+    })
+    const node = (id: string, parent: string | null, role: string, content: unknown, time: number) => ({
+      id,
+      parent,
+      children: [],
+      message: { id, author: { role }, create_time: time, content },
+    })
+    const conversation = {
+      id: 'generated',
+      title: 'Generated',
+      create_time: 1_700_000_000,
+      current_node: 'tool-2',
+      mapping: {
+        user: node('user', null, 'user', { content_type: 'text', parts: ['Draw a cat'] }, 1_700_000_001),
+        'tool-1': node('tool-1', 'user', 'tool', image('file-Cat1'), 1_700_000_002),
+        answer: node('answer', 'tool-1', 'assistant', { content_type: 'text', parts: ['Here it is'] }, 1_700_000_003),
+        again: node('again', 'answer', 'user', { content_type: 'text', parts: ['Another'] }, 1_700_000_004),
+        'tool-2': node('tool-2', 'again', 'tool', image('file-Cat2'), 1_700_000_005),
+      },
+    }
+    const { messages } = chatGptImportAdapter.parse([[conversation]]).conversations[0]!
+    expect(messages.map(({ role, text, attachments }) => [role, text, attachments.map((a) => a.sourceId)])).toEqual([
+      ['user', 'Draw a cat', []],
+      ['assistant', 'Here it is', ['file-Cat1']],
+      ['user', 'Another', []],
+      ['assistant', '', ['file-Cat2']],
+    ])
+    expect(messages[3]?.timestamp).toBe(1_700_000_005_000)
+  })
+
+  it('finds the file id each ZIP entry holds', () => {
+    const fileId = chatGptImportAdapter.archiveFileId!
+    expect(fileId('file-AbC123-report.pdf')).toBe('file-AbC123')
+    expect(fileId('dalle-generations/file-XyZ-0d9c2f.webp')).toBe('file-XyZ')
+    expect(fileId('user-123/file_00ab12-photo.png')).toBe('file_00ab12')
+    expect(fileId('file-Plain')).toBe('file-Plain')
+    expect(fileId('__MACOSX/._file-AbC123-report.pdf')).toBeNull()
+    expect(fileId('conversations.json')).toBeNull()
+    expect(fileId('profile-file-AbC.png')).toBeNull()
+  })
+
   it('imports code text without executing it', () => {
     const conversation = fixtureConversation()
     const value = {
@@ -222,8 +295,8 @@ describe('ChatGPT import', () => {
           title: 'Undated',
           timestamp: null,
           messages: [
-            { role: 'user' as const, text: 'Hi', timestamp: null },
-            { role: 'assistant' as const, text: 'Hello', timestamp: 1_600_000_000_000 },
+            { role: 'user' as const, text: 'Hi', attachments: [], timestamp: null },
+            { role: 'assistant' as const, text: 'Hello', attachments: [], timestamp: 1_600_000_000_000 },
           ],
         },
       ],
@@ -246,7 +319,7 @@ describe('ChatGPT import', () => {
           {
             title: 'Reusable',
             timestamp: 1_700_000_000_000,
-            messages: [{ role: 'user', text: 'Hello', timestamp: null }],
+            messages: [{ role: 'user', text: 'Hello', attachments: [], timestamp: null }],
           },
         ],
         stats: {

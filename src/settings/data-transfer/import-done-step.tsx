@@ -47,7 +47,14 @@ export const ImportDoneStep = ({ outcome, onDone }: ImportDoneStepProps) => {
         outcome.attachmentsExcluded &&
         (chat ? t`This chat was exported without attachments.` : t`This backup was made without attachments.`),
       missing > 0 &&
+        outcome.conversationSource !== undefined &&
+        plural(missing, {
+          one: "# file couldn't be read from the export, so it wasn't imported.",
+          other: "# files couldn't be read from the export, so they weren't imported.",
+        }),
+      missing > 0 &&
         !outcome.attachmentsExcluded &&
+        outcome.conversationSource === undefined &&
         plural(missing, {
           one: "# file wasn't in the backup, so it won't open.",
           other: "# files weren't in the backup, so they won't open.",
@@ -69,7 +76,14 @@ export const ImportDoneStep = ({ outcome, onDone }: ImportDoneStepProps) => {
       : [
           ...(chat ? [] : [{ label: t`Chats`, value: formatters.number(outcome.chats) }]),
           { label: t`Messages`, value: formatters.number(outcome.messages) },
-          ...(files ? [{ label: t`Files restored`, value: formatters.number(files.restored) }] : []),
+          ...(files
+            ? [
+                {
+                  label: outcome.conversationSource ? t`Files imported` : t`Files restored`,
+                  value: formatters.number(files.restored),
+                },
+              ]
+            : []),
         ]
 
   return (

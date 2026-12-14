@@ -41,6 +41,25 @@ const archivePreview = (
   },
 })
 
+const conversationPreview: ImportPreview = {
+  source: 'conversations',
+  payload: {},
+  summary: summary(),
+  conversations: {
+    source: 'ChatGPT',
+    stats: {
+      inputConversations: 1,
+      importedConversations: 1,
+      importedMessages: 2,
+      omittedMessages: 0,
+      omittedContentParts: 0,
+      unselectedNodes: 0,
+    },
+    files: { imported: 2, bytes: 2_048, omitted: 1 },
+  },
+  files: { archive: new File([], 'chatgpt.zip'), targets: [], bytes: 2_048 },
+}
+
 const running = (overrides: Partial<Extract<TransferJob, { status: 'running' }>>): TransferJob => ({
   status: 'running',
   kind: 'import',
@@ -158,6 +177,21 @@ describe('ImportDialog', () => {
     expect(screen.queryByText(/wasn't in the backup|weren't in the backup/)).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
     expect(props.onDismiss).toHaveBeenCalled()
+  })
+
+  it('says what a conversation import stored, in the words of an export', () => {
+    renderImport(imported({ restored: 2, alreadyPresent: 0, missing: 1 }, conversationPreview))
+    expect(screen.getByTestId('import-data-success')).toHaveTextContent('Conversations imported')
+    expect(counts()).toMatchObject({ 'Files imported': '2' })
+    expect(screen.getByText("1 file couldn't be read from the export, so it wasn't imported.")).toBeInTheDocument()
+    expect(screen.queryByText(/backup/)).not.toBeInTheDocument()
+  })
+
+  it('previews the images and documents a conversation import brings, and the ones it skips', () => {
+    renderImport({ status: 'confirming', preview: conversationPreview })
+    const dialog = screen.getByRole('alertdialog', { name: 'Import these conversations?' })
+    expect(dialog).toHaveTextContent('2 images and documents will be imported (')
+    expect(dialog).toHaveTextContent("1 attached file isn't in the selected files, or isn't a supported type")
   })
 
   it('names files the backup lacked, in one sentence', () => {

@@ -4,7 +4,13 @@
 
 import { ConversationImportError } from './errors'
 
-import type { ConversationImportAdapter, ImportedConversation, ImportedMessage, ParsedConversations } from './types'
+import type {
+  ConversationImportAdapter,
+  ImportedAttachment,
+  ImportedConversation,
+  ImportedMessage,
+  ParsedConversations,
+} from './types'
 
 type JsonRecord = Record<string, unknown>
 type MessageNode = { parent: string | null; message: JsonRecord | null }
@@ -91,29 +97,82 @@ const activePath = (mapping: JsonRecord, currentNode: unknown): { path: MessageN
   return { path: path.reverse(), unselected: nodes.size - path.length }
 }
 
-/** Extract only supported readable text, counting media that cannot be imported. */
-const textFrom = (content: unknown): { text: string; omittedParts: number } => {
+/** A ChatGPT file id: `file-` and base62 for older uploads, `file_` and hex for newer ones. */
+const fileIdPattern = /^file[-_][A-Za-z0-9]+$/
+
+/** The file id an image part points at (`file-service://file-…` or `sediment://file_…`), or null. */
+const assetId = (pointer: unknown): string | null => {
+  const id = typeof pointer === 'string' ? pointer.replace(/^[a-z-]+:\/\//, '') : null
+  return id !== null && fileIdPattern.test(id) ? id : null
+}
+
+type MessageContent = {
+  text: string
+  /** File ids of the images among the parts, in order. */
+  images: string[]
+  /** Parts that are neither text nor an image, such as voice recordings. */
+  omittedParts: number
+}
+
+/** Extract readable text and image references, counting the parts neither covers. */
+const contentFrom = (content: unknown): MessageContent => {
   if (!isRecord(content) || !['text', 'code', 'multimodal_text'].includes(String(content.content_type))) {
-    return { text: '', omittedParts: 0 }
+    return { text: '', images: [], omittedParts: 0 }
   }
   const parts: unknown[] = Array.isArray(content.parts)
     ? content.parts
     : typeof content.text === 'string'
       ? [content.text]
       : []
-  const texts = parts.map((part) => {
+  const texts: string[] = []
+  const images: string[] = []
+  let omittedParts = 0
+  for (const part of parts) {
     if (typeof part === 'string') {
-      return part
+      texts.push(part)
+      continue
     }
     if (isRecord(part) && ['text', 'audio_transcription'].includes(String(part.content_type))) {
-      return typeof part.text === 'string' ? part.text : typeof part.transcript === 'string' ? part.transcript : null
+      const text =
+        typeof part.text === 'string' ? part.text : typeof part.transcript === 'string' ? part.transcript : null
+      if (text !== null) {
+        texts.push(text)
+        continue
+      }
     }
-    return null
-  })
-  return {
-    text: texts.filter((part) => part !== null).join(''),
-    omittedParts: texts.filter((part) => part === null).length,
+    const image = isRecord(part) && part.content_type === 'image_asset_pointer' ? assetId(part.asset_pointer) : null
+    if (image) {
+      images.push(image)
+      continue
+    }
+    omittedParts += 1
   }
+  return { text: texts.join(''), images, omittedParts }
+}
+
+/**
+ * The files a message refers to: its image parts and the uploads listed in `metadata.attachments`, once each. An
+ * uploaded image appears in both, and the listing carries its name and type, so the listing wins.
+ */
+const attachmentsFrom = (message: JsonRecord, images: readonly string[]): ImportedAttachment[] => {
+  const listed =
+    isRecord(message.metadata) && Array.isArray(message.metadata.attachments) ? message.metadata.attachments : []
+  const byId = new Map<string, ImportedAttachment>()
+  for (const entry of listed) {
+    if (isRecord(entry) && typeof entry.id === 'string' && fileIdPattern.test(entry.id)) {
+      byId.set(entry.id, {
+        sourceId: entry.id,
+        filename: typeof entry.name === 'string' && entry.name.trim() ? entry.name : null,
+        mimeType: typeof entry.mime_type === 'string' ? entry.mime_type : null,
+      })
+    }
+  }
+  for (const id of images) {
+    if (!byId.has(id)) {
+      byId.set(id, { sourceId: id, filename: null, mimeType: null })
+    }
+  }
+  return [...byId.values()]
 }
 
 /** Validate the whole selection before exposing a preview or producing a database envelope. */
@@ -157,29 +216,58 @@ const parseChatGpt = (payloads: readonly unknown[]): ParsedConversations => {
       const { path, unselected } = activePath(value.mapping, value.current_node)
       stats.unselectedNodes += unselected
       const messages: ImportedMessage[] = []
+      // Images a tool made (DALL·E and later image generation) belong to the reply that follows them.
+      const generated: { attachments: ImportedAttachment[]; timestamp: number | null } = {
+        attachments: [],
+        timestamp: null,
+      }
+      const takeGenerated = () => {
+        const taken = generated.attachments
+        generated.attachments = []
+        generated.timestamp = null
+        return taken
+      }
+      const flushGenerated = () => {
+        if (generated.attachments.length > 0) {
+          const { timestamp } = generated
+          messages.push({ role: 'assistant', text: '', attachments: takeGenerated(), timestamp })
+        }
+      }
       for (const { message } of path) {
         if (!message) {
           continue
         }
         const role = isRecord(message.author) ? message.author.role : null
         const hidden = isRecord(message.metadata) && message.metadata.is_visually_hidden_from_conversation === true
-        if (
-          (role !== 'user' && role !== 'assistant') ||
-          hidden ||
-          (message.channel != null && message.channel !== 'final') ||
-          (message.recipient != null && message.recipient !== 'all')
-        ) {
+        const shown =
+          !hidden &&
+          (message.channel == null || message.channel === 'final') &&
+          (message.recipient == null || message.recipient === 'all')
+        const content = contentFrom(message.content)
+        if (shown && role === 'tool' && content.images.length > 0) {
+          generated.timestamp ??= timestampFrom(message.create_time)
+          generated.attachments.push(...attachmentsFrom(message, content.images))
+          continue
+        }
+        if (!shown || (role !== 'user' && role !== 'assistant')) {
           stats.omittedMessages += 1
           continue
         }
-        const { text, omittedParts } = textFrom(message.content)
-        stats.omittedContentParts += omittedParts
-        if (!text.trim()) {
+        if (role === 'user') {
+          flushGenerated()
+        }
+        stats.omittedContentParts += content.omittedParts
+        const attachments = attachmentsFrom(message, content.images)
+        if (role === 'assistant') {
+          attachments.unshift(...takeGenerated())
+        }
+        if (!content.text.trim() && attachments.length === 0) {
           stats.omittedMessages += 1
           continue
         }
-        messages.push({ role, text, timestamp: timestampFrom(message.create_time) })
+        messages.push({ role, text: content.text, attachments, timestamp: timestampFrom(message.create_time) })
       }
+      flushGenerated()
       if (!messages.length) {
         continue
       }
@@ -200,6 +288,14 @@ export const chatGptImportAdapter: ConversationImportAdapter = {
   label: 'ChatGPT',
   acceptsArchiveEntry: (path) =>
     !path.split('/').includes('__MACOSX') && /(?:^|\/)conversations(?:-\d+)?\.json$/i.test(path),
+  archiveFileId: (path) => {
+    if (path.split('/').includes('__MACOSX')) {
+      return null
+    }
+    // Files sit under their id, then an optional `-<original name>` or extension: `file-AbC-report.pdf`, `file_00ab.png`.
+    const match = /^(file[-_][A-Za-z0-9]+)(?:[-.]|$)/.exec(path.split('/').at(-1) ?? '')
+    return match?.[1] ?? null
+  },
   accepts: (payload) => {
     const conversations = conversationsFrom(payload)
     return (

@@ -7,12 +7,15 @@ import { ConversationImportError } from './errors'
 
 import type { chatMessagesTable, chatThreadsTable } from '@/db/tables'
 import type { ExportSummary } from '@/dal/import'
+import { buildAttachmentPart } from '@/lib/attachments'
 import { chatGptImportAdapter } from './chatgpt'
-import type { ConversationImportAdapter, ParsedConversations } from './types'
+import type { ConversationFileSource, ConversationFileTarget } from './files'
+import type { ConversationImportAdapter, ImportedAttachment, ImportedMessage, ParsedConversations } from './types'
 
 export type {
   ConversationImportAdapter,
   ConversationImportStats,
+  ImportedAttachment,
   ImportedConversation,
   ImportedMessage,
   ParsedConversations,
@@ -21,24 +24,77 @@ export type {
 /** Register future providers here; file reading, preview and database writes stay shared. */
 export const conversationImportAdapters: readonly ConversationImportAdapter[] = [chatGptImportAdapter]
 
-/** Map provider-neutral conversations to the existing atomic backup import format. */
+/** What a conversation import does with the files its messages refer to. */
+export type ConversationFileCounts = {
+  /** Files the import stores, each once however many messages show it. */
+  imported: number
+  bytes: number
+  /** Files the messages refer to that the export doesn't hold, or that the app can't store. */
+  omitted: number
+}
+
+/**
+ * Give each file a message refers to one local id, the first time any message refers to it. Files the source can't
+ * find are remembered as omitted, so a file shown in several messages is counted once either way.
+ */
+const createFileResolver = (files: ConversationFileSource | undefined) => {
+  const targets = new Map<string, ConversationFileTarget>()
+  const omitted = new Set<string>()
+  const resolve = (attachment: ImportedAttachment): ConversationFileTarget | null => {
+    const known = targets.get(attachment.sourceId)
+    if (known || omitted.has(attachment.sourceId)) {
+      return known ?? null
+    }
+    const file = files?.(attachment)
+    if (!file) {
+      omitted.add(attachment.sourceId)
+      return null
+    }
+    const target = { ...file, id: crypto.randomUUID() }
+    targets.set(attachment.sourceId, target)
+    return target
+  }
+  return { resolve, targets: () => [...targets.values()], omitted: () => omitted.size }
+}
+
+/** The message's parts in the composer's order: its text, then its files. */
+const messageParts = (message: ImportedMessage, files: readonly ConversationFileTarget[]) => [
+  ...(message.text.trim() ? [{ type: 'text' as const, text: message.text }] : []),
+  ...files.map(({ id, filename, mimeType }) => buildAttachmentPart({ localFileId: id, filename, mimeType })),
+]
+
+/**
+ * Map provider-neutral conversations to the existing atomic backup import format. With a file source, each message's
+ * files become attachment parts under fresh local ids, and the targets say what to store before the rows. A message
+ * left with neither text nor a file it can show is skipped, and so is a conversation left with no messages.
+ */
 export const createConversationImport = (
   adapter: ConversationImportAdapter,
   parsed: ParsedConversations,
   now = new Date(),
+  files?: ConversationFileSource,
 ) => {
   const threads: (typeof chatThreadsTable.$inferInsert)[] = []
   const messages: (typeof chatMessagesTable.$inferInsert)[] = []
+  const resolver = createFileResolver(files)
+  const stats = { ...parsed.stats, importedConversations: 0, importedMessages: 0 }
   for (const conversation of parsed.conversations) {
     const timestamp =
       conversation.timestamp ??
       conversation.messages.find((message) => message.timestamp !== null)?.timestamp ??
       now.getTime()
     const threadId = uuidv7({ msecs: timestamp })
-    threads.push({ id: threadId, title: conversation.title })
     let parentId: string | null = null
     let lastTimestamp = timestamp - 1
     for (const message of conversation.messages) {
+      const parts = messageParts(
+        message,
+        message.attachments.map(resolver.resolve).filter((target) => target !== null),
+      )
+      if (parts.length === 0) {
+        stats.omittedMessages += 1
+        continue
+      }
       // UUIDv7 timestamps drive ordering in Thunderbolt, including exports with equal timestamps.
       lastTimestamp = Math.max(message.timestamp ?? timestamp, lastTimestamp + 1)
       const id = uuidv7({ msecs: lastTimestamp })
@@ -48,13 +104,19 @@ export const createConversationImport = (
         parentId,
         role: message.role,
         content: message.text,
-        parts: [{ type: 'text', text: message.text }],
+        parts,
         modelId: null,
         metadata: {},
       })
+      stats.importedMessages += 1
       parentId = id
     }
+    if (parentId !== null) {
+      threads.push({ id: threadId, title: conversation.title })
+      stats.importedConversations += 1
+    }
   }
+  const targets = resolver.targets()
   return {
     payload: {
       format: 'thunderbolt-export',
@@ -65,7 +127,13 @@ export const createConversationImport = (
     },
     summary: conversationImportSummary(threads.length + messages.length),
     source: adapter.label,
-    stats: parsed.stats,
+    stats,
+    targets,
+    files: {
+      imported: targets.length,
+      bytes: targets.reduce((total, target) => total + target.size, 0),
+      omitted: resolver.omitted(),
+    } satisfies ConversationFileCounts,
   }
 }
 
@@ -80,8 +148,15 @@ const conversationImportSummary = (totalRows: number): ExportSummary => ({
   sensitive: null,
 })
 
-/** Detect a provider and prepare a preview without writing any data. Null means unrecognized input. */
-export const prepareConversationImport = (payloads: readonly unknown[], adapters = conversationImportAdapters) => {
+/**
+ * Detect a provider and prepare a preview without writing any data. Null means unrecognized input. Without a file
+ * source (JSON picked on its own), every file the messages refer to is counted as omitted.
+ */
+export const prepareConversationImport = (
+  payloads: readonly unknown[],
+  adapters = conversationImportAdapters,
+  fileSourceFor?: (adapter: ConversationImportAdapter) => ConversationFileSource,
+) => {
   if (!payloads.length) {
     return null
   }
@@ -89,12 +164,12 @@ export const prepareConversationImport = (payloads: readonly unknown[], adapters
   if (!adapter) {
     return null
   }
-  const parsed = adapter.parse(payloads)
-  if (!parsed.conversations.length) {
+  const prepared = createConversationImport(adapter, adapter.parse(payloads), new Date(), fileSourceFor?.(adapter))
+  if (!prepared.payload.tables.chat_threads.length) {
     throw new ConversationImportError(
       { code: 'no_messages' },
       'No readable user or assistant messages were found in this export.',
     )
   }
-  return createConversationImport(adapter, parsed)
+  return prepared
 }

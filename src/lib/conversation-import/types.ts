@@ -2,10 +2,24 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-/** Provider-neutral text messages in conversation order; timestamps are Unix milliseconds. */
+/**
+ * A file a message refers to, by the provider's own id. The shared reader matches it to a file in the export's ZIP;
+ * one it can't find, or can't store, is counted and left out rather than shown as a broken card.
+ */
+export type ImportedAttachment = {
+  sourceId: string
+  /** The name the user saw, when the export records one. */
+  filename: string | null
+  /** The type the export declares, when it declares one; otherwise it's taken from the file's extension. */
+  mimeType: string | null
+}
+
+/** Provider-neutral messages in conversation order; timestamps are Unix milliseconds. */
 export type ImportedMessage = {
   role: 'user' | 'assistant'
+  /** May be empty when the message carries only attachments. */
   text: string
+  attachments: ImportedAttachment[]
   timestamp: number | null
 }
 
@@ -40,6 +54,8 @@ export type ConversationImportAdapter = {
   label: string
   /** Identify conversation JSON inside a ZIP; unrelated files are never decompressed. */
   acceptsArchiveEntry?: (path: string) => boolean
+  /** The provider file id a ZIP entry holds, matching {@link ImportedAttachment.sourceId}; null for any other entry. */
+  archiveFileId?: (path: string) => string | null
   /** Recognize the container shape; parse must still validate every record. */
   accepts: (payload: unknown) => boolean
   /** All selected JSON files belong to one export. Throw before any DB writes on invalid input. */

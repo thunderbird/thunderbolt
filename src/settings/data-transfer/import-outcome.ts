@@ -5,6 +5,7 @@
 import { isMadeWithoutAttachments } from '@/dal/archive-format'
 import type { ArchiveImportResult } from '@/dal/archive-import'
 import type { ChatFileImport, ImportResult } from '@/dal/import'
+import type { ConversationImportResult } from '@/lib/conversation-import/write-files'
 import { fitsMemoryContext } from '@/memory/context'
 import { importSummaryOf, type TransferJob } from '@/lib/transfer-job'
 
@@ -28,7 +29,10 @@ export type ImportOutcome = {
   error: string | null
 }
 
-const isArchiveResult = (result: ImportResult | ArchiveImportResult): result is ArchiveImportResult => 'files' in result
+/** Whether the import stored files: an archive, or a converted export whose messages refer to some. */
+const hasFiles = (
+  result: ImportResult | ArchiveImportResult | ConversationImportResult,
+): result is ArchiveImportResult | ConversationImportResult => 'files' in result
 
 /** The outcome of a confirmed import that finished or failed; null for any other job. */
 export const importOutcomeOf = (job: TransferJob): ImportOutcome | null => {
@@ -52,7 +56,7 @@ export const importOutcomeOf = (job: TransferJob): ImportOutcome | null => {
   const upserted = (table: keyof ImportResult['tables']) => result.tables[table]?.upserted ?? 0
   const chats = upserted('chat_threads')
   const messages = upserted('chat_messages')
-  const files = isArchiveResult(result) ? result.files : null
+  const files = hasFiles(result) ? result.files : null
   const { memoryContent } = importSummaryOf(preview)
   return {
     state: 'done',

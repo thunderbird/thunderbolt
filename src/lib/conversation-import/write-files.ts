@@ -9,6 +9,7 @@ import { deleteAttachment, putAttachment, type StoredFile } from '@/lib/file-blo
 import type { TransferProgress } from '@/lib/transfer-job'
 import { openZip, readEntryBlob, ZipStructureError, type ZipEntry } from '@/lib/zip'
 import type { ConversationFilePlan, ConversationFileTarget } from './files'
+import { withoutMissingFiles } from './index'
 import type { ConversationSelection } from './read-files'
 
 /** A conversation import's result: the rows it wrote, and the files it stored before them. */
@@ -41,7 +42,9 @@ const readTarget = async (entry: ZipEntry | undefined, target: ConversationFileT
 
 /**
  * Copy the planned files from the export's ZIP into this device's attachment store, one at a time. A file that can't
- * be read is counted as missing and the rest are still stored. Returns the counts and the ids written.
+ * be read is counted as missing and the rest are still stored. When a write fails (a full disk, say), the files this
+ * call already stored are removed before the error goes on, since nothing refers to their fresh ids yet. Returns the
+ * counts, the ids written, and the ids of the files that were planned but not stored.
  */
 export const storeConversationFiles = async (
   plan: ConversationFilePlan,
@@ -49,10 +52,10 @@ export const storeConversationFiles = async (
   deps: ConversationFileDeps = defaultDeps,
 ) => {
   const zip = await openZip(plan.archive)
+  const written: string[] = []
+  const missing = new Set<string>()
   try {
     const entries = new Map(zip.entries.map((entry) => [entry.filename, entry]))
-    const written: string[] = []
-    let missing = 0
     for (const [index, target] of plan.targets.entries()) {
       const blob = await readTarget(entries.get(target.entryName), target)
       if (blob) {
@@ -60,19 +63,23 @@ export const storeConversationFiles = async (
         await deps.putAttachment({ id, filename, mimeType, size, createdAt: deps.now(), blob })
         written.push(id)
       } else {
-        missing += 1
+        missing.add(target.id)
       }
       report({ phase: 'files', done: index + 1, total: plan.targets.length })
     }
-    return { files: { restored: written.length, alreadyPresent: 0, missing }, written }
+  } catch (error) {
+    await Promise.all(written.map(deps.deleteAttachment))
+    throw error
   } finally {
     await zip.close()
   }
+  return { files: { restored: written.length, alreadyPresent: 0, missing: missing.size }, written, missing }
 }
 
 /**
- * Import a converted export: its files first, then its rows in one transaction. The files have fresh ids that nothing
- * else refers to, so when the rows fail they're removed again instead of being left behind with no way to reach them.
+ * Import a converted export: its files first, then its rows in one transaction, without the parts of any file that
+ * wasn't stored. The files have fresh ids that nothing else refers to, so when either step fails they're removed
+ * again instead of being left behind with no way to reach them.
  */
 export const importConversations = async (
   db: AnyDrizzleDatabase,
@@ -84,9 +91,9 @@ export const importConversations = async (
   if (!selection.files) {
     return importUserData(db, selection.payload, user)
   }
-  const { files, written } = await storeConversationFiles(selection.files, report, deps)
+  const { files, written, missing } = await storeConversationFiles(selection.files, report, deps)
   try {
-    return { ...(await importUserData(db, selection.payload, user)), files }
+    return { ...(await importUserData(db, withoutMissingFiles(selection.payload, missing), user)), files }
   } catch (error) {
     await Promise.all(written.map(deps.deleteAttachment))
     throw error

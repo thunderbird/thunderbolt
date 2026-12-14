@@ -43,7 +43,13 @@ const archivePreview = (
 
 const conversationPreview: ImportPreview = {
   source: 'conversations',
-  payload: {},
+  payload: {
+    format: 'thunderbolt-export',
+    schemaVersion: 1,
+    exportedAt: '',
+    user: { id: 'chatgpt-import', email: null },
+    tables: { chat_threads: [], chat_messages: [] },
+  },
   summary: summary(),
   conversations: {
     source: 'ChatGPT',

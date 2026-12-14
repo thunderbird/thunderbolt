@@ -8,7 +8,12 @@ import type { ExportSummary } from '@/dal/import'
 import { readImportFile, type ImportFile } from '@/lib/import-upload'
 import { openZip, readEntryText, ZipStructureError } from '@/lib/zip'
 import { createZipFileSource, type ConversationFilePlan } from './files'
-import { conversationImportAdapters, prepareConversationImport, type ConversationFileCounts } from './index'
+import {
+  conversationImportAdapters,
+  prepareConversationImport,
+  type ConversationFileCounts,
+  type ConversationPayload,
+} from './index'
 import { ConversationImportError } from './errors'
 import type { ConversationImportAdapter, ConversationImportStats } from './types'
 
@@ -18,7 +23,7 @@ export type ConversationImportInfo = { source: string; stats: ConversationImport
 /** A provider export converted to the backup format, with its own summary and what the conversion kept or skipped. */
 export type ConversationSelection = {
   source: 'conversations'
-  payload: unknown
+  payload: ConversationPayload
   summary: ExportSummary
   conversations: ConversationImportInfo
   /** The files to store before the rows; null when there are none, as for JSON picked without its ZIP. */

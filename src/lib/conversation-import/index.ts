@@ -7,7 +7,7 @@ import { ConversationImportError } from './errors'
 
 import type { chatMessagesTable, chatThreadsTable } from '@/db/tables'
 import type { ExportSummary } from '@/dal/import'
-import { buildAttachmentPart } from '@/lib/attachments'
+import { buildAttachmentPart, isAttachmentPart } from '@/lib/attachments'
 import { chatGptImportAdapter } from './chatgpt'
 import type { ConversationFileSource, ConversationFileTarget } from './files'
 import type { ConversationImportAdapter, ImportedAttachment, ImportedMessage, ParsedConversations } from './types'
@@ -135,6 +135,40 @@ export const createConversationImport = (
       omitted: resolver.omitted(),
     } satisfies ConversationFileCounts,
   }
+}
+
+/** The backup-format envelope a conversation import writes. */
+export type ConversationPayload = ReturnType<typeof createConversationImport>['payload']
+
+/**
+ * The payload without the attachment parts of files that weren't stored after all (the ZIP changed, or an entry
+ * couldn't be read), so no message shows a broken card. A message left empty is dropped and its child relinked to its
+ * parent, and a chat left with no messages is dropped too.
+ */
+export const withoutMissingFiles = (
+  payload: ConversationPayload,
+  missing: ReadonlySet<string>,
+): ConversationPayload => {
+  if (missing.size === 0) {
+    return payload
+  }
+  const droppedParent = new Map<string, string | null>()
+  const liveParent = (id: string | null | undefined): string | null =>
+    id && droppedParent.has(id) ? liveParent(droppedParent.get(id)) : (id ?? null)
+  const messages = payload.tables.chat_messages.flatMap((message) => {
+    const parts = (message.parts ?? []).filter(
+      (part) => !(isAttachmentPart(part) && missing.has(part.data.localFileId)),
+    )
+    const parentId = liveParent(message.parentId)
+    if (parts.length === 0) {
+      droppedParent.set(message.id, parentId)
+      return []
+    }
+    return [{ ...message, parts, parentId }]
+  })
+  const kept = new Set(messages.map((message) => message.chatThreadId))
+  const threads = payload.tables.chat_threads.filter((thread) => kept.has(thread.id))
+  return { ...payload, tables: { chat_threads: threads, chat_messages: messages } }
 }
 
 /** A conversation import writes only chats it creates, so there is no account, single chat, memory or key to flag. */

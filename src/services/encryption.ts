@@ -22,6 +22,7 @@ import {
   rewrapAK,
   unwrapAK,
   importOrgPublicKey,
+  OrgEscrowKeyError,
   wrapAKForOrg,
   wrapDEK,
   unwrapDEK,
@@ -567,6 +568,27 @@ export const buildOrgEnvelope = async (ak: CryptoKey, userId: string): Promise<s
     return undefined
   }
   return wrapAKForOrg(ak, await importOrgPublicKey(pinnedPublicKey), userId)
+}
+
+/**
+ * Whether this build's escrow pin can be used: true when no pin is set, false
+ * when it is P-256 only or malformed. Such a build fails every flow that mints
+ * an account key, so the UI can say so instead of offering a retry.
+ */
+export const isPinnedOrgEscrowKeyUsable = async (): Promise<boolean> => {
+  const pinnedPublicKey = pinnedOrgEscrowPublicKey()
+  if (!pinnedPublicKey) {
+    return true
+  }
+  try {
+    await importOrgPublicKey(pinnedPublicKey)
+    return true
+  } catch (err) {
+    if (err instanceof OrgEscrowKeyError) {
+      return false
+    }
+    throw err
+  }
 }
 
 // =============================================================================

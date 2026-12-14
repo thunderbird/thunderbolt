@@ -216,6 +216,7 @@ const {
   rotateAccountKey,
   changeRecoveryPhrase,
   revokeDeviceAndRotate,
+  isPinnedOrgEscrowKeyUsable,
   finishDeviceLockout,
   LockoutIncompleteError,
   RecoveryAnchorError,
@@ -1327,6 +1328,15 @@ describe('encryption service (v2)', () => {
       expect(await openOrgEnvelope(envelope ?? '', privateKey, testUserId)).toEqual(
         new Uint8Array(await crypto.subtle.exportKey('raw', ak)),
       )
+    })
+
+    it('isPinnedOrgEscrowKeyUsable is false only for an unusable pin', async () => {
+      delete env.VITE_ORG_ESCROW_PUBLIC_KEY
+      expect(await isPinnedOrgEscrowKeyUsable()).toBe(true)
+      await pinOrgEscrowKey()
+      expect(await isPinnedOrgEscrowKeyUsable()).toBe(true)
+      await pinLegacyOrgEscrowKey()
+      expect(await isPinnedOrgEscrowKeyUsable()).toBe(false)
     })
 
     it('buildOrgEnvelope fails loudly on a P-256-only pin instead of escrowing weakly', async () => {

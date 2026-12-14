@@ -134,6 +134,7 @@ device:
 
 ## Not in scope
 
-- iOS: Gecko is only allowed under the EU's BrowserEngineKit rules, which
-  only cover browser apps.
+- iOS: Apple allows other engines only for browser apps and in-app browsing
+  of web content, in the EU and Japan; never for the app's own UI. See
+  Platforms in [README.md](README.md).
 - Replacing the system WebView in third-party plugins we don't own.

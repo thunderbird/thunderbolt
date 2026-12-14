@@ -321,8 +321,71 @@ today.
     GeckoView over JNI; see [android/README.md](android/README.md).
   - Linux and Windows would need GeckoView-style embedding there (Gecko has no
     supported embedding API on either).
-  - iOS can't use Gecko outside the EU's BrowserEngineKit rules, which only
-    allow browser apps.
+  - iOS can't render the app with Gecko. Apple allows other engines only
+    in the EU and Japan, either in a dedicated browser app or for "in-app
+    browsing", which Apple defines as web content and not "content embedded
+    within or only obtainable via the app" (see
+    [Alternative engines in the EU](https://developer.apple.com/support/alternative-browser-engines),
+    [in Japan](https://developer.apple.com/support/alternative-browser-engines-jp/)).
+    At most the preview pane could qualify, in a separate EU-only or
+    Japan-only build, and Japan limits the embedded entitlement to engine
+    stewards. No Gecko for iOS has shipped: in November 2026 Mozilla called
+    the terms unworkable. Thunderbolt on iOS stays on WKWebView, which Tauri
+    keeps doing with Wry.
+
+## Alternative: a Gecko-owned app
+
+This spike keeps Tauri in charge and embeds Gecko as its webview. The other
+way round is to make Gecko the host, as
+[Positron](https://github.com/mozilla/positron) did for Electron's API and
+as Thunderbird is built today. A sketch, not tested:
+
+- **Process:** Thunderbolt is a Gecko application, built like Thunderbird's
+  `comm-central` or launched as an app directory by a Gecko runtime (qbrt's
+  approach; whether Firefox's `--app` still works is unchecked). No Tauri,
+  tao or macOS helper process.
+- **Window:** a minimal privileged chrome window holding one remote
+  `<browser>` with the React app, which stays in a sandboxed content process.
+  Unlike Positron and Electron, app code never runs privileged.
+- **Origin:** a custom protocol handler serves the app at a fixed origin, so
+  IndexedDB and OPFS persist. A built-in WebExtension is a possible shortcut
+  (stable origin, CSP, messaging); OPFS on extension origins is unchecked.
+- **IPC:** a JSWindowActor pair, registered only for the app's browser. The
+  child exposes `invoke()` to the page; the parent dispatches to the backend.
+- **Backend:** `src-tauri`'s Rust as XPCOM components built into Gecko, or
+  rewritten as privileged JavaScript modules.
+- **Untrusted pages:** the preview pane is another remote `<browser>` in a
+  private context with no actors registered.
+
+What it gains:
+
+- **Accessibility works as in Firefox**, since Gecko owns the window. The
+  `CALayerHost` bridge, this spike's main risk, goes away.
+- **Windows and Linux,** where Firefox's widget layer already runs. This
+  spike can't reach them: GeckoView-style embedding exists only on Android
+  and, through the first spike's port, macOS.
+- **What this spike stubs or replaces:** devtools (the Browser Toolbox),
+  print, zoom, cookies, permission prompts, platform passkeys through Gecko's
+  WebAuthn, and Mozilla's updater.
+- **One process model,** Gecko's own, with no host and helper to keep in sync.
+
+What it costs:
+
+- **Tauri's ecosystem.** Every plugin (deep-link, store, http, updater,
+  haptics, passkey) and command needs a Gecko equivalent or a port.
+- **A deeper fork.** A Gecko application build, the full mozilla-central
+  toolchain, and internal surfaces (XUL in particular) that Mozilla keeps
+  removing, instead of a small patch set on GeckoView. That burden ended
+  Positron and qbrt once nobody owned them.
+- **Nothing on Android or iOS.** On Android GeckoView is the only supported
+  embedding (Firefox for Android uses it too), so a Gecko-owned Android app
+  is close to this spike's: a Java activity hosting GeckoView sessions. iOS
+  is ruled out either way (see Platforms above), and a Gecko-only design has
+  no iOS story at all, where this one falls back to Wry.
+- **Size** stays about the same; libxul is the bulk either way.
+
+A middle ground: Gecko-owned on desktop, GeckoView on Android, and the
+backend shared as a Rust library behind two thin IPC layers.
 
 ## Prior art
 
@@ -338,6 +401,7 @@ differs:
 | --- | --- | --- |
 | [shittim-plana/tauri-geckoview-template](https://github.com/shittim-plana/tauri-geckoview-template) (Android, GeckoView 128 ESR) | Keeps Tauri's Wry runtime and its system WebView, hidden, and lays a GeckoView over it. A WebExtension gives every page and frame `window.ipc.postMessage`, which reaches Rust through the hidden WebView's IPC. Assets come from a localhost server on a random port. | Replies and events: the template's go to the hidden system WebView, so `invoke` never resolves in Gecko; here Gecko is the runtime, so `invoke`, events and binary bodies round-trip. One engine, not two. IPC is offered only to the app's own hosts, not to every URL and frame. The app origin is fixed (`https://tauri.localhost`), so storage survives restarts, where a random port gives a new origin each launch. |
 | [Sailfish OS gecko-embedlite](https://github.com/sailfishos/gecko-embedlite) (EmbedLite, on [sailfishos/gecko-dev](https://github.com/sailfishos/gecko-dev)) | A long-maintained Gecko embedding API for Qt on Linux phones. | Not used: it tracks old ESRs and targets Qt. This spike builds on GeckoView, which Mozilla ships and keeps current, through the GeckoView-for-macOS port of the first spike. |
+| [mozilla/positron](https://github.com/mozilla/positron) (archived 2018) | An Electron-compatible app shell on a Gecko build: Electron's API on Gecko, so Electron apps could run on it. Discontinued in 2017 when Tofino, the browser it served, ended; its author judged Electron compatibility inessential and hard (a large, fast-moving API, Node, and a process model unlike Firefox's). | It copies Tauri's runtime interface, a small Rust trait set, rather than Electron's API, and needs no Node. Gecko is a component of a Rust host, not the host. App code stays unprivileged, behind Tauri's IPC, CSP and navigation guard. See "Alternative: a Gecko-owned app" for the Positron-like route. |
 | [mozilla/qbrt](https://github.com/mozilla/qbrt) (archived) | Ran desktop apps on the Firefox runtime, like Electron. | qbrt was an app runtime, not a webview: no Rust host and no Tauri, and it is archived. |
 | [gluon-framework/gluon](https://github.com/gluon-framework/gluon) | Drives the user's installed Firefox or Chromium from Node, as a browser window. | Gluon depends on whichever browser the user has and shares its profile and update cycle. This spike ships its own Gecko inside the app window, with Tauri's IPC, CSP and navigation guard. |
 

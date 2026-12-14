@@ -1847,6 +1847,10 @@ msgstr "Choose an icon for {label}"
 msgid "Choose an identity provider"
 msgstr "Choose an identity provider"
 
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "Choose an import file."
+msgstr "Choose an import file."
+
 #: src/components/ui/searchable-menu/searchable-menu.tsx
 msgid "Choose an option"
 msgstr "Choose an option"
@@ -1891,6 +1895,10 @@ msgstr "Choose model"
 #: src/widgets/ask/display.tsx
 msgid "Choose one"
 msgstr "Choose one"
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "Choose one ZIP archive, or select only conversation JSON files."
+msgstr "Choose one ZIP archive, or select only conversation JSON files."
 
 #: src/projects/project-badge.tsx
 msgid "Choose project"
@@ -2662,6 +2670,19 @@ msgstr "Continue with organization"
 msgid "Continue with your organization's sign-in to connect to this server."
 msgstr "Continue with your organization's sign-in to connect to this server."
 
+#. placeholder {0}: reason.conversation
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "Conversation {0} is missing its message mapping."
+msgstr "Conversation {0} is missing its message mapping."
+
+#: src/settings/data-transfer/transfer-messages.ts
+#~ msgid "Conversation {conversation} is missing its message mapping."
+#~ msgstr "Conversation {conversation} is missing its message mapping."
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "Conversation JSON exceeds the 200 MB import limit. Extract the ZIP and import fewer conversation files at a time."
+msgstr "Conversation JSON exceeds the 200 MB import limit. Extract the ZIP and import fewer conversation files at a time."
+
 #: src/settings/data-transfer/import-done-step.tsx
 msgid "Conversations imported"
 msgstr "Conversations imported"
@@ -2884,6 +2905,15 @@ msgstr "Could not open link. Please try again or copy the URL."
 #: src/lib/openrouter-auth.ts
 #~ msgid "Could not open the OpenRouter connection. Please try again."
 #~ msgstr "Could not open the OpenRouter connection. Please try again."
+
+#. placeholder {0}: reason.filename
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "Could not parse \"{0}\" in the ZIP as JSON."
+msgstr "Could not parse \"{0}\" in the ZIP as JSON."
+
+#: src/settings/data-transfer/transfer-messages.ts
+#~ msgid "Could not parse \"{filename}\" in the ZIP as JSON."
+#~ msgstr "Could not parse \"{filename}\" in the ZIP as JSON."
 
 #: src/components/set-node-id-dialog.tsx
 msgid "Could not read QR code"
@@ -6443,6 +6473,10 @@ msgstr "No models returned (server unreachable, or it doesn’t list models). En
 msgid "No projects yet. Create one in the sidebar, then move this chat into it."
 msgstr "No projects yet. Create one in the sidebar, then move this chat into it."
 
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "No readable user or assistant messages were found in this export."
+msgstr "No readable user or assistant messages were found in this export."
+
 #: src/search/palette/search-palette.tsx
 msgid "No results found."
 msgstr "No results found."
@@ -6474,6 +6508,10 @@ msgstr "No skills yet"
 #: src/components/chat/source-list.tsx
 msgid "No sources available"
 msgstr "No sources available"
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "No supported conversations JSON files were found in this ZIP. Choose your ChatGPT data export or a {appName} backup."
+msgstr "No supported conversations JSON files were found in this ZIP. Choose your ChatGPT data export or a {appName} backup."
 
 #: src/tasks/index.tsx
 msgid "No tasks found matching \"{searchQuery}\""
@@ -8391,6 +8429,10 @@ msgstr "Select a {appName} backup or a ChatGPT ZIP or conversations JSON export.
 msgid "Select all that apply"
 msgstr "Select all that apply"
 
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "Select conversation JSON files from one supported provider."
+msgstr "Select conversation JSON files from one supported provider."
+
 #: src/components/location-search-combobox.tsx
 msgid "Select location…"
 msgstr "Select location…"
@@ -8407,6 +8449,10 @@ msgstr "Select model…"
 #: src/settings/models/add-model-form.tsx
 msgid "Select provider"
 msgstr "Select provider"
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "Select the conversations JSON files from your ChatGPT export."
+msgstr "Select the conversations JSON files from your ChatGPT export."
 
 #: src/components/ui/combobox.tsx
 #: src/components/ui/searchable-menu/searchable-menu.tsx
@@ -9394,6 +9440,18 @@ msgstr "The chat will be retained by the {recipient} team."
 #~ msgid "The chat will be retained by the Thunderbolt team until your account is deleted."
 #~ msgstr "The chat will be retained by the Thunderbolt team until your account is deleted."
 
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "The ChatGPT export contains a cyclic message tree."
+msgstr "The ChatGPT export contains a cyclic message tree."
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "The ChatGPT export contains an invalid message node."
+msgstr "The ChatGPT export contains an invalid message node."
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "The ChatGPT export references a missing message node."
+msgstr "The ChatGPT export references a missing message node."
+
 #: src/components/revoke-device-dialog.tsx
 msgid "The CLI will be signed out and must sign in again before it can use your {appName} account."
 msgstr "The CLI will be signed out and must sign in again before it can use your {appName} account."
@@ -9600,6 +9658,14 @@ msgstr "The saved credential is only sent to the URL it was saved for. Enter it 
 #~ msgid "The search provider returned too much content. Try another page."
 #~ msgstr "The search provider returned too much content. Try another page."
 
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "The selected files contain duplicate ChatGPT conversations. Select each export part only once."
+msgstr "The selected files contain duplicate ChatGPT conversations. Select each export part only once."
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "The selected JSON files exceed the 200 MB import limit. Select fewer files."
+msgstr "The selected JSON files exceed the 200 MB import limit. Select fewer files."
+
 #: src/settings/memory-connections/memory-connections.tsx
 msgid "The selected provider is not connected on this device. Add it with + to use memory here."
 msgstr "The selected provider is not connected on this device. Add it with + to use memory here."
@@ -9635,6 +9701,22 @@ msgstr "The sign-in service is unavailable right now. Check your connection and 
 #: src/components/share-debug-transcript/use-share-debug-transcript-state.ts
 msgid "The transcript was rejected by the server."
 msgstr "The transcript was rejected by the server."
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "The ZIP contains duplicate conversation filenames."
+msgstr "The ZIP contains duplicate conversation filenames."
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "The ZIP contains exports from multiple providers. Import one provider at a time."
+msgstr "The ZIP contains exports from multiple providers. Import one provider at a time."
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "The ZIP does not contain valid conversations for the detected provider."
+msgstr "The ZIP does not contain valid conversations for the detected provider."
+
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "The ZIP is damaged, encrypted, or exceeds the import size limit. Download a fresh export or extract its conversation JSON files."
+msgstr "The ZIP is damaged, encrypted, or exceeds the import size limit. Download a fresh export or extract its conversation JSON files."
 
 #: admin/screens/members/members-page.tsx
 msgid "Their account and all their data are deleted. This can't be undone."

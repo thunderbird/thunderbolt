@@ -41,7 +41,10 @@ const activePath = (mapping: JsonRecord, currentNode: unknown): { path: MessageN
       (value.parent != null && typeof value.parent !== 'string') ||
       (value.message != null && !isRecord(value.message))
     ) {
-      throw new ConversationImportError('The ChatGPT export contains an invalid message node.')
+      throw new ConversationImportError(
+        { code: 'invalid_node' },
+        'The ChatGPT export contains an invalid message node.',
+      )
     }
     nodes.set(id, {
       parent: typeof value.parent === 'string' ? value.parent : null,
@@ -59,19 +62,22 @@ const activePath = (mapping: JsonRecord, currentNode: unknown): { path: MessageN
     )[0]?.[0]
   const selected = typeof currentNode === 'string' && currentNode.length > 0 ? currentNode : latestLeaf
   if (!selected) {
-    throw new ConversationImportError('The ChatGPT export contains a cyclic message tree.')
+    throw new ConversationImportError({ code: 'cyclic_tree' }, 'The ChatGPT export contains a cyclic message tree.')
   }
   const path: MessageNode[] = []
   const visited = new Set<string>()
   let id: string | null = selected
   while (id !== null) {
     if (visited.has(id)) {
-      throw new ConversationImportError('The ChatGPT export contains a cyclic message tree.')
+      throw new ConversationImportError({ code: 'cyclic_tree' }, 'The ChatGPT export contains a cyclic message tree.')
     }
     visited.add(id)
     const node = nodes.get(id)
     if (!node) {
-      throw new ConversationImportError('The ChatGPT export references a missing message node.')
+      throw new ConversationImportError(
+        { code: 'missing_node' },
+        'The ChatGPT export references a missing message node.',
+      )
     }
     path.push(node)
     id = node.parent
@@ -119,17 +125,24 @@ const parseChatGpt = (payloads: readonly unknown[]): ParsedConversations => {
   for (const payload of payloads) {
     const entries = conversationsFrom(payload)
     if (!entries) {
-      throw new ConversationImportError('Select the conversations JSON files from your ChatGPT export.')
+      throw new ConversationImportError(
+        { code: 'not_a_conversations_file' },
+        'Select the conversations JSON files from your ChatGPT export.',
+      )
     }
     for (const value of entries) {
       stats.inputConversations += 1
       if (!isRecord(value) || !isRecord(value.mapping)) {
-        throw new ConversationImportError(`Conversation ${stats.inputConversations} is missing its message mapping.`)
+        throw new ConversationImportError(
+          { code: 'missing_mapping', conversation: stats.inputConversations },
+          `Conversation ${stats.inputConversations} is missing its message mapping.`,
+        )
       }
       const sourceId = typeof value.id === 'string' ? value.id : value.conversation_id
       if (typeof sourceId === 'string') {
         if (sourceIds.has(sourceId)) {
           throw new ConversationImportError(
+            { code: 'duplicate_conversations' },
             'The selected files contain duplicate ChatGPT conversations. Select each export part only once.',
           )
         }

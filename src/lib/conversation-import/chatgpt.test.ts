@@ -210,6 +210,27 @@ describe('ChatGPT import', () => {
     expect(b).toBe(a! + 1)
   })
 
+  it('dates a conversation without its own timestamp from its first dated message, not today', () => {
+    const parsed = {
+      conversations: [
+        {
+          title: 'Undated',
+          timestamp: null,
+          messages: [
+            { role: 'user' as const, text: 'Hi', timestamp: null },
+            { role: 'assistant' as const, text: 'Hello', timestamp: 1_600_000_000_000 },
+          ],
+        },
+      ],
+      stats: chatGptImportAdapter.parse([[fixtureConversation()]]).stats,
+    }
+    const { payload } = createConversationImport(chatGptImportAdapter, parsed, new Date('2026-01-01'))
+    expect(uuidTimestamp(payload.tables.chat_threads[0]!.id)).toBe(1_600_000_000_000)
+    expect(payload.tables.chat_messages.map(({ id }) => uuidTimestamp(id))).toEqual([
+      1_600_000_000_000, 1_600_000_000_001,
+    ])
+  })
+
   it('allows another adapter to reuse the conversion pipeline without ChatGPT fields', () => {
     const adapter: ConversationImportAdapter = {
       id: 'example',

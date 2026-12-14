@@ -4,6 +4,7 @@
 
 import { ArchiveImportError } from '@/dal/archive-format'
 import { ImportFormatError } from '@/dal/import'
+import { ConversationImportError } from '@/lib/conversation-import/errors'
 import { getFormatters } from '@/i18n/format'
 import { describe, expect, it, spyOn } from 'bun:test'
 import { DrizzleQueryError } from 'drizzle-orm/errors'
@@ -26,6 +27,23 @@ describe('describeImportError', () => {
     expect(describeError(new ArchiveImportError('unsafe', 'x'))).toContain('an export never contains')
     expect(describeError(new ArchiveImportError('no_space', 'x', { bytesShort: 2_000_000 }))).toContain(
       getFormatters('en').fileSize(2_000_000),
+    )
+  })
+
+  it('translates a conversation import refusal from its code, not its English message', () => {
+    expect(describeError(new ConversationImportError({ code: 'no_messages' }, 'x'))).toBe(
+      'No readable user or assistant messages were found in this export.',
+    )
+    expect(describeError(new ConversationImportError({ code: 'archive_no_conversations' }, 'x'))).toContain(
+      'or a Thunderbolt backup.',
+    )
+    expect(
+      describeError(
+        new ConversationImportError({ code: 'archive_unparseable_entry', filename: 'conversations.json' }, 'x'),
+      ),
+    ).toBe('Could not parse "conversations.json" in the ZIP as JSON.')
+    expect(describeError(new ConversationImportError({ code: 'missing_mapping', conversation: 3 }, 'x'))).toBe(
+      'Conversation 3 is missing its message mapping.',
     )
   })
 

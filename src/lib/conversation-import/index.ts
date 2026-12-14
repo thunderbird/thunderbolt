@@ -29,7 +29,10 @@ export const createConversationImport = (
   const threads: (typeof chatThreadsTable.$inferInsert)[] = []
   const messages: (typeof chatMessagesTable.$inferInsert)[] = []
   for (const conversation of parsed.conversations) {
-    const timestamp = conversation.timestamp ?? now.getTime()
+    const timestamp =
+      conversation.timestamp ??
+      conversation.messages.find((message) => message.timestamp !== null)?.timestamp ??
+      now.getTime()
     const threadId = uuidv7({ msecs: timestamp })
     threads.push({ id: threadId, title: conversation.title })
     let parentId: string | null = null
@@ -75,7 +78,10 @@ export const prepareConversationImport = (payloads: readonly unknown[], adapters
   }
   const parsed = adapter.parse(payloads)
   if (!parsed.conversations.length) {
-    throw new ConversationImportError('No readable user or assistant messages were found in this export.')
+    throw new ConversationImportError(
+      { code: 'no_messages' },
+      'No readable user or assistant messages were found in this export.',
+    )
   }
   return createConversationImport(adapter, parsed)
 }

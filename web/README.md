@@ -95,6 +95,8 @@ To build without asking GitHub (offline, or from an address it is rate limiting)
 gh api repos/thunderbird/thunderbolt/releases/latest > release-snapshot.json
 ```
 
+When the `GITHUB_TOKEN` environment variable is set at build time, the lookup sends it as a bearer token, which lifts the anonymous limit of 60 requests an hour per address. It only reads a public repository, so a fine-grained token with no extra permissions is enough. Unset, the lookup is anonymous. The Render site sets it; when the lookup fails, the build log's `Release lookup failed (...)` warning names the HTTP status (403 or 429 means a rate limit).
+
 CI attempts an authenticated lookup before every build, in `web.yml` and `images-publish.yml`, because hosted runners share the addresses GitHub rate limits anonymous lookups by. If that lookup fails, the build can still use the bundled snapshot. An explicitly supplied malformed snapshot fails validation rather than hiding a broken build input.
 
 Browsers refresh from **`/downloads/release.json` on the website origin**, never directly from GitHub.

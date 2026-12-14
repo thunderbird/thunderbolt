@@ -53,10 +53,11 @@ static BOOL WriteAll(int fd, const void* buffer, size_t length) {
   // while there are too many, so a busy main thread slows the sender down.
   NSCondition* _inboundCondition;
   size_t _inboundBytes;
-  // Bytes queued for writing, and the part of them that belongs to messages
-  // larger than kGVMaxQueuedBytes. Too many of the rest means the other side
-  // stopped reading.
-  atomic_size_t _outboundBytes;
+  // Bytes queued for writing, kept apart for messages larger than
+  // kGVMaxQueuedBytes. Too many ordinary ones means the other side stopped
+  // reading. Two counters rather than a total and a part, so that reading one
+  // while the writer lowers the other can't skew either.
+  atomic_size_t _ordinaryBytes;
   atomic_size_t _oversizedBytes;
 }
 
@@ -229,29 +230,20 @@ static NSArray<NSData*>* Frames(NSDictionary* message) {
 // message larger than the limit) another such message is still being written.
 - (BOOL)admit:(size_t)size oversized:(BOOL)oversized {
   @synchronized(self) {
-    // In the order -didWrite: lowers them, so `ordinary` can't underflow.
-    size_t total = atomic_load(&_outboundBytes);
-    size_t big = atomic_load(&_oversizedBytes);
-    size_t ordinary = total - big;
-    BOOL stalled = oversized ? big > 0 || ordinary > kGVMaxQueuedBytes
+    size_t ordinary = atomic_load(&_ordinaryBytes);
+    BOOL stalled = oversized ? atomic_load(&_oversizedBytes) > 0 || ordinary > kGVMaxQueuedBytes
                              : ordinary && ordinary + size > kGVMaxQueuedBytes;
     if (stalled) {
       return NO;
     }
-    atomic_fetch_add(&_outboundBytes, size);
-    if (oversized) {
-      atomic_fetch_add(&_oversizedBytes, size);
-    }
+    atomic_fetch_add(oversized ? &_oversizedBytes : &_ordinaryBytes, size);
     return YES;
   }
 }
 
 // Stops counting `size` bytes once written, or dropped by a closed connection.
 - (void)didWrite:(size_t)size oversized:(BOOL)oversized {
-  if (oversized) {
-    atomic_fetch_sub(&_oversizedBytes, size);
-  }
-  atomic_fetch_sub(&_outboundBytes, size);
+  atomic_fetch_sub(oversized ? &_oversizedBytes : &_ordinaryBytes, size);
 }
 
 - (void)close {

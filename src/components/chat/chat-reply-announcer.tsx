@@ -8,10 +8,10 @@ import type { ReplyAnnouncement } from '@/chats/reply-announcement'
 import { useReplyAnnouncement } from '@/chats/use-reply-announcement'
 
 /**
- * Screen-reader live regions for the chat reply (THU-1280): "responding" when a
- * turn starts, then the reply itself, "ready", "stopped", or an assertive
- * "failed". Both regions stay mounted and empty between announcements, because
- * a region inserted together with its text is not reliably read.
+ * Screen-reader live regions for the chat reply: "responding" when a turn
+ * starts, then the reply itself, "ready", "stopped", or an assertive "failed".
+ * Both regions stay mounted and empty between announcements, because a region
+ * inserted together with its text is not reliably read.
  */
 export const ChatReplyAnnouncer = () => {
   const { t } = useLingui()

@@ -14,8 +14,8 @@ msgstr ""
 "Plural-Forms: \n"
 
 #: src/components/modification-indicator.tsx
-msgid ", modified"
-msgstr ", modified"
+#~ msgid ", modified"
+#~ msgstr ", modified"
 
 #: src/components/chat/chat-prompt-input.tsx
 msgid "\"{filename}\" is too large (max {maxMegabytes}MB)."

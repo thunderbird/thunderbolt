@@ -462,6 +462,19 @@ PREVIEW_API_URL=https://api-pr-N.preview.thunderbolt.io \
 bun run e2e:preview
 ```
 
+### WCAG audit
+
+[`a11y/`](../../../a11y/README.md) holds a separate Playwright suite that audits a running app for accessibility. It walks the main screens in light and dark, runs axe-core's WCAG 2.x A and AA rules, and adds scripted checks for keyboard focus visibility, focus return after closing dialogs, reflow at 200% and 400% zoom, and controls that share a name. It writes `a11y/report.md`.
+
+It is not part of CI or `bun run test`. Run it by hand after UI changes that touch several screens:
+
+```sh
+bun run a11y                                                            # local dev server on :1420
+A11Y_BASE_URL=https://app-pr-N.preview.thunderbolt.io bun run a11y       # a PR preview
+```
+
+The README covers signing in, production safety and what the checks can't see (how a screen reader actually reads a page).
+
 ### Debugging Mock Leakage
 
 These errors in CI while tests pass locally mean a new test file mocked a shared module incompletely:

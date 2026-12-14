@@ -29,9 +29,9 @@ On local and preview targets the harness opens `/` in a fresh browser and looks 
 
 - **Keycloak (PR previews).** It signs in through the shared Keycloak with `demo` / `demo`. Override with
   `A11Y_USERNAME` and `A11Y_PASSWORD`.
-- **Emailed code (local e2e stack only).** It can only continue if the backend accepts a fixed code. Pass it
-  as `A11Y_SIGN_IN_CODE` (the e2e stack uses `12345678`). Production never accepts one, and the harness
-  refuses this path on non-local hosts.
+- **Emailed code (local e2e stack only).** Set `A11Y_EMAIL_SIGN_IN=1` and the harness signs in with the e2e
+  helper, which uses the fixed code a backend in test mode accepts. Production never accepts one, and the
+  harness refuses this path on non-local hosts.
 - **Already in the app** (an anonymous deployment, or an SSO deployment that signs in on its own) needs
   nothing. On an anonymous deployment this creates an anonymous account.
 

@@ -6,7 +6,7 @@ import { Trans, useLingui } from '@lingui/react/macro'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
-import { type ElementType, type ReactNode, useId, useState } from 'react'
+import { type ElementType, type ReactNode, useId, useRef, useState } from 'react'
 
 type ModificationIndicatorProps = {
   /**
@@ -32,8 +32,7 @@ type ModificationIndicatorProps = {
   className?: string
   /**
    * Optional DOM id, forwarded to the label's inner text node (not the outer
-   * element or the trigger button, whose hidden ", modified" suffix would
-   * otherwise be read with it). Lets a control reference this label via
+   * element or the trigger button). Lets a control reference this label via
    * `aria-labelledby` so screen readers announce the label text — and, if the
    * control also self-references, its current value.
    */
@@ -76,27 +75,34 @@ export const ModificationIndicator = ({
   const { t } = useLingui()
   const generatedId = useId()
   const textId = id ?? `${generatedId}-text`
-  const suffixId = `${generatedId}-suffix`
+  const descriptionId = `${generatedId}-description`
   const [isPopoverOpen, setIsPopoverOpen] = useState(false)
   const customMessage = customMessageProp ?? t`You've customized this setting.`
   const confirmMessage = confirmMessageProp ?? t`Are you sure? You will lose any changes that you made.`
-  // Announced after the visible text so the button's name starts with its label (WCAG 2.5.3)
-  const modifiedSuffix = t`, modified`
   const [showConfirmation, setShowConfirmation] = useState(false)
+  // The trigger button disappears once the reset lands, so the plain label takes focus instead of the page body
+  const focusAfterResetRef = useRef(false)
+
+  const reset = () => {
+    focusAfterResetRef.current = true
+    onReset()
+    setIsPopoverOpen(false)
+    setShowConfirmation(false)
+  }
 
   const handleResetClick = () => {
     if (requireConfirmation) {
       setShowConfirmation(true)
     } else {
-      onReset()
-      setIsPopoverOpen(false)
+      reset()
     }
   }
 
-  const handleResetConfirm = () => {
-    onReset()
-    setIsPopoverOpen(false)
-    setShowConfirmation(false)
+  const focusIfJustReset = (element: HTMLElement | null) => {
+    if (element && focusAfterResetRef.current) {
+      focusAfterResetRef.current = false
+      element.focus()
+    }
   }
 
   const handlePopoverChange = (open: boolean) => {
@@ -117,7 +123,12 @@ export const ModificationIndicator = ({
     // Maintains consistent vertical text position
     return (
       <Component className={className} aria-label={t`Default setting`}>
-        <span id={id} className={cn(underlineClasses, 'border-transparent')}>
+        <span
+          ref={focusIfJustReset}
+          id={id}
+          tabIndex={-1}
+          className={cn(underlineClasses, 'rounded-sm border-transparent')}
+        >
           {children}
         </span>
       </Component>
@@ -130,8 +141,10 @@ export const ModificationIndicator = ({
         <PopoverTrigger asChild>
           <button
             type="button"
-            // An enclosing <label> would otherwise supply the name, looping back through this button
-            aria-labelledby={`${textId} ${suffixId}`}
+            // An enclosing <label> would otherwise supply the name, looping back through this button.
+            // The name is the visible label alone (WCAG 2.5.3); the modified state is the description.
+            aria-labelledby={textId}
+            aria-describedby={descriptionId}
             className="rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
           >
             {/* A border can't take a gradient, so the modified underline is a
@@ -150,8 +163,8 @@ export const ModificationIndicator = ({
             >
               {children}
             </span>
-            <span id={suffixId} className="sr-only">
-              {modifiedSuffix}
+            <span id={descriptionId} className="sr-only">
+              {customMessage}
             </span>
           </button>
         </PopoverTrigger>
@@ -169,7 +182,7 @@ export const ModificationIndicator = ({
                 <Trans>Reset to Default</Trans>
               </Button>
             ) : (
-              <Button size="sm" onClick={handleResetConfirm} className="w-full">
+              <Button size="sm" onClick={reset} className="w-full">
                 <Trans>Confirm</Trans>
               </Button>
             )}

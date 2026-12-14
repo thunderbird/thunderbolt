@@ -97,7 +97,9 @@ export const toSpeakable = (input: string): string => {
   // Bare URLs → a short spoken token rather than reading the whole path.
   text = text.replace(/https?:\/\/[^\s)]+/g, 'link')
   // Emphasis / headings / blockquote / list markers / rules / table pipes.
-  text = text.replace(/(\*\*|__|\*|_|~~)/g, '')
+  text = text.replace(/(\*\*|\*|~~)/g, '')
+  // Underscore emphasis only at word edges, so snake_case names survive.
+  text = text.replace(/(?<!\w)(__?)(.+?)\1(?!\w)/g, '$2')
   text = text.replace(/^\s{0,3}#{1,6}\s+/gm, '')
   text = text.replace(/^\s{0,3}>\s?/gm, '')
   text = text.replace(/^\s*[-*+]\s+/gm, '')

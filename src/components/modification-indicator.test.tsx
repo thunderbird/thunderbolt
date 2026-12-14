@@ -6,6 +6,7 @@ import { getClock } from '@/testing-library'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, mock } from 'bun:test'
+import { useState } from 'react'
 import { ModificationIndicator } from './modification-indicator'
 
 const renderIndicator = (hasModifications: boolean, onReset = mock()) =>
@@ -19,7 +20,7 @@ describe('ModificationIndicator', () => {
   it('renders the modified trigger as a real button inside a plain label', () => {
     const { container } = renderIndicator(true)
 
-    const trigger = screen.getByRole('button', { name: /^Language\s*, modified$/ })
+    const trigger = screen.getByRole('button', { name: 'Language' })
     expect(trigger.tagName).toBe('BUTTON')
     expect(trigger).toHaveAttribute('type', 'button')
     expect(trigger).toHaveAttribute('aria-haspopup', 'dialog')
@@ -31,16 +32,16 @@ describe('ModificationIndicator', () => {
     }
   })
 
-  it('names the button from its visible text first, without an aria-label', () => {
+  it('names the button by its visible text alone and describes the modified state', () => {
     render(
       <ModificationIndicator id="lbl" hasModifications onReset={mock()}>
         Language
       </ModificationIndicator>,
     )
 
-    const trigger = screen.getByRole('button', { name: /^Language\s*, modified$/ })
+    const trigger = screen.getByRole('button', { name: 'Language' })
     expect(trigger).not.toHaveAttribute('aria-label')
-    // aria-labelledby users get only the label text, not the hidden suffix
+    expect(trigger).toHaveAccessibleDescription("You've customized this setting.")
     expect(document.getElementById('lbl')).toHaveTextContent(/^Language$/)
   })
 
@@ -52,7 +53,7 @@ describe('ModificationIndicator', () => {
   it('opens with Enter, Space and closes with Escape, returning focus to the trigger', async () => {
     const user = userEvent.setup({ delay: null })
     renderIndicator(true)
-    const trigger = screen.getByRole('button', { name: /^Language\s*, modified$/ })
+    const trigger = screen.getByRole('button', { name: 'Language' })
 
     await user.tab()
     expect(trigger).toHaveFocus()
@@ -76,8 +77,42 @@ describe('ModificationIndicator', () => {
     const onReset = mock()
     renderIndicator(true, onReset)
 
-    await user.click(screen.getByRole('button', { name: /^Language\s*, modified$/ }))
+    await user.click(screen.getByRole('button', { name: 'Language' }))
     await user.click(await screen.findByRole('button', { name: 'Reset to Default' }))
     expect(onReset).toHaveBeenCalledTimes(1)
   })
+
+  const ResettableIndicator = ({ resetLater }: { resetLater?: boolean }) => {
+    const [modified, setModified] = useState(true)
+    return (
+      <>
+        <button type="button">Before</button>
+        <ModificationIndicator
+          hasModifications={modified}
+          onReset={() => (resetLater ? setTimeout(() => setModified(false), 50) : setModified(false))}
+        >
+          Language
+        </ModificationIndicator>
+        <button type="button">After</button>
+      </>
+    )
+  }
+
+  for (const resetLater of [false, true]) {
+    it(`keeps focus on the label after a reset${resetLater ? ' that lands later' : ''}, so Tab continues from there`, async () => {
+      const user = userEvent.setup({ delay: null })
+      render(<ResettableIndicator resetLater={resetLater} />)
+
+      await user.click(screen.getByRole('button', { name: 'Language' }))
+      await user.click(await screen.findByRole('button', { name: 'Reset to Default' }))
+      await act(async () => {
+        await getClock().runAllAsync()
+      })
+
+      expect(screen.queryByRole('button', { name: 'Language' })).toBeNull()
+      expect(screen.getByText('Language')).toHaveFocus()
+      await user.tab()
+      expect(screen.getByRole('button', { name: 'After' })).toHaveFocus()
+    })
+  }
 })

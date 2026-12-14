@@ -4,11 +4,10 @@
 
 import { expect, type Browser, type Page } from '@playwright/test'
 import { appendFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { autoDismissWelcome, enterEmailCode } from '../../e2e/helpers'
+import { baseUrl, notesPath } from './paths'
 import { disableTransitions, followSystemTheme } from './theme'
 import { reached } from './wait'
-
-export const notesPath = join(import.meta.dirname, '..', 'notes.jsonl')
 
 /** Record a line for the "Coverage" section of the report. */
 export const addNote = (note: string) => appendFileSync(notesPath, `${JSON.stringify({ note })}\n`)
@@ -17,8 +16,8 @@ export const addNote = (note: string) => appendFileSync(notesPath, `${JSON.strin
 export const markScreen = (progress: 'started' | 'completed', screen: string) =>
   appendFileSync(notesPath, `${JSON.stringify({ [progress]: screen })}\n`)
 
-const baseUrl = new URL(process.env.A11Y_BASE_URL ?? 'http://localhost:1420')
 const isLocal = ['localhost', '127.0.0.1'].includes(baseUrl.hostname)
+const emailSignIn = process.env.A11Y_EMAIL_SIGN_IN === '1'
 
 /**
  * Local servers and PR previews are throwaway. Anything else (production) is only read unless
@@ -38,16 +37,6 @@ const signInWithKeycloak = async (page: Page) => {
   await page.locator('#username').fill(process.env.A11Y_USERNAME ?? 'demo')
   await page.locator('#password').fill(process.env.A11Y_PASSWORD ?? 'demo')
   await page.locator('#kc-login').click()
-}
-
-/**
- * Sign in with an emailed code. Only works against a backend that accepts a fixed code
- * (the local e2e stack), supplied as `A11Y_SIGN_IN_CODE`.
- */
-const signInWithEmailCode = async (page: Page, code: string) => {
-  await page.getByPlaceholder('Email', { exact: true }).fill(`a11y-${crypto.randomUUID()}@thunderbolt.test`)
-  await page.getByRole('button', { name: 'Continue', exact: true }).click()
-  await page.locator('input[autocomplete="one-time-code"]').fill(code)
 }
 
 /** Accept the terms and step through the onboarding wizard, skipping every optional step. */
@@ -77,14 +66,6 @@ export const skipOnboarding = async (page: Page) => {
     } catch {
       // The wizard closed, or this step's text didn't change; the loop checks visibility next.
     }
-  }
-}
-
-/** Dismiss the welcome dialog if it appears over the chat. */
-const dismissWelcome = async (page: Page) => {
-  const welcome = page.getByRole('dialog', { name: 'Welcome', exact: true })
-  if (await reached(welcome, { timeout: 5_000 })) {
-    await welcome.getByRole('button', { name: 'Continue', exact: true }).click()
   }
 }
 
@@ -126,22 +107,24 @@ export const signedInPage = async (browser: Browser): Promise<Page | null> => {
   await followSystemTheme(context)
   await disableTransitions(context)
   const page = await context.newPage()
+  await autoDismissWelcome(page)
   const entry = await detectEntryScreen(page)
 
   if (entry === 'keycloak') {
     await signInWithKeycloak(page)
-  } else if (entry === 'email' && process.env.A11Y_SIGN_IN_CODE && !isLocal) {
+  } else if (entry === 'email' && emailSignIn && !isLocal) {
     addNote(
-      'Signed-in screens were not audited: A11Y_SIGN_IN_CODE only works against a local e2e stack, not this target.',
+      'Signed-in screens were not audited: A11Y_EMAIL_SIGN_IN only works against a local e2e stack, not this target.',
     )
     await context.close()
     return null
-  } else if (entry === 'email' && process.env.A11Y_SIGN_IN_CODE) {
-    await signInWithEmailCode(page, process.env.A11Y_SIGN_IN_CODE)
+  } else if (entry === 'email' && emailSignIn) {
+    // The e2e helper signs in with the fixed code the backend accepts in its test mode
+    await enterEmailCode(page, `a11y-${crypto.randomUUID()}@thunderbolt.test`)
   } else if (entry !== 'chat') {
     addNote(
       entry === 'email'
-        ? 'Signed-in screens were not audited: the target asks for an emailed code and A11Y_SIGN_IN_CODE is not set.'
+        ? 'Signed-in screens were not audited: the target asks for an emailed code and A11Y_EMAIL_SIGN_IN is not set.'
         : 'Signed-in screens were not audited: no known sign-in screen appeared at /.',
     )
     await context.close()
@@ -149,7 +132,6 @@ export const signedInPage = async (browser: Browser): Promise<Page | null> => {
   }
 
   await skipOnboarding(page)
-  await dismissWelcome(page)
   if (!(await reached(page.getByRole('button', { name: 'Search everything' }).first(), { timeout: 60_000 }))) {
     addNote('Signed-in screens were not audited: sign-in did not reach the app.')
     await context.close()

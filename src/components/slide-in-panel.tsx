@@ -56,11 +56,8 @@ export const SlideInPanel = ({
     if (!wasOpen || open) {
       return
     }
-    const focused = document.activeElement
-    const focusLost = focused === document.body || Boolean(panelRef.current?.contains(focused))
-    if (focusLost) {
-      returnFocus()
-    }
+    // Focus inside the panel counts as lost: the closing panel turns inert
+    returnFocus(panelRef.current)
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       onCloseComplete?.()
     }

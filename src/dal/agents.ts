@@ -91,12 +91,6 @@ const useSystemAgentsQuery = () => {
   return { agents: data.map(systemRowToAgent), isLoading }
 }
 
-/** Live hook for custom (synced) agents. Returns `Agent[]` in visual order. */
-export const useAgents = (): Agent[] => useAgentsQuery().agents
-
-/** Live hook for local-only system agents (hydrated by `refreshSystemAgents`). */
-export const useSystemAgents = (): Agent[] => useSystemAgentsQuery().agents
-
 /** Visual-order composer: built-in first, then system (alpha), then customs (alpha).
  *  Extracted from `useAllAgents` so the ordering rule is unit-testable without
  *  spinning up PowerSync + React. The DB queries already return rows sorted

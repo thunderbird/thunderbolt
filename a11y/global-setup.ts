@@ -3,8 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { rmSync } from 'node:fs'
-import { notesPath } from './support/auth'
-import { resultsPath } from './support/checks'
+import { notesPath, resultsPath } from './support/paths'
 
 /**
  * Clear the previous run's output once per `playwright test` command. Doing it in a test hook would

@@ -4,6 +4,7 @@
 
 import { defineConfig, devices } from '@playwright/test'
 import { getChromeLaunchOptions } from '../scripts/chrome'
+import { baseUrl } from './support/paths'
 
 /**
  * WCAG audit of a running Thunderbolt. Not part of CI or `bun run test`: run it by
@@ -20,7 +21,7 @@ export default defineConfig({
   reporter: [['list']],
   outputDir: './.output',
   use: {
-    baseURL: process.env.A11Y_BASE_URL ?? 'http://localhost:1420',
+    baseURL: baseUrl.href,
     ...devices['Desktop Chrome'],
     locale: 'en-US',
     // Pin the OS-level preferences so the auditor's own accessibility settings don't change what's measured.

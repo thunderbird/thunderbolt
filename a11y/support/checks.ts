@@ -5,7 +5,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Locator, type Page } from '@playwright/test'
 import { appendFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { resultsPath } from './paths'
 import { reached } from './wait'
 
 /** One problem found in one screen state. */
@@ -22,8 +22,6 @@ export type Finding = {
   examples: string[]
   helpUrl?: string
 }
-
-export const resultsPath = join(import.meta.dirname, '..', 'results.jsonl')
 
 const record = (finding: Finding) => appendFileSync(resultsPath, `${JSON.stringify(finding)}\n`)
 

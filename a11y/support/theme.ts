@@ -3,9 +3,10 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { expect, type BrowserContext, type Page } from '@playwright/test'
+import { baseUrl } from './paths'
 
 const localSettingsKey = 'thunderbolt-local-settings'
-const appOrigin = new URL(process.env.A11Y_BASE_URL ?? 'http://localhost:1420').origin
+const appOrigin = baseUrl.origin
 
 /** False on pages the app doesn't own (the Keycloak login), where its theme follows nothing we control. */
 export const canSetTheme = (page: Page) => new URL(page.url()).origin === appOrigin

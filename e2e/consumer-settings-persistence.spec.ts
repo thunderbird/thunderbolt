@@ -6,7 +6,7 @@ import { expect, test } from './test'
 import { collectPageErrors, loginViaEmailCode } from './helpers'
 
 // German catalog copy, matching oidc-language-picker.spec.ts.
-const de = { language: 'Sprache', localization: 'Lokalisierung', modified: ', geändert' }
+const de = { language: 'Sprache', localization: 'Lokalisierung', modified: 'Sie haben diese Einstellung angepasst.' }
 
 test.use({ locale: 'en-US' })
 
@@ -20,14 +20,14 @@ test('a changed setting survives a reload', async ({ page }) => {
   await expect(language).toBeVisible({ timeout: 30_000 })
   await language.click()
   await page.getByRole('option', { name: 'Deutsch' }).click()
-  const modifiedLanguage = page.getByRole('button', { name: new RegExp(`^${de.language}\\s*${de.modified}$`) })
+  const modifiedLanguage = page.getByRole('button', { name: de.language, exact: true })
   await expect(page.getByText(de.localization)).toBeVisible()
-  await expect(modifiedLanguage).toBeVisible()
+  await expect(modifiedLanguage).toHaveAccessibleDescription(de.modified)
 
   await page.reload()
 
   await expect(page.getByText(de.localization)).toBeVisible({ timeout: 30_000 })
   await expect(language).toHaveText('Deutsch')
-  await expect(modifiedLanguage).toBeVisible()
+  await expect(modifiedLanguage).toHaveAccessibleDescription(de.modified)
   expect(errors).toEqual([])
 })

@@ -9,20 +9,18 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Finding } from './support/checks'
+import { baseUrl, notesPath, resultsPath } from './support/paths'
 
-const dir = import.meta.dirname
-const resultsFile = join(dir, 'results.jsonl')
-const findings: Finding[] = existsSync(resultsFile)
-  ? readFileSync(resultsFile, 'utf8')
+const findings: Finding[] = existsSync(resultsPath)
+  ? readFileSync(resultsPath, 'utf8')
       .split('\n')
       .filter(Boolean)
       .map((line) => JSON.parse(line))
   : []
 
-const notesFile = join(dir, 'notes.jsonl')
 type NoteLine = { note?: string; started?: string; completed?: string }
-const noteLines: NoteLine[] = existsSync(notesFile)
-  ? readFileSync(notesFile, 'utf8')
+const noteLines: NoteLine[] = existsSync(notesPath)
+  ? readFileSync(notesPath, 'utf8')
       .split('\n')
       .filter(Boolean)
       .map((line) => JSON.parse(line))
@@ -54,11 +52,10 @@ const sorted = [...rows.values()].sort(
 )
 
 const escape = (text: string) => text.replaceAll('|', '\\|').replaceAll('\n', ' ')
-const baseUrl = process.env.A11Y_BASE_URL ?? 'http://localhost:1420'
 const lines = [
   '# WCAG audit',
   '',
-  `Target: ${baseUrl} · Run: ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`,
+  `Target: ${baseUrl.origin} · Run: ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`,
   '',
   'axe-core (WCAG 2.0/2.1/2.2 A and AA rules, plus best practices) on every screen in light and dark,',
   'plus scripted checks: keyboard focus visibility, focus return after closing dialogs, reflow at',
@@ -101,5 +98,5 @@ const lines = [
     '',
   ]),
 ]
-writeFileSync(join(dir, 'report.md'), `${lines.join('\n')}\n`)
+writeFileSync(join(import.meta.dirname, 'report.md'), `${lines.join('\n')}\n`)
 console.log(`Wrote a11y/report.md: ${sorted.length} distinct problems from ${findings.length} findings`)

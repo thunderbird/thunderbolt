@@ -13,6 +13,7 @@ Each workspace below has its own dependencies and its own checks; there is no si
 | `src-tauri/`         | The Tauri (Rust) shell for the desktop and mobile builds.                                                                                  |
 | `web/`               | The public Astro site — landing, blog, and the Starlight docs.                                                                             |
 | `e2e/`               | Playwright specs (SSO, proxy, ACP, version gate) run against a real backend.                                                               |
+| `a11y/`              | The WCAG audit: axe-core plus scripted keyboard, focus and reflow checks against a running app. Run by hand (`bun run a11y`), not in CI.     |
 | `deploy/`            | Self-hosting: Docker Compose, the Helm chart, and the Pulumi AWS stacks.                                                                   |
 | `powersync-service/` | Docker Compose PowerSync stack for local development, including its sync rules.                                                            |
 | `scripts/`           | Repo automation — releases, license headers, migration bundling, `thunderdoctor.sh`.                                                          |
@@ -129,10 +130,21 @@ Declare the loader in the `routeChunkLoaders` map in `src/app.tsx` and derive th
 | `deploy/config/nginx.test.ts` (needs a local Docker)     | `bun run test:docker`                                        |
 | `cli/`                                                   | `cd cli && bun run test`                                     |
 | Playwright specs in `e2e/`                               | `bun run e2e`                                                |
+| WCAG audit of a running app (by hand, not in CI)         | `bun run a11y` ([README](a11y/README.md))                    |
 | Real Keycloak realms, SSO + SCIM (local stack only)      | `bun run test:keycloak` ([guide](docs/internals/development/keycloak-validation.md)) |
 | SCIM initial-sync load test (local, `TEST_POSTGRES_URL`) | `bun run test:scim-load`                                     |
 
 `cli` and `agent-core` are separate path-gated CI jobs, so a change there that you only exercised through `bun run test` has not been tested at all. The backend job runs `src/proxy/ws-e2e.test.ts` and `src/haystack/routes.test.ts` in a segregated step (same-process WebSocket event delivery is flaky under 5× reruns); `bun run test:backend:ws` runs that pair locally. Full details in [docs/internals/development/testing.md](docs/internals/development/testing.md).
+
+## Accessibility
+
+The app targets WCAG 2.1 AA (the BITV 2.0 procedure). On every UI change:
+
+- Every control works with the keyboard and shows a visible focus ring. Never add `outline-none` or `focus:outline-none` without a `focus-visible:` style in its place.
+- Every control has an accessible name, translated like any other string, and the name starts with the control's visible text.
+- Closing a dialog, panel or popover puts focus back on what opened it, or somewhere sensible if that is gone, never on the page body. Surfaces opened without a trigger element use `useFocusReturn` (`src/hooks/use-focus-return.ts`).
+- State is never shown by colour alone, and changes the user didn't trigger themselves (a reply arriving, a failure) are announced through a live region.
+- For a change that touches several screens, run `bun run a11y` against your dev server or the PR preview ([a11y/README.md](a11y/README.md)).
 
 ## After Each Task
 

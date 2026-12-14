@@ -3,13 +3,14 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import { useLingui } from '@lingui/react/macro'
-import { type ComponentProps, useRef } from 'react'
+import type { ComponentProps } from 'react'
 import { Command as CommandPrimitive } from 'cmdk'
 import { SearchIcon } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { MobileCardMenu } from '@/components/ui/mobile-card-menu'
+import { useFocusReturn } from '@/hooks/use-focus-return'
 import { useIsMobile } from '@/hooks/use-mobile'
 
 const Command = ({ className, ...props }: ComponentProps<typeof CommandPrimitive>) => {
@@ -45,7 +46,7 @@ const CommandDialog = ({
 }) => {
   const { t } = useLingui()
   const { isMobile } = useIsMobile()
-  const openerRef = useRef<HTMLElement | null>(null)
+  const returnFocus = useFocusReturn(open ?? false)
   const dialogTitle = title ?? t`Command Palette`
   const dialogDescription = description ?? t`Search for a command to run…`
 
@@ -98,19 +99,11 @@ const CommandDialog = ({
           className,
         )}
         showCloseButton={showCloseButton}
-        // The palette has no trigger element for Radix to restore focus to, so
-        // remember the opener and hand focus back to it on close.
-        onOpenAutoFocus={() => {
-          openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-        }}
+        // The palette has no trigger element for Radix to restore focus to. A command may
+        // have moved focus to a field or a dialog, and returnFocus leaves that alone.
         onCloseAutoFocus={(event) => {
           event.preventDefault()
-          // Only restore when nothing else claimed focus: a command may have
-          // moved it to an input or modal, and that must not be stolen back.
-          const opener = openerRef.current
-          if (opener?.isConnected && (!document.activeElement || document.activeElement === document.body)) {
-            opener.focus()
-          }
+          returnFocus()
         }}
       >
         <DialogHeader className="sr-only">

@@ -31,6 +31,7 @@ permissions:
 
 jobs:
   e2e:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     # A healthy sharded run is a few minutes; a CPU-starved runner can hang at
     # server boot. Cap so a stuck job fails fast and frees the concurrency slot.
@@ -104,6 +105,7 @@ jobs:
   # runs in its own job rather than the pglite-backed matrix above. Boots the
   # harness on dedicated ports (5434/8081), then runs playwright.e2ee.config.ts.
   powersync-e2ee:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     # Each shard boots its own harness (under a minute: Docker, build, preview)
     # + its slice of the suite, which is nearly all of the job's time. Sharding

@@ -22,6 +22,7 @@ jobs:
   # Detect file changes to optimize CI performance (THU-28)
   # Skip Rust build step when no Rust-related files have changed
   detect-changes:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
@@ -191,6 +192,7 @@ jobs:
               - '.github/workflows/ci.yml'
 
   typescript:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     # A push to main runs the suite 5x, so it takes well over a pull request's few minutes. The GitHub
     # default is 360min (6h); a 30min cap kills a CPU-starved runner 12x sooner and frees the
@@ -897,6 +899,7 @@ jobs:
           cargo test
 
   backend:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     # Healthy run is ~130s; a CPU-starved one was observed at 4920s (~82min). A
     # 15min cap = >6x headroom over the worst legitimate run (even with the 5x

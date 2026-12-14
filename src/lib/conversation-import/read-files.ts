@@ -22,6 +22,7 @@ export type ConversationSelection = {
 }
 type PreparedSelection = ImportFile | ConversationSelection
 
+/** Wrap a prepared conversation import as the selection the import dialog previews and confirms. */
 const toSelection = ({
   payload,
   summary,

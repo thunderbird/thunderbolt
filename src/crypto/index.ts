@@ -27,6 +27,7 @@ export {
   rewrapKeyring,
   unwrapLegacyCK,
   importOrgPublicKey,
+  type OrgPublicKey,
   wrapAKForOrg,
   encrypt,
   decrypt,

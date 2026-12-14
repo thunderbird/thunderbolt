@@ -23,6 +23,8 @@ import {
   legacyKeyId,
   encodeDeviceAttestationPayload,
   ecdsaSignAlgorithm,
+  orgEnvelopeLength,
+  orgEnvelopeVersion,
 } from '@shared/e2ee-types'
 import { createHmac } from 'crypto'
 import { and, eq, inArray } from 'drizzle-orm'
@@ -2542,6 +2544,13 @@ describe('Encryption API (v2)', () => {
       >
     })
 
+    /** An envelope with the exact 0x02 shape. The server checks shape only, so random contents suffice. */
+    const shapedOrgEnvelope = (version = orgEnvelopeVersion, length = orgEnvelopeLength): string => {
+      const bytes = crypto.getRandomValues(new Uint8Array(length))
+      bytes[0] = version
+      return Buffer.from(bytes).toString('base64')
+    }
+
     const orgEnvelopeRow = async (userId: string) =>
       db
         .select()
@@ -2591,12 +2600,51 @@ describe('Encryption API (v2)', () => {
       it('persists the org envelope verbatim when provided', async () => {
         await createUserAndSession(p('u'), p('tok'), p('d'))
         await insertDevice(p('d'), p('u'))
+        const orgEnvelope = shapedOrgEnvelope()
 
-        const res = await bootstrap(escrowApp, await bootstrapBody({ orgEnvelope: 'org-wrapped-ak' }))
+        const res = await bootstrap(escrowApp, await bootstrapBody({ orgEnvelope }))
 
         expect(res.status).toBe(200)
         const row = await orgEnvelopeRow(p('u'))
-        expect(row?.wrappedAk).toBe('org-wrapped-ak')
+        expect(row?.wrappedAk).toBe(orgEnvelope)
+      })
+
+      // A client built against an old P-256-only pin sends the 0x01 layout
+      // (106 bytes). Storing it would leave the account escrowed to a key a
+      // P-256 break alone opens, so the setup fails instead.
+      it('rejects a P-256-only 0x01 envelope when escrow is enabled (400)', async () => {
+        await createUserAndSession(p('u'), p('tok'), p('d'))
+        await insertDevice(p('d'), p('u'))
+
+        const res = await bootstrap(escrowApp, await bootstrapBody({ orgEnvelope: shapedOrgEnvelope(0x01, 106) }))
+
+        expect(res.status).toBe(400)
+        expect((await res.json()).error).toBe('orgEnvelope must be a hybrid (0x02) org escrow envelope')
+        expect(await orgEnvelopeRow(p('u'))).toBeNull()
+      })
+
+      it('rejects a full-length envelope carrying another version byte (400)', async () => {
+        await createUserAndSession(p('u'), p('tok'), p('d'))
+        await insertDevice(p('d'), p('u'))
+
+        const res = await bootstrap(escrowApp, await bootstrapBody({ orgEnvelope: shapedOrgEnvelope(0x03) }))
+
+        expect(res.status).toBe(400)
+        expect((await res.json()).error).toBe('orgEnvelope must be a hybrid (0x02) org escrow envelope')
+        expect(await orgEnvelopeRow(p('u'))).toBeNull()
+      })
+
+      it('rejects an envelope longer than the 0x02 layout at validation (422)', async () => {
+        await createUserAndSession(p('u'), p('tok'), p('d'))
+        await insertDevice(p('d'), p('u'))
+
+        const res = await bootstrap(
+          escrowApp,
+          await bootstrapBody({ orgEnvelope: shapedOrgEnvelope(orgEnvelopeVersion, orgEnvelopeLength + 3) }),
+        )
+
+        expect(res.status).toBe(422)
+        expect(await orgEnvelopeRow(p('u'))).toBeNull()
       })
 
       it('ignores a provided orgEnvelope entirely when escrow is disabled', async () => {
@@ -2682,10 +2730,11 @@ describe('Encryption API (v2)', () => {
 
       it('persists the org envelope wrapping the NEW AK when provided', async () => {
         const keypair = await setupRotatable()
-        const res = await rotate(escrowApp, await rotateBody(keypair, { orgEnvelope: 'org-wrapped-new-ak' }))
+        const orgEnvelope = shapedOrgEnvelope()
+        const res = await rotate(escrowApp, await rotateBody(keypair, { orgEnvelope }))
         expect(res.status).toBe(200)
         const row = await orgEnvelopeRow(p('u'))
-        expect(row?.wrappedAk).toBe('org-wrapped-new-ak')
+        expect(row?.wrappedAk).toBe(orgEnvelope)
       })
 
       it('never persists an orgEnvelope when escrow is disabled', async () => {
@@ -2752,10 +2801,11 @@ describe('Encryption API (v2)', () => {
 
       it('persists the org envelope wrapping the NEW AK when provided', async () => {
         await setupV1()
-        const res = await upgrade(escrowApp, await upgradeBody({ orgEnvelope: 'org-wrapped-migrated-ak' }))
+        const orgEnvelope = shapedOrgEnvelope()
+        const res = await upgrade(escrowApp, await upgradeBody({ orgEnvelope }))
         expect(res.status).toBe(200)
         const row = await orgEnvelopeRow(p('u'))
-        expect(row?.wrappedAk).toBe('org-wrapped-migrated-ak')
+        expect(row?.wrappedAk).toBe(orgEnvelope)
       })
 
       it('never persists an orgEnvelope when escrow is disabled', async () => {

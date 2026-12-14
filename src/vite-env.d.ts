@@ -15,7 +15,7 @@ interface ImportMetaEnv {
   readonly VITE_CAPTCHA_PROVIDER?: 'altcha'
   readonly VITE_APP_VERSION?: string
   readonly TAURI_ENV_DEBUG: boolean
-  /** Operator key-escrow public key (THU-804): base64 raw uncompressed P-256 point. Unset = no escrow. */
+  /** Operator hybrid key-escrow public key (THU-804): base64 `[0x02][P-256 65B][ML-KEM-768 1184B]` from org-escrow-keygen. Unset = no escrow. */
   readonly VITE_ORG_ESCROW_PUBLIC_KEY?: string
   readonly VITE_GOOGLE_BASE_URL?: string
   readonly VITE_MICROSOFT_BASE_URL?: string

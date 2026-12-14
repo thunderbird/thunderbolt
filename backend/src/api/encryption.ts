@@ -65,8 +65,10 @@ import {
   challengeOperations,
   initialKeyId,
   encodeDeviceAttestationPayload,
+  isOrgEnvelopeShape,
   keyIdPattern,
   legacyKeyId,
+  orgEnvelopeBase64Length,
 } from '@shared/e2ee-types'
 import { sql } from 'drizzle-orm'
 import { Elysia, t } from 'elysia'
@@ -477,6 +479,10 @@ const resolvePasskeySlot = async (
  * arrives as opaque ciphertext and the only server-side decision left is whether
  * one is mandatory. That flag is what stops an account slipping through
  * unescrowed on a deployment that expects escrow.
+ *
+ * Only the hybrid 0x02 shape is stored. The check is shape only (length and
+ * version byte): the server cannot open the envelope, but it can refuse the
+ * P-256-only 0x01 layout a client built against an old pin would send.
  */
 const persistOrgEnvelope = async (
   txDb: QueryableDatabase,
@@ -489,6 +495,9 @@ const persistOrgEnvelope = async (
   }
   if (!orgEnvelope) {
     throw new BadRequestError('orgEnvelope is required when org escrow is enabled')
+  }
+  if (!isOrgEnvelopeShape(orgEnvelope)) {
+    throw new BadRequestError('orgEnvelope must be a hybrid (0x02) org escrow envelope')
   }
   await upsertOrgEnvelope(txDb, { userId, wrappedAk: orgEnvelope })
 }
@@ -1004,7 +1013,7 @@ export const createEncryptionRoutes = (
           recoveryWrappedAK: t.Optional(t.String({ maxLength: 2200 })),
           recoveryAttestation: t.Optional(t.String({ maxLength: 200 })),
           recoveryContinuity: t.Optional(t.String({ maxLength: 300 })),
-          orgEnvelope: t.Optional(t.String({ maxLength: 500 })),
+          orgEnvelope: t.Optional(t.String({ maxLength: orgEnvelopeBase64Length })),
         }),
       },
     )
@@ -1436,7 +1445,7 @@ export const createEncryptionRoutes = (
           passkeyWrappedAK: t.Optional(t.String({ maxLength: 2200 })),
           passkeyAttestation: t.Optional(t.String({ maxLength: 200 })),
           passkeyContinuity: t.Optional(t.String({ maxLength: 300 })),
-          orgEnvelope: t.Optional(t.String({ maxLength: 500 })),
+          orgEnvelope: t.Optional(t.String({ maxLength: orgEnvelopeBase64Length })),
         }),
       },
     )
@@ -1624,7 +1633,7 @@ export const createEncryptionRoutes = (
           recoveryWrappedAK: t.String({ maxLength: 2200 }),
           recoveryAttestation: t.String({ maxLength: 200 }),
           recoveryContinuity: t.Optional(t.String({ maxLength: 300 })),
-          orgEnvelope: t.Optional(t.String({ maxLength: 500 })),
+          orgEnvelope: t.Optional(t.String({ maxLength: orgEnvelopeBase64Length })),
         }),
       },
     )

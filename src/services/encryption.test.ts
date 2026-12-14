@@ -67,7 +67,15 @@ import {
   deriveApprovalCode,
 } from '@/crypto/device-approval-code'
 import { clearRecoveryPhrasePending, isRecoveryPhrasePending } from '@/lib/recovery-phrase-pending'
-import { type KeyId, deviceBindHkdfInfo, ecdhKeyAlgorithm, initialKeyId, isMintableKeyId } from '@shared/e2ee-types'
+import { generateOrgEscrowKeys, openOrgEnvelope, type OrgEscrowPrivateKey } from '@/test-utils/org-escrow'
+import {
+  type KeyId,
+  deviceBindHkdfInfo,
+  ecdhKeyAlgorithm,
+  initialKeyId,
+  isMintableKeyId,
+  isOrgEnvelopeShape,
+} from '@shared/e2ee-types'
 
 // ---------------------------------------------------------------------------
 // In-memory key storage (replaces IndexedDB)
@@ -1259,10 +1267,30 @@ describe('encryption service (v2)', () => {
       }
     })
 
-    /** Pin a freshly minted operator escrow key into this build's env (THU-866). */
-    const pinOrgEscrowKey = async (): Promise<void> => {
+    /**
+     * Pin a freshly minted hybrid operator escrow key into this build's env
+     * (THU-866), returning the operator's private half to open what it escrows.
+     */
+    const pinOrgEscrowKey = async (): Promise<OrgEscrowPrivateKey> => {
+      const { pin, privateKey } = await generateOrgEscrowKeys()
+      env.VITE_ORG_ESCROW_PUBLIC_KEY = pin
+      return privateKey
+    }
+
+    /** A build still pinning the pre-hybrid, P-256-only operator key. */
+    const pinLegacyOrgEscrowKey = async (): Promise<void> => {
       const { publicKey } = await generateKeyPair()
       env.VITE_ORG_ESCROW_PUBLIC_KEY = await exportPublicKey(publicKey)
+    }
+
+    /** The operator opens the last envelope the server stored, as the test user. */
+    const openStoredOrgEnvelope = async (server: FakeServer, privateKey: OrgEscrowPrivateKey): Promise<Uint8Array> => {
+      const envelope = server.lastOrgEnvelope
+      if (!envelope) {
+        throw new Error('The server stored no org envelope')
+      }
+      expect(isOrgEnvelopeShape(envelope)).toBe(true)
+      return openOrgEnvelope(envelope, privateKey, testUserId)
     }
 
     /**
@@ -1286,14 +1314,36 @@ describe('encryption service (v2)', () => {
 
     it('buildOrgEnvelope escrows nothing when this build pins no key', async () => {
       delete env.VITE_ORG_ESCROW_PUBLIC_KEY
-      expect(await buildOrgEnvelope(await makeAK())).toBeUndefined()
+      expect(await buildOrgEnvelope(await makeAK(), 'test-user')).toBeUndefined()
     })
 
-    it('buildOrgEnvelope wraps the AK to the pinned key', async () => {
-      await pinOrgEscrowKey()
-      const envelope = await buildOrgEnvelope(await makeAK())
-      expect(typeof envelope).toBe('string')
-      expect(envelope!.length).toBeGreaterThan(0)
+    it('buildOrgEnvelope wraps the AK to the pinned key as a hybrid 0x02 envelope', async () => {
+      const privateKey = await pinOrgEscrowKey()
+      const ak = await makeAK()
+      const envelope = await buildOrgEnvelope(ak, testUserId)
+
+      expect(isOrgEnvelopeShape(envelope ?? '')).toBe(true)
+      expect(await openOrgEnvelope(envelope ?? '', privateKey, testUserId)).toEqual(
+        new Uint8Array(await crypto.subtle.exportKey('raw', ak)),
+      )
+    })
+
+    it('buildOrgEnvelope fails loudly on a P-256-only pin instead of escrowing weakly', async () => {
+      await pinLegacyOrgEscrowKey()
+      await expect(buildOrgEnvelope(await makeAK(), 'test-user')).rejects.toThrow(/P-256 only/)
+    })
+
+    it('completeFirstDeviceSetup sends nothing when the build pins a P-256-only key', async () => {
+      const server = createFakeServer()
+      await pinLegacyOrgEscrowKey()
+      storedKeyPair = await generateFullKeyPair()
+
+      await expect(completeFirstDeviceSetup(clientFor(server))).rejects.toThrow(/P-256 only/)
+
+      expect(server.lastOrgEnvelope).toBeNull()
+      expect(server.requests.some((request) => request.includes('/envelope'))).toBe(false)
+      // Refused before the phrase is marked owed: no account, so no phrase.
+      expect(isRecoveryPhrasePending()).toBe(false)
     })
 
     it('completeFirstDeviceSetup omits orgEnvelope when this build pins no key', async () => {
@@ -1312,13 +1362,13 @@ describe('encryption service (v2)', () => {
 
     it('completeFirstDeviceSetup escrows to the pin while the server serves a hostile key', async () => {
       const server = createFakeServer()
-      await pinOrgEscrowKey()
+      const privateKey = await pinOrgEscrowKey()
       await serveHostileOrgKey(server)
       storedKeyPair = await generateFullKeyPair()
 
       await completeFirstDeviceSetup(clientFor(server))
 
-      expect(typeof server.lastOrgEnvelope).toBe('string')
+      expect(await openStoredOrgEnvelope(server, privateKey)).toHaveLength(32)
       expectOrgKeyRouteUntouched(server)
     })
 
@@ -1328,14 +1378,14 @@ describe('encryption service (v2)', () => {
       storedKeyPair = kp
       await seedV2Account(server, kp, await generateDEK(true))
       await checkApprovalAndUnwrap(clientFor(server))
-      await pinOrgEscrowKey()
+      const privateKey = await pinOrgEscrowKey()
       await serveHostileOrgKey(server)
 
       await rotateAccountKey(clientFor(server), {
         listTrustedDevices: async () => [await deviceKeysFor(kp, 'test-device-id')],
       })
 
-      expect(typeof server.lastOrgEnvelope).toBe('string')
+      expect(await openStoredOrgEnvelope(server, privateKey)).toHaveLength(32)
       expectOrgKeyRouteUntouched(server)
     })
 
@@ -1344,14 +1394,31 @@ describe('encryption service (v2)', () => {
       const kp = await generateFullKeyPair()
       storedKeyPair = kp
       await seedV1Account(server, kp)
-      await pinOrgEscrowKey()
+      const privateKey = await pinOrgEscrowKey()
       await serveHostileOrgKey(server)
 
       const result = await migrateToV2(clientFor(server))
 
       expect(result.outcome).toBe('migrated')
-      expect(typeof server.lastOrgEnvelope).toBe('string')
+      expect(await openStoredOrgEnvelope(server, privateKey)).toHaveLength(32)
       expectOrgKeyRouteUntouched(server)
+    })
+
+    it('revokeDeviceAndRotate refuses a P-256-only pin before revoking anything', async () => {
+      const server = createFakeServer()
+      const kp = await generateFullKeyPair()
+      storedKeyPair = kp
+      await seedV2Account(server, kp, await generateDEK(true))
+      await checkApprovalAndUnwrap(clientFor(server))
+      await pinLegacyOrgEscrowKey()
+
+      await expect(
+        revokeDeviceAndRotate(clientFor(server), 'other-device', {
+          listTrustedDevices: async () => [await deviceKeysFor(kp, 'test-device-id')],
+        }),
+      ).rejects.toThrow(/P-256 only/)
+
+      expect(server.requests).not.toContain('POST /account/devices/other-device/revoke')
     })
   })
 

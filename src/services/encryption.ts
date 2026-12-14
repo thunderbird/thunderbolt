@@ -22,6 +22,7 @@ import {
   rewrapAK,
   unwrapAK,
   importOrgPublicKey,
+  type OrgPublicKey,
   wrapAKForOrg,
   wrapDEK,
   unwrapDEK,
@@ -546,9 +547,10 @@ const buildProof = async (
 }
 
 /**
- * Wrap `ak` to the operator escrow public key (THU-804), if this BUILD pins one.
- * Returns `undefined` otherwise — callers spread it into request bodies, where
- * `JSON.stringify` simply omits the field.
+ * Wrap `ak` to the operator's hybrid escrow key (THU-804), if this BUILD pins one,
+ * bound to `userId`. Returns `undefined` otherwise — callers spread it into
+ * request bodies, where `JSON.stringify` simply omits the field. A pin that is
+ * P-256 only or malformed throws: a misconfigured build must not keep escrowing.
  *
  * The pin is the whole trust root (THU-866, C11). No server response is consulted
  * here — not a key, not an enabled flag — which is what makes escrow unsteerable:
@@ -560,12 +562,19 @@ const buildProof = async (
  * Always call this with the NEW AK of the flow (the same key being wrapped into
  * the device envelopes) — never the old one.
  */
-export const buildOrgEnvelope = async (ak: CryptoKey): Promise<string | undefined> => {
+export const buildOrgEnvelope = async (ak: CryptoKey, userId: string): Promise<string | undefined> => {
+  const orgPublicKey = await loadPinnedOrgEscrowKey()
+  return orgPublicKey && wrapAKForOrg(ak, orgPublicKey, userId)
+}
+
+/**
+ * Import the build's pinned escrow key, or `undefined` when this build escrows
+ * nothing. Throws on a P-256-only or malformed pin, so a flow that cannot afford
+ * to fail halfway (device revocation) can check the pin before it commits.
+ */
+const loadPinnedOrgEscrowKey = async (): Promise<OrgPublicKey | undefined> => {
   const pinnedPublicKey = pinnedOrgEscrowPublicKey()
-  if (!pinnedPublicKey) {
-    return undefined
-  }
-  return wrapAKForOrg(ak, await importOrgPublicKey(pinnedPublicKey))
+  return pinnedPublicKey ? importOrgPublicKey(pinnedPublicKey) : undefined
 }
 
 // =============================================================================
@@ -1395,6 +1404,9 @@ const completeFirstDeviceSetup = async (httpClient: HttpClient): Promise<string>
   const wrappedCK = await wrapAK(extractableAK, keyPair.ecdhPublicKey, keyPair.mlkemPublicKey, initialKeyId, 1)
   const recoverySlot = await buildRecoverySlot(extractableAK, recovery, canaryKey, initialKeyId, 1, dek0)
   const ak = await reimportAsNonExtractable(extractableAK)
+  // Built before the recovery phrase is marked pending: a misconfigured pin
+  // throws here, and must not leave a phrase owed for an account never created.
+  const orgEnvelope = await buildOrgEnvelope(extractableAK, getUserId())
 
   // Marked BEFORE the request, not after it. A lost response is not a failed
   // request: the server may have committed and anchored recovery to this phrase,
@@ -1417,7 +1429,6 @@ const completeFirstDeviceSetup = async (httpClient: HttpClient): Promise<string>
     mlkemPublicKey: exportMlKemPublicKey(keyPair.mlkemPublicKey),
   })
 
-  const orgEnvelope = await buildOrgEnvelope(extractableAK)
   assertCurrent()
   await storeEnvelope(httpClient, {
     deviceId: getDeviceId(),
@@ -2402,7 +2413,7 @@ const runAKRotation = async (
 
   // Built OUTSIDE the try below: a malformed escrow pin is a build
   // misconfiguration and must surface as-is, not masquerade as a stale-rotation 4xx.
-  const orgEnvelope = await buildOrgEnvelope(newAK)
+  const orgEnvelope = await buildOrgEnvelope(newAK, getUserId())
 
   // Marked BEFORE the request — see the note in first-device setup. In 'new'
   // mode a lost response leaves the server anchored to a phrase this throw
@@ -2749,6 +2760,9 @@ const revokeDeviceAndRotate = async (
   // otherwise be silently reverted by this stale-but-verified copy. One extra
   // metadata fetch is the price of that, and it buys the narrower window.
   await readStoredRecoveryPlan(httpClient, canaryKey)
+  // The rotation also seals a new escrow envelope, and a P-256-only or malformed
+  // pin would fail it every time: check the pin here, before the cut.
+  await loadPinnedOrgEscrowKey()
 
   assertCurrent()
   await revokeDeviceWithProof(httpClient, deviceId, canaryKey)
@@ -2988,7 +3002,7 @@ const commitV2Upgrade = async (
 
   // Built OUTSIDE the try below: a malformed escrow pin is a build
   // misconfiguration and must surface as-is, not be re-classified as a refusal.
-  const orgEnvelope = await buildOrgEnvelope(newAK)
+  const orgEnvelope = await buildOrgEnvelope(newAK, getUserId())
 
   // Marked BEFORE the request — see the matching note in first-device setup. A
   // lost response here is worse: the flip anchors recovery to this phrase AND

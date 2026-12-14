@@ -81,6 +81,26 @@ describe('storeConversationFiles', () => {
     await expect(storeConversationFiles(plan, () => {}, failing)).rejects.toThrow('QuotaExceededError')
     expect(stored.size).toBe(0)
   })
+  it('keeps the write error when a rollback delete fails too', async () => {
+    const archive = await buildTestArchive([
+      { name: 'a.png', bytes: new Uint8Array([1]) },
+      { name: 'b.png', bytes: new Uint8Array([2]) },
+    ])
+    const { deps } = fakeStore()
+    const failing: ConversationFileDeps = {
+      ...deps,
+      putAttachment: async (file) => {
+        if (file.id === 'id-b') {
+          throw new Error('QuotaExceededError')
+        }
+      },
+      deleteAttachment: async () => {
+        throw new Error('delete failed')
+      },
+    }
+    const plan = { archive, targets: [target('id-a', 'a.png', 1), target('id-b', 'b.png', 1)], bytes: 2 }
+    await expect(storeConversationFiles(plan, () => {}, failing)).rejects.toThrow('QuotaExceededError')
+  })
 })
 
 describe('importConversations', () => {

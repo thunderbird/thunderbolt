@@ -40,6 +40,10 @@ const readTarget = async (entry: ZipEntry | undefined, target: ConversationFileT
   }
 }
 
+/** Best-effort rollback: a delete that fails mustn't replace the error that caused the rollback. */
+const removeStored = (ids: readonly string[], deps: ConversationFileDeps) =>
+  Promise.allSettled(ids.map((id) => deps.deleteAttachment(id)))
+
 /**
  * Copy the planned files from the export's ZIP into this device's attachment store, one at a time. A file that can't
  * be read is counted as missing and the rest are still stored. When a write fails (a full disk, say), the files this
@@ -68,7 +72,7 @@ export const storeConversationFiles = async (
       report({ phase: 'files', done: index + 1, total: plan.targets.length })
     }
   } catch (error) {
-    await Promise.all(written.map(deps.deleteAttachment))
+    await removeStored(written, deps)
     throw error
   } finally {
     await zip.close()
@@ -95,7 +99,7 @@ export const importConversations = async (
   try {
     return { ...(await importUserData(db, withoutMissingFiles(selection.payload, missing), user)), files }
   } catch (error) {
-    await Promise.all(written.map(deps.deleteAttachment))
+    await removeStored(written, deps)
     throw error
   }
 }

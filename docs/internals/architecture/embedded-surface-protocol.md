@@ -5,8 +5,8 @@ The Embedded Surface Protocol (ESP) is the one wire format between Thunderbolt a
 bridge's own envelope (`shared/mini-app-protocol.ts`) and the artifact harness's nonce-stamped messages.
 
 Throughout this page, **document** means the web page loaded in a surface, in the browser sense of `window.document`:
-the Mini App's page inside its iframe, the artifact's HTML inside its sandbox, or the page in the desktop browser
-webview. It never means a file or a user's document. Each load of a page is a new document, so a navigation or reload
+the Mini App's page inside its iframe (in the desktop app, its own webview once THU-1545 lands), the artifact's HTML
+inside its sandbox, or the page in the desktop browser webview. It never means a file or a user's document. Each load of a page is a new document, so a navigation or reload
 ends one document and starts the next.
 
 **Status:** the RPC core has landed, and nothing calls it yet. The Mini App and artifact bridges move onto it in THU-1436
@@ -37,8 +37,9 @@ Every message is JSON-RPC 2.0 plus two fields:
   anything without the marker is ignored before parsing.
 - **`sessionId`** names one document session, meaning one load of the page. A new document (navigation, reload) means a
   new connection and a new id.
-  It is absent only on a Mini App's first `ui/initialize`, which that transport authenticates by source and origin
-  instead (`allowSessionlessInitialize`).
+  It is absent only on the first `ui/initialize` from a Mini App in an iframe, which that transport authenticates by
+  source and origin instead (`allowSessionlessInitialize`). Transports that inject a bootstrap (artifacts, and native
+  webviews) hand the guest its session id up front.
 
 ## Order of checks on an inbound payload
 

@@ -83,7 +83,7 @@ export const espErrorCodes = {
   unsupportedProtocolVersion: -32000,
   /** The request needs a capability the receiver never declared. */
   capabilityUnavailable: -32001,
-  /** The document session or DOM revision changed under the request. */
+  /** The document session changed under the request, or the element it named is gone. */
   staleDocument: -32002,
   /** Host or runtime policy refused the request. */
   actionBlocked: -32003,

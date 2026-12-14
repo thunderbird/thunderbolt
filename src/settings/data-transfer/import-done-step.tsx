@@ -25,6 +25,9 @@ export const ImportDoneStep = ({ outcome, onDone }: ImportDoneStepProps) => {
     if (state === 'failed') {
       return t`Import failed`
     }
+    if (outcome.conversationSource) {
+      return t`Conversations imported`
+    }
     if (!chat) {
       return t`Backup imported`
     }

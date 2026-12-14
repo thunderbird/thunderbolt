@@ -11,6 +11,7 @@ import { importSummaryOf, type TransferJob } from '@/lib/transfer-job'
 /** How a confirmed import ended, as the import dialog's last step shows it. */
 export type ImportOutcome = {
   state: 'done' | 'failed'
+  conversationSource?: string
   /** The chat a single-chat file held; null for a full backup. */
   chat: ChatFileImport | null
   chats: number
@@ -55,6 +56,7 @@ export const importOutcomeOf = (job: TransferJob): ImportOutcome | null => {
   const { memoryContent } = importSummaryOf(preview)
   return {
     state: 'done',
+    conversationSource: preview.source === 'json' ? preview.conversations?.source : undefined,
     chat: importSummaryOf(preview).chat,
     chats,
     messages,

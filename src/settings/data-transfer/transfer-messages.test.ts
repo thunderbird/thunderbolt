@@ -17,9 +17,11 @@ describe('describeImportError', () => {
       'This file is incomplete. It may not have finished saving or downloading.',
     )
     expect(describeError(new ArchiveImportError('not_an_export', 'x'))).toBe(
-      "This file doesn't look like a Thunderbolt export.",
+      'Select a Thunderbolt backup or a ChatGPT ZIP or conversations JSON export.',
     )
-    expect(describeError(new NotAnExportError())).toBe("This file doesn't look like a Thunderbolt export.")
+    expect(describeError(new NotAnExportError())).toBe(
+      'Select a Thunderbolt backup or a ChatGPT ZIP or conversations JSON export.',
+    )
     expect(describeError(new ArchiveImportError('newer_version', 'x'))).toContain('newer version of Thunderbolt')
     expect(describeError(new ArchiveImportError('unsafe', 'x'))).toContain('an export never contains')
     expect(describeError(new ArchiveImportError('no_space', 'x', { bytesShort: 2_000_000 }))).toContain(

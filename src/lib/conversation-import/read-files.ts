@@ -1,0 +1,141 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+import { ArchiveImportError, manifestEntryName } from '@/dal/archive-format'
+import { readImportFile, type ImportFile } from '@/lib/import-upload'
+import { openZip, readEntryText, ZipStructureError } from '@/lib/zip'
+import { conversationImportAdapters, prepareConversationImport } from './index'
+import { ConversationImportError } from './errors'
+import type { ConversationImportAdapter, ConversationImportStats } from './types'
+
+const maxConversationBytes = 200 * 1024 * 1024
+
+export type ConversationImportInfo = { source: string; stats: ConversationImportStats }
+type PreparedSelection = ImportFile & { conversations?: ConversationImportInfo }
+
+/**
+ * Read only the provider's conversation entries, including split exports in a folder.
+ * BlobReader leaves large attachments on disk. Both declared and actual inflated JSON
+ * sizes share one budget. A native backup manifest takes precedence over provider detection.
+ */
+export const readConversationArchive = async (
+  file: File,
+  adapters: readonly ConversationImportAdapter[] = conversationImportAdapters,
+  maxBytes = maxConversationBytes,
+) => {
+  const archive = await openZip(file).catch((error: unknown) => {
+    if (error instanceof ZipStructureError) {
+      throw new ArchiveImportError(error.reason === 'incomplete' ? 'incomplete' : 'unsafe', error.message, {
+        cause: error,
+      })
+    }
+    throw error
+  })
+  try {
+    if (archive.entries.some((entry) => entry.filename === manifestEntryName)) {
+      return null
+    }
+    const candidates = adapters
+      .map((adapter) => ({
+        adapter,
+        entries: archive.entries.filter((entry) => !entry.directory && adapter.acceptsArchiveEntry?.(entry.filename)),
+      }))
+      .filter(({ entries }) => entries.length > 0)
+    if (candidates.length === 0) {
+      throw new ConversationImportError(
+        'No supported conversations JSON files were found in this ZIP. Choose your ChatGPT data export or a Thunderbolt backup.',
+      )
+    }
+    if (candidates.length > 1) {
+      throw new ConversationImportError(
+        'The ZIP contains exports from multiple providers. Import one provider at a time.',
+      )
+    }
+    const { adapter, entries } = candidates[0]!
+    const declaredBytes = entries.reduce((total, entry) => total + entry.uncompressedSize, 0)
+    if (!Number.isSafeInteger(declaredBytes) || declaredBytes > maxBytes) {
+      throw new ConversationImportError(
+        'Conversation JSON exceeds the 200 MB import limit. Extract the ZIP and import fewer conversation files at a time.',
+      )
+    }
+    const names = new Set<string>()
+    const payloads: unknown[] = []
+    let remaining = maxBytes
+    for (const entry of entries.sort((a, b) => a.filename.localeCompare(b.filename, 'en', { numeric: true }))) {
+      if (names.has(entry.filename)) {
+        throw new ConversationImportError('The ZIP contains duplicate conversation filenames.')
+      }
+      names.add(entry.filename)
+      const result = await readEntryText(entry, remaining)
+      remaining -= result.bytes
+      try {
+        payloads.push(JSON.parse(result.text))
+      } catch {
+        throw new ConversationImportError(`Could not parse "${entry.filename}" in the ZIP as JSON.`)
+      }
+    }
+    const prepared = prepareConversationImport(payloads, [adapter])
+    if (!prepared) {
+      throw new ConversationImportError('The ZIP does not contain valid conversations for the detected provider.')
+    }
+    return prepared
+  } catch (error) {
+    if (error instanceof ZipStructureError) {
+      throw new ConversationImportError(
+        'The ZIP is damaged, encrypted, or exceeds the import size limit. Download a fresh export or extract its conversation JSON files.',
+      )
+    }
+    throw error
+  } finally {
+    await archive.close()
+  }
+}
+
+/** Prepare JSON or one ZIP for the existing preview/job flow without writing to the database. */
+export const readImportSelection = async (files: readonly File[]): Promise<PreparedSelection> => {
+  if (!files.length) {
+    throw new ConversationImportError('Choose an import file.')
+  }
+  if (files.length === 1) {
+    const picked = await readImportFile(files[0]!)
+    if (picked.source === 'archive') {
+      const converted = await readConversationArchive(picked.file)
+      return converted
+        ? {
+            source: 'json',
+            payload: converted.payload,
+            conversations: { source: converted.source, stats: converted.stats },
+          }
+        : picked
+    }
+    const converted = prepareConversationImport([picked.payload])
+    return converted
+      ? {
+          source: 'json',
+          payload: converted.payload,
+          conversations: { source: converted.source, stats: converted.stats },
+        }
+      : picked
+  }
+  if (files.reduce((total, file) => total + file.size, 0) > maxConversationBytes) {
+    throw new ConversationImportError('The selected JSON files exceed the 200 MB import limit. Select fewer files.')
+  }
+  const payloads: unknown[] = []
+  for (const file of files) {
+    const picked = await readImportFile(file)
+    if (picked.source === 'archive') {
+      throw new ConversationImportError('Choose one ZIP archive, or select only conversation JSON files.')
+    }
+    payloads.push(picked.payload)
+  }
+  const converted = prepareConversationImport(payloads)
+  if (!converted) {
+    throw new ConversationImportError('Select conversation JSON files from one supported provider.')
+  }
+  return {
+    source: 'json',
+    payload: converted.payload,
+    conversations: { source: converted.source, stats: converted.stats },
+  }
+}

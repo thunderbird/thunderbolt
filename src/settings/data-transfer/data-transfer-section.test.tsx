@@ -135,6 +135,38 @@ describe('DataTransferSection', () => {
     cleanup()
   })
 
+  it('previews and imports ChatGPT ZIP conversations through the shared transfer job', async () => {
+    const { container } = renderSection(createMockAuthClient({ session: authedSession }))
+    const file = await buildTestArchive([
+      {
+        name: 'conversations.json',
+        text: JSON.stringify([
+          {
+            id: 'source',
+            title: 'From ChatGPT',
+            current_node: 'user',
+            mapping: {
+              user: {
+                parent: null,
+                message: { author: { role: 'user' }, content: { content_type: 'text', parts: ['Hello'] } },
+              },
+            },
+          },
+        ]),
+      },
+    ])
+    await pickFile(container, file)
+    expect(screen.getByRole('alertdialog', { name: 'Import these conversations?' })).toHaveTextContent(
+      '1 message will be imported',
+    )
+    expect(screen.queryByText(/Rows that share an ID/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/This file contains the chat/)).not.toBeInTheDocument()
+    await confirmImport()
+    expect(screen.getByRole('heading', { name: 'Conversations imported' })).toBeInTheDocument()
+    expect(screen.getByText('Chats', { selector: 'dt' }).parentElement).toHaveTextContent('1')
+    expect((await getDb().select().from(chatThreadsTable)).map((thread) => thread.title)).toContain('From ChatGPT')
+  })
+
   it('says why the export file could not be saved, in plain words', async () => {
     const objectUrls = spyOn(URL, 'createObjectURL').mockImplementation(() => {
       throw new Error('No space left on device (os error 28)')

@@ -11,7 +11,7 @@ import { useFormatters } from '@/i18n/use-formatters'
 import { getDeviceId } from '@/lib/auth-token'
 import { useAppName } from '@/lib/branding-selectors'
 import { exportFilenameFor } from '@/lib/export-download'
-import { readImportFile } from '@/lib/import-upload'
+import { readImportSelection } from '@/lib/conversation-import/read-files'
 import { trackEvent } from '@/lib/posthog'
 import { clearStagedExports } from '@/lib/save-sink'
 import {
@@ -146,10 +146,10 @@ export const useDataTransferState = (deps: ExportPlatformDeps = defaultExportPla
   }
 
   const handleFileSelected = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
+    const files = Array.from(event.target.files ?? [])
     // Reset the input value so re-picking the same file fires `change` again.
     event.target.value = ''
-    if (!file) {
+    if (!files.length) {
       return
     }
     dispatch({ type: 'IMPORT_REQUESTED' })
@@ -158,7 +158,7 @@ export const useDataTransferState = (deps: ExportPlatformDeps = defaultExportPla
       async (): Promise<ImportPreview> => {
         // A staged export would count against the space the import needs.
         await clearStagedExports().catch((error: unknown) => console.warn('Could not clear staged exports:', error))
-        const picked = await readImportFile(file)
+        const picked = await readImportSelection(files)
         if (picked.source === 'archive') {
           return { source: 'archive', archive: await inspectArchive(picked.file, importingUser()) }
         }
@@ -166,7 +166,14 @@ export const useDataTransferState = (deps: ExportPlatformDeps = defaultExportPla
         if (!summary) {
           throw new NotAnExportError()
         }
-        return { source: 'json', payload: picked.payload, summary }
+        return {
+          source: 'json',
+          payload: picked.payload,
+          summary: picked.conversations
+            ? { ...summary, chat: null, exportedAtLabel: null, accountMismatch: false }
+            : summary,
+          conversations: picked.conversations,
+        }
       },
       describeImport,
     )

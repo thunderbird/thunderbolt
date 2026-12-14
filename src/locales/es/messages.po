@@ -45,6 +45,14 @@ msgid_plural "# attachments it refers to are not in the file, so they won't open
 msgstr[0] ""
 msgstr[1] ""
 
+#. placeholder {0}: stats.omittedContentParts
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+attachment+or+unsupported+content+part+skipped.%7D+other+%7B%23+attachments+or+unsupported+content+parts+skipped.%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/conversation-import-summary.tsx
+msgid "# attachment or unsupported content part skipped."
+msgid_plural "# attachments or unsupported content parts skipped."
+msgstr[0] ""
+msgstr[1] ""
+
 #. placeholder {0}: review.attempts
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+attempt%7D+other+%7B%23+attempts%7D%7D&pluralize_on=0
 #: admin/screens/members/link-review-panel.tsx
@@ -89,6 +97,14 @@ msgid_plural "# earlier versions"
 msgstr[0] "# versión anterior"
 msgstr[1] "# versiones anteriores"
 msgstr[2] "# versiones anteriores"
+
+#. placeholder {0}: stats.inputConversations - stats.importedConversations
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+empty+conversation+skipped.%7D+other+%7B%23+empty+conversations+skipped.%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/conversation-import-summary.tsx
+msgid "# empty conversation skipped."
+msgid_plural "# empty conversations skipped."
+msgstr[0] ""
+msgstr[1] ""
 
 #. placeholder {0}: leftOut.missingResults
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+formula+with+no+saved+result%7D+other+%7B%23+formulas+with+no+saved+result%7D%7D&pluralize_on=0
@@ -142,6 +158,22 @@ msgid_plural "# members"
 msgstr[0] ""
 msgstr[1] ""
 
+#. placeholder {0}: stats.unselectedNodes
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+message+entry+from+other+branches+skipped.%7D+other+%7B%23+message+entries+from+other+branches+skipped.%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/conversation-import-summary.tsx
+msgid "# message entry from other branches skipped."
+msgid_plural "# message entries from other branches skipped."
+msgstr[0] ""
+msgstr[1] ""
+
+#. placeholder {0}: stats.importedMessages
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+message+will+be+imported.%7D+other+%7B%23+messages+will+be+imported.%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/conversation-import-summary.tsx
+msgid "# message will be imported."
+msgid_plural "# messages will be imported."
+msgstr[0] ""
+msgstr[1] ""
+
 #. placeholder {0}: sensitive.modelsWithOwnUrl.count
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+model+with+its+own+address%3A+%7BmodelOrigins%7D%7D+other+%7B%23+models+with+their+own+address%3A+%7BmodelOrigins%7D%7D%7D&pluralize_on=0
 #: src/settings/data-transfer/sensitive-list.tsx
@@ -183,6 +215,14 @@ msgstr[0] "# herramienta"
 msgstr[1] "# herramientas"
 msgstr[2] "# herramientas"
 
+#. placeholder {0}: stats.omittedMessages
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+unsupported+or+empty+message+skipped.%7D+other+%7B%23+unsupported+or+empty+messages+skipped.%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/conversation-import-summary.tsx
+msgid "# unsupported or empty message skipped."
+msgid_plural "# unsupported or empty messages skipped."
+msgstr[0] ""
+msgstr[1] ""
+
 #. placeholder {0}: items.length
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7BAsk+about+it%7D+other+%7BAsk+about+them%7D%7D&pluralize_on=0
 #: src/components/embedded/surface-selection-bar.tsx
@@ -196,6 +236,14 @@ msgstr[2] "# herramientas"
 #: src/settings/data-transfer/import-confirm-step.tsx
 msgid "It also holds # attachment ({size})."
 msgid_plural "It also holds # attachments ({size})."
+msgstr[0] ""
+msgstr[1] ""
+
+#. placeholder {0}: stats.importedConversations
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7BThis+export+contains+%23+readable+conversation.%7D+other+%7BThis+export+contains+%23+readable+conversations.%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/conversation-import-summary.tsx
+msgid "This export contains # readable conversation."
+msgid_plural "This export contains # readable conversations."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -1848,6 +1896,10 @@ msgstr "Elige cómo iniciar sesión"
 msgid "Choose how you use Thunderbolt."
 msgstr ""
 
+#: src/settings/data-transfer/data-transfer-section.tsx
+msgid "Choose import files"
+msgstr ""
+
 #: src/components/ui/model-selector/model-selector.tsx
 msgid "Choose model"
 msgstr "Elegir modelo"
@@ -2624,6 +2676,10 @@ msgstr ""
 
 #: src/components/sign-in-modal.tsx
 msgid "Continue with your organization's sign-in to connect to this server."
+msgstr ""
+
+#: src/settings/data-transfer/import-done-step.tsx
+msgid "Conversations imported"
 msgstr ""
 
 #: src/components/sync-setup/approval-waiting-step.tsx
@@ -4856,8 +4912,12 @@ msgid "Import"
 msgstr "Importar"
 
 #: src/settings/data-transfer/data-transfer-section.tsx
-msgid "Import a ZIP or JSON file you exported earlier."
+msgid "Import a Thunderbolt backup or ChatGPT ZIP export. You can also select conversations.json or multiple split conversation JSON files (200 MB of JSON total)."
 msgstr ""
+
+#: src/settings/data-transfer/data-transfer-section.tsx
+#~ msgid "Import a ZIP or JSON file you exported earlier."
+#~ msgstr ""
 
 #: src/settings/data-transfer/data-transfer-section.tsx
 msgid "Import Data"
@@ -4868,9 +4928,17 @@ msgstr "Importar datos"
 msgid "Import failed"
 msgstr "No se pudo importar"
 
+#: src/settings/data-transfer/conversation-import-summary.tsx
+msgid "Import from {source}."
+msgstr ""
+
 #: src/settings/connections/mcp-server-form.tsx
 msgid "Import Servers"
 msgstr "Importar servidores"
+
+#: src/settings/data-transfer/import-confirm-step.tsx
+msgid "Import these conversations?"
+msgstr ""
 
 #: src/settings/data-transfer/import-confirm-step.tsx
 msgid "Import this backup?"
@@ -4894,6 +4962,10 @@ msgstr ""
 
 #: src/settings/data-transfer/import-done-step.tsx
 msgid "Imported the chat “{pendingChatTitle}”."
+msgstr ""
+
+#: src/settings/data-transfer/import-dialog.tsx
+msgid "Importing conversations"
 msgstr ""
 
 #: src/settings/data-transfer/import-confirm-step.tsx
@@ -6626,6 +6698,10 @@ msgstr ""
 #~ msgid "Only available in private chats."
 #~ msgstr "Solo disponible en chats privados."
 
+#: src/settings/data-transfer/conversation-import-summary.tsx
+msgid "Only the selected conversation branch and readable user and assistant text are imported. Attachments, tool calls, and hidden messages are omitted. Each import creates new copies."
+msgstr ""
+
 #. placeholder {0}: agent.name
 #. placeholder {0}: connection.name
 #. placeholder {0}: domain.domain
@@ -8315,6 +8391,10 @@ msgstr "Consulta la ecuación en la pantalla."
 msgid "Select"
 msgstr ""
 
+#: src/settings/data-transfer/transfer-messages.ts
+msgid "Select a {appName} backup or a ChatGPT ZIP or conversations JSON export."
+msgstr ""
+
 #: src/widgets/ask/display.tsx
 msgid "Select all that apply"
 msgstr "Selecciona todo lo que corresponda"
@@ -9837,8 +9917,8 @@ msgid "This file also holds data that isn't part of the chat. It won't be import
 msgstr ""
 
 #: src/settings/data-transfer/transfer-messages.ts
-msgid "This file doesn't look like a {appName} export."
-msgstr "Este archivo no parece ser una exportación de {appName}."
+#~ msgid "This file doesn't look like a {appName} export."
+#~ msgstr "Este archivo no parece ser una exportación de {appName}."
 
 #: src/settings/data-transfer/transfer-messages.ts
 msgid "This file holds something an export never contains, so it wasn't imported."

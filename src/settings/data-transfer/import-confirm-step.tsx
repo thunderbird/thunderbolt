@@ -12,6 +12,7 @@ import { isMadeWithoutAttachments } from '@/dal/archive-format'
 import { importSummaryOf, type ImportPreview } from '@/lib/transfer-job'
 import { plural } from '@lingui/core/macro'
 import { Trans, useLingui } from '@lingui/react/macro'
+import { ConversationImportSummary } from './conversation-import-summary'
 import { SensitiveList } from './sensitive-list'
 import { TransferCancelButton, TransferStepLayout } from './transfer-surface'
 
@@ -25,6 +26,7 @@ type ImportConfirmStepProps = {
 export const ImportConfirmStep = ({ preview, onConfirm }: ImportConfirmStepProps) => {
   const { t } = useLingui()
   const formatters = useFormatters()
+  const conversations = preview.source === 'json' ? preview.conversations : undefined
   const archive = preview.source === 'archive' ? preview.archive : null
   const summary = importSummaryOf(preview)
   const pendingChat = summary.chat
@@ -71,9 +73,12 @@ export const ImportConfirmStep = ({ preview, onConfirm }: ImportConfirmStepProps
 
   return (
     <TransferStepLayout
-      title={pendingChat ? t`Import this chat?` : t`Import this backup?`}
+      title={
+        conversations ? t`Import these conversations?` : pendingChat ? t`Import this chat?` : t`Import this backup?`
+      }
       description={
         <>
+          {conversations && <ConversationImportSummary {...conversations} />}
           {pendingChat && (
             <>
               {plural(pendingChat.messageCount, {
@@ -90,7 +95,7 @@ export const ImportConfirmStep = ({ preview, onConfirm }: ImportConfirmStepProps
               )}
             </>
           )}
-          {!pendingChat && (
+          {!pendingChat && !conversations && (
             <>
               {importSummary(summary.totalRows)}{' '}
               <Trans>
@@ -107,7 +112,7 @@ export const ImportConfirmStep = ({ preview, onConfirm }: ImportConfirmStepProps
             <Trans>Cancel</Trans>
           </TransferCancelButton>
           {/* A plain button, not AlertDialogAction: the dialog stays open and moves on to the import's progress. */}
-          <Button onClick={onConfirm} variant={pendingChat ? 'default' : 'destructive'}>
+          <Button onClick={onConfirm} variant={pendingChat || conversations ? 'default' : 'destructive'}>
             {t`Import`}
           </Button>
         </>

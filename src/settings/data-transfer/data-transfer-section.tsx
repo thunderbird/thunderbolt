@@ -66,7 +66,10 @@ export const DataTransferSection = ({ deps }: { deps?: ExportPlatformDeps }) => 
           <Trans>Import Your Data</Trans>
         </label>
         <p id="import-data-description" className="text-sm text-muted-foreground">
-          <Trans>Import a ZIP or JSON file you exported earlier.</Trans>
+          <Trans>
+            Import a Thunderbolt backup or ChatGPT ZIP export. You can also select conversations.json or multiple split
+            conversation JSON files (200 MB of JSON total).
+          </Trans>
         </p>
         {state.importError && (
           <p id="import-data-error" className="text-sm text-destructive" role="alert">
@@ -78,7 +81,12 @@ export const DataTransferSection = ({ deps }: { deps?: ExportPlatformDeps }) => 
           type="file"
           accept=".zip,application/zip,.json,application/json"
           data-testid="import-data-file"
-          className="hidden"
+          multiple
+          disabled={state.isImporting}
+          aria-label={t`Choose import files`}
+          aria-describedby={state.importError ? 'import-data-error' : 'import-data-description'}
+          aria-invalid={Boolean(state.importError)}
+          className="sr-only focus:not-sr-only"
           onChange={state.handleFileSelected}
         />
         <Button

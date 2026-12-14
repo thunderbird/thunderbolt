@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { ConversationImportError } from '@/lib/conversation-import/errors'
 import { ArchiveImportError } from '@/dal/archive-format'
 import { ImportFormatError } from '@/dal/import'
 import { loggableError } from '@/lib/loggable-error'
@@ -25,7 +26,7 @@ export class NotAnExportError extends Error {
 export const describeImportError = (error: unknown, appName: string, formatters: Formatters): string => {
   console.error('Failed to import data:', loggableError(error))
   if (error instanceof NotAnExportError) {
-    return i18n._(msg`This file doesn't look like a ${appName} export.`)
+    return i18n._(msg`Select a ${appName} backup or a ChatGPT ZIP or conversations JSON export.`)
   }
   if (error instanceof ArchiveImportError) {
     const size = formatters.fileSize(error.bytesShort ?? 0)
@@ -33,7 +34,7 @@ export const describeImportError = (error: unknown, appName: string, formatters:
       case 'incomplete':
         return i18n._(msg`This file is incomplete. It may not have finished saving or downloading.`)
       case 'not_an_export':
-        return i18n._(msg`This file doesn't look like a ${appName} export.`)
+        return i18n._(msg`Select a ${appName} backup or a ChatGPT ZIP or conversations JSON export.`)
       case 'newer_version':
         return i18n._(msg`This file was made by a newer version of ${appName}. Update the app, then try again.`)
       case 'unsafe':
@@ -42,7 +43,7 @@ export const describeImportError = (error: unknown, appName: string, formatters:
         return i18n._(msg`There isn't enough free space to import this file. Free up ${size}, then try again.`)
     }
   }
-  return error instanceof ImportFormatError || error instanceof SyntaxError
+  return error instanceof ImportFormatError || error instanceof SyntaxError || error instanceof ConversationImportError
     ? error.message
     : i18n._(msg`Failed to import data.`)
 }

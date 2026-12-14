@@ -28,8 +28,6 @@
  * then goes.
  */
 
-import { espDeadlinesMs } from '@shared/embedded-surface-protocol'
-
 export type PendingRequests = {
   /**
    * Mint an id, send with it, and wait.
@@ -69,10 +67,9 @@ type PendingEntry = { resolve: (result: unknown) => void }
  * late answer is worth nothing once the cursor has moved on, and a slow one
  * would queue behind the next. Shared by both surfaces because they run the
  * same gesture — it lived twice, verbatim comment and all, which is exactly the
- * drift this module exists to prevent. The value itself is ESP's, so the
- * protocol and the bridges it replaces can't disagree on it.
+ * drift this module exists to prevent.
  */
-export const elementAtTimeoutMs = espDeadlinesMs.elementAt
+export const elementAtTimeoutMs = 600
 
 export const createPendingRequests = (): PendingRequests => {
   const waiting = new Map<number, PendingEntry>()

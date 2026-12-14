@@ -43,7 +43,6 @@ import { useActiveLocale } from '@/i18n/use-active-locale'
 import { useResolvedTheme } from '@/lib/theme-provider'
 import { getPlatform, isIosPlatform, isTauri } from '@/lib/platform'
 import { createPendingRequests, elementAtTimeoutMs } from '@/components/embedded'
-import { espDeadlinesMs } from '@shared/embedded-surface-protocol'
 import { useHttpClient } from '@/contexts'
 import { i18n } from '@/i18n'
 import { downloadFile, saveErrorMessage } from '@/lib/download'
@@ -71,10 +70,9 @@ export const toolsRequestTimeoutMs = 3_000
  * and a slow answer is worse than an honest "unavailable": the model can say
  * it cannot see the screen and ask, where a fifteen-second stall reads as the
  * assistant hanging. An app doing real work to answer should keep a cheap
- * snapshot to hand. The value is ESP's, so the bridge and the protocol that
- * replaces it can't drift apart before the migration (THU-1436).
+ * snapshot to hand.
  */
-export const contextRequestTimeoutMs = espDeadlinesMs.context
+export const contextRequestTimeoutMs = 2_000
 
 /** A tool call blocks a model turn, so it gets more room than discovery. */
 export const toolCallTimeoutMs = 15_000

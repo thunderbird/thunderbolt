@@ -35,13 +35,13 @@ const lookUpLatestRelease = async (request: Fetch, token?: string): Promise<unkn
  * Use a snapshot supplied by CI, or refresh once from GitHub. If GitHub is unavailable,
  * keep the known-good bundled release so unrelated website builds can still ship.
  * A supplied snapshot is validated strictly: a broken build input must not be hidden.
- * A `GITHUB_TOKEN` in the environment authenticates the lookup, which lifts GitHub's
- * anonymous rate limit on shared build addresses.
+ * A `token` authenticates the lookup, which lifts GitHub's anonymous rate limit on shared
+ * build addresses; without one the lookup is anonymous.
  */
 export const loadReleaseSnapshot = async ({
   savedPath = 'release-snapshot.json',
   request = fetch,
-  token = process.env.GITHUB_TOKEN,
+  token,
 }: { savedPath?: string; request?: Fetch; token?: string } = {}): Promise<ReleaseSnapshot> => {
   if (existsSync(savedPath)) {
     const raw: unknown = JSON.parse(await readFile(savedPath, 'utf8'))
@@ -71,4 +71,4 @@ export const shareLookup = <Result>(lookUp: () => Promise<Result>) => {
 }
 
 /** The release that both download pages and `/downloads/release.json` are built from. */
-export const getReleaseSnapshot = shareLookup(loadReleaseSnapshot)
+export const getReleaseSnapshot = shareLookup(() => loadReleaseSnapshot({ token: process.env.GITHUB_TOKEN }))

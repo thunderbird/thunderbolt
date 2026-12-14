@@ -15,11 +15,15 @@ export type ReleaseSnapshot = {
   release: DownloadRelease
 }
 
-const lookUpLatestRelease = async (request: Fetch): Promise<unknown> => {
+const lookUpLatestRelease = async (request: Fetch, token?: string): Promise<unknown> => {
   const response = await request(latestReleaseUrl, {
     signal: AbortSignal.timeout(5_000),
     // GitHub refuses requests that name no user agent.
-    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Thunderbolt-Website' },
+    headers: {
+      Accept: 'application/vnd.github+json',
+      'User-Agent': 'Thunderbolt-Website',
+      ...(token && { Authorization: `Bearer ${token}` }),
+    },
   })
   if (!response.ok) {
     throw new Error(`GitHub answered the release lookup with ${response.status}: ${await response.text()}`)
@@ -31,20 +35,24 @@ const lookUpLatestRelease = async (request: Fetch): Promise<unknown> => {
  * Use a snapshot supplied by CI, or refresh once from GitHub. If GitHub is unavailable,
  * keep the known-good bundled release so unrelated website builds can still ship.
  * A supplied snapshot is validated strictly: a broken build input must not be hidden.
+ * A `token` authenticates the lookup, which lifts GitHub's anonymous rate limit on shared
+ * build addresses; without one the lookup is anonymous.
  */
 export const loadReleaseSnapshot = async ({
   savedPath = 'release-snapshot.json',
   request = fetch,
-}: { savedPath?: string; request?: Fetch } = {}): Promise<ReleaseSnapshot> => {
+  token,
+}: { savedPath?: string; request?: Fetch; token?: string } = {}): Promise<ReleaseSnapshot> => {
   if (existsSync(savedPath)) {
     const raw: unknown = JSON.parse(await readFile(savedPath, 'utf8'))
     return { raw, release: parseRelease(raw) }
   }
   try {
-    const raw = await lookUpLatestRelease(request)
+    const raw = await lookUpLatestRelease(request, token)
     return { raw, release: parseRelease(raw) }
   } catch (error) {
-    console.warn('Release lookup failed; building with the last-known-good snapshot', error)
+    const reason = error instanceof Error ? error.message : String(error)
+    console.warn(`Release lookup failed (${reason}); building with the last-known-good snapshot`)
     return { raw: fallback, release: parseRelease(fallback) }
   }
 }
@@ -63,4 +71,4 @@ export const shareLookup = <Result>(lookUp: () => Promise<Result>) => {
 }
 
 /** The release that both download pages and `/downloads/release.json` are built from. */
-export const getReleaseSnapshot = shareLookup(loadReleaseSnapshot)
+export const getReleaseSnapshot = shareLookup(() => loadReleaseSnapshot({ token: process.env.GITHUB_TOKEN }))

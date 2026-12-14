@@ -84,8 +84,8 @@ const resetAppDirOpfs = async (): Promise<void> => {
  * With OPFS, IndexedDB holds only attachments, preview caches and leftovers from installs that predate
  * OPFS, so a failed delete there is only logged. Then the OPFS root is emptied and, on the web, the app
  * directory is recreated.
- * Without OPFS a failed IndexedDB delete fails the reset: the default config keeps each slot's database
- * there (Safari and Tauri keep it in memory).
+ * Without OPFS a failed IndexedDB delete fails the reset: non-Safari browsers and Tauri Linux keep each
+ * slot's database there (elsewhere it lives in memory, see `pickVfs`).
  * Forgetting the slots makes every other tab reload, which closes what they hold open.
  */
 const resetAppDirNow = async (): Promise<void> => {

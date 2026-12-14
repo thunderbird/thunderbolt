@@ -18,7 +18,14 @@ import {
 } from './table-specs'
 import { createSensitiveSummary, type SensitiveSummary } from './sensitive-summary'
 import { bindCredentialDestinations } from './credential-destinations'
-import { chatTablesOf, detectChatImport, rekeyChat, type ChatFileSummary } from './chat-import'
+import {
+  chatTablesOf,
+  createBackupRekey,
+  detectChatImport,
+  rekeyChat,
+  type ChatFileSummary,
+  type RowMappers,
+} from './chat-import'
 import { providerConnectionsTable } from '@/db/tables'
 import { credentialBinding } from '@/providers/credentials'
 import { providerTypes } from '@/providers/types'
@@ -224,6 +231,41 @@ export const isSameAccount = (exportedBy: unknown, currentUser: AccountIdentity)
   return source.id !== null && source.id === currentUser.id
 }
 
+/**
+ * Whether a signed-in importer's file names an account other than theirs, so a full backup's chats, projects and
+ * automations need ids of their own. A backup that names no exporter (older or hand-made files, or an export made with
+ * no session) keeps its ids, as does one imported with no user id: re-keying those would duplicate a user's own
+ * restore. Stricter than the single-chat rule, which copies unless {@link isSameAccount}.
+ */
+export const isOtherAccount = (exportedBy: unknown, currentUser: AccountIdentity): boolean => {
+  const source = sourceIdentity(exportedBy)
+  return (
+    currentUser.id !== null && (source.id !== null || source.email !== null) && !isSameAccount(exportedBy, currentUser)
+  )
+}
+
+/** The file's tables with each row mapped by its table's mapper. Non-record rows pass through for the row check. */
+const mapTables = (tables: Record<string, unknown>, mappers: RowMappers): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(tables).map(([name, rows]) => {
+      const mapper = isIncludedTableName(name) ? mappers[name] : undefined
+      return [name, mapper && Array.isArray(rows) ? rows.map((row) => (isRecord(row) ? mapper(row) : row)) : rows]
+    }),
+  )
+
+/** The tables to write: a chat file's own, re-keyed when it is a copy, or a backup's, mapped when it is from another account. */
+const importedTables = (
+  tables: Record<string, unknown>,
+  chat: ReturnType<typeof chatFileImport>,
+  backupMappers: RowMappers | null,
+  ownerKey: string,
+): Record<string, unknown> => {
+  if (chat) {
+    return chat.isCopy ? rekeyChat(tables, ownerKey, { renameFiles: false }) : chatTablesOf(tables)
+  }
+  return backupMappers ? mapTables(tables, backupMappers) : tables
+}
+
 /** The single chat a file holds, if it holds one, and whether it imports as a copy. Shared by preview and import. */
 const chatFileImport = (payload: Record<string, unknown>, currentUser: AccountIdentity): ChatFileImport | null => {
   const chat = isRecord(payload.tables) ? detectChatImport(payload.tables, payload.kind) : null
@@ -345,16 +387,17 @@ const sanitizeRowForImport = (
 export type RowImportContext = {
   currentUserId: string | null
   /**
-   * The rows are a copied chat's. A stored thread with the same id is never updated, and a stored message only when it
-   * belongs to this copy (see {@link isStoredCopyRow}), so a crafted id can never overwrite another row.
+   * The rows are a copy's: a copied chat's, or the re-keyed tables of a backup from another account. A stored thread,
+   * project or trigger with the same id is never updated, and a stored message only when it belongs to this copy (see
+   * {@link isStoredCopyRow}), so a crafted id can never overwrite another row.
    */
   isCopy?: boolean
 }
 
 /**
  * Whether the stored row `stored`, found under the id the copy `incoming` row was derived to, belongs to that copy. A
- * message must sit in the copy's thread (the derived thread id, which every message of the file names). A thread has
- * no marker of its own, so a stored one is never updated.
+ * message must sit in the copy's thread (the derived thread id, which every message of the file names). A thread,
+ * project or trigger has no marker of its own, so a stored one is never updated.
  */
 const isStoredCopyRow = (
   tableName: IncludedTableName,
@@ -464,6 +507,9 @@ export const importRowBatch = async (
  *   out, because the backend would drop rows whose ids another account owns. Re-importing under the same key
  *   updates the copy's messages, but a stored thread, or a message that isn't part of this copy (see
  *   {@link isStoredCopyRow}), is left as it is, so a crafted id can't overwrite another row.
+ * - **A full backup from another account re-keys its chats.** When {@link isOtherAccount} says so, threads,
+ *   messages, projects and triggers get ids of their own as above, a thread's `projectId` follows its project (see
+ *   {@link createBackupRekey}), and those tables are written like a chat copy (see {@link isStoredCopyRow}). Other tables upsert as usual.
  * - **Forward-compatible.** Table keys the importer doesn't recognize (e.g.
  *   tables added in a future schemaVersion) are surfaced in
  *   `ignoredTableNames` but otherwise ignored.
@@ -496,11 +542,9 @@ export const importUserData = async (
 
   const chat = chatFileImport(payload, currentUser)
   const ownerKey = importOwnerKey(currentUser)
-  const fileTables = !chat
-    ? payload.tables
-    : chat.isCopy
-      ? rekeyChat(payload.tables, ownerKey, { renameFiles: false })
-      : chatTablesOf(payload.tables)
+  const backupMappers =
+    !chat && isOtherAccount(payload.user, currentUser) ? createBackupRekey(ownerKey, { renameFiles: false }) : null
+  const fileTables = importedTables(payload.tables, chat, backupMappers, ownerKey)
   const ignoredTableNames: string[] = chat
     ? Object.entries(payload.tables)
         .filter(([name, rows]) => !(name in fileTables) && Array.isArray(rows) && rows.length > 0)
@@ -526,7 +570,7 @@ export const importUserData = async (
       }
       const { upserted, skippedSecrets } = await importRowBatch(tx, tableName, rows, {
         currentUserId: currentUser.id,
-        isCopy: chat?.isCopy,
+        isCopy: chat ? chat.isCopy : backupMappers !== null && tableName in backupMappers,
       })
       skipped.secrets += skippedSecrets
       if (upserted > 0) {

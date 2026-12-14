@@ -121,9 +121,18 @@ export {
 // Devices
 export { getAllDevices, getDevice, getPendingDevices, type Device } from './devices'
 
+// Google (built-in MCP servers)
+export {
+  deleteGoogleMcpConnection,
+  getGoogleMcpStatus,
+  saveGoogleMcpConnection,
+  setGoogleMcpEnabled,
+} from './google-mcp'
+
 // Integrations
 export {
   deleteIntegrationCredentials,
+  disconnectOAuthProvider,
   getIntegrationCredentials,
   getIntegrationStatus,
   saveIntegrationCredentials,

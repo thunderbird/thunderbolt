@@ -4,7 +4,8 @@
 
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { isExternalLinkBehavior, type ExternalLinkBehavior } from '@/lib/external-link-behavior'
-import { getPlatform, isDesktop, isTauri } from '@/lib/platform'
+import { canUseBrowserPanel } from '@/lib/browser-panel'
+import { isTauri } from '@/lib/platform'
 import { trackEvent } from '@/lib/posthog'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import type { MessageDescriptor } from '@lingui/core'
@@ -50,12 +51,13 @@ const newTab: BehaviorOption = {
 
 /**
  * Options for the current platform. `sidebar` needs the in-app side panel, which
- * only the desktop app has; the external option is a new tab on web, the OS
+ * only the desktop app has, and only where its engine still gets security updates
+ * (see `canUseBrowserPanel`); the external option is a new tab on web, the OS
  * browser everywhere else.
  */
-export const getBehaviorOptions = (deps = { isDesktop, isTauri, getPlatform }): BehaviorOption[] => [
+export const getBehaviorOptions = (deps = { canUseBrowserPanel, isTauri }): BehaviorOption[] => [
   ask,
-  ...(deps.isDesktop() && deps.getPlatform() !== 'linux' ? [sidebar] : []),
+  ...(deps.canUseBrowserPanel() ? [sidebar] : []),
   deps.isTauri() ? browser : newTab,
 ]
 

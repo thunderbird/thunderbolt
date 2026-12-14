@@ -14,6 +14,7 @@ import { StatusIndicator, type StatusState } from '@/components/status-indicator
 import { Button, mutedIconButtonClass } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
+import { getIntegrationOAuthErrorMessage } from '@/lib/integration-oauth-client'
 import type { OAuthCardState } from '@/hooks/use-mcp-server-oauth'
 import type { McpServer } from '@/types'
 import { cleanServerUrl, serverDisplayName } from './display'
@@ -95,6 +96,8 @@ export const McpServerDetail = ({
   const showAuthorize = oauthState?.phase === 'needs-auth' || oauthState?.phase === 'error'
   const isAuthorized = oauthState?.phase === 'authorized'
   const effectiveStatus: StatusState = !isEnabled ? 'neutral' : connectionError ? 'error' : status
+  // A token refresh through the backend OAuth relay (pre-registered clients) fails for reasons the URL can't fix.
+  const relayErrorMessage = getIntegrationOAuthErrorMessage(connectionError)
 
   const actionsMenu = (
     <DetailActionsMenu>
@@ -169,7 +172,11 @@ export const McpServerDetail = ({
               <Tooltip>
                 <TooltipTrigger asChild>
                   <p className="text-sm text-destructive cursor-default">
-                    <Trans>Could not connect to this server. Check the URL and that the server is reachable.</Trans>
+                    {relayErrorMessage ? (
+                      i18n._(relayErrorMessage)
+                    ) : (
+                      <Trans>Could not connect to this server. Check the URL and that the server is reachable.</Trans>
+                    )}
                   </p>
                 </TooltipTrigger>
                 <TooltipContent side="bottom">

@@ -15,7 +15,8 @@ export type TerminalIO = {
   readonly signal: AbortSignal
   readonly close: () => void
 }
-type SignalSource = {
+/** Where a process's SIGINT is delivered; `process` itself in production. */
+export type SignalSource = {
   readonly on: (event: 'SIGINT', listener: () => void) => void
   readonly off: (event: 'SIGINT', listener: () => void) => void
 }

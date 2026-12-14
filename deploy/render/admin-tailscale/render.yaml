@@ -19,6 +19,13 @@ services:
     # The public API's region, so the database is on Render's private network.
     region: ohio
     plan: starter
+    # A disk makes Render stop the old instance before starting the new one, so
+    # the old node logs out and frees its name first. It also keeps the HTTPS
+    # certificate across deploys (run.sh). See README.md.
+    disk:
+      name: tailscale
+      mountPath: /var/data
+      sizeGB: 1
     # Deploy from the same commits as the public API: the admin server applies
     # no migrations and expects the schema the public API has applied.
     autoDeployTrigger: commit

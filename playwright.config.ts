@@ -19,7 +19,7 @@ const oidcBackendPort = 8002
 
 // SAML: frontend 1422, backend 8003 (off :8001 to keep both backends in their own band)
 const samlVitePort = 1422
-const samlBackendPort = 8003
+export const samlBackendPort = 8003
 
 // Min-version gate: frontend 1423, backend 8004. A dedicated OIDC-mode backend
 // with MIN_APP_VERSION pinned ABOVE the build-fixed VITE_APP_VERSION so every

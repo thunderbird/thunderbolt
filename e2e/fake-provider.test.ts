@@ -16,7 +16,13 @@ import {
   slowReplyTrigger,
   unsupportedRequestMarker,
 } from './fake-provider'
-import { miniAppToolsetName, miniAppTransferPrompt, protectedEmailBody, protectedEmailId } from './mini-app-fixture'
+import {
+  emailReadTool,
+  miniAppToolsetName,
+  miniAppTransferPrompt,
+  protectedEmailBody,
+  protectedEmailId,
+} from './mini-app-fixture'
 import {
   officeDeckEditFilename,
   officeDeckEditPrompt,
@@ -144,16 +150,19 @@ test('plays a model that reads an email and passes its body to the open Mini App
       client.messages.stream({ model: 'test-model', max_tokens: 100, messages }).finalMessage()
     const ask: Anthropic.MessageParam = { role: 'user', content: miniAppTransferPrompt }
 
-    const read = await send([ask])
-    expect(read.stop_reason).toBe('tool_use')
-    expect(read.content).toMatchObject([
-      { type: 'tool_use', name: 'google_get_email', input: { id: protectedEmailId } },
-    ])
-
     const toolResult = (content: string): Anthropic.MessageParam => ({
       role: 'user',
       content: [{ type: 'tool_result', tool_use_id: 'toolu_test', content: [{ type: 'text', text: content }] }],
     })
+
+    const load = await send([ask])
+    expect(load.stop_reason).toBe('tool_use')
+    expect(load.content).toMatchObject([{ type: 'tool_use', name: 'load_tools', input: { names: [emailReadTool] } }])
+
+    const loaded = JSON.stringify({ loaded: [emailReadTool], notFound: [] })
+    const read = await send([ask, { role: 'assistant', content: load.content }, toolResult(loaded)])
+    expect(read.content).toMatchObject([{ type: 'tool_use', name: emailReadTool, input: { id: protectedEmailId } }])
+
     const email = JSON.stringify({ id: protectedEmailId, body_text: protectedEmailBody })
     const transfer = await send([ask, { role: 'assistant', content: read.content }, toolResult(email)])
     expect(transfer.content).toMatchObject([
@@ -170,6 +179,10 @@ test('plays a model that reads an email and passes its body to the open Mini App
     }
     const unrelated = await send([ask, otherCall, toolResult('{"count":1}')])
     expect(unrelated.content).toMatchObject([{ type: 'text', text: fakeProviderReply }])
+
+    // The app's answer when the tool is missing is not an email either.
+    const missing = await send([ask, { role: 'assistant', content: read.content }, toolResult('Tool not found')])
+    expect(missing.content).toMatchObject([{ type: 'text', text: fakeProviderReply }])
   } finally {
     server.close()
     server.closeAllConnections()

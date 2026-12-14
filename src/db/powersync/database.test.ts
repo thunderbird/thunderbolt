@@ -127,11 +127,15 @@ describe('getPowerSyncOptions', () => {
       expect(databaseOf(options).dbFilename).toBe('thunderbolt-sync.db')
     })
 
-    it('keeps the database in memory, syncing in the tab, when OPFS is unavailable', () => {
+    it.each([
+      ['web', WASQLiteVFS.InMemoryVfs],
+      ['ios', WASQLiteVFS.InMemoryVfs],
+      ['linux', WASQLiteVFS.IDBBatchAtomicVFS],
+    ] as const)('without OPFS on %s, keeps the database in %s, syncing in the tab', (platform, vfs) => {
       // Without OPFS `getDatabasePath` gives the bare filename. With multi-tab on, PowerSync would
-      // open the in-memory database in a SharedWorker.
-      const database = databaseOf(getPowerSyncOptions('thunderbolt-sync.db', 'safari-tauri', false))
-      expect(database.vfs).toBe(WASQLiteVFS.InMemoryVfs)
+      // open the fallback database in a SharedWorker.
+      const database = databaseOf(getPowerSyncOptions('thunderbolt-sync.db', 'safari-tauri', false, platform))
+      expect(database.vfs).toBe(vfs)
       expect(database.enableMultiTabs).toBe(false)
       expect(database.worker).toBe('/@powersync/worker.js')
     })
@@ -185,8 +189,22 @@ describe('shouldUseOpfs', () => {
     expect(await shouldUseOpfs(':memory:', 'safari-tauri')).toBe(false)
   })
 
-  it('always uses OPFS on safari-tauri when available, whatever IndexedDB holds', async () => {
-    expect(await shouldUseOpfs(path, 'safari-tauri', { idb: idbWith('thunderbolt-sync.db') })).toBe(true)
+  it('always uses OPFS on Safari web and Apple Tauri builds when available, whatever IndexedDB holds', async () => {
+    for (const platform of ['web', 'macos', 'ios'] as const) {
+      expect(await shouldUseOpfs(path, 'safari-tauri', { idb: idbWith('thunderbolt-sync.db') }, platform)).toBe(true)
+    }
+  })
+
+  it('keeps a Tauri Linux device whose data lives in IndexedDB there once OPFS appears', async () => {
+    const storage = { opfsRoot: opfsWith(), idb: idbWith('thunderbolt-sync.db') }
+    expect(await shouldUseOpfs(path, 'safari-tauri', storage, 'linux')).toBe(false)
+  })
+
+  it.each([
+    ['an OPFS database file exists', opfsWith('thunderbolt-sync.db'), idbWith('thunderbolt-sync.db')],
+    ['there is no database yet', opfsWith(), idbWith('thunderbolt-keys')],
+  ])('uses OPFS on Tauri Linux when %s', async (_, opfsRoot, idb) => {
+    expect(await shouldUseOpfs(path, 'safari-tauri', { opfsRoot, idb }, 'linux')).toBe(true)
   })
 })
 

@@ -12,8 +12,8 @@ import { messageBookkeepingThrottleMs } from './chat-throttle'
 
 /**
  * How often, at most, an in-flight assistant message is persisted while it
- * streams. Partial saves exist only for crash recovery, so a coarser cadence
- * than the per-token render rate is fine — the authoritative complete save runs
+ * streams. Partial saves serve crash recovery and other devices that follow the
+ * open chat, so a coarser cadence than the per-token render rate is fine — the authoritative complete save runs
  * in the chat instance's `onFinish`. Larger = fewer heavy writes (full-message
  * JSON serialize + E2EE re-encryption of the growing message) during the stream.
  */
@@ -26,7 +26,7 @@ type SavePartialAssistantMessagesHandlerProps = PropsWithChildren<{
 
 /**
  * Hook that saves partial assistant messages to the database while the chat is
- * streaming, for crash recovery. Uses the lightweight
+ * streaming, for crash recovery and other devices following the chat. Uses the lightweight
  * {@link SaveStreamingMessageFunction} fast path (no thread create / title /
  * navigation, no redundant per-save SELECTs). Dependency-injected to avoid
  * mocking modules in tests.

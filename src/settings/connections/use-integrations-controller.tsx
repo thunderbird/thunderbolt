@@ -9,31 +9,44 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AppLogo } from '@/components/app-logo'
 import type { ToolItem } from '@/components/available-tools'
 import { GoogleIcon, MicrosoftIcon } from '@/components/provider-icons'
-import { deleteIntegrationCredentials, setIntegrationEnabled, updateSettings } from '@/dal'
+import { disconnectOAuthProvider, setGoogleMcpEnabled, setIntegrationEnabled, updateSettings } from '@/dal'
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { useServerAuthentication } from '@/hooks/use-local-providers'
 import { useIntegrationStatus } from '@/hooks/use-integration-status'
 import { useOAuthConnect } from '@/hooks/use-oauth-connect'
 import { useSettings } from '@/hooks/use-settings'
-import { configs as googleToolConfigs } from '@/integrations/google/tools'
+import { isGoogleMcpServerId } from '@/integrations/google-mcp/services'
 import { configs as microsoftToolConfigs } from '@/integrations/microsoft/tools'
 import { configs as proToolConfigs } from '@/integrations/thunderbolt-pro/tools'
 import { getProStatus } from '@/integrations/thunderbolt-pro/utils'
 import type { OAuthProvider } from '@/lib/auth'
 import type { ConnectionsPageAction } from './page-state'
+import type { GoogleProductError } from './reauth'
 import type { Integration } from './types'
 import { useReportConnectionEvent } from '@/lib/report-connection-event'
 
 type IntegrationsControllerOptions = {
   db: AnyDrizzleDatabase
   dispatch: Dispatch<ConnectionsPageAction>
+  /** Live tool names by MCP server id; Google's come from its built-in servers. */
+  serverTools: Record<string, string[]>
+  /** A live Google MCP connection was refused its token and needs a new consent. */
+  googleNeedsReauth: boolean
+  /** Google products whose connection failed for another reason, such as a disabled API. */
+  googleProductErrors: GoogleProductError[]
 }
 
 const isOAuthProvider = (provider: Integration['provider']): provider is OAuthProvider =>
   provider === 'google' || provider === 'microsoft'
 
 /** Owns integration queries, status derivation, OAuth completion, and mutations. */
-export const useIntegrationsController = ({ db, dispatch }: IntegrationsControllerOptions) => {
+export const useIntegrationsController = ({
+  db,
+  dispatch,
+  serverTools,
+  googleNeedsReauth,
+  googleProductErrors,
+}: IntegrationsControllerOptions) => {
   const { t } = useLingui()
   const queryClient = useQueryClient()
   const reportConnectionEvent = useReportConnectionEvent()
@@ -66,6 +79,8 @@ export const useIntegrationsController = ({ db, dispatch }: IntegrationsControll
         isEnabled: status?.googleEnabled ?? false,
         isConnected: status?.googleConnected ?? false,
         userEmail: status?.googleEmail ?? undefined,
+        needsReconnect: (status?.googleNeedsReconnect ?? false) || googleNeedsReauth,
+        productErrors: googleProductErrors,
       },
       {
         id: 'microsoft',
@@ -79,11 +94,23 @@ export const useIntegrationsController = ({ db, dispatch }: IntegrationsControll
       },
     ]
     return available.filter((integration) => integration.provider !== 'thunderbolt-pro' || authenticated)
-  }, [authenticated, integrationSettings.integrationsProIsEnabled.value, proStatus?.isProUser, status, t])
+  }, [
+    authenticated,
+    googleNeedsReauth,
+    googleProductErrors,
+    integrationSettings.integrationsProIsEnabled.value,
+    proStatus?.isProUser,
+    status,
+    t,
+  ])
 
-  const toolConfigsByProvider: Record<Integration['provider'], { name: string; description: string }[]> = {
+  const googleTools = Object.entries(serverTools)
+    .filter(([id]) => isGoogleMcpServerId(id))
+    .flatMap(([, names]) => names.map((name) => ({ name })))
+
+  const toolConfigsByProvider: Record<Integration['provider'], { name: string; description?: string }[]> = {
     'thunderbolt-pro': proToolConfigs,
-    google: googleToolConfigs,
+    google: googleTools,
     microsoft: microsoftToolConfigs,
   }
 
@@ -106,7 +133,7 @@ export const useIntegrationsController = ({ db, dispatch }: IntegrationsControll
       return
     }
     try {
-      await deleteIntegrationCredentials(db, integration.provider)
+      await disconnectOAuthProvider(db, integration.provider)
       reportConnectionEvent({
         action: 'user_connection.removed',
         target: { type: 'integration', id: integration.provider },
@@ -127,6 +154,9 @@ export const useIntegrationsController = ({ db, dispatch }: IntegrationsControll
     try {
       if (integration.provider === 'thunderbolt-pro') {
         await updateSettings(db, { integrations_pro_is_enabled: enabled.toString() })
+      } else if (integration.provider === 'google') {
+        await setGoogleMcpEnabled(db, enabled)
+        await queryClient.invalidateQueries({ queryKey: ['integrationStatus'] })
       } else {
         await setIntegrationEnabled(db, integration.provider, enabled)
         await queryClient.invalidateQueries({ queryKey: ['integrationStatus'] })

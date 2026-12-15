@@ -108,6 +108,25 @@ export const isSkillFormDirty = (state: SkillFormState, initial: SkillFormState)
   state.instruction !== initial.instruction
 
 /**
+ * The submitted fields that differ from where the form started, so a save writes only what the user changed. Another
+ * writer (the agent, another device) may update the skill while it is open in a form, and writing back the untouched
+ * fields would silently restore what that writer replaced. Compared trimmed, as the form submits.
+ */
+export const changedSkillFormValues = (submitted: SkillFormValues, start: SkillFormState): Partial<SkillFormValues> => {
+  const started: SkillFormValues = {
+    name: start.slug.trim(),
+    label: start.label.trim(),
+    description: start.description.trim(),
+    instruction: start.instruction.trim(),
+  }
+  return Object.fromEntries(
+    (Object.keys(submitted) as (keyof SkillFormValues)[])
+      .filter((field) => submitted[field] !== started[field])
+      .map((field) => [field, submitted[field]]),
+  )
+}
+
+/**
  * Reducer-backed state for `SkillForm`. Each change handler runs the pure
  * reducer eagerly so it can report dirty state (and slug-change
  * notifications) to the parent from the event handler itself — before React
@@ -128,11 +147,15 @@ export const useSkillFormState = ({
   onDirtyChange?: (dirty: boolean) => void
   onSlugChange?: () => void
 }) => {
-  const [state, dispatch] = useReducer(skillFormReducer, undefined, () => createSkillFormState(mode, initialValues))
+  // Where this edit started: the values at mount or at the last reset, held still while `initialValues` follows the
+  // saved skill. A save sends only what differs from it (see `changedSkillFormValues`).
+  const [startState, setStartState] = useState(() => createSkillFormState(mode, initialValues))
+  const [state, dispatch] = useReducer(skillFormReducer, startState)
 
   const [prevResetSignal, setPrevResetSignal] = useState(resetSignal)
   if (resetSignal !== undefined && prevResetSignal !== resetSignal) {
     setPrevResetSignal(resetSignal)
+    setStartState(createSkillFormState(mode, initialValues))
     dispatch({ type: 'RESET', initialValues })
     // Parent already knows it triggered the reset; it sets its own isDirty
     // back to false in the same handler, so no notification needed here.
@@ -186,6 +209,7 @@ export const useSkillFormState = ({
     description: state.description,
     instruction: state.instruction,
     isDirty: isSkillFormDirty(state, initialState),
+    startState,
     handleLabelChange,
     handleSlugChange,
     handleDescriptionChange,

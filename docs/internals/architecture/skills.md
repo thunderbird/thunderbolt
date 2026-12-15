@@ -368,9 +368,15 @@ agents and the CLI do not; `manage-skills` tells a model without the tools to se
 - **Panel.** [`SkillDetailPanel`](../../../src/components/create-item/skill-detail-panel.tsx) is the
   `skill-detail` kind of the route-preserving quick-create surface (`DetailPanelSurface` over the chat). It
   renders the Skills screen's own `SkillDetail`: read-only, Edit and Delete in the ⋯ menu, the X to close.
-  Edit swaps in `SkillForm`, with the discard question on a dirty Cancel or X. It looks the skill up by slug,
-  then holds its id so a rename made in the panel keeps showing it, and shows a spinner while the library
-  refetches. What the user does here goes straight through `useLibrarySkills`, as in Settings.
+  Edit swaps in `SkillForm`, with the discard question on a dirty Cancel or X. The agent's tools pass the saved
+  row's id with the request, so a cached row that still holds the slug from before a rename is never shown in
+  its place; a request without one (a reasoning-group click) finds the skill by slug once the library has
+  refetched. Either way the panel then holds the id, so a rename made in the panel keeps showing it, and it
+  shows a spinner while the library refetches. What the user does here goes straight through
+  `useLibrarySkills`, as in Settings.
+- **Saving an edit.** `SkillForm` keeps the values it started from and passes `onSubmit` the fields that differ
+  from them, and every edit form (this panel, Settings and the quick-create panel) saves only those. The agent
+  can save a skill while the user has it open, and writing back the untouched fields would undo that change.
 
 ### The delete warning
 

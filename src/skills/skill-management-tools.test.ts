@@ -80,6 +80,7 @@ describe('create_skill', () => {
     })
     expect((await getSkillByName(getDb(), 'weekly-report'))?.instruction).toBe('Do it')
     expect(requestOf()?.name).toBe('weekly-report')
+    expect(requestOf()?.skillId).toBe((await getSkillByName(getDb(), 'weekly-report'))?.id)
     expect(queueOf()).toHaveLength(0)
   })
 

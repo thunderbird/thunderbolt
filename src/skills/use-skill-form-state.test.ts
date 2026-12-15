@@ -6,6 +6,7 @@ import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it } from 'bun:test'
 
 import {
+  changedSkillFormValues,
   createSkillFormState,
   isSkillFormDirty,
   skillFormReducer,
@@ -195,5 +196,32 @@ describe('useSkillFormState without an onDirtyChange callback', () => {
       description: 'new description',
       instruction: 'new instruction',
     })
+  })
+})
+
+describe('changedSkillFormValues', () => {
+  const start = createSkillFormState('edit', {
+    name: 'notes',
+    label: 'Notes',
+    description: 'desc',
+    instruction: 'Old steps.  ',
+  })
+
+  it('returns only the fields that differ from where the form started', () => {
+    expect(
+      changedSkillFormValues(
+        { name: 'notes', label: 'My Notes', description: 'desc', instruction: 'Old steps.' },
+        start,
+      ),
+    ).toEqual({ label: 'My Notes' })
+  })
+
+  it('maps a changed slug to name, and is empty when nothing changed', () => {
+    expect(
+      changedSkillFormValues({ name: 'jots', label: 'Notes', description: 'desc', instruction: 'Old steps.' }, start),
+    ).toEqual({ name: 'jots' })
+    expect(
+      changedSkillFormValues({ name: 'notes', label: 'Notes', description: 'desc', instruction: 'Old steps.' }, start),
+    ).toEqual({})
   })
 })

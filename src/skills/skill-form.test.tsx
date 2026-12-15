@@ -3,8 +3,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 import '@testing-library/jest-dom'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'bun:test'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, mock } from 'bun:test'
 
 import { SkillForm } from './skill-form'
 
@@ -92,5 +92,31 @@ describe('SkillForm slug input', () => {
 
     expect(screen.getByRole('textbox', { name: 'Slug' })).toHaveValue('daily-brief')
     expect(screen.queryByRole('button', { name: 'Edit slug' })).not.toBeInTheDocument()
+  })
+})
+
+describe('SkillForm submit', () => {
+  it('reports only the fields the user changed, even after the saved skill changes underneath', async () => {
+    const onSubmit = mock((..._args: unknown[]) => {})
+    const { rerender } = render(
+      <SkillForm mode="edit" initialValues={editValues} onCancel={noop} onSubmit={onSubmit} />,
+    )
+
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Morning Brief' } })
+    // Another writer (the agent) saves new instructions while the form is open.
+    rerender(
+      <SkillForm
+        mode="edit"
+        initialValues={{ ...editValues, instruction: 'new steps' }}
+        onCancel={noop}
+        onSubmit={onSubmit}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    const [values, changed] = onSubmit.mock.calls[0]
+    expect(values).toMatchObject({ label: 'Morning Brief', instruction: 'do stuff' })
+    expect(changed).toEqual({ label: 'Morning Brief' })
   })
 })

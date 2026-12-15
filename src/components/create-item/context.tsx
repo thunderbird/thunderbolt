@@ -14,7 +14,7 @@ type SkillPanelRequestInput =
 type CreateItemRequestInput =
   | SkillPanelRequestInput
   /** A saved skill, by slug, shown read-only first as the Skills screen shows it, with Edit and Delete in its menu. */
-  | { kind: 'skill-detail'; skillName: string }
+  | { kind: 'skill-detail'; skillName: string; skillId?: string }
   | { kind: 'agent' }
   | { kind: 'model' }
   | { kind: 'memory'; initialEditContent?: string }

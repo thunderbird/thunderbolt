@@ -12,7 +12,7 @@ import { createTestProvider } from '@/test-utils/test-provider'
 import { waitForElement } from '@/test-utils/powersync-reactivity-test'
 import { getClock } from '@/testing-library'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { SkillDetailPanel } from './skill-detail-panel'
 
 const flush = () => act(async () => void (await getClock().runAllAsync()))
@@ -44,9 +44,13 @@ describe('SkillDetailPanel', () => {
     await teardownTestDatabase()
   })
 
-  afterEach(async () => {
-    cleanup()
+  // Before, not after: `setupTestDatabase` seeds the defaults, and each test expects an empty library.
+  beforeEach(async () => {
     await resetTestDatabase()
+  })
+
+  afterEach(() => {
+    cleanup()
   })
 
   it('shows the skill read-only, as the Skills screen does, and closes with the X', async () => {
@@ -168,6 +172,63 @@ describe('SkillDetailPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'edit elsewhere' }))
 
     expect(await waitForElement(() => screen.queryByText('Changed elsewhere.'))).toBeInTheDocument()
+  })
+
+  it('saves only what was changed here, keeping a change saved elsewhere during the edit', async () => {
+    const skill = await seed('notes')
+    const ElsewhereEdit = () => {
+      const { updateSkill: update } = useLibrarySkills()
+      return (
+        <button onClick={() => update({ id: skill.id, patch: { instruction: 'Changed elsewhere.' } })}>
+          edit elsewhere
+        </button>
+      )
+    }
+    render(
+      <>
+        <ElsewhereEdit />
+        <SkillDetailPanel open skillName="notes" onClose={() => {}} onCloseComplete={() => {}} />
+      </>,
+      { wrapper: createTestProvider() },
+    )
+    await waitForElement(() => screen.queryByText('Write the notes.'))
+
+    await openMenuItem('Edit')
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Meeting Notes' } })
+    fireEvent.click(screen.getByRole('button', { name: 'edit elsewhere' }))
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await flush()
+
+    const saved = await getSkillByName(getDb(), 'notes')
+    expect(saved?.label).toBe('Meeting Notes')
+    expect(saved?.instruction).toBe('Changed elsewhere.')
+  })
+
+  it('shows the skill the opener names by id, not another row with the same slug', async () => {
+    // Slugs are not unique in the table, and a cached row can still hold a slug the agent has just renamed away.
+    await getDb()
+      .insert(skillsTable)
+      .values([
+        { id: 'old-notes', name: 'notes', label: 'Old', description: 'Old notes', instruction: 'Old.', enabled: 1 },
+        {
+          id: 'new-notes',
+          name: 'notes',
+          label: 'New',
+          description: 'When asked for notes',
+          instruction: 'New.',
+          enabled: 1,
+        },
+      ])
+    render(
+      <SkillDetailPanel open skillName="notes" skillId="new-notes" onClose={() => {}} onCloseComplete={() => {}} />,
+      {
+        wrapper: createTestProvider(),
+      },
+    )
+
+    expect(await waitForElement(() => screen.queryByText('New.'))).toBeInTheDocument()
+    expect(screen.queryByText('Old.')).toBeNull()
   })
 
   it('offers no Edit or Delete for a built-in skill', async () => {

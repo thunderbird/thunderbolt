@@ -112,7 +112,8 @@ export type ChatSession = {
   /** Skill deletions the agent asked for in this chat and the user has yet to confirm, oldest first. */
   skillDeleteQueue: PendingSkillDelete[]
   /** A skill the agent wrote or asked to show, waiting for the chat to open it in the skill panel. */
-  skillViewRequest?: { id: string; name: string } | null
+  /** A skill to open in the chat's skill panel: by its id when the requester has the row, otherwise by slug. */
+  skillViewRequest?: { id: string; name: string; skillId?: string } | null
   retryCount: number
   retriesExhausted: boolean
   /** The unanswered prompt the chat opened on, such as an automation's seeded
@@ -209,7 +210,7 @@ type ChatStoreActions = {
   enqueueSkillDelete(id: string, pending: PendingSkillDelete): boolean
   dequeueSkillDelete(id: string, pending: PendingSkillDelete): void
   cancelSkillDeletes(id: string): void
-  requestSkillView(id: string, name: string): boolean
+  requestSkillView(id: string, name: string, skillId?: string): boolean
   clearSkillViewRequest(id: string, requestId: string): void
   setSelectedAgent(id: string, agent: Agent): Promise<void>
   setSelectedModel(id: string, modelId: string | null, deps?: SetSelectedModelDeps): Promise<void>
@@ -508,7 +509,7 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
   },
 
   /** Ask the chat to open a skill in the skill panel. False when that chat has no live session to show it in. */
-  requestSkillView: (id, name) => {
+  requestSkillView: (id, name, skillId) => {
     const { sessions } = get()
     const session = sessions.get(id)
 
@@ -517,7 +518,7 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
     }
 
     const nextSessions = new Map(sessions)
-    nextSessions.set(id, { ...session, skillViewRequest: { id: crypto.randomUUID(), name } })
+    nextSessions.set(id, { ...session, skillViewRequest: { id: crypto.randomUUID(), name, skillId } })
     set({ sessions: nextSessions })
     return true
   },

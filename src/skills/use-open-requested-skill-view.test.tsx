@@ -18,7 +18,9 @@ const Host = () => {
   return (
     <>
       <p data-testid="view">
-        {request?.kind === 'skill-detail' ? `skill:${request.skillName}` : (request?.kind ?? 'none')}
+        {request?.kind === 'skill-detail'
+          ? `skill:${request.skillName}${request.skillId ? `#${request.skillId}` : ''}`
+          : (request?.kind ?? 'none')}
       </p>
       <button onClick={() => closeCreateItem()}>Close view</button>
       <button onClick={() => openCreateItem({ kind: 'agent' })}>Open agent form</button>
@@ -60,6 +62,14 @@ describe('useOpenRequestedSkillView', () => {
     // Closing it does not reopen the handled request.
     fireEvent.click(screen.getByRole('button', { name: 'Close view' }))
     expect(screen.getByTestId('view')).toHaveTextContent('none')
+  })
+
+  it('passes the skill id through when the request has one', () => {
+    renderHost()
+
+    act(() => void useChatStore.getState().requestSkillView(chatId, 'notes', 'skill-1'))
+
+    expect(screen.getByTestId('view')).toHaveTextContent('skill:notes#skill-1')
   })
 
   it('opens each new request, including the same skill again', () => {

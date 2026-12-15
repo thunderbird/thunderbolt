@@ -28,7 +28,7 @@ export const useOpenRequestedSkillView = (chatThreadId: string) => {
     // The tool wrote through the DAL, so the cached library may predate its write; the panel waits for the refetch
     // rather than briefly reporting a new skill as missing.
     void queryClient.invalidateQueries({ queryKey: skillsQueryKey })
-    openCreateItem({ kind: 'skill-detail', skillName: request.name })
+    openCreateItem({ kind: 'skill-detail', skillName: request.name, skillId: request.skillId })
     useChatStore.getState().clearSkillViewRequest(chatThreadId, request.id)
   }, [request, panelBusy, chatThreadId, openCreateItem, queryClient])
 }

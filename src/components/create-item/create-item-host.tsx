@@ -90,6 +90,7 @@ export const CreateItemHost = () => {
           <SkillDetailPanel
             {...sharedProps}
             skillName={renderedRequest.skillName}
+            skillId={renderedRequest.skillId}
             onDirtyChange={(dirty) => setCreateItemDirty(renderedRequest.id, dirty)}
           />
         )

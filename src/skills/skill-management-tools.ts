@@ -135,7 +135,7 @@ const describeSkill = (skill: Skill) => ({ name: skill.name, ...toContent(skill)
  */
 export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagementToolsOptions): Record<string, Tool> => {
   /** Open a skill in the chat's skill panel. False when the chat has no live session to show it in. */
-  const show = (name: string) => useChatStore.getState().requestSkillView(chatThreadId, name)
+  const show = ({ id, name }: Skill) => useChatStore.getState().requestSkillView(chatThreadId, name, id)
 
   /** Report a write with the skill read back from the database, so the model sees what was actually stored. */
   const echoWrite = async (status: string, skillId: string, extra: Record<string, unknown> = {}) => {
@@ -143,7 +143,7 @@ export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagement
     if (!skill) {
       throw new Error('The skill could not be read back after saving.')
     }
-    return JSON.stringify({ status, skill: describeSkill(skill), shownToUser: show(skill.name), ...extra })
+    return JSON.stringify({ status, skill: describeSkill(skill), shownToUser: show(skill), ...extra })
   }
 
   return {
@@ -184,7 +184,7 @@ export const createSkillManagementTools = ({ db, chatThreadId }: SkillManagement
       inputSchema: z.object({ name: slugSchema }),
       execute: async ({ name }) => {
         const skill = await getEditableSkill(db, name)
-        if (!show(skill.name)) {
+        if (!show(skill)) {
           return 'The skill could not be shown, because this chat is not open. Nothing changed.'
         }
         return JSON.stringify({ status: 'shown', name: skill.name, label: toContent(skill).label })

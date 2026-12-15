@@ -19,7 +19,7 @@ import { trackSkillEvent } from '@/skills/telemetry'
 import { useLibrarySkills } from '@/skills/use-skills'
 
 type SkillDetailState = {
-  /** Set once the skill is found by slug, so a rename made here keeps showing the same skill. */
+  /** The skill shown: given by the opener, or set once found by slug, so a rename made here keeps showing it. */
   skillId: string | null
   editing: boolean
   isDirty: boolean
@@ -86,6 +86,9 @@ type SkillDetailPanelProps = {
   onClose: () => void
   onCloseComplete: () => void
   skillName: string
+  /** The skill's id when the opener knows it (the agent's tools do), so a stale cached row with the same slug is never
+   * chosen; without it the panel finds the skill by slug once the library is fresh. */
+  skillId?: string
   /** Reports whether the panel holds unsaved edits, so a skill the agent opens next waits rather than replace them. */
   onDirtyChange?: (dirty: boolean) => void
 }
@@ -100,15 +103,17 @@ export const SkillDetailPanel = ({
   onClose,
   onCloseComplete,
   skillName,
+  skillId,
   onDirtyChange,
 }: SkillDetailPanelProps) => {
   const { t } = useLingui()
   const { skills, isLoading, isFetching, updateSkill, softDeleteSkill } = useLibrarySkills()
-  const [state, dispatch] = useReducer(skillDetailReducer, initialState)
+  const [state, dispatch] = useReducer(skillDetailReducer, skillId, (id) => ({ ...initialState, skillId: id ?? null }))
   const skill = state.skillId
     ? skills.find(({ id }) => id === state.skillId)
     : skills.find(({ name }) => name === skillName)
-  if (skill && state.skillId === null) {
+  // Latch only on a fresh library: a cached row may hold this slug from before a rename.
+  if (skill && state.skillId === null && !isFetching) {
     dispatch({ type: 'FOUND', skillId: skill.id })
   }
 
@@ -178,10 +183,10 @@ export const SkillDetailPanel = ({
       )
     }
 
-    const handleSave = async (edited: SkillFormValues) => {
+    const handleSave = async (_edited: SkillFormValues, changed: Partial<SkillFormValues>) => {
       try {
-        await updateSkill({ id: skill.id, patch: edited })
-        trackSkillEvent('skill_edited', { renamed: edited.name !== skill.name })
+        await updateSkill({ id: skill.id, patch: changed })
+        trackSkillEvent('skill_edited', { renamed: changed.name !== undefined })
         leaveEditNow()
       } catch (error) {
         handleSkillSaveError(error, {

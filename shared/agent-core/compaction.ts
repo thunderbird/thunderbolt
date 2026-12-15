@@ -605,7 +605,11 @@ export const createHarnessCompaction = (
     },
     compact: async (request) => (await run(request))!,
     checkpoint,
-    contextTokens: async (overheadTokens) => estimateContext((await session.buildContext()).messages, overheadTokens),
+    contextTokens: async (overheadTokens) =>
+      estimateContext(
+        withClearedToolResults((await session.buildContext()).messages, state.clearedToolResults),
+        overheadTokens,
+      ),
     abort: () => state.controller?.abort(),
     prepareRequest: async (messages, request) => {
       request.signal?.throwIfAborted()

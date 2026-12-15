@@ -71,7 +71,6 @@ export const SkillForm = ({
     slug,
     description,
     instruction,
-    isDirty,
     startState,
     handleLabelChange,
     handleSlugChange,
@@ -101,20 +100,23 @@ export const SkillForm = ({
     instruction.trim() !== '' &&
     localSlugError === null &&
     !slugError
-  const canSave = canSubmit && !isPending && (mode === 'create' || isDirty)
+  const values: SkillFormValues = {
+    name: trimmedSlug,
+    label: label.trim(),
+    description: description.trim(),
+    instruction: instruction.trim(),
+  }
+  const changed = changedSkillFormValues(values, startState)
+  // An edit saves what it changed once trimmed, so whitespace alone leaves nothing to save.
+  const hasChanges = Object.keys(changed).length > 0
+  const canSave = canSubmit && !isPending && (mode === 'create' || hasChanges)
 
   const handleSubmit = () => {
     if (!canSave) {
       return
     }
-    const values = {
-      name: trimmedSlug,
-      label: label.trim(),
-      description: description.trim(),
-      instruction: instruction.trim(),
-    }
     startTransition(async () => {
-      await onSubmit(values, changedSkillFormValues(values, startState))
+      await onSubmit(values, changed)
     })
   }
 

@@ -119,4 +119,15 @@ describe('SkillForm submit', () => {
     expect(values).toMatchObject({ label: 'Morning Brief', instruction: 'do stuff' })
     expect(changed).toEqual({ label: 'Morning Brief' })
   })
+
+  it('keeps Save off for an edit that only adds whitespace, since the trimmed skill is unchanged', () => {
+    render(<SkillForm mode="edit" initialValues={editValues} onCancel={noop} onSubmit={noop} />)
+    const save = screen.getByRole('button', { name: 'Save' })
+
+    fireEvent.change(screen.getByLabelText('Instructions'), { target: { value: 'do stuff   ' } })
+    expect(save).toBeDisabled()
+
+    fireEvent.change(screen.getByLabelText('Instructions'), { target: { value: 'do more stuff' } })
+    expect(save).toBeEnabled()
+  })
 })

@@ -14,7 +14,7 @@ import {
   type ConversationFileCounts,
   type ConversationPayload,
 } from './index'
-import { archiveDamagedError, ConversationImportError } from './errors'
+import { ConversationImportError } from './errors'
 import type { ConversationImportAdapter, ConversationImportStats } from './types'
 
 const maxConversationBytes = 200 * 1024 * 1024
@@ -45,6 +45,23 @@ const toSelection = (
 })
 
 /**
+ * Open an export's ZIP, refusing one that won't open the same way at preview and at confirm: incomplete when it's cut
+ * short, unsafe otherwise.
+ */
+export const openExportArchive = async (file: File) => {
+  try {
+    return await openZip(file)
+  } catch (error) {
+    if (error instanceof ZipStructureError) {
+      throw new ArchiveImportError(error.reason === 'incomplete' ? 'incomplete' : 'unsafe', error.message, {
+        cause: error,
+      })
+    }
+    throw error
+  }
+}
+
+/**
  * Read only the provider's conversation entries, including split exports in a folder, and match the files their
  * messages refer to without reading them. BlobReader leaves large attachments on disk. Both declared and actual
  * inflated JSON sizes share one budget. A native backup manifest takes precedence over provider detection.
@@ -54,14 +71,7 @@ export const readConversationArchive = async (
   adapters: readonly ConversationImportAdapter[] = conversationImportAdapters,
   maxBytes = maxConversationBytes,
 ) => {
-  const archive = await openZip(file).catch((error: unknown) => {
-    if (error instanceof ZipStructureError) {
-      throw new ArchiveImportError(error.reason === 'incomplete' ? 'incomplete' : 'unsafe', error.message, {
-        cause: error,
-      })
-    }
-    throw error
-  })
+  const archive = await openExportArchive(file)
   try {
     if (archive.entries.some((entry) => entry.filename === manifestEntryName)) {
       return null
@@ -126,7 +136,10 @@ export const readConversationArchive = async (
     return prepared
   } catch (error) {
     if (error instanceof ZipStructureError) {
-      throw archiveDamagedError()
+      throw new ConversationImportError(
+        { code: 'archive_damaged' },
+        'The ZIP is damaged, encrypted, or exceeds the import size limit. Download a fresh export or extract its conversation JSON files.',
+      )
     }
     throw error
   } finally {

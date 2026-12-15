@@ -7,11 +7,10 @@ import { importUserData, type ImportingUser, type ImportResult } from '@/dal/imp
 import type { AnyDrizzleDatabase } from '@/db/database-interface'
 import { deleteAttachment, putAttachment, type StoredFile } from '@/lib/file-blob-storage'
 import type { TransferProgress } from '@/lib/transfer-job'
-import { openZip, readEntryBlob, ZipStructureError, type ZipEntry } from '@/lib/zip'
-import { archiveDamagedError } from './errors'
+import { readEntryBlob, ZipStructureError, type ZipEntry } from '@/lib/zip'
 import type { ConversationFilePlan, ConversationFileTarget } from './files'
 import { withoutMissingFiles } from './index'
-import type { ConversationSelection } from './read-files'
+import { openExportArchive, type ConversationSelection } from './read-files'
 
 /** A conversation import's result: the rows it wrote, and the files it stored before them. */
 export type ConversationImportResult = ImportResult & { files: ArchiveImportResult['files'] }
@@ -41,18 +40,6 @@ const readTarget = async (entry: ZipEntry | undefined, target: ConversationFileT
   }
 }
 
-/** The export's ZIP, opened again at confirm time; one that no longer opens is refused like a damaged export. */
-const reopenArchive = async (archive: File) => {
-  try {
-    return await openZip(archive)
-  } catch (error) {
-    if (error instanceof ZipStructureError) {
-      throw archiveDamagedError()
-    }
-    throw error
-  }
-}
-
 /** Best-effort rollback: a delete that fails mustn't replace the error that caused the rollback. */
 const removeStored = (ids: readonly string[], deps: ConversationFileDeps) =>
   Promise.allSettled(ids.map((id) => deps.deleteAttachment(id)))
@@ -68,7 +55,7 @@ export const storeConversationFiles = async (
   report: (progress: TransferProgress) => void,
   deps: ConversationFileDeps = defaultDeps,
 ) => {
-  const zip = await reopenArchive(plan.archive)
+  const zip = await openExportArchive(plan.archive)
   const written: string[] = []
   const missing = new Set<string>()
   try {

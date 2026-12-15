@@ -6,6 +6,7 @@ import { openZip } from '@/lib/zip'
 import { buildTestArchive } from '@/test-utils/archive-fixtures'
 import { describe, expect, it } from 'bun:test'
 import { chatGptImportAdapter } from './chatgpt'
+import { docxMime } from '@/files/transformers'
 import { createZipFileSource } from './files'
 import { createConversationImport, withoutMissingFiles } from './index'
 import type { ImportedAttachment, ParsedConversations } from './types'
@@ -56,6 +57,18 @@ describe('createZipFileSource', () => {
     expect(source(attachment('file-Zip', null, 'application/zip'))).toBeNull()
     expect(source(attachment('file-Empty'))).toBeNull()
     expect(source(attachment('file-Huge'))).toBeNull()
+  })
+
+  it('types undeclared text and Office files the way the composer does', async () => {
+    const source = await sourceFor([
+      { name: 'file-Notes-notes.md', size: 5 },
+      { name: 'file-Data-data.json', size: 5 },
+      { name: 'file-Doc-letter.docx', size: 5 },
+    ])
+    expect(source(attachment('file-Notes'))?.mimeType).toBe('text/plain')
+    expect(source(attachment('file-Data'))?.mimeType).toBe('text/plain')
+    expect(source(attachment('file-Doc'))?.mimeType).toBe(docxMime)
+    expect(source(attachment('file-Data', null, 'application/json'))?.mimeType).toBe('application/json')
   })
 })
 

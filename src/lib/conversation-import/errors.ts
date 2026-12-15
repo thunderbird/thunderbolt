@@ -42,10 +42,3 @@ export class ConversationImportError extends Error {
     this.reason = reason
   }
 }
-
-/** The error for a ZIP that can't be opened or read: damaged, encrypted, or over the import size limit. */
-export const archiveDamagedError = () =>
-  new ConversationImportError(
-    { code: 'archive_damaged' },
-    'The ZIP is damaged, encrypted, or exceeds the import size limit. Download a fresh export or extract its conversation JSON files.',
-  )

@@ -7,10 +7,10 @@ import { getDb } from '@/db/database'
 import type { StoredFile } from '@/lib/file-blob-storage'
 import { buildTestArchive } from '@/test-utils/archive-fixtures'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { ConversationImportError } from './errors'
+import { ArchiveImportError } from '@/dal/archive-format'
 import type { ConversationFileTarget } from './files'
 import type { ConversationPayload } from './index'
-import type { ConversationSelection } from './read-files'
+import { readConversationArchive, type ConversationSelection } from './read-files'
 import { importConversations, storeConversationFiles, type ConversationFileDeps } from './write-files'
 
 const target = (id: string, entryName: string, size: number): ConversationFileTarget => ({
@@ -63,7 +63,7 @@ describe('storeConversationFiles', () => {
     expect([...new Uint8Array(await file.blob.arrayBuffer())]).toEqual([1, 2, 3])
   })
 
-  it('refuses a ZIP that no longer opens as a damaged export', async () => {
+  it('refuses a ZIP that no longer opens the way the preview does', async () => {
     const archive = new File([new Uint8Array([1, 2, 3, 4])], 'export.zip', { type: 'application/zip' })
     const { stored, deps } = fakeStore()
     const error = await storeConversationFiles(
@@ -71,8 +71,9 @@ describe('storeConversationFiles', () => {
       () => {},
       deps,
     ).catch((caught: unknown) => caught)
-    expect(error).toBeInstanceOf(ConversationImportError)
-    expect((error as ConversationImportError).reason).toEqual({ code: 'archive_damaged' })
+    const previewError = await readConversationArchive(archive).catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(ArchiveImportError)
+    expect((error as ArchiveImportError).code).toBe((previewError as ArchiveImportError).code)
     expect(stored.size).toBe(0)
   })
 

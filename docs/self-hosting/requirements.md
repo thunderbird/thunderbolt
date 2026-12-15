@@ -131,7 +131,7 @@ Pick one before you install, because the choice decides which environment variab
 
 | Option                 | Notes                                                                        |
 | ---------------------- | ---------------------------------------------------------------------------- |
-| Bundled Keycloak       | Ships with a `thunderbolt` realm and a demo user. Rotate every default first |
+| Bundled Keycloak       | Ships with a `thunderbolt` realm (self-registration off) and a demo user. Rotate every default first |
 | Your own OIDC provider | Needs an issuer URL, client ID and client secret                             |
 | Your own SAML provider | Needs an entry point, entity ID, issuer and signing certificate              |
 

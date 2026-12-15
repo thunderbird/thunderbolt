@@ -265,6 +265,7 @@ export type CreateChatInstanceDeps = {
   createTurnTelemetry?: typeof defaultCreateTurnTelemetry
   trackEvent?: typeof defaultTrackEvent
   getSavedMessages?: (threadId: string) => Promise<ChatMessage[]>
+  withTranscript?: (threadId: string, send: () => Promise<void>, signal: AbortSignal) => Promise<void>
 }
 
 export type AgentRoutingState = {
@@ -1054,6 +1055,10 @@ export const createChatInstance = (
       await Promise.all(pendingFinishes)
     }
   }
+  const withTranscript = deps.withTranscript ?? (usesCloudStorage() ? withChatMessages : undefined)
+  // Stop can arrive before the SDK owns a request. A later explicit send must not revive that wait.
+  let pendingSends = new AbortController()
+
   /** Keep replay/idle event writes before the next user turn in the saved timeline. */
   const waitForSessionUpdates = async (): Promise<void> => {
     const hasAcpEvents = pendingAcpEvents.length > 0 || getAcpCompactions(instance.messages).length > 0
@@ -1346,17 +1351,28 @@ export const createChatInstance = (
 
   // Navigation releases the route's stream before a background reply has necessarily
   // finished. The SDK also resolves a send before its final save has settled.
-  const runWithTranscript = (send: () => Promise<void>) => {
-    if (!usesCloudStorage()) {
+  const runWithTranscript = async (send: () => Promise<void>) => {
+    if (!withTranscript) {
       return send()
     }
-    return withChatMessages(id, async () => {
+    const { signal } = pendingSends
+    const sendAndSave = async () => {
+      signal.throwIfAborted()
+      assertNotCompacting()
       try {
         await send()
       } finally {
         await waitForFinishes()
       }
-    })
+    }
+    try {
+      await withTranscript(id, sendAndSave, signal)
+    } catch (error) {
+      // Explicit cancellation settles like SDK Stop. A sync timeout or failed save still surfaces.
+      if (!signal.aborted || error !== signal.reason) {
+        throw error
+      }
+    }
   }
 
   const originalRegenerate = instance.regenerate.bind(instance)
@@ -1377,18 +1393,23 @@ export const createChatInstance = (
 
   /** Mark and start one response regeneration so persistent agents rebuild from
    *  the request transcript while ordinary sends keep their live session. */
-  const regenerateResponse = (): Promise<void> => {
-    routingState.regenerationRevision = (routingState.regenerationRevision ?? 0) + 1
-    stampRetryModel()
-    // A new attempt at the prompt; the request saves the cleared flag with the other messages.
-    setPromptStopped(false)
-    return runWithTranscript(originalRegenerate)
-  }
+  const regenerateResponse = (): Promise<void> =>
+    runWithTranscript(() => {
+      routingState.regenerationRevision = (routingState.regenerationRevision ?? 0) + 1
+      stampRetryModel()
+      // A new attempt clears the stopped flag only once it can actually start.
+      setPromptStopped(false)
+      return originalRegenerate()
+    })
 
   // Reset retry count on manual regenerate (Retry button) so auto-retries work again
   instance.regenerate = async function () {
     assertNotCompacting()
+    const { signal } = pendingSends
     await waitForSessionUpdates()
+    if (signal.aborted) {
+      return
+    }
     assertNotCompacting()
     startNewTurn()
     getOrCreateTurnTelemetry()
@@ -1483,7 +1504,11 @@ export const createChatInstance = (
   // Override sendMessage to start a fresh turn and check that the selected model can still run
   instance.sendMessage = async function (message, options) {
     assertNotCompacting()
+    const { signal } = pendingSends
     await waitForSessionUpdates()
+    if (signal.aborted) {
+      return
+    }
     assertNotCompacting()
     // Cancel any pending auto-retry and reset error state for the new message
     startNewTurn()
@@ -1550,6 +1575,8 @@ export const createChatInstance = (
    */
   instance.stop = async function () {
     compaction.controller?.abort()
+    pendingSends.abort()
+    pendingSends = new AbortController()
     stopRequested = true
     // Mirrored into the store for the two reactive consumers: the composer's
     // stopping spinner (masked with a live request in `getTurnActivity`, so

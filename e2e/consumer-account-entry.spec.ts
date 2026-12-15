@@ -9,7 +9,19 @@ import {
   loginViaEmailCode,
   openSidebarOnMobile,
 } from './helpers'
-import { expect, test } from './test'
+import { expect, test, type Page } from './test'
+
+/** Seed settings before the app starts, then let sign-out and reset control subsequent loads. */
+const openStandalone = async (page: Page, path: string) => {
+  const seed = await page.addInitScript(() => {
+    localStorage.setItem(
+      'thunderbolt-local-settings',
+      JSON.stringify({ state: { cloudUrl: '', localMode: true, serverHasAuthenticated: false }, version: 1 }),
+    )
+  })
+  await page.goto(path)
+  await seed.dispose()
+}
 
 for (const viewport of [
   { width: 320, height: 480 },
@@ -43,17 +55,8 @@ for (const viewport of [
 
       test(`standalone sign-out returns to local use after choosing ${option}`, async ({ page }) => {
         const errors = collectPageErrors(page)
-        await page.goto('/sign-in')
-        await page.evaluate(() => {
-          localStorage.setItem(
-            'thunderbolt-local-settings',
-            JSON.stringify({
-              state: { cloudUrl: '', localMode: true, serverHasAuthenticated: false },
-              version: 1,
-            }),
-          )
-        })
-        await page.goto('/chats/new')
+        await openStandalone(page, '/chats/new')
+        await expect(page.getByRole('region', { name: 'Connect your AI', exact: true })).toBeVisible()
         await openSidebarOnMobile(page)
         await page.getByRole('button', { name: 'Sign in', exact: true }).click()
         await dismissAutomaticSyncSetup(page)
@@ -127,15 +130,9 @@ test('omits the badge when a custom server does not advertise its signup policy'
 test('centers the account dialog when resizing across the mobile breakpoint in Preferences', async ({
   page,
 }, testInfo) => {
-  await page.addInitScript(() => {
-    localStorage.setItem(
-      'thunderbolt-local-settings',
-      JSON.stringify({ state: { cloudUrl: '', localMode: true, serverHasAuthenticated: false }, version: 1 }),
-    )
-  })
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.setViewportSize({ width: 675, height: 870 })
-  await page.goto('/settings/preferences')
+  await openStandalone(page, '/settings/preferences')
   await page.getByRole('button', { name: 'Sign In', exact: true }).click()
   const modal = page.getByRole('dialog', { name: 'Connect to Thunderbolt' })
   const field = modal.getByRole('textbox', { name: 'Email', exact: true })
@@ -150,27 +147,14 @@ test('centers the account dialog when resizing across the mobile breakpoint in P
 })
 
 test('the first email submission from a standalone sign-in link survives connecting the server', async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem(
-      'thunderbolt-local-settings',
-      JSON.stringify({ state: { cloudUrl: '', localMode: true, serverHasAuthenticated: false }, version: 1 }),
-    )
-  })
-  await page.goto('/sign-in')
+  await openStandalone(page, '/sign-in')
   await page.getByPlaceholder('Email', { exact: true }).fill('standalone-' + crypto.randomUUID() + '@thunderbolt.test')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
 })
 
 test('retries session loading after the server goes offline during standalone sign-in', async ({ page }) => {
-  await page.goto('/sign-in')
-  await page.evaluate(() => {
-    localStorage.setItem(
-      'thunderbolt-local-settings',
-      JSON.stringify({ state: { cloudUrl: '', localMode: true, serverHasAuthenticated: false }, version: 1 }),
-    )
-  })
-  await page.goto('/chats/new')
+  await openStandalone(page, '/chats/new')
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await page.getByPlaceholder('Email', { exact: true }).fill('offline-' + crypto.randomUUID() + '@thunderbolt.test')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
@@ -199,14 +183,7 @@ test('old entry links redirect to the shared email screen', async ({ page }) => 
 })
 
 test('resetting standalone data returns to local onboarding', async ({ page }) => {
-  await page.goto('/sign-in')
-  await page.evaluate(() => {
-    localStorage.setItem(
-      'thunderbolt-local-settings',
-      JSON.stringify({ state: { cloudUrl: '', localMode: true, serverHasAuthenticated: false }, version: 1 }),
-    )
-  })
-  await page.goto('/settings/preferences')
+  await openStandalone(page, '/settings/preferences')
   await page.getByRole('button', { name: 'Reset Database', exact: true }).click()
   const confirm = page.getByRole('alertdialog', { name: 'Reset Local Database?' })
   await confirm.getByRole('button', { name: 'Reset Database', exact: true }).click()

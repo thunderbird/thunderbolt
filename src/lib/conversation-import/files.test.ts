@@ -43,6 +43,19 @@ describe('createZipFileSource', () => {
     expect(source(attachment('file-Missing'))).toBeNull()
   })
 
+  it('makes names from the export safe to store and show', async () => {
+    const source = await sourceFor([
+      { name: 'file-Spoof1-x.pdf', size: 5 },
+      { name: 'file-Long1-x.pdf', size: 5 },
+      { name: 'file-Entry1-in\u0007voice.pdf', size: 5 },
+    ])
+    expect(source(attachment('file-Spoof1', 'inv‮fdp.exe\u0000.pdf'))?.filename).toBe('inv fdp.exe.pdf')
+    const long = source(attachment('file-Long1', `${'a'.repeat(400)}.pdf`))?.filename ?? ''
+    expect(long.length).toBeLessThanOrEqual(255)
+    expect(long.endsWith('.pdf')).toBe(true)
+    expect(source(attachment('file-Entry1'))?.filename).toBe('in voice.pdf')
+  })
+
   it('takes the type from the extension when the declared one is not storable, and refuses what the app cannot store', async () => {
     const source = await sourceFor(
       [

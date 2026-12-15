@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { archiveLimits } from '@/dal/archive-format'
+import { archiveLimits, restorableFileName } from '@/dal/archive-format'
 import { resolveTextMimeType } from '@/files/transformers'
 import { acceptedAttachmentMimeTypes } from '@/lib/attachments'
 import { baseName, binaryMimeType } from '@/lib/file-types'
@@ -34,7 +34,7 @@ const storableMimeType = (declared: string | null, entryName: string): string | 
   ) ?? null
 
 /** The recorded name, or the entry's own name without the `<id>-` prefix exports put in front of it. */
-const displayName = (attachment: ImportedAttachment, entryName: string): string => {
+const exportedName = (attachment: ImportedAttachment, entryName: string): string => {
   const recorded = attachment.filename && baseName(attachment.filename.replaceAll('\\', '/')).trim()
   if (recorded) {
     return recorded
@@ -43,6 +43,13 @@ const displayName = (attachment: ImportedAttachment, entryName: string): string 
   const prefix = `${attachment.sourceId}-`
   return name.startsWith(prefix) && name.length > prefix.length ? name.slice(prefix.length) : name
 }
+
+/**
+ * The name the file is stored and synced under. Both sources come from the export, so it's made safe and bounded the
+ * way a restored backup file's name is.
+ */
+const displayName = (attachment: ImportedAttachment, entryName: string): string =>
+  restorableFileName(exportedName(attachment, entryName))
 
 /**
  * Index a ZIP's files by the provider id each holds, so messages can find theirs. A file the app can't store — an

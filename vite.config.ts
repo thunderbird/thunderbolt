@@ -257,7 +257,9 @@ export default defineConfig({
       },
       // pdf-lib's tslib 1.x resolves to an ES module wrapper around its UMD build, which fails to load in the bundle.
       // The tslib override removes that copy from a fresh install, but an install updated in place from an older
-      // lockfile (as CI's restored cache is) keeps it, so every tslib import goes to tslib's top-level ES module build.
+      // lockfile keeps it, as CI's restored caches and existing checkouts do, so every tslib import goes to tslib's
+      // top-level ES module build. It can go once pdf-lib no longer depends on tslib 1.x and the PDF compression e2e
+      // passes without it on a build installed in place over an older checkout.
       { find: /^tslib$/, replacement: path.resolve(__dirname, 'node_modules/tslib/tslib.es6.mjs') },
       ...Object.entries({
         '@': path.resolve(__dirname, './src'),

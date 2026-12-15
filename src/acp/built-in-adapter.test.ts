@@ -51,7 +51,9 @@ import type { Model, ThunderboltUIMessage } from '@/types'
 import { supersededAppContextOutput } from '@/mini-apps/mini-app-context-note'
 import {
   createBuiltInAdapter,
+  buildToolSearchNote,
   composeAppHarnessSystemPrompt,
+  describeToolCapabilities,
   harnessSignature,
   supersedeHarnessAppContext,
   resolvePiModel,
@@ -1171,8 +1173,26 @@ describe('createBuiltInAdapter persistent harness', () => {
       ['bash', 'load_tools', 'search_tools'],
       ['bash', 'load_tools', 'search_tools', 'render_html'],
     ])
-    expect(systemPrompt.read()).toContain('Tools that need loading first: read, bash, weather, render_html.')
+    // bash came back from history, so the note offers the rest and the Environment block returns.
+    expect(systemPrompt.read()).toContain(
+      'You can read, write and edit workspace files, use weather, and render HTML pages. These tools are not loaded yet',
+    )
+    expect(systemPrompt.read()).not.toContain('Example: the user asks to list files.')
+    expect(systemPrompt.read()).toContain('# Environment')
     expect(toolResult).toBeUndefined()
+  })
+
+  it('leaves the Environment block out until a searching model loads a workspace tool', async () => {
+    const note = buildToolSearchNote(['bash', 'read', 'render_html', 'create_skill', 'update_skill'])
+    expect(note).toContain(
+      'You can run shell commands, read, write and edit workspace files, render HTML pages, and create or manage skills.',
+    )
+    expect(note).toContain('Example: the user asks to list files.')
+    expect(describeToolCapabilities(['render_html'])).toBe('render HTML pages')
+    expect(describeToolCapabilities(['bash', 'render_html'])).toBe('run shell commands and render HTML pages')
+    const config = { stableSystemPrompt: 'stable', volatileSystemPrompt: 'volatile', supportsTools: true }
+    expect(composeAppHarnessSystemPrompt(config, [], false)).not.toContain('# Environment')
+    expect(composeAppHarnessSystemPrompt(config)).toContain('# Environment')
   })
 
   it('puts the note on every ask in the thread into the harness prompt, refreshed each send', async () => {

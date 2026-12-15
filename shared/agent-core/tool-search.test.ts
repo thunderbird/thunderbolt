@@ -60,7 +60,7 @@ describe('shouldSearchTools', () => {
 
 describe('createToolSearchTool', () => {
   const execute = async (query: string) => {
-    const tool = createToolSearchTool(() => tools)
+    const tool = createToolSearchTool(() => tools, 'run shell commands')
     return tool.execute('call-1', { query }, undefined, undefined)
   }
 
@@ -77,9 +77,15 @@ describe('createToolSearchTool', () => {
     expect((result.content[0] as { text: string }).text).toContain('bash, read, write, edit')
   })
 
+  it('says in its description what the deferred tools unlock', () => {
+    expect(createToolSearchTool(() => tools, 'run shell commands').description).toContain(
+      'Call this first whenever you need to run shell commands.',
+    )
+  })
+
   it('reads the catalog on every call, so it follows tool refreshes', async () => {
     const catalog = { current: tools.slice(0, 1) }
-    const tool = createToolSearchTool(() => catalog.current)
+    const tool = createToolSearchTool(() => catalog.current, 'read files')
     expect((await tool.execute('a', { query: 'read' }, undefined, undefined)).details.loaded).toEqual([])
     catalog.current = tools
     expect((await tool.execute('b', { query: 'read' }, undefined, undefined)).details.loaded[0]).toBe('read')

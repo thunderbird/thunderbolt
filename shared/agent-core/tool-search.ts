@@ -134,16 +134,21 @@ const toolSearchSchema = Type.Object({
  * caller reads `details.loaded` from the result and activates those tools, as
  * each engine owns its own active set.
  *
+ * Small models call a search tool only when its description says what it
+ * unlocks, so `capabilities` names those things in plain words ("run shell
+ * commands, render HTML pages"); a bare "find tools" description goes unused.
+ *
  * @param catalog - the deferred tools to search, read on every call so it follows tool refreshes
+ * @param capabilities - what the deferred tools let the model do, as a phrase that follows "you need to"
  * @returns the Pi tool
  */
 export const createToolSearchTool = (
   catalog: () => readonly SearchableTool[],
+  capabilities: string,
 ): AgentTool<typeof toolSearchSchema, ToolSearchDetails> => ({
   name: toolSearchToolName,
   label: toolSearchToolName,
-  description:
-    'Find and load tools you need that are not loaded yet. Describe the task in a few words (for example "write a file" or "run a shell command"); the best matching tools load and you can call them on your next step. Loaded tools stay available for the rest of the chat.',
+  description: `Load tools that are not loaded yet. Call this first whenever you need to ${capabilities}. Pass a few words describing the task, such as "run shell command" or "create a Word document". The matching tools load and you can call them on your next step, and they stay available for the rest of the chat.`,
   parameters: toolSearchSchema,
   execute: async (_toolCallId, { query }) => {
     const tools = catalog()

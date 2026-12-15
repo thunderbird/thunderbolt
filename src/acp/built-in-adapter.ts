@@ -488,6 +488,7 @@ export const harnessSignature = (
 export const composeAppHarnessSystemPrompt = (
   config: AppHarnessSystemPromptConfig,
   notes: readonly string[] = [],
+  includeEnvironment = config.supportsTools,
 ): string => {
   const platform = getPlatform()
   const environment = platform === 'web' || platform === 'ios' || platform === 'android' ? platform : 'desktop'
@@ -495,7 +496,7 @@ export const composeAppHarnessSystemPrompt = (
     environment,
     appVersion: getAppVersion(),
   })
-  const environmentBlock = config.supportsTools ? `\n\n${appHarnessEnvironmentPrompt}` : ''
+  const environmentBlock = includeEnvironment ? `\n\n${appHarnessEnvironmentPrompt}` : ''
   const volatile = [config.volatileSystemPrompt, ...notes].join('\n\n')
   return `${config.stableSystemPrompt}\n\n${clientIdentity}${environmentBlock}\n\n${volatile}`
 }
@@ -533,11 +534,53 @@ const buildHarnessRecord = async (
  *  is how the model reaches skills, the open Mini App, and connection tools. */
 const coreToolNames: ReadonlySet<string> = new Set(['skill', 'get_app_context', loadToolsToolName])
 
-/** The system note that tells a searching model which tools it can load. Small
- *  models treat any tool name they see as callable, so the note says outright that
- *  these cannot be called until `search_tools` loads them. */
-export const buildToolSearchNote = (deferredToolNames: readonly string[]): string =>
-  `# Tool search\nTo fit this model's context window, most tools are not loaded yet, and you cannot call a tool that is not loaded. To use one, first call \`${toolSearchToolName}\` with a few words describing the task or the tool's name. Then call the tool it loads on your next step. Never state a tool's result without calling it. Tools that need loading first: ${deferredToolNames.join(', ')}.`
+/** What each built-in tool lets a searching model do, in the words the note and
+ *  `search_tools` use. Small models search only when told what searching unlocks. */
+const toolCapabilities: Readonly<Record<string, string>> = {
+  bash: 'run shell commands',
+  read: 'read, write and edit workspace files',
+  write: 'read, write and edit workspace files',
+  edit: 'read, write and edit workspace files',
+  render_html: 'render HTML pages',
+  run_office_script: 'create Word, Excel and PowerPoint files',
+  create_skill: 'create or manage skills',
+  get_skill: 'create or manage skills',
+  view_skill: 'create or manage skills',
+  list_skills: 'create or manage skills',
+  update_skill: 'create or manage skills',
+  delete_skill: 'create or manage skills',
+}
+
+/** The workspace tools the Environment block describes. */
+const workspaceToolNames: ReadonlySet<string> = new Set(['bash', 'read', 'write', 'edit'])
+
+/**
+ * Join what the given tools let the model do into one phrase, such as "run shell
+ * commands, render HTML pages, and create or manage skills".
+ *
+ * @param toolNames - deferred built-in tool names; a tool with no known capability is named as-is
+ */
+export const describeToolCapabilities = (toolNames: readonly string[]): string => {
+  const phrases = [...new Set(toolNames.map((name) => toolCapabilities[name] ?? `use ${name}`))]
+  return phrases.length <= 2 ? phrases.join(' and ') : `${phrases.slice(0, -1).join(', ')}, and ${phrases.at(-1)}`
+}
+
+/**
+ * The system note for a model that searches for tools. Measured on 3–8B local
+ * models: a bare list of loadable names reads as "already callable" and they make
+ * up the tool's output, while naming what they can do, requiring a search first,
+ * and showing one search-then-call example gets them to search.
+ *
+ * @param deferredBuiltInNames - built-in tools that start inactive; connection tools have their own section
+ */
+export const buildToolSearchNote = (deferredBuiltInNames: readonly string[]): string => {
+  const example = deferredBuiltInNames.includes('bash')
+    ? `\nExample: the user asks to list files. Call \`${toolSearchToolName}\` with {"query": "run shell command"}, then call bash with {"command": "ls"}.`
+    : ''
+  return `# Tool search
+You can ${describeToolCapabilities(deferredBuiltInNames)}. These tools are not loaded yet, to fit this model's context window. To use one, call \`${toolSearchToolName}\` with a few words describing the task; it loads the matching tools and you call them on your next step. Never say you cannot do one of these things, and never state a tool's result without calling the tool.
+If the request needs any of these, your first action must be a \`${toolSearchToolName}\` call.${example}`
+}
 
 /** Refresh per-send prompt and app/MCP tool closures on a persistent harness.
  *  Connection tools start inactive unless an earlier turn in `messages` loaded them.
@@ -578,9 +621,18 @@ const prepareHarnessForSend = async (
   const deferredTools = appTools.filter(({ name }) => !coreToolNames.has(name))
   const deferred = new Set(deferredTools.map(({ name }) => name))
   const builtInNames = deferredTools.map(({ name }) => name).filter((name) => !config.connectionToolNames.has(name))
-  record.systemPrompt.current = composeAppHarnessSystemPrompt(config, [buildToolSearchNote(builtInNames), ...notes])
-  const allTools = [...appTools, agentCore.createToolSearchTool(() => deferredTools)]
   const loaded = loadedToolNamesFromHistory(messages, deferred)
+  // The Environment block says the workspace tools are ready, which small models
+  // take as license to answer for them, so it waits until one is loaded.
+  const workspaceLoaded = loaded.some((name) => workspaceToolNames.has(name))
+  const unloaded = builtInNames.filter((name) => !loaded.includes(name))
+  record.systemPrompt.current = composeAppHarnessSystemPrompt(
+    config,
+    unloaded.length ? [buildToolSearchNote(unloaded), ...notes] : notes,
+    config.supportsTools && workspaceLoaded,
+  )
+  const searchTool = agentCore.createToolSearchTool(() => deferredTools, describeToolCapabilities(builtInNames))
+  const allTools = [...appTools, searchTool]
   await record.harness.setTools(
     allTools,
     selectActiveToolNames(

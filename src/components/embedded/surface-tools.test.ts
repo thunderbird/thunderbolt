@@ -163,7 +163,20 @@ describe('createSurfaceTools', () => {
     expect(requestIds(espToolMethods.list)).toHaveLength(1 + maxToolListChangesPerSession)
   })
 
-  it('empties the list when the connection closes', async () => {
+  it('empties the list, and says so, when an idle connection closes', async () => {
+    const { surfaceTools, published, connection, initialize, requestIds, answer } = setup()
+    initialize()
+    await flush()
+    answer(requestIds(espToolMethods.list)[0], { tools: [descriptor('a')] })
+    await flush()
+
+    connection.close()
+
+    expect(surfaceTools.tools()).toEqual([])
+    expect(published).toEqual([['a'], []])
+  })
+
+  it('does not let a discovery in flight at close repopulate the list', async () => {
     const { surfaceTools, connection, initialize, requestIds, answer, listChanged } = setup()
     initialize()
     await flush()

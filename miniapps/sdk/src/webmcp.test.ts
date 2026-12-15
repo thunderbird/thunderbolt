@@ -38,6 +38,31 @@ const doc = document as unknown as Globals
 
 describeWebMcpContract('shim', () => ({ webMcp: createWebMcpShim(), cleanup: () => {} }))
 
+describe('shim executeTool', () => {
+  it('detaches from a reused caller signal once each call settles', async () => {
+    const { toolManager, modelContext } = createWebMcpShim()
+    const registration = new AbortController()
+    await toolManager.registerTool(
+      {
+        name: 'quick',
+        naturalLanguageProperties: { description: 'Quick.', inputSchema: {}, outputSchema: {} },
+        execute: () => 'done',
+      },
+      { signal: registration.signal },
+    )
+    const tool = await onlyTool(modelContext)
+    const caller = new AbortController()
+    const add = spyOn(caller.signal, 'addEventListener')
+    const remove = spyOn(caller.signal, 'removeEventListener')
+
+    await modelContext.executeTool(tool, {}, { signal: caller.signal })
+    await modelContext.executeTool(tool, {}, { signal: caller.signal })
+
+    expect(remove).toHaveBeenCalledTimes(add.mock.calls.length)
+    registration.abort()
+  })
+})
+
 /** A stand-in for a browser implementation: the right shape, and not one of ours. */
 const fakeNativeToolManager = (): ToolManager =>
   Object.assign(new EventTarget(), { registerTool: async () => {}, waitForToolsUntil: () => {} })

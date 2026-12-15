@@ -54,6 +54,11 @@ When the composer is empty, the send button becomes a voice button. Thunderbolt 
 
 Search runs against an index on the device, so it works offline and no query leaves the machine. It matches words, not meaning: a question phrased differently from the text you are looking for will miss. See [Search](./search.md).
 
+## Import conversations
+
+Bring your ChatGPT chats into Thunderbolt from Settings → Preferences → Import Your Data.
+See [Import ChatGPT conversations](./import-chatgpt.md) for supported files and limitations.
+
 ## Where settings live
 
 | Page        | What you set there                                                                        |

@@ -127,6 +127,38 @@ export const readEntryBlob = async (entry: ZipEntry): Promise<Blob> => {
   }
 }
 
+/** Read UTF-8 text with a limit on actual inflated bytes, even if the ZIP's size metadata is forged. */
+export const readEntryText = async (entry: ZipEntry, maxBytes: number): Promise<{ text: string; bytes: number }> => {
+  if (
+    !Number.isSafeInteger(entry.uncompressedSize) ||
+    entry.uncompressedSize < 0 ||
+    entry.uncompressedSize > maxBytes
+  ) {
+    throw new ZipStructureError('malformed', 'The archive entry exceeds the import size limit.')
+  }
+  const chunks: string[] = []
+  const decoder = new TextDecoder('utf-8', { fatal: true })
+  let bytes = 0
+  const writable = new WritableStream<Uint8Array>({
+    write: (chunk) => {
+      bytes += chunk.byteLength
+      if (bytes > maxBytes) {
+        throw new ZipStructureError('malformed', 'The archive entry exceeds the import size limit.')
+      }
+      chunks.push(decoder.decode(chunk, { stream: true }))
+    },
+    close: () => {
+      chunks.push(decoder.decode())
+    },
+  })
+  try {
+    await fileEntry(entry).getData(writable, { ...readOptions, checkSignature: true })
+    return { text: chunks.join(''), bytes }
+  } catch (error) {
+    throw toStructureError(error)
+  }
+}
+
 /**
  * Splits text, read chunk by chunk from `nextText` until it returns null, into lines, calling `onLine` for each. Splits
  * on \n, strips a trailing \r, keeps a last line with no newline, and skips empty lines. Errors from `nextText` and

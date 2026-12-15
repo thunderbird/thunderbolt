@@ -45,6 +45,9 @@ export const installChrome = async ({ platform, cacheDir, install, resolveBuildI
 
 if (import.meta.main) {
   if (process.argv.includes('--with-deps') && process.platform === 'linux') {
+    // GitHub's runner images ship the packages.microsoft.com apt source, which has begun failing `apt-get update`
+    // (403, "no longer signed") and with it Playwright's install-deps. Nothing here installs from it.
+    await $`sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources`.nothrow()
     await $`bunx playwright install-deps chromium`
   }
   // Playwright records video in Chrome with its own FFmpeg build, which only `playwright install` downloads.

@@ -6,14 +6,14 @@ Each install keeps its own copy of your data and works on its own. Sync is optio
 
 ## Where Thunderbolt runs
 
-| Platform              | How you get it                                                                         | Notes                                                                          |
-| --------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Web                   | Open the app URL in Chrome, Edge, Firefox, or Safari                                   | Current browser versions, served over HTTPS                                    |
-| macOS, Windows, Linux | Installers on the [releases page](https://github.com/thunderbird/thunderbolt/releases) | Checks for updates and prompts to restart when one is ready                    |
-| iOS, Android          | Apple TestFlight and Google Play internal testing                                      | Not yet listed publicly in the app stores                                      |
-| Terminal              | `thunderbolt` command line client                                                      | Apple Silicon Macs and Linux. Installable from the desktop app, or from source |
+| Platform              | How you get it                                                                         | Notes                                                                                                   |
+| --------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Web                   | Open the app URL in Chrome, Edge, Firefox, or Safari                                   | Current browser versions (Safari 18 or later), served over HTTPS                                        |
+| macOS, Windows, Linux | Installers on the [releases page](https://github.com/thunderbird/thunderbolt/releases) | macOS 13 or later with Safari 18 installed. Checks for updates and prompts to restart when one is ready |
+| iOS, Android          | Apple TestFlight and Google Play internal testing                                      | iOS 18 or later, Android 8 or later. Not yet listed publicly in the app stores                          |
+| Terminal              | `thunderbolt` command line client                                                      | Apple Silicon Macs and Linux. Installable from the desktop app, or from source                          |
 
-The web, desktop and mobile apps share one codebase, so features carry across except where a platform blocks them: the in-app browser works only in the macOS and Windows apps, and the cloud-proxy switch is desktop-only. The terminal client is a separate coding agent rather than this app.
+PDF previews need a recent system WebKit, which sets the Safari, macOS and iOS minimums above. The web, desktop and mobile apps share one codebase, so features carry across except where a platform blocks them: the in-app browser works only in the macOS and Windows apps, and the cloud-proxy switch is desktop-only. The terminal client is a separate coding agent rather than this app.
 
 The web app requires HTTPS. It keeps a database inside the browser and uses browser cryptography, both of which browsers only allow on a secure origin. Automatic desktop updates reach only the official builds, which ship with an update feed and a signing key. A desktop app you build yourself has neither, so you distribute new installers to your users the same way you distributed the first one.
 

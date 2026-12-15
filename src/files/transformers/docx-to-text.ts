@@ -5,6 +5,7 @@
 import { strFromU8, zipSync } from 'fflate'
 import { unzipWithinLimits, ZipLimitError } from '@/files/unzip-within-limits'
 import type { StoredFile } from '@/lib/file-blob-storage'
+import { endOfSection } from './xml-sections'
 
 const maxUnpackedMib = 4
 // A classic zip stores its entry count in 16 bits; a forged ZIP64 count would keep the listing going.
@@ -35,9 +36,69 @@ const limitMessages = {
   parts: `This document has more than ${maxEntries} parts, over the limit for reading it.`,
 }
 
-// A tag cannot hold a `<`, not even quoted, so no match runs past the next one. The rest starts at a separator, so a
-// name that runs on with no `>` is not scanned again for every character it gives back.
-const startTags = /<([^\s/>!?<]+)((?:[\s/](?:[^<>"']|"[^"]*"|'[^']*')*)?)>/g
+// A name is followed by white space, a slash or the end of the tag. The rest of the tag is read mark by mark, because
+// some engines give up on one pattern that spans a very long tag.
+const startTagName = /<([^\s/>!?<]+)(?=[\s/>])/y
+const tagMarks = /[<>"']/g
+
+/**
+ * Where the markup that starts at `at` ends, calling `visit` with the name and the rest of a start tag. A `<` outside
+ * quotes ends a broken tag, and a tag that never ends runs to the end of the part. The reader refuses a part with
+ * either, so the scan only has to get past them. It never moves back.
+ */
+const endOfMarkup = (xml: string, at: number, visit: (name: string, rest: string) => void) => {
+  const section = endOfSection(xml, at)
+  // The reader reads on past a CDATA section or instruction that never ends, so the scan cannot skip it.
+  if (section === -1) {
+    throw new Error('This document has malformed XML.')
+  }
+  if (section !== undefined) {
+    return section
+  }
+  // A document type declaration can hold comments and quotes this scan would misread, and Word writes none.
+  if (xml[at + 1] === '!' && xml.slice(at, at + 9).toLowerCase() === '<!doctype') {
+    throw new Error('This document has a document type declaration, which it cannot have.')
+  }
+  // The reader ends a closing tag at its first `>` after the name's first character, whatever comes before it.
+  if (xml.startsWith('</', at)) {
+    const end = xml.indexOf('>', at + 3)
+    return end === -1 ? xml.length : end + 1
+  }
+  startTagName.lastIndex = at
+  const name = startTagName.exec(xml)
+  if (name === null) {
+    return at + 1
+  }
+  const afterName = startTagName.lastIndex
+  for (let from = afterName; ; ) {
+    tagMarks.lastIndex = from
+    const mark = tagMarks.exec(xml)
+    if (mark === null) {
+      return xml.length
+    }
+    if (mark[0] === '<') {
+      return mark.index
+    }
+    if (mark[0] === '>') {
+      visit(name[1], xml.slice(afterName, mark.index))
+      return mark.index + 1
+    }
+    const close = xml.indexOf(mark[0], mark.index + 1)
+    if (close === -1) {
+      return xml.length
+    }
+    from = close + 1
+  }
+}
+
+/** Calls `visit` with the name and the text after the name of each start tag, in order, in one pass over the markup. */
+const eachStartTag = (xml: string, visit: (name: string, rest: string) => void) => {
+  let at = xml.indexOf('<')
+  while (at !== -1) {
+    at = xml.indexOf('<', endOfMarkup(xml, at, visit))
+  }
+}
+
 // A name starts only after white space or a quote, so a long run with no `=` is tried once, not at every character.
 const attributePattern = /(?<![^\s"'])([^\s="']+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
 
@@ -51,7 +112,7 @@ const prefixOf = (name: string) => name.slice(0, Math.max(name.indexOf(':'), 0))
 /** Each prefix's namespace, refusing a namespace over the limit and a prefix given two, as the scan reads one per prefix. */
 const namespacesOf = (xml: string) => {
   const namespaces = new Map<string, string>()
-  for (const [, , rest] of xml.matchAll(startTags)) {
+  eachStartTag(xml, (_, rest) => {
     for (const { name, value } of rest.includes('xmlns') ? attributesOf(rest) : []) {
       if (name !== 'xmlns' && !name.startsWith('xmlns:')) {
         continue
@@ -67,7 +128,7 @@ const namespacesOf = (xml: string) => {
       }
       namespaces.set(prefix, value)
     }
-  }
+  })
   return namespaces
 }
 
@@ -78,7 +139,7 @@ const namespacesOf = (xml: string) => {
  */
 const addMarkupKinds = (xml: string, kinds: Set<string>) => {
   const namespaces = namespacesOf(xml)
-  for (const [, name, rest] of xml.matchAll(startTags)) {
+  eachStartTag(xml, (name, rest) => {
     const local = localName(name)
     const namespace = namespaces.get(prefixOf(name))
     const quoted = quotedInWarnings.has(local)
@@ -90,7 +151,7 @@ const addMarkupKinds = (xml: string, kinds: Set<string>) => {
     if (kinds.size > maxMarkupKinds) {
       throw new Error(`This document has over ${maxMarkupKinds} different kinds of markup, the limit for reading it.`)
     }
-  }
+  })
 }
 
 /**
@@ -112,7 +173,6 @@ const readerMib = (parts: Iterable<Uint8Array>) => {
   return (elements * readerKib.element + attributes * readerKib.attribute) / 1024
 }
 
-const relationshipTags = /<(?:[^\s/>!?<:]+:)?Relationship\s((?:[^<>"']|"[^"]*"|'[^']*')*)>/g
 const relationshipType = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
 
 /** Where the relationships of the part at `path` are kept. */
@@ -148,10 +208,16 @@ const unpackTextParts = (zip: Uint8Array) => {
   const partPath = (from: string, type: string, fallback: string) => {
     // A target is relative to the folder of the part the relationships belong to.
     const dir = from.slice(0, Math.max(from.lastIndexOf('/_rels/'), 0))
-    const targets = [...strFromU8(parts.get(from) ?? new Uint8Array()).matchAll(relationshipTags)]
-      .map(([, rest]) => new Map(attributesOf(rest).map(({ name, value }) => [name, value])))
-      .filter((attributes) => attributes.get('Type') === relationshipType + type)
-      .map((attributes) => attributes.get('Target') ?? '')
+    const targets: string[] = []
+    eachStartTag(strFromU8(parts.get(from) ?? new Uint8Array()), (name, rest) => {
+      if (localName(name) !== 'Relationship') {
+        return
+      }
+      const attributes = new Map(attributesOf(rest).map((attribute) => [attribute.name, attribute.value]))
+      if (attributes.get('Type') === relationshipType + type) {
+        targets.push(attributes.get('Target') ?? '')
+      }
+    })
     const paths = targets.map((target) =>
       (target.startsWith('/') || !dir ? target : `${dir}/${target}`).replace(/^\//, ''),
     )

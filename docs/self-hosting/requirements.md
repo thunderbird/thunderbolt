@@ -162,11 +162,13 @@ openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
 
 ## Client requirements
 
-| Client  | Requirement                                                                                 |
-| ------- | ------------------------------------------------------------------------------------------- |
-| Web     | A current desktop browser, served over HTTPS. The app keeps a local database in the browser |
-| Desktop | macOS 10.15 or later (Apple Silicon or Intel), Windows (x64 or arm64), or Linux x64         |
-| Mobile  | iOS through TestFlight, Android through a Play Store internal track. Neither is public yet  |
+| Client  | Requirement                                                                                                                                     |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web     | A current desktop browser, served over HTTPS. The app keeps a local database in the browser                                                     |
+| Desktop | macOS 13 or later with Safari 18 or later installed (Apple Silicon or Intel), Windows (x64 or arm64), or Linux x64 with WebKitGTK 2.46 or later |
+| Mobile  | iOS 18 or later through TestFlight, Android 8 or later through a Play Store internal track. Neither is public yet                               |
+
+PDF previews need a recent system WebKit, so the desktop and mobile apps use that as their floor. On macOS the app shows pages with the Safari engine, which Apple updates through Safari on macOS 13 and 14 and with the system on macOS 15 and later.
 
 The published desktop and mobile apps connect to Thunderbolt's hosted service. Pointing them at a self-hosted deployment means building them yourself with your own server URL, because the URL is fixed when the app is built.
 

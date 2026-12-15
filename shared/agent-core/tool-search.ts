@@ -20,7 +20,14 @@ import { toolSearchToolName, type ToolSearchDetails } from '../tool-search-resul
 import { leavesRoomForHistory } from './compaction.ts'
 
 /** The part of a tool the search reads. */
-export type SearchableTool = Pick<AgentTool, 'name' | 'description'>
+export type SearchableTool = Pick<AgentTool, 'name' | 'description'> & {
+  /**
+   * Words a user or model might use for this tool that its name and first
+   * sentence lack, such as "webpage" or "button" for an HTML tool. Small models
+   * describe the task, not the tool, so these carry most of the matching.
+   */
+  readonly keywords?: readonly string[]
+}
 
 /** The most tools one search activates. Enough for a task that needs a pair (write, then run). */
 const defaultResultLimit = 4
@@ -70,20 +77,32 @@ const tokenize = (text: string): string[] =>
 const termMatches = (term: string, word: string): boolean =>
   term === word || (term.length >= 4 && word.startsWith(term)) || (word.length >= 4 && term.startsWith(word))
 
-/** A tool's relevance to the query terms: name hits weigh three times description hits. */
-const scoreTool = (terms: readonly string[], tool: SearchableTool): number => {
-  const nameWords = tokenize(tool.name)
-  const descriptionWords = tokenize(tool.description)
-  return terms.reduce((score, term) => {
-    const nameHit = nameWords.some((word) => termMatches(term, word)) ? 3 : 0
-    const descriptionHit = descriptionWords.some((word) => termMatches(term, word)) ? 1 : 0
-    return score + nameHit + descriptionHit
-  }, 0)
-}
+/** The first sentence of a description, which says what the tool is for; the rest is usage detail. */
+const firstSentence = (description: string): string => description.split(/(?<=\.)\s/)[0] ?? description
+
+/** A tool's searchable words, by field. */
+type ToolWords = { readonly name: string[]; readonly keywords: string[]; readonly purpose: string[] }
+
+const toolWords = (tool: SearchableTool): ToolWords => ({
+  name: tokenize(tool.name),
+  keywords: tokenize((tool.keywords ?? []).join(' ')),
+  purpose: tokenize(firstSentence(tool.description)),
+})
+
+const matchesAny = (term: string, words: readonly string[]): boolean => words.some((word) => termMatches(term, word))
+
+/**
+ * How much a field hit counts: the name most, curated keywords next, the
+ * description's first sentence least.
+ */
+const fieldWeights = { name: 3, keywords: 2, purpose: 1 } as const
 
 /**
  * Rank `tools` against `query`, best first. A tool named exactly in the query
- * always comes first, so a model that already knows the name gets it.
+ * always comes first, so a model that already knows the name gets it. Other
+ * tools score by field hits, each weighted by how rare the term is across the
+ * catalog, so "file" or "create" (in half the tools) count for little and
+ * "spreadsheet" counts for a lot.
  *
  * @param query - the model's words or exact tool names
  * @param tools - the deferred tools to search
@@ -97,8 +116,20 @@ export const rankTools = <T extends SearchableTool>(
 ): T[] => {
   const queryNames = new Set(query.toLowerCase().split(/[\s,]+/))
   const terms = [...new Set(tokenize(query))]
-  return tools
-    .map((tool) => ({ tool, score: (queryNames.has(tool.name.toLowerCase()) ? 100 : 0) + scoreTool(terms, tool) }))
+  const indexed = tools.map((tool) => ({ tool, words: toolWords(tool) }))
+  const all = (words: ToolWords): string[] => [...words.name, ...words.keywords, ...words.purpose]
+  const rarity = (term: string): number => {
+    const matching = indexed.filter(({ words }) => matchesAny(term, all(words))).length
+    return matching === 0 ? 0 : Math.log(1 + tools.length / matching)
+  }
+  const weights = new Map(terms.map((term) => [term, rarity(term)]))
+  const score = (words: ToolWords): number =>
+    terms.reduce((total, term) => {
+      const field = (['name', 'keywords', 'purpose'] as const).find((key) => matchesAny(term, words[key]))
+      return total + (field ? fieldWeights[field] * weights.get(term)! : 0)
+    }, 0)
+  return indexed
+    .map(({ tool, words }) => ({ tool, score: (queryNames.has(tool.name.toLowerCase()) ? 100 : 0) + score(words) }))
     .filter(({ score }) => score > 0)
     .sort((a, b) => b.score - a.score)
     .slice(0, limit)
@@ -119,8 +150,8 @@ export const shouldSearchTools = (contextWindow: number, fullOverheadTokens: num
 
 /** The first sentence of a description, short enough to list several in one result. */
 const summarize = (description: string): string => {
-  const firstSentence = description.split(/(?<=\.)\s/)[0] ?? description
-  return firstSentence.length > 160 ? `${firstSentence.slice(0, 157)}...` : firstSentence
+  const sentence = firstSentence(description)
+  return sentence.length > 160 ? `${sentence.slice(0, 157)}...` : sentence
 }
 
 const toolSearchSchema = Type.Object({
@@ -154,12 +185,14 @@ export const createToolSearchTool = (
     const tools = catalog()
     const matches = rankTools(query, tools)
     if (matches.length === 0) {
-      const names = tools.map(({ name }) => name).join(', ')
+      // Keywords miss paraphrases, so on a miss the model does the semantic match:
+      // it sees every tool's purpose and asks again by exact name, which always ranks first.
+      const catalogListing = tools.map((tool) => `- ${tool.name}: ${summarize(tool.description)}`).join('\n')
       return {
         content: [
           {
             type: 'text',
-            text: `No tools matched "${query}". Tools you can load: ${names}. Search again with other words or an exact name.`,
+            text: `No tools matched "${query}", so nothing was loaded. These tools can be loaded:\n${catalogListing}\nCall ${toolSearchToolName} again with the exact names of the tools you need.`,
           },
         ],
         details: { loaded: [] },

@@ -53,7 +53,6 @@ import {
   createBuiltInAdapter,
   buildToolSearchNote,
   composeAppHarnessSystemPrompt,
-  describeToolCapabilities,
   harnessSignature,
   supersedeHarnessAppContext,
   resolvePiModel,
@@ -1188,8 +1187,6 @@ describe('createBuiltInAdapter persistent harness', () => {
       'You can run shell commands, read, write and edit workspace files, render HTML pages, and create or manage skills.',
     )
     expect(note).toContain('Example: the user asks to list files.')
-    expect(describeToolCapabilities(['render_html'])).toBe('render HTML pages')
-    expect(describeToolCapabilities(['bash', 'render_html'])).toBe('run shell commands and render HTML pages')
     const config = { stableSystemPrompt: 'stable', volatileSystemPrompt: 'volatile', supportsTools: true }
     expect(composeAppHarnessSystemPrompt(config, [], false)).not.toContain('# Environment')
     expect(composeAppHarnessSystemPrompt(config)).toContain('# Environment')

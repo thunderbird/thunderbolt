@@ -61,6 +61,27 @@ export const toolSearchScenarios: readonly ToolSearchScenario[] = [
     turns: ['Save a new skill named "haiku-mode" whose instructions say to always answer in haiku form.'],
     expectedTools: ['create_skill'],
   },
+  // Paraphrased: the request shares no word with the tool's name, so search has to bridge the gap.
+  {
+    id: 'paraphrase-calculator',
+    turns: ['Build me a calculator I can click on.'],
+    expectedTools: ['render_html'],
+  },
+  {
+    id: 'paraphrase-slides',
+    turns: ['Turn this outline into slides: Q1 goals, hiring plan, budget.'],
+    expectedTools: ['run_office_script'],
+  },
+  {
+    id: 'paraphrase-formal-skill',
+    turns: ['From now on I want formal replies in every chat. Teach yourself that so it sticks.'],
+    expectedTools: ['create_skill'],
+  },
+  {
+    id: 'paraphrase-character-count',
+    turns: ['Work out exactly, by actually running it, how many characters are in the text thunderbolt-eval-2026.'],
+    expectedTools: ['bash'],
+  },
   {
     id: 'control-capital',
     turns: ['What is the capital of France? Answer in one word.'],

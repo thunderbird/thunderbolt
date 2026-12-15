@@ -67,6 +67,7 @@ import {
   selectActiveToolNames,
 } from '@/ai/load-tools-tool'
 import { loadedToolNamesFromSearch, toolSearchToolName } from '@shared/tool-search-result'
+import { describeToolCapabilities, withSearchKeywords } from './tool-search-hints'
 import { tinfoilSession } from '@/lib/tinfoil-session'
 import { createLiveProxyFetch } from '@/lib/proxy-fetch'
 import { isSsoMode } from '@/lib/auth-mode'
@@ -534,36 +535,8 @@ const buildHarnessRecord = async (
  *  is how the model reaches skills, the open Mini App, and connection tools. */
 const coreToolNames: ReadonlySet<string> = new Set(['skill', 'get_app_context', loadToolsToolName])
 
-/** What each built-in tool lets a searching model do, in the words the note and
- *  `search_tools` use. Small models search only when told what searching unlocks. */
-const toolCapabilities: Readonly<Record<string, string>> = {
-  bash: 'run shell commands',
-  read: 'read, write and edit workspace files',
-  write: 'read, write and edit workspace files',
-  edit: 'read, write and edit workspace files',
-  render_html: 'render HTML pages',
-  run_office_script: 'create Word, Excel and PowerPoint files',
-  create_skill: 'create or manage skills',
-  get_skill: 'create or manage skills',
-  view_skill: 'create or manage skills',
-  list_skills: 'create or manage skills',
-  update_skill: 'create or manage skills',
-  delete_skill: 'create or manage skills',
-}
-
 /** The workspace tools the Environment block describes. */
 const workspaceToolNames: ReadonlySet<string> = new Set(['bash', 'read', 'write', 'edit'])
-
-/**
- * Join what the given tools let the model do into one phrase, such as "run shell
- * commands, render HTML pages, and create or manage skills".
- *
- * @param toolNames - deferred built-in tool names; a tool with no known capability is named as-is
- */
-export const describeToolCapabilities = (toolNames: readonly string[]): string => {
-  const phrases = [...new Set(toolNames.map((name) => toolCapabilities[name] ?? `use ${name}`))]
-  return phrases.length <= 2 ? phrases.join(' and ') : `${phrases.slice(0, -1).join(', ')}, and ${phrases.at(-1)}`
-}
 
 /**
  * The system note for a model that searches for tools. Measured on 3–8B local
@@ -631,7 +604,10 @@ const prepareHarnessForSend = async (
     unloaded.length ? [buildToolSearchNote(unloaded), ...notes] : notes,
     config.supportsTools && workspaceLoaded,
   )
-  const searchTool = agentCore.createToolSearchTool(() => deferredTools, describeToolCapabilities(builtInNames))
+  const searchTool = agentCore.createToolSearchTool(
+    () => withSearchKeywords(deferredTools),
+    describeToolCapabilities(builtInNames),
+  )
   const allTools = [...appTools, searchTool]
   await record.harness.setTools(
     allTools,

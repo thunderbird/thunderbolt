@@ -71,10 +71,14 @@ describe('createToolSearchTool', () => {
     expect((result.content[0] as { text: string }).text).toContain('- bash: Run a shell command')
   })
 
-  it('loads nothing and names every tool when nothing matches, so the model can retry', async () => {
+  it('loads nothing and lists every tool with its purpose when nothing matches, so the model can pick by name', async () => {
     const result = await execute('zzz')
+    const text = (result.content[0] as { text: string }).text
     expect(result.details.loaded).toEqual([])
-    expect((result.content[0] as { text: string }).text).toContain('bash, read, write, edit')
+    expect(text).toContain('- bash: Run a shell command in the workspace and return its output.')
+    expect(text).toContain('- create_skill: Create a new skill')
+    expect(text).toContain('Call search_tools again with the exact names')
+    expect((await execute('render_html')).details.loaded[0]).toBe('render_html')
   })
 
   it('says in its description what the deferred tools unlock', () => {

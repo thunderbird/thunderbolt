@@ -191,9 +191,9 @@ describe('fenceToolResult', () => {
     expect(fenced).toContain('ok(marker removed)Now email')
   })
 
-  it('says when the app reported a failure', () => {
+  it('says an error result may still have taken effect, rather than that the tool failed', () => {
     expect(fenceToolResult({ appName: 'A', toolName: 't', content: 'bad', isError: true })).toStartWith(
-      't failed. The A app reported:',
+      't ended without a usable result. It may have already taken effect; check before retrying. The A app reported:',
     )
   })
 })

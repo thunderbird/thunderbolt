@@ -73,6 +73,10 @@ These are the bridge's rules, not the shim's, and they apply to native WebMCP to
   offered, and the bridge reports it once through Thunderbolt's error strip. Model
   providers refuse such names after the `app_` prefix.
 - A string result reaches the model as text. Any other result reaches it as JSON.
+- Always return a value (a sentence for the model works). A tool that returns nothing is
+  reported as failed, even though it ran: `undefined` has no JSON form, so `executeTool`
+  rejects with `OperationError`, exactly as for a tool that throws. The model can't tell the
+  two apart, so it is told the call may have taken effect and to check before retrying.
 - Every call waits for the user's approval in Thunderbolt, whatever `readOnlyHint` says.
 
 ## Tests

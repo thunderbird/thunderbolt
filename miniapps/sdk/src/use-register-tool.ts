@@ -33,6 +33,10 @@ const registrationKey = (tool: ToolManagerTool, exposedTo: readonly string[]): s
  *
  * Pass `enabled: false` to keep a tool unregistered, for example until the data
  * it acts on has loaded.
+ *
+ * Always return a value from `execute` (a sentence for the model works). A
+ * tool that returns nothing is reported as failed, even though it ran: WebMCP
+ * rejects a result with no JSON form, and `undefined` has none.
  */
 export const useRegisterTool = (
   tool: ToolManagerTool,

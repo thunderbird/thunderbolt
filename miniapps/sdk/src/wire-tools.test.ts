@@ -84,7 +84,7 @@ describe('toWireError', () => {
       isError: true,
     })
     expect(toWireError('t', new DOMException('detail', 'OperationError'))).toEqual({
-      content: 'The t tool failed in the app.',
+      content: 'The t tool threw an error or returned no value.',
       isError: true,
     })
     expect(toWireError('t', new TypeError('bad input'))).toEqual({

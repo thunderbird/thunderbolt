@@ -106,6 +106,10 @@ export const toWireResult = (serialized: string): WireToolResult => {
  * Named by the `DOMException` WebMCP rejects with, because that is all a
  * caller learns, natively or through the shim: a tool that throws surfaces as
  * `OperationError` with its own message withheld.
+ *
+ * `OperationError` also covers a tool that ran and returned nothing (WebMCP
+ * rejects a result with no JSON form), so the text claims neither a crash nor
+ * that nothing happened.
  */
 export const toWireError = (name: string, error: unknown): WireToolResult => {
   const kind = error instanceof DOMException ? error.name : null
@@ -113,7 +117,7 @@ export const toWireError = (name: string, error: unknown): WireToolResult => {
     return { content: `No tool named "${name}" is registered.`, isError: true }
   }
   if (kind === 'OperationError') {
-    return { content: `The ${name} tool failed in the app.`, isError: true }
+    return { content: `The ${name} tool threw an error or returned no value.`, isError: true }
   }
   const message = error instanceof Error ? error.message : String(error)
   return { content: `The ${name} tool could not run: ${message}`, isError: true }

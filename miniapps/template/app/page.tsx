@@ -84,6 +84,9 @@ const Page = () => {
    * Both return a sentence for the model. WebMCP serialises whatever `execute`
    * returns, and a caller only learns that a throwing tool failed, so a problem
    * the model could fix (an unknown id) is described in the result instead.
+   *
+   * Always return a value (a sentence for the model works). A tool that returns
+   * nothing is reported as failed, even though it ran.
    */
   useRegisterTool(
     {

@@ -365,7 +365,10 @@ describe('tools', () => {
     })
     await connectedApp()
 
-    expect(await callTool(26, 'explode')).toEqual({ content: 'The explode tool failed in the app.', isError: true })
+    expect(await callTool(26, 'explode')).toEqual({
+      content: 'The explode tool threw an error or returned no value.',
+      isError: true,
+    })
     warn.mockRestore()
   })
 

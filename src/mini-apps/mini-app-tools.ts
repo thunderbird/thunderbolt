@@ -151,6 +151,11 @@ const withoutFenceMarkers = (text: string, open: string, close: string): string 
  * the tool's output. An app, or a page the app scraped, can phrase that output
  * as instructions, so it is fenced and labelled as data the way tool
  * descriptions are in the system prompt.
+ *
+ * An error result does not mean nothing happened. WebMCP reports a tool that
+ * ran and returned nothing the same way as one that threw, and a call that
+ * timed out may have finished in the app, so the model is told to check
+ * before retrying rather than repeat a change that already took effect.
  */
 export const fenceToolResult = ({
   appName,
@@ -164,7 +169,9 @@ export const fenceToolResult = ({
   isError?: boolean
 }): string =>
   [
-    isError ? `${toolName} failed. The ${appName} app reported:` : `${toolName} ran. The ${appName} app returned:`,
+    isError
+      ? `${toolName} ended without a usable result. It may have already taken effect; check before retrying. The ${appName} app reported:`
+      : `${toolName} ran. The ${appName} app returned:`,
     toolResultFenceOpen,
     withoutFenceMarkers(content, toolResultFenceOpen, toolResultFenceClose),
     toolResultFenceClose,

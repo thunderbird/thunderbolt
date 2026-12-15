@@ -48,8 +48,16 @@ msgstr[1] ""
 #. placeholder {0}: stats.omittedContentParts
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+attachment+or+unsupported+content+part+skipped.%7D+other+%7B%23+attachments+or+unsupported+content+parts+skipped.%7D%7D&pluralize_on=0
 #: src/settings/data-transfer/conversation-import-summary.tsx
-msgid "# attachment or unsupported content part skipped."
-msgid_plural "# attachments or unsupported content parts skipped."
+#~ msgid "# attachment or unsupported content part skipped."
+#~ msgid_plural "# attachments or unsupported content parts skipped."
+#~ msgstr[0] ""
+#~ msgstr[1] ""
+
+#. placeholder {0}: stats.omittedContentParts
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+attachment%2C+such+as+an+image+or+file%7D+other+%7B%23+attachments%2C+such+as+images+or+files%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/conversation-import-summary.tsx
+msgid "# attachment, such as an image or file"
+msgid_plural "# attachments, such as images or files"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -95,10 +103,10 @@ msgstr[0] "以前のバージョン # 件"
 #. placeholder {0}: stats.inputConversations - stats.importedConversations
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+empty+conversation+skipped.%7D+other+%7B%23+empty+conversations+skipped.%7D%7D&pluralize_on=0
 #: src/settings/data-transfer/conversation-import-summary.tsx
-msgid "# empty conversation skipped."
-msgid_plural "# empty conversations skipped."
-msgstr[0] ""
-msgstr[1] ""
+#~ msgid "# empty conversation skipped."
+#~ msgid_plural "# empty conversations skipped."
+#~ msgstr[0] ""
+#~ msgstr[1] ""
 
 #. placeholder {0}: leftOut.missingResults
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+formula+with+no+saved+result%7D+other+%7B%23+formulas+with+no+saved+result%7D%7D&pluralize_on=0
@@ -149,18 +157,26 @@ msgstr[1] ""
 #. placeholder {0}: stats.unselectedNodes
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+message+entry+from+other+branches+skipped.%7D+other+%7B%23+message+entries+from+other+branches+skipped.%7D%7D&pluralize_on=0
 #: src/settings/data-transfer/conversation-import-summary.tsx
-msgid "# message entry from other branches skipped."
-msgid_plural "# message entries from other branches skipped."
+#~ msgid "# message entry from other branches skipped."
+#~ msgid_plural "# message entries from other branches skipped."
+#~ msgstr[0] ""
+#~ msgstr[1] ""
+
+#. placeholder {0}: stats.unselectedNodes
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+message+from+an+edited+or+regenerated+version%7D+other+%7B%23+messages+from+edited+or+regenerated+versions%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/conversation-import-summary.tsx
+msgid "# message from an edited or regenerated version"
+msgid_plural "# messages from edited or regenerated versions"
 msgstr[0] ""
 msgstr[1] ""
 
 #. placeholder {0}: stats.importedMessages
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+message+will+be+imported.%7D+other+%7B%23+messages+will+be+imported.%7D%7D&pluralize_on=0
 #: src/settings/data-transfer/conversation-import-summary.tsx
-msgid "# message will be imported."
-msgid_plural "# messages will be imported."
-msgstr[0] ""
-msgstr[1] ""
+#~ msgid "# message will be imported."
+#~ msgid_plural "# messages will be imported."
+#~ msgstr[0] ""
+#~ msgstr[1] ""
 
 #. placeholder {0}: sensitive.modelsWithOwnUrl.count
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+model+with+its+own+address%3A+%7BmodelOrigins%7D%7D+other+%7B%23+models+with+their+own+address%3A+%7BmodelOrigins%7D%7D%7D&pluralize_on=0
@@ -194,6 +210,14 @@ msgstr[1] ""
 #~ msgstr[0] ""
 #~ msgstr[1] ""
 
+#. placeholder {0}: stats.omittedMessages
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+tool%2C+system+or+empty+message%7D+other+%7B%23+tool%2C+system+or+empty+messages%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/conversation-import-summary.tsx
+msgid "# tool, system or empty message"
+msgid_plural "# tool, system or empty messages"
+msgstr[0] ""
+msgstr[1] ""
+
 #. placeholder {0}: tools.length
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+tool%7D+other+%7B%23+tools%7D%7D&pluralize_on=0
 #: src/components/available-tools.tsx
@@ -204,10 +228,10 @@ msgstr[0] "# 個のツール"
 #. placeholder {0}: stats.omittedMessages
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7B%23+unsupported+or+empty+message+skipped.%7D+other+%7B%23+unsupported+or+empty+messages+skipped.%7D%7D&pluralize_on=0
 #: src/settings/data-transfer/conversation-import-summary.tsx
-msgid "# unsupported or empty message skipped."
-msgid_plural "# unsupported or empty messages skipped."
-msgstr[0] ""
-msgstr[1] ""
+#~ msgid "# unsupported or empty message skipped."
+#~ msgid_plural "# unsupported or empty messages skipped."
+#~ msgstr[0] ""
+#~ msgstr[1] ""
 
 #. placeholder {0}: items.length
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7BAsk+about+it%7D+other+%7BAsk+about+them%7D%7D&pluralize_on=0
@@ -216,6 +240,14 @@ msgstr[1] ""
 #~ msgid_plural "Ask about them"
 #~ msgstr[0] ""
 #~ msgstr[1] ""
+
+#. placeholder {0}: conversations.stats.importedConversations
+#. js-lingui:icu=%7B0%2C+plural%2C+one+%7BImport+%23+conversation+from+%7BconversationSource%7D%3F%7D+other+%7BImport+%23+conversations+from+%7BconversationSource%7D%3F%7D%7D&pluralize_on=0
+#: src/settings/data-transfer/import-confirm-step.tsx
+msgid "Import # conversation from {conversationSource}?"
+msgid_plural "Import # conversations from {conversationSource}?"
+msgstr[0] ""
+msgstr[1] ""
 
 #. placeholder {0}: files.toRestore
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7BIt+also+holds+%23+attachment+%28%7Bsize%7D%29.%7D+other+%7BIt+also+holds+%23+attachments+%28%7Bsize%7D%29.%7D%7D&pluralize_on=0
@@ -228,10 +260,10 @@ msgstr[1] ""
 #. placeholder {0}: stats.importedConversations
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7BThis+export+contains+%23+readable+conversation.%7D+other+%7BThis+export+contains+%23+readable+conversations.%7D%7D&pluralize_on=0
 #: src/settings/data-transfer/conversation-import-summary.tsx
-msgid "This export contains # readable conversation."
-msgid_plural "This export contains # readable conversations."
-msgstr[0] ""
-msgstr[1] ""
+#~ msgid "This export contains # readable conversation."
+#~ msgid_plural "This export contains # readable conversations."
+#~ msgstr[0] ""
+#~ msgstr[1] ""
 
 #. placeholder {0}: pendingChat.messageCount
 #. js-lingui:icu=%7B0%2C+plural%2C+one+%7BThis+file+contains+the+chat+%E2%80%9C%7BpendingChatTitle%7D%E2%80%9D+with+%23+message.%7D+other+%7BThis+file+contains+the+chat+%E2%80%9C%7BpendingChatTitle%7D%E2%80%9D+with+%23+messages.%7D%7D&pluralize_on=0
@@ -370,6 +402,13 @@ msgstr[0] "# 件のスキルがこれを参照しています。無効にする�
 #: src/components/ui/calendar.tsx
 msgid "{day}, selected"
 msgstr ""
+
+#. js-lingui:icu=%7BemptyConversations%2C+plural%2C+one+%7B%23+conversation+with+nothing+to+import%7D+other+%7B%23+conversations+with+nothing+to+import%7D%7D&pluralize_on=emptyConversations
+#: src/settings/data-transfer/conversation-import-summary.tsx
+msgid "# conversation with nothing to import"
+msgid_plural "# conversations with nothing to import"
+msgstr[0] ""
+msgstr[1] ""
 
 #. js-lingui:icu=%7BenabledSkills%2C+plural%2C+one+%7B%23+skill%7D+other+%7B%23+skills%7D%7D&pluralize_on=enabledSkills
 #: src/components/settings/agents/agent-detail.tsx
@@ -1694,6 +1733,7 @@ msgstr ""
 
 #: src/layout/sidebar/nav-toggle.tsx
 #: src/search/palette/entity-meta.ts
+#: src/settings/data-transfer/conversation-import-summary.tsx
 #: src/settings/data-transfer/import-done-step.tsx
 msgid "Chats"
 msgstr "チャット"
@@ -4919,16 +4959,16 @@ msgid "Import failed"
 msgstr "インポートに失敗しました"
 
 #: src/settings/data-transfer/conversation-import-summary.tsx
-msgid "Import from {source}."
-msgstr ""
+#~ msgid "Import from {source}."
+#~ msgstr ""
 
 #: src/settings/connections/mcp-server-form.tsx
 msgid "Import Servers"
 msgstr "サーバーをインポート"
 
 #: src/settings/data-transfer/import-confirm-step.tsx
-msgid "Import these conversations?"
-msgstr ""
+#~ msgid "Import these conversations?"
+#~ msgstr ""
 
 #: src/settings/data-transfer/import-confirm-step.tsx
 msgid "Import this backup?"
@@ -5866,6 +5906,7 @@ msgid "Message Simulator"
 msgstr "メッセージシミュレーター"
 
 #: src/search/palette/entity-meta.ts
+#: src/settings/data-transfer/conversation-import-summary.tsx
 #: src/settings/data-transfer/import-done-step.tsx
 msgid "Messages"
 msgstr "メッセージ"
@@ -6549,6 +6590,10 @@ msgstr "未接続"
 msgid "Not Found"
 msgstr "見つかりません"
 
+#: src/settings/data-transfer/conversation-import-summary.tsx
+msgid "Not imported"
+msgstr ""
+
 #: admin/screens/members/member-panel.tsx
 #~ msgid "Not in any group"
 #~ msgstr ""
@@ -6697,8 +6742,8 @@ msgstr ""
 #~ msgstr "プライベートチャットでのみ利用できます。"
 
 #: src/settings/data-transfer/conversation-import-summary.tsx
-msgid "Only the selected conversation branch and readable user and assistant text are imported. Attachments, tool calls, and hidden messages are omitted. Each import creates new copies."
-msgstr ""
+#~ msgid "Only the selected conversation branch and readable user and assistant text are imported. Attachments, tool calls, and hidden messages are omitted. Each import creates new copies."
+#~ msgstr ""
 
 #. placeholder {0}: agent.name
 #. placeholder {0}: connection.name
@@ -9737,6 +9782,10 @@ msgstr ""
 
 #: admin/screens/members/approve-waitlist-dialog.tsx
 msgid "They'll get an email and can sign in with an email code."
+msgstr ""
+
+#: src/settings/data-transfer/import-confirm-step.tsx
+msgid "They're added as new chats. Importing the same export again adds them a second time."
 msgstr ""
 
 #: admin/screens/members/block-member-dialog.tsx

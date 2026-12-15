@@ -39,9 +39,9 @@ test('previews, cancels, reselects and imports split ChatGPT files', async ({ pa
     jsonFile('conversations-002.json', [conversation('two', 'ChatGPT imported two')]),
   ]
   await input.setInputFiles(files)
-  const dialog = page.getByRole('alertdialog', { name: 'Import these conversations?' })
-  await expect(dialog).toContainText('2 readable conversations')
-  await expect(dialog).toContainText('4 messages will be imported')
+  const dialog = page.getByRole('alertdialog', { name: 'Import 2 conversations from ChatGPT?' })
+  await expect(resultCount(page, 'Chats')).toHaveText('2')
+  await expect(resultCount(page, 'Messages')).toHaveText('4')
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(dialog).not.toBeVisible()
   await expect(importResult(page)).not.toBeVisible()
@@ -99,9 +99,8 @@ test('imports a ZIP export with split files and ignores other archive contents',
     buffer: await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }),
   }
   await page.getByTestId('import-data-file').setInputFiles(file)
-  const dialog = page.getByRole('alertdialog', { name: 'Import these conversations?' })
-  await expect(dialog).toContainText('Import from ChatGPT')
-  await expect(dialog).toContainText('2 readable conversations')
+  const dialog = page.getByRole('alertdialog', { name: 'Import 2 conversations from ChatGPT?' })
+  await expect(resultCount(page, 'Chats')).toHaveText('2')
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
   await page.getByTestId('import-data-file').setInputFiles(file)
   await dialog.getByRole('button', { name: 'Import', exact: true }).click()

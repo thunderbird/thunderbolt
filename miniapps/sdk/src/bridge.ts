@@ -25,16 +25,15 @@
  */
 
 import { elementAtPoint, type HighlightedElement } from './selection-hit-test'
-import {
-  descriptorSignature,
-  flattenToolResult,
-  installModelContext,
-  textResult,
-  toDescriptor,
-  type ModelContextTool,
-  type ModelContextToolResult,
-} from './model-context'
-import { toModelContextTool, type ThunderboltTool } from './tools'
+import { installWebMcp } from './webmcp'
+import { toWireDescriptors, toWireError, toWireResult, type WireToolResult } from './wire-tools'
+
+/**
+ * The Thunderbolt origin `connect()` talks to when given none: the dev server.
+ * Also the origin to name in `exposedTo` when registering tools during
+ * development.
+ */
+export const defaultHostOrigin = 'http://localhost:1420'
 
 /** Exported for the tests; not re-exported from `index.ts`, so not public API. */
 export const protocolMarker = 'thunderbolt-miniapp'
@@ -155,20 +154,6 @@ export type ConnectOptions = {
    */
   resolveElementAt?: (point: { x: number; y: number }) => HighlightedElement | null
   /**
-   * Tools the assistant can call in your app.
-   *
-   * A convenience over `document.modelContext.registerTool()`, which is the
-   * canonical way and which this SDK makes available in every browser (see
-   * `model-context.ts`). Both end up in the same registry; this one exists
-   * because a React `execute` closes over current state, so the array is
-   * rebuilt every render and resolved per call — where the equivalent
-   * `registerTool` is an effect that re-registers on every keystroke.
-   *
-   * Re-read on every `tools/list` and every `tools/call`, so a getter whose
-   * answer changes as data loads is fine.
-   */
-  tools?: ThunderboltTool[] | (() => ThunderboltTool[])
-  /**
    * Ask Thunderbolt who the user is.
    *
    * Off by default: an app that doesn't need identity shouldn't cause a token to
@@ -182,22 +167,6 @@ export type ConnectOptions = {
 export type Connection = {
   /** Ask the host to open its chat panel, optionally seeding the composer. */
   openChat: (prompt?: string) => void
-  /**
-   * Re-read the `tools` option and tell the host if it moved.
-   *
-   * Needed because the option is resolved lazily and nothing observes it. An
-   * app whose tools appear once data loads — `tools: () => loaded ? [...] : []`,
-   * which is the normal shape — declared no `tools` capability at connect, so
-   * the host never asked, and no registry change ever fired to make it ask.
-   * The tools existed and the model could not see them.
-   *
-   * `useThunderbolt` calls this for you when your array changes. Call it
-   * yourself only if you are using `connect()` directly *and* passing a getter;
-   * `document.modelContext.registerTool()` announces itself.
-   *
-   * Idempotent — a call that finds nothing changed sends nothing.
-   */
-  syncTools: () => Promise<void>
   /** Host context at connect time. */
   hostContext: HostContext
   /**
@@ -267,6 +236,12 @@ const downloadRequestTimeoutMs = 150_000
  * waits for the selection to settle instead.
  */
 const selectionDebounceMs = 180
+
+/**
+ * How long a burst of `toolchange` events is gathered into one host
+ * notification. Exported for the tests.
+ */
+export const toolChangeCoalesceMs = 50
 
 /**
  * Read the current selection as the host wants it: the text plus where it sits
@@ -389,28 +364,21 @@ const toEmbeddedResource = ({ name, contents, mimeType }: DownloadableFile) => (
 export const connect = (options: ConnectOptions, timeoutMs = 5_000): Promise<Connection> => {
   const {
     appName,
-    hostOrigin = 'http://localhost:1420',
+    hostOrigin = defaultHostOrigin,
     onHostContextChange,
     watchSelection = true,
     resolveElementAt = (point: { x: number; y: number }) => elementAtPoint(point),
     getContext,
-    tools = [],
     auth = false,
   } = options
 
-  // Resolved per call, not captured once. A React app almost always redefines its
-  // tool array every render (the `execute` closures need current state), so a
-  // snapshot taken at connect time would invoke against state frozen at mount.
-  const resolveTools = (): ThunderboltTool[] => (typeof tools === 'function' ? tools() : tools)
-
   /*
-   * Native WebMCP where the browser has it, our shim otherwise — and either way
-   * the single place tools live. Taken here rather than in the executor below so
-   * the registry exists whether or not the handshake ever succeeds: an app that
-   * calls `registerTool` outside a Thunderbolt frame is registering with the
+   * Native WebMCP where the browser has it, the shim otherwise. Taken before the
+   * handshake so the registry exists whether or not one ever succeeds: an app
+   * that registers tools outside a Thunderbolt frame is registering with the
    * browser, which is none of our business to gate.
    */
-  const { modelContext } = installModelContext()
+  const { modelContext } = installWebMcp()
 
   return new Promise<Connection>((resolve, reject) => {
     if (!isEmbedded()) {
@@ -456,137 +424,47 @@ export const connect = (options: ConnectOptions, timeoutMs = 5_000): Promise<Con
     /**
      * Tell the host its tool list is out of date, so it re-runs `tools/list`.
      *
-     * This is what makes `registerTool` usable at all: the host asks for tools
-     * once, right after the handshake, and the canonical way to register is a
-     * call in an effect — which runs *after* it. Without a nudge the tool would
-     * exist in the page and be invisible to the model, with nothing to indicate
-     * why.
-     *
-     * Queued until connected, because registration is allowed to happen before
-     * `connect()` — the shim installs at import precisely so it can. And skipped
-     * while we are mirroring the `tools` option, which would otherwise announce
-     * a change the host is in the middle of asking about.
+     * WebMCP fires `toolchange` once per registration, and an app registering
+     * its tools at startup does so in a burst. Each notification costs the host
+     * a `tools/list` round trip, and it stops listening after a few dozen in
+     * one document, so a burst is coalesced into one notification. Before the
+     * handshake nothing is sent: the host lists tools once it is connected.
      */
     let connected = false
-    let mirroring = false
-    let announcementPending = false
+    let announceTimer: ReturnType<typeof setTimeout> | undefined
 
     const announceToolChange = () => {
-      if (mirroring) {
-        return
-      }
       if (!connected) {
-        announcementPending = true
         return
       }
-      notify('ui/notifications/tools-changed', {})
+      clearTimeout(announceTimer)
+      announceTimer = setTimeout(() => notify('ui/notifications/tools-changed', {}), toolChangeCoalesceMs)
     }
 
     modelContext.addEventListener('toolchange', announceToolChange)
 
-    /**
-     * Mirror the `tools` option into the registry.
-     *
-     * Diffed by name against what is already there, and **idempotent** — which
-     * is what stops the loop: a mirrored registration fires `toolchange`, the
-     * notification below makes the host re-list, answering that re-syncs, and a
-     * sync that changes nothing emits nothing.
-     *
-     * The registered `execute` re-resolves by name instead of closing over the
-     * tool it was registered from. A React app redefines its tool array every
-     * render so the closures see current state, and a descriptor captured at
-     * connect would invoke against state frozen at mount. Only the *metadata*
-     * is snapshotted, and a change to that re-registers.
-     */
-    const mirrored = new Map<string, { descriptor: string; controller: AbortController }>()
-
-    const mirroredTool = (snapshot: ThunderboltTool): ModelContextTool => ({
-      ...toDescriptor(toModelContextTool(snapshot)),
-      execute: async (args) => {
-        const current = resolveTools().find((candidate) => candidate.name === snapshot.name)
-        if (!current) {
-          return textResult(`No tool named "${snapshot.name}" is registered.`, true)
-        }
-        // Caught here rather than left to the registry: native WebMCP owns
-        // `executeTool` when it is present, and how it treats a throwing
-        // `execute` is its business. An error the model can read about is ours.
-        try {
-          return await toModelContextTool(current).execute(args as never)
-        } catch (error) {
-          return textResult(error instanceof Error ? error.message : String(error), true)
-        }
-      },
-    })
+    /** Rejected tools already reported, so a re-list does not repeat the same error. */
+    const reportedRejections = new Set<string>()
 
     /**
-     * Mirror the option into the registry.
+     * Answer `tools/list` with descriptors read back through `getTools()`.
      *
-     * `announce` is false when the host asked for the list itself — it is
-     * already mid-question, and announcing would have it ask again. True when
-     * the app's own tool array changed, which is the only signal the host has
-     * that an option resolved later than connect finally has something in it.
-     */
-    const syncOptionTools = async ({ announce }: { announce: boolean }): Promise<void> => {
-      mirroring = !announce
-      try {
-        await mirrorOptionTools()
-      } finally {
-        mirroring = false
-      }
-    }
-
-    const mirrorOptionTools = async (): Promise<void> => {
-      const current = resolveTools()
-      for (const tool of current) {
-        // Never a bare `JSON.stringify`: an unserialisable `inputSchema` threw
-        // out of this loop, past the per-tool guard below, and cost the app
-        // every one of its *other* tools for that list. The guard then rejects
-        // the descriptor on its own account, which is the outcome we want —
-        // the host would drop it too, so it could never reach the model.
-        const descriptor = descriptorSignature(tool) ?? `<unserialisable:${tool.name}>`
-        const previous = mirrored.get(tool.name)
-        if (previous?.descriptor === descriptor) {
-          continue
-        }
-        previous?.controller.abort()
-        const controller = new AbortController()
-        /*
-         * Per tool, because `registerTool` rejects a descriptor the host would
-         * drop — and one bad name used to cost the whole sync. The rejection
-         * escaped into `answerToolsList`, which then never posted, so the host
-         * waited out its deadline and lost every *valid* tool too. Reported and
-         * skipped instead, and left out of `mirrored` so a corrected descriptor
-         * is retried rather than remembered as broken.
-         */
-        try {
-          await modelContext.registerTool(mirroredTool(tool), { signal: controller.signal })
-          mirrored.set(tool.name, { descriptor, controller })
-        } catch (error) {
-          mirrored.delete(tool.name)
-          reportError(`tool "${tool.name}" was rejected: ${error instanceof Error ? error.message : String(error)}`)
-        }
-      }
-      const names = new Set(current.map((tool) => tool.name))
-      for (const [name, entry] of [...mirrored]) {
-        if (!names.has(name)) {
-          entry.controller.abort()
-          mirrored.delete(name)
-        }
-      }
-    }
-
-    /**
-     * Answer `tools/list` out of the registry, option tools included.
-     *
-     * Never leaves the request unanswered. The host correlates by id and waits
-     * out its deadline otherwise, so a throw anywhere in here would read to it
-     * as "this app does not implement tools" — and cost the model every tool
-     * the app does have, for the whole connection.
+     * Never leaves the request unanswered. The host waits out its deadline
+     * otherwise, and reads that as "this app has no tools" for the whole
+     * document.
      */
     const answerToolsList = async (requestId: unknown): Promise<void> => {
       try {
-        await syncOptionTools({ announce: false })
-        post({ id: requestId, result: { tools: (await modelContext.getTools()).map(toDescriptor) } })
+        const { descriptors, rejected } = toWireDescriptors(await modelContext.getTools())
+        for (const { name, reason } of rejected) {
+          const message = `tool "${name}" is not offered to Thunderbolt: ${reason}`
+          if (!reportedRejections.has(message)) {
+            reportedRejections.add(message)
+            console.warn(`[thunderbolt] ${message}`)
+            reportError(message)
+          }
+        }
+        post({ id: requestId, result: { tools: descriptors } })
       } catch (error) {
         reportError(`tools/list failed: ${error instanceof Error ? error.message : String(error)}`)
         post({ id: requestId, result: { tools: [] } })
@@ -596,26 +474,25 @@ export const connect = (options: ConnectOptions, timeoutMs = 5_000): Promise<Con
     /**
      * Run one host-requested tool and answer on the same request id.
      *
-     * Dispatched through `executeTool` rather than by reaching for the
-     * descriptor's own `execute`: that is the spec's accessor, so when native
-     * WebMCP is present the call goes through the browser's own plumbing — and
-     * `getTools()` is not obliged to hand back a callable at all.
+     * Through `executeTool`, WebMCP's own accessor, so native WebMCP and the
+     * shim run the tool the same way and fail the same way.
      */
     const answerToolCall = async (requestId: unknown, name: string, args: unknown): Promise<void> => {
-      const result = await (async (): Promise<ModelContextToolResult> => {
-        // Same contract as `answerToolsList`: an unanswered call blocks a model
-        // turn for the full deadline, and the model is told nothing it can use.
+      const result = await (async (): Promise<WireToolResult> => {
         try {
-          await syncOptionTools({ announce: false })
-          const tool = (await modelContext.getTools()).find((candidate) => candidate.name === name)
-          return tool
-            ? await modelContext.executeTool(tool, args)
-            : textResult(`No tool named "${name}" is registered.`, true)
+          const tool = (await modelContext.getTools()).find(
+            (candidate) => candidate.name === name && candidate.description !== '',
+          )
+          if (!tool) {
+            return toWireError(name, new DOMException('', 'NotFoundError'))
+          }
+          const input = args !== null && typeof args === 'object' ? args : {}
+          return toWireResult(await modelContext.executeTool(tool, input))
         } catch (error) {
-          return textResult(error instanceof Error ? error.message : String(error), true)
+          return toWireError(name, error)
         }
       })()
-      post({ id: requestId, result: flattenToolResult(result) })
+      post({ id: requestId, result })
     }
 
     const handleMessage = (event: MessageEvent) => {
@@ -715,21 +592,8 @@ export const connect = (options: ConnectOptions, timeoutMs = 5_000): Promise<Con
     const disconnect = () => {
       window.removeEventListener('message', handleMessage)
       modelContext.removeEventListener('toolchange', announceToolChange)
-      /*
-       * Unregister what this connection mirrored. `document.modelContext`
-       * outlives the connection — it is the document's, and reconnecting in the
-       * same page is ordinary (React StrictMode, a remount) — so leaving these
-       * behind left the host listing tools from a bridge that had gone away,
-       * whose `execute` still closed over the old connection's `resolveTools`.
-       * A tool the new connection does not have could still be called.
-       *
-       * Only ours: anything the app registered directly is the app's to manage
-       * through its own `AbortSignal`, and still belongs to a live document.
-       */
-      for (const entry of mirrored.values()) {
-        entry.controller.abort()
-      }
-      mirrored.clear()
+      clearTimeout(announceTimer)
+      connected = false
       teardownSelection?.()
       teardownSelection = null
       teardownErrors?.()
@@ -814,14 +678,6 @@ export const connect = (options: ConnectOptions, timeoutMs = 5_000): Promise<Con
       reject(new Error(`Thunderbolt did not respond to initialize within ${timeoutMs}ms`))
     }, timeoutMs)
 
-    /*
-     * Read before the handshake, not during it: this decides whether the host
-     * asks for a tool list unprompted, and `ui/notifications/tools-changed`
-     * covers everything registered after. A getter that returns tools only once
-     * some data has loaded is therefore not a problem — it announces later.
-     */
-    const declaredTools = resolveTools().length > 0
-
     // The one `.then` in this file, and deliberate: it sits inside a Promise
     // executor, which cannot be async — returning a promise from one is an
     // anti-pattern, and the timeout above has to be able to reject. Rewriting
@@ -832,14 +688,15 @@ export const connect = (options: ConnectOptions, timeoutMs = 5_000): Promise<Con
         protocolVersion,
         appName,
         documentId: documentId(),
-        // Declared, not assumed: the host only asks for a tool list when we say we
-        // have one, so an app with no tools costs no request and no timeout.
         capabilities: {
           // Declared, so the host can say "this app reports no state" instead of
           // waiting out a deadline on every `get_app_context`.
           context: getContext !== undefined,
           selection: watchSelection,
-          tools: declaredTools,
+          // Always: the registry exists in every document, and the host lists
+          // it right after the handshake, then again on every
+          // `tools-changed`. An app with no tools answers with an empty list.
+          tools: true,
           auth,
         },
       },
@@ -874,21 +731,6 @@ export const connect = (options: ConnectOptions, timeoutMs = 5_000): Promise<Con
       }
       teardownErrors = startWatchingErrors()
       connected = true
-      /*
-       * Catch up on anything registered before the handshake landed. Two ways
-       * that happens and only one of them queued an announcement: a `registerTool`
-       * during `connect()` fired a `toolchange` we heard and deferred, while one
-       * *before* `connect()` fired it into a registry nobody was listening to —
-       * so the registry itself is the second source of truth. Skipped entirely
-       * when we declared the capability, because then the host is already asking.
-       */
-      void (async () => {
-        const hadRegistrations = announcementPending || (await modelContext.getTools()).length > 0
-        announcementPending = false
-        if (!declaredTools && hadRegistrations) {
-          announceToolChange()
-        }
-      })()
       // Refresh slightly early: a token that expires while a request is in
       // flight fails at the far end, where the error is least legible.
       const refreshSkewMs = 30_000
@@ -924,7 +766,6 @@ export const connect = (options: ConnectOptions, timeoutMs = 5_000): Promise<Con
         getAuthToken,
         canDownloadFiles,
         downloadFile,
-        syncTools: () => syncOptionTools({ announce: true }),
         openChat: (prompt) => void request('ui/open-chat', prompt ? { prompt } : {}),
         reportError,
         hostContext,

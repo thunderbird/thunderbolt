@@ -12,7 +12,8 @@
  *
  * Talking to the guest has two implementations while the surfaces migrate.
  * New code uses `createSurfaceConnection`, the Embedded Surface Protocol's
- * host connection, which also serves desktop browser pages.
+ * host connection, which also serves desktop browser pages, with
+ * `createSurfaceTools` for discovering and calling a guest's WebMCP tools.
  * `createPendingRequests` is the older correlation registry, kept only until
  * the Mini App and artifact bridges move over (THU-1436, THU-1437).
  *
@@ -46,6 +47,7 @@ export {
   type SurfaceTransport,
   type SurfaceTransportListener,
 } from './surface-connection'
+export { createSurfaceTools, maxToolListChangesPerSession, type SurfaceTools } from './surface-tools'
 export { ElementPickOverlay } from './element-pick-overlay'
 export { SelectionPopover } from './selection-popover'
 export { useElementPicking, type ElementPickMode } from './use-element-picking'

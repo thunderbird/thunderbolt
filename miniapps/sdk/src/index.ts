@@ -7,7 +7,8 @@
  *
  * A Mini App is an ordinary web app that Thunderbolt embeds in an iframe. This
  * package is what it uses to talk back: publish context the chat can read,
- * expose tools the model can call, and let the user point at an element.
+ * serve the WebMCP tools the app registers, and let the user point at an
+ * element.
  *
  * This lived as four copied files inside each sample app, which is how two
  * copies came to differ by 400 lines while staying semantically identical.
@@ -16,6 +17,7 @@
 
 export {
   connect,
+  defaultHostOrigin,
   isEmbedded,
   readTokenClaims,
   type AuthToken,
@@ -28,19 +30,22 @@ export {
   type Theme,
   type TokenClaims,
 } from './bridge'
-export { toModelContextTool, type ThunderboltTool } from './tools'
 export {
-  createModelContextShim,
-  flattenToolResult,
-  installModelContext,
-  maxToolNameLength,
-  nativeModelContext,
-  textResult,
-  toDescriptor,
+  createWebMcpShim,
+  installWebMcp,
+  nativeWebMcp,
+  ToolEvent,
   type ModelContext,
-  type ModelContextTool,
-  type ModelContextToolResult,
-  type RegisterToolOptions,
-} from './model-context'
+  type NaturalLanguageProperties,
+  type Tool,
+  type ToolAnnotations,
+  type ToolExecuteCallbackOptions,
+  type ToolManager,
+  type ToolManagerRegisterToolOptions,
+  type ToolManagerTool,
+  type WebMcp,
+} from './webmcp'
+export { maxHostToolNameLength, maxHostToolSchemaChars } from './wire-tools'
+export { useRegisterTool } from './use-register-tool'
 export { useThunderbolt, type ThunderboltState } from './use-thunderbolt'
 export { elementAtPoint, type HighlightedElement, type Rect, type SelectionItem } from './selection-hit-test'

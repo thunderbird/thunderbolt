@@ -169,9 +169,8 @@ type ConnectionState = {
    * Counts the guest's `tools-changed` notifications for the current document.
    *
    * Drives re-discovery, and doubles as the reason to discover at all: an app
-   * that registers its tools with `document.modelContext.registerTool()` does it
-   * in an effect, which runs after the handshake that would have declared the
-   * `tools` capability. A non-zero epoch is the app telling us it has tools
+   * on an older SDK that registers its tools in an effect does so after the
+   * handshake that would have declared the `tools` capability. A non-zero epoch is the app telling us it has tools
    * after the fact, so it opens the same gate the declaration does.
    *
    * Reset per document, like everything else keyed on a handshake.
@@ -846,9 +845,9 @@ export const useMiniAppBridge = ({ app, onChatOpen }: UseMiniAppBridgeOptions) =
    * connect, and the host would have no way to tell "no tools" from "not answering".
    *
    * Re-runs on `toolsEpoch`, which the guest bumps when its registry moves. That
-   * is not a refinement — it is what makes `document.modelContext.registerTool()`
-   * work at all, since the canonical place to call it is an effect that runs
-   * after the handshake. A declaration the app could not yet have made is the
+   * is not a refinement — it is what makes `window.toolManager.registerTool()`
+   * work at all, since the usual place to call it is an effect that runs after
+   * the handshake. A declaration the app could not yet have made is the
    * same gate, arriving late.
    */
   useEffect(() => {

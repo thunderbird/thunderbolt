@@ -1,0 +1,216 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+import { getClock } from '@/testing-library'
+import { describe, expect, it, spyOn } from 'bun:test'
+
+import { espErrorCodes, espLimits, espProtocolMarker, type EspMessage } from '@shared/embedded-surface-protocol'
+import { espToolMethods } from '@shared/embedded-surface-tools'
+import { createSurfaceConnection, type SurfaceTransportListener } from './surface-connection'
+import { createSurfaceTools, maxToolListChangesPerSession } from './surface-tools'
+
+const sessionId = 'session-1'
+const envelope = { jsonrpc: '2.0', protocol: espProtocolMarker, sessionId } as const
+
+const descriptor = (name: string, description = `Runs ${name}.`) => ({
+  name,
+  description,
+  inputSchema: { type: 'object', properties: {} },
+  annotations: { readOnlyHint: true, title: name },
+})
+
+const setup = ({ guestTools = true }: { guestTools?: boolean } = {}) => {
+  const sent: EspMessage[] = []
+  let listener: SurfaceTransportListener | null = null
+  const published: string[][] = []
+  const surfaceTools = createSurfaceTools({ onChange: (tools) => published.push(tools.map((tool) => tool.name)) })
+  const connection = createSurfaceConnection({
+    transport: {
+      send: (message) => {
+        sent.push(message)
+      },
+      subscribe: (next) => {
+        listener = next
+        return () => {}
+      },
+    },
+    sessionId,
+    host: {
+      name: 'Thunderbolt',
+      capabilities: { tools: true },
+      context: { theme: 'dark', locale: 'en', platform: 'web' },
+    },
+    notifications: surfaceTools.notifications,
+  })
+  surfaceTools.attach(connection)
+
+  const deliver = (data: unknown) => listener?.onMessage(data)
+  const initialize = () =>
+    deliver({
+      ...envelope,
+      id: 'init',
+      method: 'ui/initialize',
+      params: { protocolVersion: 1, surface: 'mini-app', name: 'Orders', capabilities: { tools: guestTools } },
+    })
+  /** Ids of the host's requests for `method`, oldest first. */
+  const requestIds = (method: string) =>
+    sent.flatMap((message) => ('method' in message && message.method === method && 'id' in message ? [message.id] : []))
+  const answer = (id: unknown, result: unknown) => deliver({ ...envelope, id, result })
+  const listChanged = () => deliver({ ...envelope, method: espToolMethods.listChanged, params: {} })
+
+  return { sent, published, surfaceTools, connection, initialize, requestIds, answer, listChanged }
+}
+
+/** Lets queued microtasks run without moving fake time. */
+const flush = () => getClock().tickAsync(0)
+
+describe('createSurfaceTools', () => {
+  it('starts empty and lists the tools once the handshake completes', async () => {
+    const { surfaceTools, initialize, requestIds, answer } = setup()
+    expect(surfaceTools.tools()).toEqual([])
+
+    initialize()
+    await flush()
+    const [listId] = requestIds(espToolMethods.list)
+    answer(listId, { tools: [descriptor('fill_order')] })
+    await flush()
+
+    expect(surfaceTools.tools().map((tool) => tool.name)).toEqual(['fill_order'])
+  })
+
+  it('lists again after list_changed and publishes the new list', async () => {
+    const { published, initialize, requestIds, answer, listChanged } = setup()
+    initialize()
+    await flush()
+    answer(requestIds(espToolMethods.list)[0], { tools: [descriptor('a')] })
+    await flush()
+
+    listChanged()
+    await flush()
+    answer(requestIds(espToolMethods.list)[1], { tools: [descriptor('a'), descriptor('b')] })
+    await flush()
+
+    expect(published).toEqual([['a'], ['a', 'b']])
+  })
+
+  it('never lets an older discovery overwrite a newer one', async () => {
+    const { surfaceTools, initialize, requestIds, answer, listChanged } = setup()
+    initialize()
+    await flush()
+    listChanged()
+    await flush()
+    const [older, newer] = requestIds(espToolMethods.list)
+
+    answer(newer, { tools: [descriptor('newer')] })
+    answer(older, { tools: [descriptor('older')] })
+    await flush()
+
+    expect(surfaceTools.tools().map((tool) => tool.name)).toEqual(['newer'])
+  })
+
+  it('drops unusable descriptors and duplicate names, keeping the rest', async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    const { surfaceTools, initialize, requestIds, answer } = setup()
+    initialize()
+    await flush()
+
+    answer(requestIds(espToolMethods.list)[0], {
+      tools: [descriptor('ok'), descriptor('has.dot'), { name: 'no_description' }, descriptor('ok', 'Second.')],
+    })
+    await flush()
+
+    expect(surfaceTools.tools()).toEqual([descriptor('ok')])
+    warn.mockRestore()
+  })
+
+  it('bounds descriptions and drops a malformed annotation rather than the tool', async () => {
+    const { surfaceTools, initialize, requestIds, answer } = setup()
+    initialize()
+    await flush()
+
+    answer(requestIds(espToolMethods.list)[0], {
+      tools: [{ name: 'long', description: 'x'.repeat(espLimits.toolDescription + 50), annotations: 'oops' }],
+    })
+    await flush()
+
+    const [tool] = surfaceTools.tools()
+    expect(tool?.description).toHaveLength(espLimits.toolDescription)
+    expect(tool?.annotations).toBeUndefined()
+  })
+
+  it('does not ask a guest that declared no tools capability', async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    const { surfaceTools, initialize, requestIds } = setup({ guestTools: false })
+    initialize()
+    await flush()
+
+    expect(requestIds(espToolMethods.list)).toEqual([])
+    expect(surfaceTools.tools()).toEqual([])
+    warn.mockRestore()
+  })
+
+  it('stops listening to list_changed after the per-session cap', async () => {
+    const { initialize, requestIds, listChanged } = setup()
+    initialize()
+    await flush()
+
+    for (let index = 0; index < maxToolListChangesPerSession + 5; index += 1) {
+      listChanged()
+    }
+    await flush()
+
+    expect(requestIds(espToolMethods.list)).toHaveLength(1 + maxToolListChangesPerSession)
+  })
+
+  it('empties the list when the connection closes', async () => {
+    const { surfaceTools, connection, initialize, requestIds, answer, listChanged } = setup()
+    initialize()
+    await flush()
+    answer(requestIds(espToolMethods.list)[0], { tools: [descriptor('a')] })
+    await flush()
+
+    listChanged()
+    await flush()
+    connection.close()
+    await flush()
+
+    expect(surfaceTools.tools()).toEqual([])
+  })
+
+  describe('call', () => {
+    it('refuses a tool the guest did not list, without sending anything', async () => {
+      const { surfaceTools, initialize, requestIds, answer } = setup()
+      initialize()
+      await flush()
+      answer(requestIds(espToolMethods.list)[0], { tools: [descriptor('a')] })
+      await flush()
+
+      const outcome = await surfaceTools.call('ghost', {})
+
+      expect(outcome).toEqual({
+        status: 'error',
+        error: { code: espErrorCodes.invalidParams, message: 'Unknown tool ghost' },
+      })
+      expect(requestIds(espToolMethods.call)).toEqual([])
+    })
+
+    it('sends tools/call for a listed tool and clamps its result', async () => {
+      const { sent, surfaceTools, initialize, requestIds, answer } = setup()
+      initialize()
+      await flush()
+      answer(requestIds(espToolMethods.list)[0], { tools: [descriptor('a')] })
+      await flush()
+
+      const pending = surfaceTools.call('a', { id: 7 })
+      await flush()
+      const [callId] = requestIds(espToolMethods.call)
+      answer(callId, { content: 'y'.repeat(espLimits.toolResult + 10) })
+
+      expect(sent.at(-1)).toMatchObject({ method: espToolMethods.call, params: { name: 'a', arguments: { id: 7 } } })
+      const outcome = await pending
+      expect(outcome.status).toBe('ok')
+      expect(outcome.status === 'ok' && outcome.result.content).toHaveLength(espLimits.toolResult)
+    })
+  })
+})

@@ -113,10 +113,11 @@ export const miniAppGuestMethods = {
    * by re-running `tools/list`.
    *
    * WebMCP's `toolchange` event, forwarded. It exists because the canonical way
-   * to expose a tool — `document.modelContext.registerTool()` — is a call in an
-   * effect, and effects run *after* the handshake that declares the `tools`
-   * capability. Without this the host asks once, too early, and a correctly
-   * registered tool is invisible to the model with nothing to say why.
+   * to expose a tool — `window.toolManager.registerTool()` — is often a call in
+   * an effect, and effects run *after* the handshake. Without this the host asks
+   * once, too early, and a correctly registered tool is invisible to the model
+   * with nothing to say why. Older SDKs declared the `tools` capability only
+   * when they had tools at connect; current ones always declare it.
    *
    * Carries no list. A notification the host has to trust would let a frame
    * push tool descriptors outside the one path that validates them; making it a
@@ -613,35 +614,19 @@ export type MiniAppHighlightedElement = NonNullable<MiniAppElementAtResult['elem
  *
  * A Mini App can expose callable tools to the model, not just readable state.
  *
- * **Relationship to WebMCP.** WebMCP (`document.modelContext.registerTool`) is
- * the emerging browser-native answer to exactly this, and it explicitly covers
- * our topology: a parent discovers tools in a cross-origin child frame via
- * `allow="tools"` + `exposedTo`. We do not use it, for reasons that are about
- * where Thunderbolt runs rather than the design:
+ * **Relationship to WebMCP.** Apps register tools with WebMCP's
+ * `window.toolManager.registerTool()`. The guest SDK uses the browser's WebMCP
+ * where there is one and a shim of the same draft where there isn't (see
+ * `miniapps/sdk/README.md` for the pinned revision), then reads the tools back
+ * with `document.modelContext.getTools()` and serves them here. WebMCP itself
+ * is not the transport: it has no UI channel, and the desktop app's WebKit
+ * webviews do not implement it.
  *
- *   - **The desktop app can't.** Tauri embeds WKWebView on macOS and WebKitGTK
- *     on Linux. Neither implements WebMCP, and no config unlocks it. Only
- *     Windows (WebView2, Chromium) could. Desktop is a first-class surface here,
- *     so a Chromium-only tool layer would silently be a web-only feature.
- *   - **It isn't shipped.** Chrome runs a public origin trial (149→156); origin
- *     trials expire. It's a W3C Community Group draft, not standards-track, and
- *     the surface has already moved (`navigator.modelContext` →
- *     `document.modelContext`).
- *   - **Mozilla is neutral and Safari uncommitted.** For a Thunderbird product,
- *     resting an enterprise extension point on a Google/Microsoft API that our
- *     own engine has not committed to is a decision to take deliberately.
- *
- * So the descriptor below is **deliberately WebMCP-shaped**: `name`,
- * `description`, `inputSchema`, and an `annotations.readOnlyHint` that means what
- * it means there. Consequences we actually want:
- *
- *   1. An app that already implements WebMCP passes us the *same objects* it
- *      passes `registerTool` — adapting is a few lines, not a rewrite.
- *   2. If WebMCP ships broadly, the host feature-detects `document.modelContext`
- *      and prefers it, with this bridge as the fallback. An adapter, not a
- *      migration.
- *   3. The method names (`tools/list`, `tools/call`) are MCP's own, and this wire
- *      is already JSON-RPC 2.0 — so we sit closer to MCP than WebMCP does.
+ * So the descriptor below is WebMCP's natural language properties, flattened:
+ * `name`, `description`, `inputSchema`, and an `annotations.readOnlyHint` that
+ * means what it means there and never skips approval. The method names
+ * (`tools/list`, `tools/call`) are MCP's own, and the Embedded Surface Protocol
+ * carries the same descriptors (`shared/embedded-surface-tools.ts`).
  *
  * The one place we knowingly diverge: MCP's `tools/call` returns an array of
  * content blocks. We return a single string, because every consumer downstream

@@ -193,6 +193,21 @@ describe('exposedToHost', () => {
     expect(exposedToHost('not a url')).toEqual([])
   })
 
+  it('leaves out the desktop app, whose origin is opaque', async () => {
+    expect(exposedToHost('tauri://localhost')).toEqual([])
+
+    const { toolManager, modelContext } = createWebMcpShim()
+    await toolManager.registerTool(
+      {
+        name: 'desktop',
+        naturalLanguageProperties: { description: 'Acts.', inputSchema: {}, outputSchema: {} },
+        execute: () => 'done',
+      },
+      { signal: new AbortController().signal, exposedTo: exposedToHost('tauri://localhost') },
+    )
+    expect((await modelContext.getTools()).map(({ name }) => name)).toEqual(['desktop'])
+  })
+
   it('lets a self-hosted plain-http Thunderbolt register tools', async () => {
     const { toolManager, modelContext } = createWebMcpShim()
     const tool = (name: string) => ({

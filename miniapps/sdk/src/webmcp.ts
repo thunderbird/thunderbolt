@@ -185,10 +185,14 @@ const parseUrl = (value: string): URL | null => {
  * origin, and naming it would lose every tool. Leaving it out loses nothing:
  * the bridge reads tools from the app's own document, which sees all of its
  * own tools whatever `exposedTo` says.
+ *
+ * The same goes for a host with an opaque origin, such as the desktop app's
+ * `tauri://localhost`: its origin serialises as `"null"`, which no other
+ * document can match and which `registerTool` refuses.
  */
 export const exposedToHost = (hostOrigin: string): string[] => {
   const url = parseUrl(hostOrigin)
-  return url && isPotentiallyTrustworthy(url) ? [url.origin] : []
+  return url && url.origin !== 'null' && isPotentiallyTrustworthy(url) ? [url.origin] : []
 }
 
 /** Parses an origin list as the draft does, rejecting with `SecurityError`. */

@@ -33,6 +33,7 @@ jobs:
       crate-src: ${{ steps.filter.outputs.crate-src }}
       localization: ${{ steps.filter.outputs.localization }}
       miniapps: ${{ steps.filter.outputs.miniapps }}
+      webmcp-browser: ${{ steps.filter.outputs.webmcp-browser }}
       helm: ${{ steps.filter.outputs.helm }}
       pulumi: ${{ steps.filter.outputs.pulumi }}
       qa: ${{ steps.filter.outputs.qa }}
@@ -116,6 +117,18 @@ jobs:
               - '.github/workflows/ci.yml'
             miniapps:
               - 'miniapps/**'
+              - '.github/workflows/ci.yml'
+            # The SDK, the browser check and what it launches Chrome with. The nightly
+            # run (webmcp-drift.yml) catches drift that comes from Chrome itself.
+            webmcp-browser:
+              - 'miniapps/sdk/**'
+              - 'scripts/webmcp-browser-check.ts'
+              - 'scripts/webmcp-browser/**'
+              - 'scripts/chrome.ts'
+              - 'scripts/install-chrome.ts'
+              - 'package.json'
+              - 'bun.lock'
+              - '.github/workflows/webmcp-browser.yml'
               - '.github/workflows/ci.yml'
             cli:
               - 'cli/**'
@@ -561,6 +574,15 @@ jobs:
       - name: Test miniapps
         if: env.MINIAPPS == 'true'
         run: cd miniapps && bun run test
+
+  # The WebMCP contract suite in real Chrome, Stable and Canary. happy-dom has no
+  # WebMCP, so the `Test miniapps` step above only ever covers the shim.
+  webmcp-browser:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.webmcp-browser == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/webmcp-browser.yml
 
   # shared/agent-core is an isolated module (also consumed by cli/). Its unit tests
   # are NOT part of the default `bun run test`. Include dependency/build changes:

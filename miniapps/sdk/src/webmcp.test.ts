@@ -6,12 +6,18 @@
  * WebMCP: the contract suite against each implementation, then the install
  * rules that decide which implementation a page gets.
  *
- * Native WebMCP only runs where the runtime has it. Chromium ships it behind an
- * origin trial, and neither happy-dom nor the Playwright build this repo pins
- * implements this draft, so today the native run is skipped. Preservation of a
- * native implementation is tested with a stand-in instead: what can go wrong
- * there is shape, not behavior (mistaking something for native, replacing it,
- * or missing it), and a fake with the right shape exercises all three.
+ * This file runs the contract against the shim only: happy-dom has no WebMCP,
+ * so a native run here could never happen. The native run is
+ * `scripts/webmcp-browser-check.ts` (`bun run test:webmcp:browser`), which
+ * runs the same suite in Chrome for Testing Stable and Canary with
+ * `--enable-features=WebMCP`, on PRs that touch `miniapps/sdk/**` and nightly.
+ * It skips, naming what the browser exposed, until Chrome implements the
+ * draft this SDK targets.
+ *
+ * Preservation of a native implementation is tested here with a stand-in:
+ * what can go wrong there is shape, not behavior (mistaking something for
+ * native, replacing it, or missing it), and a fake with the right shape
+ * exercises all three.
  */
 
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
@@ -30,13 +36,7 @@ type Globals = { toolManager?: unknown; modelContext?: unknown }
 const win = window as unknown as Globals
 const doc = document as unknown as Globals
 
-const native = nativeWebMcp()
-
 describeWebMcpContract('shim', () => ({ webMcp: createWebMcpShim(), cleanup: () => {} }))
-
-describe.skipIf(native === null)('native', () => {
-  describeWebMcpContract('native', () => ({ webMcp: native!, cleanup: () => {} }))
-})
 
 /** A stand-in for a browser implementation: the right shape, and not one of ours. */
 const fakeNativeToolManager = (): ToolManager =>

@@ -1,0 +1,41 @@
+name: WebMCP Drift
+
+# Nightly run of the WebMCP browser check against Chrome Stable and Canary.
+# Drift comes from Chrome updates, not from commits, so the PR run in ci.yml
+# alone would miss it.
+#
+# A workflow of its own rather than a job in nightly-pipeline.yml: the failure
+# notifier keys incidents and recovery on whole workflow runs, so sharing a run
+# with the e2e suite would mix the two incidents. Here a failure opens its own
+# "CI failing: WebMCP Drift" Linear incident and email.
+
+on:
+  schedule:
+    # An hour after the nightly pipeline, so the two don't compete for runners.
+    - cron: '0 5 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: webmcp-drift
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  check:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/webmcp-browser.yml
+
+  notify:
+    needs: [check]
+    if: ${{ always() && !cancelled() && github.ref == 'refs/heads/main' && (needs.check.result == 'success' || needs.check.result == 'failure') }}
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/notify-on-failure.yml
+    with:
+      conclusion: ${{ needs.check.result }}
+    secrets:
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}

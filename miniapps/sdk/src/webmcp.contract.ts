@@ -8,8 +8,10 @@
  * Every case uses the same tool definitions and asserts what the pinned draft
  * says, never what the shim happens to do, so a failure against native means
  * the shim has drifted from the browser or the draft has moved. `webmcp.test.ts`
- * runs it against the shim always and against native WebMCP whenever the
- * runtime has it.
+ * runs it against the shim under happy-dom. `scripts/webmcp-browser-check.ts`
+ * runs it in Chrome, against the shim and against native WebMCP when the
+ * browser has it, mapping `bun:test` to `scripts/webmcp-browser/bun-test.ts`.
+ * Keep to the `bun:test` API that file provides, or the browser bundle fails.
  */
 
 import { describe, expect, it, spyOn } from 'bun:test'

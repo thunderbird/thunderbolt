@@ -1,0 +1,56 @@
+name: WebMCP browser check
+
+# Runs the Mini App SDK's WebMCP contract suite in real Chrome, against native
+# WebMCP when the browser has it (scripts/webmcp-browser-check.ts). Called by
+# ci.yml for PRs that touch the SDK and by webmcp-drift.yml every night.
+#
+# Canary is where a new WebMCP draft lands first, so it runs beside Stable. Both
+# legs report on their own (fail-fast off), and a skip, meaning Chrome does not
+# implement the draft the SDK targets yet, passes and says what Chrome exposed
+# in the job summary.
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: webmcp (${{ matrix.channel }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [stable, canary]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Cache Bun dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.bun/install/cache
+            node_modules
+          key: webmcp-bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            webmcp-bun-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install Chrome for Testing ${{ matrix.channel }}
+        # The timeout makes a slow-mirror stall fail fast instead.
+        timeout-minutes: 10
+        run: bun run browsers:install --with-deps --channel "${{ matrix.channel }}"
+
+      - name: Run the WebMCP contract in Chrome ${{ matrix.channel }}
+        run: bun run test:webmcp:browser --channel "${{ matrix.channel }}"

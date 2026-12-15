@@ -14,6 +14,11 @@ bun run browsers:install
 bunx playwright install webkit
 bun run test:agent-core:browser
 
+# Run the Mini App SDK's WebMCP contract in Chrome, against native WebMCP where Chrome has it
+bun run browsers:install --channel canary   # Stable comes from the plain `browsers:install` above
+bun run test:webmcp:browser
+bun run test:webmcp:browser --channel canary
+
 # Run frontend tests in watch mode (src/ only)
 bun run test:watch
 
@@ -42,7 +47,7 @@ helm unittest deploy/k8s
 
 **Never run `bun test` from the project root.** [`bunfig.toml`](../../../bunfig.toml)'s `pathIgnorePatterns = ["backend/**", "e2e/**"]` keeps root discovery off the backend suite and the Playwright specs, but is a silent no-op on Bun below 1.3.11, and a root run has no per-test timeout, no `--randomize`, and walks `shared/agent-core/` (own runner).
 
-`bun run test` is `bun test --cwd=src` plus explicit paths: `shared/*.test.ts`, `shared/defaults/`, `shared/i18n/`, `scripts/create-release.test.ts`, `scripts/release-workflows.test.ts`, `scripts/preview-workflows.test.ts`, `scripts/chrome.test.ts`, `scripts/install-chrome.test.ts`, `scripts/check-e2e-specs-collected.test.ts`, `scripts/notify-on-failure.test.ts`, `scripts/sanitize-nightly-artifacts.test.ts`, `scripts/copy-powersync-assets.test.ts`, and selected `.github/scripts/*.test.*`. They must be explicit: `shared/` is outside `--cwd=src`, and Bun skips hidden dirs. `bun test --cwd=e2e db-diagnostic.test.ts fake-provider.test.ts helpers.test.ts` runs as a separate step, because root `bunfig.toml` excludes `e2e/**` from discovery and Playwright collects only `*.spec.ts`.
+`bun run test` is `bun test --cwd=src` plus explicit paths: `shared/*.test.ts`, `shared/defaults/`, `shared/i18n/`, `scripts/create-release.test.ts`, `scripts/release-workflows.test.ts`, `scripts/preview-workflows.test.ts`, `scripts/chrome.test.ts`, `scripts/install-chrome.test.ts`, `scripts/webmcp-browser/`, `scripts/check-e2e-specs-collected.test.ts`, `scripts/notify-on-failure.test.ts`, `scripts/sanitize-nightly-artifacts.test.ts`, `scripts/copy-powersync-assets.test.ts`, and selected `.github/scripts/*.test.*`. They must be explicit: `shared/` is outside `--cwd=src`, and Bun skips hidden dirs. `bun test --cwd=e2e db-diagnostic.test.ts fake-provider.test.ts helpers.test.ts` runs as a separate step, because root `bunfig.toml` excludes `e2e/**` from discovery and Playwright collects only `*.spec.ts`.
 
 ### AWS deployment routing
 
@@ -90,6 +95,8 @@ The app's in-browser adapter around the npm `@earendil-works/pi-agent-core` pack
 
 - `bun run test:agent-core` (or `test:agent-core:5x` for the stability gate) runs the unit tests. CI's `agent-core` job in [`ci.yml`](../../../.github/workflows/ci.yml) runs the 5x gate and browser check when the module, dependencies, build configuration, browser check, or workflow changes.
 - The CLI imports the npm Pi package directly, plus the OpenAI-compatible and confidential-model builders from `shared/agent-core`. Its integration coverage stays in the CLI suite.
+
+`test:webmcp:browser` bundles the Mini App SDK's WebMCP contract suite (`miniapps/sdk/src/webmcp.contract.ts`) with `bun:test` mapped to a browser stand-in (`scripts/webmcp-browser/bun-test.ts`), serves it on 127.0.0.1 and runs it in Chrome for Testing with `--enable-features=WebMCP`. `--channel canary` picks Canary, where a new WebMCP draft lands first. A skip, meaning Chrome does not implement the draft the SDK targets yet, exits 0 and names what Chrome exposes, in the output and in the GitHub job summary. CI runs both channels through [`webmcp-browser.yml`](../../../.github/workflows/webmcp-browser.yml): from `ci.yml` when the SDK or the check changes, and nightly from [`webmcp-drift.yml`](../../../.github/workflows/webmcp-drift.yml), which raises its own "WebMCP Drift" incident on failure.
 
 `test:agent-core:browser` builds into a temp directory, imports the emitted chunk in both engines (with and without native iterator helpers), runs two turns through the OpenRouter, Thunderbolt and confidential-model harness paths on injected SSE responses, then checks OPFS data survives reload. It is a dependency/runtime regression check, not authenticated-provider or native-device coverage.
 

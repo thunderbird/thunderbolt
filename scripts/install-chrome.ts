@@ -6,7 +6,6 @@ import { appendFileSync } from 'node:fs'
 import {
   Browser,
   type BrowserPlatform,
-  BrowserTag,
   detectBrowserPlatform,
   install,
   type InstalledBrowser,
@@ -14,36 +13,45 @@ import {
   resolveBuildId,
 } from '@puppeteer/browsers'
 import { $ } from 'bun'
-import { getChromeCacheDir } from './chrome'
+import { type ChromeChannel, getChromeCacheDir, parseChannel } from './chrome'
 
 type InstallChromeDeps = {
   platform: BrowserPlatform | undefined
   cacheDir: string
   install: (options: InstallOptions & { unpack?: true }) => Promise<InstalledBrowser>
   resolveBuildId: typeof resolveBuildId
+  /** Defaults to Stable. */
+  channel?: ChromeChannel
 }
 
-/** Install the current Chrome for Testing Stable and point the cached `stable` alias at it. */
-export const installChrome = async ({ platform, cacheDir, install, resolveBuildId }: InstallChromeDeps) => {
+/** Install the current Chrome for Testing build of a channel and point the cached channel alias at it. */
+export const installChrome = async ({
+  platform,
+  cacheDir,
+  install,
+  resolveBuildId,
+  channel = 'stable',
+}: InstallChromeDeps) => {
   if (!platform) {
     throw new Error(`Chrome for Testing does not support ${process.platform}/${process.arch}`)
   }
-  const buildId = await resolveBuildId(Browser.CHROME, platform, BrowserTag.STABLE)
+  const buildId = await resolveBuildId(Browser.CHROME, platform, channel)
   const browser = await install({
     cacheDir,
     browser: Browser.CHROME,
     platform,
     buildId,
-    buildIdAlias: BrowserTag.STABLE,
+    buildIdAlias: channel,
     downloadProgressCallback: 'default',
   })
   // install() returns before updating aliases on a cache hit (@puppeteer/browsers 3.2.6); drop this once it doesn't.
   const metadata = browser.readMetadata()
-  browser.writeMetadata({ ...metadata, aliases: { ...metadata.aliases, stable: buildId } })
+  browser.writeMetadata({ ...metadata, aliases: { ...metadata.aliases, [channel]: buildId } })
   return { buildId, executablePath: browser.executablePath }
 }
 
 if (import.meta.main) {
+  const channel = parseChannel(process.argv)
   if (process.argv.includes('--with-deps') && process.platform === 'linux') {
     await $`bunx playwright install-deps chromium`
   }
@@ -54,9 +62,11 @@ if (import.meta.main) {
     cacheDir: getChromeCacheDir(),
     install,
     resolveBuildId,
+    channel,
   })
-  console.log(`Chrome Stable ${buildId}: ${executablePath}`)
-  if (process.env.GITHUB_ENV) {
+  console.log(`Chrome ${channel} ${buildId}: ${executablePath}`)
+  // Only Stable: every consumer of this variable means the browser the e2e suite runs on.
+  if (process.env.GITHUB_ENV && channel === 'stable') {
     appendFileSync(process.env.GITHUB_ENV, `THUNDERBOLT_CHROME_EXECUTABLE=${executablePath}\n`)
   }
 }

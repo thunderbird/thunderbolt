@@ -121,6 +121,7 @@ Declare the loader in the `routeChunkLoaders` map in `src/app.tsx` and derive th
 | -------------------------------------------------------- | ------------------------------------------------------------ |
 | `src/` + `shared/` roots                                 | `bun run test`                                               |
 | `shared/agent-core` (nested, outside frontend discovery) | `bun run test:agent-core`, `bun run test:agent-core:browser` |
+| Mini App SDK WebMCP contract in real Chrome (Stable, or `--channel canary`) | `bun run test:webmcp:browser` |
 | `backend/`                                               | `bun run test:backend`                                       |
 | Public website (`web/`)                                  | `cd web && bun run test && bun run typecheck`                |
 | Demo recording/export helpers                           | `bun run test:demo-videos` (prepared Python/FFmpeg environment) |

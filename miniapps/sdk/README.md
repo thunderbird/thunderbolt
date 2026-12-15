@@ -78,10 +78,24 @@ These are the bridge's rules, not the shim's, and they apply to native WebMCP to
 ## Tests
 
 `src/webmcp.contract.ts` is one suite of WebMCP behavior with shared tool definitions.
-`src/webmcp.test.ts` runs it against the shim, and against native WebMCP whenever the
-runtime has it. No runtime this repo tests in implements the pinned draft yet, so the
-native run is currently skipped.
+`src/webmcp.test.ts` runs it against the shim under happy-dom, which has no WebMCP.
+`scripts/webmcp-browser-check.ts`, at the repo root, runs the same suite in Chrome for
+Testing with `--enable-features=WebMCP`: against the shim, and against native WebMCP when
+Chrome implements the pinned draft. It also checks what the SDK does to the page it is
+imported into, given what Chrome already has there. CI runs it against Chrome Stable and
+Canary on PRs that touch `miniapps/sdk/**` and every night (`webmcp-drift.yml`). Until
+Chrome ships the pinned draft the native run is skipped, and the skip says what Chrome
+exposes instead.
+
+The browser run maps `bun:test` to `scripts/webmcp-browser/bun-test.ts`, so the contract
+can only use the `bun:test` API that file provides. A missing export fails the bundle.
 
 ```sh
 cd miniapps && bun run test
+
+# From the repo root, in real Chrome
+bun run browsers:install                    # Stable
+bun run browsers:install --channel canary   # Canary
+bun run test:webmcp:browser
+bun run test:webmcp:browser --channel canary
 ```

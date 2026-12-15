@@ -6,7 +6,7 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { getChromeCacheDir, getChromeExecutablePath } from './chrome'
+import { getChromeCacheDir, getChromeExecutablePath, parseChannel } from './chrome'
 
 const cacheDir = mkdtempSync(join(tmpdir(), 'thunderbolt-chrome-'))
 afterAll(() => rmSync(cacheDir, { recursive: true, force: true }))
@@ -109,5 +109,19 @@ describe('Chrome cache', () => {
         expect(project.executablePath).toBeUndefined()
       }
     }
+  })
+})
+
+describe('parseChannel', () => {
+  test('defaults to Stable', () => {
+    expect(parseChannel(['bun', 'install-chrome.ts', '--with-deps'])).toBe('stable')
+  })
+
+  test('reads --channel', () => {
+    expect(parseChannel(['bun', 'install-chrome.ts', '--channel', 'canary'])).toBe('canary')
+  })
+
+  test.each([[['--channel']], [['--channel', 'beta']]])('rejects %p', (argv) => {
+    expect(() => parseChannel(argv)).toThrow('--channel must be stable or canary')
   })
 })

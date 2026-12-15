@@ -36,6 +36,28 @@ describe('installChrome', () => {
     expect(getChromeExecutablePath(cacheDir)).toContain('156.0.8078.81')
   })
 
+  test('installs Canary under its own alias and leaves Stable where it was', async () => {
+    const cache = new Cache(cacheDir)
+    cache.writeMetadata(Browser.CHROME, { aliases: { stable: '156.0.8078.80' } })
+    const requested: string[] = []
+
+    await installChrome({
+      platform,
+      cacheDir,
+      install: cachedInstall,
+      resolveBuildId: async (_browser, _platform, tag) => {
+        requested.push(tag)
+        return '158.0.8100.0'
+      },
+      channel: 'canary',
+    })
+
+    expect(requested).toEqual(['canary'])
+    expect(cache.readMetadata(Browser.CHROME).aliases).toEqual({ stable: '156.0.8078.80', canary: '158.0.8100.0' })
+    expect(getChromeExecutablePath(cacheDir, 'canary')).toContain('158.0.8100.0')
+    expect(getChromeExecutablePath(cacheDir)).toContain('156.0.8078.80')
+  })
+
   test('rejects a platform Chrome for Testing does not ship', async () => {
     const resolveBuildId = async () => {
       throw new Error('resolveBuildId should not run')

@@ -63,8 +63,9 @@ The shim is the draft, not a lookalike. A duplicate name rejects with `InvalidSt
 message withheld. Tools come back sorted by name, and a `Tool` handed out for one registration never runs a later
 tool with the same name. A tool without `naturalLanguageProperties` is not exposed to agents, so the bridge leaves it
 out. One contract suite (`webmcp.contract.ts`) runs the same tool definitions against the shim and, where the runtime
-has it, against native WebMCP, so the two cannot drift apart unnoticed. Today no test runtime implements this draft,
-so the native run is skipped.
+has it, against native WebMCP, so the two cannot drift apart unnoticed. The native run happens in real Chrome
+(`scripts/webmcp-browser-check.ts`, Stable and Canary, on SDK PRs and nightly), since happy-dom has no WebMCP. Chrome
+161 and earlier implement an earlier draft, so today the native run is skipped and says what Chrome exposes instead.
 
 The bridge narrows two things on the way out, because a model provider is stricter than WebMCP. A name with a dot or
 over 60 characters, or an `inputSchema` over 8,192 characters, is left out of `tools/list` and reported once through

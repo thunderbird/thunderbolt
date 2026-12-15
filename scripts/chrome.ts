@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { Browser, BrowserTag, computeExecutablePath } from '@puppeteer/browsers'
+import { Browser, computeExecutablePath } from '@puppeteer/browsers'
 
 /** Keep Stable Chrome alongside Playwright's other engines, including shared QA caches. */
 export const getChromeCacheDir = (
@@ -31,9 +31,28 @@ export const getChromeCacheDir = (
   return join(env.XDG_CACHE_HOME || join(home, '.cache'), 'ms-playwright/stable-chrome')
 }
 
-/** Resolve the installed Stable alias without network access or a fallback to bundled Chromium. */
-export const getChromeExecutablePath = (cacheDir = getChromeCacheDir()): string =>
-  computeExecutablePath({ cacheDir, browser: Browser.CHROME, buildId: BrowserTag.STABLE })
+/**
+ * A Chrome for Testing release channel. Stable is what every browser test runs on; Canary is installed only for
+ * checks that need to see a web platform change before it ships (the WebMCP drift check).
+ */
+export type ChromeChannel = 'stable' | 'canary'
+
+/** The `--channel <stable|canary>` argument, Stable when absent. */
+export const parseChannel = (argv: string[]): ChromeChannel => {
+  const index = argv.indexOf('--channel')
+  if (index === -1) {
+    return 'stable'
+  }
+  const value = argv[index + 1]
+  if (value !== 'stable' && value !== 'canary') {
+    throw new Error(`--channel must be stable or canary, got ${value ?? 'nothing'}`)
+  }
+  return value
+}
+
+/** Resolve an installed channel alias without network access or a fallback to bundled Chromium. */
+export const getChromeExecutablePath = (cacheDir = getChromeCacheDir(), channel: ChromeChannel = 'stable'): string =>
+  computeExecutablePath({ cacheDir, browser: Browser.CHROME, buildId: channel })
 
 /** Use the independently refreshed Chrome Stable build in Playwright launches. */
 export const getChromeLaunchOptions = () => ({ executablePath: getChromeExecutablePath() })

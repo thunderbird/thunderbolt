@@ -8,7 +8,8 @@ import { chatTitleLabel } from '@/lib/title-generator'
 import { plural } from '@lingui/core/macro'
 import { useLingui } from '@lingui/react/macro'
 import { importNeedsAttention, type ImportOutcome } from './import-outcome'
-import { TransferDoneLayout, type TransferCount } from './transfer-done-layout'
+import type { TransferCount } from './transfer-count-list'
+import { TransferDoneLayout } from './transfer-done-layout'
 
 type ImportDoneStepProps = {
   outcome: ImportOutcome

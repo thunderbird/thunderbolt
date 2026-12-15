@@ -27,6 +27,8 @@ export const ImportConfirmStep = ({ preview, onConfirm }: ImportConfirmStepProps
   const { t } = useLingui()
   const formatters = useFormatters()
   const conversations = preview.source === 'conversations' ? preview.conversations : undefined
+  // Bound so the title's catalog placeholder is named rather than positional.
+  const conversationSource = conversations?.source ?? ''
   const archive = preview.source === 'archive' ? preview.archive : null
   const summary = importSummaryOf(preview)
   const pendingChat = summary.chat
@@ -74,11 +76,20 @@ export const ImportConfirmStep = ({ preview, onConfirm }: ImportConfirmStepProps
   return (
     <TransferStepLayout
       title={
-        conversations ? t`Import these conversations?` : pendingChat ? t`Import this chat?` : t`Import this backup?`
+        conversations
+          ? plural(conversations.stats.importedConversations, {
+              one: `Import # conversation from ${conversationSource}?`,
+              other: `Import # conversations from ${conversationSource}?`,
+            })
+          : pendingChat
+            ? t`Import this chat?`
+            : t`Import this backup?`
       }
       description={
         <>
-          {conversations && <ConversationImportSummary {...conversations} />}
+          {conversations && (
+            <Trans>They're added as new chats. Importing the same export again adds them a second time.</Trans>
+          )}
           {pendingChat && (
             <>
               {plural(pendingChat.messageCount, {
@@ -118,6 +129,7 @@ export const ImportConfirmStep = ({ preview, onConfirm }: ImportConfirmStepProps
         </>
       }
     >
+      {conversations && <ConversationImportSummary {...conversations} />}
       <div className="flex flex-col gap-2">
         {files && (files.toRestore > 0 || files.alreadyPresent > 0 || files.missing > 0) && (
           <p className="text-sm text-muted-foreground">

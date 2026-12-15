@@ -5,50 +5,76 @@
 import { useFormatters } from '@/i18n/use-formatters'
 import type { ConversationImportInfo } from '@/lib/conversation-import/read-files'
 import { plural } from '@lingui/core/macro'
-import { Trans } from '@lingui/react/macro'
+import { Trans, useLingui } from '@lingui/react/macro'
+import { useId } from 'react'
+import { TransferCountList } from './transfer-count-list'
 
-/** Provider-neutral import counts and omissions, before any chats are written. */
-export const ConversationImportSummary = ({ source, stats, files }: ConversationImportInfo) => {
+/**
+ * What a provider export will add, as counts, then what it leaves out, one line per reason. A reason that left nothing
+ * out isn't listed, and the list is gone when nothing was left out. The images and documents row only appears when
+ * the export brings some.
+ */
+export const ConversationImportSummary = ({ stats, files }: ConversationImportInfo) => {
+  const { t } = useLingui()
   const formatters = useFormatters()
-  const size = formatters.fileSize(files.bytes)
+  const headingId = useId()
+  const emptyConversations = stats.inputConversations - stats.importedConversations
+  const notImported = [
+    stats.omittedMessages > 0 &&
+      plural(stats.omittedMessages, {
+        one: '# tool, system or empty message',
+        other: '# tool, system or empty messages',
+      }),
+    emptyConversations > 0 &&
+      plural(emptyConversations, {
+        one: '# conversation with nothing to import',
+        other: '# conversations with nothing to import',
+      }),
+    stats.unselectedNodes > 0 &&
+      plural(stats.unselectedNodes, {
+        one: '# message from an edited or regenerated version',
+        other: '# messages from edited or regenerated versions',
+      }),
+    files.omitted > 0 &&
+      plural(files.omitted, {
+        one: "# image or file that isn't in the export or can't be stored",
+        other: "# images or files that aren't in the export or can't be stored",
+      }),
+    stats.omittedContentParts > 0 &&
+      plural(stats.omittedContentParts, {
+        one: '# voice recording or other unsupported part',
+        other: '# voice recordings or other unsupported parts',
+      }),
+  ].filter((line): line is string => typeof line === 'string')
+
   return (
     <>
-      <Trans>Import from {source}.</Trans>{' '}
-      {plural(stats.importedConversations, {
-        one: 'This export contains # readable conversation.',
-        other: 'This export contains # readable conversations.',
-      })}{' '}
-      {plural(stats.importedMessages, { one: '# message will be imported.', other: '# messages will be imported.' })}{' '}
-      {files.imported > 0 &&
-        plural(files.imported, {
-          one: `# image or document will be imported (${size}).`,
-          other: `# images and documents will be imported (${size}).`,
-        })}{' '}
-      <Trans>
-        Only the selected conversation branch is imported, with its user and assistant text, images and documents. Voice
-        recordings, tool calls, and hidden messages are omitted. Each import creates new copies.
-      </Trans>{' '}
-      {plural(stats.inputConversations - stats.importedConversations, {
-        one: '# empty conversation skipped.',
-        other: '# empty conversations skipped.',
-      })}{' '}
-      {plural(stats.omittedMessages, {
-        one: '# unsupported or empty message skipped.',
-        other: '# unsupported or empty messages skipped.',
-      })}{' '}
-      {plural(stats.omittedContentParts, {
-        one: '# unsupported content part skipped, such as a voice recording.',
-        other: '# unsupported content parts skipped, such as voice recordings.',
-      })}{' '}
-      {files.omitted > 0 &&
-        plural(files.omitted, {
-          one: "# attached file isn't in the selected files, or isn't a supported type, so it's skipped.",
-          other: "# attached files aren't in the selected files, or aren't a supported type, so they're skipped.",
-        })}{' '}
-      {plural(stats.unselectedNodes, {
-        one: '# message entry from other branches skipped.',
-        other: '# message entries from other branches skipped.',
-      })}
+      <TransferCountList
+        counts={[
+          { label: t`Chats`, value: formatters.number(stats.importedConversations) },
+          { label: t`Messages`, value: formatters.number(stats.importedMessages) },
+          ...(files.imported > 0
+            ? [
+                {
+                  label: t`Images and documents`,
+                  value: t`${formatters.number(files.imported)} (${formatters.fileSize(files.bytes)})`,
+                },
+              ]
+            : []),
+        ]}
+      />
+      {notImported.length > 0 && (
+        <section aria-labelledby={headingId} className="flex flex-col gap-1 text-left text-sm">
+          <h3 id={headingId} className="font-medium">
+            <Trans>Not imported</Trans>
+          </h3>
+          <ul className="list-disc space-y-0.5 ps-5 text-muted-foreground">
+            {notImported.map((line, index) => (
+              <li key={index}>{line}</li>
+            ))}
+          </ul>
+        </section>
+      )}
     </>
   )
 }

@@ -156,9 +156,8 @@ describe('DataTransferSection', () => {
       },
     ])
     await pickFile(container, file)
-    expect(screen.getByRole('alertdialog', { name: 'Import these conversations?' })).toHaveTextContent(
-      '1 message will be imported',
-    )
+    const preview = screen.getByRole('alertdialog', { name: 'Import 1 conversation from ChatGPT?' })
+    expect(within(preview).getByText('Messages', { selector: 'dt' }).parentElement).toHaveTextContent('1')
     expect(screen.queryByText(/Rows that share an ID/)).not.toBeInTheDocument()
     expect(screen.queryByText(/This file contains the chat/)).not.toBeInTheDocument()
     await confirmImport()

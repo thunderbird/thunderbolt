@@ -8,7 +8,7 @@ import type { ImportPreview, TransferJob } from '@/lib/transfer-job'
 import '@testing-library/jest-dom'
 import { getClock } from '@/testing-library'
 import { forceMobileViewport, restoreViewport } from '@/test-utils/viewport'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, mock } from 'bun:test'
 import { ExportDialog } from './export-dialog'
 import { ImportDialog } from './import-dialog'
@@ -195,9 +195,13 @@ describe('ImportDialog', () => {
 
   it('previews the images and documents a conversation import brings, and the ones it skips', () => {
     renderImport({ status: 'confirming', preview: conversationPreview })
-    const dialog = screen.getByRole('alertdialog', { name: 'Import these conversations?' })
-    expect(dialog).toHaveTextContent('2 images and documents will be imported (')
-    expect(dialog).toHaveTextContent("1 attached file isn't in the selected files, or isn't a supported type")
+    const dialog = screen.getByRole('alertdialog', { name: 'Import 1 conversation from ChatGPT?' })
+    expect(within(dialog).getByText('Images and documents', { selector: 'dt' }).parentElement).toHaveTextContent(
+      /2 \(.+\)/,
+    )
+    expect(within(dialog).getByRole('region', { name: 'Not imported' })).toHaveTextContent(
+      "1 image or file that isn't in the export or can't be stored",
+    )
   })
 
   it('names files the backup lacked, in one sentence', () => {

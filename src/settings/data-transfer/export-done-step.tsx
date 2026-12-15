@@ -5,7 +5,8 @@
 import { plural } from '@lingui/core/macro'
 import { useLingui } from '@lingui/react/macro'
 import { exportNeedsAttention, type ExportOutcome } from './export-outcome'
-import { TransferDoneLayout, type TransferCount } from './transfer-done-layout'
+import type { TransferCount } from './transfer-count-list'
+import { TransferDoneLayout } from './transfer-done-layout'
 
 type ExportDoneStepProps = {
   outcome: ExportOutcome

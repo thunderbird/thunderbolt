@@ -39,9 +39,9 @@ test('previews, cancels, reselects and imports split ChatGPT files', async ({ pa
     jsonFile('conversations-002.json', [conversation('two', 'ChatGPT imported two')]),
   ]
   await input.setInputFiles(files)
-  const dialog = page.getByRole('alertdialog', { name: 'Import these conversations?' })
-  await expect(dialog).toContainText('2 readable conversations')
-  await expect(dialog).toContainText('4 messages will be imported')
+  const dialog = page.getByRole('alertdialog', { name: 'Import 2 conversations from ChatGPT?' })
+  await expect(resultCount(page, 'Chats')).toHaveText('2')
+  await expect(resultCount(page, 'Messages')).toHaveText('4')
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(dialog).not.toBeVisible()
   await expect(importResult(page)).not.toBeVisible()
@@ -99,9 +99,8 @@ test('imports a ZIP export with split files and ignores other archive contents',
     buffer: await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }),
   }
   await page.getByTestId('import-data-file').setInputFiles(file)
-  const dialog = page.getByRole('alertdialog', { name: 'Import these conversations?' })
-  await expect(dialog).toContainText('Import from ChatGPT')
-  await expect(dialog).toContainText('2 readable conversations')
+  const dialog = page.getByRole('alertdialog', { name: 'Import 2 conversations from ChatGPT?' })
+  await expect(resultCount(page, 'Chats')).toHaveText('2')
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
   await page.getByTestId('import-data-file').setInputFiles(file)
   await dialog.getByRole('button', { name: 'Import', exact: true }).click()
@@ -174,9 +173,11 @@ test('imports uploaded images and documents, and images ChatGPT generated, from 
     mimeType: 'application/zip',
     buffer: await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }),
   })
-  const dialog = page.getByRole('alertdialog', { name: 'Import these conversations?' })
-  await expect(dialog).toContainText('3 images and documents will be imported')
-  await expect(dialog).toContainText("1 attached file isn't in the selected files")
+  const dialog = page.getByRole('alertdialog', { name: 'Import 1 conversation from ChatGPT?' })
+  await expect(resultCount(page, 'Images and documents')).toContainText('3 (')
+  await expect(dialog.getByRole('region', { name: 'Not imported' })).toContainText(
+    "1 image or file that isn't in the export or can't be stored",
+  )
   await dialog.getByRole('button', { name: 'Import', exact: true }).click()
   await expect(importResult(page)).toHaveText('Conversations imported')
   await expect(resultCount(page, 'Files imported')).toHaveText('3')

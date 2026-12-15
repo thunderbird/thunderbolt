@@ -402,6 +402,7 @@ test('a tab still showing A’s data leaves it when another tab signs B in', asy
   // Without being navigated, the first tab drops A's connections and exports only B's data.
   await expect(page.getByText(serverName, { exact: true })).toBeHidden({ timeout: 30_000 })
   await expectNothingOfA(page, emailB, token, { navigate: false })
+  await expect(page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true })).toHaveCount(0)
 })
 
 test('a tab reloading while another removes A’s keys opens nothing until B’s data is ready', async ({
@@ -454,5 +455,6 @@ test('a tab reloading while another removes A’s keys opens nothing until B’s
 
   await releaseKeyStore.evaluate((release) => release())
   await expectNothingOfA(page, emailB, token, { navigate: false })
+  await expect(page.getByRole('dialog', { name: 'Set up encrypted sync', exact: true })).toHaveCount(0)
   expect(usesOfA).toEqual([])
 })

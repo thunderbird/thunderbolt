@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 
 // Matches testSignInOtp in backend/src/auth/otp-constants.ts (NODE_ENV=test only).
 const e2eSignInCode = '12345678'
@@ -98,6 +98,23 @@ export const loginViaSaml = async (page: Page) => {
   await page.goto('/')
   const textarea = page.locator('textarea')
   await expect(textarea).toBeVisible({ timeout: 30_000 })
+}
+
+/**
+ * Both the full-screen mobile dialog and the desktop card center the email field in the viewport.
+ * Wait for the opening animation and the mobile breakpoint to settle after a resize.
+ */
+export const expectCenteredAccountDialog = async (dialog: Locator, width: number) => {
+  await expect.poll(async () => (await dialog.boundingBox())?.width).toBe(width < 768 ? width : 512)
+  const field = dialog.getByRole('textbox', { name: 'Email', exact: true })
+  await expect
+    .poll(async () =>
+      field.evaluate((element) => {
+        const rect = element.getBoundingClientRect()
+        return Math.abs(rect.left + rect.width / 2 - window.innerWidth / 2)
+      }),
+    )
+    .toBeLessThan(1)
 }
 
 /** Open the chat sidebar when the mobile drawer is closed; desktop already renders it. */

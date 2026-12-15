@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock,
 import { clearAllKeys, generateAK, mintDEK, storeAK, storeDEK } from '@/crypto'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
+import { setSyncSetupPending, useSyncSetupStore } from '@/stores/sync-setup-store'
 import { createMockAuthClient } from '@/test-utils/auth-client'
 import { createTestProvider } from '@/test-utils/test-provider'
 import { createMockHttpClient } from '@/test-utils/http-client'
@@ -35,23 +36,25 @@ describe('automatic sync after account connection', () => {
   afterAll(teardownTestDatabase)
   beforeEach(async () => {
     await clearAllKeys()
-    useLocalSettingsStore.setState({ syncEnabled: false, syncSetupPending: false })
+    useLocalSettingsStore.setState({ syncEnabled: false })
+    setSyncSetupPending(false)
   })
   afterEach(async () => {
     cleanup()
     await clearAllKeys()
-    useLocalSettingsStore.setState({ syncEnabled: false, syncSetupPending: false })
+    useLocalSettingsStore.setState({ syncEnabled: false })
+    setSyncSetupPending(false)
   })
 
   it('offers encryption setup for a successful sign-in outside the modal', async () => {
-    useLocalSettingsStore.setState({ syncSetupPending: true })
+    setSyncSetupPending(true)
     await act(async () => {
       renderSession()
     })
     await act(async () => getClock().runAllAsync())
     expect(screen.getByRole('dialog', { name: 'Set up encrypted sync' })).toBeInTheDocument()
     expect(useLocalSettingsStore.getState().syncEnabled).toBe(false)
-    expect(useLocalSettingsStore.getState().syncSetupPending).toBe(false)
+    expect(useSyncSetupStore.getState().pending).toBe(false)
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(useLocalSettingsStore.getState().syncEnabled).toBe(false)
   })
@@ -60,13 +63,13 @@ describe('automatic sync after account connection', () => {
     const ak = await generateAK()
     await storeAK(ak, { keyVersion: null, primaryKeyId: '0' })
     await storeDEK('0', (await mintDEK(ak, '0')).wrappedKey)
-    useLocalSettingsStore.setState({ syncSetupPending: true })
+    setSyncSetupPending(true)
     await act(async () => {
       renderSession()
     })
     await act(async () => getClock().runAllAsync())
     expect(useLocalSettingsStore.getState().syncEnabled).toBe(true)
-    expect(useLocalSettingsStore.getState().syncSetupPending).toBe(false)
+    expect(useSyncSetupStore.getState().pending).toBe(false)
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
@@ -80,12 +83,12 @@ describe('automatic sync after account connection', () => {
   })
 
   it.each([null, { ...user, isAnonymous: true }])('waits for a named authenticated account', async (sessionUser) => {
-    useLocalSettingsStore.setState({ syncSetupPending: true })
+    setSyncSetupPending(true)
     await act(async () => {
       renderSession(sessionUser)
     })
     expect(useLocalSettingsStore.getState().syncEnabled).toBe(false)
-    expect(useLocalSettingsStore.getState().syncSetupPending).toBe(true)
+    expect(useSyncSetupStore.getState().pending).toBe(true)
     expect(screen.getByRole('status', { name: 'Preparing sync setup' })).toBeInTheDocument()
   })
 
@@ -98,7 +101,7 @@ describe('automatic sync after account connection', () => {
       error: { status: 503, statusText: 'Unavailable', message: 'Unavailable', name: 'BetterFetchError', error: null },
       refetch,
     })
-    useLocalSettingsStore.setState({ syncSetupPending: true })
+    setSyncSetupPending(true)
     render(<SignInModalProvider>Workspace</SignInModalProvider>, {
       wrapper: createTestProvider({ authClient, httpClient: createMockHttpClient(null) }),
     })
@@ -107,23 +110,23 @@ describe('automatic sync after account connection', () => {
     expect(refetch).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(screen.queryByTestId('sync-setup-backdrop')).toBeNull()
-    expect(useLocalSettingsStore.getState().syncSetupPending).toBe(false)
+    expect(useSyncSetupStore.getState().pending).toBe(false)
     expect(useLocalSettingsStore.getState().syncEnabled).toBe(false)
   })
 
   it('does not block the app indefinitely when no named session arrives', async () => {
-    useLocalSettingsStore.setState({ syncSetupPending: true })
+    setSyncSetupPending(true)
     renderSession(null)
     await act(async () => {
       await getClock().tickAsync(15_000)
     })
     expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible()
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
-    expect(useLocalSettingsStore.getState().syncSetupPending).toBe(false)
+    expect(useSyncSetupStore.getState().pending).toBe(false)
   })
 
   it('lets an expired session interrupt setup so the user can sign in again', async () => {
-    useLocalSettingsStore.setState({ syncSetupPending: true })
+    setSyncSetupPending(true)
     await act(async () => {
       renderSession()
     })
@@ -141,7 +144,7 @@ describe('automatic sync after account connection', () => {
     const pending = Promise.withResolvers<boolean>()
     const check = spyOn(encryption, 'needsSyncSetupWizard').mockImplementation(() => pending.promise)
     try {
-      useLocalSettingsStore.setState({ syncSetupPending: true })
+      setSyncSetupPending(true)
       const { unmount } = renderSession()
       unmount()
       await act(async () => pending.resolve(false))
@@ -155,7 +158,7 @@ describe('automatic sync after account connection', () => {
     const pending = Promise.withResolvers<boolean>()
     const check = spyOn(encryption, 'needsSyncSetupWizard').mockImplementation(() => pending.promise)
     try {
-      useLocalSettingsStore.setState({ syncSetupPending: true })
+      setSyncSetupPending(true)
       renderSession()
       expect(screen.getByTestId('sync-setup-backdrop')).toBeInTheDocument()
       expect(screen.getByRole('dialog', { name: 'Set up encrypted sync' })).toBeInTheDocument()

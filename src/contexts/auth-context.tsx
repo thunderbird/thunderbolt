@@ -45,8 +45,8 @@ import {
   isCurrentServer,
   markServerAuthenticated,
   onServerChangedInOtherTab,
-  useLocalSettingsStore,
 } from '@/stores/local-settings-store'
+import { setSyncSetupPending } from '@/stores/sync-setup-store'
 import {
   createContext,
   useContext,
@@ -298,7 +298,7 @@ export const buildFetchOptions = (platform: string, ssoMode = isSsoMode(), cloud
         const commit = syncRequests.get(ctx.request.headers)
         if (commit) {
           commit()
-          useLocalSettingsStore.getState().setLocalSetting('syncSetupPending', true)
+          setSyncSetupPending(true)
         }
         setAuthToken(token, cloudUrl)
       }
@@ -419,10 +419,12 @@ export const AuthProvider = ({ children, cloudUrl, authClient: overrideClient }:
   //     `src/db/powersync/connector.ts`.
   useEffect(() => {
     const unsubscribeServer = onServerChangedInOtherTab(() => {
+      setSyncSetupPending(false)
       clearIdentityScopedMemory()
       window.location.reload()
     })
     const unsubscribeToken = onAuthTokenChangedInOtherTab((next, prev) => {
+      setSyncSetupPending(false)
       if (next && next !== prev) {
         // Cross-tab rotation may swap in a different user identity; wipe the
         // cache so the reloaded tab doesn't seed the previous user's session

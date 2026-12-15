@@ -4,6 +4,7 @@
 
 import { useId } from 'react'
 import { Info } from 'lucide-react'
+import { WaitlistBadge } from '@/account-entry/waitlist-badge'
 import { useAuth, useSignInModal } from '@/contexts'
 import { useCreateItem } from '@/components/create-item/context'
 import { Trans, useLingui } from '@lingui/react/macro'
@@ -89,7 +90,7 @@ export const ChatModelSetup = () => {
           </DialogHeader>
         </DialogContent>
       </Dialog>
-      <div className="mt-6 grid w-full max-w-48 auto-rows-fr gap-3">
+      <div className="mt-6 grid w-full max-w-56 max-md:max-w-60 auto-rows-fr gap-3">
         <Button
           className={setupAction}
           aria-description={showSignIn ? t`No ${appName} account needed` : undefined}
@@ -98,8 +99,16 @@ export const ChatModelSetup = () => {
           <Trans>Use my own provider</Trans>
         </Button>
         {showSignIn && (
-          <Button variant="ghost" className={setupAction} aria-description={emailDescription} onClick={openSignInModal}>
-            <Trans>Continue with email</Trans>
+          <Button
+            variant="ghost"
+            className={cn(setupAction, 'flex-wrap gap-x-2 gap-y-1 px-2')}
+            aria-description={emailDescription}
+            onClick={openSignInModal}
+          >
+            <span>
+              <Trans>Continue with email</Trans>
+            </span>
+            <WaitlistBadge />
           </Button>
         )}
       </div>

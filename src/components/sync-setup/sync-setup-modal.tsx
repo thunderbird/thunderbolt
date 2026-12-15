@@ -148,7 +148,7 @@ export const SyncSetupModal = ({
           }
         }
       }}
-      className="overflow-hidden p-0 md:h-[650px] md:min-h-0 md:max-h-[calc(100dvh-2rem)] sm:max-w-lg"
+      className="overflow-hidden p-0 md:h-[650px] md:min-h-0 md:max-h-[calc(100dvh-2rem)] md:max-w-lg"
       showCloseButton={canDismiss}
       onInteractOutside={(e) => {
         if (!canDismiss) {

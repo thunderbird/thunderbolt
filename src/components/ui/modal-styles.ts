@@ -69,4 +69,4 @@ export const panelFieldSurfaceClass =
   '[&_[data-slot=input]]:bg-background [&_[data-slot=textarea]]:bg-background [&_[data-slot=select-trigger]]:bg-background [&_[data-slot=combobox-trigger]]:bg-background dark:[&_[data-slot=input]]:bg-input dark:[&_[data-slot=textarea]]:bg-input dark:[&_[data-slot=select-trigger]]:bg-input dark:[&_[data-slot=combobox-trigger]]:bg-input'
 
 /** Account dialogs fit their content on desktop and retain the mobile modal shell. */
-export const connectionModalSurfaceClass = 'md:h-auto md:min-h-0 md:max-h-[calc(100dvh-2rem)] sm:max-w-lg'
+export const connectionModalSurfaceClass = 'md:h-auto md:min-h-0 md:max-h-[calc(100dvh-2rem)] md:max-w-lg'

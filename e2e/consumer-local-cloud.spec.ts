@@ -2,13 +2,14 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { openSidebarOnMobile } from './helpers'
+import { expectCenteredAccountDialog, openSidebarOnMobile } from './helpers'
 import { expect, test } from './test'
 
 type SyncPaintWindow = typeof window & { stopSyncPaintProbe?: () => boolean }
 
 for (const viewport of [
   { width: 320, height: 480 },
+  { width: 675, height: 870 },
   { width: 1280, height: 900 },
   { width: 390, height: 844 },
 ]) {
@@ -40,7 +41,9 @@ for (const viewport of [
         await expect(logo).toBeVisible()
         await expect.poll(() => logo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
         await expect(account.getByRole('heading', { name: 'Continue with email' })).toBeVisible()
+        await expect(account.getByText('Waitlist', { exact: true })).toBeInViewport({ ratio: 1 })
         const field = account.getByRole('textbox', { name: 'Email', exact: true })
+        await expectCenteredAccountDialog(account, viewport.width)
         const submit = account.getByRole('button', { name: 'Continue', exact: true })
         await expect(field).toHaveAccessibleDescription('Sign in to use built-in models and sync your chats.')
         await expect(account.getByRole('button', { name: 'Use my own provider' })).toHaveCount(0)
@@ -67,7 +70,7 @@ for (const viewport of [
             if (!running) {
               return
             }
-            const pending = JSON.parse(localStorage.getItem('thunderbolt-local-settings')!).state.syncSetupPending
+            const pending = JSON.parse(sessionStorage.getItem('thunderbolt-sync-setup') ?? 'null')?.state.pending
             if (
               pending &&
               document.querySelector('textarea') &&
@@ -93,6 +96,7 @@ for (const viewport of [
           .poll(async () => (await syncSetup.boundingBox())?.height)
           .toBe(viewport.width < 768 ? viewport.height : 650)
         const wizardBounds = await syncSetup.boundingBox()
+        expect(wizardBounds?.width).toBe(viewport.width < 768 ? viewport.width : 512)
         const continueY = (await syncSetup.getByRole('button', { name: 'Continue', exact: true }).boundingBox())!.y
         const progress = syncSetup.getByRole('progressbar', { name: 'Sync setup progress' })
         await expect(progress).toHaveAttribute('aria-valuenow', '1')

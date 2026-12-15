@@ -7,6 +7,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, mock, spyOn } fro
 import { useSyncExternalStore, type ReactNode } from 'react'
 import { Link, MemoryRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router'
 
+import { useConfigStore } from '@/api/config-store'
+import { useLocalSettingsStore } from '@/stores/local-settings-store'
 import { AuthGate } from '@/components/auth-gate'
 import { setupTestDatabase, teardownTestDatabase } from '@/dal/test-utils'
 import * as returningUserOnboarding from '@/lib/returning-user-onboarding'
@@ -25,6 +27,30 @@ describe('AccountEntryPage', () => {
     mock.restore()
   })
 
+  it('hides the waitlist on an open signup server and shows it when admission is restricted', () => {
+    const { config } = useConfigStore.getState()
+    const { cloudUrl } = useLocalSettingsStore.getState()
+    try {
+      useLocalSettingsStore.setState({ cloudUrl: 'https://work.example.com/v1' })
+      useConfigStore.setState({ config: { authMode: 'consumer', openSignupEnabled: true } })
+      render(
+        <MemoryRouter>
+          <AccountEntryPage />
+        </MemoryRouter>,
+        { wrapper: createTestProvider() },
+      )
+      expect(screen.queryByText('Waitlist')).toBeNull()
+      act(() => useConfigStore.setState({ config: { authMode: 'consumer', openSignupEnabled: false } }))
+      expect(screen.getByText('Waitlist')).toBeVisible()
+      act(() => useConfigStore.setState({ config: { authMode: 'saml' } }))
+      expect(screen.queryByText('Waitlist')).toBeNull()
+    } finally {
+      cleanup()
+      useConfigStore.setState({ config })
+      useLocalSettingsStore.setState({ cloudUrl })
+    }
+  })
+
   it.each([undefined, 'joined', 'already_waitlisted', 'sign_in'])(
     'shows neutral instructions even if an older server returns %s',
     async (status) => {
@@ -40,6 +66,7 @@ describe('AccountEntryPage', () => {
       fireEvent.change(screen.getByPlaceholderText('Email'), { target: { value: 'waiting@example.com' } })
       await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Continue' })))
       expect(screen.getByText('Check your email')).toBeInTheDocument()
+      expect(screen.queryByText('Waitlist')).toBeNull()
       expect(screen.queryByText(/You're (already )?on the waitlist/)).not.toBeInTheDocument()
       expect(screen.queryByText('waiting@example.com')).not.toBeInTheDocument()
       expect(screen.queryByText(/with your next steps/)).not.toBeInTheDocument()

@@ -2,7 +2,13 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { collectPageErrors, dismissAutomaticSyncSetup, loginViaEmailCode, openSidebarOnMobile } from './helpers'
+import {
+  collectPageErrors,
+  dismissAutomaticSyncSetup,
+  expectCenteredAccountDialog,
+  loginViaEmailCode,
+  openSidebarOnMobile,
+} from './helpers'
 import { expect, test } from './test'
 
 for (const viewport of [
@@ -27,6 +33,7 @@ for (const viewport of [
         await dialog.getByRole('button', { name: 'Log out', exact: true }).click()
         await expect(page).toHaveURL(/\/sign-in$/)
         await expect(page.getByRole('heading', { name: 'Continue with email', exact: true })).toBeVisible()
+        await expect(page.getByText('Waitlist', { exact: true })).toBeInViewport({ ratio: 1 })
         await expect(page.getByRole('textbox', { name: 'Email', exact: true })).toBeFocused()
         await expect(page.getByRole('button', { name: 'Use my own provider', exact: true })).toHaveCount(0)
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width)
@@ -97,6 +104,31 @@ for (const viewport of [
     }
   })
 }
+
+test('centers the account dialog when resizing across the mobile breakpoint in Preferences', async ({
+  page,
+}, testInfo) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'thunderbolt-local-settings',
+      JSON.stringify({ state: { cloudUrl: '', localMode: true, serverHasAuthenticated: false }, version: 1 }),
+    )
+  })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.setViewportSize({ width: 675, height: 870 })
+  await page.goto('/settings/preferences')
+  await page.getByRole('button', { name: 'Sign In', exact: true }).click()
+  const modal = page.getByRole('dialog', { name: 'Connect to Thunderbolt' })
+  const field = modal.getByRole('textbox', { name: 'Email', exact: true })
+  await expect(field).toBeFocused()
+  for (const width of [675, 639, 640, 767, 768, 1024]) {
+    await page.setViewportSize({ width, height: 870 })
+    await expectCenteredAccountDialog(modal, width)
+    if (width === 675) {
+      await page.screenshot({ path: testInfo.outputPath('preferences-email.png') })
+    }
+  }
+})
 
 test('the first email submission from a standalone sign-in link survives connecting the server', async ({ page }) => {
   await page.addInitScript(() => {

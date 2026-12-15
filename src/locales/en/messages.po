@@ -11090,6 +11090,7 @@ msgstr "Waiting for your other device…"
 #: admin/screens/members/member-badges.tsx
 #: admin/screens/members/member-labels.ts
 #: admin/screens/members/members-filters.tsx
+#: src/account-entry/waitlist-badge.tsx
 msgid "Waitlist"
 msgstr "Waitlist"
 

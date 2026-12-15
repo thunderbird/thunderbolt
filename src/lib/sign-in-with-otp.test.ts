@@ -13,6 +13,7 @@ import { getLocalDataStatus, isLocalDataOwnedBy, openLocalData, resetLocalDataOw
 import * as platform from './platform'
 import { signInWithOtp } from './sign-in-with-otp'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
+import { useSyncSetupStore } from '@/stores/sync-setup-store'
 
 const accepted = { user: { id: 'accepted-user', isNew: false }, session: { token: 'accepted' } }
 
@@ -90,9 +91,9 @@ describe('OTP authentication cancellation', () => {
       onSyncSignIn: isAccountEntry ? commit : undefined,
     })
     expect(commit).toHaveBeenCalledTimes(isAccountEntry ? 1 : 0)
-    expect(useLocalSettingsStore.getState().syncSetupPending).toBe(isAccountEntry)
+    expect(useSyncSetupStore.getState().pending).toBe(isAccountEntry)
     clearAuthToken()
-    expect(useLocalSettingsStore.getState().syncSetupPending).toBe(false)
+    expect(useSyncSetupStore.getState().pending).toBe(false)
   })
 
   it('commits before housekeeping and still finishes it if navigation aborts the signal', async () => {

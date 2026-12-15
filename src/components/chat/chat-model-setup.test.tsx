@@ -43,7 +43,7 @@ it('keeps the explanations in the help dialog and accessible on the setup button
   expect(screen.getByRole('button', { name: 'Use my own provider' })).toHaveAccessibleDescription(
     'No Thunderbolt account needed',
   )
-  expect(screen.getByRole('button', { name: 'Continue with email' })).toHaveAccessibleDescription(
+  expect(screen.getByRole('button', { name: 'Continue with email Waitlist' })).toHaveAccessibleDescription(
     'Sign in with your email to use the built-in models.',
   )
   expect(screen.queryByText('No Thunderbolt account needed')).toBeNull()
@@ -66,7 +66,8 @@ it('opens the connection aside without leaving chat', () => {
 
 it('offers only provider setup to a signed-in account', () => {
   renderSetup(createMockAuthClient({ session: { user: { id: 'test', email: 'test@example.com' } } }))
-  expect(screen.queryByRole('button', { name: 'Continue with email' })).toBeNull()
+  expect(screen.queryByRole('button', { name: /Continue with email/ })).toBeNull()
+  expect(screen.queryByText('Waitlist')).toBeNull()
   expect(screen.getByRole('button', { name: 'Use my own provider' })).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Learn more' }))
   expect(screen.getByRole('dialog', { name: 'Connect your AI' })).toHaveAccessibleDescription(/AI and search providers/)

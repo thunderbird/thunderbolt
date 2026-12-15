@@ -18,5 +18,3 @@ export const AccountEntryPage = () => {
     </AuthCard>
   )
 }
-
-export default AccountEntryPage

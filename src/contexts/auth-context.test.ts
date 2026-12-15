@@ -25,6 +25,7 @@ import { localDataKey, readLocalDataRecord } from '@/test-utils/local-data'
 import { createTestProvider } from '@/test-utils/test-provider'
 import { getPlatform } from '@/lib/platform'
 import { useLocalSettingsStore } from '@/stores/local-settings-store'
+import { setSyncSetupPending, useSyncSetupStore } from '@/stores/sync-setup-store'
 import { act, cleanup, render } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test'
 import {
@@ -814,20 +815,24 @@ describe('Better Auth response ownership', () => {
 
   it('claims sync setup before token observers can change onboarding screens', () => {
     clearAuthToken()
-    useLocalSettingsStore.setState({ syncSetupPending: false })
+    setSyncSetupPending(false)
     const observations: boolean[] = []
-    const unsubscribe = subscribeAuthToken(() => observations.push(useLocalSettingsStore.getState().syncSetupPending))
+    const unsubscribe = subscribeAuthToken(() => observations.push(useSyncSetupStore.getState().pending))
     try {
       const signIn = { ...request(null), url: 'https://api.test/v1/api/auth/sign-in/email-otp' }
-      requestSyncOnSignIn(() => observations.push(useLocalSettingsStore.getState().syncSetupPending))(signIn)
+      requestSyncOnSignIn(() => observations.push(useSyncSetupStore.getState().pending))(signIn)
       buildFetchOptions('web').onSuccess({
         request: signIn,
         response: new Response(null, { headers: { 'set-auth-token': 'new' } }),
       })
       expect(observations).toEqual([false, true])
+      expect(JSON.parse(sessionStorage.getItem('thunderbolt-sync-setup')!).state.pending).toBe(true)
+      expect(JSON.parse(localStorage.getItem('thunderbolt-local-settings')!).state).not.toHaveProperty(
+        'syncSetupPending',
+      )
     } finally {
       unsubscribe()
-      useLocalSettingsStore.setState({ syncSetupPending: false })
+      setSyncSetupPending(false)
     }
   })
 

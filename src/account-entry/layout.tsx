@@ -19,5 +19,3 @@ export const AccountEntryLayout = () => {
     </AuthScreenFrame>
   )
 }
-
-export default AccountEntryLayout

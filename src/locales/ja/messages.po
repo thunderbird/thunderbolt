@@ -11058,6 +11058,7 @@ msgstr ""
 #: admin/screens/members/member-badges.tsx
 #: admin/screens/members/member-labels.ts
 #: admin/screens/members/members-filters.tsx
+#: src/account-entry/waitlist-badge.tsx
 msgid "Waitlist"
 msgstr ""
 

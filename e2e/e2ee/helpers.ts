@@ -110,7 +110,8 @@ export const loginViaConsumerOtp = async (page: Page, email: string): Promise<vo
       }
       return page.evaluate(() => {
         const settings = JSON.parse(localStorage.getItem('thunderbolt-local-settings')!).state
-        return settings.syncEnabled === true && settings.syncSetupPending === false
+        const setup = JSON.parse(sessionStorage.getItem('thunderbolt-sync-setup') ?? 'null')
+        return settings.syncEnabled === true && !setup?.state.pending
       })
     })
     .toBe(true)

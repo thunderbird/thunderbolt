@@ -14,7 +14,8 @@ import { captureAuthRequestLifetime } from '@/lib/auth-token'
 import { isSsoMode } from '@/lib/auth-mode'
 import { isPrPreview } from '@/lib/platform'
 import { trackEvent } from '@/lib/posthog'
-import { getLocalSetting, useLocalSettingsStore } from '@/stores/local-settings-store'
+import { getLocalSetting } from '@/stores/local-settings-store'
+import { setSyncSetupPending, useSyncSetupStore } from '@/stores/sync-setup-store'
 
 type SignInModalContextValue = {
   openSignInModal: () => void
@@ -101,7 +102,7 @@ export const SignInModalProvider = ({ children }: SignInModalProviderProps) => {
     refetch,
   } = useAuth().useSession()
   const isSignedIn = !sessionPending && !!session?.user && !session.user.isAnonymous
-  const syncSetupPending = useLocalSettingsStore((state) => state.syncSetupPending)
+  const syncSetupPending = useSyncSetupStore((state) => state.pending)
   const syncSetupActive = syncSetupPending || syncSetupOpen
   const waitingForSession = syncSetupPending && !isSignedIn
   const lookupTimedOut = useSessionLookupTimeout(waitingForSession)
@@ -115,7 +116,7 @@ export const SignInModalProvider = ({ children }: SignInModalProviderProps) => {
     const handler = () => {
       dismissRedirectsToLoggedOutRef.current = true
       setSyncSetupOpen(false)
-      useLocalSettingsStore.getState().setLocalSetting('syncSetupPending', false)
+      setSyncSetupPending(false)
       setSignInOpen(true)
     }
     window.addEventListener(showSignInModalEvent, handler)
@@ -154,13 +155,13 @@ export const SignInModalProvider = ({ children }: SignInModalProviderProps) => {
           trackEvent('settings_sync_enabled')
         }
         if (syncSetupPending && !cancelled && isCurrentAuth()) {
-          useLocalSettingsStore.getState().setLocalSetting('syncSetupPending', false)
+          setSyncSetupPending(false)
         }
       } catch (error) {
         console.warn('[sync-setup] Encryption-readiness check failed:', error)
         if (!cancelled && isCurrentAuth()) {
           setSyncSetupOpen(true)
-          useLocalSettingsStore.getState().setLocalSetting('syncSetupPending', false)
+          setSyncSetupPending(false)
         }
       }
     }
@@ -208,7 +209,7 @@ export const SignInModalProvider = ({ children }: SignInModalProviderProps) => {
         onRetrySession={lookupFailed ? () => void refetch() : undefined}
         onOpenChange={(open) => {
           if (!open && syncSetupPending) {
-            useLocalSettingsStore.getState().setLocalSetting('syncSetupPending', false)
+            setSyncSetupPending(false)
           }
           setSyncSetupOpen(open)
         }}

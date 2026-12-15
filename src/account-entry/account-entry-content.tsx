@@ -17,6 +17,7 @@ import { REGEXP_ONLY_DIGITS } from 'input-otp'
 import { Fingerprint } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
 import type { useAccountEntryState } from './use-account-entry-state'
+import { WaitlistBadge } from './waitlist-badge'
 import { AccountEntryLanguagePicker } from './account-entry-language-picker'
 
 type AccountEntryContentProps = {
@@ -130,9 +131,12 @@ export const AccountEntryContent = ({
         <div className="flex flex-col items-center gap-4 text-center">
           <AppLogo size={64} className={alternative ? '[@media(max-height:40rem)]:hidden' : undefined} />
           <div className="space-y-1.5">
-            <h2 className="font-heading text-2xl font-normal tracking-tight">
-              <Trans>Continue with email</Trans>
-            </h2>
+            <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 max-md:gap-x-1.5">
+              <h2 className="font-heading text-2xl font-normal tracking-tight max-md:text-xl">
+                <Trans>Continue with email</Trans>
+              </h2>
+              <WaitlistBadge />
+            </div>
             {embedded && (
               <p id={emailDescriptionId} className="text-sm text-balance text-muted-foreground">
                 <Trans>Sign in to use built-in models and sync your chats.</Trans>

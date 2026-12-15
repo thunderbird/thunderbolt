@@ -31,7 +31,7 @@ import { useMemo } from 'react'
 // `throttleTrailing` (`DEFAULT_WATCH_THROTTLE_MS` in `@powersync/common`),
 // so the row a mutation just wrote can miss the very next render. Explicit
 // invalidation on mutation success cuts that to zero latency.
-const skillsQueryKey = ['skills']
+export const skillsQueryKey = ['skills']
 
 /**
  * Read-only subscription to all non-deleted skills a deployment lists (see `selectListedSkillRows`). Shared by
@@ -41,7 +41,11 @@ const skillsQueryKey = ['skills']
  */
 const useSkillsQuery = () => {
   const db = useDatabase()
-  const { data = [], isLoading } = useQuery({
+  const {
+    data = [],
+    isLoading,
+    isFetching,
+  } = useQuery({
     queryKey: skillsQueryKey,
     query: toCompilableQuery(getAllSkills(db)),
   })
@@ -50,7 +54,7 @@ const useSkillsQuery = () => {
     () => selectListedSkillRows(data as Skill[], keepsThunderboltName) as Skill[],
     [data, keepsThunderboltName],
   )
-  return { skills, isLoading }
+  return { skills, isLoading, isFetching }
 }
 
 /**
@@ -60,7 +64,7 @@ export const useLibrarySkills = () => {
   const db = useDatabase()
   const queryClient = useQueryClient()
   const invalidate = () => queryClient.invalidateQueries({ queryKey: skillsQueryKey })
-  const { skills, isLoading } = useSkillsQuery()
+  const { skills, isLoading, isFetching } = useSkillsQuery()
 
   const create = useMutation({
     mutationFn: (input: CreateSkillInput) => createSkill(db, input),
@@ -78,6 +82,8 @@ export const useLibrarySkills = () => {
   return {
     skills,
     isLoading,
+    /** True while a refetch is in flight, such as the one after another writer (the agent) changed the table. */
+    isFetching,
     createSkill: create.mutateAsync,
     updateSkill: update.mutateAsync,
     softDeleteSkill: remove.mutateAsync,

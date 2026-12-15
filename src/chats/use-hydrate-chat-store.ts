@@ -323,6 +323,7 @@ export const useHydrateChatStore = ({
       id,
       pendingPermission: null,
       miniAppApprovalQueue: [],
+      skillDeleteQueue: [],
       retryCount: 0,
       retriesExhausted: hydratedTrailingEmptyTurn,
       openingPromptId: getOpeningPromptId(initialUiMessages),

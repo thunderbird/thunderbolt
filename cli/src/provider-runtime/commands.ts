@@ -7,7 +7,10 @@ import type { CommandOutcome, ProviderManagerMode, ProviderManagerRunner } from 
 type RoutedSlashCommand = {
   readonly name: string
   readonly description: string
-  readonly mode: ProviderManagerMode | 'permissions'
+  readonly mode: ProviderManagerMode | 'permissions' | 'compact'
+  readonly argumentHint?: string
+  /** Set on the commands `acp serve` advertises: the hint the client shows for their input. */
+  readonly serveInputHint?: string
 }
 
 /** Reserved commands shared by routing and interactive autocomplete. */
@@ -17,20 +20,53 @@ export const slashCommands = [
   { name: 'login', description: 'Sign in to Thunderbolt', mode: 'login' },
   { name: 'logout', description: 'Sign out of Thunderbolt', mode: 'logout' },
   { name: 'permissions', description: 'Choose the permission mode', mode: 'permissions' },
+  {
+    name: 'compact',
+    description: 'Summarize earlier conversation to free up context',
+    mode: 'compact',
+    argumentHint: '[instructions]',
+    serveInputHint: 'Optional instructions for the summary',
+  },
 ] satisfies RoutedSlashCommand[]
+
+/** Commands the interactive front end runs itself, without the provider manager. */
+export type LocalCommandHandlers = {
+  readonly permissions: () => Promise<CommandOutcome>
+  readonly compact: (instructions: string | undefined) => Promise<CommandOutcome>
+}
+
+type SlashCommand = (typeof slashCommands)[number]
+
+/**
+ * Match a reserved slash command. The text must be exactly `/name`, except that
+ * a command with an `argumentHint` also accepts free text after whitespace.
+ *
+ * @returns the command and its trimmed arguments (`undefined` when blank), or
+ *   `null` for text the model should receive
+ */
+export const parseSlashCommand = (
+  text: string,
+): { readonly command: SlashCommand; readonly args: string | undefined } | null => {
+  const match = /^\/(\S+)(\s[\s\S]*)?$/.exec(text)
+  const command = slashCommands.find(({ name }) => name === match?.[1])
+  if (!match || !command) return null
+  if (match[2] !== undefined && !('argumentHint' in command)) return null
+  return { command, args: match[2]?.trim() || undefined }
+}
 
 /** Identifies state reconciliation that must complete even when cancellation raced with its response. */
 export const mustApplyAfterCancellation = (outcome: CommandOutcome): boolean => outcome.kind === 'deactivate'
 
 /** Creates the shared pure text router for provider commands and agent input. */
-export const createCommandRouter = (
-  manager: ProviderManagerRunner,
-  permissions: () => Promise<CommandOutcome>,
-) => ({
+export const createCommandRouter = (manager: ProviderManagerRunner, local: LocalCommandHandlers) => ({
   handle: async (text: string): Promise<CommandOutcome> => {
-    const command = slashCommands.find(({ name }) => text === `/${name}`)
-    if (command?.mode === 'permissions') return permissions()
-    if (command) return manager(command.mode)
+    const parsed = parseSlashCommand(text)
+    if (parsed) {
+      const { mode } = parsed.command
+      if (mode === 'permissions') return local.permissions()
+      if (mode === 'compact') return local.compact(parsed.args)
+      return manager(mode)
+    }
     if (text === 'exit' || text === 'quit') return { kind: 'exit' }
     return { kind: 'forward', text }
   },

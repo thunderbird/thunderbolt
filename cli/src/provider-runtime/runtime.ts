@@ -151,6 +151,16 @@ export const createProviderRuntime = async (dependencies: ProviderRuntimeDepende
   let accountGeneration = 0
   const profileGenerations = new Map(currentConfig.providers.map(({ id }) => [id, 0]))
   const ephemeralByokStatuses = new Map<string, ProviderStatus>()
+  // A --context-window flag describes one OpenAI-compatible model for this whole
+  // process, so a later rebuild of the same profile and model (such as /models
+  // re-selecting it) keeps it rather than falling back to the saved size.
+  const contextWindowOverrides = new Map<string, number>()
+  /** Saving a profile states its window afresh, so it outranks a flag given at startup. */
+  const clearContextWindowOverrides = (profileId: string): void => {
+    for (const key of contextWindowOverrides.keys()) {
+      if (key.startsWith(`${profileId}\u0000`)) contextWindowOverrides.delete(key)
+    }
+  }
   const mutationQueue = createSerialQueue()
   let pendingPersistence: PendingPersistence | null = null
 
@@ -182,6 +192,8 @@ export const createProviderRuntime = async (dependencies: ProviderRuntimeDepende
         status: ephemeralByokStatuses.get(profile.id) ?? toProviderStatus(profile.credentialStatus),
         defaultModel: profile.defaultModel,
         modelApi: profile.provider === 'fireworks' ? profile.modelApi : undefined,
+        baseUrl: profile.provider === 'openai-compat' ? profile.baseUrl : undefined,
+        contextWindow: profile.provider === 'openai-compat' ? profile.contextWindow : undefined,
         models:
           profile.provider === 'openai-compat'
             ? [{ id: profile.defaultModel, label: profile.defaultModel }]
@@ -476,6 +488,7 @@ export const createProviderRuntime = async (dependencies: ProviderRuntimeDepende
           dependencies.providerStage.clear(stage)
         }
         ephemeralByokStatuses.delete(candidateProfile.id)
+        clearContextWindowOverrides(candidateProfile.id)
         profileGenerations.set(candidateProfile.id, (profileGenerations.get(candidateProfile.id) ?? 0) + 1)
         return snapshot()
       }
@@ -490,6 +503,7 @@ export const createProviderRuntime = async (dependencies: ProviderRuntimeDepende
           providers,
         })
         ephemeralByokStatuses.delete(requested.providerId)
+        clearContextWindowOverrides(requested.providerId)
         profileGenerations.delete(requested.providerId)
         return snapshot()
       }
@@ -576,12 +590,23 @@ export const createProviderRuntime = async (dependencies: ProviderRuntimeDepende
             'OpenAI-compatible endpoints must use https (or loopback http).',
           )
         }
-        return await dependencies.createByokBinding(
+        const overrideKey = `${selected.id}\u0000${selection.model ?? selected.defaultModel}`
+        // A staged repair has just stated its window, so the binding that replaces
+        // the live one uses it rather than a flag given at startup.
+        const contextWindow =
+          selected.provider === 'openai-compat' && !stage
+            ? (selection.contextWindow ?? contextWindowOverrides.get(overrideKey))
+            : selection.contextWindow
+        const binding = await dependencies.createByokBinding(
           cloneProfile(selected),
-          { ...selection, providerId: selected.id },
+          { ...selection, providerId: selected.id, contextWindow },
           dependencies.environment,
           observeResponse,
         )
+        if (selected.provider === 'openai-compat' && selection.contextWindow !== undefined) {
+          contextWindowOverrides.set(overrideKey, selection.contextWindow)
+        }
+        return binding
       } catch (error) {
         if (stage) dependencies.providerStage.clear(stage)
         throw error
@@ -618,6 +643,9 @@ export const createProviderRuntime = async (dependencies: ProviderRuntimeDepende
         'config-invalid',
         'Managed Thunderbolt credentials and endpoints cannot be overridden by BYOK flags.',
       )
+    }
+    if (selection.contextWindow !== undefined) {
+      throw providerRuntimeError('config-invalid', '--context-window applies only to OpenAI-compatible providers.')
     }
     const credential = await dependencies.resolveAccountCredential(dependencies.environment)
     assertAccountStateIsCurrent()

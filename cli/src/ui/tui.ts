@@ -63,6 +63,8 @@ import type {
 import { settleBestEffort } from '../lib/abort.ts'
 import { appVersionRejection, findAppVersionRejection } from '../update/version-gate.ts'
 import {
+  compactionOutcomeNotice,
+  formatCompactionOutcome,
   formatToolEnd,
   formatToolStart,
   formatTurnError,
@@ -70,7 +72,6 @@ import {
   sanitizeTerminalText,
   type StatusPhase,
   statusLadderMessage,
-  workingStatusText,
 } from './render.ts'
 import { bindAbort, createTuiProviderManagerIO, selectListTheme } from './provider-manager.ts'
 import {
@@ -172,7 +173,7 @@ const renderAssistantInto = (container: Container, message: AssistantMessage): v
  * @returns cleanup that unsubscribes and stops any live status Loader
  */
 export const subscribeTuiRenderer = (
-  harness: Pick<HarnessRuntime, 'currentProviderId' | 'subscribe'>,
+  harness: Pick<HarnessRuntime, 'currentProviderId' | 'subscribe' | 'onCompactionStatus'>,
   getAccountStatus: () => ProviderStatus,
   tui: TUI,
   scrollback: Container,
@@ -194,7 +195,7 @@ export const subscribeTuiRenderer = (
       updateStatus()
     } else {
       statusStartedAt = Date.now()
-      status = new Loader(tui, boltYellow, (text) => text, workingStatusText, {
+      status = new Loader(tui, boltYellow, (text) => text, statusLadderMessage(statusStartedAt, statusStartedAt, phase), {
         frames: sparkFrames(),
         intervalMs: 600,
       })
@@ -213,6 +214,21 @@ export const subscribeTuiRenderer = (
     statusContainer.clear()
     tui.requestRender()
   }
+
+  const unsubscribeCompaction = harness.onCompactionStatus((compaction, trigger) => {
+    if (compaction.status === 'compacting') {
+      showStatus('compacting')
+      return
+    }
+    // An automatic compaction runs inside a turn, which carries on afterwards.
+    if (turnActive) showStatus('working')
+    else clearStatus()
+    const notice = compactionOutcomeNotice(compaction, trigger)
+    if (notice) {
+      scrollback.addChild(new Text(`\n${notice}`))
+      tui.requestRender()
+    }
+  })
 
   const unsubscribe = harness.subscribe((event) => {
     switch (event.type) {
@@ -282,6 +298,7 @@ export const subscribeTuiRenderer = (
   })
   return () => {
     unsubscribe()
+    unsubscribeCompaction()
     clearStatus()
   }
 }
@@ -701,13 +718,34 @@ export const runTuiRepl = async (
       getMode: () => permissionMode,
       ask: buildTuiPermissionPrompt(tui, scrollback, editor, () => activeController?.signal),
     })
+    const renderError = (error: Error): void => {
+      const detail = sanitizeTerminalText(error.message)
+      scrollback.addChild(new Text(`\n${red(`${symbols.fail} ${detail}`)}`))
+      tui.requestRender()
+    }
+
     const router = createCommandRouter(
       (mode) => runProviderManager(managerIO, runtime, mode, activeController?.signal, connected.harness.currentProviderId),
-      async () => {
-        permissionMode = await choosePermissionMode(managerIO, permissionMode)
-        footer.setPermissionMode(permissionMode)
-        tui.requestRender()
-        return { kind: 'handled' }
+      {
+        permissions: async () => {
+          permissionMode = await choosePermissionMode(managerIO, permissionMode)
+          footer.setPermissionMode(permissionMode)
+          tui.requestRender()
+          return { kind: 'handled' }
+        },
+        compact: async (instructions) => {
+          // A clean cancel resolves null, so a rejection is a real failure even
+          // when it raced Esc. Render it here: the input's catch drops errors
+          // once Esc has cancelled the input.
+          try {
+            const line = await formatCompactionOutcome(connected.harness.compact(instructions))
+            scrollback.addChild(new Text(`\n${line}`))
+            tui.requestRender()
+          } catch (error) {
+            renderError(toError(error))
+          }
+          return { kind: 'handled' }
+        },
       },
     )
     const selectedModel = modelPresentation(runtime, currentModel)
@@ -719,17 +757,16 @@ export const runTuiRepl = async (
     })
     activeController = undefined
     editor.disableSubmit = false
+    // What the input lane is running. Only a model turn can be steered; text
+    // queued under a local command such as /compact waits for it to end.
+    let lane: 'idle' | 'command' | 'turn' = 'idle'
+    // Set by agent_end: a model turn finished, so its queued text may be sent.
     let agentEnded = false
-
-    const renderError = (error: Error): void => {
-      const detail = sanitizeTerminalText(error.message)
-      scrollback.addChild(new Text(`\n${red(`${symbols.fail} ${detail}`)}`))
-      tui.requestRender()
-    }
 
     const runInput = async (text: string, signal: AbortSignal): Promise<void> => {
       scrollback.addChild(new Text(`\n${formatTuiInputEcho(text)}`))
       tui.requestRender()
+      lane = 'command'
       try {
         const outcome = await router.handle(text)
         if (signal.aborted && !mustApplyAfterCancellation(outcome)) return
@@ -737,6 +774,7 @@ export const runTuiRepl = async (
           requestExit()
           return
         }
+        if (outcome.kind === 'forward') lane = 'turn'
         const selection = await options.applyOutcome(outcome, connected.harness, signal)
         // A turn the backend refused ends without throwing; leave so the caller can offer the update.
         const rejection = appVersionRejection()
@@ -764,7 +802,14 @@ export const runTuiRepl = async (
         renderError(toError(error))
       } finally {
         if (activeController?.signal === signal) activeController = undefined
-        const shouldDrain = agentEnded && !signal.aborted
+        const ranTurn = lane === 'turn'
+        lane = 'idle'
+        // A model turn drains on agent_end, so a turn that crashed doesn't send
+        // queued text. A local command never emits agent_end: it drains once it
+        // ends, failed or not, unless it left no provider to send to (/logout,
+        // removing the active profile). Cancelling either keeps the queue.
+        const canSend = ranTurn ? agentEnded : connected.harness.currentProviderId() !== null
+        const shouldDrain = canSend && !signal.aborted
         agentEnded = false
         if (shouldDrain) {
           const next = messageQueue.dequeue()
@@ -785,7 +830,9 @@ export const runTuiRepl = async (
     const messageQueue = new MessageQueue(
       async (text) => {
         if (activeController?.signal.aborted) return false
-        if (activeController) {
+        // Kept in the queue; it is sent when the running command ends.
+        if (lane === 'command') return false
+        if (lane === 'turn') {
           await connected.harness.steer(text)
           scrollback.addChild(new Text(`\n${dim(`[steering] ${sanitizeTerminalText(text)}`)}`))
           return true

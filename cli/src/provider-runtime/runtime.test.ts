@@ -563,6 +563,79 @@ describe('ProviderRuntime state and selection', () => {
     expect(runtime.snapshot().providers[0]).toMatchObject({ defaultModel: 'stored-model' })
   })
 
+  test('keeps a --context-window override when the same profile and model is prepared again', async () => {
+    const selected = profile({
+      id: 'custom',
+      label: 'Custom',
+      provider: 'openai-compat',
+      baseUrl: 'https://stored.example/v1',
+      defaultModel: 'stored-model',
+      apiKey: 'stored-key',
+    })
+    const initial = config({ activeProviderId: selected.id, providers: [selected] })
+    const { runtime, saved, byokArguments } = await createRuntimeHarness({ initialConfig: initial })
+
+    await runtime.prepare({ providerId: selected.id, contextWindow: 32_768 })
+    // What /models sends when it re-selects the profile's model: no process flags.
+    await runtime.prepare({ providerId: selected.id, model: 'stored-model' })
+    await runtime.prepare({ providerId: selected.id, model: 'other-model' })
+
+    expect(byokArguments.map(({ selection }) => selection.contextWindow)).toEqual([32_768, 32_768, undefined])
+    expect(saved).toEqual([])
+  })
+
+  test('a /providers repair that saves a context window replaces the --context-window override', async () => {
+    const selected = profile({
+      id: 'custom',
+      label: 'Custom',
+      provider: 'openai-compat',
+      baseUrl: 'https://stored.example/v1',
+      defaultModel: 'stored-model',
+      apiKey: 'stored-key',
+    })
+    const initial = config({ activeProviderId: selected.id, providers: [selected] })
+    const { runtime, providerStage, byokArguments } = await createRuntimeHarness({ initialConfig: initial })
+    await runtime.prepare({ providerId: selected.id, contextWindow: 32_768 })
+
+    if (selected.provider !== 'openai-compat') throw new Error('expected a compatible profile')
+    providerStage.stage({ ...selected, contextWindow: 16_384 })
+    await runtime.manage({
+      type: 'commit-persistence',
+      command: { type: 'commit-staged-byok', providerId: selected.id, activate: true },
+    })
+    await runtime.prepare({ providerId: selected.id, model: 'stored-model' })
+
+    const rebuilt = byokArguments.at(-1)
+    expect(rebuilt?.selection.contextWindow).toBeUndefined()
+    expect(rebuilt?.profile).toMatchObject({ contextWindow: 16_384 })
+    // The repair prompt offers the saved URL; the key never leaves the runtime.
+    expect(runtime.snapshot().providers[0]).toMatchObject({ baseUrl: 'https://stored.example/v1' })
+    expect(JSON.stringify(runtime.snapshot())).not.toContain('stored-key')
+  })
+
+  test('the binding a staged repair prepares uses the repaired window, not the --context-window override', async () => {
+    const selected = profile({
+      id: 'custom',
+      label: 'Custom',
+      provider: 'openai-compat',
+      baseUrl: 'https://stored.example/v1',
+      defaultModel: 'stored-model',
+      apiKey: 'stored-key',
+    })
+    const initial = config({ activeProviderId: selected.id, providers: [selected] })
+    const { runtime, providerStage, byokArguments } = await createRuntimeHarness({ initialConfig: initial })
+    await runtime.prepare({ providerId: selected.id, contextWindow: 131_072 })
+
+    if (selected.provider !== 'openai-compat') throw new Error('expected a compatible profile')
+    providerStage.stage({ ...selected, contextWindow: 32_768 })
+    // A repair of the active profile prepares its replacement before saving it.
+    await runtime.prepare({ providerId: selected.id })
+
+    const replacement = byokArguments.at(-1)
+    expect(replacement?.selection.contextWindow).toBeUndefined()
+    expect(replacement?.profile).toMatchObject({ contextWindow: 32_768 })
+  })
+
   test('rejects a remote cleartext compatible endpoint before handing any credential to a producer', async () => {
     const selected = profile({
       id: 'custom',
@@ -728,6 +801,18 @@ describe('ProviderRuntime state and selection', () => {
 })
 
 describe('ProviderRuntime one-producer managed dispatch', () => {
+  test('rejects --context-window for managed models, which carry their own window', async () => {
+    const harness = await createRuntimeHarness({
+      initialConfig: config({ activeProviderId: 'thunderbolt' }),
+      credential: sessionCredential,
+    })
+
+    await expect(
+      harness.runtime.prepare({ providerId: 'thunderbolt', model: directModel.model, contextWindow: 8_192 }),
+    ).rejects.toMatchObject({ code: 'config-invalid' })
+    expect(harness.calls).toMatchObject({ byok: 0, direct: 0, tinfoil: 0 })
+  })
+
   test('dispatches BYOK, managed direct, confidential, and future direct to exactly one producer each', async () => {
     const byokHarness = await createRuntimeHarness()
     await byokHarness.runtime.prepare({ providerId: 'work-openai' })

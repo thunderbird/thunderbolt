@@ -2,14 +2,17 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it } from 'bun:test'
 
 import {
+  changedSkillFormValues,
   createSkillFormState,
   isSkillFormDirty,
   skillFormReducer,
   type SkillFormAction,
   type SkillFormState,
+  useSkillFormState,
 } from './use-skill-form-state'
 
 const editValues = {
@@ -174,5 +177,51 @@ describe('isSkillFormDirty', () => {
     const initial = createSkillFormState('edit', editValues)
     const changed = run(initial, { type: 'SLUG_CHANGED', value: 'renamed-brief' })
     expect(isSkillFormDirty(changed, initial)).toBe(true)
+  })
+})
+
+describe('useSkillFormState without an onDirtyChange callback', () => {
+  // A host may pass no callback; every field must still update.
+  it('applies every field change', () => {
+    const { result } = renderHook(() => useSkillFormState({ mode: 'edit', initialValues: editValues }))
+
+    act(() => result.current.handleLabelChange('Label'))
+    act(() => result.current.handleSlugChange('slug'))
+    act(() => result.current.handleDescriptionChange('new description'))
+    act(() => result.current.handleInstructionChange('new instruction'))
+
+    expect(result.current).toMatchObject({
+      label: 'Label',
+      slug: 'slug',
+      description: 'new description',
+      instruction: 'new instruction',
+    })
+  })
+})
+
+describe('changedSkillFormValues', () => {
+  const start = createSkillFormState('edit', {
+    name: 'notes',
+    label: 'Notes',
+    description: 'desc',
+    instruction: 'Old steps.  ',
+  })
+
+  it('returns only the fields that differ from where the form started', () => {
+    expect(
+      changedSkillFormValues(
+        { name: 'notes', label: 'My Notes', description: 'desc', instruction: 'Old steps.' },
+        start,
+      ),
+    ).toEqual({ label: 'My Notes' })
+  })
+
+  it('maps a changed slug to name, and is empty when nothing changed', () => {
+    expect(
+      changedSkillFormValues({ name: 'jots', label: 'Notes', description: 'desc', instruction: 'Old steps.' }, start),
+    ).toEqual({ name: 'jots' })
+    expect(
+      changedSkillFormValues({ name: 'notes', label: 'Notes', description: 'desc', instruction: 'Old steps.' }, start),
+    ).toEqual({})
   })
 })

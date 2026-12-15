@@ -80,7 +80,7 @@ export const createManagedDirectBinding = async (options: ManagedDirectBindingOp
     fetch,
     // The catalog has no per-model reasoning flag yet (THU-863).
     reasoning: true,
-    contextWindow: options.model.contextWindow!,
+    contextWindow: options.model.contextWindow ?? undefined,
     supportsImages: options.supportsImages,
   })
   const provider = built.models.getProvider(providerId)

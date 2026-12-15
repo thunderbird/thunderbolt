@@ -34,16 +34,26 @@ const appendNativeTool = (payload: unknown, tool: Readonly<Record<string, string
   return { ...payload, tools: [...payload.tools, tool] }
 }
 
-/** Add server-side web search only for provider APIs whose installed SDK supports it. */
-export const configureNativeWebSearch = (model: ProviderRequestModel, payload: unknown): unknown => {
+/**
+ * The provider-native web-search tool for a model, or undefined when its
+ * provider API has no server-side search the installed SDK supports.
+ */
+const nativeWebSearchTool = (model: ProviderRequestModel): Readonly<Record<string, string>> | undefined => {
   const provider = model[nativeBuiltinProvider] ?? model.provider
   if (provider === 'anthropic' && model.api === 'anthropic-messages') {
-    return appendNativeTool(payload, { name: 'web_search', type: 'web_search_20250305' })
+    return { name: 'web_search', type: 'web_search_20250305' }
   }
-  if (provider === 'openai' && model.api === 'openai-responses') {
-    return appendNativeTool(payload, { type: 'web_search' })
-  }
-  return payload
+  if (provider === 'openai' && model.api === 'openai-responses') return { type: 'web_search' }
+  return undefined
+}
+
+/** True when requests to this model get the provider-native `web_search` tool. */
+export const hasNativeWebSearch = (model: ProviderRequestModel): boolean => nativeWebSearchTool(model) !== undefined
+
+/** Add server-side web search only for provider APIs whose installed SDK supports it. */
+export const configureNativeWebSearch = (model: ProviderRequestModel, payload: unknown): unknown => {
+  const tool = nativeWebSearchTool(model)
+  return tool ? appendNativeTool(payload, tool) : payload
 }
 
 /** Inputs for cloning one Pi built-in model into a stable BYOK profile owner. */
@@ -93,11 +103,7 @@ export const buildBuiltinProfileModel = (
   const baseStreamSimple: ProviderStreams['streamSimple'] = sourceProvider.streamSimple
   const credentialOrigin = sourceModel.baseUrl || sourceProvider.baseUrl
   if (!credentialOrigin) throw new Error(`Pi catalog provider "${options.provider}" has no base URL.`)
-  const credentialedFetch = createCredentialedFetch(
-    credentialOrigin,
-    options.fetchFn,
-    options.observeResponse,
-  )
+  const credentialedFetch = createCredentialedFetch(credentialOrigin, options.fetchFn, options.observeResponse)
 
   const provider: Provider = {
     ...sourceProvider,

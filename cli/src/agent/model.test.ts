@@ -12,7 +12,7 @@ import {
 } from '@earendil-works/pi-ai'
 import { builtinModels } from '@earendil-works/pi-ai/providers/all'
 import { describe, expect, test } from 'bun:test'
-import { buildBuiltinProfileModel, configureNativeWebSearch } from './model.ts'
+import { buildBuiltinProfileModel, configureNativeWebSearch, hasNativeWebSearch } from './model.ts'
 import type { BuiltinProvider } from './types.ts'
 
 /** First catalog model for a provider — read from Pi's wired catalog rather
@@ -23,6 +23,15 @@ const firstCatalogModel = (provider: BuiltinProvider) => {
   if (!model) throw new Error(`Pi catalog has no models for ${provider}`)
   return model
 }
+
+describe('hasNativeWebSearch', () => {
+  test('is true only for Anthropic Messages and OpenAI Responses', () => {
+    expect(hasNativeWebSearch({ provider: 'anthropic', api: 'anthropic-messages' })).toBe(true)
+    expect(hasNativeWebSearch({ provider: 'openai', api: 'openai-responses' })).toBe(true)
+    expect(hasNativeWebSearch({ provider: 'openai', api: 'openai-completions' })).toBe(false)
+    expect(hasNativeWebSearch({ provider: 'google', api: 'google-generative-ai' })).toBe(false)
+  })
+})
 
 describe('configureNativeWebSearch', () => {
   test('adds Anthropic server-side web search beside local tools', () => {
